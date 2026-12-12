@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("sample view creates, edits, reparents and undoes gates", async ({ page }) => {
   await page.goto("/tests/ui/flow-gating.html");

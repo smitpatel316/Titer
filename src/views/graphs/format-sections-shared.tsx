@@ -102,6 +102,7 @@ export const CENTER_ITEMS = [
 export const WITH_ERROR_BARS = new Set<GraphType>([
   "individual",
   "mean-error",
+  "column-hbars",
   "grouped-bars",
   "grouped-hbars",
   "grouped-scatter",

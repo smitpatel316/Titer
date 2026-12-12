@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // #604: the shared virtualized grid must expose itself to screen readers
 // (grid role, counts, headers, cells with positions, active cell) and

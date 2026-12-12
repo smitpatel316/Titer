@@ -1,0 +1,21 @@
+								
+"Compare each cell mean with the other cell mean in that row"								
+								
+"Number of families"	1							
+"Number of comparisons per family"	3							
+Alpha	0.05							
+								
+"?’d‡k's multiple comparisons test"	"Mean diff."	"95.00% CI of diff."	"Below threshold?"	Summary	"Adjusted P Value"			
+								
+"  Control - Treated"								
+"    Low"	-3.000	"-5.262 to -0.7381"	Yes	**	0.0095			
+"    Mid"	-5.000	"-7.262 to -2.738"	Yes	***	0.0002			
+"    High"	-9.000	"-11.26 to -6.738"	Yes	****	<0.0001			
+								
+								
+"Test details"	"Mean 1"	"Mean 2"	"Mean diff."	"SE of diff."	N1	N2	t	DF
+								
+"  Control - Treated"								
+"    Low"	10.00	13.00	-3.000	0.8165	3	3	3.674	12.00
+"    Mid"	15.00	20.00	-5.000	0.8165	3	3	6.124	12.00
+"    High"	18.00	27.00	-9.000	0.8165	3	3	11.02	12.00

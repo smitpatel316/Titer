@@ -1,0 +1,40 @@
+	Y
+"Best-fit values"	
+"    Slope"	1.951
+"    Y value when X = 5.5"	11.55
+"    X-intercept"	-0.4203
+"    1/slope"	0.5126
+	
+"Std. Error"	
+"    Slope"	0.06904
+"    Y value when X = 5.5"	0.1983
+	
+"95% Confidence Intervals"	
+"    Slope"	"1.792 to 2.110"
+"    Y value when X = 5.5"	"11.09 to 12.01"
+"    X-intercept"	"-1.000 to 0.08026"
+	
+"Goodness of Fit"	
+"    R squared"	0.9901
+"    Sy.x"	0.6271
+	
+"Is slope significantly non-zero?"	
+"    F"	798.4
+"    DFn, DFd"	"1, 8"
+"    P value"	<0.0001
+"    Deviation from zero?"	Significant
+	
+"Runs test"	
+"    Points above line"	5
+"    Points below line"	5
+"    Number of runs"	7
+"    P value (runs test)"	0.8333
+"    Deviation from linearity"	"Not Significant"
+	
+Equation	"Y = 1.951*X + 0.8200"
+	
+Data	
+"    Number of X values"	10
+"    Maximum number of Y replicates"	1
+"    Total number of values"	10
+"    Number of missing values"	0

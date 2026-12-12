@@ -1,5 +1,6 @@
-// Floating notes: color-coded sticky notes pinned to a sheet (data, results
-// or graph) for review or collaboration. They live on the sheet's node, are
+// Floating notes: color-coded sticky notes pinned to a sheet (table,
+// analysis, graph, figure, info sheet, or flow sample) for review or
+// collaboration. They live on the sheet's node, are
 // shown on screen only, and never reach print or any export: the graph and
 // figure exporters render Plotly figures, never this DOM layer (see
 // graph-export.ts / figure-export.ts), and the .prism writer writes typed
@@ -43,9 +44,13 @@ export function AddFloatingNoteButton({ node }: { node: ProjectNode }) {
       aria-label="Add note"
       onClick={() => {
         const step = notes.length % 5;
+        // Regenerate on collision with a note already on this sheet,
+        // as the MCP add does (sweep 114).
+        let id = noteId();
+        while (notes.some((n) => n.id === id)) id = noteId();
         updateFloatingNotes(node.id, [
           ...notes,
-          { id: noteId(), text: "", color: "yellow", x: 24 + step * 24, y: 24 + step * 24 },
+          { id, text: "", color: "yellow", x: 24 + step * 24, y: 24 + step * 24 },
         ]);
       }}
     >

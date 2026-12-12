@@ -1,0 +1,19 @@
+								
+"Number of families"	1							
+"Number of comparisons per family"	3							
+Alpha	0.05							
+								
+"Tukey's multiple comparisons test"	"Mean diff."	"95.00% CI of diff."	"Below threshold?"	Summary	"Adjusted P Value"			
+"  GroupA vs. GroupB"	-1.050	"-1.387 to -0.7132"	Yes	****	<0.0001	A-B		
+"  GroupA vs. GroupC"	-0.5833	"-0.9202 to -0.2465"	Yes	**	0.0012	A-C		
+"  GroupB vs. GroupC"	0.4667	"0.1298 to 0.8035"	Yes	**	0.0070	B-C		
+								
+"Test details"	"Mean 1"	"Mean 2"	"Mean diff."	"SE of diff."	n1	n2	q	DF
+"  GroupA vs. GroupB"	5.067	6.117	-1.050	0.1297	6	6	11.45	15
+"  GroupA vs. GroupC"	5.067	5.650	-0.5833	0.1297	6	6	6.362	15
+"  GroupB vs. GroupC"	6.117	5.650	0.4667	0.1297	6	6	5.090	15
+								
+"Compact letter display"								
+"  GroupB"	A							
+"  GroupC"	B							
+"  GroupA"	C							

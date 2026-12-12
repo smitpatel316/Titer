@@ -1655,4 +1655,86 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
       "What's New must not claim Muse tool calling without a live Ember round-trip proof (seq 696/735)",
     );
   });
+
+  // Seq 697: Ember supports every effort level, but the Effort gate
+  // only admitted OpenAI reasoning families — Muse models never got
+  // the selector and the backend rejected an effort for them. The gate
+  // narrows to muse-ember* on the Muse provider (Spark/Wonder effort
+  // support is unverified, so they stay out), mirrored in Rust
+  // `supports_reasoning_effort`.
+  check("seq-697 ai-chat: the Effort selector admits muse-ember models only on the Muse provider", async () => {
+    const { modelSupportsEffort } = await import("../../src/lib/ai-providers");
+    strictEqual(modelSupportsEffort("muse", "muse-ember-1.0"), true);
+    strictEqual(modelSupportsEffort("muse", "muse-ember-1.1"), true);
+    strictEqual(modelSupportsEffort("muse", "muse-spark-1.1"), false);
+    strictEqual(modelSupportsEffort("muse", "muse-spark-1.2"), false);
+    strictEqual(modelSupportsEffort("muse", "muse-wonder-1.0"), false);
+    strictEqual(modelSupportsEffort("openai", "muse-ember-1.1"), false);
+    strictEqual(modelSupportsEffort("custom-openai", "muse-ember-1.1"), false);
+    const providerRs = readFileSync("src-tauri/src/ai_provider.rs", "utf8");
+    ok(
+      providerRs.includes("muse-ember"),
+      "the backend effort gate must admit muse-ember models in step with the panel",
+    );
+  });
+
+  check("seq-697 ai-chat: the session sends the chosen effort for muse-ember", async () => {
+    const transport = new MockAiTransport();
+    const session = mockAiSession(transport);
+    session.selectProvider("muse");
+    await session.connect("test-key", undefined, "muse-ember-1.1");
+    strictEqual(session.getSnapshot().connection, "hosted");
+    strictEqual(session.getSnapshot().effortSupported, true, "ember must offer the Effort selector");
+    session.setAllowHosted(true);
+    session.selectEffort("low");
+    await session.send("Hello");
+    strictEqual(transport.lastChatEffort, "low", "the chosen effort must reach the transport call");
+    strictEqual(transport.lastChatModel, "muse-ember-1.1");
+  });
+
+  // Seq 696: the Muse backend tool check landed in 2.0.37 (Muse rides
+  // the OpenAI-compatible catalog check), but nothing pinned Ember
+  // end to end, and the panel was silent when tool support was
+  // unknown (toolsModels null): no Tools badge and no explanation, so
+  // a text-only chat looked identical to a broken one. Pin the ember
+  // toolsAvailable path and the unverified note.
+  check("seq-696 ai-chat: muse-ember gets tools when the catalog lists it; unknown tool support is explained, not silent", async () => {
+    const transport = new MockAiTransport();
+    transport.toolsModelsResult = ["muse-ember-1.0", "muse-ember-1.1"];
+    const session = mockAiSession(transport);
+    session.selectProvider("muse");
+    await session.connect("test-key", undefined, "muse-ember-1.1");
+    strictEqual(session.getSnapshot().toolsAvailable, true, "ember must show tools available");
+    const providerRs = readFileSync("src-tauri/src/ai_provider.rs", "utf8");
+    ok(
+      providerRs.includes("AiProvider::Muse => list_openai_compat_tool_models"),
+      "the Muse tool check must read the OpenAI-compatible catalog",
+    );
+    const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
+    ok(
+      panel.includes("Tool support couldn’t be verified for this model — replies are text only."),
+      "unknown tool support (toolsModels null) must get a visible note, not silence",
+    );
+    ok(
+      panel.includes("chat.toolsModels === null"),
+      "the unverified note must key on the unknown (null) tool-support state",
+    );
+  });
+
+  // Seq 719: Smit's direction — Titer tools available to the AI chat
+  // by default, always; destructive stays opt-in. The read/analysis
+  // default set was always offered, but the chat tool groups all
+  // started off on a fresh install. Fresh install (no chat-tools
+  // record) now defaults the read + analyses groups on; destructive,
+  // export, cloud and the other mutating groups stay opt-in, and an
+  // explicit record (even empty) is honoured. The behaviour pin is
+  // the Rust test in ai_chat_tools.rs; this keeps the wiring honest.
+  check("seq-719 ai-chat: fresh-install chat tool groups default read/analyses on, destructive opt-in", () => {
+    const tools = readFileSync("src-tauri/src/ai_chat_tools.rs", "utf8");
+    ok(tools.includes("CHAT_DEFAULT_GROUPS"), "the fresh-install chat groups must be a named default");
+    const decl = tools.slice(tools.indexOf("CHAT_DEFAULT_GROUPS"), tools.indexOf("CHAT_DEFAULT_GROUPS") + 300);
+    ok(decl.includes('"read"') && decl.includes('"analyses"'), "read and analyses groups default on");
+    ok(!decl.includes('"destructive"'), "the destructive group must stay opt-in");
+    ok(!decl.includes('"export"') && !decl.includes('"cloud"'), "export/cloud groups must stay opt-in");
+  });
 }

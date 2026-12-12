@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { InMemoryFlowStore } from "../../src/flow/store";
 import {
   countPopulatedDatasets,
@@ -331,10 +331,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.0.37", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.0.38", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.0.37", "package.json must be bumped to 2.0.37");
+    strictEqual(ver, "2.0.38", "package.json must be bumped to 2.0.38");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -350,7 +350,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const cff = readFileSync("CITATION.cff", "utf8");
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.37"), "WHAT_S_NEW must include 2.0.37 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.38"), "WHAT_S_NEW must include 2.0.38 release notes");
   });
 
   check("track 10: titer_recommend_tests MCP tool and table-aware TestAdvisor pre-fill work end to end", async () => {
@@ -563,12 +563,27 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     // state (script, inputs, query, drafts) survives close/reopen.
     ok(shell.includes("everOpenedDialogs"), "app-shell.tsx must track ever-opened lazy dialogs");
     ok(shell.includes("LAZY_DIALOG_KINDS"), "app-shell.tsx must list the lazy dialog kinds it keeps mounted");
-    for (const kind of ["script", "sample-size-power", "simulate-data", "marketplace", "remote-picker", "cloud-settings"]) {
+    for (const kind of [
+      "script",
+      "sample-size-power",
+      "simulate-data",
+      "marketplace",
+      "remote-picker",
+      "cloud-settings",
+      "clone-graph",
+    ]) {
       ok(
         shell.includes(`keepMounted(selector?.kind === "${kind}", "${kind}")`),
         `app-shell.tsx must keep the ${kind} dialog mounted after first open`,
       );
     }
+    // CloneGraphDialog's checkbox choices have no reset-on-open, so the
+    // kind must also be recorded in LAZY_DIALOG_KINDS — keepMounted alone
+    // would unmount it on close and silently reset the choices.
+    ok(
+      shell.includes('  "clone-graph",'),
+      "app-shell.tsx must list clone-graph in LAZY_DIALOG_KINDS so its checkbox choices persist across opens",
+    );
     ok(shell.includes('keepMounted(regenDialogOpen, "regen-graphs")'), "app-shell.tsx must keep RegenerateGraphsDialog mounted after first open");
     ok(shell.includes("open={regenDialogOpen}"), "RegenerateGraphsDialog must take the real open flag, not a hardcoded open");
     ok(shell.includes('keepMounted(welcomeOpen, "welcome")'), "app-shell.tsx must keep WelcomeDialog mounted after first open");
@@ -578,6 +593,56 @@ export function registerTrackChecks(check: CheckRegistrar): void {
   });
 
   check("track 13: Rust --all-targets clippy gate is enforced and Playwright fixtures avoid duplicate roots or missing Tauri callbacks", () => {
+    // Seq 739: clippy -D warnings must be enforced on ALL THREE crates in
+    // release.yml, not just src-tauri — broker/feedback-server fixes were
+    // unenforced and could regress silently. Pre-fix FAIL: release.yml
+    // had no broker/feedback-server clippy step at all.
+    const release = readFileSync(".github/workflows/release.yml", "utf8");
+    for (const crate of ["src-tauri", "broker", "feedback-server"]) {
+      ok(
+        release.includes(`cargo clippy --locked --manifest-path ${crate}/Cargo.toml --all-targets -- -D warnings`),
+        `release.yml must enforce cargo clippy --all-targets -- -D warnings on ${crate}`,
+      );
+    }
+    // Seq 739 (seq 736 widening): the toolchain must be pinned, never
+    // floating @stable — a new stable clippy lint must surface on a
+    // deliberate pin bump, not first at tag time. Pre-fix FAIL: every
+    // job used dtolnay/rust-toolchain@stable.
+    ok(
+      !/uses:\s*dtolnay\/rust-toolchain@stable/.test(release),
+      "release.yml must not float dtolnay/rust-toolchain@stable (pin the toolchain)",
+    );
+    const toolchainPins = [...release.matchAll(/uses:\s*dtolnay\/rust-toolchain@(\S+)/g)].map((m) => m[1]);
+    ok(toolchainPins.length > 0, "release.yml must install the Rust toolchain via dtolnay/rust-toolchain");
+    ok(
+      toolchainPins.every((pin) => /^\d+\.\d+\.\d+$/.test(pin)),
+      `release.yml toolchain must be pinned to an exact version (found: ${toolchainPins.join(", ")})`,
+    );
+    // Seq 740: the zero-error guard is the shared auto-fixture, and every
+    // spec must go through it. Pre-fix FAIL: no tests/ui/fixtures.ts,
+    // specs imported @playwright/test directly, pageerror guards covered
+    // only a handful of tests, and nothing guarded console.error.
+    ok(existsSync("tests/ui/fixtures.ts"), "shared zero-error Playwright fixture tests/ui/fixtures.ts must exist");
+    const fixtures = readFileSync("tests/ui/fixtures.ts", "utf8");
+    ok(fixtures.includes('page.on("pageerror"'), "fixtures.ts must guard pageerror for every test");
+    ok(
+      fixtures.includes('page.on("console"') && fixtures.includes('msg.type() === "error"'),
+      "fixtures.ts must guard console.error for every test",
+    );
+    ok(fixtures.includes("{ auto: true }"), "the zero-error fixture must be auto (no spec can opt out by omission)");
+    const specFiles = readdirSync("tests/ui").filter((f) => f.endsWith(".spec.ts"));
+    ok(specFiles.length > 0, "tests/ui must contain Playwright specs");
+    for (const spec of specFiles) {
+      const source = readFileSync(`tests/ui/${spec}`, "utf8");
+      ok(
+        source.includes('from "./fixtures"'),
+        `${spec} must import test/expect from ./fixtures (the zero-error guard), not @playwright/test`,
+      );
+      ok(
+        !source.includes('from "@playwright/test"'),
+        `${spec} must not import from @playwright/test directly (that bypasses the zero-error guard)`,
+      );
+    }
     ok(existsSync("tests/ui/mock-ai-transport.ts"), "pure MockAiTransport fixture module must exist");
     const appShellFixture = readFileSync("tests/ui/ai-chat-appshell-fixture.tsx", "utf8");
     ok(
@@ -626,6 +691,26 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(barrel.includes("./format-sections-shared") && barrel.includes("./format-sections-stats") && barrel.includes("./format-sections-data") && barrel.includes("./format-sections-style"), "format-sections.tsx must re-export all 4 section modules");
     const checks = readFileSync("tests/checks.ts", "utf8");
     ok(checks.includes("registerCliChecks(check)"), "tests/checks.ts must invoke registerCliChecks");
+    // Seq 741: ROADMAP track 15 must not claim the mcp/tests.rs split it
+    // never delivered, its line counts must be the real ones (each was
+    // off by one), and the dropped split must live in a planned track.
+    // Pre-fix FAIL: track 15 said "(Completed)" with no mention of
+    // mcp/tests.rs and counts 8/178/962/673/505/123.
+    const roadmap = readFileSync("ROADMAP.md", "utf8");
+    const track15 = roadmap.slice(roadmap.indexOf("## Track 15"), roadmap.indexOf("## Track 16"));
+    ok(track15.includes("mcp/tests.rs"), "ROADMAP track 15 must name the dropped mcp/tests.rs split");
+    ok(
+      track15.includes("NOT delivered") && track15.includes("Track 20"),
+      "ROADMAP track 15 must re-scope the mcp/tests.rs split to Track 20, not claim it",
+    );
+    for (const count of ["7-line barrel", "(177 L)", "(961 L)", "(672 L)", "(504 L)", "(`122 L`"]) {
+      ok(track15.includes(count), `ROADMAP track 15 line counts must be exact (missing ${count})`);
+    }
+    const track20 = roadmap.slice(roadmap.indexOf("## Track 20"));
+    ok(
+      track20.includes("src-tauri/src/mcp/tests.rs"),
+      "ROADMAP Track 20 (Planned) must carry the mcp/tests.rs split scope",
+    );
   });
 
   check("track 16: floating notes MCP tools validate args, dispatch add/update/delete, and update counts", async () => {
@@ -717,6 +802,45 @@ export function registerTrackChecks(check: CheckRegistrar): void {
         deps as never,
       ),
     );
+    // Sweep 114: coordinates past the generous upper bound are refused
+    // too (the overflow-hidden layer would pin the note unreachable),
+    // on add and on update alike; the bound itself is accepted.
+    expectThrow("add floating note must refuse x past 100000", () =>
+      executeAddFloatingNote(job("add-floating-note", { node_id: "t1", text: "hi", x: 100001 }), deps as never),
+    );
+    expectThrow("update floating note must refuse y past 100000", () =>
+      executeUpdateFloatingNote(
+        job("update-floating-note", { node_id: "t1", note_id: noteId, y: 100001 }),
+        deps as never,
+      ),
+    );
+    const atBound = executeAddFloatingNote(
+      job("add-floating-note", { node_id: "t1", text: "edge", x: 100000, y: 100000 }),
+      deps as never,
+    );
+    executeDeleteFloatingNote(
+      job("delete-floating-note", { node_id: "t1", note_id: (atBound.result as { note_id: string }).note_id }),
+      deps as never,
+    );
+    // Sweep 114: a generated id that collides with a note already on
+    // the sheet is regenerated, never duplicated. The stubbed random
+    // sequence first yields the seeded id (note_i), then note_9.
+    nodes.t1.floatingNotes = [{ id: "note_i", text: "seed", color: "yellow", x: 0, y: 0 }];
+    const realRandom = Math.random;
+    const sequence = [0.5, 0.25];
+    Math.random = () => sequence.shift() ?? 0.75;
+    try {
+      const collided = executeAddFloatingNote(
+        job("add-floating-note", { node_id: "t1", text: "second" }),
+        deps as never,
+      );
+      strictEqual((collided.result as { note_id: string }).note_id, "note_9", "colliding note id must regenerate");
+    } finally {
+      Math.random = realRandom;
+    }
+    const ids = (nodes.t1.floatingNotes as { id: string }[]).map((n) => n.id);
+    strictEqual(new Set(ids).size, ids.length, "note ids on a sheet must be unique");
+    delete nodes.t1.floatingNotes;
 
     const mcp = readRustMcpSource();
     for (const name of [
@@ -731,6 +855,30 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     for (const action of ["add-floating-note", "update-floating-note", "delete-floating-note"]) {
       ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
     }
+    // Sweep 114: the Rust validators carry the same coordinate bound,
+    // and every sheet view mounts the notes layer (figure and flow
+    // sample included — the tools accept any sheet), with the add
+    // button beside it. What's New says sheets, not layouts.
+    ok(mcp.includes("FLOATING_NOTE_COORD_MAX: f64 = 100_000.0"), "Rust MCP must bound floating-note coordinates");
+    ok(
+      mcp.includes("must be a finite number between 0 and 100000"),
+      "Rust floating-note coordinate error must name the bound",
+    );
+    for (const view of [
+      "src/views/tables/table-view.tsx",
+      "src/views/analyses/analysis-view.tsx",
+      "src/views/graphs/graph-view.tsx",
+      "src/views/figures/figure-view.tsx",
+      "src/views/info/info-sheet-view.tsx",
+      "src/views/flow/sample-view.tsx",
+    ]) {
+      const source = readFileSync(view, "utf8");
+      ok(source.includes("<FloatingNotesLayer node={node} />"), `${view} must mount FloatingNotesLayer`);
+      ok(source.includes("<AddFloatingNoteButton node={node} />"), `${view} must offer AddFloatingNoteButton`);
+    }
+    const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
+    ok(whatsNew.includes("floating notes on your sheets"), "What's New must say floating notes are on sheets");
+    ok(!whatsNew.includes("floating notes on your graphs and layouts"), "What's New must not claim layouts carry notes");
   });
 
   check("track 17: headless CLI defines diff subcommand in tauri.conf.json and diff_project_files in cli.rs", () => {
@@ -794,9 +942,9 @@ export function registerTrackChecks(check: CheckRegistrar): void {
   });
 
   check("2.0.37 release metadata: What's New covers tracks 10-17, Intel verifier defaults to the cut (seq 737)", () => {
-    const entry = WHAT_S_NEW[0];
-    strictEqual(entry?.version, "2.0.37");
-    const text = entry.items.join("\n");
+    const entry = WHAT_S_NEW.find((e) => e.version === "2.0.37");
+    ok(entry, "WHAT_S_NEW must keep the 2.0.37 entry");
+    const text = entry?.items.join("\n") ?? "";
     for (const needle of ["titer_recommend_tests", "pre-fill", "titer inspect", "titer validate", "Floating notes over MCP", "titer diff"]) {
       ok(text.includes(needle), `2.0.37 What's New must mention ${needle}`);
     }
@@ -809,6 +957,14 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       "release-channel --intel-mac-version must default to the cut version (Intel ships per release)",
     );
     ok(!runner.includes('?? "1.2.0"'), "release-channel must not pin the Intel build to 1.2.0");
+  });
+
+  check("sweep 114 release verifier: runner defaults to the full site-linked asset set", () => {
+    const runner = readFileSync("tests/release-channel.ts", "utf8");
+    ok(
+      runner.includes("defaultGithubAssets(expected)"),
+      "release-channel default --github-assets must come from defaultGithubAssets (Intel DMG + AppImage at the cut version)",
+    );
   });
 
   check("sweep 113 updater: arm step re-checks the armed claim before writing the marker (seq 692)", () => {

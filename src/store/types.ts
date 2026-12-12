@@ -29,6 +29,7 @@ export type GraphType =
   | "before-after"
   | "box-violin"
   | "mean-error"
+  | "column-hbars"
   | "xy-scatter"
   | "xy-bar"
   | "xy-area"
@@ -190,7 +191,7 @@ export const GRAPH_LIMITS = {
   fill: { min: 0, max: 1 },
   pointFill: { min: 0, max: 1 },
   barGap: { min: 0, max: 0.5 },
-  pointSize: { min: 2, max: 20 },
+  pointSize: { min: 1, max: 20 },
   outline: { min: 0, max: 6 },
   pointOutline: { min: 0, max: 6 },
   lineWidth: { min: 0.5, max: 6 },
@@ -1402,6 +1403,25 @@ export interface FigurePanel {
   /** An image panel's file name, for the panel's listing (never trusted for
    *  lookup — the picture itself is `imageData`). */
   imageName?: string;
+  /** A linked image panel's path reference, as a Helix 1.1.5 file holds it
+   *  (seq 720): the picture lives in a separate file, not embedded. Titer
+   *  keeps the reference verbatim and shows a placeholder naming it, so a
+   *  save never loses it; `imageData` (embedded) is Titer's own form. */
+  image?: { path: string; relative?: boolean; width?: number; height?: number };
+  /** A free-placement panel's graph reference and geometry, as a Helix file
+   *  holds them (seq 720): `graph` names the same graph `graphId` does, and
+   *  x/y/width/height are its free position. Titer shows the panel in its
+   *  grid and keeps these fields verbatim, so a save loses neither the
+   *  panel nor its original placement. */
+  graph?: string;
+  /** A panel kind this version doesn't know (seq 720), kept verbatim while
+   *  the panel shows as a blank placeholder (`kind: "blank"`), so a save
+   *  doesn't lose what the panel was. */
+  unknownKind?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
   /** The graph's name when the panel was saved: a hint for the placeholder
    *  shown when the graph is gone ("Graph 'Dose-response' is missing").
    *  Never trusted for lookup — ids are the reference. */

@@ -73,6 +73,16 @@ const CHAT_CLOUD_WRITE_TOOLS: &[&str] =
 /// allowlist, same `{"groups": [...], "ts": ...}` shape.
 const CHAT_TOOLS_FILE: &str = "chat-tools.json";
 
+/// The chat tool groups a fresh install starts with (seq 719: tools
+/// available to the AI chat by default, always). Read + analyses on —
+/// on top of the always-offered read/analysis default set, this
+/// offers the analyses group's Tier 3 tools (freeze, clone, simulate,
+/// apply method/wand, …), still confirmed per call. Destructive,
+/// export, cloud, feedback and every other mutating group stay
+/// opt-in: only an explicit Settings choice enables them, and Tier 4
+/// calls are confirmed per call even then.
+pub const CHAT_DEFAULT_GROUPS: &[&str] = &["read", "read_more", "discovery", "analyses"];
+
 /// The safety tier of one tool call (design §4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatToolTier {
@@ -583,12 +593,14 @@ fn pending_confirmations() -> usize {
 // ── Chat tool settings (Tier 3/4 enablement) ───────────────────────────
 
 /// The enabled groups from the persisted record: the `groups` array,
-/// with unknown ids dropped. Missing, unreadable, or malformed reads as
-/// empty — nothing beyond the default set is offered until the user
-/// enables a group in Settings.
+/// with unknown ids dropped. No record yet (fresh install, or no
+/// Settings visit) reads as `CHAT_DEFAULT_GROUPS` (seq 719); an
+/// explicit record is honoured as written, empty included — a user
+/// who turned every group off stays off. A malformed record reads as
+/// empty rather than silently widening what the chat may do.
 fn read_chat_tool_groups(dir: &Path) -> HashSet<String> {
     let Ok(text) = std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)) else {
-        return HashSet::new();
+        return CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
     };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
         return HashSet::new();
@@ -623,11 +635,12 @@ fn write_chat_tool_groups(dir: &Path, groups: &HashSet<String>) -> Result<(), St
 }
 
 /// The groups the user enabled for the chat, from the persisted record.
-/// No `mcp/` directory yet reads as empty (default set only).
+/// No `mcp/` directory yet is a fresh install: the default groups
+/// (seq 719), same as a missing record.
 pub fn load_chat_tool_groups(state: &McpState) -> HashSet<String> {
     match state.dir() {
         Some(dir) => read_chat_tool_groups(&dir),
-        None => HashSet::new(),
+        None => CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect(),
     }
 }
 
@@ -858,6 +871,53 @@ mod tests {
         assert_eq!(offered.len(), 106, "every other tool is offered with all groups on");
         // And the default set never contains it either.
         assert!(!chat_default_tool_names(&server()).contains(&"titer_run_script".to_string()));
+    }
+
+    #[test]
+    fn fresh_install_chat_groups_default_read_and_analyses_on_destructive_opt_in() {
+        // Seq 719: no chat-tools record yet (fresh install) defaults
+        // the read + analyses groups on; destructive/export/cloud and
+        // the other mutating groups stay opt-in. An explicit record —
+        // empty included — is honoured as written.
+        let dir = std::env::temp_dir().join(format!("titer-chat-tools-719-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let fresh = read_chat_tool_groups(&dir);
+        assert_eq!(
+            fresh,
+            ["read", "read_more", "discovery", "analyses"].iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
+            "fresh install defaults read/analyses groups on"
+        );
+        for opt_in in ["destructive", "export", "cloud", "feedback", "project", "tables", "graphs", "tabs", "flow"] {
+            assert!(!fresh.contains(opt_in), "{opt_in} must stay opt-in");
+        }
+        // The fresh-install offered set: the default read/analysis set
+        // plus the analyses group's tools — and no Tier 4 tool at all,
+        // so nothing destructive is offered without an explicit opt-in.
+        let offered = chat_offered_tool_names(&server(), &fresh);
+        let tiers = chat_tool_tiers(&server());
+        for name in &offered {
+            assert_ne!(tiers[name], ChatToolTier::Destructive, "{name} must not be offered by default");
+        }
+        assert!(!offered.contains(&"titer_run_script".to_string()));
+        assert!(!offered.contains(&"titer_send_feedback".to_string()));
+        assert!(!offered.contains(&"titer_delete_node".to_string()));
+        for name in chat_default_tool_names(&server()) {
+            assert!(offered.contains(&name), "default tool {name} must be offered fresh");
+        }
+        assert!(offered.contains(&"titer_freeze_analysis".to_string()), "analyses group tools offered fresh");
+        // Explicit empty record honoured; explicit choice honoured;
+        // malformed record never widens.
+        std::fs::write(dir.join(CHAT_TOOLS_FILE), r#"{"groups":[],"ts":1}"#).expect("write record");
+        assert!(read_chat_tool_groups(&dir).is_empty(), "explicit empty stays off");
+        std::fs::write(dir.join(CHAT_TOOLS_FILE), r#"{"groups":["destructive"],"ts":1}"#).expect("write record");
+        assert_eq!(
+            read_chat_tool_groups(&dir),
+            ["destructive".to_string()].into_iter().collect::<HashSet<_>>()
+        );
+        std::fs::write(dir.join(CHAT_TOOLS_FILE), "not json").expect("write record");
+        assert!(read_chat_tool_groups(&dir).is_empty(), "malformed record reads empty, never wider");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -2,6 +2,11 @@ use super::*;
 use rmcp::{handler::server::wrapper::Parameters, tool, tool_router, Json};
 use std::time::Duration;
 
+/// Largest floating-note sheet coordinate (px) the tools accept: past
+/// it the overflow-hidden notes layer would pin the note unreachable
+/// (sweep 114). Mirrors `FLOATING_NOTE_COORD_MAX` in mcp-graphs.ts.
+const FLOATING_NOTE_COORD_MAX: f64 = 100_000.0;
+
 #[tool_router(router = tools_graphs, vis = "pub(super)")]
 impl TiterMcpServer {
     // ── Graphs, figures, info sheets (L6, inventory §3.4) ──────────
@@ -1272,7 +1277,7 @@ impl TiterMcpServer {
     /// figure, info sheet, or sample). On-screen only; never printed or exported.
     #[tool(
         name = "titer_add_floating_note",
-        description = "Pin a floating sticky note to any sheet (table, analysis, graph, figure, info sheet, or flow sample): text is required, color is yellow (default)/gray/green/pink/blue, optional x/y sheet px coordinates. Returns note_id.",
+        description = "Pin a floating sticky note to any sheet (table, analysis, graph, figure, info sheet, or flow sample): text is required, color is yellow (default)/gray/green/pink/blue, optional x/y sheet px coordinates (0–100000). Returns note_id.",
         annotations(
             title = "Add floating note",
             read_only_hint = false,
@@ -1302,13 +1307,13 @@ impl TiterMcpServer {
                 }
             }
             if let Some(x) = args.x {
-                if !x.is_finite() || x < 0.0 {
-                    return Err("Floating note coordinate x must be a finite number, 0 or more.".to_string());
+                if !x.is_finite() || x < 0.0 || x > FLOATING_NOTE_COORD_MAX {
+                    return Err("Floating note coordinate x must be a finite number between 0 and 100000.".to_string());
                 }
             }
             if let Some(y) = args.y {
-                if !y.is_finite() || y < 0.0 {
-                    return Err("Floating note coordinate y must be a finite number, 0 or more.".to_string());
+                if !y.is_finite() || y < 0.0 || y > FLOATING_NOTE_COORD_MAX {
+                    return Err("Floating note coordinate y must be a finite number between 0 and 100000.".to_string());
                 }
             }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
@@ -1363,7 +1368,7 @@ impl TiterMcpServer {
     /// Edit, recolor, or reposition one floating sticky note on a sheet.
     #[tool(
         name = "titer_update_floating_note",
-        description = "Update a floating sticky note on a sheet: pass text, color (yellow/gray/green/pink/blue), x, and/or y.",
+        description = "Update a floating sticky note on a sheet: pass text, color (yellow/gray/green/pink/blue), x, and/or y (sheet px, 0–100000).",
         annotations(
             title = "Update floating note",
             read_only_hint = false,
@@ -1398,13 +1403,13 @@ impl TiterMcpServer {
                 }
             }
             if let Some(x) = args.x {
-                if !x.is_finite() || x < 0.0 {
-                    return Err("Floating note coordinate x must be a finite number, 0 or more.".to_string());
+                if !x.is_finite() || x < 0.0 || x > FLOATING_NOTE_COORD_MAX {
+                    return Err("Floating note coordinate x must be a finite number between 0 and 100000.".to_string());
                 }
             }
             if let Some(y) = args.y {
-                if !y.is_finite() || y < 0.0 {
-                    return Err("Floating note coordinate y must be a finite number, 0 or more.".to_string());
+                if !y.is_finite() || y < 0.0 || y > FLOATING_NOTE_COORD_MAX {
+                    return Err("Floating note coordinate y must be a finite number between 0 and 100000.".to_string());
                 }
             }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;

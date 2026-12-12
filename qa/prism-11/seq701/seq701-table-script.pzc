@@ -1,0 +1,11 @@
+/* Seq701 synthetic script: write unpaired t test results to a text table.
+   Run with seq701-ttest-unpaired.prism (or layout copy) open; first results sheet is Unpaired t test. */
+SetPath "~/seq701-capture/out/"
+GoTo R 1
+OpenOutput "seq701-table-output.txt", Clear
+Table Text
+WTable "P value", 8, 1
+NextRow
+WTable "t, df", 12, 1
+EndTable
+CloseOutput

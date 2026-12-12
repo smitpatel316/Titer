@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("AnalysisWizard steps through Back/Next/Run, edits params in place, and dismisses cleanly on Escape", async ({
   page,

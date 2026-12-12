@@ -1,0 +1,39 @@
+						
+"Table Analyzed"	"Data 1"					
+"Dependent variable"	Y					
+"Regression type"	"Least squares"					
+						
+Model						
+"Analysis of Variance"	SS	DF	MS	"F (DFn, DFd)"	"P value"	
+"     Regression"	103.6	2	51.78	"F (2, 5) = 16978"	P<0.0001	
+"       X1"	37.76	1	37.76	"F (1, 5) = 12381"	P<0.0001	
+"       X2"	0.006298	1	0.006298	"F (1, 5) = 2.065"	P=0.2102	
+"     Residual"	0.01525	5	0.003050			
+"     Total"	103.6	7				
+						
+"Parameter estimates"	Variable	Estimate	"95% CI (profile likelihood)"	|t|	"P value"	"P value summary"
+"     ?0"	Intercept	1.613	"1.480 to 1.745"	31.21	<0.0001	****
+"     ?1"	X1	1.587	"1.550 to 1.623"	111.3	<0.0001	****
+"     ?2"	X2	-0.03833	"-0.1069 to 0.03024"	1.437	0.2102	ns
+						
+"Goodness of Fit"						
+"     Degrees of Freedom"	5					
+"     R squared"	0.9999					
+						
+Multicollinearity	Variable	VIF	"R2 with other variables"			
+"     ?0"	Intercept					
+"     ?1"	X1	2.800	0.6429			
+"     ?2"	X2	2.800	0.6429			
+						
+"Normality of Residuals"	Statistics	"P value"	"Passed normality test (alpha=0.05)?"	"P value summary"		
+"     D'Agostino-Pearson omnibus (K2)"	0.5909	0.7442	Yes	ns		
+"     Anderson-Darling (A2*)"	0.2062	0.7990	Yes	ns		
+"     Shapiro-Wilk (W)"	0.9488	0.6988	Yes	ns		
+"     Kolmogorov-Smirnov (distance)"	0.1461	>0.1000	Yes	ns		
+						
+"Data summary"						
+"     Rows in table"	8					
+"     Rows skipped (missing data)"	0					
+"     Rows analyzed (# cases)"	8					
+"     Number of parameter estimates"	3					
+"     #cases/#parameters"	2.7					

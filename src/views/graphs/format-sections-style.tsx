@@ -191,7 +191,7 @@ function errorsGroup({ graphType, options, set, replicates, allNames }: SectionC
               onChange={(errorDirection) => set({ errorDirection })}
               items={[
                 { value: "both", label: "Both" },
-                { value: "above", label: graphType === "grouped-hbars" ? "Right" : "Above" },
+                { value: "above", label: graphType === "grouped-hbars" || graphType === "column-hbars" ? "Right" : "Above" },
               ]}
             />
           )}
@@ -323,6 +323,16 @@ function ownStyle(context: SectionContext): React.ReactNode {
             ]}
           />
           {options.shape === "bar" ? shapes("Bars") : points}
+        </>
+      );
+    case "column-hbars":
+      return (
+        <>
+          {shapes("Bars")}
+          {pointsGroup(
+            context,
+            <Toggle label="Show points" checked={options.showPoints} onChange={(showPoints) => set({ showPoints })} />,
+          )}
         </>
       );
     case "box-violin":

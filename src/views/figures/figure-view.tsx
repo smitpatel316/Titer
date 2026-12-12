@@ -79,6 +79,7 @@ import { DEFAULT_GRAPH_OPTIONS, clamp, type FigurePanel, type ProjectNode, type 
 import { PanelPlot } from "./panel-plot";
 import { frozenFigureNodes } from "./panel-figure";
 import { DrawingObjectsLayer } from "../../components/drawing-objects";
+import { AddFloatingNoteButton, FloatingNotesLayer } from "../../components/floating-notes";
 import { graphDrawingObjectsExport } from "../../lib/drawing-object-export";
 import { copyFigureImage, saveFigureImage, sendFigureToOffice } from "./figure-export";
 import {
@@ -928,7 +929,13 @@ export function FigureView({ node }: { node: ProjectNode }) {
   );
 
   return (
-    <WithInspector title={node.name} tags={["Figure"]} node={node} settings={inspector}>
+    <WithInspector
+      title={node.name}
+      tags={["Figure"]}
+      node={node}
+      actions={<AddFloatingNoteButton node={node} />}
+      settings={inspector}
+    >
       <div className="relative min-h-0 flex-1">
         <div
           ref={canvasRef}
@@ -1053,7 +1060,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
                         {!isGraph && panel.kind === "blank" ? (
                           <>
                             <div className="flex h-full w-full items-center justify-center">
-                              <p className="text-small text-secondary">Blank panel</p>
+                              <p className="text-small text-secondary">{panel.unknownKind ? `“${panel.unknownKind}” panel — kept, not drawn` : "Blank panel"}</p>
                             </div>
                             <span
                               data-text-element="labels"
@@ -1080,7 +1087,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
                               />
                             ) : (
                               <div className="flex h-full w-full items-center justify-center">
-                                <p className="text-small text-secondary">No image yet</p>
+                                <p className="text-small text-secondary">{panel.image?.path ? `Linked image “${panel.imageName ?? panel.image.path}” — kept, not shown` : "No image yet"}</p>
                               </div>
                             )}
                             <span
@@ -1211,6 +1218,11 @@ export function FigureView({ node }: { node: ProjectNode }) {
             </div>
           )}
         </div>
+        {/* Floating notes, over the sheet (not inside the scaled grid, so
+            they show on an empty figure too and stay reachable whatever
+            the zoom/scroll); the exporters render the figure only, so
+            they never reach an exported image. */}
+        <FloatingNotesLayer node={node} />
         {explicitZoom !== null && (
           <button
             type="button"

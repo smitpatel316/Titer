@@ -1,0 +1,10 @@
+	Control	Treated
+"Number of rows"	12	12
+"     # of blank rows"	4	4
+"     # rows with impossible data"	0	0
+"     # censored subjects"	2	2
+"     # deaths/events"	6	6
+		
+"Median survival"	6.0000	10.0000
+"Lower 95% CI"	2.0000	4.0000
+"Upper 95% CI"	+infinity	+infinity

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("TestAdvisorDialog exposes dialog semantics, updates branches via keyboard, and closes on Escape", async ({
   page,

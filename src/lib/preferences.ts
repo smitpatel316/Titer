@@ -357,7 +357,7 @@ export const DEFAULT_NEW_GRAPH_DEFAULTS: NewGraphDefaults = {
  *  (store/types.ts), repeated here so this module stays import-light
  *  (format.ts imports it and must stay pure). A pin keeps the two in step. */
 const NEW_GRAPH_DEFAULT_LIMITS: Record<string, { min: number; max: number }> = {
-  pointSize: { min: 2, max: 20 },
+  pointSize: { min: 1, max: 20 },
   lineWidth: { min: 0.5, max: 6 },
   errorWidth: { min: 0.5, max: 6 },
   errorCaps: { min: 0, max: 20 },

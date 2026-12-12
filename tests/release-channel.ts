@@ -32,11 +32,17 @@
 //                          Intel ships per release since 2.0.36)
 //   --previous-version X   version the updater must offer an upgrade
 //                          from; the offer check is skipped when omitted
-//   --github-assets a,b,c  expected release assets (default: the aarch64
-//                          DMG, the zip, and the Windows exe for --version)
+//   --github-assets a,b,c  expected release assets (default: everything
+//                          the site links on this release — the aarch64
+//                          DMG, the zip, and the Windows exe, plus the
+//                          Intel x64 DMG and the Linux AppImage when
+//                          their version is --version; a lagging
+//                          platform's asset lives on its older release
+//                          and is not expected here)
 //   --expect-x64-dmg       also HEAD-check the channel's x64 DMG (the
-//                          channel carries both DMGs; the GitHub release
-//                          may not — 2.0.22 shipped aarch64 only there)
+//                          channel carries both DMGs; the GitHub-side
+//                          x64 DMG is covered by the default
+//                          --github-assets above when Intel is current)
 //   --verify-download      also download the update zip to a temp dir and
 //                          check its size + sha256, then delete it
 //                          (opt-in: ~138 MB; off by default)
@@ -51,6 +57,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { get } from "node:https";
 import {
+  defaultGithubAssets,
   verifyChannelManifest,
   verifyGithubRelease,
   verifySiteCards,
@@ -134,10 +141,7 @@ const repo = args.get("--repo") ?? "smitpatel316/Titer";
 const channelUrl = args.get("--channel-url") ?? CHANNEL_MANIFEST_URL;
 const siteUrl = args.get("--site-url") ?? SITE_URL;
 const githubAssets = (args.get("--github-assets") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-const expectedAssets =
-  githubAssets.length > 0
-    ? githubAssets
-    : [`Titer-${version}-aarch64.dmg`, `Titer-${version}.zip`, `Titer-${version}-windows-x64.exe`];
+const expectedAssets = githubAssets.length > 0 ? githubAssets : defaultGithubAssets(expected);
 
 const failures: string[] = [];
 const notes: string[] = [];

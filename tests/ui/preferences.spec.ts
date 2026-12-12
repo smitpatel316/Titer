@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 test.beforeEach(async ({ page }: { page: Page }) => {
   await page.goto("/tests/ui/preferences.html");

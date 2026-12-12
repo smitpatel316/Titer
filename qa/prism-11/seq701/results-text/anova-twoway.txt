@@ -1,0 +1,29 @@
+					
+"Table Analyzed"	"Data 1"				
+					
+"Two-way ANOVA"	Ordinary				
+"    Alpha"	0.05				
+					
+"Source of Variation"	"% of total variation"	"P value"	"P value summary"	Significant?	
+"    Interaction"	5.105	0.0007	***	Yes	
+"    Row Factor"	66.36	<0.0001	****	Yes	
+"    Column Factor"	26.34	<0.0001	****	Yes	
+					
+"ANOVA table"	SS	DF	MS	"F (DFn, DFd)"	"P value"
+"    Interaction"	28.00	2	14.00	"F (2, 12) = 14.00"	P=0.0007
+"    Row Factor"	364.0	2	182.0	"F (2, 12) = 182.0"	P<0.0001
+"    Column Factor"	144.5	1	144.5	"F (1, 12) = 144.5"	P<0.0001
+"    Residual"	12.00	12	1.000		
+"    Total"	548.5	17			
+					
+"Difference between column means"					
+"    Mean of Control"	14.33				
+"    Mean of Treated"	20.00				
+"    Difference between means"	-5.667				
+"    SE of difference"	0.4714				
+"    95% CI of difference"	"-6.694 to -4.640"				
+					
+"Data summary"					
+"    Number of columns (Column Factor)"	2				
+"    Number of rows (Row Factor)"	3				
+"    Number of values"	18				

@@ -1,0 +1,26 @@
+	
+"Table Analyzed"	"Data 1"
+	
+"Group B"	After
+vs.	vs.
+"Group A"	Before
+	
+"Wilcoxon matched-pairs signed rank test"	
+"    P value"	0.0078
+"    Exact or approximate P value?"	Exact
+"    P value summary"	**
+"    Significantly different (P < 0.05)?"	Yes
+"    One- or two-tailed P value?"	Two-tailed
+"    Sum of positive, negative ranks"	"36.00 , 0.000"
+"    Sum of signed ranks (W)"	36.00
+"    Number of pairs"	8
+"    Number of ties (ignored)"	0
+	
+"Median of differences"	
+"    Median"	1.450
+	
+"How effective was the pairing?"	
+"    rs (Spearman)"	0.9048
+"    P value (one tailed)"	0.0023
+"    P value summary"	**
+"    Was the pairing significantly effective?"	Yes

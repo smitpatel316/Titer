@@ -1,0 +1,26 @@
+	Signal
+"One phase decay"	
+"Best-fit values"	
+"     Y0"	100.0
+"     Plateau"	11.67
+"     K"	0.2277
+"     Half Life"	3.045
+"     Tau"	4.392
+"     Span"	88.38
+"95% CI (profile likelihood)"	
+"     Y0"	"99.47 to 100.6"
+"     Plateau"	"10.87 to 12.45"
+"     K"	"0.2218 to 0.2337"
+"     Half Life"	"2.966 to 3.125"
+"     Tau"	"4.280 to 4.509"
+"Goodness of Fit"	
+"     Degrees of Freedom"	3
+"     R squared"	1.000
+"     Sum of Squares"	0.1319
+"     Sy.x"	0.2097
+Constraints	
+"     K"	"K > 0"
+	
+"Number of points"	
+"     # of X values"	6
+"     # Y values analyzed"	6

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("InfoSheetView edits constants and notes, and FloatingNotesLayer adds, edits, recolors, and deletes notes", async ({
   page,

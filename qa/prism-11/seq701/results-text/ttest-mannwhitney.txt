@@ -1,0 +1,21 @@
+	
+"Table Analyzed"	"Data 1"
+	
+"Group B"	Treated
+vs.	vs.
+"Group A"	Control
+	
+"Mann Whitney test"	
+"    P value"	0.0002
+"    Exact or approximate P value?"	Exact
+"    P value summary"	***
+"    Significantly different (P < 0.05)?"	Yes
+"    One- or two-tailed P value?"	Two-tailed
+"    Sum of  ranks in group A,B"	"36 , 100"
+"    Mann-Whitney U"	0
+	
+"Difference between medians"	
+"    Median of group A"	"10.30, n=8"
+"    Median of group B"	"12.05, n=8"
+"    Difference: Actual"	1.750
+"    Difference: Hodges-Lehmann"	1.700

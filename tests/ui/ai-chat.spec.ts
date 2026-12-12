@@ -1,7 +1,7 @@
 // Seq 462: the AI Chat panel, driven in a real browser against a mocked
 // local Ollama — connect, pick a model, send, stream, stop, clear, and
 // the read-only result-summary attachment with its preview + Include.
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/tests/ui/ai-chat.html");

@@ -1882,6 +1882,9 @@ export function executeArrangeDrawingObjects(job: McpJob, deps: GraphJobDeps): G
 /** Allowed sticky colors for floating notes. */
 const FLOATING_NOTE_COLOR_SET = new Set<string>(["yellow", "gray", "green", "pink", "blue"]);
 
+/** Largest floating-note sheet coordinate (px) the tools accept. */
+const FLOATING_NOTE_COORD_MAX = 100_000;
+
 function floatingNoteTarget(job: McpJob, state: GraphJobState, nodeId: string): ProjectNode {
   const node = state.nodes[nodeId];
   if (!node) throw jobErr(job, `no sheet with id “${nodeId}” — ask titer_list_projects for the ids.`);
@@ -1898,8 +1901,11 @@ function validateFloatingNoteColor(job: McpJob, raw: unknown): "yellow" | "gray"
 function validateFloatingNoteCoord(job: McpJob, raw: unknown, field: "x" | "y"): number {
   // Negative sheet coordinates are refused: the UI drag clamps at 0,
   // so a note pinned off-sheet could never be dragged back (seq 744).
-  if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) {
-    throw jobErr(job, `“${field}” must be a finite number, 0 or more.`);
+  // Coordinates past the generous upper bound are refused too: the
+  // notes layer is overflow-hidden, so a note pinned far past the
+  // sheet would be unreachable the same way (sweep 114).
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0 || raw > FLOATING_NOTE_COORD_MAX) {
+    throw jobErr(job, `“${field}” must be a finite number between 0 and ${FLOATING_NOTE_COORD_MAX}.`);
   }
   return raw;
 }
@@ -1918,8 +1924,15 @@ export function executeAddFloatingNote(job: McpJob, deps: GraphJobDeps): GraphJo
   const step = existing.length % 5;
   const x = args.x === undefined || args.x === null ? 24 + step * 24 : validateFloatingNoteCoord(job, args.x, "x");
   const y = args.y === undefined || args.y === null ? 24 + step * 24 : validateFloatingNoteCoord(job, args.y, "y");
+  // Regenerate on collision with a note already on this sheet: update
+  // takes the first match and delete takes every match, so a duplicate
+  // id would make the two notes indistinguishable (sweep 114).
+  let id = `note_${Math.random().toString(36).slice(2, 10)}`;
+  while (existing.some((n) => n.id === id)) {
+    id = `note_${Math.random().toString(36).slice(2, 10)}`;
+  }
   const note: FloatingNote = {
-    id: `note_${Math.random().toString(36).slice(2, 10)}`,
+    id,
     text,
     color,
     x,

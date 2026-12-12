@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("Gallery previews real graphs and edits a batch of selected graphs", async ({ page }) => {
   await page.goto("/tests/ui/gallery.html");

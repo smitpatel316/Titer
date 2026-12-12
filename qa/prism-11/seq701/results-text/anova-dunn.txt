@@ -1,0 +1,19 @@
+						
+"Number of families"	1					
+"Number of comparisons per family"	3					
+Alpha	0.05					
+						
+"Dunn's multiple comparisons test"	"Mean rank diff."	Significant?	Summary	"Adjusted P Value"		
+"  GroupA vs. GroupB"	-11.58	Yes	***	0.0005	A-B	
+"  GroupA vs. GroupC"	-6.167	No	ns	0.1353	A-C	
+"  GroupB vs. GroupC"	5.417	No	ns	0.2352	B-C	
+						
+"Test details"	"Mean rank 1"	"Mean rank 2"	"Mean rank diff."	n1	n2	Z
+"  GroupA vs. GroupB"	3.583	15.17	-11.58	6	6	3.764
+"  GroupA vs. GroupC"	3.583	9.750	-6.167	6	6	2.004
+"  GroupB vs. GroupC"	15.17	9.750	5.417	6	6	1.760
+						
+"Compact letter display"						
+"  GroupB"	A					
+"  GroupC"	"A B"					
+"  GroupA"	B					

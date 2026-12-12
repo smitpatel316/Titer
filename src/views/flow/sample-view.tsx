@@ -14,21 +14,24 @@ import { confirmDelete, pickSavePath } from "../../native";
 import { readFlowSample, type FlowPopulationRef, type FlowSampleRef } from "../../flow/sample";
 import { FlowGateEditor, GatingTreePanel } from "../../flow/gating-panel";
 import { createPopulation, deletePopulation, renamePopulation, reparentPopulation, setPopulationPredicate, validateGatingTree } from "../../flow/gating";
+import { AddFloatingNoteButton, FloatingNotesLayer } from "../../components/floating-notes";
 
 export function SampleView({ node }: { node: ProjectNode }) {
   const ref = readFlowSample(node.flowSample);
   if (!ref) {
     return (
-      <div className="flex flex-col gap-2 p-6">
+      <div className="relative flex flex-col gap-2 p-6">
         <h1 className="text-regular font-semibold">{node.name}</h1>
         <p className="text-regular text-secondary">This sample&rsquo;s reference couldn&rsquo;t be read.</p>
+        <FloatingNotesLayer node={node} />
       </div>
     );
   }
-  return <FlowSampleSheet key={node.id} nodeId={node.id} sample={ref} />;
+  return <FlowSampleSheet key={node.id} node={node} sample={ref} />;
 }
 
-function FlowSampleSheet({ nodeId, sample: ref }: { nodeId: string; sample: FlowSampleRef }) {
+function FlowSampleSheet({ node, sample: ref }: { node: ProjectNode; sample: FlowSampleRef }) {
+  const nodeId = node.id;
   const { createGraph, openSelector, updateFlowSampleGating } = useProjectActions();
   const { get } = useProjectStore();
   const flowOn = React.useSyncExternalStore(subscribeFlowEnabled, isFlowEnabled, isFlowEnabled);
@@ -77,9 +80,12 @@ function FlowSampleSheet({ nodeId, sample: ref }: { nodeId: string; sample: Flow
     }
   };
   return (
-    <div className="flex flex-col gap-5 overflow-auto p-6">
+    <div className="relative flex flex-col gap-5 overflow-auto p-6">
       <div className="flex flex-col gap-1">
-        <h1 className="text-regular font-semibold">{ref.name}</h1>
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-regular font-semibold">{ref.name}</h1>
+          <AddFloatingNoteButton node={node} />
+        </div>
         <p className="text-small text-secondary">
           {ref.eventCount.toLocaleString()} events
           {ref.sourcePath ? ` · ${ref.sourcePath}` : ""}
@@ -181,6 +187,9 @@ function FlowSampleSheet({ nodeId, sample: ref }: { nodeId: string; sample: Flow
           </p>
         )}
       </div>
+      {/* Floating notes over the sheet, as on the info sheet: the layer
+          covers this relative scroll container. */}
+      <FloatingNotesLayer node={node} />
     </div>
   );
 }

@@ -109,8 +109,9 @@ const TerminalPanel = React.lazy(() => import("./terminal-panel").then((m) => ({
 // it stays mounted (returning null, or a Dialog with open={false}, while
 // closed, as before track 12) so its internal state — an unsaved script,
 // sample-size inputs, simulate parameters, a marketplace query, cloud
-// credential drafts — survives close/reopen. Dialogs that deliberately reset
-// on open do so in their own [open] effects, which still fire on reopen.
+// credential drafts, clone-graph checkbox choices — survives close/reopen.
+// Dialogs that deliberately reset on open do so in their own [open]
+// effects, which still fire on reopen.
 const LAZY_DIALOG_KINDS = new Set([
   "analysis-params",
   "edit-analysis-params",
@@ -129,6 +130,7 @@ const LAZY_DIALOG_KINDS = new Set([
   "preferences",
   "remote-picker",
   "cloud-settings",
+  "clone-graph",
 ]);
 
 // The traffic lights sit at x 20–80, centered in the 52 px toolbars (`trafficLightPosition`
@@ -461,7 +463,7 @@ export function AppShell() {
         )}
         {selector?.kind === "convert-to-nested" && <ConvertToNestedDialog />}
         {selector?.kind === "convert-nested-import" && <ConvertNestedImportDialog />}
-        {selector?.kind === "clone-graph" && <CloneGraphDialog />}
+        {keepMounted(selector?.kind === "clone-graph", "clone-graph") && <CloneGraphDialog />}
         {selector?.kind === "saved-layouts" && <SavedLayoutsDialog />}
       </React.Suspense>
 

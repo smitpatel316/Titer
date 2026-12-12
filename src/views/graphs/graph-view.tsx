@@ -692,7 +692,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // parent table's data (a copy's test reads the copy's numbers, not the graph's
   // table's), and its brackets land on the graph's rows, which a copy shares with
   // the original.
-  const stars = family === "column" || GROUPED_STARS.has(type);
+  const stars = (family === "column" && type !== "column-hbars") || GROUPED_STARS.has(type); // brackets stand over vertical bars; horizontal bars take none, as grouped-hbars
   const sigIdKey = sigAnalysisIdsOf(options).join("\n");
   const sigAnalyses = sigIdKey
     .split("\n")

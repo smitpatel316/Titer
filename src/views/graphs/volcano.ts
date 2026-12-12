@@ -75,7 +75,10 @@ export function volcanoAxes<T extends { name: string }>(numeric: T[], all: T[], 
 export const cutoffAsP = (cutoff: number) => Number((10 ** -cutoff).toPrecision(3));
 export const cutoffOfP = (p: number) => -Math.log10(p);
 
-/** A volcano's two colored series, by key: what it calls them. */
+/** A volcano's two colored series, by key: what it calls them. A file may
+ *  also style an `ns` series (seq 720) for the not-significant genes —
+ *  drawn in build below, but not listed here: listing it would make the
+ *  paint count three and shift the gradient's down/up colors. */
 export const VOLCANO_SERIES: Record<string, string> = { down: "Down-regulated", up: "Up-regulated" };
 
 /** The highest -log10 a volcano plots: a p / FDR of exactly 0 (R underflow for a
@@ -106,6 +109,10 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
   const fc = options.volcanoFcThreshold;
   const down = paint.color("down", 0);
   const up = paint.color("up", 1);
+  // A styled ns series colors the not-significant genes; unstyled, the
+  // fixed muted grey (never a palette color, which would compete with
+  // up/down).
+  const ns = options.series?.ns?.color ?? NS;
   // The significance cutoff, on the plotted (-log10) scale: "what you type = where the
   // line sits", and a gene at or above it passes.
   const sigY = options.volcanoPThreshold;
@@ -161,13 +168,13 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
     const key = geneKey(r);
     const own = options.points?.[key];
     const name = names[r] ?? "";
-    const color = own?.color ?? (!sig ? NS : xv >= 0 ? up : down);
+    const color = own?.color ?? (!sig ? ns : xv >= 0 ? up : down);
     genes.push({
       x: xv,
       y: yv,
       key,
       color,
-      shape: own?.shape ?? (!sig ? options.pointShape : paint.shape(xv >= 0 ? "up" : "down")),
+      shape: own?.shape ?? paint.shape(!sig ? "ns" : xv >= 0 ? "up" : "down"),
       size: own?.size ?? paint.size,
       fill: own?.fill ?? options.pointFill,
       outline: own?.outline ?? paint.outline,

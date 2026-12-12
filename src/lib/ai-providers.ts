@@ -46,14 +46,19 @@ function isReasoningModelName(name: string): boolean {
 /** Whether the selected model offers an effort level — the Effort
  *  selector shows only then. OpenAI and the generic endpoint use the
  *  model name; OpenRouter rides the OpenAI adapter, so only its
- *  `openai/` vendor ids qualify. Every other provider's reasoning
- *  control is a different parameter (Anthropic thinking, Gemini
- *  thinking level) and is out of scope here. */
+ *  `openai/` vendor ids qualify. Muse Ember supports every effort
+ *  level (seq 697), so `muse-ember*` qualifies on the Muse provider;
+ *  Spark/Wonder effort support is unverified and stays out. Every
+ *  other provider's reasoning control is a different parameter
+ *  (Anthropic thinking, Gemini thinking level) and is out of scope
+ *  here. Mirrors `supports_reasoning_effort` in ai_provider.rs. */
 export function modelSupportsEffort(provider: AiProviderId, model: string): boolean {
   switch (provider) {
     case "openai":
     case "custom-openai":
       return isReasoningModelName(model);
+    case "muse":
+      return model.startsWith("muse-ember");
     case "openrouter": {
       const slash = model.indexOf("/");
       if (slash <= 0) return false;

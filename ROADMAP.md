@@ -119,8 +119,8 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 ## Track 13 — Rust `--all-targets` Zero-Warning Clippy & Zero-Error Playwright Hygiene *(Completed)*
 
 - **Delivered:**
-  - Eliminated all Rust test-target Clippy warnings across `src-tauri` (`cloud_box.rs`, `flow.rs`, `flow_store.rs`, `mcp/tests.rs`, `cli.rs`), `broker/src/lib.rs`, and `feedback-server/src/lib.rs`, passing `cargo clippy --all-targets -- -D warnings` with 0 warnings on all 3 crates, and upgraded `.github/workflows/release.yml` to enforce `--all-targets -- -D warnings`.
-  - Extracted pure `MockAiTransport` into `tests/ui/mock-ai-transport.ts` (eliminating duplicate `createRoot` / `removeChild` errors in `ai-chat-appshell-fixture.tsx`), added `transformCallback` + `metadata` to `tests/ui/project-dialogs.spec.ts`, and asserted zero `pageerror` exceptions.
+  - Eliminated all Rust test-target Clippy warnings across `src-tauri` (`cloud_box.rs`, `flow.rs`, `flow_store.rs`, `mcp/tests.rs`, `cli.rs`), `broker/src/lib.rs`, and `feedback-server/src/lib.rs`, passing `cargo clippy --all-targets -- -D warnings` with 0 warnings on all 3 crates. Enforcement originally covered only `src-tauri` in `.github/workflows/release.yml` (seq 739); the check job now enforces `--all-targets -- -D warnings` on all 3 crates, and the Rust toolchain is pinned (`dtolnay/rust-toolchain@1.99.1` in every job) so a new stable clippy lint surfaces on a deliberate pin bump, not first at tag time.
+  - Extracted pure `MockAiTransport` into `tests/ui/mock-ai-transport.ts` (eliminating duplicate `createRoot` / `removeChild` errors in `ai-chat-appshell-fixture.tsx`) and added `transformCallback` + `metadata` to `tests/ui/project-dialogs.spec.ts`. The zero-`pageerror` assertions originally covered only a handful of tests and nothing guarded `console.error` (seq 740); every spec now imports `test`/`expect` from the shared auto-fixture in `tests/ui/fixtures.ts`, which fails any test with a `pageerror` or a `console.error`.
   - Added Track 13 verification pins in `tests/checks/tracks.ts`.
 
 ---
@@ -134,11 +134,12 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 15 — Remaining Monolith & `tests/checks.ts` Modularization *(Completed)*
+## Track 15 — Remaining Monolith & `tests/checks.ts` Modularization *(Completed, re-scoped — seq 741)*
 
 - **Delivered:**
-  - Decomposed `src/views/graphs/format-sections.tsx` (2,302 L → 8-line barrel) into 4 cohesive domain modules: `src/views/graphs/format-sections-shared.tsx` (178 L), `src/views/graphs/format-sections-stats.tsx` (962 L), `src/views/graphs/format-sections-data.tsx` (673 L), and `src/views/graphs/format-sections-style.tsx` (505 L), wired into `readFormatSectionsSource()` in `tests/ts-source.ts`.
-  - Extracted the self-contained headless CLI checks block from `tests/checks.ts` into `tests/checks/cli.ts` (`123 L`, `registerCliChecks`) and added Track 15 verification pins in `tests/checks/tracks.ts`.
+  - Decomposed `src/views/graphs/format-sections.tsx` (2,302 L → 7-line barrel) into 4 cohesive domain modules: `src/views/graphs/format-sections-shared.tsx` (177 L), `src/views/graphs/format-sections-stats.tsx` (961 L), `src/views/graphs/format-sections-data.tsx` (672 L), and `src/views/graphs/format-sections-style.tsx` (504 L), wired into `readFormatSectionsSource()` in `tests/ts-source.ts`.
+  - Extracted the self-contained headless CLI checks block from `tests/checks.ts` into `tests/checks/cli.ts` (`122 L`, `registerCliChecks`) and added Track 15 verification pins in `tests/checks/tracks.ts`.
+- **Re-scope (seq 741):** the originally planned split of `src-tauri/src/mcp/tests.rs` into domain submodules was NOT delivered in this track — it is still a single file (4,875 L) — and the earlier "(Completed)" marking silently omitted it. That split is moved to Track 20's scope below; Track 15 is completed only for the two items above. (The line counts above are also corrected: each was previously overstated by one.)
 
 ---
 
@@ -185,4 +186,5 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 - **Motivation:** `src/lib/vector-export.ts` (`2,052` lines) and `tests/checks.ts` (`76,392` lines) remain large monolithic files that benefit from focused domain decomposition.
 - **Scope:**
   - Split `src/lib/vector-export.ts` into focused color, SVG, PDF, and EPS submodules with a thin barrel re-export.
+  - Split `src-tauri/src/mcp/tests.rs` (4,875 L, the item dropped from Track 15 — seq 741) into domain submodules under `src-tauri/src/mcp/tests/`, keeping every test name and assertion.
   - Extract two cohesive check domains from `tests/checks.ts` into `tests/checks/` modules and verify all gates across Rust, TypeScript, Vite, Node, and Playwright.

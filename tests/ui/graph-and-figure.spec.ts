@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("GraphView renders a live Plotly chart and inspector controls without runtime errors", async ({ page }) => {
   const pageErrors: string[] = [];
