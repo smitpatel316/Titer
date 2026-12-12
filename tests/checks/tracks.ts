@@ -558,6 +558,23 @@ export function registerTrackChecks(check: CheckRegistrar): void {
         `app-shell.tsx must lazy-load ${mod}`,
       );
     }
+    // Mount-once-then-keep-mounted: a lazy dialog's chunk loads on first
+    // open, but the dialog then stays mounted while closed so its internal
+    // state (script, inputs, query, drafts) survives close/reopen.
+    ok(shell.includes("everOpenedDialogs"), "app-shell.tsx must track ever-opened lazy dialogs");
+    ok(shell.includes("LAZY_DIALOG_KINDS"), "app-shell.tsx must list the lazy dialog kinds it keeps mounted");
+    for (const kind of ["script", "sample-size-power", "simulate-data", "marketplace", "remote-picker", "cloud-settings"]) {
+      ok(
+        shell.includes(`keepMounted(selector?.kind === "${kind}", "${kind}")`),
+        `app-shell.tsx must keep the ${kind} dialog mounted after first open`,
+      );
+    }
+    ok(shell.includes('keepMounted(regenDialogOpen, "regen-graphs")'), "app-shell.tsx must keep RegenerateGraphsDialog mounted after first open");
+    ok(shell.includes("open={regenDialogOpen}"), "RegenerateGraphsDialog must take the real open flag, not a hardcoded open");
+    ok(shell.includes('keepMounted(welcomeOpen, "welcome")'), "app-shell.tsx must keep WelcomeDialog mounted after first open");
+    ok(shell.includes("open={welcomeOpen}"), "WelcomeDialog must take the real open flag, not a hardcoded open");
+    const sampleSize = readFileSync("src/components/sample-size-power-dialog.tsx", "utf8");
+    ok(sampleSize.includes("}, [result, open]);"), "SampleSizePowerDialog must re-plot its kept result into the recreated chart div on reopen");
   });
 
   check("track 13: Rust --all-targets clippy gate is enforced and Playwright fixtures avoid duplicate roots or missing Tauri callbacks", () => {

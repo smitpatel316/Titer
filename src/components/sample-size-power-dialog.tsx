@@ -80,6 +80,7 @@ const p1FromH = (p0: number, h: number): number => {
 
 export function SampleSizePowerDialog() {
   const { selector, closeSelector } = useProjectStore();
+  const open = selector?.kind === "sample-size-power";
   const [test, setTest] = React.useState<SampleSizeTest>("two-sample-t");
   const [solveFor, setSolveFor] = React.useState<SolveFor>("n");
   const [effect, setEffect] = React.useState<number | null>(0.5);
@@ -151,9 +152,11 @@ export function SampleSizePowerDialog() {
 
   // The power curve: the solved point marked, a dashed line at the target
   // power when solving for n. `Plotly.react` updates in place; the chart
-  // is purged only when the dialog unmounts.
+  // is purged only when the dialog unmounts. `open` is a dependency because
+  // the dialog now stays mounted while closed (returning null): the chart
+  // div is recreated on reopen, so a kept result must re-plot into it.
   React.useEffect(() => {
-    if (!result || !chartRef.current) return;
+    if (!open || !result || !chartRef.current) return;
     const el = chartRef.current;
     let cancelled = false;
     void loadPlotly().then((Plotly) => {
@@ -203,7 +206,7 @@ export function SampleSizePowerDialog() {
     return () => {
       cancelled = true;
     };
-  }, [result]);
+  }, [result, open]);
 
   React.useEffect(
     () => () => {
@@ -240,7 +243,7 @@ export function SampleSizePowerDialog() {
         .join(" · ")
     : null;
 
-  if (selector?.kind !== "sample-size-power") return null;
+  if (!open) return null;
 
   return (
     <Dialog
