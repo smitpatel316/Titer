@@ -20,6 +20,7 @@ import * as React from "react";
 import { executeCloseProject, executeImportPrism, executeMergeProject, executeSaveProject } from "./mcp-document";
 import {
   executeAddDrawingObject,
+  executeAddFloatingNote,
   executeApplyLayout,
   executeArrangeDrawingObjects,
   executeBuildGraph,
@@ -27,6 +28,7 @@ import {
   executeCreateFigure,
   executeCreateInfoSheet,
   executeDeleteDrawingObject,
+  executeDeleteFloatingNote,
   executeDeleteLayout,
   executeFreezeFigure,
   executeFreezeGraph,
@@ -38,6 +40,7 @@ import {
   executeUnifyGraphs,
   executeUpdateDrawingObject,
   executeUpdateFigure,
+  executeUpdateFloatingNote,
   executeUpdateGraph,
   executeUpdateInfoSheet,
   executeUpdateLayout,
@@ -268,6 +271,12 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeDeleteDrawingObject(job, toGraphDeps(deps));
     case "arrange-drawing-objects":
       return executeArrangeDrawingObjects(job, toGraphDeps(deps));
+    case "add-floating-note":
+      return executeAddFloatingNote(job, toGraphDeps(deps));
+    case "update-floating-note":
+      return executeUpdateFloatingNote(job, toGraphDeps(deps));
+    case "delete-floating-note":
+      return executeDeleteFloatingNote(job, toGraphDeps(deps));
     case "create-figure":
       return executeCreateFigure(job, toGraphDeps(deps));
     case "update-figure":

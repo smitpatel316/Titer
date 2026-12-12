@@ -139,3 +139,47 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 - **Delivered:**
   - Decomposed `src/views/graphs/format-sections.tsx` (2,302 L → 8-line barrel) into 4 cohesive domain modules: `src/views/graphs/format-sections-shared.tsx` (178 L), `src/views/graphs/format-sections-stats.tsx` (962 L), `src/views/graphs/format-sections-data.tsx` (673 L), and `src/views/graphs/format-sections-style.tsx` (505 L), wired into `readFormatSectionsSource()` in `tests/ts-source.ts`.
   - Extracted the self-contained headless CLI checks block from `tests/checks.ts` into `tests/checks/cli.ts` (`123 L`, `registerCliChecks`) and added Track 15 verification pins in `tests/checks/tracks.ts`.
+
+---
+
+## Track 16 — Floating Notes MCP Surface (`titer_read_floating_notes`, `titer_add_floating_note`, `titer_update_floating_note`, `titer_delete_floating_note`) *(Completed)*
+
+- **Motivation:** Titer supports color-coded sticky notes (`FloatingNote`: `{ id, text, color, x, y }`) pinned to any sheet node with full project Undo, yet no MCP read or write tools existed for agents to inspect, annotate, edit, or remove floating review notes.
+- **Delivered:**
+  - Added read-only `titer_read_floating_notes` (`ReadFloatingNotesArgs` in `src-tauri/src/mcp/args.rs`, `read_floating_notes` in `src-tauri/src/mcp/readers.rs`, handler in `src-tauri/src/mcp/tools_read.rs`, AI chat read-only summary in `src-tauri/src/ai_chat_tools.rs`).
+  - Added mutating `titer_add_floating_note`, `titer_update_floating_note`, and `titer_delete_floating_note` (`src-tauri/src/mcp/tools_graphs.rs`) and frontend dispatch handlers (`executeAddFloatingNote`, `executeUpdateFloatingNote`, `executeDeleteFloatingNote` in `src/store/mcp-graphs.ts`, wired in `src/store/mcp-dispatch-types.ts` and `src/store/mcp-dispatch.ts`) backed by `updateFloatingNotes`.
+  - Updated allowlist (`graphs` group), server instructions, UI copy, README, and counts (`103 → 107` total; `27 → 28` read-only; `76 → 79` mutating; `30 → 31` default chat tools) plus Rust unit/HTTP tests and `track 16` pin in `tests/checks/tracks.ts`.
+
+---
+
+## Track 17 — Headless CLI Project Diff (`titer diff <left> <right> [--json]`) *(Planned)*
+
+- **Motivation:** Alongside `inspect`, `validate`, `convert`, and `export`, headless workflows benefit from a structural diff command comparing two `.hlx` / `.pzt` projects without launching the GUI.
+- **Scope:**
+  - Add `diff` subcommand in `src-tauri/tauri.conf.json` (`left`, `right`, `--json`/`-j`) and `diff_project_files` in `src-tauri/src/cli.rs` comparing nodes, columns, rows, cell changes, analyses, graphs, figures, and info sheets with POSIX exit semantics (`0` identical, `1` different, `2` error).
+
+---
+
+## Track 18 — Third-Wave Cold-Startup Code-Splitting *(Planned)*
+
+- **Motivation:** Remaining selector/prop-gated dialogs in `AppShell` and static imports of `writePrism` / `writePzfx` (pulling `JSZip`) still inflate the initial entry bundles (`index-*.js`, `use-project-store-*.js`).
+- **Scope:**
+  - Lazy-load remaining gated dialogs in `src/components/app-shell.tsx` under `React.Suspense`.
+  - Split lightweight write-report formatting (`src/lib/prism-write-report.ts`) and switch `use-document.ts`, `mcp-document.ts`, and `mcp-export.ts` to dynamic `import("../lib/prism-write")` / `import("../lib/pzfx-write")`.
+
+---
+
+## Track 19 — Expanded Playwright UI Coverage (`ProjectSearch`, `InfoSheetView`, `FloatingNotesLayer`, `SimulateDataDialog`, `WandDialog`) *(Planned)*
+
+- **Motivation:** Five interactive UI surfaces (`InfoSheetView`, `FloatingNotesLayer`, `ProjectSearch`, `SimulateDataDialog`, `WandDialog`) currently lack browser Playwright test coverage.
+- **Scope:**
+  - Add `tests/ui/notes-info-search.*` and `tests/ui/simulate-and-wand.*` Playwright fixtures and specs asserting real DOM interactions and zero `pageerror` exceptions.
+
+---
+
+## Track 20 — Vector Export & `tests/checks.ts` Modularization *(Planned)*
+
+- **Motivation:** `src/lib/vector-export.ts` (`2,052` lines) and `tests/checks.ts` (`76,392` lines) remain large monolithic files that benefit from focused domain decomposition.
+- **Scope:**
+  - Split `src/lib/vector-export.ts` into focused color, SVG, PDF, and EPS submodules with a thin barrel re-export.
+  - Extract two cohesive check domains from `tests/checks.ts` into `tests/checks/` modules and verify all gates across Rust, TypeScript, Vite, Node, and Playwright.

@@ -2285,3 +2285,73 @@ pub struct CreateProjectArgs {
     pub template: Option<String>,
 }
 
+/// Read floating sticky notes on one sheet or across the whole project.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ReadFloatingNotesArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// Optional sheet id (table, analysis, graph, figure, info sheet, or
+    /// flow sample). Omit to list floating notes across every sheet in the project.
+    #[serde(default)]
+    pub node_id: Option<String>,
+}
+
+/// Add a sticky review note (`FloatingNote`) to any sheet (table, analysis,
+/// graph, figure, info sheet, or flow sample). On-screen only; never printed or exported.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AddFloatingNoteArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// Target sheet id, as shown by titer_list_projects.
+    pub node_id: String,
+    /// Note body text.
+    pub text: String,
+    /// Sticky color: "yellow" (default), "gray", "green", "pink", or "blue".
+    #[serde(default)]
+    pub color: Option<String>,
+    /// Optional sheet X coordinate in px (default staggered near top-left).
+    #[serde(default)]
+    pub x: Option<f64>,
+    /// Optional sheet Y coordinate in px (default staggered near top-left).
+    #[serde(default)]
+    pub y: Option<f64>,
+}
+
+/// Edit, recolor, or reposition an existing floating note on a sheet.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct UpdateFloatingNoteArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// Sheet id carrying the note, as shown by titer_list_projects.
+    pub node_id: String,
+    /// Note id, as shown by titer_read_floating_notes or titer_add_floating_note.
+    pub note_id: String,
+    /// Updated note body text.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// Updated sticky color: "yellow", "gray", "green", "pink", or "blue".
+    #[serde(default)]
+    pub color: Option<String>,
+    /// Updated sheet X coordinate in px.
+    #[serde(default)]
+    pub x: Option<f64>,
+    /// Updated sheet Y coordinate in px.
+    #[serde(default)]
+    pub y: Option<f64>,
+}
+
+/// Delete one floating note from a sheet (reclaimable with titer_undo).
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DeleteFloatingNoteArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// Sheet id carrying the note, as shown by titer_list_projects.
+    pub node_id: String,
+    /// Note id, as shown by titer_read_floating_notes or titer_add_floating_note.
+    pub note_id: String,
+}
+

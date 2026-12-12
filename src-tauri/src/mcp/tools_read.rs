@@ -519,6 +519,41 @@ impl TiterMcpServer {
         }
     }
 
+    /// Floating sticky notes pinned to one sheet or across the whole project.
+    #[tool(
+        name = "titer_read_floating_notes",
+        description = "Read floating sticky notes pinned to a sheet (by node_id) or across all sheets in the project (omit node_id). Notes are on-screen review annotations and are never printed or exported. Omit project_id for the front project.",
+        annotations(
+            title = "Read floating notes",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn read_floating_notes_tool(
+        &self,
+        Parameters(args): Parameters<ReadFloatingNotesArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let snapshots = self.state.snapshots();
+        let last = self.state.lock().last_published.clone();
+        let note_args = serde_json::json!({ "project_id": args.project_id, "node_id": args.node_id });
+        let result = (|| {
+            let (id, snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
+            read_floating_notes(&id, &snap, args.node_id.as_deref())
+        })();
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_read_floating_notes", note_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_read_floating_notes", note_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     /// The Activity log: what this server has done (and what failed) —
     /// the agent's own audit trail, newest last, stored JSONL as-is.
     #[tool(

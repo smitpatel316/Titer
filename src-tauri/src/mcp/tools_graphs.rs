@@ -1268,6 +1268,250 @@ impl TiterMcpServer {
         }
     }
 
+    /// Pin a floating sticky note onto any sheet (table, analysis, graph,
+    /// figure, info sheet, or sample). On-screen only; never printed or exported.
+    #[tool(
+        name = "titer_add_floating_note",
+        description = "Pin a floating sticky note to any sheet (table, analysis, graph, figure, info sheet, or flow sample): text is required, color is yellow (default)/gray/green/pink/blue, optional x/y sheet px coordinates. Returns note_id.",
+        annotations(
+            title = "Add floating note",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn add_floating_note(
+        &self,
+        Parameters(args): Parameters<AddFloatingNoteArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({
+            "project_id": args.project_id,
+            "node_id": args.node_id,
+            "color": args.color,
+        });
+        let result: Result<serde_json::Value, String> = async {
+            if let Some(color) = &args.color {
+                if !matches!(color.as_str(), "yellow" | "gray" | "green" | "pink" | "blue") {
+                    return Err(format!(
+                        "Unknown floating note color “{color}” — use yellow, gray, green, pink, or blue."
+                    ));
+                }
+            }
+            if let Some(x) = args.x {
+                if !x.is_finite() {
+                    return Err("Floating note coordinate x must be finite.".to_string());
+                }
+            }
+            if let Some(y) = args.y {
+                if !y.is_finite() {
+                    return Err("Floating note coordinate y must be finite.".to_string());
+                }
+            }
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            {
+                let snapshots = self.state.snapshots();
+                let snap = snapshots.get(&project_id).ok_or_else(|| {
+                    format!("No open project with id “{project_id}”. Ask titer_list_projects for the open projects.")
+                })?;
+                if find_node(snap, &args.node_id).is_none() {
+                    return Err(format!(
+                        "No sheet with id “{}” in project {project_id}. Ask titer_list_projects for the ids.",
+                        args.node_id
+                    ));
+                }
+            }
+            let mut job_args = serde_json::json!({ "node_id": args.node_id, "text": args.text });
+            if let Some(color) = &args.color {
+                job_args["color"] = serde_json::json!(color);
+            }
+            if let Some(x) = args.x {
+                job_args["x"] = serde_json::json!(x);
+            }
+            if let Some(y) = args.y {
+                job_args["y"] = serde_json::json!(y);
+            }
+            let job = self.state.enqueue_job(
+                &project_id,
+                "add-floating-note",
+                job_args,
+                serde_json::json!({ "node_id": args.node_id }),
+            )?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "Adding the floating note finished without reporting it.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Adding the floating note failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_add_floating_note", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_add_floating_note", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Edit, recolor, or reposition one floating sticky note on a sheet.
+    #[tool(
+        name = "titer_update_floating_note",
+        description = "Update a floating sticky note on a sheet: pass text, color (yellow/gray/green/pink/blue), x, and/or y.",
+        annotations(
+            title = "Update floating note",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_floating_note(
+        &self,
+        Parameters(args): Parameters<UpdateFloatingNoteArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({
+            "project_id": args.project_id,
+            "node_id": args.node_id,
+            "note_id": args.note_id,
+        });
+        let result: Result<serde_json::Value, String> = async {
+            if args.text.is_none() && args.color.is_none() && args.x.is_none() && args.y.is_none() {
+                return Err("Pass at least one of text, color, x, or y to update a floating note.".to_string());
+            }
+            if let Some(color) = &args.color {
+                if !matches!(color.as_str(), "yellow" | "gray" | "green" | "pink" | "blue") {
+                    return Err(format!(
+                        "Unknown floating note color “{color}” — use yellow, gray, green, pink, or blue."
+                    ));
+                }
+            }
+            if let Some(x) = args.x {
+                if !x.is_finite() {
+                    return Err("Floating note coordinate x must be finite.".to_string());
+                }
+            }
+            if let Some(y) = args.y {
+                if !y.is_finite() {
+                    return Err("Floating note coordinate y must be finite.".to_string());
+                }
+            }
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            {
+                let snapshots = self.state.snapshots();
+                let snap = snapshots.get(&project_id).ok_or_else(|| {
+                    format!("No open project with id “{project_id}”. Ask titer_list_projects for the open projects.")
+                })?;
+                if find_node(snap, &args.node_id).is_none() {
+                    return Err(format!(
+                        "No sheet with id “{}” in project {project_id}. Ask titer_list_projects for the ids.",
+                        args.node_id
+                    ));
+                }
+            }
+            let mut job_args = serde_json::json!({ "node_id": args.node_id, "note_id": args.note_id });
+            if let Some(text) = &args.text {
+                job_args["text"] = serde_json::json!(text);
+            }
+            if let Some(color) = &args.color {
+                job_args["color"] = serde_json::json!(color);
+            }
+            if let Some(x) = args.x {
+                job_args["x"] = serde_json::json!(x);
+            }
+            if let Some(y) = args.y {
+                job_args["y"] = serde_json::json!(y);
+            }
+            let job = self.state.enqueue_job(
+                &project_id,
+                "update-floating-note",
+                job_args,
+                serde_json::json!({ "node_id": args.node_id, "note_id": args.note_id }),
+            )?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "Updating the floating note finished without reporting it.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Updating the floating note failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_update_floating_note", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_update_floating_note", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Delete one floating sticky note from a sheet.
+    #[tool(
+        name = "titer_delete_floating_note",
+        description = "Delete a floating sticky note from a sheet by node_id and note_id.",
+        annotations(
+            title = "Delete floating note",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn delete_floating_note(
+        &self,
+        Parameters(args): Parameters<DeleteFloatingNoteArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({
+            "project_id": args.project_id,
+            "node_id": args.node_id,
+            "note_id": args.note_id,
+        });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            {
+                let snapshots = self.state.snapshots();
+                let snap = snapshots.get(&project_id).ok_or_else(|| {
+                    format!("No open project with id “{project_id}”. Ask titer_list_projects for the open projects.")
+                })?;
+                if find_node(snap, &args.node_id).is_none() {
+                    return Err(format!(
+                        "No sheet with id “{}” in project {project_id}. Ask titer_list_projects for the ids.",
+                        args.node_id
+                    ));
+                }
+            }
+            let job = self.state.enqueue_job(
+                &project_id,
+                "delete-floating-note",
+                serde_json::json!({ "node_id": args.node_id, "note_id": args.note_id }),
+                serde_json::json!({ "node_id": args.node_id, "note_id": args.note_id }),
+            )?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "Deleting the floating note finished without reporting it.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Deleting the floating note failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_delete_floating_note", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_delete_floating_note", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     // ── Export (L8, inventory §3.5) ───────────────────────────────────
     // Each tool resolves its output path (explicit, or the L8 default
     // rule), enqueues a job for the target window's frontend dispatcher

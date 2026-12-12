@@ -80,6 +80,7 @@ import {
   type FigureLabelStyle,
   type FigurePanel,
   type FigureSize,
+  type FloatingNote,
   type GraphOptions,
   type GraphPalette,
   type GraphType,
@@ -159,6 +160,8 @@ export interface GraphJobDeps {
   ) => void;
   deleteDrawingObject?: (nodeId: string, objectId: string) => void;
   arrangeDrawingObjects?: (nodeId: string, op: ArrangeOp, objectIds: string[]) => void;
+  /** Replace floating sticky notes on any sheet node. */
+  updateFloatingNotes?: (id: string, notes: FloatingNote[]) => void;
   /** Saved layouts (seq 459, surfaced seq 634): the store actions, so
    *  the layout tools run the same code as the dialog and the menu. */
   saveLayout?: (graphId: string, name: string) => string;
@@ -1874,6 +1877,112 @@ export function executeArrangeDrawingObjects(job: McpJob, deps: GraphJobDeps): G
   for (const id of objectIds) drawingObject(job, node, id);
   need(job, deps.arrangeDrawingObjects, "arrange drawing objects")(nodeId, op as ArrangeOp, objectIds);
   return { result: { project_id: job.project_id, node_id: nodeId, op, object_ids: objectIds } };
+}
+
+/** Allowed sticky colors for floating notes. */
+const FLOATING_NOTE_COLOR_SET = new Set<string>(["yellow", "gray", "green", "pink", "blue"]);
+
+function floatingNoteTarget(job: McpJob, state: GraphJobState, nodeId: string): ProjectNode {
+  const node = state.nodes[nodeId];
+  if (!node) throw jobErr(job, `no sheet with id “${nodeId}” — ask titer_list_projects for the ids.`);
+  return node;
+}
+
+function validateFloatingNoteColor(job: McpJob, raw: unknown): "yellow" | "gray" | "green" | "pink" | "blue" {
+  if (typeof raw !== "string" || !FLOATING_NOTE_COLOR_SET.has(raw)) {
+    throw jobErr(job, `color must be yellow, gray, green, pink, or blue.`);
+  }
+  return raw as "yellow" | "gray" | "green" | "pink" | "blue";
+}
+
+function validateFloatingNoteCoord(job: McpJob, raw: unknown, field: "x" | "y"): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) {
+    throw jobErr(job, `“${field}” must be a finite number.`);
+  }
+  return raw;
+}
+
+/** `titer_add_floating_note`: pin a sticky review note to any sheet node. */
+export function executeAddFloatingNote(job: McpJob, deps: GraphJobDeps): GraphJobOutcome {
+  const args = argsOf(job);
+  const nodeId = reqStr(job, args, "node_id");
+  const text = args.text;
+  if (typeof text !== "string") throw jobErr(job, `needs a “text” string.`);
+  const color = args.color === undefined || args.color === null ? "yellow" : validateFloatingNoteColor(job, args.color);
+  const state = deps.getState();
+  const node = floatingNoteTarget(job, state, nodeId);
+  const existing = node.floatingNotes ?? [];
+  const step = existing.length % 5;
+  const x = args.x === undefined || args.x === null ? 24 + step * 24 : validateFloatingNoteCoord(job, args.x, "x");
+  const y = args.y === undefined || args.y === null ? 24 + step * 24 : validateFloatingNoteCoord(job, args.y, "y");
+  const note: FloatingNote = {
+    id: `note_${Math.random().toString(36).slice(2, 10)}`,
+    text,
+    color,
+    x,
+    y,
+  };
+  need(job, deps.updateFloatingNotes, "update floating notes")(nodeId, [...existing, note]);
+  return {
+    result: { project_id: job.project_id, node_id: nodeId, note_id: note.id, note },
+    created: { note_id: note.id },
+  };
+}
+
+/** `titer_update_floating_note`: edit text, color, or position of an existing floating note. */
+export function executeUpdateFloatingNote(job: McpJob, deps: GraphJobDeps): GraphJobOutcome {
+  const args = argsOf(job);
+  const nodeId = reqStr(job, args, "node_id");
+  const noteId = reqStr(job, args, "note_id");
+  const hasText = args.text !== undefined && args.text !== null;
+  const hasColor = args.color !== undefined && args.color !== null;
+  const hasX = args.x !== undefined && args.x !== null;
+  const hasY = args.y !== undefined && args.y !== null;
+  if (!hasText && !hasColor && !hasX && !hasY) {
+    throw jobErr(job, `pass at least one of text, color, x, or y to update a floating note.`);
+  }
+  if (hasText && typeof args.text !== "string") throw jobErr(job, `“text” must be a string.`);
+  const color = hasColor ? validateFloatingNoteColor(job, args.color) : undefined;
+  const x = hasX ? validateFloatingNoteCoord(job, args.x, "x") : undefined;
+  const y = hasY ? validateFloatingNoteCoord(job, args.y, "y") : undefined;
+  const state = deps.getState();
+  const node = floatingNoteTarget(job, state, nodeId);
+  const existing = node.floatingNotes ?? [];
+  const idx = existing.findIndex((n) => n.id === noteId);
+  if (idx < 0) {
+    throw jobErr(job, `no floating note with id “${noteId}” on sheet “${nodeId}”.`);
+  }
+  const current = existing[idx]!;
+  const updated: FloatingNote = {
+    ...current,
+    ...(hasText ? { text: args.text as string } : {}),
+    ...(color !== undefined ? { color } : {}),
+    ...(x !== undefined ? { x } : {}),
+    ...(y !== undefined ? { y } : {}),
+  };
+  const next = existing.map((n, i) => (i === idx ? updated : n));
+  need(job, deps.updateFloatingNotes, "update floating notes")(nodeId, next);
+  return {
+    result: { project_id: job.project_id, node_id: nodeId, note_id: noteId, note: updated },
+  };
+}
+
+/** `titer_delete_floating_note`: remove one floating note from a sheet node. */
+export function executeDeleteFloatingNote(job: McpJob, deps: GraphJobDeps): GraphJobOutcome {
+  const args = argsOf(job);
+  const nodeId = reqStr(job, args, "node_id");
+  const noteId = reqStr(job, args, "note_id");
+  const state = deps.getState();
+  const node = floatingNoteTarget(job, state, nodeId);
+  const existing = node.floatingNotes ?? [];
+  if (!existing.some((n) => n.id === noteId)) {
+    throw jobErr(job, `no floating note with id “${noteId}” on sheet “${nodeId}”.`);
+  }
+  const next = existing.filter((n) => n.id !== noteId);
+  need(job, deps.updateFloatingNotes, "update floating notes")(nodeId, next);
+  return {
+    result: { project_id: job.project_id, node_id: nodeId, note_id: noteId, deleted: true },
+  };
 }
 
 /** `titer_list_regenerable_graphs` (read-only): the import-time

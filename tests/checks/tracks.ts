@@ -440,4 +440,76 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const checks = readFileSync("tests/checks.ts", "utf8");
     ok(checks.includes("registerCliChecks(check)"), "tests/checks.ts must invoke registerCliChecks");
   });
+
+  check("track 16: floating notes MCP tools validate args, dispatch add/update/delete, and update counts", async () => {
+    const { executeAddFloatingNote, executeUpdateFloatingNote, executeDeleteFloatingNote } = await import(
+      "../../src/store/mcp-graphs"
+    );
+    const nodes: Record<string, Record<string, unknown>> = {
+      t1: { id: "t1", type: "table", name: "Data", parentId: null },
+    };
+    const deps = {
+      getState: () => ({ nodes: nodes as never, rootOrder: ["t1"], childOrder: {}, activeNodeId: "t1" }),
+      updateFloatingNotes: (id: string, nextNotes: unknown[]) => {
+        if (nextNotes.length) nodes[id].floatingNotes = nextNotes;
+        else delete nodes[id].floatingNotes;
+      },
+    };
+    const added = executeAddFloatingNote(
+      {
+        job_id: "fn1",
+        project_id: "p1",
+        action: "add-floating-note",
+        args: { node_id: "t1", text: "Check outlier", color: "pink" },
+        status: "queued",
+      } as never,
+      deps as never,
+    );
+    const noteId = (added.result as { note_id: string }).note_id;
+    ok(noteId.startsWith("note_"), "added note_id should start with note_");
+    strictEqual((nodes.t1.floatingNotes as { text: string; color: string; x: number }[])[0]?.color, "pink");
+    strictEqual((nodes.t1.floatingNotes as { text: string; color: string; x: number }[])[0]?.x, 24);
+
+    executeUpdateFloatingNote(
+      {
+        job_id: "fn2",
+        project_id: "p1",
+        action: "update-floating-note",
+        args: { node_id: "t1", note_id: noteId, text: "Verified outlier", color: "blue", x: 120, y: 80 },
+        status: "queued",
+      } as never,
+      deps as never,
+    );
+    const updatedNote = (nodes.t1.floatingNotes as { text: string; color: string; x: number; y: number }[])[0]!;
+    strictEqual(updatedNote.text, "Verified outlier");
+    strictEqual(updatedNote.color, "blue");
+    strictEqual(updatedNote.x, 120);
+    strictEqual(updatedNote.y, 80);
+
+    executeDeleteFloatingNote(
+      {
+        job_id: "fn3",
+        project_id: "p1",
+        action: "delete-floating-note",
+        args: { node_id: "t1", note_id: noteId },
+        status: "queued",
+      } as never,
+      deps as never,
+    );
+    strictEqual(nodes.t1.floatingNotes, undefined, "deleting the last note clears floatingNotes");
+
+    const mcp = readRustMcpSource();
+    for (const name of [
+      "titer_read_floating_notes",
+      "titer_add_floating_note",
+      "titer_update_floating_note",
+      "titer_delete_floating_note",
+    ]) {
+      ok(mcp.includes(`name = "${name}"`), `Rust MCP must register ${name}`);
+    }
+    const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+    for (const action of ["add-floating-note", "update-floating-note", "delete-floating-note"]) {
+      ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
+    }
+  });
 }

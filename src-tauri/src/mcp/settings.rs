@@ -1189,7 +1189,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "graphs",
         label: "Build graphs and figures",
-        description: "Build, update and clone graphs; save, apply and manage graph layouts; make figures and info sheets; freeze graphs and figures; draw on them.",
+        description: "Build, update and clone graphs; save, apply and manage graph layouts; make figures and info sheets; freeze graphs and figures; draw and add sticky notes.",
         tools: &[
             "titer_build_graph",
             "titer_update_graph",
@@ -1202,6 +1202,10 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_update_drawing_object",
             "titer_delete_drawing_object",
             "titer_arrange_drawing_objects",
+            "titer_read_floating_notes",
+            "titer_add_floating_note",
+            "titer_update_floating_note",
+            "titer_delete_floating_note",
             "titer_create_figure",
             "titer_update_figure",
             "titer_create_info_sheet",

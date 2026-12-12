@@ -705,6 +705,34 @@ fn read_info_sheet_rejects_a_non_info_sheet_and_an_unknown_id() {
 }
 
 #[test]
+fn read_floating_notes_lists_one_or_all_sheets_and_errors_on_unknown() {
+    let mut snap = snapshot();
+    snap["nodes"]["g1"]["floatingNotes"] = json!([
+        { "id": "n1", "text": "Check Hill slope", "color": "yellow", "x": 24, "y": 24 }
+    ]);
+    snap["nodes"]["t1"]["floatingNotes"] = json!([
+        { "id": "n2", "text": "Replicate 3 outlier?", "color": "pink", "x": 48, "y": 32 }
+    ]);
+
+    let one = read_floating_notes("project-1", &snap, Some("g1")).expect("sheet notes");
+    assert_eq!(one["node_id"], "g1");
+    assert_eq!(one["node_type"], "graph");
+    assert_eq!(one["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(one["notes"][0]["text"], "Check Hill slope");
+
+    let empty = read_floating_notes("project-1", &snap, Some("i1")).expect("sheet without notes");
+    assert_eq!(empty["notes"].as_array().unwrap().len(), 0);
+
+    let all = read_floating_notes("project-1", &snap, None).expect("project notes");
+    assert_eq!(all["total"], 2);
+    assert_eq!(all["notes"][0]["node_id"], "g1");
+    assert_eq!(all["notes"][1]["node_id"], "t1");
+
+    let err = read_floating_notes("project-1", &snap, Some("nope")).expect_err("missing node");
+    assert!(err.contains("No sheet with id"), "{err}");
+}
+
+#[test]
 fn activity_lines_returns_the_last_n_lines_newest_last() {
     let dir = std::env::temp_dir().join(format!("titer-l1-activity-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1556,7 +1584,7 @@ fn call_raw_text(resp: &serde_json::Value) -> &str {
 async fn mcp_smoke_job_plumbing_over_http() {
     let state = job_state();
     // The allowlist gates tools/list and tools/call (contract §12):
-    // this test drives all 103 tools, so it enables every group first.
+    // this test drives all 107 tools, so it enables every group first.
     // The default-allowlist behaviour is covered by
     // `mcp_smoke_allowlist_default_over_http` below.
     let allowlist_dir = allowlist_scratch_dir(
@@ -1609,8 +1637,8 @@ async fn mcp_smoke_job_plumbing_over_http() {
         list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
     assert_eq!(
         names.len(),
-        103,
-        "seven read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + twelve table tools + fifteen analysis tools (incl. three job tools) + twenty-three graph/figure/info-sheet/drawing/layout tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
+        107,
+        "seven read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + twelve table tools + fifteen analysis tools (incl. three job tools) + twenty-seven graph/figure/info-sheet/drawing/floating-note/layout tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
     );
     assert!(names.contains(&"titer_list_backups"), "titer_list_backups missing from tools/list: {names:?}");
     assert!(names.contains(&"titer_repoint_analysis"), "titer_repoint_analysis missing from tools/list: {names:?}");
@@ -1670,6 +1698,10 @@ async fn mcp_smoke_job_plumbing_over_http() {
         "titer_update_drawing_object",
         "titer_delete_drawing_object",
         "titer_arrange_drawing_objects",
+        "titer_read_floating_notes",
+        "titer_add_floating_note",
+        "titer_update_floating_note",
+        "titer_delete_floating_note",
     ] {
         assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
     }
@@ -3451,7 +3483,7 @@ fn allowlist_groups_cover_all_tools_once() {
     // the part that actually catches it.
     let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
     all.sort_unstable();
-    assert_eq!(all.len(), 103, "tool inventory changed — assign the new tool a group: {all:?}");
+    assert_eq!(all.len(), 107, "tool inventory changed — assign the new tool a group: {all:?}");
     let mut deduped = all.clone();
     deduped.dedup();
     assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -3605,7 +3637,7 @@ fn all_tools_output_schema_is_typed_object() {
     // that (and the tool count) at the choke point.
     let server = TiterMcpServer::new(job_state());
     let tools = server.tool_router.list_all();
-    assert_eq!(tools.len(), 103, "tool count changed — update this pin");
+    assert_eq!(tools.len(), 107, "tool count changed — update this pin");
     for t in &tools {
         let schema = t
             .output_schema
@@ -4362,7 +4394,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
     assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
     assert_eq!(tools.len(), 8, "seven read + feedback: {tools:?}");
     // All groups on: Antigravity gets everything the server offers —
-    // all 103 tools, including the destructive ones (seq 540: the
+    // all 107 tools, including the destructive ones (seq 540: the
     // allowlist is the only gate; the entry must not narrow it).
     let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
     let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -4372,7 +4404,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         .iter()
         .filter_map(|v| v.as_str())
         .collect();
-    assert_eq!(tools.len(), 103, "all tools on by default: {tools:?}");
+    assert_eq!(tools.len(), 107, "all tools on by default: {tools:?}");
     assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
     assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
     assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");
@@ -4728,6 +4760,115 @@ async fn recommend_tests_validates_inputs_and_enqueues_job() {
     worker.await.expect("worker");
     assert_ne!(ok_resp["result"]["isError"], true, "unexpected error: {ok_resp}");
     assert_eq!(call_text(&ok_resp)["table"]["id"], "t1");
+
+    server.abort();
+    let _ = std::fs::remove_dir_all(&allowlist_dir);
+}
+
+#[tokio::test]
+async fn floating_note_tools_validate_and_dispatch_over_http() {
+    let state = job_state();
+    let allowlist_dir = allowlist_scratch_dir("floating-notes", &["read", "graphs"]);
+    state.lock().dir = Some(allowlist_dir.clone());
+    state.lock().last_published = Some("project-1".to_string());
+    state.lock().token = Some(SMOKE_TOKEN.to_string());
+    let cancel = CancellationToken::new();
+    let router = mcp_router(state.clone(), cancel.child_token());
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    let url = format!("http://127.0.0.1:{port}{MCP_PATH}");
+    let client = reqwest::Client::new();
+
+    let (_, session) = mcp_post(
+        &client,
+        &url,
+        None,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": { "protocolVersion": "2025-11-25", "capabilities": {},
+                            "clientInfo": { "name": "floating-notes-test", "version": "0" } } }),
+    )
+    .await;
+    let session = session.expect("session");
+    let _ = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+    )
+    .await;
+
+    let (bad_color, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(
+            2,
+            "titer_add_floating_note",
+            json!({ "project_id": "project-1", "node_id": "t1", "text": "Hi", "color": "purple" }),
+        ),
+    )
+    .await;
+    assert_eq!(bad_color["result"]["isError"], true);
+    assert!(call_raw_text(&bad_color).contains("Unknown floating note color"), "{bad_color}");
+
+    let (empty_update, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(
+            3,
+            "titer_update_floating_note",
+            json!({ "project_id": "project-1", "node_id": "t1", "note_id": "n1" }),
+        ),
+    )
+    .await;
+    assert_eq!(empty_update["result"]["isError"], true);
+    assert!(call_raw_text(&empty_update).contains("at least one of"), "{empty_update}");
+
+    let state_for_worker = state.clone();
+    let worker = tokio::spawn(async move {
+        for _ in 0..50 {
+            let jobs = state_for_worker.take_jobs("project-1");
+            if let Some(job) = jobs.into_iter().next() {
+                assert_eq!(job.action, "add-floating-note");
+                assert_eq!(job.args["node_id"], "t1");
+                assert_eq!(job.args["text"], "Check replicate 3");
+                let _ = state_for_worker.complete_job(
+                    "project-1",
+                    &job.job_id,
+                    JobStatus::Done,
+                    Some(json!({
+                        "project_id": "project-1",
+                        "node_id": "t1",
+                        "note_id": "note_test1",
+                        "note": { "id": "note_test1", "text": "Check replicate 3", "color": "green", "x": 24, "y": 24 }
+                    })),
+                    None,
+                    Some(json!({ "note_id": "note_test1" })),
+                );
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+
+    let (add_resp, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(
+            4,
+            "titer_add_floating_note",
+            json!({ "project_id": "project-1", "node_id": "t1", "text": "Check replicate 3", "color": "green" }),
+        ),
+    )
+    .await;
+    worker.await.expect("worker");
+    assert_ne!(add_resp["result"]["isError"], true, "unexpected error: {add_resp}");
+    assert_eq!(call_text(&add_resp)["note_id"], "note_test1");
 
     server.abort();
     let _ = std::fs::remove_dir_all(&allowlist_dir);

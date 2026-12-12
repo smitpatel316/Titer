@@ -184,6 +184,8 @@ export interface JobDeps {
     updateDrawingObject: NonNullable<GraphJobDeps["updateDrawingObject"]>;
     deleteDrawingObject: NonNullable<GraphJobDeps["deleteDrawingObject"]>;
     arrangeDrawingObjects: NonNullable<GraphJobDeps["arrangeDrawingObjects"]>;
+    /** Floating sticky notes on any sheet node. */
+    updateFloatingNotes?: NonNullable<GraphJobDeps["updateFloatingNotes"]>;
     /** Saved layouts (seq 459, surfaced seq 634). */
     saveLayout: NonNullable<GraphJobDeps["saveLayout"]>;
     applyLayout: NonNullable<GraphJobDeps["applyLayout"]>;
@@ -253,6 +255,7 @@ export function toGraphDeps(deps: JobDeps): GraphJobDeps {
     updateDrawingObject: a?.updateDrawingObject,
     deleteDrawingObject: a?.deleteDrawingObject,
     arrangeDrawingObjects: a?.arrangeDrawingObjects,
+    updateFloatingNotes: a?.updateFloatingNotes,
     saveLayout: a?.saveLayout,
     applyLayout: a?.applyLayout,
     renameLayout: a?.renameLayout,

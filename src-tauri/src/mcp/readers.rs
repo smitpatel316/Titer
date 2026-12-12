@@ -1015,6 +1015,65 @@ pub(super) fn read_info_sheet(
     }))
 }
 
+/// Read floating sticky notes on a single sheet (`node_id` given) or across
+/// every sheet in the project (`node_id` omitted). Notes are on-screen
+/// annotations never included in prints or exports.
+pub(super) fn read_floating_notes(
+    project_id: &str,
+    snapshot: &serde_json::Value,
+    node_id: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    if let Some(id) = node_id {
+        let node = find_node(snapshot, id).ok_or_else(|| {
+            format!("No sheet with id “{id}” in project {project_id}. Ask titer_list_projects for the ids.")
+        })?;
+        let notes = node
+            .get("floatingNotes")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        return Ok(serde_json::json!({
+            "project_id": project_id,
+            "node_id": id,
+            "name": node_name(node),
+            "node_type": node.get("type").and_then(|v| v.as_str()).unwrap_or("node"),
+            "notes": notes,
+        }));
+    }
+
+    let mut entries: Vec<serde_json::Value> = Vec::new();
+    let mut ids: Vec<&str> = nodes_of(snapshot).keys().map(String::as_str).collect();
+    ids.sort_unstable();
+    for id in ids {
+        let Some(node) = find_node(snapshot, id) else { continue };
+        let Some(notes) = node.get("floatingNotes").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        if notes.is_empty() {
+            continue;
+        }
+        let name = node_name(node);
+        let node_type = node.get("type").and_then(|v| v.as_str()).unwrap_or("node");
+        for note in notes {
+            entries.push(serde_json::json!({
+                "node_id": id,
+                "node_name": name,
+                "node_type": node_type,
+                "id": note.get("id"),
+                "text": note.get("text"),
+                "color": note.get("color"),
+                "x": note.get("x"),
+                "y": note.get("y"),
+            }));
+        }
+    }
+    Ok(serde_json::json!({
+        "project_id": project_id,
+        "notes": entries,
+        "total": entries.len(),
+    }))
+}
+
 // ── Data-table tools (L3): pure helpers ──────────────────────────────────
 
 /// The eight table types, as the tools spell them.

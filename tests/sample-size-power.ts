@@ -298,15 +298,15 @@ for (const [params, pattern] of bad) {
   ok(mcp.includes("pub struct SampleSizePowerArgs"), "Rust must take sample-size-power args");
   ok(mcp.includes('"sample-size-power"'), "Rust must enqueue the sample-size-power job");
   ok(mcp.includes('"titer_sample_size_power",'), "the analyses allowlist group must include the new tool");
-  ok(mcp.includes("assert_eq!(all.len(), 103,"), "the inventory pin must count 103 tools");
-  ok(mcp.includes("assert_eq!(tools.len(), 103,"), "the tool-count pin must count 103 tools");
+  ok(mcp.includes("assert_eq!(all.len(), 107,"), "the inventory pin must count 107 tools");
+  ok(mcp.includes("assert_eq!(tools.len(), 107,"), "the tool-count pin must count 107 tools");
   ok(mcp.includes("fifteen analysis tools (incl. three job tools)"), "the smoke-test breakdown must count fifteen analysis tools");
   const dispatch = readMcpDispatchSource();
   ok(dispatch.includes('case "sample-size-power":'), "the dispatcher must route sample-size-power");
   const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
-  ok(coverage.includes("EXPECTED_TOOL_COUNT = 103"), "the coverage gate must expect 103 tools");
+  ok(coverage.includes("EXPECTED_TOOL_COUNT = 107"), "the coverage gate must expect 107 tools");
   // The contract's two claims are already pinned from code above (the tool
-  // is registered in mcp.rs, the 103-tool inventory pins) — the remaining
+  // is registered in mcp.rs, the 107-tool inventory pins) — the remaining
   // inventory fact is the tool's group home, read from the allowlist.
   const analysesGroup = (mcp.match(/id:\s*"analyses",[\s\S]*?tools:\s*&\[([\s\S]*?)\]/) ?? ["", ""])[1];
   ok(analysesGroup.includes('"titer_sample_size_power"'), "the analyses allowlist group must include the new tool");
