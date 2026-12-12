@@ -730,6 +730,11 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
           {chat.toolsModels !== null && chat.selectedModel !== null && !chat.toolsAvailable && (
             <p className="text-small text-secondary">This model can’t use tools — replies are text only.</p>
           )}
+          {chat.toolsModels === null && chat.selectedModel !== null && (
+            <p className="text-small text-secondary">
+              Tool support couldn’t be verified for this model — replies are text only.
+            </p>
+          )}
           {chat.connection === "hosted" && (
             <label className="flex items-start gap-2 text-small">
               <input

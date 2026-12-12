@@ -166,10 +166,13 @@ impl AiProvider {
     /// o-series), verified against OpenAI's reasoning guide (gpt-6-luna
     /// takes none/low/medium/high/xhigh/max, default medium). OpenRouter
     /// rides the OpenAI adapter, so only its `openai/` vendor ids
-    /// qualify; the generic endpoint uses the same name rule. Every
-    /// other provider's reasoning control is a different parameter and
-    /// is out of scope here. Mirrors `modelSupportsEffort` in
-    /// `src/lib/ai-providers.ts` — keep the two in step.
+    /// qualify; the generic endpoint uses the same name rule. Muse
+    /// Ember supports every effort level (seq 697), so `muse-ember*`
+    /// qualifies on the Muse provider; Spark/Wonder effort support is
+    /// unverified and stays out. Every other provider's reasoning
+    /// control is a different parameter and is out of scope here.
+    /// Mirrors `modelSupportsEffort` in `src/lib/ai-providers.ts` —
+    /// keep the two in step.
     pub(crate) fn supports_reasoning_effort(self, model: &str) -> bool {
         fn reasoning_name(name: &str) -> bool {
             let base = name.strip_prefix("ft:").unwrap_or(name);
@@ -183,6 +186,7 @@ impl AiProvider {
             Self::OpenRouter => model
                 .split_once('/')
                 .is_some_and(|(vendor, name)| vendor == "openai" && reasoning_name(name)),
+            Self::Muse => model.starts_with("muse-ember"),
             _ => false,
         }
     }
@@ -946,6 +950,10 @@ mod tests {
         // 684): a `claude-` id that names a non-text kind is not a
         // text model, so the tool check never offers tools on it.
         assert!(!AiProvider::Anthropic.is_text_model("claude-embedding"));
+        // Seq 696: Ember is a text model, so the catalog tool check
+        // offers tools on it — pin both shipped ember ids.
+        assert!(AiProvider::Muse.is_text_model("muse-ember-1.0"));
+        assert!(AiProvider::Muse.is_text_model("muse-ember-1.1"));
         assert!(AiProvider::Muse.is_text_model("muse-spark-1.3"));
         assert!(AiProvider::Muse.is_text_model("muse-wonder-1.0"));
         assert!(AiProvider::Muse.is_text_model("muse-spark-1.2-contributor"));
@@ -1121,6 +1129,16 @@ mod tests {
         assert!(!AiProvider::OpenRouter.supports_reasoning_effort("openai/gpt-4o"));
         assert!(!AiProvider::OpenRouter.supports_reasoning_effort("anthropic/claude-sonnet-4-5"));
         assert!(!AiProvider::OpenRouter.supports_reasoning_effort("gpt-6-luna"));
+        // Seq 697: Ember supports every effort level; Spark/Wonder are
+        // unverified and stay out, and the ember name alone does not
+        // qualify another provider.
+        assert!(AiProvider::Muse.supports_reasoning_effort("muse-ember-1.0"));
+        assert!(AiProvider::Muse.supports_reasoning_effort("muse-ember-1.1"));
+        assert!(!AiProvider::Muse.supports_reasoning_effort("muse-spark-1.1"));
+        assert!(!AiProvider::Muse.supports_reasoning_effort("muse-spark-1.2"));
+        assert!(!AiProvider::Muse.supports_reasoning_effort("muse-wonder-1.0"));
+        assert!(!AiProvider::OpenAi.supports_reasoning_effort("muse-ember-1.1"));
+        assert!(!AiProvider::Custom.supports_reasoning_effort("muse-ember-1.1"));
 
         // The panel's three levels parse; anything else is rejected,
         // never silently coerced (no `none`/`xhigh`/`max` from the UI).
