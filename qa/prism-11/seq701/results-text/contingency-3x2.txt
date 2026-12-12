@@ -1,0 +1,14 @@
+	
+"Table Analyzed"	"Data 2"
+	
+"P value and statistical significance"	
+"  Test"	Chi-square
+"  Chi-square, df"	"11.96, 2"
+"  P value"	0.0025
+"  P value summary"	**
+"  One- or two-sided"	NA
+"  Statistically significant (P < 0.05)?"	Yes
+	
+"Data analyzed"	
+"  Number of rows"	3
+"  Number of columns"	2
