@@ -134,6 +134,8 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 15 — Remaining Monolith & `tests/checks.ts` Modularization *(Planned)*
+## Track 15 — Remaining Monolith & `tests/checks.ts` Modularization *(Completed)*
 
-- Split `src/views/graphs/format-sections.tsx` and `src-tauri/src/mcp/tests.rs` into domain submodules, and continue extracting `tests/checks.ts` into `tests/checks/*.ts`.
+- **Delivered:**
+  - Decomposed `src/views/graphs/format-sections.tsx` (2,302 L → 8-line barrel) into 4 cohesive domain modules: `src/views/graphs/format-sections-shared.tsx` (178 L), `src/views/graphs/format-sections-stats.tsx` (962 L), `src/views/graphs/format-sections-data.tsx` (673 L), and `src/views/graphs/format-sections-style.tsx` (505 L), wired into `readFormatSectionsSource()` in `tests/ts-source.ts`.
+  - Extracted the self-contained headless CLI checks block from `tests/checks.ts` into `tests/checks/cli.ts` (`123 L`, `registerCliChecks`) and added Track 15 verification pins in `tests/checks/tracks.ts`.

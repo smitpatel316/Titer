@@ -24,6 +24,14 @@ const USE_DOCUMENT_FILES = [
   "src/store/document-import.ts",
 ] as const;
 
+const FORMAT_SECTIONS_FILES = [
+  "src/views/graphs/format-sections.tsx",
+  "src/views/graphs/format-sections-shared.tsx",
+  "src/views/graphs/format-sections-stats.tsx",
+  "src/views/graphs/format-sections-data.tsx",
+  "src/views/graphs/format-sections-style.tsx",
+] as const;
+
 function readConcatenated(files: readonly string[], rootDir: string): string {
   return files.map((rel) => readFileSync(join(rootDir, rel), "utf8")).join("\n");
 }
@@ -41,4 +49,9 @@ export function readMcpDispatchSource(rootDir: string = REPO_ROOT): string {
 /** Concatenates `use-document.ts` and its extracted helper submodules for source-pin checks. */
 export function readUseDocumentSource(rootDir: string = REPO_ROOT): string {
   return readConcatenated(USE_DOCUMENT_FILES, rootDir);
+}
+
+/** Concatenates `format-sections.tsx` and its extracted section modules for source-pin checks. */
+export function readFormatSectionsSource(rootDir: string = REPO_ROOT): string {
+  return readConcatenated(FORMAT_SECTIONS_FILES, rootDir);
 }

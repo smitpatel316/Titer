@@ -424,4 +424,20 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       "graph-and-figure.spec.ts must assert zero pageerrors",
     );
   });
+
+  check("track 15: format-sections submodules and checks/cli.ts exist with barrel re-exports", () => {
+    for (const file of [
+      "src/views/graphs/format-sections-shared.tsx",
+      "src/views/graphs/format-sections-stats.tsx",
+      "src/views/graphs/format-sections-data.tsx",
+      "src/views/graphs/format-sections-style.tsx",
+      "tests/checks/cli.ts",
+    ]) {
+      ok(existsSync(file), `modular file must exist: ${file}`);
+    }
+    const barrel = readFileSync("src/views/graphs/format-sections.tsx", "utf8");
+    ok(barrel.includes("./format-sections-shared") && barrel.includes("./format-sections-stats") && barrel.includes("./format-sections-data") && barrel.includes("./format-sections-style"), "format-sections.tsx must re-export all 4 section modules");
+    const checks = readFileSync("tests/checks.ts", "utf8");
+    ok(checks.includes("registerCliChecks(check)"), "tests/checks.ts must invoke registerCliChecks");
+  });
 }
