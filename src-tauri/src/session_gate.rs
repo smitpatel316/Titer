@@ -114,6 +114,7 @@ mod macos_probe {
 /// - Probe says no graphic access → refuse (the env signal is irrelevant).
 /// - Probe failed → the SSH env vars decide; with neither signal, launch
 ///   (fail open — a probe failure must never block a legit GUI launch).
+///
 /// macOS-or-test only (seq 700): off macOS `check_gui_session` never
 /// calls it, so compiling it there only warned dead-code.
 #[cfg(any(target_os = "macos", test))]

@@ -78125,6 +78125,19 @@ check("track 3: ESLint enforces 0 warnings and promotes hooks/a11y rules to erro
   ok(existsSync("tests/ui/dialogs-a1y.spec.ts"), "keyboard dialog accessibility Playwright spec must exist");
 });
 
+check("track 5: flow_get_base_column is registered in main.rs and CI enforces clippy -D warnings", () => {
+  const mainRs = readRustMainSource();
+  ok(
+    mainRs.includes("flow_store::flow_get_base_column"),
+    "main.rs must register flow_store::flow_get_base_column so src/flow/store.ts IPC calls work",
+  );
+  const release = readFileSync(".github/workflows/release.yml", "utf8");
+  ok(
+    release.includes("cargo clippy --locked --manifest-path src-tauri/Cargo.toml -- -D warnings"),
+    "release.yml must enforce cargo clippy -- -D warnings on src-tauri",
+  );
+});
+
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
 // for the rebrand regression check alone, without the full suite).

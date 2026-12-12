@@ -75,14 +75,13 @@ jobs:
       - run: npm test
       # B-7: Rust regressions that still compile were invisible to the tag
       # check (this job was JS-only). cargo test fails the check job, which
-      # the Mac/Linux builds need. Clippy runs without -D warnings: the
-      # tree carries pre-existing warnings (B-2), and this gate is for
-      # errors/regressions, not a style sweep.
+      # the Mac/Linux builds need. Clippy runs with -D warnings now that
+      # all warnings in src-tauri are resolved, preventing regressions.
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
-      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml -- -D warnings
 
   build:
     # B2: least-privilege token — checkout + tauri build only. The

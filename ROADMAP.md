@@ -41,3 +41,36 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
   - Decomposed `src/views/analyses/wizards.ts` (6,709 L → 9 domain modules under `src/views/analyses/wizards/` + 135 L barrel), `src/stats/xy/nonlinear-regression.ts` (3,772 L → 3 modules: `nonlinear-regression.ts` 966 L, `nonlinear-helpers.ts` 2,167 L, `nonlinear-global.ts` 764 L), `src/store/mcp-dispatch.ts` (3,425 L → 5 modules: 376–1,169 L), and `src/store/use-document.ts` (4,077 L → `use-document.ts` 3,110 L + `document-helpers.ts` 183 L + `document-import.ts` 948 L), backed by `tests/ts-source.ts`.
   - Expanded headless `titer export` (`src-tauri/src/cli.rs`, `src-tauri/tauri.conf.json`) to support `--format csv|tsv|json` and `--all` directory export with filename sanitization and deduplication.
   - Added `list_openai_compat_tool_models` in `src-tauri/src/ai_provider.rs`, enabling hosted AI chat tool calling for `DeepSeek`, `Qwen`, `Kimi`, `Glm`, and `Muse` alongside `OpenAI`, `Gemini`, `Anthropic`, and `OpenRouter`.
+
+---
+
+## Track 5 — Rust `flow_get_base_column` IPC Fix & Zero-Warning Clippy Gate *(Completed)*
+
+- **Delivered:**
+  - Registered `flow_store::flow_get_base_column` in `tauri::generate_handler![]` (`src-tauri/src/main.rs`) so `src/flow/store.ts` base-column fluorescence stats work on desktop builds.
+  - Resolved the `clippy::doc_lazy_continuation` doc-comment warning in `src-tauri/src/session_gate.rs`.
+  - Promoted CI `cargo clippy` in `.github/workflows/release.yml` to `-- -D warnings` with Track 5 regression pins in `tests/checks.ts`.
+
+---
+
+## Track 6 — Bundle Code-Splitting & Cold-Startup Performance *(Planned)*
+
+- Reduce the main Vite entry chunk via dynamic lazy-loading for heavy views/dialogs, eliminate the `src/plugins/loader.ts` ineffective dynamic import warning, and resolve the Vite 8 native config loader warning in `vite.config.ts`.
+
+---
+
+## Track 7 — Remaining Monolith & Test-Suite Modularization *(Planned)*
+
+- Decompose the largest remaining `src/` files and split `tests/checks.ts` into domain test modules while keeping `npm test` green.
+
+---
+
+## Track 8 — Flow Cytometry Hardening & Expanded Playwright UI Coverage *(Planned)*
+
+- Add end-to-end verification for Flow base-column/compensation stats and expand Playwright coverage across analysis wizard, format panel, and figure/dialog flows.
+
+---
+
+## Track 9 — `v2.0.37` Release Preparation *(Planned)*
+
+- Add What's New entries covering recent improvements, prepare release metadata, and run full verification gates.
