@@ -158,12 +158,15 @@ export function hasRowGroups(data: TableData | undefined): boolean {
   return (data?.rowGroups?.length ?? 0) >= 2;
 }
 
-/** The picker/menu options for a table: the three-way ANOVA is offered only
- *  when the table has ≥ 2 row bands — without them it would be a dead test.
- *  Likewise the nested tests are offered only for their group count (t test
- *  for 2+ groups with data — the wizard asks which two when there are more,
- *  seq 246 — ANOVA for 3+) — the runners validate either way, so a stale
- *  entry point still gets a clear error. Plugin analyses join the same
+/** The picker/menu options for a table: for a table with data, the three-way
+ *  ANOVA is offered only when it has ≥ 2 row bands — without them it would be
+ *  a dead test. Likewise the nested tests are offered only for their group
+ *  count (t test for 2+ groups with data — the wizard asks which two when
+ *  there are more, seq 246 — ANOVA for 3+). A data-less call is a catalog
+ *  query (which table types support a test at all, e.g.
+ *  `tableTypesSupportingAnalysis`), so it includes all three — the runners
+ *  validate either way, so a stale entry point still gets a clear error.
+ *  Plugin analyses join the same
  *  list, after the first-party entries: the ones whose table types include
  *  this table's, under their namespaced ids (never shadowing a first-party
  *  test). A disabled plugin's analyses are unregistered, so they vanish
@@ -173,7 +176,7 @@ export function analysisOptionsForTable(tableType: TableType, data?: TableData):
   // the runners refuse the rest with a plain error either way.
   if (data?.summary) return [...analysisOptions(tableType, data.summary), ...pluginAnalysisOptionsForTable(tableType)];
   const firstParty = ANALYSIS_OPTIONS_BY_TABLE[tableType].filter((o) => {
-    if (o.value === "three-way-anova") return hasRowGroups(data);
+    if (o.value === "three-way-anova") return data === undefined || hasRowGroups(data);
     if (o.value === "nested-t-test") return data === undefined || countDataGroups(data) >= 2;
     if (o.value === "nested-anova") return data === undefined || countDataGroups(data) >= 3;
     return true;
@@ -258,8 +261,17 @@ export function countDataGroups(data: TableData | undefined): number {
   return groupsOf(readTable(data).numeric).length;
 }
 
-/** The New Analysis picker / launcher value for a concrete `AnalysisType`. */
+/** The New Analysis picker / launcher value for a concrete `AnalysisType`.
+ *  A type the picker lists directly launches as itself — nonlinear
+ *  regression is a direct XY/Multiple entry, so it must not route through
+ *  the "interpolate" meta entry (the standard-curve wizard) just because
+ *  that meta also resolves to it. Only types with no direct entry (the
+ *  compare-many-groups four) launch through their meta entry. */
 export function pickerValueForAnalysis(type: AnalysisType): AnalysisPickerValue {
+  const isDirect = Object.values(ANALYSIS_OPTIONS_BY_TABLE).some((options) =>
+    options.some((o) => o.value === type),
+  );
+  if (isDirect) return type;
   for (const [meta, members] of Object.entries(META_ANALYSES)) {
     if (members.includes(type)) return meta as AnalysisPickerValue;
   }

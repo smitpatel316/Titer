@@ -16913,7 +16913,7 @@ check("a malformed row-group band no longer blocks the three-way ANOVA", async (
   if ("error" in out) throw new Error(`three-way ANOVA should run, got ${out.error}`);
 });
 
-check("the three-way ANOVA is offered only with at least 2 row bands", () => {
+check("the three-way ANOVA is offered with at least 2 row bands, and in data-less catalog queries", () => {
   const withBands: TableData = {
     columns: ["Title", "A:Y1"],
     rows: [["r1", "1"], ["r2", "2"]],
@@ -16944,7 +16944,11 @@ check("the three-way ANOVA is offered only with at least 2 row bands", () => {
     "transform",
     "plot-function",
   ]);
-  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "multiple-t-tests", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
+  // A data-less call is a catalog query (which table types support a test
+  // at all), so it includes the three-way ANOVA like the nested tests —
+  // otherwise tableTypesSupportingAnalysis("three-way-anova") is empty and
+  // the advisor renders "needs: .".
+  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
 });
 
 // The native Analysis menu's effect depends on this key, not on the table data
