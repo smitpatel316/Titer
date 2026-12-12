@@ -759,4 +759,31 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(readFileSync("tests/ui/notes-info-search.spec.ts", "utf8").includes("pageerror"), "notes-info-search.spec.ts must assert zero pageerrors");
     ok(readFileSync("tests/ui/simulate-and-wand.spec.ts", "utf8").includes("pageerror"), "simulate-and-wand.spec.ts must assert zero pageerrors");
   });
+
+  check("2.0.37 release metadata: What's New covers tracks 10-17, Intel verifier defaults to the cut (seq 737)", () => {
+    const entry = WHAT_S_NEW[0];
+    strictEqual(entry?.version, "2.0.37");
+    const text = entry.items.join("\n");
+    for (const needle of ["titer_recommend_tests", "pre-fill", "titer inspect", "titer validate", "Floating notes over MCP", "titer diff"]) {
+      ok(text.includes(needle), `2.0.37 What's New must mention ${needle}`);
+    }
+    // Advisor + OpenAI/Gemini tools shipped in 2.0.36; the 2.0.37 entry
+    // must not re-announce them as new.
+    ok(!text.includes("OpenAI, Google Gemini, DeepSeek"), "2.0.37 What's New must not misdate OpenAI/Gemini tool calling");
+    const runner = readFileSync("tests/release-channel.ts", "utf8");
+    ok(
+      runner.includes('args.get("--intel-mac-version") ?? args.get("--mac-version") ?? version'),
+      "release-channel --intel-mac-version must default to the cut version (Intel ships per release)",
+    );
+    ok(!runner.includes('?? "1.2.0"'), "release-channel must not pin the Intel build to 1.2.0");
+  });
+
+  check("sweep 113 updater: arm step re-checks the armed claim before writing the marker (seq 692)", () => {
+    const updater = readFileSync("src-tauri/src/updater.rs", "utf8");
+    ok(updater.includes("arm_update_helper_if_still_claimed"), "updater must arm via the claim re-check");
+    ok(
+      updater.includes("if armed.as_deref() != Some(marker)"),
+      "arm step must abort when a cancelled quit took the armed slot",
+    );
+  });
 }

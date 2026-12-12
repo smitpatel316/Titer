@@ -30,8 +30,9 @@ export interface ReleaseExpectation {
   macVersion?: string;
   linuxVersion?: string;
   windowsVersion?: string;
-  /** The last Intel Mac build, pinned on the site (2.0.22: "1.2.0").
-   *  The Intel card must name it, never the current version. */
+  /** The Intel Mac build linked on the site. Intel ships per release
+   *  (x64 DMG alongside aarch64 since 2.0.36), so this is normally the
+   *  current version; name an older one only if Intel lags a cut. */
   intelMacVersion?: string;
   /** The version the in-app updater must offer an upgrade from, e.g.
    *  "2.0.21" for the 2.0.22 cut. Skips the offer check when omitted. */
@@ -225,12 +226,11 @@ export function verifySiteCards(html: string, expected: ReleaseExpectation): str
     }
   }
 
-  // The pinned last Intel build: the install note links it, never the
-  // current version.
+  // The Intel build: the install note links its x64 DMG.
   if (expected.intelMacVersion) {
     const intelFile = `Titer-${expected.intelMacVersion}-x64.dmg`;
     if (!html.includes(`/releases/download/v${expected.intelMacVersion}/${intelFile}`)) {
-      issues.push(`site does not link the pinned Intel build ${intelFile}`);
+      issues.push(`site does not link the Intel build ${intelFile}`);
     }
   }
 

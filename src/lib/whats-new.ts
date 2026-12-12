@@ -44,6 +44,8 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
       "Guided Test Advisor is now table-aware: it reads your open table to pre-fill the study-design answers, and the new `titer_recommend_tests` MCP tool lets AI assistants recommend tests for a table directly.",
       "AI chat tools: DeepSeek, Qwen, Kimi, GLM, and Muse now support in-app tool calling, joining Anthropic, OpenAI, Google Gemini, and OpenRouter.",
       "Headless CLI: `titer export` now supports `--format csv|tsv|json` and `--all` to export every table in a project to a directory, and new `titer inspect` and `titer validate` commands summarize and check project files without opening the app.",
+      "Floating notes over MCP: AI assistants can now read, add, update, and delete the floating notes on your graphs and layouts through new MCP tools.",
+      "Headless CLI diff: new `titer diff` compares two project files and reports what changed — tables, analyses, and graphs — without opening the app.",
       "Faster startup: AI chat, the integrated terminal, and optional workspace views now load on demand, cutting the initial app bundle size by more than half.",
       "Accessibility and reliability: resolved all keyboard/ARIA accessibility warnings, registered the missing FlowJo base-column IPC handler on desktop builds, and enforced zero-warning ESLint and Rust Clippy gates.",
     ],
