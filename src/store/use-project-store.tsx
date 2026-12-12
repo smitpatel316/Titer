@@ -730,9 +730,39 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
                 return pruneFrozenSnapshots(next, kept);
               })()
             : detached;
+        // A graph linked to a removed analysis forgets the link now
+        // (seq 729), not on next load: the overlay can never draw from a
+        // gone analysis, and keeping the dead id re-saved it until the
+        // load-time repair (FF-F13) cleared it with a warning. Undo is
+        // one step over the whole removal, so it restores the analysis
+        // and the links together.
+        const unlinkedAnalysis =
+          unsourced.type === "graph" && unsourced.graphOptions
+            ? (() => {
+                const options = { ...unsourced.graphOptions } as Record<string, unknown>;
+                let changed = false;
+                for (const key of GRAPH_ANALYSIS_ID_KEYS) {
+                  if (typeof options[key] === "string" && remove.has(options[key] as string)) {
+                    delete options[key];
+                    changed = true;
+                  }
+                }
+                if (Array.isArray(options.sigAnalysisIds)) {
+                  const kept = (options.sigAnalysisIds as unknown[]).filter(
+                    (v) => !(typeof v === "string" && remove.has(v)),
+                  );
+                  if (kept.length !== (options.sigAnalysisIds as unknown[]).length) {
+                    changed = true;
+                    if (kept.length) options.sigAnalysisIds = kept;
+                    else delete options.sigAnalysisIds;
+                  }
+                }
+                return changed ? { ...unsourced, graphOptions: options as unknown as typeof unsourced.graphOptions } : unsourced;
+              })()
+            : unsourced;
         nodes[id] = orphan
           ? { ...orphan, parentId: null, orphaned: true, sourceTableName: target?.name }
-          : unsourced;
+          : unlinkedAnalysis;
       }
       const rootOrder = [...state.rootOrder.filter((id) => !remove.has(id)), ...orphaned.map((o) => o.id)];
       // Drop removed tables' order lists, and removed children from surviving lists.

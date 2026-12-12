@@ -1400,6 +1400,31 @@ export function baseLayout(
   };
 }
 
+/** The horizontal twin of `baseLayout` (seq 720, column-hbars): the value
+ *  axis lies across (its settings stay in the y keys, as grouped-hbars keeps
+ *  them) and the column names tick down the Y axis at their places. The grid
+ *  choices follow the physical axes, as groupedBarLayout's do. */
+export function horizontalBaseLayout(options: GraphOptions, names: string[]): Record<string, unknown> {
+  return {
+    ...chromeLayout(options),
+    showlegend: false,
+    xaxis: {
+      ...axisChrome(options, options.gridX),
+      ...yAxisRange(options, true, options.gridX),
+      ...axisTitle(titleOf(options, "y"), options.yTitleGap, options.yLabelStyle),
+    },
+    yaxis: {
+      ...categoryTicks(
+        names,
+        names.map((_, i) => i),
+      ),
+      range: [-0.5, names.length - 0.5],
+      ...axisChrome(options, options.gridY),
+      ...axisTitle(titleOf(options, "x"), options.xTitleGap, options.xLabelStyle),
+    },
+  };
+}
+
 /** Pie/donut layout: the shared chrome (background, font, title, margins) with no
  *  cartesian axes. Slice labels are drawn on the pie itself, so the legend stays off. */
 export function pieLayout(options: GraphOptions): Record<string, unknown> {

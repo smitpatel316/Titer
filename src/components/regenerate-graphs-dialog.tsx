@@ -43,6 +43,7 @@ const HEURISTIC_RULE_LABELS: Record<string, string> = {
  *  choice only for these; any other type builds with no error bars. */
 const ERROR_BAR_TYPES: readonly GraphType[] = [
   "mean-error",
+  "column-hbars",
   "xy-scatter",
   "grouped-bars",
   "grouped-scatter",
