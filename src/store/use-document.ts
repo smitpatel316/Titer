@@ -18,7 +18,7 @@ import { writePzfx } from "../lib/pzfx-write";
 import { clearRegenPlans, getRegenPlans, setRegenPlans, type GraphPlan } from "../lib/prism-graph-regen";
 import { isDataFilePath } from "../lib/tabular-import";
 import { type ImportOffer } from "../lib/import-choices";
-import { writePrism, type PrismWriteReport } from "../lib/prism-write";
+import type { PrismWriteReport } from "../lib/prism-write-report";
 import { version as packageVersion } from "../../package.json";
 import { loadPrismSaveChoice, nextSaveAction, savePrismSaveChoice } from "../lib/prism-nudge";
 import { AUTOSAVE_DEBOUNCE_MS, isAutosaveEnabled } from "../lib/autosave";
@@ -475,6 +475,7 @@ export function useDocument() {
     let bytes: Uint8Array;
     let report: PrismWriteReport;
     try {
+      const { writePrism } = await import("../lib/prism-write");
       ({ bytes, report } = await writePrism(
         { nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId },
         version,
@@ -576,6 +577,7 @@ export function useDocument() {
     let prismReport: PrismWriteReport | null = null;
     try {
       if (handle.path.toLowerCase().endsWith(".prism")) {
+        const { writePrism } = await import("../lib/prism-write");
         const written = await writePrism(
           { nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId },
           version,
@@ -1083,6 +1085,7 @@ export function useDocument() {
       const revision = s.revision;
       const version = native.isNative ? await native.appVersion().catch(() => packageVersion) : packageVersion;
       try {
+        const { writePrism } = await import("../lib/prism-write");
         const { bytes, report } = await writePrism(
           { nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId },
           version,
@@ -1244,6 +1247,7 @@ export function useDocument() {
     const lower = path.toLowerCase();
     try {
       if (lower.endsWith(".prism")) {
+        const { writePrism } = await import("../lib/prism-write");
         const { bytes, report } = await writePrism(
           { nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId },
           version,

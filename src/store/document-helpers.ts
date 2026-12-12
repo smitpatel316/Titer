@@ -1,5 +1,5 @@
 import { PROJECT_FILE_EXTENSION } from "../lib/project-file";
-import { formatWriteReport, type PrismWriteReport } from "../lib/prism-write";
+import { formatWriteReport, type PrismWriteReport } from "../lib/prism-write-report";
 import { fileName } from "../lib/paths";
 import { tccImportRecourse } from "../lib/tcc-import";
 import type { ProjectScript } from "./types";

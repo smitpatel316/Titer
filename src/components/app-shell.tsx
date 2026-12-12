@@ -31,19 +31,23 @@ import { FeedbackConsentDialog } from "./feedback-consent-dialog";
 import { SendFeedbackDialog } from "./send-feedback-dialog";
 import { CrashReportDialog } from "./crash-report-dialog";
 import { WhatsNewDialog } from "./whats-new-dialog";
-import { StartupGuideDialog } from "./startup-guide-dialog";
+const StartupGuideDialog = React.lazy(() =>
+  import("./startup-guide-dialog").then((m) => ({ default: m.StartupGuideDialog })),
+);
 import { useMcpSnapshotPublisher } from "../store/mcp-publish";
 import { useMcpJobDispatcher } from "../store/mcp-dispatch";
-import { SavePromptDialog } from "./save-prompt-dialog";
-import { TemplateDialog } from "./template-dialog";
-import { RenameDialog } from "./rename-dialog";
+const SavePromptDialog = React.lazy(() => import("./save-prompt-dialog").then((m) => ({ default: m.SavePromptDialog })));
+const TemplateDialog = React.lazy(() => import("./template-dialog").then((m) => ({ default: m.TemplateDialog })));
+const RenameDialog = React.lazy(() => import("./rename-dialog").then((m) => ({ default: m.RenameDialog })));
 import { fileName } from "../lib/paths";
 const WelcomeDialog = React.lazy(() => import("./welcome-dialog").then((m) => ({ default: m.WelcomeDialog })));
 import { listClonableGraphs } from "../lib/clone-graph";
 import { openProjectsOrSay } from "../menus";
-import { ConflictDialog } from "./conflict-dialog";
-import { BackupRecoveryDialog } from "./backup-recovery-dialog";
-import { ImportDialog } from "../views/tables/import-dialog";
+const ConflictDialog = React.lazy(() => import("./conflict-dialog").then((m) => ({ default: m.ConflictDialog })));
+const BackupRecoveryDialog = React.lazy(() =>
+  import("./backup-recovery-dialog").then((m) => ({ default: m.BackupRecoveryDialog })),
+);
+const ImportDialog = React.lazy(() => import("../views/tables/import-dialog").then((m) => ({ default: m.ImportDialog })));
 import type { ImportChoices } from "../lib/import-choices";
 const RemotePickerDialog = React.lazy(() =>
   import("./remote-picker").then((m) => ({ default: m.RemotePickerDialog })),
@@ -67,16 +71,22 @@ const WandDialog = React.lazy(() => import("./wand-dialog").then((m) => ({ defau
 const SimulateDataDialog = React.lazy(() =>
   import("./simulate-data-dialog").then((m) => ({ default: m.SimulateDataDialog })),
 );
-import { ConvertToNestedDialog } from "./convert-to-nested-dialog";
-import { ConvertNestedImportDialog } from "./convert-nested-import-dialog";
+const ConvertToNestedDialog = React.lazy(() =>
+  import("./convert-to-nested-dialog").then((m) => ({ default: m.ConvertToNestedDialog })),
+);
+const ConvertNestedImportDialog = React.lazy(() =>
+  import("./convert-nested-import-dialog").then((m) => ({ default: m.ConvertNestedImportDialog })),
+);
 const SampleSizePowerDialog = React.lazy(() =>
   import("./sample-size-power-dialog").then((m) => ({ default: m.SampleSizePowerDialog })),
 );
 const TestAdvisorDialog = React.lazy(() =>
   import("./test-advisor-dialog").then((m) => ({ default: m.TestAdvisorDialog })),
 );
-import { CloneGraphDialog } from "./clone-graph-dialog";
-import { SavedLayoutsDialog } from "./saved-layouts-dialog";
+const CloneGraphDialog = React.lazy(() => import("./clone-graph-dialog").then((m) => ({ default: m.CloneGraphDialog })));
+const SavedLayoutsDialog = React.lazy(() =>
+  import("./saved-layouts-dialog").then((m) => ({ default: m.SavedLayoutsDialog })),
+);
 const RegenerateGraphsDialog = React.lazy(() =>
   import("./regenerate-graphs-dialog").then((m) => ({ default: m.RegenerateGraphsDialog })),
 );
@@ -395,15 +405,11 @@ export function AppShell() {
         {selector?.kind === "script" && (
           <ScriptDialog onSave={() => void documentActions.save()} onSaveAs={(path) => documentActions.saveToPath(path)} />
         )}
+        {selector?.kind === "convert-to-nested" && <ConvertToNestedDialog />}
+        {selector?.kind === "convert-nested-import" && <ConvertNestedImportDialog />}
+        {selector?.kind === "clone-graph" && <CloneGraphDialog />}
+        {selector?.kind === "saved-layouts" && <SavedLayoutsDialog />}
       </React.Suspense>
-
-      <ConvertToNestedDialog />
-
-      <ConvertNestedImportDialog />
-
-      <CloneGraphDialog />
-
-      <SavedLayoutsDialog />
 
       {/* The "Project Updated" notice, in-app: the native dialog's window lingered
           on macOS after dismissal, blocking clicks and quitting (Quirk 2). */}
@@ -495,18 +501,20 @@ export function AppShell() {
           shell shows it instead, with no insertion point, so the import
           creates a new table. */}
       {pendingImport !== null && (activeNode?.type !== "table" || gallery) && (
-        <ImportDialog
-          offer={pendingImport}
-          insertionPoint={null}
-          onConfirm={(choices: ImportChoices, insertion: { r: number; c: number } | null) =>
-            void confirmImport(choices, insertion)
-          }
-          onCancel={cancelImport}
-          onChooseFile={() => {
-            cancelImport();
-            void documentActions.importData();
-          }}
-        />
+        <React.Suspense fallback={null}>
+          <ImportDialog
+            offer={pendingImport}
+            insertionPoint={null}
+            onConfirm={(choices: ImportChoices, insertion: { r: number; c: number } | null) =>
+              void confirmImport(choices, insertion)
+            }
+            onCancel={cancelImport}
+            onChooseFile={() => {
+              cancelImport();
+              void documentActions.importData();
+            }}
+          />
+        </React.Suspense>
       )}
 
       {/* The "Linked Data" notice, in-app for the same Quirk-2 reason as
@@ -578,25 +586,38 @@ export function AppShell() {
 
       <WhatsNewDialog />
 
-      {/* The startup guide (seq 454): the first-run tour, auto-shown once
-          per user on a fresh first window (use-document decides when) and
-          re-opened from Help ▸ Startup Guide…. Closing always marks it
-          seen, so it never reappears. */}
-      <StartupGuideDialog open={documentActions.guideOpen} onClose={documentActions.closeGuide} />
-
-      <SavePromptDialog onChoose={(choice, remember) => documentActions.resolveSavePrompt(choice, remember)} />
-
-      <TemplateDialog
-        defaultName={documentActions.title}
-        onSave={(kind, info) => void documentActions.saveTemplate(kind, info)}
-      />
-
-      <RenameDialog
-        defaultName={
-          documentActions.filePath ? fileName(documentActions.filePath) : documentActions.title
-        }
-        onRename={(name) => void documentActions.renameProject(name)}
-      />
+      <React.Suspense fallback={null}>
+        {documentActions.guideOpen && (
+          <StartupGuideDialog open={documentActions.guideOpen} onClose={documentActions.closeGuide} />
+        )}
+        {selector?.kind === "save-prompt" && (
+          <SavePromptDialog onChoose={(choice, remember) => documentActions.resolveSavePrompt(choice, remember)} />
+        )}
+        {selector?.kind === "save-template" && (
+          <TemplateDialog
+            defaultName={documentActions.title}
+            onSave={(kind, info) => void documentActions.saveTemplate(kind, info)}
+          />
+        )}
+        {selector?.kind === "rename-project" && (
+          <RenameDialog
+            defaultName={documentActions.filePath ? fileName(documentActions.filePath) : documentActions.title}
+            onRename={(name) => void documentActions.renameProject(name)}
+          />
+        )}
+        {selector?.kind === "conflict" && documentActions.conflict !== null && (
+          <ConflictDialog
+            conflict={documentActions.conflict}
+            onChoose={(choice) => void documentActions.resolveConflict(choice)}
+          />
+        )}
+        {documentActions.backupRecovery !== null && (
+          <BackupRecoveryDialog
+            recovery={documentActions.backupRecovery}
+            onChoose={(choice) => void documentActions.resolveBackupRecovery(choice)}
+          />
+        )}
+      </React.Suspense>
 
       {/* The Welcome dialog (seq 167): the gallery + Graph Portfolio + recents
           on a fresh window (use-document decides when it auto-shows); File ▸
@@ -642,18 +663,6 @@ export function AppShell() {
             This template opens as a new, unsaved project — saving it asks where to put it, and the template file itself is never changed.
           </>
         }
-      />
-
-      <ConflictDialog
-        conflict={documentActions.conflict}
-        onChoose={(choice) => void documentActions.resolveConflict(choice)}
-      />
-
-      {/* Crash recovery (seq 226): a backup newer than the saved file is
-          offered once, right after the project is established. */}
-      <BackupRecoveryDialog
-        recovery={documentActions.backupRecovery}
-        onChoose={(choice) => void documentActions.resolveBackupRecovery(choice)}
       />
 
       <React.Suspense fallback={null}>

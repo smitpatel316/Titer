@@ -530,4 +530,31 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const cli = readFileSync("src-tauri/src/cli.rs", "utf8");
     ok(cli.includes("pub fn diff_project_files("), "cli.rs must implement diff_project_files");
   });
+
+  check("track 18: AppShell lazy-loads gated dialogs and document save/convert paths dynamically import prism-write", () => {
+    ok(existsSync("src/lib/prism-write-report.ts"), "prism-write-report.ts must exist");
+    const shell = readFileSync("src/components/app-shell.tsx", "utf8");
+    for (const mod of [
+      "startup-guide-dialog",
+      "save-prompt-dialog",
+      "template-dialog",
+      "rename-dialog",
+      "conflict-dialog",
+      "backup-recovery-dialog",
+      "convert-to-nested-dialog",
+      "convert-nested-import-dialog",
+      "clone-graph-dialog",
+      "saved-layouts-dialog",
+      "import-dialog",
+    ]) {
+      ok(shell.includes("React.lazy") && shell.includes(mod), `app-shell.tsx must lazy-load ${mod}`);
+    }
+    const grid = readFileSync("src/views/tables/grid.tsx", "utf8");
+    ok(grid.includes("React.lazy") && grid.includes("import-dialog"), "grid.tsx must also lazy-load import-dialog");
+    for (const file of ["src/store/use-document.ts", "src/store/mcp-document.ts", "src/components/converter-dialog.tsx"]) {
+      const text = readFileSync(file, "utf8");
+      ok(text.includes('import("../lib/prism-write")'), `${file} must dynamically import ../lib/prism-write`);
+      ok(!text.includes('from "../lib/prism-write"'), `${file} must not statically import runtime symbols from ../lib/prism-write`);
+    }
+  });
 }

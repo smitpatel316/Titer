@@ -59,7 +59,7 @@ import { alert, askPasteLink, clipboardText, popupMenu, readClipboardFormats as 
 import { XIcon } from "@phosphor-icons/react";
 import { cn, Button, IconButton } from "../../ui/controls";
 import { CreateSeriesDialog, type CreateSeriesTarget } from "../../components/create-series-dialog";
-import { ImportDialog } from "./import-dialog";
+const ImportDialog = React.lazy(() => import("./import-dialog").then((m) => ({ default: m.ImportDialog })));
 import type { ImportChoices, ImportOffer } from "../../lib/import-choices";
 import { fillSeries, generateSeries, type SeriesSpec } from "../../lib/series";
 import { gridMenu, pointKeysIn, type MenuZone } from "./grid-menu";
@@ -1601,13 +1601,15 @@ export function Grid({
       )}
       <CreateSeriesDialog open={series !== null} target={seriesTarget} onClose={() => setSeries(null)} onGenerate={runSeries} />
       {importOffer != null && onConfirmImport && onCancelImport && onChooseImportFile && (
-        <ImportDialog
-          offer={importOffer}
-          insertionPoint={active}
-          onConfirm={onConfirmImport}
-          onCancel={onCancelImport}
-          onChooseFile={onChooseImportFile}
-        />
+        <React.Suspense fallback={null}>
+          <ImportDialog
+            offer={importOffer}
+            insertionPoint={active}
+            onConfirm={onConfirmImport}
+            onCancel={onCancelImport}
+            onChooseFile={onChooseImportFile}
+          />
+        </React.Suspense>
       )}
     </div>
   );

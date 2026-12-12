@@ -34,7 +34,7 @@ import {
 } from "../lib/prism-graph-regen";
 import { yieldToPaint } from "../lib/yield-to-paint";
 import { defaultSaveFolder } from "../lib/preferences";
-import { formatWriteReport, writePrism, type PrismWriteResult } from "../lib/prism-write";
+import { formatWriteReport, type PrismWriteResult } from "../lib/prism-write-report";
 import { formatPzfxWriteReport, writePzfx } from "../lib/pzfx-write";
 import { serializeProjectFile } from "../lib/project-file";
 import { fileTitle } from "../lib/paths";
@@ -172,7 +172,9 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
         activeNodeId: project.activeNodeId,
       };
       const written: PrismWriteResult =
-        format === "prism" ? await writePrism(payload, version) : await writePzfx(payload, version);
+        format === "prism"
+          ? await (await import("../lib/prism-write")).writePrism(payload, version)
+          : await writePzfx(payload, version);
       setDone({
         direction: format === "prism" ? "hlx-to-prism" : "hlx-to-pzfx",
         sourceName: project.filePath ? fileTitle(project.filePath) : "Untitled",

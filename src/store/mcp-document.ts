@@ -20,7 +20,7 @@ import {
   regenPlanCounts,
   setRegenPlans,
 } from "../lib/prism-graph-regen";
-import { formatWriteReport, writePrism, type PrismWriteIssue, type PrismWriteReport } from "../lib/prism-write";
+import { formatWriteReport, type PrismWriteIssue, type PrismWriteReport } from "../lib/prism-write-report";
 import { version as packageVersion } from "../../package.json";
 import { formatPzfxWriteReport, writePzfx } from "../lib/pzfx-write";
 import { parseProjectText, serializeProjectFile } from "../lib/project-file";
@@ -222,6 +222,7 @@ export async function buildSaveBytes(
     case "hlx":
       return { bytes: new TextEncoder().encode(serializeProjectFile(payload)), writeReport: null };
     case "prism": {
+      const { writePrism } = await import("../lib/prism-write");
       const written = await writePrism(payload, version);
       return { bytes: written.bytes, writeReport: toSaveWriteReport(written.report, "prism") };
     }

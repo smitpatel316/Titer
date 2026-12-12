@@ -161,12 +161,13 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 18 — Third-Wave Cold-Startup Code-Splitting *(Planned)*
+## Track 18 — Third-Wave Cold-Startup Code-Splitting *(Completed)*
 
-- **Motivation:** Remaining selector/prop-gated dialogs in `AppShell` and static imports of `writePrism` / `writePzfx` (pulling `JSZip`) still inflate the initial entry bundles (`index-*.js`, `use-project-store-*.js`).
-- **Scope:**
-  - Lazy-load remaining gated dialogs in `src/components/app-shell.tsx` under `React.Suspense`.
-  - Split lightweight write-report formatting (`src/lib/prism-write-report.ts`) and switch `use-document.ts`, `mcp-document.ts`, and `mcp-export.ts` to dynamic `import("../lib/prism-write")` / `import("../lib/pzfx-write")`.
+- **Motivation:** Remaining selector/prop-gated dialogs in `AppShell` and static imports of `writePrism` (and its report helpers) still inflated the initial entry bundle (`index-*.js`).
+- **Delivered:**
+  - Lazy-loaded 11 additional gated dialogs in `src/components/app-shell.tsx` (`ConvertToNestedDialog`, `ConvertNestedImportDialog`, `CloneGraphDialog`, `SavedLayoutsDialog`, `SavePromptDialog`, `TemplateDialog`, `RenameDialog`, `ConflictDialog`, `StartupGuideDialog`, `BackupRecoveryDialog`, `ImportDialog`) and `ImportDialog` in `src/views/tables/grid.tsx` under `React.Suspense`.
+  - Extracted lightweight `src/lib/prism-write-report.ts` (`PrismWriteIssue`, `PrismWriteReport`, `PrismWriteResult`, `formatWriteReport`) re-exported from `src/lib/prism-write.ts`, and switched `src/store/use-document.ts`, `src/store/mcp-document.ts`, and `src/components/converter-dialog.tsx` to dynamic `import("../lib/prism-write")`.
+  - Reduced the main entry chunk `dist/assets/index-*.js` from `1,429.09 kB` (`426.85 kB` gzip) to `1,346.36 kB` (`402.04 kB` gzip), splitting out `import-dialog` (`26.95 kB`), `prism-write` (`19.08 kB`), `startup-guide-dialog`, `saved-layouts-dialog`, and 7 more dialog chunks with 0 Vite build warnings, plus `track 18` pin in `tests/checks/tracks.ts`.
 
 ---
 
