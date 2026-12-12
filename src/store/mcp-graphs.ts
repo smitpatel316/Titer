@@ -1896,8 +1896,10 @@ function validateFloatingNoteColor(job: McpJob, raw: unknown): "yellow" | "gray"
 }
 
 function validateFloatingNoteCoord(job: McpJob, raw: unknown, field: "x" | "y"): number {
-  if (typeof raw !== "number" || !Number.isFinite(raw)) {
-    throw jobErr(job, `“${field}” must be a finite number.`);
+  // Negative sheet coordinates are refused: the UI drag clamps at 0,
+  // so a note pinned off-sheet could never be dragged back (seq 744).
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) {
+    throw jobErr(job, `“${field}” must be a finite number, 0 or more.`);
   }
   return raw;
 }
@@ -1908,6 +1910,7 @@ export function executeAddFloatingNote(job: McpJob, deps: GraphJobDeps): GraphJo
   const nodeId = reqStr(job, args, "node_id");
   const text = args.text;
   if (typeof text !== "string") throw jobErr(job, `needs a “text” string.`);
+  if (!text.trim()) throw jobErr(job, `“text” must not be empty.`);
   const color = args.color === undefined || args.color === null ? "yellow" : validateFloatingNoteColor(job, args.color);
   const state = deps.getState();
   const node = floatingNoteTarget(job, state, nodeId);
@@ -1942,6 +1945,8 @@ export function executeUpdateFloatingNote(job: McpJob, deps: GraphJobDeps): Grap
     throw jobErr(job, `pass at least one of text, color, x, or y to update a floating note.`);
   }
   if (hasText && typeof args.text !== "string") throw jobErr(job, `“text” must be a string.`);
+  if (hasText && !(args.text as string).trim())
+    throw jobErr(job, `“text” must not be empty — delete the note instead.`);
   const color = hasColor ? validateFloatingNoteColor(job, args.color) : undefined;
   const x = hasX ? validateFloatingNoteCoord(job, args.x, "x") : undefined;
   const y = hasY ? validateFloatingNoteCoord(job, args.y, "y") : undefined;

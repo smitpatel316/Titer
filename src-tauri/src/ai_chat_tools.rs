@@ -240,6 +240,15 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
                 None => "Read all floating notes".to_string(),
             }
         }
+        "titer_add_floating_note" => {
+            format!("Add floating note on {}", arg_str(args, "node_id").unwrap_or("sheet"))
+        }
+        "titer_update_floating_note" => {
+            format!("Update floating note {}", arg_str(args, "note_id").unwrap_or(""))
+        }
+        "titer_delete_floating_note" => {
+            format!("Delete floating note {}", arg_str(args, "note_id").unwrap_or(""))
+        }
         "titer_read_job" => format!("Check job {}", arg_str(args, "job_id").unwrap_or("")),
         "titer_read_activity" => "Read the activity log".to_string(),
         "titer_read_error_log" => "Read the error log".to_string(),

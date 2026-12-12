@@ -818,12 +818,17 @@ pub fn inspect_project_file(path: &str, as_json: bool) -> Result<String, String>
     Ok(text)
 }
 
-/// Validates a Titer `.hlx` project or `.pzt` template for JSON validity,
-/// required project fields, node integrity, dangling parent/root/child
-/// references, and table `data` array structure.
-pub fn validate_project_file(path: &str) -> Result<serde_json::Value, String> {
-    let _ = check_project_extension(path, "validate")?;
-    let (_, value) = read_project_file(path)?;
+/// The structural floor every project reader needs: a `project` object
+/// holding a `nodes` object. Shared by `validate` and `diff` (seq 743:
+/// diff used to read a missing/non-object `nodes` as an empty project
+/// and report two malformed files identical, exit 0, instead of the
+/// error exit 2 validate gives). The deeper integrity checks —
+/// dangling references, table `data` shape — stay validate-only: two
+/// files with a dangling parentId can still be diffed.
+fn project_and_nodes<'a>(
+    path: &str,
+    value: &'a serde_json::Value,
+) -> Result<(&'a serde_json::Map<String, serde_json::Value>, &'a serde_json::Map<String, serde_json::Value>), String> {
     let project = value
         .get("project")
         .and_then(|p| p.as_object())
@@ -832,6 +837,16 @@ pub fn validate_project_file(path: &str) -> Result<serde_json::Value, String> {
         .get("nodes")
         .and_then(|n| n.as_object())
         .ok_or_else(|| format!("\"{path}\" is invalid: project.nodes must be an object."))?;
+    Ok((project, nodes))
+}
+
+/// Validates a Titer `.hlx` project or `.pzt` template for JSON validity,
+/// required project fields, node integrity, dangling parent/root/child
+/// references, and table `data` array structure.
+pub fn validate_project_file(path: &str) -> Result<serde_json::Value, String> {
+    let _ = check_project_extension(path, "validate")?;
+    let (_, value) = read_project_file(path)?;
+    let (project, nodes) = project_and_nodes(path, &value)?;
 
     if let Some(root_order) = project.get("rootOrder") {
         let arr = root_order
@@ -1021,8 +1036,40 @@ fn count_changed_table_cells(left: &serde_json::Value, right: &serde_json::Value
     changed
 }
 
+/// Sorted top-level keys whose values differ between two JSON objects
+/// (added, removed, or changed). The whole-object backstop behind the
+/// friendly per-field diff detail (seq 742).
+fn changed_keys(
+    left: &serde_json::Map<String, serde_json::Value>,
+    right: &serde_json::Map<String, serde_json::Value>,
+) -> Vec<String> {
+    let mut keys: Vec<&str> = left.keys().chain(right.keys()).map(String::as_str).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    keys.into_iter()
+        .filter(|key| left.get(*key) != right.get(*key))
+        .map(str::to_string)
+        .collect()
+}
+
 /// Structurally compares two Titer `.hlx` / `.pzt` project files without launching the GUI.
 /// Returns `(has_differences, formatted_output)`.
+///
+/// The per-type field enumeration below is detail, not the verdict
+/// (seq 742): a node counts as modified whenever its whole JSON
+/// differs, with the changed top-level keys reported, so a field the
+/// enumeration never learned about — table `data.excluded`, analysis
+/// `cachedResult`, graph `drawingObjects`, a sample node's anything —
+/// can no longer diff as identical. Project-level content outside
+/// `nodes` (rootOrder, childOrder, scripts, savedLayouts, …) and the
+/// envelope `template` block compare the same way. Envelope noise is
+/// not content: `app` / `schemaVersion` are format identity (the
+/// reader already gates `app`) and `savedAt` changes on every save,
+/// so a re-save of the same project stays identical.
+///
+/// Malformed structure is an error, not an empty project (seq 743):
+/// missing/non-object `nodes` or a non-object node fails with the
+/// same messages `validate` gives, so the CLI exits 2.
 pub fn diff_project_files(
     left_path: &str,
     right_path: &str,
@@ -1033,9 +1080,24 @@ pub fn diff_project_files(
     let (_, left_val) = read_project_file(left_path)?;
     let (_, right_val) = read_project_file(right_path)?;
 
-    let empty = serde_json::Map::new();
-    let left_nodes = left_val["project"].get("nodes").and_then(|n| n.as_object()).unwrap_or(&empty);
-    let right_nodes = right_val["project"].get("nodes").and_then(|n| n.as_object()).unwrap_or(&empty);
+    let (left_project, left_nodes) = project_and_nodes(left_path, &left_val)?;
+    let (right_project, right_nodes) = project_and_nodes(right_path, &right_val)?;
+    for (path, nodes) in [(left_path, left_nodes), (right_path, right_nodes)] {
+        for (key, node) in nodes {
+            if !node.is_object() {
+                return Err(format!("\"{path}\" is invalid: node \"{key}\" must be an object."));
+            }
+        }
+    }
+
+    let mut project_changed_keys: Vec<String> = changed_keys(left_project, right_project)
+        .into_iter()
+        .filter(|key| key != "nodes")
+        .collect();
+    if left_val.get("template") != right_val.get("template") {
+        project_changed_keys.push("template".to_string());
+        project_changed_keys.sort_unstable();
+    }
 
     let mut all_ids: Vec<&str> = left_nodes
         .keys()
@@ -1191,6 +1253,21 @@ pub fn diff_project_files(
                     }
                 }
 
+                // Seq 742 backstop: the enumeration above is detail;
+                // the verdict is the whole node. Any top-level key
+                // that differs marks the node modified, named in
+                // `changedKeys`, even when no enumerated field moved.
+                let keys = changed_keys(
+                    ln.as_object().expect("node objects checked above"),
+                    rn.as_object().expect("node objects checked above"),
+                );
+                if !keys.is_empty() {
+                    if changes.is_empty() {
+                        changes.push(format!("changed: {}", keys.join(", ")));
+                    }
+                    detail.insert("changedKeys".into(), serde_json::json!(keys));
+                }
+
                 if !changes.is_empty() {
                     text_changes.push(format!("~ {id} [{r_type}] \"{r_name}\": {}", changes.join(", ")));
                     modified.push(serde_json::json!({
@@ -1205,7 +1282,10 @@ pub fn diff_project_files(
         }
     }
 
-    let has_diff = !(added.is_empty() && removed.is_empty() && modified.is_empty());
+    let has_diff = !(added.is_empty()
+        && removed.is_empty()
+        && modified.is_empty()
+        && project_changed_keys.is_empty());
     if as_json {
         let mut pretty = serde_json::to_string_pretty(&serde_json::json!({
             "left": left_path,
@@ -1219,6 +1299,7 @@ pub fn diff_project_files(
             "added": added,
             "removed": removed,
             "modified": modified,
+            "projectChangedKeys": project_changed_keys,
         }))
         .map_err(|err| format!("Couldn't format diff JSON: {err}"))?;
         pretty.push('\n');
@@ -1227,6 +1308,12 @@ pub fn diff_project_files(
 
     if !has_diff {
         return Ok((false, "No differences.\n".into()));
+    }
+    if !project_changed_keys.is_empty() {
+        text_changes.insert(
+            0,
+            format!("~ project: changed: {}", project_changed_keys.join(", ")),
+        );
     }
     let mut text = text_changes.join("\n");
     text.push('\n');
