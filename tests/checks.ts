@@ -1618,6 +1618,22 @@ check("sweep-baseline: Return in a Saved Layouts rename field renames that layou
     renaming.includes("renameLayout(layout.id, renameDraft.trim())"),
     "Return in the rename field must perform the rename",
   );
+  // Sweep 113: that stopPropagation only works if Dialog's own Return
+  // handler is a React synthetic prop (descendant-first). A native
+  // bubble-phase keydown listener on <dialog> fires before React's
+  // root-delegated synthetic handlers, so the dialog saved a duplicate
+  // layout before the rename handler ever ran.
+  const shared = readFileSync("src/ui/dialog.tsx", "utf8");
+  ok(shared.includes("onKeyDown={(e) => {"), "Dialog's Return handler must be a synthetic prop");
+  ok(shared.includes("onMouseDown={(e) => {"), "Dialog's backdrop handler must be a synthetic prop");
+  ok(!shared.includes('addEventListener("keydown"'), "Dialog must not use a native keydown listener");
+  ok(!shared.includes('addEventListener("mousedown"'), "Dialog must not use a native mousedown listener");
+  ok(
+    shared.includes(
+      "eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-static-element-interactions",
+    ),
+    "the synthetic handlers on <dialog> carry their targeted jsx-a11y disable",
+  );
 });
 
 check("ai-connections-layout: secondary settings use native disclosures and credentials stay out of the default view", () => {
@@ -41539,7 +41555,7 @@ check("Match copies significance brackets; export, dialog, updates and panel car
   strictEqual((graphExport.match(/name\.replace\(\/\[\/:]\/g, "-"/g) ?? []).length, 2);
   const dialog = readSource("../src/ui/dialog.tsx");
   ok(dialog.includes("closesOutside?: boolean;"));
-  ok(dialog.includes("if (!closesOutsideRef.current || e.target !== dialog) return;"));
+  ok(dialog.includes("if (!closesOutside || e.target !== e.currentTarget) return;"));
   const modal = readSource("../src/components/universal-modal.tsx");
   ok(modal.includes("closesOutside>"));
   const updates = readSource("../src/updates.ts");
@@ -59666,7 +59682,7 @@ check("ui-sweep: dialog Enter respects the focused control", async () => {
   const dialog = readFileSync("src/ui/dialog.tsx", "utf8");
   ok(
     dialog.includes("!shouldRunDialogDefault({") &&
-      dialog.indexOf("!shouldRunDialogDefault({") < dialog.indexOf("onReturnRef.current();"),
+      dialog.indexOf("!shouldRunDialogDefault({") < dialog.indexOf("onReturn();"),
     "the dialog must consult the Return gate before firing its default action",
   );
   const script = readFileSync("src/components/script-dialog.tsx", "utf8");
