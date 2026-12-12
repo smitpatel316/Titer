@@ -1,7 +1,7 @@
 # Titer CI regression suite (check/e2e-ci) — driven by MCP, not GUI clicks.
 #
 # Every case runs against the built debug app through its in-process MCP
-# server (102 tools), the same driver pattern the readiness battery uses
+# server (107 tools), the same driver pattern the readiness battery uses
 # (work/battery_driver.py): import, run analysis, export, reopen, assert.
 # Identical on Linux and Mac; no display-automation fragility.
 #
@@ -89,6 +89,10 @@ NEEDED_TOOLS = [
     # Plotly-determinism pins (cases_plotly_determinism.py, seq 189).
     "titer_build_graph", "titer_export_graph",
     "titer_create_figure", "titer_export_figure",
+    # 2.0.37: floating-notes MCP tools + table-aware test advisor.
+    "titer_read_floating_notes", "titer_add_floating_note",
+    "titer_update_floating_note", "titer_delete_floating_note",
+    "titer_recommend_tests",
 ]
 
 VOLATILE_KEYS = {"id", "table_id", "project_id"}
@@ -263,9 +267,9 @@ class Suite:
     def c_tools_list(self):
         names = self.mcp.initialize()
         missing = [t for t in NEEDED_TOOLS if t not in names]
-        assert len(names) == 102, f"expected 102 tools, got {len(names)}: {names}"
+        assert len(names) == 107, f"expected 107 tools, got {len(names)}: {names}"
         assert not missing, f"missing tools: {missing}"
-        return f"102 tools, all {len(NEEDED_TOOLS)} needed tools present"
+        return f"107 tools, all {len(NEEDED_TOOLS)} needed tools present"
 
     def c_import_prism_demo(self):
         path = os.path.join(self.repo, "tests/testdata/prism/prism2R-demo_dataset.prism")
