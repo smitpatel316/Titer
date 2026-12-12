@@ -475,6 +475,40 @@ fn release_armed_update(marker: &Path) {
     }
 }
 
+/// Writes the still-wanted marker and starts the swap helper, but
+/// only while the armed slot still holds this apply's claim. The
+/// claim is taken before extraction and stamp verification, and that
+/// window is long enough for a quit to be cancelled in the meantime:
+/// `disarm_armed_update` then takes the slot and its marker removal
+/// finds no file yet (the marker is only written here), so without
+/// this re-check the apply would write the marker and spawn the
+/// helper anyway — armed despite the cancelled quit, ready to swap
+/// and relaunch on a later, unrelated quit (seq 692 defeated). The
+/// check, the marker write, and the helper start all run under the
+/// armed lock, so a disarm lands either before (slot empty or
+/// replaced: abort, write nothing, start nothing) or after (marker
+/// on disk for the disarm to remove, so the spawned helper no-ops).
+/// The caller cleans up its stage on the error, as for any failed
+/// apply; `release_armed_update` there only frees its own claim, so
+/// a replacement claim is never disturbed.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn arm_update_helper_if_still_claimed(
+    marker: &Path,
+    start_helper: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let armed = armed_update_lock();
+    if armed.as_deref() != Some(marker) {
+        return Err(
+            "the update was called off while it was being staged; check for updates again to retry"
+                .to_string(),
+        );
+    }
+    std::fs::write(marker, b"").map_err(|e| format!("couldn't arm the update helper: {e}"))?;
+    let outcome = start_helper();
+    drop(armed);
+    outcome
+}
+
 /// Disarms the waiting swap helper: removes its still-wanted marker,
 /// so when this process eventually exits the helper finds no marker,
 /// cleans up its stage, and leaves the bundle — and the relaunch —
@@ -483,7 +517,10 @@ fn release_armed_update(marker: &Path) {
 /// must not apply itself on some later, unrelated quit. Frees the
 /// armed slot, so a later manual check can stage the update again;
 /// the disarmed helper no-ops on its missing marker, so re-applying
-/// never races it. A no-op when nothing is armed.
+/// never races it. A no-op when nothing is armed. If the apply is
+/// still staging (claim taken, marker not yet written), the removal
+/// finds no file and the apply's arm step sees the empty slot and
+/// aborts instead of writing the marker after the fact.
 pub fn disarm_armed_update() {
     let marker = armed_update_lock().take();
     if let Some(marker) = marker {
@@ -677,21 +714,27 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         // moves the new one in, and opens it. The still-wanted marker is
         // written before the helper starts: it is the helper's proof the
         // update is still wanted when the PID exits, and `cancel_quit`
-        // removes it if the user calls the quit off (seq 692).
-        std::fs::write(&marker, b"")
-            .map_err(|e| format!("couldn't arm the update helper: {e}"))?;
-        let helper = stage.join("swap.sh");
-        let script = swap_helper_script(std::process::id(), &stage, &bundle, &new_bundle);
-        std::fs::write(&helper, script).map_err(|e| format!("couldn't write the update helper: {e}"))?;
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| format!("couldn't make the update helper executable: {e}"))?;
-        Command::new("/bin/sh")
-            .arg(&helper)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|e| format!("couldn't start the update helper: {e}"))?;
+        // removes it if the user calls the quit off (seq 692). Marker and
+        // helper are armed only if this apply's claim still holds the
+        // slot: extraction and stamp verification above gave a cancelled
+        // quit time to disarm, and arming anyway would resurrect the
+        // update the user called off.
+        arm_update_helper_if_still_claimed(&marker, || {
+            let helper = stage.join("swap.sh");
+            let script = swap_helper_script(std::process::id(), &stage, &bundle, &new_bundle);
+            std::fs::write(&helper, script)
+                .map_err(|e| format!("couldn't write the update helper: {e}"))?;
+            std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755))
+                .map_err(|e| format!("couldn't make the update helper executable: {e}"))?;
+            Command::new("/bin/sh")
+                .arg(&helper)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("couldn't start the update helper: {e}"))?;
+            Ok(())
+        })?;
         Ok("restarting".to_string())
     })();
     if outcome.is_err() {
@@ -1119,6 +1162,48 @@ mod tests {
         assert!(!marker.exists(), "disarm removes the marker the helper checks");
         claim_armed_update(marker.clone()).expect("re-apply after a cancelled quit arms again");
         disarm_armed_update();
+        // Sweep 113: the claim is taken before extraction and stamp
+        // verification, but the marker is only written when the helper
+        // is armed. A quit cancelled in between disarms a slot whose
+        // marker file does not exist yet (removal is a no-op) — the
+        // apply must then abort at arm time instead of writing the
+        // marker and spawning the helper anyway, which would leave it
+        // armed despite the cancelled quit. Pre-fix FAIL: the apply
+        // wrote the marker unconditionally after disarm.
+        claim_armed_update(marker.clone()).expect("apply claims the slot before staging");
+        assert!(!marker.exists(), "the marker is only written when the helper is armed");
+        disarm_armed_update();
+        let mut helper_started = false;
+        let err = arm_update_helper_if_still_claimed(&marker, || {
+            helper_started = true;
+            Ok(())
+        })
+        .expect_err("an apply disarmed while staging must not arm the helper");
+        assert!(err.contains("called off"), "{err}");
+        assert!(!helper_started, "the helper must not start after a cancelled quit");
+        assert!(!marker.exists(), "an aborted apply writes no marker for a later quit to swap on");
+        // The replaced claim: the first apply is disarmed while
+        // staging and a second apply claims the slot; the first must
+        // not arm over the second, and the second arms normally.
+        claim_armed_update(marker.clone()).expect("first apply claims the slot");
+        disarm_armed_update();
+        let replacement = dir.join("replacement-still-wanted");
+        claim_armed_update(replacement.clone()).expect("second apply claims the freed slot");
+        let err = arm_update_helper_if_still_claimed(&marker, || {
+            helper_started = true;
+            Ok(())
+        })
+        .expect_err("a replaced apply must not arm over the replacement claim");
+        assert!(err.contains("called off"), "{err}");
+        assert!(!helper_started && !marker.exists(), "the replaced apply arms nothing");
+        arm_update_helper_if_still_claimed(&replacement, || {
+            helper_started = true;
+            Ok(())
+        })
+        .expect("the replacement claim arms its helper");
+        assert!(helper_started && replacement.exists(), "arming writes the marker and starts the helper");
+        disarm_armed_update();
+        assert!(!replacement.exists(), "disarm removes the replacement's marker");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
