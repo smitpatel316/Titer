@@ -293,6 +293,11 @@ const GRAPH_ANALYSIS_LINKS = [
 // needs them to turn an old graph into a scatter + analysis — and stripped
 // from every graph on the way out (see parseProjectFile).
 const LEGACY_DOSE_OPTIONS = ["doseY", "doseModel", "doseShowCurve", "doseShowEquation", "doseLigandConcentration"];
+// Graph option keys a Helix 1.1.5 file may carry that this version keeps
+// verbatim (readOptions spreads unknown keys, the serializer writes them
+// back) but does not draw (seq 720). Keeping them silently would hide that
+// the graph on screen isn't the graph in the file, so the open names them.
+const UNRENDERED_OPTIONS = ["errorStyle", "errorFill", "lineColor", "showLegend", "sigWidth", "whiskerWidth"];
 // Options whose text is the user's (titles, column names), not a choice from a list.
 const FREE_TEXT_OPTIONS = new Set(["title", "xLabel", "yLabel", "y2Label"]);
 
@@ -806,6 +811,27 @@ function readOptions(raw: unknown, label: string, issues: ProjectIssue[]): Graph
       ? boundedFlowCount(out[key], limits)
       : within(out[key], limits);
   }
+  // The survival number-at-risk table's shorter name (seq 720): a file that
+  // calls it `survivalAtRisk` means `survivalShowAtRisk`. Mapped only when
+  // the file doesn't carry Titer's own key — with both, Titer's wins and
+  // the other is kept and named below, never silently overriding a toggle
+  // the user set here. The alias key itself goes once mapped: the setting
+  // lives on under its Titer name, so nothing is lost.
+  const unrendered = Object.keys(o).filter((k) =>
+    UNRENDERED_OPTIONS.some((u) => u.toLowerCase() === k.toLowerCase()),
+  );
+  if (typeof o.survivalAtRisk === "boolean" && typeof o.survivalShowAtRisk !== "boolean") {
+    out.survivalShowAtRisk = o.survivalAtRisk;
+    delete out.survivalAtRisk;
+  } else if (o.survivalAtRisk !== undefined) {
+    unrendered.push("survivalAtRisk");
+  }
+  if (unrendered.length) {
+    issues.push({
+      severity: "warning",
+      message: `Graph “${label}” carries ${unrendered.length === 1 ? "a setting" : "settings"} this version keeps but doesn't draw (${unrendered.map((k) => `“${k}”`).join(", ")}); saving keeps ${unrendered.length === 1 ? "it" : "them"}.`,
+    });
+  }
   return defined(out) as unknown as GraphOptions;
 }
 
@@ -1221,27 +1247,90 @@ function readInfoSheet(raw: unknown): InfoSheetData {
  *  graph (its `graphId` is empty); an image whose data URL isn't an image
  *  reads as no image — the panel stays, blank until a real image is picked.
  *  Unknown figure fields are kept by the node's spread in `readNode` and
- *  written back on save. */
+ *  written back on save.
+ *
+ *  No silent loss (seq 720): a panel this version can't draw as saved is
+ *  kept, not filtered out — a Helix 1.1.5 linked-image panel
+ *  (`image: {path, relative, width, height}`, no graphId, no kind) opens as
+ *  an image placeholder naming the file, a free-placement graph panel
+ *  (`{graph, x, y, width}` instead of the grid's `{graphId, row, col}`)
+ *  opens in the grid showing its graph, and a panel of an unknown kind
+ *  opens as a blank placeholder. Each keeps its original fields verbatim
+ *  (the panel spread below, as graph options and series styles keep
+ *  theirs), the open warns by name, and a save writes them back — so
+ *  opening a newer file here and saving it loses nothing. Only a panel
+ *  that isn't an object at all is left out, and that is warned too. */
 function readFigure(
   raw: Obj,
+  label: string,
+  issues: ProjectIssue[],
 ): Pick<ProjectNode, "panels" | "grid" | "figureSize" | "labelStyle" | "figureTitle" | "sharedLegend" | "figureBackground" | "dpi"> {
-  const panels = (Array.isArray(raw.panels) ? raw.panels : [])
-    .filter(
-      (p): p is Obj =>
-        isObj(p) &&
-        ((typeof p.graphId === "string" && p.graphId !== "") || p.kind === "blank" || p.kind === "image"),
-    )
-    .map((p) => {
-      const n = (k: string) => (isFiniteNumber(p[k]) ? Math.floor(p[k] as number) : undefined);
-      const kind = oneOf(["graph", "blank", "image"] as const, p.kind);
-      return defined({
-        graphId: typeof p.graphId === "string" ? (p.graphId as string) : "",
+  if (raw.panels !== undefined && !Array.isArray(raw.panels)) {
+    issues.push({
+      severity: "warning",
+      message: `Figure “${label}” had panels that couldn't be read; they were left out.`,
+    });
+  }
+  const linkedImages: string[] = [];
+  const unknownKinds: string[] = [];
+  let freePlaced = 0;
+  let dropped = 0;
+  let unreadableImages = 0;
+  const panels: FigurePanel[] = [];
+  for (const p of Array.isArray(raw.panels) ? raw.panels : []) {
+    if (!isObj(p)) {
+      dropped++;
+      continue;
+    }
+    const n = (k: string) => (isFiniteNumber(p[k]) ? Math.floor(p[k] as number) : undefined);
+    const imageRef =
+      isObj(p.image) && typeof p.image.path === "string" && p.image.path !== "" ? p.image : undefined;
+    const freeGraph = typeof p.graph === "string" && p.graph !== "" ? p.graph : undefined;
+    const graphId = typeof p.graphId === "string" && p.graphId !== "" ? p.graphId : (freeGraph ?? "");
+    let kind = oneOf(["graph", "blank", "image"] as const, p.kind);
+    let unknownKind =
+      typeof p.unknownKind === "string" && p.unknownKind !== "" ? p.unknownKind : undefined;
+    if (kind === undefined && typeof p.kind === "string" && p.kind !== "") {
+      unknownKind = p.kind;
+      kind = "blank";
+    }
+    if (kind === undefined && imageRef) kind = "image";
+    if (kind === undefined && graphId === "") {
+      // Nothing Titer can draw, but the panel holds fields a save must not
+      // lose: a blank placeholder keeps them (an empty object holds
+      // nothing, so it alone is left out, warned below).
+      if (Object.keys(p).length === 0) {
+        dropped++;
+        continue;
+      }
+      kind = "blank";
+      unknownKind ??= "unrecognized";
+    }
+    if (unknownKind && kind === "blank") unknownKinds.push(unknownKind);
+    if (freeGraph && (n("row") === undefined || n("col") === undefined)) freePlaced++;
+    const imageName =
+      kind === "image"
+        ? typeof p.imageName === "string" && p.imageName !== ""
+          ? p.imageName
+          : imageRef
+            ? (imageRef.path as string).split(/[\\/]/).at(-1)
+            : undefined
+        : undefined;
+    if (imageRef && !(kind === "image" && validFigureImageData(p.imageData)))
+      linkedImages.push(imageName ?? (imageRef.path as string).split(/[\\/]/).at(-1) ?? (imageRef.path as string));
+    if (kind === "image" && p.imageData !== undefined && !validFigureImageData(p.imageData) && !imageRef)
+      unreadableImages++;
+    panels.push(
+      defined({
+        ...p,
+        graphId,
         // A panel's kind is only written when it isn't a graph (absent reads
         // as "graph", as every panel was before this landed — old files need
         // no migration, and a round-trip keeps them byte-identical).
         kind: kind === "graph" || kind === undefined ? undefined : kind,
+        unknownKind,
         imageData: kind === "image" ? validFigureImageData(p.imageData) : undefined,
-        imageName: kind === "image" && typeof p.imageName === "string" ? (p.imageName as string) : undefined,
+        imageName,
         graphName: typeof p.graphName === "string" ? (p.graphName as string) : undefined,
         label: typeof p.label === "string" ? (p.label as string) : "",
         labelManual: p.labelManual === true || undefined,
@@ -1249,17 +1338,67 @@ function readFigure(
         // This panel's title's own style (2.0.19 F13): omitted draws it in
         // the figure's label style.
         titleStyle: readTextStyle(p.titleStyle),
-        row: n("row") ?? 0,
-        col: n("col") ?? 0,
+        // A free-placement panel has no row/col: left off here, placed in
+        // the grid below (its x/y/width/height ride along verbatim).
+        row: n("row"),
+        col: n("col"),
         rowSpan: Math.max(1, n("rowSpan") ?? 1),
         colSpan: Math.max(1, n("colSpan") ?? 1),
-      }) as FigurePanel;
-    });
+      }) as FigurePanel,
+    );
+  }
   const gridRaw = isObj(raw.grid) ? raw.grid : {};
   const cols = isCount(gridRaw.cols) ? (gridRaw.cols as number) : Math.max(1, Math.min(panels.length || 1, 4));
   const rows = isCount(gridRaw.rows) ? (gridRaw.rows as number) : Math.max(1, Math.ceil(panels.length / cols));
   const grid = { rows, cols };
+  // Panels with no grid place (free placement) take the free cells in
+  // reading order; a grid with no free cell left puts them in the first
+  // cell, where clampPanel keeps them in range.
+  const taken = new Set(
+    panels.filter((p) => p.row !== undefined && p.col !== undefined).map((p) => `${p.row},${p.col}`),
+  );
+  for (const panel of panels) {
+    if (panel.row !== undefined && panel.col !== undefined) continue;
+    let placed = false;
+    for (let r = 0; r < rows && !placed; r++)
+      for (let c = 0; c < cols && !placed; c++)
+        if (!taken.has(`${r},${c}`)) {
+          panel.row = r;
+          panel.col = c;
+          taken.add(`${r},${c}`);
+          placed = true;
+        }
+    if (!placed) {
+      panel.row = 0;
+      panel.col = 0;
+    }
+  }
   const clamped = assignLabels(panels.map((p) => clampPanel(p, grid)));
+  if (linkedImages.length)
+    issues.push({
+      severity: "warning",
+      message: `Figure “${label}” has ${linkedImages.length === 1 ? "a linked image panel" : `${linkedImages.length} linked image panels`} (${linkedImages.map((name) => `“${name}”`).join(", ")}) that Titer can't display yet; the link is kept, so saving loses nothing.`,
+    });
+  if (freePlaced)
+    issues.push({
+      severity: "warning",
+      message: `Figure “${label}” has ${freePlaced === 1 ? "a panel" : `${freePlaced} panels`} placed freely, not in a grid; ${freePlaced === 1 ? "it is" : "they are"} shown in the grid and the original position is kept, so saving loses nothing.`,
+    });
+  if (unknownKinds.length)
+    issues.push({
+      severity: "warning",
+      message: `Figure “${label}” has ${unknownKinds.length === 1 ? "a panel" : `${unknownKinds.length} panels`} of a kind this version doesn't know (${[...new Set(unknownKinds)].map((k) => `“${k}”`).join(", ")}); shown as a blank placeholder and kept, so saving loses nothing.`,
+    });
+  if (unreadableImages)
+    issues.push({
+      severity: "warning",
+      message: `Figure “${label}” has ${unreadableImages === 1 ? "an image panel" : `${unreadableImages} image panels`} whose picture couldn't be read; the panel stays, blank until a real image is picked.`,
+    });
+  if (dropped)
+    issues.push({
+      severity: "warning",
+      message: `Figure “${label}” had ${dropped === 1 ? "a panel" : `${dropped} panels`} that couldn't be read; ${dropped === 1 ? "it was" : "they were"} left out.`,
+    });
   const sizeRaw = isObj(raw.figureSize) ? raw.figureSize : {};
   const { min, max } = FIGURE_SIZE_LIMITS;
   let widthIn = within(sizeRaw.widthIn, { min, max }) ?? DEFAULT_FIGURE_SIZE.widthIn;
@@ -1466,7 +1605,7 @@ function readNode(
   } else if (type === "figure") {
     // A figure may span tables, so it lives at the project root, never under one table.
     node.parentId = null;
-    Object.assign(node, readFigure(n));
+    Object.assign(node, readFigure(n, node.name, issues));
     // A frozen figure (seq 237) draws each panel from its snapshot, and
     // carries drawing objects like a graph (seq 238). The saver drops the
     // flag and keeps the snapshots (seq 165), so snapshots on file mean
@@ -1517,7 +1656,10 @@ function readNode(
       delete node.sourceTableIds;
     }
     if (!isIn(GRAPHS, node.graphType) && (node.graphType as string) !== DOSE_GRAPH) {
-      issues.push({ severity: "error", message: `Graph “${node.name}” uses a chart this version doesn't know.` });
+      issues.push({
+        severity: "error",
+        message: `Graph “${node.name}” uses a chart this version doesn't know${typeof node.graphType === "string" && node.graphType ? ` (“${node.graphType}”)` : ""}; it is kept as saved, so saving loses nothing.`,
+      });
     }
     // A frozen graph (seq 237) draws from its snapshot, and carries
     // drawing objects (seq 238). The saver drops the flag and keeps the

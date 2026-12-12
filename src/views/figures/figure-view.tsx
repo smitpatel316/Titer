@@ -1060,7 +1060,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
                         {!isGraph && panel.kind === "blank" ? (
                           <>
                             <div className="flex h-full w-full items-center justify-center">
-                              <p className="text-small text-secondary">Blank panel</p>
+                              <p className="text-small text-secondary">{panel.unknownKind ? `“${panel.unknownKind}” panel — kept, not drawn` : "Blank panel"}</p>
                             </div>
                             <span
                               data-text-element="labels"
@@ -1087,7 +1087,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
                               />
                             ) : (
                               <div className="flex h-full w-full items-center justify-center">
-                                <p className="text-small text-secondary">No image yet</p>
+                                <p className="text-small text-secondary">{panel.image?.path ? `Linked image “${panel.imageName ?? panel.image.path}” — kept, not shown` : "No image yet"}</p>
                               </div>
                             )}
                             <span

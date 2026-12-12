@@ -10004,7 +10004,7 @@ check("wrong values fall back to their defaults", () => {
   strictEqual(o.yMax, undefined);
   // A style keeps what's unknown of it (glow), not a wrong dash.
   deepStrictEqual(o.series, { Y2: { color: "#00ff00", shape: "square", pattern: "dots", glow: 2 } });
-  deepStrictEqual(o.points, { "Y1#0": { shape: "square", size: 2, future: 1 }, "Y1#1": { color: "#ffffff" } });
+  deepStrictEqual(o.points, { "Y1#0": { shape: "square", size: 1, future: 1 }, "Y1#1": { color: "#ffffff" } }); // size floor is 1 (seq 720)
 });
 
 check("a file from Helix 1.0 keeps its colors, now each graph's own", () => {
@@ -26168,7 +26168,7 @@ check("Bigger and Smaller change each point from its own size, within the sizes 
     "A#1": { size: 12, color: "#000000" },
     "A#2": { size: 20 },
   });
-  deepStrictEqual(resizePoints(undefined, fig, ["A#0"], -6), { "A#0": { size: 2 } });
+  deepStrictEqual(resizePoints(undefined, fig, ["A#0"], -6), { "A#0": { size: 1 } }); // size floor is 1 (seq 720)
 });
 
 check("a point shows its row's title as its name, else its row number", () => {
@@ -76787,6 +76787,188 @@ check("drawing-object resize slider answers the keyboard, with a truthful range 
   }
   ok(layer.includes("aria-valuemin={8}"), "the slider min is the 8 px resize floor");
   ok(!layer.includes("aria-valuemax"), "the slider states no max a pointer resize can exceed");
+});
+
+// Seq 720 (Helix 1.1.5 compat, clean-room from the file-format description):
+// a figure image panel stored as a path reference (panel.image.path/relative/
+// width/height, no graphId, no kind) and a free-placement graph panel
+// ({graph,x,y,width}) used to be filtered out by readFigure, so a save made
+// the loss permanent and silent. Both now open as placeholders/grid panels
+// with their original fields kept verbatim, the open warns by name, and a
+// load→save→load round-trip keeps them and then opens unedited.
+check("seq 720: linked-image and free-placement figure panels survive a round-trip, warned by name", () => {
+  const fixture = {
+    app: "helix",
+    schemaVersion: 1,
+    project: {
+      nodes: {
+        t1: {
+          id: "t1", type: "table", name: "Data", parentId: null, tableType: "column",
+          data: { columns: ["Title", "A", "B"], rows: [[null, "1", "4"], [null, "3", "6"]] },
+        },
+        g1: {
+          id: "g1", type: "graph", name: "Plot", parentId: "t1", graphType: "mean-error",
+          graphOptions: { ...newGraphOptions("mean-error") },
+        },
+        f1: {
+          id: "f1", type: "figure", name: "Figure 1", parentId: null,
+          panels: [
+            { graph: "g1", x: 10, y: 20, width: 300, height: 200 },
+            { image: { path: "images/gel.png", relative: true, width: 320, height: 240 }, x: 330, y: 20, width: 320 },
+            { kind: "caption-box", text: "keep me", futureField: { nested: [1, 2] } },
+          ],
+        },
+      },
+      rootOrder: ["t1", "f1"],
+      childOrder: { t1: ["g1"] },
+      activeNodeId: "f1",
+    },
+  };
+  const opened = read(JSON.stringify(fixture));
+  const panels = opened.project.nodes.f1.panels!;
+  strictEqual(panels.length, 3, "no panel is dropped");
+  strictEqual(panels[0].graphId, "g1", "the free-placement panel shows its graph");
+  deepStrictEqual(
+    { graph: (panels[0] as unknown as Record<string, unknown>).graph, x: (panels[0] as unknown as Record<string, unknown>).x, y: (panels[0] as unknown as Record<string, unknown>).y, width: (panels[0] as unknown as Record<string, unknown>).width, height: (panels[0] as unknown as Record<string, unknown>).height },
+    { graph: "g1", x: 10, y: 20, width: 300, height: 200 },
+    "the free-placement fields are kept verbatim",
+  );
+  strictEqual(panels[1].kind, "image", "the linked image opens as an image panel placeholder");
+  strictEqual(panels[1].imageName, "gel.png");
+  deepStrictEqual(
+    (panels[1] as unknown as Record<string, unknown>).image,
+    { path: "images/gel.png", relative: true, width: 320, height: 240 },
+    "the image path reference is kept verbatim",
+  );
+  strictEqual(panels[2].kind, "blank", "an unknown panel kind opens as a placeholder, not a deletion");
+  deepStrictEqual((panels[2] as unknown as Record<string, unknown>).futureField, { nested: [1, 2] }, "unknown panel fields are kept");
+  const messages = opened.issues.map((i) => i.message).join("\n");
+  ok(messages.includes("gel.png"), `the open warns about the linked image by name: ${messages}`);
+  ok(/free|position/i.test(messages), `the open warns about free placement: ${messages}`);
+  ok(messages.includes("caption-box"), `the open warns about the unknown panel kind by name: ${messages}`);
+  // Save and reopen: everything is still there, and the second open is clean.
+  const saved = serializeProjectFile(opened.project);
+  ok(saved.includes("images/gel.png"), "the saved file still carries the image reference");
+  const reopened = read(saved);
+  strictEqual(reopened.project.nodes.f1.panels!.length, 3);
+  deepStrictEqual(reopened.project.nodes.f1.panels, panels);
+  strictEqual(reopened.updated, false, "the preserved panels round-trip unedited");
+});
+
+// Seq 720: graphType column-hbars (a Column table's horizontal bars) was
+// unknown — an error on open and nothing drawn. It now draws (center per
+// column across, error whiskers along X, points overlaid when asked), is
+// offered for Column tables, and round-trips without an error.
+check("seq 720: column-hbars draws horizontal bars with error whiskers and round-trips", () => {
+  ok(GRAPH_OPTIONS_BY_TABLE.column.some((o) => o.value === "column-hbars"), "offered for Column tables");
+  strictEqual(graphGlyph("column-hbars"), "hbars");
+  const options = { ...newGraphOptions("column-hbars"), showPoints: true };
+  const dataset = readTable({ columns: ["Title", "A", "B"], rows: [[null, "1", "4"], [null, "3", "6"]] });
+  const fig = GRAPHS["column-hbars"].build(dataset.numeric, options, paintOf(options, 2));
+  const traces = fig.data as { type?: string; orientation?: string; x?: unknown[]; y?: unknown[]; error_x?: { array?: number[] } }[];
+  const bars = traces.filter((t) => t.type === "bar");
+  strictEqual(bars.length, 2, "one bar per column");
+  ok(bars.every((t) => t.orientation === "h"), "the bars lie across");
+  deepStrictEqual(bars.map((t) => t.x), [[2], [5]], "bar lengths are the column means");
+  ok(bars.every((t) => Array.isArray(t.error_x?.array)), "error whiskers run along X");
+  ok(traces.some((t) => t.type === "scatter"), "showPoints overlays the values");
+  const fixture = {
+    app: "helix",
+    project: {
+      nodes: {
+        t1: { id: "t1", type: "table", name: "Data", parentId: null, tableType: "column", data: { columns: ["Title", "A"], rows: [[null, "1"]] } },
+        g1: { id: "g1", type: "graph", name: "HBars", parentId: "t1", graphType: "column-hbars", graphOptions: { ...options } },
+      },
+      rootOrder: ["t1"],
+      childOrder: { t1: ["g1"] },
+      activeNodeId: "g1",
+    },
+  };
+  const opened = read(JSON.stringify(fixture));
+  ok(!opened.issues.some((i) => i.severity === "error"), `no error on open: ${JSON.stringify(opened.issues)}`);
+  strictEqual(opened.project.nodes.g1.graphType, "column-hbars");
+  const reopened = read(serializeProjectFile(opened.project));
+  strictEqual(reopened.updated, false);
+  strictEqual(reopened.project.nodes.g1.graphType, "column-hbars");
+});
+
+// Seq 720: the newer graph option keys (errorStyle, errorFill, lineColor,
+// showLegend, sigWidth, whiskerWidth) survive verbatim but are not drawn —
+// the open must now say so by name instead of staying silent. The survival
+// number-at-risk alias (survivalAtRisk) maps onto survivalShowAtRisk, a
+// pointSize of 1 is kept (not clamped to 2), and a volcano's ns series
+// style colors the not-significant genes.
+check("seq 720: unrendered option keys are kept and warned by name; survivalAtRisk aliases; pointSize 1 kept; volcano ns drawn", () => {
+  const fixture = {
+    app: "helix",
+    project: {
+      nodes: {
+        t1: { id: "t1", type: "table", name: "Data", parentId: null, tableType: "column", data: { columns: ["Title", "A"], rows: [[null, "1"]] } },
+        g1: {
+          id: "g1", type: "graph", name: "Plot", parentId: "t1", graphType: "mean-error",
+          graphOptions: {
+            ...newGraphOptions("mean-error"),
+            pointSize: 1,
+            errorStyle: "caps", errorFill: "#FF0000", lineColor: "#00FF00",
+            showLegend: true, sigWidth: 2, whiskerWidth: 3,
+          },
+        },
+        g2: {
+          id: "g2", type: "graph", name: "Survival", parentId: "t1", graphType: "survival",
+          graphOptions: { ...newGraphOptions("survival"), survivalAtRisk: false },
+        },
+      },
+      rootOrder: ["t1"],
+      childOrder: { t1: ["g1", "g2"] },
+      activeNodeId: "g1",
+    },
+  };
+  // survivalShowAtRisk must be absent from the file for the alias to apply.
+  delete (fixture.project.nodes.g2.graphOptions as Record<string, unknown>).survivalShowAtRisk;
+  const opened = read(JSON.stringify(fixture));
+  const o = opened.project.nodes.g1.graphOptions as unknown as Record<string, unknown>;
+  for (const [key, value] of [["errorStyle", "caps"], ["errorFill", "#FF0000"], ["lineColor", "#00FF00"], ["showLegend", true], ["sigWidth", 2], ["whiskerWidth", 3]] as const)
+    strictEqual(o[key], value, `${key} is kept verbatim`);
+  strictEqual(o.pointSize, 1, "pointSize 1 is not clamped away");
+  const messages = opened.issues.map((i) => i.message).join("\n");
+  for (const key of ["errorStyle", "errorFill", "lineColor", "showLegend", "sigWidth", "whiskerWidth"])
+    ok(messages.includes(key), `the open warns about ${key} by name: ${messages}`);
+  strictEqual(opened.project.nodes.g2.graphOptions!.survivalShowAtRisk, false, "survivalAtRisk maps onto survivalShowAtRisk");
+  const reopened = read(serializeProjectFile(opened.project));
+  strictEqual(reopened.updated, false, "kept keys and the alias round-trip unedited");
+  strictEqual(reopened.project.nodes.g2.graphOptions!.survivalShowAtRisk, false);
+  // A volcano's ns series style colors the not-significant genes.
+  const vOptions = { ...volcanoOptions, series: { ns: { color: "#123456" } } };
+  const vFig = GRAPHS.volcano.build(readTable(genes).columns, vOptions, paintOf(vOptions, 3), readTable(genes).titles);
+  const colors = (vFig.data as { marker?: { color?: string[] } }[]).flatMap((t) => t.marker?.color ?? []);
+  ok(colors.some((c) => c.startsWith("rgba(18,52,86,")), `ns genes take the ns color (#123456): ${JSON.stringify(colors)}`);
+});
+
+// Seq 729: deleting an analysis clears graph links to it immediately (the
+// load-time FF-F13 repair, in-session), including the sigAnalysisIds list;
+// undo restores the analysis and the links together.
+check("seq 729: deleting an analysis clears graph links at once; undo restores them", () => {
+  const nodes: Record<string, ProjectNode> = {
+    t1: { id: "t1", type: "table", name: "Data", parentId: null, tableType: "column", data: { columns: ["Title", "A"], rows: [[null, "1"]] } },
+    a1: { id: "a1", type: "analysis", name: "Fit", parentId: "t1", analysisType: "linear-regression", analysisParams: {} },
+    a2: { id: "a2", type: "analysis", name: "Other", parentId: "t1", analysisType: "linear-regression", analysisParams: {} },
+    g1: {
+      id: "g1", type: "graph", name: "Plot", parentId: "t1", graphType: "mean-error",
+      graphOptions: { ...newGraphOptions("mean-error"), sigAnalysisId: "a1", regAnalysisId: "a1", sigAnalysisIds: ["a1", "a2"] },
+    },
+  };
+  let s = reducer(makeInitialState(), {
+    type: "load", nodes, rootOrder: ["t1"], childOrder: { t1: ["a1", "a2", "g1"] }, activeNodeId: "g1", filePath: null,
+  });
+  s = reducer(s, { type: "remove", id: "a1" });
+  const o = s.nodes.g1.graphOptions!;
+  strictEqual(o.sigAnalysisId, undefined, "sig link cleared");
+  strictEqual(o.regAnalysisId, undefined, "reg link cleared");
+  deepStrictEqual(o.sigAnalysisIds, ["a2"], "the dead id leaves the list, the live one stays");
+  s = reducer(s, { type: "undo" });
+  ok(s.nodes.a1, "undo brings the analysis back");
+  strictEqual(s.nodes.g1.graphOptions!.sigAnalysisId, "a1", "undo restores the links");
+  deepStrictEqual(s.nodes.g1.graphOptions!.sigAnalysisIds, ["a1", "a2"]);
 });
 
 registerAiChatChecks(check, payload);

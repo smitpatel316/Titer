@@ -457,7 +457,7 @@ export async function buildGraphFigure(
   const sigAnalyses = sigAnalysisIdsOf(options)
     .map((id) => nodes[id])
     .filter((n): n is ProjectNode => n !== undefined && n.type === "analysis");
-  const stars = family === "column" || GROUPED_STARS.has(type);
+  const stars = (family === "column" && type !== "column-hbars") || GROUPED_STARS.has(type); // brackets stand over vertical bars; horizontal bars take none, as grouped-hbars
   const regNode = options.regAnalysisId ? nodes[options.regAnalysisId] : undefined;
   const regParams = regNode?.analysisParams as LinearRegressionParams | undefined;
   const curveParams =
@@ -919,7 +919,7 @@ export async function buildGraphFigure(
         ).map((label) => labelOnAxes(label, scaled, options, !!horizontal));
   if (labels.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...labels];
   if (graphHasValueAxis(type, buildOptions) && options.refLines?.length) {
-    const { shapes, annotations } = refLineParts(buildOptions, type === "grouped-hbars", type);
+    const { shapes, annotations } = refLineParts(buildOptions, !!horizontal, type);
     fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
     fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
   }

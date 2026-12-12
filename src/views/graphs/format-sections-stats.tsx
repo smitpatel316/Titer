@@ -45,7 +45,7 @@ export function statisticsControls(c: SectionContext): React.ReactNode {
     return <TtestControls analyses={sources} options={options} set={set} />;
   }
   const grouped = GROUPED_STARS.has(graphType);
-  if (GRAPHS[graphType].family === "column" || grouped) {
+  if ((GRAPHS[graphType].family === "column" && graphType !== "column-hbars") || grouped) {
     // Its stars come from an analysis of exactly the data sets it shows (`starsFit`): one of
     // more data sets has P values corrected for comparisons the graph doesn't show.
     const shown = options.sets?.filter((n) => c.sets.includes(n)) ?? c.sets;

@@ -23,6 +23,7 @@ import { individual } from "./individual";
 import { beforeAfter, groupedBeforeAfter } from "./before-after";
 import { boxViolin } from "./box-violin";
 import { meanError } from "./mean-error";
+import { columnHbars } from "./column-hbars";
 import { xyScatter } from "./xy-scatter";
 import { bubblePlot } from "./bubble-plot";
 import { xyBar } from "./xy-bar";
@@ -185,6 +186,7 @@ export const GRAPHS: Record<GraphType, GraphModule> = {
   "before-after": beforeAfter,
   "box-violin": boxViolin,
   "mean-error": meanError,
+  "column-hbars": columnHbars,
   "xy-scatter": xyScatter,
   "bubble-plot": bubblePlot,
   "xy-bar": xyBar,
@@ -485,6 +487,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "before-after",
     "box-violin",
     "mean-error",
+    "column-hbars",
     "estimation-plot",
     "histogram",
     "qq-plot",
@@ -560,7 +563,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
 
 /** The graphs of a table of summaries: those that draw each data set's mean and its error. */
 const SUMMARY_GRAPHS: Partial<Record<TableType, SelectorOption<GraphType>[]>> = {
-  column: [{ value: "mean-error", label: "Mean and Error" }], // no median: the mean typed
+  column: [{ value: "mean-error", label: "Mean and Error" }, { value: "column-hbars", label: "Horizontal bars" }], // no median: the mean typed
   xy: optionsFor(["xy-scatter", "xy-bar", "xy-area"]),
   grouped: optionsFor(["grouped-bars", "grouped-lines", "grouped-stacked", "grouped-hbars", "heatmap"]),
 };
@@ -589,6 +592,7 @@ export function graphGlyph(type: GraphType, options: Partial<GraphOptions> = {})
     case "xy-area":
       return "lines";
     case "grouped-hbars":
+    case "column-hbars":
       return "hbars";
     case "box-violin":
     case "grouped-box":

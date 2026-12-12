@@ -15,6 +15,7 @@ export const ERROR_BAR_GRAPH_TYPES: ReadonlySet<string> = new Set([
   "before-after",
   "grouped-before-after",
   "mean-error",
+  "column-hbars",
   "xy-scatter",
   "xy-bar",
   "xy-area",
