@@ -226,6 +226,23 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             app.exit(if all_ok { 0 } else { 1 });
             CliDecision::Exit
         }
+        Some("diff") => {
+            let sub = sub.expect("diff has matches");
+            let left = arg_string(sub, "left").unwrap_or_default();
+            let right = arg_string(sub, "right").unwrap_or_default();
+            let as_json = arg_bool(sub, "json");
+            match diff_project_files(&left, &right, as_json) {
+                Ok((has_diff, out)) => {
+                    print!("{out}");
+                    app.exit(if has_diff { 1 } else { 0 });
+                }
+                Err(err) => {
+                    eprintln!("titer: {err}");
+                    app.exit(2);
+                }
+            }
+            CliDecision::Exit
+        }
         Some(other) => {
             // Unreachable through the plugin's own config (it only knows
             // open/convert/export), but a stale config must fail loudly
@@ -952,6 +969,270 @@ pub fn validate_project_files(paths: &[String], as_json: bool) -> (bool, String)
     (all_ok, out)
 }
 
+fn node_string_field<'a>(node: &'a serde_json::Value, key: &str) -> &'a str {
+    node.get(key).and_then(|v| v.as_str()).unwrap_or("")
+}
+
+fn table_columns(node: &serde_json::Value) -> Vec<String> {
+    node.get("data")
+        .and_then(|d| d.get("columns"))
+        .and_then(|c| c.as_array())
+        .map(|arr| {
+            arr.iter()
+                .map(|v| v.as_str().unwrap_or("").to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn table_rows(node: &serde_json::Value) -> &[serde_json::Value] {
+    node.get("data")
+        .and_then(|d| d.get("rows"))
+        .and_then(|r| r.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+fn floating_note_count(node: &serde_json::Value) -> usize {
+    node.get("floatingNotes")
+        .and_then(|v| v.as_array())
+        .map_or(0, Vec::len)
+}
+
+fn count_changed_table_cells(left: &serde_json::Value, right: &serde_json::Value) -> usize {
+    let l_cols = table_columns(left);
+    let r_cols = table_columns(right);
+    let l_rows = table_rows(left);
+    let r_rows = table_rows(right);
+    let max_rows = l_rows.len().max(r_rows.len());
+    let max_cols = l_cols.len().max(r_cols.len());
+    let mut changed = 0usize;
+    for r in 0..max_rows {
+        let lr = l_rows.get(r).and_then(|v| v.as_array());
+        let rr = r_rows.get(r).and_then(|v| v.as_array());
+        for c in 0..max_cols {
+            let lv = lr.and_then(|row| row.get(c)).unwrap_or(&serde_json::Value::Null);
+            let rv = rr.and_then(|row| row.get(c)).unwrap_or(&serde_json::Value::Null);
+            if lv != rv {
+                changed += 1;
+            }
+        }
+    }
+    changed
+}
+
+/// Structurally compares two Titer `.hlx` / `.pzt` project files without launching the GUI.
+/// Returns `(has_differences, formatted_output)`.
+pub fn diff_project_files(
+    left_path: &str,
+    right_path: &str,
+    as_json: bool,
+) -> Result<(bool, String), String> {
+    let _ = check_project_extension(left_path, "diff")?;
+    let _ = check_project_extension(right_path, "diff")?;
+    let (_, left_val) = read_project_file(left_path)?;
+    let (_, right_val) = read_project_file(right_path)?;
+
+    let empty = serde_json::Map::new();
+    let left_nodes = left_val["project"].get("nodes").and_then(|n| n.as_object()).unwrap_or(&empty);
+    let right_nodes = right_val["project"].get("nodes").and_then(|n| n.as_object()).unwrap_or(&empty);
+
+    let mut all_ids: Vec<&str> = left_nodes
+        .keys()
+        .chain(right_nodes.keys())
+        .map(String::as_str)
+        .collect();
+    all_ids.sort_unstable();
+    all_ids.dedup();
+
+    let mut added: Vec<serde_json::Value> = Vec::new();
+    let mut removed: Vec<serde_json::Value> = Vec::new();
+    let mut modified: Vec<serde_json::Value> = Vec::new();
+    let mut text_changes: Vec<String> = Vec::new();
+
+    for id in all_ids {
+        match (left_nodes.get(id), right_nodes.get(id)) {
+            (None, Some(rn)) => {
+                let kind = node_string_field(rn, "type");
+                let name = node_string_field(rn, "name");
+                added.push(serde_json::json!({ "id": id, "type": kind, "name": name }));
+                text_changes.push(format!("+ {id} [{kind}] \"{name}\""));
+            }
+            (Some(ln), None) => {
+                let kind = node_string_field(ln, "type");
+                let name = node_string_field(ln, "name");
+                removed.push(serde_json::json!({ "id": id, "type": kind, "name": name }));
+                text_changes.push(format!("- {id} [{kind}] \"{name}\""));
+            }
+            (Some(ln), Some(rn)) => {
+                let mut changes: Vec<String> = Vec::new();
+                let l_type = node_string_field(ln, "type");
+                let r_type = node_string_field(rn, "type");
+                let l_name = node_string_field(ln, "name");
+                let r_name = node_string_field(rn, "name");
+                let mut detail = serde_json::Map::new();
+
+                if l_name != r_name {
+                    changes.push(format!("name \"{l_name}\" -> \"{r_name}\""));
+                    detail.insert("name".into(), serde_json::json!({ "left": l_name, "right": r_name }));
+                }
+                if l_type != r_type {
+                    changes.push(format!("type {l_type} -> {r_type}"));
+                    detail.insert("type".into(), serde_json::json!({ "left": l_type, "right": r_type }));
+                }
+                let l_frozen = ln.get("frozen").and_then(|v| v.as_bool()).unwrap_or(false);
+                let r_frozen = rn.get("frozen").and_then(|v| v.as_bool()).unwrap_or(false);
+                if l_frozen != r_frozen {
+                    changes.push(format!("frozen {l_frozen} -> {r_frozen}"));
+                    detail.insert("frozen".into(), serde_json::json!({ "left": l_frozen, "right": r_frozen }));
+                }
+                let l_notes = floating_note_count(ln);
+                let r_notes = floating_note_count(rn);
+                if ln.get("floatingNotes") != rn.get("floatingNotes") {
+                    changes.push(format!("floatingNotes {l_notes} -> {r_notes}"));
+                    detail.insert("floatingNotes".into(), serde_json::json!({ "left": l_notes, "right": r_notes }));
+                }
+
+                if l_type == "table" && r_type == "table" {
+                    let l_tt = node_string_field(ln, "tableType");
+                    let r_tt = node_string_field(rn, "tableType");
+                    if l_tt != r_tt {
+                        changes.push(format!("tableType {l_tt} -> {r_tt}"));
+                        detail.insert("tableType".into(), serde_json::json!({ "left": l_tt, "right": r_tt }));
+                    }
+                    let l_cols = table_columns(ln);
+                    let r_cols = table_columns(rn);
+                    if l_cols != r_cols {
+                        let l_set: HashSet<&str> = l_cols.iter().map(String::as_str).collect();
+                        let r_set: HashSet<&str> = r_cols.iter().map(String::as_str).collect();
+                        let cols_added: Vec<&str> = r_cols.iter().map(String::as_str).filter(|c| !l_set.contains(c)).collect();
+                        let cols_removed: Vec<&str> = l_cols.iter().map(String::as_str).filter(|c| !r_set.contains(c)).collect();
+                        let reordered = cols_added.is_empty() && cols_removed.is_empty();
+                        changes.push(format!("columns ({} -> {})", l_cols.len(), r_cols.len()));
+                        detail.insert(
+                            "columns".into(),
+                            serde_json::json!({
+                                "added": cols_added,
+                                "removed": cols_removed,
+                                "reordered": reordered,
+                            }),
+                        );
+                    }
+                    let l_rc = table_rows(ln).len();
+                    let r_rc = table_rows(rn).len();
+                    if l_rc != r_rc {
+                        changes.push(format!("rows {l_rc} -> {r_rc}"));
+                        detail.insert("rowCount".into(), serde_json::json!({ "left": l_rc, "right": r_rc }));
+                    }
+                    let changed_cells = count_changed_table_cells(ln, rn);
+                    if changed_cells > 0 {
+                        changes.push(format!("{changed_cells} changed cell(s)"));
+                        detail.insert("changedCells".into(), serde_json::json!(changed_cells));
+                    }
+                } else if l_type == "analysis" && r_type == "analysis" {
+                    let l_at = node_string_field(ln, "analysisType");
+                    let r_at = node_string_field(rn, "analysisType");
+                    if l_at != r_at {
+                        changes.push(format!("analysisType {l_at} -> {r_at}"));
+                        detail.insert("analysisType".into(), serde_json::json!({ "left": l_at, "right": r_at }));
+                    }
+                    if ln.get("parentId") != rn.get("parentId") {
+                        changes.push("source table changed".into());
+                        detail.insert("sourceChanged".into(), serde_json::json!(true));
+                    }
+                    if ln.get("analysisParams") != rn.get("analysisParams") {
+                        changes.push("params modified".into());
+                        detail.insert("paramsChanged".into(), serde_json::json!(true));
+                    }
+                } else if l_type == "graph" && r_type == "graph" {
+                    let l_gt = node_string_field(ln, "graphType");
+                    let r_gt = node_string_field(rn, "graphType");
+                    if l_gt != r_gt {
+                        changes.push(format!("graphType {l_gt} -> {r_gt}"));
+                        detail.insert("graphType".into(), serde_json::json!({ "left": l_gt, "right": r_gt }));
+                    }
+                    if ln.get("parentId") != rn.get("parentId") {
+                        changes.push("source table changed".into());
+                        detail.insert("sourceChanged".into(), serde_json::json!(true));
+                    }
+                    if ln.get("graphOptions") != rn.get("graphOptions") {
+                        changes.push("options modified".into());
+                        detail.insert("optionsChanged".into(), serde_json::json!(true));
+                    }
+                } else if l_type == "figure" && r_type == "figure" {
+                    let l_pc = ln.get("panels").and_then(|v| v.as_array()).map_or(0, Vec::len);
+                    let r_pc = rn.get("panels").and_then(|v| v.as_array()).map_or(0, Vec::len);
+                    if l_pc != r_pc || ln.get("panels") != rn.get("panels") {
+                        changes.push(format!("panels {l_pc} -> {r_pc}"));
+                        detail.insert("panelCount".into(), serde_json::json!({ "left": l_pc, "right": r_pc }));
+                    }
+                    if ln.get("figureTitle") != rn.get("figureTitle") {
+                        changes.push("figureTitle modified".into());
+                        detail.insert("figureTitleChanged".into(), serde_json::json!(true));
+                    }
+                } else if l_type == "info" && r_type == "info" {
+                    let l_info = ln.get("info");
+                    let r_info = rn.get("info");
+                    let l_link = l_info.and_then(|i| i.get("linkedTableId")).and_then(|v| v.as_str()).unwrap_or("");
+                    let r_link = r_info.and_then(|i| i.get("linkedTableId")).and_then(|v| v.as_str()).unwrap_or("");
+                    if l_link != r_link {
+                        changes.push(format!("linkedTableId \"{l_link}\" -> \"{r_link}\""));
+                        detail.insert("linkedTableId".into(), serde_json::json!({ "left": l_link, "right": r_link }));
+                    }
+                    if l_info.and_then(|i| i.get("notes")) != r_info.and_then(|i| i.get("notes")) {
+                        changes.push("notes modified".into());
+                        detail.insert("notesChanged".into(), serde_json::json!(true));
+                    }
+                    let l_cc = l_info.and_then(|i| i.get("constants")).and_then(|v| v.as_array()).map_or(0, Vec::len);
+                    let r_cc = r_info.and_then(|i| i.get("constants")).and_then(|v| v.as_array()).map_or(0, Vec::len);
+                    if l_info.and_then(|i| i.get("constants")) != r_info.and_then(|i| i.get("constants")) {
+                        changes.push(format!("constants ({l_cc} -> {r_cc})"));
+                        detail.insert("constantsChanged".into(), serde_json::json!(true));
+                    }
+                }
+
+                if !changes.is_empty() {
+                    text_changes.push(format!("~ {id} [{r_type}] \"{r_name}\": {}", changes.join(", ")));
+                    modified.push(serde_json::json!({
+                        "id": id,
+                        "type": r_type,
+                        "name": r_name,
+                        "changes": detail,
+                    }));
+                }
+            }
+            (None, None) => {}
+        }
+    }
+
+    let has_diff = !(added.is_empty() && removed.is_empty() && modified.is_empty());
+    if as_json {
+        let mut pretty = serde_json::to_string_pretty(&serde_json::json!({
+            "left": left_path,
+            "right": right_path,
+            "identical": !has_diff,
+            "summary": {
+                "added": added.len(),
+                "removed": removed.len(),
+                "modified": modified.len(),
+            },
+            "added": added,
+            "removed": removed,
+            "modified": modified,
+        }))
+        .map_err(|err| format!("Couldn't format diff JSON: {err}"))?;
+        pretty.push('\n');
+        return Ok((has_diff, pretty));
+    }
+
+    if !has_diff {
+        return Ok((false, "No differences.\n".into()));
+    }
+    let mut text = text_changes.join("\n");
+    text.push('\n');
+    Ok((true, text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1343,6 +1624,86 @@ mod tests {
         assert_eq!(parsed["ok"], false);
         assert_eq!(parsed["results"][0]["valid"], true);
         assert_eq!(parsed["results"][1]["valid"], false);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn diff_detects_identical_added_removed_modified_and_refuses_prism() {
+        let dir = cli_scratch_dir("diff");
+        let left = dir.join("left.hlx");
+        let right = dir.join("right.hlx");
+
+        let base_doc = serde_json::json!({
+            "app": "titer",
+            "project": {
+                "nodes": {
+                    "t1": {
+                        "id": "t1", "type": "table", "name": "Dose",
+                        "tableType": "xy",
+                        "data": { "columns": ["", "X", "Y1"], "rows": [["1", "10", "5"], ["2", "20", "15"]] }
+                    },
+                    "a1": {
+                        "id": "a1", "type": "analysis", "name": "Old Fit",
+                        "parentId": "t1", "analysisType": "linear-regression",
+                        "analysisParams": { "forceOrigin": false }
+                    },
+                    "i1": {
+                        "id": "i1", "type": "info", "name": "Notes",
+                        "info": { "linkedTableId": "t1", "notes": "v1", "constants": [] }
+                    }
+                }
+            }
+        });
+        fs::write(&left, base_doc.to_string()).expect("write left");
+        fs::write(&right, base_doc.to_string()).expect("write right");
+
+        let (same, same_text) = diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), false).expect("identical diff");
+        assert!(!same);
+        assert_eq!(same_text, "No differences.\n");
+
+        let modified_doc = serde_json::json!({
+            "app": "titer",
+            "project": {
+                "nodes": {
+                    "t1": {
+                        "id": "t1", "type": "table", "name": "Dose",
+                        "tableType": "xy",
+                        "data": { "columns": ["", "X", "Y1", "Y2"], "rows": [["1", "10", "8", "1"], ["2", "20", "15", "2"]] }
+                    },
+                    "g1": {
+                        "id": "g1", "type": "graph", "name": "Plot",
+                        "parentId": "t1", "graphType": "xy-scatter"
+                    },
+                    "i1": {
+                        "id": "i1", "type": "info", "name": "Notes",
+                        "info": { "linkedTableId": "t1", "notes": "v2", "constants": [{ "id": "c1", "name": "Lot", "value": "A" }] }
+                    }
+                }
+            }
+        });
+        fs::write(&right, modified_doc.to_string()).expect("write modified right");
+
+        let (changed, text) = diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), false).expect("changed text diff");
+        assert!(changed);
+        assert!(text.contains("+ g1 [graph] \"Plot\""), "{text}");
+        assert!(text.contains("- a1 [analysis] \"Old Fit\""), "{text}");
+        assert!(text.contains("~ t1 [table] \"Dose\""), "{text}");
+        assert!(text.contains("~ i1 [info] \"Notes\""), "{text}");
+
+        let (changed_json, json_out) = diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), true).expect("changed json diff");
+        assert!(changed_json);
+        let parsed: serde_json::Value = serde_json::from_str(&json_out).expect("valid diff json");
+        assert_eq!(parsed["identical"], false);
+        assert_eq!(parsed["summary"]["added"], 1);
+        assert_eq!(parsed["summary"]["removed"], 1);
+        assert_eq!(parsed["summary"]["modified"], 2);
+        let mod_t1 = parsed["modified"].as_array().unwrap().iter().find(|m| m["id"] == "t1").expect("t1 in modified");
+        assert_eq!(mod_t1["changes"]["columns"]["added"][0], "Y2");
+        assert_eq!(mod_t1["changes"]["changedCells"], 3);
+
+        let prism = fixture("column.pzfx");
+        let err = diff_project_files(&left.to_string_lossy(), &prism.to_string_lossy(), false).expect_err("prism refused");
+        assert!(err.contains("Prism file"), "{err}");
         let _ = fs::remove_dir_all(&dir);
     }
 }

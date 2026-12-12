@@ -229,6 +229,31 @@
               "takesValue": false
             }
           ]
+        },
+        "diff": {
+          "description": "Compare two .hlx projects or .pzt templates (exit 0 if identical, 1 if different, 2 on error)",
+          "args": [
+            {
+              "name": "left",
+              "description": "The baseline .hlx project or .pzt template",
+              "index": 1,
+              "takesValue": true,
+              "required": true
+            },
+            {
+              "name": "right",
+              "description": "The compared .hlx project or .pzt template",
+              "index": 2,
+              "takesValue": true,
+              "required": true
+            },
+            {
+              "name": "json",
+              "short": "j",
+              "description": "Print structural differences as structured JSON",
+              "takesValue": false
+            }
+          ]
         }
       }
     }

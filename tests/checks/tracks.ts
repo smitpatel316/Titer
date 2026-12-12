@@ -512,4 +512,22 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
     }
   });
+
+  check("track 17: headless CLI defines diff subcommand in tauri.conf.json and diff_project_files in cli.rs", () => {
+    const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")) as {
+      plugins?: {
+        cli?: {
+          subcommands?: Record<string, { args?: { name: string; required?: boolean; short?: string }[] }>;
+        };
+      };
+    };
+    const diff = conf.plugins?.cli?.subcommands?.diff;
+    ok(diff, "plugins.cli must define diff subcommand");
+    ok(diff.args?.some((a) => a.name === "left" && a.required), "diff must require left arg");
+    ok(diff.args?.some((a) => a.name === "right" && a.required), "diff must require right arg");
+    ok(diff.args?.some((a) => a.name === "json" && a.short === "j"), "diff must accept --json / -j");
+
+    const cli = readFileSync("src-tauri/src/cli.rs", "utf8");
+    ok(cli.includes("pub fn diff_project_files("), "cli.rs must implement diff_project_files");
+  });
 }

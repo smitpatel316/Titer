@@ -152,11 +152,12 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 17 — Headless CLI Project Diff (`titer diff <left> <right> [--json]`) *(Planned)*
+## Track 17 — Headless CLI Project Diff (`titer diff <left> <right> [--json]`) *(Completed)*
 
 - **Motivation:** Alongside `inspect`, `validate`, `convert`, and `export`, headless workflows benefit from a structural diff command comparing two `.hlx` / `.pzt` projects without launching the GUI.
-- **Scope:**
-  - Add `diff` subcommand in `src-tauri/tauri.conf.json` (`left`, `right`, `--json`/`-j`) and `diff_project_files` in `src-tauri/src/cli.rs` comparing nodes, columns, rows, cell changes, analyses, graphs, figures, and info sheets with POSIX exit semantics (`0` identical, `1` different, `2` error).
+- **Delivered:**
+  - Registered `diff <left> <right> [--json]` in `src-tauri/tauri.conf.json` (`plugins.cli.subcommands`) with POSIX exit codes (`0` identical, `1` different, `2` error) in `src-tauri/src/cli.rs`.
+  - Implemented `diff_project_files` in `src-tauri/src/cli.rs` comparing nodes (`added`/`removed`/`modified`), columns, row counts, changed cell counts, frozen state, floating notes, analyses, graphs, figures, and info sheets with Rust unit tests and `track 17` pin in `tests/checks/tracks.ts`.
 
 ---
 
