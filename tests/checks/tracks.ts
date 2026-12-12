@@ -3,6 +3,7 @@ import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { InMemoryFlowStore } from "../../src/flow/store";
 import { pruneGuidanceAnswers, visibleGuidanceQuestions } from "../../src/lib/guidance";
+import { WHAT_S_NEW } from "../../src/lib/whats-new";
 import { pickerValueForAnalysis, tableTypesSupportingAnalysis } from "../../src/views/analyses";
 import { readRustMainSource } from "../rust-source";
 import type { CheckRegistrar } from "./types";
@@ -215,5 +216,17 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       "flow_store.rs must test base_column vs readable_column",
     );
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
+  });
+
+  check("track 9: release version metadata and What's New entry are synchronized on 2.0.37", () => {
+    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
+    const ver = pkg.version;
+    strictEqual(ver, "2.0.37", "package.json must be bumped to 2.0.37");
+    const cargoToml = readFileSync("src-tauri/Cargo.toml", "utf8");
+    ok(cargoToml.includes(`version = "${ver}"`), "Cargo.toml must match package.json version");
+    const cff = readFileSync("CITATION.cff", "utf8");
+    ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
+    strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.37"), "WHAT_S_NEW must include 2.0.37 release notes");
   });
 }

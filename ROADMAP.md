@@ -81,6 +81,9 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 9 — `v2.0.37` Release Preparation *(Planned)*
+## Track 9 — `v2.0.37` Release Preparation *(Completed)*
 
-- Add What's New entries covering recent improvements, prepare release metadata, and run full verification gates.
+- **Delivered:**
+  - Bumped release version to `2.0.37` across `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `CITATION.cff`.
+  - Added the `2.0.37` What's New entry in `src/lib/whats-new.ts` covering Guided Test Advisor, expanded AI tool calling, headless CLI exports, code-splitting startup gains, accessibility fixes, and the `flow_get_base_column` desktop fix.
+  - Updated `tests/checks.ts` What's New assertions, added `track 9` version-sync verification in `tests/checks/tracks.ts`, and verified all TypeScript, ESLint, Vite, `npm test`, Playwright UI, and Rust Clippy/test gates.
