@@ -563,7 +563,7 @@ import { parseCell } from "../src/lib/numeric";
 import { yieldToPaint } from "../src/lib/yield-to-paint";
 import { fitWidths, fitZoom } from "../src/store/use-layout";
 import { clampZoom, applyZoomOnSwitch, setZoomExplicit, setZoomFit, zoomInStep, zoomOutStep, zoomValue, ZOOM_LIMITS } from "../src/store/use-zoom";
-import { chainSaveEscapeFlight, isGoneReadError, oversizeReadMessage, prismDropSkippedMessage, prismFileOpenMessage, prismSaveReportLines, runOnOpenTrustKey } from "../src/store/use-document";
+import { chainSaveEscapeFlight, createTabSaveQueue, isGoneReadError, oversizeReadMessage, prismDropSkippedMessage, prismFileOpenMessage, prismSaveReportLines, runOnOpenTrustKey } from "../src/store/use-document";
 import { GUI_READ_TIMEOUT_MS, isPermissionReadError, protectedFolderOf, tccImportRecourse, withGuiReadTimeout } from "../src/lib/tcc-import";
 import { cloneGraphPlan, cloneGraphToNewProject, DEFAULT_CLONE_OPTIONS, listClonableGraphs, type CloneOptions } from "../src/lib/clone-graph";
 import { computeGroupedDEG } from "../src/lib/deg";
@@ -1888,13 +1888,13 @@ check("document-sweep: a local save keeps its tab across picker and disk awaits"
 // Sweep 105 (save-guards, B-66 escape hatch): when the 5 s queue bound
 // fired, the slot was cleared to null and the escape saveDirect ran as a
 // bare promise, so a save pressed while it wrote started immediately and
-// raced it (an older snapshot landing last). The escape flight now takes
-// the queue slot, so later saves wait behind it.
-check("sweep-105 save-guards: the B-66 bound escape flight takes the queue slot", () => {
+// raced it (an older snapshot landing last). The escape flight is now
+// tracked by the tab's save queue, so later saves wait behind it
+// (sweep 113 moved the tracking into createTabSaveQueue).
+check("sweep-105 save-guards: the B-66 bound escape flight is tracked by the tab save queue", () => {
   const doc = readUseDocumentSource();
   const save = doc.slice(doc.indexOf("const save = async"), doc.indexOf("const saveTabSilent"));
-  ok(save.includes("const escape = chainSaveEscapeFlight("), "the bound escape hatch never builds a tracked flight");
-  ok(save.includes("saveQueueByTab.current[tabId] = escape;"), "the escape flight never takes the queue slot");
+  ok(save.includes("const escape = tabSaveQueue(tabId).startEscape("), "the bound escape hatch never builds a tracked flight");
   ok(save.includes("resolve(await escape);"), "the manual save never waits on the escape flight");
 });
 
@@ -1938,15 +1938,140 @@ check("seq 695 save-guards: a second bound escape waits on the running escape in
   });
   strictEqual(immediateRan, true, "a first escape flight was deferred behind nothing");
   strictEqual(await immediate, true);
-  // Wiring: save()'s bound handler chains on the tab's tracked escape
-  // flight and records its own flight there for the next bound-trip.
+  // Wiring: save()'s bound handler starts its escape through the tab's
+  // save queue, which chains it on the running escape flight and
+  // records it there for the next bound-trip (sweep 113).
   const doc = readFileSync("src/store/use-document.ts", "utf8");
   const save = doc.slice(doc.indexOf("const save = async"), doc.indexOf("const saveTabSilent"));
   ok(
-    save.includes("chainSaveEscapeFlight(escapeFlightByTab.current[tabId] ?? null,"),
+    save.includes("const escape = tabSaveQueue(tabId).startEscape("),
     "the bound escape never chains on the tab's running escape flight",
   );
-  ok(save.includes("escapeFlightByTab.current[tabId] = escape;"), "the escape flight is never tracked for the next bound-trip");
+  ok(doc.includes("const escape = chainSaveEscapeFlight(escapeFlight,"), "the queue never chains an escape on the prior escape");
+  ok(doc.includes("escapeFlight = escape;"), "the escape flight is never tracked for the next bound-trip");
+});
+
+// Sweep 113 (save queue escape barrier): seq 695 chained an escape only
+// on the previous escape, not on flights already queued for the tab.
+// Escape 1 running, an autosave queued behind it, a manual save queued
+// behind the autosave whose bound trips before it starts: escape 2
+// chained only on escape 1, so when escape 1 settled the queued
+// autosave and escape 2 wrote the same file concurrently. Likewise a
+// silent save queued behind a superseded manual flight started while
+// that manual save's escape was still writing. Queued flights now hold
+// behind any escape running when they queued or started while they
+// waited; escapes still jump the queue (never hang behind the stuck
+// flight or the flights queued ahead of the manual save).
+check("sweep-113 save-guards: queued flights hold behind a bound escape instead of writing beside it", async () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const deferred = () => {
+    let release!: (value: boolean) => void;
+    const promise = new Promise<boolean>((resolve) => {
+      release = resolve;
+    });
+    return { promise, release };
+  };
+  // Scenario 1: escape 1 running; autosave queued; manual queued behind
+  // it; the manual bound trips and escape 2 chains on escape 1.
+  {
+    const queue = createTabSaveQueue();
+    const first = deferred();
+    const escape1 = queue.startEscape(() => first.promise);
+    let autosaveStarted = false;
+    const autosaveGate = deferred();
+    const autosave = queue.enqueue(async () => {
+      autosaveStarted = true;
+      return autosaveGate.promise;
+    });
+    let manualSuperseded = false;
+    const manualQueued = queue.enqueue(async () => !manualSuperseded);
+    manualSuperseded = true;
+    let escape2Started = false;
+    const second = deferred();
+    const escape2 = queue.startEscape(async () => {
+      escape2Started = true;
+      return second.promise;
+    });
+    // A silent save asked for after escape 2 queues behind the flights
+    // already waiting, not beside them once escape 2 settles.
+    let silentStarted = false;
+    const silent = queue.enqueue(async () => {
+      silentStarted = true;
+      return true;
+    });
+    await flush();
+    strictEqual(autosaveStarted, false, "the queued autosave started beside escape 1");
+    strictEqual(escape2Started, false, "escape 2 started beside escape 1");
+    first.release(true);
+    await flush();
+    strictEqual(await escape1, true);
+    strictEqual(escape2Started, true, "escape 2 never ran after escape 1 settled");
+    strictEqual(autosaveStarted, false, "the queued autosave started beside escape 2");
+    strictEqual(silentStarted, false, "the silent save started beside escape 2");
+    second.release(true);
+    await flush();
+    strictEqual(await escape2, true);
+    strictEqual(autosaveStarted, true, "the queued autosave never ran after escape 2 settled");
+    strictEqual(silentStarted, false, "the silent save started beside the autosave queued ahead of it");
+    autosaveGate.release(true);
+    strictEqual(await autosave, true);
+    strictEqual(await manualQueued, false, "the superseded queued manual flight was not skipped");
+    strictEqual(await silent, true, "the silent save never ran");
+    strictEqual(silentStarted, true);
+  }
+  // Scenario 2: a silent save queued behind a superseded manual flight
+  // must not start while that manual save's escape writes — and the
+  // escape itself must not hang behind the stuck flight ahead of them.
+  {
+    const queue = createTabSaveQueue();
+    const stuck = deferred();
+    const stuckFlight = queue.enqueue(() => stuck.promise);
+    let manualSuperseded = false;
+    let manualStarted = false;
+    const manualQueued = queue.enqueue(async () => {
+      manualStarted = true;
+      return !manualSuperseded;
+    });
+    let silentStarted = false;
+    const silent = queue.enqueue(async () => {
+      silentStarted = true;
+      return true;
+    });
+    manualSuperseded = true;
+    let escapeStarted = false;
+    const escapeGate = deferred();
+    const escape = queue.startEscape(async () => {
+      escapeStarted = true;
+      return escapeGate.promise;
+    });
+    await flush();
+    strictEqual(escapeStarted, true, "the escape hung behind the stuck flight it exists to bypass");
+    stuck.release(true);
+    await flush();
+    strictEqual(await stuckFlight, true);
+    strictEqual(manualStarted, false, "the superseded queued flight started beside its escape");
+    strictEqual(silentStarted, false, "the silent save queued behind the superseded flight started beside the escape");
+    escapeGate.release(true);
+    strictEqual(await escape, true);
+    strictEqual(await manualQueued, false, "the superseded queued manual flight was not skipped");
+    strictEqual(await silent, true, "the silent save never ran after the escape settled");
+    strictEqual(silentStarted, true);
+  }
+  // A failed escape must not strand a flight queued behind it.
+  {
+    const queue = createTabSaveQueue();
+    let silentStarted = false;
+    const silent = queue.enqueue(async () => {
+      silentStarted = true;
+      return true;
+    });
+    const escape = queue.startEscape(async () => {
+      throw new Error("escape failed");
+    });
+    await escape.catch(() => undefined);
+    strictEqual(await silent, true, "a failed escape stranded the queued silent save");
+    strictEqual(silentStarted, true);
+  }
 });
 
 // Sweep 105 (save-guards, B-66 remote mirror case): a queued save for a
