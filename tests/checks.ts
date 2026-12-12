@@ -76345,6 +76345,49 @@ check("launch dialog queue (seq 693): every auto-show surface goes through the q
   // the queue sequences presentation, it never dismisses consent.
   ok(!consent.includes("onClose"), "consent still has no dismiss path");
 });
+
+check("launch dialog queue (seq 693): manual Welcome/guide opens are not converted to queued auto-shows", () => {
+  const useDocument = readFileSync("src/store/use-document.ts", "utf8");
+  // Manual opens record suppression (Welcome's in both openWelcome and
+  // openGuide, which supersedes Welcome) before bypassing the queue.
+  ok(
+    useDocument.split("welcomeAutoSuppressed.current = true").length - 1 >= 2,
+    "openWelcome and openGuide both suppress the Welcome auto-show",
+  );
+  ok(useDocument.includes("guideAutoSuppressed.current = true"), "openGuide suppresses the guide auto-show");
+  // Each pending auto-show decision checks suppression and settles its
+  // phase off, without touching the manual dialog's open/auto state —
+  // converting it would make it disappear until its queue turn.
+  ok(
+    /if \(welcomeAutoSuppressed\.current\) \{\s*setWelcomePhase\("off"\);\s*return;\s*\}/.test(useDocument),
+    "Welcome decision settles phase off when manually opened",
+  );
+  ok(
+    /if \(guideAutoSuppressed\.current\) \{\s*guideDecided\.current = true;\s*setGuidePhase\("off"\);\s*return;\s*\}/.test(
+      useDocument,
+    ),
+    "guide decision settles phase off when manually opened",
+  );
+});
+
+check("launch dialog queue (seq 693): backup identity mismatch settles the pending phase", () => {
+  const useDocument = readFileSync("src/store/use-document.ts", "utf8");
+  // Like the surrounding no-offer paths, a mismatch settles the phase
+  // off (guarded inside settleBackupPhaseOff so an offer already
+  // queued/showing for an earlier identity is preserved) instead of
+  // leaving it pending — blocking lower-priority dialogs until the
+  // queue expiry when the new identity was already checked.
+  ok(
+    /if \(backupTargetRef\.current\.identity !== backupId\) \{\s*settleBackupPhaseOff\(\);\s*return;\s*\}/.test(
+      useDocument,
+    ),
+    "backup mismatch settles phase off via the guarded helper",
+  );
+  ok(
+    !useDocument.includes("if (backupTargetRef.current.identity !== backupId) return;"),
+    "no bare mismatch return leaves the phase pending",
+  );
+});
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 
