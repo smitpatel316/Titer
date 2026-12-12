@@ -2311,10 +2311,10 @@ pub struct AddFloatingNoteArgs {
     /// Sticky color: "yellow" (default), "gray", "green", "pink", or "blue".
     #[serde(default)]
     pub color: Option<String>,
-    /// Optional sheet X coordinate in px (default staggered near top-left).
+    /// Optional sheet X coordinate in px, 0–100000 (default staggered near top-left).
     #[serde(default)]
     pub x: Option<f64>,
-    /// Optional sheet Y coordinate in px (default staggered near top-left).
+    /// Optional sheet Y coordinate in px, 0–100000 (default staggered near top-left).
     #[serde(default)]
     pub y: Option<f64>,
 }
@@ -2335,10 +2335,10 @@ pub struct UpdateFloatingNoteArgs {
     /// Updated sticky color: "yellow", "gray", "green", "pink", or "blue".
     #[serde(default)]
     pub color: Option<String>,
-    /// Updated sheet X coordinate in px.
+    /// Updated sheet X coordinate in px, 0–100000.
     #[serde(default)]
     pub x: Option<f64>,
-    /// Updated sheet Y coordinate in px.
+    /// Updated sheet Y coordinate in px, 0–100000.
     #[serde(default)]
     pub y: Option<f64>,
 }
