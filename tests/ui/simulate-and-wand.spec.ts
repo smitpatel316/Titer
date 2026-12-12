@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("SimulateDataDialog updates distribution fields, validates inputs, switches table types, and closes on Escape", async ({
   page,

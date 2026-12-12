@@ -1,0 +1,33 @@
+// Seq 740: the zero-error guard, shared by every Playwright spec.
+//
+// Before this, only a handful of tests hand-rolled a `pageerror`
+// listener (6 of ~46 when seq 740 was filed) and no spec guarded
+// `console.error` at all, so React console warnings and failed
+// resource loads stayed invisible while ROADMAP claimed "zero-error
+// Playwright fixtures". Every spec now imports `test`/`expect` from
+// here instead of "@playwright/test": the auto fixture below attaches
+// both listeners before the test body runs (so errors during the
+// initial `page.goto` are caught too) and fails the test afterwards
+// if either fired. No filtering or allowlist — a console.error that
+// is expected in a scenario is a bug in the fixture or the app, and
+// waiving it here would recreate the overclaim.
+import { expect, test as base, type Page } from "@playwright/test";
+
+export const test = base.extend<{ zeroErrors: void }>({
+  zeroErrors: [
+    async ({ page }, use) => {
+      const pageErrors: string[] = [];
+      const consoleErrors: string[] = [];
+      page.on("pageerror", (err) => pageErrors.push(err.message));
+      page.on("console", (msg) => {
+        if (msg.type() === "error") consoleErrors.push(msg.text());
+      });
+      await use();
+      expect(pageErrors, "zero pageerror exceptions").toEqual([]);
+      expect(consoleErrors, "zero console.error messages").toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+export { expect, type Page };

@@ -1914,6 +1914,19 @@ export function parseProjectText(
   text: string,
   opts?: { allowEmpty?: boolean },
 ): { project: ProjectFilePayload; issues: ProjectIssue[]; updated: boolean } | { error: string } {
+  // Seq 746 (q77): a literally empty, whitespace-only, or BOM-only `.hlx`
+  // opened by path (argv/Finder) is an empty project, not a damaged one.
+  // It used to die in JSON.parse, so the window fell back to an untitled
+  // blank and lost its association with the file — Save then prompted for
+  // a new name instead of writing back. With allowEmpty (opening a file;
+  // merging/importing never opts in) it opens blank with the default
+  // Table 1, exactly like a valid envelope with no nodes, and `updated`
+  // marks it edited so saving writes a real project into that file.
+  if (opts?.allowEmpty && text.replace(/^\uFEFF/, "").trim() === "") {
+    const blank = parseProjectFile({ app: "titer", project: { nodes: {} } }, opts);
+    if ("error" in blank) return blank;
+    return { ...blank, updated: true };
+  }
   const { text: rescued, renamed } = rescueDuplicateNodeIds(text);
   const parsed = parseProjectFile(JSON.parse(rescued), opts);
   if ("error" in parsed || renamed.length === 0) return parsed;

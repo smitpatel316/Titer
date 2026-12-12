@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { InMemoryFlowStore } from "../../src/flow/store";
 import {
   countPopulatedDatasets,
@@ -593,6 +593,56 @@ export function registerTrackChecks(check: CheckRegistrar): void {
   });
 
   check("track 13: Rust --all-targets clippy gate is enforced and Playwright fixtures avoid duplicate roots or missing Tauri callbacks", () => {
+    // Seq 739: clippy -D warnings must be enforced on ALL THREE crates in
+    // release.yml, not just src-tauri — broker/feedback-server fixes were
+    // unenforced and could regress silently. Pre-fix FAIL: release.yml
+    // had no broker/feedback-server clippy step at all.
+    const release = readFileSync(".github/workflows/release.yml", "utf8");
+    for (const crate of ["src-tauri", "broker", "feedback-server"]) {
+      ok(
+        release.includes(`cargo clippy --locked --manifest-path ${crate}/Cargo.toml --all-targets -- -D warnings`),
+        `release.yml must enforce cargo clippy --all-targets -- -D warnings on ${crate}`,
+      );
+    }
+    // Seq 739 (seq 736 widening): the toolchain must be pinned, never
+    // floating @stable — a new stable clippy lint must surface on a
+    // deliberate pin bump, not first at tag time. Pre-fix FAIL: every
+    // job used dtolnay/rust-toolchain@stable.
+    ok(
+      !/uses:\s*dtolnay\/rust-toolchain@stable/.test(release),
+      "release.yml must not float dtolnay/rust-toolchain@stable (pin the toolchain)",
+    );
+    const toolchainPins = [...release.matchAll(/uses:\s*dtolnay\/rust-toolchain@(\S+)/g)].map((m) => m[1]);
+    ok(toolchainPins.length > 0, "release.yml must install the Rust toolchain via dtolnay/rust-toolchain");
+    ok(
+      toolchainPins.every((pin) => /^\d+\.\d+\.\d+$/.test(pin)),
+      `release.yml toolchain must be pinned to an exact version (found: ${toolchainPins.join(", ")})`,
+    );
+    // Seq 740: the zero-error guard is the shared auto-fixture, and every
+    // spec must go through it. Pre-fix FAIL: no tests/ui/fixtures.ts,
+    // specs imported @playwright/test directly, pageerror guards covered
+    // only a handful of tests, and nothing guarded console.error.
+    ok(existsSync("tests/ui/fixtures.ts"), "shared zero-error Playwright fixture tests/ui/fixtures.ts must exist");
+    const fixtures = readFileSync("tests/ui/fixtures.ts", "utf8");
+    ok(fixtures.includes('page.on("pageerror"'), "fixtures.ts must guard pageerror for every test");
+    ok(
+      fixtures.includes('page.on("console"') && fixtures.includes('msg.type() === "error"'),
+      "fixtures.ts must guard console.error for every test",
+    );
+    ok(fixtures.includes("{ auto: true }"), "the zero-error fixture must be auto (no spec can opt out by omission)");
+    const specFiles = readdirSync("tests/ui").filter((f) => f.endsWith(".spec.ts"));
+    ok(specFiles.length > 0, "tests/ui must contain Playwright specs");
+    for (const spec of specFiles) {
+      const source = readFileSync(`tests/ui/${spec}`, "utf8");
+      ok(
+        source.includes('from "./fixtures"'),
+        `${spec} must import test/expect from ./fixtures (the zero-error guard), not @playwright/test`,
+      );
+      ok(
+        !source.includes('from "@playwright/test"'),
+        `${spec} must not import from @playwright/test directly (that bypasses the zero-error guard)`,
+      );
+    }
     ok(existsSync("tests/ui/mock-ai-transport.ts"), "pure MockAiTransport fixture module must exist");
     const appShellFixture = readFileSync("tests/ui/ai-chat-appshell-fixture.tsx", "utf8");
     ok(
@@ -641,6 +691,26 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(barrel.includes("./format-sections-shared") && barrel.includes("./format-sections-stats") && barrel.includes("./format-sections-data") && barrel.includes("./format-sections-style"), "format-sections.tsx must re-export all 4 section modules");
     const checks = readFileSync("tests/checks.ts", "utf8");
     ok(checks.includes("registerCliChecks(check)"), "tests/checks.ts must invoke registerCliChecks");
+    // Seq 741: ROADMAP track 15 must not claim the mcp/tests.rs split it
+    // never delivered, its line counts must be the real ones (each was
+    // off by one), and the dropped split must live in a planned track.
+    // Pre-fix FAIL: track 15 said "(Completed)" with no mention of
+    // mcp/tests.rs and counts 8/178/962/673/505/123.
+    const roadmap = readFileSync("ROADMAP.md", "utf8");
+    const track15 = roadmap.slice(roadmap.indexOf("## Track 15"), roadmap.indexOf("## Track 16"));
+    ok(track15.includes("mcp/tests.rs"), "ROADMAP track 15 must name the dropped mcp/tests.rs split");
+    ok(
+      track15.includes("NOT delivered") && track15.includes("Track 20"),
+      "ROADMAP track 15 must re-scope the mcp/tests.rs split to Track 20, not claim it",
+    );
+    for (const count of ["7-line barrel", "(177 L)", "(961 L)", "(672 L)", "(504 L)", "(`122 L`"]) {
+      ok(track15.includes(count), `ROADMAP track 15 line counts must be exact (missing ${count})`);
+    }
+    const track20 = roadmap.slice(roadmap.indexOf("## Track 20"));
+    ok(
+      track20.includes("src-tauri/src/mcp/tests.rs"),
+      "ROADMAP Track 20 (Planned) must carry the mcp/tests.rs split scope",
+    );
   });
 
   check("track 16: floating notes MCP tools validate args, dispatch add/update/delete, and update counts", async () => {

@@ -77,11 +77,21 @@ jobs:
       # check (this job was JS-only). cargo test fails the check job, which
       # the Mac/Linux builds need. Clippy runs with -D warnings now that
       # all warnings in src-tauri are resolved, preventing regressions.
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.1
         with:
           components: clippy
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      # Seq 739: broker/ and feedback-server/ are separate crates — the
+      # src-tauri clippy step above never touched them, so their track-13
+      # warning fixes were unenforced and could regress silently. Enforce
+      # the same --all-targets -D warnings gate on all three crates. The
+      # toolchain is pinned (@1.99.1, the Mac gate's rustc) in every job
+      # below instead of floating @stable: a new stable clippy lint must
+      # surface when the pin is deliberately bumped in a PR, not first
+      # fire at tag time and block the release check (seq 736/739).
+      - run: cargo clippy --locked --manifest-path broker/Cargo.toml --all-targets -- -D warnings
+      - run: cargo clippy --locked --manifest-path feedback-server/Cargo.toml --all-targets -- -D warnings
 
   build:
     # B2: least-privilege token — checkout + tauri build only. The
@@ -101,7 +111,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.1
         with:
           targets: ${{ matrix.target }}
       - run: npm ci
@@ -147,7 +157,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.1
       - run: npm ci
       # build-webr-repo.sh calls `python3`; the Windows runner image
       # normally provides it, but fail fast with a clear message (and
@@ -225,7 +235,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.1
       # System libraries a Tauri Linux build needs (same list as
       # scripts/setup-linux.sh, minus the Hatch-container specifics).
       - name: Install Tauri Linux dependencies

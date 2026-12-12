@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("SampleSizePowerDialog calculates sample size, switches solve modes and tests, and closes on Escape", async ({
   page,

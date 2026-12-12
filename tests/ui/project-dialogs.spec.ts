@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("AI Connections waits for sharing settings and reports partial delivery", async ({ page }) => {
   const pageErrors: string[] = [];

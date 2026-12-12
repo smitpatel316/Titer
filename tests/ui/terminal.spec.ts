@@ -3,14 +3,14 @@
 // shell behind it. The shell here is the fixture's mock (a real pty needs
 // the Tauri shell); the Mac gate proves the same panel against a live
 // shell — open the panel, run a command, see live output.
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1120, height: 720 });
   await page.goto("/tests/ui/terminal.html");
 });
 
-async function terminalText(page: import("@playwright/test").Page): Promise<string> {
+async function terminalText(page: import("./fixtures").Page): Promise<string> {
   return (await page.locator(".xterm-rows").innerText()) ?? "";
 }
 
