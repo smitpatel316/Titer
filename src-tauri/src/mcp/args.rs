@@ -1925,7 +1925,7 @@ pub struct RecommendTestsArgs {
     /// Number of groups or conditions compared (compare goal): 1, 2, or "many".
     #[serde(default)]
     pub groups: Option<serde_json::Value>,
-    /// Observation design: independent, paired, or repeated.
+    /// Observation design: independent, paired, repeated, or nested (subgroups within each group).
     #[serde(default)]
     pub design: Option<String>,
     /// Number of grouping factors when comparing many groups: 1, 2, or 3.

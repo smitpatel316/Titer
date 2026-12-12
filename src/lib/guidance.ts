@@ -22,8 +22,11 @@ export type GuidanceGoal = "compare" | "associate" | "predict" | "survival" | "d
 /** What kind of values the outcome holds. */
 export type GuidanceOutcome = "continuous" | "categorical" | "time-to-event" | "count";
 
-/** How the observations relate. */
-export type GuidanceDesign = "independent" | "paired" | "repeated";
+/** How the observations relate. "nested" is subgroups within each group
+ *  (several wells per animal, say): it is inferred from a Nested table
+ *  rather than offered in the ordinary flow, and routes to the nested
+ *  tests, the only ones that table type offers. */
+export type GuidanceDesign = "independent" | "paired" | "repeated" | "nested";
 
 /** The answers to the guidance question flow. Every field but `goal` is
  *  optional: an unanswered question leaves the recommendation general
@@ -108,6 +111,7 @@ export const GUIDANCE_QUESTIONS: GuidanceQuestion[] = [
       { value: "independent", label: "Independent groups", hint: "Different subjects in each group" },
       { value: "paired", label: "Paired", hint: "The same subjects measured twice, or matched pairs" },
       { value: "repeated", label: "Repeated measures", hint: "The same subjects measured three or more times" },
+      { value: "nested", label: "Nested", hint: "Subgroups nested within each group, e.g. several wells per animal" },
     ],
   },
   {
@@ -196,6 +200,19 @@ const withUnknown = (
   return { ...rec, checkFirst: u.checkFirst, caveats: [...rec.caveats, u.caveat] };
 };
 
+/** The group-wise Cox recommendation for a survival comparison: "cox" is
+ *  the Survival table's hazard-ratio-per-group test. The covariate model
+ *  ("cox-proportional-hazards", Multiple Variables table) is the predict
+ *  goal's pick — recommending it here named a test a Survival table
+ *  cannot run. */
+const coxGroupRecommendation = (): GuidanceRecommendation => ({
+  analysis: "cox",
+  why: "Cox regression gives each group's hazard ratio relative to a reference group — how much higher or lower its risk is, not just whether the curves differ.",
+  caveats: [
+    "Assumes each hazard ratio stays roughly constant over time (proportional hazards), and needs enough events per group for stable estimates.",
+  ],
+});
+
 export function recommendTests(a: GuidanceAnswers): GuidanceRecommendation[] {
   const distribution = a.distribution ?? "unknown";
   const groups = a.groups ?? 2;
@@ -221,11 +238,7 @@ export function recommendTests(a: GuidanceAnswers): GuidanceRecommendation[] {
           why: "The outcome is a time to an event, with some subjects censored — the survival curves are compared with the log-rank test, not a t test.",
           caveats: ["Censoring must be marked; a t test on the times would ignore it."],
         },
-        {
-          analysis: "cox-proportional-hazards",
-          why: "If other variables also affect survival, Cox regression adjusts for them and gives a hazard ratio per variable.",
-          caveats: ["Needs enough events per covariate (roughly 10) for stable estimates."],
-        },
+        coxGroupRecommendation(),
       ];
     if (a.outcome === "categorical") {
       if (groups === 1) {
@@ -270,6 +283,56 @@ export function recommendTests(a: GuidanceAnswers): GuidanceRecommendation[] {
               : "Counts in two independent groups are compared with the chi-square test (Fisher's exact test when the counts are small). It asks whether the proportions differ, not by how much.",
           caveats: [
             "Needs expected counts of 5 or more per cell for the chi-square approximation; otherwise use Fisher's exact test.",
+          ],
+        },
+      ];
+    }
+    if (a.outcome === "count") {
+      // Counts per sample are not continuous measurements: a t test or
+      // ANOVA on them assumes Gaussian values with a mean-independent
+      // spread, which counts violate (small counts especially). The
+      // count model Titer has is Poisson regression (the predict goal's
+      // pick), with group as the predictor. One group against an
+      // expected rate has no test here, so — like predict + a
+      // non-binary categorical outcome — no recommendation is returned
+      // rather than a wrong one.
+      if (groups === 1) return [];
+      return [
+        {
+          analysis: "poisson-regression",
+          why:
+            groups === "many"
+              ? "Counts per sample are compared across several groups — Poisson regression with group as the predictor models each group's rate and gives a rate ratio per group, instead of treating the counts as Gaussian measurements."
+              : "Counts per sample are compared between two groups — Poisson regression with group as the predictor models each group's rate and gives the rate ratio, instead of treating the counts as Gaussian measurements.",
+          caveats: [
+            "Counts must be whole numbers, and each sample must represent comparable exposure (the same duration or amount) — there is no exposure offset.",
+            "If the counts vary more than Poisson allows (overdispersion), re-run with the quasi-Poisson option so the standard errors are scaled up.",
+          ],
+        },
+      ];
+    }
+    if (design === "nested") {
+      // Subgroups within each group: the nested tests are the only ones
+      // a Nested table offers, and they keep the subgroup variation from
+      // inflating the group comparison the way a plain t test or ANOVA
+      // on the pooled values would. One group has no nested test.
+      if (groups === 1) return [];
+      if (groups === "many")
+        return [
+          {
+            analysis: "nested-anova",
+            why: "Several groups, each with its own subgroups — nested one-way ANOVA compares the groups while accounting for the variation between subgroups within each group.",
+            caveats: [
+              "Every group needs subgroups holding values; the values should be roughly Gaussian within subgroups.",
+            ],
+          },
+        ];
+      return [
+        {
+          analysis: "nested-t-test",
+          why: "Two groups, each with its own subgroups — the nested t test compares the groups while accounting for the variation between subgroups within each group.",
+          caveats: [
+            "Both groups need subgroups holding values; the values should be roughly Gaussian within subgroups.",
           ],
         },
       ];
@@ -498,15 +561,16 @@ export function recommendTests(a: GuidanceAnswers): GuidanceRecommendation[] {
         why: "The survival curves are compared with the log-rank test — the standard first question for time-to-event data.",
         caveats: ["Censoring must be marked; the test compares whole curves, not median survival."],
       },
-      {
-        analysis: "cox-proportional-hazards",
-        why: "If other variables also affect survival, Cox regression adjusts for them.",
-        caveats: ["Needs enough events per covariate (roughly 10) for stable estimates."],
-      },
+      coxGroupRecommendation(),
     ];
 
-  if (a.goal === "distribution")
-    return groups === 2
+  if (a.goal === "distribution") {
+    // One sample vs two is the whole question here, so an unanswered
+    // groups question gets no recommendation yet — defaulting to two
+    // presented the KS test as the settled best match before the user
+    // had answered. (The dialog's empty state asks for the answer.)
+    if (a.groups !== 1 && a.groups !== 2) return [];
+    return a.groups === 2
       ? [
           {
             analysis: "kolmogorov-smirnov",
@@ -533,6 +597,7 @@ export function recommendTests(a: GuidanceAnswers): GuidanceRecommendation[] {
             caveats: [],
           },
         ];
+  }
 
   if (a.goal === "curve") {
     if (a.curveKind === "binding")
@@ -613,16 +678,25 @@ export function visibleGuidanceQuestions(answers: Partial<GuidanceAnswers>): Gui
     if (outcome === "continuous") {
       out.push(questionWithOptions("groups"));
       const groups = answers.groups ?? 2;
+      // A nested design (inferred from a Nested table) stays among the
+      // design options so it survives pruning and can be switched away
+      // from, but it is not offered cold; while it stands, the factors
+      // and distribution questions don't apply to the nested tests.
+      const nested = answers.design === "nested";
       if (groups === 2) {
         out.push(questionWithOptions("methodComparison"));
         if (!answers.methodComparison) {
-          out.push(questionWithOptions("design", ["independent", "paired"]));
-          out.push(questionWithOptions("distribution"));
+          out.push(
+            questionWithOptions("design", nested ? ["independent", "paired", "nested"] : ["independent", "paired"]),
+          );
+          if (!nested) out.push(questionWithOptions("distribution"));
         }
       } else if (groups === "many") {
-        out.push(questionWithOptions("factors"));
-        out.push(questionWithOptions("design", ["independent", "repeated"]));
-        out.push(questionWithOptions("distribution"));
+        if (!nested) out.push(questionWithOptions("factors"));
+        out.push(
+          questionWithOptions("design", nested ? ["independent", "repeated", "nested"] : ["independent", "repeated"]),
+        );
+        if (!nested) out.push(questionWithOptions("distribution"));
       } else {
         out.push(questionWithOptions("distribution"));
       }
@@ -653,7 +727,11 @@ export function visibleGuidanceQuestions(answers: Partial<GuidanceAnswers>): Gui
     const outcome = answers.outcome ?? "continuous";
     if (outcome === "categorical") {
       out.push(questionWithOptions("binaryOutcome"));
-      if (answers.binaryOutcome !== false) {
+      // Predictors only once the outcome is known to be yes/no: showing
+      // them while binaryOutcome is unanswered (when recommendTests
+      // returns nothing yet) presented a model as settled before the
+      // question that decides whether one exists was answered.
+      if (answers.binaryOutcome === true) {
         out.push(questionWithOptions("predictors"));
       }
     } else if (outcome === "continuous") {
@@ -678,12 +756,23 @@ export function visibleGuidanceQuestions(answers: Partial<GuidanceAnswers>): Gui
   return out;
 }
 
-/** Drop answers belonging to questions that are no longer visible in the active branch. */
+/** Drop answers belonging to questions that are no longer visible in the
+ *  active branch — and answers whose value the visible question no longer
+ *  offers. Checking the question id alone kept e.g. design "repeated"
+ *  when groups changed many → 2 (where it then read as paired), "paired"
+ *  on 2 → many, and groups "many" into the distribution branch, whose
+ *  question only offers 1 or 2. Option values are strings, numbers and
+ *  booleans, so the Set membership check is exact for each. */
 export function pruneGuidanceAnswers(next: Partial<GuidanceAnswers>): Partial<GuidanceAnswers> {
-  const visible = new Set(visibleGuidanceQuestions(next).map((q) => q.id));
+  const allowed = new Map(
+    visibleGuidanceQuestions(next).map((q) => [
+      q.id,
+      new Set<string | number | boolean>(q.options.map((o) => o.value)),
+    ]),
+  );
   const out: Partial<GuidanceAnswers> = {};
   for (const [key, value] of Object.entries(next) as [keyof GuidanceAnswers, unknown][]) {
-    if (visible.has(key) && value !== undefined) {
+    if (value !== undefined && allowed.get(key)?.has(value as string | number | boolean)) {
       (out as Record<string, unknown>)[key] = value;
     }
   }
@@ -692,7 +781,7 @@ export function pruneGuidanceAnswers(next: Partial<GuidanceAnswers>): Partial<Gu
 
 const VALID_GOALS: GuidanceGoal[] = ["compare", "associate", "predict", "survival", "distribution", "curve", "reduce"];
 const VALID_OUTCOMES: GuidanceOutcome[] = ["continuous", "categorical", "time-to-event", "count"];
-const VALID_DESIGNS: GuidanceDesign[] = ["independent", "paired", "repeated"];
+const VALID_DESIGNS: GuidanceDesign[] = ["independent", "paired", "repeated", "nested"];
 const VALID_DISTRIBUTIONS: NonNullable<GuidanceAnswers["distribution"]>[] = ["gaussian", "not-gaussian", "unknown"];
 const VALID_CURVE_KINDS: NonNullable<GuidanceAnswers["curveKind"]>[] = [
   "dose-response",
@@ -730,7 +819,12 @@ export function inferGuidanceFromTable(tableType: TableType, data: TableData): P
     case "survival":
       return { goal: "survival", outcome: "time-to-event" };
     case "contingency": {
-      const groups = groupsFromCount();
+      // A contingency table offers chi-square / McNemar only, so a single
+      // populated column must not infer the one-group branch — that
+      // recommends the goodness-of-fit / binomial tests, which live on
+      // Column and Parts-of-Whole tables and cannot run here. Inferring
+      // two groups lands on chi-square, the test this table offers.
+      const groups = count === 1 ? 2 : groupsFromCount();
       return { goal: "compare", outcome: "categorical", ...(groups ? { groups } : {}) };
     }
     case "parts-of-whole":
@@ -743,8 +837,14 @@ export function inferGuidanceFromTable(tableType: TableType, data: TableData): P
         : { goal: "predict", outcome: "continuous" };
     case "grouped":
       return { goal: "compare", outcome: "continuous", groups: "many", factors: 2 };
-    case "column":
     case "nested": {
+      // A Nested table offers only the nested tests, so the design must
+      // say so — inferring it like a Column table recommended the plain
+      // t test / ANOVA / Kruskal-Wallis, none of which can run here.
+      const groups = groupsFromCount();
+      return { goal: "compare", outcome: "continuous", design: "nested", ...(groups ? { groups } : {}) };
+    }
+    case "column": {
       const groups = groupsFromCount();
       return { goal: "compare", outcome: "continuous", ...(groups ? { groups } : {}) };
     }

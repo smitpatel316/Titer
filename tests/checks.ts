@@ -75665,19 +75665,79 @@ check("guidance v1 (seq 94): advisor recommendations + conclusion gaps", () => {
     "simple-logistic-regression",
     "predict + categorical + yes/no: logistic regression",
   );
-  // Counts per sample are measurements, not contingency-table cells:
-  // compare + count goes to the means/rank path, never chi-square.
+  // Counts per sample are not continuous measurements and not
+  // contingency-table cells: compare + count gets the count model
+  // (Poisson regression with group as predictor, as predict + count
+  // does), never a t test / ANOVA and never chi-square. One group
+  // against an expected rate has no test in Titer, so it returns no
+  // recommendation rather than a one-sample t test on counts.
   strictEqual(
-    primary({ goal: "compare", outcome: "count", groups: 2, design: "independent", distribution: "gaussian" }),
-    "compare-two-groups",
-    "compare counts per sample, two groups: t test, not chi-square",
+    primary({ goal: "compare", outcome: "count", groups: 2 }),
+    "poisson-regression",
+    "compare counts per sample, two groups: Poisson regression, not a t test or chi-square",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "count", groups: "many" }),
+    "poisson-regression",
+    "compare counts per sample, many groups: Poisson regression, not ANOVA",
+  );
+  strictEqual(
+    recommendTests({ goal: "compare", outcome: "count", groups: 1 }).length,
+    0,
+    "compare counts, one group: no recommendation, not a one-sample t test",
   );
   const countMany = recommendTests({ goal: "compare", outcome: "count", groups: "many", design: "independent" });
   for (const r of countMany)
     ok(
-      !["chi-square", "chi-square-gof", "binomial-test", "mcnemar"].includes(r.analysis),
-      `per-sample counts must never get a contingency test (got ${r.analysis})`,
+      ![
+        "chi-square",
+        "chi-square-gof",
+        "binomial-test",
+        "mcnemar",
+        "anova",
+        "kruskal-wallis",
+        "compare-two-groups",
+      ].includes(r.analysis),
+      `per-sample counts must never get a contingency or means test (got ${r.analysis})`,
     );
+  // A nested design routes to the nested tests (the only ones a Nested
+  // table offers), never the plain t test / ANOVA.
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: 2, design: "nested" }),
+    "nested-t-test",
+    "two nested groups: nested t test",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", design: "nested" }),
+    "nested-anova",
+    "many nested groups: nested ANOVA",
+  );
+  strictEqual(
+    recommendTests({ goal: "compare", outcome: "continuous", groups: 1, design: "nested" }).length,
+    0,
+    "one nested group: no nested test exists",
+  );
+  // The survival second pick is the Survival table's group-wise Cox
+  // ("cox"), not the Multiple Variables covariate model — for both the
+  // survival goal and compare + time-to-event. Predict + time-to-event
+  // keeps the covariate model (pinned above).
+  strictEqual(
+    recommendTests({ goal: "survival", outcome: "time-to-event" })[1]?.analysis,
+    "cox",
+    "survival goal: second pick is the group-wise Cox a Survival table offers",
+  );
+  strictEqual(
+    recommendTests({ goal: "compare", outcome: "time-to-event", groups: 2 })[1]?.analysis,
+    "cox",
+    "compare time-to-event: second pick is the group-wise Cox",
+  );
+  // Distribution with the groups question unanswered recommends nothing
+  // yet — it must not default to two samples and badge KS as best match.
+  strictEqual(
+    recommendTests({ goal: "distribution" }).length,
+    0,
+    "distribution, groups unanswered: no recommendation until answered",
+  );
   // Repeated measures with 2 or 3 factors keeps the two-/three-way pick
   // but names the repeated-measures design and sphericity, not
   // independent cells.

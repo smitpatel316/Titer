@@ -999,7 +999,7 @@ impl TiterMcpServer {
     ) -> Result<Json<serde_json::Value>, String> {
         const GOALS: &[&str] = &["compare", "associate", "predict", "survival", "distribution", "curve", "reduce"];
         const OUTCOMES: &[&str] = &["continuous", "categorical", "time-to-event", "count"];
-        const DESIGNS: &[&str] = &["independent", "paired", "repeated"];
+        const DESIGNS: &[&str] = &["independent", "paired", "repeated", "nested"];
         const DISTRIBUTIONS: &[&str] = &["gaussian", "not-gaussian", "unknown"];
         const CURVE_KINDS: &[&str] = &["dose-response", "binding", "enzyme", "general"];
         let call_args = serde_json::json!({
