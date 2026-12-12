@@ -192,6 +192,43 @@
               "takesValue": true
             }
           ]
+        },
+        "inspect": {
+          "description": "Inspect a .hlx project or .pzt template (tables, analyses, graphs, figures) without opening the app",
+          "args": [
+            {
+              "name": "project",
+              "description": "The .hlx project or .pzt template to inspect",
+              "index": 1,
+              "takesValue": true,
+              "required": true
+            },
+            {
+              "name": "json",
+              "short": "j",
+              "description": "Print structured JSON instead of a human-readable summary",
+              "takesValue": false
+            }
+          ]
+        },
+        "validate": {
+          "description": "Validate one or more .hlx projects or .pzt templates and exit non-zero on errors",
+          "args": [
+            {
+              "name": "file",
+              "description": "One or more .hlx projects or .pzt templates to validate",
+              "index": 1,
+              "takesValue": true,
+              "multiple": true,
+              "required": true
+            },
+            {
+              "name": "json",
+              "short": "j",
+              "description": "Print validation results as structured JSON",
+              "takesValue": false
+            }
+          ]
         }
       }
     }

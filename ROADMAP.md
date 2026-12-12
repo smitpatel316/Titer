@@ -98,9 +98,12 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 11 — Headless CLI Expansion (`titer inspect` & `titer validate`) *(Planned)*
+## Track 11 — Headless CLI Expansion (`titer inspect` & `titer validate`) *(Completed)*
 
-- Add `titer inspect <project> [--json]` and `titer validate <project...>` subcommands to `src-tauri/src/cli.rs` and `src-tauri/tauri.conf.json` with full unit tests.
+- **Delivered:**
+  - Registered `inspect <project> [--json]` and `validate <file...> [--json]` subcommands in `src-tauri/tauri.conf.json` (`plugins.cli.subcommands`).
+  - Implemented `inspect_project_file`, `validate_project_file`, `validate_project_files`, and unified extension validation (`check_project_extension`) in `src-tauri/src/cli.rs` with text + JSON output and Rust unit tests covering valid projects, dangling node references, malformed table schemas, Prism file refusal, and mixed batch exit status.
+  - Added Track 11 verification pins in `tests/checks/tracks.ts`.
 
 ---
 

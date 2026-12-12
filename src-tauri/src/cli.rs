@@ -197,6 +197,35 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                 }
             }
         }
+        Some("inspect") => {
+            let sub = sub.expect("inspect has matches");
+            let project = arg_string(sub, "project").unwrap_or_default();
+            let as_json = arg_bool(sub, "json");
+            match inspect_project_file(&project, as_json) {
+                Ok(out) => {
+                    print!("{out}");
+                    app.exit(0);
+                }
+                Err(err) => {
+                    eprintln!("titer: {err}");
+                    app.exit(1);
+                }
+            }
+            CliDecision::Exit
+        }
+        Some("validate") => {
+            let sub = sub.expect("validate has matches");
+            let files = arg_strings(sub, "file");
+            let as_json = arg_bool(sub, "json");
+            let (all_ok, out) = validate_project_files(&files, as_json);
+            if all_ok || as_json {
+                print!("{out}");
+            } else {
+                eprint!("{out}");
+            }
+            app.exit(if all_ok { 0 } else { 1 });
+            CliDecision::Exit
+        }
         Some(other) => {
             // Unreachable through the plugin's own config (it only knows
             // open/convert/export), but a stale config must fail loudly
@@ -347,18 +376,23 @@ fn validate_export_format(format: &str) -> Result<(), String> {
     }
 }
 
-fn read_validated_project_tables(project: &str) -> Result<(serde_json::Value, String), String> {
-    let ext = extension_of(project);
+fn check_project_extension(path: &str, verb: &str) -> Result<String, String> {
+    let ext = extension_of(path);
     if ext == "prism" || ext == "pzfx" || ext == "pzf" {
         return Err(format!(
-            "\"{project}\" is a Prism file — export it from the app (File > Import Prism File first), not from the command line."
+            "\"{path}\" is a Prism file — {verb} it from the app (File > Import Prism File first), not from the command line."
         ));
     }
     if ext != "hlx" && ext != "pzt" {
         return Err(format!(
-            "\"{project}\" is not a .hlx or .pzt project file — export reads .hlx projects and .pzt templates."
+            "\"{path}\" is not a .hlx or .pzt project file — {verb} reads .hlx projects and .pzt templates."
         ));
     }
+    Ok(ext)
+}
+
+fn read_validated_project_tables(project: &str) -> Result<(serde_json::Value, String), String> {
+    let ext = check_project_extension(project, "export")?;
     let (_, value) = read_project_file(project)?;
     Ok((value, ext))
 }
@@ -580,6 +614,342 @@ pub fn export_all_project_tables(
         written.push(file_path);
     }
     Ok(written)
+}
+
+/// Inspects a Titer `.hlx` project or `.pzt` template headlessly:
+/// summarizes node counts plus tables, analyses, graphs, and figures as
+/// structured JSON or human-readable lines.
+pub fn inspect_project_file(path: &str, as_json: bool) -> Result<String, String> {
+    let _ = check_project_extension(path, "inspect")?;
+    let (_, value) = read_project_file(path)?;
+    let project = value
+        .get("project")
+        .and_then(|p| p.as_object())
+        .ok_or_else(|| format!("\"{path}\" has no Titer project object."))?;
+    let nodes = project
+        .get("nodes")
+        .and_then(|n| n.as_object())
+        .ok_or_else(|| format!("\"{path}\" has no project nodes map."))?;
+
+    let mut tables = Vec::new();
+    let mut analyses = Vec::new();
+    let mut graphs = Vec::new();
+    let mut figures = Vec::new();
+    let mut info_count = 0usize;
+    let mut sample_count = 0usize;
+
+    for (key, node) in nodes {
+        let id = node.get("id").and_then(|v| v.as_str()).unwrap_or(key);
+        let name = node.get("name").and_then(|v| v.as_str()).unwrap_or("Untitled");
+        let kind = node.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        let parent_id = node.get("parentId").and_then(|v| v.as_str());
+        match kind {
+            "table" => {
+                let table_type = node.get("tableType").and_then(|v| v.as_str()).unwrap_or("column");
+                let cols = node
+                    .get("data")
+                    .and_then(|d| d.get("columns"))
+                    .and_then(|c| c.as_array())
+                    .map(|a| a.len())
+                    .unwrap_or(0);
+                let rows = node
+                    .get("data")
+                    .and_then(|d| d.get("rows"))
+                    .and_then(|r| r.as_array())
+                    .map(|a| a.len())
+                    .unwrap_or(0);
+                let linked = node.get("linkedData").is_some_and(|v| !v.is_null());
+                tables.push(serde_json::json!({
+                    "id": id,
+                    "name": name,
+                    "table_type": table_type,
+                    "columns": cols,
+                    "rows": rows,
+                    "linked": linked,
+                }));
+            }
+            "analysis" => {
+                let analysis_type = node.get("analysisType").and_then(|v| v.as_str()).unwrap_or("unknown");
+                analyses.push(serde_json::json!({
+                    "id": id,
+                    "name": name,
+                    "analysis_type": analysis_type,
+                    "parent_id": parent_id,
+                }));
+            }
+            "graph" => {
+                let graph_type = node.get("graphType").and_then(|v| v.as_str()).unwrap_or("unknown");
+                graphs.push(serde_json::json!({
+                    "id": id,
+                    "name": name,
+                    "graph_type": graph_type,
+                    "parent_id": parent_id,
+                }));
+            }
+            "figure" => {
+                let panels = node
+                    .get("panels")
+                    .and_then(|p| p.as_array())
+                    .map(|a| a.len())
+                    .unwrap_or(0);
+                figures.push(serde_json::json!({
+                    "id": id,
+                    "name": name,
+                    "panels": panels,
+                }));
+            }
+            "info" => info_count += 1,
+            "sample" => sample_count += 1,
+            _ => {}
+        }
+    }
+
+    let version = value.get("version").and_then(|v| v.as_u64());
+    let summary = serde_json::json!({
+        "path": path,
+        "version": version,
+        "counts": {
+            "nodes": nodes.len(),
+            "tables": tables.len(),
+            "analyses": analyses.len(),
+            "graphs": graphs.len(),
+            "figures": figures.len(),
+            "info": info_count,
+            "samples": sample_count,
+        },
+        "tables": tables,
+        "analyses": analyses,
+        "graphs": graphs,
+        "figures": figures,
+    });
+
+    if as_json {
+        let mut pretty = serde_json::to_string_pretty(&summary)
+            .map_err(|err| format!("Couldn't serialize inspection summary: {err}"))?;
+        pretty.push('\n');
+        return Ok(pretty);
+    }
+
+    let mut lines = vec![format!(
+        "{path}: {} node(s) ({} table(s), {} analysis/analyses, {} graph(s), {} figure(s))",
+        nodes.len(),
+        summary["counts"]["tables"],
+        summary["counts"]["analyses"],
+        summary["counts"]["graphs"],
+        summary["counts"]["figures"]
+    )];
+    for (section, key, fmt_fn) in [
+        (
+            "Tables",
+            "tables",
+            (|item: &serde_json::Value| {
+                format!(
+                    "{} [{}] ({} rows x {} cols{})",
+                    item["name"].as_str().unwrap_or("Untitled"),
+                    item["table_type"].as_str().unwrap_or("column"),
+                    item["rows"],
+                    item["columns"],
+                    if item["linked"].as_bool() == Some(true) { ", linked" } else { "" }
+                )
+            }) as fn(&serde_json::Value) -> String,
+        ),
+        (
+            "Analyses",
+            "analyses",
+            (|item: &serde_json::Value| {
+                format!(
+                    "{} ({})",
+                    item["name"].as_str().unwrap_or("Untitled"),
+                    item["analysis_type"].as_str().unwrap_or("unknown")
+                )
+            }) as fn(&serde_json::Value) -> String,
+        ),
+        (
+            "Graphs",
+            "graphs",
+            (|item: &serde_json::Value| {
+                format!(
+                    "{} ({})",
+                    item["name"].as_str().unwrap_or("Untitled"),
+                    item["graph_type"].as_str().unwrap_or("unknown")
+                )
+            }) as fn(&serde_json::Value) -> String,
+        ),
+        (
+            "Figures",
+            "figures",
+            (|item: &serde_json::Value| {
+                format!(
+                    "{} ({} panel(s))",
+                    item["name"].as_str().unwrap_or("Untitled"),
+                    item["panels"]
+                )
+            }) as fn(&serde_json::Value) -> String,
+        ),
+    ] {
+        if let Some(items) = summary[key].as_array() {
+            if !items.is_empty() {
+                lines.push(format!("{section}:"));
+                for item in items {
+                    lines.push(format!("  - {}", fmt_fn(item)));
+                }
+            }
+        }
+    }
+    let mut text = lines.join("\n");
+    text.push('\n');
+    Ok(text)
+}
+
+/// Validates a Titer `.hlx` project or `.pzt` template for JSON validity,
+/// required project fields, node integrity, dangling parent/root/child
+/// references, and table `data` array structure.
+pub fn validate_project_file(path: &str) -> Result<serde_json::Value, String> {
+    let _ = check_project_extension(path, "validate")?;
+    let (_, value) = read_project_file(path)?;
+    let project = value
+        .get("project")
+        .and_then(|p| p.as_object())
+        .ok_or_else(|| format!("\"{path}\" is invalid: missing project object."))?;
+    let nodes = project
+        .get("nodes")
+        .and_then(|n| n.as_object())
+        .ok_or_else(|| format!("\"{path}\" is invalid: project.nodes must be an object."))?;
+
+    if let Some(root_order) = project.get("rootOrder") {
+        let arr = root_order
+            .as_array()
+            .ok_or_else(|| format!("\"{path}\" is invalid: project.rootOrder must be an array."))?;
+        for entry in arr {
+            let id = entry
+                .as_str()
+                .ok_or_else(|| format!("\"{path}\" is invalid: rootOrder entries must be strings."))?;
+            if !nodes.contains_key(id) {
+                return Err(format!("\"{path}\" is invalid: rootOrder references missing node \"{id}\"."));
+            }
+        }
+    }
+
+    if let Some(child_order) = project.get("childOrder") {
+        let map = child_order
+            .as_object()
+            .ok_or_else(|| format!("\"{path}\" is invalid: project.childOrder must be an object."))?;
+        for (parent_id, children) in map {
+            if !nodes.contains_key(parent_id) {
+                return Err(format!(
+                    "\"{path}\" is invalid: childOrder references missing parent node \"{parent_id}\"."
+                ));
+            }
+            let arr = children
+                .as_array()
+                .ok_or_else(|| format!("\"{path}\" is invalid: childOrder[\"{parent_id}\"] must be an array."))?;
+            for child in arr {
+                let child_id = child
+                    .as_str()
+                    .ok_or_else(|| format!("\"{path}\" is invalid: childOrder entries must be strings."))?;
+                if !nodes.contains_key(child_id) {
+                    return Err(format!(
+                        "\"{path}\" is invalid: childOrder[\"{parent_id}\"] references missing child node \"{child_id}\"."
+                    ));
+                }
+            }
+        }
+    }
+
+    let mut tables = 0usize;
+    for (key, node) in nodes {
+        let obj = node
+            .as_object()
+            .ok_or_else(|| format!("\"{path}\" is invalid: node \"{key}\" must be an object."))?;
+        let id = obj
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| format!("\"{path}\" is invalid: node \"{key}\" is missing string id."))?;
+        let kind = obj
+            .get("type")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| format!("\"{path}\" is invalid: node \"{id}\" is missing string type."))?;
+        if obj.get("name").and_then(|v| v.as_str()).is_none() {
+            return Err(format!("\"{path}\" is invalid: node \"{id}\" is missing string name."));
+        }
+        if let Some(parent_val) = obj.get("parentId") {
+            if let Some(parent_id) = parent_val.as_str() {
+                if !nodes.contains_key(parent_id) {
+                    return Err(format!(
+                        "\"{path}\" is invalid: node \"{id}\" references missing parentId \"{parent_id}\"."
+                    ));
+                }
+            } else if !parent_val.is_null() {
+                return Err(format!(
+                    "\"{path}\" is invalid: node \"{id}\" has non-string parentId."
+                ));
+            }
+        }
+        if kind == "table" {
+            tables += 1;
+            if let Some(data) = obj.get("data").filter(|d| !d.is_null()) {
+                let cols_ok = data.get("columns").and_then(|c| c.as_array()).is_some();
+                let rows_ok = data.get("rows").and_then(|r| r.as_array()).is_some();
+                if !cols_ok || !rows_ok {
+                    return Err(format!(
+                        "\"{path}\" is invalid: table \"{id}\" data must have columns and rows arrays."
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(serde_json::json!({
+        "path": path,
+        "valid": true,
+        "nodes": nodes.len(),
+        "tables": tables,
+    }))
+}
+
+/// Validates a batch of project files without stopping at the first error.
+/// Returns `(all_ok, formatted_output)`.
+pub fn validate_project_files(paths: &[String], as_json: bool) -> (bool, String) {
+    let mut results = Vec::with_capacity(paths.len());
+    let mut lines = Vec::with_capacity(paths.len());
+    let mut all_ok = !paths.is_empty();
+
+    for path in paths {
+        match validate_project_file(path) {
+            Ok(info) => {
+                lines.push(format!(
+                    "OK {path} ({} nodes, {} tables)",
+                    info["nodes"], info["tables"]
+                ));
+                results.push(info);
+            }
+            Err(err) => {
+                all_ok = false;
+                lines.push(format!("ERROR {err}"));
+                results.push(serde_json::json!({
+                    "path": path,
+                    "valid": false,
+                    "error": err,
+                }));
+            }
+        }
+    }
+
+    if as_json {
+        let mut pretty = serde_json::to_string_pretty(&serde_json::json!({
+            "ok": all_ok,
+            "results": results,
+        }))
+        .unwrap_or_else(|_| "{\"ok\":false,\"results\":[]}".into());
+        pretty.push('\n');
+        return (all_ok, pretty);
+    }
+
+    let mut out = lines.join("\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    (all_ok, out)
 }
 
 #[cfg(test)]
@@ -849,6 +1219,128 @@ mod tests {
         let err = export_all_project_tables(&path.to_string_lossy(), "json", None, None)
             .expect_err("--all without --out must error");
         assert!(err.contains("--out"), "{err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn inspect_summarizes_nodes_as_text_and_json() {
+        let dir = cli_scratch_dir("inspect");
+        let path = dir.join("study.hlx");
+        fs::write(
+            &path,
+            serde_json::json!({
+                "app": "titer",
+                "version": 2,
+                "project": {
+                    "rootOrder": ["t1", "fig1"],
+                    "childOrder": { "t1": ["a1", "g1"] },
+                    "nodes": {
+                        "t1": {
+                            "id": "t1",
+                            "type": "table",
+                            "name": "Dose Response",
+                            "tableType": "xy",
+                            "data": { "columns": ["Title", "X", "Y1"], "rows": [["ctrl", "1", "10"]] }
+                        },
+                        "a1": {
+                            "id": "a1",
+                            "type": "analysis",
+                            "name": "EC50 Fit",
+                            "analysisType": "nonlinear-regression",
+                            "parentId": "t1"
+                        },
+                        "g1": {
+                            "id": "g1",
+                            "type": "graph",
+                            "name": "Curve Plot",
+                            "graphType": "xy-scatter",
+                            "parentId": "t1"
+                        },
+                        "fig1": {
+                            "id": "fig1",
+                            "type": "figure",
+                            "name": "Main Figure",
+                            "panels": [{ "id": "p1", "graphId": "g1" }]
+                        }
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .expect("write fixture");
+
+        let text = inspect_project_file(&path.to_string_lossy(), false).expect("text inspect");
+        assert!(text.contains("Dose Response [xy] (1 rows x 3 cols)"), "{text}");
+        assert!(text.contains("EC50 Fit (nonlinear-regression)"), "{text}");
+        assert!(text.contains("Curve Plot (xy-scatter)"), "{text}");
+        assert!(text.contains("Main Figure (1 panel(s))"), "{text}");
+
+        let json_text = inspect_project_file(&path.to_string_lossy(), true).expect("json inspect");
+        let parsed: serde_json::Value = serde_json::from_str(&json_text).expect("valid inspect json");
+        assert_eq!(parsed["counts"]["nodes"], 4);
+        assert_eq!(parsed["counts"]["tables"], 1);
+        assert_eq!(parsed["counts"]["analyses"], 1);
+        assert_eq!(parsed["counts"]["graphs"], 1);
+        assert_eq!(parsed["counts"]["figures"], 1);
+
+        let prism = fixture("column.pzfx");
+        let err = inspect_project_file(&prism.to_string_lossy(), false).expect_err("prism refused");
+        assert!(err.contains("Prism file"), "{err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validate_checks_integrity_and_batch_exit_status() {
+        let dir = cli_scratch_dir("validate");
+        let good = write_project(&dir, "good.hlx", &[("Alpha", &["X"], &[&["1"]])]);
+        let info = validate_project_file(&good.to_string_lossy()).expect("valid project passes");
+        assert_eq!(info["valid"], true);
+        assert_eq!(info["nodes"], 1);
+        assert_eq!(info["tables"], 1);
+
+        let dangling = dir.join("dangling.hlx");
+        fs::write(
+            &dangling,
+            serde_json::json!({
+                "app": "titer",
+                "project": {
+                    "nodes": {
+                        "a1": { "id": "a1", "type": "analysis", "name": "Bad Analysis", "parentId": "missing-table" }
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .expect("write dangling");
+        let err = validate_project_file(&dangling.to_string_lossy()).expect_err("dangling parentId fails");
+        assert!(err.contains("missing parentId \"missing-table\""), "{err}");
+
+        let bad_table = dir.join("bad-table.hlx");
+        fs::write(
+            &bad_table,
+            serde_json::json!({
+                "app": "titer",
+                "project": {
+                    "nodes": {
+                        "t1": { "id": "t1", "type": "table", "name": "Broken", "data": { "columns": "not-array" } }
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .expect("write bad table");
+        let err = validate_project_file(&bad_table.to_string_lossy()).expect_err("bad table data fails");
+        assert!(err.contains("columns and rows arrays"), "{err}");
+
+        let (all_ok, batch_json) = validate_project_files(
+            &[good.to_string_lossy().into_owned(), dangling.to_string_lossy().into_owned()],
+            true,
+        );
+        assert!(!all_ok, "mixed batch must report ok=false");
+        let parsed: serde_json::Value = serde_json::from_str(&batch_json).expect("valid batch json");
+        assert_eq!(parsed["ok"], false);
+        assert_eq!(parsed["results"][0]["valid"], true);
+        assert_eq!(parsed["results"][1]["valid"], false);
         let _ = fs::remove_dir_all(&dir);
     }
 }

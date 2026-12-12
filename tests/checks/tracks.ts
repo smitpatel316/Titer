@@ -341,4 +341,32 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const dialog = readFileSync("src/components/test-advisor-dialog.tsx", "utf8");
     ok(dialog.includes("inferGuidanceFromTable") && dialog.includes("Match table"), "TestAdvisorDialog must pre-fill from active table");
   });
+
+  check("track 11: headless CLI defines inspect and validate subcommands in config and cli.rs", () => {
+    const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")) as {
+      plugins?: {
+        cli?: {
+          subcommands?: Record<
+            string,
+            { args?: { name: string; required?: boolean; multiple?: boolean; short?: string }[] }
+          >;
+        };
+      };
+    };
+    const sub = conf.plugins?.cli?.subcommands ?? {};
+    ok(sub.inspect, "plugins.cli must define inspect subcommand");
+    ok(sub.validate, "plugins.cli must define validate subcommand");
+    ok(sub.inspect.args?.some((a) => a.name === "project" && a.required), "inspect must require project arg");
+    ok(sub.inspect.args?.some((a) => a.name === "json" && a.short === "j"), "inspect must accept --json / -j");
+    ok(
+      sub.validate.args?.some((a) => a.name === "file" && a.multiple && a.required),
+      "validate must accept one or more required file args",
+    );
+    ok(sub.validate.args?.some((a) => a.name === "json" && a.short === "j"), "validate must accept --json / -j");
+
+    const cli = readFileSync("src-tauri/src/cli.rs", "utf8");
+    ok(cli.includes("pub fn inspect_project_file("), "cli.rs must implement inspect_project_file");
+    ok(cli.includes("pub fn validate_project_file("), "cli.rs must implement validate_project_file");
+    ok(cli.includes("pub fn validate_project_files("), "cli.rs must implement validate_project_files");
+  });
 }
