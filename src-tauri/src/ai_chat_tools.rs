@@ -251,6 +251,15 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
                 None => "Read all floating notes".to_string(),
             }
         }
+        "titer_add_floating_note" => {
+            format!("Add floating note on {}", arg_str(args, "node_id").unwrap_or("sheet"))
+        }
+        "titer_update_floating_note" => {
+            format!("Update floating note {}", arg_str(args, "note_id").unwrap_or(""))
+        }
+        "titer_delete_floating_note" => {
+            format!("Delete floating note {}", arg_str(args, "note_id").unwrap_or(""))
+        }
         "titer_read_job" => format!("Check job {}", arg_str(args, "job_id").unwrap_or("")),
         "titer_read_activity" => "Read the activity log".to_string(),
         "titer_read_error_log" => "Read the error log".to_string(),
@@ -866,6 +875,11 @@ mod tests {
         // Destructive annotations stay Tier 4.
         assert_eq!(tiers["titer_write_table"], ChatToolTier::Destructive);
         assert_eq!(tiers["titer_delete_node"], ChatToolTier::Destructive);
+        // Seq 744: deleting a floating note is destructive like its
+        // delete peers (layout / drawing object), so Tier 4.
+        assert_eq!(tiers["titer_delete_floating_note"], ChatToolTier::Destructive);
+        assert_eq!(tiers["titer_delete_drawing_object"], ChatToolTier::Destructive);
+        assert_eq!(tiers["titer_delete_layout"], ChatToolTier::Destructive);
         assert_eq!(tiers["titer_run_script"], ChatToolTier::Destructive);
         assert_eq!(tiers["titer_cloud_upload"], ChatToolTier::Destructive);
         // Exports and cloud writes are Tier 4 even without the annotation.
@@ -913,6 +927,23 @@ mod tests {
         assert_eq!(key, "dose");
         let (summary, _) = summarize_tool_call("titer_list_projects", &serde_json::json!({}));
         assert_eq!(summary, "List projects");
+        // Seq 744 secondary: the floating-note writes summarise by name,
+        // not the generic fallback.
+        let (summary, _) = summarize_tool_call(
+            "titer_add_floating_note",
+            &serde_json::json!({ "node_id": "g1", "text": "check" }),
+        );
+        assert_eq!(summary, "Add floating note on g1");
+        let (summary, _) = summarize_tool_call(
+            "titer_update_floating_note",
+            &serde_json::json!({ "node_id": "g1", "note_id": "note_1", "text": "done" }),
+        );
+        assert_eq!(summary, "Update floating note note_1");
+        let (summary, _) = summarize_tool_call(
+            "titer_delete_floating_note",
+            &serde_json::json!({ "node_id": "g1", "note_id": "note_1" }),
+        );
+        assert_eq!(summary, "Delete floating note note_1");
     }
 
     #[test]

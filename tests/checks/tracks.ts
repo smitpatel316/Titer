@@ -685,6 +685,39 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     );
     strictEqual(nodes.t1.floatingNotes, undefined, "deleting the last note clears floatingNotes");
 
+    // Seq 744 secondaries: an empty/whitespace note text and negative
+    // sheet coordinates (the UI drag clamps at 0) are refused, on add
+    // and on update alike.
+    const expectThrow = (label: string, fn: () => unknown) => {
+      let threw = false;
+      try {
+        fn();
+      } catch {
+        threw = true;
+      }
+      ok(threw, label);
+    };
+    const job = (action: string, args: Record<string, unknown>) =>
+      ({ job_id: "fn-x", project_id: "p1", action, args, status: "queued" }) as never;
+    expectThrow("add floating note must refuse empty text", () =>
+      executeAddFloatingNote(job("add-floating-note", { node_id: "t1", text: "  " }), deps as never),
+    );
+    expectThrow("add floating note must refuse negative x", () =>
+      executeAddFloatingNote(job("add-floating-note", { node_id: "t1", text: "hi", x: -1 }), deps as never),
+    );
+    expectThrow("update floating note must refuse empty text", () =>
+      executeUpdateFloatingNote(
+        job("update-floating-note", { node_id: "t1", note_id: noteId, text: "" }),
+        deps as never,
+      ),
+    );
+    expectThrow("update floating note must refuse negative y", () =>
+      executeUpdateFloatingNote(
+        job("update-floating-note", { node_id: "t1", note_id: noteId, y: -5 }),
+        deps as never,
+      ),
+    );
+
     const mcp = readRustMcpSource();
     for (const name of [
       "titer_read_floating_notes",

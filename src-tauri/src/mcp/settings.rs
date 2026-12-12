@@ -1066,8 +1066,9 @@ pub async fn mcp_autostart_if_opted_in(app: AppHandle) {
 // inventory), so the enabled groups fully determine the advertised set.
 // The `destructive` group holds the two tools that delete a whole node
 // or run arbitrary scripts (`titer_delete_node`, `titer_run_script`);
-// deleting and overwriting also live elsewhere — `titer_delete_layout`
-// and `titer_delete_drawing_object` in `graphs`, closing in `project`
+// deleting and overwriting also live elsewhere — `titer_delete_layout`,
+// `titer_delete_drawing_object` and `titer_delete_floating_note` in
+// `graphs`, closing in `project`
 // / `tabs`, cloud overwrites in `cloud` — each toggle grants only its
 // own area.
 

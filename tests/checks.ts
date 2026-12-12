@@ -70203,8 +70203,8 @@ check("mcp-readonly-split: 28 read-only / 79 mutating / 107 tools agree everywhe
   strictEqual(trueCount + falseCount, 107, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
-    11,
-    "mcp.rs must mark 11 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout and titer_arrange_drawing_objects)",
+    12,
+    "mcp.rs must mark 12 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout, titer_arrange_drawing_objects and, since seq 744, titer_delete_floating_note)",
   );
   // The 28 read-only tools — a flip, rename, or new tool fails here
   // until the docs below are updated to match. (Sorted so modularizing
@@ -70282,10 +70282,10 @@ check("mcp-readonly-split: 28 read-only / 79 mutating / 107 tools agree everywhe
     ok(ann.includes("idempotent_hint = true"), `${tool} must be annotated idempotent_hint = true`);
     ok(ann.includes("open_world_hint = false"), `${tool} must be annotated open_world_hint = false`);
   }
-  // §10: the rollup totals are the counts already pinned above (27
-  // read-only, 76 mutating, 103 total, 11 destructive) — and the four
-  // destructive tools the rollup named must each carry the hint.
-  for (const tool of ["titer_refresh_linked_data", "titer_close_tab", "titer_delete_layout", "titer_arrange_drawing_objects"])
+  // §10: the rollup totals are the counts already pinned above (28
+  // read-only, 79 mutating, 107 total, 12 destructive since seq 744) —
+  // and the destructive tools the rollup named must each carry the hint.
+  for (const tool of ["titer_refresh_linked_data", "titer_close_tab", "titer_delete_layout", "titer_arrange_drawing_objects", "titer_delete_floating_note"])
     ok(
       mcpToolAnnotations(mcp, tool).includes("destructive_hint = true"),
       `${tool} must be annotated destructive_hint = true`,

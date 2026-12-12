@@ -820,12 +820,17 @@ pub fn inspect_project_file(path: &str, as_json: bool) -> Result<String, String>
     Ok(text)
 }
 
-/// Validates a Titer `.hlx` project or `.pzt` template for JSON validity,
-/// required project fields, node integrity, dangling parent/root/child
-/// references, and table `data` array structure.
-pub fn validate_project_file(path: &str) -> Result<serde_json::Value, String> {
-    let _ = check_project_extension(path, "validate")?;
-    let (_, value) = read_project_file(path)?;
+/// The structural floor every project reader needs: a `project` object
+/// holding a `nodes` object. Shared by `validate` and `diff` (seq 743:
+/// diff used to read a missing/non-object `nodes` as an empty project
+/// and report two malformed files identical, exit 0, instead of the
+/// error exit 2 validate gives). The deeper integrity checks —
+/// dangling references, table `data` shape — stay validate-only: two
+/// files with a dangling parentId can still be diffed.
+fn project_and_nodes<'a>(
+    path: &str,
+    value: &'a serde_json::Value,
+) -> Result<(&'a serde_json::Map<String, serde_json::Value>, &'a serde_json::Map<String, serde_json::Value>), String> {
     let project = value
         .get("project")
         .and_then(|p| p.as_object())
@@ -834,6 +839,16 @@ pub fn validate_project_file(path: &str) -> Result<serde_json::Value, String> {
         .get("nodes")
         .and_then(|n| n.as_object())
         .ok_or_else(|| format!("\"{path}\" is invalid: project.nodes must be an object."))?;
+    Ok((project, nodes))
+}
+
+/// Validates a Titer `.hlx` project or `.pzt` template for JSON validity,
+/// required project fields, node integrity, dangling parent/root/child
+/// references, and table `data` array structure.
+pub fn validate_project_file(path: &str) -> Result<serde_json::Value, String> {
+    let _ = check_project_extension(path, "validate")?;
+    let (_, value) = read_project_file(path)?;
+    let (project, nodes) = project_and_nodes(path, &value)?;
 
     if let Some(root_order) = project.get("rootOrder") {
         let arr = root_order
@@ -1113,8 +1128,40 @@ fn count_changed_table_cells(left: &serde_json::Value, right: &serde_json::Value
     changed
 }
 
+/// Sorted top-level keys whose values differ between two JSON objects
+/// (added, removed, or changed). The whole-object backstop behind the
+/// friendly per-field diff detail (seq 742).
+fn changed_keys(
+    left: &serde_json::Map<String, serde_json::Value>,
+    right: &serde_json::Map<String, serde_json::Value>,
+) -> Vec<String> {
+    let mut keys: Vec<&str> = left.keys().chain(right.keys()).map(String::as_str).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    keys.into_iter()
+        .filter(|key| left.get(*key) != right.get(*key))
+        .map(str::to_string)
+        .collect()
+}
+
 /// Structurally compares two Titer `.hlx` / `.pzt` project files without launching the GUI.
 /// Returns `(has_differences, formatted_output)`.
+///
+/// The per-type field enumeration below is detail, not the verdict
+/// (seq 742): a node counts as modified whenever its whole JSON
+/// differs, with the changed top-level keys reported, so a field the
+/// enumeration never learned about — table `data.excluded`, analysis
+/// `cachedResult`, graph `drawingObjects`, a sample node's anything —
+/// can no longer diff as identical. Project-level content outside
+/// `nodes` (rootOrder, childOrder, scripts, savedLayouts, …) and the
+/// envelope `template` block compare the same way. Envelope noise is
+/// not content: `app` / `schemaVersion` are format identity (the
+/// reader already gates `app`) and `savedAt` changes on every save,
+/// so a re-save of the same project stays identical.
+///
+/// Malformed structure is an error, not an empty project (seq 743):
+/// missing/non-object `nodes` or a non-object node fails with the
+/// same messages `validate` gives, so the CLI exits 2.
 pub fn diff_project_files(
     left_path: &str,
     right_path: &str,
@@ -1125,9 +1172,24 @@ pub fn diff_project_files(
     let (_, left_val) = read_project_file(left_path)?;
     let (_, right_val) = read_project_file(right_path)?;
 
-    let empty = serde_json::Map::new();
-    let left_nodes = left_val["project"].get("nodes").and_then(|n| n.as_object()).unwrap_or(&empty);
-    let right_nodes = right_val["project"].get("nodes").and_then(|n| n.as_object()).unwrap_or(&empty);
+    let (left_project, left_nodes) = project_and_nodes(left_path, &left_val)?;
+    let (right_project, right_nodes) = project_and_nodes(right_path, &right_val)?;
+    for (path, nodes) in [(left_path, left_nodes), (right_path, right_nodes)] {
+        for (key, node) in nodes {
+            if !node.is_object() {
+                return Err(format!("\"{path}\" is invalid: node \"{key}\" must be an object."));
+            }
+        }
+    }
+
+    let mut project_changed_keys: Vec<String> = changed_keys(left_project, right_project)
+        .into_iter()
+        .filter(|key| key != "nodes")
+        .collect();
+    if left_val.get("template") != right_val.get("template") {
+        project_changed_keys.push("template".to_string());
+        project_changed_keys.sort_unstable();
+    }
 
     let mut all_ids: Vec<&str> = left_nodes
         .keys()
@@ -1283,6 +1345,21 @@ pub fn diff_project_files(
                     }
                 }
 
+                // Seq 742 backstop: the enumeration above is detail;
+                // the verdict is the whole node. Any top-level key
+                // that differs marks the node modified, named in
+                // `changedKeys`, even when no enumerated field moved.
+                let keys = changed_keys(
+                    ln.as_object().expect("node objects checked above"),
+                    rn.as_object().expect("node objects checked above"),
+                );
+                if !keys.is_empty() {
+                    if changes.is_empty() {
+                        changes.push(format!("changed: {}", keys.join(", ")));
+                    }
+                    detail.insert("changedKeys".into(), serde_json::json!(keys));
+                }
+
                 if !changes.is_empty() {
                     text_changes.push(format!("~ {id} [{r_type}] \"{r_name}\": {}", changes.join(", ")));
                     modified.push(serde_json::json!({
@@ -1297,7 +1374,10 @@ pub fn diff_project_files(
         }
     }
 
-    let has_diff = !(added.is_empty() && removed.is_empty() && modified.is_empty());
+    let has_diff = !(added.is_empty()
+        && removed.is_empty()
+        && modified.is_empty()
+        && project_changed_keys.is_empty());
     if as_json {
         let mut pretty = serde_json::to_string_pretty(&serde_json::json!({
             "left": left_path,
@@ -1311,6 +1391,7 @@ pub fn diff_project_files(
             "added": added,
             "removed": removed,
             "modified": modified,
+            "projectChangedKeys": project_changed_keys,
         }))
         .map_err(|err| format!("Couldn't format diff JSON: {err}"))?;
         pretty.push('\n');
@@ -1319,6 +1400,12 @@ pub fn diff_project_files(
 
     if !has_diff {
         return Ok((false, "No differences.\n".into()));
+    }
+    if !project_changed_keys.is_empty() {
+        text_changes.insert(
+            0,
+            format!("~ project: changed: {}", project_changed_keys.join(", ")),
+        );
     }
     let mut text = text_changes.join("\n");
     text.push('\n');
@@ -1884,6 +1971,201 @@ mod tests {
         let prism = fixture("column.pzfx");
         let err = diff_project_files(&left.to_string_lossy(), &prism.to_string_lossy(), false).expect_err("prism refused");
         assert!(err.contains("Prism file"), "{err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Seq 742: the diff must not report "identical" for a change in a
+    /// field the hand-enumerated per-type comparison never looked at.
+    /// Whole-node JSON compare + changed-keys reporting covers every
+    /// current and future field; this pins the fields the sweep found
+    /// missed, one mutation at a time.
+    #[test]
+    fn diff_whole_node_compare_catches_unenumerated_fields() {
+        let dir = cli_scratch_dir("diff-whole-node");
+        let left = dir.join("left.hlx");
+        let right = dir.join("right.hlx");
+        let base = serde_json::json!({
+            "app": "titer",
+            "schemaVersion": 1,
+            "savedAt": "2026-12-11T00:00:00Z",
+            "project": {
+                "nodes": {
+                    "t1": {
+                        "id": "t1", "type": "table", "name": "Dose", "tableType": "xy",
+                        "data": { "columns": ["X", "Y"], "rows": [["1", "2"]] }
+                    },
+                    "a1": {
+                        "id": "a1", "type": "analysis", "name": "Fit",
+                        "parentId": "t1", "analysisType": "linear-regression"
+                    },
+                    "g1": {
+                        "id": "g1", "type": "graph", "name": "Plot",
+                        "parentId": "t1", "graphType": "xy-scatter"
+                    },
+                    "f1": { "id": "f1", "type": "figure", "name": "Fig", "panels": [] },
+                    "s1": { "id": "s1", "type": "sample", "name": "Sample A" }
+                },
+                "rootOrder": ["t1", "f1", "s1"],
+                "childOrder": { "t1": ["a1", "g1"] },
+                "activeNodeId": "t1"
+            }
+        });
+        fs::write(&left, base.to_string()).expect("write left");
+
+        fn set_path(value: &mut serde_json::Value, path: &[&str], new: serde_json::Value) {
+            let mut cur = value;
+            for key in &path[..path.len() - 1] {
+                cur = &mut cur[*key];
+            }
+            cur[path[path.len() - 1]] = new;
+        }
+
+        // (node id, mutation path under project.nodes.<id>, new value,
+        // expected top-level changed key)
+        let node_cases: Vec<(&str, Vec<&str>, serde_json::Value, &str)> = vec![
+            ("t1", vec!["data", "excluded"], serde_json::json!([[true, false]]), "data"),
+            ("t1", vec!["groups"], serde_json::json!([{ "name": "Control" }]), "groups"),
+            ("t1", vec!["replicates"], serde_json::json!(3), "replicates"),
+            ("t1", vec!["transform"], serde_json::json!({ "kind": "log10" }), "transform"),
+            ("t1", vec!["parentId"], serde_json::json!("elsewhere"), "parentId"),
+            ("t1", vec!["notes"], serde_json::json!("check outlier"), "notes"),
+            ("t1", vec!["tags"], serde_json::json!(["pilot"]), "tags"),
+            ("t1", vec!["highlight"], serde_json::json!("yellow"), "highlight"),
+            ("a1", vec!["pluginAnalysisId"], serde_json::json!("plugin-9"), "pluginAnalysisId"),
+            ("a1", vec!["params"], serde_json::json!({ "alpha": 0.01 }), "params"),
+            ("a1", vec!["cachedResult"], serde_json::json!({ "slope": 2.5 }), "cachedResult"),
+            ("a1", vec!["orphaned"], serde_json::json!(true), "orphaned"),
+            ("g1", vec!["drawingObjects"], serde_json::json!([{ "id": "d1" }]), "drawingObjects"),
+            ("g1", vec!["frozenData"], serde_json::json!({ "series": [] }), "frozenData"),
+            ("g1", vec!["sourceTableIds"], serde_json::json!(["t1", "t2"]), "sourceTableIds"),
+            ("f1", vec!["grid"], serde_json::json!({ "rows": 2, "cols": 2 }), "grid"),
+            ("f1", vec!["size"], serde_json::json!({ "widthIn": 7.0 }), "size"),
+            ("f1", vec!["dpi"], serde_json::json!(600), "dpi"),
+            ("f1", vec!["sharedLegend"], serde_json::json!(true), "sharedLegend"),
+            ("f1", vec!["frozenDataByGraph"], serde_json::json!({ "g1": {} }), "frozenDataByGraph"),
+            ("s1", vec!["gates"], serde_json::json!([{ "id": "gate-1" }]), "gates"),
+            ("s1", vec!["compensation"], serde_json::json!({ "applied": true }), "compensation"),
+        ];
+        for (id, path, new_value, expected_key) in node_cases {
+            let mut mutated = base.clone();
+            let mut full: Vec<&str> = vec!["project", "nodes", id];
+            full.extend(path.iter().copied());
+            set_path(&mut mutated, &full, new_value);
+            fs::write(&right, mutated.to_string()).expect("write mutated right");
+            let (has_diff, json_out) =
+                diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), true)
+                    .expect("diff runs");
+            assert!(has_diff, "{id}.{} must not diff as identical", path.join("."));
+            let parsed: serde_json::Value = serde_json::from_str(&json_out).expect("valid diff json");
+            assert_eq!(parsed["identical"], false, "{id}.{}", path.join("."));
+            let entry = parsed["modified"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["id"] == id)
+                .unwrap_or_else(|| panic!("{id} must be in modified for {}", path.join(".")));
+            let keys: Vec<&str> = entry["changes"]["changedKeys"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{id} modified entry must carry changedKeys"))
+                .iter()
+                .filter_map(|k| k.as_str())
+                .collect();
+            assert!(
+                keys.contains(&expected_key),
+                "{id}.{} changedKeys {keys:?} must include {expected_key}",
+                path.join(".")
+            );
+            let (_, text) =
+                diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), false)
+                    .expect("text diff runs");
+            assert!(text.contains(&format!("~ {id} ")), "{text}");
+        }
+
+        // Project-level fields outside `nodes` are content too.
+        let project_cases: Vec<(Vec<&str>, serde_json::Value, &str)> = vec![
+            (vec!["rootOrder"], serde_json::json!(["f1", "t1", "s1"]), "rootOrder"),
+            (vec!["childOrder"], serde_json::json!({ "t1": ["g1", "a1"] }), "childOrder"),
+            (vec!["scripts"], serde_json::json!([{ "name": "s", "body": "x" }]), "scripts"),
+            (vec!["savedLayouts"], serde_json::json!([{ "name": "pub" }]), "savedLayouts"),
+            (vec!["projectName"], serde_json::json!("Renamed"), "projectName"),
+            (vec!["activeNodeId"], serde_json::json!("f1"), "activeNodeId"),
+        ];
+        for (path, new_value, expected_key) in project_cases {
+            let mut mutated = base.clone();
+            let mut full: Vec<&str> = vec!["project"];
+            full.extend(path.iter().copied());
+            set_path(&mut mutated, &full, new_value);
+            fs::write(&right, mutated.to_string()).expect("write mutated right");
+            let (has_diff, json_out) =
+                diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), true)
+                    .expect("diff runs");
+            assert!(has_diff, "project.{} must not diff as identical", path.join("."));
+            let parsed: serde_json::Value = serde_json::from_str(&json_out).expect("valid diff json");
+            let keys: Vec<&str> = parsed["projectChangedKeys"]
+                .as_array()
+                .expect("diff json must carry projectChangedKeys")
+                .iter()
+                .filter_map(|k| k.as_str())
+                .collect();
+            assert!(
+                keys.contains(&expected_key),
+                "project.{} projectChangedKeys {keys:?} must include {expected_key}",
+                path.join(".")
+            );
+        }
+
+        // Envelope noise is not content: a re-save (new savedAt) of the
+        // same project is identical.
+        let mut resaved = base.clone();
+        resaved["savedAt"] = serde_json::json!("2026-12-12T00:00:00Z");
+        fs::write(&right, resaved.to_string()).expect("write resaved right");
+        let (has_diff, text) =
+            diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), false)
+                .expect("diff runs");
+        assert!(!has_diff, "savedAt-only change must be identical: {text}");
+        assert_eq!(text, "No differences.\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Seq 743: a malformed project (missing / non-object `nodes`, or a
+    /// non-object node) is an error (exit 2 at the CLI), never an empty
+    /// project that diffs identical (exit 0).
+    #[test]
+    fn diff_malformed_nodes_is_an_error_not_identical() {
+        let dir = cli_scratch_dir("diff-malformed");
+        let left = dir.join("left.hlx");
+        let right = dir.join("right.hlx");
+        let good = serde_json::json!({
+            "app": "titer",
+            "project": { "nodes": { "t1": { "id": "t1", "type": "table", "name": "Dose" } } }
+        });
+        fs::write(&left, good.to_string()).expect("write left");
+
+        let malformed: Vec<serde_json::Value> = vec![
+            serde_json::json!({ "app": "titer", "project": {} }),
+            serde_json::json!({ "app": "titer", "project": { "nodes": [] } }),
+            serde_json::json!({ "app": "titer", "project": { "nodes": "t1" } }),
+            serde_json::json!({ "app": "titer", "project": { "nodes": null } }),
+            serde_json::json!({ "app": "titer", "project": { "nodes": { "t1": 42 } } }),
+            serde_json::json!({ "app": "titer", "project": { "nodes": { "t1": null } } }),
+        ];
+        for bad in &malformed {
+            fs::write(&right, bad.to_string()).expect("write malformed right");
+            let err = diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), false)
+                .expect_err("malformed right must error, not diff identical");
+            assert!(err.contains("nodes") || err.contains("must be an object"), "{err}");
+            // And on the left side too.
+            fs::write(&left, bad.to_string()).expect("write malformed left");
+            fs::write(&right, good.to_string()).expect("write good right");
+            diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), false)
+                .expect_err("malformed left must error, not diff identical");
+            fs::write(&left, good.to_string()).expect("restore good left");
+        }
+        // Two identically malformed files are still an error, not exit 0.
+        fs::write(&left, malformed[0].to_string()).expect("write malformed left");
+        fs::write(&right, malformed[0].to_string()).expect("write malformed right");
+        diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), true)
+            .expect_err("identical malformed files must error");
         let _ = fs::remove_dir_all(&dir);
     }
 }
