@@ -603,7 +603,10 @@ fn status_error_message(status: Option<StatusCode>, fallback: &str) -> String {
 /// nullable-type pair (`["integer", "null"]`) to the plain type — an
 /// optional argument stays omittable via `required`. Literal values
 /// (`default`, `const`, `enum`, `examples`) are data, not schema, and
-/// pass through untouched. Other providers keep the raw schema.
+/// pass through untouched. Keys under `properties` and its kin are
+/// argument names, not keywords, so they are never stripped or
+/// treated as literals — only their schemas are sanitized. Other
+/// providers keep the raw schema.
 pub(crate) fn sanitize_schema_for_gemini(schema: &serde_json::Value) -> serde_json::Value {
     const STRIPPED_KEYS: [&str; 5] = [
         "$schema",
@@ -613,6 +616,13 @@ pub(crate) fn sanitize_schema_for_gemini(schema: &serde_json::Value) -> serde_js
         "unevaluatedProperties",
     ];
     const LITERAL_KEYS: [&str; 4] = ["default", "const", "enum", "examples"];
+    // Keywords whose value is a map from a *name* to a schema: under
+    // these, keys are argument/definition names, not schema keywords,
+    // so keyword rules must never be applied to them — a tool argument
+    // literally named `format` (six exist in the MCP args) is not the
+    // `format` keyword, and one named `default` is not a literal.
+    // Only each value is sanitized, as a schema.
+    const NAME_MAP_KEYS: [&str; 4] = ["properties", "patternProperties", "$defs", "definitions"];
     const GEMINI_FORMATS: [&str; 8] = [
         "int32", "int64", "float", "double", "date", "date-time", "byte", "duration",
     ];
@@ -642,6 +652,22 @@ pub(crate) fn sanitize_schema_for_gemini(schema: &serde_json::Value) -> serde_js
                             out.insert(key.clone(), non_null[0].clone());
                             continue;
                         }
+                    }
+                }
+                if NAME_MAP_KEYS.contains(&key.as_str()) {
+                    if let serde_json::Value::Object(named) = value {
+                        out.insert(
+                            key.clone(),
+                            serde_json::Value::Object(
+                                named
+                                    .iter()
+                                    .map(|(name, subschema)| {
+                                        (name.clone(), sanitize_schema_for_gemini(subschema))
+                                    })
+                                    .collect(),
+                            ),
+                        );
+                        continue;
                     }
                 }
                 if LITERAL_KEYS.contains(&key.as_str()) {
@@ -700,18 +726,33 @@ pub(crate) fn is_tool_rejection_error(error: &genai::Error) -> bool {
     if !mentions_tools {
         return false;
     }
-    matches!(error.status(), Some(StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY))
-        || [
-            "not support",
-            "unsupported",
-            "not enabled",
-            "not available for this model",
-            "invalid argument",
-            "invalid_argument",
-            "unknown name",
-        ]
-        .iter()
-        .any(|phrase| text.contains(phrase))
+    // Auth and rate-limit failures are never tool rejections, however
+    // they are worded: degrading would only double-send the turn
+    // text-only against the same wall.
+    if matches!(
+        error.status(),
+        Some(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS)
+    ) {
+        return false;
+    }
+    // A rejection phrase is required in every case. A bare 400/422
+    // that merely mentions tools (a malformed tool-call history, an
+    // unknown tool name in the transcript, …) is a real error in this
+    // request, not the model refusing tool calling — degrading it
+    // would hide the failure and resend. Gemini's function-declaration
+    // refusal carries `INVALID_ARGUMENT` / "unknown name", so it is
+    // covered by the phrases below.
+    [
+        "not support",
+        "unsupported",
+        "not enabled",
+        "not available for this model",
+        "invalid argument",
+        "invalid_argument",
+        "unknown name",
+    ]
+    .iter()
+    .any(|phrase| text.contains(phrase))
 }
 
 /// The most the provider's own error says about a failed reply, in a
@@ -1721,6 +1762,47 @@ mod tests {
             "properties": { "filter": { "type": "object", "default": { "additionalProperties": false } } }
         });
         assert_eq!(sanitize_schema_for_gemini(&literal), literal);
+        // Sweep 114: keys under `properties` are argument names, not
+        // keywords. An argument named `format` must survive (six real
+        // MCP args are named that), and one named `default` is a
+        // schema to sanitize, not a literal to pass through — its
+        // nested `additionalProperties` still strips and its own
+        // `format`-named property still survives. Same for the other
+        // name maps (`$defs` here).
+        let named = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "format": { "type": "string", "enum": ["hlx", "prism", "pzfx"] },
+                "default": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": { "format": { "type": "string", "format": "uuid" } }
+                }
+            },
+            "$defs": {
+                "format": { "type": "string", "format": "date-time" },
+                "additionalProperties": { "type": "boolean" }
+            },
+            "required": ["format"]
+        });
+        assert_eq!(
+            sanitize_schema_for_gemini(&named),
+            serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "format": { "type": "string", "enum": ["hlx", "prism", "pzfx"] },
+                    "default": {
+                        "type": "object",
+                        "properties": { "format": { "type": "string" } }
+                    }
+                },
+                "$defs": {
+                    "format": { "type": "string", "format": "date-time" },
+                    "additionalProperties": { "type": "boolean" }
+                },
+                "required": ["format"]
+            })
+        );
     }
 
     /// Seq 735: the tool-rejection classifier behind the text-only
@@ -1768,6 +1850,30 @@ mod tests {
             StatusCode::BAD_REQUEST,
             r#"{"error":{"message":"context length exceeded"}}"#,
         )));
+        // Sweep 114: a bare 400/422 that mentions tools but carries no
+        // rejection phrase is a malformed request (here, tool-call
+        // history), not the model refusing tool calling — it must
+        // surface, not degrade and double-send.
+        assert!(!is_tool_rejection_error(&rejection(
+            StatusCode::BAD_REQUEST,
+            r#"{"error":{"message":"messages with role 'tool' must follow an assistant tool_calls message"}}"#,
+        )));
+        assert!(!is_tool_rejection_error(&rejection(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            r#"{"error":{"message":"tool_call_id does not match any tool call"}}"#,
+        )));
+        // Sweep 114: auth/rate-limit statuses never classify, even
+        // with rejection wording — the retry would hit the same wall.
+        for status in [
+            StatusCode::UNAUTHORIZED,
+            StatusCode::FORBIDDEN,
+            StatusCode::TOO_MANY_REQUESTS,
+        ] {
+            assert!(!is_tool_rejection_error(&rejection(
+                status,
+                r#"{"error":{"message":"tools is not supported with this model"}}"#,
+            )));
+        }
     }
 
     #[tokio::test]

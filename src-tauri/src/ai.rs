@@ -184,8 +184,21 @@ pub fn ai_disconnect_hosted(window: WebviewWindow, provider: AiProvider) {
     if let Ok(mut windows) = window_chats().lock() {
         if windows.hosted.get(window.label()).is_some_and(|connection| connection.provider == provider) {
             if let Some(connection) = windows.hosted.remove(window.label()) {
-                forgets_stored = read_stored_connection(window.app_handle())
-                    .is_some_and(|record| record_matches_connection(&record, &connection));
+                forgets_stored = match read_stored_connection_state(window.app_handle()) {
+                    StoredConnectionRead::Present(record) => {
+                        record_matches_connection(&record, &connection)
+                    }
+                    // Keyless record (sweep 114): the key cannot be
+                    // compared, but provider+endpoint ownership is
+                    // still checkable — without this, disconnecting
+                    // left the metadata file behind and every relaunch
+                    // demanded a reconnect for a connection the user
+                    // had explicitly ended.
+                    StoredConnectionRead::KeyMissing(record) => {
+                        keyless_record_matches_connection(&record, &connection)
+                    }
+                    StoredConnectionRead::Absent => false,
+                };
             }
         }
     }
@@ -228,7 +241,7 @@ pub async fn ai_restore_hosted(window: WebviewWindow) -> Result<Option<HostedRes
     // record stays on disk and a reconnect overwrites it.
     let record = match read_stored_connection_state(window.app_handle()) {
         StoredConnectionRead::Absent => return Ok(None),
-        StoredConnectionRead::KeyMissing => {
+        StoredConnectionRead::KeyMissing(_) => {
             return Err("Your saved AI connection needs its API key again — reconnect to continue.".into());
         }
         StoredConnectionRead::Present(record) => record,
@@ -436,9 +449,13 @@ fn read_stored_connection(app: &AppHandle) -> Option<StoredHostedConnection> {
 /// but no usable key could be read for it (keychain entry missing
 /// or refused). Callers that restore must surface that as a
 /// needs-reconnect state, never as "no connection" (2.0.37 Lane E).
+/// It carries the record (key cleared — there is no usable key to
+/// carry) so disconnect can still ownership-check it on
+/// provider+endpoint and forget it (sweep 114); collapsing it to
+/// "absent" there left the file behind after an explicit disconnect.
 enum StoredConnectionRead {
     Absent,
-    KeyMissing,
+    KeyMissing(StoredHostedConnection),
     Present(StoredHostedConnection),
 }
 
@@ -450,9 +467,16 @@ fn classify_stored_connection(
     keychain_key: Option<String>,
 ) -> StoredConnectionRead {
     let Some(record) = record else { return StoredConnectionRead::Absent };
-    match resolve_stored_key(record, keychain_key) {
+    match resolve_stored_key(record.clone(), keychain_key) {
         Some(resolved) => StoredConnectionRead::Present(resolved),
-        None => StoredConnectionRead::KeyMissing,
+        None => {
+            // Carry the metadata for ownership checks, never key
+            // material: whatever unusable key the record held is
+            // cleared before it travels.
+            let mut record = record;
+            record.api_key.clear();
+            StoredConnectionRead::KeyMissing(record)
+        }
     }
 }
 
@@ -462,9 +486,9 @@ fn read_stored_connection_state(app: &AppHandle) -> StoredConnectionRead {
     let had_legacy_key = !record.api_key.is_empty();
     let state = classify_stored_connection(Some(record), load_api_key_from_keychain());
     match state {
-        StoredConnectionRead::KeyMissing => {
-            eprintln!("ai hosted connection: stored record exists but its API key could not be read from the OS keychain; reconnect needed");
-            StoredConnectionRead::KeyMissing
+        StoredConnectionRead::KeyMissing(record) => {
+            eprintln!("ai hosted connection: stored record exists but its API key could not be read from the OS keychain");
+            StoredConnectionRead::KeyMissing(record)
         }
         StoredConnectionRead::Present(resolved) => {
             if had_legacy_key {
@@ -574,9 +598,22 @@ fn delete_stored_connection_file(path: &Path) {
 }
 
 fn record_matches_connection(record: &StoredHostedConnection, connection: &HostedConnection) -> bool {
+    keyless_record_matches_connection(record, connection)
+        && connection.auth.single_key_value().is_ok_and(|key| key == record.api_key)
+}
+
+/// Ownership of a stored record whose key could not be read (sweep
+/// 114): provider+endpoint is the strongest check left — the key
+/// comparison in `record_matches_connection` is impossible when the
+/// keychain entry is gone or refused. Used only to let disconnect
+/// forget such a record; consent/model updates still require the
+/// full key match via `read_stored_connection`.
+fn keyless_record_matches_connection(
+    record: &StoredHostedConnection,
+    connection: &HostedConnection,
+) -> bool {
     record.provider == connection.provider
         && record.endpoint == endpoint_for_frontend(connection.provider, &connection.endpoint)
-        && connection.auth.single_key_value().is_ok_and(|key| key == record.api_key)
 }
 
 fn update_stored_connection(window: &WebviewWindow, mutate: impl FnOnce(&mut StoredHostedConnection)) {
@@ -1192,6 +1229,10 @@ async fn stream_chat_loop(
                     channel
                         .send(AiChatChunk::text(TOOL_REJECTION_NOTICE.to_string()))
                         .map_err(|_| "The chat window closed.".to_string())?;
+                    // The notice is visible output: if the text-only
+                    // retry then comes back empty, the turn is not an
+                    // empty reply the user never saw anything of.
+                    produced_output = true;
                     continue 'rounds;
                 }
                 let message = provider_error_message_with_detail(
@@ -1256,6 +1297,9 @@ async fn stream_chat_loop(
                         channel
                             .send(AiChatChunk::text(TOOL_REJECTION_NOTICE.to_string()))
                             .map_err(|_| "The chat window closed.".to_string())?;
+                        // The notice is visible output (see the
+                        // start-failure arm above).
+                        produced_output = true;
                         continue 'rounds;
                     }
                     // Dec 5, 2026 (Smit: "see what went wrong here"):
@@ -1738,6 +1782,20 @@ mod tests {
             !record_matches_connection(&record, &other_provider),
             "a different provider must not match the stored record"
         );
+        // Sweep 114: a keyless record (key unreadable) matches on
+        // provider+endpoint alone, so disconnect can forget it — the
+        // full predicate above can never match it, which is what left
+        // the file behind. A different provider still must not match.
+        let mut keyless = record.clone();
+        keyless.api_key.clear();
+        assert!(
+            keyless_record_matches_connection(&keyless, &owning),
+            "a keyless record must match its owning connection on provider+endpoint"
+        );
+        assert!(
+            !keyless_record_matches_connection(&keyless, &other_provider),
+            "a keyless record must not match a different provider"
+        );
     }
 
     #[test]
@@ -1808,10 +1866,16 @@ mod tests {
         assert_eq!(record.provider, AiProvider::Muse);
         assert_eq!(record.models.len(), 8);
         // No key anywhere: needs-reconnect, record preserved on disk.
-        assert!(matches!(
-            classify_stored_connection(Some(record.clone()), None),
-            StoredConnectionRead::KeyMissing
-        ));
+        // Sweep 114: the classification carries the record (key
+        // cleared) so disconnect can ownership-check and forget it.
+        match classify_stored_connection(Some(record.clone()), None) {
+            StoredConnectionRead::KeyMissing(carried) => {
+                assert_eq!(carried.provider, AiProvider::Muse);
+                assert_eq!(carried.api_key, "");
+                assert_eq!(carried.models.len(), 8);
+            }
+            _ => panic!("keyless record must classify as KeyMissing with the record carried"),
+        }
         // With the keychain key present the same record restores.
         match classify_stored_connection(Some(record), Some("test-only-key".into())) {
             StoredConnectionRead::Present(resolved) => assert_eq!(resolved.api_key, "test-only-key"),
