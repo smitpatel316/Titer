@@ -2041,7 +2041,18 @@ check("sweep-113 save-guards: queued flights hold behind a bound escape instead 
   {
     const queue = createTabSaveQueue();
     const stuck = deferred();
-    const stuckFlight = queue.enqueue(() => stuck.promise);
+    let stuckStarted = false;
+    const stuckFlight = queue.enqueue(() => {
+      stuckStarted = true;
+      return stuck.promise;
+    });
+    // The stuck flight must actually be writing before the escape
+    // starts: a flight still waiting for its first microtask when the
+    // escape begins is a queued flight, and queued flights hold behind
+    // the escape (scenario 1) — without this flush the escape barrier
+    // holds the stuck flight itself and the check deadlocks awaiting it.
+    await flush();
+    strictEqual(stuckStarted, true, "the stuck flight never started writing");
     let manualSuperseded = false;
     let manualStarted = false;
     const manualQueued = queue.enqueue(async () => {
