@@ -989,11 +989,17 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
   // execution (the Dec 10 proof emitted titer_send_feedback 5x and four
   // confirmations timed out), a confirmation timeout / Stop must not be
   // reported to the model as a decline, and the confirm row surfaces the
-  // 60 s deadline the backend enforces.
+  // 60 s deadline the backend enforces. Sweep 113: only consecutive
+  // duplicates collapse — a read repeated after an intervening mutation
+  // must re-read, a mutation repeated after intervening work must run
+  // again, and a duplicate of a declined/timed-out call must not claim
+  // the first call executed.
   check("seq 691: duplicate tool calls collapse, timeout is not a decline, confirm deadline is surfaced", async () => {
     const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
     ok(aiRs.includes("dedupe_key"), "execute_tool_calls must key duplicates by name + arguments");
-    ok(aiRs.includes("was not run again"), "a duplicate must tell the model it was not run again");
+    ok(aiRs.includes("was not run separately"), "a duplicate must tell the model it was not run separately");
+    ok(aiRs.includes("only the immediately preceding call"), "dedupe must retain only the immediately preceding call, so an identical call after intervening work runs again");
+    ok(!aiRs.includes("single execution's result"), "duplicate wording must not claim a declined/timed-out first call executed");
     ok(aiRs.includes("did not respond within"), "a confirm timeout must feed back as a timeout, not a decline");
     ok(aiRs.includes("stopped the reply before deciding"), "Stop during a confirm must feed back as stopped, not declined");
     const tools = readFileSync("src-tauri/src/ai_chat_tools.rs", "utf8");

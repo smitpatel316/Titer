@@ -1241,19 +1241,59 @@ fn confirm_not_run_note(outcome: ToolConfirmOutcome) -> (String, String) {
     }
 }
 
+/// Duplicate collapse for one tool-call round (seq 691, sweep 113):
+/// only the immediately preceding call's outcome is retained, keyed by
+/// dedupe key. Recording a different call therefore invalidates every
+/// earlier outcome — a read repeated after an intervening mutation
+/// re-reads instead of returning the pre-mutation result, and a
+/// mutation repeated after intervening work runs (and, for gated
+/// tiers, asks) again instead of being collapsed as a provider repeat.
+/// Consecutive identical calls still collapse: a duplicate does not
+/// replace the retained outcome, so the third, fourth, and fifth
+/// emissions match the first just as the second did.
+#[derive(Default)]
+struct ConsecutiveToolCallDedupe {
+    previous: Option<(String, bool, String)>,
+}
+
+impl ConsecutiveToolCallDedupe {
+    fn duplicate_outcome(&self, dedupe_key: &str) -> Option<(bool, String)> {
+        let (previous_key, ok, text) = self.previous.as_ref()?;
+        if previous_key != dedupe_key {
+            return None;
+        }
+        Some((*ok, text.clone()))
+    }
+
+    fn record(&mut self, dedupe_key: String, ok: bool, text: String) {
+        self.previous = Some((dedupe_key, ok, text));
+    }
+}
+
+/// The model-facing note for a collapsed duplicate. Neutral about
+/// whether the first call ran: it may have been declined, timed out,
+/// or refused before running, so the note reports that call's outcome
+/// rather than claiming an execution happened.
+fn duplicate_tool_call_text(previous_text: &str) -> String {
+    format!(
+        "Duplicate call: identical to the immediately preceding call, so it was not run separately. That call's outcome: {previous_text}"
+    )
+}
+
 /// Execute one round's captured tool calls, in order, emitting the
 /// activity rows as they run. Tier 1 reads run immediately; gated tiers
 /// pause for the user's per-call decision. A refused, declined, timed
 /// out, or failed call feeds its note back to the model as the tool
 /// result — never an exception that fails the reply.
 ///
-/// Identical calls within the round (same tool, same arguments,
-/// distinct call ids) collapse to a single execution (seq 691): the
-/// user is asked once, the side effect happens once, and every
-/// duplicate call id gets the single result back with a note that it
-/// was not run again. Without this, a model emitting the same gated
-/// call five times asked five times, timed out four, and then told
-/// the user they had declined.
+/// Consecutive identical calls (same tool, same arguments, distinct
+/// call ids) collapse to one outcome (seq 691): the user is asked
+/// once, the side effect happens once, and every duplicate call id
+/// gets that outcome back with a note that it was not run separately.
+/// Without this, a model emitting the same gated call five times
+/// asked five times, timed out four, and then told the user they had
+/// declined. An identical call after a different intervening call is
+/// not a duplicate (sweep 113) and runs again.
 #[allow(clippy::too_many_arguments)]
 async fn execute_tool_calls(
     calls: &[genai::chat::ToolCall],
@@ -1267,8 +1307,9 @@ async fn execute_tool_calls(
     mcp_state: &McpState,
 ) -> Result<Vec<ToolResponse>, String> {
     let mut responses = Vec::with_capacity(calls.len());
-    // Outcomes already produced this round, by dedupe key: (ok, text).
-    let mut seen: std::collections::HashMap<String, (bool, String)> = std::collections::HashMap::new();
+    // Only the immediately preceding call's outcome, for consecutive
+    // duplicate collapse; see ConsecutiveToolCallDedupe.
+    let mut dedupe = ConsecutiveToolCallDedupe::default();
     for call in calls {
         if cancel.is_cancelled() {
             return Ok(responses);
@@ -1282,16 +1323,13 @@ async fn execute_tool_calls(
             }))
             .map_err(|_| "The chat window closed.".to_string())?;
         let dedupe_key = tool_call_dedupe_key(&call.fn_name, &call.fn_arguments);
-        if let Some((ok, text)) = seen.get(&dedupe_key) {
-            let (ok, text) = (*ok, text.clone());
-            let duplicate_text = format!(
-                "Duplicate call: identical to an earlier call in this round, so it was not run again. The single execution's result: {text}"
-            );
+        if let Some((ok, text)) = dedupe.duplicate_outcome(&dedupe_key) {
+            let duplicate_text = duplicate_tool_call_text(&text);
             channel
                 .send(AiChatChunk::tool_result(AiChatToolResultEvent {
                     id: call.call_id.clone(),
                     ok,
-                    summary: "Duplicate — not run again".to_string(),
+                    summary: "Duplicate — not run separately".to_string(),
                 }))
                 .map_err(|_| "The chat window closed.".to_string())?;
             responses.push(tool_response_for(call, &duplicate_text));
@@ -1316,7 +1354,7 @@ async fn execute_tool_calls(
             // the round ends with the responses gathered so far.
             return Ok(responses);
         };
-        seen.insert(dedupe_key, (ok, text.clone()));
+        dedupe.record(dedupe_key, ok, text.clone());
         channel
             .send(AiChatChunk::tool_result(AiChatToolResultEvent {
                 id: call.call_id.clone(),
@@ -1424,6 +1462,55 @@ mod tests {
         assert!(summary.contains("Stopped"), "{summary}");
     }
 
+    #[test]
+    fn tool_call_dedupe_collapses_only_consecutive_duplicates() {
+        // Sweep 113: the seq-691 cache must not outlive an intervening
+        // different call. A read repeated after a mutation re-reads,
+        // and a mutation repeated after intervening work runs again;
+        // only a consecutive repeat (the provider emitting the same
+        // call back to back) collapses.
+        let mut dedupe = ConsecutiveToolCallDedupe::default();
+        assert_eq!(dedupe.duplicate_outcome("read"), None);
+        dedupe.record("read".into(), true, "before".into());
+        assert_eq!(
+            dedupe.duplicate_outcome("read"),
+            Some((true, "before".to_string())),
+            "a consecutive identical read collapses"
+        );
+        dedupe.record("mutate".into(), true, "changed".into());
+        assert_eq!(
+            dedupe.duplicate_outcome("read"),
+            None,
+            "read -> mutate -> identical read must re-read, not return the stale result"
+        );
+        assert_eq!(
+            dedupe.duplicate_outcome("mutate"),
+            Some((true, "changed".to_string())),
+            "a consecutive identical mutation still collapses"
+        );
+        dedupe.record("read".into(), true, "after".into());
+        assert_eq!(
+            dedupe.duplicate_outcome("mutate"),
+            None,
+            "mutate -> intervening work -> identical mutate must run again"
+        );
+    }
+
+    #[test]
+    fn duplicate_tool_call_text_does_not_claim_the_first_call_ran() {
+        // Sweep 113: a declined or timed-out first call never ran, so
+        // its duplicate's note must report the outcome without claiming
+        // an execution happened.
+        for previous in [
+            "The user declined this action.",
+            "The user did not respond within 60 seconds, so this action was not run.",
+        ] {
+            let text = duplicate_tool_call_text(previous);
+            assert!(text.contains("was not run separately"), "{text}");
+            assert!(text.contains(previous), "{text}");
+            assert!(!text.contains("execution"), "{text}");
+        }
+    }
 
     #[test]
     fn hosted_credentials_are_window_and_provider_scoped_and_require_consent() {
