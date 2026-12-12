@@ -125,9 +125,12 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 14 — Expanded Playwright UI Coverage for Core Views & Dialogs *(Planned)*
+## Track 14 — Expanded Playwright UI Coverage for Core Views & Dialogs *(Completed)*
 
-- Add Playwright UI specs for Graph View & Format Panel, Figure View, and Import / Export & Sample Size/Power dialogs.
+- **Delivered:**
+  - Added `tests/ui/power-and-export.spec.ts` (`power-and-export.html`, `power-and-export-fixture.tsx`) testing `SampleSizePowerDialog` (calculation, solve-mode switching, test switching, Escape dismissal) and `TableDataExportDialog` (XML vs delimited options toggling and Escape dismissal) with zero `pageerror` assertions.
+  - Added `tests/ui/graph-and-figure.spec.ts` (`graph-and-figure.html`, `graph-and-figure-fixture.tsx`) testing `GraphView` live Plotly chart rendering + view switching and `FigureView` live panel + missing-graph placeholder recovery & removal with zero `pageerror` assertions.
+  - Added Track 14 verification pins in `tests/checks/tracks.ts`.
 
 ---
 

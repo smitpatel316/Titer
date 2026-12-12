@@ -403,4 +403,25 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       "project-dialogs.spec.ts Tauri mock must provide transformCallback and metadata",
     );
   });
+
+  check("track 14: Playwright specs cover SampleSizePowerDialog, TableDataExportDialog, GraphView, and FigureView", () => {
+    for (const file of [
+      "tests/ui/power-and-export.html",
+      "tests/ui/power-and-export-fixture.tsx",
+      "tests/ui/power-and-export.spec.ts",
+      "tests/ui/graph-and-figure.html",
+      "tests/ui/graph-and-figure-fixture.tsx",
+      "tests/ui/graph-and-figure.spec.ts",
+    ]) {
+      ok(existsSync(file), `Track 14 Playwright fixture/spec must exist: ${file}`);
+    }
+    ok(
+      readFileSync("tests/ui/power-and-export.spec.ts", "utf8").includes("pageerror"),
+      "power-and-export.spec.ts must assert zero pageerrors",
+    );
+    ok(
+      readFileSync("tests/ui/graph-and-figure.spec.ts", "utf8").includes("pageerror"),
+      "graph-and-figure.spec.ts must assert zero pageerrors",
+    );
+  });
 }
