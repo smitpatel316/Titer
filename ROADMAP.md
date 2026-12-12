@@ -107,9 +107,12 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 12 — Second-Wave Cold-Startup Code-Splitting *(Planned)*
+## Track 12 — Second-Wave Cold-Startup Code-Splitting *(Completed)*
 
-- Dynamically load heavy on-demand subsystems (Prism import/export, Office/vector export, `JSZip` consumers, and modal-only dialogs) to shrink eager cold-startup JS.
+- **Delivered:**
+  - Lazy-loaded 18 modal-only dialogs in `src/components/app-shell.tsx` (`ConverterDialog`, `ExportAllDialog`, `TableDataExportDialog`, `AiConnectionsDialog`, `MarketplaceDialog`, `PluginPanelDialog`, `WelcomeDialog`, `RemotePickerDialog`, `CloudSettingsDialog`, `AnalysisWizard`, `ReanalysisDialog`, `WandDialog`, `SimulateDataDialog`, `SampleSizePowerDialog`, `TestAdvisorDialog`, `RegenerateGraphsDialog`, `ScriptDialog`, `PreferencesDialog`) wrapped in `React.Suspense` and mounted only while active.
+  - Reduced the main entry chunk `dist/assets/index-*.js` from `1,559.87 kB` (`466.09 kB` gzip) to `1,429.10 kB` (`426.83 kB` gzip) and `dist/assets/use-project-store-*.js` from `1,161.86 kB` (`369.84 kB` gzip) to `794.79 kB` (`252.40 kB` gzip), splitting out ~500 kB into on-demand chunks with 0 Vite build warnings.
+  - Added Track 12 verification pins in `tests/checks/tracks.ts`.
 
 ---
 

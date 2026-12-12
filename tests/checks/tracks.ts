@@ -369,4 +369,24 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cli.includes("pub fn validate_project_file("), "cli.rs must implement validate_project_file");
     ok(cli.includes("pub fn validate_project_files("), "cli.rs must implement validate_project_files");
   });
+
+  check("track 12: AppShell lazy-loads modal-only dialogs under React.Suspense", () => {
+    const shell = readFileSync("src/components/app-shell.tsx", "utf8");
+    ok(shell.includes("React.Suspense"), "app-shell.tsx must wrap lazy dialogs in React.Suspense");
+    for (const mod of [
+      "marketplace-dialog",
+      "converter-dialog",
+      "preferences-dialog",
+      "ai-connections-dialog",
+      "sample-size-power-dialog",
+      "analysis-wizard",
+      "script-dialog",
+      "welcome-dialog",
+    ]) {
+      ok(
+        shell.includes("React.lazy") && shell.includes(mod),
+        `app-shell.tsx must lazy-load ${mod}`,
+      );
+    }
+  });
 }

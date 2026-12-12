@@ -13,12 +13,20 @@ import { alert, onFullscreenChange } from "../native";
 import { SearchProvider } from "../store/use-search";
 import { UniversalModal } from "./universal-modal";
 import { Dialog } from "../ui/dialog";
-import { ConverterDialog } from "./converter-dialog";
-import { ExportAllDialog } from "./export-all-dialog";
-import { TableDataExportDialog } from "./table-data-export-dialog";
-import { AiConnectionsDialog } from "./ai-connections-dialog";
-import { MarketplaceDialog } from "./marketplace-dialog";
-import { PluginPanelDialog } from "../plugins/plugin-host-view";
+const ConverterDialog = React.lazy(() => import("./converter-dialog").then((m) => ({ default: m.ConverterDialog })));
+const ExportAllDialog = React.lazy(() => import("./export-all-dialog").then((m) => ({ default: m.ExportAllDialog })));
+const TableDataExportDialog = React.lazy(() =>
+  import("./table-data-export-dialog").then((m) => ({ default: m.TableDataExportDialog })),
+);
+const AiConnectionsDialog = React.lazy(() =>
+  import("./ai-connections-dialog").then((m) => ({ default: m.AiConnectionsDialog })),
+);
+const MarketplaceDialog = React.lazy(() =>
+  import("./marketplace-dialog").then((m) => ({ default: m.MarketplaceDialog })),
+);
+const PluginPanelDialog = React.lazy(() =>
+  import("../plugins/plugin-host-view").then((m) => ({ default: m.PluginPanelDialog })),
+);
 import { FeedbackConsentDialog } from "./feedback-consent-dialog";
 import { SendFeedbackDialog } from "./send-feedback-dialog";
 import { CrashReportDialog } from "./crash-report-dialog";
@@ -30,34 +38,52 @@ import { SavePromptDialog } from "./save-prompt-dialog";
 import { TemplateDialog } from "./template-dialog";
 import { RenameDialog } from "./rename-dialog";
 import { fileName } from "../lib/paths";
-import { WelcomeDialog } from "./welcome-dialog";
+const WelcomeDialog = React.lazy(() => import("./welcome-dialog").then((m) => ({ default: m.WelcomeDialog })));
 import { listClonableGraphs } from "../lib/clone-graph";
 import { openProjectsOrSay } from "../menus";
 import { ConflictDialog } from "./conflict-dialog";
 import { BackupRecoveryDialog } from "./backup-recovery-dialog";
 import { ImportDialog } from "../views/tables/import-dialog";
 import type { ImportChoices } from "../lib/import-choices";
-import { RemotePickerDialog } from "./remote-picker";
-import { CloudSettingsDialog } from "./cloud-settings";
+const RemotePickerDialog = React.lazy(() =>
+  import("./remote-picker").then((m) => ({ default: m.RemotePickerDialog })),
+);
+const CloudSettingsDialog = React.lazy(() =>
+  import("./cloud-settings").then((m) => ({ default: m.CloudSettingsDialog })),
+);
 import { Button } from "../ui/controls";
 import { FloppyDiskIcon } from "@phosphor-icons/react";
 import { TABLE_TYPE_OPTIONS } from "../views/tables";
 import { summaryOf, TableDetail, type Entry } from "../views/tables/table-detail";
 import { analysisOptionsForTable, isAnalysisOffered } from "../views/analyses";
 import { clearRecentAnalyses, loadRecentAnalyses, type RecentAnalysisEntry } from "../store/recent-analyses";
-import { AnalysisWizard } from "../views/analyses/analysis-wizard";
-import { ReanalysisDialog } from "../views/analyses/re-analysis-dialog";
-import { WandDialog } from "./wand-dialog";
-import { SimulateDataDialog } from "./simulate-data-dialog";
+const AnalysisWizard = React.lazy(() =>
+  import("../views/analyses/analysis-wizard").then((m) => ({ default: m.AnalysisWizard })),
+);
+const ReanalysisDialog = React.lazy(() =>
+  import("../views/analyses/re-analysis-dialog").then((m) => ({ default: m.ReanalysisDialog })),
+);
+const WandDialog = React.lazy(() => import("./wand-dialog").then((m) => ({ default: m.WandDialog })));
+const SimulateDataDialog = React.lazy(() =>
+  import("./simulate-data-dialog").then((m) => ({ default: m.SimulateDataDialog })),
+);
 import { ConvertToNestedDialog } from "./convert-to-nested-dialog";
 import { ConvertNestedImportDialog } from "./convert-nested-import-dialog";
-import { SampleSizePowerDialog } from "./sample-size-power-dialog";
-import { TestAdvisorDialog } from "./test-advisor-dialog";
+const SampleSizePowerDialog = React.lazy(() =>
+  import("./sample-size-power-dialog").then((m) => ({ default: m.SampleSizePowerDialog })),
+);
+const TestAdvisorDialog = React.lazy(() =>
+  import("./test-advisor-dialog").then((m) => ({ default: m.TestAdvisorDialog })),
+);
 import { CloneGraphDialog } from "./clone-graph-dialog";
 import { SavedLayoutsDialog } from "./saved-layouts-dialog";
-import { RegenerateGraphsDialog } from "./regenerate-graphs-dialog";
-import { ScriptDialog } from "./script-dialog";
-import { PreferencesDialog } from "./preferences-dialog";
+const RegenerateGraphsDialog = React.lazy(() =>
+  import("./regenerate-graphs-dialog").then((m) => ({ default: m.RegenerateGraphsDialog })),
+);
+const ScriptDialog = React.lazy(() => import("./script-dialog").then((m) => ({ default: m.ScriptDialog })));
+const PreferencesDialog = React.lazy(() =>
+  import("./preferences-dialog").then((m) => ({ default: m.PreferencesDialog })),
+);
 import { PRINT_SETTINGS_CHANGED_EVENT, loadPrintSettings, printPageCss } from "../lib/print-settings";
 import { useStartAnalysis } from "../views/analyses/use-analysis-launcher";
 import { FLOW_GRAPH_OPTIONS, graphOptions as graphOptionsForTable } from "../views/graphs";
@@ -359,27 +385,25 @@ export function AppShell() {
         onClose={closeSelector}
       />
 
-        <AnalysisWizard />
-
-      <ReanalysisDialog />
-
-      <WandDialog />
-
-      <SimulateDataDialog />
+      <React.Suspense fallback={null}>
+        {(selector?.kind === "analysis-params" || selector?.kind === "edit-analysis-params") && <AnalysisWizard />}
+        {selector?.kind === "re-analysis" && <ReanalysisDialog />}
+        {selector?.kind === "wand" && <WandDialog />}
+        {selector?.kind === "simulate-data" && <SimulateDataDialog />}
+        {selector?.kind === "sample-size-power" && <SampleSizePowerDialog />}
+        {selector?.kind === "test-advisor" && <TestAdvisorDialog />}
+        {selector?.kind === "script" && (
+          <ScriptDialog onSave={() => void documentActions.save()} onSaveAs={(path) => documentActions.saveToPath(path)} />
+        )}
+      </React.Suspense>
 
       <ConvertToNestedDialog />
 
       <ConvertNestedImportDialog />
 
-      <SampleSizePowerDialog />
-
-      <TestAdvisorDialog />
-
       <CloneGraphDialog />
 
       <SavedLayoutsDialog />
-
-      <ScriptDialog onSave={() => void documentActions.save()} onSaveAs={(path) => documentActions.saveToPath(path)} />
 
       {/* The "Project Updated" notice, in-app: the native dialog's window lingered
           on macOS after dismissal, blocking clicks and quitting (Quirk 2). */}
@@ -527,25 +551,24 @@ export function AppShell() {
         }
       />
 
-      <RegenerateGraphsDialog
-        open={documentActions.regenDialogOpen}
-        onCancel={documentActions.dismissRegenDialog}
-        onDone={documentActions.consumeRegenPlans}
-      />
-
-      <ConverterDialog onOpenRegenerate={() => documentActions.openRegenDialog()} />
-
-      <ExportAllDialog />
-
-      <TableDataExportDialog />
-
-      <AiConnectionsDialog />
-
-      <MarketplaceDialog />
-
-      <PluginPanelDialog />
-
-      <PreferencesDialog />
+      <React.Suspense fallback={null}>
+        {documentActions.regenDialogOpen && (
+          <RegenerateGraphsDialog
+            open
+            onCancel={documentActions.dismissRegenDialog}
+            onDone={documentActions.consumeRegenPlans}
+          />
+        )}
+        {selector?.kind === "converter" && (
+          <ConverterDialog onOpenRegenerate={() => documentActions.openRegenDialog()} />
+        )}
+        {selector?.kind === "export-all-graphs" && <ExportAllDialog />}
+        {selector?.kind === "export-table-data" && <TableDataExportDialog />}
+        {selector?.kind === "ai-connections" && <AiConnectionsDialog />}
+        {selector?.kind === "marketplace" && <MarketplaceDialog />}
+        {selector?.kind === "plugin-panel" && <PluginPanelDialog />}
+        {selector?.kind === "preferences" && <PreferencesDialog />}
+      </React.Suspense>
 
       <FeedbackConsentDialog />
 
@@ -579,23 +602,27 @@ export function AppShell() {
           on a fresh window (use-document decides when it auto-shows); File ▸
           Welcome… opens it on demand. A shared template (seq 167 remainder, M6)
           opens as a new untitled project, like any .pzt. */}
-      <WelcomeDialog
-        open={documentActions.welcomeOpen}
-        onClose={documentActions.closeWelcome}
-        onApplyTemplate={(templateId) => documentActions.applyTemplate(templateId)}
-        recents={documentActions.recents}
-        onOpenRecent={(entry) =>
-          entry.kind === "local"
-            ? openProjectsOrSay([entry.path], (gone) =>
-                documentActions.forgetRecent({ kind: "local", path: gone }),
-              )
-            : documentActions.openRemoteEntry(entry)
-        }
-        openGraphs={listClonableGraphs({ nodes, rootOrder, childOrder })}
-        onCloneGraph={(source, options) => void documentActions.cloneGraphFrom(source, options)}
-        onListRecentGraphs={(path) => documentActions.listRecentGraphs(path)}
-        onOpenSharedTemplate={(path) => openProjectsOrSay([path])}
-      />
+      <React.Suspense fallback={null}>
+        {documentActions.welcomeOpen && (
+          <WelcomeDialog
+            open
+            onClose={documentActions.closeWelcome}
+            onApplyTemplate={(templateId) => documentActions.applyTemplate(templateId)}
+            recents={documentActions.recents}
+            onOpenRecent={(entry) =>
+              entry.kind === "local"
+                ? openProjectsOrSay([entry.path], (gone) =>
+                    documentActions.forgetRecent({ kind: "local", path: gone }),
+                  )
+                : documentActions.openRemoteEntry(entry)
+            }
+            openGraphs={listClonableGraphs({ nodes, rootOrder, childOrder })}
+            onCloneGraph={(source, options) => void documentActions.cloneGraphFrom(source, options)}
+            onListRecentGraphs={(path) => documentActions.listRecentGraphs(path)}
+            onOpenSharedTemplate={(path) => openProjectsOrSay([path])}
+          />
+        )}
+      </React.Suspense>
 
       {/* A template's instructions on open (plan 38): Prism's popup, in-app
           — the native dialog's window lingered on macOS after dismissal
@@ -629,9 +656,12 @@ export function AppShell() {
         onChoose={(choice) => void documentActions.resolveBackupRecovery(choice)}
       />
 
-      <RemotePickerDialog onPick={(handle) => documentActions.openRemoteHandle(handle)} onClose={closeSelector} />
-
-      <CloudSettingsDialog onClose={closeSelector} />
+      <React.Suspense fallback={null}>
+        {selector?.kind === "remote-picker" && (
+          <RemotePickerDialog onPick={(handle) => documentActions.openRemoteHandle(handle)} onClose={closeSelector} />
+        )}
+        {selector?.kind === "cloud-settings" && <CloudSettingsDialog onClose={closeSelector} />}
+      </React.Suspense>
 
       {/* Offline: the open document stays editable from its cache copy — a
           failed save never discards it. "Try Again" re-saves from the
