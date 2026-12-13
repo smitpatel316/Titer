@@ -68013,7 +68013,16 @@ check("flow-f1c: FCS 2.0–3.2 reader (flow-fcs 0.6.0) into the event store + ti
   const keywordsOf = (buf: Buffer): Record<string, string> => {
     const { textStart, textEnd } = headerOf(buf);
     const delim = String.fromCharCode(buf[textStart]);
-    const parts = buf.subarray(textStart, textEnd + 1).toString("ascii").split(delim);
+    const text = buf.subarray(textStart, textEnd + 1).toString("ascii");
+    // Sweep 118: this ground truth splits on every delimiter, which
+    // diverges from the Rust reader (FCS 3.1+ un-doubling, empty-value
+    // unweld) the moment a fixture carries a doubled delimiter. Fail
+    // loudly instead of pinning wrong values.
+    ok(
+      !text.slice(1, -1).includes(delim + delim),
+      "fixture TEXT carries a doubled delimiter — split-everywhere keywordsOf is not ground truth for it",
+    );
+    const parts = text.split(delim);
     const kw: Record<string, string> = {};
     for (let i = 1; i + 1 < parts.length; i += 2) kw[parts[i]] = parts[i + 1];
     return kw;
@@ -68621,7 +68630,16 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   const keywordsOf = (buf: Buffer): Record<string, string> => {
     const { textStart, textEnd } = headerOf(buf);
     const delim = String.fromCharCode(buf[textStart]);
-    const parts = buf.subarray(textStart, textEnd + 1).toString("ascii").split(delim);
+    const text = buf.subarray(textStart, textEnd + 1).toString("ascii");
+    // Sweep 118: this ground truth splits on every delimiter, which
+    // diverges from the Rust reader (FCS 3.1+ un-doubling, empty-value
+    // unweld) the moment a fixture carries a doubled delimiter. Fail
+    // loudly instead of pinning wrong values.
+    ok(
+      !text.slice(1, -1).includes(delim + delim),
+      "fixture TEXT carries a doubled delimiter — split-everywhere keywordsOf is not ground truth for it",
+    );
+    const parts = text.split(delim);
     const kw: Record<string, string> = {};
     for (let i = 1; i + 1 < parts.length; i += 2) kw[parts[i]] = parts[i + 1];
     return kw;

@@ -753,8 +753,13 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       ["tests/checks/cli.ts", "cli"],
     ] as const) {
       const lines = lineCount(path);
+      // Sweep 118: anchor the count to its filename — anywhere-in-
+      // slice matching lets one module's count satisfy another's pin
+      // when the numbers collide.
+      const at = track15.indexOf(path);
+      const near = at >= 0 ? track15.slice(at, at + 120) : "";
       ok(
-        track15.includes(`(${lines} L)`) || track15.includes(`${lines}-line`) || track15.includes("(\`" + lines + " L\`)"),
+        near.includes(`(${lines} L)`) || near.includes(`${lines}-line`),
         `ROADMAP track 15 ${label} line count must match ${path} (${lines} L)`,
       );
     }
