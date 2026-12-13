@@ -1768,12 +1768,54 @@ const contents = (v: unknown) =>
 /** A key of the `project.nodes` object in the file's text: its id and the span of its quoted spelling. */
 type NodeKeySpan = { id: string; start: number; end: number };
 
-/** The keys of the file's `project.nodes` object (its last one, as `JSON.parse` would read it), or `null` when the text isn't shaped like a project file. */
-function nodeKeySpans(text: string): NodeKeySpan[] | null {
+/** The keys of the file's `project.nodes` object (its last one, as `JSON.parse` would read it), or `null` when the text isn't shaped like a project file. Exported for tests (the FF-F19 pins read spans directly). */
+export function nodeKeySpans(text: string): NodeKeySpan[] | null {
   let i = 0;
   const n = text.length;
   const ws = () => {
-    while (i < n && /\s/.test(text[i])) i++;
+    while (i < n) {
+      const c = text.charCodeAt(i);
+      if (c === 32 || c === 9 || c === 10 || c === 13) i++;
+      else break;
+    }
+  };
+  /** Advances past the string at `i` without building it (a 500k-row file holds
+   *  ~1.5M cell strings; `readString`'s per-character copy cost ~10x the scan).
+   *  The closing quote is the next `"` not preceded by an odd run of
+   *  backslashes. Escape validity (`\u` hex etc.) is not re-checked here:
+   *  a malformed escape still fails the `JSON.parse` that follows the scan,
+   *  exactly as a soft bail did. */
+  const skipString = (): boolean => {
+    i++;
+    for (;;) {
+      const q = text.indexOf('"', i);
+      if (q < 0) return false;
+      let bs = 0;
+      for (let j = q - 1; j >= i && text[j] === "\\"; j--) bs++;
+      i = q + 1;
+      if (bs % 2 === 0) return true;
+    }
+  };
+  /** Advances past the JSON number at `i` (the grammar the old regex spelled:
+   *  `-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?`), or false when there is none. */
+  const skipNumber = (): boolean => {
+    if (text[i] === "-") i++;
+    if (text[i] === "0") i++;
+    else if (text[i] >= "1" && text[i] <= "9") {
+      while (text[i] >= "0" && text[i] <= "9") i++;
+    } else return false;
+    if (text[i] === ".") {
+      i++;
+      if (!(text[i] >= "0" && text[i] <= "9")) return false;
+      while (text[i] >= "0" && text[i] <= "9") i++;
+    }
+    if (text[i] === "e" || text[i] === "E") {
+      i++;
+      if (text[i] === "+" || text[i] === "-") i++;
+      if (!(text[i] >= "0" && text[i] <= "9")) return false;
+      while (text[i] >= "0" && text[i] <= "9") i++;
+    }
+    return true;
   };
   const readString = (): string | null => {
     if (text[i] !== '"') return null;
@@ -1818,8 +1860,8 @@ function nodeKeySpans(text: string): NodeKeySpan[] | null {
   const skipValue = (): boolean => {
     ws();
     const c = text[i];
-    if (c === '"') return readString() !== null;
-    if (c === "{") return scanObject(() => skipValue());
+    if (c === '"') return skipString();
+    if (c === "{") return scanObject(null);
     if (c === "[") {
       i++;
       ws();
@@ -1841,15 +1883,23 @@ function nodeKeySpans(text: string): NodeKeySpan[] | null {
         return false;
       }
     }
-    const lit =
-      /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text.slice(i))?.[0] ??
-      /^(?:true|false|null)/.exec(text.slice(i))?.[0];
-    if (!lit) return false;
-    i += lit.length;
-    return true;
+    if (c === "t" && text.startsWith("true", i)) {
+      i += 4;
+      return true;
+    }
+    if (c === "f" && text.startsWith("false", i)) {
+      i += 5;
+      return true;
+    }
+    if (c === "n" && text.startsWith("null", i)) {
+      i += 4;
+      return true;
+    }
+    return skipNumber();
   };
-  /** Scans one JSON object, calling `onKey` after each key's colon; false when the text isn't valid JSON here. */
-  const scanObject = (onKey: (key: string, start: number, end: number) => boolean): boolean => {
+  /** Scans one JSON object, calling `onKey` after each key's colon (or skipping
+   *  keys unread when `onKey` is null); false when the text isn't valid JSON here. */
+  const scanObject = (onKey: ((key: string, start: number, end: number) => boolean) | null): boolean => {
     ws();
     if (text[i] !== "{") return false;
     i++;
@@ -1861,13 +1911,18 @@ function nodeKeySpans(text: string): NodeKeySpan[] | null {
     for (;;) {
       ws();
       const start = i;
-      const key = readString();
-      if (key === null) return false;
+      let key: string | null = null;
+      if (onKey) {
+        key = readString();
+        if (key === null) return false;
+      } else if (!skipString()) return false;
       const end = i;
       ws();
       if (text[i] !== ":") return false;
       i++;
-      if (!onKey(key, start, end)) return false;
+      if (onKey) {
+        if (!onKey(key!, start, end)) return false;
+      } else if (!skipValue()) return false;
       ws();
       if (text[i] === ",") {
         i++;
