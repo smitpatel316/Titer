@@ -1,13 +1,16 @@
 // The status bar (seq 240 remainder O4): Prism's bottom toolbar carries a
 // Link button that drops down the sheets linked to the current sheet, so a
-// jump is one click from anywhere. The bar itself shows the active sheet
-// and, while the active tab's saves are failing, that failure (seq 694);
+// jump is one click from anywhere. The bar itself shows the active sheet,
+// while the active tab's saves are failing, that failure (seq 694), and
+// while the tab's project carries load warnings, their count (seq 728 —
+// click for the full list, dismissible there);
 // the button is disabled when the sheet has no links (a figure, or a table
 // with nothing under it yet), and the dropdown lists the linked sheets by
 // name — the same order Go to Linked Sheet (Cmd+L) cycles them.
 import * as React from "react";
 import { LinkIcon, TerminalIcon, WarningIcon } from "@phosphor-icons/react";
 import { Button } from "../ui/controls";
+import { Dialog } from "../ui/dialog";
 import { linkedSheetIds } from "../lib/sheet-navigation";
 import { popupMenu } from "../native";
 import { useProjectStore } from "../store/use-project-store";
@@ -15,6 +18,7 @@ import { useLayout } from "../store/use-layout";
 import { NODE_NAMES } from "../store/types";
 import { getUpdateStatus, subscribeUpdateStatus } from "../lib/update-status";
 import { saveFailureFor, subscribeSaveFailures } from "../lib/save-status";
+import { dismissLoadWarnings, loadWarningsFor, subscribeLoadWarnings } from "../lib/load-warnings";
 
 export function StatusBar() {
   const { activeNode, activeTabId, nodes, childOrder, setActiveNode } = useProjectStore();
@@ -25,6 +29,14 @@ export function StatusBar() {
     () => saveFailureFor(activeTabId),
     () => saveFailureFor(activeTabId),
   );
+  // Seq 728: the active tab's load warnings, persistent until dismissed
+  // (they replace the one-shot modal alert on open).
+  const loadWarnings = React.useSyncExternalStore(
+    subscribeLoadWarnings,
+    () => loadWarningsFor(activeTabId),
+    () => loadWarningsFor(activeTabId),
+  );
+  const [warningsOpen, setWarningsOpen] = React.useState(false);
   const { terminal, setLayout } = useLayout();
   // Seq 692: the in-place update's download runs under this
   // non-modal status instead of minutes of silence after Update Now.
@@ -63,6 +75,20 @@ export function StatusBar() {
           <span className="truncate">{"Couldn't save — "}{saveFailure}</span>
         </span>
       )}
+      {loadWarnings.length > 0 && (
+        <Button
+          variant="ghost"
+          size="small"
+          data-testid="load-warnings"
+          onClick={() => setWarningsOpen(true)}
+          title="What in this project couldn't be read as it was"
+          aria-label={`${loadWarnings.length} load warning${loadWarnings.length === 1 ? "" : "s"} — show them`}
+          className="shrink-0 text-amber-700 dark:text-amber-400"
+        >
+          <WarningIcon className="size-4" />
+          {loadWarnings.length} warning{loadWarnings.length === 1 ? "" : "s"}
+        </Button>
+      )}
       {updateStatus && (
         <span role="status" className="truncate">
           {updateStatus}
@@ -97,6 +123,32 @@ export function StatusBar() {
         <LinkIcon className="size-4" />
         Linked sheets ({linked.length})
       </Button>
+      {/* Seq 728: the full load-warning list behind the status-bar count.
+          OK keeps the indicator; Dismiss warnings clears it. */}
+      <Dialog
+        open={warningsOpen && loadWarnings.length > 0}
+        onClose={() => setWarningsOpen(false)}
+        onReturn={() => setWarningsOpen(false)}
+        dismissLabel="OK"
+        title={`Opened with ${loadWarnings.length} Warning${loadWarnings.length === 1 ? "" : "s"}`}
+        description="What in this project couldn't be read as it was. The count stays in the status bar until you dismiss it."
+        footer={
+          <Button
+            onClick={() => {
+              dismissLoadWarnings(activeTabId);
+              setWarningsOpen(false);
+            }}
+          >
+            Dismiss warnings
+          </Button>
+        }
+      >
+        <ul className="max-h-64 list-disc space-y-1 overflow-auto pl-5 text-regular">
+          {loadWarnings.map((warning, i) => (
+            <li key={i}>{warning}</li>
+          ))}
+        </ul>
+      </Dialog>
     </footer>
   );
 }

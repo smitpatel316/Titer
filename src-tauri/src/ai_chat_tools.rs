@@ -597,10 +597,18 @@ fn pending_confirmations() -> usize {
 /// Settings visit) reads as `CHAT_DEFAULT_GROUPS` (seq 719); an
 /// explicit record is honoured as written, empty included — a user
 /// who turned every group off stays off. A malformed record reads as
-/// empty rather than silently widening what the chat may do.
+/// empty rather than silently widening what the chat may do, and so
+/// does a record that exists but cannot be read (sweep 117): only a
+/// genuinely missing record is a fresh install, so only `NotFound`
+/// earns the defaults — a permission error or invalid UTF-8 over an
+/// explicit opt-out must not re-enable the analyses group.
 fn read_chat_tool_groups(dir: &Path) -> HashSet<String> {
-    let Ok(text) = std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)) else {
-        return CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
+    let text = match std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
+        }
+        Err(_) => return HashSet::new(),
     };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
         return HashSet::new();
@@ -635,12 +643,16 @@ fn write_chat_tool_groups(dir: &Path, groups: &HashSet<String>) -> Result<(), St
 }
 
 /// The groups the user enabled for the chat, from the persisted record.
-/// No `mcp/` directory yet is a fresh install: the default groups
-/// (seq 719), same as a missing record.
+/// An unresolved `mcp/` directory (sweep 117) is NOT a fresh install:
+/// `ensure_dir` runs before every chat turn and Settings read, so
+/// `None` here means resolving/creating it failed — the record, and
+/// any explicit opt-out in it, simply could not be read. That reads
+/// as empty (the always-on default tool set still applies), never as
+/// the seq-719 fresh-install groups.
 pub fn load_chat_tool_groups(state: &McpState) -> HashSet<String> {
     match state.dir() {
         Some(dir) => read_chat_tool_groups(&dir),
-        None => CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect(),
+        None => HashSet::new(),
     }
 }
 
@@ -932,6 +944,12 @@ mod tests {
         );
         std::fs::write(dir.join(CHAT_TOOLS_FILE), "not json").expect("write record");
         assert!(read_chat_tool_groups(&dir).is_empty(), "malformed record reads empty, never wider");
+        // Sweep 117: a record that exists but cannot be read (here a
+        // directory in its place) is not a fresh install — it reads
+        // empty, never the seq-719 defaults over an explicit opt-out.
+        std::fs::remove_file(dir.join(CHAT_TOOLS_FILE)).expect("remove record");
+        std::fs::create_dir(dir.join(CHAT_TOOLS_FILE)).expect("record as directory");
+        assert!(read_chat_tool_groups(&dir).is_empty(), "unreadable record reads empty, never wider");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

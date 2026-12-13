@@ -38,13 +38,25 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.39",
+    title: "Titer 2.0.39 — persistent load warnings, decimal-comma convert, and sweep fixes",
+    items: [
+      "Warnings that stay put: anything in an opened project that couldn't be read as it was — a panel kept as a placeholder, a linked image Titer can't display yet — now shows as a warning count in the status bar until you dismiss it, instead of a one-time dialog on open. Click the count for the full list.",
+      "Decimal commas: with a period decimal separator, cells typed or pasted as decimal-comma numbers (like 1,5) are now detected above the table with a one-click Convert to numbers. A bare thousands group like 1,234 is never converted by mistake.",
+      "AI chat: disconnecting a provider that has no key no longer disturbs other windows, and an unreadable chat-tools record can no longer widen which tools are on. Tool calling with Muse models is still being verified, so Titer doesn't claim it works yet.",
+      "Figures: updating a figure through MCP now preserves compatibility panels, drag-replacing a panel drops its stale payload, and free placement accounts for panel spans.",
+      "FlowJo / FCS: per-channel data types are masked correctly, keyword sections tokenise by FCS version, duplicate keywords read last-wins, and required keywords match exactly.",
+      "Graphs and tables: horizontal-axis alerts and number formats, significance-pair cleanup when a graph is deleted, and the sample sheet's error notes button are fixed.",
+    ],
+  },
+  {
     version: "2.0.38",
     title: "Titer 2.0.38 — no-silent-loss file compatibility, FlowJo FCS fixes, AI chat defaults, and sweep fixes",
     items: [
       "No silent loss: project files containing figure panels or graph options this version can't draw exactly as saved now open with those panels kept as named placeholders and the options preserved and reported on open — saving writes them back instead of dropping them.",
       "New graph: horizontal column bars (center bar with error whiskers and points overlay) are now available for Column tables, and deleting an analysis immediately clears graph links to it (undo restores both).",
       "FlowJo / FCS: exported FCS files now declare their byte order correctly, so they read back with the right values in Titer and other tools; more real-world FCS files open, including ones with padded or unterminated keyword sections or missing offset keywords; and stray flag bits in integer FCS data no longer distort the values.",
-      "AI chat: tool groups are now enabled by default on fresh installs, and Muse (Meta) models now show the effort selector. Tool calling with Muse models is still being verified, so Titer no longer implies it works until that check passes.",
+      "AI chat: the read and analysis tool groups are now on by default unless you've chosen otherwise (destructive and export tools stay opt-in), and Muse Ember models now show the effort selector. Tool calling with Muse models is still being verified, so Titer no longer implies it works until that check passes.",
       "Bug sweep cycle 114: floating notes now work on figure and sample sheets with bounded coordinates, the Clone Graph dialog remembers your checkbox choices, `titer diff` handles duplicate and reordered content correctly, and AI provider errors (including sign-in and rate-limit failures) are no longer misreported as tool rejections.",
       "Files: empty or BOM-prefixed .hlx files now open through the file association instead of failing, and release verification now checks the full set of published downloads.",
     ],

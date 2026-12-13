@@ -22,7 +22,12 @@ export function CloneGraphDialog() {
   const table = graph.parentId ? nodes[graph.parentId] : undefined;
   const hasX = table?.tableType === "xy" || table?.tableType === "survival";
 
-  const options: CloneOptions = { clearY, clearX, clearTitles };
+  // The dialog stays mounted across opens so choices persist
+  // (sweep 114) — but a clearX checked on an XY graph must not leak
+  // into a Column clone where its checkbox isn't shown (sweep 117):
+  // clearedData deletes the clone's exclusions whenever clearX is
+  // set, so excluded values silently became included.
+  const options: CloneOptions = { clearY, clearX: hasX && clearX, clearTitles };
   const run = () => {
     cloneGraph(graph.id, options);
     closeSelector();
@@ -57,7 +62,7 @@ export function CloneGraphDialog() {
           Delete row titles
         </label>
         <p className="text-small text-secondary">
-          {clearY || clearX || clearTitles
+          {clearY || (hasX && clearX) || clearTitles
             ? "Enter new data in the cloned table and it is graphed the same way."
             : "The cloned table keeps all its values — edit the copy to start the new project."}
         </p>

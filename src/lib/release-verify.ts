@@ -260,20 +260,26 @@ export function verifySiteCards(html: string, expected: ReleaseExpectation): str
 /** The assets a GitHub release for this cut is expected to carry when
  *  the caller names none: everything the site links on that release —
  *  the aarch64 DMG, the Intel x64 DMG, the update zip, the Windows
- *  exe, and the Linux AppImage. The Intel DMG and the AppImage count
- *  only when their version IS the cut version: a lagging platform's
- *  asset lives on the older release the site links, so expecting it
- *  here would false-fail every split-ship cut. (Sweep 114: the old
+ *  exe, and the Linux AppImage. Each platform's assets count only
+ *  when its version IS the cut version: a lagging platform's asset
+ *  lives on the older release the site links, so expecting it here
+ *  would false-fail every split-ship cut. (Sweep 114: the old
  *  default named only the DMG, zip, and exe, so a release missing the
- *  site-linked Intel DMG or AppImage verified clean.) */
+ *  site-linked Intel DMG or AppImage verified clean. Sweep 117: the
+ *  lag rule now covers Mac and Windows too — Windows is
+ *  download-only and never gates Mac, so a Windows-lagging cut
+ *  false-failed on the missing exe.) */
 export function defaultGithubAssets(expected: ReleaseExpectation): string[] {
   const version = expected.version;
   const intel = expected.intelMacVersion ?? expectedMacVersion(expected);
+  const macCurrent = expectedMacVersion(expected) === version;
   return [
-    `Titer-${version}-aarch64.dmg`,
+    ...(macCurrent ? [`Titer-${version}-aarch64.dmg`] : []),
     ...(intel === version ? [`Titer-${version}-x64.dmg`] : []),
-    `Titer-${version}.zip`,
-    `Titer-${version}-windows-x64.exe`,
+    ...(macCurrent ? [`Titer-${version}.zip`] : []),
+    ...(expectedWindowsVersion(expected) === version
+      ? [`Titer-${version}-windows-x64.exe`]
+      : []),
     ...(expectedLinuxVersion(expected) === version ? [`Titer-${version}-linux.AppImage`] : []),
   ];
 }

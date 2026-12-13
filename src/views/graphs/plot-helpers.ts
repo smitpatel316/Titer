@@ -990,12 +990,22 @@ export function numberTickformat(fmt: AxisNumberFormat | undefined): string | un
  *  so a format never fights a builder's ticks. Mutates the figure in
  *  place — builders return a fresh figure per draw, and the graph view
  *  already mutates it for overlays. */
-export function applyNumberFormats(fig: GraphFigure, options: GraphOptions): void {
-  const axes: [string, AxisNumberFormat | undefined][] = [
-    ["xaxis", options.xNumberFormat],
-    ["yaxis", options.yNumberFormat],
-    ["yaxis2", options.y2NumberFormat],
-  ];
+export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, horizontal = false): void {
+  // Horizontal graphs (sweep 117): the value axis is physical X but
+  // its settings stay in the y keys — the "Y number format" control
+  // must land on xaxis, not on the category yaxis (skipped below as
+  // tickmode-array, so the control did nothing).
+  const axes: [string, AxisNumberFormat | undefined][] = horizontal
+    ? [
+        ["xaxis", options.yNumberFormat],
+        ["yaxis", options.xNumberFormat],
+        ["yaxis2", options.y2NumberFormat],
+      ]
+    : [
+        ["xaxis", options.xNumberFormat],
+        ["yaxis", options.yNumberFormat],
+        ["yaxis2", options.y2NumberFormat],
+      ];
   for (const [key, fmt] of axes) {
     const tickformat = numberTickformat(fmt);
     if (!tickformat) continue;

@@ -785,8 +785,19 @@ function validateFigureLayout(
       if (!isPlainObject(p))
         throw jobErr(
           job,
-          `panel ${i} must be an object { graphId?, kind?, imageData?, imageName?, label?, title?, titleStyle?, row, col, rowSpan?, colSpan? }.`,
+          `panel ${i} must be an object { graphId?, kind?, imageData?, imageName?, image?, unknownKind?, graph?, x?, y?, width?, height?, label?, title?, titleStyle?, row, col, rowSpan?, colSpan? }.`,
         );
+      // Seq-720 compat fields (sweep 117): a linked image's `image`
+      // reference, an unknown kind, a free-placement `graph` +
+      // geometry, and any fields this version doesn't know are
+      // preserved, never silently dropped by a read-modify-write.
+      // They are exposed by the read shape (publicPanel) and accepted
+      // back here; when omitted, they carry over from the existing
+      // panel at the same cell whose kind/graph is unchanged — moving
+      // one panel must not destroy another's preserved payload.
+      const row = reqInt(job, `panel ${i} “row”`, p.row, 0);
+      const col = reqInt(job, `panel ${i} “col”`, p.col, 0);
+      const existing = panels.find((q) => q.row === row && q.col === col);
       const kind = p.kind ?? "graph";
       if (kind !== "graph" && kind !== "blank" && kind !== "image")
         throw jobErr(job, `panel ${i} “kind” must be one of: graph, blank, image — got ${JSON.stringify(kind)}.`);
@@ -797,19 +808,72 @@ function validateFigureLayout(
         if (!graph) throw jobErr(job, `panel ${i} names no graph with id “${graphId}” — run titer_list_projects to see the graphs.`);
         if (graph.type !== "graph") throw jobErr(job, `panel ${i} names “${graph.name}”, a ${graph.type}, not a graph.`);
       }
-      // An image panel needs its picture (a data URL, within the cap — the
-      // file embeds it, so a huge one would bloat the project); a blank
-      // panel needs neither a graph nor a picture.
+      const samePanel =
+        existing !== undefined &&
+        (existing.kind ?? "graph") === kind &&
+        (kind !== "graph" || existing.graphId === p.graphId);
+      const carried = samePanel ? existing : undefined;
+      // A linked-image reference (seq 720): { path, relative?,
+      // width?, height? }, kept verbatim.
+      let image: FigurePanel["image"];
+      const rawImage = p.image ?? carried?.image;
+      if (rawImage !== undefined) {
+        if (!isPlainObject(rawImage) || typeof rawImage.path !== "string" || !rawImage.path)
+          throw jobErr(job, `panel ${i} “image” must be { path, relative?, width?, height? }.`);
+        image = {
+          path: rawImage.path,
+          ...(typeof rawImage.relative === "boolean" ? { relative: rawImage.relative } : {}),
+          ...(typeof rawImage.width === "number" ? { width: rawImage.width } : {}),
+          ...(typeof rawImage.height === "number" ? { height: rawImage.height } : {}),
+        };
+      }
+      const unknownKindRaw = p.unknownKind ?? p.unknown_kind ?? carried?.unknownKind;
+      if (unknownKindRaw !== undefined && typeof unknownKindRaw !== "string")
+        throw jobErr(job, `panel ${i} “unknownKind” must be a string.`);
+      const graphRefRaw = p.graph ?? carried?.graph;
+      if (graphRefRaw !== undefined && typeof graphRefRaw !== "string")
+        throw jobErr(job, `panel ${i} “graph” must be a string.`);
+      const geometry: Partial<Pick<FigurePanel, "x" | "y" | "width" | "height">> = {};
+      for (const key of ["x", "y", "width", "height"] as const) {
+        const value = p[key] ?? carried?.[key];
+        if (value !== undefined) {
+          if (typeof value !== "number" || !Number.isFinite(value))
+            throw jobErr(job, `panel ${i} “${key}” must be a number.`);
+          geometry[key] = value;
+        }
+      }
+      // Fields this version doesn't know ride along from the existing
+      // panel (the file reader preserves them the same way).
+      const KNOWN_PANEL_KEYS = new Set([
+        "graphId", "kind", "imageData", "imageName", "image", "graph",
+        "unknownKind", "x", "y", "width", "height", "graphName", "label",
+        "labelManual", "title", "titleStyle", "row", "col", "rowSpan", "colSpan",
+      ]);
+      const extras: Record<string, unknown> = {};
+      if (carried)
+        for (const [key, value] of Object.entries(carried))
+          if (!KNOWN_PANEL_KEYS.has(key)) extras[key] = value;
+      // An image panel needs its picture: an embedded data URL (within
+      // the cap — the file embeds it, so a huge one would bloat the
+      // project) or a linked `image` reference; a blank panel needs
+      // neither a graph nor a picture.
       let imageData: string | undefined;
-      if (kind === "image") {
+      if (kind === "image" && p.imageData !== undefined) {
         if (typeof p.imageData !== "string" || !p.imageData.startsWith("data:image/"))
-          throw jobErr(job, `panel ${i} is an image panel — it needs an “imageData” data URL (data:image/…).`);
+          throw jobErr(job, `panel ${i} “imageData” must be a data URL (data:image/…).`);
         if (p.imageData.length > FIGURE_IMAGE_MAX_DATA_URL)
           throw jobErr(
             job,
             `panel ${i} “imageData” is too large (${p.imageData.length} characters — at most ${FIGURE_IMAGE_MAX_DATA_URL}). Use a smaller image.`,
           );
         imageData = p.imageData;
+      } else if (kind === "image") {
+        imageData = carried?.imageData;
+        if (!imageData && !image)
+          throw jobErr(
+            job,
+            `panel ${i} is an image panel — it needs an “imageData” data URL (data:image/…) or a linked “image” { path }.`,
+          );
       }
       if (p.imageName !== undefined && typeof p.imageName !== "string")
         throw jobErr(job, `panel ${i} “imageName” must be a string.`);
@@ -835,20 +899,27 @@ function validateFigureLayout(
       }
       const graph = kind === "graph" ? state.nodes[p.graphId as string] : undefined;
       return {
+        ...extras,
         graphId: kind === "graph" ? (p.graphId as string) : "",
         ...(kind === "graph" ? {} : { kind }),
         ...(imageData ? { imageData } : {}),
-        ...(p.imageName ? { imageName: p.imageName as string } : {}),
+        ...((p.imageName ?? carried?.imageName)
+          ? { imageName: (p.imageName ?? carried?.imageName) as string }
+          : {}),
+        ...(image ? { image } : {}),
+        ...(graphRefRaw ? { graph: graphRefRaw as string } : {}),
+        ...(unknownKindRaw ? { unknownKind: unknownKindRaw as string } : {}),
+        ...geometry,
         graphName: graph?.name,
         label: (p.label as string | undefined) ?? "",
         labelManual: p.labelManual as boolean | undefined,
         title: (p.title as string | undefined) ?? "",
         ...(titleStyle ? { titleStyle } : {}),
-        row: reqInt(job, `panel ${i} “row”`, p.row, 0),
-        col: reqInt(job, `panel ${i} “col”`, p.col, 0),
+        row,
+        col,
         rowSpan: p.rowSpan === undefined ? 1 : reqInt(job, `panel ${i} “rowSpan”`, p.rowSpan, 1),
         colSpan: p.colSpan === undefined ? 1 : reqInt(job, `panel ${i} “colSpan”`, p.colSpan, 1),
-      };
+      } as FigurePanel;
     });
     // Labels are (re)assigned in reading order, except ones typed by hand.
     nextPanels = assignLabels(parsed);
@@ -1031,6 +1102,17 @@ const publicPanel = (p: FigurePanel) => ({
   kind: p.kind ?? "graph",
   ...(p.imageName ? { image_name: p.imageName } : {}),
   ...(p.kind === "image" ? { has_image: Boolean(p.imageData) } : {}),
+  // Seq-720 compat payload, exposed so a read-modify-write can send
+  // it back instead of destroying it (sweep 117): a linked image
+  // read as kind "image" with has_image false and no way to re-send
+  // it, an unknown kind read as plain "blank".
+  ...(p.image ? { image: p.image } : {}),
+  ...(p.unknownKind ? { unknown_kind: p.unknownKind } : {}),
+  ...(p.graph ? { graph: p.graph } : {}),
+  ...(p.x !== undefined ? { x: p.x } : {}),
+  ...(p.y !== undefined ? { y: p.y } : {}),
+  ...(p.width !== undefined ? { width: p.width } : {}),
+  ...(p.height !== undefined ? { height: p.height } : {}),
   label: p.label,
   title: p.title,
   row: p.row,

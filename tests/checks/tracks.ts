@@ -331,10 +331,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.0.38", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.0.39", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.0.38", "package.json must be bumped to 2.0.38");
+    strictEqual(ver, "2.0.39", "package.json must be bumped to 2.0.39");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -350,7 +350,16 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const cff = readFileSync("CITATION.cff", "utf8");
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.38"), "WHAT_S_NEW must include 2.0.38 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.39"), "WHAT_S_NEW must include 2.0.39 release notes");
+    // Sweep 117: the site source of truth must name the same version
+    // — 2.0.38 shipped while site/index.html still linked every
+    // download to 2.0.37, and no pin read the file.
+    const site = readFileSync("site/index.html", "utf8");
+    ok(site.includes(`Version ${ver}`), "site/index.html intro must name the package.json version");
+    ok(
+      site.includes(`releases/download/v${ver}/Titer-${ver}-aarch64.dmg`),
+      "site/index.html Mac download must link the package.json version",
+    );
   });
 
   check("track 10: titer_recommend_tests MCP tool and table-aware TestAdvisor pre-fill work end to end", async () => {
@@ -703,8 +712,23 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       track15.includes("NOT delivered") && track15.includes("Track 20"),
       "ROADMAP track 15 must re-scope the mcp/tests.rs split to Track 20, not claim it",
     );
-    for (const count of ["7-line barrel", "(177 L)", "(961 L)", "(672 L)", "(504 L)", "(`122 L`"]) {
-      ok(track15.includes(count), `ROADMAP track 15 line counts must be exact (missing ${count})`);
+    // Sweep 117: count the files, don't just assert the strings —
+    // the seq-720 merge grew two modules after seq 741 corrected the
+    // counts, and a string-only pin passed while the claim was false.
+    const lineCount = (path: string) => readFileSync(path, "utf8").split("\n").length - 1;
+    for (const [path, label] of [
+      ["src/views/graphs/format-sections.tsx", "barrel"],
+      ["src/views/graphs/format-sections-shared.tsx", "shared"],
+      ["src/views/graphs/format-sections-stats.tsx", "stats"],
+      ["src/views/graphs/format-sections-data.tsx", "data"],
+      ["src/views/graphs/format-sections-style.tsx", "style"],
+      ["tests/checks/cli.ts", "cli"],
+    ] as const) {
+      const lines = lineCount(path);
+      ok(
+        track15.includes(`(${lines} L)`) || track15.includes(`${lines}-line`) || track15.includes("(\`" + lines + " L\`)"),
+        `ROADMAP track 15 ${label} line count must match ${path} (${lines} L)`,
+      );
     }
     const track20 = roadmap.slice(roadmap.indexOf("## Track 20"));
     ok(
@@ -876,6 +900,14 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       ok(source.includes("<FloatingNotesLayer node={node} />"), `${view} must mount FloatingNotesLayer`);
       ok(source.includes("<AddFloatingNoteButton node={node} />"), `${view} must offer AddFloatingNoteButton`);
     }
+    // Sweep 117: the sample sheet's unreadable-reference branch
+    // mounts the layer too, so it needs its own button — a
+    // source-contains pin cannot see the branch gap.
+    const sampleView = readFileSync("src/views/flow/sample-view.tsx", "utf8");
+    ok(
+      sampleView.split("<AddFloatingNoteButton node={node} />").length - 1 >= 2,
+      "sample-view must offer AddFloatingNoteButton in the error branch and the sheet",
+    );
     const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
     ok(whatsNew.includes("floating notes on your sheets"), "What's New must say floating notes are on sheets");
     ok(!whatsNew.includes("floating notes on your graphs and layouts"), "What's New must not claim layouts carry notes");

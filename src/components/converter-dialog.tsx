@@ -24,6 +24,7 @@ import { Button, RadioList } from "../ui/controls";
 import { Dialog } from "../ui/dialog";
 import * as native from "../native";
 import { useProjectStore } from "../store/use-project-store";
+import { clearLoadWarnings } from "../lib/load-warnings";
 import { convertPrism, formatReport, loadPrismZip, type ConvertResult } from "../lib/prism";
 import {
   getRegenPlans,
@@ -61,7 +62,7 @@ const baseName = (name: string) => name.replace(/\.(prism|hlx)$/i, "");
 const paint = yieldToPaint;
 
 export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () => void }) {
-  const { selector, closeSelector, get, loadProject } = useProjectStore();
+  const { selector, closeSelector, get, loadProject, activeTabId } = useProjectStore();
   const [direction, setDirection] = React.useState<Direction>("prism-to-hlx");
   const [progress, setProgress] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -251,6 +252,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
       if (!discard) return false;
     }
     loadProject({ ...done.project, filePath: null, edited: true });
+    clearLoadWarnings(activeTabId); // seq 728: a different project, no carried-over load warnings
     if (done.graphPlans?.length) setRegenPlans(null, done.graphPlans);
     closeSelector();
     return true;

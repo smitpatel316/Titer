@@ -28,6 +28,7 @@
 import JSZip from "jszip";
 import { applyFlowJoToRows } from "./flowjo-table";
 import { parseCell } from "./numeric";
+import { decimalCommaToPoint as decimalCommaConverted } from "./decimal-format";
 import { readZipEntryTextCapped, ZipEntryTooLargeError } from "./zip-capped";
 import type { TableData, TableType } from "../store/types";
 
@@ -47,18 +48,13 @@ const DELIMITER_CANDIDATES = [",", "\t", ";", "|"] as const;
 /** A cell written with a decimal comma ("1,5", "1.234,5") rather than a
  *  decimal point, as locale exports (and Titer's own comma-decimal CSV
  *  export) write it. `1,234` alone is left alone: three digits after the
- *  comma read as a thousands group ("1,234" = 1234), not a fraction. */
-const DECIMAL_COMMA = /^[+-]?(?:\d{1,3}(?:\.\d{3})+,\d+|\d+,\d+)(?:[eE][+-]?\d+)?$/;
-const AMBIGUOUS_THOUSANDS = /^[+-]?\d{1,3},\d{3}$/;
+ *  comma read as a thousands group ("1,234" = 1234), not a fraction.
+ *  The detection itself lives in decimal-format.ts (seq 728), shared
+ *  with the table grid's one-click convert so the guard can't drift. */
 
 /** `cell` with its decimal comma read as a decimal point, or `cell`
- *  unchanged when it isn't a decimal-comma number (see DECIMAL_COMMA). */
-const decimalCommaToPoint = (cell: string): string => {
-  const t = cell.trim();
-  if (!DECIMAL_COMMA.test(t) || AMBIGUOUS_THOUSANDS.test(t)) return cell;
-  const normalized = t.replace(/\.(?=\d{3}(?:\.|,))/g, "").replace(",", ".");
-  return parseCell(normalized) === null ? cell : normalized;
-};
+ *  unchanged when it isn't a decimal-comma number. */
+const decimalCommaToPoint = (cell: string): string => decimalCommaConverted(cell) ?? cell;
 
 /** Parse delimited text into rows of cell strings. Quoted fields may hold
  *  the delimiter, quotes (doubled) and line breaks; CRLF, LF and lone CR
