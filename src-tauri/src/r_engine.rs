@@ -39,6 +39,11 @@ impl REngine {
     }
 }
 
+/// One waiting request: the R code, any binary vector payloads
+/// travelling with it, the label of the window that asked for it, and
+/// the sender its `eval_r` waits on.
+pub(crate) type WaitingRequest = (String, Option<Vec<BinVector>>, String, Sender<RResult>);
+
 #[derive(Default)]
 pub(crate) struct Requests {
     pub(crate) ready: bool,
@@ -48,7 +53,7 @@ pub(crate) struct Requests {
     /// and the sender its `eval_r` waits on. The owner is what lets a
     /// cancel drop only the cancelling window's requests (FL-F14)
     /// instead of every window's.
-    pub(crate) waiting: HashMap<u64, (String, Option<Vec<BinVector>>, String, Sender<RResult>)>,
+    pub(crate) waiting: HashMap<u64, WaitingRequest>,
     /// Ids already sent to the current engine incarnation: a request
     /// emitted directly by `eval_r` (or re-sent by `r_ready`) is in here
     /// until its result arrives (`r_result`) or it is dropped
