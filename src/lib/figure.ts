@@ -321,29 +321,32 @@ export function planFigureDrop(
         needsConfirm: null,
       };
     }
+    // Replacing a panel rebuilds it from the fields a graph panel
+    // owns (sweep 117): spreading the old panel carried its seq-720
+    // compat payload along — a linked image's `image` reference (the
+    // confirm says the image will be removed, yet every reopen warned
+    // it was kept), a free-placement `graph` naming the OLD graph, an
+    // unknown kind and its whole payload riding on the new panel.
+    const replaced = (p: FigurePanel): FigurePanel => ({
+      graphId: source.graphId,
+      graphName: source.graphName,
+      label: p.label,
+      labelManual: p.labelManual,
+      title: p.title,
+      titleStyle: p.titleStyle,
+      row: p.row,
+      col: p.col,
+      rowSpan: p.rowSpan,
+      colSpan: p.colSpan,
+    });
     if (targetPanel.kind === "blank") {
       // The blank becomes the graph's panel, in its cell.
-      const next = panels.map((p) =>
-        p === targetPanel
-          ? { ...p, kind: "graph" as const, graphId: source.graphId, graphName: source.graphName }
-          : p,
-      );
+      const next = panels.map((p) => (p === targetPanel ? replaced(p) : p));
       return { panels: assignLabels(next), needsConfirm: null };
     }
     if (targetPanel.kind === "image") {
       // Replacing a picture throws it away: ask first.
-      const next = panels.map((p) =>
-        p === targetPanel
-          ? {
-              ...p,
-              kind: "graph" as const,
-              graphId: source.graphId,
-              graphName: source.graphName,
-              imageData: undefined,
-              imageName: undefined,
-            }
-          : p,
-      );
+      const next = panels.map((p) => (p === targetPanel ? replaced(p) : p));
       return {
         panels: assignLabels(next),
         needsConfirm: {
@@ -354,18 +357,12 @@ export function planFigureDrop(
     }
     // A graph panel: no confirm when its graph is already gone.
     if (!graphIds.has(targetPanel.graphId)) {
-      const next = panels.map((p) =>
-        p === targetPanel ? { ...p, graphId: source.graphId, graphName: source.graphName } : p,
-      );
+      const next = panels.map((p) => (p === targetPanel ? replaced(p) : p));
       return { panels: assignLabels(next), needsConfirm: null };
     }
     const shown = targetPanel.graphName ?? targetPanel.graphId;
     return {
-      panels: assignLabels(
-        panels.map((p) =>
-          p === targetPanel ? { ...p, graphId: source.graphId, graphName: source.graphName } : p,
-        ),
-      ),
+      panels: assignLabels(panels.map((p) => (p === targetPanel ? replaced(p) : p))),
       needsConfirm: {
         title: `Replace “${shown}” with “${source.graphName}”?`,
         detail: `Panel ${targetPanel.label} already shows “${shown}”. Replace it with “${source.graphName}”? The replaced graph stays in the project — you can add it back. You can undo this.`,
