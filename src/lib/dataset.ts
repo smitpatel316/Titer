@@ -4,10 +4,11 @@
 // per table version. An edit makes a new TableData, so the cache is never stale.
 import { hasXColumn, type TableData, type TableType, type VariableType, type VariableTypeInfo } from "../store/types";
 import { summaryFormatOf, type SummaryFormat } from "./summary-format";
-import { convertXCell, xZeroMs, type XConversion } from "./date-time";
+import { convertXCell, sameConversion, xZeroMs, type XConversion } from "./date-time";
 import { excludedKey, seriesKeyOf } from "./columns";
 import { parseCell } from "./numeric";
-import { orderedLevelKeys, rowLabelsOf, variableTypesOf } from "./variable-types";
+import { forgetTableVersion, rememberTableVersion, tableDiffFromRecent, type TableDiff } from "./table-diff";
+import { detectColumnType, entryLevelKeys, orderedLevelKeys, rowLabelsOf, variableTypesOf } from "./variable-types";
 
 /** One data column, as every engine sees it. */
 export interface Column {
@@ -99,67 +100,424 @@ export const leadOf = (data: TableData) =>
 
 const cache = new WeakMap<TableData, Dataset>();
 
+/** Drop a version's cached dataset (undo-window eviction, 2.0.40 perf):
+ *  undo snapshots retain old table versions, and without this their
+ *  parsed datasets (four arrays per column) stay pinned with them —
+ *  hundreds of MB over 100 edits of a large table. Eviction only drops
+ *  the derived reading; the version itself stays in history, and the
+ *  next read recomputes it (incrementally, when a recent version
+ *  diffs). Undo/redo semantics are untouched. */
+export function evictTableDataset(data: TableData): void {
+  cache.delete(data);
+  forgetTableVersion(data);
+}
+
+/** Whether a version's dataset is currently cached (tests/diagnostics). */
+export const hasCachedTableDataset = (data: TableData) => cache.has(data);
+
 export function readTable(data: TableData): Dataset {
   let dataset = cache.get(data);
   if (!dataset) {
-    const excluded = new Set(data.excluded);
-    // The resolved variable types, when the table has any — an MV table
-    // refreshed by the store funnel, never a non-MV table (whose columns
-    // stay typeless and read exactly as before).
-    const types = data.variableTypes ? variableTypesOf(data) : {};
-    // The columns from `lead` on are a grouped table's: each in its group.
-    const lead = leadOf(data);
-    // A date/elapsed X column (seq 332): the first data column converts to
-    // numbers with the table's units + start date, so every analysis and
-    // graph sees numbers while the cells keep their typed text. The zero is
-    // computed once for the whole column, not per cell.
-    let xByRow: (number | null)[] | null = null;
-    if (data.xFormat === "date" || data.xFormat === "elapsed") {
-      const format = data.xFormat;
-      const xCells = data.rows.map((row, r) => (excluded.has(excludedKey(r, 1)) ? null : (row[1] ?? null)));
-      const conversion: XConversion = data.xConversion ?? { units: "days" };
-      const zero = format === "date" ? xZeroMs(xCells, conversion) : null;
-      xByRow = xCells.map((cell) => convertXCell(cell, format, conversion, zero));
-    }
-    const read = data.columns.slice(1).map((name, i): Column => {
-      const cells = data.rows.map((row, r) => (excluded.has(excludedKey(r, i + 1)) ? null : (row[i + 1] ?? null)));
-      const byRow = i === 0 && xByRow !== null ? xByRow : cells.map(parseCell);
-      const rows = byRow.flatMap((v, r) => (v == null ? [] : [r]));
-      const set = i + 1 >= lead ? seriesKeyOf(name) : undefined;
-      const variableType = types[name]?.type;
-      // The stored level order, when the table holds one for this column —
-      // the level functions below read their levels in this order. Absent
-      // = Entry order, which is what the discovery order already is.
-      const levelOrder = data.levelOrder?.[name] ? orderedLevelKeys(data, name) : undefined;
-      return {
-        name,
-        cells,
-        byRow,
-        values: rows.map((r) => byRow[r]!),
-        rows,
-        ...(set === undefined ? {} : { set }),
-        ...(variableType === undefined ? {} : { variableType }),
-        ...(levelOrder === undefined ? {} : { levelOrder }),
-      };
-    });
-    const columns = data.summary ? summarized(read, lead - 1, data.summary === "sem") : read;
-    dataset = {
-      titles: data.rows.map((row) => row[0] ?? null),
-      columns,
-      numeric: columns.filter((c) => c.values.length > 0),
-      sets: isNested(data)
-        ? nestedGroupsOf(columns).map((g) => ({ name: g.name, columns: g.subgroups.flatMap((s) => s.columns) }))
-        : isGrouped(data)
-          ? byGroup(columns)
-          : columns.map((c) => ({ name: c.name, columns: [c] })),
-      nested: isNested(data) ? nestedGroupsOf(columns) : [],
-      variableTypes: types,
-      rowLabels: rowLabelsOf(data),
-      summary: summaryFormatOf(data),
-    };
+    dataset = readTableIncremental(data) ?? readTableFull(data);
     cache.set(data, dataset);
   }
+  rememberTableVersion(data);
   return dataset;
+}
+
+/** The full reading: every column parsed from its cells. The incremental
+ *  path below must return exactly this, column for column. */
+function readTableFull(data: TableData): Dataset {
+  const excluded = new Set(data.excluded);
+  // The resolved variable types, when the table has any — an MV table
+  // refreshed by the store funnel, never a non-MV table (whose columns
+  // stay typeless and read exactly as before).
+  const types = data.variableTypes ? variableTypesOf(data) : {};
+  // The columns from `lead` on are a grouped table's: each in its group.
+  const lead = leadOf(data);
+  // A date/elapsed X column (seq 332): the first data column converts to
+  // numbers with the table's units + start date, so every analysis and
+  // graph sees numbers while the cells keep their typed text. The zero is
+  // computed once for the whole column, not per cell.
+  let xByRow: (number | null)[] | null = null;
+  if (data.xFormat === "date" || data.xFormat === "elapsed") {
+    const format = data.xFormat;
+    const xCells = data.rows.map((row, r) => (excluded.has(excludedKey(r, 1)) ? null : (row[1] ?? null)));
+    const conversion: XConversion = data.xConversion ?? { units: "days" };
+    const zero = format === "date" ? xZeroMs(xCells, conversion) : null;
+    xByRow = xCells.map((cell) => convertXCell(cell, format, conversion, zero));
+  }
+  const read = data.columns.slice(1).map((name, i): Column => {
+    const cells = data.rows.map((row, r) => (excluded.has(excludedKey(r, i + 1)) ? null : (row[i + 1] ?? null)));
+    const byRow = i === 0 && xByRow !== null ? xByRow : cells.map(parseCell);
+    const rows = byRow.flatMap((v, r) => (v == null ? [] : [r]));
+    const set = i + 1 >= lead ? seriesKeyOf(name) : undefined;
+    const variableType = types[name]?.type;
+    // The stored level order, when the table holds one for this column —
+    // the level functions below read their levels in this order. Absent
+    // = Entry order, which is what the discovery order already is.
+    const levelOrder = data.levelOrder?.[name] ? orderedLevelKeys(data, name) : undefined;
+    return {
+      name,
+      cells,
+      byRow,
+      values: rows.map((r) => byRow[r]!),
+      rows,
+      ...(set === undefined ? {} : { set }),
+      ...(variableType === undefined ? {} : { variableType }),
+      ...(levelOrder === undefined ? {} : { levelOrder }),
+    };
+  });
+  const columns = data.summary ? summarized(read, lead - 1, data.summary === "sem") : read;
+  return {
+    titles: data.rows.map((row) => row[0] ?? null),
+    columns,
+    numeric: columns.filter((c) => c.values.length > 0),
+    sets: isNested(data)
+      ? nestedGroupsOf(columns).map((g) => ({ name: g.name, columns: g.subgroups.flatMap((s) => s.columns) }))
+      : isGrouped(data)
+        ? byGroup(columns)
+        : columns.map((c) => ({ name: c.name, columns: [c] })),
+    nested: isNested(data) ? nestedGroupsOf(columns) : [],
+    variableTypes: types,
+    rowLabels: rowLabelsOf(data),
+    summary: summaryFormatOf(data),
+  };
+}
+
+// ── Incremental reading (2.0.40 perf) ────────────────────────────────────
+//
+// A one-cell edit used to re-parse every column of the table into four
+// fresh arrays. Now the diff against the recent version (table-diff.ts)
+// proves which cells changed: unchanged columns carry over by reference,
+// a changed column is patched at its changed rows (only those cells are
+// re-parsed), and a column changed in most rows is re-parsed alone.
+// Anything the diff cannot prove — a reshaped table, a summary table
+// (whose columns are derived triples), a format/structure change —
+// falls back to the full reading above. The result is identical to the
+// full reading; the parity checks pin that over edit sequences.
+
+/** Whether `prev`'s dataset columns line up with `data`'s one for one:
+ *  same structure and formats, so only cell values (and the metadata
+ *  resolved per column below) can differ. */
+function sameDatasetShape(prev: TableData, data: TableData): boolean {
+  return (
+    !data.summary &&
+    !prev.summary &&
+    prev.groups === data.groups &&
+    prev.replicates === data.replicates &&
+    prev.subgroups === data.subgroups &&
+    summaryFormatOf(prev) === summaryFormatOf(data) &&
+    prev.xFormat === data.xFormat &&
+    sameConversion(prev.xConversion, data.xConversion)
+  );
+}
+
+/** Rows whose exclusion toggled, by column: an excluded cell reads as
+ *  blank, so toggling one changes the dataset without changing the
+ *  stored cell. Malformed or out-of-range keys never match a cell in
+ *  the full reading either, so they change nothing here. */
+function excludedChanges(prev: TableData, data: TableData): Map<number, number[]> {
+  const before = new Set(prev.excluded);
+  const after = new Set(data.excluded);
+  const out = new Map<number, number[]>();
+  const add = (key: string) => {
+    const [r, c] = key.split(",").map(Number);
+    if (!Number.isInteger(r) || !Number.isInteger(c)) return;
+    if (r < 0 || r >= data.rows.length || c < 1 || c >= data.columns.length) return;
+    const rows = out.get(c);
+    if (rows) {
+      if (!rows.includes(r)) rows.push(r);
+    } else out.set(c, [r]);
+  };
+  for (const key of before) if (!after.has(key)) add(key);
+  for (const key of after) if (!before.has(key)) add(key);
+  for (const rows of out.values()) rows.sort((a, b) => a - b);
+  return out;
+}
+
+/** Two ascending row lists merged, duplicates dropped. */
+function mergeRows(a: number[] | undefined, b: number[] | undefined): number[] {
+  if (!a?.length) return b ?? [];
+  if (!b?.length) return a;
+  const out: number[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    const next = j >= b.length || (i < a.length && a[i] < b[j]) ? a[i++] : b[j++];
+    if (out[out.length - 1] !== next) out.push(next);
+  }
+  return out;
+}
+
+type ColumnMeta = { variableType: VariableType | undefined; levelOrder: string[] | undefined };
+
+/** `column` with its resolved type/level-order fields brought up to
+ *  date — the same object back when they already match, so an unchanged
+ *  column keeps its identity across versions. */
+function withMeta(column: Column, meta: ColumnMeta): Column {
+  if (column.variableType === meta.variableType && column.levelOrder === meta.levelOrder) return column;
+  const next = { ...column };
+  if (meta.variableType === undefined) delete next.variableType;
+  else next.variableType = meta.variableType;
+  if (meta.levelOrder === undefined) delete next.levelOrder;
+  else next.levelOrder = meta.levelOrder;
+  return next;
+}
+
+/** One column parsed in full (a column changed in most rows, or a
+ *  date/elapsed X whose zero may have moved with the edit). */
+function rebuildColumn(
+  data: TableData,
+  i: number,
+  name: string,
+  excluded: Set<string>,
+  meta: ColumnMeta,
+  lead: number,
+): Column {
+  const cells = data.rows.map((row, r) => (excluded.has(excludedKey(r, i + 1)) ? null : (row[i + 1] ?? null)));
+  let byRow: (number | null)[];
+  if (i === 0 && (data.xFormat === "date" || data.xFormat === "elapsed")) {
+    const conversion: XConversion = data.xConversion ?? { units: "days" };
+    const zero = data.xFormat === "date" ? xZeroMs(cells, conversion) : null;
+    byRow = cells.map((cell) => convertXCell(cell, data.xFormat as "date" | "elapsed", conversion, zero));
+  } else {
+    byRow = cells.map(parseCell);
+  }
+  const rows: number[] = [];
+  const values: number[] = [];
+  byRow.forEach((v, r) => {
+    if (v != null) {
+      rows.push(r);
+      values.push(v);
+    }
+  });
+  const set = i + 1 >= lead ? seriesKeyOf(name) : undefined;
+  return withMeta(
+    {
+      name,
+      cells,
+      byRow,
+      values,
+      rows,
+      ...(set === undefined ? {} : { set }),
+    },
+    meta,
+  );
+}
+
+/** A changed column patched at its changed rows: only those cells are
+ *  re-parsed; the four arrays are copied only where a value actually
+ *  moves (editing an excluded cell, or "1.0" → "1", leaves the reading
+ *  — and the column object — exactly as it was). */
+function patchColumn(
+  data: TableData,
+  i: number,
+  prevColumn: Column,
+  changedRows: number[],
+  excluded: Set<string>,
+  meta: ColumnMeta,
+): Column {
+  const c = i + 1;
+  let cellsCopy: (string | null)[] | null = null;
+  let byRowCopy: (number | null)[] | null = null;
+  let statusFlip = false;
+  let numericChanged = false;
+  for (const r of changedRows) {
+    const cell = excluded.has(excludedKey(r, c)) ? null : (data.rows[r][c] ?? null);
+    if (cell !== prevColumn.cells[r]) {
+      cellsCopy ??= [...prevColumn.cells];
+      cellsCopy[r] = cell;
+    }
+    const value = parseCell(cell);
+    if (value !== prevColumn.byRow[r]) {
+      byRowCopy ??= [...prevColumn.byRow];
+      byRowCopy[r] = value;
+      if ((value === null) !== (prevColumn.byRow[r] === null)) statusFlip = true;
+      else if (value !== null) numericChanged = true;
+    }
+  }
+  const cells = cellsCopy ?? prevColumn.cells;
+  const byRow = byRowCopy ?? prevColumn.byRow;
+  let values = prevColumn.values;
+  let rows = prevColumn.rows;
+  if (statusFlip) {
+    rows = [];
+    values = [];
+    byRow.forEach((v, r) => {
+      if (v != null) {
+        rows.push(r);
+        values.push(v);
+      }
+    });
+  } else if (numericChanged) {
+    values = [...prevColumn.values];
+    for (const r of changedRows) {
+      const value = byRow[r];
+      if (value == null) continue;
+      // The row's slot in the (unchanged) numeric-row index.
+      let lo = 0;
+      let hi = rows.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (rows[mid] < r) lo = mid + 1;
+        else hi = mid;
+      }
+      values[lo] = value;
+    }
+  }
+  if (
+    cells === prevColumn.cells &&
+    byRow === prevColumn.byRow &&
+    values === prevColumn.values &&
+    rows === prevColumn.rows
+  )
+    return withMeta(prevColumn, meta);
+  return withMeta({ ...prevColumn, cells, byRow, values, rows }, meta);
+}
+
+/** The resolved variable types, incrementally: a stored entry as stored
+ *  (variableTypesOf semantics), else the previous detection for a
+ *  column proven unchanged — but only when that detection was itself
+ *  detected, never a stored entry the new version dropped. */
+function resolveTypes(
+  data: TableData,
+  prev: TableData,
+  prevDataset: Dataset,
+  changed: Map<number, number[]>,
+): Record<string, VariableTypeInfo> {
+  if (!data.variableTypes) return {};
+  const names = data.columns.slice(1);
+  const out: Record<string, VariableTypeInfo> = {};
+  names.forEach((name, i) => {
+    const stored = data.variableTypes![name];
+    if (stored) {
+      out[name] = stored;
+      return;
+    }
+    const kept =
+      !changed.has(i + 1) && prev.variableTypes?.[name] === undefined && names.indexOf(name) === names.lastIndexOf(name)
+        ? prevDataset.variableTypes?.[name]
+        : undefined;
+    out[name] = kept ?? { type: detectColumnType(data, i + 1), manual: false };
+  });
+  return out;
+}
+
+/** A column's resolved level order, incrementally: carried over when
+ *  the stored order, the column it is read from (the first column of
+ *  that name, as entryLevelKeys reads it) and the categorical verdict
+ *  are all unchanged; else resolved exactly as orderedLevelKeys does,
+ *  with the type already in hand instead of re-resolving every type. */
+function resolveLevelOrder(
+  data: TableData,
+  prev: TableData,
+  prevDataset: Dataset,
+  name: string,
+  firstChanged: boolean,
+  types: Record<string, VariableTypeInfo>,
+): string[] | undefined {
+  const stored = data.levelOrder?.[name];
+  if (!stored) return undefined;
+  const prevStored = prev.levelOrder?.[name];
+  const prevColumn = prevDataset.columns[data.columns.indexOf(name) - 1];
+  if (
+    !firstChanged &&
+    prevStored &&
+    prevColumn?.levelOrder !== undefined &&
+    prevStored.length === stored.length &&
+    prevStored.every((k, i) => k === stored[i]) &&
+    (prevDataset.variableTypes?.[name]?.type === "categorical") === (types[name]?.type === "categorical")
+  )
+    return prevColumn.levelOrder;
+  if (types[name]?.type !== "categorical") return [];
+  const entry = entryLevelKeys(data, name);
+  const resolved = stored.filter((k) => entry.includes(k));
+  for (const k of entry) if (!resolved.includes(k)) resolved.push(k);
+  return resolved;
+}
+
+/** The row-label source column (rowLabelsOf's reading), or null for the
+ *  row titles. */
+function labelSource(data: TableData, types: Record<string, VariableTypeInfo> | undefined): number | null {
+  if (data.variableTypes === undefined || data.labelVariable === undefined) return null;
+  if (types?.[data.labelVariable]?.type !== "label") return null;
+  const c = data.columns.indexOf(data.labelVariable);
+  return c < 0 ? null : c;
+}
+
+/** A raw-text column (titles, row labels) patched at its changed rows,
+ *  the same array back when nothing in it moved. */
+function patchRawColumn(
+  prev: (string | null)[],
+  data: TableData,
+  c: number,
+  changedRows: number[] | undefined,
+): (string | null)[] {
+  if (!changedRows?.length) return prev;
+  let copy: (string | null)[] | null = null;
+  for (const r of changedRows) {
+    const cell = data.rows[r][c] ?? null;
+    if (cell !== prev[r]) {
+      copy ??= [...prev];
+      copy[r] = cell;
+    }
+  }
+  return copy ?? prev;
+}
+
+function readTableIncremental(data: TableData): Dataset | null {
+  const diff: TableDiff | null = tableDiffFromRecent(
+    data,
+    (prev) =>
+      cache.has(prev) && sameDatasetShape(prev, data) && cache.get(prev)!.columns.length === data.columns.length - 1,
+  );
+  if (!diff) return null;
+  const prev = diff.prev;
+  const prevDataset = cache.get(prev)!;
+  const excluded = new Set(data.excluded);
+  // Changed cells: stored values that moved, plus exclusion toggles.
+  const toggled = prev.excluded === data.excluded ? new Map<number, number[]>() : excludedChanges(prev, data);
+  const changed = new Map<number, number[]>();
+  for (const c of new Set([...diff.changedByColumn.keys(), ...toggled.keys()]))
+    changed.set(c, mergeRows(diff.changedByColumn.get(c), toggled.get(c)));
+  const types = resolveTypes(data, prev, prevDataset, changed);
+  const lead = leadOf(data);
+  const names = data.columns.slice(1);
+  const columns = names.map((name, i): Column => {
+    const prevColumn = prevDataset.columns[i];
+    const meta: ColumnMeta = {
+      variableType: types[name]?.type,
+      levelOrder: resolveLevelOrder(data, prev, prevDataset, name, changed.has(names.indexOf(name) + 1), types),
+    };
+    const changedRows = changed.get(i + 1);
+    if (!changedRows?.length) return withMeta(prevColumn, meta);
+    const xConverted = i === 0 && (data.xFormat === "date" || data.xFormat === "elapsed");
+    if (xConverted || changedRows.length > Math.max(8192, data.rows.length / 2))
+      return rebuildColumn(data, i, name, excluded, meta, lead);
+    return patchColumn(data, i, prevColumn, changedRows, excluded, meta);
+  });
+  const titles = patchRawColumn(prevDataset.titles, data, 0, diff.changedByColumn.get(0));
+  const source = labelSource(data, types);
+  const prevSource = labelSource(prev, prevDataset.variableTypes);
+  const rowLabels =
+    source === prevSource && prevDataset.rowLabels
+      ? patchRawColumn(prevDataset.rowLabels, data, source ?? 0, diff.changedByColumn.get(source ?? 0))
+      : rowLabelsOf(data);
+  return {
+    titles,
+    columns,
+    numeric: columns.filter((c) => c.values.length > 0),
+    sets: isNested(data)
+      ? nestedGroupsOf(columns).map((g) => ({ name: g.name, columns: g.subgroups.flatMap((s) => s.columns) }))
+      : isGrouped(data)
+        ? byGroup(columns)
+        : columns.map((c) => ({ name: c.name, columns: [c] })),
+    nested: isNested(data) ? nestedGroupsOf(columns) : [],
+    variableTypes: types,
+    rowLabels,
+    summary: summaryFormatOf(data),
+  };
 }
 
 /** A table of summaries' columns: those before its data sets (`lead`), then each data set's
