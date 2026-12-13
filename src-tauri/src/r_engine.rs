@@ -12,6 +12,19 @@ use tauri::{
 /// An R result: a named numeric vector (non-finite values as null), or R's error.
 pub(crate) type RResult = Result<HashMap<String, Option<f64>>, String>;
 
+/// One binary Float64 vector travelling with an evaluation
+/// (src/stats/binary-vectors.ts): the code references it by content
+/// hash through the `.__titer_bin__` reader, and the engine window
+/// verifies and writes it resident in the webR filesystem before
+/// evaluating. The shell only carries it — it never interprets it.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct BinVector {
+    pub(crate) hash: String,
+    pub(crate) n: u64,
+    /// Base64 of the little-endian Float64 bytes (`n * 8` bytes).
+    pub(crate) data: String,
+}
+
 /// The app's one R engine runs in the hidden "engine" window (src/engine.ts).
 /// Project windows send it R code (`eval_r`); each request waits here, by id, for
 /// the engine's `r_result`. A request made before the engine listens, or lost when
@@ -30,11 +43,12 @@ impl REngine {
 pub(crate) struct Requests {
     pub(crate) ready: bool,
     pub(crate) next_id: u64,
-    /// Waiting requests, by id: the R code, the label of the window that
-    /// asked for it, and the sender its `eval_r` waits on. The owner is
-    /// what lets a cancel drop only the cancelling window's requests
-    /// (FL-F14) instead of every window's.
-    pub(crate) waiting: HashMap<u64, (String, String, Sender<RResult>)>,
+    /// Waiting requests, by id: the R code, any binary vector payloads
+    /// travelling with it, the label of the window that asked for it,
+    /// and the sender its `eval_r` waits on. The owner is what lets a
+    /// cancel drop only the cancelling window's requests (FL-F14)
+    /// instead of every window's.
+    pub(crate) waiting: HashMap<u64, (String, Option<Vec<BinVector>>, String, Sender<RResult>)>,
     /// Ids already sent to the current engine incarnation: a request
     /// emitted directly by `eval_r` (or re-sent by `r_ready`) is in here
     /// until its result arrives (`r_result`) or it is dropped
@@ -61,7 +75,7 @@ impl Requests {
     /// in the engine is never started a second time (CC-m6). A request
     /// sent directly by `eval_r` is already in `sent`, so it is skipped
     /// here.
-    pub(crate) fn take_unsent(&mut self) -> Vec<(u64, String)> {
+    pub(crate) fn take_unsent(&mut self) -> Vec<(u64, String, Option<Vec<BinVector>>)> {
         let mut ids: Vec<u64> = self.waiting.keys().copied().collect();
         ids.sort_unstable();
         // CC-m6: skip ids already sent — `r_ready` re-emits everything in
@@ -72,24 +86,32 @@ impl Requests {
         for id in &ids {
             self.sent.insert(*id);
         }
-        ids.into_iter().map(|id| (id, self.waiting[&id].0.clone())).collect()
+        ids.into_iter()
+            .map(|id| (id, self.waiting[&id].0.clone(), self.waiting[&id].1.clone()))
+            .collect()
     }
 }
 
 #[tauri::command]
-pub(crate) async fn eval_r(app: AppHandle, window: WebviewWindow, engine: State<'_, REngine>, code: String) -> RResult {
+pub(crate) async fn eval_r(
+    app: AppHandle,
+    window: WebviewWindow,
+    engine: State<'_, REngine>,
+    code: String,
+    vectors: Option<Vec<BinVector>>,
+) -> RResult {
     let (sender, mut receiver) = channel(1);
     {
         let mut requests = engine.lock();
         requests.next_id += 1;
         let id = requests.next_id;
         if requests.ready {
-            if let Err(e) = app.emit_to("engine", "r-eval", (id, &code)) {
+            if let Err(e) = app.emit_to("engine", "r-eval", (id, &code, &vectors)) {
                 eprintln!("titer: failed to emit r-eval: {e}");
             }
             requests.sent.insert(id);
         }
-        requests.waiting.insert(id, (code, window.label().to_string(), sender));
+        requests.waiting.insert(id, (code, vectors, window.label().to_string(), sender));
     }
     receiver.recv().await.unwrap_or_else(|| Err("R stopped unexpectedly.".into()))
 }
@@ -103,7 +125,7 @@ pub(crate) fn r_result(window: WebviewWindow, engine: State<REngine>, id: u64, v
         return;
     }
     let mut requests = engine.lock();
-    if let Some((_, _, sender)) = requests.waiting.remove(&id) {
+    if let Some((_, _, _, sender)) = requests.waiting.remove(&id) {
         requests.sent.remove(&id);
         let _ = sender.try_send(values.ok_or_else(|| error.unwrap_or_default()));
     }
@@ -139,7 +161,7 @@ pub(crate) fn cancel_r(app: AppHandle, window: WebviewWindow, engine: State<'_, 
     let dropped: Vec<u64> = {
         let mut requests = engine.lock();
         let mut dropped = Vec::new();
-        requests.waiting.retain(|id, (_, owner, _)| {
+        requests.waiting.retain(|id, (_, _, owner, _)| {
             if *owner == caller {
                 dropped.push(*id);
                 false
@@ -207,8 +229,8 @@ pub(crate) fn r_ready(app: AppHandle, window: WebviewWindow, engine: State<REngi
     // already sent directly by `eval_r` and executing in the engine is
     // not sent again (CC-m6) — a second `r_ready` for the same
     // incarnation re-sends nothing.
-    for (id, code) in requests.take_unsent() {
-        if let Err(e) = app.emit_to("engine", "r-eval", (id, &code)) {
+    for (id, code, vectors) in requests.take_unsent() {
+        if let Err(e) = app.emit_to("engine", "r-eval", (id, &code, &vectors)) {
             eprintln!("titer: failed to emit r-eval on r_ready: {e}");
         }
     }

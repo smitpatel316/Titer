@@ -11,6 +11,16 @@
 // the analysis's `requiredPackages` first (src/stats/index.ts).
 import type { WebR } from "webr";
 import { scanPluginRCodeRuntime } from "../plugins/gates";
+import {
+  binaryBytesFor,
+  binaryPayloadsFor,
+  expandBinaryInline,
+  isBinTransferError,
+  resetBinaryVectorSent,
+  verifyBinaryPayload,
+  BIN_FAILED_MARKER,
+  type BinVectorPayload,
+} from "./binary-vectors";
 
 /** An R result: a named numeric vector, non-finite values as `null`. */
 export type RVector = Record<string, number | null>;
@@ -18,6 +28,15 @@ export type RVector = Record<string, number | null>;
 let engine: Promise<WebR> | null = null;
 /** The booted R, while one is live in this window — what `interruptR` talks to. */
 let liveWebR: WebR | null = null;
+
+/** Binary vectors resident in this window's engine filesystem, by
+ *  content hash → byte size (binary-vectors.ts). Only the engine
+ *  window (or a local test engine) ever holds any; a project window's
+ *  map stays empty. Insertion order is eviction order. */
+const residentVectors = new Map<string, number>();
+let residentVectorBytes = 0;
+/** The `.__titer_bin__` reader has been defined in the live engine. */
+let binFunctionReady: Promise<void> | null = null;
 
 /** The R engine's boot state, for the UI: a failed boot used to be swallowed
  *  (`startR().catch(() => {})` in the engine window) with nothing to show
@@ -43,7 +62,7 @@ function setEngineBootStatus(status: EngineBootStatus): void {
   bootStatus = status;
   for (const listener of bootStatusListeners) listener(status);
 }
-let remote: ((code: string) => Promise<RVector>) | null = null;
+let remote: ((code: string, vectors?: BinVectorPayload[]) => Promise<RVector>) | null = null;
 /** Stops the in-flight remote evaluation (the app's engine window), if one is wired. */
 let remoteCancel: (() => Promise<void>) | null = null;
 
@@ -113,8 +132,13 @@ export function startR(baseUrl?: string, opts?: { timeoutMs?: number }): Promise
 }
 
 /** From now on, `evalNamedVector` hands its code to `evaluate` (the app's engine).
- *  `cancel` stops the in-flight remote evaluation (the engine window's R). */
-export function connectR(evaluate: (code: string) => Promise<RVector>, cancel?: () => Promise<void>) {
+ *  Binary vector payloads the code references (binary-vectors.ts) travel
+ *  with it. `cancel` stops the in-flight remote evaluation (the engine
+ *  window's R). */
+export function connectR(
+  evaluate: (code: string, vectors?: BinVectorPayload[]) => Promise<RVector>,
+  cancel?: () => Promise<void>,
+) {
   remote = evaluate;
   remoteCancel = cancel ?? null;
 }
@@ -238,6 +262,15 @@ export function resetR(): void {
   }
   engine = null;
   liveWebR = null;
+  // The resident binary vectors die with the engine (its filesystem is
+  // gone), and in a project window this same reset is the news that the
+  // engine restarted: either way, no vector may be referenced by hash
+  // alone until it has been re-sent (binary-vectors.ts). The
+  // missing-marker retry would recover anyway; this avoids paying it.
+  residentVectors.clear();
+  residentVectorBytes = 0;
+  binFunctionReady = null;
+  resetBinaryVectorSent();
   // No live engine any more: the next evaluation boots a fresh R, so the
   // boot state goes back to pending (CC-m7).
   setEngineBootStatus({ state: "booting" });
@@ -554,6 +587,11 @@ function pluginEvalExpression(code: string): string {
     ".Fortran",
     ".External2",
     "<<-",
+    // The binary-vector reader (binary-vectors.ts) lives in the global
+    // environment so first-party placeholders resolve through the fresh
+    // env's parent chain; plugin code must not read another analysis's
+    // resident column data through it.
+    ".__titer_bin__",
   ];
   // R vector literal, not JSON: R has no `[...]` literal (that was a
   // parse error — the whole plugin eval failed before any shadow ran).
@@ -581,6 +619,188 @@ function pluginEvalExpression(code: string): string {
   );
 }
 
+// ── Binary vectors (binary-vectors.ts) ──────────────────────────────────
+// Large numeric vectors are spelled `.__titer_bin__("<hash>",n)` in
+// analysis code instead of an inline `c(…)` literal R would have to
+// parse. The reader below lives in the engine's global environment so
+// placeholders resolve through each fresh eval env's parent chain; the
+// bytes live as resident files in the webR filesystem, written by
+// `materializeBinaryVectors` from payloads that travel with the eval.
+// Plugin code can never call the reader (shadowed in
+// `pluginEvalExpression`, gated in gates.ts), so one analysis's column
+// data is not readable by another's plugin.
+
+const BIN_DIR = "/tmp/titer-bin";
+/** Resident caps: past these, oldest vectors are evicted (their next
+ *  use re-sends the payload via the missing-marker retry). */
+const RESIDENT_CAP_COUNT = 64;
+const RESIDENT_CAP_BYTES = 256 * 1024 * 1024;
+
+/** Define `.__titer_bin__` in the engine's global environment (once
+ *  per engine incarnation) and make sure its directory exists. The
+ *  reader validates the hash shape (no path traversal), reports a
+ *  missing resident copy and a size mismatch as transfer markers, and
+ *  otherwise returns exactly the doubles that were written. */
+function ensureBinFunction(webR: WebR): Promise<void> {
+  binFunctionReady ??= (async () => {
+    await webR.FS.mkdir(BIN_DIR).catch(() => {});
+    await webR.evalRVoid(
+      `assign(".__titer_bin__", function(h, n) {` +
+        ` if (!grepl("^[0-9a-f]{16}$", h)) stop("${BIN_FAILED_MARKER}bad-hash");` +
+        ` p <- paste0("${BIN_DIR}/", h, ".f64");` +
+        ` size <- file.info(p)$size;` +
+        ` if (is.na(size)) stop(paste0("__titer_bin_missing__:", h));` +
+        ` if (size != n * 8) stop(paste0("${BIN_FAILED_MARKER}", h));` +
+        ` x <- readBin(p, "double", n = n, endian = "little");` +
+        ` if (length(x) != n) stop(paste0("${BIN_FAILED_MARKER}", h));` +
+        ` x }, envir = globalenv())`,
+    );
+  })().catch((err: unknown) => {
+    binFunctionReady = null;
+    throw err;
+  });
+  return binFunctionReady;
+}
+
+/**
+ * Write received binary payloads resident in this window's engine,
+ * verifying each one first (strict base64, exact length, content hash
+ * — `verifyBinaryPayload`). A payload for an already-resident hash is
+ * compared byte-for-byte with the resident file and never overwrites
+ * different content: that is the cross-window hash-collision guard,
+ * and it fails as a transfer marker so the sender falls back to the
+ * inline literal instead of reading (or clobbering) another column.
+ * `trustResident` is for the local path, where the payload was built
+ * from this same process's registry and resident presence is already
+ * proof of identical content. Any failure throws a
+ * `__titer_bin_failed__` marker; nothing partial is left resident
+ * under a hash it does not match.
+ */
+async function materializeBinaryVectors(vectors: BinVectorPayload[]): Promise<void> {
+  // Verify every payload before writing any of them resident.
+  const entries = vectors.map((payload) => ({
+    hash: payload.hash,
+    bytes: verifyBinaryPayload(payload),
+  }));
+  await materializeBinaryEntries(entries, false);
+}
+
+async function materializeBinaryEntries(
+  entries: { hash: string; bytes: Uint8Array }[],
+  trustResident: boolean,
+): Promise<void> {
+  const webR = await startR();
+  try {
+    await ensureBinFunction(webR);
+  } catch {
+    throw new Error(`${BIN_FAILED_MARKER}reader`);
+  }
+  for (const payload of entries) {
+    const bytes = payload.bytes;
+    const path = `${BIN_DIR}/${payload.hash}.f64`;
+    if (residentVectors.has(payload.hash)) {
+      if (trustResident) continue;
+      const existing = await webR.FS.readFile(path).catch(() => null);
+      if (existing && existing.length === bytes.length && existing.every((b, i) => b === bytes[i])) {
+        // Same content already resident: refresh eviction recency.
+        const size = residentVectors.get(payload.hash)!;
+        residentVectors.delete(payload.hash);
+        residentVectors.set(payload.hash, size);
+        continue;
+      }
+      if (existing) throw new Error(`${BIN_FAILED_MARKER}${payload.hash}`);
+      // Resident bookkeeping outlived the file (evicted underneath
+      // us): fall through and write it again.
+      residentVectorBytes -= residentVectors.get(payload.hash) ?? 0;
+      residentVectors.delete(payload.hash);
+    }
+    try {
+      await webR.FS.writeFile(path, bytes);
+    } catch {
+      throw new Error(`${BIN_FAILED_MARKER}${payload.hash}`);
+    }
+    residentVectors.set(payload.hash, bytes.length);
+    residentVectorBytes += bytes.length;
+    // Evict oldest past the caps, never the vector just written.
+    for (const [hash, size] of residentVectors) {
+      if (residentVectors.size <= RESIDENT_CAP_COUNT && residentVectorBytes <= RESIDENT_CAP_BYTES) break;
+      if (hash === payload.hash) continue;
+      residentVectors.delete(hash);
+      residentVectorBytes -= size;
+      void webR.FS.unlink(`${BIN_DIR}/${hash}.f64`).catch(() => {});
+    }
+  }
+}
+
+/**
+ * Run a local eval whose code may reference binary vectors: materialise
+ * the payloads this engine has not been sent, run, and on a transfer
+ * marker re-send everything once, then fall back to the inline
+ * literal. Non-marker errors (including watchdog timeout/cancel)
+ * propagate untouched — the analysis is never silently re-run.
+ */
+async function withLocalBinary<T>(code: string, run: (code: string) => Promise<T>): Promise<T> {
+  if (!code.includes(".__titer_bin__")) return run(code);
+  const inlineFallback = async (err: unknown): Promise<T> => {
+    const inline = expandBinaryInline(code);
+    if (inline === null) throw err;
+    return run(inline);
+  };
+  try {
+    await materializeBinaryEntries(binaryBytesFor(code, false), true);
+  } catch (err) {
+    if (!isBinTransferError(err)) throw err;
+    return inlineFallback(err);
+  }
+  try {
+    return await run(code);
+  } catch (err) {
+    if (!isBinTransferError(err)) throw err;
+    try {
+      await materializeBinaryEntries(binaryBytesFor(code, true), true);
+      return await run(code);
+    } catch (err2) {
+      if (!isBinTransferError(err2)) throw err2;
+      return inlineFallback(err2);
+    }
+  }
+}
+
+/**
+ * Run a remote eval (project window → engine window) whose code may
+ * reference binary vectors: carry the payloads the engine has not
+ * been sent, and on a transfer marker re-send everything once, then
+ * fall back to the inline literal. `wrap` spells the (possibly
+ * expanded) code for the engine; non-marker errors propagate.
+ */
+async function remoteWithBinary(
+  code: string,
+  opts: { timeoutMs: number; graceMs: number; signal?: AbortSignal },
+  wrap: (code: string) => string,
+): Promise<RVector> {
+  const run = (wrapped: string, vectors?: BinVectorPayload[]) =>
+    withEvalWatchdog(remote!(wrapped, vectors), {
+      ...opts,
+      onTrigger: () => {
+        void remoteCancel?.();
+      },
+    });
+  if (!code.includes(".__titer_bin__")) return run(wrap(code));
+  try {
+    return await run(wrap(code), binaryPayloadsFor(code, false));
+  } catch (err) {
+    if (!isBinTransferError(err)) throw err;
+    try {
+      return await run(wrap(code), binaryPayloadsFor(code, true));
+    } catch (err2) {
+      if (!isBinTransferError(err2)) throw err2;
+      const inline = expandBinaryInline(code);
+      if (inline === null) throw err2;
+      return run(wrap(inline));
+    }
+  }
+}
+
 /**
  * Evaluate R code that returns an unnamed numeric vector, marshalled to a JS
  * array in order. The vector twin of `evalNamedVector` — what lets an
@@ -594,22 +814,12 @@ export async function evalNumericVector(code: string, opts?: EvalOptions): Promi
   const timeoutMs = opts?.timeoutMs ?? EVAL_TIMEOUT_MS;
   const graceMs = opts?.graceMs ?? INTERRUPT_GRACE_MS;
   if (remote) {
-    const named = await withEvalWatchdog(
-      remote(
-        // R evaluation is the feature here: app-generated analysis code runs
-        // in the webR WASM sandbox in a fresh env, passed as data through
-        // bracedCodeLiteral's JSON string literal (see freshEnvEvalExpression).
-        // codeql[js/bad-code-sanitization]
-        `v<-eval(parse(text=${bracedCodeLiteral(code)}), envir=new.env(parent=globalenv()));names(v)<-paste0("v",seq_along(v));v`,
-      ),
-      {
-        timeoutMs,
-        graceMs,
-        signal: opts?.signal,
-        onTrigger: () => {
-          void remoteCancel?.();
-        },
-      },
+    const named = await remoteWithBinary(code, { timeoutMs, graceMs, signal: opts?.signal }, (c) =>
+      // R evaluation is the feature here: app-generated analysis code runs
+      // in the webR WASM sandbox in a fresh env, passed as data through
+      // bracedCodeLiteral's JSON string literal (see freshEnvEvalExpression).
+      // codeql[js/bad-code-sanitization]
+      `v<-eval(parse(text=${bracedCodeLiteral(c)}), envir=new.env(parent=globalenv()));names(v)<-paste0("v",seq_along(v));v`,
     );
     return Object.keys(named)
       .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
@@ -618,16 +828,18 @@ export async function evalNumericVector(code: string, opts?: EvalOptions): Promi
   const webR = await startR();
   const shelter = await new webR.Shelter();
   try {
-    const values = await withEvalWatchdog(
-      (async () => {
-        const result = await shelter.evalR(freshEnvEvalExpression(code)).catch((err: unknown) => {
-          // R says "Error in `call`: reason". The call is our generated code: keep the reason.
-          throw new Error(String(err instanceof Error ? err.message : err).replace(/^Error in `[^`]*`\s*:\s*/, ""));
-        });
-        const { values } = (await result.toJs()) as { values: number[] };
-        return values;
-      })(),
-      { timeoutMs, graceMs, signal: opts?.signal, onTrigger: interruptR },
+    const values = await withLocalBinary(code, (c) =>
+      withEvalWatchdog(
+        (async () => {
+          const result = await shelter.evalR(freshEnvEvalExpression(c)).catch((err: unknown) => {
+            // R says "Error in `call`: reason". The call is our generated code: keep the reason.
+            throw new Error(String(err instanceof Error ? err.message : err).replace(/^Error in `[^`]*`\s*:\s*/, ""));
+          });
+          const { values } = (await result.toJs()) as { values: number[] };
+          return values;
+        })(),
+        { timeoutMs, graceMs, signal: opts?.signal, onTrigger: interruptR },
+      ),
     );
     return values.map((v) => (Number.isFinite(v) ? v : NaN));
   } finally {
@@ -669,7 +881,31 @@ export async function evalPluginNamedVector(code: string, opts?: EvalOptions): P
   return evalNamedVectorIn(code, opts, true);
 }
 
-async function evalNamedVectorIn(code: string, opts: EvalOptions | undefined, plugin: boolean): Promise<RVector> {
+/**
+ * The engine window's entry point (`serveR` in native.ts): evaluate code
+ * a project window sent, first writing any binary vector payloads it
+ * carried resident in this engine. A payload that fails verification
+ * throws a transfer marker before anything runs, so the sender can
+ * fall back to the inline literal; a placeholder whose resident copy
+ * is missing fails the same way from inside R. The code arrives
+ * already wrapped by the sender's `evalNamedVector` and is evaluated
+ * as-is (wrapped once more by the local path, as before).
+ */
+export async function evalNamedVectorWithVectors(
+  code: string,
+  vectors?: BinVectorPayload[],
+): Promise<RVector> {
+  if (vectors?.length) await materializeBinaryVectors(vectors);
+  else if (code.includes(".__titer_bin__")) await materializeBinaryEntries([], false);
+  return evalNamedVectorIn(code, undefined, false, true);
+}
+
+async function evalNamedVectorIn(
+  code: string,
+  opts: EvalOptions | undefined,
+  plugin: boolean,
+  materialized = false,
+): Promise<RVector> {
   if (plugin) {
     // Runtime interception for the routes the plugin-environment shadows
     // cannot cover (2.0.17 Issue 6 follow-ups, L6): superassignment
@@ -685,30 +921,42 @@ async function evalNamedVectorIn(code: string, opts: EvalOptions | undefined, pl
   }
   const timeoutMs = opts?.timeoutMs ?? EVAL_TIMEOUT_MS;
   const graceMs = opts?.graceMs ?? INTERRUPT_GRACE_MS;
-  const wrapped = plugin ? pluginEvalExpression(code) : freshEnvEvalExpression(code);
-  if (remote) {
-    return withEvalWatchdog(remote(wrapped), {
-      timeoutMs,
-      graceMs,
-      signal: opts?.signal,
-      onTrigger: () => {
-        void remoteCancel?.();
-      },
-    });
+  if (remote && !materialized) {
+    // Plugin code never carries binary placeholders (its data is the
+    // plugin's own, spelled inline by the plugin): it takes the plain
+    // remote path, and the reader is shadowed inside its environment.
+    if (plugin) {
+      return withEvalWatchdog(remote(pluginEvalExpression(code)), {
+        timeoutMs,
+        graceMs,
+        signal: opts?.signal,
+        onTrigger: () => {
+          void remoteCancel?.();
+        },
+      });
+    }
+    return remoteWithBinary(code, { timeoutMs, graceMs, signal: opts?.signal }, freshEnvEvalExpression);
   }
   const webR = await startR();
   const shelter = await new webR.Shelter();
   try {
-    const { names, values } = await withEvalWatchdog(
-      (async () => {
-        const result = await shelter.evalR(wrapped).catch((err: unknown) => {
-          // R says "Error in `call`: reason". The call is our generated code: keep the reason.
-          throw new Error(String(err instanceof Error ? err.message : err).replace(/^Error in `[^`]*`\s*:\s*/, ""));
-        });
-        return (await result.toJs()) as { names: string[] | null; values: number[] };
-      })(),
-      { timeoutMs, graceMs, signal: opts?.signal, onTrigger: interruptR },
-    );
+    const evaluate = (c: string) =>
+      withEvalWatchdog(
+        (async () => {
+          const wrapped = plugin ? pluginEvalExpression(c) : freshEnvEvalExpression(c);
+          const result = await shelter.evalR(wrapped).catch((err: unknown) => {
+            // R says "Error in `call`: reason". The call is our generated code: keep the reason.
+            throw new Error(String(err instanceof Error ? err.message : err).replace(/^Error in `[^`]*`\s*:\s*/, ""));
+          });
+          return (await result.toJs()) as { names: string[] | null; values: number[] };
+        })(),
+        { timeoutMs, graceMs, signal: opts?.signal, onTrigger: interruptR },
+      );
+    // `materialized` code came from a project window with its payloads
+    // already written resident; its placeholders are inside the wrapped
+    // string literal and resolve in R, so no local handling applies.
+    const { names, values } =
+      plugin || materialized ? await evaluate(code) : await withLocalBinary(code, evaluate);
     const out: RVector = {};
     (names ?? []).forEach((name, i) => {
       out[name] = Number.isFinite(values[i]) ? values[i] : null;

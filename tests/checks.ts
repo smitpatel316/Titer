@@ -21,7 +21,8 @@ import { registerAiChatChecks } from "./checks/ai-chat";
 import { registerCliChecks } from "./checks/cli";
 import { registerTrackChecks } from "./checks/tracks";
 import * as vm from "node:vm";
-import { BUNDLED_REPO_URL, cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageRepoSource, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
+import { BUNDLED_REPO_URL, cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, evalNamedVectorWithVectors, evalPluginNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageRepoSource, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
+import { base64Decode, base64Encode, binaryPayloadsFor, expandBinaryInline, resetBinaryVectorsForTests, setBinaryVectorsEnabled, setBinaryVectorThreshold, verifyBinaryPayload } from "../src/stats/binary-vectors";
 import {
   createEvalQueue,
   getRQueueSnapshot,
@@ -32109,30 +32110,258 @@ check("multiple-t-tests TypeScript adjustments agree with R p.adjust (holm, bonf
   close(adjustMultipleTTestPValues(ps, "fdr-by"), [1, 2, 3, 4, 5].map((i) => r[`m3_${i}`] ?? null), "BY");
 });
 
-// CC-m10: the full column is re-serialized as an R literal on every run —
-// measured, not capped. The cost is linear and small at realistic sizes
-// (measured 2026-11-16: 100k rows ≈ 35 ms / 1.8 MB per column on the JS
-// side; the R-side parse dominates the round-trip, 100k rows ≈ 2.8 s,
-// 250k ≈ 4.2 s), so no warning or cap was added; this pin catches a
-// superlinear blowup.
+// CC-m10 measured the inline literal: 100k rows ≈ 1.8 MB of R source,
+// ≈ 2.8 s round-trip, parse-dominated (2026-11-16). Since 2.0.40 a long
+// column travels as binary Float64 instead (stats/binary-vectors.ts):
+// the spelling in code is a short placeholder, the payload crosses once
+// per distinct column content, and re-runs reference the resident copy.
+// This pin holds both spellings: the placeholder stays short, the
+// inline fallback stays linear, and both give R the same mean.
 check("serializing a column as an R literal stays linear and small (CC-m10)", async () => {
   const values = Array.from({ length: 100_000 }, (_, i) => Math.sin(i) * 1234.5678 + i * 0.001);
+  resetBinaryVectorsForTests();
   const started = Date.now();
-  const literal = rVec(values);
-  const ms = Date.now() - started;
-  ok(ms < 2000, `100k rows serialized in ${ms}ms`);
-  // Full-precision floats run ~18 bytes each: a superlinear blowup (or a
-  // formatting change) shows up here before it shows up in the app.
-  ok(literal.length > 1_600_000 && literal.length < 2_000_000, `100k rows -> ${literal.length} chars`);
-  strictEqual(literal.slice(0, 2), "c(");
-  ok(literal.endsWith(")"));
-  // The round-trip is dominated by R parsing the literal, not the join —
-  // and still far under the 5-minute eval watchdog at this size.
+  const placeholder = rVec(values);
+  ok(Date.now() - started < 2000, `100k rows spelled binary in ${Date.now() - started}ms`);
+  ok(
+    /^\.__titer_bin__\("[0-9a-f]{16}",100000\)$/.test(placeholder),
+    `100k rows -> ${placeholder}`,
+  );
   const evalStarted = Date.now();
-  const v = await evalNamedVector(`x<-${literal};c(m=mean(x),n=length(x))`);
-  ok(Date.now() - evalStarted < 30_000, `100k-row round-trip took ${Date.now() - evalStarted}ms`);
+  const v = await evalNamedVector(`x<-${placeholder};c(m=mean(x),n=length(x))`);
+  ok(Date.now() - evalStarted < 30_000, `100k-row binary round-trip took ${Date.now() - evalStarted}ms`);
   strictEqual(v.n, 100_000);
   ok(v.m !== null && Math.abs(v.m - 50.02) < 0.01, `mean ${v.m}`);
+  // The inline fallback spelling: linear, ~18 bytes per full-precision
+  // float — a superlinear blowup shows up here before it shows up in
+  // the app (it is still the spelling for short vectors and ±Infinity).
+  setBinaryVectorsEnabled(false);
+  try {
+    const literal = rVec(values);
+    ok(literal.length > 1_600_000 && literal.length < 2_000_000, `100k rows -> ${literal.length} chars`);
+    strictEqual(literal.slice(0, 2), "c(");
+    ok(literal.endsWith(")"));
+  } finally {
+    resetBinaryVectorsForTests();
+  }
+});
+
+// 2.0.40 perf lane B: binary Float64 transfer must be result-identical
+// to the inline literal it replaces — bit-identical, not within a
+// tolerance, because R receives the same doubles either way. These pins
+// run the edge values and the analysis families both ways (binary on,
+// then forced inline) and compare the whole outcome. They fail on the
+// pre-fix tree only in the sense that the binary spelling does not
+// exist there; the parity assertions are the quality bar.
+check("binary vectors: edge values reach R bit-identical to the inline literal", async () => {
+  // Base64 codec: round-trips and strict rejection.
+  for (const len of [0, 1, 2, 3, 4, 5, 100, 801]) {
+    const bytes = new Uint8Array(Array.from({ length: len }, (_, i) => (i * 37 + 11) % 256));
+    deepStrictEqual([...(base64Decode(base64Encode(bytes)) ?? [])], [...bytes], `base64 ${len}`);
+  }
+  strictEqual(base64Decode("!!!="), null, "base64 rejects bad characters");
+  strictEqual(base64Decode("abc"), null, "base64 rejects bad length");
+
+  resetBinaryVectorsForTests();
+  setBinaryVectorThreshold(2);
+  try {
+    const edgeSets: Record<string, number[]> = {
+      basic: [1.5, 2.25, 3.125, 4.5, 5.75, 6.875],
+      // NaN must stay NaN, not become R's NA.
+      nan: [1, NaN, 3, NaN, 5, 6],
+      // -0 is normalised to +0, matching the inline spelling (which
+      // loses the sign), so 1/x agrees.
+      negativeZero: [-0, 0, -0, 1, 2, 3],
+      largeAndSubnormal: [1e308, -1e308, 1e-308, 5e-324, -5e-324, 2.2250738585072014e-308],
+      identical: [7, 7, 7, 7],
+    };
+    for (const [name, vals] of Object.entries(edgeSets)) {
+      const code = (v: string) =>
+        `x<-${v};c(n=length(x),s=sum(x),m=mean(x),nan=sum(is.nan(x)),na=sum(is.na(x)),inv=sum(1/x),mx=max(x),mn=min(x),sd=sd(x))`;
+      setBinaryVectorsEnabled(true);
+      const spelling = rVec(vals);
+      ok(spelling.startsWith(".__titer_bin__"), `${name} spelled binary: ${spelling}`);
+      const binary = await evalNamedVector(code(spelling));
+      setBinaryVectorsEnabled(false);
+      const inline = await evalNamedVector(code(rVec(vals)));
+      deepStrictEqual(binary, inline, `edge ${name}: binary vs inline`);
+    }
+    // Empty and single-value vectors keep the inline spelling: c() is
+    // NULL, not numeric(0), and analyses rely on the distinction.
+    strictEqual(rVec([]), "c()", "empty stays inline");
+    strictEqual(rVec([5]), "c(5)", "single value stays inline");
+    // ±Infinity stays inline too, preserving the old behaviour exactly:
+    // c(Infinity) is an R error, and a speedup must not turn an error
+    // into a result.
+    strictEqual(rVec([1, Infinity, 3, 4]), "c(1,Infinity,3,4)", "Infinity stays inline");
+    await rejects(
+      evalNamedVector(`x<-${rVec([1, Infinity, 3, 4])};c(m=mean(x))`),
+      /Infinity/,
+      "Infinity errors as it did inline",
+    );
+    // A tampered payload fails verification — never a silent wrong vector.
+    setBinaryVectorsEnabled(true);
+    const big = Array.from({ length: 5000 }, (_, i) => Math.sin(i) * 100 + i * 0.01);
+    const code = `x<-${rVec(big)};c(m=mean(x),s=sd(x))`;
+    const payload = binaryPayloadsFor(code, true)[0];
+    verifyBinaryPayload(payload);
+    throws(
+      () => verifyBinaryPayload({ ...payload, data: `${payload.data.slice(0, -4)}AAAA` }),
+      /__titer_bin_failed__/,
+      "tampered payload rejected",
+    );
+    // Resident re-run: after the first eval the payload is not re-sent,
+    // and the result is unchanged; the inline expansion is exact too.
+    const first = await evalNamedVector(code);
+    strictEqual(binaryPayloadsFor(code, false).length, 0, "resident vector not re-sent");
+    deepStrictEqual(await evalNamedVector(code), first, "resident re-run identical");
+    const expanded = expandBinaryInline(code);
+    ok(expanded !== null && expanded.startsWith("x<-c("), "inline expansion spelling");
+    deepStrictEqual(await evalNamedVector(expanded!), first, "inline expansion identical");
+    // Plugin code cannot call the reader: another analysis's resident
+    // column data is not readable from a plugin environment.
+    await rejects(
+      evalPluginNamedVector(`x<-${rVec(big)};c(m=mean(x))`),
+      /not available to plugin code/,
+      "plugin reader call shadowed",
+    );
+  } finally {
+    resetBinaryVectorsForTests();
+  }
+});
+
+check("binary vectors: analysis families are bit-identical binary vs inline", async () => {
+  const n = 300; // past the 256 threshold: the real binary path
+  const rnd = (seed: number) => {
+    let s = seed;
+    return () => {
+      s = (s * 1103515245 + 12345) % 2147483648;
+      return s / 2147483648;
+    };
+  };
+  const r1 = rnd(42);
+  const r2 = rnd(7);
+  const r3 = rnd(99);
+  const A = Array.from({ length: n }, () => 10 + r1() * 4);
+  const B = Array.from({ length: n }, () => 11 + r2() * 4);
+  const C = Array.from({ length: n }, () => 9 + r3() * 4);
+  const xs = Array.from({ length: n }, (_, i) => -3 + (i / (n - 1)) * 6);
+  const dose = xs.map((x, i) => 5 + 95 / (1 + 10 ** ((0.3 - x) * 1.2)) + Math.sin(i * 12.9898) * 1.5);
+  const linY = xs.map((x, i) => 2 + 3 * x + Math.sin(i * 78.233) * 0.8);
+  const colTable = (cols: Record<string, number[]>): TableData => {
+    const names = Object.keys(cols);
+    return {
+      columns: ["Title", ...names],
+      rows: Array.from({ length: n }, (_, i) => ["", ...names.map((name) => String(cols[name][i]))]),
+    };
+  };
+  const xyTable = (ys: number[]): TableData => ({
+    columns: ["Title", "X", "Y1"],
+    rows: xs.map((x, i) => ["", String(x), String(ys[i])]),
+  });
+  const cases: { label: string; type: AnalysisType; table: () => TableData; params?: AnalysisParams }[] = [
+    { label: "t-test unpaired", type: "compare-two-groups", table: () => colTable({ A, B }), params: { paired: false, gaussian: true, equalVariance: false, ratio: false, tails: "two-sided" } as AnalysisParams },
+    { label: "t-test paired", type: "compare-two-groups", table: () => colTable({ A, B }), params: { paired: true, gaussian: true, equalVariance: true, ratio: false, tails: "two-sided" } as AnalysisParams },
+    { label: "Mann-Whitney", type: "compare-two-groups", table: () => colTable({ A, B }), params: { paired: false, gaussian: false, equalVariance: false, ratio: false, tails: "two-sided" } as AnalysisParams },
+    { label: "one-sample t", type: "one-sample-t", table: () => colTable({ A }), params: { hypothetical: 10, tails: "two-sided" } as AnalysisParams },
+    { label: "ANOVA + Tukey", type: "anova", table: () => colTable({ A, B, C }), params: { posthoc: "tukey" } as AnalysisParams },
+    { label: "Kruskal-Wallis + Dunn", type: "kruskal-wallis", table: () => colTable({ A, B, C }), params: { posthoc: "dunn" } as AnalysisParams },
+    { label: "descriptive statistics", type: "descriptive-statistics", table: () => colTable({ A, B, C }) },
+    { label: "linear regression", type: "linear-regression", table: () => xyTable(linY), params: { y: "Y1", forceOrigin: false } as AnalysisParams },
+    { label: "correlation", type: "correlation", table: () => xyTable(linY), params: { method: "pearson" } as AnalysisParams },
+    { label: "4PL dose-response", type: "nonlinear-regression", table: () => xyTable(dose), params: { y: "Y1", model: "sigmoidal-4pl-logx" } as AnalysisParams },
+    {
+      label: "chi-square 3x2",
+      type: "chi-square",
+      table: () => ({ columns: ["Title", "A", "B"], rows: [["", "120", "80"], ["", "70", "130"], ["", "90", "60"]] }),
+      params: { test: "chi-square" } as AnalysisParams,
+    },
+    {
+      // 400 cells: the flat count vector itself crosses the threshold.
+      label: "chi-square large table",
+      type: "chi-square",
+      table: () => ({
+        columns: ["Title", ...Array.from({ length: 20 }, (_, j) => `G${j}`)],
+        rows: Array.from({ length: 20 }, (_, i) => [
+          "",
+          ...Array.from({ length: 20 }, (_, j) => String(10 + ((i * 7 + j * 13) % 40))),
+        ]),
+      }),
+    },
+    {
+      label: "chi-square goodness of fit",
+      type: "chi-square-gof",
+      table: () => colTable({ Observed: Array.from({ length: n }, (_, i) => 10 + ((i * 13) % 30)) }),
+    },
+    {
+      label: "survival log-rank",
+      type: "survival",
+      table: () => ({
+        columns: ["Title", "X", "A", "B"],
+        rows: Array.from({ length: n }, (_, i) => [
+          "",
+          String(1 + ((i * 37) % 50)),
+          String(i % 3 === 0 ? 0 : 1),
+          String(i % 4 === 0 ? 0 : 1),
+        ]),
+      }),
+      params: { curveTest: "logrank", correction: "holm" } as AnalysisParams,
+    },
+    { label: "multiple regression", type: "multiple-regression", table: () => colTable({ Y: A, X1: B, X2: C }), params: { dependent: "Y", predictors: ["X1", "X2"] } as AnalysisParams },
+    { label: "correlation matrix", type: "correlation-matrix", table: () => colTable({ A, B, C }), params: { method: "pearson" } as AnalysisParams },
+  ];
+  try {
+    for (const c of cases) {
+      resetBinaryVectorsForTests();
+      const binary = await runAnalysis(c.type, c.table(), c.params);
+      setBinaryVectorsEnabled(false);
+      const inline = await runAnalysis(c.type, c.table(), c.params);
+      setBinaryVectorsEnabled(true);
+      ok(!("error" in binary), `${c.label} runs binary: ${"error" in binary ? binary.error : ""}`);
+      deepStrictEqual(binary, inline, `${c.label}: binary vs inline outcome`);
+    }
+  } finally {
+    resetBinaryVectorsForTests();
+  }
+});
+
+check("binary vectors: the remote (engine-window) path carries payloads and falls back inline", async () => {
+  resetBinaryVectorsForTests();
+  // The app's shape in one process: this window is the project window,
+  // evalNamedVectorWithVectors is the engine window's entry point.
+  connectR((code, vectors) => evalNamedVectorWithVectors(code, vectors));
+  try {
+    const big = Array.from({ length: 6000 }, (_, i) => Math.cos(i) * 50 + i * 0.02);
+    const code = `x<-${rVec(big)};y<-${rVec(big.map((v) => v * 2))};c(m=mean(x),my=mean(y),t=unname(t.test(x,y)$statistic))`;
+    const first = await evalNamedVector(code);
+    // Resident in the engine: the re-run sends no payload and agrees.
+    deepStrictEqual(await evalNamedVector(code), first, "remote resident re-run");
+    setBinaryVectorsEnabled(false);
+    const inline = await evalNamedVector(
+      `x<-${rVec(big)};y<-${rVec(big.map((v) => v * 2))};c(m=mean(x),my=mean(y),t=unname(t.test(x,y)$statistic))`,
+    );
+    setBinaryVectorsEnabled(true);
+    deepStrictEqual(first, inline, "remote binary vs inline");
+    // A transfer that keeps failing verification falls back to the
+    // inline literal and still answers correctly — never a wrong result.
+    const fresh = Array.from({ length: 6000 }, (_, i) => Math.sin(i * 3) * 10 + i * 0.01);
+    const freshCode = `x<-${rVec(fresh)};c(m=mean(x))`;
+    disconnectR();
+    connectR((code2, vectors) =>
+      evalNamedVectorWithVectors(
+        code2,
+        vectors?.map((v) => ({ ...v, data: `${v.data.slice(0, -4)}AAAA` })),
+      ),
+    );
+    const fallenBack = await evalNamedVector(freshCode);
+    setBinaryVectorsEnabled(false);
+    const expected = await evalNamedVector(`x<-${rVec(fresh)};c(m=mean(x))`);
+    setBinaryVectorsEnabled(true);
+    deepStrictEqual(fallenBack, expected, "failed transfer falls back inline, same result");
+  } finally {
+    disconnectR();
+    resetBinaryVectorsForTests();
+  }
 });
 
 check("an analysis runs on the data sets chosen, in their order", async () => {
@@ -51877,7 +52106,8 @@ check("a cancel in the engine escalates through the watchdog, and a mid-reload r
   ok(/ready = false/.test(rStarting), "r_starting must clear ready until the engine says it is ready");
   ok(/invoke\("r_starting"\)/.test(serveR), "serveR must announce the (re)start");
   ok(
-    serveR.indexOf('invoke("r_starting")') < serveR.indexOf('listen<[number, string]>("r-eval"'),
+    serveR.indexOf('invoke("r_starting")') <
+      serveR.indexOf('listen<[number, string, BinVectorPayload[] | null]>('),
     "r_starting must come before the listeners attach",
   );
   ok(

@@ -324,7 +324,7 @@ fn waiting_requests(ids: &[u64]) -> Requests {
     let mut requests = Requests::default();
     for id in ids {
         let (sender, _receiver) = channel(1);
-        requests.waiting.insert(*id, (format!("code{id}"), "project".to_string(), sender));
+        requests.waiting.insert(*id, (format!("code{id}"), None, "project".to_string(), sender));
     }
     requests
 }
@@ -338,7 +338,7 @@ fn r_ready_resends_only_requests_never_sent() {
     let resent = requests.take_unsent();
     assert_eq!(
         resent,
-        vec![(2, "code2".to_string()), (3, "code3".to_string())],
+        vec![(2, "code2".to_string(), None), (3, "code3".to_string(), None)],
         "an in-flight request must not be re-sent: {resent:?}"
     );
     // A second r_ready for the same incarnation re-sends nothing.
