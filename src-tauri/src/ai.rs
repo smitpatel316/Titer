@@ -195,7 +195,20 @@ pub fn ai_disconnect_hosted(window: WebviewWindow, provider: AiProvider) {
                     // demanded a reconnect for a connection the user
                     // had explicitly ended.
                     StoredConnectionRead::KeyMissing(record) => {
+                        // Sweep 117: provider+endpoint cannot tell two
+                        // windows on the same provider apart (endpoint
+                        // is None for every non-Custom provider), so a
+                        // keyless forget is only safe when no OTHER
+                        // window still holds a live connection the
+                        // record could belong to — otherwise this
+                        // disconnect would delete that window's stored
+                        // record and keychain entry, the exact outcome
+                        // the key comparison above exists to prevent.
                         keyless_record_matches_connection(&record, &connection)
+                            && !windows
+                                .hosted
+                                .values()
+                                .any(|other| keyless_record_matches_connection(&record, other))
                     }
                     StoredConnectionRead::Absent => false,
                 };
