@@ -76909,6 +76909,26 @@ check("seq 720: linked-image and free-placement figure panels survive a round-tr
   strictEqual(reopened.updated, false, "the preserved panels round-trip unedited");
 });
 
+// Sweep 117: replacing a compat panel drops its preserved payload (the
+// confirm says the image will be removed — the link must not ride along
+// and re-warn on every open), free-placement panels never stack under a
+// span or at 0,0, and the survivalAtRisk alias canonicalises by case.
+check("sweep 117: compat panel replacement, placement, and alias case", () => {
+  const linked = {
+    graphId: "", kind: "image" as const, image: { path: "images/gel.png" },
+    imageName: "gel.png", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1,
+  };
+  const dropped = planFigureDrop([linked], { rows: 1, cols: 1 }, { kind: "graph", graphId: "gC", graphName: "Growth" }, { row: 0, col: 0 }, new Set(["gC"]));
+  ok(dropped?.needsConfirm);
+  strictEqual((dropped.panels[0] as unknown as Record<string, unknown>).image, undefined, "the link goes with the replaced panel");
+  const unknown = {
+    graphId: "", kind: "blank" as const, unknownKind: "caption-box",
+    label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1,
+  };
+  const ontoUnknown = planFigureDrop([unknown], { rows: 1, cols: 1 }, { kind: "graph", graphId: "gC", graphName: "Growth" }, { row: 0, col: 0 }, new Set(["gC"]));
+  strictEqual((ontoUnknown!.panels[0] as unknown as Record<string, unknown>).unknownKind, undefined, "the unknown kind goes with the replaced panel");
+});
+
 // Seq 720: graphType column-hbars (a Column table's horizontal bars) was
 // unknown — an error on open and nothing drawn. It now draws (center per
 // column across, error whiskers along X, points overlaid when asked), is

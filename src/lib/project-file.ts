@@ -782,7 +782,15 @@ function readData(
  *  or wrong one takes its default, a number beyond its limits the nearest it can be. */
 function readOptions(raw: unknown, label: string, issues: ProjectIssue[]): GraphOptions {
   const o = isObj(raw)
-    ? canonical(raw, [...Object.keys(DEFAULT_GRAPH_OPTIONS), ...Object.keys(OPTIONAL_OPTIONS), ...LEGACY_DOSE_OPTIONS])
+    ? canonical(raw, [
+        ...Object.keys(DEFAULT_GRAPH_OPTIONS),
+        ...Object.keys(OPTIONAL_OPTIONS),
+        ...LEGACY_DOSE_OPTIONS,
+        // The seq-720 alias canonicalises like every other key
+        // (sweep 117): `SurvivalAtRisk:false` must map, not ride
+        // through verbatim and unwarned while the table draws.
+        "survivalAtRisk",
+      ])
     : {};
   const out: Obj = { ...o, ...DEFAULT_GRAPH_OPTIONS };
   for (const [key, fallback] of Object.entries(DEFAULT_GRAPH_OPTIONS)) {
@@ -1318,7 +1326,10 @@ function readFigure(
         : undefined;
     if (imageRef && !(kind === "image" && validFigureImageData(p.imageData)))
       linkedImages.push(imageName ?? (imageRef.path as string).split(/[\\/]/).at(-1) ?? (imageRef.path as string));
-    if (kind === "image" && p.imageData !== undefined && !validFigureImageData(p.imageData) && !imageRef)
+    // Warned even beside a linked image (sweep 117): the unreadable
+    // embedded picture is still stripped, so the linked-image
+    // warning's "saving loses nothing" must not be the only word.
+    if (kind === "image" && p.imageData !== undefined && !validFigureImageData(p.imageData))
       unreadableImages++;
     panels.push(
       defined({
@@ -1349,30 +1360,42 @@ function readFigure(
   }
   const gridRaw = isObj(raw.grid) ? raw.grid : {};
   const cols = isCount(gridRaw.cols) ? (gridRaw.cols as number) : Math.max(1, Math.min(panels.length || 1, 4));
-  const rows = isCount(gridRaw.rows) ? (gridRaw.rows as number) : Math.max(1, Math.ceil(panels.length / cols));
-  const grid = { rows, cols };
+  let rows = isCount(gridRaw.rows) ? (gridRaw.rows as number) : Math.max(1, Math.ceil(panels.length / cols));
   // Panels with no grid place (free placement) take the free cells in
-  // reading order; a grid with no free cell left puts them in the first
-  // cell, where clampPanel keeps them in range.
-  const taken = new Set(
-    panels.filter((p) => p.row !== undefined && p.col !== undefined).map((p) => `${p.row},${p.col}`),
-  );
+  // reading order. Occupancy counts whole spans (sweep 117): a panel
+  // landing in a cell another panel's span covers would draw under
+  // it. A grid with no free cell left grows a row instead of stacking
+  // extras at 0,0, where they were kept but invisible — the warning
+  // below says they are shown in the grid, so they must be.
+  const taken = new Set<string>();
+  const occupy = (p: FigurePanel) => {
+    for (let r = p.row; r < p.row + p.rowSpan; r++)
+      for (let c = p.col; c < p.col + p.colSpan; c++) taken.add(`${r},${c}`);
+  };
+  for (const p of panels) if (p.row !== undefined && p.col !== undefined) occupy(p);
   for (const panel of panels) {
     if (panel.row !== undefined && panel.col !== undefined) continue;
     let placed = false;
     for (let r = 0; r < rows && !placed; r++)
-      for (let c = 0; c < cols && !placed; c++)
-        if (!taken.has(`${r},${c}`)) {
+      for (let c = 0; c + panel.colSpan <= cols && !placed; c++) {
+        let free = true;
+        for (let dr = 0; dr < panel.rowSpan && free; dr++)
+          for (let dc = 0; dc < panel.colSpan && free; dc++)
+            if (taken.has(`${r + dr},${c + dc}`)) free = false;
+        if (free) {
           panel.row = r;
           panel.col = c;
-          taken.add(`${r},${c}`);
           placed = true;
         }
+      }
     if (!placed) {
-      panel.row = 0;
+      panel.row = rows;
       panel.col = 0;
+      rows += panel.rowSpan;
     }
+    occupy(panel);
   }
+  const grid = { rows, cols };
   const clamped = assignLabels(panels.map((p) => clampPanel(p, grid)));
   if (linkedImages.length)
     issues.push({
