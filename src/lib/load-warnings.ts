@@ -13,7 +13,15 @@
 // this is open-time plumbing, not document state, and it must never
 // serialize into a file.
 
-let warnings: Readonly<Record<string, readonly string[]>> = {};
+interface TabWarnings {
+  messages: readonly string[];
+  /** An instruction shown with the list but never counted as a warning
+   *  itself (sweep 118: "Save the project to keep it as it is now." rode
+   *  in the messages, so one issue read as "2 warnings"). */
+  note?: string;
+}
+
+let warnings: Readonly<Record<string, TabWarnings>> = {};
 const listeners = new Set<() => void>();
 
 const emit = () => {
@@ -35,18 +43,23 @@ const NONE: readonly string[] = [];
  *  loaded cleanly (or the warnings were dismissed). The empty list is a
  *  stable reference, so useSyncExternalStore doesn't loop on it. */
 export function loadWarningsFor(tabId: string): readonly string[] {
-  return warnings[tabId] ?? NONE;
+  return warnings[tabId]?.messages ?? NONE;
+}
+
+/** The uncounted instruction recorded with a tab's warnings, if any. */
+export function loadWarningsNoteFor(tabId: string): string | undefined {
+  return warnings[tabId]?.note;
 }
 
 /** Record a load's issues for a tab, replacing whatever the tab carried:
  *  the tab holds a different project now, and the old project's warnings
  *  don't describe it. An empty list (a clean load) clears the tab. */
-export function setLoadWarnings(tabId: string, messages: readonly string[]): void {
+export function setLoadWarnings(tabId: string, messages: readonly string[], note?: string): void {
   if (messages.length === 0) {
     clearLoadWarnings(tabId);
     return;
   }
-  warnings = { ...warnings, [tabId]: [...messages] };
+  warnings = { ...warnings, [tabId]: { messages: [...messages], ...(note ? { note } : {}) } };
   emit();
 }
 

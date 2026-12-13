@@ -18,7 +18,12 @@ import { useLayout } from "../store/use-layout";
 import { NODE_NAMES } from "../store/types";
 import { getUpdateStatus, subscribeUpdateStatus } from "../lib/update-status";
 import { saveFailureFor, subscribeSaveFailures } from "../lib/save-status";
-import { dismissLoadWarnings, loadWarningsFor, subscribeLoadWarnings } from "../lib/load-warnings";
+import {
+  dismissLoadWarnings,
+  loadWarningsFor,
+  loadWarningsNoteFor,
+  subscribeLoadWarnings,
+} from "../lib/load-warnings";
 
 export function StatusBar() {
   const { activeNode, activeTabId, nodes, childOrder, setActiveNode } = useProjectStore();
@@ -36,7 +41,20 @@ export function StatusBar() {
     () => loadWarningsFor(activeTabId),
     () => loadWarningsFor(activeTabId),
   );
-  const [warningsOpen, setWarningsOpen] = React.useState(false);
+  const loadWarningsNote = React.useSyncExternalStore(
+    subscribeLoadWarnings,
+    () => loadWarningsNoteFor(activeTabId),
+    () => loadWarningsNoteFor(activeTabId),
+  );
+  // Sweep 118: the open state is keyed to the tab it was opened for and
+  // reset when the warnings go away or the tab changes — a bare boolean
+  // survived an external clear and popped the dialog unprompted when
+  // new warnings later arrived (or swapped contents on a tab switch).
+  const [warningsOpenFor, setWarningsOpenFor] = React.useState<string | null>(null);
+  const warningsOpen = warningsOpenFor === activeTabId && loadWarnings.length > 0;
+  React.useEffect(() => {
+    if (warningsOpenFor !== null && !warningsOpen) setWarningsOpenFor(null);
+  }, [warningsOpenFor, warningsOpen]);
   const { terminal, setLayout } = useLayout();
   // Seq 692: the in-place update's download runs under this
   // non-modal status instead of minutes of silence after Update Now.
@@ -80,7 +98,7 @@ export function StatusBar() {
           variant="ghost"
           size="small"
           data-testid="load-warnings"
-          onClick={() => setWarningsOpen(true)}
+          onClick={() => setWarningsOpenFor(activeTabId)}
           title="What in this project couldn't be read as it was"
           aria-label={`${loadWarnings.length} load warning${loadWarnings.length === 1 ? "" : "s"} — show them`}
           className="shrink-0 text-amber-700 dark:text-amber-400"
@@ -126,9 +144,9 @@ export function StatusBar() {
       {/* Seq 728: the full load-warning list behind the status-bar count.
           OK keeps the indicator; Dismiss warnings clears it. */}
       <Dialog
-        open={warningsOpen && loadWarnings.length > 0}
-        onClose={() => setWarningsOpen(false)}
-        onReturn={() => setWarningsOpen(false)}
+        open={warningsOpen}
+        onClose={() => setWarningsOpenFor(null)}
+        onReturn={() => setWarningsOpenFor(null)}
         dismissLabel="OK"
         title={`Opened with ${loadWarnings.length} Warning${loadWarnings.length === 1 ? "" : "s"}`}
         description="What in this project couldn't be read as it was. The count stays in the status bar until you dismiss it."
@@ -136,18 +154,24 @@ export function StatusBar() {
           <Button
             onClick={() => {
               dismissLoadWarnings(activeTabId);
-              setWarningsOpen(false);
+              setWarningsOpenFor(null);
             }}
           >
             Dismiss warnings
           </Button>
         }
       >
+        {/* Sweep 118: render at most 100 — issue count scales with
+            node count, and the pre-728 modal's cap was dropped, not
+            moved. The title keeps the true count; the save
+            instruction is the uncounted note below the list. */}
         <ul className="max-h-64 list-disc space-y-1 overflow-auto pl-5 text-regular">
-          {loadWarnings.map((warning, i) => (
+          {loadWarnings.slice(0, 100).map((warning, i) => (
             <li key={i}>{warning}</li>
           ))}
+          {loadWarnings.length > 100 && <li>…and {loadWarnings.length - 100} more.</li>}
         </ul>
+        {loadWarningsNote && <p className="mt-2 text-regular">{loadWarningsNote}</p>}
       </Dialog>
     </footer>
   );
