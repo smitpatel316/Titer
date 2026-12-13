@@ -239,11 +239,16 @@ interface ErrorTrace {
 }
 
 /** The traces as an exported image draws them: WebGL ones (the volcano's genes, fast on
- *  screen) as plain shapes, sharp at any resolution and true vectors in an SVG. */
+ *  screen) as plain shapes, sharp at any resolution and true vectors in an SVG; and a
+ *  dense figure's error bars, thinned on screen, whole again from the full arrays the
+ *  dense layer stored in their `meta` (`dense-points.ts`). */
 export function vectorTraces(data: unknown[]): unknown[] {
-  return data.map((trace) =>
-    (trace as { type?: string }).type === "scattergl" ? { ...(trace as object), type: "scatter" } : trace,
-  );
+  return data.map((trace) => {
+    const t = trace as { type?: string; meta?: { denseFullErrors?: object }; cliponaxis?: boolean };
+    if (t.meta?.denseFullErrors)
+      return { ...t.meta.denseFullErrors, ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}) };
+    return t.type === "scattergl" ? { ...(trace as object), type: "scatter" } : trace;
+  });
 }
 
 /** A column's bar (its own trace, at its own x): every one in the same `offsetgroup`, so
@@ -1228,7 +1233,7 @@ export function pointsOverAxes(fig: { data: unknown[]; layout: Record<string, un
   };
   const axisKey = (ref: string | undefined, letter: "x" | "y") => `${letter}axis${(ref ?? letter).slice(1)}`;
   fig.data = traces.map((t) => {
-    if (t.type !== "scatter" || !t.mode?.includes("markers")) return t;
+    if ((t.type !== "scatter" && t.type !== "scattergl") || !t.mode?.includes("markers")) return t;
     const [inX, inY] = [limits(axisKey(t.xaxis, "x")), limits(axisKey(t.yaxis, "y"))];
     const kept = (i: number) => {
       const [x, y] = [t.x?.[i], t.y?.[i]];

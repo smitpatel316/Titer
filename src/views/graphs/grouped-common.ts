@@ -29,6 +29,7 @@ import {
   type Paint,
 } from "./plot-helpers";
 import { pointKeyOf } from "../../lib/columns";
+import { densify } from "./dense-points";
 import type { SummaryFormat } from "../../lib/summary-format";
 
 /** Interleaved / stacked / horizontal bars: one bar trace per group, bar height =
@@ -197,19 +198,22 @@ export function buildGroupedBars(
   // A row's bars apart by `barGap`, so their outlines never overlap —
   // except superimposed bars, which share one x by design.
   const gap = mode === "group" && !separated && !superimposed ? { bargroupgap: options.barGap } : {};
-  return {
-    data,
-    layout: {
-      ...groupedBarLayout(
-        // Percent bars say so on their axis, until it is titled by hand.
-        percent && !options.yLabel ? { ...options, yLabel: "Percent of total" } : options,
-        groups.length,
-        { horizontal, positions, seriesNames: groups.map((g) => g.name) },
-      ),
-      barmode: superimposed ? "overlay" : mode,
-      ...gap,
+  return densify(
+    {
+      data,
+      layout: {
+        ...groupedBarLayout(
+          // Percent bars say so on their axis, until it is titled by hand.
+          percent && !options.yLabel ? { ...options, yLabel: "Percent of total" } : options,
+          groups.length,
+          { horizontal, positions, seriesNames: groups.map((g) => g.name) },
+        ),
+        barmode: superimposed ? "overlay" : mode,
+        ...gap,
+      },
     },
-  };
+    options,
+  );
 }
 
 /** Bars with individual points (Prism 8+'s built-in grouped choice): the
@@ -399,5 +403,5 @@ export function buildGroupedScatter(
     }
   });
 
-  return { data, layout: groupedScatterLayout(options, labels, total, separated, groups.map((g) => g.name)) };
+  return densify({ data, layout: groupedScatterLayout(options, labels, total, separated, groups.map((g) => g.name)) }, options);
 }

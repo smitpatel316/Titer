@@ -10,6 +10,7 @@ import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
 import { baseLayout, boxTrace, CATEGORY_AXES, columnPoints, seriesMarker, whiskerBounds, type Paint } from "./plot-helpers";
+import { densify } from "./dense-points";
 
 function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {
   const data: unknown[] = [];
@@ -52,13 +53,18 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
     }
   });
 
-  return {
-    data,
-    layout: baseLayout(
-      options,
-      columns.map((c) => c.name),
-    ),
-  };
+  // The box/violin shapes stay SVG; their points (and a box's outliers)
+  // go to the dense layer when there are enough of them to freeze.
+  return densify(
+    {
+      data,
+      layout: baseLayout(
+        options,
+        columns.map((c) => c.name),
+      ),
+    },
+    options,
+  );
 }
 
 export const boxViolin: GraphModule = {

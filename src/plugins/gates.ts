@@ -99,6 +99,12 @@ const BASE_R_PATTERNS: RPattern[] = [
   },
   { pattern: /\b(file|list\.files|dir)\s*\(/, message: "must not touch the filesystem (file()/list.files()/dir())" },
   { pattern: /\beval\s*\(/, message: "must not evaluate generated code (eval())" },
+  {
+    // Dot-aware prefix, as for .Call above: the reader's name starts
+    // with a dot, so \b can never match where R puts it.
+    pattern: /(^|[^A-Za-z0-9_.])\.__titer_bin__\s*\(/,
+    message: "must not read resident analysis data (.__titer_bin__())",
+  },
 ];
 
 /** Names the R denylist forbids — for the dynamic-dispatch patterns
@@ -164,6 +170,9 @@ const DYNAMIC_R_NAMES = [
   // of `pkg::name` — resolving either by name must trip the same way.
   "detach",
   "getExportedValue",
+  // The binary-vector reader (stats/binary-vectors.ts) reads another
+  // analysis's resident column data out of the engine filesystem.
+  ".__titer_bin__",
 ];
 const dynamicNameAlt = DYNAMIC_R_NAMES.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
 

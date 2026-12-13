@@ -37,7 +37,9 @@ import {
 } from "./project-tabs";
 import { TRANSFORM_NAMES, transformTable } from "../lib/transform";
 import { recomputeCalculated } from "../lib/calcvars";
-import { refreshLevelOrder, refreshVariableTypes } from "../lib/variable-types";
+import { evictVariableTypeCaches, refreshLevelOrder, refreshVariableTypes } from "../lib/variable-types";
+import { evictTableDataset } from "../lib/dataset";
+import { evictCommaDecimalCache } from "../lib/decimal-format";
 import { remapQualifiedOptions, restoreForeignPoints } from "../lib/multi-table";
 import { MAX_INFO_SHEETS, newInfoSheetData } from "../lib/info-sheets";
 import { loadAutoCreateInfo, loadAutocompleteTitles } from "../lib/preferences";
@@ -64,6 +66,7 @@ import { createSampleNode, readFlowSample, type FlowCompensationRef, type FlowGa
 import { createSummaryTableNode } from "../flow/summary";
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, newFigurePanels } from "../lib/figure";
 import { clearRegenPlans } from "../lib/prism-graph-regen";
+import { clearLoadWarnings } from "../lib/load-warnings";
 import { applyLayoutStyle, captureLayoutStyle, newLayoutId, uniqueLayoutName } from "../lib/saved-layouts";
 import type { FigureGrid, FigureLabelStyle, FigurePanel, FigureSize, Resolution, SharedLegend, TextStyle } from "./types";
 
@@ -179,11 +182,124 @@ export interface ProjectState extends Content {
   lastChange: { key: string; at: number } | null;
 }
 
-type Step = { label: string; content: Content };
+export type Step = { label: string; content: Content };
 
-const MAX_UNDO = 100;
+/** Undo depth: at most this many steps, and (below) at most a bounded
+ *  amount of retained table data — whichever bites first. */
+export const MAX_UNDO = 100;
+/** Retained-history budget (2.0.40 perf), in table cells: the distinct
+ *  table versions held only by the undo/redo stacks (not the current
+ *  content) may total at most this many rows×columns. Ordinary tables
+ *  never reach it (100 steps bind first); a 500k-row table keeps about
+ *  twenty steps instead of pinning a hundred full versions. The oldest
+ *  steps drop first, at least one step always stays, and within the
+ *  cap Undo/Redo behave exactly as before — dropping a step only
+ *  shortens how far back Undo reaches, it never alters a kept step. */
+export const UNDO_RETAINED_CELLS_MAX = 32_000_000;
+/** How many newest steps on each stack keep their derived readings
+ *  (parsed datasets, comma detection, type readings) cached. Older
+ *  versions' readings are evicted (2.0.40 perf) — the versions stay in
+ *  history and re-read on demand, so the redo chain is unaffected;
+ *  this only stops 100 analysed versions of a large table from pinning
+ *  hundreds of MB of parsed arrays through the WeakMap caches. */
+export const UNDO_CACHED_STEPS = 3;
 // Changes to one graph closer together than this undo as one.
 const MERGE_MS = 1000;
+
+/** Every table version a content holds: table data plus frozen-graph
+ *  snapshots, which read through the same dataset cache. Memoized on
+ *  the nodes record, which most undo steps share. */
+const versionsByNodes = new WeakMap<Record<string, ProjectNode>, TableData[]>();
+function tableVersionsOf(content: Content): TableData[] {
+  let out = versionsByNodes.get(content.nodes);
+  if (!out) {
+    out = [];
+    for (const node of Object.values(content.nodes)) {
+      if (node.data) out.push(node.data);
+      if (node.frozenData) out.push(node.frozenData);
+      if (node.frozenDataByTable) out.push(...Object.values(node.frozenDataByTable));
+      if (node.frozenDataByGraph) out.push(...Object.values(node.frozenDataByGraph));
+    }
+    versionsByNodes.set(content.nodes, out);
+  }
+  return out;
+}
+
+const cellsOfVersion = (data: TableData) => data.rows.length * data.columns.length;
+
+/** `past` trimmed to the retained-cells budget: oldest steps drop
+ *  while the distinct versions held only by `past` + `future` (never
+ *  counting versions still in `current`, which are live anyway) exceed
+ *  `budget`. At least one past step always stays. Pure; the reducer
+ *  applies it on every undoable change. */
+export function trimUndoPast(
+  past: Step[],
+  future: Step[],
+  current: Content,
+  budget: number = UNDO_RETAINED_CELLS_MAX,
+): Step[] {
+  if (past.length <= 1) return past;
+  const live = new Set(tableVersionsOf(current));
+  // How many stack steps hold each version, so dropping a step only
+  // frees the versions no other step (or the current content) holds.
+  const holders = new Map<TableData, number>();
+  for (const step of [...past, ...future])
+    for (const data of new Set(tableVersionsOf(step.content)))
+      holders.set(data, (holders.get(data) ?? 0) + 1);
+  let retained = 0;
+  for (const data of holders.keys()) if (!live.has(data)) retained += cellsOfVersion(data);
+  if (retained <= budget) return past;
+  // Drop the oldest steps that actually free retained versions; a step
+  // whose tables are all live or shared with other steps costs almost
+  // nothing to keep, so it stays even under budget pressure.
+  const kept: Step[] = [];
+  let remaining = past.length;
+  for (const step of past) {
+    if (retained <= budget || remaining <= 1) {
+      kept.push(step);
+      continue;
+    }
+    const versions = [...new Set(tableVersionsOf(step.content))];
+    const frees = versions.some((data) => holders.get(data) === 1 && !live.has(data));
+    if (!frees) {
+      kept.push(step);
+      continue;
+    }
+    remaining--;
+    for (const data of versions) {
+      const left = (holders.get(data) ?? 1) - 1;
+      holders.set(data, left);
+      if (left === 0 && !live.has(data)) retained -= cellsOfVersion(data);
+    }
+  }
+  return kept;
+}
+
+/** Evict the derived readings (dataset, comma detection, type
+ *  readings) of every table version the transition `before` → `after`
+ *  leaves outside the keep window: the current content plus the newest
+ *  UNDO_CACHED_STEPS steps of each stack. Versions dropped from
+ *  history entirely (trimmed, or a redo stack cleared by a new edit)
+ *  are evicted too. This is memo invalidation only — a version that
+ *  comes back through Undo/Redo re-reads identically — so it can run
+ *  inside the reducer without changing its semantics. */
+function evictStaleTableCaches(before: ProjectState, after: ProjectState): void {
+  const keep = new Set<TableData>(tableVersionsOf(after));
+  for (const step of after.past.slice(-UNDO_CACHED_STEPS))
+    for (const data of tableVersionsOf(step.content)) keep.add(data);
+  for (const step of after.future.slice(-UNDO_CACHED_STEPS))
+    for (const data of tableVersionsOf(step.content)) keep.add(data);
+  const candidates = new Set<TableData>();
+  for (const step of [...before.past, ...before.future, ...after.past, ...after.future])
+    for (const data of tableVersionsOf(step.content)) candidates.add(data);
+  for (const data of tableVersionsOf(before)) candidates.add(data);
+  for (const data of candidates) {
+    if (keep.has(data)) continue;
+    evictTableDataset(data);
+    evictCommaDecimalCache(data);
+    evictVariableTypeCaches(data);
+  }
+}
 
 export type Action =
   | { type: "create"; node: ProjectNode }
@@ -2266,7 +2382,14 @@ export function reducer(state: ProjectState, action: Action): ProjectState {
   const next = applyAction(state, action);
   if (next === state || !MUTATING.has(action.type)) return next;
   const revision = state.revision + 1;
-  if (!UNDOABLE.has(action.type)) return { ...next, revision };
+  if (!UNDOABLE.has(action.type)) {
+    const result = { ...next, revision };
+    // Undo/Redo/Load move versions between the stacks and the current
+    // content: evict derived readings that left the keep window.
+    if (action.type === "undo" || action.type === "redo" || action.type === "load")
+      evictStaleTableCaches(state, result);
+    return result;
+  }
 
   const change =
     action.type === "updateGraph" || action.type === "setGraphSources"
@@ -2298,13 +2421,20 @@ export function reducer(state: ProjectState, action: Action): ProjectState {
       savedLayouts: state.savedLayouts,
     },
   };
-  return {
+  const past = trimUndoPast(
+    merged ? state.past : [...state.past, before].slice(-MAX_UNDO),
+    [],
+    next,
+  );
+  const result = {
     ...next,
     revision,
-    past: merged ? state.past : [...state.past, before].slice(-MAX_UNDO),
+    past,
     future: [],
     lastChange: change,
   };
+  evictStaleTableCaches(state, result);
+  return result;
 }
 
 /** TITER-468: tabs within one window — VS Code-style workspaces.
@@ -2983,6 +3113,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         // never persisted (seq 291). The import paths set fresh plans
         // after loading.
         clearRegenPlans();
+        // Sweep 118: the old project's load warnings die with it here,
+        // centrally — the MCP import paths load through this same door
+        // and cleared nothing, leaving stale warnings on the new
+        // project (the GUI import paths clear redundantly, harmlessly).
+        // A load with issues of its own records them after this.
+        clearLoadWarnings(latest.current.activeId);
         dispatch({ type: "load", ...payload });
       },
       markProjectSaved: (filePath, savedRevision) => dispatch({ type: "markSaved", filePath, savedRevision }),
@@ -2997,13 +3133,19 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         dispatch({ type: "openTab", id, duplicate });
         return id;
       },
-      closeTab: (tabId) => dispatch({ type: "closeTab", id: tabId }),
+      closeTab: (tabId) => {
+        // Sweep 118: a closed tab's warnings go with it (the
+        // load-warnings doc promised this; no close path did it).
+        clearLoadWarnings(tabId);
+        dispatch({ type: "closeTab", id: tabId });
+      },
       activateTab: (tabId) => dispatch({ type: "activateTab", id: tabId }),
       moveTab: (tabId, toIndex) => dispatch({ type: "moveTab", id: tabId, toIndex }),
       loadProjectIntoTab: (tabId, payload) => {
         // Same regen-offer reasoning as loadProject: loading a project
         // into a tab kills the previous import's offer.
         clearRegenPlans();
+        clearLoadWarnings(tabId); // sweep 118: see loadProject
         dispatch({ type: "applyToTab", tabId, action: { type: "load", ...payload } });
       },
       markTabSaved: (tabId, filePath, savedRevision) =>

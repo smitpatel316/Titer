@@ -6,17 +6,14 @@ import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import { splitXY, type Column } from "../../lib/dataset";
 import type { SummaryFormat } from "../../lib/summary-format";
-import { addNote, rightYDataset, seriesMarker, seriesPoints, xErrorColumn, XY_AXES, xyDrawn, xyLayout, type Paint } from "./plot-helpers";
+import { rightYDataset, seriesMarker, seriesPoints, xErrorColumn, XY_AXES, xyDrawn, xyLayout, type Paint } from "./plot-helpers";
+import { densify, DENSE_POINTS } from "./dense-points";
 
-/** The most points an XY scatter draws in total. An SVG `scatter` trace costs
- *  about 0.1 ms of blocked UI thread per point — timed renders (R2-G-F18,
- *  headless Chromium, same `Plotly.react` the graph view makes): 10k points
- *  took 1.3s unloaded (14.2s on a loaded machine) and 50k took 5.3s (50.4s
- *  loaded), while the volcano's `scattergl` took 3.9s for the same 10k — and
- *  the graph view redraws with no cancel, so an uncapped series freezes the
- *  app for seconds, longer the larger the table. Above the cap each series
- *  is stride-sampled and the figure says so. */
-export const XY_SCATTER_MAX_POINTS = 5000;
+/** The bubble plot's cap, which shares this number: its per-point sizes
+ *  and colors cannot scalarize onto the dense layer (`dense-points.ts`),
+ *  so it still stride-thins and says so. The XY scatter itself no longer
+ *  thins — above `DENSE_POINTS` its points draw on WebGL, all of them. */
+export const XY_SCATTER_MAX_POINTS = DENSE_POINTS;
 
 function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?: (string | null)[], summary?: SummaryFormat): GraphFigure {
   const { x: xCol, ys: allYs } = splitXY(columns);
@@ -26,31 +23,24 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
   if (!xCol || ys.length === 0) return { data: [], layout: xyLayout(options, columns[0]?.name ?? "X", 0) };
 
   const mode = options.xyStyle === "line" ? "lines" : options.xyStyle === "points+line" ? "lines+markers" : "markers";
-  // Replicates as their center (or each value) per `xyReplicates`; then the cap
-  // is on the total plotted, so the stride is shared — each series keeps its
-  // shape and the total stays at the cap.
+  // Replicates as their center (or each value) per `xyReplicates`.
   const drawn = ys.map((set) => xyDrawn(xCol, set, options, summary, xErr));
   const right = rightYDataset(options, ys.map((y) => y.name));
-  const total = drawn.reduce((sum, d) => sum + d.x.length, 0);
-  const stride = total > XY_SCATTER_MAX_POINTS ? Math.ceil(total / XY_SCATTER_MAX_POINTS) : 1;
-  const thin = <T>(values: T[] | undefined): T[] | undefined =>
-    values === undefined ? undefined : stride === 1 ? values : values.filter((_, i) => i % stride === 0);
   const data = ys.map((set, i) => {
     const d = drawn[i];
     // Sort by X only when the mode draws a line: the line must follow the
     // trend, not the table's row order. Markers-only has no connecting line,
     // so the points keep table row order (the reference golden for Height vs
-    // Weight is recorded that way). Thinned after the sort-or-not decision,
-    // so the sampled points keep the shape either way.
+    // Weight is recorded that way).
     const order =
       mode !== "markers" ? d.x.map((_, k) => k).sort((a, b) => d.x[a] - d.x[b]) : d.x.map((_, k) => k);
     const pick = <T>(v: T[] | undefined) => (v ? order.map((k) => v[k]) : undefined);
-    const px = thin(pick(d.x)!);
-    const py = thin(pick(d.y)!);
-    const pkeys = thin(pick(d.keys));
-    const perr = thin(pick(d.errors));
-    const perrm = thin(pick(d.errorMinus));
-    const pxerr = thin(pick(d.xErrors));
+    const px = pick(d.x)!;
+    const py = pick(d.y)!;
+    const pkeys = pick(d.keys);
+    const perr = pick(d.errors);
+    const perrm = pick(d.errorMinus);
+    const pxerr = pick(d.xErrors);
     return {
       type: "scatter",
       mode,
@@ -78,15 +68,11 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
       yName: ys.length === 1 ? ys[0].name : "",
     }),
   };
-  if (stride > 1) {
-    const shown = data.reduce((sum, t) => sum + (t.x?.length ?? 0), 0);
-    addNote(
-      fig,
-      `Large series thinned for speed: showing 1 in ${stride} points (${shown} of ${total} plotted).`,
-      options,
-    );
-  }
-  return fig;
+  // A line-only series is one SVG path however many points it holds
+  // (~0.2 s at 100k), so it never needs the dense layer; densify leaves
+  // it alone. Points (with or without their line and error bars) go to
+  // WebGL above the threshold, every one of them.
+  return densify(fig, options);
 }
 
 export const xyScatter: GraphModule = {

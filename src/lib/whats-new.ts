@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.40",
+    title: "Titer 2.0.40 — large-table speed: binary stats transfer, dense graphs, incremental edits",
+    items: [
+      "Faster analyses on large tables: long numeric columns now travel to the statistics engine as binary data instead of text it has to re-read on every run — data transfer measured roughly 18–31× faster at 100,000 rows, with results unchanged (verified bit-identical across 16 analysis families).",
+      "Dense graphs draw every point: scatter, individual-value, and box/violin point layers above 5,000 points now render on a fast WebGL layer instead of thinning points away or freezing, and exports still hold the full data. Bubble charts keep their existing point cap, since each bubble carries its own size and colour.",
+      "Editing large tables is quicker: a one-cell edit now re-reads only what changed instead of re-scanning the whole table — several-fold faster recalculation at 100,000 rows and up — and undo history memory is capped so very large tables can't grow it without bound.",
+      "Load warnings and decimal commas, refined: warnings from a previous project no longer linger after load or close, and the decimal-comma Convert now spares columns you typed by hand as categorical or label, so level names are never rewritten.",
+      "FlowJo / FCS: keyword sections with empty values are read more robustly, exact keyword spellings win, and per-channel data types no longer leak across channels.",
+    ],
+  },
+  {
     version: "2.0.39",
     title: "Titer 2.0.39 — persistent load warnings, decimal-comma convert, and sweep fixes",
     items: [
@@ -46,7 +57,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
       "AI chat: disconnecting a provider that has no key no longer disturbs other windows, and an unreadable chat-tools record can no longer widen which tools are on. Tool calling with Muse models is still being verified, so Titer doesn't claim it works yet.",
       "Figures: updating a figure through MCP now preserves compatibility panels, drag-replacing a panel drops its stale payload, and free placement accounts for panel spans.",
       "FlowJo / FCS: per-channel data types are masked correctly, keyword sections tokenise by FCS version, duplicate keywords read last-wins, and required keywords match exactly.",
-      "Graphs and tables: horizontal-axis alerts and number formats, significance-pair cleanup when a graph is deleted, and the sample sheet's error notes button are fixed.",
+      "Graphs and tables: horizontal-axis alerts and number formats, significance-pair cleanup when a linked analysis is deleted, and the sample sheet's error notes button are fixed.",
     ],
   },
   {

@@ -246,6 +246,11 @@ interface GridProps {
 
 const LAYOUT_EDITS = new Set(["Column Width", "Keep Visible"]);
 
+/** Decimal-comma banner dismissals by table id (seq 728 / sweep 118):
+ *  module state, so navigating away and back doesn't re-offer a
+ *  convert the user already dismissed for the same detected set. */
+const dismissedCommaByTable = new Map<string, string>();
+
 export function Grid({
   id,
   label,
@@ -338,8 +343,23 @@ export function Grid({
     () => (separator === "." ? commaDecimalCells(data) : []),
     [data, separator],
   );
-  const commaSignature = `${id}:${commaCells.map((cell) => `${cell.r},${cell.c}=${cell.value}`).join(";")}`;
-  const [dismissedComma, setDismissedComma] = React.useState<string | null>(null);
+  // Memoized (sweep 118): the signature joins every detected cell, and
+  // the grid re-renders on scroll — a large pasted European table made
+  // every scroll frame rebuild a megabyte-scale string.
+  const commaSignature = React.useMemo(
+    () => `${id}:${commaCells.map((cell) => `${cell.r},${cell.c}=${cell.value}`).join(";")}`,
+    [id, commaCells],
+  );
+  // Dismissal survives a Grid remount (navigate away and back) via the
+  // module map below (sweep 118) — the offer hides until the detected
+  // set changes, as the comment above promises.
+  const [dismissedComma, setDismissedCommaState] = React.useState<string | null>(
+    () => dismissedCommaByTable.get(id) ?? null,
+  );
+  const setDismissedComma = (signature: string) => {
+    dismissedCommaByTable.set(id, signature);
+    setDismissedCommaState(signature);
+  };
   const showCommaBanner = commaCells.length > 0 && dismissedComma !== commaSignature;
   // Category autocomplete (Preferences ▸ Data Entry): the grid re-reads the
   // preference at once, like the decimal separator.

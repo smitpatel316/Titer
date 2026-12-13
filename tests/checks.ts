@@ -21,7 +21,8 @@ import { registerAiChatChecks } from "./checks/ai-chat";
 import { registerCliChecks } from "./checks/cli";
 import { registerTrackChecks } from "./checks/tracks";
 import * as vm from "node:vm";
-import { BUNDLED_REPO_URL, cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageRepoSource, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
+import { BUNDLED_REPO_URL, cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, evalNamedVectorWithVectors, evalPluginNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageRepoSource, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
+import { base64Decode, base64Encode, binaryPayloadsFor, expandBinaryInline, resetBinaryVectorsForTests, setBinaryVectorsEnabled, setBinaryVectorThreshold, verifyBinaryPayload } from "../src/stats/binary-vectors";
 import {
   createEvalQueue,
   getRQueueSnapshot,
@@ -364,7 +365,7 @@ import {
   resized,
 } from "../src/views/graphs/drawings/drawings";
 import { drawingNames } from "../src/views/graphs/drawings-section";
-import { datasetColumns, isGrouped, isNested, levelsOf, nestedGroupsOf, readTable, seriesOf, setColumns, splitXY, xyPoints, xyProblem, type Column, type Dataset } from "../src/lib/dataset";
+import { datasetColumns, evictTableDataset, hasCachedTableDataset, isGrouped, isNested, levelsOf, nestedGroupsOf, readTable, seriesOf, setColumns, splitXY, xyPoints, xyProblem, type Column, type Dataset } from "../src/lib/dataset";
 import {
   convertXCell,
   displayXCell,
@@ -464,6 +465,7 @@ import {
 } from "../src/views/graphs/selection";
 import { cutoffAsP, cutoffOfP, genesNamed, VOLCANO_MAX_LOG10 } from "../src/views/graphs/volcano";
 import { XY_SCATTER_MAX_POINTS } from "../src/views/graphs/xy-scatter";
+import { densify, DENSE_ERROR_BARS, DENSE_POINTS } from "../src/views/graphs/dense-points";
 import { addForestPlot } from "../src/views/graphs/forest-plot";
 import { addScreePlot } from "../src/views/graphs/scree-plot";
 import { addSilhouettePlot } from "../src/views/graphs/choosing-k";
@@ -591,7 +593,7 @@ import {
   concentrationFactor,
   convertConcentration,
 } from "../src/stats/column/transform-concentrations";
-import { makeInitialState, makeInitialTabsState, reducer, tabInfos, tabsReducer, uniqueNodeId } from "../src/store/use-project-store";
+import { makeInitialState, makeInitialTabsState, reducer, tabInfos, tabsReducer, trimUndoPast, UNDO_CACHED_STEPS, uniqueNodeId } from "../src/store/use-project-store";
 import { executeJob, waitForRevision, type JobDeps } from "../src/store/mcp-dispatch";
 import {
   consumeMcpCloseAllowance,
@@ -23374,12 +23376,13 @@ check("outlines take the color of what they outline, or the one chosen", () => {
   );
 });
 
-// R2-G-F18: a very large XY scatter thins to the cap instead of freezing the
-// render — timed renders on current code took 1.3s for 10k SVG points and
-// 5.3s for 50k (14.2s / 50.4s on a loaded machine; the graph view redraws
-// with no cancel), so the figure keeps at most XY_SCATTER_MAX_POINTS and
-// says how it thinned.
-check("a very large XY scatter thins to the cap and says so", () => {
+// R2-G-F18, superseded by the dense point layer (2.0.40): a very large
+// XY scatter used to stride-thin to 5,000 SVG points (timed renders:
+// 1.3s for 10k, 5.3s for 50k), dropping points from screen and export.
+// Above DENSE_POINTS the points now draw on WebGL, every one of them,
+// with a scalar marker; an export turns them back into shapes
+// (`vectorTraces`), so the file holds the full data too.
+check("a very large XY scatter draws every point on the dense layer, unthinned", () => {
   const options = newGraphOptions("xy-scatter");
   const rows = Array.from({ length: 10_000 }, (_, i) => [null, String(i), String(Math.sin(i / 100))]);
   const fig = GRAPHS["xy-scatter"].build(
@@ -23387,24 +23390,126 @@ check("a very large XY scatter thins to the cap and says so", () => {
     options,
     paintOf(options, 1),
   );
-  const trace = fig.data[0] as { type: string; x: number[] };
-  strictEqual(trace.type, "scatter");
-  strictEqual(trace.x.length, XY_SCATTER_MAX_POINTS); // stride 2 over 10,000
+  const trace = fig.data[0] as { type: string; x: number[]; customdata: string[]; marker: { color: unknown } };
+  strictEqual(trace.type, "scattergl");
+  strictEqual(trace.x.length, 10_000); // nothing thinned
+  strictEqual(trace.customdata.length, 10_000); // hover/selection keys ride along
+  strictEqual(typeof trace.marker.color, "string"); // scalarized, not per-point arrays
   const notes = (fig.layout.annotations as { name?: string; text?: string }[] | undefined) ?? [];
-  ok(
-    notes.some(
-      (a) => a.name === "note" && (a.text ?? "").includes("1 in 2 points") && (a.text ?? "").includes("5000 of 10000"),
-    ),
-  );
-  // A small series is untouched: every point drawn, no thinning note.
+  ok(!notes.some((a) => (a.text ?? "").includes("thinned")), "no thinning note: nothing was dropped");
+  // The export draws the same 10,000 points as shapes.
+  const exported = vectorTraces(fig.data)[0] as { type: string; x: number[] };
+  strictEqual(exported.type, "scatter");
+  strictEqual(exported.x.length, 10_000);
+  // A small series is untouched: SVG shapes exactly as before, no note.
   const small = GRAPHS["xy-scatter"].build(
     readTable({ columns: ["Title", "X", "Y"], rows: [[null, "1", "2"], [null, "2", "3"]] }).columns,
     options,
     paintOf(options, 1),
   );
+  strictEqual((small.data[0] as { type: string }).type, "scatter");
   strictEqual((small.data[0] as { x: number[] }).x.length, 2);
   const smallNotes = (small.layout.annotations as { name?: string; text?: string }[] | undefined) ?? [];
   ok(!smallNotes.some((a) => a.name === "note"));
+  strictEqual(XY_SCATTER_MAX_POINTS, DENSE_POINTS); // the bubble plot's cap shares the switch-over
+});
+
+check("dense layer: individual, box/violin and grouped points go to WebGL whole", () => {
+  type Trace = { type: string; mode?: string; x: number[]; y: number[]; customdata?: string[] };
+  const rows = Array.from({ length: 4_000 }, (_, i) => [null, String(i % 97), String(i % 89)]);
+  const table = readTable({ columns: ["Title", "A", "B"], rows });
+  const glPoints = (fig: GraphFigure) =>
+    (fig.data as Trace[]).filter((t) => t.type === "scattergl").reduce((sum, t) => sum + t.x.length, 0);
+  const indOptions = newGraphOptions("individual");
+  const individual = GRAPHS.individual.build(table.numeric, indOptions, paintOf(indOptions, 2));
+  strictEqual(glPoints(individual), 8_000);
+  ok(
+    (individual.data as Trace[]).every((t) => t.type !== "scatter" || t.mode !== "markers" || t.x.length <= 1),
+    "no dense SVG marker trace remains (center whiskers aside)",
+  );
+  strictEqual(drawnKeys(individual.data).size, 8_000); // selection still knows every point
+  const boxOptions = { ...newGraphOptions("box-violin"), showPoints: true };
+  const box = GRAPHS["box-violin"].build(table.numeric, boxOptions, paintOf(boxOptions, 2));
+  strictEqual(glPoints(box), 8_000);
+  ok((box.data as Trace[]).some((t) => t.type === "box"), "the boxes themselves stay SVG");
+  const groupedRows = Array.from({ length: 3_000 }, (_, i) => [null, String(i % 97), String(i % 89), String(i % 83), String(i % 79)]);
+  const grouped = readTable({ columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"], rows: groupedRows });
+  const gsOptions = newGraphOptions("grouped-scatter");
+  const gs = GRAPHS["grouped-scatter"].build(grouped.columns, gsOptions, paintOf(gsOptions, 2), grouped.titles);
+  strictEqual(glPoints(gs), 12_000);
+  const gbOptions = { ...newGraphOptions("grouped-box"), showPoints: true };
+  const gb = GRAPHS["grouped-box"].build(grouped.columns, gbOptions, paintOf(gbOptions, 2), grouped.titles);
+  strictEqual(glPoints(gb), 12_000);
+  const barsOptions = newGraphOptions("grouped-bars-scatter");
+  const bars = GRAPHS["grouped-bars-scatter"].build(grouped.columns, barsOptions, paintOf(barsOptions, 2), grouped.titles);
+  strictEqual(glPoints(bars), 12_000);
+});
+
+check("dense layer: line and error bars split off whole; styled points keep their style", () => {
+  type Trace = {
+    type: string;
+    mode?: string;
+    x: number[];
+    y: number[];
+    customdata?: string[];
+    marker?: { color?: unknown; opacity?: number };
+    error_y?: { array: number[] };
+    meta?: { denseFullErrors?: { x: number[]; error_y: { array: number[] } } };
+  };
+  const options = newGraphOptions("xy-scatter");
+  const n = DENSE_POINTS + 1_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const y = x.map((i) => Math.sin(i / 50));
+  const fig = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "lines+markers",
+          name: "Y",
+          x,
+          y,
+          customdata: x.map((i) => `Y#${i}`),
+          marker: {
+            color: x.map((i) => (i === 7 ? "#ff0000" : "rgba(37,99,235,0.8)")),
+            size: x.map((i) => (i === 7 ? 14 : 7)),
+            symbol: x.map(() => "circle"),
+            line: { color: x.map(() => "#1d4ed8"), width: x.map(() => 1) },
+          },
+          line: { color: "#2563eb", width: 2, dash: "solid" },
+          error_y: { type: "data", array: x.map(() => 0.5), color: "#2563eb", thickness: 1, width: 4 },
+          hoverinfo: "x+y",
+        },
+      ],
+      layout: {},
+    },
+    options,
+  );
+  const traces = fig.data as Trace[];
+  const line = traces.find((t) => t.mode === "lines")!;
+  strictEqual(line.type, "scatter"); // one SVG path, not gl-line
+  strictEqual(line.x.length, n); // the line is whole
+  const gl = traces.find((t) => t.type === "scattergl")!;
+  strictEqual(gl.x.length, n - 1); // every unstyled point
+  strictEqual(gl.customdata?.length, n - 1);
+  const styled = traces.find((t) => t.type === "scatter" && t.mode === "markers" && t.marker?.opacity !== 0)!;
+  deepStrictEqual(styled.customdata, ["Y#7"]); // the hand-styled point, its own style, over the layer
+  deepStrictEqual(styled.marker?.color, ["#ff0000"]);
+  // Error bars thin on screen to the budget, say so, and export whole.
+  const carrier = traces.find((t) => t.error_y)!;
+  ok(carrier.x.length <= DENSE_ERROR_BARS, `screen error bars ${carrier.x.length} within budget`);
+  strictEqual(carrier.meta?.denseFullErrors?.x.length, n);
+  const notes = (fig.layout.annotations as { text?: string }[] | undefined) ?? [];
+  ok(notes.some((a) => (a.text ?? "").includes("Error bars thinned")), "the thinning is said on the figure");
+  const exported = vectorTraces(fig.data) as Trace[];
+  strictEqual(exported.find((t) => t.error_y)!.error_y!.array.length, n);
+  strictEqual(exported.find((t) => t.type === "scattergl"), undefined);
+  // At the threshold nothing changes at all.
+  const small = densify(
+    { data: [{ type: "scatter", mode: "markers", x: x.slice(0, DENSE_POINTS), y: y.slice(0, DENSE_POINTS), marker: { color: "#000" } }], layout: {} },
+    options,
+  );
+  strictEqual((small.data[0] as Trace).type, "scatter");
 });
 
 check("a log axis: ticks at the powers, a range typed in values, curves drawn evenly in log", () => {
@@ -32109,30 +32214,258 @@ check("multiple-t-tests TypeScript adjustments agree with R p.adjust (holm, bonf
   close(adjustMultipleTTestPValues(ps, "fdr-by"), [1, 2, 3, 4, 5].map((i) => r[`m3_${i}`] ?? null), "BY");
 });
 
-// CC-m10: the full column is re-serialized as an R literal on every run —
-// measured, not capped. The cost is linear and small at realistic sizes
-// (measured 2026-11-16: 100k rows ≈ 35 ms / 1.8 MB per column on the JS
-// side; the R-side parse dominates the round-trip, 100k rows ≈ 2.8 s,
-// 250k ≈ 4.2 s), so no warning or cap was added; this pin catches a
-// superlinear blowup.
+// CC-m10 measured the inline literal: 100k rows ≈ 1.8 MB of R source,
+// ≈ 2.8 s round-trip, parse-dominated (2026-11-16). Since 2.0.40 a long
+// column travels as binary Float64 instead (stats/binary-vectors.ts):
+// the spelling in code is a short placeholder, the payload crosses once
+// per distinct column content, and re-runs reference the resident copy.
+// This pin holds both spellings: the placeholder stays short, the
+// inline fallback stays linear, and both give R the same mean.
 check("serializing a column as an R literal stays linear and small (CC-m10)", async () => {
   const values = Array.from({ length: 100_000 }, (_, i) => Math.sin(i) * 1234.5678 + i * 0.001);
+  resetBinaryVectorsForTests();
   const started = Date.now();
-  const literal = rVec(values);
-  const ms = Date.now() - started;
-  ok(ms < 2000, `100k rows serialized in ${ms}ms`);
-  // Full-precision floats run ~18 bytes each: a superlinear blowup (or a
-  // formatting change) shows up here before it shows up in the app.
-  ok(literal.length > 1_600_000 && literal.length < 2_000_000, `100k rows -> ${literal.length} chars`);
-  strictEqual(literal.slice(0, 2), "c(");
-  ok(literal.endsWith(")"));
-  // The round-trip is dominated by R parsing the literal, not the join —
-  // and still far under the 5-minute eval watchdog at this size.
+  const placeholder = rVec(values);
+  ok(Date.now() - started < 2000, `100k rows spelled binary in ${Date.now() - started}ms`);
+  ok(
+    /^\.__titer_bin__\("[0-9a-f]{16}",100000\)$/.test(placeholder),
+    `100k rows -> ${placeholder}`,
+  );
   const evalStarted = Date.now();
-  const v = await evalNamedVector(`x<-${literal};c(m=mean(x),n=length(x))`);
-  ok(Date.now() - evalStarted < 30_000, `100k-row round-trip took ${Date.now() - evalStarted}ms`);
+  const v = await evalNamedVector(`x<-${placeholder};c(m=mean(x),n=length(x))`);
+  ok(Date.now() - evalStarted < 30_000, `100k-row binary round-trip took ${Date.now() - evalStarted}ms`);
   strictEqual(v.n, 100_000);
   ok(v.m !== null && Math.abs(v.m - 50.02) < 0.01, `mean ${v.m}`);
+  // The inline fallback spelling: linear, ~18 bytes per full-precision
+  // float — a superlinear blowup shows up here before it shows up in
+  // the app (it is still the spelling for short vectors and ±Infinity).
+  setBinaryVectorsEnabled(false);
+  try {
+    const literal = rVec(values);
+    ok(literal.length > 1_600_000 && literal.length < 2_000_000, `100k rows -> ${literal.length} chars`);
+    strictEqual(literal.slice(0, 2), "c(");
+    ok(literal.endsWith(")"));
+  } finally {
+    resetBinaryVectorsForTests();
+  }
+});
+
+// 2.0.40 perf lane B: binary Float64 transfer must be result-identical
+// to the inline literal it replaces — bit-identical, not within a
+// tolerance, because R receives the same doubles either way. These pins
+// run the edge values and the analysis families both ways (binary on,
+// then forced inline) and compare the whole outcome. They fail on the
+// pre-fix tree only in the sense that the binary spelling does not
+// exist there; the parity assertions are the quality bar.
+check("binary vectors: edge values reach R bit-identical to the inline literal", async () => {
+  // Base64 codec: round-trips and strict rejection.
+  for (const len of [0, 1, 2, 3, 4, 5, 100, 801]) {
+    const bytes = new Uint8Array(Array.from({ length: len }, (_, i) => (i * 37 + 11) % 256));
+    deepStrictEqual([...(base64Decode(base64Encode(bytes)) ?? [])], [...bytes], `base64 ${len}`);
+  }
+  strictEqual(base64Decode("!!!="), null, "base64 rejects bad characters");
+  strictEqual(base64Decode("abc"), null, "base64 rejects bad length");
+
+  resetBinaryVectorsForTests();
+  setBinaryVectorThreshold(2);
+  try {
+    const edgeSets: Record<string, number[]> = {
+      basic: [1.5, 2.25, 3.125, 4.5, 5.75, 6.875],
+      // NaN must stay NaN, not become R's NA.
+      nan: [1, NaN, 3, NaN, 5, 6],
+      // -0 is normalised to +0, matching the inline spelling (which
+      // loses the sign), so 1/x agrees.
+      negativeZero: [-0, 0, -0, 1, 2, 3],
+      largeAndSubnormal: [1e308, -1e308, 1e-308, 5e-324, -5e-324, 2.2250738585072014e-308],
+      identical: [7, 7, 7, 7],
+    };
+    for (const [name, vals] of Object.entries(edgeSets)) {
+      const code = (v: string) =>
+        `x<-${v};c(n=length(x),s=sum(x),m=mean(x),nan=sum(is.nan(x)),na=sum(is.na(x)),inv=sum(1/x),mx=max(x),mn=min(x),sd=sd(x))`;
+      setBinaryVectorsEnabled(true);
+      const spelling = rVec(vals);
+      ok(spelling.startsWith(".__titer_bin__"), `${name} spelled binary: ${spelling}`);
+      const binary = await evalNamedVector(code(spelling));
+      setBinaryVectorsEnabled(false);
+      const inline = await evalNamedVector(code(rVec(vals)));
+      deepStrictEqual(binary, inline, `edge ${name}: binary vs inline`);
+    }
+    // Empty and single-value vectors keep the inline spelling: c() is
+    // NULL, not numeric(0), and analyses rely on the distinction.
+    strictEqual(rVec([]), "c()", "empty stays inline");
+    strictEqual(rVec([5]), "c(5)", "single value stays inline");
+    // ±Infinity stays inline too, preserving the old behaviour exactly:
+    // c(Infinity) is an R error, and a speedup must not turn an error
+    // into a result.
+    strictEqual(rVec([1, Infinity, 3, 4]), "c(1,Infinity,3,4)", "Infinity stays inline");
+    await rejects(
+      evalNamedVector(`x<-${rVec([1, Infinity, 3, 4])};c(m=mean(x))`),
+      /Infinity/,
+      "Infinity errors as it did inline",
+    );
+    // A tampered payload fails verification — never a silent wrong vector.
+    setBinaryVectorsEnabled(true);
+    const big = Array.from({ length: 5000 }, (_, i) => Math.sin(i) * 100 + i * 0.01);
+    const code = `x<-${rVec(big)};c(m=mean(x),s=sd(x))`;
+    const payload = binaryPayloadsFor(code, true)[0];
+    verifyBinaryPayload(payload);
+    throws(
+      () => verifyBinaryPayload({ ...payload, data: `${payload.data.slice(0, -4)}AAAA` }),
+      /__titer_bin_failed__/,
+      "tampered payload rejected",
+    );
+    // Resident re-run: after the first eval the payload is not re-sent,
+    // and the result is unchanged; the inline expansion is exact too.
+    const first = await evalNamedVector(code);
+    strictEqual(binaryPayloadsFor(code, false).length, 0, "resident vector not re-sent");
+    deepStrictEqual(await evalNamedVector(code), first, "resident re-run identical");
+    const expanded = expandBinaryInline(code);
+    ok(expanded !== null && expanded.startsWith("x<-c("), "inline expansion spelling");
+    deepStrictEqual(await evalNamedVector(expanded!), first, "inline expansion identical");
+    // Plugin code cannot call the reader: another analysis's resident
+    // column data is not readable from a plugin environment.
+    await rejects(
+      evalPluginNamedVector(`x<-${rVec(big)};c(m=mean(x))`),
+      /not available to plugin code/,
+      "plugin reader call shadowed",
+    );
+  } finally {
+    resetBinaryVectorsForTests();
+  }
+});
+
+check("binary vectors: analysis families are bit-identical binary vs inline", async () => {
+  const n = 300; // past the 256 threshold: the real binary path
+  const rnd = (seed: number) => {
+    let s = seed;
+    return () => {
+      s = (s * 1103515245 + 12345) % 2147483648;
+      return s / 2147483648;
+    };
+  };
+  const r1 = rnd(42);
+  const r2 = rnd(7);
+  const r3 = rnd(99);
+  const A = Array.from({ length: n }, () => 10 + r1() * 4);
+  const B = Array.from({ length: n }, () => 11 + r2() * 4);
+  const C = Array.from({ length: n }, () => 9 + r3() * 4);
+  const xs = Array.from({ length: n }, (_, i) => -3 + (i / (n - 1)) * 6);
+  const dose = xs.map((x, i) => 5 + 95 / (1 + 10 ** ((0.3 - x) * 1.2)) + Math.sin(i * 12.9898) * 1.5);
+  const linY = xs.map((x, i) => 2 + 3 * x + Math.sin(i * 78.233) * 0.8);
+  const colTable = (cols: Record<string, number[]>): TableData => {
+    const names = Object.keys(cols);
+    return {
+      columns: ["Title", ...names],
+      rows: Array.from({ length: n }, (_, i) => ["", ...names.map((name) => String(cols[name][i]))]),
+    };
+  };
+  const xyTable = (ys: number[]): TableData => ({
+    columns: ["Title", "X", "Y1"],
+    rows: xs.map((x, i) => ["", String(x), String(ys[i])]),
+  });
+  const cases: { label: string; type: AnalysisType; table: () => TableData; params?: AnalysisParams }[] = [
+    { label: "t-test unpaired", type: "compare-two-groups", table: () => colTable({ A, B }), params: { paired: false, gaussian: true, equalVariance: false, ratio: false, tails: "two-sided" } as AnalysisParams },
+    { label: "t-test paired", type: "compare-two-groups", table: () => colTable({ A, B }), params: { paired: true, gaussian: true, equalVariance: true, ratio: false, tails: "two-sided" } as AnalysisParams },
+    { label: "Mann-Whitney", type: "compare-two-groups", table: () => colTable({ A, B }), params: { paired: false, gaussian: false, equalVariance: false, ratio: false, tails: "two-sided" } as AnalysisParams },
+    { label: "one-sample t", type: "one-sample-t", table: () => colTable({ A }), params: { hypothetical: 10, tails: "two-sided" } as AnalysisParams },
+    { label: "ANOVA + Tukey", type: "anova", table: () => colTable({ A, B, C }), params: { posthoc: "tukey" } as AnalysisParams },
+    { label: "Kruskal-Wallis + Dunn", type: "kruskal-wallis", table: () => colTable({ A, B, C }), params: { posthoc: "dunn" } as AnalysisParams },
+    { label: "descriptive statistics", type: "descriptive-statistics", table: () => colTable({ A, B, C }) },
+    { label: "linear regression", type: "linear-regression", table: () => xyTable(linY), params: { y: "Y1", forceOrigin: false } as AnalysisParams },
+    { label: "correlation", type: "correlation", table: () => xyTable(linY), params: { method: "pearson" } as AnalysisParams },
+    { label: "4PL dose-response", type: "nonlinear-regression", table: () => xyTable(dose), params: { y: "Y1", model: "sigmoidal-4pl-logx" } as AnalysisParams },
+    {
+      label: "chi-square 3x2",
+      type: "chi-square",
+      table: () => ({ columns: ["Title", "A", "B"], rows: [["", "120", "80"], ["", "70", "130"], ["", "90", "60"]] }),
+      params: { test: "chi-square" } as AnalysisParams,
+    },
+    {
+      // 400 cells: the flat count vector itself crosses the threshold.
+      label: "chi-square large table",
+      type: "chi-square",
+      table: () => ({
+        columns: ["Title", ...Array.from({ length: 20 }, (_, j) => `G${j}`)],
+        rows: Array.from({ length: 20 }, (_, i) => [
+          "",
+          ...Array.from({ length: 20 }, (_, j) => String(10 + ((i * 7 + j * 13) % 40))),
+        ]),
+      }),
+    },
+    {
+      label: "chi-square goodness of fit",
+      type: "chi-square-gof",
+      table: () => colTable({ Observed: Array.from({ length: n }, (_, i) => 10 + ((i * 13) % 30)) }),
+    },
+    {
+      label: "survival log-rank",
+      type: "survival",
+      table: () => ({
+        columns: ["Title", "X", "A", "B"],
+        rows: Array.from({ length: n }, (_, i) => [
+          "",
+          String(1 + ((i * 37) % 50)),
+          String(i % 3 === 0 ? 0 : 1),
+          String(i % 4 === 0 ? 0 : 1),
+        ]),
+      }),
+      params: { curveTest: "logrank", correction: "holm" } as AnalysisParams,
+    },
+    { label: "multiple regression", type: "multiple-regression", table: () => colTable({ Y: A, X1: B, X2: C }), params: { dependent: "Y", predictors: ["X1", "X2"] } as AnalysisParams },
+    { label: "correlation matrix", type: "correlation-matrix", table: () => colTable({ A, B, C }), params: { method: "pearson" } as AnalysisParams },
+  ];
+  try {
+    for (const c of cases) {
+      resetBinaryVectorsForTests();
+      const binary = await runAnalysis(c.type, c.table(), c.params);
+      setBinaryVectorsEnabled(false);
+      const inline = await runAnalysis(c.type, c.table(), c.params);
+      setBinaryVectorsEnabled(true);
+      ok(!("error" in binary), `${c.label} runs binary: ${"error" in binary ? binary.error : ""}`);
+      deepStrictEqual(binary, inline, `${c.label}: binary vs inline outcome`);
+    }
+  } finally {
+    resetBinaryVectorsForTests();
+  }
+});
+
+check("binary vectors: the remote (engine-window) path carries payloads and falls back inline", async () => {
+  resetBinaryVectorsForTests();
+  // The app's shape in one process: this window is the project window,
+  // evalNamedVectorWithVectors is the engine window's entry point.
+  connectR((code, vectors) => evalNamedVectorWithVectors(code, vectors));
+  try {
+    const big = Array.from({ length: 6000 }, (_, i) => Math.cos(i) * 50 + i * 0.02);
+    const code = `x<-${rVec(big)};y<-${rVec(big.map((v) => v * 2))};c(m=mean(x),my=mean(y),t=unname(t.test(x,y)$statistic))`;
+    const first = await evalNamedVector(code);
+    // Resident in the engine: the re-run sends no payload and agrees.
+    deepStrictEqual(await evalNamedVector(code), first, "remote resident re-run");
+    setBinaryVectorsEnabled(false);
+    const inline = await evalNamedVector(
+      `x<-${rVec(big)};y<-${rVec(big.map((v) => v * 2))};c(m=mean(x),my=mean(y),t=unname(t.test(x,y)$statistic))`,
+    );
+    setBinaryVectorsEnabled(true);
+    deepStrictEqual(first, inline, "remote binary vs inline");
+    // A transfer that keeps failing verification falls back to the
+    // inline literal and still answers correctly — never a wrong result.
+    const fresh = Array.from({ length: 6000 }, (_, i) => Math.sin(i * 3) * 10 + i * 0.01);
+    const freshCode = `x<-${rVec(fresh)};c(m=mean(x))`;
+    disconnectR();
+    connectR((code2, vectors) =>
+      evalNamedVectorWithVectors(
+        code2,
+        vectors?.map((v) => ({ ...v, data: `${v.data.slice(0, -4)}AAAA` })),
+      ),
+    );
+    const fallenBack = await evalNamedVector(freshCode);
+    setBinaryVectorsEnabled(false);
+    const expected = await evalNamedVector(`x<-${rVec(fresh)};c(m=mean(x))`);
+    setBinaryVectorsEnabled(true);
+    deepStrictEqual(fallenBack, expected, "failed transfer falls back inline, same result");
+  } finally {
+    disconnectR();
+    resetBinaryVectorsForTests();
+  }
 });
 
 check("an analysis runs on the data sets chosen, in their order", async () => {
@@ -51877,7 +52210,8 @@ check("a cancel in the engine escalates through the watchdog, and a mid-reload r
   ok(/ready = false/.test(rStarting), "r_starting must clear ready until the engine says it is ready");
   ok(/invoke\("r_starting"\)/.test(serveR), "serveR must announce the (re)start");
   ok(
-    serveR.indexOf('invoke("r_starting")') < serveR.indexOf('listen<[number, string]>("r-eval"'),
+    serveR.indexOf('invoke("r_starting")') <
+      serveR.indexOf('listen<[number, string, BinVectorPayload[] | null]>('),
     "r_starting must come before the listeners attach",
   );
   ok(
@@ -52400,6 +52734,23 @@ check("seq 728: decimal-comma detection converts in one click, never a bare thou
   ]);
   strictEqual(data.rows[0]?.[1], "1,5", "conversion doesn't mutate the original table");
   deepStrictEqual(commaDecimalCells(converted), [], "nothing left to convert after converting");
+  // Sweep 118: a column typed BY HAND as categorical/label holds level
+  // identities / IDs — never converted. An auto-detected categorical
+  // still converts (comma text is what auto-detect reads that way).
+  const mv: TableData = {
+    columns: ["Title", "Dose", "ID", "Auto", "Y"],
+    variableTypes: {
+      Dose: { type: "categorical", manual: true },
+      ID: { type: "label", manual: true },
+      Auto: { type: "categorical", manual: false },
+    },
+    rows: [["r1", "1,5", "2,5", "3,5", "4,5"]],
+  };
+  deepStrictEqual(
+    commaDecimalCells(mv).map((cell) => cell.c),
+    [3, 4],
+    "manual categorical/label columns are skipped; auto categorical still converts",
+  );
   // A table whose only comma cell is a thousands group offers no convert.
   const thousandsOnly: TableData = { columns: ["Title", "A"], rows: [["r1", "1,234"]] };
   deepStrictEqual(commaDecimalCells(thousandsOnly), []);
@@ -52410,9 +52761,285 @@ check("seq 728: decimal-comma detection converts in one click, never a bare thou
   ok(grid.includes("Convert to numbers"), "the grid offers no one-click decimal-comma convert");
 });
 
+// ── 2.0.40 perf lane D: incremental reads + undo memory cap ─────────────
+// A one-cell edit used to re-parse every column, re-scan every cell for
+// decimal commas, and re-detect every variable type; 100 undo snapshots
+// pinned every analysed version's parsed dataset. Now unchanged columns
+// carry over proven-identical, only changed cells are re-examined, and
+// old versions' derived readings are evicted under an explicit cap.
+// The parity bar: incremental results identical to full reads, over
+// edit sequences with calculated columns, comma decimals, NA/empty,
+// exclusions, level orders and label variables; eviction never breaks
+// the undo/redo chain.
+check("2.0.40 perf: incremental dataset/comma/type reads match full reads over edit sequences", async () => {
+  const { commaDecimalCells, evictCommaDecimalCache, hasCommaDecimalCells } =
+    await import("../src/lib/decimal-format");
+  const { detectVariableType, evictVariableTypeCaches } = await import("../src/lib/variable-types");
+  const { forgetAllTableVersions } = await import("../src/lib/table-diff");
+
+  // The capped type detector against the naive reading it replaced.
+  const naive = (values: (string | null)[]) => {
+    const present = values.filter((v): v is string => v !== null && v.trim() !== "");
+    if (present.length === 0) return "continuous";
+    const numeric = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$|^[+-]?\d+,\d+([eE][+-]?\d+)?$/;
+    if (present.every((v) => numeric.test(v.trim()))) return "continuous";
+    return new Set(present.map((v) => v.trim().toLowerCase())).size > 10 ? "label" : "categorical";
+  };
+  const pools: (string | null)[][] = [
+    [],
+    [null, "", "  "],
+    ["1", "2.5", "-3e2", "1,5", null],
+    ["a", "B", "a", "b"],
+    Array.from({ length: 30 }, (_, i) => `id-${i}`),
+    [...Array.from({ length: 30 }, (_, i) => String(i)), "text"],
+    ["1,234", "5"],
+    Array.from({ length: 15 }, (_, i) => `Level ${i % 11}`),
+  ];
+  for (const pool of pools) strictEqual(detectVariableType(pool), naive(pool));
+
+  // The store funnel, as updateTable runs it.
+  const funnel = (data: TableData) => refreshLevelOrder(refreshVariableTypes(recomputeCalculated(data)));
+  // Incremental vs full: read, then evict everything and read in full.
+  const parity = (data: TableData, label: string) => {
+    const incremental = readTable(data);
+    const comma = commaDecimalCells(data);
+    forgetAllTableVersions();
+    evictTableDataset(data);
+    evictCommaDecimalCache(data);
+    deepStrictEqual(readTable(data), incremental, `${label}: dataset differs from the full read`);
+    deepStrictEqual(commaDecimalCells(data), comma, `${label}: comma cells differ from the full scan`);
+    return incremental;
+  };
+
+  let mv: TableData = {
+    columns: ["Title", "A", "B", "Group", "Note", "Calc"],
+    calculated: [{ name: "Calc", formula: "A * 2 + B" }],
+    variableTypes: {
+      A: { type: "continuous", manual: false },
+      B: { type: "continuous", manual: false },
+      Group: { type: "categorical", manual: false },
+      Note: { type: "label", manual: true },
+      Calc: { type: "continuous", manual: false },
+    },
+    levelOrder: { Group: ["b", "a"] },
+    labelVariable: "Note",
+    rows: Array.from({ length: 60 }, (_, r) => [
+      `row${r}`,
+      String(r),
+      r % 7 === 0 ? null : String(r / 10),
+      r % 2 ? "b" : "a",
+      `n${r % 5}`,
+      null,
+    ]),
+  };
+  mv = funnel(mv);
+  parity(mv, "mv open");
+  const step = (next: TableData, label: string) => {
+    mv = funnel(next);
+    const ds = parity(mv, label);
+    // Type refresh parity: a from-scratch refresh resolves identically.
+    forgetAllTableVersions();
+    evictVariableTypeCaches(mv);
+    deepStrictEqual(refreshVariableTypes(mv).variableTypes, mv.variableTypes, `${label}: types differ`);
+    return ds;
+  };
+  // One source cell: the calculated column follows, untouched columns
+  // keep their identity (the proof the re-parse was skipped).
+  const beforeEdit = readTable(mv); // the cached reading the edit diffs against
+  let ds = step(writeBlock(mv, 10, 1, [["100"]], "multiple"), "mv edit A");
+  strictEqual(ds.columns[1], beforeEdit.columns[1], "unchanged B column was re-parsed");
+  strictEqual(ds.columns[2], beforeEdit.columns[2], "unchanged Group column was re-parsed");
+  ok(ds.columns[0] !== beforeEdit.columns[0], "edited A column should be a new reading");
+  strictEqual(ds.columns[4].byRow[10], 201, "calculated column follows the edit");
+  // A comma decimal typed in point mode: detected, and out of the numbers.
+  ds = step(writeBlock(mv, 11, 2, [["1,5"]], "multiple"), "mv comma decimal");
+  deepStrictEqual(commaDecimalCells(mv), [{ r: 11, c: 2, value: "1,5", converted: "1.5" }]);
+  ok(hasCommaDecimalCells(mv));
+  strictEqual(ds.columns[1].byRow[11], null, "comma decimal reads as text until converted");
+  // An unrelated edit keeps the very same detection list.
+  const commaList = commaDecimalCells(mv);
+  mv = funnel(writeBlock(mv, 12, 1, [["7"]], "multiple"));
+  strictEqual(commaDecimalCells(mv), commaList, "comma list rebuilt for an unrelated edit");
+  ds = parity(mv, "mv unrelated edit");
+  // Exclusion toggles change the reading without changing stored cells.
+  ds = step(toggleExcluded(mv, { r0: 10, c0: 1, r1: 10, c1: 1 }), "mv exclude A10");
+  strictEqual(ds.columns[0].byRow[10], null, "excluded cell reads blank");
+  ds = step(toggleExcluded(mv, { r0: 10, c0: 1, r1: 10, c1: 1 }), "mv include A10");
+  strictEqual(ds.columns[0].byRow[10], 100);
+  // A new level, a title, a label, blanks and text through the formula.
+  step(writeBlock(mv, 3, 3, [["c"]], "multiple"), "mv new level");
+  deepStrictEqual(readTable(mv).columns[2].levelOrder, ["b", "a", "c"], "new level appends");
+  step(writeBlock(mv, 3, 0, [["renamed"]], "multiple"), "mv title edit");
+  ds = step(writeBlock(mv, 3, 4, [["special"]], "multiple"), "mv label edit");
+  strictEqual(ds.rowLabels?.[3], "special");
+  step(fillRange(mv, { r0: 20, c0: 2, r1: 25, c1: 2 }, null), "mv clear B range");
+  ds = step(writeBlock(mv, 30, 1, [[null]], "multiple"), "mv blank A");
+  strictEqual(ds.columns[4].byRow[30], null, "blank source blanks the calculated cell");
+  step(writeBlock(mv, 30, 1, [["NA"]], "multiple"), "mv NA text");
+  step(writeBlock(mv, 30, 1, [["3.25"]], "multiple"), "mv numeric again");
+  // Metadata-only edit: rows shared, every column carries over.
+  const beforeMeta = readTable(mv);
+  mv = { ...mv, decimals: { A: 2 } };
+  ds = parity(mv, "mv metadata only");
+  ok(ds.columns.every((c, i) => c === beforeMeta.columns[i]), "metadata edit re-parsed columns");
+  // Converting the comma decimal lands as one more incremental step.
+  ds = step(convertCommaDecimals(mv), "mv convert comma");
+  strictEqual(ds.columns[1].byRow[11], 1.5);
+  deepStrictEqual(commaDecimalCells(mv), []);
+
+  // XY: analysis inputs (splitXY/xyPoints) identical incrementally.
+  let xy: TableData = {
+    columns: ["Title", "X", "Y1", "Y2"],
+    rows: Array.from({ length: 40 }, (_, r) => [null, String(r), r % 5 ? String(r * 2) : null, "1,25"]),
+  };
+  parity(xy, "xy open");
+  let xyPrev = readTable(xy);
+  xy = writeBlock(xy, 9, 2, [["999"]], "xy");
+  const xyDs = parity(xy, "xy edit Y1");
+  strictEqual(xyDs.columns[0], xyPrev.columns[0], "X column re-parsed on a Y edit");
+  const { x, ys } = splitXY(xyDs.columns);
+  deepStrictEqual(xyPoints(x!, ys[0]).y.slice(0, 3), [2, 4, 6]);
+  xyPrev = xyDs;
+  xy = toggleExcluded(xy, { r0: 9, c0: 1, r1: 9, c1: 1 });
+  parity(xy, "xy exclude X9");
+
+  // Grouped: sets rebuild over carried-over columns.
+  let grouped: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    groups: 2,
+    replicates: 2,
+    rows: Array.from({ length: 20 }, (_, r) => [null, String(r), String(r + 1), String(r + 2), null]),
+  };
+  parity(grouped, "grouped open");
+  grouped = writeBlock(grouped, 4, 3, [["42"]], "grouped");
+  const groupedDs = parity(grouped, "grouped edit");
+  deepStrictEqual(groupedDs.sets.map((s) => s.name), ["A", "B"]);
+
+  // Date X: editing the earliest date moves the zero for the whole
+  // column; editing Y leaves the X column untouched.
+  let dated: TableData = {
+    columns: ["Title", "When", "Y"],
+    xFormat: "date",
+    xConversion: { units: "days" },
+    rows: [
+      [null, "2024-01-10", "1"],
+      [null, "2024-01-12", "2"],
+      [null, "2024-01-15", "3"],
+    ],
+  };
+  parity(dated, "date open");
+  const datedPrev = readTable(dated);
+  dated = writeBlock(dated, 0, 2, [["10"]], "xy");
+  strictEqual(parity(dated, "date edit Y").columns[0], datedPrev.columns[0], "date X re-read on a Y edit");
+  dated = writeBlock(dated, 0, 1, [["2024-01-01"]], "xy");
+  const datedDs = parity(dated, "date edit earliest");
+  deepStrictEqual(datedDs.columns[0].byRow, [0, 11, 14], "zero moved with the earliest date");
+
+  // Summary tables take the full path and still read identically.
+  let summary: TableData = {
+    columns: ["Title", "A:Mean", "A:SEM", "A:N", "B:Mean", "B:SEM", "B:N"],
+    groups: 2,
+    replicates: 3,
+    summary: "sem",
+    rows: [[null, "10", "2", "4", "20", "3", "9"]],
+  };
+  parity(summary, "summary open");
+  summary = writeBlock(summary, 0, 1, [["11"]], "grouped");
+  const summaryDs = parity(summary, "summary edit");
+  strictEqual(summaryDs.columns[0].byRow[0], 11);
+  strictEqual(summaryDs.columns[0].spread?.sd[0], 4, "SEM × √N spread follows");
+});
+
+check("2.0.40 perf: undo cap + dataset eviction never break the undo/redo chain", async () => {
+  const { commaDecimalCells } = await import("../src/lib/decimal-format");
+  // The retained-cells budget, as a pure function: distinct versions
+  // held only by the stacks count once, live versions never count,
+  // oldest steps drop first, one step always stays.
+  const version = (rows: number): TableData => ({
+    columns: ["Title", "A", "B"],
+    rows: Array.from({ length: rows }, () => [null, "1", "2"]),
+  });
+  const stepOf = (data: TableData) => ({
+    label: "Edit",
+    content: {
+      nodes: { t: { id: "t", type: "table" as const, name: "T", parentId: null, data } },
+      rootOrder: ["t"],
+      childOrder: {},
+    },
+  });
+  const live = stepOf(version(100)).content;
+  const v = [version(100), version(100), version(100), version(100), version(100)];
+  const past = v.map(stepOf);
+  // Each version is 300 cells; a 900 budget keeps the newest three.
+  deepStrictEqual(trimUndoPast(past, [], live, 900), past.slice(2));
+  // A version shared by several steps counts once.
+  const shared = [stepOf(v[0]), stepOf(v[0]), stepOf(v[1]), stepOf(v[2])];
+  deepStrictEqual(trimUndoPast(shared, [], live, 900), shared, "shared versions counted once");
+  // Future versions count against the budget too.
+  deepStrictEqual(trimUndoPast(past, [stepOf(version(100))], live, 900), past.slice(3));
+  // One step stays however small the budget.
+  deepStrictEqual(trimUndoPast(past, [], live, 1), past.slice(-1));
+  // A version still live is not retained history, and its step — which
+  // frees nothing — is kept while the next-oldest drops instead.
+  deepStrictEqual(trimUndoPast(past, [], stepOf(v[0]).content, 900), [past[0], past[2], past[3], past[4]]);
+
+  // Through the reducer: ten analysed edits, old readings evicted,
+  // then Undo to the start and Redo to the end, exact at both ends.
+  let data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: Array.from({ length: 50 }, (_, r) => [null, String(r), String(r * 2)]),
+  };
+  let s = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { t1: { id: "t1", type: "table", name: "T", parentId: null, tableType: "xy", data } },
+    rootOrder: ["t1"],
+    childOrder: {},
+    activeNodeId: "t1",
+    filePath: null,
+  });
+  const versions: TableData[] = [data];
+  readTable(data);
+  commaDecimalCells(data);
+  for (let i = 1; i <= 10; i++) {
+    data = writeBlock(data, i, 2, [[String(1000 + i)]], "xy");
+    s = reducer(s, { type: "updateTable", id: "t1", data, label: "Typing" });
+    data = s.nodes.t1.data!;
+    versions.push(data);
+    readTable(data);
+    commaDecimalCells(data);
+  }
+  strictEqual(s.past.length, 10, "ordinary tables keep every undo step");
+  ok(!hasCachedTableDataset(versions[0]), "oldest version's dataset should be evicted");
+  ok(!hasCachedTableDataset(versions[10 - UNDO_CACHED_STEPS - 1]), "version outside the keep window evicted");
+  ok(hasCachedTableDataset(versions[10 - UNDO_CACHED_STEPS]), "newest kept step's dataset stays cached");
+  ok(hasCachedTableDataset(versions[10]), "current dataset stays cached");
+  const finalRows = structuredClone(versions[10].rows);
+  for (let i = 0; i < 10; i++) s = reducer(s, { type: "undo" });
+  deepStrictEqual(s.nodes.t1.data!.rows, versions[0].rows, "undo to the start is exact after eviction");
+  strictEqual(readTable(s.nodes.t1.data!).columns[1].byRow[1], 2, "evicted version re-reads identically");
+  ok(!hasCachedTableDataset(versions[10]), "far redo version's dataset evicted while undone");
+  for (let i = 0; i < 10; i++) s = reducer(s, { type: "redo" });
+  deepStrictEqual(s.nodes.t1.data!.rows, finalRows, "redo to the end is exact after eviction");
+  strictEqual(readTable(s.nodes.t1.data!).columns[1].byRow[10], 1010);
+  // A new edit after undoing clears the redo stack as before.
+  s = reducer(s, { type: "undo" });
+  s = reducer(s, { type: "undo" });
+  const branched = writeBlock(s.nodes.t1.data!, 0, 2, [["5"]], "xy");
+  s = reducer(s, { type: "updateTable", id: "t1", data: branched, label: "Typing" });
+  strictEqual(s.future.length, 0, "new edit clears redo");
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.nodes.t1.data!.rows[0][2], versions[8].rows[0][2], "undo of the branch is exact");
+});
+
 check("seq 728: load warnings persist in the status bar until dismissed, per tab", async () => {
-  const { setLoadWarnings, loadWarningsFor, dismissLoadWarnings, clearLoadWarnings, subscribeLoadWarnings } =
-    await import("../src/lib/load-warnings");
+  const {
+    setLoadWarnings,
+    loadWarningsFor,
+    loadWarningsNoteFor,
+    dismissLoadWarnings,
+    clearLoadWarnings,
+    subscribeLoadWarnings,
+  } = await import("../src/lib/load-warnings");
   let notified = 0;
   const unsubscribe = subscribeLoadWarnings(() => {
     notified++;
@@ -52430,6 +53057,12 @@ check("seq 728: load warnings persist in the status bar until dismissed, per tab
     // A clean load clears whatever the tab carried.
     setLoadWarnings("tab-a", []);
     deepStrictEqual(loadWarningsFor("tab-a"), [], "a clean load clears stale warnings");
+    // Sweep 118: the save instruction is a note, never a counted warning.
+    setLoadWarnings("tab-a", ["One issue."], "Save the project to keep it as it is now.");
+    deepStrictEqual(loadWarningsFor("tab-a"), ["One issue."], "the note is not counted as a warning");
+    strictEqual(loadWarningsNoteFor("tab-a"), "Save the project to keep it as it is now.");
+    dismissLoadWarnings("tab-a");
+    strictEqual(loadWarningsNoteFor("tab-a"), undefined, "dismissing drops the note too");
     setLoadWarnings("tab-b", ["Other tab."]);
     clearLoadWarnings("tab-b");
     deepStrictEqual(loadWarningsFor("tab-b"), [], "clearing a tab drops its warnings");
@@ -52451,6 +53084,23 @@ check("seq 728: load warnings persist in the status bar until dismissed, per tab
   const bar = readFileSync(join(root, "src/components/status-bar.tsx"), "utf8");
   ok(bar.includes("loadWarningsFor"), "the status bar doesn't read the load-warnings state");
   ok(bar.includes("dismissLoadWarnings"), "the status-bar warnings aren't dismissible");
+  // Sweep 118: clearing is central in the store's load/close doors, so
+  // the MCP import paths (which clear nothing themselves) can't leave
+  // the previous project's warnings on the new one, and a closed tab
+  // drops its warnings.
+  const store = readFileSync(join(root, "src/store/use-project-store.tsx"), "utf8");
+  ok(
+    store.split("clearLoadWarnings(").length - 1 >= 3,
+    "loadProject/loadProjectIntoTab/closeTab must clear load warnings centrally",
+  );
+  // Sweep 118: warnings are recorded beside the load, not after the
+  // run-on-open scripts — the old project's warnings must not sit on
+  // the new project through that await chain.
+  ok(
+    useDocument.indexOf("setLoadWarnings(") <
+      useDocument.indexOf("await runSavedScripts(\n          parsed.project.scripts"),
+    "load warnings are recorded after run-on-open scripts, leaving stale warnings on the new project",
+  );
 });
 
 check("MCP window close requires permission to discard dirty background tabs", async () => {
@@ -62304,6 +62954,18 @@ check("seq 340: levelsOf and the dummy-coding reference follow the stored order"
   strictEqual(def2.categorical[0]?.reference, "Alpha");
 });
 
+check("seq 340: stored level order survives an incremental re-read of an untyped table", () => {
+  // 2.0.40 gate regression: the incremental reader resolved the order
+  // from the (empty, untyped-table) types record and dropped it, so a
+  // re-sort read back in first-appearance order. Read, re-sort, re-read
+  // must match the full reading exactly.
+  const first = readTable(setLevelOrder(mv340(), "Group", ["Gamma", "Alpha", "Beta"]));
+  deepStrictEqual(first.columns.find((c) => c.name === "Group")!.levelOrder, ["gamma", "alpha", "beta"]);
+  const resorted = readTable(setLevelOrder(mv340(), "Group", ["Alpha", "Beta", "Gamma"]));
+  deepStrictEqual(resorted.columns.find((c) => c.name === "Group")!.levelOrder, ["alpha", "beta", "gamma"]);
+  deepStrictEqual(levelsOf(resorted.columns.find((c) => c.name === "Group")!), ["Alpha", "Beta", "Gamma"]);
+});
+
 check("seq 340: category autocomplete follows the stored order", () => {
   // Autocomplete only runs on a typed table (the grid's MV tables are
   // typed by the store funnel), so the fixture goes through the detector.
@@ -68013,7 +68675,16 @@ check("flow-f1c: FCS 2.0–3.2 reader (flow-fcs 0.6.0) into the event store + ti
   const keywordsOf = (buf: Buffer): Record<string, string> => {
     const { textStart, textEnd } = headerOf(buf);
     const delim = String.fromCharCode(buf[textStart]);
-    const parts = buf.subarray(textStart, textEnd + 1).toString("ascii").split(delim);
+    const text = buf.subarray(textStart, textEnd + 1).toString("ascii");
+    // Sweep 118: this ground truth splits on every delimiter, which
+    // diverges from the Rust reader (FCS 3.1+ un-doubling, empty-value
+    // unweld) the moment a fixture carries a doubled delimiter. Fail
+    // loudly instead of pinning wrong values.
+    ok(
+      !text.slice(1, -1).includes(delim + delim),
+      "fixture TEXT carries a doubled delimiter — split-everywhere keywordsOf is not ground truth for it",
+    );
+    const parts = text.split(delim);
     const kw: Record<string, string> = {};
     for (let i = 1; i + 1 < parts.length; i += 2) kw[parts[i]] = parts[i + 1];
     return kw;
@@ -68621,7 +69292,16 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   const keywordsOf = (buf: Buffer): Record<string, string> => {
     const { textStart, textEnd } = headerOf(buf);
     const delim = String.fromCharCode(buf[textStart]);
-    const parts = buf.subarray(textStart, textEnd + 1).toString("ascii").split(delim);
+    const text = buf.subarray(textStart, textEnd + 1).toString("ascii");
+    // Sweep 118: this ground truth splits on every delimiter, which
+    // diverges from the Rust reader (FCS 3.1+ un-doubling, empty-value
+    // unweld) the moment a fixture carries a doubled delimiter. Fail
+    // loudly instead of pinning wrong values.
+    ok(
+      !text.slice(1, -1).includes(delim + delim),
+      "fixture TEXT carries a doubled delimiter — split-everywhere keywordsOf is not ground truth for it",
+    );
+    const parts = text.split(delim);
     const kw: Record<string, string> = {};
     for (let i = 1; i + 1 < parts.length; i += 2) kw[parts[i]] = parts[i + 1];
     return kw;
@@ -69380,6 +70060,22 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
     entry2039?.items.some((item) => item.includes("Tool calling with Muse models is still being verified")),
     "2.0.39 What's New entry must keep the Muse tool-calling claim softened",
   );
+  // Pin (2.0.40 claims): measured perf claims only — binary webR
+  // transfer speedup at 100k, dense points all drawn with the bubble
+  // cap explicitly unchanged, incremental edit recalc + undo cap.
+  const entry2040 = WHAT_S_NEW.find((e) => e.version === "2.0.40");
+  ok(
+    entry2040?.items.some((item) => item.includes("binary") && item.includes("100,000")),
+    "2.0.40 What's New entry must state the binary stats transfer at 100k rows",
+  );
+  ok(
+    entry2040?.items.some((item) => item.includes("every point") && item.includes("Bubble charts keep")),
+    "2.0.40 What's New entry must state dense points all drawn and the bubble cap unchanged",
+  );
+  ok(
+    entry2040?.items.some((item) => item.includes("only what changed") && item.includes("undo")),
+    "2.0.40 What's New entry must state incremental edit recalc and the undo memory cap",
+  );
   // Pin (What's New shows only what you missed): the dialog shows only
   // the entries newer than the version whose news was last shown, most
   // recent first, max 3 — an every-release updater sees one entry, a
@@ -69390,41 +70086,41 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.39", "2.0.38", "2.0.37"],
+    ["2.0.40", "2.0.39", "2.0.38"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.39", "2.0.38", "2.0.37"],
+    ["2.0.40", "2.0.39", "2.0.38"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.39", "2.0.38", "2.0.37"],
+    ["2.0.40", "2.0.39", "2.0.38"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.39", "2.0.38", "2.0.37"],
+    ["2.0.40", "2.0.39", "2.0.38"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.39", "2.0.38", "2.0.37"],
+    ["2.0.40", "2.0.39", "2.0.38"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.39", "2.0.38", "2.0.37"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.39", "2.0.38", "2.0.37"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.39", "2.0.38", "2.0.37"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.39", "2.0.38", "2.0.37"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.39", "2.0.38", "2.0.37"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.39", "2.0.38", "2.0.37"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.39", "2.0.38", "2.0.37"], "prev 2.0.12 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.39")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.39"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.40")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.40"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.39"],
+    ["2.0.40"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({

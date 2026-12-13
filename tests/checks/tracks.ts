@@ -331,10 +331,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.0.39", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.0.40", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.0.39", "package.json must be bumped to 2.0.39");
+    strictEqual(ver, "2.0.40", "package.json must be bumped to 2.0.40");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -350,15 +350,43 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const cff = readFileSync("CITATION.cff", "utf8");
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.39"), "WHAT_S_NEW must include 2.0.39 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.40"), "WHAT_S_NEW must include 2.0.40 release notes");
+    // Sweep 118: the sigPairs fix prunes a surviving graph when its
+    // linked ANALYSIS is deleted — the note said "when a graph is
+    // deleted", the one scenario the fix does nothing in.
+    const entry2039 = WHAT_S_NEW.find((entry) => entry.version === "2.0.39");
+    ok(
+      entry2039?.items.some((item) => item.includes("significance-pair cleanup when a linked analysis is deleted")),
+      "2.0.39 What's New must name the sigPairs cleanup trigger correctly",
+    );
     // Sweep 117: the site source of truth must name the same version
     // — 2.0.38 shipped while site/index.html still linked every
     // download to 2.0.37, and no pin read the file.
     const site = readFileSync("site/index.html", "utf8");
     ok(site.includes(`Version ${ver}`), "site/index.html intro must name the package.json version");
+    // Sweep 118: every download surface, not just the Mac card — a
+    // bump that updated intro+Mac and left Windows/Linux/Intel (or
+    // the release-notes tag link) stale passed this pin.
+    for (const asset of [
+      `releases/tag/v${ver}`,
+      `releases/download/v${ver}/Titer-${ver}-aarch64.dmg`,
+      `releases/download/v${ver}/Titer-${ver}-x64.dmg`,
+      `releases/download/v${ver}/Titer-${ver}-windows-x64.exe`,
+      `releases/download/v${ver}/Titer-${ver}-linux.AppImage`,
+    ]) {
+      ok(site.includes(asset), `site/index.html must link ${asset}`);
+    }
+    // Sweep 118: Cargo.lock's titer package and the CITATION date are
+    // version surfaces too (the date is pinned for shape only — a
+    // today-equality pin would fail the day after the cut).
+    const cargoLock = readFileSync("src-tauri/Cargo.lock", "utf8");
     ok(
-      site.includes(`releases/download/v${ver}/Titer-${ver}-aarch64.dmg`),
-      "site/index.html Mac download must link the package.json version",
+      cargoLock.includes(`name = "titer"\nversion = "${ver}"`),
+      "Cargo.lock titer package must match package.json version",
+    );
+    ok(
+      /^date-released: \d{4}-\d{2}-\d{2}$/m.test(cff),
+      "CITATION.cff date-released must be an ISO date",
     );
   });
 
@@ -725,8 +753,13 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       ["tests/checks/cli.ts", "cli"],
     ] as const) {
       const lines = lineCount(path);
+      // Sweep 118: anchor the count to its filename — anywhere-in-
+      // slice matching lets one module's count satisfy another's pin
+      // when the numbers collide.
+      const at = track15.indexOf(path);
+      const near = at >= 0 ? track15.slice(at, at + 120) : "";
       ok(
-        track15.includes(`(${lines} L)`) || track15.includes(`${lines}-line`) || track15.includes("(\`" + lines + " L\`)"),
+        near.includes(`(${lines} L)`) || near.includes(`${lines}-line`),
         `ROADMAP track 15 ${label} line count must match ${path} (${lines} L)`,
       );
     }

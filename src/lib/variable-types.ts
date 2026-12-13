@@ -7,6 +7,7 @@
 // holding it, and renaming onto another level merges the two.
 import type { TableData, VariableType, VariableTypeInfo } from "../store/types";
 import { VARIABLE_TYPES } from "../store/types";
+import { forgetTableVersion, rememberTableVersion, tableDiffFromRecent } from "./table-diff";
 
 export type { VariableType, VariableTypeInfo };
 
@@ -23,41 +24,109 @@ const isNumericCell = (value: string) => {
   return NUMERIC.test(v) || COMMA_DECIMAL.test(v);
 };
 
-/** The values of column `c` (full-grid index, 0 = row titles). */
-const columnValues = (data: TableData, c: number): (string | null)[] => data.rows.map((row) => row[c] ?? null);
-
 /** Prism's auto-detect (mv_variable_types.htm): all numbers → Continuous;
  *  text with more than 10 distinct values → Label (an ID column); other
  *  text → Categorical. An empty column reads Continuous — numbers are what
- *  a fresh MV column is for. */
+ *  a fresh MV column is for.
+ *
+ *  One capped pass (2.0.40 perf): the distinct set stops growing at 11 —
+ *  past that only "more than 10" matters — and the scan returns as soon
+ *  as the answer is settled (a non-number with 11 distinct values already
+ *  seen is a Label whatever follows). The verdict is exactly the old
+ *  filter/every/Set reading; a 500k-row ID column no longer builds a
+ *  500k-entry set of lowercased strings on every edit. */
+class TypeDetector {
+  private present = false;
+  private allNumeric = true;
+  private readonly unique = new Set<string>();
+
+  /** Feed one cell; true when the verdict can no longer change. */
+  add(value: string | null): boolean {
+    if (value === null) return false;
+    const trimmed = value.trim();
+    if (trimmed === "") return false;
+    this.present = true;
+    if (this.allNumeric && !isNumericCell(trimmed)) this.allNumeric = false;
+    if (this.unique.size <= 10) this.unique.add(trimmed.toLowerCase());
+    return !this.allNumeric && this.unique.size > 10;
+  }
+
+  verdict(): VariableType {
+    if (!this.present || this.allNumeric) return "continuous";
+    return this.unique.size > 10 ? "label" : "categorical";
+  }
+}
+
 export function detectVariableType(values: (string | null)[]): VariableType {
-  const present = values.filter((v): v is string => v !== null && v.trim() !== "");
-  if (present.length === 0) return "continuous";
-  if (present.every(isNumericCell)) return "continuous";
-  const unique = new Set(present.map((v) => v.trim().toLowerCase()));
-  return unique.size > 10 ? "label" : "categorical";
+  const detector = new TypeDetector();
+  for (const value of values) if (detector.add(value)) break;
+  return detector.verdict();
+}
+
+/** `detectVariableType` over column `c` of `data`, without first copying
+ *  the column out of the row-major table. */
+export function detectColumnType(data: TableData, c: number): VariableType {
+  const detector = new TypeDetector();
+  for (const row of data.rows) if (detector.add(row[c] ?? null)) break;
+  return detector.verdict();
+}
+
+// Per-version type caches (2.0.40 perf). Two readings, kept apart:
+// `resolved` is what variableTypesOf returns (a stored entry as stored,
+// even a stale auto one); `refreshed` is what refreshVariableTypes
+// resolved (auto entries re-detected). Both are WeakMap-keyed, so they
+// live exactly as long as their table version — and the store evicts
+// them for versions that fall out of the undo window.
+// The resolved cache also records the stored-types record it read: a
+// table under construction (the MCP replace path) can have its
+// variableTypes assigned after a first reading, and the cache must
+// not serve the pre-assignment reading for the mutated object.
+const resolvedCache = new WeakMap<
+  TableData,
+  { source: TableData["variableTypes"]; out: Record<string, VariableTypeInfo> }
+>();
+const refreshedCache = new WeakMap<TableData, Record<string, VariableTypeInfo>>();
+
+/** Drop a version's cached type readings (undo-window eviction). The
+ *  next read recomputes them; nothing about the table itself changes. */
+export function evictVariableTypeCaches(data: TableData): void {
+  resolvedCache.delete(data);
+  refreshedCache.delete(data);
+  forgetTableVersion(data);
 }
 
 /** The resolved type of every data column: its stored entry when it has one,
  *  else what its values detect as (auto). Never mutates `data`. */
 export function variableTypesOf(data: TableData): Record<string, VariableTypeInfo> {
+  const hit = resolvedCache.get(data);
+  if (hit && hit.source === data.variableTypes) return hit.out;
   const out: Record<string, VariableTypeInfo> = {};
   data.columns.slice(1).forEach((name, i) => {
     out[name] = data.variableTypes?.[name] ?? {
-      type: detectVariableType(columnValues(data, i + 1)),
+      type: detectColumnType(data, i + 1),
       manual: false,
     };
   });
+  resolvedCache.set(data, { source: data.variableTypes, out });
+  rememberTableVersion(data);
   return out;
 }
 
 /** Re-detects every auto (or missing) entry from the column's current
  *  values, drops entries for columns that are gone, and keeps manual
  *  entries untouched. Returns `data` unchanged when nothing moves, so the
- *  store funnel can call it on every edit without minting undo steps. */
+ *  store funnel can call it on every edit without minting undo steps.
+ *
+ *  Incremental (2.0.40 perf): a column proven unchanged since the last
+ *  refresh (table-diff.ts) keeps its re-detected type — detection is a
+ *  pure function of the column's values — so a one-cell edit re-detects
+ *  one column, not every column. A column whose previous reading was
+ *  manual is always re-detected when it turns auto again. */
 export function refreshVariableTypes(data: TableData): TableData {
   const columns = data.columns.slice(1);
   if (columns.length === 0) return data;
+  const diff = tableDiffFromRecent(data, (prev) => refreshedCache.has(prev));
+  const prevTypes = diff ? refreshedCache.get(diff.prev) : undefined;
   const next: Record<string, VariableTypeInfo> = {};
   let changed = false;
   for (const [i, name] of columns.entries()) {
@@ -66,13 +135,30 @@ export function refreshVariableTypes(data: TableData): TableData {
       next[name] = stored;
       continue;
     }
-    const type = detectVariableType(columnValues(data, i + 1));
+    // A duplicated name's stored reading belongs to its last column, so
+    // only a uniquely-named unchanged column may keep its type.
+    const kept =
+      diff && prevTypes && !diff.changedByColumn.has(i + 1) && columns.indexOf(name) === columns.lastIndexOf(name)
+        ? prevTypes[name]
+        : undefined;
+    const type =
+      kept && !kept.manual ? kept.type : detectColumnType(data, i + 1);
     next[name] = { type, manual: false };
     if (!stored || stored.type !== type) changed = true;
   }
   const oldKeys = Object.keys(data.variableTypes ?? {});
   if (oldKeys.length !== columns.length || oldKeys.some((k) => !columns.includes(k))) changed = true;
-  return changed ? { ...data, variableTypes: next } : data;
+  const result = changed ? { ...data, variableTypes: next } : data;
+  refreshedCache.set(data, next);
+  if (result !== data) {
+    refreshedCache.set(result, next);
+    // The result stores exactly `next`, so its variableTypesOf reading
+    // is `next` too. (`data` itself may store a stale auto entry, which
+    // variableTypesOf must keep returning as stored — no cache for it.)
+    resolvedCache.set(result, { source: result.variableTypes, out: next });
+  }
+  rememberTableVersion(result);
+  return result;
 }
 
 /** Sets column `name`'s type by hand (manual): auto-detect leaves it alone
@@ -93,7 +179,7 @@ export function setVariableTypeAuto(data: TableData, name: string, auto: boolean
   const c = data.columns.indexOf(name);
   if (c < 1) return data;
   if (auto) {
-    const type = detectVariableType(columnValues(data, c));
+    const type = detectColumnType(data, c);
     const current = data.variableTypes?.[name];
     if (current && !current.manual && current.type === type) return data;
     return { ...data, variableTypes: { ...data.variableTypes, [name]: { type, manual: false } } };
@@ -114,8 +200,21 @@ export interface VariableLevel {
   excluded: number;
 }
 /** A level's key: its trimmed text, lowercased — the form the stored order
- *  keeps, so "Male" and "male" share one position. */
-export const levelKey = (value: string): string => value.trim().toLowerCase();
+ *  keeps, so "Male" and "male" share one position. The fast path returns
+ *  an already-trimmed, already-lowercase ASCII value as itself (the
+ *  common case in a large categorical column, scanned on every edit);
+ *  anything else takes the exact trim/lowercase reading. */
+export const levelKey = (value: string): string => {
+  const n = value.length;
+  if (n === 0) return value;
+  const edge = (code: number) => code === 32 || (code >= 9 && code <= 13);
+  if (edge(value.charCodeAt(0)) || edge(value.charCodeAt(n - 1))) return value.trim().toLowerCase();
+  for (let i = 0; i < n; i++) {
+    const code = value.charCodeAt(i);
+    if (code > 127 || (code >= 65 && code <= 90)) return value.trim().toLowerCase();
+  }
+  return value;
+};
 
 /** A column's level keys in Entry order — first appearance scanning the
  *  rows top to bottom, blanks skipped. Type-agnostic: the raw entry record,
