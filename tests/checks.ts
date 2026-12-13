@@ -465,6 +465,7 @@ import {
 } from "../src/views/graphs/selection";
 import { cutoffAsP, cutoffOfP, genesNamed, VOLCANO_MAX_LOG10 } from "../src/views/graphs/volcano";
 import { XY_SCATTER_MAX_POINTS } from "../src/views/graphs/xy-scatter";
+import { densify, DENSE_ERROR_BARS, DENSE_POINTS } from "../src/views/graphs/dense-points";
 import { addForestPlot } from "../src/views/graphs/forest-plot";
 import { addScreePlot } from "../src/views/graphs/scree-plot";
 import { addSilhouettePlot } from "../src/views/graphs/choosing-k";
@@ -23375,12 +23376,13 @@ check("outlines take the color of what they outline, or the one chosen", () => {
   );
 });
 
-// R2-G-F18: a very large XY scatter thins to the cap instead of freezing the
-// render — timed renders on current code took 1.3s for 10k SVG points and
-// 5.3s for 50k (14.2s / 50.4s on a loaded machine; the graph view redraws
-// with no cancel), so the figure keeps at most XY_SCATTER_MAX_POINTS and
-// says how it thinned.
-check("a very large XY scatter thins to the cap and says so", () => {
+// R2-G-F18, superseded by the dense point layer (2.0.40): a very large
+// XY scatter used to stride-thin to 5,000 SVG points (timed renders:
+// 1.3s for 10k, 5.3s for 50k), dropping points from screen and export.
+// Above DENSE_POINTS the points now draw on WebGL, every one of them,
+// with a scalar marker; an export turns them back into shapes
+// (`vectorTraces`), so the file holds the full data too.
+check("a very large XY scatter draws every point on the dense layer, unthinned", () => {
   const options = newGraphOptions("xy-scatter");
   const rows = Array.from({ length: 10_000 }, (_, i) => [null, String(i), String(Math.sin(i / 100))]);
   const fig = GRAPHS["xy-scatter"].build(
@@ -23388,24 +23390,126 @@ check("a very large XY scatter thins to the cap and says so", () => {
     options,
     paintOf(options, 1),
   );
-  const trace = fig.data[0] as { type: string; x: number[] };
-  strictEqual(trace.type, "scatter");
-  strictEqual(trace.x.length, XY_SCATTER_MAX_POINTS); // stride 2 over 10,000
+  const trace = fig.data[0] as { type: string; x: number[]; customdata: string[]; marker: { color: unknown } };
+  strictEqual(trace.type, "scattergl");
+  strictEqual(trace.x.length, 10_000); // nothing thinned
+  strictEqual(trace.customdata.length, 10_000); // hover/selection keys ride along
+  strictEqual(typeof trace.marker.color, "string"); // scalarized, not per-point arrays
   const notes = (fig.layout.annotations as { name?: string; text?: string }[] | undefined) ?? [];
-  ok(
-    notes.some(
-      (a) => a.name === "note" && (a.text ?? "").includes("1 in 2 points") && (a.text ?? "").includes("5000 of 10000"),
-    ),
-  );
-  // A small series is untouched: every point drawn, no thinning note.
+  ok(!notes.some((a) => (a.text ?? "").includes("thinned")), "no thinning note: nothing was dropped");
+  // The export draws the same 10,000 points as shapes.
+  const exported = vectorTraces(fig.data)[0] as { type: string; x: number[] };
+  strictEqual(exported.type, "scatter");
+  strictEqual(exported.x.length, 10_000);
+  // A small series is untouched: SVG shapes exactly as before, no note.
   const small = GRAPHS["xy-scatter"].build(
     readTable({ columns: ["Title", "X", "Y"], rows: [[null, "1", "2"], [null, "2", "3"]] }).columns,
     options,
     paintOf(options, 1),
   );
+  strictEqual((small.data[0] as { type: string }).type, "scatter");
   strictEqual((small.data[0] as { x: number[] }).x.length, 2);
   const smallNotes = (small.layout.annotations as { name?: string; text?: string }[] | undefined) ?? [];
   ok(!smallNotes.some((a) => a.name === "note"));
+  strictEqual(XY_SCATTER_MAX_POINTS, DENSE_POINTS); // the bubble plot's cap shares the switch-over
+});
+
+check("dense layer: individual, box/violin and grouped points go to WebGL whole", () => {
+  type Trace = { type: string; mode?: string; x: number[]; y: number[]; customdata?: string[] };
+  const rows = Array.from({ length: 4_000 }, (_, i) => [null, String(i % 97), String(i % 89)]);
+  const table = readTable({ columns: ["Title", "A", "B"], rows });
+  const glPoints = (fig: GraphFigure) =>
+    (fig.data as Trace[]).filter((t) => t.type === "scattergl").reduce((sum, t) => sum + t.x.length, 0);
+  const indOptions = newGraphOptions("individual");
+  const individual = GRAPHS.individual.build(table.numeric, indOptions, paintOf(indOptions, 2));
+  strictEqual(glPoints(individual), 8_000);
+  ok(
+    (individual.data as Trace[]).every((t) => t.type !== "scatter" || t.mode !== "markers" || t.x.length <= 1),
+    "no dense SVG marker trace remains (center whiskers aside)",
+  );
+  strictEqual(drawnKeys(individual.data).size, 8_000); // selection still knows every point
+  const boxOptions = { ...newGraphOptions("box-violin"), showPoints: true };
+  const box = GRAPHS["box-violin"].build(table.numeric, boxOptions, paintOf(boxOptions, 2));
+  strictEqual(glPoints(box), 8_000);
+  ok((box.data as Trace[]).some((t) => t.type === "box"), "the boxes themselves stay SVG");
+  const groupedRows = Array.from({ length: 3_000 }, (_, i) => [null, String(i % 97), String(i % 89), String(i % 83), String(i % 79)]);
+  const grouped = readTable({ columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"], rows: groupedRows });
+  const gsOptions = newGraphOptions("grouped-scatter");
+  const gs = GRAPHS["grouped-scatter"].build(grouped.columns, gsOptions, paintOf(gsOptions, 2), grouped.titles);
+  strictEqual(glPoints(gs), 12_000);
+  const gbOptions = { ...newGraphOptions("grouped-box"), showPoints: true };
+  const gb = GRAPHS["grouped-box"].build(grouped.columns, gbOptions, paintOf(gbOptions, 2), grouped.titles);
+  strictEqual(glPoints(gb), 12_000);
+  const barsOptions = newGraphOptions("grouped-bars-scatter");
+  const bars = GRAPHS["grouped-bars-scatter"].build(grouped.columns, barsOptions, paintOf(barsOptions, 2), grouped.titles);
+  strictEqual(glPoints(bars), 12_000);
+});
+
+check("dense layer: line and error bars split off whole; styled points keep their style", () => {
+  type Trace = {
+    type: string;
+    mode?: string;
+    x: number[];
+    y: number[];
+    customdata?: string[];
+    marker?: { color?: unknown; opacity?: number };
+    error_y?: { array: number[] };
+    meta?: { denseFullErrors?: { x: number[]; error_y: { array: number[] } } };
+  };
+  const options = newGraphOptions("xy-scatter");
+  const n = DENSE_POINTS + 1_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const y = x.map((i) => Math.sin(i / 50));
+  const fig = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "lines+markers",
+          name: "Y",
+          x,
+          y,
+          customdata: x.map((i) => `Y#${i}`),
+          marker: {
+            color: x.map((i) => (i === 7 ? "#ff0000" : "rgba(37,99,235,0.8)")),
+            size: x.map((i) => (i === 7 ? 14 : 7)),
+            symbol: x.map(() => "circle"),
+            line: { color: x.map(() => "#1d4ed8"), width: x.map(() => 1) },
+          },
+          line: { color: "#2563eb", width: 2, dash: "solid" },
+          error_y: { type: "data", array: x.map(() => 0.5), color: "#2563eb", thickness: 1, width: 4 },
+          hoverinfo: "x+y",
+        },
+      ],
+      layout: {},
+    },
+    options,
+  );
+  const traces = fig.data as Trace[];
+  const line = traces.find((t) => t.mode === "lines")!;
+  strictEqual(line.type, "scatter"); // one SVG path, not gl-line
+  strictEqual(line.x.length, n); // the line is whole
+  const gl = traces.find((t) => t.type === "scattergl")!;
+  strictEqual(gl.x.length, n - 1); // every unstyled point
+  strictEqual(gl.customdata?.length, n - 1);
+  const styled = traces.find((t) => t.type === "scatter" && t.mode === "markers" && t.marker?.opacity !== 0)!;
+  deepStrictEqual(styled.customdata, ["Y#7"]); // the hand-styled point, its own style, over the layer
+  deepStrictEqual(styled.marker?.color, ["#ff0000"]);
+  // Error bars thin on screen to the budget, say so, and export whole.
+  const carrier = traces.find((t) => t.error_y)!;
+  ok(carrier.x.length <= DENSE_ERROR_BARS, `screen error bars ${carrier.x.length} within budget`);
+  strictEqual(carrier.meta?.denseFullErrors?.x.length, n);
+  const notes = (fig.layout.annotations as { text?: string }[] | undefined) ?? [];
+  ok(notes.some((a) => (a.text ?? "").includes("Error bars thinned")), "the thinning is said on the figure");
+  const exported = vectorTraces(fig.data) as Trace[];
+  strictEqual(exported.find((t) => t.error_y)!.error_y!.array.length, n);
+  strictEqual(exported.find((t) => t.type === "scattergl"), undefined);
+  // At the threshold nothing changes at all.
+  const small = densify(
+    { data: [{ type: "scatter", mode: "markers", x: x.slice(0, DENSE_POINTS), y: y.slice(0, DENSE_POINTS), marker: { color: "#000" } }], layout: {} },
+    options,
+  );
+  strictEqual((small.data[0] as Trace).type, "scatter");
 });
 
 check("a log axis: ticks at the powers, a range typed in values, curves drawn evenly in log", () => {

@@ -10,6 +10,7 @@ import type { GraphModule, GraphFigure } from ".";
 import { splitXY, type Column } from "../../lib/dataset";
 import type { SummaryFormat } from "../../lib/summary-format";
 import { type Paint, rightYDataset, seriesMarker, seriesPoints, XY_AXES, xyDrawn, xyLayout } from "./plot-helpers";
+import { densify } from "./dense-points";
 
 function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?: (string | null)[], summary?: SummaryFormat): GraphFigure {
   const { x: xCol, ys } = splitXY(columns);
@@ -55,14 +56,17 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
     ];
   });
 
-  return {
-    data,
-    layout: {
-      ...xyLayout(options, xCol.name, ys.length, { zeroBase: true, seriesNames: ys.map((y) => y.name), rightY: right }),
-      barmode: "group",
-      bargroupgap: options.barGap,
+  return densify(
+    {
+      data,
+      layout: {
+        ...xyLayout(options, xCol.name, ys.length, { zeroBase: true, seriesNames: ys.map((y) => y.name), rightY: right }),
+        barmode: "group",
+        bargroupgap: options.barGap,
+      },
     },
-  };
+    options,
+  );
 }
 
 export const xyBarScatter: GraphModule = {
