@@ -83,7 +83,7 @@ export function buildPanelFigure(
       sheets,
     );
     const fig = GRAPHS[graph.graphType].build([], options, paintOf(options, 1));
-    applyNumberFormats(fig, options);
+    applyNumberFormats(fig, options, GRAPHS[graph.graphType].horizontal);
     applyAxisBreaks(fig, options, GRAPHS[graph.graphType].horizontal);
     const formatted = formatFigureLabels(fig);
     return opts.hideLegend ? { ...formatted, layout: { ...formatted.layout, showlegend: false } } : formatted;
@@ -112,7 +112,7 @@ export function buildPanelFigure(
   const seriesOrder = graphSeriesDataset(graph.graphType, dataset, parent.tableType, options);
   const paint = paintOf(options, seriesOrder.length, seriesOrder);
   const fig = GRAPHS[graph.graphType].build(columns, options, paint, dataset.titles);
-  applyNumberFormats(fig, options);
+  applyNumberFormats(fig, options, GRAPHS[graph.graphType].horizontal);
   applyAxisBreaks(fig, options, GRAPHS[graph.graphType].horizontal);
   // Labels render with super/subscripts (seq 548).
   const formatted = formatFigureLabels(fig);

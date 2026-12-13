@@ -876,6 +876,14 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       ok(source.includes("<FloatingNotesLayer node={node} />"), `${view} must mount FloatingNotesLayer`);
       ok(source.includes("<AddFloatingNoteButton node={node} />"), `${view} must offer AddFloatingNoteButton`);
     }
+    // Sweep 117: the sample sheet's unreadable-reference branch
+    // mounts the layer too, so it needs its own button — a
+    // source-contains pin cannot see the branch gap.
+    const sampleView = readFileSync("src/views/flow/sample-view.tsx", "utf8");
+    ok(
+      sampleView.split("<AddFloatingNoteButton node={node} />").length - 1 >= 2,
+      "sample-view must offer AddFloatingNoteButton in the error branch and the sheet",
+    );
     const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
     ok(whatsNew.includes("floating notes on your sheets"), "What's New must say floating notes are on sheets");
     ok(!whatsNew.includes("floating notes on your graphs and layouts"), "What's New must not claim layouts carry notes");

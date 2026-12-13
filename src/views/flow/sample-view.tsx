@@ -23,6 +23,9 @@ export function SampleView({ node }: { node: ProjectNode }) {
       <div className="relative flex flex-col gap-2 p-6">
         <h1 className="text-regular font-semibold">{node.name}</h1>
         <p className="text-regular text-secondary">This sample&rsquo;s reference couldn&rsquo;t be read.</p>
+        {/* Notes still render here, so adding one must work here too
+            (sweep 117) — every other sheet/branch offers the button. */}
+        <AddFloatingNoteButton node={node} />
         <FloatingNotesLayer node={node} />
       </div>
     );
