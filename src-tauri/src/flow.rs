@@ -3450,12 +3450,14 @@ mod tests {
             );
         }
         // Empty final pair: TEXT ends …/$COM// (the synth tail shape).
+        // The closing delimiter stays: omitting it would weld $COM
+        // into the $ENDDATA value (…/257$COM//), a different shape.
         let bytes = synth_raw_fcs(
             "FCS3.1",
             &seq73x_float_pairs(),
             &seq73x_float_data(),
             b"$COM//",
-            true,
+            false,
         );
         let datasets = inspect_chain(&bytes).expect("empty final pair inspects");
         assert_eq!(lookup(&datasets[0].pairs, "$COM"), Some(""));

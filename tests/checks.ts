@@ -62954,6 +62954,18 @@ check("seq 340: levelsOf and the dummy-coding reference follow the stored order"
   strictEqual(def2.categorical[0]?.reference, "Alpha");
 });
 
+check("seq 340: stored level order survives an incremental re-read of an untyped table", () => {
+  // 2.0.40 gate regression: the incremental reader resolved the order
+  // from the (empty, untyped-table) types record and dropped it, so a
+  // re-sort read back in first-appearance order. Read, re-sort, re-read
+  // must match the full reading exactly.
+  const first = readTable(setLevelOrder(mv340(), "Group", ["Gamma", "Alpha", "Beta"]));
+  deepStrictEqual(first.columns.find((c) => c.name === "Group")!.levelOrder, ["gamma", "alpha", "beta"]);
+  const resorted = readTable(setLevelOrder(mv340(), "Group", ["Alpha", "Beta", "Gamma"]));
+  deepStrictEqual(resorted.columns.find((c) => c.name === "Group")!.levelOrder, ["alpha", "beta", "gamma"]);
+  deepStrictEqual(levelsOf(resorted.columns.find((c) => c.name === "Group")!), ["Alpha", "Beta", "Gamma"]);
+});
+
 check("seq 340: category autocomplete follows the stored order", () => {
   // Autocomplete only runs on a typed table (the grid's MV tables are
   // typed by the store funnel), so the fixture goes through the detector.
@@ -70108,7 +70120,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.40"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.39"],
+    ["2.0.40"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({

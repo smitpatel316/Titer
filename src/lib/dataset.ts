@@ -419,6 +419,12 @@ function resolveLevelOrder(
 ): string[] | undefined {
   const stored = data.levelOrder?.[name];
   if (!stored) return undefined;
+  // An untyped table (no variableTypes record): the full reading still
+  // resolves the order through orderedLevelKeys, which detects the
+  // column type itself — `types` here is empty for such tables, so
+  // reading the verdict from it would call every column non-categorical
+  // and drop the stored order (seq 340 regression, 2.0.40 gate).
+  if (!types[name]) return orderedLevelKeys(data, name);
   const prevStored = prev.levelOrder?.[name];
   const prevColumn = prevDataset.columns[data.columns.indexOf(name) - 1];
   if (
