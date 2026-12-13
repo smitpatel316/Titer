@@ -351,14 +351,42 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
     ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.39"), "WHAT_S_NEW must include 2.0.39 release notes");
+    // Sweep 118: the sigPairs fix prunes a surviving graph when its
+    // linked ANALYSIS is deleted — the note said "when a graph is
+    // deleted", the one scenario the fix does nothing in.
+    const entry2039 = WHAT_S_NEW.find((entry) => entry.version === "2.0.39");
+    ok(
+      entry2039?.items.some((item) => item.includes("significance-pair cleanup when a linked analysis is deleted")),
+      "2.0.39 What's New must name the sigPairs cleanup trigger correctly",
+    );
     // Sweep 117: the site source of truth must name the same version
     // — 2.0.38 shipped while site/index.html still linked every
     // download to 2.0.37, and no pin read the file.
     const site = readFileSync("site/index.html", "utf8");
     ok(site.includes(`Version ${ver}`), "site/index.html intro must name the package.json version");
+    // Sweep 118: every download surface, not just the Mac card — a
+    // bump that updated intro+Mac and left Windows/Linux/Intel (or
+    // the release-notes tag link) stale passed this pin.
+    for (const asset of [
+      `releases/tag/v${ver}`,
+      `releases/download/v${ver}/Titer-${ver}-aarch64.dmg`,
+      `releases/download/v${ver}/Titer-${ver}-x64.dmg`,
+      `releases/download/v${ver}/Titer-${ver}-windows-x64.exe`,
+      `releases/download/v${ver}/Titer-${ver}-linux.AppImage`,
+    ]) {
+      ok(site.includes(asset), `site/index.html must link ${asset}`);
+    }
+    // Sweep 118: Cargo.lock's titer package and the CITATION date are
+    // version surfaces too (the date is pinned for shape only — a
+    // today-equality pin would fail the day after the cut).
+    const cargoLock = readFileSync("src-tauri/Cargo.lock", "utf8");
     ok(
-      site.includes(`releases/download/v${ver}/Titer-${ver}-aarch64.dmg`),
-      "site/index.html Mac download must link the package.json version",
+      cargoLock.includes(`name = "titer"\nversion = "${ver}"`),
+      "Cargo.lock titer package must match package.json version",
+    );
+    ok(
+      /^date-released: \d{4}-\d{2}-\d{2}$/m.test(cff),
+      "CITATION.cff date-released must be an ISO date",
     );
   });
 
