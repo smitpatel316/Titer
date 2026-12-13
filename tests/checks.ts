@@ -42040,6 +42040,19 @@ check("release-verify: the GitHub release must exist with the expected assets", 
     "Titer-2.0.37-windows-x64.exe",
     "Titer-2.0.37-linux.AppImage",
   ]);
+  // Sweep 117: Windows and Mac lag the same way — a Windows-lagging
+  // cut (download-only, never gates Mac) must not false-fail on the
+  // exe, and a Mac-lagging cut expects neither DMG nor update zip.
+  deepStrictEqual(defaultGithubAssets({ version: "2.0.37", windowsVersion: "2.0.36" }), [
+    "Titer-2.0.37-aarch64.dmg",
+    "Titer-2.0.37-x64.dmg",
+    "Titer-2.0.37.zip",
+    "Titer-2.0.37-linux.AppImage",
+  ]);
+  deepStrictEqual(defaultGithubAssets({ version: "2.0.37", macVersion: "2.0.36" }), [
+    "Titer-2.0.37-windows-x64.exe",
+    "Titer-2.0.37-linux.AppImage",
+  ]);
   // The old three-asset release shape no longer passes a cut where
   // Intel and Linux are current: both site-linked assets are missing.
   const missingSiteLinked = verifyGithubRelease(seq187GithubRelease, {
