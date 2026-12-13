@@ -1097,7 +1097,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
         curAllSeries,
       );
       const fig = GRAPHS[type].build(coxSurvivalCols ?? volcanoColumns, curFlowBuildOptions, paint, curDrawDataset?.titles, curDrawDataset?.summary, curParent?.tableType);
-      applyNumberFormats(fig, curBuildOptions);
+      applyNumberFormats(fig, curBuildOptions, GRAPHS[type].horizontal);
       // A date/elapsed X column (seq 332 part D): the X axis draws date
       // labels (or elapsed labels) instead of plain numbers — on the graphs
       // whose X is the table's X column, from the primary table's format

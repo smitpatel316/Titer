@@ -304,7 +304,7 @@ export function buildBaseFigure(
     const type = graph.graphType as GraphType;
     const options = withFlowPopulations({ ...DEFAULT_GRAPH_OPTIONS, ...graph.graphOptions }, nodes);
     const fig = GRAPHS[type].build([], options, opts.paint ?? paintOf(options, 1));
-    applyNumberFormats(fig, options);
+    applyNumberFormats(fig, options, GRAPHS[type].horizontal);
     const formatted = formatFigureLabels(fig);
     return opts.hideLegend ? { ...formatted, layout: { ...formatted.layout, showlegend: false } } : formatted;
   }
@@ -323,7 +323,7 @@ export function buildBaseFigure(
     drawDataset.summary,
     inputs.parent.tableType,
   );
-  applyNumberFormats(fig, buildOptions);
+  applyNumberFormats(fig, buildOptions, GRAPHS[type].horizontal);
   // A date/elapsed X column (seq 332 part D): the X axis draws date
   // labels (or elapsed labels) instead of plain numbers — on the graphs
   // whose X is the table's X column, from the primary table's format

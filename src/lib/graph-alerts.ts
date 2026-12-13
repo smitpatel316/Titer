@@ -133,7 +133,14 @@ export function graphAlertsFor(
   if (options.error !== "none" && ERROR_BAR_GRAPH_TYPES.has(type) && !tracesHaveErrorBars(traces)) {
     alerts.push("Error bars are on, but this graph has no error values to show.");
   }
-  const offScale = offScaleCount(traces, options.xMin, options.xMax, options.yMin, options.yMax, options.xBreak, options.yBreak);
+  // Horizontal graphs (sweep 117): the value axis lies across, its
+  // settings stay in the y keys, and trace x holds the values while
+  // trace y holds category indices — checking unswapped raised no
+  // alert for a clipped bar and a false one for a large yMin.
+  const horizontal = type === "grouped-hbars" || type === "column-hbars";
+  const offScale = horizontal
+    ? offScaleCount(traces, options.yMin, options.yMax, options.xMin, options.xMax, options.yBreak, options.xBreak)
+    : offScaleCount(traces, options.xMin, options.xMax, options.yMin, options.yMax, options.xBreak, options.yBreak);
   if (offScale > 0) {
     alerts.push(
       offScale === 1 ? "1 point falls outside the axes." : `${offScale} points fall outside the axes.`,

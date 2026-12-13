@@ -757,6 +757,31 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
                     else delete options.sigAnalysisIds;
                   }
                 }
+                // Significance pair selections scoped to a removed
+                // analysis go with it (sweep 117): scoped keys are
+                // "<analysisId>\u0001<pair>", so dead entries otherwise
+                // persist in the file forever. Unscoped pairs belong
+                // to the singular link — when that link was just
+                // removed and no list remains, they would resurface
+                // under a future source, so they go too.
+                if (Array.isArray(options.sigPairs)) {
+                  const singularRemoved =
+                    typeof unsourced.graphOptions?.sigAnalysisId === "string" &&
+                    remove.has(unsourced.graphOptions.sigAnalysisId);
+                  const listRemains =
+                    Array.isArray(options.sigAnalysisIds) && options.sigAnalysisIds.length > 0;
+                  const kept = (options.sigPairs as unknown[]).filter((v) => {
+                    if (typeof v !== "string") return true;
+                    const scoped = v.indexOf("\u0001");
+                    if (scoped >= 0) return !remove.has(v.slice(0, scoped));
+                    return !(singularRemoved && !listRemains);
+                  });
+                  if (kept.length !== (options.sigPairs as unknown[]).length) {
+                    changed = true;
+                    if (kept.length) options.sigPairs = kept;
+                    else delete options.sigPairs;
+                  }
+                }
                 return changed ? { ...unsourced, graphOptions: options as unknown as typeof unsourced.graphOptions } : unsourced;
               })()
             : unsourced;
