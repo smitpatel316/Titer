@@ -20,6 +20,7 @@ import type {
   StatRow,
 } from "../types";
 import { evalNamedVector } from "../webr";
+import { rVecBinary } from "../binary-vectors";
 
 /** A group as a test sees it: a name and its numbers. */
 export interface Group {
@@ -118,15 +119,17 @@ export const describedBy = (v: Record<string, number | null>, groups: { name: st
     n: v[`n_${i}`] ?? 0,
   }));
 
-/** Render an R numeric vector literal from values. No row-count cap or
- *  chunking (CC-m10, measured 2026-11-16): serializing is linear and cheap
- *  on the JS side — 100k rows ≈ 35 ms / 1.8 MB per column, 1M rows ≈ 760 ms
- *  / 18 MB — and the R-side parse dominates the round-trip (100k rows
- *  ≈ 2.8 s, 250k ≈ 4.2 s end to end), still far under the 5-minute eval
- *  watchdog at realistic table sizes, so none was added. Re-measure
- *  (tests/checks.ts, "serializing a column as an R literal stays linear
- *  and small") before adding one. */
-export const rVec = (values: number[]) => `c(${values.join(",")})`;
+/** Render an R numeric vector from values. Short vectors are spelled
+ *  inline (`c(1,2,3)`); long ones travel as binary Float64 and are
+ *  spelled `.__titer_bin__("<hash>",n)` (binary-vectors.ts) — inlining
+ *  them made R parse its own source on every re-run (CC-m10 measured
+ *  2026-11-16: 100k rows ≈ 1.8 MB of literal, ≈ 2.8 s round-trip,
+ *  parse-dominated; the binary spelling is a short placeholder plus a
+ *  resident `readBin`). The values R receives are bit-identical either
+ *  way, and any transfer failure falls back to this inline spelling
+ *  (webr.ts). Vectors holding ±Infinity stay inline, preserving the
+ *  old behaviour exactly (see binary-vectors.ts). */
+export const rVec = (values: number[]) => rVecBinary(values) ?? `c(${values.join(",")})`;
 
 /** Escape a string for safe embedding in an R double-quoted literal, so a group
  *  or column name containing `"` or `\` can't break (or inject into) the R code. */

@@ -12,6 +12,7 @@ import { CheckMenuItem, Menu, Submenu, type MenuOptions } from "@tauri-apps/api/
 import { emit, listen } from "@tauri-apps/api/event";
 import { message, open, save } from "@tauri-apps/plugin-dialog";
 import type { RVector } from "./stats/webr";
+import type { BinVectorPayload } from "./stats/binary-vectors";
 import { cancelActiveEvals, interruptR, resetR, type EngineBootStatus } from "./stats/webr";
 import { keynoteSizePoints } from "./lib/office-export";
 import { isMacOs } from "./lib/channel";
@@ -702,11 +703,15 @@ export async function onMcpCancelJob(handler: (jobId: string) => void) {
 // One R for the whole app, in the hidden "engine" window. The native shell
 // passes each request there and its answer back (see main.rs, `REngine`).
 
-/** From a project window: runs R code in the engine. */
-export function evalR(code: string): Promise<RVector> {
-  return invoke<RVector>("eval_r", { code }).catch((err: unknown) => {
-    throw new Error(String(err));
-  });
+/** From a project window: runs R code in the engine. Binary vector
+ *  payloads the code references (stats/binary-vectors.ts) travel with
+ *  it; the engine writes them resident before evaluating. */
+export function evalR(code: string, vectors?: BinVectorPayload[]): Promise<RVector> {
+  return invoke<RVector>("eval_r", { code, vectors: vectors?.length ? vectors : null }).catch(
+    (err: unknown) => {
+      throw new Error(String(err));
+    },
+  );
 }
 
 /** From a project window: stop this window's own R work in the engine, if
@@ -748,7 +753,9 @@ export function createEvalDedupe() {
  *  evaluation; a request whose caller gave up some other way still runs
  *  once when it reaches the front — the shell discards its late result —
  *  so a cancelled caller never wedges the queue. */
-export async function serveR(evaluate: (code: string) => Promise<RVector>) {
+export async function serveR(
+  evaluate: (code: string, vectors?: BinVectorPayload[]) => Promise<RVector>,
+) {
   // The engine (re)started: until it says it is ready, no request may be
   // sent straight to it (R3-03). The shell clears its `ready` flag here,
   // so a request arriving between this window's listeners attaching and
@@ -760,17 +767,23 @@ export async function serveR(evaluate: (code: string) => Promise<RVector>) {
     // Best effort: project windows listen for "r-queue" and show the depth.
     void getCurrentWebviewWindow().emit("r-queue", snapshot).catch(() => {});
   });
-  await getCurrentWebviewWindow().listen<[number, string]>("r-eval", ({ payload: [id, code] }) => {
-    // The shell can re-send an id `r_ready` already sent directly (CC-m6):
-    // this page runs each id once, so the re-send is dropped here. A fresh
-    // page starts with an empty set, so a genuine restart's re-send — the
-    // old page's evaluations are dead with it — still runs.
-    if (!dedupeEval(id)) return;
-    queue.enqueue(() => evaluate(code), id).then(
-      (values) => invoke("r_result", { id, values }),
-      (err: unknown) => invoke("r_result", { id, error: err instanceof Error ? err.message : String(err) }),
-    );
-  });
+  await getCurrentWebviewWindow().listen<[number, string, BinVectorPayload[] | null]>(
+    "r-eval",
+    ({ payload: [id, code, vectors] }) => {
+      // The shell can re-send an id `r_ready` already sent directly (CC-m6):
+      // this page runs each id once, so the re-send is dropped here. A fresh
+      // page starts with an empty set, so a genuine restart's re-send — the
+      // old page's evaluations are dead with it — still runs.
+      if (!dedupeEval(id)) return;
+      queue
+        .enqueue(() => evaluate(code, vectors ?? undefined), id)
+        .then(
+          (values) => invoke("r_result", { id, values }),
+          (err: unknown) =>
+            invoke("r_result", { id, error: err instanceof Error ? err.message : String(err) }),
+        );
+    },
+  );
   // A project window cancelled its own requests (its watchdog fired, or
   // the user hit Cancel): the shell dropped them and sends their ids.
   // Dequeue the ones still waiting — without touching R — and interrupt R

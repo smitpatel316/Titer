@@ -7,7 +7,7 @@
 // filled) and the whole test is one WebR round-trip returning a flat named vector.
 import { CONTINGENCY_TESTS, ODDS_RATIO_METHODS, type AnalysisOutcome, type ChiSquareParams, type Column, type StatRow } from "../types";
 import { buildContingencyMatrix } from "./common";
-import { pairedGroups, R_EFFECT_CI } from "../column/base";
+import { pairedGroups, rVec, R_EFFECT_CI } from "../column/base";
 import { evalNamedVector } from "../webr";
 import { num } from "../../lib/format";
 
@@ -160,7 +160,7 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
 
   // as.numeric() drops R's own names ("X-squared", "df"…): the keys are only ours.
   const rCode = is2x2
-    ? `${R_WILSON};${R_EFFECT_CI};m<-matrix(c(${flat.join(",")}),nrow=2,byrow=TRUE);ft<-fisher.test(m);ct<-suppressWarnings(chisq.test(m,correct=${test !== "chi-square" ? "TRUE" : "FALSE"}));cu<-suppressWarnings(chisq.test(m,correct=FALSE));` +
+    ? `${R_WILSON};${R_EFFECT_CI};m<-matrix(${rVec(flat)},nrow=2,byrow=TRUE);ft<-fisher.test(m);ct<-suppressWarnings(chisq.test(m,correct=${test !== "chi-square" ? "TRUE" : "FALSE"}));cu<-suppressWarnings(chisq.test(m,correct=FALSE));` +
       // The first column's risk in row 1 over row 2, its CI on the log (Katz); Phi, signed;
       // the two risks' difference, its CI Newcombe's (Wilson's of each risk combined).
       // Phi's 95% CI (seq 161) by noncentral-chi-square inversion on the UNCORRECTED
@@ -183,8 +183,8 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
       `d=d,dLo=dlo,dHi=dhi,nnt=1/abs(d),nntLo=if(dlo>0||dhi<0)1/max(abs(c(dlo,dhi))) else NA,nntHi=if(dlo>0||dhi<0)1/min(abs(c(dlo,dhi))) else NA,` +
       `sens=m[1,1]/sum(m[,1]),sensLo=se[1],sensHi=se[2],spec=m[2,2]/sum(m[,2]),specLo=sp[1],specHi=sp[2],` +
       `ppv=p1,ppvLo=pp[1],ppvHi=pp[2],npv=m[2,2]/n2,npvLo=np[1],npvHi=np[2])`
-    : `${R_EFFECT_CI};m<-matrix(c(${flat.join(",")}),nrow=${rows},byrow=TRUE);ct<-suppressWarnings(chisq.test(m));` +
-      (trend ? `tt<-prop.trend.test(c(${trendX.join(",")}),c(${trendN.join(",")}));` : "") +
+    : `${R_EFFECT_CI};m<-matrix(${rVec(flat)},nrow=${rows},byrow=TRUE);ct<-suppressWarnings(chisq.test(m));` +
+      (trend ? `tt<-prop.trend.test(${rVec(trendX)},${rVec(trendN)});` : "") +
       // Cramér's V's 95% CI (seq 161) by noncentral-chi-square inversion:
       // V = √(χ²/(n·(min(r,c) − 1))), so the ncp's CI scales by the same divisor.
       `vc<-xci(as.numeric(ct$statistic),as.numeric(ct$parameter));` +

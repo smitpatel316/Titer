@@ -15,6 +15,7 @@ import type {
 } from "../types";
 import { readObservedCounts } from "./common";
 import { evalNamedVector } from "../webr";
+import { rVec } from "../column/base";
 import { num } from "../../lib/format";
 
 export async function runChiSquareGof(
@@ -90,7 +91,7 @@ export async function runChiSquareGof(
   }
 
   const rCode =
-    `x<-c(${observed.join(",")});ct<-suppressWarnings(chisq.test(x,p=c(${proportions.join(",")})));` +
+    `x<-${rVec(observed)};ct<-suppressWarnings(chisq.test(x,p=${rVec(proportions)}));` +
     `c(chisq=as.numeric(ct$statistic),df=as.numeric(ct$parameter),p=ct$p.value)`;
   const v = await evalNamedVector(rCode);
 

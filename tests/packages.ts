@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import {
   ensurePackages,
   evalNamedVector,
+  evalNamedVectorWithVectors,
   installedPackageVersions,
   packageDiagnostics,
   packageStatus,
@@ -262,7 +263,7 @@ await startR(fileURLToPath(new URL("../node_modules/webr/dist/", import.meta.url
   const secondWindowUrl: string = "../src/stats/webr.ts?m16-second-window";
   const W2 = (await import(secondWindowUrl)) as typeof import("../src/stats/webr");
   W2.setPackageRepo(repoUrl, { allowCdnFallback: false });
-  W2.connectR((code: string) => evalNamedVector(code));
+  W2.connectR((code, vectors) => evalNamedVectorWithVectors(code, vectors));
   const a0 = packageDiagnostics().installsStarted;
   const b0 = W2.packageDiagnostics().installsStarted;
   const tgz0 = tgzDownloads.get("nortest") ?? 0;

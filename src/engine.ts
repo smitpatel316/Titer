@@ -1,6 +1,12 @@
 // The hidden "engine" window, open as long as Titer is: the app's one R, which
 // every project window uses, and the menu bar while no project window is open.
-import { evalNamedVector, getEngineBootStatus, onEngineBootStatus, onEngineStuck, startR } from "./stats/webr";
+import {
+  evalNamedVectorWithVectors,
+  getEngineBootStatus,
+  onEngineBootStatus,
+  onEngineStuck,
+  startR,
+} from "./stats/webr";
 import { cancelR, onEngineBootStatusRequest, onNoWindows, publishEngineBootStatus, serveR } from "./native";
 import { projectItems, setMenuBar } from "./menus";
 import { loadRecents, saveRecents, recentKey, type RecentEntry } from "./store/recents";
@@ -12,7 +18,7 @@ import { loadRecents, saveRecents, recentKey, type RecentEntry } from "./store/r
 onEngineBootStatus((status) => publishEngineBootStatus(status));
 void onEngineBootStatusRequest(() => publishEngineBootStatus(getEngineBootStatus()));
 startR().catch(() => {});
-void serveR(evalNamedVector);
+void serveR(evalNamedVectorWithVectors);
 
 /** A calculation the interrupt could not free: this window's R is wedged, so
  *  drop the shell's waiting requests (or the hung code is re-sent when this
