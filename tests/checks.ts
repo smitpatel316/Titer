@@ -26238,6 +26238,24 @@ check("the selection ring circles exactly the selected points, and is never expo
   deepStrictEqual([...drawnKeys(fig)], ["A#0", "A#1", "A#2"]);
 });
 
+check("perf: selection scans never compute point styles they do not need", () => {
+  let markerReads = 0;
+  const trace: Record<string, unknown> = { x: [1, 2], y: [3, 4], customdata: ["A#0", "A#1"] };
+  Object.defineProperty(trace, "marker", {
+    get() {
+      markerReads++;
+      return { color: "#111111", size: 7 };
+    },
+  });
+  strictEqual(selectionRing([trace], new Set(), "#FF0000"), null);
+  strictEqual(markerReads, 0); // an empty selection needs no ring and no styles
+  deepStrictEqual([...drawnKeys([trace])].sort(), ["A#0", "A#1"]);
+  strictEqual(markerReads, 0); // keys alone never read a point's style
+  const ring = selectionRing([trace], new Set(["A#1"]), "#FF0000")!;
+  ok(markerReads > 0); // a real ring still reads the selected point's size
+  deepStrictEqual([ring.x, ring.y], [[2], [4]]);
+});
+
 check("a drag picks the points it covers, alone or added to the selection", () => {
   const reported = [{ customdata: "A#1" }, { customdata: undefined }, { customdata: "B#0" }]; // a bar has no key
   deepStrictEqual(keysOf(reported), ["A#1", "B#0"]);
