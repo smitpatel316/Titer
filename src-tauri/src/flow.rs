@@ -265,8 +265,16 @@ fn parse_header(bytes: &[u8], base: usize) -> Result<HeaderView, String> {
     })
 }
 
-/// Parse a TEXT segment: the delimiter is its first byte; a doubled
-/// delimiter inside a value is a literal delimiter, not a separator.
+/// Parse a TEXT segment: the delimiter is its first byte. Whether a
+/// doubled delimiter inside a value is a literal delimiter depends on
+/// the FCS version (sweep 117): escaping arrived with FCS 3.1, so
+/// FCS 2.0/3.0 TEXT splits on every delimiter and empty values are
+/// legal there — un-doubling a 3.0 segment welds an empty value to
+/// the next keyword (`$COM` swallowing `/$DATATYPE`) and every
+/// following pair shifts, desynchronising Titer's parse from the
+/// crate's. FCS 3.1+ un-doubles, with a split-everywhere retry when
+/// the un-doubled tokens show that same empty-value weld (a token
+/// starting delimiter+`$`), mirroring the crate's fallback.
 ///
 /// Returns the delimiter, the keyword pairs, the TEXT segment's
 /// INCLUSIVE end (dataset-relative), and any lenient-parse
@@ -284,7 +292,9 @@ fn parse_header(bytes: &[u8], base: usize) -> Result<HeaderView, String> {
 /// when at least two spaces follow the closing delimiter (one trailing
 /// byte stays the exclusive-end case above), and padding / a missing
 /// closing delimiter are accepted only when the declared TEXT segment
-/// does not overlap DATA (`data_start` is 0 or past `text_end`).
+/// does not overlap the DATA interval — DATA entirely before TEXT
+/// (coulter ds2) overlaps nothing and is forgiven like any other
+/// layout (sweep 117).
 type ParsedTextSegment = (u8, Vec<(String, String)>, usize, Vec<String>);
 
 fn parse_text(
@@ -293,6 +303,8 @@ fn parse_text(
     text_start: usize,
     text_end: usize,
     data_start: usize,
+    data_end: usize,
+    version: &str,
 ) -> Result<ParsedTextSegment, String> {
     let start = base.checked_add(text_start).ok_or("TEXT offset overflow")?;
     let end = base.checked_add(text_end).ok_or("TEXT offset overflow")?;
@@ -305,17 +317,27 @@ fn parse_text(
     let seg = &bytes[start..=end];
     let delim = seg[0];
 
-    // Tokenise from after the opening delimiter: a doubled delimiter is
-    // a literal, a single one separates. Tokens are
+    // Tokenise from after the opening delimiter. Tokens are
     // [key, value, key, value, …] plus a trailing token holding whatever
-    // followed the last separator ("" for a well-formed segment).
-    let tokenise = |seg: &[u8]| -> Vec<Vec<u8>> {
+    // followed the last separator ("" for a well-formed segment). With
+    // `escape`, a doubled delimiter is a literal and a single one
+    // separates (FCS 3.1+); without it every delimiter separates
+    // (FCS 2.0/3.0, where empty values are legal).
+    let escape_aware = version
+        .strip_prefix("FCS")
+        .and_then(|v| v.split_once('.'))
+        .is_some_and(|(major, minor)| {
+            let major: u32 = major.trim().parse().unwrap_or(0);
+            let minor: u32 = minor.trim().parse().unwrap_or(0);
+            (major, minor) >= (3, 1)
+        });
+    let tokenise_as = |seg: &[u8], escape: bool| -> Vec<Vec<u8>> {
         let mut tokens: Vec<Vec<u8>> = Vec::new();
         let mut cur: Vec<u8> = Vec::new();
         let mut i = 1;
         while i < seg.len() {
             if seg[i] == delim {
-                if i + 1 < seg.len() && seg[i + 1] == delim {
+                if escape && i + 1 < seg.len() && seg[i + 1] == delim {
                     cur.push(delim);
                     i += 2;
                 } else {
@@ -328,6 +350,28 @@ fn parse_text(
             }
         }
         tokens.push(cur);
+        tokens
+    };
+    let tokenise = |seg: &[u8]| -> Vec<Vec<u8>> {
+        if !escape_aware {
+            return tokenise_as(seg, false);
+        }
+        let tokens = tokenise_as(seg, true);
+        // Empty-value weld (sweep 117): an FCS 3.1+ file that still
+        // carries an empty value before a standard keyword un-doubles
+        // into a token starting delimiter+`$` (`/$DATATYPE`), shifting
+        // every later pair. The crate falls back to splitting on every
+        // delimiter for that shape; so does Titer, when the split
+        // actually yields the keyword the weld swallowed.
+        let welded = tokens
+            .iter()
+            .any(|t| t.len() > 1 && t[0] == delim && t[1] == b'$');
+        if welded {
+            let split = tokenise_as(seg, false);
+            if split.iter().any(|t| t.first() == Some(&b'$')) {
+                return split;
+            }
+        }
         tokens
     };
     // Pairs from tokens, or None when they do not form at least one
@@ -386,7 +430,12 @@ fn parse_text(
     // Seq 731 leniency, only inside the declared TEXT extent: the
     // segment must not overlap DATA, or the bytes being forgiven could
     // be DATA byte 0 (the #134 shape).
-    if data_start != 0 && data_start <= text_end {
+    // Interval overlap, not just the start point (sweep 117): DATA
+    // entirely before TEXT (coulter ds2) cannot be swallowed by
+    // forgiving TEXT, so its padded/unclosed TEXT is lenient too. A
+    // zero DATA end is unknown — treat DATA as its start point.
+    let data_last = if data_end == 0 { data_start } else { data_end };
+    if data_start != 0 && data_start <= text_end && data_last >= text_start {
         return Err(malformed());
     }
     let mut notes = Vec::new();
@@ -444,10 +493,15 @@ fn serialise_text(delim: u8, pairs: &[(String, String)]) -> Vec<u8> {
 fn lookup<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
     // FCS keywords are case-insensitive and vendor values are often
     // space-padded (Bug #124): match keys case-insensitively, ignoring
-    // surrounding whitespace on both sides.
+    // surrounding whitespace on both sides. A duplicated keyword reads
+    // as its LAST occurrence (sweep 117): the crate stores keywords in
+    // a hash map, so last wins there — staging decisions (masking
+    // rewrites DATA bytes on $BYTEORD/$PnR) must read the same value
+    // the crate will decode with, never the first.
     let key = key.trim();
     pairs
         .iter()
+        .rev()
         .find(|(k, _)| k.trim().eq_ignore_ascii_case(key))
         .map(|(_, v)| v.as_str())
 }
@@ -535,27 +589,53 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
     // pairs once and validate only the `$P<n>B` keys actually present
     // with `1 <= n <= par` — keys beyond $PAR were never checked by the
     // old loop either, and the pair count is bounded by the file size.
-    // First occurrence wins (as `lookup` did). Matching folds case (Bug
-    // #124: a lowercase `$p1b` must be found exactly as `lookup` finds
-    // it) — the single-scan structure is Issue 122's, the matching is
-    // #124's; neither fix is waived for the other.
-    let mut seen: HashSet<usize> = HashSet::new();
+    // Last occurrence wins, as `lookup` and the crate's keyword map do
+    // (sweep 117). Matching folds case (Bug #124: a lowercase `$p1b`
+    // must be found exactly as `lookup` finds it) — the single-scan
+    // structure is Issue 122's, the matching is #124's; neither fix is
+    // waived for the other. Each channel's width is validated against
+    // its EFFECTIVE datatype — `$PnDATATYPE` when present, else the
+    // global `$DATATYPE` (sweep 117): the crate resolves datatype per
+    // channel (FCS 3.2+), so a global-F file with a 16-bit integer
+    // channel is valid and must not be refused, and a global-I file's
+    // float channel must not be width-checked as an integer.
+    let mut bits_by_n: std::collections::BTreeMap<usize, &str> = Default::default();
+    let mut type_by_n: std::collections::BTreeMap<usize, String> = Default::default();
     for (key, value) in pairs {
         let key_upper = key.trim().to_ascii_uppercase();
         let Some(rest) = key_upper.strip_prefix("$P") else {
             continue;
         };
-        let Some(n_str) = rest.strip_suffix('B') else {
-            continue;
+        let (n_str, is_bits) = match rest.strip_suffix("DATATYPE") {
+            Some(n) => (n, false),
+            None => match rest.strip_suffix('B') {
+                Some(n) => (n, true),
+                None => continue,
+            },
         };
         let Ok(n) = n_str.parse::<usize>() else {
             continue;
         };
-        if key_upper != format!("$P{n}B") {
+        let canonical = if is_bits {
+            format!("$P{n}B")
+        } else {
+            format!("$P{n}DATATYPE")
+        };
+        if key_upper != canonical || n == 0 || n > par {
             continue;
         }
-        if n == 0 || n > par || !seen.insert(n) {
-            continue;
+        if is_bits {
+            bits_by_n.insert(n, value);
+        } else {
+            type_by_n.insert(n, value.trim().to_ascii_uppercase());
+        }
+    }
+    for (n, value) in bits_by_n {
+        let effective = type_by_n.get(&n).map(String::as_str).unwrap_or(&datatype);
+        if !matches!(effective, "I" | "F" | "D") {
+            return Err(format!(
+                "Dataset {index} has unsupported $P{n}DATATYPE {effective:?} — expected I, F or D"
+            ));
         }
         let bits = value.trim().parse::<usize>().map_err(|_| {
             format!("TEXT keyword $P{n}B has a non-numeric value {value:?}")
@@ -563,7 +643,7 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
         if bits % 8 != 0 {
             continue; // Bit-packed widths take the crate's MSB-first path.
         }
-        let ok = match datatype.as_str() {
+        let ok = match effective {
             "I" => matches!(bits, 16 | 32),
             "F" => matches!(bits, 32 | 64),
             "D" => bits == 64,
@@ -571,7 +651,7 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
         };
         if !ok {
             return Err(format!(
-                "Dataset {index} has unsupported data: $DATATYPE {datatype} with $P{n}B {bits} — \
+                "Dataset {index} has unsupported data: $DATATYPE {effective} with $P{n}B {bits} — \
                  Titer reads 16/32-bit integers, 32/64-bit floats and 64-bit doubles only"
             ));
         }
@@ -621,6 +701,8 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
             header.text_start,
             header.text_end,
             header.data_start,
+            header.data_end,
+            &header.version,
         )?;
         check_offsets(&header, &pairs, datasets.len())?;
         check_datatype(&pairs, datasets.len())?;
@@ -711,9 +793,22 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
 /// HEADER's own values, which `check_offsets` already trusted when TEXT
 /// omitted them. `$BEGINDATA`/`$ENDDATA` are only added when the HEADER
 /// carries a real offset to copy — a fabricated 0 would help nothing.
-/// FCS 2.0 predates these keywords and the crate opens it without them,
-/// so 2.0 datasets are left alone.
+/// Presence is EXACT-key (sweep 117): the crate's required-keyword
+/// check is `contains_key("$BEGINSTEXT")` with keys preserved as-is,
+/// so a `$beginstext` or space-padded variant — the vendor sloppiness
+/// Bug #124 established exists — does not satisfy it; the canonical
+/// keyword is added beside the variant. FCS 2.0 predates the STEXT /
+/// ANALYSIS keywords, but the crate's 2.0 required set still includes
+/// `$NEXTDATA`, so a 2.0 dataset missing it gets the 0 default too
+/// (the other 2.0 requirements are not safely defaultable).
 fn missing_required_keywords(info: &DatasetInfo) -> Vec<(String, String)> {
+    if info.header.version.starts_with("FCS2") {
+        return if info.pairs.iter().any(|(k, _)| k == "$NEXTDATA") {
+            Vec::new()
+        } else {
+            vec![("$NEXTDATA".to_string(), "0".to_string())]
+        };
+    }
     if !info.header.version.starts_with("FCS3") {
         return Vec::new();
     }
@@ -734,9 +829,12 @@ fn missing_required_keywords(info: &DatasetInfo) -> Vec<(String, String)> {
     ];
     defaults
         .into_iter()
-        .filter_map(|(key, value)| match (lookup(&info.pairs, key), value) {
-            (None, Some(value)) => Some((key.to_string(), value.to_string())),
-            _ => None,
+        .filter_map(|(key, value)| {
+            let present = info.pairs.iter().any(|(k, _)| k == key);
+            match (present, value) {
+                (false, Some(value)) => Some((key.to_string(), value.to_string())),
+                _ => None,
+            }
         })
         .collect()
 }
@@ -768,10 +866,13 @@ struct IntegerMaskPlan {
 /// an unrecognised `$BYTEORD` over 32-bit flag-bit words.
 fn integer_mask_plan(info: &DatasetInfo) -> Result<Option<IntegerMaskPlan>, String> {
     let pairs = &info.pairs;
+    // Per-channel effective datatype (sweep 117): the crate resolves
+    // `$PnDATATYPE` over the global `$DATATYPE` (FCS 3.2+) and only
+    // range-masks integer channels. Keying the plan off the global
+    // alone ANDed a float channel's bit pattern with its `$PnR` mask
+    // under global I (100.0 becomes a denormal, silent destruction),
+    // and left a flag-bit integer channel unmasked under global F.
     let datatype = lookup(pairs, "$DATATYPE").map(|v| v.trim().to_ascii_uppercase());
-    if datatype.as_deref() != Some("I") {
-        return Ok(None);
-    }
     let Some(par) = lookup_usize(pairs, "$PAR")? else {
         return Ok(None);
     };
@@ -783,12 +884,30 @@ fn integer_mask_plan(info: &DatasetInfo) -> Result<Option<IntegerMaskPlan>, Stri
     let mut widths = Vec::with_capacity(par);
     let mut masks = Vec::with_capacity(par);
     let mut precision_risk = false;
+    let mut any_integer = false;
     for n in 1..=par {
         let Some(bits) = lookup(pairs, &format!("$P{n}B"))
             .and_then(|v| v.trim().parse::<usize>().ok())
         else {
             return Ok(None);
         };
+        let effective = lookup(pairs, &format!("$P{n}DATATYPE"))
+            .map(|v| v.trim().to_ascii_uppercase())
+            .or_else(|| datatype.clone());
+        let Some(effective) = effective else {
+            return Ok(None); // No datatype anywhere: the crate reports it.
+        };
+        if effective != "I" {
+            // Float/double channel: counts toward the stride, never
+            // masked. Widths were validated by check_datatype.
+            if !matches!(bits, 32 | 64) {
+                return Ok(None);
+            }
+            widths.push(bits / 8);
+            masks.push(None);
+            continue;
+        }
+        any_integer = true;
         if !matches!(bits, 16 | 32) {
             // Bit-packed / unsupported widths: check_datatype has
             // already refused the byte-aligned ones; the rest take the
@@ -810,6 +929,9 @@ fn integer_mask_plan(info: &DatasetInfo) -> Result<Option<IntegerMaskPlan>, Stri
             precision_risk = true;
         }
         masks.push(mask);
+    }
+    if !any_integer {
+        return Ok(None);
     }
     if masks.iter().all(Option::is_none) {
         return Ok(None);
@@ -886,11 +1008,29 @@ fn mask_integer_data(
         return Ok(None);
     };
     let text_start = info.header.text_start;
-    // Overlap guard against the ORIGINAL layout: DATA and TEXT must be
-    // disjoint segments, or masking would rewrite TEXT bytes.
-    if (text_start..=info.text_end_inclusive).contains(&plan.data_start)
-        || (plan.data_start <= info.text_end_inclusive && plan.data_end >= text_start)
-    {
+    // Overlap guard against the ORIGINAL layout, on the EFFECTIVE
+    // interval (sweep 117): a missing/backwards declared end derives
+    // the end from $TOT above, so testing the declared `plan.data_end`
+    // (0 or malformed) could never fire — a $TOT extent running into
+    // TEXT (DATA-before-TEXT layout) masked TEXT bytes, and a DATA
+    // start inside the 58-byte HEADER rewrote staged HEADER offsets.
+    // DATA, TEXT and HEADER must be disjoint, or masking corrupts.
+    let effective_end = if plan.data_end >= plan.data_start && plan.data_end != 0 {
+        plan.data_end
+    } else if let Some(tot) = plan.tot {
+        plan.data_start
+            .checked_add(tot.saturating_mul(stride))
+            .and_then(|v| v.checked_sub(1))
+            .unwrap_or(usize::MAX)
+    } else {
+        plan.data_start
+    };
+    if plan.data_start < 58 {
+        return Err(
+            "Refusing to mask integer DATA that starts inside the 58-byte HEADER".to_string(),
+        );
+    }
+    if plan.data_start <= info.text_end_inclusive && effective_end >= text_start {
         return Err(
             "Refusing to mask integer DATA that overlaps the TEXT segment".to_string(),
         );
@@ -946,10 +1086,19 @@ fn mask_integer_data(
             at += width;
         }
     }
+    // A declared extent past the dataset span is capped above; say so
+    // rather than claiming every parameter was masked (sweep 117).
+    let truncated = data_end >= span.len();
     Ok(Some(format!(
         "Masked integer DATA flag bits above the $PnR range on {masked_params} \
          parameter(s) before opening (the reader converts to float before masking, \
-         which rounds flag-bit words)"
+         which rounds flag-bit words){}",
+        if truncated {
+            "; the declared DATA extent runs past the dataset span, so only the \
+             events inside the span were masked"
+        } else {
+            ""
+        }
     )))
 }
 
@@ -2618,6 +2767,8 @@ mod tests {
             header.text_start,
             header.text_end,
             header.data_start,
+            header.data_end,
+            &header.version,
         )
         .expect("staged TEXT must parse");
         let text_begin = lookup_usize(&pairs, "$BEGINDATA")
@@ -2926,5 +3077,139 @@ mod tests {
         let sample = read_synth("seq732-be", &bytes).expect("big-endian flag-bit file must open");
         assert_eq!(sample.columns[0], vec![700.0]);
         assert_eq!(sample.columns[1], vec![347664.0], "Time must be the exact masked value");
+    }
+
+    // ── Sweep 117: per-channel datatype, version-aware TEXT, duplicates ──
+
+    #[test]
+    fn sweep117_mask_plan_respects_per_channel_datatype() {
+        // Global I with a float channel: the float channel counts
+        // toward the stride but is never masked (pre-fix its bit
+        // pattern was ANDed with the $PnR mask: 100.0 became a
+        // denormal). Global F with an integer channel: the integer
+        // channel is masked (pre-fix no plan at all).
+        let base = vec![
+            ("$BYTEORD", "1,2,3,4"),
+            ("$MODE", "L"),
+            ("$PAR", "2"),
+            ("$TOT", "1"),
+            ("$P1B", "32"),
+            ("$P1N", "FS"),
+            ("$P1R", "1048576"),
+            ("$P2B", "32"),
+            ("$P2N", "Time"),
+            ("$P2R", "262144"),
+            ("$BEGINANALYSIS", "0"),
+            ("$ENDANALYSIS", "0"),
+            ("$BEGINSTEXT", "0"),
+            ("$ENDSTEXT", "0"),
+            ("$NEXTDATA", "0"),
+        ];
+        let mut pairs = base.clone();
+        pairs.push(("$DATATYPE", "I"));
+        pairs.push(("$P2DATATYPE", "F"));
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &[0u8; 8], &[], false);
+        let datasets = inspect_chain(&bytes).expect("mixed global-I file inspects");
+        let plan = integer_mask_plan(&datasets[0])
+            .expect("plan must not refuse")
+            .expect("integer channel needs a plan");
+        assert!(plan.masks[0].is_some(), "integer channel masked");
+        assert!(plan.masks[1].is_none(), "float channel never masked");
+        assert_eq!(plan.widths, vec![4, 4], "both channels count toward stride");
+
+        let mut pairs = base;
+        pairs.push(("$DATATYPE", "F"));
+        pairs.push(("$P1DATATYPE", "I"));
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &[0u8; 8], &[], false);
+        let datasets = inspect_chain(&bytes).expect("mixed global-F file inspects");
+        let plan = integer_mask_plan(&datasets[0])
+            .expect("plan must not refuse")
+            .expect("integer channel under global F needs a plan");
+        assert!(plan.masks[0].is_some(), "integer channel masked under global F");
+        assert!(plan.masks[1].is_none(), "float channel never masked");
+        assert!(plan.precision_risk, "32-bit flag-bit integer channel is the risk");
+    }
+
+    #[test]
+    fn sweep117_empty_value_text_parses_by_version() {
+        // An empty $COM value: legal in FCS 3.0 (split on every
+        // delimiter) and carried by some 3.1 writers (empty-value
+        // weld). Either way $DATATYPE must still be found — pre-fix
+        // the un-doubling tokeniser welded $COM to /$DATATYPE and
+        // every following pair shifted.
+        for version in ["FCS3.0", "FCS3.1"] {
+            let mut pairs = seq73x_float_pairs();
+            pairs.insert(0, ("$COM", ""));
+            let bytes = synth_raw_fcs(version, &pairs, &seq73x_float_data(), &[], false);
+            let datasets = inspect_chain(&bytes).expect("empty-value TEXT inspects");
+            assert_eq!(lookup(&datasets[0].pairs, "$COM"), Some(""), "{version} empty value kept");
+            assert_eq!(
+                lookup(&datasets[0].pairs, "$DATATYPE"),
+                Some("F"),
+                "{version} pairs after the empty value stay aligned"
+            );
+        }
+    }
+
+    #[test]
+    fn sweep117_duplicate_keyword_reads_last_and_missing_is_exact_key() {
+        // The crate's keyword map is last-wins; lookup must agree, or
+        // masking rewrites DATA on a $BYTEORD the crate never uses.
+        let pairs = vec![
+            ("$BYTEORD".to_string(), "1,2,3,4".to_string()),
+            ("$BYTEORD".to_string(), "4,3,2,1".to_string()),
+        ];
+        assert_eq!(lookup(&pairs, "$BYTEORD"), Some("4,3,2,1"));
+
+        // A lowercase $beginstext does not satisfy the crate's
+        // exact-key required check: the canonical keyword is added.
+        let mut pairs = seq73x_float_pairs();
+        for pair in pairs.iter_mut() {
+            if pair.0 == "$BEGINSTEXT" {
+                pair.0 = "$beginstext";
+            }
+        }
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &seq73x_float_data(), &[], false);
+        let datasets = inspect_chain(&bytes).expect("variant-keyword file inspects");
+        assert!(
+            missing_required_keywords(&datasets[0])
+                .iter()
+                .any(|(k, _)| k == "$BEGINSTEXT"),
+            "canonical $BEGINSTEXT must be added beside the variant"
+        );
+
+        // FCS 2.0 missing $NEXTDATA: the crate's 2.0 required set
+        // includes it, so staging adds the 0 default.
+        let pairs: Vec<(&str, &str)> = seq73x_float_pairs()
+            .into_iter()
+            .filter(|(k, _)| *k != "$NEXTDATA")
+            .collect();
+        let bytes = synth_raw_fcs("FCS2.0", &pairs, &seq73x_float_data(), &[], false);
+        let datasets = inspect_chain(&bytes).expect("FCS 2.0 file inspects");
+        assert_eq!(
+            missing_required_keywords(&datasets[0]),
+            vec![("$NEXTDATA".to_string(), "0".to_string())]
+        );
+    }
+
+    #[test]
+    fn sweep117_leniency_allows_data_before_text() {
+        // Space-padded TEXT with DATA entirely before it (coulter ds2
+        // layout): forgiving TEXT cannot swallow DATA, so it parses.
+        // DATA overlapping TEXT is still refused.
+        let mut bytes = vec![b' '; 58];
+        bytes.extend_from_slice(b"/$DATATYPE/F/$PAR/1/   ");
+        let text_start = 58;
+        let text_end = bytes.len() - 1;
+        let (_delim, pairs, _end, notes) =
+            parse_text(&bytes, 0, text_start, text_end, 10, 50, "FCS3.1")
+                .expect("padded TEXT with DATA before it must parse");
+        assert_eq!(lookup(&pairs, "$DATATYPE"), Some("F"));
+        assert!(!notes.is_empty(), "padding trim is recorded");
+        assert!(
+            parse_text(&bytes, 0, text_start, text_end, text_start + 2, text_end + 10, "FCS3.1")
+                .is_err(),
+            "DATA overlapping TEXT must still refuse leniency"
+        );
     }
 }
