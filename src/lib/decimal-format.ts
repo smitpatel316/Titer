@@ -121,13 +121,26 @@ export interface CommaDecimalCell {
 /** Every data cell of `data` that reads as a decimal-comma number.
  *  Column 0 holds row titles — labels, never converted — and a
  *  calculated column's values are materialized from its formula, so
- *  both are skipped. */
+ *  both are skipped. A Multiple Variables column the user typed by
+ *  hand as categorical or label is skipped too (sweep 118): its cells
+ *  are level identities / IDs, and rewriting "1,5" to "1.5" merges
+ *  levels and orphans level-order entries — the label corruption the
+ *  column-0 skip exists to prevent, one column over. An AUTO-detected
+ *  categorical does not skip: comma text is exactly what auto-detect
+ *  reads as categorical, so skipping it would block the convert the
+ *  banner exists to offer. */
 export function commaDecimalCells(data: TableData): CommaDecimalCell[] {
   const calculated = new Set((data.calculated ?? []).map((v) => v.name));
+  const manualLabels = new Set(
+    Object.entries(data.variableTypes ?? {})
+      .filter(([, info]) => info.manual && info.type !== "continuous")
+      .map(([name]) => name),
+  );
   const found: CommaDecimalCell[] = [];
   data.rows.forEach((row, r) => {
     row.forEach((cell, c) => {
-      if (c === 0 || cell === null || calculated.has(data.columns[c])) return;
+      if (c === 0 || cell === null || calculated.has(data.columns[c]) || manualLabels.has(data.columns[c]))
+        return;
       const converted = decimalCommaToPoint(cell);
       if (converted !== null) found.push({ r, c, value: cell, converted });
     });

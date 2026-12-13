@@ -52400,6 +52400,23 @@ check("seq 728: decimal-comma detection converts in one click, never a bare thou
   ]);
   strictEqual(data.rows[0]?.[1], "1,5", "conversion doesn't mutate the original table");
   deepStrictEqual(commaDecimalCells(converted), [], "nothing left to convert after converting");
+  // Sweep 118: a column typed BY HAND as categorical/label holds level
+  // identities / IDs — never converted. An auto-detected categorical
+  // still converts (comma text is what auto-detect reads that way).
+  const mv: TableData = {
+    columns: ["Title", "Dose", "ID", "Auto", "Y"],
+    variableTypes: {
+      Dose: { type: "categorical", manual: true },
+      ID: { type: "label", manual: true },
+      Auto: { type: "categorical", manual: false },
+    },
+    rows: [["r1", "1,5", "2,5", "3,5", "4,5"]],
+  };
+  deepStrictEqual(
+    commaDecimalCells(mv).map((cell) => cell.c),
+    [3, 4],
+    "manual categorical/label columns are skipped; auto categorical still converts",
+  );
   // A table whose only comma cell is a thousands group offers no convert.
   const thousandsOnly: TableData = { columns: ["Title", "A"], rows: [["r1", "1,234"]] };
   deepStrictEqual(commaDecimalCells(thousandsOnly), []);
