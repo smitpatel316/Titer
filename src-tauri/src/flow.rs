@@ -353,40 +353,118 @@ fn parse_text(
         tokens.push(cur);
         tokens
     };
-    let tokenise = |seg: &[u8]| -> Vec<Vec<u8>> {
+    // Tokenise, unwelding empty values (sweep 117, broadened sweep
+    // 118). An FCS 3.1+ file that still carries an empty value
+    // un-doubles key + empty value + next keyword into one token
+    // (`$COM/$DATATYPE`). The crate's fallback splits the WHOLE
+    // segment on every delimiter, which also destroys legitimately
+    // escaped delimiters in values elsewhere (`$FIL` = `a//b.fcs`),
+    // and its detection only covers `$`-key before `$`-keyword — an
+    // empty `$COM` before `CREATOR`, an empty `TUBE NAME` before
+    // `$DATATYPE`, a space-padded key, or an empty final pair all
+    // stayed welded (the swallowed keyword lost, its value read as
+    // the welded key's). Here only the welded KEY token is split —
+    // value tokens keep their escaped delimiters — and a weld is
+    // accepted only when the first part is a standard keyword, or
+    // unwelding recovers a required keyword the escape-aware parse
+    // lost, or the escape-aware parse doesn't pair up at all: a
+    // legitimately escaped delimiter in a user keyword's name
+    // (`$FOO//$BAR`) is indistinguishable from a weld in isolation,
+    // so it keeps the escape-aware reading. The bool reports that an
+    // unweld happened: the caller records a normalisation, forcing a
+    // staged rebuild whose canonical TEXT (empty values written as a
+    // space by `normalise_pairs`) the crate parses without any weld
+    // fallback of its own.
+    let tokenise = |seg: &[u8]| -> (Vec<Vec<u8>>, bool) {
         if !escape_aware {
-            return tokenise_as(seg, false);
+            return (tokenise_as(seg, false), false);
         }
         let tokens = tokenise_as(seg, true);
-        // Empty-value weld (sweep 117): an FCS 3.1+ file that still
-        // carries an empty value before a standard keyword un-doubles
-        // the key, the empty value, and the next keyword into one
-        // token (`$COM/$DATATYPE`), shifting every later pair. The
-        // crate falls back to splitting on every delimiter for that
-        // shape; so does Titer, when the split actually yields the
-        // keyword the weld swallowed. Detection mirrors the crate's
-        // `looks_like_merged_keywords`: a key-position token starting
-        // with `$` whose later delimiter-separated part also starts
-        // with `$` — so a legitimately escaped delimiter in a value
-        // (`a/$b`) or in a user keyword's name never triggers it.
-        let welded = tokens.iter().enumerate().any(|(idx, t)| {
-            idx % 2 == 0
-                && t.first() == Some(&b'$')
-                && t.windows(2).any(|w| w[0] == delim && w[1] == b'$')
-        });
-        if welded {
-            let split = tokenise_as(seg, false);
-            if split.iter().any(|t| t.first() == Some(&b'$')) {
-                return split;
+        let is_standard = |part: &[u8]| -> bool {
+            let text = String::from_utf8_lossy(part);
+            let key = text.trim().to_ascii_uppercase();
+            const STANDARD: &[&str] = &[
+                "$BEGINANALYSIS", "$BEGINDATA", "$BEGINSTEXT", "$BEGINTEXT", "$BYTEORD",
+                "$COM", "$COMP", "$CYT", "$CYTSN", "$DATATYPE", "$DATE", "$ENDANALYSIS",
+                "$ENDDATA", "$ENDSTEXT", "$ENDTEXT", "$EXP", "$FIL", "$INST",
+                "$LAST_MODIFIED", "$LAST_MODIFIER", "$MODE", "$NEXTDATA", "$ORIGINALITY",
+                "$PAR", "$PROJ", "$SMNO", "$SPILL", "$SPILLOVER", "$SRC", "$SYS",
+                "$TIMESTEP", "$TOT", "$TR", "$VOL",
+            ];
+            if STANDARD.contains(&key.as_str()) {
+                return true;
+            }
+            // $P<n><suffix> parameter keywords.
+            key.strip_prefix("$P").is_some_and(|rest| {
+                let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+                digits > 0 && digits < rest.len()
+            })
+        };
+        let key_set = |toks: &[Vec<u8>]| -> Vec<String> {
+            toks.iter()
+                .step_by(2)
+                .map(|t| String::from_utf8_lossy(t).trim().to_ascii_uppercase())
+                .collect()
+        };
+        let mut unwelded: Vec<Vec<u8>> = Vec::with_capacity(tokens.len());
+        let mut any_standard_first = false;
+        let mut any_trigger = false;
+        let mut expect_key = true;
+        for token in &tokens {
+            let parts: Vec<&[u8]> = if expect_key && token.contains(&delim) {
+                token.split(|b| *b == delim).collect()
+            } else {
+                Vec::new()
+            };
+            let trigger = parts.len() > 1
+                && (is_standard(parts[0])
+                    || parts[1..]
+                        .iter()
+                        .any(|part| part.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'$')));
+            if trigger {
+                any_trigger = true;
+                any_standard_first |= is_standard(parts[0]);
+                for (i, part) in parts.iter().enumerate() {
+                    if i > 0 {
+                        unwelded.push(Vec::new());
+                    }
+                    unwelded.push(part.to_vec());
+                }
+                expect_key = false;
+            } else {
+                unwelded.push(token.clone());
+                expect_key = !expect_key;
             }
         }
-        tokens
+        if !any_trigger {
+            return (tokens, false);
+        }
+        let closed_pairs = |toks: &[Vec<u8>]| {
+            toks.len() >= 3
+                && toks.last().is_some_and(|t| t.is_empty())
+                && (toks.len() - 1).is_multiple_of(2)
+        };
+        let required = ["$DATATYPE", "$PAR", "$BEGINDATA", "$BYTEORD"];
+        let escape_keys = key_set(&tokens);
+        let unwelded_keys = key_set(&unwelded);
+        let recovers_required = required
+            .iter()
+            .any(|k| !escape_keys.iter().any(|e| e == k) && unwelded_keys.iter().any(|u| u == k));
+        if any_standard_first || recovers_required || (!closed_pairs(&tokens) && closed_pairs(&unwelded)) {
+            (unwelded, true)
+        } else {
+            (tokens, false)
+        }
+    };
+    let weld_note = || {
+        "TEXT carried an empty keyword value that welded to the next keyword; \
+         rebuilt TEXT canonically"
+            .to_string()
     };
     // Pairs from tokens, or None when they do not form at least one
     // complete pair. `closed` requires the trailing empty token a
     // closing delimiter leaves; unclosed segments may end on a complete
-    // pair or on a dangling key (kept, at an empty value — data1.fcs's
-    // final custom key, whose last byte is an escaped delimiter).
+    // pair or on a dangling key (kept, at an empty value).
     let pairs_of = |tokens: &[Vec<u8>], closed: bool| -> Option<Vec<(String, String)>> {
         let body: &[Vec<u8>] = if closed {
             if tokens.len() < 3 || !tokens.last().is_some_and(|t| t.is_empty()) {
@@ -423,16 +501,20 @@ fn parse_text(
     };
 
     // Well-formed: ends with its closing delimiter, whole pairs.
-    if let Some(pairs) = pairs_of(&tokenise(seg), true) {
-        return Ok((delim, pairs, text_end, Vec::new()));
+    let (tokens, unwelded) = tokenise(seg);
+    if let Some(pairs) = pairs_of(&tokens, true) {
+        let notes = if unwelded { vec![weld_note()] } else { Vec::new() };
+        return Ok((delim, pairs, text_end, notes));
     }
     // Exclusive-end writer bug (coulter.lmd): TEXT end points one byte
     // past the closing delimiter. Tolerate exactly one trailing byte —
     // never more, so DATA bytes are never swallowed into TEXT — and
     // report the inclusive end one below the HEADER value (#134).
     if seg.len() >= 2 && seg[seg.len() - 2] == delim && seg[seg.len() - 1] != delim {
-        if let Some(pairs) = pairs_of(&tokenise(&seg[..seg.len() - 1]), true) {
-            return Ok((delim, pairs, text_end - 1, Vec::new()));
+        let (tokens, unwelded) = tokenise(&seg[..seg.len() - 1]);
+        if let Some(pairs) = pairs_of(&tokens, true) {
+            let notes = if unwelded { vec![weld_note()] } else { Vec::new() };
+            return Ok((delim, pairs, text_end - 1, notes));
         }
     }
     // Seq 731 leniency, only inside the declared TEXT extent: the
@@ -457,13 +539,23 @@ fn parse_text(
             "Trimmed {trailing_spaces} bytes of space padding after the TEXT segment \
              and rebuilt TEXT canonically"
         ));
-        if let Some(pairs) = pairs_of(&tokenise(body), true) {
+        let (tokens, unwelded) = tokenise(body);
+        if let Some(pairs) = pairs_of(&tokens, true) {
+            if unwelded {
+                notes.push(weld_note());
+            }
             return Ok((delim, pairs, text_end, notes));
         }
     }
-    // Missing closing delimiter (data1.fcs): complete pairs, or one
-    // dangling final key kept at an empty value.
-    if let Some(pairs) = pairs_of(&tokenise(body), false) {
+    // Missing closing delimiter: complete pairs, or one dangling
+    // final key kept at an empty value. (data1.fcs itself is FCS 2.0
+    // and closed under split-everywhere — sweep 117; this leniency
+    // is for writers that omit the closing delimiter outright.)
+    let (tokens, unwelded) = tokenise(body);
+    if let Some(pairs) = pairs_of(&tokens, false) {
+        if unwelded {
+            notes.push(weld_note());
+        }
         notes.push(
             "TEXT segment has no closing delimiter; rebuilt TEXT canonically".to_string(),
         );
@@ -507,10 +599,19 @@ fn lookup<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
     // rewrites DATA bytes on $BYTEORD/$PnR) must read the same value
     // the crate will decode with, never the first.
     let key = key.trim();
+    // Sweep 118: an exact-spelling occurrence wins over a case/space
+    // variant wherever it sits. The crate's keyword map preserves keys
+    // as-is (its required-keyword check is exact — sweep 117), so with
+    // both spellings present the exact one is what it decodes with;
+    // reading a later variant instead desynchronised the offset guard
+    // and the mask plan from the decode. Variants still read when no
+    // exact spelling exists (Bug #124), last occurrence winning
+    // within each spelling class.
     pairs
         .iter()
         .rev()
-        .find(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+        .find(|(k, _)| k == key)
+        .or_else(|| pairs.iter().rev().find(|(k, _)| k.trim().eq_ignore_ascii_case(key)))
         .map(|(_, v)| v.as_str())
 }
 
@@ -573,23 +674,22 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
             "Dataset {index} is histogram-mode ($MODE C), which is unsupported — list-mode ($MODE L) only"
         ));
     }
-    let Some(datatype_raw) = lookup(pairs, "$DATATYPE") else {
-        return Ok(()); // The crate reports a missing $DATATYPE itself.
-    };
     // $DATATYPE values are case-insensitive and often space-padded (Bug #124).
-    let datatype = datatype_raw.trim().to_ascii_uppercase();
-    if datatype == "A" {
-        return Err(format!(
-            "Dataset {index} uses ASCII data ($DATATYPE A), which is unsupported — integer, float and double data only"
-        ));
-    }
-    if !matches!(datatype.as_str(), "I" | "F" | "D") {
-        return Err(format!(
-            "Dataset {index} has unsupported $DATATYPE {datatype:?} — expected I, F or D"
-        ));
-    }
+    // Sweep 118: a missing or ASCII global no longer short-circuits —
+    // per-channel `$PnDATATYPE` (which `integer_mask_plan` already
+    // honoured with no global at all) decides each channel, and the
+    // global refusal applies only to channels it actually governs.
+    let datatype = lookup(pairs, "$DATATYPE").map(|v| v.trim().to_ascii_uppercase());
     let Some(par) = lookup_usize(pairs, "$PAR")? else {
-        return Ok(());
+        return match datatype.as_deref() {
+            Some("A") => Err(format!(
+                "Dataset {index} uses ASCII data ($DATATYPE A), which is unsupported — integer, float and double data only"
+            )),
+            Some(d) if !matches!(d, "I" | "F" | "D") => Err(format!(
+                "Dataset {index} has unsupported $DATATYPE {d:?} — expected I, F or D"
+            )),
+            _ => Ok(()),
+        };
     };
     // Issue 122: NEVER loop `1..=par` here — a hostile file can declare
     // $PAR = usize::MAX and freeze the app at 100% CPU before the reader
@@ -607,8 +707,10 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
     // channel (FCS 3.2+), so a global-F file with a 16-bit integer
     // channel is valid and must not be refused, and a global-I file's
     // float channel must not be width-checked as an integer.
-    let mut bits_by_n: std::collections::BTreeMap<usize, &str> = Default::default();
-    let mut type_by_n: std::collections::BTreeMap<usize, String> = Default::default();
+    // Exact spelling beats a case/space variant (sweep 118, as in
+    // `lookup`); last occurrence wins within each spelling class.
+    let mut bits_by_n: std::collections::BTreeMap<usize, (bool, &str)> = Default::default();
+    let mut type_by_n: std::collections::BTreeMap<usize, (bool, String)> = Default::default();
     for (key, value) in pairs {
         let key_upper = key.trim().to_ascii_uppercase();
         let Some(rest) = key_upper.strip_prefix("$P") else {
@@ -632,14 +734,28 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
         if key_upper != canonical || n == 0 || n > par {
             continue;
         }
+        let exact = key == &canonical;
         if is_bits {
-            bits_by_n.insert(n, value);
-        } else {
-            type_by_n.insert(n, value.trim().to_ascii_uppercase());
+            if bits_by_n.get(&n).is_none_or(|(was_exact, _)| exact || !was_exact) {
+                bits_by_n.insert(n, (exact, value));
+            }
+        } else if type_by_n.get(&n).is_none_or(|(was_exact, _)| exact || !was_exact) {
+            type_by_n.insert(n, (exact, value.trim().to_ascii_uppercase()));
         }
     }
-    for (n, value) in bits_by_n {
-        let effective = type_by_n.get(&n).map(String::as_str).unwrap_or(&datatype);
+    for (n, (_, value)) in bits_by_n {
+        let effective = type_by_n
+            .get(&n)
+            .map(|(_, t)| t.as_str())
+            .or(datatype.as_deref());
+        let Some(effective) = effective else {
+            continue; // No datatype anywhere for this channel: the crate reports it.
+        };
+        if effective == "A" && !type_by_n.contains_key(&n) {
+            return Err(format!(
+                "Dataset {index} uses ASCII data ($DATATYPE A), which is unsupported — integer, float and double data only"
+            ));
+        }
         if !matches!(effective, "I" | "F" | "D") {
             return Err(format!(
                 "Dataset {index} has unsupported $P{n}DATATYPE {effective:?} — expected I, F or D"
@@ -768,6 +884,39 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
 fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<String>) {
     let mut out: Vec<(String, String)> = pairs.to_vec();
     let mut notes = Vec::new();
+    // Sweep 118: an empty value re-welds to the next keyword when TEXT
+    // is re-serialised (the doubled delimiter reads as an escape), so
+    // the staged copy writes a single space — presence preserved,
+    // trim-reads as empty everywhere Titer looks. This also forces
+    // the rebuild that keeps the crate away from the welded original.
+    let mut empties = 0;
+    for (_, v) in out.iter_mut() {
+        if v.is_empty() {
+            *v = " ".to_string();
+            empties += 1;
+        }
+    }
+    if empties > 0 {
+        notes.push(format!(
+            "Wrote {empties} empty keyword value(s) as a space so TEXT re-serialises without welding"
+        ));
+    }
+    // Sweep 118: with both an exact spelling and a case/space variant
+    // of one keyword present, the variant goes — the staged file must
+    // not carry two spellings for the crate's exact-key map and
+    // Titer's folded lookup to disagree over (see `lookup`).
+    let exact_keys: Vec<String> = out.iter().map(|(k, _)| k.clone()).collect();
+    let before = out.len();
+    out.retain(|(k, _)| {
+        let canonical = k.trim().to_ascii_uppercase();
+        k == &canonical || !exact_keys.iter().any(|e| e == &canonical)
+    });
+    if out.len() != before {
+        notes.push(
+            "Dropped case/space-variant duplicate keyword(s) beside the exact spelling"
+                .to_string(),
+        );
+    }
     for (k, v) in out.iter_mut() {
         // $BYTEORD keyword and value are case-insensitive / space-padded (Bug #124).
         if k.trim().eq_ignore_ascii_case("$BYTEORD") && v.trim() == "1,2" {
@@ -1157,6 +1306,39 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
     {
         return Err(
             "Dataset TEXT range runs past the end of its dataset span — refusing to stage"
+                .to_string(),
+        );
+    }
+    // Sweep 118: the DATA/TEXT/HEADER disjointness guard lived only
+    // in the masking path, but the splice below rewrites TEXT and the
+    // HEADER for ANY rebuild — a float file with DATA overlapping
+    // TEXT/HEADER that rebuilt for an unrelated reason had DATA bytes
+    // silently replaced. Refuse the rebuild instead (DATA entirely
+    // before TEXT, coulter ds2, overlaps nothing and stays legal).
+    let data_start = if header.data_start != 0 {
+        header.data_start
+    } else {
+        lookup_usize(&info.pairs, "$BEGINDATA")?.unwrap_or(0)
+    };
+    let data_end = if header.data_end != 0 {
+        header.data_end
+    } else {
+        lookup_usize(&info.pairs, "$ENDDATA")?.unwrap_or(0)
+    };
+    if data_start != 0 && data_start < 58 {
+        return Err(
+            "Refusing to stage: DATA starts inside the 58-byte HEADER, so rebuilding TEXT would overwrite it"
+                .to_string(),
+        );
+    }
+    let data_last = if data_end >= data_start && data_end != 0 {
+        data_end
+    } else {
+        data_start
+    };
+    if data_start != 0 && data_start <= info.text_end_inclusive && data_last >= header.text_start {
+        return Err(
+            "Refusing to stage: DATA overlaps the TEXT segment, so rebuilding TEXT would overwrite it"
                 .to_string(),
         );
     }
@@ -2977,13 +3159,12 @@ mod tests {
 
     #[test]
     fn seq731_missing_closing_delimiter_opens() {
-        // Seq 731: FACSCalibur data1.fcs (FCS 2.0) ends TEXT with a
-        // dangling custom key whose final byte is an escaped delimiter
-        // and no closing delimiter (…/&13Analysis Doc.\\ in the real
-        // file, `\`-delimited). A complete-pairs segment that simply
-        // omits the closing delimiter is the same writer sloppiness.
-        // Both must open, rebuilt canonically, with the dangling key
-        // kept at an empty value.
+        // Seq 731: a TEXT segment that omits its closing delimiter —
+        // complete pairs, or a dangling final key whose last byte is
+        // an escaped delimiter — must open, rebuilt canonically, with
+        // the dangling key kept at an empty value. (data1.fcs itself
+        // turned out FCS 2.0 and closed under split-everywhere —
+        // sweep 117; this pins the synthetic dangling shape.)
         let dangling = synth_raw_fcs(
             "FCS3.1",
             &seq73x_float_pairs(),
@@ -3226,5 +3407,117 @@ mod tests {
                 .is_err(),
             "DATA overlapping TEXT must still refuse leniency"
         );
+    }
+
+    // ── Sweep 118: weld shapes beyond the crate mirror, exact keys ──
+
+    #[test]
+    fn sweep118_empty_value_weld_shapes_unweld() {
+        // Empty standard key before a custom keyword, empty custom key
+        // before a standard keyword, space-padded standard key, and
+        // an empty final pair: every shape the crate-mirror detection
+        // missed. The swallowed keyword must come back, the empty
+        // value must stay empty, and staging must rebuild canonically
+        // (empty written as a space) so the crate never sees the weld.
+        for (label, head) in [
+            ("standard-before-custom", vec![("$COM", ""), ("CREATOR", "x")]),
+            ("custom-before-standard", vec![("TUBE NAME", "")]),
+            ("padded-standard", vec![(" $COM", ""), ("CREATOR", "x")]),
+        ] {
+            let mut pairs = head;
+            pairs.extend(seq73x_float_pairs());
+            let bytes = synth_raw_fcs("FCS3.1", &pairs, &seq73x_float_data(), &[], false);
+            let datasets = inspect_chain(&bytes).expect("welded TEXT inspects");
+            assert_eq!(
+                lookup(&datasets[0].pairs, "$DATATYPE"),
+                Some("F"),
+                "{label}: $DATATYPE survives the weld"
+            );
+            assert!(
+                datasets[0]
+                    .text_normalisations
+                    .iter()
+                    .any(|n| n.contains("welded")),
+                "{label}: unweld must force a canonical rebuild: {:?}",
+                datasets[0].text_normalisations
+            );
+            let staged = stage_fcs_bytes(&bytes, Path::new("weld.fcs"), 0)
+                .expect("welded file stages");
+            assert!(staged.staged, "{label}: staging rebuilds");
+            assert!(
+                !staged.bytes.windows(2).any(|w| w == b"//"),
+                "{label}: staged TEXT carries no doubled delimiter to re-weld"
+            );
+        }
+        // Empty final pair: TEXT ends …/$COM// (the synth tail shape).
+        let bytes = synth_raw_fcs(
+            "FCS3.1",
+            &seq73x_float_pairs(),
+            &seq73x_float_data(),
+            b"$COM//",
+            true,
+        );
+        let datasets = inspect_chain(&bytes).expect("empty final pair inspects");
+        assert_eq!(lookup(&datasets[0].pairs, "$COM"), Some(""));
+        assert_eq!(lookup(&datasets[0].pairs, "$DATATYPE"), Some("F"));
+    }
+
+    #[test]
+    fn sweep118_weld_unweld_preserves_escaped_values() {
+        // An empty $COM (canonical weld) plus a legitimately escaped
+        // delimiter in $FIL: split-everywhere destroyed the $FIL
+        // value and shifted the pairs after it; token-level unweld
+        // keeps it whole.
+        let mut pairs = vec![("$COM", ""), ("$FIL", "a/b.fcs")];
+        pairs.extend(seq73x_float_pairs());
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &seq73x_float_data(), &[], false);
+        let datasets = inspect_chain(&bytes).expect("weld + escaped value inspects");
+        assert_eq!(lookup(&datasets[0].pairs, "$FIL"), Some("a/b.fcs"));
+        assert_eq!(lookup(&datasets[0].pairs, "$DATATYPE"), Some("F"));
+        assert_eq!(lookup(&datasets[0].pairs, "$PAR"), Some("1"));
+    }
+
+    #[test]
+    fn sweep118_exact_spelling_beats_variant_duplicate() {
+        // Both spellings present: the exact one is what the crate's
+        // exact-key map decodes with, wherever the variant sits.
+        let pairs = bug124_pairs(&[("$BYTEORD", "4,3,2,1"), ("$byteord", "1,2,3,4")]);
+        assert_eq!(lookup(&pairs, "$BYTEORD"), Some("4,3,2,1"));
+        // No exact spelling: the variant still reads (Bug #124).
+        let pairs = bug124_pairs(&[("$byteord", "1,2,3,4")]);
+        assert_eq!(lookup(&pairs, "$BYTEORD"), Some("1,2,3,4"));
+        // Staging drops the variant beside the exact spelling.
+        let pairs = bug124_pairs(&[("$BYTEORD", "4,3,2,1"), ("$byteord", "1,2,3,4")]);
+        let (out, notes) = normalise_pairs(&pairs);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].0, "$BYTEORD");
+        assert!(notes.iter().any(|n| n.contains("variant")), "notes: {notes:?}");
+        // check_datatype likewise: exact $P1B 64 under $DATATYPE I is
+        // refused even though a later $p1b 32 would pass.
+        let pairs = bug124_pairs(&[
+            ("$DATATYPE", "I"),
+            ("$PAR", "1"),
+            ("$P1B", "64"),
+            ("$p1b", "32"),
+        ]);
+        assert!(check_datatype(&pairs, 0).is_err());
+    }
+
+    #[test]
+    fn sweep118_per_channel_datatype_governs_without_global() {
+        // Missing global, per-channel types present: validated per
+        // channel (the mask plan already honoured this shape).
+        let pairs = bug124_pairs(&[("$PAR", "1"), ("$P1B", "32"), ("$P1DATATYPE", "F")]);
+        assert!(check_datatype(&pairs, 0).is_ok());
+        let pairs = bug124_pairs(&[("$PAR", "1"), ("$P1B", "8"), ("$P1DATATYPE", "A")]);
+        assert!(check_datatype(&pairs, 0).is_err());
+        // ASCII global with every channel overridden: the override governs.
+        let pairs = bug124_pairs(&[
+            ("$DATATYPE", "A"),
+            ("$PAR", "1"),
+            ("$P1B", "32"),
+            ("$P1DATATYPE", "F"),
+        ]);
+        assert!(check_datatype(&pairs, 0).is_ok());
     }
 }
