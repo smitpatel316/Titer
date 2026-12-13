@@ -52411,8 +52411,14 @@ check("seq 728: decimal-comma detection converts in one click, never a bare thou
 });
 
 check("seq 728: load warnings persist in the status bar until dismissed, per tab", async () => {
-  const { setLoadWarnings, loadWarningsFor, dismissLoadWarnings, clearLoadWarnings, subscribeLoadWarnings } =
-    await import("../src/lib/load-warnings");
+  const {
+    setLoadWarnings,
+    loadWarningsFor,
+    loadWarningsNoteFor,
+    dismissLoadWarnings,
+    clearLoadWarnings,
+    subscribeLoadWarnings,
+  } = await import("../src/lib/load-warnings");
   let notified = 0;
   const unsubscribe = subscribeLoadWarnings(() => {
     notified++;
@@ -52430,6 +52436,12 @@ check("seq 728: load warnings persist in the status bar until dismissed, per tab
     // A clean load clears whatever the tab carried.
     setLoadWarnings("tab-a", []);
     deepStrictEqual(loadWarningsFor("tab-a"), [], "a clean load clears stale warnings");
+    // Sweep 118: the save instruction is a note, never a counted warning.
+    setLoadWarnings("tab-a", ["One issue."], "Save the project to keep it as it is now.");
+    deepStrictEqual(loadWarningsFor("tab-a"), ["One issue."], "the note is not counted as a warning");
+    strictEqual(loadWarningsNoteFor("tab-a"), "Save the project to keep it as it is now.");
+    dismissLoadWarnings("tab-a");
+    strictEqual(loadWarningsNoteFor("tab-a"), undefined, "dismissing drops the note too");
     setLoadWarnings("tab-b", ["Other tab."]);
     clearLoadWarnings("tab-b");
     deepStrictEqual(loadWarningsFor("tab-b"), [], "clearing a tab drops its warnings");
@@ -52451,6 +52463,23 @@ check("seq 728: load warnings persist in the status bar until dismissed, per tab
   const bar = readFileSync(join(root, "src/components/status-bar.tsx"), "utf8");
   ok(bar.includes("loadWarningsFor"), "the status bar doesn't read the load-warnings state");
   ok(bar.includes("dismissLoadWarnings"), "the status-bar warnings aren't dismissible");
+  // Sweep 118: clearing is central in the store's load/close doors, so
+  // the MCP import paths (which clear nothing themselves) can't leave
+  // the previous project's warnings on the new one, and a closed tab
+  // drops its warnings.
+  const store = readFileSync(join(root, "src/store/use-project-store.tsx"), "utf8");
+  ok(
+    store.split("clearLoadWarnings(").length - 1 >= 3,
+    "loadProject/loadProjectIntoTab/closeTab must clear load warnings centrally",
+  );
+  // Sweep 118: warnings are recorded beside the load, not after the
+  // run-on-open scripts — the old project's warnings must not sit on
+  // the new project through that await chain.
+  ok(
+    useDocument.indexOf("setLoadWarnings(") <
+      useDocument.indexOf("await runSavedScripts(\n          parsed.project.scripts"),
+    "load warnings are recorded after run-on-open scripts, leaving stale warnings on the new project",
+  );
 });
 
 check("MCP window close requires permission to discard dirty background tabs", async () => {

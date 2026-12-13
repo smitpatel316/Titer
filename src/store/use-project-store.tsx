@@ -64,6 +64,7 @@ import { createSampleNode, readFlowSample, type FlowCompensationRef, type FlowGa
 import { createSummaryTableNode } from "../flow/summary";
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, newFigurePanels } from "../lib/figure";
 import { clearRegenPlans } from "../lib/prism-graph-regen";
+import { clearLoadWarnings } from "../lib/load-warnings";
 import { applyLayoutStyle, captureLayoutStyle, newLayoutId, uniqueLayoutName } from "../lib/saved-layouts";
 import type { FigureGrid, FigureLabelStyle, FigurePanel, FigureSize, Resolution, SharedLegend, TextStyle } from "./types";
 
@@ -2983,6 +2984,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         // never persisted (seq 291). The import paths set fresh plans
         // after loading.
         clearRegenPlans();
+        // Sweep 118: the old project's load warnings die with it here,
+        // centrally — the MCP import paths load through this same door
+        // and cleared nothing, leaving stale warnings on the new
+        // project (the GUI import paths clear redundantly, harmlessly).
+        // A load with issues of its own records them after this.
+        clearLoadWarnings(latest.current.activeId);
         dispatch({ type: "load", ...payload });
       },
       markProjectSaved: (filePath, savedRevision) => dispatch({ type: "markSaved", filePath, savedRevision }),
@@ -2997,13 +3004,19 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         dispatch({ type: "openTab", id, duplicate });
         return id;
       },
-      closeTab: (tabId) => dispatch({ type: "closeTab", id: tabId }),
+      closeTab: (tabId) => {
+        // Sweep 118: a closed tab's warnings go with it (the
+        // load-warnings doc promised this; no close path did it).
+        clearLoadWarnings(tabId);
+        dispatch({ type: "closeTab", id: tabId });
+      },
       activateTab: (tabId) => dispatch({ type: "activateTab", id: tabId }),
       moveTab: (tabId, toIndex) => dispatch({ type: "moveTab", id: tabId, toIndex }),
       loadProjectIntoTab: (tabId, payload) => {
         // Same regen-offer reasoning as loadProject: loading a project
         // into a tab kills the previous import's offer.
         clearRegenPlans();
+        clearLoadWarnings(tabId); // sweep 118: see loadProject
         dispatch({ type: "applyToTab", tabId, action: { type: "load", ...payload } });
       },
       markTabSaved: (tabId, filePath, savedRevision) =>

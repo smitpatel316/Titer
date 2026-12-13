@@ -2780,6 +2780,20 @@ export function useDocument() {
       // The tab holds a different project now — the old one's save-failure
       // episode (seq 694) doesn't carry over.
       clearSaveFailure(target.tabId ?? latest.current.activeTabId);
+      // Seq 728: the issues persist in the status bar (per tab,
+      // dismissible, full list on click) instead of alerting modally
+      // once on open. Recorded HERE, beside the save-failure clear
+      // (sweep 118): recording after the run-on-open scripts and
+      // linked-data checks left the OLD project's warnings sitting on
+      // the new project for that whole await chain — and a dismissal
+      // in that window was silently overwritten. The save instruction
+      // rides as the uncounted note, not as a warning itself.
+      const { issues } = parsed;
+      setLoadWarnings(
+        target.tabId ?? latest.current.activeTabId,
+        issues.map((i) => i.message),
+        issues.length > 0 && edited ? "Save the project to keep it as it is now." : undefined,
+      );
       // The window knows its project now: the recovery check may run for
       // it. Set here, not in `load` — the check must wait until the file
       // is actually in the store, or it would offer a stale untitled
@@ -2826,16 +2840,6 @@ export function useDocument() {
       // open (plan 38); any other file clears a stale notice.
       const info = parsed.project.template;
       setTemplateNotice(info && (info.instructions || info.description) ? info : null);
-      // The project is loaded; still tell the user what in it couldn't be
-      // read as is. Seq 728: the issues persist in the status bar (per
-      // tab, dismissible, full list on click) instead of alerting
-      // modally once on open and then being gone — the indicator
-      // replaces the alert. A clean load clears the tab's old warnings.
-      const { issues } = parsed;
-      setLoadWarnings(target.tabId ?? latest.current.activeTabId, [
-        ...issues.map((i) => i.message),
-        ...(issues.length > 0 && edited ? ["Save the project to keep it as it is now."] : []),
-      ]);
       if (issues.length === 0 && edited) {
         // In-app, not native.alert: the native dialog's window lingered on macOS
         // after dismissal, blocking clicks and quitting (Quirk 2).
