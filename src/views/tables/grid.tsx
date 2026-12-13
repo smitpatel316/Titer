@@ -34,6 +34,7 @@ import type { EditCommand } from "../../app-menu";
 import { parseCell } from "../../lib/numeric";
 import {
   DECIMAL_SEPARATOR_CHANGED_EVENT,
+  commaDecimalCells,
   displayCellValue,
   loadDecimalSeparator,
   type DecimalSeparator,
@@ -56,7 +57,7 @@ import { seriesKeyOf } from "../../lib/columns";
 import { formatLabelNodes } from "../../lib/label-format";
 import { isGrouped, isNested, leadOf } from "../../lib/dataset";
 import { alert, askPasteLink, clipboardText, popupMenu, readClipboardFormats as readClipboardFormatsNative } from "../../native";
-import { XIcon } from "@phosphor-icons/react";
+import { WarningIcon, XIcon } from "@phosphor-icons/react";
 import { cn, Button, IconButton } from "../../ui/controls";
 import { CreateSeriesDialog, type CreateSeriesTarget } from "../../components/create-series-dialog";
 const ImportDialog = React.lazy(() => import("./import-dialog").then((m) => ({ default: m.ImportDialog })));
@@ -76,6 +77,7 @@ import {
   clearDecimalsForRange,
   clearSavedPasteSpecialOptions,
   columnsBeyond,
+  convertCommaDecimals,
   copiedCellsFor,
   dataEdge,
   defaultPasteSpecialOptions,
@@ -327,6 +329,18 @@ export function Grid({
     window.addEventListener(DECIMAL_SEPARATOR_CHANGED_EVENT, onSep);
     return () => window.removeEventListener(DECIMAL_SEPARATOR_CHANGED_EVENT, onSep);
   }, []);
+  // Seq 728: in point-separator mode, decimal-comma cells ("1,5" typed or
+  // pasted from a European collaborator) sit in the table as text and
+  // drop out of analyses. Detect them and offer a one-click convert
+  // above the grid; dismissing hides the offer until the detected set
+  // changes. In comma mode entry already normalizes, so nothing shows.
+  const commaCells = React.useMemo(
+    () => (separator === "." ? commaDecimalCells(data) : []),
+    [data, separator],
+  );
+  const commaSignature = `${id}:${commaCells.map((cell) => `${cell.r},${cell.c}=${cell.value}`).join(";")}`;
+  const [dismissedComma, setDismissedComma] = React.useState<string | null>(null);
+  const showCommaBanner = commaCells.length > 0 && dismissedComma !== commaSignature;
   // Category autocomplete (Preferences ▸ Data Entry): the grid re-reads the
   // preference at once, like the decimal separator.
   const [autocomplete, setAutocomplete] = React.useState(loadCategoryAutocomplete);
@@ -1361,6 +1375,31 @@ export function Grid({
   };
 
   return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {showCommaBanner && (
+        <div
+          role="status"
+          data-testid="decimal-comma-banner"
+          className="flex shrink-0 items-center gap-2 border-t border-separator bg-surface px-3 py-1.5 text-small"
+        >
+          <WarningIcon className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
+          <span className="min-w-0 flex-1 truncate">
+            {commaCells.length} cell{commaCells.length === 1 ? "" : "s"} look
+            {commaCells.length === 1 ? "s" : ""} like decimal-comma numbers (for example “
+            {commaCells[0].value}”), which read as text with a period decimal separator.
+          </span>
+          <Button
+            size="small"
+            disabled={tableFrozen || locked}
+            onClick={() => update(convertCommaDecimals(data), "Convert Decimal Commas to Points")}
+          >
+            Convert to numbers
+          </Button>
+          <IconButton aria-label="Dismiss decimal-comma notice" onClick={() => setDismissedComma(commaSignature)}>
+            <XIcon className="size-4" />
+          </IconButton>
+        </div>
+      )}
     <div
       role="presentation"
       className="titer-data-grid relative min-h-0 flex-1 overflow-hidden border-t border-separator text-regular"
@@ -1611,6 +1650,7 @@ export function Grid({
           />
         </React.Suspense>
       )}
+    </div>
     </div>
   );
 }

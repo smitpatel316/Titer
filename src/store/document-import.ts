@@ -41,6 +41,7 @@ import { infoSheetsOf } from "../lib/info-sheets";
 import * as native from "../native";
 import { defaultSaveFolder } from "../lib/preferences";
 import { clearSaveFailure } from "../lib/save-status";
+import { clearLoadWarnings } from "../lib/load-warnings";
 import { withGuiReadTimeout } from "../lib/tcc-import";
 import { importWarnings } from "./mcp-document";
 import { logDiagnostic } from "../lib/error-log";
@@ -99,6 +100,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     prompted.current = false;
     latest.current.loadProject({ ...imported.project, filePath: null, edited: true });
     clearSaveFailure(latest.current.activeTabId); // seq 694: new project, no carried-over episode
+    clearLoadWarnings(latest.current.activeTabId); // seq 728: nor the old project's load warnings
     setUntitled(name);
     // The .pzfx heuristic plans (one per imported table, rules H1–H6) —
     // recorded before the report, so the dialog's button can see them.
@@ -216,6 +218,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     prompted.current = false;
     latest.current.loadProject({ ...converted.project, filePath: null, edited: true });
     clearSaveFailure(latest.current.activeTabId); // seq 694: new project, no carried-over episode
+    clearLoadWarnings(latest.current.activeTabId); // seq 728: nor the old project's load warnings
     setUntitled(name);
     // The sidecar plans — recorded before the report, so the dialog's
     // button can see them and `formatReport` can point at them.
@@ -991,6 +994,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     if (!(await confirmDiscard())) return;
     latest.current.loadProject({ ...cloned.project, filePath: null, edited: true });
     clearSaveFailure(latest.current.activeTabId); // seq 694: new project, no carried-over episode
+    clearLoadWarnings(latest.current.activeTabId); // seq 728: nor the old project's load warnings
   };
 
 

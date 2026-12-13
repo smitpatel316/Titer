@@ -15,7 +15,13 @@ import { CELL_BACKGROUND_HEX, cellBackgroundKey, isCellBackgroundColor, type Cel
 import { tableErrorFormat } from "../../store/types";
 import { isXColumnFormat, sameConversion, type XColumnFormat, type XConversion } from "../../lib/date-time";
 import { renameCalculatedReferences, renameCalculatedReferencesMany } from "../../lib/calcvars";
-import { formatDecimalCell, normalizeDecimalInput, setDecimalPlaces, type DecimalSeparator } from "../../lib/decimal-format";
+import {
+  commaDecimalCells,
+  formatDecimalCell,
+  normalizeDecimalInput,
+  setDecimalPlaces,
+  type DecimalSeparator,
+} from "../../lib/decimal-format";
 import { loadClipboardOptions, type ClipboardOptions } from "../../lib/preferences";
 import { seriesKeyOf, groupRuns } from "../../lib/columns";
 import { isGrouped, isNested, leadOf } from "../../lib/dataset";
@@ -1595,16 +1601,19 @@ export function dataEdge(data: TableData, r: number, c: number, dr: number, dc: 
   return { r, c };
 }
 
-// A number written with a decimal comma ("1,23", including scientific
-// notation: "1,5e-3"): R only understands ".".
-const COMMA_DECIMAL = /^[+-]?\d+,\d+([eE][+-]?\d+)?$/;
-
-export const hasCommaDecimals = (data: TableData) =>
-  data.rows.some((row) => row.some((cell) => cell !== null && COMMA_DECIMAL.test(cell)));
+// Decimal-comma cells ("1,23", "1,5e-3"): R only understands ".", so in
+// point-separator mode they sit in the table as text until converted.
+// Detection (seq 728, decimal-format.ts) carries the thousands-separator
+// guard — a bare "1,234" is grouping, never a decimal comma — and skips
+// row titles and calculated columns.
+export const hasCommaDecimals = (data: TableData) => commaDecimalCells(data).length > 0;
 
 export function convertCommaDecimals(data: TableData): TableData {
-  const fix = (cell: Cell) => (cell !== null && COMMA_DECIMAL.test(cell) ? cell.replace(",", ".") : cell);
-  return { ...data, rows: data.rows.map((row) => row.map(fix)) };
+  const cells = commaDecimalCells(data);
+  if (cells.length === 0) return data;
+  const rows = data.rows.map((row) => [...row]);
+  for (const { r, c, converted } of cells) rows[r][c] = converted;
+  return { ...data, rows };
 }
 
 // ── Clipboard ──────────────────────────────────────────────────────────

@@ -52344,6 +52344,115 @@ check("seq 694: autosave failure alerts once per episode, status bar shows it un
   ok(bar.includes("Couldn't save"), "the status bar has no persistent save-failure indicator");
 });
 
+// ── Seq 728: persistent warnings surface + decimal-comma detection ───────
+// Load issues used to surface once as a modal alert on open and then be
+// gone; now they persist in the status bar (per tab) until dismissed, and
+// the modal is gone. In point-separator mode a typed or pasted "1,5"
+// silently stayed text (only a context-menu item converted it, and that
+// conversion also rewrote a bare thousands group "1,234" as 1.234); now
+// the grid detects decimal-comma cells and offers a one-click convert,
+// with the thousands-separator guard.
+check("seq 728: decimal-comma detection converts in one click, never a bare thousands group", async () => {
+  const { decimalCommaToPoint, commaDecimalCells } = await import("../src/lib/decimal-format");
+  strictEqual(decimalCommaToPoint("1,5"), "1.5");
+  strictEqual(decimalCommaToPoint("-2,75"), "-2.75");
+  strictEqual(decimalCommaToPoint("+1,5e-3"), "+1.5e-3");
+  // An exponent disambiguates: "4,096e+007" is a decimal comma, not thousands.
+  strictEqual(decimalCommaToPoint("4,096e+007"), "4.096e+007");
+  // European thousands dots with a decimal comma read as one number.
+  strictEqual(decimalCommaToPoint("1.234,5"), "1234.5");
+  strictEqual(decimalCommaToPoint(",5"), ".5");
+  // The guard: a bare thousands group is never taken for a decimal comma.
+  strictEqual(decimalCommaToPoint("1,234"), null, "1,234 alone is a thousands group");
+  strictEqual(decimalCommaToPoint("12,345"), null);
+  strictEqual(decimalCommaToPoint("123,456"), null);
+  strictEqual(decimalCommaToPoint("1,234,567"), null, "grouped thousands stay text");
+  // Four digits either side of the comma can't be a thousands group.
+  strictEqual(decimalCommaToPoint("1234,567"), "1234.567");
+  strictEqual(decimalCommaToPoint("1,2345"), "1.2345");
+  strictEqual(decimalCommaToPoint("1,23"), "1.23");
+  // Not decimal-comma numbers at all.
+  strictEqual(decimalCommaToPoint("hello, world"), null);
+  strictEqual(decimalCommaToPoint("1.5"), null, "already a point number");
+  strictEqual(decimalCommaToPoint("1,"), null);
+  strictEqual(decimalCommaToPoint(""), null);
+
+  const data: TableData = {
+    columns: ["Title", "A", "B", "Calc"],
+    calculated: [{ name: "Calc", formula: "A + B" }],
+    rows: [
+      ["1,5", "1,5", "1,234", "2,5"],
+      ["r2", "3.5", "-0,25", null],
+    ],
+  };
+  // Detection skips row titles (column 0 is a label), calculated columns
+  // (their values are materialized from a formula) and thousands groups.
+  deepStrictEqual(commaDecimalCells(data), [
+    { r: 0, c: 1, value: "1,5", converted: "1.5" },
+    { r: 1, c: 2, value: "-0,25", converted: "-0.25" },
+  ]);
+  // The one-click convert (and the menu/MCP path sharing it) rewrites
+  // exactly the detected cells and leaves the rest — and the input — alone.
+  const converted = convertCommaDecimals(data);
+  deepStrictEqual(converted.rows, [
+    ["1,5", "1.5", "1,234", "2,5"],
+    ["r2", "3.5", "-0.25", null],
+  ]);
+  strictEqual(data.rows[0]?.[1], "1,5", "conversion doesn't mutate the original table");
+  deepStrictEqual(commaDecimalCells(converted), [], "nothing left to convert after converting");
+  // A table whose only comma cell is a thousands group offers no convert.
+  const thousandsOnly: TableData = { columns: ["Title", "A"], rows: [["r1", "1,234"]] };
+  deepStrictEqual(commaDecimalCells(thousandsOnly), []);
+  // Wiring: the grid surfaces the detection with a convert action.
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const grid = readFileSync(join(root, "src/views/tables/grid.tsx"), "utf8");
+  ok(grid.includes("commaDecimalCells"), "the grid doesn't detect decimal-comma cells");
+  ok(grid.includes("Convert to numbers"), "the grid offers no one-click decimal-comma convert");
+});
+
+check("seq 728: load warnings persist in the status bar until dismissed, per tab", async () => {
+  const { setLoadWarnings, loadWarningsFor, dismissLoadWarnings, clearLoadWarnings, subscribeLoadWarnings } =
+    await import("../src/lib/load-warnings");
+  let notified = 0;
+  const unsubscribe = subscribeLoadWarnings(() => {
+    notified++;
+  });
+  try {
+    deepStrictEqual(loadWarningsFor("tab-a"), [], "no warnings recorded yet");
+    setLoadWarnings("tab-a", ["Figure “F1” has a linked image panel Titer can't display yet.", "A note."]);
+    deepStrictEqual(loadWarningsFor("tab-a").length, 2, "load issues are recorded for the status bar");
+    deepStrictEqual(loadWarningsFor("tab-b"), [], "warnings are per tab");
+    // Dismissing clears the indicator; the next load records afresh.
+    dismissLoadWarnings("tab-a");
+    deepStrictEqual(loadWarningsFor("tab-a"), [], "dismissed warnings clear");
+    setLoadWarnings("tab-a", ["Fresh issue."]);
+    deepStrictEqual(loadWarningsFor("tab-a"), ["Fresh issue."], "a later load records new warnings");
+    // A clean load clears whatever the tab carried.
+    setLoadWarnings("tab-a", []);
+    deepStrictEqual(loadWarningsFor("tab-a"), [], "a clean load clears stale warnings");
+    setLoadWarnings("tab-b", ["Other tab."]);
+    clearLoadWarnings("tab-b");
+    deepStrictEqual(loadWarningsFor("tab-b"), [], "clearing a tab drops its warnings");
+    ok(notified > 0, "subscribers (the status bar) are notified of warning changes");
+  } finally {
+    clearLoadWarnings("tab-a");
+    clearLoadWarnings("tab-b");
+    unsubscribe();
+  }
+  // Wiring: opening a project records its issues instead of alerting
+  // modally once, and the status bar renders them dismissibly.
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  ok(useDocument.includes("setLoadWarnings("), "load issues aren't recorded for the warnings surface");
+  ok(
+    !useDocument.includes("Opened with"),
+    "load issues still alert modally once instead of persisting in the status bar",
+  );
+  const bar = readFileSync(join(root, "src/components/status-bar.tsx"), "utf8");
+  ok(bar.includes("loadWarningsFor"), "the status bar doesn't read the load-warnings state");
+  ok(bar.includes("dismissLoadWarnings"), "the status-bar warnings aren't dismissible");
+});
+
 check("MCP window close requires permission to discard dirty background tabs", async () => {
   let activeDirty = false;
   let backgroundDirty = true;

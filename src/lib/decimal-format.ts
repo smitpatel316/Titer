@@ -84,6 +84,57 @@ export function normalizeDecimalInput(value: string, separator: DecimalSeparator
   return separator === "," && COMMA_NUMBER.test(value.trim()) ? value.trim().replace(",", ".") : value;
 }
 
+// ── Decimal-comma detection in point mode (seq 728) ─────────────────────
+//
+// With a period separator, a typed or pasted "1,5" stores as text and
+// silently drops out of every analysis — a data-entry trap for European
+// collaborators. Detection finds the cells that read as decimal-comma
+// numbers so the grid can offer a one-click convert. The guard: a bare
+// thousands group ("1,234", "12,345") is never taken for a decimal comma
+// on its own — three digits after the comma with a short integer part
+// reads as grouping, not a fraction. An exponent ("4,096e+007") or
+// European thousands dots ("1.234,5") disambiguate, as does a fourth
+// digit on either side of the comma.
+
+const DECIMAL_COMMA = /^[+-]?(?:\d{1,3}(?:\.\d{3})+,\d+|\d+,\d+|,\d+)(?:[eE][+-]?\d+)?$/;
+const AMBIGUOUS_THOUSANDS = /^[+-]?\d{1,3},\d{3}$/;
+
+/** `value` with its decimal comma read as the canonical point, or null
+ *  when it isn't a decimal-comma number (text, a point number, or a bare
+ *  thousands group — see above). */
+export function decimalCommaToPoint(value: string): string | null {
+  const t = value.trim();
+  if (!DECIMAL_COMMA.test(t) || AMBIGUOUS_THOUSANDS.test(t)) return null;
+  const normalized = t.replace(/\.(?=\d{3}(?:\.|,))/g, "").replace(",", ".");
+  return parseCell(normalized) === null ? null : normalized;
+}
+
+/** One stored cell that reads as a decimal-comma number, and what the
+ *  one-click convert would store instead. */
+export interface CommaDecimalCell {
+  r: number;
+  c: number;
+  value: string;
+  converted: string;
+}
+
+/** Every data cell of `data` that reads as a decimal-comma number.
+ *  Column 0 holds row titles — labels, never converted — and a
+ *  calculated column's values are materialized from its formula, so
+ *  both are skipped. */
+export function commaDecimalCells(data: TableData): CommaDecimalCell[] {
+  const calculated = new Set((data.calculated ?? []).map((v) => v.name));
+  const found: CommaDecimalCell[] = [];
+  data.rows.forEach((row, r) => {
+    row.forEach((cell, c) => {
+      if (c === 0 || cell === null || calculated.has(data.columns[c])) return;
+      const converted = decimalCommaToPoint(cell);
+      if (converted !== null) found.push({ r, c, value: cell, converted });
+    });
+  });
+  return found;
+}
+
 // ── The separator preference (per Mac, like the theme and print settings) ──
 
 export const DECIMAL_SEPARATOR_KEY = "titer.decimal-separator";

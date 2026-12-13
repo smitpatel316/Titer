@@ -23,6 +23,7 @@ import { version as packageVersion } from "../../package.json";
 import { loadPrismSaveChoice, nextSaveAction, savePrismSaveChoice } from "../lib/prism-nudge";
 import { AUTOSAVE_DEBOUNCE_MS, isAutosaveEnabled } from "../lib/autosave";
 import { clearSaveFailure, noteSaveFailure } from "../lib/save-status";
+import { setLoadWarnings } from "../lib/load-warnings";
 import {
   backupDisplayName,
   backupIdentity,
@@ -2825,15 +2826,17 @@ export function useDocument() {
       // open (plan 38); any other file clears a stale notice.
       const info = parsed.project.template;
       setTemplateNotice(info && (info.instructions || info.description) ? info : null);
-      // The project is loaded; still tell the user what in it couldn't be read as is.
+      // The project is loaded; still tell the user what in it couldn't be
+      // read as is. Seq 728: the issues persist in the status bar (per
+      // tab, dismissible, full list on click) instead of alerting
+      // modally once on open and then being gone — the indicator
+      // replaces the alert. A clean load clears the tab's old warnings.
       const { issues } = parsed;
-      const save = edited ? "Save the project to keep it as it is now." : "";
-      if (issues.length > 0) {
-        const shown = issues.slice(0, 12).map((i) => `• ${i.message}`);
-        if (issues.length > 12) shown.push(`…and ${issues.length - 12} more.`);
-        if (save) shown.push("", save);
-        await native.alert(`Opened with ${issues.length} Issue${issues.length === 1 ? "" : "s"}`, shown.join("\n"));
-      } else if (edited) {
+      setLoadWarnings(target.tabId ?? latest.current.activeTabId, [
+        ...issues.map((i) => i.message),
+        ...(issues.length > 0 && edited ? ["Save the project to keep it as it is now."] : []),
+      ]);
+      if (issues.length === 0 && edited) {
         // In-app, not native.alert: the native dialog's window lingered on macOS
         // after dismissal, blocking clicks and quitting (Quirk 2).
         setProjectUpdated(true);
