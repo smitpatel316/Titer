@@ -273,8 +273,9 @@ fn parse_header(bytes: &[u8], base: usize) -> Result<HeaderView, String> {
 /// the next keyword (`$COM` swallowing `/$DATATYPE`) and every
 /// following pair shifts, desynchronising Titer's parse from the
 /// crate's. FCS 3.1+ un-doubles, with a split-everywhere retry when
-/// the un-doubled tokens show that same empty-value weld (a token
-/// starting delimiter+`$`), mirroring the crate's fallback.
+/// the un-doubled tokens show that same empty-value weld (a
+/// key-position token containing delimiter+`$`, e.g.
+/// `$COM/$DATATYPE`), mirroring the crate's fallback.
 ///
 /// Returns the delimiter, the keyword pairs, the TEXT segment's
 /// INCLUSIVE end (dataset-relative), and any lenient-parse
@@ -359,13 +360,19 @@ fn parse_text(
         let tokens = tokenise_as(seg, true);
         // Empty-value weld (sweep 117): an FCS 3.1+ file that still
         // carries an empty value before a standard keyword un-doubles
-        // into a token starting delimiter+`$` (`/$DATATYPE`), shifting
-        // every later pair. The crate falls back to splitting on every
-        // delimiter for that shape; so does Titer, when the split
-        // actually yields the keyword the weld swallowed.
-        let welded = tokens
-            .iter()
-            .any(|t| t.len() > 1 && t[0] == delim && t[1] == b'$');
+        // the key, the empty value, and the next keyword into one
+        // token (`$COM/$DATATYPE`), shifting every later pair. The
+        // crate falls back to splitting on every delimiter for that
+        // shape; so does Titer, when the split actually yields the
+        // keyword the weld swallowed. Detection is scoped to
+        // key-position tokens containing delimiter+`$` (or any token
+        // starting with it) so a legitimately escaped delimiter in a
+        // value (`a/$b`) never triggers the fallback.
+        let welded = tokens.iter().enumerate().any(|(idx, t)| {
+            (t.len() > 1 && t[0] == delim && t[1] == b'$')
+                || (idx % 2 == 0
+                    && t.windows(2).any(|w| w[0] == delim && w[1] == b'$'))
+        });
         if welded {
             let split = tokenise_as(seg, false);
             if split.iter().any(|t| t.first() == Some(&b'$')) {
