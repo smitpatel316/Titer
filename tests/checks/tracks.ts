@@ -331,10 +331,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.0.38", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.0.39", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.0.38", "package.json must be bumped to 2.0.38");
+    strictEqual(ver, "2.0.39", "package.json must be bumped to 2.0.39");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -350,7 +350,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const cff = readFileSync("CITATION.cff", "utf8");
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.38"), "WHAT_S_NEW must include 2.0.38 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.39"), "WHAT_S_NEW must include 2.0.39 release notes");
     // Sweep 117: the site source of truth must name the same version
     // — 2.0.38 shipped while site/index.html still linked every
     // download to 2.0.37, and no pin read the file.

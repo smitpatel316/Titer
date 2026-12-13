@@ -38,6 +38,18 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.39",
+    title: "Titer 2.0.39 — persistent load warnings, decimal-comma convert, and sweep fixes",
+    items: [
+      "Warnings that stay put: anything in an opened project that couldn't be read as it was — a panel kept as a placeholder, a linked image Titer can't display yet — now shows as a warning count in the status bar until you dismiss it, instead of a one-time dialog on open. Click the count for the full list.",
+      "Decimal commas: with a period decimal separator, cells typed or pasted as decimal-comma numbers (like 1,5) are now detected above the table with a one-click Convert to numbers. A bare thousands group like 1,234 is never converted by mistake.",
+      "AI chat: disconnecting a provider that has no key no longer disturbs other windows, and an unreadable chat-tools record can no longer widen which tools are on. Tool calling with Muse models is still being verified, so Titer doesn't claim it works yet.",
+      "Figures: updating a figure through MCP now preserves compatibility panels, drag-replacing a panel drops its stale payload, and free placement accounts for panel spans.",
+      "FlowJo / FCS: per-channel data types are masked correctly, keyword sections tokenise by FCS version, duplicate keywords read last-wins, and required keywords match exactly.",
+      "Graphs and tables: horizontal-axis alerts and number formats, significance-pair cleanup when a graph is deleted, and the sample sheet's error notes button are fixed.",
+    ],
+  },
+  {
     version: "2.0.38",
     title: "Titer 2.0.38 — no-silent-loss file compatibility, FlowJo FCS fixes, AI chat defaults, and sweep fixes",
     items: [
