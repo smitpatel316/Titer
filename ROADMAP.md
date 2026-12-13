@@ -137,7 +137,7 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 ## Track 15 — Remaining Monolith & `tests/checks.ts` Modularization *(Completed, re-scoped — seq 741)*
 
 - **Delivered:**
-  - Decomposed `src/views/graphs/format-sections.tsx` (2,302 L → 7-line barrel) into 4 cohesive domain modules: `src/views/graphs/format-sections-shared.tsx` (177 L), `src/views/graphs/format-sections-stats.tsx` (961 L), `src/views/graphs/format-sections-data.tsx` (672 L), and `src/views/graphs/format-sections-style.tsx` (504 L), wired into `readFormatSectionsSource()` in `tests/ts-source.ts`.
+  - Decomposed `src/views/graphs/format-sections.tsx` (2,302 L → 7-line barrel) into 4 cohesive domain modules: `src/views/graphs/format-sections-shared.tsx` (178 L), `src/views/graphs/format-sections-stats.tsx` (961 L), `src/views/graphs/format-sections-data.tsx` (672 L), and `src/views/graphs/format-sections-style.tsx` (514 L), wired into `readFormatSectionsSource()` in `tests/ts-source.ts`.
   - Extracted the self-contained headless CLI checks block from `tests/checks.ts` into `tests/checks/cli.ts` (`122 L`, `registerCliChecks`) and added Track 15 verification pins in `tests/checks/tracks.ts`.
 - **Re-scope (seq 741):** the originally planned split of `src-tauri/src/mcp/tests.rs` into domain submodules was NOT delivered in this track — it is still a single file (4,875 L) — and the earlier "(Completed)" marking silently omitted it. That split is moved to Track 20's scope below; Track 15 is completed only for the two items above. (The line counts above are also corrected: each was previously overstated by one.)
 
@@ -183,7 +183,7 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ## Track 20 — Vector Export & `tests/checks.ts` Modularization *(Planned)*
 
-- **Motivation:** `src/lib/vector-export.ts` (`2,052` lines) and `tests/checks.ts` (`76,392` lines) remain large monolithic files that benefit from focused domain decomposition.
+- **Motivation:** `src/lib/vector-export.ts` (`2,052` lines) and `tests/checks.ts` (over 77,000 lines) remain large monolithic files that benefit from focused domain decomposition.
 - **Scope:**
   - Split `src/lib/vector-export.ts` into focused color, SVG, PDF, and EPS submodules with a thin barrel re-export.
   - Split `src-tauri/src/mcp/tests.rs` (4,875 L, the item dropped from Track 15 — seq 741) into domain submodules under `src-tauri/src/mcp/tests/`, keeping every test name and assertion.

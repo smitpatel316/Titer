@@ -47,7 +47,7 @@ allows), defaults unless stated, 4 significant digits.
 | `seq701-survival-options.prism` | `inputs/survival-two-group.tsv` | Survival (1=event, 0=censored) | Log-rank (Mantel–Cox); Gehan–Breslow–Wilcoxon; hazard ratio (Mantel–Haenszel) + median survival per group | (record Prism χ²/p/HR; SURVIVAL already maps, this pins option permutations) |
 | `seq701-multiple-regression.prism` | `inputs/mv-multiple-regression.tsv` | Multiple Variables | Multiple linear regression Y ~ X1 + X2; correlation matrix (Pearson) if offered on same table | (record Prism coefficients/SE/p/R²) |
 
-Prism result: _pending capture._
+Prism result: captured 2026-12-12 — see CAPTURE-LOG.md and the Capture complete section below.
 
 ## 2. Profile-likelihood CIs, ill-conditioned nonlinear fits
 
@@ -57,7 +57,7 @@ Prism result: _pending capture._
 | `seq701-profile-exp-decay.prism` | `inputs/xy-exp-decay-sparse.tsv` | One-phase decay; sparse late points ill-condition Plateau/K | Same: profile vs Wald, warnings verbatim |
 
 Record best-fit values, both CI flavours, and whether Prism flags any
-parameter unstable. Prism result: _pending capture._
+parameter unstable. Prism result: captured 2026-12-12 — see CAPTURE-LOG.md and the Capture complete section below.
 
 ## 3. Simple linear regression interpolation CIs + runs test
 
@@ -70,7 +70,7 @@ interval), runs test, confidence/prediction bands data if exportable.
 Cross-check: slope 1.9509, intercept 0.8200, R² 0.9901, residual SD 0.6271;
 at X=5.5, ŷ=11.550, 95% mean-response CI ±0.457, prediction interval
 ±1.517; residual sign pattern `++--+-+--+` (7 runs, 5+/5−).
-Prism result: _pending capture._
+Prism result: captured 2026-12-12 — see CAPTURE-LOG.md and the Capture complete section below.
 
 ## 4. Prism-authored `.pzt` / `.pzm` template & method files
 
@@ -81,7 +81,7 @@ t-test analysis. Record: exact menu path used, whether links/instructions
 survive save/reopen, file sizes + SHA-256, and whether Titer's
 `src/lib/template.ts` envelope accepts or rejects each file (expected:
 reject — Prism native format vs Titer JSON envelope; the fixture pins the
-real bytes). Prism result: _pending capture._
+real bytes). Prism result: captured 2026-12-12 — see CAPTURE-LOG.md and the Capture complete section below.
 
 ## 5. Layout with embedded linked result table; script Table/WTable
 
@@ -98,7 +98,7 @@ real bytes). Prism result: _pending capture._
   (`seq701-table-output.txt`) here, recording exact formatting (delimiters,
   headers, number formatting). Titer currently defers these commands
   (`src/lib/prism-script.ts`); this pins the real output format.
-  Prism result: _pending capture._
+  Prism result: captured 2026-12-12 — see CAPTURE-LOG.md and the Capture complete section below.
 
 ## Licence observations
 

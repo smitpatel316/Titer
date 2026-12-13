@@ -12,7 +12,7 @@ Analyses (Analyze > Group Comparison > T Tests (and Nonparametric Tests), new re
 - Student: Unpaired, Normal, "Unpaired t test. Assume both populations have the same SD." P<0.0001 **** Yes Two-tailed t=8.108, df=14; meanA 10.35 meanB 12.08 diff 1.725 ± 0.2128 CI 1.269 to 2.181 R2 0.8244; F 1.195,7,7 P0.8204 ns. [ttest-student.txt] Matches cross-check t/df; P displayed in GP style (<0.0001) vs scipy 1.17e-6.
 - Welch (default radio): "Welch's t test. Do not assume equal SDs." P<0.0001 **** t=8.108, df=13.89; diff 1.725 ± 0.2128 CI 1.268 to 2.182 R2 0.8255. [ttest-welch.txt] Matches cross-check.
 - Mann-Whitney: Nonparametric, "Mann-Whitney test. Compare ranks." P=0.0002 Exact *** Two-tailed; sum of ranks A,B = 36,100; Mann-Whitney U=0; medianA 10.30 n=8 medianB 12.05 n=8 diff actual 1.750 Hodges-Lehmann 1.700. [ttest-mannwhitney.txt] DIVERGENCE (convention): Prism reports U=0 (smaller U; all Treated > all Control) vs cross-check U=64 (opposite direction); P 0.0002 is GP-style rounding of exact ~0.000155.
-Saved after Student (24,788 B), re-saved after all three (48,403 B at 11:47 PT). Save dialog worked; no disabled-Save hazard.
+Saved after Student (24,788 B), re-saved after all three (48,403 B at 11:47 PT; shipped file 48,400 B after the final save). Save dialog worked; no disabled-Save hazard.
 
 ## 12. Template/method — PARTIAL (from seq701-ttest-unpaired, data sheet selected)
 Menu: File > Save Special > Save Template... / Save Method... (also Save Example..., Save a Copy..., Save Family As...).
@@ -50,7 +50,7 @@ Licence verbatim: "Phi coefficient (phi) is not available for your current Prism
 - Chi-square (no Yates) + OR: Chi-square,df = 4.456,1; z=2.111; P=0.0348 * Yes; same OR. [contingency-chi2.txt] Matches. Results banner verbatim: "Consider using Fisher's test instead of chi-square. Fisher's test calculates an exact P value, while chi-square only calculates an approximation. With large samples, the difference is trivial. With small samples, the difference can be important."
 - 3x2 Chi-square: Chi-square,df = 11.96,2; P=0.0025 ** Yes, One- or two-sided NA. [contingency-3x2.txt] Matches cross-check (11.96/0.00253).
 
-## 7. seq701-survival-options.prism — DONE (37622 B)
+## 7. seq701-survival-options.prism — DONE (37622 B at capture; shipped file 37,642 B after the final save)
 Survival table (elapsed time), survival-two-group.tsv Time/Control/Treated 1=event 0=censored. Prism auto-created Survival analysis on table creation; defaults. Tabs: # at risk / Curve comparison / Data summary (latter two copied).
 - Logrank (Mantel-Cox): Chi square 3.338 df1 P=0.0677 ns No. Gehan-Breslow-Wilcoxon: Chi square 2.604 df1 P=0.1066 ns No.
 - Median survival Control 6.0000 Treated 10.0000 ratio 0.6000 (recip 1.667) CI 0.1935 to 1.860 / 0.5375 to 5.168; Data summary lower 95% CI 2.0000/4.0000 upper +infinity both; censored 2/2 deaths 6/6.
@@ -89,7 +89,7 @@ XY single Y, xy-linear-interp-runs.tsv X/Y 10 pts. Simple linear regression unco
 
 ## 13. seq701-layout-linked-table.prism + .pdf — DONE
 Copy of unpaired project. Insert > New Layout... (Portrait, Array of graphs 1 across by 2 down, Standard arrangement, Fill the layout with graphs starting with Data 1). Results sheet Select All + Copy, Layout sheet Edit > Paste Table embeds linked results table (Insert > Embedded Table... disabled on layout). Table dragged beside graph.
-- Saved seq701-layout-linked-table.prism 52,061 B; File > Export... layout PDF seq701-layout-linked-table.pdf 44,627 B, MediaBox [0 0 551 699] pt.
+- Saved seq701-layout-linked-table.prism 52,061 B (shipped file 46,567 B after revert + resave); File > Export... layout PDF seq701-layout-linked-table.pdf 44,627 B, MediaBox [0 0 551 699] pt.
 - Link test: Control 10.2 -> 20.2; embedded table updated P value <0.0001 **** -> 0.7089 ns, graph rescaled. Reverted to 10.2 and saved. Original item 1 fixture untouched (worked on copy).
 
 ## 14. seq701-table-script.pzc + seq701-table-output.txt — DONE
