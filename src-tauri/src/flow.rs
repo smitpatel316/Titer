@@ -364,14 +364,15 @@ fn parse_text(
         // token (`$COM/$DATATYPE`), shifting every later pair. The
         // crate falls back to splitting on every delimiter for that
         // shape; so does Titer, when the split actually yields the
-        // keyword the weld swallowed. Detection is scoped to
-        // key-position tokens containing delimiter+`$` (or any token
-        // starting with it) so a legitimately escaped delimiter in a
-        // value (`a/$b`) never triggers the fallback.
+        // keyword the weld swallowed. Detection mirrors the crate's
+        // `looks_like_merged_keywords`: a key-position token starting
+        // with `$` whose later delimiter-separated part also starts
+        // with `$` — so a legitimately escaped delimiter in a value
+        // (`a/$b`) or in a user keyword's name never triggers it.
         let welded = tokens.iter().enumerate().any(|(idx, t)| {
-            (t.len() > 1 && t[0] == delim && t[1] == b'$')
-                || (idx % 2 == 0
-                    && t.windows(2).any(|w| w[0] == delim && w[1] == b'$'))
+            idx % 2 == 0
+                && t.first() == Some(&b'$')
+                && t.windows(2).any(|w| w[0] == delim && w[1] == b'$')
         });
         if welded {
             let split = tokenise_as(seg, false);
@@ -2515,8 +2516,8 @@ mod tests {
         // Seq 731/732 real files, when the corpus carries them (values
         // are FlowIO decodes of the same public files): Attune G11.fcs
         // space-pads TEXT to the 8192 block boundary; FACSCalibur
-        // data1.fcs ends TEXT on a dangling key with no closing
-        // delimiter; variable_int_example.fcs Time is a 32-bit word
+        // data1.fcs (FCS 2.0) ends TEXT with a doubled delimiter;
+        // variable_int_example.fcs Time is a 32-bit word
         // with flag bits above its $PnR, exact only when masked in the
         // integer domain.
         if let Some(g11) = corpus("G11.fcs") {
@@ -2536,9 +2537,16 @@ mod tests {
             assert_eq!(sample.event_count, 13367);
             assert_eq!(sample.parameters.len(), 8);
             assert_eq!(sample.columns[0][0], 323.0, "data1 FSC-H[0] (flowio: 323)");
+            // Sweep 117 version-aware tokenising: data1 is FCS 2.0, so
+            // TEXT splits on every delimiter (the crate's
+            // Escaping::None for <3.1) and the trailing doubled
+            // delimiter reads as the final key's empty value plus the
+            // closing delimiter — a well-formed segment, no
+            // missing-closing-delimiter normalisation. Pre-sweep-117
+            // un-doubling made it a dangling key and recorded one.
             assert!(
-                sample.normalisations.iter().any(|n| n.contains("closing delimiter")),
-                "data1 missing closing delimiter must be recorded: {:?}",
+                !sample.normalisations.iter().any(|n| n.contains("closing delimiter")),
+                "data1 FCS2.0 TEXT is closed under split-everywhere: {:?}",
                 sample.normalisations
             );
         }
