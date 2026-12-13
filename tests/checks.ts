@@ -31,7 +31,7 @@ import {
   setRQueueSnapshot,
   type RQueueSnapshot,
 } from "../src/stats/r-queue";
-import { PARAM_KEYS_BY_ANALYSIS, parseProjectFile, parseProjectText, readPalette, serializeProjectFile, validateAnalysisParams, type ProjectFilePayload } from "../src/lib/project-file";
+import { contentsEqual, PARAM_KEYS_BY_ANALYSIS, parseProjectFile, parseProjectText, readPalette, serializeProjectFile, validateAnalysisParams, type ProjectFilePayload } from "../src/lib/project-file";
 import { captureLayoutStyle } from "../src/lib/saved-layouts";
 import { PARAM_CHOICES } from "../src/lib/param-choices";
 import { createSampleNode, isSampleNode, readFlowSample, type FlowGatingRef, type FlowPopulationRef, type FlowSampleRef, type FlowTransformRef } from "../src/flow/sample";
@@ -3095,6 +3095,35 @@ check("a file Helix had to repair or bring up to date opens to be saved; a sound
   const older = file(); // from a Helix before the bars' gap
   delete older.project.nodes.g1.graphOptions.barGap;
   strictEqual(read(JSON.stringify(older)).updated, true);
+});
+
+check("perf: contentsEqual matches the sorted-stringify compare it replaces", () => {
+  const refContents = (v: unknown): string =>
+    JSON.stringify(v, (_, x: unknown) =>
+      x !== null && typeof x === "object" && !Array.isArray(x)
+        ? Object.fromEntries(Object.keys(x as Record<string, unknown>).sort().map((k) => [k, (x as Record<string, unknown>)[k]]))
+        : x,
+    );
+  const pairs: [unknown, unknown][] = [
+    [{ b: 1, a: { d: [1, 2], c: null } }, { a: { c: null, d: [1, 2] }, b: 1 }],
+    [{ a: 1, gone: undefined }, { a: 1 }],
+    [[1, undefined, null], [1, null, null]],
+    [[Number.NaN], [Infinity]],
+    [{ a: Infinity }, { a: null }],
+    [{ a: -0 }, { a: 0 }],
+    [{ a: 1 }, { a: 2 }],
+    [{ a: 1 }, { a: 1, b: 2 }],
+    [{ a: 1, b: 2 }, { a: 1 }],
+    [[1, 2], { 0: 1, 1: 2 }],
+    [[1, 2], [1, 2, 3]],
+    [{ a: "1" }, { a: 1 }],
+    [{ rows: [["a", "1"], [null, "2.5"]] }, { rows: [["a", "1"], [null, "2.5"]] }],
+    [{ rows: [["a", "1"], [null, "2.5"]] }, { rows: [["a", "1"], [null, "2.6"]] }],
+    [{ a: [undefined] }, { a: [null] }],
+    [null, {}],
+    ["x", "x"],
+  ];
+  for (const [a, b] of pairs) strictEqual(contentsEqual(a, b), refContents(a) === refContents(b), JSON.stringify(a));
 });
 
 // R3 #22 (rootOrder leg): a table created after a figure goes before the
