@@ -59014,6 +59014,41 @@ check("mcp import-data-file: a CSV imports as a new table named for the file, wi
   ]);
 });
 
+check("mcp import-data-file: preserve approved row-title headings across table exports", async () => {
+  const csv = "well,role,value,flag\nA1,standard,2.6409,\nB1,sample,1.2,check";
+  const harness = mcpImportDataHarness({ "/tmp/approved.csv": csv });
+  const done = await harness.run("job-approved", "import-data-file", { path: "/tmp/approved.csv" });
+  const { table_id } = done.result as { table_id: string };
+  const data = harness.state().nodes[table_id].data!;
+  strictEqual(data.columns[0], "Title");
+  strictEqual(tableToCsv(data), csv);
+  strictEqual(tableToTxt(data), csv.replaceAll(",", "\t"));
+  strictEqual(tableToCsv(data, ".", { includeColumnTitles: false }), csv.slice(csv.indexOf("\n") + 1));
+  const reopened = read(serializeProjectFile({
+    nodes: { [table_id]: harness.state().nodes[table_id] },
+    rootOrder: [table_id],
+    childOrder: { [table_id]: [] },
+    activeNodeId: table_id,
+  }));
+  strictEqual(tableToCsv(reopened.project.nodes[table_id].data!), csv);
+  const book = await tableToXlsx(data, "Approved");
+  const restored = await importTabularFile("approved.xlsx", book);
+  strictEqual(restored.data.rowTitleHeader, "well");
+  strictEqual(data.columns[0], "Title");
+});
+
+check("import: only a named row-title column supplies the exported heading", async () => {
+  for (const csv of [",value\nA1,1", "X,value\n1,2", "A1,1\nB1,2"]) {
+    const { data } = await importTabularFile("source.csv", csv);
+    strictEqual(data.rowTitleHeader, undefined);
+    ok(tableToCsv(data).startsWith("Title,"));
+  }
+  const { data } = await importTabularFile("source.csv", "=test,value\nA1,1");
+  strictEqual(tableToCsv(data), "'=test,value\nA1,1");
+  data.columns[0] = "Renamed";
+  strictEqual(tableToCsv(data), "Renamed,value\nA1,1");
+});
+
 check("mcp import-data-file: an .xlsx imports from bytes, and name overrides the file title", async () => {
   const bytes = await tableToXlsx(
     { columns: ["Title", "X", "Response"], rows: [[null, "0", "1.1"], [null, "1", "2.2"]] },

@@ -757,8 +757,10 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
     );
   }
 
+  const rowTitleHeader = headerRow && titlesColumn ? firstRow[0]?.trim() : "";
   const data: TableData = {
     columns: ["Title", ...names],
+    ...(rowTitleHeader && rowTitleHeader !== "Title" ? { rowTitleHeader } : {}),
     rows: body.map((r, i) => {
       const row: (string | null)[] = [titleNames[i] === "" ? null : titleNames[i]];
       for (let c = 0; c < dataColumns; c++) {
