@@ -23,6 +23,7 @@ import {
   type Paint,
 } from "./plot-helpers";
 import { pointKeyOf } from "../../lib/columns";
+import { densify } from "./dense-points";
 
 function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: (string | null)[]): GraphFigure {
   const groups = groupsOf(columns);
@@ -139,7 +140,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
     }
   });
 
-  return { data, layout: groupedScatterLayout(options, labels, total, separated, groups.map((g) => g.name)) };
+  return densify({ data, layout: groupedScatterLayout(options, labels, total, separated, groups.map((g) => g.name)) }, options);
 }
 
 export const groupedBox: GraphModule = {

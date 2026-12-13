@@ -1278,11 +1278,26 @@ export function GraphView({ node }: { node: ProjectNode }) {
       // `setDrawn` below read the raw series, and every export re-draws
       // this same formatted figure from the live div.
       const formatted = formatFigureLabels(fig);
+      // A dense figure's WebGL points (dense-points.ts) redraw far faster
+      // at pixel ratio 1 once they number in the tens of thousands
+      // (measured ~4x at 100k under software GL), and at that density a
+      // point's own sharpness is invisible in the crowd. The volcano's
+      // zoom-settled ratio above is untouched.
+      const glPoints = (fig.data as { type?: string; x?: unknown[] }[]).reduce(
+        (sum, t) => sum + (t.type === "scattergl" ? (t.x?.length ?? 0) : 0),
+        0,
+      );
       await Plotly.react(
         el,
         ring ? [...formatted.data, ring] : formatted.data,
         { ...formatted.layout, ...curSize },
-        { displayModeBar: false, scrollZoom: false, doubleClick: false, plotGlPixelRatio: glRatio, edits: MOVABLE },
+        {
+          displayModeBar: false,
+          scrollZoom: false,
+          doubleClick: false,
+          plotGlPixelRatio: glPoints > 20_000 ? 1 : glRatio,
+          edits: MOVABLE,
+        },
       );
       if (!current) return;
       // Labels that would overlap, on any axis, are spaced; the drawings, drawn hidden so

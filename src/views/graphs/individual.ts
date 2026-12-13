@@ -6,6 +6,7 @@ import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
 import { baseLayout, CATEGORY_AXES, centers, COLUMN_BAR, errors, scatterOffsets, seriesPoints, type Paint } from "./plot-helpers";
 import { pointKeyOf } from "../../lib/columns";
+import { densify } from "./dense-points";
 
 function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {
   const center = centers(columns, options.center, options.series);
@@ -64,14 +65,17 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
     });
   });
 
-  return {
-    data,
-    layout: baseLayout(
-      options,
-      columns.map((c) => c.name),
-      { zeroBase: options.bars },
-    ),
-  };
+  return densify(
+    {
+      data,
+      layout: baseLayout(
+        options,
+        columns.map((c) => c.name),
+        { zeroBase: options.bars },
+      ),
+    },
+    options,
+  );
 }
 
 export const individual: GraphModule = {
