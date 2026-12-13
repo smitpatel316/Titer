@@ -46,7 +46,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
       "AI chat: disconnecting a provider that has no key no longer disturbs other windows, and an unreadable chat-tools record can no longer widen which tools are on. Tool calling with Muse models is still being verified, so Titer doesn't claim it works yet.",
       "Figures: updating a figure through MCP now preserves compatibility panels, drag-replacing a panel drops its stale payload, and free placement accounts for panel spans.",
       "FlowJo / FCS: per-channel data types are masked correctly, keyword sections tokenise by FCS version, duplicate keywords read last-wins, and required keywords match exactly.",
-      "Graphs and tables: horizontal-axis alerts and number formats, significance-pair cleanup when a graph is deleted, and the sample sheet's error notes button are fixed.",
+      "Graphs and tables: horizontal-axis alerts and number formats, significance-pair cleanup when a linked analysis is deleted, and the sample sheet's error notes button are fixed.",
     ],
   },
   {
