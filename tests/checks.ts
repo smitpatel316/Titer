@@ -365,7 +365,7 @@ import {
   resized,
 } from "../src/views/graphs/drawings/drawings";
 import { drawingNames } from "../src/views/graphs/drawings-section";
-import { datasetColumns, isGrouped, isNested, levelsOf, nestedGroupsOf, readTable, seriesOf, setColumns, splitXY, xyPoints, xyProblem, type Column, type Dataset } from "../src/lib/dataset";
+import { datasetColumns, evictTableDataset, hasCachedTableDataset, isGrouped, isNested, levelsOf, nestedGroupsOf, readTable, seriesOf, setColumns, splitXY, xyPoints, xyProblem, type Column, type Dataset } from "../src/lib/dataset";
 import {
   convertXCell,
   displayXCell,
@@ -593,7 +593,7 @@ import {
   concentrationFactor,
   convertConcentration,
 } from "../src/stats/column/transform-concentrations";
-import { makeInitialState, makeInitialTabsState, reducer, tabInfos, tabsReducer, uniqueNodeId } from "../src/store/use-project-store";
+import { makeInitialState, makeInitialTabsState, reducer, tabInfos, tabsReducer, trimUndoPast, UNDO_CACHED_STEPS, uniqueNodeId } from "../src/store/use-project-store";
 import { executeJob, waitForRevision, type JobDeps } from "../src/store/mcp-dispatch";
 import {
   consumeMcpCloseAllowance,
@@ -52759,6 +52759,276 @@ check("seq 728: decimal-comma detection converts in one click, never a bare thou
   const grid = readFileSync(join(root, "src/views/tables/grid.tsx"), "utf8");
   ok(grid.includes("commaDecimalCells"), "the grid doesn't detect decimal-comma cells");
   ok(grid.includes("Convert to numbers"), "the grid offers no one-click decimal-comma convert");
+});
+
+// ── 2.0.40 perf lane D: incremental reads + undo memory cap ─────────────
+// A one-cell edit used to re-parse every column, re-scan every cell for
+// decimal commas, and re-detect every variable type; 100 undo snapshots
+// pinned every analysed version's parsed dataset. Now unchanged columns
+// carry over proven-identical, only changed cells are re-examined, and
+// old versions' derived readings are evicted under an explicit cap.
+// The parity bar: incremental results identical to full reads, over
+// edit sequences with calculated columns, comma decimals, NA/empty,
+// exclusions, level orders and label variables; eviction never breaks
+// the undo/redo chain.
+check("2.0.40 perf: incremental dataset/comma/type reads match full reads over edit sequences", async () => {
+  const { commaDecimalCells, evictCommaDecimalCache, hasCommaDecimalCells } =
+    await import("../src/lib/decimal-format");
+  const { detectVariableType, evictVariableTypeCaches } = await import("../src/lib/variable-types");
+  const { forgetAllTableVersions } = await import("../src/lib/table-diff");
+
+  // The capped type detector against the naive reading it replaced.
+  const naive = (values: (string | null)[]) => {
+    const present = values.filter((v): v is string => v !== null && v.trim() !== "");
+    if (present.length === 0) return "continuous";
+    const numeric = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$|^[+-]?\d+,\d+([eE][+-]?\d+)?$/;
+    if (present.every((v) => numeric.test(v.trim()))) return "continuous";
+    return new Set(present.map((v) => v.trim().toLowerCase())).size > 10 ? "label" : "categorical";
+  };
+  const pools: (string | null)[][] = [
+    [],
+    [null, "", "  "],
+    ["1", "2.5", "-3e2", "1,5", null],
+    ["a", "B", "a", "b"],
+    Array.from({ length: 30 }, (_, i) => `id-${i}`),
+    [...Array.from({ length: 30 }, (_, i) => String(i)), "text"],
+    ["1,234", "5"],
+    Array.from({ length: 15 }, (_, i) => `Level ${i % 11}`),
+  ];
+  for (const pool of pools) strictEqual(detectVariableType(pool), naive(pool));
+
+  // The store funnel, as updateTable runs it.
+  const funnel = (data: TableData) => refreshLevelOrder(refreshVariableTypes(recomputeCalculated(data)));
+  // Incremental vs full: read, then evict everything and read in full.
+  const parity = (data: TableData, label: string) => {
+    const incremental = readTable(data);
+    const comma = commaDecimalCells(data);
+    forgetAllTableVersions();
+    evictTableDataset(data);
+    evictCommaDecimalCache(data);
+    deepStrictEqual(readTable(data), incremental, `${label}: dataset differs from the full read`);
+    deepStrictEqual(commaDecimalCells(data), comma, `${label}: comma cells differ from the full scan`);
+    return incremental;
+  };
+
+  let mv: TableData = {
+    columns: ["Title", "A", "B", "Group", "Note", "Calc"],
+    calculated: [{ name: "Calc", formula: "A * 2 + B" }],
+    variableTypes: {
+      A: { type: "continuous", manual: false },
+      B: { type: "continuous", manual: false },
+      Group: { type: "categorical", manual: false },
+      Note: { type: "label", manual: true },
+      Calc: { type: "continuous", manual: false },
+    },
+    levelOrder: { Group: ["b", "a"] },
+    labelVariable: "Note",
+    rows: Array.from({ length: 60 }, (_, r) => [
+      `row${r}`,
+      String(r),
+      r % 7 === 0 ? null : String(r / 10),
+      r % 2 ? "b" : "a",
+      `n${r % 5}`,
+      null,
+    ]),
+  };
+  mv = funnel(mv);
+  parity(mv, "mv open");
+  const step = (next: TableData, label: string) => {
+    mv = funnel(next);
+    const ds = parity(mv, label);
+    // Type refresh parity: a from-scratch refresh resolves identically.
+    forgetAllTableVersions();
+    evictVariableTypeCaches(mv);
+    deepStrictEqual(refreshVariableTypes(mv).variableTypes, mv.variableTypes, `${label}: types differ`);
+    return ds;
+  };
+  // One source cell: the calculated column follows, untouched columns
+  // keep their identity (the proof the re-parse was skipped).
+  const beforeEdit = readTable(mv); // the cached reading the edit diffs against
+  let ds = step(writeBlock(mv, 10, 1, [["100"]], "multiple"), "mv edit A");
+  strictEqual(ds.columns[1], beforeEdit.columns[1], "unchanged B column was re-parsed");
+  strictEqual(ds.columns[2], beforeEdit.columns[2], "unchanged Group column was re-parsed");
+  ok(ds.columns[0] !== beforeEdit.columns[0], "edited A column should be a new reading");
+  strictEqual(ds.columns[4].byRow[10], 201, "calculated column follows the edit");
+  // A comma decimal typed in point mode: detected, and out of the numbers.
+  ds = step(writeBlock(mv, 11, 2, [["1,5"]], "multiple"), "mv comma decimal");
+  deepStrictEqual(commaDecimalCells(mv), [{ r: 11, c: 2, value: "1,5", converted: "1.5" }]);
+  ok(hasCommaDecimalCells(mv));
+  strictEqual(ds.columns[1].byRow[11], null, "comma decimal reads as text until converted");
+  // An unrelated edit keeps the very same detection list.
+  const commaList = commaDecimalCells(mv);
+  mv = funnel(writeBlock(mv, 12, 1, [["7"]], "multiple"));
+  strictEqual(commaDecimalCells(mv), commaList, "comma list rebuilt for an unrelated edit");
+  ds = parity(mv, "mv unrelated edit");
+  // Exclusion toggles change the reading without changing stored cells.
+  ds = step(toggleExcluded(mv, { r0: 10, c0: 1, r1: 10, c1: 1 }), "mv exclude A10");
+  strictEqual(ds.columns[0].byRow[10], null, "excluded cell reads blank");
+  ds = step(toggleExcluded(mv, { r0: 10, c0: 1, r1: 10, c1: 1 }), "mv include A10");
+  strictEqual(ds.columns[0].byRow[10], 100);
+  // A new level, a title, a label, blanks and text through the formula.
+  step(writeBlock(mv, 3, 3, [["c"]], "multiple"), "mv new level");
+  deepStrictEqual(readTable(mv).columns[2].levelOrder, ["b", "a", "c"], "new level appends");
+  step(writeBlock(mv, 3, 0, [["renamed"]], "multiple"), "mv title edit");
+  ds = step(writeBlock(mv, 3, 4, [["special"]], "multiple"), "mv label edit");
+  strictEqual(ds.rowLabels?.[3], "special");
+  step(fillRange(mv, { r0: 20, c0: 2, r1: 25, c1: 2 }, null), "mv clear B range");
+  ds = step(writeBlock(mv, 30, 1, [[null]], "multiple"), "mv blank A");
+  strictEqual(ds.columns[4].byRow[30], null, "blank source blanks the calculated cell");
+  step(writeBlock(mv, 30, 1, [["NA"]], "multiple"), "mv NA text");
+  step(writeBlock(mv, 30, 1, [["3.25"]], "multiple"), "mv numeric again");
+  // Metadata-only edit: rows shared, every column carries over.
+  const beforeMeta = readTable(mv);
+  mv = { ...mv, decimals: { A: 2 } };
+  ds = parity(mv, "mv metadata only");
+  ok(ds.columns.every((c, i) => c === beforeMeta.columns[i]), "metadata edit re-parsed columns");
+  // Converting the comma decimal lands as one more incremental step.
+  ds = step(convertCommaDecimals(mv), "mv convert comma");
+  strictEqual(ds.columns[1].byRow[11], 1.5);
+  deepStrictEqual(commaDecimalCells(mv), []);
+
+  // XY: analysis inputs (splitXY/xyPoints) identical incrementally.
+  let xy: TableData = {
+    columns: ["Title", "X", "Y1", "Y2"],
+    rows: Array.from({ length: 40 }, (_, r) => [null, String(r), r % 5 ? String(r * 2) : null, "1,25"]),
+  };
+  parity(xy, "xy open");
+  let xyPrev = readTable(xy);
+  xy = writeBlock(xy, 9, 2, [["999"]], "xy");
+  const xyDs = parity(xy, "xy edit Y1");
+  strictEqual(xyDs.columns[0], xyPrev.columns[0], "X column re-parsed on a Y edit");
+  const { x, ys } = splitXY(xyDs.columns);
+  deepStrictEqual(xyPoints(x!, ys[0]).y.slice(0, 3), [2, 4, 6]);
+  xyPrev = xyDs;
+  xy = toggleExcluded(xy, { r0: 9, c0: 1, r1: 9, c1: 1 });
+  parity(xy, "xy exclude X9");
+
+  // Grouped: sets rebuild over carried-over columns.
+  let grouped: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    groups: 2,
+    replicates: 2,
+    rows: Array.from({ length: 20 }, (_, r) => [null, String(r), String(r + 1), String(r + 2), null]),
+  };
+  parity(grouped, "grouped open");
+  grouped = writeBlock(grouped, 4, 3, [["42"]], "grouped");
+  const groupedDs = parity(grouped, "grouped edit");
+  deepStrictEqual(groupedDs.sets.map((s) => s.name), ["A", "B"]);
+
+  // Date X: editing the earliest date moves the zero for the whole
+  // column; editing Y leaves the X column untouched.
+  let dated: TableData = {
+    columns: ["Title", "When", "Y"],
+    xFormat: "date",
+    xConversion: { units: "days" },
+    rows: [
+      [null, "2024-01-10", "1"],
+      [null, "2024-01-12", "2"],
+      [null, "2024-01-15", "3"],
+    ],
+  };
+  parity(dated, "date open");
+  const datedPrev = readTable(dated);
+  dated = writeBlock(dated, 0, 2, [["10"]], "xy");
+  strictEqual(parity(dated, "date edit Y").columns[0], datedPrev.columns[0], "date X re-read on a Y edit");
+  dated = writeBlock(dated, 0, 1, [["2024-01-01"]], "xy");
+  const datedDs = parity(dated, "date edit earliest");
+  deepStrictEqual(datedDs.columns[0].byRow, [0, 11, 14], "zero moved with the earliest date");
+
+  // Summary tables take the full path and still read identically.
+  let summary: TableData = {
+    columns: ["Title", "A:Mean", "A:SEM", "A:N", "B:Mean", "B:SEM", "B:N"],
+    groups: 2,
+    replicates: 3,
+    summary: "sem",
+    rows: [[null, "10", "2", "4", "20", "3", "9"]],
+  };
+  parity(summary, "summary open");
+  summary = writeBlock(summary, 0, 1, [["11"]], "grouped");
+  const summaryDs = parity(summary, "summary edit");
+  strictEqual(summaryDs.columns[0].byRow[0], 11);
+  strictEqual(summaryDs.columns[0].spread?.sd[0], 4, "SEM × √N spread follows");
+});
+
+check("2.0.40 perf: undo cap + dataset eviction never break the undo/redo chain", async () => {
+  const { commaDecimalCells } = await import("../src/lib/decimal-format");
+  // The retained-cells budget, as a pure function: distinct versions
+  // held only by the stacks count once, live versions never count,
+  // oldest steps drop first, one step always stays.
+  const version = (rows: number): TableData => ({
+    columns: ["Title", "A", "B"],
+    rows: Array.from({ length: rows }, () => [null, "1", "2"]),
+  });
+  const stepOf = (data: TableData) => ({
+    label: "Edit",
+    content: {
+      nodes: { t: { id: "t", type: "table" as const, name: "T", parentId: null, data } },
+      rootOrder: ["t"],
+      childOrder: {},
+    },
+  });
+  const live = stepOf(version(100)).content;
+  const v = [version(100), version(100), version(100), version(100), version(100)];
+  const past = v.map(stepOf);
+  // Each version is 300 cells; a 900 budget keeps the newest three.
+  deepStrictEqual(trimUndoPast(past, [], live, 900), past.slice(2));
+  // A version shared by several steps counts once.
+  const shared = [stepOf(v[0]), stepOf(v[0]), stepOf(v[1]), stepOf(v[2])];
+  deepStrictEqual(trimUndoPast(shared, [], live, 900), shared, "shared versions counted once");
+  // Future versions count against the budget too.
+  deepStrictEqual(trimUndoPast(past, [stepOf(version(100))], live, 900), past.slice(3));
+  // One step stays however small the budget.
+  deepStrictEqual(trimUndoPast(past, [], live, 1), past.slice(-1));
+  // A version still live is not retained history, and its step — which
+  // frees nothing — is kept while the next-oldest drops instead.
+  deepStrictEqual(trimUndoPast(past, [], stepOf(v[0]).content, 900), [past[0], past[2], past[3], past[4]]);
+
+  // Through the reducer: ten analysed edits, old readings evicted,
+  // then Undo to the start and Redo to the end, exact at both ends.
+  let data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: Array.from({ length: 50 }, (_, r) => [null, String(r), String(r * 2)]),
+  };
+  let s = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { t1: { id: "t1", type: "table", name: "T", parentId: null, tableType: "xy", data } },
+    rootOrder: ["t1"],
+    childOrder: {},
+    activeNodeId: "t1",
+    filePath: null,
+  });
+  const versions: TableData[] = [data];
+  readTable(data);
+  commaDecimalCells(data);
+  for (let i = 1; i <= 10; i++) {
+    data = writeBlock(data, i, 2, [[String(1000 + i)]], "xy");
+    s = reducer(s, { type: "updateTable", id: "t1", data, label: "Typing" });
+    data = s.nodes.t1.data!;
+    versions.push(data);
+    readTable(data);
+    commaDecimalCells(data);
+  }
+  strictEqual(s.past.length, 10, "ordinary tables keep every undo step");
+  ok(!hasCachedTableDataset(versions[0]), "oldest version's dataset should be evicted");
+  ok(!hasCachedTableDataset(versions[10 - UNDO_CACHED_STEPS - 1]), "version outside the keep window evicted");
+  ok(hasCachedTableDataset(versions[10 - UNDO_CACHED_STEPS]), "newest kept step's dataset stays cached");
+  ok(hasCachedTableDataset(versions[10]), "current dataset stays cached");
+  const finalRows = structuredClone(versions[10].rows);
+  for (let i = 0; i < 10; i++) s = reducer(s, { type: "undo" });
+  deepStrictEqual(s.nodes.t1.data!.rows, versions[0].rows, "undo to the start is exact after eviction");
+  strictEqual(readTable(s.nodes.t1.data!).columns[1].byRow[1], 2, "evicted version re-reads identically");
+  ok(!hasCachedTableDataset(versions[10]), "far redo version's dataset evicted while undone");
+  for (let i = 0; i < 10; i++) s = reducer(s, { type: "redo" });
+  deepStrictEqual(s.nodes.t1.data!.rows, finalRows, "redo to the end is exact after eviction");
+  strictEqual(readTable(s.nodes.t1.data!).columns[1].byRow[10], 1010);
+  // A new edit after undoing clears the redo stack as before.
+  s = reducer(s, { type: "undo" });
+  s = reducer(s, { type: "undo" });
+  const branched = writeBlock(s.nodes.t1.data!, 0, 2, [["5"]], "xy");
+  s = reducer(s, { type: "updateTable", id: "t1", data: branched, label: "Typing" });
+  strictEqual(s.future.length, 0, "new edit clears redo");
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.nodes.t1.data!.rows[0][2], versions[8].rows[0][2], "undo of the branch is exact");
 });
 
 check("seq 728: load warnings persist in the status bar until dismissed, per tab", async () => {

@@ -10,6 +10,7 @@
 // it follows a rename and goes with a deleted column, and survives a .hlx
 // save/load round-trip (see project-file.ts DATA_KEYS).
 import { parseCell } from "./numeric";
+import { forgetTableVersion, rememberTableVersion, tableDiffFromRecent } from "./table-diff";
 import type { TableData, TableType } from "../store/types";
 
 /** The decimal separator: the character between the whole and fractional
@@ -103,6 +104,10 @@ const AMBIGUOUS_THOUSANDS = /^[+-]?\d{1,3},\d{3}$/;
  *  when it isn't a decimal-comma number (text, a point number, or a bare
  *  thousands group — see above). */
 export function decimalCommaToPoint(value: string): string | null {
+  // Fast reject (2.0.40 perf): a decimal comma needs a comma. Most cells
+  // of a large table are point numbers or blanks, and the full-table
+  // scan below runs on every edit — this keeps it off the regexes.
+  if (!value.includes(",")) return null;
   const t = value.trim();
   if (!DECIMAL_COMMA.test(t) || AMBIGUOUS_THOUSANDS.test(t)) return null;
   const normalized = t.replace(/\.(?=\d{3}(?:\.|,))/g, "").replace(",", ".");
@@ -118,34 +123,143 @@ export interface CommaDecimalCell {
   converted: string;
 }
 
-/** Every data cell of `data` that reads as a decimal-comma number.
- *  Column 0 holds row titles — labels, never converted — and a
- *  calculated column's values are materialized from its formula, so
- *  both are skipped. A Multiple Variables column the user typed by
- *  hand as categorical or label is skipped too (sweep 118): its cells
- *  are level identities / IDs, and rewriting "1,5" to "1.5" merges
- *  levels and orphans level-order entries — the label corruption the
- *  column-0 skip exists to prevent, one column over. An AUTO-detected
+const calculatedNames = (data: TableData) => new Set((data.calculated ?? []).map((v) => v.name));
+
+/** Columns the user typed by hand as categorical or label (sweep 118):
+ *  their cells are level identities / IDs, and rewriting "1,5" to "1.5"
+ *  merges levels and orphans level-order entries — the label corruption
+ *  the column-0 skip exists to prevent, one column over. An AUTO-detected
  *  categorical does not skip: comma text is exactly what auto-detect
  *  reads as categorical, so skipping it would block the convert the
  *  banner exists to offer. */
-export function commaDecimalCells(data: TableData): CommaDecimalCell[] {
-  const calculated = new Set((data.calculated ?? []).map((v) => v.name));
-  const manualLabels = new Set(
+const manualLabelNames = (data: TableData) =>
+  new Set(
     Object.entries(data.variableTypes ?? {})
       .filter(([, info]) => info.manual && info.type !== "continuous")
       .map(([name]) => name),
   );
+
+/** One cell's detection entry, or null: row titles (column 0), calculated
+ *  columns (materialized from a formula), and hand-typed categorical/label
+ *  columns are never converted. */
+function commaCellAt(
+  data: TableData,
+  calculated: Set<string>,
+  manualLabels: Set<string>,
+  r: number,
+  c: number,
+): CommaDecimalCell | null {
+  if (c === 0 || calculated.has(data.columns[c]) || manualLabels.has(data.columns[c])) return null;
+  const cell = data.rows[r][c] ?? null;
+  if (cell === null) return null;
+  const converted = decimalCommaToPoint(cell);
+  return converted === null ? null : { r, c, value: cell, converted };
+}
+
+function scanCommaDecimalCells(data: TableData): CommaDecimalCell[] {
+  const calculated = calculatedNames(data);
+  const manualLabels = manualLabelNames(data);
   const found: CommaDecimalCell[] = [];
   data.rows.forEach((row, r) => {
-    row.forEach((cell, c) => {
-      if (c === 0 || cell === null || calculated.has(data.columns[c]) || manualLabels.has(data.columns[c]))
-        return;
-      const converted = decimalCommaToPoint(cell);
-      if (converted !== null) found.push({ r, c, value: cell, converted });
+    row.forEach((_, c) => {
+      const hit = commaCellAt(data, calculated, manualLabels, r, c);
+      if (hit) found.push(hit);
     });
   });
   return found;
+}
+
+// Per-version detection cache (2.0.40 perf): the grid re-asks on every
+// edit, and undo snapshots retain old versions — WeakMap-keyed, and the
+// store evicts versions that fall out of the undo window.
+const commaCache = new WeakMap<TableData, CommaDecimalCell[]>();
+
+/** Drop a version's cached detection (undo-window eviction). The next
+ *  ask rescans; the table itself is untouched. */
+export function evictCommaDecimalCache(data: TableData): void {
+  commaCache.delete(data);
+  forgetTableVersion(data);
+}
+
+/** Every data cell of `data` that reads as a decimal-comma number.
+ *  Column 0 holds row titles — labels, never converted — and a
+ *  calculated column's values are materialized from its formula, and a
+ *  hand-typed categorical/label column holds level identities, so all
+ *  are skipped.
+ *
+ *  Incremental (2.0.40 perf): when the previous version's detection is
+ *  cached and the diff (table-diff.ts) proves which cells changed, only
+ *  those cells are re-examined; the rest of the list carries over. When
+ *  an edit touches no detected cell and adds none, the very same list
+ *  comes back, so the grid's dismissed-banner signature stays put. */
+export function commaDecimalCells(data: TableData): CommaDecimalCell[] {
+  let found = commaCache.get(data);
+  if (found) {
+    rememberTableVersion(data);
+    return found;
+  }
+  const calculated = calculatedNames(data);
+  const manualLabels = manualLabelNames(data);
+  const diff = tableDiffFromRecent(data, (prev) => {
+    if (!commaCache.has(prev)) return false;
+    const before = calculatedNames(prev);
+    const beforeLabels = manualLabelNames(prev);
+    return (
+      before.size === calculated.size &&
+      [...before].every((name) => calculated.has(name)) &&
+      beforeLabels.size === manualLabels.size &&
+      [...beforeLabels].every((name) => manualLabels.has(name))
+    );
+  });
+  if (diff) {
+    const before = commaCache.get(diff.prev)!;
+    const changed = new Set<string>();
+    for (const [c, rows] of diff.changedByColumn) for (const r of rows) changed.add(`${r},${c}`);
+    const kept = before.filter((cell) => !changed.has(`${cell.r},${cell.c}`));
+    const added: CommaDecimalCell[] = [];
+    for (const [c, rows] of diff.changedByColumn)
+      for (const r of rows) {
+        const hit = commaCellAt(data, calculated, manualLabels, r, c);
+        if (hit) added.push(hit);
+      }
+    if (added.length === 0 && kept.length === before.length) {
+      found = before;
+    } else {
+      added.sort((a, b) => a.r - b.r || a.c - b.c);
+      found = [];
+      let k = 0;
+      let a = 0;
+      while (k < kept.length || a < added.length) {
+        if (
+          a >= added.length ||
+          (k < kept.length && (kept[k].r < added[a].r || (kept[k].r === added[a].r && kept[k].c < added[a].c)))
+        )
+          found.push(kept[k++]);
+        else found.push(added[a++]);
+      }
+    }
+  } else {
+    found = scanCommaDecimalCells(data);
+  }
+  commaCache.set(data, found);
+  rememberTableVersion(data);
+  return found;
+}
+
+/** Whether any data cell reads as a decimal-comma number — the menu's
+ *  question, answered with an early-exit scan instead of building the
+ *  whole detection list. A completed empty scan caches as the empty
+ *  list; a hit caches nothing partial. */
+export function hasCommaDecimalCells(data: TableData): boolean {
+  const cached = commaCache.get(data);
+  if (cached) return cached.length > 0;
+  const calculated = calculatedNames(data);
+  const manualLabels = manualLabelNames(data);
+  for (let r = 0; r < data.rows.length; r++)
+    for (let c = 1; c < data.rows[r].length; c++) if (commaCellAt(data, calculated, manualLabels, r, c)) return true;
+  commaCache.set(data, []);
+  rememberTableVersion(data);
+  return false;
 }
 
 // ── The separator preference (per Mac, like the theme and print settings) ──

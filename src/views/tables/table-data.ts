@@ -18,6 +18,7 @@ import { renameCalculatedReferences, renameCalculatedReferencesMany } from "../.
 import {
   commaDecimalCells,
   formatDecimalCell,
+  hasCommaDecimalCells,
   normalizeDecimalInput,
   setDecimalPlaces,
   type DecimalSeparator,
@@ -158,16 +159,26 @@ export function writeBlock(data: TableData, r: number, c: number, cells: Cell[][
   const columns = needCols > 0 ? [...data.columns, ...freshColumnNames(data.columns, type, needCols)] : data.columns;
   const width = columns.length;
   const height = Math.max(data.rows.length, r + block.length);
-  const rows = Array.from({ length: height }, (_, i) => {
+  // Slice-and-patch (2.0.40 perf): untouched rows keep their identity
+  // (the incremental dataset read diffs on it), and a one-cell edit on
+  // a 500k-row table no longer rebuilds the row array through a
+  // per-row callback. Rows shorter than the table still pad to width,
+  // exactly as the old Array.from construction did.
+  const rows = data.rows.slice();
+  for (let i = 0; i < height; i++) {
     const src = data.rows[i];
     const line = block[i - r];
-    if (!line && (!src || src.length === width)) return src ?? Array<Cell>(width).fill(null);
+    if (!line) {
+      if (!src) rows[i] = Array<Cell>(width).fill(null);
+      else if (src.length !== width) rows[i] = [...src, ...Array<Cell>(width - src.length).fill(null)];
+      continue;
+    }
     const row = [...(src ?? []), ...Array<Cell>(width - (src?.length ?? 0)).fill(null)];
-    line?.forEach((value, j) => {
+    line.forEach((value, j) => {
       if (c + j < width) row[c + j] = value === null || value === "" ? null : normalizeDecimalInput(value, separator);
     });
-    return row;
-  });
+    rows[i] = row;
+  }
   // Typing or pasting past the last row grows the table — the last band grows
   // with it, so the bands still tile the rows exactly.
   const rowGroups =
@@ -1606,13 +1617,19 @@ export function dataEdge(data: TableData, r: number, c: number, dr: number, dc: 
 // Detection (seq 728, decimal-format.ts) carries the thousands-separator
 // guard — a bare "1,234" is grouping, never a decimal comma — and skips
 // row titles and calculated columns.
-export const hasCommaDecimals = (data: TableData) => commaDecimalCells(data).length > 0;
+export const hasCommaDecimals = (data: TableData) => hasCommaDecimalCells(data);
 
 export function convertCommaDecimals(data: TableData): TableData {
   const cells = commaDecimalCells(data);
   if (cells.length === 0) return data;
-  const rows = data.rows.map((row) => [...row]);
-  for (const { r, c, converted } of cells) rows[r][c] = converted;
+  // Only rows holding a converted cell are copied; the rest keep their
+  // identity, so the next dataset read diffs against this version
+  // instead of re-parsing the whole table (2.0.40 perf).
+  const rows = [...data.rows];
+  for (const { r, c, converted } of cells) {
+    if (rows[r] === data.rows[r]) rows[r] = [...data.rows[r]];
+    rows[r][c] = converted;
+  }
   return { ...data, rows };
 }
 
