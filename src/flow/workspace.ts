@@ -731,6 +731,10 @@ function writeSample(
       kw("$PAR", String(sample.parameters.length));
       sample.parameters.forEach((p, i) => kw(`$P${i + 1}N`, p.name));
       if (sample.instrument) kw("$CYT", sample.instrument);
+      // Keyword preservation (seq 715): the source file's $TIMESTEP, so
+      // the workspace records the tick scale its Time gate coordinates
+      // (seconds in Titer) were read under.
+      if (sample.timeStep) kw("$TIMESTEP", fmt(sample.timeStep));
       const base = sample.sourcePath.split(/[\\/]/).pop();
       if (base) kw("$FIL", base);
     });

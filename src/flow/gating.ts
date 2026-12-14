@@ -12,18 +12,26 @@
 // `evaluatePredicate` exists for tests, the viewer overlay, and the
 // MCP executor's small fixtures.
 //
-// Gating-ML 2.0 (ISAC standard, open): RectangleGate, PolygonGate,
-// EllipsoidGate, QuadrantGate, BooleanGate and RangeGate are exported
-// with their standard element names. Two Titer extensions, namespaced
-// under `https://titer.example/flow` and documented here: gate elements
-// carry a `titer:parentId` attribute (Gating-ML gates carry no
-// hierarchy), and a trailing `<titer:tree>` block records predicate-less
-// populations (e.g. the root) plus every population's display name. A
-// file without the extension still imports — names fall back to gate
-// ids, parents to null — but only a file we wrote round-trips exactly.
+// Gating-ML 2.0 (ISAC standard, open): import reads the standard
+// dialect and export writes it (seq 714 — see the Gating-ML section
+// header for the exact coverage and the refusal rules), with one Titer
+// extension namespaced under `https://titer.example/flow`: a trailing
+// `<titer:tree>` block records predicate-less populations (e.g. the
+// root) plus every population's display name and order. A file without
+// the extension still imports — names fall back to gate ids, hierarchy
+// to `gating:parent_id` — and the import returns the transform /
+// compensation setup the gate coordinates assume.
 
-import type { FlowGatingRef, FlowPopulationPredicate, FlowPopulationRef, FlowSampleRef } from "./sample";
+import type {
+  FlowCompensationRef,
+  FlowGatingRef,
+  FlowPopulationPredicate,
+  FlowPopulationRef,
+  FlowSampleRef,
+  FlowTransformRef,
+} from "./sample";
 import { pointInPolygon } from "./stats";
+import { resolveTransform } from "./transforms";
 
 /** One event against one predicate, on the readable columns. Boolean
  *  predicates are evaluated over populations, not single events — use
@@ -235,43 +243,176 @@ export function validateGatingTree(populations: readonly FlowPopulationRef[]): v
 }
 
 // ── Gating-ML 2.0 ──────────────────────────────────────────────────────
+//
+// Import reads the standard dialect (seq 714), not only the files Titer
+// writes: `data-type:custom_info` annotations, `transforms:transformation`
+// definitions referenced per dimension, `transforms:spectrumMatrix`
+// compensation, `gating:covarianceMatrix` + `gating:distanceSquare`,
+// QuadrantGate divider values as element text with `gating:Quadrant`
+// children, `gating:parent_id` hierarchy, one-dimensional RectangleGate
+// range gates, open / hyper-rectangular RectangleGates, and BooleanGate
+// operands with `gating:use-as-complement`. The pre-seq-714 Titer dialect
+// (RangeGate, `gating:covariance-matrix`, `gating:quadrant` +
+// `gating:value` attributes, `titer:parentId`) still imports.
+//
+// Evaluation semantics are never half-read. Titer predicates evaluate in
+// ONE readable space per sample (compensated + per-parameter transformed),
+// so the import returns the setup the gates assume — the per-parameter
+// transforms and the compensation choice — alongside the populations, and
+// a file whose gates cannot live in one readable space is refused with
+// the reason: a parameter gated both compensated and uncompensated, or
+// under two different transforms (or transformed in one gate and raw in
+// another), a derived ratio dimension (`data-type:new-dimension` /
+// `transforms:fratio`, which Titer has no derived-parameter column for),
+// and a 3-D EllipsoidGate. Constructs the predicate model has no single
+// shape for are expanded into equivalent populations instead: each
+// `gating:Quadrant` child becomes a quadrant population, a complemented
+// boolean operand becomes a synthetic NOT population, and an open or
+// >2-dimensional RectangleGate becomes a boolean AND of range
+// populations (exact, including the standard's half-open [min, max)
+// bounds; a closed 2-D RectangleGate maps to the rect predicate, whose
+// max is inclusive — the one boundary where the two models differ).
+//
+// Export writes the standard dialect — transformation definitions,
+// a spectrumMatrix when compensation is applied, covarianceMatrix +
+// distanceSquare, Quadrant children, parent_id — plus the `titer:tree`
+// extension for display names, predicate-less populations and order, so
+// a Titer file round-trips exactly and a standard reader sees standard
+// gates with their transform / compensation references intact.
 
 const GATING_NS = "http://www.isac-net.org/std/Gating-ML/v2.0/gating";
+const TRANSFORMS_NS = "http://www.isac-net.org/std/Gating-ML/v2.0/transformations";
 const DATATYPE_NS = "http://www.isac-net.org/std/Gating-ML/v2.0/datatypes";
 const TITER_NS = "https://titer.example/flow";
+
+/** The compensation a Gating-ML file's gates assume. `matrix` carries
+ *  the spectrumMatrix as a Titer compensation record (fluorochromes are
+ *  the detector parameter names the compensated columns land in — a
+ *  dimension naming fluorochrome i gates on detector i's readable
+ *  column); `fcs` means the FCS file's own spillover must be applied;
+ *  `uncompensated` / `unspecified` mean the gates read raw columns. */
+export type GatingMlCompensation =
+  | { kind: "unspecified" }
+  | { kind: "uncompensated" }
+  | { kind: "fcs" }
+  | { kind: "matrix"; compensation: FlowCompensationRef };
+
+/** A Gating-ML import: the gating tree plus the readable-space setup
+ *  (per-parameter transforms + compensation) the gate coordinates are
+ *  expressed in. Apply the setup to the sample before evaluating the
+ *  populations, or the gates select different events than the file
+ *  specifies. */
+export interface GatingMlImport extends FlowGatingRef {
+  transforms: FlowTransformRef[];
+  compensation: GatingMlCompensation;
+}
 
 const xmlEscape = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const xmlUnescape = (s: string): string =>
-  s.replace(/&quot;/g, '"').replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+  s
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&gt;/g, ">")
+    .replace(/&lt;/g, "<")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&amp;/g, "&");
 const num = (v: number): string => {
   if (!Number.isFinite(v)) throw new Error("A gate coordinate must be a finite number.");
   return String(v);
 };
 
-function dimensionXml(name: string, min?: number, max?: number): string {
-  const bounds =
-    min !== undefined && max !== undefined
-      ? ` gating:min="${num(min)}" gating:max="${num(max)}"`
-      : min !== undefined
-        ? ` gating:min="${num(min)}"`
-        : max !== undefined
-          ? ` gating:max="${num(max)}"`
-          : "";
-  return `<gating:dimension${bounds}><data-type:fcs-dimension data-type:name="${xmlEscape(name)}"/></gating:dimension>`;
+/** Scatter / Time channels are never compensated (the workspace writer's
+ *  rule, mirrored here): an uncompensated gate on one of them can share a
+ *  readable space with compensated fluorescence gates. */
+function isScatterOrTime(param: string): boolean {
+  return param.startsWith("FSC-") || param.startsWith("SSC-") || param.startsWith("Time");
 }
 
-function gateXml(pop: FlowPopulationRef): string {
-  const parent = ` titer:parentId="${xmlEscape(pop.parentId ?? "")}"`;
+// ── Export ─────────────────────────────────────────────────────────────
+
+interface ExportSetup {
+  /** Parameter → transformation definition id. */
+  transformIdByParam: Map<string, string>;
+  /** The compensation-ref for a parameter's dimension. */
+  compensationRefFor: (param: string) => string;
+  /** Definition elements (transformations + spectrumMatrix), in order. */
+  definitions: string[];
+}
+
+function exportSetup(sample: FlowSampleRef): ExportSetup {
+  const definitions: string[] = [];
+  const transformIdByParam = new Map<string, string>();
+  const idByKey = new Map<string, string>();
+  for (const ref of sample.transforms ?? []) {
+    const t = resolveTransform(ref.kind, ref.params ?? {});
+    const key = [t.kind, t.T, t.W, t.M, t.A, t.base, t.floor].join("|");
+    let id = idByKey.get(key);
+    if (!id) {
+      id = `Titer_${t.kind}_${t.T}_${t.W}_${t.M}_${t.A}`.replace(/[^A-Za-z0-9_.-]/g, "_");
+      idByKey.set(key, id);
+      const inner =
+        t.kind === "logicle"
+          ? `<transforms:logicle transforms:T="${num(t.T)}" transforms:W="${num(t.W)}" transforms:M="${num(t.M)}" transforms:A="${num(t.A)}"/>`
+          : t.kind === "hyperlog"
+            ? `<transforms:hyperlog transforms:T="${num(t.T)}" transforms:W="${num(t.W)}" transforms:M="${num(t.M)}" transforms:A="${num(t.A)}"/>`
+            : t.kind === "arcsinh"
+              ? `<transforms:fasinh transforms:T="${num(t.T)}" transforms:M="${num(t.M)}" transforms:A="${num(t.A)}"/>`
+              : t.kind === "log"
+                ? `<transforms:flog transforms:T="${num(t.T)}" transforms:M="${num(t.M)}"${t.base !== 10 ? ` titer:base="${num(t.base)}"` : ""}${t.floor !== 0 ? ` titer:floor="${num(t.floor)}"` : ""}/>`
+                : `<transforms:flin transforms:T="${num(t.T)}" transforms:A="${num(t.A)}"/>`;
+      definitions.push(`<transforms:transformation transforms:id="${xmlEscape(id)}">${inner}</transforms:transformation>`);
+    }
+    transformIdByParam.set(ref.parameter, id);
+  }
+  const comp = sample.compensation;
+  const applied = comp?.applied && comp.fluorochromes.length > 0 ? comp : undefined;
+  if (applied) {
+    const names = applied.fluorochromes
+      .map((f) => `<data-type:fcs-dimension data-type:name="${xmlEscape(f)}"/>`)
+      .join("");
+    const spectra = applied.spillover
+      .map(
+        (row) =>
+          `<transforms:spectrum>${row.map((v) => `<transforms:coefficient transforms:value="${num(v)}"/>`).join("")}</transforms:spectrum>`,
+      )
+      .join("");
+    definitions.push(
+      `<transforms:spectrumMatrix transforms:id="TiterCompensation" titer:source="${xmlEscape(applied.source)}">` +
+        `<transforms:fluorochromes>${names}</transforms:fluorochromes>` +
+        `<transforms:detectors>${names}</transforms:detectors>${spectra}</transforms:spectrumMatrix>`,
+    );
+  }
+  return {
+    transformIdByParam,
+    compensationRefFor: (param) =>
+      applied && applied.fluorochromes.includes(param) ? "TiterCompensation" : "uncompensated",
+    definitions,
+  };
+}
+
+function dimensionXml(setup: ExportSetup, name: string, min?: number, max?: number): string {
+  const transformId = setup.transformIdByParam.get(name);
+  const attrs =
+    ` gating:compensation-ref="${xmlEscape(setup.compensationRefFor(name))}"` +
+    (transformId ? ` gating:transformation-ref="${xmlEscape(transformId)}"` : "") +
+    (min !== undefined ? ` gating:min="${num(min)}"` : "") +
+    (max !== undefined ? ` gating:max="${num(max)}"` : "");
+  return `<gating:dimension${attrs}><data-type:fcs-dimension data-type:name="${xmlEscape(name)}"/></gating:dimension>`;
+}
+
+function gateXml(pop: FlowPopulationRef, setup: ExportSetup, takenIds: Set<string>): string {
+  const parent = pop.parentId ? ` gating:parent_id="${xmlEscape(pop.parentId)}"` : "";
   const pred = pop.predicate;
   if (!pred) return "";
   switch (pred.kind) {
     case "range":
-      return `<gating:RangeGate gating:id="${xmlEscape(pop.id)}"${parent}>${dimensionXml(pred.param, pred.min, pred.max)}</gating:RangeGate>`;
+      return `<gating:RectangleGate gating:id="${xmlEscape(pop.id)}"${parent}>${dimensionXml(setup, pred.param, pred.min, pred.max)}</gating:RectangleGate>`;
     case "rect":
       return (
         `<gating:RectangleGate gating:id="${xmlEscape(pop.id)}"${parent}>` +
-        `${dimensionXml(pred.xParam, pred.xMin, pred.xMax)}${dimensionXml(pred.yParam, pred.yMin, pred.yMax)}` +
+        `${dimensionXml(setup, pred.xParam, pred.xMin, pred.xMax)}${dimensionXml(setup, pred.yParam, pred.yMin, pred.yMax)}` +
         `</gating:RectangleGate>`
       );
     case "polygon": {
@@ -283,13 +424,14 @@ function gateXml(pop: FlowPopulationRef): string {
         .join("");
       return (
         `<gating:PolygonGate gating:id="${xmlEscape(pop.id)}"${parent}>` +
-        `${dimensionXml(pred.xParam)}${dimensionXml(pred.yParam)}${vertices}</gating:PolygonGate>`
+        `${dimensionXml(setup, pred.xParam)}${dimensionXml(setup, pred.yParam)}${vertices}</gating:PolygonGate>`
       );
     }
     case "ellipse": {
-      // EllipsoidGate carries the mean + covariance matrix (Gating-ML
-      // 2.0). The covariance is R·diag(rx², ry²)·Rᵀ for the rotation, so
-      // the import recovers rx/ry/rotation by eigen-decomposition.
+      // EllipsoidGate carries the mean + covarianceMatrix +
+      // distanceSquare (Gating-ML 2.0). The covariance is
+      // R·diag(rx², ry²)·Rᵀ for the rotation, so the import recovers
+      // rx/ry/rotation by eigen-decomposition.
       const theta = ((pred.rotation ?? 0) * Math.PI) / 180;
       const cos = Math.cos(theta);
       const sin = Math.sin(theta);
@@ -300,21 +442,48 @@ function gateXml(pop: FlowPopulationRef): string {
       const cyy = a * sin * sin + b * cos * cos;
       return (
         `<gating:EllipsoidGate gating:id="${xmlEscape(pop.id)}"${parent}>` +
-        `${dimensionXml(pred.xParam)}${dimensionXml(pred.yParam)}` +
+        `${dimensionXml(setup, pred.xParam)}${dimensionXml(setup, pred.yParam)}` +
         `<gating:mean><gating:coordinate data-type:value="${num(pred.cx)}"/><gating:coordinate data-type:value="${num(pred.cy)}"/></gating:mean>` +
-        `<gating:covariance-matrix><gating:row><gating:entry data-type:value="${num(cxx)}"/><gating:entry data-type:value="${num(cxy)}"/></gating:row>` +
-        `<gating:row><gating:entry data-type:value="${num(cxy)}"/><gating:entry data-type:value="${num(cyy)}"/></gating:row></gating:covariance-matrix>` +
+        `<gating:covarianceMatrix><gating:row><gating:entry data-type:value="${num(cxx)}"/><gating:entry data-type:value="${num(cxy)}"/></gating:row>` +
+        `<gating:row><gating:entry data-type:value="${num(cxy)}"/><gating:entry data-type:value="${num(cyy)}"/></gating:row></gating:covarianceMatrix>` +
+        `<gating:distanceSquare data-type:value="1"/>` +
         `</gating:EllipsoidGate>`
       );
     }
-    case "quadrant":
+    case "quadrant": {
+      // Standard form: two dividers (values as element text) and one
+      // Quadrant child for the selected quadrant. The child carries the
+      // population id; the gate element gets a derived id.
+      let gateId = `${pop.id}__quadrantGate`;
+      while (takenIds.has(gateId)) gateId += "_";
+      const xAbove = pred.quadrant === "Q1" || pred.quadrant === "Q4";
+      const yAbove = pred.quadrant === "Q1" || pred.quadrant === "Q2";
+      const location = (threshold: number, above: boolean) => {
+        const step = Math.abs(threshold) * 0.01 || 0.01;
+        return num(threshold + (above ? step : -step));
+      };
+      const divider = (axis: string, param: string, threshold: number) => {
+        const transformId = setup.transformIdByParam.get(param);
+        const attrs =
+          ` gating:id="${xmlEscape(`${pop.id}__${axis}`)}"` +
+          ` gating:compensation-ref="${xmlEscape(setup.compensationRefFor(param))}"` +
+          (transformId ? ` gating:transformation-ref="${xmlEscape(transformId)}"` : "");
+        return (
+          `<gating:divider${attrs}>` +
+          `<data-type:fcs-dimension data-type:name="${xmlEscape(param)}"/>` +
+          `<gating:value>${num(threshold)}</gating:value></gating:divider>`
+        );
+      };
       return (
-        `<gating:QuadrantGate gating:id="${xmlEscape(pop.id)}" gating:quadrant="${pred.quadrant}"${parent}>` +
-        `${dimensionXml(pred.xParam)}${dimensionXml(pred.yParam)}` +
-        `<gating:divider gating:value="${num(pred.xThreshold)}"><data-type:fcs-dimension data-type:name="${xmlEscape(pred.xParam)}"/></gating:divider>` +
-        `<gating:divider gating:value="${num(pred.yThreshold)}"><data-type:fcs-dimension data-type:name="${xmlEscape(pred.yParam)}"/></gating:divider>` +
-        `</gating:QuadrantGate>`
+        `<gating:QuadrantGate gating:id="${xmlEscape(gateId)}"${parent}>` +
+        divider("x", pred.xParam, pred.xThreshold) +
+        divider("y", pred.yParam, pred.yThreshold) +
+        `<gating:Quadrant gating:id="${xmlEscape(pop.id)}">` +
+        `<gating:position gating:divider_ref="${xmlEscape(`${pop.id}__x`)}" gating:location="${location(pred.xThreshold, xAbove)}"/>` +
+        `<gating:position gating:divider_ref="${xmlEscape(`${pop.id}__y`)}" gating:location="${location(pred.yThreshold, yAbove)}"/>` +
+        `</gating:Quadrant></gating:QuadrantGate>`
       );
+    }
     case "boolean": {
       const refs = pred.populationIds.map((id) => `<gating:gateReference gating:ref="${xmlEscape(id)}"/>`).join("");
       const inner =
@@ -324,12 +493,16 @@ function gateXml(pop: FlowPopulationRef): string {
   }
 }
 
-/** Export a sample's gating tree as Gating-ML 2.0 XML. The gate geometry
- *  is standard; the hierarchy + names ride the `titer:` extension (see
- *  the module header). */
+/** Export a sample's gating tree as Gating-ML 2.0 XML in the standard
+ *  dialect (see the section header), with the sample's transforms and
+ *  applied compensation declared so the gate coordinates keep their
+ *  meaning, plus the `titer:tree` extension for names, predicate-less
+ *  populations and order. */
 export function exportGatingMl(sample: FlowSampleRef): string {
   const populations = sample.gating?.populations ?? [];
-  const gates = populations.map(gateXml).filter((g) => g !== "").join("\n  ");
+  const setup = exportSetup(sample);
+  const takenIds = new Set(populations.map((p) => p.id));
+  const gates = populations.map((p) => gateXml(p, setup, takenIds)).filter((g) => g !== "").join("\n  ");
   const tree = populations
     .map(
       (p) =>
@@ -338,53 +511,92 @@ export function exportGatingMl(sample: FlowSampleRef): string {
     .join("\n    ");
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<gating:Gating-ML xmlns:gating="${GATING_NS}" xmlns:data-type="${DATATYPE_NS}" xmlns:titer="${TITER_NS}">\n` +
+    `<gating:Gating-ML xmlns:gating="${GATING_NS}" xmlns:transforms="${TRANSFORMS_NS}" xmlns:data-type="${DATATYPE_NS}" xmlns:titer="${TITER_NS}">\n` +
+    (setup.definitions.length ? `  ${setup.definitions.join("\n  ")}\n` : "") +
     `  ${gates}\n` +
     `  <titer:tree>\n    ${tree}\n  </titer:tree>\n` +
     `</gating:Gating-ML>\n`
   );
 }
 
-// A minimal XML element tree, enough for the Gating-ML files we emit and
-// read: elements, attributes, nested children. No DTD / entities /
-// comments beyond `&amp; &lt; &gt; &quot;` — anything else is refused.
+// ── Import ─────────────────────────────────────────────────────────────
+
+// A minimal XML element tree, enough for Gating-ML documents: elements,
+// attributes (either quote style), nested children, direct text (divider
+// values, custom_info annotations), comments, CDATA and processing
+// instructions. Namespace prefixes are canonicalised from the root's
+// xmlns declarations, so a file binding the gating URI to another prefix
+// (or as the default namespace) reads the same.
 interface XmlElement {
   tag: string;
   attrs: Record<string, string>;
   children: XmlElement[];
+  text: string;
 }
 
 function parseXml(xml: string): XmlElement {
-  const root: XmlElement = { tag: "", attrs: {}, children: [] };
+  const cleaned = xml
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, body: string) => xmlEscape(body));
+  const root: XmlElement = { tag: "", attrs: {}, children: [], text: "" };
   const stack: XmlElement[] = [root];
-  const tokenRe = /<(\/?)([A-Za-z][\w:.-]*)([^>]*?)(\/?)>|([^<]+)/g;
+  const tokenRe = /<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([A-Za-z][\w:.-]*)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
   let m: RegExpExecArray | null;
-  while ((m = tokenRe.exec(xml)) !== null) {
+  while ((m = tokenRe.exec(cleaned)) !== null) {
     if (m[5] !== undefined) {
-      const text = m[5].trim();
-      if (text && !text.startsWith("?") && !text.startsWith("!")) {
-        throw new Error(`Unexpected text in Gating-ML: ${JSON.stringify(text.slice(0, 40))}`);
-      }
+      stack[stack.length - 1].text += xmlUnescape(m[5]);
       continue;
     }
+    if (m[2] === undefined) continue; // processing instruction / doctype
     const [, closing, tag, attrText, selfClosing] = m;
-    if (tag.startsWith("?") || tag.startsWith("!")) continue;
     if (closing) {
       const top = stack.pop();
       if (!top || top.tag !== tag) throw new Error(`Mismatched closing tag </${tag}> in Gating-ML.`);
       continue;
     }
     const attrs: Record<string, string> = {};
-    const attrRe = /([\w:.-]+)\s*=\s*"([^"]*)"/g;
+    const attrRe = /([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
     let a: RegExpExecArray | null;
-    while ((a = attrRe.exec(attrText)) !== null) attrs[a[1]] = xmlUnescape(a[2]);
-    const el: XmlElement = { tag, attrs, children: [] };
+    while ((a = attrRe.exec(attrText)) !== null) attrs[a[1]] = xmlUnescape(a[2] ?? a[3] ?? "");
+    const el: XmlElement = { tag, attrs, children: [], text: "" };
     stack[stack.length - 1].children.push(el);
     if (!selfClosing) stack.push(el);
   }
   if (stack.length !== 1) throw new Error("Unclosed element in Gating-ML.");
-  const gating = root.children.find((c) => c.tag === "gating:Gating-ML");
-  if (!gating) throw new Error("Not a Gating-ML document: no gating:Gating-ML root element.");
+  if (root.text.trim()) throw new Error("Unexpected text outside the Gating-ML root element.");
+  const gating = root.children[0];
+  if (!gating || root.children.length !== 1) {
+    throw new Error("Not a Gating-ML document: no single root element.");
+  }
+  // Canonicalise namespace prefixes from the root's xmlns declarations.
+  const prefixFor = new Map<string, string>();
+  for (const [name, uri] of Object.entries(gating.attrs)) {
+    const canonical =
+      uri === GATING_NS ? "gating" : uri === TRANSFORMS_NS ? "transforms" : uri === DATATYPE_NS ? "data-type" : uri === TITER_NS ? "titer" : undefined;
+    if (!canonical) continue;
+    if (name === "xmlns") prefixFor.set("", canonical);
+    else if (name.startsWith("xmlns:")) prefixFor.set(name.slice("xmlns:".length), canonical);
+  }
+  const canonicalName = (name: string): string => {
+    const at = name.indexOf(":");
+    if (at < 0) {
+      const canonical = prefixFor.get("");
+      return canonical ? `${canonical}:${name}` : name;
+    }
+    const canonical = prefixFor.get(name.slice(0, at));
+    return canonical ? `${canonical}:${name.slice(at + 1)}` : name;
+  };
+  const walk = (el: XmlElement) => {
+    el.tag = canonicalName(el.tag);
+    el.attrs = Object.fromEntries(
+      Object.entries(el.attrs).map(([k, v]) => [k.startsWith("xmlns") ? k : canonicalName(k), v]),
+    );
+    el.children.forEach(walk);
+  };
+  walk(gating);
+  if (gating.tag !== "gating:Gating-ML") {
+    throw new Error("Not a Gating-ML document: no gating:Gating-ML root element.");
+  }
   return gating;
 }
 
@@ -396,185 +608,698 @@ function childrenOf(el: XmlElement, tag: string): XmlElement[] {
   return el.children.filter((c) => c.tag === tag);
 }
 
-function dimensionName(dim: XmlElement): string {
-  const fcs = childrenOf(dim, "data-type:fcs-dimension")[0];
-  const name = fcs && attr(fcs, "data-type:name");
-  if (!name) throw new Error("A Gating-ML dimension names no parameter.");
-  return name;
-}
-
-/** Parse a Gating-ML number attribute: a missing or non-numeric value is
- *  refused, never half-read. The export side's `num()` throws on
- *  non-finite for the same reason — a NaN bound imports silently and
- *  then matches nothing, since NaN comparisons are always false. */
+/** Parse a Gating-ML number: a missing or non-numeric value is refused,
+ *  never half-read. The export side's `num()` throws on non-finite for
+ *  the same reason — a NaN bound imports silently and then matches
+ *  nothing, since NaN comparisons are always false. */
 function finiteNumber(raw: string | undefined, what: string): number {
-  const value = raw === undefined ? NaN : Number(raw);
+  const value = raw === undefined || raw.trim() === "" ? NaN : Number(raw);
   if (!Number.isFinite(value)) {
     throw new Error(`${what} must be a finite number — a missing or non-numeric gate coordinate is refused, never half-read.`);
   }
   return value;
 }
 
-function gatePredicate(el: XmlElement): FlowPopulationPredicate {
-  const dims = childrenOf(el, "gating:dimension");
-  switch (el.tag) {
-    case "gating:RangeGate": {
-      const dim = dims[0];
-      if (!dim) throw new Error("A RangeGate names no dimension.");
-      const min = attr(dim, "gating:min");
-      const max = attr(dim, "gating:max");
-      return {
-        kind: "range",
-        param: dimensionName(dim),
-        ...(min !== undefined ? { min: finiteNumber(min, "RangeGate gating:min") } : {}),
-        ...(max !== undefined ? { max: finiteNumber(max, "RangeGate gating:max") } : {}),
-      };
+interface MatrixDefinition {
+  id: string;
+  fluorochromes: string[];
+  detectors: string[];
+  matrix: number[][];
+  source?: string;
+}
+
+interface ImportContext {
+  transformDefs: Map<string, XmlElement>;
+  matrixDefs: Map<string, MatrixDefinition>;
+  /** Readable parameter → compensation kind its gates assume. */
+  paramComp: Map<string, "uncompensated" | "fcs" | "matrix">;
+  /** Readable parameter → transform key, or "none" when gated raw. */
+  paramTransform: Map<string, string>;
+  transformsByParam: Map<string, FlowTransformRef>;
+  /** Matrix ids actually referenced by a dimension. */
+  usedMatrices: Set<string>;
+  /** Synthetic population ids already taken (complement / dimension). */
+  synthetic: Map<string, string>;
+  populations: FlowPopulationRef[];
+}
+
+function parseTransformDefinition(ctx: ImportContext, id: string): { kind: FlowTransformRef["kind"]; params: Record<string, number> } {
+  const el = ctx.transformDefs.get(id);
+  if (!el) throw new Error(`A Gating-ML dimension references unknown transformation "${id}".`);
+  const inner = el.children.find((c) => c.tag !== "data-type:custom_info");
+  if (!inner) throw new Error(`Transformation "${id}" defines no transform.`);
+  const number = (name: string, fallback?: number): number => {
+    const raw = attr(inner, `transforms:${name}`);
+    if (raw === undefined && fallback !== undefined) return fallback;
+    return finiteNumber(raw, `Transformation "${id}" transforms:${name}`);
+  };
+  let kind: FlowTransformRef["kind"];
+  let params: Record<string, number>;
+  switch (inner.tag) {
+    case "transforms:logicle":
+      kind = "logicle";
+      params = { T: number("T"), W: number("W", 0.5), M: number("M"), A: number("A", 0) };
+      break;
+    case "transforms:hyperlog":
+      kind = "hyperlog";
+      params = { T: number("T"), W: number("W", 0.5), M: number("M"), A: number("A", 0) };
+      break;
+    case "transforms:fasinh":
+      kind = "arcsinh";
+      params = { T: number("T"), M: number("M"), A: number("A", 0) };
+      break;
+    case "transforms:flog": {
+      kind = "log";
+      params = { T: number("T"), M: number("M") };
+      const base = attr(inner, "titer:base");
+      const floor = attr(inner, "titer:floor");
+      if (base !== undefined) params.base = finiteNumber(base, `Transformation "${id}" titer:base`);
+      if (floor !== undefined) params.floor = finiteNumber(floor, `Transformation "${id}" titer:floor`);
+      break;
     }
-    case "gating:RectangleGate": {
-      if (dims.length < 2) throw new Error("A RectangleGate needs two dimensions.");
-      const xMin = finiteNumber(attr(dims[0], "gating:min"), "RectangleGate x gating:min");
-      const xMax = finiteNumber(attr(dims[0], "gating:max"), "RectangleGate x gating:max");
-      const yMin = finiteNumber(attr(dims[1], "gating:min"), "RectangleGate y gating:min");
-      const yMax = finiteNumber(attr(dims[1], "gating:max"), "RectangleGate y gating:max");
-      return { kind: "rect", xParam: dimensionName(dims[0]), yParam: dimensionName(dims[1]), xMin, xMax, yMin, yMax };
+    case "transforms:flin":
+      kind = "linear";
+      params = { T: number("T"), A: number("A", 0) };
+      break;
+    case "transforms:fratio":
+      throw new Error(
+        `Transformation "${id}" is a ratio (transforms:fratio) — a derived parameter Titer has no column for. Refused, never half-read.`,
+      );
+    default:
+      throw new Error(`Unsupported Gating-ML transformation "${inner.tag}" in transformation "${id}".`);
+  }
+  try {
+    resolveTransform(kind, params);
+  } catch (e) {
+    throw new Error(`Transformation "${id}" is invalid: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  return { kind, params };
+}
+
+function parseMatrixDefinition(el: XmlElement): MatrixDefinition {
+  const id = attr(el, "transforms:id");
+  if (!id) throw new Error("A Gating-ML compensation matrix names no transforms:id.");
+  const dimensionNames = (container: XmlElement | undefined, what: string): string[] => {
+    const names = (container?.children ?? [])
+      .filter((c) => c.tag === "data-type:fcs-dimension" || c.tag === "data-type:parameter")
+      .map((c) => attr(c, "data-type:name"));
+    if (!names.length || names.some((n) => !n)) {
+      throw new Error(`Compensation matrix "${id}" names no ${what}.`);
+    }
+    if (new Set(names).size !== names.length) {
+      throw new Error(`Compensation matrix "${id}" repeats a ${what} name.`);
+    }
+    return names as string[];
+  };
+  if (el.tag === "transforms:spectrumMatrix") {
+    const fluorochromes = dimensionNames(childrenOf(el, "transforms:fluorochromes")[0], "fluorochromes");
+    const detectors = dimensionNames(childrenOf(el, "transforms:detectors")[0], "detectors");
+    if (fluorochromes.length !== detectors.length) {
+      throw new Error(
+        `Compensation matrix "${id}" has ${fluorochromes.length} fluorochromes but ${detectors.length} detectors — Titer compensation is square.`,
+      );
+    }
+    const rows = childrenOf(el, "transforms:spectrum").map((spectrum) =>
+      childrenOf(spectrum, "transforms:coefficient").map((c) =>
+        finiteNumber(attr(c, "transforms:value"), `Compensation matrix "${id}" coefficient`),
+      ),
+    );
+    if (rows.length !== fluorochromes.length || rows.some((r) => r.length !== detectors.length)) {
+      throw new Error(`Compensation matrix "${id}" is not a ${fluorochromes.length}x${detectors.length} matrix.`);
+    }
+    return { id, fluorochromes, detectors, matrix: rows, source: attr(el, "titer:source") };
+  }
+  // transforms:spilloverMatrix (the FlowJo .wsp form): parameters are
+  // both the fluorochromes and the detectors, rows/columns named per
+  // coefficient.
+  const parameters = dimensionNames(childrenOf(el, "data-type:parameters")[0], "parameters");
+  const matrix = parameters.map(() => parameters.map(() => NaN));
+  for (const rowEl of childrenOf(el, "transforms:spillover")) {
+    const rowName = attr(rowEl, "data-type:parameter");
+    const r = rowName ? parameters.indexOf(rowName) : -1;
+    if (r < 0) throw new Error(`Compensation matrix "${id}" has a spillover row for unknown parameter "${rowName}".`);
+    for (const coeff of childrenOf(rowEl, "transforms:coefficient")) {
+      const colName = attr(coeff, "data-type:parameter");
+      const c = colName ? parameters.indexOf(colName) : -1;
+      if (c < 0) throw new Error(`Compensation matrix "${id}" has a coefficient for unknown parameter "${colName}".`);
+      matrix[r][c] = finiteNumber(attr(coeff, "transforms:value"), `Compensation matrix "${id}" coefficient`);
+    }
+  }
+  if (matrix.some((row) => row.some((v) => !Number.isFinite(v)))) {
+    throw new Error(`Compensation matrix "${id}" is missing coefficients.`);
+  }
+  return { id, fluorochromes: parameters, detectors: parameters, matrix, source: attr(el, "titer:source") };
+}
+
+interface Dimension {
+  /** The readable column the gate evaluates on. */
+  param: string;
+  min?: number;
+  max?: number;
+}
+
+/** One gate dimension (or quadrant divider): resolve its parameter
+ *  through the compensation reference, register the readable-space
+ *  assumptions it makes, and refuse a parameter gated in two spaces. */
+function readDimension(ctx: ImportContext, el: XmlElement, gateId: string): Dimension {
+  const derived = childrenOf(el, "data-type:new-dimension")[0];
+  if (derived) {
+    const ref = attr(derived, "data-type:transformation-ref");
+    throw new Error(
+      `Gate "${gateId}" gates on a derived dimension${ref ? ` (transformation "${ref}")` : ""} — a ratio parameter Titer has no column for. Refused, never half-read.`,
+    );
+  }
+  const fcs = childrenOf(el, "data-type:fcs-dimension")[0];
+  const rawName = fcs && attr(fcs, "data-type:name");
+  if (!rawName) throw new Error(`Gate "${gateId}" has a dimension naming no parameter.`);
+  const compRef = attr(el, "gating:compensation-ref");
+  let param = rawName;
+  let compKind: "uncompensated" | "fcs" | "matrix" | undefined;
+  if (compRef === "uncompensated") {
+    compKind = "uncompensated";
+  } else if (compRef === "FCS") {
+    compKind = "fcs";
+  } else if (compRef !== undefined) {
+    const matrix = ctx.matrixDefs.get(compRef);
+    if (!matrix) throw new Error(`Gate "${gateId}" references unknown compensation matrix "${compRef}".`);
+    const at = matrix.fluorochromes.indexOf(rawName);
+    if (at < 0) {
+      throw new Error(
+        `Gate "${gateId}" gates on "${rawName}" under compensation matrix "${compRef}", which has no such fluorochrome.`,
+      );
+    }
+    // The compensated value for fluorochrome i lands in detector i's
+    // readable column (the FlowJo Comp- convention).
+    param = matrix.detectors[at];
+    compKind = "matrix";
+    ctx.usedMatrices.add(compRef);
+  }
+  if (compKind) {
+    const existing = ctx.paramComp.get(param);
+    if (existing && existing !== compKind) {
+      throw new Error(
+        `Parameter "${param}" is gated both ${existing} and ${compKind} in this file — Titer gates evaluate in one readable (compensated + transformed) space, so importing it would change what its gates select. Refused, never half-read.`,
+      );
+    }
+    ctx.paramComp.set(param, compKind);
+  }
+  const transformRef = attr(el, "gating:transformation-ref");
+  if (transformRef !== undefined) {
+    const def = parseTransformDefinition(ctx, transformRef);
+    const key = `${def.kind}|${JSON.stringify(def.params)}`;
+    const existing = ctx.paramTransform.get(param);
+    if (existing === "none") {
+      throw new Error(
+        `Parameter "${param}" is gated both transformed and untransformed in this file — Titer gates evaluate in one readable (compensated + transformed) space, so importing it would change what its gates select. Refused, never half-read.`,
+      );
+    }
+    if (existing && existing !== key) {
+      throw new Error(
+        `Parameter "${param}" is gated under two different transforms in this file — Titer gates evaluate in one readable (compensated + transformed) space, so importing it would change what its gates select. Refused, never half-read.`,
+      );
+    }
+    ctx.paramTransform.set(param, key);
+    if (!ctx.transformsByParam.has(param)) {
+      ctx.transformsByParam.set(param, { parameter: param, kind: def.kind, params: def.params });
+    }
+  } else if (ctx.paramTransform.has(param) && ctx.paramTransform.get(param) !== "none") {
+    throw new Error(
+      `Parameter "${param}" is gated both transformed and untransformed in this file — Titer gates evaluate in one readable (compensated + transformed) space, so importing it would change what its gates select. Refused, never half-read.`,
+    );
+  } else {
+    ctx.paramTransform.set(param, "none");
+  }
+  const min = attr(el, "gating:min");
+  const max = attr(el, "gating:max");
+  return {
+    param,
+    ...(min !== undefined ? { min: finiteNumber(min, `Gate "${gateId}" gating:min`) } : {}),
+    ...(max !== undefined ? { max: finiteNumber(max, `Gate "${gateId}" gating:max`) } : {}),
+  };
+}
+
+function gateParent(el: XmlElement, gateId: string): string | null {
+  const standard = attr(el, "gating:parent_id");
+  const legacy = attr(el, "titer:parentId");
+  if (standard !== undefined && legacy !== undefined && legacy !== "" && standard !== legacy) {
+    throw new Error(`Gate "${gateId}" names two different parents ("${standard}" and "${legacy}").`);
+  }
+  const parent = standard ?? (legacy === "" ? undefined : legacy);
+  return parent === undefined || parent === "" ? null : parent;
+}
+
+/** A synthetic population id derived from `base`, uniquified against the
+ *  populations already collected and reused for the same derivation. */
+function syntheticId(ctx: ImportContext, derivation: string, base: string): string {
+  const existing = ctx.synthetic.get(derivation);
+  if (existing) return existing;
+  const taken = new Set(ctx.populations.map((p) => p.id));
+  let id = base;
+  while (taken.has(id)) id += "_";
+  ctx.synthetic.set(derivation, id);
+  return id;
+}
+
+function readGate(ctx: ImportContext, el: XmlElement): void {
+  const id = attr(el, "gating:id");
+  if (!id) throw new Error(`A Gating-ML ${el.tag.replace("gating:", "")} names no gating:id.`);
+  const name = attr(el, "gating:name") ?? id;
+  const parentId = gateParent(el, id);
+  const dims = () => childrenOf(el, "gating:dimension").map((d) => readDimension(ctx, d, id));
+  switch (el.tag) {
+    case "gating:RectangleGate":
+    case "gating:RangeGate": {
+      const dimensions = dims();
+      if (!dimensions.length) throw new Error(`Gate "${id}" names no dimension.`);
+      if (el.tag === "gating:RangeGate" && dimensions.length !== 1) {
+        throw new Error(`RangeGate "${id}" needs exactly one dimension.`);
+      }
+      for (const d of dimensions) {
+        if (d.min === undefined && d.max === undefined) {
+          throw new Error(`Gate "${id}" has a dimension on "${d.param}" with neither gating:min nor gating:max.`);
+        }
+      }
+      if (dimensions.length === 1) {
+        const d = dimensions[0];
+        ctx.populations.push({
+          id,
+          name,
+          parentId,
+          predicate: { kind: "range", param: d.param, ...(d.min !== undefined ? { min: d.min } : {}), ...(d.max !== undefined ? { max: d.max } : {}) },
+        });
+        return;
+      }
+      if (dimensions.length === 2 && dimensions.every((d) => d.min !== undefined && d.max !== undefined)) {
+        const [x, y] = dimensions;
+        ctx.populations.push({
+          id,
+          name,
+          parentId,
+          predicate: { kind: "rect", xParam: x.param, yParam: y.param, xMin: x.min!, xMax: x.max!, yMin: y.min!, yMax: y.max! },
+        });
+        return;
+      }
+      // Open or hyper-rectangular: a boolean AND of per-dimension range
+      // populations — exact, half-open bounds included.
+      const operandIds = dimensions.map((d, i) => {
+        const operandId = syntheticId(ctx, `rect-dim:${id}:${i}`, `${id}__dim${i + 1}`);
+        ctx.populations.push({
+          id: operandId,
+          name: `${name} (${d.param})`,
+          parentId: null,
+          predicate: { kind: "range", param: d.param, ...(d.min !== undefined ? { min: d.min } : {}), ...(d.max !== undefined ? { max: d.max } : {}) },
+        });
+        return operandId;
+      });
+      ctx.populations.push({ id, name, parentId, predicate: { kind: "boolean", op: "and", populationIds: operandIds } });
+      return;
     }
     case "gating:PolygonGate": {
-      if (dims.length < 2) throw new Error("A PolygonGate needs two dimensions.");
+      const dimensions = dims();
+      if (dimensions.length !== 2) throw new Error(`PolygonGate "${id}" needs exactly two dimensions.`);
       const vertices: [number, number][] = childrenOf(el, "gating:vertex").map((v) => {
         const coords = childrenOf(v, "gating:coordinate");
-        if (coords.length < 2) throw new Error("A PolygonGate vertex needs two coordinates.");
-        return [finiteNumber(attr(coords[0], "data-type:value"), "PolygonGate vertex x data-type:value"), finiteNumber(attr(coords[1], "data-type:value"), "PolygonGate vertex y data-type:value")] as [number, number];
+        if (coords.length !== 2) throw new Error(`PolygonGate "${id}" has a vertex without two coordinates.`);
+        return [
+          finiteNumber(attr(coords[0], "data-type:value"), `PolygonGate "${id}" vertex x`),
+          finiteNumber(attr(coords[1], "data-type:value"), `PolygonGate "${id}" vertex y`),
+        ] as [number, number];
       });
-      if (vertices.length < 3) throw new Error("A PolygonGate needs at least 3 vertices.");
-      return { kind: "polygon", xParam: dimensionName(dims[0]), yParam: dimensionName(dims[1]), vertices };
+      if (vertices.length < 3) throw new Error(`PolygonGate "${id}" needs at least 3 vertices.`);
+      ctx.populations.push({
+        id,
+        name,
+        parentId,
+        predicate: { kind: "polygon", xParam: dimensions[0].param, yParam: dimensions[1].param, vertices },
+      });
+      return;
     }
     case "gating:EllipsoidGate": {
-      if (dims.length < 2) throw new Error("An EllipsoidGate needs two dimensions.");
+      const dimensions = dims();
+      if (dimensions.length !== 2) {
+        throw new Error(
+          `EllipsoidGate "${id}" has ${dimensions.length} dimensions — only 2-D ellipsoid gates import (Titer populations are 2-D). Refused, never half-read.`,
+        );
+      }
       const mean = childrenOf(el, "gating:mean")[0];
       const meanCoords = mean ? childrenOf(mean, "gating:coordinate") : [];
-      if (meanCoords.length < 2) throw new Error("An EllipsoidGate needs a two-coordinate mean.");
-      const rows = childrenOf(childrenOf(el, "gating:covariance-matrix")[0] ?? { tag: "", attrs: {}, children: [] }, "gating:row");
-      if (rows.length < 2) throw new Error("An EllipsoidGate needs a 2x2 covariance matrix.");
-      // A row with fewer than two entries would leave cxy / cyy NaN
-      // (Number(undefined)) and silently import a degenerate ellipse —
-      // the missing entry never passes through finiteNumber, so the
-      // row arity is refused here instead.
-      if (rows.some((r) => childrenOf(r, "gating:entry").length < 2)) {
-        throw new Error("An EllipsoidGate covariance row needs two entries — every covariance entry must be a finite number.");
+      if (meanCoords.length !== 2) throw new Error(`EllipsoidGate "${id}" needs a two-coordinate mean.`);
+      const covEl =
+        childrenOf(el, "gating:covarianceMatrix")[0] ?? childrenOf(el, "gating:covariance-matrix")[0];
+      const rows = covEl ? childrenOf(covEl, "gating:row") : [];
+      if (rows.length !== 2 || rows.some((r) => childrenOf(r, "gating:entry").length !== 2)) {
+        throw new Error(`EllipsoidGate "${id}" needs a 2x2 covariance matrix — every covariance entry must be a finite number.`);
       }
-      const entries = rows.map((r) => childrenOf(r, "gating:entry").map((e) => finiteNumber(attr(e, "data-type:value"), "EllipsoidGate covariance data-type:value")));
+      const entries = rows.map((r) =>
+        childrenOf(r, "gating:entry").map((e) => finiteNumber(attr(e, "data-type:value"), `EllipsoidGate "${id}" covariance entry`)),
+      );
       const cxx = entries[0][0];
       const cxy = entries[0][1];
+      const cyx = entries[1][0];
       const cyy = entries[1][1];
+      if (Math.abs(cxy - cyx) > 1e-9 * Math.max(1, Math.abs(cxy), Math.abs(cyx))) {
+        throw new Error(`EllipsoidGate "${id}" has an asymmetric covariance matrix (${cxy} vs ${cyx}).`);
+      }
+      const distanceEl = childrenOf(el, "gating:distanceSquare")[0];
+      const distanceSquare = distanceEl
+        ? finiteNumber(attr(distanceEl, "data-type:value"), `EllipsoidGate "${id}" distanceSquare`)
+        : 1;
+      if (distanceSquare <= 0) throw new Error(`EllipsoidGate "${id}" distanceSquare must be positive.`);
       // Eigen-decomposition of the 2x2 symmetric covariance: the
-      // eigenvalues are rx² / ry², the eigenvector angle the rotation.
+      // eigenvalues are (rx², ry²) / distanceSquare, the eigenvector
+      // angle the rotation.
       const trace = cxx + cyy;
       const disc = Math.sqrt(Math.max(0, ((cxx - cyy) / 2) ** 2 + cxy * cxy));
       const l1 = trace / 2 + disc;
       const l2 = trace / 2 - disc;
-      const theta = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
-      const rotation = (theta * 180) / Math.PI;
-      const rx = Math.sqrt(Math.max(0, l1));
-      const ry = Math.sqrt(Math.max(0, l2));
-      return {
-        kind: "ellipse",
-        xParam: dimensionName(dims[0]),
-        yParam: dimensionName(dims[1]),
-        cx: finiteNumber(attr(meanCoords[0], "data-type:value"), "EllipsoidGate mean x data-type:value"),
-        cy: finiteNumber(attr(meanCoords[1], "data-type:value"), "EllipsoidGate mean y data-type:value"),
-        rx,
-        ry,
-        ...(Math.abs(rotation) > 1e-9 ? { rotation } : {}),
-      };
+      if (l2 <= 0) throw new Error(`EllipsoidGate "${id}" covariance is not positive-definite — the ellipse is degenerate.`);
+      // The eigenvector angle names the major axis; normalise it to
+      // (-45, 45] by swapping the radii past 45°, so an axis-aligned
+      // ellipse with ry > rx round-trips as itself instead of as
+      // rx/ry swapped at 90° (same geometry, different predicate).
+      let rotation = (0.5 * Math.atan2(2 * cxy, cxx - cyy) * 180) / Math.PI;
+      let rx = Math.sqrt(l1 * distanceSquare);
+      let ry = Math.sqrt(l2 * distanceSquare);
+      if (rotation > 45) {
+        [rx, ry] = [ry, rx];
+        rotation -= 90;
+      } else if (rotation <= -45) {
+        [rx, ry] = [ry, rx];
+        rotation += 90;
+      }
+      ctx.populations.push({
+        id,
+        name,
+        parentId,
+        predicate: {
+          kind: "ellipse",
+          xParam: dimensions[0].param,
+          yParam: dimensions[1].param,
+          cx: finiteNumber(attr(meanCoords[0], "data-type:value"), `EllipsoidGate "${id}" mean x`),
+          cy: finiteNumber(attr(meanCoords[1], "data-type:value"), `EllipsoidGate "${id}" mean y`),
+          rx,
+          ry,
+          ...(Math.abs(rotation) > 1e-9 ? { rotation } : {}),
+        },
+      });
+      return;
     }
     case "gating:QuadrantGate": {
-      if (dims.length < 2) throw new Error("A QuadrantGate needs two dimensions.");
-      const quadrant = attr(el, "gating:quadrant");
-      if (quadrant !== "Q1" && quadrant !== "Q2" && quadrant !== "Q3" && quadrant !== "Q4") {
-        throw new Error("A QuadrantGate must name its quadrant (Q1–Q4).");
-      }
       const dividers = childrenOf(el, "gating:divider");
-      if (dividers.length < 2) throw new Error("A QuadrantGate needs two dividers.");
-      return {
-        kind: "quadrant",
-        xParam: dimensionName(dims[0]),
-        yParam: dimensionName(dims[1]),
-        xThreshold: finiteNumber(attr(dividers[0], "gating:value"), "QuadrantGate x gating:value"),
-        yThreshold: finiteNumber(attr(dividers[1], "gating:value"), "QuadrantGate y gating:value"),
-        quadrant,
-      };
+      if (dividers.length < 2) throw new Error(`QuadrantGate "${id}" needs at least two dividers.`);
+      const axes = dividers.map((divider) => {
+        const dimension = readDimension(ctx, divider, id);
+        const valueEls = childrenOf(divider, "gating:value");
+        const raws = valueEls.length ? valueEls.map((v) => v.text.trim()) : [attr(divider, "gating:value")];
+        const thresholds = raws.map((raw) => finiteNumber(raw, `QuadrantGate "${id}" divider value`));
+        if (thresholds.some((v, i) => i > 0 && v <= thresholds[i - 1])) {
+          throw new Error(`QuadrantGate "${id}" divider values must be strictly increasing.`);
+        }
+        return { dividerId: attr(divider, "gating:id"), param: dimension.param, thresholds };
+      });
+      const quadrants = childrenOf(el, "gating:Quadrant");
+      if (!quadrants.length) {
+        // Legacy Titer dialect: the selected quadrant rides an attribute.
+        const quadrant = attr(el, "gating:quadrant");
+        if (quadrant !== "Q1" && quadrant !== "Q2" && quadrant !== "Q3" && quadrant !== "Q4") {
+          throw new Error(`QuadrantGate "${id}" has no gating:Quadrant children and names no quadrant (Q1–Q4).`);
+        }
+        if (axes.length !== 2 || axes.some((a) => a.thresholds.length !== 1)) {
+          throw new Error(`QuadrantGate "${id}" names a quadrant but does not have two single-value dividers.`);
+        }
+        ctx.populations.push({
+          id,
+          name,
+          parentId,
+          predicate: {
+            kind: "quadrant",
+            xParam: axes[0].param,
+            yParam: axes[1].param,
+            xThreshold: axes[0].thresholds[0],
+            yThreshold: axes[1].thresholds[0],
+            quadrant,
+          },
+        });
+        return;
+      }
+      for (const quadrantEl of quadrants) {
+        const quadrantId = attr(quadrantEl, "gating:id");
+        if (!quadrantId) throw new Error(`QuadrantGate "${id}" has a gating:Quadrant naming no gating:id.`);
+        const quadrantName = attr(quadrantEl, "gating:name") ?? quadrantId;
+        const positions = childrenOf(quadrantEl, "gating:position");
+        if (!positions.length) throw new Error(`Quadrant "${quadrantId}" names no divider position.`);
+        // Each position selects a band on its divider: below the first
+        // value, between two values, or above the last.
+        const bands = positions.map((position) => {
+          const axis = axes.find((a) => a.dividerId === attr(position, "gating:divider_ref"));
+          if (!axis) {
+            throw new Error(`Quadrant "${quadrantId}" positions on unknown divider "${attr(position, "gating:divider_ref")}".`);
+          }
+          const location = finiteNumber(attr(position, "gating:location"), `Quadrant "${quadrantId}" gating:location`);
+          if (axis.thresholds.includes(location)) {
+            throw new Error(`Quadrant "${quadrantId}" sits exactly on its divider — its side is undefined.`);
+          }
+          const band = axis.thresholds.filter((v) => location > v).length;
+          return {
+            axis,
+            min: band > 0 ? axis.thresholds[band - 1] : undefined,
+            max: band < axis.thresholds.length ? axis.thresholds[band] : undefined,
+          };
+        });
+        if (bands.length === 2 && axes.length === 2 && axes.every((a) => a.thresholds.length === 1)) {
+          // The common case keeps the quadrant predicate (and its plot
+          // overlay): x band then y band, in divider order.
+          const byAxis = axes.map((axis) => bands.find((b) => b.axis === axis));
+          if (byAxis.some((b) => !b)) throw new Error(`Quadrant "${quadrantId}" needs a position on each divider.`);
+          const above = byAxis.map((b) => b!.min !== undefined);
+          const quadrant = above[0] && above[1] ? "Q1" : !above[0] && above[1] ? "Q2" : !above[0] && !above[1] ? "Q3" : "Q4";
+          ctx.populations.push({
+            id: quadrantId,
+            name: quadrantName,
+            parentId,
+            predicate: {
+              kind: "quadrant",
+              xParam: axes[0].param,
+              yParam: axes[1].param,
+              xThreshold: axes[0].thresholds[0],
+              yThreshold: axes[1].thresholds[0],
+              quadrant,
+            },
+          });
+          continue;
+        }
+        // Multi-divider / banded quadrant: a boolean AND of per-divider
+        // range populations — exact, half-open bands included.
+        const operandIds = bands.map((band, i) => {
+          const operandId = syntheticId(ctx, `quadrant-dim:${quadrantId}:${i}`, `${quadrantId}__dim${i + 1}`);
+          ctx.populations.push({
+            id: operandId,
+            name: `${quadrantName} (${band.axis.param})`,
+            parentId: null,
+            predicate: {
+              kind: "range",
+              param: band.axis.param,
+              ...(band.min !== undefined ? { min: band.min } : {}),
+              ...(band.max !== undefined ? { max: band.max } : {}),
+            },
+          });
+          return operandId;
+        });
+        if (operandIds.length === 1) {
+          // A single-band quadrant is just its range population.
+          const operand = ctx.populations.pop()!;
+          ctx.populations.push({ id: quadrantId, name: quadrantName, parentId, predicate: operand.predicate });
+        } else {
+          ctx.populations.push({
+            id: quadrantId,
+            name: quadrantName,
+            parentId,
+            predicate: { kind: "boolean", op: "and", populationIds: operandIds },
+          });
+        }
+      }
+      return;
     }
     case "gating:BooleanGate": {
       const opEl = el.children.find((c) => c.tag === "gating:and" || c.tag === "gating:or" || c.tag === "gating:not");
-      if (!opEl) throw new Error("A BooleanGate needs an and / or / not operator.");
+      if (!opEl) throw new Error(`BooleanGate "${id}" needs an and / or / not operator.`);
+      if (opEl.children.some((c) => c.tag === "gating:and" || c.tag === "gating:or" || c.tag === "gating:not")) {
+        throw new Error(`BooleanGate "${id}" nests boolean operators — only flat and / or / not over gate references import.`);
+      }
       const refs = childrenOf(opEl, "gating:gateReference").map((r) => {
         const ref = attr(r, "gating:ref");
-        if (!ref) throw new Error("A BooleanGate reference names no gate.");
-        return ref;
+        if (!ref) throw new Error(`BooleanGate "${id}" has a reference naming no gate.`);
+        const complement = attr(r, "gating:use-as-complement");
+        if (complement !== undefined && complement !== "true" && complement !== "false") {
+          throw new Error(`BooleanGate "${id}" reference "${ref}" has gating:use-as-complement="${complement}" — expected true or false.`);
+        }
+        if (complement !== "true") return ref;
+        const operandId = syntheticId(ctx, `complement:${ref}`, `${ref}__complement`);
+        if (!ctx.populations.some((p) => p.id === operandId)) {
+          ctx.populations.push({
+            id: operandId,
+            name: `Not ${ref}`,
+            parentId: null,
+            predicate: { kind: "boolean", op: "not", populationIds: [ref] },
+          });
+        }
+        return operandId;
       });
       const op = opEl.tag === "gating:and" ? "and" : opEl.tag === "gating:or" ? "or" : "not";
-      // Boolean arity is enforced here and in `validateGatingTree`
-      // (the shared validator) — the other construction paths
-      // (`readPredicate` in sample.ts, the MCP job-arg validation)
-      // already refuse these, and the Gating-ML path was the outlier:
-      // a `not` with no refs threw a raw TypeError out of
-      // `resolvePopulationIndices` (`sets[0].has` on undefined), a
-      // `not` with two refs silently ignored all but the first, and an
-      // `and` / `or` with one ref degenerated to that one population.
+      // Boolean arity is enforced here and in `validateGatingTree` (the
+      // shared validator): a `not` with no refs threw a raw TypeError
+      // out of `resolvePopulationIndices`, a `not` with two refs
+      // silently ignored all but the first, and an `and` / `or` with
+      // one ref degenerated to that one population.
       if (op === "not" && refs.length !== 1) {
         throw new Error(`A BooleanGate "not" takes exactly one gate reference (got ${refs.length}).`);
       }
       if (op !== "not" && refs.length < 2) {
         throw new Error(`A BooleanGate "${op}" needs at least two gate references (got ${refs.length}).`);
       }
-      return { kind: "boolean", op, populationIds: refs };
+      ctx.populations.push({ id, name, parentId, predicate: { kind: "boolean", op, populationIds: refs } });
+      return;
     }
     default:
-      throw new Error(`Unsupported Gating-ML gate "${el.tag.replace("gating:", "")}" — expected RectangleGate, PolygonGate, EllipsoidGate, QuadrantGate, BooleanGate or RangeGate.`);
+      throw new Error(
+        `Unsupported Gating-ML gate "${el.tag.replace("gating:", "")}" — expected RectangleGate, PolygonGate, EllipsoidGate, QuadrantGate or BooleanGate.`,
+      );
   }
 }
 
-/** Import a Gating-ML 2.0 document into a gating tree. Gate ids become
- *  population ids; the `titer:tree` extension (when present) restores
- *  names and parents. An unknown gate element is refused, never
+/** Import a Gating-ML 2.0 document: the gating tree plus the
+ *  readable-space setup its coordinates assume (see the section
+ *  header). Gate ids become population ids; `gating:parent_id` restores
+ *  the hierarchy, and the `titer:tree` extension (when present) restores
+ *  names, predicate-less populations and order. Anything Titer cannot
+ *  evaluate exactly as written is refused with the reason, never
  *  half-read. */
-export function importGatingMl(xml: string): FlowGatingRef {
+export function importGatingMl(xml: string): GatingMlImport {
   const root = parseXml(xml);
-  const populations: FlowPopulationRef[] = [];
-  for (const child of root.children) {
-    if (child.tag === "titer:tree") continue;
-    if (!child.tag.startsWith("gating:")) throw new Error(`Unknown Gating-ML element "${child.tag}".`);
-    const id = attr(child, "gating:id");
-    if (!id) throw new Error(`A Gating-ML gate names no id.`);
-    const predicate = gatePredicate(child);
-    const parentId = attr(child, "titer:parentId");
-    populations.push({ id, name: id, parentId: parentId === undefined || parentId === "" ? null : parentId, predicate });
+  const ctx: ImportContext = {
+    transformDefs: new Map(),
+    matrixDefs: new Map(),
+    paramComp: new Map(),
+    paramTransform: new Map(),
+    transformsByParam: new Map(),
+    usedMatrices: new Set(),
+    synthetic: new Map(),
+    populations: [],
+  };
+  const gateTags = new Set([
+    "gating:RectangleGate",
+    "gating:PolygonGate",
+    "gating:EllipsoidGate",
+    "gating:QuadrantGate",
+    "gating:BooleanGate",
+    "gating:RangeGate",
+  ]);
+  const gates: XmlElement[] = [];
+  // Collect definitions and gates at any depth (a wrapper element some
+  // writers emit is transparent), skipping custom_info annotations and
+  // the titer:tree extension. An unknown gating:/transforms: element is
+  // refused rather than silently dropped.
+  const collect = (el: XmlElement) => {
+    for (const child of el.children) {
+      if (child.tag === "data-type:custom_info" || child.tag === "titer:tree") continue;
+      if (child.tag === "transforms:transformation") {
+        const defId = attr(child, "transforms:id");
+        if (!defId) throw new Error("A Gating-ML transformation names no transforms:id.");
+        if (ctx.transformDefs.has(defId)) throw new Error(`Duplicate transformation id "${defId}" in Gating-ML.`);
+        ctx.transformDefs.set(defId, child);
+      } else if (child.tag === "transforms:spectrumMatrix" || child.tag === "transforms:spilloverMatrix") {
+        const matrix = parseMatrixDefinition(child);
+        if (ctx.matrixDefs.has(matrix.id)) throw new Error(`Duplicate compensation matrix id "${matrix.id}" in Gating-ML.`);
+        ctx.matrixDefs.set(matrix.id, matrix);
+      } else if (gateTags.has(child.tag)) {
+        gates.push(child);
+      } else if (child.tag.startsWith("gating:") || child.tag.startsWith("transforms:")) {
+        throw new Error(`Unknown Gating-ML element "${child.tag}".`);
+      } else {
+        collect(child);
+      }
+    }
+  };
+  collect(root);
+  for (const gate of gates) readGate(ctx, gate);
+  const populations = ctx.populations;
+
+  // The compensation choice, resolved once every dimension is read.
+  const compKinds = new Set(ctx.paramComp.values());
+  let compensation: GatingMlCompensation;
+  if (compKinds.has("matrix") && compKinds.has("fcs")) {
+    throw new Error(
+      "This file gates some parameters under a spectrumMatrix and others under the FCS file's compensation — one readable space cannot apply both. Refused, never half-read.",
+    );
+  } else if (compKinds.has("matrix")) {
+    if (ctx.usedMatrices.size !== 1) {
+      throw new Error(
+        `This file gates under ${ctx.usedMatrices.size} different compensation matrices — one readable space applies one matrix. Refused, never half-read.`,
+      );
+    }
+    const matrix = ctx.matrixDefs.get([...ctx.usedMatrices][0])!;
+    for (const [param, kind] of ctx.paramComp) {
+      if (kind === "uncompensated" && matrix.detectors.includes(param)) {
+        throw new Error(
+          `Parameter "${param}" is gated uncompensated but compensation matrix "${matrix.id}" compensates it — one readable space cannot hold both. Refused, never half-read.`,
+        );
+      }
+    }
+    const source =
+      matrix.source === "file" || matrix.source === "csv" || matrix.source === "manual" ? matrix.source : "manual";
+    compensation = {
+      kind: "matrix",
+      compensation: { fluorochromes: matrix.detectors, spillover: matrix.matrix, source, applied: true },
+    };
+  } else if (compKinds.has("fcs")) {
+    for (const [param, kind] of ctx.paramComp) {
+      if (kind === "uncompensated" && !isScatterOrTime(param)) {
+        throw new Error(
+          `Parameter "${param}" is gated uncompensated alongside FCS-compensated gates — applying the file's spillover would move it. Refused, never half-read.`,
+        );
+      }
+    }
+    compensation = { kind: "fcs" };
+  } else if (compKinds.has("uncompensated")) {
+    compensation = { kind: "uncompensated" };
+  } else {
+    compensation = { kind: "unspecified" };
   }
+
   const tree = childrenOf(root, "titer:tree")[0];
   if (tree) {
     const byId = new Map(populations.map((p) => [p.id, p]));
     for (const entry of childrenOf(tree, "titer:population")) {
-      const id = attr(entry, "titer:id");
-      if (!id) continue;
-      const name = attr(entry, "titer:name");
-      const parentId = attr(entry, "titer:parentId");
-      const existing = byId.get(id);
+      const entryId = attr(entry, "titer:id");
+      if (!entryId) continue;
+      const entryName = attr(entry, "titer:name");
+      const entryParent = attr(entry, "titer:parentId");
+      const existing = byId.get(entryId);
       if (existing) {
-        if (name) existing.name = name;
-        existing.parentId = parentId === undefined || parentId === "" ? null : parentId;
+        if (entryName) existing.name = entryName;
+        existing.parentId = entryParent === undefined || entryParent === "" ? null : entryParent;
       } else {
         // A predicate-less population (e.g. the root): no gate element.
-        populations.push({ id, name: name ?? id, parentId: parentId === undefined || parentId === "" ? null : parentId });
+        populations.push({
+          id: entryId,
+          name: entryName ?? entryId,
+          parentId: entryParent === undefined || entryParent === "" ? null : entryParent,
+        });
       }
     }
-    // The tree block is the order of record: restore it.
+    // The tree block is the order of record for the populations it
+    // names; synthetic populations (not in the tree) keep their place
+    // after them, in import order.
     const order = childrenOf(tree, "titer:population")
-      .map((e) => attr(e, "titer:id")!)
-      .filter((id): id is string => typeof id === "string");
-    populations.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+      .map((e) => attr(e, "titer:id"))
+      .filter((entryId): entryId is string => typeof entryId === "string");
+    const rank = new Map(order.map((entryId, i) => [entryId, i]));
+    populations.sort(
+      (a, b) => (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length),
+    );
   }
   validateGatingTree(populations);
-  return { populations };
+  return { populations, transforms: [...ctx.transformsByParam.values()], compensation };
 }
 
 // ── Rust engine client ─────────────────────────────────────────────────

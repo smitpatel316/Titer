@@ -72416,7 +72416,11 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
   // NaN (Number() of a missing / non-numeric attribute), and boolean
   // gates with the wrong arity imported fine — then evaluated to
   // "nothing passes" or threw a raw TypeError out of the resolver.
-  throws(() => gatingMod.importGatingMl(xml.replace(' gating:max="262144"', "")), /must be a finite number/i, "a RectangleGate missing gating:max must be refused");
+  // Seq 714: a missing bound is standard Gating-ML (open-ended
+  // rectangle), no longer a refusal — it decomposes to range gates.
+  // A non-numeric bound is still refused as malformed geometry.
+  ok(gatingMod.importGatingMl(xml.replace(' gating:max="262144"', "")).populations.length > pops.length, "a RectangleGate missing gating:max imports as an open-ended gate");
+  throws(() => gatingMod.importGatingMl(xml.replace('gating:max="262144"', 'gating:max="abc"')), /must be a finite number/i, "a RectangleGate with a non-numeric bound must be refused");
   throws(() => gatingMod.importGatingMl(xml.replace('gating:min="4000"', 'gating:min="abc"')), /must be a finite number/i, "a RangeGate with a non-numeric bound must be refused");
   const oneEntryRow = xml.replace(/<gating:row>(<gating:entry[^/]*\/>)(<gating:entry[^/]*\/>)<\/gating:row>/, "<gating:row>$1</gating:row>");
   throws(() => gatingMod.importGatingMl(oneEntryRow), /must be a finite number/i, "an EllipsoidGate row with fewer than two entries must be refused");
@@ -72523,6 +72527,220 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     setFlowEnabled(false);
   }
   strictEqual(isFlowEnabled(), false, "the pin must leave the flow toggle off");
+});
+
+// ── FlowJo seq 714/715 (Gating-ML standard dialect + $TIMESTEP) ────────
+// Seq 714: the importer read only Titer's own dialect — 44/47 public
+// Gating-ML reference files (FlowKit gate_ref corpus, data1.fcs) were
+// rejected on custom_info text, transforms:transformation /
+// spectrumMatrix, covarianceMatrix, Quadrant children and parent_id.
+// Post-fix 36/47 import with their transform/compensation setup
+// returned, and the 11 that cannot live in one readable space (mixed
+// compensated+uncompensated on one parameter, ratio dimensions, a 3-D
+// ellipsoid) are refused with the reason — never half-read. Evaluation
+// against the corpus truth files: 53/54 checked gates exact (the one
+// diff is the pre-existing hyperlog negative-branch definition, not
+// the importer). Seq 715: $TIMESTEP scales Time to seconds at import
+// (Rust pins in flow.rs / flow_export.rs); here the keyword's TS
+// preservation path — summary → sample node → forgiving reader.
+check("flow-seq714-715: Gating-ML standard dialect imports with setup, unrepresentable files refuse, $TIMESTEP preserved", async () => {
+  const gatingMod = await import("../src/flow/gating");
+  const head =
+    `<?xml version="1.0" encoding="UTF-8"?>\n<gating:Gating-ML xmlns:gating="http://www.isac-net.org/std/Gating-ML/v2.0/gating" ` +
+    `xmlns:transforms="http://www.isac-net.org/std/Gating-ML/v2.0/transformations" xmlns:data-type="http://www.isac-net.org/std/Gating-ML/v2.0/datatypes">`;
+  const tail = `</gating:Gating-ML>`;
+
+  // custom_info text, covarianceMatrix + distanceSquare, parent_id,
+  // 1-D RectangleGate range, boolean complement.
+  const standard = gatingMod.importGatingMl(
+    head +
+      `<gating:EllipsoidGate gating:id="Ellipse1"><data-type:custom_info>Half-axes 10 and 5, rotation 45.</data-type:custom_info>` +
+      `<gating:dimension gating:compensation-ref="uncompensated"><data-type:fcs-dimension data-type:name="FL3-H"/></gating:dimension>` +
+      `<gating:dimension gating:compensation-ref="uncompensated"><data-type:fcs-dimension data-type:name="FL4-H"/></gating:dimension>` +
+      `<gating:mean><gating:coordinate data-type:value="13"/><gating:coordinate data-type:value="16"/></gating:mean>` +
+      `<gating:covarianceMatrix><gating:row><gating:entry data-type:value="62.5"/><gating:entry data-type:value="37.5"/></gating:row>` +
+      `<gating:row><gating:entry data-type:value="37.5"/><gating:entry data-type:value="62.5"/></gating:row></gating:covarianceMatrix>` +
+      `<gating:distanceSquare data-type:value="4"/></gating:EllipsoidGate>` +
+      `<gating:RectangleGate gating:id="Range1" gating:parent_id="Ellipse1">` +
+      `<gating:dimension gating:compensation-ref="uncompensated" gating:min="100"><data-type:fcs-dimension data-type:name="FSC-H"/></gating:dimension></gating:RectangleGate>` +
+      `<gating:BooleanGate gating:id="And1"><gating:and>` +
+      `<gating:gateReference gating:ref="Range1"/><gating:gateReference gating:ref="Ellipse1" gating:use-as-complement="true"/>` +
+      `</gating:and></gating:BooleanGate>` +
+      tail,
+  );
+  const ellipse = standard.populations.find((p) => p.id === "Ellipse1")!;
+  ok(ellipse.predicate?.kind === "ellipse", "covarianceMatrix EllipsoidGate imports as an ellipse");
+  if (ellipse.predicate?.kind === "ellipse") {
+    // Eigenvalues 100/25, distanceSquare 4: radii 20/10 at 45°.
+    ok(Math.abs(ellipse.predicate.rx - 20) < 1e-9, `ellipse rx must be 20 (got ${ellipse.predicate.rx})`);
+    ok(Math.abs(ellipse.predicate.ry - 10) < 1e-9, `ellipse ry must be 10 (got ${ellipse.predicate.ry})`);
+    ok(Math.abs((ellipse.predicate.rotation ?? 0) - 45) < 1e-9, "ellipse rotation must be 45");
+  }
+  strictEqual(standard.populations.find((p) => p.id === "Range1")!.parentId, "Ellipse1", "parent_id restores hierarchy");
+  deepStrictEqual(
+    standard.populations.find((p) => p.id === "Range1")!.predicate,
+    { kind: "range", param: "FSC-H", min: 100 },
+    "a 1-D RectangleGate is a range gate",
+  );
+  const and1 = standard.populations.find((p) => p.id === "And1")!;
+  ok(and1.predicate?.kind === "boolean" && and1.predicate.populationIds.includes("Ellipse1__complement"),
+    "a complemented operand becomes a synthetic NOT population");
+  strictEqual(standard.compensation.kind, "uncompensated");
+
+  // QuadrantGate: divider values as text, Quadrant children expand.
+  const quadrant = gatingMod.importGatingMl(
+    head +
+      `<gating:QuadrantGate gating:id="Quadrant1">` +
+      `<gating:divider gating:id="FL2" gating:compensation-ref="FCS"><data-type:fcs-dimension data-type:name="FL2-H"/><gating:value>12.5</gating:value></gating:divider>` +
+      `<gating:divider gating:id="FL4" gating:compensation-ref="FCS"><data-type:fcs-dimension data-type:name="FL4-H"/><gating:value>14.5</gating:value></gating:divider>` +
+      `<gating:Quadrant gating:id="FL2P-FL4P"><gating:position gating:divider_ref="FL2" gating:location="15"/><gating:position gating:divider_ref="FL4" gating:location="15"/></gating:Quadrant>` +
+      `<gating:Quadrant gating:id="FL2N-FL4N"><gating:position gating:divider_ref="FL2" gating:location="5"/><gating:position gating:divider_ref="FL4" gating:location="5"/></gating:Quadrant>` +
+      `</gating:QuadrantGate>` +
+      tail,
+  );
+  strictEqual(quadrant.populations.length, 2, "each Quadrant child is a population");
+  deepStrictEqual(
+    quadrant.populations.find((p) => p.id === "FL2P-FL4P")!.predicate,
+    { kind: "quadrant", xParam: "FL2-H", yParam: "FL4-H", xThreshold: 12.5, yThreshold: 14.5, quadrant: "Q1" },
+    "divider text values + positions map to Q1",
+  );
+  strictEqual(quadrant.compensation.kind, "fcs", "compensation-ref FCS is reported, not dropped");
+
+  // Transform + spectrumMatrix: setup returned, fluorochrome dimension
+  // maps to its detector column.
+  const matrix = gatingMod.importGatingMl(
+    head +
+      `<transforms:spectrumMatrix transforms:id="MySpill">` +
+      `<transforms:fluorochromes><data-type:fcs-dimension data-type:name="FITC"/><data-type:fcs-dimension data-type:name="PE"/></transforms:fluorochromes>` +
+      `<transforms:detectors><data-type:fcs-dimension data-type:name="FL1-H"/><data-type:fcs-dimension data-type:name="FL2-H"/></transforms:detectors>` +
+      `<transforms:spectrum><transforms:coefficient transforms:value="1"/><transforms:coefficient transforms:value="0.02"/></transforms:spectrum>` +
+      `<transforms:spectrum><transforms:coefficient transforms:value="0.11"/><transforms:coefficient transforms:value="1"/></transforms:spectrum>` +
+      `</transforms:spectrumMatrix>` +
+      `<transforms:transformation transforms:id="Logicle1"><transforms:logicle transforms:T="10000" transforms:W="0.5" transforms:M="4.5" transforms:A="0"/></transforms:transformation>` +
+      `<gating:RectangleGate gating:id="ScaleRect1">` +
+      `<gating:dimension gating:compensation-ref="MySpill" gating:transformation-ref="Logicle1" gating:min="0.31" gating:max="0.69"><data-type:fcs-dimension data-type:name="PE"/></gating:dimension>` +
+      `<gating:dimension gating:compensation-ref="uncompensated" gating:min="10"><data-type:fcs-dimension data-type:name="FSC-H"/></gating:dimension>` +
+      `</gating:RectangleGate>` +
+      tail,
+  );
+  ok(matrix.compensation.kind === "matrix", "spectrumMatrix imports as the compensation setup");
+  if (matrix.compensation.kind === "matrix") {
+    deepStrictEqual(matrix.compensation.compensation.fluorochromes, ["FL1-H", "FL2-H"], "compensated columns land in detector names");
+    deepStrictEqual(matrix.compensation.compensation.spillover, [[1, 0.02], [0.11, 1]]);
+  }
+  deepStrictEqual(
+    matrix.transforms,
+    [{ parameter: "FL2-H", kind: "logicle", params: { T: 10000, W: 0.5, M: 4.5, A: 0 } }],
+    "the transformation-ref returns as the per-parameter transform setup",
+  );
+  // The open FSC-H side decomposes the rectangle into a boolean AND of
+  // ranges; the PE dimension gates on its detector column FL2-H.
+  const scaleRect = matrix.populations.find((p) => p.id === "ScaleRect1")!;
+  ok(scaleRect.predicate?.kind === "boolean" && scaleRect.predicate.op === "and", "an open rectangle decomposes to AND of ranges");
+  ok(
+    matrix.populations.some((p) => p.predicate?.kind === "range" && p.predicate.param === "FL2-H"),
+    "a fluorochrome dimension gates on the detector column",
+  );
+
+  // Unrepresentable files refuse with the reason, never half-read.
+  throws(
+    () =>
+      gatingMod.importGatingMl(
+        head +
+          `<gating:PolygonGate gating:id="P1"><gating:dimension gating:compensation-ref="FCS"><data-type:fcs-dimension data-type:name="FL3-H"/></gating:dimension>` +
+          `<gating:dimension gating:compensation-ref="FCS"><data-type:fcs-dimension data-type:name="FL2-H"/></gating:dimension>` +
+          `<gating:vertex><gating:coordinate data-type:value="5"/><gating:coordinate data-type:value="5"/></gating:vertex>` +
+          `<gating:vertex><gating:coordinate data-type:value="500"/><gating:coordinate data-type:value="5"/></gating:vertex>` +
+          `<gating:vertex><gating:coordinate data-type:value="500"/><gating:coordinate data-type:value="500"/></gating:vertex></gating:PolygonGate>` +
+          `<gating:RectangleGate gating:id="R1"><gating:dimension gating:compensation-ref="uncompensated" gating:min="1"><data-type:fcs-dimension data-type:name="FL3-H"/></gating:dimension></gating:RectangleGate>` +
+          tail,
+      ),
+    /gated both fcs and uncompensated/,
+    "one parameter gated compensated and raw must refuse",
+  );
+  throws(
+    () =>
+      gatingMod.importGatingMl(
+        head +
+          `<transforms:transformation transforms:id="Rat1"><transforms:fratio transforms:A="1" transforms:B="0" transforms:C="-1">` +
+          `<data-type:fcs-dimension data-type:name="FL2-H"/><data-type:fcs-dimension data-type:name="FL2-A"/></transforms:fratio></transforms:transformation>` +
+          `<gating:RectangleGate gating:id="RatRange1"><gating:dimension gating:compensation-ref="uncompensated" gating:min="3" gating:max="16">` +
+          `<data-type:new-dimension data-type:transformation-ref="Rat1"/></gating:dimension></gating:RectangleGate>` +
+          tail,
+      ),
+    /derived dimension/,
+    "a ratio dimension must refuse",
+  );
+  throws(
+    () =>
+      gatingMod.importGatingMl(
+        head +
+          `<gating:EllipsoidGate gating:id="E3">` +
+          ["FL3-H", "FL4-H", "FL1-H"].map((n) => `<gating:dimension gating:compensation-ref="FCS"><data-type:fcs-dimension data-type:name="${n}"/></gating:dimension>`).join("") +
+          `<gating:mean><gating:coordinate data-type:value="1"/><gating:coordinate data-type:value="2"/><gating:coordinate data-type:value="3"/></gating:mean>` +
+          `<gating:covarianceMatrix><gating:row><gating:entry data-type:value="1"/></gating:row></gating:covarianceMatrix></gating:EllipsoidGate>` +
+          tail,
+      ),
+    /only 2-D ellipsoid/,
+    "a 3-D ellipsoid must refuse",
+  );
+
+  // Export writes the standard dialect and re-import restores the tree
+  // plus the transform/compensation setup.
+  const sample: FlowSampleRef = {
+    sampleId: "seq714-sample",
+    sourcePath: "",
+    sourceKind: "fcs",
+    name: "Seq714",
+    eventCount: 100,
+    parameters: [{ name: "CD4" }, { name: "CD8" }, { name: "Time" }],
+    timeStep: 0.01,
+    compensation: { fluorochromes: ["CD4", "CD8"], spillover: [[1, 0.02], [0.11, 1]], source: "file", applied: true },
+    transforms: [{ parameter: "CD4", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } }],
+    gating: {
+      populations: [
+        { id: "root", name: "All events", parentId: null },
+        { id: "rect", name: "Rect", parentId: "root", predicate: { kind: "rect", xParam: "CD4", yParam: "CD8", xMin: 0.1, xMax: 0.9, yMin: 100, yMax: 2000 } },
+        { id: "q1", name: "Q1", parentId: "root", predicate: { kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 0.5, yThreshold: 1000, quadrant: "Q1" } },
+        { id: "ell", name: "Ellipse", parentId: "root", predicate: { kind: "ellipse", xParam: "CD4", yParam: "CD8", cx: 0.5, cy: 500, rx: 0.25, ry: 100 } },
+      ],
+    },
+  };
+  const xml = gatingMod.exportGatingMl(sample);
+  for (const marker of ["transforms:spectrumMatrix", "transforms:transformation", "gating:covarianceMatrix", "gating:distanceSquare", "gating:Quadrant ", "gating:parent_id=", "gating:transformation-ref=", "gating:compensation-ref="]) {
+    ok(xml.includes(marker), `standard export must carry ${marker}`);
+  }
+  const back = gatingMod.importGatingMl(xml);
+  deepStrictEqual(back.populations, sample.gating!.populations, "standard export re-imports the exact tree");
+  deepStrictEqual(back.transforms, sample.transforms, "standard export re-imports the transform setup");
+  ok(back.compensation.kind === "matrix", "standard export re-imports the compensation setup");
+  if (back.compensation.kind === "matrix") {
+    deepStrictEqual(back.compensation.compensation.spillover, [[1, 0.02], [0.11, 1]]);
+    strictEqual(back.compensation.compensation.source, "file", "compensation source survives the round-trip");
+  }
+
+  // $TIMESTEP preservation (seq 715): summary → sample node → reader.
+  const fcsMod = await import("../src/flow/fcs");
+  const ref = fcsMod.buildFlowSampleRef({
+    sampleId: "seq715-sample",
+    name: "LSRII",
+    sourcePath: "/tmp/lsrii.fcs",
+    version: "FCS3.1",
+    dataset: 0,
+    eventCount: 290172,
+    parameters: [{ name: "Time", bits: 32, range: 262144 }],
+    datasets: [{ index: 0, parameters: 1, events: 290172 }],
+    spillover: null,
+    instrument: "LSRII",
+    timeStep: 0.01,
+    normalisations: [],
+    warnings: [],
+    store: { sampleId: "seq715-sample", name: "LSRII", sourcePath: "/tmp/lsrii.fcs", eventCount: 290172, parameterCount: 1, bytes: 0 },
+  });
+  strictEqual(ref.timeStep, 0.01, "the import summary's $TIMESTEP lands on the sample node");
+  strictEqual(readFlowSample({ ...ref })?.timeStep, 0.01, "timeStep survives the forgiving reader");
+  strictEqual(readFlowSample({ ...ref, timeStep: -1 })?.timeStep, undefined, "a non-positive timeStep is dropped, never trusted");
+  strictEqual(readFlowSample({ ...ref, timeStep: "0.01" })?.timeStep, undefined, "a string timeStep is dropped, never trusted");
 });
 
 // Sweep baseline: the gating-tree panel labelled every quadrant
@@ -73562,6 +73780,7 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
       parameters?: unknown;
       sourceFluorochromes?: string[] | null;
       sourceSpillover?: number[][] | null;
+      timeStep?: number | null;
     }) => {
       calls.push(args);
       return Promise.resolve({
@@ -73573,6 +73792,7 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
         totalEvents: 4,
         parameters: ["FSC-A", "SSC-A", "CD4"],
         spillover: "preserved",
+        timeStep: args.timeStep ?? null,
         bytes: 1234,
       });
     },
@@ -73620,6 +73840,8 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
     );
     deepStrictEqual(gated.sourceFluorochromes, ["CD4"], "the exporter gets the node's spillover fluorochromes");
     deepStrictEqual(gated.sourceSpillover, [[1]], "the exporter gets the node's spillover matrix");
+    strictEqual(gated.timeStep, null, "a sample with no $TIMESTEP exports with none (seq 715)");
+    strictEqual(out.result.time_step, null, "the result reports the written $TIMESTEP");
     const whole = (await flowMod.executeExportFlowFcs(
       deps,
       { sample_id: sampleRef.sampleId, path: "/tmp/fixture.fcs" },
