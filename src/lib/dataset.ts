@@ -192,18 +192,29 @@ function readTableFull(data: TableData): Dataset {
 // proves which cells changed: unchanged columns carry over by reference,
 // a changed column is patched at its changed rows (only those cells are
 // re-parsed), and a column changed in most rows is re-parsed alone.
-// Anything the diff cannot prove — a reshaped table, a summary table
-// (whose columns are derived triples), a format/structure change —
-// falls back to the full reading above. The result is identical to the
-// full reading; the parity checks pin that over edit sequences.
+// Anything the diff cannot prove — a reshaped table, a format/structure
+// change — falls back to the full reading above. Summary tables read
+// through their Mean/SD/N triples instead (below): an untouched triple
+// carries its summarized column over by reference. The result is
+// identical to the full reading; the parity checks pin that over edit
+// sequences.
 
 /** Whether `prev`'s dataset columns line up with `data`'s one for one:
  *  same structure and formats, so only cell values (and the metadata
- *  resolved per column below) can differ. */
+ *  resolved per column below) can differ. Two summary tables of the
+ *  same kind line up triple for triple — but only with no resolved
+ *  variable types or level orders in play, which the summary branch
+ *  below does not resolve per column. */
 function sameDatasetShape(prev: TableData, data: TableData): boolean {
+  const summaryOk = data.summary
+    ? prev.summary === data.summary &&
+      !data.variableTypes &&
+      !prev.variableTypes &&
+      !data.levelOrder &&
+      !prev.levelOrder
+    : !prev.summary;
   return (
-    !data.summary &&
-    !prev.summary &&
+    summaryOk &&
     prev.groups === data.groups &&
     prev.replicates === data.replicates &&
     prev.subgroups === data.subgroups &&
@@ -212,6 +223,15 @@ function sameDatasetShape(prev: TableData, data: TableData): boolean {
     sameConversion(prev.xConversion, data.xConversion)
   );
 }
+
+/** How many columns a summary table's dataset holds: its lead columns
+ *  plus one summarized column per Mean/SD/N triple — the count the
+ *  incremental gate checks `prev` against. */
+const summarizedCount = (data: TableData): number => {
+  const prefix = leadOf(data) - 1;
+  const span = data.columns.length - 1 - prefix;
+  return prefix + (span >= 3 ? Math.floor(span / 3) : 0);
+};
 
 /** Rows whose exclusion toggled, by column: an excluded cell reads as
  *  blank, so toggling one changes the dataset without changing the
@@ -472,11 +492,57 @@ function patchRawColumn(
   return copy ?? prev;
 }
 
+/** A summary table's columns, incrementally. Lead columns patch or
+ *  rebuild exactly as raw columns do (no variable types or level orders
+ *  are in play — sameDatasetShape gated those out, so the metadata is
+ *  empty). A Mean/SD/N triple with no changed cell carries its previous
+ *  summarized column over by reference; a changed triple re-reads its
+ *  three raw columns in full and re-summarizes — still one triple's
+ *  parse instead of the table's. */
+function summaryColumnsIncremental(
+  data: TableData,
+  prevDataset: Dataset,
+  changed: Map<number, number[]>,
+  excluded: Set<string>,
+): Column[] {
+  const lead = leadOf(data);
+  const prefix = lead - 1;
+  const names = data.columns.slice(1);
+  const raw = names.length;
+  const sets = raw - prefix >= 3 ? Math.floor((raw - prefix) / 3) : 0;
+  const meta: ColumnMeta = { variableType: undefined, levelOrder: undefined };
+  const columns: Column[] = [];
+  for (let i = 0; i < prefix; i++) {
+    const prevColumn = prevDataset.columns[i];
+    const changedRows = changed.get(i + 1);
+    if (!changedRows?.length) {
+      columns.push(prevColumn);
+      continue;
+    }
+    const xConverted = i === 0 && (data.xFormat === "date" || data.xFormat === "elapsed");
+    if (xConverted || changedRows.length > Math.max(8192, data.rows.length / 2))
+      columns.push(rebuildColumn(data, i, names[i], excluded, meta, lead));
+    else columns.push(patchColumn(data, i, prevColumn, changedRows, excluded, meta));
+  }
+  for (let k = 0; k < sets; k++) {
+    const base = prefix + 3 * k;
+    if (!changed.has(base + 1) && !changed.has(base + 2) && !changed.has(base + 3)) {
+      columns.push(prevDataset.columns[prefix + k]);
+      continue;
+    }
+    const triple = [0, 1, 2].map((j) => rebuildColumn(data, base + j, names[base + j], excluded, meta, lead));
+    columns.push(summarized(triple, 0, data.summary === "sem")[0]);
+  }
+  return columns;
+}
+
 function readTableIncremental(data: TableData): Dataset | null {
   const diff: TableDiff | null = tableDiffFromRecent(
     data,
     (prev) =>
-      cache.has(prev) && sameDatasetShape(prev, data) && cache.get(prev)!.columns.length === data.columns.length - 1,
+      cache.has(prev) &&
+      sameDatasetShape(prev, data) &&
+      cache.get(prev)!.columns.length === (data.summary ? summarizedCount(data) : data.columns.length - 1),
   );
   if (!diff) return null;
   const prev = diff.prev;
@@ -487,10 +553,12 @@ function readTableIncremental(data: TableData): Dataset | null {
   const changed = new Map<number, number[]>();
   for (const c of new Set([...diff.changedByColumn.keys(), ...toggled.keys()]))
     changed.set(c, mergeRows(diff.changedByColumn.get(c), toggled.get(c)));
-  const types = resolveTypes(data, prev, prevDataset, changed);
+  const types: Record<string, VariableTypeInfo> = data.summary ? {} : resolveTypes(data, prev, prevDataset, changed);
   const lead = leadOf(data);
   const names = data.columns.slice(1);
-  const columns = names.map((name, i): Column => {
+  const columns: Column[] = data.summary
+    ? summaryColumnsIncremental(data, prevDataset, changed, excluded)
+    : names.map((name, i): Column => {
     const prevColumn = prevDataset.columns[i];
     const meta: ColumnMeta = {
       variableType: types[name]?.type,
@@ -502,7 +570,7 @@ function readTableIncremental(data: TableData): Dataset | null {
     if (xConverted || changedRows.length > Math.max(8192, data.rows.length / 2))
       return rebuildColumn(data, i, name, excluded, meta, lead);
     return patchColumn(data, i, prevColumn, changedRows, excluded, meta);
-  });
+    });
   const titles = patchRawColumn(prevDataset.titles, data, 0, diff.changedByColumn.get(0));
   const source = labelSource(data, types);
   const prevSource = labelSource(prev, prevDataset.variableTypes);
