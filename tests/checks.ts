@@ -4111,6 +4111,18 @@ check("run-on-close scripts and Revert to Saved must not read the pre-dispatch s
     doc.includes("await writeBackupSnapshot(backupTargetForTab(tabId), savedText, tabId);"),
     "revertToSaved must refresh the backup from the loaded disk text",
   );
+  // Sweep 122: a save-triggered backup must not overwrite a newer
+  // snapshot with the pre-write text when edits landed during the file
+  // write — both save paths pass the revision their text holds, and
+  // writeBackupSnapshot re-serializes when the tab has moved past it.
+  ok(
+    doc.includes("}, text, tabId, revision);"),
+    "save paths must pass the revision their backup text holds",
+  );
+  ok(
+    doc.includes("latest.current.getTabState(tabId)?.revision === textRevision"),
+    "writeBackupSnapshot must not write stale save text over a newer backup",
+  );
 });
 
 // BUG-REPORT #19 remainder: closing after a run-on-close script edit must

@@ -1287,7 +1287,7 @@ export function useDocument() {
         identity: backupIdentity({ filePath: target }),
         displayName: backupDisplayName({ filePath: target }),
         sourcePath: target,
-      }, text, tabId);
+      }, text, tabId, revision);
       // Seq 468: the tab just stopped being untitled — its untitled backup
       // is spent (the file now holds the work), so it goes, with its
       // stored id, rather than being offered back on the next launch.
@@ -1371,7 +1371,7 @@ export function useDocument() {
           identity: backupIdentity({ filePath: path }),
           displayName: backupDisplayName({ filePath: path }),
           sourcePath: path,
-        }, text, tabId);
+        }, text, tabId, revision);
         // Seq 468: the tab just stopped being untitled — its untitled backup
         // is spent (the file now holds the work), so it goes, with its
         // stored id, rather than being offered back on the next launch.
@@ -1939,12 +1939,20 @@ export function useDocument() {
     target: { identity: string; displayName: string; sourcePath: string | null } = backupTargetRef.current,
     text?: string,
     tabId = latest.current.activeTabId,
+    textRevision?: number,
   ): Promise<boolean> => {
     if (!native.isNative) return false;
     if (!target.identity) return false;
-    if (text !== undefined) {
+    // Sweep 122: a save passes the text it serialized before awaiting
+    // the file write; edits landing during that write (already covered
+    // by a timer backup) must not be overwritten by the older text.
+    // When the tab has moved past the text's revision, fall through and
+    // serialize the current project instead. The revert caller passes
+    // no revision: its disk text is verbatim by design (Issue 19).
+    if (text !== undefined && (textRevision === undefined || latest.current.getTabState(tabId)?.revision === textRevision)) {
       try {
         await native.backupWrite(target.identity, target.displayName, target.sourcePath, new TextEncoder().encode(text));
+        if (textRevision !== undefined) lastBackupRevisionByTab.current[tabId] = textRevision;
         return true;
       } catch (err) {
         logDiagnostic("backup-write", err);
