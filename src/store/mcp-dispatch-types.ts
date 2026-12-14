@@ -45,6 +45,8 @@ export interface JobCompletion {
 /** What `executeJob` needs from the app, injected so tests can drive it
  *  without a webview. */
 export interface JobDeps {
+  /** Set by the plugin host only. Never derived from a remote MCP job. */
+  releaseReference?: import("../lib/release-source").ReleaseReference;
   /** The project as it is now, for the job to look at. The undo stacks
    *  ride along for the L3 undo/redo branches (DocumentState has none);
    *  the live state (store.get) already carries them. */
@@ -138,7 +140,7 @@ export interface JobDeps {
    *  `renameNode` is shared, the rest are L6's. */
   actions?: {
     createTable: (tableType: TableType) => void;
-    createTableWithData: (tableType: TableType, data: TableData, name: string) => void;
+    createTableWithData: (tableType: TableType, data: TableData, name: string, releaseSource?: ProjectNode["releaseSource"]) => string | void;
     /** A table of simulated values ("Simulated data", numbered). */
     createSimulatedTable: (tableType: TableType, data: TableData) => void;
     updateTable: (id: string, data: TableData, label: string, move?: TableMove) => void;

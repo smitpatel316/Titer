@@ -230,7 +230,7 @@ impl TiterMcpServer {
     /// include_values asks for the cells (capped at max_rows).
     #[tool(
         name = "titer_read_table_summary",
-        description = "Read a table's summary: columns with roles, row count, value ranges and units where recorded. Returns cell values only when include_values is true (capped at max_rows, default 100).",
+        description = "Read a table's summary: columns with roles, row count, value ranges and units where recorded. Optional release_source describes the original import, without certifying current cells. Returns cell values only when include_values is true (capped at max_rows, default 100).",
         annotations(
             title = "Read table summary",
             read_only_hint = true,

@@ -378,7 +378,7 @@ export type Action =
    *  and createTableWithData all share. `data`/`name` are the caller's
    *  (createTableWithData's filled data / base name); absent, the type's
    *  defaults and "Table". */
-  | { type: "createTable"; id: string; tableType: TableType; data?: TableData; name?: string; summary?: Summary }
+  | { type: "createTable"; id: string; tableType: TableType; data?: TableData; name?: string; summary?: Summary; releaseSource?: ProjectNode["releaseSource"] }
   /** A new data table with its first graph, as one change (seq 232): the
    *  graph is the first type the table offers, with its defaults. */
   | { type: "createTableWithGraph"; tableType: TableType }
@@ -1223,6 +1223,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         parentId: null,
         tableType: action.tableType,
         data: action.data ?? TABLES[action.tableType].defaultData(action.summary),
+        ...(action.releaseSource && { releaseSource: action.releaseSource }),
       };
       const nodes = { ...state.nodes, [action.id]: table };
       let infoId: string | null = null;
@@ -2472,7 +2473,7 @@ interface ProjectActions {
    *  new table): `name` is the base the reducer numbers ("Extracted data 1",
    *  "Extracted data 2"… — root tables are numbered from 1). Returns the new
    *  table's id, so a caller can open graphs under it (a template apply). */
-  createTableWithData: (tableType: TableType, data: TableData, name: string) => string;
+  createTableWithData: (tableType: TableType, data: TableData, name: string, releaseSource?: ProjectNode["releaseSource"]) => string;
   /** A table computed from `from`'s values (Transform or Normalize). */
   createTransformed: (from: string, transform: Omit<Transform, "from">) => void;
   createAnalysis: (parentId: string, analysisType: AnalysisType, analysisParams?: AnalysisParams) => string;
@@ -2799,9 +2800,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   };
 
   const actions = React.useMemo<ProjectActions>(() => {
-    const createTableWithData = (tableType: TableType, data: TableData, name: string) => {
+    const createTableWithData = (tableType: TableType, data: TableData, name: string, releaseSource?: ProjectNode["releaseSource"]) => {
       const id = genId("table");
-      dispatch({ type: "createTable", id, tableType, data, name });
+      dispatch({ type: "createTable", id, tableType, data, name, releaseSource });
       return id;
     };
     return {

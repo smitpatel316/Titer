@@ -81,7 +81,8 @@ export interface PluginHostDeps {
   readTable: (args: { tableId?: string }) => Promise<unknown>;
   /** Read a table's columns: `{ tableId? }` → `{ tableName, name,
    *  columns: Array<{ id, name }> }`; no `tableId` means the active
-   *  table. This is what the LabForge plugin calls. */
+   *  table. For the importing plugin only, a linked table also returns
+   *  releaseSource with the original reference and a local modified flag. */
   readColumns: (args: { tableId?: string }) => Promise<unknown>;
   /** Save a file: `{ filename, dataBase64?, contentType? }` (or
    *  `data` as an ArrayBuffer) → `{ path }`. The app shows the save
@@ -212,7 +213,7 @@ export function buildPluginHostRouterFor(identity: PluginHostIdentity, deps: Plu
   }
   const pluginId = identity.id.trim();
   const fetchHandler = createHostFetchHandler({ allowedOrigins: identity.networkHosts ?? [] });
-  const importHandler = createImportDataHandler(deps.dispatch);
+  const importHandler = createImportDataHandler(deps.dispatch, identity);
   const secure = createSecureStorageHandlers(pluginId, deps.invokeImpl);
 
   const catalogueHandlers: PluginHostHandlers = {

@@ -1362,8 +1362,8 @@ export async function onDataFilePicked(handler: (path: string | null) => void) {
 /** A data file's (`.csv`, `.tsv`, `.txt`, `.dat`, `.prn`) text, for import. */
 export const readDataText = (path: string) => invoke<string>("read_data_text", { path });
 
-/** A data file's (`.xlsx`) bytes, for import — an `.xlsx` file is a ZIP, so
- *  text won't do. The shell returns base64; this decodes it. */
+/** Raw workbook or CSV bytes. Release imports hash the exact CSV bytes
+ *  before decoding, including any byte-order mark. */
 export async function readDataBytes(path: string): Promise<Uint8Array> {
   const base64 = await invoke<string>("read_data_bytes", { path });
   const binary = atob(base64);

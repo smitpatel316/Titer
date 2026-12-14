@@ -7012,11 +7012,11 @@ const mcpLaggingHarness = (withRevisionWait: boolean) => {
         type: "create",
         node: { id: genId("table"), type: "table", name: "Table", parentId: null, tableType, data: TABLES[tableType].defaultData() },
       }),
-    createTableWithData: (tableType, data, name) =>
-      dispatch({
-        type: "create",
-        node: { id: genId("table"), type: "table", name, parentId: null, tableType, data },
-      }),
+    createTableWithData: (tableType, data, name, releaseSource) => {
+      const id = genId("table");
+      dispatch({ type: "createTable", id, tableType, name, data, releaseSource });
+      return id;
+    },
     createSimulatedTable: neverUnused,
     updateTable: (id, data, label, move) => dispatch({ type: "updateTable", id, data, label, move }),
     removeDataSet: (id, data, setName, label) => dispatch({ type: "removeDataSet", id, data, setName, label }),
@@ -73240,6 +73240,60 @@ check(
     strictEqual(seen.length, 1, "rejected multipart calls must never reach fetch");
   },
 );
+
+check("labforge release source: bound at import, survives rename and reopen, detects local changes", async () => {
+  const { createImportDataHandler } = await import("../src/plugins/host-import");
+  const { releaseForPlugin, sha256 } = await import("../src/lib/release-source");
+  const path = "/tmp/release.csv";
+  const bytes = new TextEncoder().encode("Sample,A,B\r\nA1,1,2\r\n");
+  const harness = mcpImportDataHarness({ [path]: bytes });
+  const origin = "https://lab.example.invalid";
+  const identity = { id: "titer.labforge", networkHosts: [origin] };
+  const ref = { origin, labId: "lab-1", runId: "run-1", packageId: "pkg-1", version: 1, csvSha256: await sha256(bytes) };
+  const handler = createImportDataHandler(async (action, args, releaseReference) => {
+    const job = { action, args, job_id: "job-source", project_id: "project-1", status: "queued" as const };
+    return (await executeJob(job, { ...harness.deps, releaseReference })).result;
+  }, identity);
+  const submit = (releaseSource: unknown) => handler("titer.importData", { path, name: "Results", releaseSource }) as
+    Promise<{ table_id: string; release_source: { packageId: string } }>;
+  const count = harness.state().rootOrder.length;
+  await rejects(submit({ ...ref, origin: "https://elsewhere.invalid" }), /declared server/);
+  await rejects(submit({ ...ref, csvSha256: "0".repeat(64) }), /saved CSV differs/);
+  await rejects(submit({ ...ref, runId: "../../other" }), /valid package/);
+  strictEqual(harness.state().rootOrder.length, count);
+  const first = await submit({ ...ref, pluginId: "other.plugin", token: "never-save-this" });
+  const second = await submit({ ...ref, packageId: "pkg-2", version: 2 });
+  strictEqual(first.release_source.packageId, "pkg-1");
+  strictEqual(second.release_source.packageId, "pkg-2");
+  harness.dispatch({ type: "rename", id: first.table_id, name: "Renamed" });
+  const { nodes, rootOrder, childOrder, activeNodeId } = harness.state();
+  const saved = serializeProjectFile({ nodes, rootOrder: [...rootOrder].reverse(), childOrder, activeNodeId });
+  ok(!saved.includes("never-save-this") && !saved.includes(path));
+  const reopened = read(saved).project;
+  const node = reopened.nodes[first.table_id]!;
+  strictEqual(node.name, "Renamed");
+  deepStrictEqual((await releaseForPlugin(node, identity)).releaseSource, { ...ref, pluginId: identity.id, modified: false });
+  strictEqual(reopened.nodes[second.table_id]?.releaseSource?.packageId, "pkg-2");
+  deepStrictEqual(await releaseForPlugin(node, { ...identity, id: "other.plugin" }), {});
+  deepStrictEqual(await releaseForPlugin(node, { ...identity, networkHosts: [] }), {});
+  const data = { ...node.data!, rows: [["A1", "99", "2"]] };
+  harness.dispatch({ type: "updateTable", id: node.id, data, label: "Edit cell" });
+  const edited = read(serializeProjectFile(harness.state())).project.nodes[node.id]!;
+  const source = (await releaseForPlugin(edited, identity)).releaseSource;
+  strictEqual(source?.modified, true);
+  strictEqual(source?.packageId, "pkg-1");
+  const broken = JSON.parse(saved);
+  broken.project.nodes[node.id].releaseSource.origin = "https://user:password@lab.example.invalid";
+  strictEqual(read(JSON.stringify(broken)).project.nodes[node.id]?.releaseSource, undefined);
+});
+
+check("labforge release source: ordinary MCP job arguments cannot impersonate a plugin", async () => {
+  const path = "/tmp/manual.csv";
+  const harness = mcpImportDataHarness({ [path]: "X,Y\n1,2\n" });
+  const result = await harness.run("job-manual", "import-data-file", { path, releaseSource: { pluginId: "titer.labforge" } });
+  const table = result.result as { table_id: string };
+  strictEqual(harness.state().nodes[table.table_id]?.releaseSource, undefined);
+});
 
 check("labforge-r2 import: validates args and forwards import-data-file; bad files never reach dispatch", async () => {
   const { createImportDataHandler } = await import("../src/plugins/host-import");

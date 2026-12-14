@@ -279,14 +279,14 @@ pub(crate) async fn read_data_text(path: String) -> Result<String, String> {
         .map_err(|e| e.to_string())?
 }
 
-/// A data file's (`.xlsx`) bytes, for import. Base64, like
+/// Raw workbook and CSV bytes for import and digest comparison. Base64, like
 /// `read_prism_bytes`: a JSON number array would make the webview parse a
 /// large file one number at a time. Async, like `read_text` (seq 248): a
 /// TCC-blocked read must never park the main thread.
 #[tauri::command]
 pub(crate) async fn read_data_bytes(path: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        let canonical = canonical_checked_path(&path, &["xlsx"])?;
+        let canonical = canonical_checked_path(&path, &["xlsx", "csv"])?;
         read_capped_bytes(&canonical, &path).map(|bytes| BASE64.encode(bytes))
     })
     .await

@@ -1,4 +1,5 @@
 // Data-table import, create, write, edit, linked-refresh, conversion, and node tree handlers for MCP dispatch.
+import { sha256, tableDigest } from "../lib/release-source";
 import { fileName, fileTitle } from "../lib/paths";
 import { importTabularFile } from "../lib/tabular-import";
 import { defaultDocumentIo, readFileWithTimeout } from "./mcp-document";
@@ -146,27 +147,38 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
   const io = deps.io ?? defaultDocumentIo;
   let table;
   try {
-    const content =
-      ext === "xlsx"
+    let content: string | Uint8Array;
+    if (deps.releaseReference) {
+      const bytes = await readFileWithTimeout(() => io.readDataBytes(path), path);
+      if (ext !== "csv" || await sha256(bytes) !== deps.releaseReference.csvSha256) {
+        throw new Error("The saved CSV differs from the released file. Download the approved table again.");
+      }
+      content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } else {
+      content = ext === "xlsx"
         ? await readFileWithTimeout(() => io.readDataBytes(path), path)
         : await readFileWithTimeout(() => io.readDataText(path), path);
+    }
     table = await importTabularFile(path, content, forcedTableType, false);
   } catch (err) {
     if (err instanceof Error && err.message.includes("couldn't be read in time")) throw err;
     throw new Error(err instanceof Error ? err.message : String(err));
   }
+  const releaseSource = deps.releaseReference && {
+    ...deps.releaseReference, tableSha256: await tableDigest(table.tableType, table.data),
+  };
   const tableName = name?.trim() ? name.trim() : fileTitle(path);
   const preState = deps.getState();
   const before = new Set(preState.rootOrder);
   const beforeRevision = preState.revision;
-  actions.createTableWithData(table.tableType, table.data, tableName);
+  const importedId = actions.createTableWithData(table.tableType, table.data, tableName, releaseSource);
   await settleAfterDispatch(deps, beforeRevision);
   const after = deps.getState();
-  const createdId =
+  const createdId = importedId || (
     after.activeNodeId && !before.has(after.activeNodeId) && after.nodes[after.activeNodeId]?.type === "table"
       ? after.activeNodeId
-      : after.rootOrder.find((id) => !before.has(id) && after.nodes[id]?.type === "table");
-  if (!createdId) {
+      : after.rootOrder.find((id) => !before.has(id) && after.nodes[id]?.type === "table"));
+  if (!createdId || !after.nodes[createdId]) {
     throw jobErr(job, "imported the file but its table id could not be read back — ask titer_list_tables for the new table.");
   }
   const created = after.nodes[createdId]!;
@@ -179,6 +191,7 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
       rows: created.data?.rows.length ?? 0,
       data_columns: (created.data?.columns.length ?? 1) - 1,
       notes: table.notes,
+      ...(created.releaseSource && { release_source: created.releaseSource }),
     },
     created: { table_id: createdId },
   };

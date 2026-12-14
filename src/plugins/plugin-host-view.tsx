@@ -26,6 +26,7 @@ import { seriesKeyOf } from "../lib/columns";
 import { getMarketplaceStore } from "../marketplace/wiring";
 import type { MarketplaceStore } from "../marketplace/store";
 import { buildPluginHostRouterFor, type PluginHostDeps, type PluginHostIdentity } from "./plugin-host";
+import { releaseForPlugin } from "../lib/release-source";
 import type { PluginDispatchFn } from "./host-import";
 import { getPluginWebview, type PluginHostHandler } from "./isolation";
 import { PluginIsolationNotice, PluginIsolationWebview } from "./isolation-view";
@@ -80,7 +81,7 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
     await waitForRevision(() => getState().revision, before, timeoutMs);
   };
 
-  const dispatch: PluginDispatchFn = async (action, args) => {
+  const dispatch: PluginDispatchFn = async (action, args, releaseReference) => {
     const job: McpJob = {
       job_id: crypto.randomUUID(),
       // The frontend has no project UUID — identity is the file path, and
@@ -91,6 +92,7 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
       status: "queued",
     };
     const jobDeps: JobDeps = {
+      releaseReference,
       getState,
       cacheAnalysisResult,
       createAnalysis,
@@ -115,6 +117,7 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
     return {
       tableId,
       tableName: node.name,
+      ...(identity && await releaseForPlugin(node, identity)),
       name: node.name,
       columns: data.columns.map((name) => ({ id: seriesKeyOf(name), name })),
     };

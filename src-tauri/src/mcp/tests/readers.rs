@@ -468,3 +468,23 @@ fn project_listing_follows_root_and_child_order() {
     assert_eq!(ids(&proj["analyses"]), vec!["a1"], "{out}");
 }
 
+
+#[test]
+fn table_summary_reports_original_release_only_for_linked_tables() {
+    let mut snap = snapshot();
+    let summary = |snap: &serde_json::Value| table_summary("project-1", snap, "t1", false, 100).expect("summary");
+    assert!(summary(&snap).get("release_source").is_none());
+    snap["nodes"]["t1"]["releaseSource"] = json!({
+        "pluginId": "example.results", "origin": "https://example.invalid",
+        "labId": "lab-1", "runId": "run-2", "packageId": "pkg-3",
+        "version": 3, "csvSha256": "a".repeat(64), "tableSha256": "b".repeat(64),
+        "extra": "ignored",
+    });
+    let result = summary(&snap);
+    let source = &result["release_source"];
+    assert_eq!(source["packageId"], "pkg-3");
+    assert_eq!(source["version"], 3);
+    assert_eq!(source.as_object().unwrap().len(), 7);
+    assert!(source.get("extra").is_none());
+    assert!(result.get("values").is_none());
+}

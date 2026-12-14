@@ -745,6 +745,22 @@ pub(super) fn table_summary(
         "units_note": "Titer tables record no units field; unit_hint is parsed from header brackets (e.g. [nM]) where present.",
         "notes": data.get("notes").and_then(|v| v.as_str()),
     });
+    // A project records the original import, never a claim that the
+    // current cells are still approved. Keep this read-only and bounded.
+    if let Some(source) = node.get("releaseSource").and_then(|v| v.as_object()) {
+        let mut reference = serde_json::Map::new();
+        for key in ["pluginId", "origin", "labId", "runId", "packageId", "csvSha256"] {
+            if let Some(text) = source.get(key).and_then(|v| v.as_str()).filter(|s| !s.is_empty() && s.len() <= 256) {
+                reference.insert(key.into(), serde_json::json!(text));
+            }
+        }
+        if let Some(version) = source.get("version").and_then(|v| v.as_u64()).filter(|v| *v > 0) {
+            if reference.len() == 6 {
+                reference.insert("version".into(), serde_json::json!(version));
+                out["release_source"] = serde_json::Value::Object(reference);
+            }
+        }
+    }
     if table_type == "grouped" || table_type == "nested" {
         out["structure"] = serde_json::json!({
             "groups": data.get("groups").and_then(|v| v.as_u64()),
