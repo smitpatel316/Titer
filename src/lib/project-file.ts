@@ -1746,7 +1746,9 @@ function readNode(
  *  copies of the whole project (at 500k rows that was ~300 ms of every open):
  *  undefined object fields are absent, undefined array elements read as
  *  null, and NaN/±Infinity read as null — exactly what JSON.stringify does
- *  with each. Exported for tests. */
+ *  with each. For JSON-shaped values only (both sides at the call site are:
+ *  one is `JSON.parse` output, the other reader-built plain values).
+ *  Exported for tests. */
 export function contentsEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   const aNull = a === null || (typeof a === "number" && !Number.isFinite(a));
