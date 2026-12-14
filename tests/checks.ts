@@ -16256,7 +16256,7 @@ check("linear-regression with compareSlopes runs the slope/intercept comparison 
     await runAnalysis("linear-regression", data, { ys: ["A", "B"], forceOrigin: true, compareSlopes: true }),
     {
       error:
-        "Comparing slopes and intercepts is not available when the line is forced through the origin — run it without forcing through the origin.",
+        "Comparing slopes and intercepts is not available when the line is forced through the origin or a fixed point — run it without the constraint.",
     },
   );
   deepStrictEqual(
@@ -19157,7 +19157,7 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
   );
   deepStrictEqual(
     asked({ y: "A", kind: "dose", model: "homologous-competition-logx" }).map((q) => q.id),
-    ["ys", "kind", "model", "weights", "fitMethod", "convergence", "maxIterations", "difficultFitHandling", "reportDependency", "dontFit", "fitRange", "compareWith", "compareModel", "global", "constrain", "ligandConcentration"],
+    ["ys", "kind", "model", "weights", "fitMethod", "convergence", "maxIterations", "difficultFitHandling", "ciMethod", "reportDependency", "dontFit", "fitRange", "compareWith", "compareModel", "global", "constrain", "ligandConcentration"],
   );
   ok(!asked({ y: "A", kind: "dose", model: "sigmoidal-4pl-logx" }).some((q) => q.id === "fitKi"));
   deepStrictEqual(
@@ -22566,8 +22566,8 @@ check("a linear regression takes two variables of a Multiple Variables table", a
   const wizard = WIZARDS["linear-regression"]!;
   const ids = (a: Answers, type?: TableType) =>
     wizard.questions(a, readTable(data), type).flatMap((q) => (q ? [q.id] : []));
-  deepStrictEqual(ids({}), ["ys", "origin"]);
-  deepStrictEqual(ids({ x: "Height" }, "multiple"), ["x", "y", "origin"]);
+  deepStrictEqual(ids({}), ["ys", "origin", "runsTest", "interpolate"]);
+  deepStrictEqual(ids({ x: "Height" }, "multiple"), ["x", "y", "origin", "runsTest", "interpolate"]);
   const params = wizard.finish({ x: "Height", y: "Weight", origin: "no" }, readTable(data), "multiple").params!;
   deepStrictEqual(params, { x: "Height", y: "Weight", forceOrigin: false });
   deepStrictEqual(await runAnalysis("linear-regression", data, { ...params, x: "Gone" } as AnalysisParams), {
@@ -22636,6 +22636,7 @@ check("a nonlinear regression on a Multiple Variables table names its X and Y", 
     "convergence",
     "maxIterations",
     "difficultFitHandling",
+    "ciMethod",
     "reportDependency",
     "fitRange",
     "rout",
@@ -45828,12 +45829,13 @@ check("TITER-588: .prism import restores the linked simple linear regression and
   strictEqual(node.analysisType, "linear-regression");
   strictEqual(node.name, "Simple linear regression of Data 1 (Y)");
   strictEqual(project.nodes[node.parentId ?? ""]?.name, "Data 1");
-  deepStrictEqual(node.analysisParams, { y: "Y", yColumn: 1, forceOrigin: false });
-  // Prism's xCI/yCI (interpolated X-at-Y / Y-at-X with CIs) don't transfer:
-  // the fixture enables both, so the report must disclose them.
+  deepStrictEqual(node.analysisParams, { y: "Y", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  // Seq 706: Prism's xCI/yCI (interpolated X-at-Y / Y-at-X with CIs)
+  // transfer as interpolateY/interpolateX — the fixture enables both
+  // at 0, so no not-transferred disclosure is owed for them.
   ok(
-    report.issues.some((i) => i.message.includes("not transferred") && i.message.includes("X value")),
-    `no disclosure for the untransferable options: ${report.issues.map((i) => i.message).join(" | ")}`,
+    !report.issues.some((i) => i.message.includes("not transferred")),
+    `unexpected not-transferred disclosure: ${report.issues.map((i) => i.message).join(" | ")}`,
   );
   // Round-trip through Titer's own parser: the node shape must survive
   // with zero error issues (the stale-key class of bug, P6).
@@ -45903,8 +45905,8 @@ check("TITER-588 follow-up: two same-titled Y datasets keep distinct fits throug
   // `yColumn` (X is data column 0). The node names share the title too;
   // the label is not the identity.
   deepStrictEqual(table.data!.columns, ["Title", "X", "Response", "Response"]);
-  deepStrictEqual(analyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
-  deepStrictEqual(analyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(analyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(analyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(analyses[0]!.name, "Simple linear regression of Data 1 (Response)");
   strictEqual(analyses[1]!.name, "Simple linear regression of Data 1 (Response)");
   ok(
@@ -45919,8 +45921,8 @@ check("TITER-588 follow-up: two same-titled Y datasets keep distinct fits throug
   if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
   const reloadedAnalyses = Object.values(parsed.project.nodes).filter((n) => n.type === "analysis");
   strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
-  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
-  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
     2.086,
@@ -45981,8 +45983,8 @@ check("TITER-588 follow-up 2: a Dataset Manager reorder keeps each linked fit on
   // — the params swap slots (the first fit's column moved 1 → 2, the
   // second's 2 → 1) while the slopes don't move.
   const followed = analyses.map((n) => followTable(n, { permuted: order! }, reordered.columns));
-  deepStrictEqual(followed[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
-  deepStrictEqual(followed[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(followed[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(followed[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(Number((await slopeOf(followed[0]!, reordered)).toFixed(3)), 2.086, "followed first fit slope");
   strictEqual(Number((await slopeOf(followed[1]!, reordered)).toFixed(3)), 5, "followed second fit slope");
   // Reload: the followed binding survives the saved project, so both fits
@@ -46005,8 +46007,8 @@ check("TITER-588 follow-up 2: a Dataset Manager reorder keeps each linked fit on
   if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
   const reloadedAnalyses = Object.values(reloaded.project.nodes).filter((n) => n.type === "analysis");
   strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
-  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
-  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
     2.086,
@@ -46070,7 +46072,7 @@ check("TITER-588 follow-up 3: a Grid Delete Column orphans the fit on the delete
   const unfollowedFirst = unfollowed.nodes[analyses[0]!.id];
   strictEqual(unfollowedFirst?.orphaned, undefined, "unfollowed first fit is not orphaned");
   strictEqual(unfollowedFirst?.parentId, table.id, "unfollowed first fit stays under the table");
-  deepStrictEqual(unfollowedFirst?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(unfollowedFirst?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(unfollowedFirst!, deleted)).toFixed(3)),
     5,
@@ -46104,14 +46106,14 @@ check("TITER-588 follow-up 3: a Grid Delete Column orphans the fit on the delete
   strictEqual(orphaned?.parentId, null, "deleted first fit moves to the project root");
   strictEqual(orphaned?.orphanedDataSet, "Response", "orphaned first fit names the deleted set");
   strictEqual(orphaned?.sourceTableName, table.name, "orphaned first fit names its table");
-  deepStrictEqual(orphaned?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(orphaned?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   deepStrictEqual(orphaned?.cachedResult, firstResult, "orphaned first fit keeps its frozen result");
   ok(!(after.childOrder[table.id] ?? []).includes(analyses[0]!.id), "orphaned fit leaves the table's child list");
   ok(after.rootOrder.includes(analyses[0]!.id), "orphaned fit joins the root order");
   const survivor = after.nodes[analyses[1]!.id];
   strictEqual(survivor?.orphaned, undefined, "surviving second fit is not orphaned");
   strictEqual(survivor?.parentId, table.id, "surviving second fit stays under the table");
-  deepStrictEqual(survivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(survivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(survivor?.cachedResult, undefined, "surviving second fit's result is dropped for re-run");
   strictEqual(Number((await slopeOf(survivor!, deleted)).toFixed(3)), 5, "surviving second fit slope");
   // Reload: the orphaned binding and the remapped survivor both survive
@@ -46136,7 +46138,7 @@ check("TITER-588 follow-up 3: a Grid Delete Column orphans the fit on the delete
   strictEqual(reloadedOrphaned?.orphanedDataSet, "Response", "reloaded orphaned fit names the deleted set");
   strictEqual(reloadedOrphaned?.parentId, null, "reloaded orphaned fit stays at the project root");
   const reloadedSurvivor = reloadedAnalyses.find((n) => !n.orphaned);
-  deepStrictEqual(reloadedSurvivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(reloadedSurvivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(reloadedSurvivor!, reloadedTable.data!)).toFixed(3)),
     5,
@@ -46195,7 +46197,7 @@ check("TITER-588 follow-up 4: a Grid Insert Column or an MCP insert-columns rema
     });
   const unfollowed = reducer(load(), { type: "updateTable", id: table.id, data: inserted, label: "Insert Column" });
   const unfollowedSecond = unfollowed.nodes[analyses[1]!.id];
-  deepStrictEqual(unfollowedSecond?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(unfollowedSecond?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(unfollowedSecond!, inserted)).toFixed(3)),
     2.086,
@@ -46205,10 +46207,10 @@ check("TITER-588 follow-up 4: a Grid Insert Column or an MCP insert-columns rema
   // columns and both slopes hold.
   const after = reducer(load(), { type: "updateTable", id: table.id, data: inserted, label: "Insert Column", move });
   const first = after.nodes[analyses[0]!.id];
-  deepStrictEqual(first?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(first?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(Number((await slopeOf(first!, inserted)).toFixed(3)), 2.086, "first fit slope after insertion");
   const second = after.nodes[analyses[1]!.id];
-  deepStrictEqual(second?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false });
+  deepStrictEqual(second?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(Number((await slopeOf(second!, inserted)).toFixed(3)), 5, "second fit slope after insertion");
   // The Grid entry point: Insert Column Left on the first Response column
   // passes the same move to the store — the action's update carries it.
@@ -46259,8 +46261,8 @@ check("TITER-588 follow-up 4: a Grid Insert Column or an MCP insert-columns rema
   strictEqual(mcpTable.data!.columns.length, 5, "MCP insert adds one column");
   const mcpFirst = mcpState.nodes[analyses[0]!.id];
   const mcpSecond = mcpState.nodes[analyses[1]!.id];
-  deepStrictEqual(mcpFirst?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
-  deepStrictEqual(mcpSecond?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false });
+  deepStrictEqual(mcpFirst?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(mcpSecond?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(mcpFirst!, mcpTable.data!)).toFixed(3)),
     2.086,
@@ -46289,8 +46291,8 @@ check("TITER-588 follow-up 4: a Grid Insert Column or an MCP insert-columns rema
   if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
   const reloadedAnalyses = Object.values(reloaded.project.nodes).filter((n) => n.type === "analysis");
   strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
-  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
-  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false });
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
     2.086,
@@ -64333,17 +64335,19 @@ check("seq 278 reports unmapped Prism analyses as transfer limitations", async (
   const bytes = await buildPrism({
     tables: [{ sheetTitle: "Measurements", format: "column", dataFormat: "y_replicates",
       sets: [{ title: "Control", replicates: [1] }], csv: [["1"], ["2"]] }],
-    analyses: [{ title: "One-way ANOVA", analysisClass: "ONE_WAY_ANOVA" }],
+    // Seq 704 mapped the group-comparison classes; multiple regression
+    // import is still unmapped, so it carries this pin now.
+    analyses: [{ title: "Multiple regression", analysisClass: "MULTIPLE_LINEAR_REGRESSION" }],
   });
   const { report } = await convertPrism(bytes, "analysis.prism");
   for (const message of [formatReport(report), ...importWarnings(report)]) {
-    if (!message.includes("ONE_WAY_ANOVA")) continue;
+    if (!message.includes("MULTIPLE_LINEAR_REGRESSION")) continue;
     ok(message.includes("Analyses not transferred:"));
     ok(message.includes("Prism import mapping unavailable"));
     ok(!message.includes("not yet supported in Titer"));
   }
   strictEqual(report.analysesUnsupported.length, 1);
-  ok(importWarnings(report).some((message) => message.includes("ONE_WAY_ANOVA")));
+  ok(importWarnings(report).some((message) => message.includes("MULTIPLE_LINEAR_REGRESSION")));
 });
 
 check("plugin-sdk manifest: valid passes, invalid and unknown-permission rejected", async () => {

@@ -2039,6 +2039,8 @@ mod tests {
         let restored = read_stored_connection_from(&path).expect("read restores the record");
         let mut expected = stored_openrouter();
         expected.api_key = String::new();
+        // Seq 703: the saved metadata carries the key's fingerprint.
+        expected.key_fingerprint = Some(key_fingerprint("test-only-key"));
         assert!(restored == expected);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
