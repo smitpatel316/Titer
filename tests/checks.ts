@@ -64735,7 +64735,7 @@ check("labforge B5: no-analyses plugin parses with an entry, fails without one",
 // gated by the new permissions, and fail closed without them.
 check("labforge capabilities: importData and secure storage commands are permission-gated", async () => {
   const { checkCapability, commandsAllowedBy } = await import("../src/plugins/index");
-  deepStrictEqual(commandsAllowedBy(["import-data"]), ["titer.importData"]);
+  deepStrictEqual(commandsAllowedBy(["import-data"]), ["titer.importData", "titer.importCsv"]);
   deepStrictEqual(commandsAllowedBy(["secure-storage"]), [
     "titer.secureGet",
     "titer.secureSet",
@@ -73960,6 +73960,97 @@ check(
   },
 );
 
+async function directCsvHarness() {
+  const { createCsvImportSession } = await import("../src/plugins/host-import-csv");
+  const { sha256 } = await import("../src/lib/release-source");
+  const origin = "https://lab.example.invalid";
+  const identity = { id: "example.plugin", networkHosts: [origin] };
+  const text = "Sample,A,B\r\nA1,1,2\r\n";
+  const source = { origin, labId: "lab", runId: "run", packageId: "pkg", version: 1,
+    csvSha256: await sha256(new TextEncoder().encode(text)) };
+  let tabs = makeInitialTabsState();
+  const get = () => tabs.tabs[tabs.activeId];
+  const control = {
+    time: 0, approve: true, switchAtCommit: false,
+    switchTab() { tabs = tabsReducer(tabs, { type: "openTab", id: "second", duplicate: true }); },
+    undo() { tabs = tabsReducer(tabs, { type: "undo" }); },
+    reload() {
+      const { nodes, rootOrder, childOrder, activeNodeId } = get();
+      tabs = tabsReducer(tabs, { type: "load", nodes, rootOrder, childOrder, activeNodeId, filePath: null });
+    },
+  };
+  const session = createCsvImportSession(identity, {
+    get, now: () => control.time,
+    title: () => tabInfos(tabs).find(t => t.active)!.title,
+    confirm: async (project, name) => {
+      strictEqual(project, "Untitled");
+      strictEqual(name, "Results");
+      return control.approve;
+    },
+    create(expectedProject, tableType, data, name, releaseSource) {
+      if (control.switchAtCommit) control.switchTab();
+      tabs = tabsReducer(tabs, { type: "createTable", expectedProject, tableType, data, name, releaseSource, id: "fresh" });
+      return "fresh";
+    },
+  });
+  const { operationId } = await session.handle({ action: "target" }) as { operationId: string };
+  return {
+    control, session, get,
+    confirm: (override = {}) => session.handle({ action: "confirm", operationId, name: "Results",
+      releaseSource: { ...source, pluginId: "spoof", ...override } }),
+    commit: (dataBase64 = btoa(text)) => session.handle({ action: "commit", operationId, dataBase64 }),
+    status: () => session.handle({ action: "status", operationId }),
+  };
+}
+
+check("labforge direct CSV: a lost reply resolves to the one linked table and undo never recreates it", async () => {
+  const { checkCapability } = await import("../src/plugins/index");
+  strictEqual(checkCapability(["save-file", "read-table"], "titer.importCsv").allowed, false);
+  strictEqual(checkCapability(["import-data"], "titer.importCsv").allowed, true);
+  const h = await directCsvHarness();
+  const before = h.get().rootOrder.length;
+  deepStrictEqual(await h.confirm(), { confirmed: true });
+  const pending = h.commit();
+  await rejects(h.commit(), /fresh confirmation/);
+  const result = await pending;
+  deepStrictEqual(await h.status(), result);
+  strictEqual(h.get().rootOrder.length, before + 1);
+  strictEqual(h.get().nodes.fresh.name, "Results");
+  strictEqual(h.get().nodes.fresh.releaseSource?.pluginId, "example.plugin");
+  strictEqual(h.get().nodes.fresh.data?.rows.length, 1);
+  h.control.undo();
+  deepStrictEqual(await h.status(), { status: "unresolved" });
+  await rejects(h.commit(), /fresh confirmation/);
+  strictEqual(h.get().rootOrder.length, before);
+});
+
+check("labforge direct CSV: reject cancellation, altered bytes, missing grants, expired and replaced targets", async () => {
+  for (const change of ["decline", "digest", "format", "large", "origin", "expiry", "duplicate", "reload", "reset", "queued"]) {
+    const h = await directCsvHarness();
+    if (change === "decline") h.control.approve = false;
+    if (change === "origin") {
+      await rejects(h.confirm({ origin: "https://foreign.invalid" }), /declared server/);
+    } else {
+      const answer = h.confirm();
+      if (change === "duplicate") h.control.switchTab();
+      if (change === "duplicate") await rejects(answer, /destination changed/);
+      else deepStrictEqual(await answer, { confirmed: change !== "decline" });
+    }
+    if (change === "expiry") h.control.time = 120_000;
+    if (change === "reload") h.control.reload();
+    if (change === "reset") h.session.reset();
+    if (change === "queued") {
+      h.control.switchAtCommit = true;
+      deepStrictEqual(await h.commit(), { status: "unresolved" });
+    } else {
+      const data = change === "digest" ? btoa("x,y\n1,2") : change === "format" ? "!!!!" :
+        change === "large" ? "A".repeat(12 * 1024 * 1024) : undefined;
+      await rejects(h.commit(data), /confirmation|destination changed|differs|8 MiB/);
+    }
+    ok(!h.get().nodes.fresh, change);
+  }
+});
+
 check("labforge release source: bound at import, survives rename and reopen, detects local changes", async () => {
   const { createImportDataHandler } = await import("../src/plugins/host-import");
   const { releaseForPlugin, sha256 } = await import("../src/lib/release-source");
@@ -74235,6 +74326,7 @@ check(
       "titer.openLink",
       "titer.fetch",
       "titer.importData",
+      "titer.importCsv",
       "titer.secureGet",
       "titer.secureSet",
       "titer.secureDelete",

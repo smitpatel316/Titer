@@ -15,10 +15,12 @@
 // `plugin-panel` selector kind; it renders from AppShell next to the
 // marketplace dialog.
 import * as React from "react";
-import { save } from "@tauri-apps/plugin-dialog";
+import { flushSync } from "react-dom";
+import { save, message } from "@tauri-apps/plugin-dialog";
+import { createCsvImportSession } from "./host-import-csv";
 import { Dialog } from "../ui/dialog";
 import { openUrl, writeFile } from "../native";
-import { useProjectActions, useProjectStore } from "../store/use-project-store";
+import { availableTableName, useProjectActions, useProjectStore } from "../store/use-project-store";
 import { executeJob, waitForRevision, type JobDeps } from "../store/mcp-dispatch";
 import type { McpJob } from "../native";
 import type { ProjectNode, TableData } from "../store/types";
@@ -63,6 +65,25 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
   // `latest.current`; the actions are memoised once in the provider), so
   // the router below never goes stale.
   const getState = store.get;
+  const pluginId = identity?.id;
+  const hosts = identity?.networkHosts;
+  const csv = React.useMemo(() => pluginId ? createCsvImportSession({ id: pluginId, networkHosts: hosts }, {
+    get: actions.get,
+    title: () => actions.getTabEntries().find(tab => tab.active)?.title ?? "Untitled",
+    confirm: async (project, name) => {
+      const table = availableTableName(actions.get(), name);
+      const answer = await message(`Add “${table}” as a new table in “${project}”? Existing tables will stay unchanged.`, {
+        title: "Import approved CSV", buttons: { ok: "Import", cancel: "Cancel" },
+      });
+      return answer === "Import" || answer === "Ok";
+    },
+    create: (expected, type, data, name, source) => {
+      let id = "";
+      flushSync(() => { id = actions.createTableWithData(type, data, name, source, expected); });
+      return id;
+    },
+  }) : null, [pluginId, hosts, actions, store.activeTabId]);
+  React.useLayoutEffect(() => () => csv?.reset(), [csv]);
   const cacheAnalysisResult = actions.cacheAnalysisResult;
   const createAnalysis = actions.createAnalysis;
   const createPluginAnalysis = actions.createPluginAnalysis;
@@ -113,9 +134,11 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
   };
 
   const readColumns = async (args: { tableId?: string }): Promise<unknown> => {
-    const { tableId, node, data } = resolveTable(getState, args.tableId);
+    const snapshot = getState();
+    const { tableId, node, data } = resolveTable(() => snapshot, args.tableId);
     return {
       tableId,
+      projectId: csv?.projectId(snapshot),
       tableName: node.name,
       ...(identity && await releaseForPlugin(node, identity)),
       name: node.name,
@@ -152,6 +175,7 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
 
   if (identity === null) return null;
   const deps: PluginHostDeps = {
+    importCsv: csv?.handle,
     dispatch,
     readTable,
     readColumns,

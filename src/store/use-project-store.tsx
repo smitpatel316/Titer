@@ -402,7 +402,7 @@ export type Action =
    *  and createTableWithData all share. `data`/`name` are the caller's
    *  (createTableWithData's filled data / base name); absent, the type's
    *  defaults and "Table". */
-  | { type: "createTable"; id: string; tableType: TableType; data?: TableData; name?: string; summary?: Summary; releaseSource?: ProjectNode["releaseSource"] }
+  | { type: "createTable"; id: string; tableType: TableType; data?: TableData; name?: string; summary?: Summary; releaseSource?: ProjectNode["releaseSource"]; expectedProject?: ProjectState }
   /** A new data table with its first graph, as one change (seq 232): the
    *  graph is the first type the table offers, with its defaults. */
   | { type: "createTableWithGraph"; tableType: TableType }
@@ -565,6 +565,11 @@ function uniqueName(base: string, taken: string[]): string {
   let name = base;
   for (let i = 2; taken.includes(name); i++) name = `${base} ${i}`;
   return name;
+}
+
+/** Preview the same table name the confirmed import will commit. */
+export function availableTableName(state: ProjectState, proposed: string): string {
+  return uniqueName(proposed, state.rootOrder.map(id => state.nodes[id]?.name ?? ""));
 }
 
 /** A node id that does not collide with any node in `nodes`: `base`, or
@@ -1234,6 +1239,9 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       return { ...state, nodes, rootOrder, childOrder, activeNodeId: newTableId, isDirty: true };
     }
     case "createTable": {
+      // Check at reduction time too. A queued tab switch or reload may
+      // have landed between confirmation and this dispatch.
+      if (action.expectedProject && action.expectedProject !== state) return state;
       // One change (bug 142): a new data table, as ⌘N, Sidebar + Table,
       // Insert ▸ New Data Table… and createTableWithData all make it — with
       // a linked Info sheet when `Create an Info sheet with each new data
@@ -1243,7 +1251,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       const table: ProjectNode = {
         id: action.id,
         type: "table",
-        name: nextName(action.name ?? "Table", taken),
+        name: action.expectedProject && action.name ? availableTableName(state, action.name) : nextName(action.name ?? "Table", taken),
         parentId: null,
         tableType: action.tableType,
         data: action.data ?? TABLES[action.tableType].defaultData(action.summary),
@@ -2497,7 +2505,7 @@ interface ProjectActions {
    *  new table): `name` is the base the reducer numbers ("Extracted data 1",
    *  "Extracted data 2"… — root tables are numbered from 1). Returns the new
    *  table's id, so a caller can open graphs under it (a template apply). */
-  createTableWithData: (tableType: TableType, data: TableData, name: string, releaseSource?: ProjectNode["releaseSource"]) => string;
+  createTableWithData: (tableType: TableType, data: TableData, name: string, releaseSource?: ProjectNode["releaseSource"], expectedProject?: ProjectState) => string;
   /** A table computed from `from`'s values (Transform or Normalize). */
   createTransformed: (from: string, transform: Omit<Transform, "from">) => void;
   createAnalysis: (parentId: string, analysisType: AnalysisType, analysisParams?: AnalysisParams) => string;
@@ -2824,9 +2832,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   };
 
   const actions = React.useMemo<ProjectActions>(() => {
-    const createTableWithData = (tableType: TableType, data: TableData, name: string, releaseSource?: ProjectNode["releaseSource"]) => {
+    const createTableWithData = (tableType: TableType, data: TableData, name: string, releaseSource?: ProjectNode["releaseSource"], expectedProject?: ProjectState) => {
       const id = genId("table");
-      dispatch({ type: "createTable", id, tableType, data, name, releaseSource });
+      dispatch({ type: "createTable", id, tableType, data, name, releaseSource, expectedProject });
       return id;
     };
     return {
