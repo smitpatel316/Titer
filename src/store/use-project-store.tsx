@@ -192,7 +192,7 @@ export const MAX_UNDO = 100;
  *  content) may total at most this many rows×columns. Ordinary tables
  *  never reach it (100 steps bind first); a 500k-row table keeps about
  *  twenty steps instead of pinning a hundred full versions. The oldest
- *  steps drop first, at least one step always stays, and within the
+ *  steps drop first, the newest step never drops, and within the
  *  cap Undo/Redo behave exactly as before — dropping a step only
  *  shortens how far back Undo reaches, it never alters a kept step. */
 export const UNDO_RETAINED_CELLS_MAX = 32_000_000;
@@ -230,8 +230,10 @@ const cellsOfVersion = (data: TableData) => data.rows.length * data.columns.leng
 /** `past` trimmed to the retained-cells budget: oldest steps drop
  *  while the distinct versions held only by `past` + `future` (never
  *  counting versions still in `current`, which are live anyway) exceed
- *  `budget`. At least one past step always stays. Pure; the reducer
- *  applies it on every undoable change. */
+ *  `budget`. The newest past step never drops — dropping it while
+ *  older steps stay would make Undo jump over the most recent edit —
+ *  so at least that one step always stays. Pure; the reducer applies
+ *  it on every undoable change. */
 export function trimUndoPast(
   past: Step[],
   future: Step[],
@@ -249,13 +251,25 @@ export function trimUndoPast(
   let retained = 0;
   for (const data of holders.keys()) if (!live.has(data)) retained += cellsOfVersion(data);
   if (retained <= budget) return past;
+  const drop = (step: Step) => {
+    for (const data of new Set(tableVersionsOf(step.content))) {
+      const left = (holders.get(data) ?? 1) - 1;
+      holders.set(data, left);
+      if (left === 0 && !live.has(data)) retained -= cellsOfVersion(data);
+    }
+  };
   // Drop the oldest steps that actually free retained versions; a step
   // whose tables are all live or shared with other steps costs almost
-  // nothing to keep, so it stays even under budget pressure.
+  // nothing to keep, so it stays while dropping freeing steps can meet
+  // the budget. The newest step is never dropped here: kept live/shared
+  // steps do not count against the "at least one stays" slot, so
+  // without this guard the newest step could be the one dropped while
+  // older steps stay, and Undo would jump over the most recent edit.
   const kept: Step[] = [];
   let remaining = past.length;
-  for (const step of past) {
-    if (retained <= budget || remaining <= 1) {
+  for (let i = 0; i < past.length; i++) {
+    const step = past[i];
+    if (retained <= budget || remaining <= 1 || i === past.length - 1) {
       kept.push(step);
       continue;
     }
@@ -266,13 +280,23 @@ export function trimUndoPast(
       continue;
     }
     remaining--;
-    for (const data of versions) {
-      const left = (holders.get(data) ?? 1) - 1;
-      holders.set(data, left);
-      if (left === 0 && !live.has(data)) retained -= cellsOfVersion(data);
-    }
+    drop(step);
   }
-  return kept;
+  if (retained <= budget || kept.length <= 1) return kept;
+  // Still over budget: every kept non-newest step is live/shared and
+  // freed nothing above, so drop them oldest-first until the budget
+  // is met or only the newest step (always kept's last) remains.
+  // Dropping a shared step frees its versions only once the last
+  // holder goes, which `drop` accounts for.
+  const trimmed: Step[] = [];
+  for (let i = 0; i < kept.length; i++) {
+    if (retained <= budget || i === kept.length - 1) {
+      trimmed.push(kept[i]);
+      continue;
+    }
+    drop(kept[i]);
+  }
+  return trimmed;
 }
 
 /** Evict the derived readings (dataset, comma detection, type

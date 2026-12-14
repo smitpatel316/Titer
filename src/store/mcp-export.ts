@@ -33,7 +33,7 @@ import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "
 import { renderFigureRaster, renderFigureSvg } from "../views/figures/figure-export";
 import { loadPlotly, normalizePlotlySvg } from "../views/graphs/plotly";
 import { withoutSelection } from "../views/graphs/selection";
-import { vectorTraces } from "../views/graphs/plot-helpers";
+import { vectorTraces, withoutDenseNote } from "../views/graphs/plot-helpers";
 import {
   EXPORT_FORMATS,
   EXPORT_PRESETS,
@@ -430,7 +430,10 @@ async function withDrawnGraphImage<T>(
     // The sheet's drawing objects (seq 418) merge into the export layout,
     // as in the GUI export, so headless exports carry them too.
     const layout = withDrawingObjects(bgLayout, graphDrawingObjectsExport(graph), draw96);
-    const figure = recolorFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout }, colorMode);
+    const figure = recolorFigure(
+      { data: vectorTraces(withoutSelection(drawn.data)), layout: withoutDenseNote(layout) },
+      colorMode,
+    );
     return { value: await fn(Plotly, figure, draw96, dims), overlays };
   } finally {
     void loadPlotly().then((Plotly) => Plotly.purge(el));
@@ -1731,6 +1734,16 @@ export function txtField(cell: string): string {
   return /[\t"\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
+// Keep the internal row-title sentinel out of round trips when the source
+// supplied its own heading. An explicit rename in Titer takes precedence.
+function exportColumnTitles(data: TableData): string[] {
+  const { columns, rowTitleHeader } = data;
+  if (columns[0] === "Title" && typeof rowTitleHeader === "string" && rowTitleHeader.trim()) {
+    return [rowTitleHeader, ...columns.slice(1)];
+  }
+  return columns.length ? columns : ["Title"];
+}
+
 /** The table as CSV text (one row per line, CRLF-free). Numeric cells take
  *  the decimal separator; values keep full precision. With
  *  `includeColumnTitles: false` the header row is omitted. */
@@ -1739,7 +1752,7 @@ export function tableToCsv(
   separator: DecimalSeparator = ".",
   options: TableDataExportOptions = {},
 ): string {
-  const header = data.columns.length ? data.columns : ["Title"];
+  const header = exportColumnTitles(data);
   const rows = tableTextRows(data, separator, options.excludedValues ?? "blank");
   const out = options.includeColumnTitles === false ? rows : [header, ...rows];
   return out.map((row) => row.map(csvField).join(",")).join("\n");
@@ -1751,7 +1764,7 @@ export function tableToTxt(
   separator: DecimalSeparator = ".",
   options: TableDataExportOptions = {},
 ): string {
-  const header = data.columns.length ? data.columns : ["Title"];
+  const header = exportColumnTitles(data);
   const rows = tableTextRows(data, separator, options.excludedValues ?? "blank");
   const out = options.includeColumnTitles === false ? rows : [header, ...rows];
   return out.map((row) => row.map(txtField).join("\t")).join("\n");
@@ -1794,7 +1807,7 @@ export async function tableToXlsx(
   separator: DecimalSeparator = ".",
   options: TableDataExportOptions = {},
 ): Promise<Uint8Array> {
-  const header = data.columns.length ? data.columns : ["Title"];
+  const header = exportColumnTitles(data);
   const rows = tableTextRows(data, separator, options.excludedValues ?? "blank");
   const out = options.includeColumnTitles === false ? rows : [header, ...rows];
   // A numeric cell is written as a number, not text, so spreadsheets can

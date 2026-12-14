@@ -13,7 +13,7 @@ import {
 } from "../../lib/preferences";
 import { loadPlotly, normalizePlotlySvg } from "../graphs/plotly";
 import { withoutSelection } from "../graphs/selection";
-import { vectorTraces } from "../graphs/plot-helpers";
+import { vectorTraces, withoutDenseNote } from "../graphs/plot-helpers";
 import { PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
 import { drawDrawingObjects, drawingObjectsSvg } from "../../lib/drawing-object-export";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
@@ -134,7 +134,7 @@ async function panelImage(
     // figure's raster path encodes the composited canvas, not the panel.
     const drawnFormat = format === "pdf" || format === "tiff" || format === "bmp" ? "png" : format;
     const layout = figurePanelLayout(drawn.layout, format);
-    const figure = { data: vectorTraces(withoutSelection(drawn.data)), layout };
+    const figure = { data: vectorTraces(withoutSelection(drawn.data)), layout: withoutDenseNote(layout) };
     const scale = format === "svg" ? 1 : Number(dpi) / PX_PER_INCH;
     const url = await Plotly.toImage(figure, { format: drawnFormat, ...plotSize, scale });
     const image = await (await fetch(url)).blob();
