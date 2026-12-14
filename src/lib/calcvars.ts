@@ -867,7 +867,47 @@ export interface EvalContext {
    *  per row, just not per formula). */
   seed?: number;
   windowColumn?: (node: Expr) => (number | null)[] | undefined;
+  /** Shared row-independent results (whole-column aggregates) for this
+   *  recompute pass — see BroadcastMemo. Absent for one-off evaluations
+   *  (the transform), which compute per call as before. */
+  broadcast?: BroadcastMemo;
 }
+
+/** Row-independent results computed once per recompute and shared by every
+ *  row's context: a whole-column aggregate (MEAN(A), SUMIF(…)) is the same
+ *  number on every row, so evaluating it per row re-ran an O(n) aggregate —
+ *  and a column filter/copy — n times (MEAN over 100k rows took ~9 s,
+ *  SUMIF over 10k rows did not finish). Keyed by AST node identity: one
+ *  parsed formula is evaluated for all rows against one memo. Exported for
+ *  tests. */
+export interface BroadcastMemo {
+  /** Plain aggregates by call node (COUNT stores the count itself; COUNT's
+   *  blank-row rule is applied per row before this is read). */
+  plain: Map<Expr, number | null>;
+  /** Conditional aggregates by node (PERCENTILE excluded — its k can vary
+   *  by row, so it caches by k in `percentile` instead). */
+  condagg: Map<Expr, number | null>;
+  /** A condagg node's matched numeric values, computed once. */
+  matched: Map<Expr, number[]>;
+  /** A condagg node's matched non-blank count (COUNTA's text-aware count). */
+  matchedNonBlank: Map<Expr, number>;
+  /** PERCENTILE results by node, then by k. */
+  percentile: Map<Expr, Map<number, number | null>>;
+  /** Sorted copy of a variable's numeric values (plain PERCENTILE). */
+  sorted: Map<string, number[]>;
+  /** Sorted copy of a condagg node's matched values (its PERCENTILE). */
+  sortedMatched: Map<Expr, number[]>;
+}
+
+export const createBroadcastMemo = (): BroadcastMemo => ({
+  plain: new Map(),
+  condagg: new Map(),
+  matched: new Map(),
+  matchedNonBlank: new Map(),
+  percentile: new Map(),
+  sorted: new Map(),
+  sortedMatched: new Map(),
+});
 
 const truthy = (v: number | null): boolean | null => (v == null ? null : v !== 0);
 
@@ -918,12 +958,26 @@ function conditionalAggregate(name: string, values: number[]): number | null {
  *  ranks, R's default (`quantile(x, probs, type = 7)`) and Excel's
  *  PERCENTILE.INC. `k` is 0–100; the caller blanks anything outside. */
 function percentileOf(values: number[], k: number): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
+  return percentileOfSorted([...values].sort((a, b) => a - b), k);
+}
+
+/** The type-7 percentile of an already-sorted array (see percentileOf). */
+function percentileOfSorted(sorted: number[], k: number): number | null {
+  if (sorted.length === 0) return null;
   const rank = (k / 100) * (sorted.length - 1);
   const lo = Math.floor(rank);
   const frac = rank - lo;
   return sorted[lo] + frac * ((sorted[lo + 1] ?? sorted[lo]) - sorted[lo]);
+}
+
+/** How many of a variable's cells hold anything but blank (COUNTA's
+ *  text-aware count over the whole column). */
+function countNonBlankCells(ctx: EvalContext, name: string): number {
+  let n = 0;
+  for (let j = 0; j < ctx.rowCount; j++) {
+    if (cellIsNonBlank(ctx.rawTextAt(name, j), ctx.valueAt(name, j))) n++;
+  }
+  return n;
 }
 
 /** One uniform draw on [0, 1), seeded by the context's seed (the
@@ -1103,6 +1157,43 @@ function computeWindow(node: WindowExpr, h: WindowHelpers): (number | null)[] {
   return out;
 }
 
+type CondaggNode = Extract<Expr, { kind: "condagg" }>;
+
+/** The rows a condagg matches, computed once per recompute (the per-row
+ *  contexts all read the same matched set): the numeric values that count,
+ *  and the text-aware non-blank count COUNTA needs. */
+function condaggMatched(
+  e: CondaggNode,
+  ctx: EvalContext,
+  memo: BroadcastMemo,
+): { matched: number[]; matchedNonBlank: number } {
+  const hit = memo.matched.get(e);
+  if (hit !== undefined) return { matched: hit, matchedNonBlank: memo.matchedNonBlank.get(e)! };
+  const matched: number[] = [];
+  let matchedNonBlank = 0;
+  for (let j = 0; j < ctx.rowCount; j++) {
+    const rowCtx: EvalContext = {
+      value: (name) => ctx.valueAt(name, j),
+      values: ctx.values,
+      valueAt: ctx.valueAt,
+      rawTextAt: ctx.rawTextAt,
+      rowCount: ctx.rowCount,
+      row: j,
+      seed: ctx.seed,
+      windowColumn: ctx.windowColumn,
+      broadcast: memo,
+    };
+    if (truthy(evalExpr(e.condition, rowCtx)) === true) {
+      const v = ctx.valueAt(e.variable, j);
+      if (v != null) matched.push(v);
+      if (cellIsNonBlank(ctx.rawTextAt(e.variable, j), v)) matchedNonBlank++;
+    }
+  }
+  memo.matched.set(e, matched);
+  memo.matchedNonBlank.set(e, matchedNonBlank);
+  return { matched, matchedNonBlank };
+}
+
 function evalExpr(e: Expr, ctx: EvalContext): number | null {
   switch (e.kind) {
     case "num":
@@ -1117,6 +1208,38 @@ function evalExpr(e: Expr, ctx: EvalContext): number | null {
       // The condition runs row by row; the matching rows' values aggregate
       // into one broadcast value. A blank condition never matches, and a
       // blank value never counts — blanks are excluded from calculation.
+      // With a broadcast memo the matched set (and, except for PERCENTILE's
+      // row-wise k, the result) is computed once, not once per row.
+      const memo = ctx.broadcast;
+      if (memo) {
+        if (e.name === "PERCENTILE") {
+          const k = e.k ? evalExpr(e.k, ctx) : null;
+          if (k == null || k < 0 || k > 100) return null;
+          let byK = memo.percentile.get(e);
+          if (!byK) {
+            byK = new Map();
+            memo.percentile.set(e, byK);
+          }
+          const hitK = byK.get(k);
+          if (hitK !== undefined) return hitK;
+          let sorted = memo.sortedMatched.get(e);
+          if (!sorted) {
+            sorted = [...condaggMatched(e, ctx, memo).matched].sort((a, b) => a - b);
+            memo.sortedMatched.set(e, sorted);
+          }
+          const v = percentileOfSorted(sorted, k);
+          byK.set(k, v);
+          return v;
+        }
+        const hit = memo.condagg.get(e);
+        if (hit !== undefined) return hit;
+        const { matched, matchedNonBlank } = condaggMatched(e, ctx, memo);
+        // COUNTA also counts text values (the docs), so a matching row
+        // counts when its cell holds anything but blank.
+        const v = e.name === "COUNTA" ? matchedNonBlank : conditionalAggregate(e.name, matched);
+        memo.condagg.set(e, v);
+        return v;
+      }
       const matched: number[] = [];
       let matchedNonBlank = 0;
       for (let j = 0; j < ctx.rowCount; j++) {
@@ -1133,8 +1256,6 @@ function evalExpr(e: Expr, ctx: EvalContext): number | null {
         if (truthy(evalExpr(e.condition, rowCtx)) === true) {
           const v = ctx.valueAt(e.variable, j);
           if (v != null) matched.push(v);
-          // COUNTA also counts text values (the docs), so a matching row
-          // counts when its cell holds anything but blank.
           if (cellIsNonBlank(ctx.rawTextAt(e.variable, j), v)) matchedNonBlank++;
         }
       }
@@ -1209,22 +1330,32 @@ function evalExpr(e: Expr, ctx: EvalContext): number | null {
     case "call": {
       // A one-variable aggregate reads the whole column, not one row.
       if (AGGREGATES.includes(e.name) && e.args.length === 1 && e.args[0].kind === "var") {
+        const varName = e.args[0].name;
         // Prism: unlike the other summary functions, COUNT only reports
         // in rows that contain non-blank values (function reference,
         // COUNT(Variable)) — the windowed COUNT already blanks blank
         // rows the same way, so the plain form matches it here.
-        if (e.name === "COUNT" && ctx.value(e.args[0].name) == null) return null;
-        if (e.name === "COUNTA") {
-          // COUNTA also counts text values (the docs) — values() is
-          // numeric-only, so count the column's non-blank cells from
-          // their raw text instead.
-          let n = 0;
-          for (let j = 0; j < ctx.rowCount; j++) {
-            if (cellIsNonBlank(ctx.rawTextAt(e.args[0].name, j), ctx.valueAt(e.args[0].name, j))) n++;
-          }
-          return n;
+        if (e.name === "COUNT" && ctx.value(varName) == null) return null;
+        // COUNTA also counts text values (the docs) — values() is
+        // numeric-only, so count the column's non-blank cells from their
+        // raw text instead. Every aggregate here is row-independent (the
+        // COUNT blank-row rule above is the only per-row part), so with a
+        // broadcast memo it is computed once and shared by all rows.
+        const memo = ctx.broadcast;
+        if (memo) {
+          const hit = memo.plain.get(e);
+          if (hit !== undefined) return hit;
+          const computed =
+            e.name === "COUNTA"
+              ? countNonBlankCells(ctx, varName)
+              : e.name === "COUNT"
+                ? ctx.values(varName).length
+                : aggregate(e.name, ctx.values(varName));
+          memo.plain.set(e, computed);
+          return computed;
         }
-        return aggregate(e.name, ctx.values(e.args[0].name));
+        if (e.name === "COUNTA") return countNonBlankCells(ctx, varName);
+        return aggregate(e.name, ctx.values(varName));
       }
       if (e.name === "IF") {
         const cond = truthy(evalExpr(e.args[0], ctx));
@@ -1248,6 +1379,26 @@ function evalExpr(e: Expr, ctx: EvalContext): number | null {
         const vArg = e.args[0];
         const k = evalExpr(e.args[1], ctx);
         if (vArg.kind !== "var" || k == null || k < 0 || k > 100) return null;
+        const memo = ctx.broadcast;
+        if (memo) {
+          // The sorted column is shared; only k (which may vary by row)
+          // is evaluated per row, and each distinct k computes once.
+          let byK = memo.percentile.get(e);
+          if (!byK) {
+            byK = new Map();
+            memo.percentile.set(e, byK);
+          }
+          const hit = byK.get(k);
+          if (hit !== undefined) return hit;
+          let sorted = memo.sorted.get(vArg.name);
+          if (!sorted) {
+            sorted = [...ctx.values(vArg.name)].sort((a, b) => a - b);
+            memo.sorted.set(vArg.name, sorted);
+          }
+          const v = percentileOfSorted(sorted, k);
+          byK.set(k, v);
+          return v;
+        }
         return percentileOf(ctx.values(vArg.name), k);
       }
       const args = e.args.map((a) => evalExpr(a, ctx));
@@ -1496,12 +1647,20 @@ export function recomputeCalculated(data: TableData): TableData {
       if (done) return cell(done[j] ?? null);
       return byName.get(dep)?.cells[j] ?? null;
     };
+    // One broadcast memo + one filtered-values cache per variable: every
+    // row's context shares them, so a whole-column aggregate (and a calc
+    // input's filtered values) is built once, not once per row.
+    const broadcast = createBroadcastMemo();
+    const valuesCache = new Map<string, number[]>();
     const makeRowCtx = (r: number): EvalContext => ({
       value: (dep) => readValueAt(dep, r),
       values: (dep) => {
+        const cached = valuesCache.get(dep);
+        if (cached !== undefined) return cached;
         const done = computed.get(dep);
-        if (done) return done.filter((v): v is number => v != null);
-        return byName.get(dep)?.values ?? [];
+        const values = done ? done.filter((v): v is number => v != null) : (byName.get(dep)?.values ?? []);
+        valuesCache.set(dep, values);
+        return values;
       },
       valueAt: readValueAt,
       rawTextAt: readRawTextAt,
@@ -1509,6 +1668,7 @@ export function recomputeCalculated(data: TableData): TableData {
       row: r,
       seed: seedOf(name, vars.find((v) => v.name === name)?.formula ?? ""),
       windowColumn: (node) => ensureWindow(node),
+      broadcast,
     });
     // Window functions evaluate as a whole-column pass: each window node
     // in this formula gets its full column computed once (a window inside
