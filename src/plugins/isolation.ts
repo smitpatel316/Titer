@@ -509,5 +509,9 @@ export function createPluginHostRouter(handlers: PluginHostHandlers): PluginHost
 // plugin realm, and its bootstrap neutralizes any Tauri IPC globals a
 // platform injected into the frame (Windows WebView2 injects into every
 // frame) before the entry source runs — see public/plugin-isolation.html
-// and public/plugin-isolation.js. The broker guard above remains the only
+// and public/plugin-isolation.js. On Windows the injected descriptors are
+// non-writable/non-configurable, so invoke may stay present with its
+// transports dead (CSP-denied fetch, locked chrome shadow making the
+// ipc.postMessage fallback throw); a packaged WebView2 runtime run
+// verifying that is still owed. The broker guard above remains the only
 // path for legitimate calls on every platform.

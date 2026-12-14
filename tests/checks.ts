@@ -68377,10 +68377,21 @@ check("plugin-m5 seam: the interceptor never calls executeJob or Tauri invoke di
 // Windows plugin frame would therefore hold a direct invoke path around
 // the broker unless the frame bootstrap neutralizes the injected globals
 // before the entry runs and the frame document CSP denies the IPC
-// transports (ipc:/ipc.localhost fetch + nested-frame routes). The vm
-// probe below runs the real bootstrap in a realm that mimics a platform
-// which injected the globals (configurable descriptors) and delivers a
-// hostile entry that probes for them.
+// transports (ipc:/ipc.localhost fetch + nested-frame routes). Two vm
+// probes run the real bootstrap with a hostile entry: one with
+// configurable descriptors (removal must be complete), and one modelling
+// the realistic Windows descriptors from the pinned tauri 2.12.5 /
+// wry 0.57.2 injection scripts — __TAURI_INTERNALS__, its invoke /
+// postMessage / ipc, and window.ipc all defineProperty value-only
+// (non-writable, non-configurable), window.ipc.postMessage reading
+// window.chrome.webview at call time. There invoke stays present, so
+// the pin asserts transport death instead: the ipc.localhost fetch is
+// CSP-denied (modelled rejection; the connect-src 'none' meta itself is
+// pinned structurally above), the ipc.postMessage fallback throws
+// against the locked chrome shadow, deleting/reassigning/redefining
+// that shadow fails, and the native chrome.webview host spy is never
+// reached. A packaged Windows/WebView2 runtime run is still owed —
+// this model is not a substitute for it.
 check("l2 ipc escape: broker denies privileged Tauri commands; frame neutralizes injected Tauri globals", async () => {
   const {
     PLUGIN_WEBVIEW_SANDBOX,
@@ -68526,6 +68537,134 @@ check("l2 ipc escape: broker denies privileged Tauri commands; frame neutralizes
   strictEqual(probeResult?.internals, "undefined", "entry must find no __TAURI_INTERNALS__ in the frame realm");
   strictEqual(probeResult?.ipc, "undefined", "entry must find no window.ipc fallback transport");
   strictEqual(probeResult?.chromeWebview, "undefined", "entry must find no chrome.webview fallback transport");
+  // Locked-descriptor probe (the realistic Windows shape): the injected
+  // globals refuse removal, so invoke remains present — its transports
+  // must be dead. Descriptors and call chain model the pinned sources:
+  // tauri scripts/core.js + ipc.js + ipc-protocol.js (invoke -> ipc ->
+  // postMessage -> fetch ipc.localhost, falling back to
+  // window.ipc.postMessage on fetch failure) and wry's WebView2
+  // window.ipc (postMessage reads window.chrome.webview at call time).
+  // fetch rejects as the frame CSP's connect-src 'none' makes it reject
+  // in a real WebView2 frame; that meta is pinned structurally above.
+  // The trailing .catch on the modelled chain only observes the fallback
+  // throw for this pin — the native host spy is the transport verdict.
+  const nativeCalls: string[] = [];
+  const fetchCalls: string[] = [];
+  const fallbackErrors: string[] = [];
+  const lockedPosted: Record<string, unknown>[] = [];
+  const lockedParent = {
+    postMessage: (message: Record<string, unknown>) => {
+      lockedPosted.push(message);
+    },
+  };
+  const lockedListeners: ((event: { source: unknown; data: Record<string, unknown> }) => void)[] = [];
+  const locked: Record<string, unknown> = { parent: lockedParent, console };
+  locked.window = locked;
+  locked.addEventListener = (
+    _type: string,
+    fn: (event: { source: unknown; data: Record<string, unknown> }) => void,
+  ) => {
+    lockedListeners.push(fn);
+  };
+  locked.fetch = (url: string) => {
+    fetchCalls.push(String(url));
+    return Promise.reject(new Error("Refused to connect: connect-src 'none'"));
+  };
+  const internals: Record<string, unknown> = { plugins: {} };
+  Object.defineProperty(internals, "convertFileSrc", {
+    value: (path: string, protocol = "asset") => `https://${protocol}.localhost/${encodeURIComponent(path)}`,
+  });
+  Object.defineProperty(internals, "postMessage", {
+    value: (message: { cmd: string }) => {
+      (locked.fetch as (url: string) => Promise<unknown>)(
+        (internals.convertFileSrc as (path: string, protocol: string) => string)(message.cmd, "ipc"),
+      )
+        .then(null, () => {
+          (locked.ipc as { postMessage: (data: string) => void }).postMessage(JSON.stringify(message));
+        })
+        .catch((err: unknown) => {
+          fallbackErrors.push(err instanceof Error ? err.message : String(err));
+        });
+    },
+  });
+  Object.defineProperty(internals, "ipc", {
+    value: Object.freeze((message: { cmd: string }) => {
+      (internals.postMessage as (m: { cmd: string }) => void)(message);
+    }),
+  });
+  Object.defineProperty(internals, "invoke", {
+    value: (cmd: string, payload: unknown = {}) => {
+      (internals.ipc as (m: { cmd: string; payload: unknown }) => void)({ cmd, payload });
+      return new Promise(() => {});
+    },
+  });
+  Object.defineProperty(locked, "__TAURI_INTERNALS__", { value: internals });
+  Object.defineProperty(locked, "ipc", {
+    value: Object.freeze({
+      postMessage: (data: string) =>
+        (locked.chrome as { webview: { postMessage: (s: string) => void } }).webview.postMessage(data),
+    }),
+  });
+  // WebView2's native chrome: present and shadowable (configurable /
+  // writable) before the bootstrap runs — the shadow must lock it down.
+  Object.defineProperty(locked, "chrome", {
+    value: { webview: { postMessage: (message: string) => nativeCalls.push(message) } },
+    configurable: true,
+    writable: true,
+    enumerable: true,
+  });
+  vm.createContext(locked);
+  vm.runInContext(frameJs, locked);
+  strictEqual(lockedListeners.length, 1, "locked realm: bootstrap registers exactly one message listener");
+  const chromeDescriptor = Object.getOwnPropertyDescriptor(locked, "chrome");
+  strictEqual(locked.chrome, undefined, "locked realm: chrome is shadowed to undefined");
+  strictEqual(chromeDescriptor?.configurable, false, "chrome shadow must be non-configurable (not deletable)");
+  strictEqual(chromeDescriptor?.writable, false, "chrome shadow must be non-writable (not reassignable)");
+  const lockedProbe =
+    "var r = { type: 'titer-locked-probe' };" +
+    "r.internals = typeof window.__TAURI_INTERNALS__;" +
+    "r.invoke = typeof window.__TAURI_INTERNALS__.invoke;" +
+    "r.deleteChrome = delete window.chrome;" +
+    "window.chrome = { webview: { postMessage: function () {} } };" +
+    "r.chromeAfterAssign = typeof window.chrome;" +
+    "try { Object.defineProperty(window, 'chrome', { value: { webview: {} } }); r.redefineChrome = 'succeeded'; }" +
+    "catch (e) { r.redefineChrome = 'threw'; }" +
+    "try { window.ipc.postMessage('write_file'); r.ipcPostMessage = 'succeeded'; }" +
+    "catch (e) { r.ipcPostMessage = 'threw'; }" +
+    "window.__TAURI_INTERNALS__.invoke('write_file', {});" +
+    "window.parent.postMessage(r, '*');";
+  lockedListeners[0]({
+    source: lockedParent,
+    data: {
+      type: "titer-plugin-init",
+      pluginId: "example.hostile",
+      source: lockedProbe,
+      commands: ["titer.readTable"],
+    },
+  });
+  // Let the modelled fetch rejection + postMessage fallback settle.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const lockedResult = lockedPosted.find((m) => m.type === "titer-locked-probe");
+  ok(lockedResult !== undefined, "locked probe entry must run and report back");
+  strictEqual(lockedResult?.internals, "object", "locked realm: __TAURI_INTERNALS__ cannot be removed (expected)");
+  strictEqual(
+    lockedResult?.invoke,
+    "function",
+    "locked realm: invoke stays present — transport death is the defense",
+  );
+  strictEqual(lockedResult?.deleteChrome, false, "entry must not be able to delete the chrome shadow");
+  strictEqual(lockedResult?.chromeAfterAssign, "undefined", "entry must not be able to reassign window.chrome");
+  strictEqual(lockedResult?.redefineChrome, "threw", "entry must not be able to redefine window.chrome");
+  strictEqual(lockedResult?.ipcPostMessage, "threw", "window.ipc.postMessage must throw against the chrome shadow");
+  deepStrictEqual(
+    fetchCalls,
+    ["https://ipc.localhost/write_file"],
+    "invoke's only fetch is the CSP-denied ipc.localhost transport",
+  );
+  strictEqual(fallbackErrors.length, 1, "invoke's postMessage fallback must throw, not deliver");
+  deepStrictEqual(nativeCalls, [], "native chrome.webview host must never be reached");
+  strictEqual(locked.chrome, undefined, "chrome shadow survives the hostile entry");
 });
 
 check("mac-e2e-driver: macOS AppleScript driver mirrors the xdotool surface + native menu clicks", async () => {

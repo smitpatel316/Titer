@@ -54,15 +54,25 @@
   // this frame. macOS/Linux inject main-frame only, but Windows WebView2
   // runs document-created scripts in every frame (wry), which would hand
   // plugin code __TAURI_INTERNALS__.invoke — privileged commands with no
-  // broker in between. Tauri defines those globals non-configurable, so
-  // removal can fail on Windows; the frame CSP (plugin-isolation.html)
-  // denies the fetch transport and nested frames, and shadowing
-  // window.chrome cuts the WebView2 postMessage fallback the invoke
-  // helper falls back to when its fetch fails. Best-effort in a locked
-  // realm, complete where the descriptors allow. This runs before any
-  // plugin entry: init (and with it the entry source) arrives later, by
-  // postMessage. Legitimate plugin code needs only window.titer, built
-  // in init() below; the bridge itself uses only postMessage.
+  // broker in between. Tauri defines those globals (and invoke /
+  // postMessage / ipc on them, and window.ipc itself) with
+  // defineProperty value-only descriptors — non-writable,
+  // non-configurable — so removal can fail on Windows and invoke may
+  // stay present. What must die there is its transport: the frame CSP
+  // (plugin-isolation.html) denies the ipc.localhost fetch, and the
+  // invoke helper then falls back to window.ipc.postMessage, whose wry
+  // definition reads window.chrome.webview at call time — so shadowing
+  // window.chrome to undefined makes that fallback throw. The shadow is
+  // locked (configurable: false, writable: false) so plugin code cannot
+  // delete, reassign, or redefine it to resurrect a chrome.webview
+  // route; a configurable shadow would be deletable by the entry. This
+  // runs before any plugin entry: init (and with it the entry source)
+  // arrives later, by postMessage. Legitimate plugin code needs only
+  // window.titer, built in init() below; the bridge itself uses only
+  // postMessage. Windows runtime verification is still owed: no
+  // packaged WebView2 build has executed this yet (flag-held), so the
+  // locked-descriptor behaviour is pinned by a vm model of the pinned
+  // tauri/wry injection scripts, not by a live Windows run.
   function neutralizeInjectedTauriGlobals() {
     // Each step is best-effort: a platform that locked the global
     // (non-configurable) refuses removal, and the next step still runs.
@@ -92,7 +102,11 @@
       // Locked properties refuse assignment; CSP + chrome shadow remain.
     }
     try {
-      Object.defineProperty(window, "chrome", { value: undefined, configurable: true });
+      // Locked shadow: both attributes must be spelled out — a partial
+      // defineProperty on an existing configurable/writable chrome
+      // would retain the unspecified attributes, leaving the shadow
+      // deletable/reassignable by plugin code.
+      Object.defineProperty(window, "chrome", { value: undefined, configurable: false, writable: false });
     } catch {
       // Not shadowable on this platform; the CSP transport blocks remain.
     }
