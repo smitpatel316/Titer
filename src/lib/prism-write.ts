@@ -3,9 +3,12 @@
 // Builds a Prism 10 `.prism` file (a ZIP of JSON + CSVs) from a Titer
 // project: data tables with their values, and the analyses Titer offers,
 // with their parameters. Graphs and layouts are NEVER written — Prism
-// stores them in an undocumented binary blob, and writing a fake
-// `data.bin` is forbidden. Fitted results are never written either:
-// Titer stores params, never results, and whether Prism recomputes on
+// stores them in an undocumented binary blob (`graphs/<uid>/data.bin`,
+// PCFFGRA4 in the corpus), and writing a fake `data.bin` is forbidden;
+// the write report names every graph/layout not written instead, and a
+// graphless project gets no such warning (seq 289). Fitted results are
+// never written either: Titer stores params, never results, and whether
+// Prism recomputes on
 // open is unknown until a Prism/Viewer read-back (test C-07, still open).
 //
 // Multiple t tests (`MULTIPLE_TWO_SAMPLE_TESTS`, seq 289 / 1.8 M1) are
@@ -74,7 +77,9 @@ import { groupRuns } from "./columns";
 import { isoDateOf, prismUnits, xZeroMs, type XConversion } from "./date-time";
 import { summaryFormatDef } from "./summary-format";
 import {
+  collectGraphsLayoutsNotWritten,
   formatWriteReport,
+  graphsLayoutsWarning,
   type PrismWriteIssue,
   type PrismWriteReport,
   type PrismWriteResult,
@@ -428,7 +433,17 @@ const replicateEntry = (
 
 export async function writePrism(project: ProjectFilePayload, appVersion: string): Promise<PrismWriteResult> {
   const issues: PrismWriteIssue[] = [];
-  const report: PrismWriteReport = { tables: [], analyses: [], analysesNotWritten: [], infoSheets: [], issues };
+  const report: PrismWriteReport = {
+    tables: [],
+    analyses: [],
+    analysesNotWritten: [],
+    // Seq 289 remainder: graphs/layouts are never written (undocumented
+    // binary blob), so every one is named in the report — collected up
+    // front so even a graph under a skipped table is accounted for.
+    ...collectGraphsLayoutsNotWritten(project),
+    infoSheets: [],
+    issues,
+  };
   const zip = new JSZip();
   const setJson = (path: string, value: unknown) => zip.file(path, JSON.stringify(value, null, 2));
 
@@ -849,13 +864,25 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     usedFenIDs.add(fenID);
     return fenID;
   };
+  const seenAnalysisIds = new Set<string>();
   for (const table of tables) {
     const info = tableInfo.get(table.id);
-    if (!info) continue;
     const children = (project.childOrder[table.id] ?? [])
       .map((id) => project.nodes[id])
       .filter((n) => n?.type === "analysis");
+    if (!info) {
+      // The table was left out (no data columns): its analyses cannot be
+      // written either, and are named — never silently dropped (seq 289).
+      for (const node of children) {
+        seenAnalysisIds.add(node.id);
+        report.analysesNotWritten.push(
+          `${node.name} (${node.pluginAnalysisId ?? node.analysisType} — its table “${table.name}” was not written)`,
+        );
+      }
+      continue;
+    }
     for (const node of children) {
+      seenAnalysisIds.add(node.id);
       const params = (node.analysisParams ?? {}) as Record<string, unknown>;
       if (node.analysisType === "nonlinear-regression" && typeof params.model === "string") {
         const model = params.model as NonlinearModel;
@@ -1135,9 +1162,20 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         else bkyWritten.push(node.name);
         report.analyses.push(node.name);
       } else {
-        report.analysesNotWritten.push(`${node.name} (${node.analysisType} — not yet supported in Prism)`);
+        report.analysesNotWritten.push(
+          `${node.name} (${node.pluginAnalysisId ?? node.analysisType} — not yet supported in Prism)`,
+        );
       }
     }
+  }
+
+  // An analysis under no root table (orphaned, or under a sample) is named,
+  // never silently dropped (seq 289).
+  for (const node of Object.values(project.nodes)) {
+    if (node?.type !== "analysis" || seenAnalysisIds.has(node.id)) continue;
+    report.analysesNotWritten.push(
+      `${node.name} (${node.pluginAnalysisId ?? node.analysisType} — not under a written table)`,
+    );
   }
 
   // One Prism analysis per Titer node, not per source analysis (the importer
@@ -1165,11 +1203,11 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       message: `Multiple t tests with FDR correction (${bkyWritten.length} written) use Prism's two-stage Benjamini-Krieger-Yekutieli method instead of Titer's Benjamini-Hochberg — the q-values Prism computes on open will differ from Titer's.`,
     });
   }
-  issues.push({
-    severity: "warning",
-    message:
-      "Graphs and layouts are not written — Prism stores them in a binary format it does not document. Re-create them in Prism from the tables.",
-  });
+  const graphsWarning = graphsLayoutsWarning(
+    report,
+    "Prism stores them in a binary format it does not document.",
+  );
+  if (graphsWarning) issues.push(graphsWarning);
 
   // Info sheets: one `info/<uid>/sheet.json` each, listed in document.json's
   // sheets.info — the shape the importer reads (an InfoSheet with title,

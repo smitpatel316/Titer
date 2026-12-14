@@ -64,6 +64,7 @@ import {
   type XConversion,
 } from "./date-time";
 import { summaryFormatDef, type SummaryFormat } from "./summary-format";
+import { collectGraphsLayoutsNotWritten, graphsLayoutsWarning } from "./prism-write-report";
 
 export interface PzfxWriteResult {
   bytes: Uint8Array;
@@ -275,7 +276,14 @@ const tableTag = (datasets: number, maxSubcolumns: number): "Table" | "HugeTable
   datasets > 104 || maxSubcolumns > 52 ? "HugeTable" : "Table";
 
 export function writePzfx(project: ProjectFilePayload, appVersion: string): PzfxWriteResult {
-  const report: PrismWriteReport = { tables: [], analyses: [], analysesNotWritten: [], infoSheets: [], issues: [] };
+  const report: PrismWriteReport = {
+    tables: [],
+    analyses: [],
+    analysesNotWritten: [],
+    ...collectGraphsLayoutsNotWritten(project),
+    infoSheets: [],
+    issues: [],
+  };
   const issues = report.issues;
 
   const tables = project.rootOrder.map((id) => project.nodes[id]).filter((n) => n?.type === "table");
@@ -635,15 +643,17 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
     for (const childId of project.childOrder[table.id] ?? []) {
       const node = project.nodes[childId];
       if (node?.type === "analysis") {
-        report.analysesNotWritten.push(`${node.name} (${node.analysisType} — .pzfx never contains analyses)`);
+        report.analysesNotWritten.push(
+          `${node.name} (${node.pluginAnalysisId ?? node.analysisType} — .pzfx never contains analyses)`,
+        );
       }
     }
   }
-  issues.push({
-    severity: "warning",
-    message:
-      "Graphs and layouts are not written — the .pzfx <Template> is empty (Titer writes no analyses, graphs or layouts). Re-create them in Prism from the tables.",
-  });
+  const graphsWarning = graphsLayoutsWarning(
+    report,
+    "the .pzfx <Template> is empty (Titer writes no analyses, graphs or layouts).",
+  );
+  if (graphsWarning) issues.push(graphsWarning);
 
   // Info sheets: one <Info> per info node (title, notes, name/value
   // constants) + InfoSequence refs — the exact reverse of pzfx.ts:641–667.
@@ -712,6 +722,12 @@ export function formatPzfxWriteReport(report: PrismWriteReport): string {
   ];
   if (report.analysesNotWritten.length) {
     lines.push(`Analyses not written (.pzfx never contains analyses): ${report.analysesNotWritten.join("; ")}`);
+  }
+  if (report.graphsNotWritten?.length) {
+    lines.push(`Graphs not written: ${report.graphsNotWritten.length} — ${report.graphsNotWritten.join(", ")}`);
+  }
+  if (report.layoutsNotWritten?.length) {
+    lines.push(`Layouts not written: ${report.layoutsNotWritten.length} — ${report.layoutsNotWritten.join(", ")}`);
   }
   for (const issue of report.issues)
     lines.push(`${issue.severity === "error" ? "Error" : "Warning"}: ${issue.message}`);
