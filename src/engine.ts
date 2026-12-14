@@ -5,19 +5,25 @@ import {
   getEngineBootStatus,
   onEngineBootStatus,
   onEngineStuck,
-  startR,
 } from "./stats/webr";
 import { cancelR, onEngineBootStatusRequest, onNoWindows, publishEngineBootStatus, serveR } from "./native";
 import { projectItems, setMenuBar } from "./menus";
 import { loadRecents, saveRecents, recentKey, type RecentEntry } from "./store/recents";
 
 // Publish every boot-status change to project windows (CC-m7) —
-// subscribed BEFORE the boot starts, so a fast failure is published too.
+// subscribed BEFORE any boot starts, so a fast failure is published too.
 // A failed boot is recorded as the engine boot status (webr.ts), not
-// swallowed: the first request still retries the boot, which reports it too.
+// swallowed: the next request retries the boot, which reports it too.
+//
+// R boots lazily, on the first evaluation: every eval path awaits the
+// memoized `startR()` (webr.ts), so the boot (~0.6–0.8s of WASM init plus
+// a resident R in this hidden window) is no longer paid at launch by
+// users who never run an analysis. Until that first boot the status
+// stays "booting", which the views render as nothing (only a failed
+// boot shows a line — engine-status.ts); the first analysis simply
+// includes the boot it used to find already done.
 onEngineBootStatus((status) => publishEngineBootStatus(status));
 void onEngineBootStatusRequest(() => publishEngineBootStatus(getEngineBootStatus()));
-startR().catch(() => {});
 void serveR(evalNamedVectorWithVectors);
 
 /** A calculation the interrupt could not free: this window's R is wedged, so
