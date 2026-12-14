@@ -73991,6 +73991,9 @@ check("labforge release source: bound at import, survives rename and reopen, det
   const reopened = read(saved).project;
   const node = reopened.nodes[first.table_id]!;
   strictEqual(node.name, "Renamed");
+  strictEqual(tableToCsv(node.data!), "Sample,A,B\nA1,1,2");
+  const changed = { ...node, data: { ...node.data!, rowTitleHeader: "Sample code" } };
+  strictEqual((await releaseForPlugin(changed, identity)).releaseSource?.modified, true);
   deepStrictEqual((await releaseForPlugin(node, identity)).releaseSource, { ...ref, pluginId: identity.id, modified: false });
   strictEqual(reopened.nodes[second.table_id]?.releaseSource?.packageId, "pkg-2");
   deepStrictEqual(await releaseForPlugin(node, { ...identity, id: "other.plugin" }), {});

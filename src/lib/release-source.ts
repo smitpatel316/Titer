@@ -47,7 +47,7 @@ export async function sha256(bytes: Uint8Array): Promise<string> {
 // whose line endings, quoting or row-title formatting may differ.
 export function tableDigest(type: TableType, data: TableData): Promise<string> {
   const contents = [type, data.columns, data.rows, [...(data.excluded ?? [])].sort(),
-    data.groups, data.subgroups, data.replicates, data.summary, data.rowGroups, data.xFormat];
+    data.groups, data.subgroups, data.replicates, data.summary, data.rowGroups, data.xFormat, data.rowTitleHeader];
   return sha256(new TextEncoder().encode(JSON.stringify(contents)));
 }
 
