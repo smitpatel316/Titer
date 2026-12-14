@@ -34,6 +34,32 @@ export const XY_AXES = () => ({ x: "scale", y: "scale" }) as const;
 export const INK = "#111827"; // axes + titles only
 export const GUIDE = "#9CA3AF"; // what guides the eye: threshold lines, a name's leader line
 
+/** Whether a graph's legend shows (seq 723): the user's toggle when set,
+ *  else the automatic rule the layout passes (`auto` — more than one
+ *  series, as before). */
+export const legendShown = (options: GraphOptions, auto: boolean): boolean => options.showLegend ?? auto;
+
+/** The legend toggle's hide half, applied over a finished figure (seq
+ *  723): an overlay may switch the legend on for its own traces
+ *  (scree, choosing-k…), and the user's "hide" wins over that. The
+ *  show half lives in the layouts (`legendShown`), where the margin
+ *  for it is reserved. */
+export function applyShowLegend(fig: GraphFigure, options: GraphOptions): void {
+  if (options.showLegend === false) fig.layout.showlegend = false;
+}
+
+/** A guide line's style (seq 726): volcano cutoffs, a residual plot's
+ *  zero line, a QQ identity line. Absent options draw as each always
+ *  has — the caller passes its own defaults. */
+export const guideLine = (
+  options: GraphOptions,
+  defaults: { color: string; width: number; dash: LineDash },
+): { color: string; width: number; dash: LineDash } => ({
+  color: options.guideColor ?? defaults.color,
+  width: options.guideWidth ?? defaults.width,
+  dash: options.guideDash ?? defaults.dash,
+});
+
 /** How a graph paints its series (a column, or a Grouped-family group, by name). */
 export interface Paint {
   /** The series' color: its lines, and what its fills and outlines start from. */
@@ -169,6 +195,63 @@ export function paintOf(options: GraphOptions, count: number, order?: string[]):
     outline: options.pointOutline,
     outlineColor,
   };
+}
+
+/** The shaded error band around a line of centers (seq 721): one filled
+ *  polygon per run of at least two finite points (a gap breaks the band,
+ *  as it breaks the line), upper edge forward and lower edge back.
+ *  `error` is the upper side, `errorMinus` the lower (absent: symmetric);
+ *  errorDirection "above" bands only above the line. The fill is
+ *  `errorFill`, else the error color, else the series color, at
+ *  `errorBandOpacity` (0.25). No legend entry, no hover — the line and
+ *  its points carry both. `extra` rides onto each trace (a right-axis
+ *  assignment, a legend group). */
+export function errorBandTraces(
+  paint: Paint,
+  options: GraphOptions,
+  key: string,
+  index: number,
+  x: (number | null)[],
+  y: (number | null)[],
+  error: (number | null)[],
+  errorMinus?: (number | null)[],
+  extra: Record<string, unknown> = {},
+): Record<string, unknown>[] {
+  const color = options.errorFill ?? options.errorColor ?? paint.color(key, index);
+  const fillcolor = withOpacity(color, options.errorBandOpacity ?? 0.25);
+  const aboveOnly = options.errorDirection === "above";
+  const traces: Record<string, unknown>[] = [];
+  let run: { x: number; hi: number; lo: number }[] = [];
+  const flush = () => {
+    if (run.length >= 2)
+      traces.push({
+        type: "scatter",
+        mode: "lines",
+        name: key,
+        x: [...run.map((p) => p.x), ...run.map((p) => p.x).reverse()],
+        y: [...run.map((p) => p.hi), ...run.map((p) => p.lo).reverse()],
+        fill: "toself",
+        fillcolor,
+        line: { color: "rgba(0,0,0,0)", width: 0 },
+        hoverinfo: "skip",
+        showlegend: false,
+        ...extra,
+      });
+    run = [];
+  };
+  x.forEach((xv, i) => {
+    const yv = y[i];
+    const e = error[i];
+    const em = errorMinus?.[i];
+    if (xv == null || yv == null || e == null || !Number.isFinite(xv) || !Number.isFinite(yv) || !Number.isFinite(e)) {
+      flush();
+      return;
+    }
+    const lo = aboveOnly ? yv : yv - (em != null && Number.isFinite(em) ? em : e);
+    run.push({ x: xv, hi: yv + e, lo });
+  });
+  flush();
+  return traces;
 }
 
 /** A series' point marker: its fill, shape, size and outline. */
@@ -737,6 +820,31 @@ export const errors = (
     errorMinus: minus.every((m) => m == null) ? null : minus.map((m) => m ?? NaN),
   };
 };
+
+/** `errors`, but a collapsed summary column (its Mean in `values`, its
+ *  SD/N in `spread`) takes its stored error, converted to the graph's
+ *  kind — the SD of its single stored Mean is not its error (seq 722).
+ *  `summary` is the table's format; without it, plain `errors`. */
+export function errorsForColumns(
+  cols: Column[],
+  kind: GraphOptions["error"],
+  center: number[],
+  styles?: Record<string, SeriesStyle>,
+  summary?: SummaryFormat,
+): { error: number[]; errorMinus: number[] | null } | null {
+  if (!summary || summary === "replicates" || !cols.some((c) => c.spread))
+    return errors(cols, kind, center, styles);
+  if (kind === "none" && !cols.some((c) => seriesError(styles, c.name, kind) !== "none")) return null;
+  const pairs = cols.map((c, i) => {
+    const k = seriesError(styles, c.name, kind);
+    return c.spread ? summaryErrorAt([c], 0, summary, k) : errorOf(c.values, k, center[i]);
+  });
+  const minus = pairs.map((p) => p.errorMinus);
+  return {
+    error: pairs.map((p) => p.error ?? NaN),
+    errorMinus: minus.every((m) => m == null) ? null : minus.map((m) => m ?? NaN),
+  };
+}
 
 /** Deterministic jitter in [-0.15, 0.15] so points don't jump on option changes. */
 export const jitter = (col: number, i: number) => {
@@ -1461,8 +1569,9 @@ export function baseLayout(
   opts: { zeroBase?: boolean } = {},
 ): Record<string, unknown> {
   return {
-    ...chromeLayout(options),
-    showlegend: false,
+    ...chromeLayout(options, legendShown(options, false) ? legendRightMargin(options, names) : undefined),
+    showlegend: legendShown(options, false),
+    ...(legendShown(options, false) ? { legend: legendOf(options) } : {}),
     xaxis: {
       ...categoryTicks(
         names,
@@ -1488,8 +1597,9 @@ export function baseLayout(
  *  choices follow the physical axes, as groupedBarLayout's do. */
 export function horizontalBaseLayout(options: GraphOptions, names: string[]): Record<string, unknown> {
   return {
-    ...chromeLayout(options),
-    showlegend: false,
+    ...chromeLayout(options, legendShown(options, false) ? legendRightMargin(options, names) : undefined),
+    showlegend: legendShown(options, false),
+    ...(legendShown(options, false) ? { legend: legendOf(options) } : {}),
     xaxis: {
       ...axisChrome(options, options.gridX),
       ...yAxisRange(options, true, options.gridX),
@@ -1510,7 +1620,11 @@ export function horizontalBaseLayout(options: GraphOptions, names: string[]): Re
 /** Pie/donut layout: the shared chrome (background, font, title, margins) with no
  *  cartesian axes. Slice labels are drawn on the pie itself, so the legend stays off. */
 export function pieLayout(options: GraphOptions): Record<string, unknown> {
-  return { ...chromeLayout(options), showlegend: false };
+  return {
+    ...chromeLayout(options, legendShown(options, false) ? legendRightMargin(options, []) : undefined),
+    showlegend: legendShown(options, false),
+    ...(legendShown(options, false) ? { legend: legendOf(options) } : {}),
+  };
 }
 
 /** Heatmap layout: two categorical axes (columns = variables, rows = table row
@@ -1519,7 +1633,7 @@ export function pieLayout(options: GraphOptions): Record<string, unknown> {
  *  default bar (30 px) plus its numeric tick labels plus the 1.02 offset. */
 const COLORBAR_PX = 30 + 36 + 12;
 export function heatmapLayout(options: GraphOptions, colNames: string[], rowNames: string[]): Record<string, unknown> {
-  const colorbarOutside = options.heatmapShowScale && (options.legend?.x ?? 1.02) >= 1;
+  const colorbarOutside = (options.showLegend ?? options.heatmapShowScale) && (options.legend?.x ?? 1.02) >= 1;
   return {
     ...chromeLayout(options, colorbarOutside ? Math.max(16, COLORBAR_PX) : undefined),
     showlegend: false,
@@ -1576,8 +1690,11 @@ export function xyLayout(
   opts: { zeroBase?: boolean; yName?: string; seriesNames?: string[]; rightY?: string } = {},
 ): Record<string, unknown> {
   return {
-    ...chromeLayout(options, seriesCount > 1 ? legendRightMargin(options, opts.seriesNames ?? []) : undefined),
-    showlegend: seriesCount > 1,
+    ...chromeLayout(
+      options,
+      legendShown(options, seriesCount > 1) ? legendRightMargin(options, opts.seriesNames ?? []) : undefined,
+    ),
+    showlegend: legendShown(options, seriesCount > 1),
     legend: legendOf(options),
     xaxis: {
       type: "linear",
@@ -1967,8 +2084,11 @@ export function groupedBarLayout(
     ...axisTitle(options.xLabel, options.xTitleGap, options.xLabelStyle),
   };
   return {
-    ...chromeLayout(options, seriesCount > 1 ? legendRightMargin(options, opts.seriesNames ?? []) : undefined),
-    showlegend: seriesCount > 1,
+    ...chromeLayout(
+      options,
+      legendShown(options, seriesCount > 1) ? legendRightMargin(options, opts.seriesNames ?? []) : undefined,
+    ),
+    showlegend: legendShown(options, seriesCount > 1),
     legend: legendOf(options),
     xaxis: opts.horizontal ? value : category,
     yaxis: opts.horizontal ? category : value,
@@ -1987,8 +2107,11 @@ export function groupedScatterLayout(
   atValues?: boolean,
 ): Record<string, unknown> {
   return {
-    ...chromeLayout(options, seriesCount > 1 ? legendRightMargin(options, seriesNames) : undefined),
-    showlegend: seriesCount > 1,
+    ...chromeLayout(
+      options,
+      legendShown(options, seriesCount > 1) ? legendRightMargin(options, seriesNames) : undefined,
+    ),
+    showlegend: legendShown(options, seriesCount > 1),
     legend: legendOf(options),
     xaxis: atValues
       ? valueXAxis(options)

@@ -19,7 +19,7 @@ import type { NonlinearWeightScheme } from "../../stats/types";
 import type { GraphModule, GraphFigure } from ".";
 import { splitXY, xyPoints, type Column } from "../../lib/dataset";
 import { fitLinear, linearFitProblem, weightAt } from "./regression-overlay";
-import { addNote, INK, seriesMarker, xyLayout, type Paint } from "./plot-helpers";
+import { addNote, guideLine, INK, seriesMarker, xyLayout, type Paint } from "./plot-helpers";
 import { qqTraces } from "./qq-plot";
 
 /** Each Y data set's points (its replicates each): their X, their fitted
@@ -74,8 +74,8 @@ function residualProblems(columns: Column[], weights: Exclude<NonlinearWeightSch
   });
 }
 
-/** The line at 0, across the plot. */
-const zeroLine = {
+/** The line at 0, across the plot (its style: seq 726 guide options). */
+const zeroLine = (options: GraphOptions) => ({
   type: "line",
   xref: "paper",
   x0: 0,
@@ -83,8 +83,8 @@ const zeroLine = {
   yref: "y",
   y0: 0,
   y1: 0,
-  line: { color: INK, width: 1, dash: "dot" },
-};
+  line: guideLine(options, { color: INK, width: 1, dash: "dot" }),
+});
 
 function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigure {
   const options: GraphOptions = { ...given, yScale: "linear" };
@@ -107,6 +107,7 @@ function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigur
     data = qqTraces(
       sets.map((s) => ({ name: s.name, values: s.residuals })),
       paint,
+      options,
     );
     layout = xyLayout({ ...options, xScale: "linear" }, "Actual residual", sets.length, { yName: "Predicted residual" });
   } else if (mode === "homoscedasticity") {
@@ -115,14 +116,14 @@ function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigur
       (s) => s.residuals.map((r) => Math.abs(r)),
     );
     layout = xyLayout(options, "Predicted Y value", sets.length, { yName: "Absolute residual" });
-    layout.shapes = [zeroLine];
+    layout.shapes = [zeroLine(options)];
   } else if (mode === "row") {
     data = markers(
       (s) => s.rows,
       (s) => s.residuals,
     );
     layout = xyLayout(options, "Row number", sets.length, { yName: "Residual" });
-    layout.shapes = [zeroLine];
+    layout.shapes = [zeroLine(options)];
   } else if (mode === "x") {
     // Legacy (pre-2.0.11) "Against X": the table's X on X, the residual on Y.
     // Kept so files saved with it draw exactly as before; not offered in the UI.
@@ -132,7 +133,7 @@ function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigur
       (s) => s.residuals,
     );
     layout = xyLayout(options, xName, sets.length, { yName: "Residual" });
-    layout.shapes = [zeroLine];
+    layout.shapes = [zeroLine(options)];
   } else {
     // "predicted": Prism's residual plot — the predicted Y on X, the residual on Y.
     data = markers(
@@ -140,7 +141,7 @@ function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigur
       (s) => s.residuals,
     );
     layout = xyLayout(options, "Predicted Y value", sets.length, { yName: "Residual" });
-    layout.shapes = [zeroLine];
+    layout.shapes = [zeroLine(options)];
   }
   const fig: GraphFigure = { data, layout };
   const failed = residualProblems(columns, options.residualsWeights ?? "none");

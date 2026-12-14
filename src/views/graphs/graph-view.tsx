@@ -47,7 +47,7 @@ import { coxSurvivalColumns } from "./survival";
 import { FormatPanel } from "./format-panel";
 import { copyGraphImage, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
 import { officeEmbedData } from "../../store/mcp-export";
-import { addNote, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
+import { addNote, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
 import { applyAxisBreaks, type AxisBreakDisplays } from "./axis-breaks";
 import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
 import { useStartAnalysis } from "../analyses/use-analysis-launcher";
@@ -1263,6 +1263,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       // coordinate as data. Keyed by physical axis — a horizontal graph's
       // swap is already in them (physical X carries the logical Y break).
       breaksRef.current = applyAxisBreaks(fig, curBuildOptions, !!curHorizontal).displays;
+      applyShowLegend(fig, curBuildOptions);
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent");
       const ring = selectionRing(fig.data, selected, accent);
       // A graph of individual points picks them by dragging a rectangle, always: Plotly's

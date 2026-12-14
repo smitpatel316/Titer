@@ -268,6 +268,23 @@ pub(crate) async fn read_prism_bytes(path: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// A linked figure image's bytes (seq 725), for display and for
+/// embedding at export. Image extensions only, base64 like
+/// `read_prism_bytes`, capped by `read_capped_bytes`. Async, like
+/// `read_text` (seq 248).
+#[tauri::command]
+pub(crate) async fn read_image_bytes(path: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let canonical = canonical_checked_path(
+            &path,
+            &["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff"],
+        )?;
+        read_capped_bytes(&canonical, &path).map(|bytes| BASE64.encode(bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// A data file's (`.csv`, `.tsv`, `.txt`, `.dat`, `.prn`) text, for import. Only those —
 /// `.xlsx` goes through `read_data_bytes` (a ZIP, so text won't do), and
 /// project files (`.hlx`, `.pzt`, `.pzm`) through `read_text`. Async, like

@@ -12,7 +12,7 @@ import {
   TextTIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
-import { cn, IconButton, Input } from "../../../ui/controls";
+import { cn, IconButton } from "../../../ui/controls";
 import { DRAWING_FONT_SIZE, GRAPH_LIMITS, type Drawing, type GraphPalette } from "../../../store/types";
 import type { DrawTool } from "./drawings";
 import { chooseDash, chooseDrawingColor, chooseValue, DASH_ARRAYS } from "../style-menus";
@@ -107,7 +107,7 @@ export function DrawingStyle({
 }) {
   const fills = d.kind === "rect" || d.kind === "ellipse";
   const isText = d.kind === "text";
-  const field = React.useRef<HTMLInputElement>(null);
+  const field = React.useRef<HTMLTextAreaElement>(null);
   React.useEffect(() => {
     if (typing) field.current?.select();
   }, [typing]);
@@ -180,18 +180,20 @@ export function DrawingStyle({
           )}
         </>
       )}
-      <Input
+      <textarea
         ref={field}
         aria-label="Text"
         placeholder="Text"
         value={d.text ?? ""}
-        className="mx-1 w-36"
+        rows={Math.min(4, Math.max(1, (d.text ?? "").split("\n").length))}
+        className="mx-1 w-36 resize-none rounded-md border border-separator bg-surface px-2 py-1 text-regular"
         onChange={(e) => onChange({ text: e.currentTarget.value || undefined })}
-        // Return or Escape leaves the words; ⌫ with none left deletes the drawing itself (not a
+        // Enter breaks the line (seq 727); Escape (or ⌘/Ctrl+Enter) leaves
+        // the words; ⌫ with none left deletes the drawing itself (not a
         // held ⌫ still erasing them).
         onKeyDown={(e) => {
           e.stopPropagation();
-          if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+          if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) e.currentTarget.blur();
           else if ((e.key === "Backspace" || e.key === "Delete") && !e.currentTarget.value && !e.repeat) onDelete();
         }}
         // A text left without words is no text: it goes.

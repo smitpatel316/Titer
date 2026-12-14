@@ -102,6 +102,8 @@ export interface ExportJobState {
   rootOrder: string[];
   childOrder: Record<string, string[]>;
   activeNodeId: string | null;
+  /** The project file's path (seq 725: resolves linked figure images). */
+  filePath?: string | null;
 }
 
 /** The native IO an export job needs, injectable so the node test harness
@@ -746,6 +748,7 @@ export async function executeExportFigure(job: McpJob, deps: ExportJobDeps): Pro
     const out = await renderFigureSvg(sized, state.nodes, dpi, colorMode, {
       run: deps.run,
       rootOrder: state.rootOrder,
+      projectPath: state.filePath,
     });
     bytes = new TextEncoder().encode(out.svg);
     widthPx = out.width;
@@ -757,6 +760,7 @@ export async function executeExportFigure(job: McpJob, deps: ExportJobDeps): Pro
     const out = await renderFigureSvg(sized, state.nodes, dpi, colorMode, {
       run: deps.run,
       rootOrder: state.rootOrder,
+      projectPath: state.filePath,
     });
     bytes = svgToEps(out.svg, { colorMode });
     widthPx = out.width;
@@ -768,6 +772,7 @@ export async function executeExportFigure(job: McpJob, deps: ExportJobDeps): Pro
     const svgOut = await renderFigureSvg(sized, state.nodes, dpi, colorMode, {
       run: deps.run,
       rootOrder: state.rootOrder,
+      projectPath: state.filePath,
     });
     missing = svgOut.missing;
     widthPx = svgOut.width;
@@ -781,6 +786,7 @@ export async function executeExportFigure(job: McpJob, deps: ExportJobDeps): Pro
       const out = await renderFigureRaster(sized, state.nodes, "pdf", dpi, colorMode, {
         run: deps.run,
         rootOrder: state.rootOrder,
+      projectPath: state.filePath,
       });
       bytes = new Uint8Array(await out.blob.arrayBuffer());
       widthPx = out.width;
@@ -794,6 +800,7 @@ export async function executeExportFigure(job: McpJob, deps: ExportJobDeps): Pro
     const out = await renderFigureRaster(sized, state.nodes, format, dpi, colorMode, {
       run: deps.run,
       rootOrder: state.rootOrder,
+      projectPath: state.filePath,
     });
     bytes = new Uint8Array(await out.blob.arrayBuffer());
     widthPx = out.width;
@@ -1340,6 +1347,7 @@ export async function runOfficeSendBatch(
     const out = await renderFigureRaster(figure, state.nodes, "png", dpi, officeDisplayToColorMode(display), {
       run: deps.run,
       rootOrder: state.rootOrder,
+      projectPath: state.filePath,
     });
     images.push({
       png: new Uint8Array(await out.blob.arrayBuffer()),

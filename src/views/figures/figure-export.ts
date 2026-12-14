@@ -30,6 +30,7 @@ import {
 } from "../../lib/figure";
 import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "../graphs/graph-figure";
 import { frozenFigureNodes } from "./panel-figure";
+import { withLinkedImagesEmbedded } from "./linked-panel-image";
 import type { ExportFormat, Resolution } from "../graphs/graph-export";
 import { clipboardSupportsPdf, vectorClipboardItem, writeVectorToClipboard } from "../graphs/graph-export";
 import { buildOfficeDocument, officeDialogTitle, officeDisplayToColorMode, officeExtension, officeLinkName, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
@@ -56,6 +57,9 @@ type Size = { width: number; height: number };
 export interface FigureRenderOptions {
   run?: AnalysisRunner;
   rootOrder?: string[];
+  /** The project file's path, to resolve linked image panels (seq 725)
+   *  against its folder; they are embedded into the export. */
+  projectPath?: string | null;
 }
 
 /** One overlay list per panel, merged: an overlay counts as applied when
@@ -202,6 +206,7 @@ export async function renderFigureRaster(
   height: number;
   overlays: GraphOverlayStatus[];
 }> {
+  figure = await withLinkedImagesEmbedded(figure, opts.projectPath);
   const g = geometry(figure, dpi);
   // A frozen figure renders from its snapshots, not the live tables —
   // the same nodes its view draws from (Issues #50 / #73). The legend
@@ -350,6 +355,7 @@ export async function renderFigureSvg(
   colorMode: ColorMode = "color",
   opts: FigureRenderOptions = {},
 ): Promise<{ svg: string; missing: number; width: number; height: number; overlays: GraphOverlayStatus[] }> {
+  figure = await withLinkedImagesEmbedded(figure, opts.projectPath);
   const g = geometry(figure, dpi);
   // A frozen figure renders from its snapshots, not the live tables —
   // the same nodes its view draws from (Issues #50 / #73).

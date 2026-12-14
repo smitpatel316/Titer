@@ -2589,7 +2589,7 @@ interface ProjectActions {
   setActiveNode: (id: string | null) => void;
   renameNode: (id: string, name: string) => void;
   /** A copy of an item, right after it; a table's with its analyses and graphs if `withChildren`. */
-  duplicateNode: (id: string, withChildren?: boolean) => void;
+  duplicateNode: (id: string, withChildren?: boolean) => string;
   removeNode: (id: string) => void;
   /** Keeps a successful live run on its analysis node, so a frozen or
    *  orphaned sheet can show it. */
@@ -3061,7 +3061,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       duplicateNode: (id, withChildren) => {
         const { nodes, childOrder } = activeNow();
         const copied = [id, ...(withChildren ? (childOrder[id] ?? []) : [])].filter((c) => nodes[c]);
-        dispatch({ type: "duplicate", id, copies: Object.fromEntries(copied.map((c) => [c, genId(nodes[c].type)])) });
+        const copies = Object.fromEntries(copied.map((c) => [c, genId(nodes[c].type)]));
+        dispatch({ type: "duplicate", id, copies });
+        return copies[id] ?? id;
       },
       setGraphFrozen: (id, kind, frozen) => dispatch({ type: "setGraphFrozen", id, kind, frozen }),
       addDrawingObject: (nodeId, object) => dispatch({ type: "addDrawingObject", nodeId, object }),

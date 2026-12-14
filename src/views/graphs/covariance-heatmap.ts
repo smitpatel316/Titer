@@ -58,7 +58,7 @@ export function addCovarianceHeatmap(fig: GraphFigure, outcome: AnalysisResult, 
       zmin,
       zmax,
       colorscale: DIVERGING,
-      showscale: options.heatmapShowScale,
+      showscale: options.showLegend ?? options.heatmapShowScale,
       // Its color legend: right of the cells, or where it was moved; its numbers written
       // out, as the axes' (never "10µ").
       colorbar: { exponentformat: "none", ...options.legend },

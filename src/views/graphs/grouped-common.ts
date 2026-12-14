@@ -7,6 +7,7 @@ import type { GraphOptions } from "../../store/types";
 import type { GraphFigure } from ".";
 import { groupsOf, type Column } from "../../lib/dataset";
 import {
+  errorBandTraces,
   rowCountOf,
   rowLabels,
   rowValues,
@@ -262,13 +263,14 @@ export function buildGroupedLines(
   const values = options.rowsAt === "values" ? rowValues(columns, titles) : undefined;
   const x = values ?? labels.map((_, i) => i);
 
-  const data = groups.map((g, i) => {
+  const band = options.errorStyle === "band";
+  const data = groups.flatMap((g, i) => {
     // One group, one series: its center/error override governs every row.
     const { center, error, errorMinus } =
       summary === "replicates"
         ? perRowStats(g.columns, rows, seriesCenter(options.series, g.name, options.center), seriesError(options.series, g.name, options.error))
         : perRowSummaryStats(g.columns, rows, summary, seriesError(options.series, g.name, options.error));
-    return {
+    const trace = {
       type: "scatter",
       mode: "lines+markers",
       name: g.name,
@@ -278,7 +280,7 @@ export function buildGroupedLines(
       connectgaps: false,
       line: paint.line(g.name, i),
       marker: seriesMarker(paint, g.name, i),
-      ...(error
+      ...(error && !band
         ? {
             error_y: paint.errorBars(
               g.name,
@@ -290,6 +292,9 @@ export function buildGroupedLines(
         : {}),
       hoverinfo: "x+y",
     };
+    return band && error
+      ? [...errorBandTraces(paint, options, g.name, i, x, center, error, errorMinus ?? undefined, { legendgroup: g.name }), trace]
+      : [trace];
   });
 
   return { data, layout: groupedScatterLayout(options, labels, groups.length, undefined, groups.map((g) => g.name), !!values) };

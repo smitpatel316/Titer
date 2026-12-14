@@ -22,13 +22,59 @@ export function styleControls(context: SectionContext): React.ReactNode {
   const own = ownStyle(context);
   const lines = linesGroup(context);
   const errors = errorsGroup(context);
-  return own || lines || errors ? (
+  return (
     <>
       {own}
       {lines}
       {errors}
+      {legendGroup(context)}
     </>
-  ) : null;
+  );
+}
+
+/** The legend on every graph (seq 723): Automatic keeps the graph's own
+ *  rule (shown when there is more than one series, and the heatmap's
+ *  color legend); Show/Hide override it. Absent in the file is Automatic,
+ *  so old files render as they always did. */
+function legendGroup({ graphType, options, set }: SectionContext) {
+  const heatmap = graphType === "heatmap" || graphType === "covariance-heatmap";
+  return (
+    <Group title="Legend">
+      <Choice
+        label={heatmap ? "Color legend" : "Legend"}
+        value={options.showLegend === undefined ? "auto" : options.showLegend ? "show" : "hide"}
+        onChange={(v) => set({ showLegend: v === "auto" ? undefined : v === "show" })}
+        items={[
+          { value: "auto", label: "Automatic" },
+          { value: "show", label: "Show" },
+          { value: "hide", label: "Hide" },
+        ]}
+      />
+    </Group>
+  );
+}
+
+/** A fixed-look guide line's style (seq 726): volcano cutoffs, the
+ *  residual zero line, the QQ identity line. */
+function guideGroup({ options, set }: SectionContext, dash: "dash" | "dot", width: number) {
+  return (
+    <Group title="Guide line">
+      <ColorRow
+        label="Color"
+        palette={paletteOf(options)}
+        color={options.guideColor}
+        same="Default"
+        onChange={(color) => set({ guideColor: color === SAME_AS_FILL ? undefined : color })}
+      />
+      <ThicknessRow
+        label="Thickness"
+        value={options.guideWidth ?? width}
+        limits={GRAPH_LIMITS.guideWidth}
+        onChange={(guideWidth) => set({ guideWidth })}
+      />
+      <DashRow value={options.guideDash ?? dash} onChange={(guideDash) => set({ guideDash })} />
+    </Group>
+  );
 }
 
 /** The fill and outline of a graph's shapes: bars, boxes, violins, areas, slices. */
@@ -126,6 +172,31 @@ function linesGroup({ graphType, options, set }: SectionContext) {
             checked={options.survivalShowBand}
             onChange={(survivalShowBand) => set({ survivalShowBand })}
           />
+          {options.survivalShowBand && (
+            <PercentRow
+              label="Band fill"
+              value={options.survivalBandFill ?? 0.2}
+              limits={GRAPH_LIMITS.survivalBandFill}
+              onChange={(survivalBandFill) => set({ survivalBandFill })}
+            />
+          )}
+          {options.survivalShowCensors && (
+            <>
+              <Stepper
+                label="Censor tick size (px)"
+                value={options.censorSize ?? 9}
+                {...GRAPH_LIMITS.censorSize}
+                step={1}
+                onChange={(censorSize) => set({ censorSize })}
+              />
+              <ThicknessRow
+                label="Censor tick thickness"
+                value={options.censorWidth ?? 1.5}
+                limits={GRAPH_LIMITS.censorWidth}
+                onChange={(censorWidth) => set({ censorWidth })}
+              />
+            </>
+          )}
         </>
       )}
     </Group>
@@ -142,6 +213,14 @@ function errorsGroup({ graphType, options, set, replicates, allNames }: SectionC
       graphType === "xy-area" ||
       (graphType === "xy-scatter" && options.xyReplicates === "mean"));
   const bars = (WITH_ERROR_BARS.has(graphType) || xyErrors) && options.error !== "none";
+  // A shaded band instead of whiskers (seq 721) rides a line: XY centers,
+  // grouped connected lines, the mean-and-error line.
+  const bandCapable =
+    bars &&
+    ((graphType === "xy-scatter" && replicates && options.xyReplicates === "mean") ||
+      graphType === "grouped-lines" ||
+      (graphType === "mean-error" && options.shape === "line"));
+  const band = bandCapable && options.errorStyle === "band";
   const line = WITH_CENTER_LINE.has(graphType);
   // An XY table holding an "<X> error" column (Prism's X-error subcolumn, see
   // pzfx.ts) can draw X error bars too — independently of the Y bars, so an
@@ -168,7 +247,35 @@ function errorsGroup({ graphType, options, set, replicates, allNames }: SectionC
             limits={GRAPH_LIMITS.errorWidth}
             onChange={(errorWidth) => set({ errorWidth })}
           />
-          {bars && (
+          {bandCapable && (
+            <Choice
+              label="Error style"
+              value={band ? "band" : "bars"}
+              onChange={(v) => set({ errorStyle: v === "band" ? "band" : undefined })}
+              items={[
+                { value: "bars", label: "Bars" },
+                { value: "band", label: "Shaded band" },
+              ]}
+            />
+          )}
+          {band && (
+            <>
+              <PercentRow
+                label="Band fill"
+                value={options.errorBandOpacity ?? 0.25}
+                limits={GRAPH_LIMITS.errorBandOpacity}
+                onChange={(errorBandOpacity) => set({ errorBandOpacity })}
+              />
+              <ColorRow
+                label="Band color"
+                palette={paletteOf(options)}
+                color={options.errorFill}
+                same="Same as Series"
+                onChange={(color) => set({ errorFill: color === SAME_AS_FILL ? undefined : color })}
+              />
+            </>
+          )}
+          {bars && !band && (
             <Stepper
               label="Caps (px)"
               value={options.errorCaps}
@@ -289,6 +396,14 @@ function ownStyle(context: SectionContext): React.ReactNode {
           ]}
         />
       )}
+      {options.kind === "box" && (
+        <PercentRow
+          label="Whisker cap width"
+          value={options.whiskerWidth ?? 0.5}
+          limits={GRAPH_LIMITS.whiskerWidth}
+          onChange={(whiskerWidth) => set({ whiskerWidth })}
+        />
+      )}
       {shapes(options.kind === "violin" ? "Violin" : "Box")}
       {pointsGroup(
         context,
@@ -323,6 +438,17 @@ function ownStyle(context: SectionContext): React.ReactNode {
             ]}
           />
           {options.shape === "bar" ? shapes("Bars") : points}
+          {options.shape === "line" && (
+            <Group title="Connector">
+              <ColorRow
+                label="Color"
+                palette={paletteOf(options)}
+                color={options.lineColor}
+                same="Default gray"
+                onChange={(color) => set({ lineColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            </Group>
+          )}
         </>
       );
     case "column-hbars":
@@ -425,10 +551,16 @@ function ownStyle(context: SectionContext): React.ReactNode {
             ]}
           />
           {points}
+          {guideGroup(context, options.residualsAs === "qq" ? "dash" : "dot", options.residualsAs === "qq" ? options.lineWidth : 1)}
         </>
       );
     case "qq-plot":
-      return points;
+      return (
+        <>
+          {points}
+          {guideGroup(context, "dash", options.lineWidth)}
+        </>
+      );
     case "grouped-stacked":
     case "histogram":
       return shapes("Bars");
@@ -470,6 +602,7 @@ function ownStyle(context: SectionContext): React.ReactNode {
       return (
         <>
           {points}
+          {graphType === "volcano" && guideGroup(context, "dash", 1)}
           {graphType === "volcano" && (
             <Group title="Labels">
               <Stepper
@@ -500,11 +633,6 @@ function ownStyle(context: SectionContext): React.ReactNode {
             label="Show values"
             checked={options.heatmapShowValues}
             onChange={(heatmapShowValues) => set({ heatmapShowValues })}
-          />
-          <Toggle
-            label="Show color legend"
-            checked={options.heatmapShowScale}
-            onChange={(heatmapShowScale) => set({ heatmapShowScale })}
           />
         </Group>
       );

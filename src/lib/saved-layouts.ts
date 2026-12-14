@@ -82,6 +82,9 @@ export function captureLayoutStyle(options: GraphOptions): GraphLayoutStyle {
   if (options.pointOutlineColor) style.pointOutlineColor = options.pointOutlineColor;
   if (options.legend) style.legend = options.legend;
   if (options.errorColor) style.errorColor = options.errorColor;
+  // Seq 721/723/726 style keys ride along when set.
+  for (const k of ["errorStyle", "errorFill", "errorBandOpacity", "showLegend", "lineColor", "sigWidth", "sigColor", "guideColor", "guideWidth", "guideDash", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth"] as const)
+    if (options[k] !== undefined) (style as unknown as Record<string, unknown>)[k] = options[k];
   return style;
 }
 
@@ -206,6 +209,15 @@ export function readLayoutStyle(raw: unknown): GraphLayoutStyle | null {
   const legend = readPlace(raw.legend);
   if (legend) style.legend = legend;
   if (isHex(raw.errorColor)) style.errorColor = raw.errorColor;
+  const errorStyle = oneOf(GRAPH_CHOICES.errorStyle, raw.errorStyle);
+  if (errorStyle) style.errorStyle = errorStyle;
+  const guideDash = oneOf(GRAPH_CHOICES.lineDash, raw.guideDash);
+  if (guideDash) style.guideDash = guideDash;
+  if (typeof raw.showLegend === "boolean") style.showLegend = raw.showLegend;
+  for (const k of ["errorFill", "lineColor", "sigColor", "guideColor"] as const)
+    if (isHex(raw[k])) style[k] = raw[k] as string;
+  for (const k of ["errorBandOpacity", "sigWidth", "guideWidth", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth"] as const)
+    if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
   return style;
 }
 

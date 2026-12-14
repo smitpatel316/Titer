@@ -713,3 +713,59 @@ export const LABEL_POSITIONS: { value: LabelPosition; label: string }[] = [
   { value: "top-right", label: "Top right" },
   { value: "above-panel", label: "Above panel" },
 ];
+
+// ── Context menus (seq 724) ──────────────────────────────────────────────
+// A panel is a grid cell, not a free object: there is no z-order, so
+// Bring to Front / Send to Back don't apply. What a right-click offers
+// is the panel's own actions plus the figure's add actions; an empty
+// cell offers the adds. Descriptors only — the view maps ids to actions,
+// so the menu's shape is pinned without a native menu.
+
+export type FigureMenuItem =
+  | { id: string; label: string; enabled?: boolean }
+  | { id: string; label: string; items: FigureMenuItem[] };
+
+/** The Add Graph submenu: every graph not already in the figure. */
+const addGraphItem = (available: { id: string; name: string }[]): FigureMenuItem => ({
+  id: "add-graph",
+  label: "Add Graph",
+  items: available.length
+    ? available.map((g) => ({ id: `add-graph:${g.id}`, label: g.name }))
+    : [{ id: "add-graph:none", label: "All graphs are already in this figure", enabled: false }],
+});
+
+/** A panel's right-click menu. `graphName` is set for a graph panel
+ *  whose graph still exists (Open Graph); a linked image panel gets
+ *  Locate Image…; every panel can be duplicated (a graph panel's copy
+ *  duplicates the graph — a graph appears in a figure only once),
+ *  retitled, relabeled, and deleted. */
+export function figurePanelMenu(
+  panel: FigurePanel,
+  available: { id: string; name: string }[],
+  graphName?: string,
+): FigureMenuItem[] {
+  const items: FigureMenuItem[] = [];
+  if (isGraphPanel(panel) && graphName) items.push({ id: "open-graph", label: "Open Graph" });
+  if (panel.kind === "image" && panel.image) items.push({ id: "locate-image", label: "Locate Image…" });
+  items.push(
+    addGraphItem(available),
+    { id: "add-image", label: "Add Image…" },
+    { id: "add-linked-image", label: "Link Image…" },
+    { id: "add-blank", label: "Add Blank Panel" },
+    { id: "duplicate-panel", label: "Duplicate Panel" },
+    { id: "panel-title", label: "Panel Title…" },
+    { id: "panel-label", label: "Panel Label…" },
+    { id: "delete-panel", label: "Delete Panel" },
+  );
+  return items;
+}
+
+/** An empty cell's right-click menu: the adds, placed in that cell. */
+export function figureCellMenu(available: { id: string; name: string }[]): FigureMenuItem[] {
+  return [
+    addGraphItem(available),
+    { id: "add-image", label: "Add Image…" },
+    { id: "add-linked-image", label: "Link Image…" },
+    { id: "add-blank", label: "Add Blank Panel" },
+  ];
+}

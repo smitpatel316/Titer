@@ -26,6 +26,7 @@ import {
   groupOffset,
   INK,
   legendRightMargin,
+  legendShown,
   marginsFor,
   onAxis,
   type Paint,
@@ -211,11 +212,11 @@ function buildBeforeAfter(
     data,
     layout: {
       ...baseLayout(options, names),
-      showlegend: names.length > 1,
+      showlegend: legendShown(options, names.length > 1),
       legend: { x: 1.02, y: 1, xanchor: "left", ...options.legend },
       margin: {
         ...marginsFor(options),
-        r: names.length > 1 ? legendRightMargin(options, names) : 16,
+        r: legendShown(options, names.length > 1) ? legendRightMargin(options, names) : 16,
       },
       ...(options.beforeAfterArrows && segments.length
         ? { annotations: arrowAnnotations(segments, options, [-0.5, names.length - 0.5], yAll, names) }
@@ -350,11 +351,11 @@ function buildMvBeforeAfterBarStrip(
     data,
     layout: {
       ...baseLayout(options, names, { zeroBase: true }),
-      showlegend: names.length > 1,
+      showlegend: legendShown(options, names.length > 1),
       legend: { x: 1.02, y: 1, xanchor: "left", ...options.legend },
       margin: {
         ...marginsFor(options),
-        r: names.length > 1 ? legendRightMargin(options, names) : 16,
+        r: legendShown(options, names.length > 1) ? legendRightMargin(options, names) : 16,
       },
       ...(options.beforeAfterArrows && segments.length
         ? { annotations: arrowAnnotations(segments, options, [-0.5, names.length - 0.5], yAll, names) }

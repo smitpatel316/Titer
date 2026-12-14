@@ -2,12 +2,13 @@
 import { Checkbox, cn } from "../../ui/controls";
 import { Row, Stepper } from "../../components/inspector";
 import type { LinearRegressionParams, NonlinearRegressionParams, DoseResponseSpecialParams } from "../../stats/types";
-import { GRAPH_LIMITS, type GraphOptions, type ProjectNode } from "../../store/types";
+import { GRAPH_LIMITS, SAME_AS_FILL, type GraphOptions, type ProjectNode } from "../../store/types";
+import { paletteOf } from "../../lib/palettes";
 import { isSignificant, pStars } from "../../lib/format";
 import { GRAPHS, variablePair } from ".";
 import { expandSigPairs, GROUPED_STARS, labelSize, lettersAutoSize, lettersComparisons, lettersFit, lettersMemberCount, ranOn, sigAnalysisIdsOf, sigPairKey, sigPairSelected, starsFit, type SigComparison } from "./significance-overlay";
 import { cutoffAsP, cutoffOfP } from "./volcano";
-import { Choice, Group, NumRow, Toggle, type SetOptions } from "./panel-controls";
+import { Choice, ColorRow, Group, NumRow, ThicknessRow, Toggle, type SetOptions } from "./panel-controls";
 import {
   AnalysisRow,
   CoxControls,
@@ -650,6 +651,23 @@ function MultiSignificanceControls({
           {options.sigDisplay !== "letters" && (
             <Toggle label="Bracket ends" checked={options.sigEnds ?? true} onChange={(sigEnds) => set({ sigEnds })} />
           )}
+          {options.sigDisplay !== "letters" && (
+            <>
+              <ThicknessRow
+                label="Bracket thickness"
+                value={options.sigWidth ?? 1.2}
+                limits={GRAPH_LIMITS.sigWidth}
+                onChange={(sigWidth) => set({ sigWidth })}
+              />
+              <ColorRow
+                label="Bracket color"
+                palette={paletteOf(options)}
+                color={options.sigColor}
+                same="Default"
+                onChange={(color) => set({ sigColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            </>
+          )}
           <Stepper
             label="Label size (px)"
             help="The size of the stars, P values or letters."
@@ -768,6 +786,23 @@ function SignificanceControls({
           />
           {options.sigDisplay !== "letters" && (
             <Toggle label="Bracket ends" checked={options.sigEnds ?? true} onChange={(sigEnds) => set({ sigEnds })} />
+          )}
+          {options.sigDisplay !== "letters" && (
+            <>
+              <ThicknessRow
+                label="Bracket thickness"
+                value={options.sigWidth ?? 1.2}
+                limits={GRAPH_LIMITS.sigWidth}
+                onChange={(sigWidth) => set({ sigWidth })}
+              />
+              <ColorRow
+                label="Bracket color"
+                palette={paletteOf(options)}
+                color={options.sigColor}
+                same="Default"
+                onChange={(color) => set({ sigColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            </>
           )}
           <Stepper
             label="Label size (px)"
