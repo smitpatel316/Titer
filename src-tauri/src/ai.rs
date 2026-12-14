@@ -943,24 +943,36 @@ pub async fn ai_chat_start(
     // is recorded (Dec 5, 2026: the interrupted turn left no trace).
     let _ = mcp_state.ensure_dir(window.app_handle());
     tauri::async_runtime::spawn(async move {
-        let outcome = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => None,
-            result = stream_chat(
-                client,
-                provider,
-                model,
-                auth,
-                resolved,
-                messages,
-                effort,
-                &on_event,
-                mcp_state,
-                label.clone(),
-                request_id.clone(),
-                cancel.clone(),
-                hosted_tools_offered,
-            ) => Some(result),
+        // A panic anywhere in the stream must still send the terminal
+        // chunk (seq 752): without it the frontend waits forever with
+        // the composer busy and no error anywhere.
+        let outcome = match futures_util::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(async {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => None,
+                result = stream_chat(
+                    client,
+                    provider,
+                    model,
+                    auth,
+                    resolved,
+                    messages,
+                    effort,
+                    &on_event,
+                    mcp_state,
+                    label.clone(),
+                    request_id.clone(),
+                    cancel.clone(),
+                    hosted_tools_offered,
+                ) => Some(result),
+            }
+        }))
+        .await
+        {
+            Ok(outcome) => outcome,
+            Err(_panic) => Some(Err(
+                "The reply failed inside Titer. Try again.".to_string(),
+            )),
         };
         if let Ok(mut windows) = window_chats().lock() {
             if windows.active.get(&label).is_some_and(|active| active.request_id == request_id) {
@@ -1117,20 +1129,41 @@ fn merge_streamed_tool_calls(
     calls
 }
 
-/// Error text for a stream round that ended without visible output, if
-/// any. `None` means the turn produced something the user can see —
-/// reply text or tool activity. A `Some` is the provider failure the
-/// user must be shown instead of a silent empty assistant bubble.
-fn empty_turn_error(produced_output: bool, dropped_tool_call: bool) -> Option<&'static str> {
-    if produced_output {
+/// Error text for a final stream round that produced no reply text,
+/// if any (seq 752). The verdict is per-round, not per-turn: tool
+/// activity or text from an earlier round is not an answer, and a
+/// final round that comes back empty after tools ran must surface as
+/// a failure instead of a silently dead conversation (composer idle,
+/// only tool rows visible). `None` means this round produced text.
+fn empty_final_round_error(round_produced_text: bool, tool_rounds: usize) -> Option<&'static str> {
+    if round_produced_text {
         return None;
     }
-    if dropped_tool_call {
-        Some("The model tried to use tools, but tools aren't available for this reply. Try again, or switch models.")
+    if tool_rounds > 0 {
+        Some("The provider finished without a reply after using tools. Try again, or switch models.")
     } else {
         Some("The provider returned an empty reply. Try again, or switch models.")
     }
 }
+
+/// Error text when the model emitted tool calls the loop will not run
+/// — the round cap is hit, or tools were not offered this turn. The
+/// calls are dropped either way; saying so is the difference between
+/// a visible failure and a turn that just stops (seq 752).
+fn dropped_tool_call_error(cap_hit: bool) -> &'static str {
+    if cap_hit {
+        "The model kept calling tools and never finished its reply. Try again, or switch models."
+    } else {
+        "The model tried to use tools, but tools aren't available for this reply. Try again, or switch models."
+    }
+}
+
+/// How long a stream may go without any event before the turn is
+/// declared dead (seq 752). The HTTP read timeout (120s) covers a
+/// stalled socket; this covers a provider that holds the stream open
+/// and sends nothing — heartbeats and reasoning chunks reset it, so
+/// a long Effort-High think that keeps streaming never trips it.
+const CHAT_STREAM_IDLE_TIMEOUT_SECS: u64 = 180;
 
 /// Write one sanitized stream failure to the local error log, so a
 /// turn that dies before or without mid-stream text still leaves a
@@ -1191,18 +1224,20 @@ async fn stream_chat_loop(
     mcp_state: &McpState,
 ) -> Result<(), String> {
     // Whether this turn has shown the user anything yet — reply text or
-    // tool activity. A turn that ends with neither is a provider failure,
-    // not a success: returning Ok would leave the user staring at an
-    // empty assistant bubble with no error (Dec 4, 2026: the provider
-    // answered "yes" with an empty reply, twice, and nothing surfaced).
-    // The session has the same guard for transports that finish without
-    // content; the backend is the first line.
+    // tool activity. Only the seq-735 degradation gate reads it (a
+    // text-only retry must not duplicate shown output); the final-round
+    // verdict is per-round below (seq 752).
     let mut produced_output = false;
+    // Whether the CURRENT round produced reply text (seq 752): the
+    // final-round verdict reads this, never the turn-global flag —
+    // earlier tool activity is not an answer.
+    let mut round_produced_text = false;
     // A catalog model that rejects tools degrades this turn to
     // text-only once (seq 735) instead of erroring every turn.
     let mut offer_tools = offer_tools;
     let mut degraded_to_text = false;
     'rounds: loop {
+        round_produced_text = false;
         if cancel.is_cancelled() {
             return Ok(());
         }
@@ -1266,13 +1301,31 @@ async fn stream_chat_loop(
         // deltas arrive partial per chunk and complete only at `End`).
         let mut streamed_calls: Vec<genai::chat::ToolCall> = Vec::new();
         let mut end: Option<genai::chat::StreamEnd> = None;
-        while let Some(event) = stream.next().await {
+        loop {
+            // Idle timeout (seq 752): a stream that sends nothing —
+            // no text, heartbeat, or reasoning — is dead, not slow.
+            // Surface it instead of leaving the composer busy forever.
+            let event = match tokio::time::timeout(
+                std::time::Duration::from_secs(CHAT_STREAM_IDLE_TIMEOUT_SECS),
+                stream.next(),
+            )
+            .await
+            {
+                Ok(Some(event)) => event,
+                Ok(None) => break,
+                Err(_elapsed) => {
+                    let message = "The provider stopped responding. Try again.";
+                    record_chat_stream_error(mcp_state, message).await;
+                    return Err(message.into());
+                }
+            };
             match event {
                 Ok(ChatStreamEvent::Chunk(StreamChunk { content })) if !content.is_empty() => {
                     channel
                         .send(AiChatChunk::text(content))
                         .map_err(|_| "The chat window closed.".to_string())?;
                     produced_output = true;
+                    round_produced_text = true;
                 }
                 Ok(ChatStreamEvent::ToolCallChunk(ToolChunk { tool_call })) => {
                     // Latest wins per call id: a later chunk for the
@@ -1349,7 +1402,9 @@ async fn stream_chat_loop(
             end.captured_content = Some(content);
         }
         if calls.is_empty() {
-            if let Some(msg) = empty_turn_error(produced_output, false) {
+            // Final round: no text this round is a failure even when
+            // earlier rounds showed tool rows or text (seq 752).
+            if let Some(msg) = empty_final_round_error(round_produced_text, *tool_rounds) {
                 record_chat_stream_error(mcp_state, msg).await;
                 return Err(msg.into());
             }
@@ -1357,14 +1412,11 @@ async fn stream_chat_loop(
         }
         if !offer_tools || *tool_rounds >= CHAT_TOOL_LOOP_CAP {
             // The cap is hit, or the model called tools on a turn that
-            // offered none: never execute. If the turn showed nothing
-            // at all, that is a failure the user must see — not a
-            // silent empty reply.
-            if let Some(msg) = empty_turn_error(produced_output, true) {
-                record_chat_stream_error(mcp_state, msg).await;
-                return Err(msg.into());
-            }
-            return Ok(());
+            // offered none: never execute, and never drop the calls
+            // silently — the user must see why the turn stopped.
+            let msg = dropped_tool_call_error(*tool_rounds >= CHAT_TOOL_LOOP_CAP);
+            record_chat_stream_error(mcp_state, msg).await;
+            return Err(msg.into());
         }
         *tool_rounds += 1;
         let responses = execute_tool_calls(
@@ -1379,9 +1431,7 @@ async fn stream_chat_loop(
             mcp_state,
         )
         .await?;
-        // Tool activity rows were emitted for these calls, so the turn
-        // has shown the user something even if the follow-up text
-        // comes back empty.
+        // Tool activity rows were emitted for these calls.
         produced_output = true;
         // Append the assistant's tool-call turn + the tool results, and
         // re-stream. After the last allowed round the next stream goes
@@ -2032,16 +2082,22 @@ mod tests {
         // text and no tool activity, and the empty reply was swallowed
         // as a success. The user must see an error instead.
         assert_eq!(
-            empty_turn_error(false, false),
+            empty_final_round_error(false, 0),
             Some("The provider returned an empty reply. Try again, or switch models.")
         );
+        // Seq 752: a final round with no text AFTER tool rounds is
+        // also a failure — earlier tool rows are not an answer, and
+        // treating them as success left a silently dead conversation.
         assert_eq!(
-            empty_turn_error(false, true),
-            Some("The model tried to use tools, but tools aren't available for this reply. Try again, or switch models.")
+            empty_final_round_error(false, 2),
+            Some("The provider finished without a reply after using tools. Try again, or switch models.")
         );
-        // A turn that showed text or tool activity is a success.
-        assert_eq!(empty_turn_error(true, false), None);
-        assert_eq!(empty_turn_error(true, true), None);
+        // A final round that produced text is a success.
+        assert_eq!(empty_final_round_error(true, 0), None);
+        assert_eq!(empty_final_round_error(true, 2), None);
+        // Dropped tool calls always say why, cap or no cap.
+        assert!(dropped_tool_call_error(true).contains("kept calling tools"));
+        assert!(dropped_tool_call_error(false).contains("tools aren't available"));
     }
 
     #[test]

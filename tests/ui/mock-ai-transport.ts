@@ -125,6 +125,36 @@ export class MockAiTransport implements AiChatTransport {
         confirmTool: () => {},
       };
     }
+    if (new URLSearchParams(window.location.search).get("reply") === "tools-gap") {
+      // Seq 752: tool calls finish, then a long generation gap, then
+      // a final reply long enough to land below the fold. The panel
+      // must show a generating indicator during the gap and scroll
+      // the final text into view on completion.
+      timers.push(
+        setTimeout(() => {
+          events.onToolCall({ id: "c1", name: "titer_list_tables", summary: "List tables" });
+          events.onToolResult({ id: "c1", ok: true, summary: "2 tables" });
+          events.onToolCall({ id: "c2", name: "titer_table_summary", summary: "Summarize t-viab" });
+          events.onToolResult({ id: "c2", ok: true, summary: "48 rows" });
+        }, 200),
+      );
+      const paragraphs = Array.from(
+        { length: 12 },
+        (_, index) =>
+          `Paragraph ${index + 1}: the viability table has 48 rows across six doses, and the response rises steadily before it plateaus at the highest concentration tested in this run.`,
+      );
+      timers.push(setTimeout(() => events.onChunk(paragraphs.join("\n\n")), 2500));
+      timers.push(setTimeout(() => events.onChunk("\n\nWhich table should I use, t-viab or t-panc?"), 2900));
+      timers.push(setTimeout(() => events.onDone(), 3100));
+      return {
+        requestId: "smoke-tools-gap",
+        stop: () => {
+          for (const timer of timers) clearTimeout(timer);
+          events.onCancelled();
+        },
+        confirmTool: () => {},
+      };
+    }
     if (new URLSearchParams(window.location.search).get("reply") === "markdown") {
       const chunks = [
         "### Answer\n\nThe median is **24**.\n\n- first\n- second\n\n`code` and $x = ",

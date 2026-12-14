@@ -61,6 +61,41 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
   const [preview, setPreview] = React.useState<ResultSnapshot | null>(null);
   const previewPanel = React.useRef<HTMLDivElement>(null);
   const composerInput = React.useRef<HTMLTextAreaElement>(null);
+  // Transcript scroll (seq 752): follow the reply while streaming and
+  // land on the final text when the turn completes — a completed
+  // reply below the fold looked like a silently dead conversation.
+  // Following stops the moment the user scrolls up to read, and
+  // resumes when they scroll back near the bottom, send a message,
+  // or switch threads.
+  const viewportRef = React.useRef<HTMLDivElement>(null);
+  const pinnedToBottom = React.useRef(true);
+  const previousMessageCount = React.useRef(0);
+
+  React.useEffect(() => {
+    pinnedToBottom.current = true;
+  }, [chat.activeThreadId]);
+
+  React.useEffect(() => {
+    const count = chat.messages.length;
+    // A send appends the user message and the empty assistant turn
+    // together; either way a new user message re-pins the transcript.
+    if (chat.messages.slice(previousMessageCount.current).some((message) => message.role === "user")) {
+      pinnedToBottom.current = true;
+    }
+    previousMessageCount.current = count;
+    if (!pinnedToBottom.current) return;
+    const frame = requestAnimationFrame(() => {
+      const viewport = viewportRef.current;
+      if (viewport) viewport.scrollTop = viewport.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [chat.messages, chat.pending, chat.error]);
+
+  const handleViewportScroll = () => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    pinnedToBottom.current = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 80;
+  };
 
   // A preview belongs to the analysis it was built from; switching
   // sheets drops it rather than letting it stand for another result.
@@ -94,7 +129,20 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
   // before the next send fails with "Start a new chat".
   const contextRatio =
     chatContextBytes(chat.messages, chat.attachment?.text ?? null) / MAX_CHAT_CONTEXT_BYTES;
-  const lastAssistantId = [...chat.messages].reverse().find((message) => message.role === "assistant")?.id;
+  const lastAssistant = [...chat.messages].reverse().find((message) => message.role === "assistant");
+  const lastAssistantId = lastAssistant?.id;
+  // A failed turn's error renders on its message (seq 752); the
+  // banner only carries errors with no message to ride on.
+  const bannerError = connected && chat.error && lastAssistant?.error !== chat.error ? chat.error : null;
+  // While a reply is in flight the transcript says so, in place —
+  // after tool calls finish there can be a long gap before final
+  // text, and silence there looked like a dead conversation.
+  const generatingLabel =
+    (lastAssistant?.toolCalls?.length ?? 0) > 0 &&
+    lastAssistant?.content === "" &&
+    lastAssistant.toolCalls?.every((call) => call.status === "done" || call.status === "error")
+      ? "Tools finished — generating reply…"
+      : "Generating reply…";
 
   // assistant-ui renders the thread and composer; the session is the
   // store. `convertMessage` binds the session's message object to the
@@ -149,7 +197,12 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
       <AssistantRuntimeProvider runtime={runtime}>
         <ChatThreadList chat={chat} />
         <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
-          <ThreadPrimitive.Viewport className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3">
+          <ThreadPrimitive.Viewport
+            ref={viewportRef}
+            autoScroll={false}
+            onScroll={handleViewportScroll}
+            className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3"
+          >
             {!preview && (
               <ThreadPrimitive.Empty>
                 <div className="m-auto flex max-w-56 flex-col items-center gap-2 py-3 text-center">
@@ -169,16 +222,26 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                     own={message.role === "user"}
                     model={original?.model}
                     stopped={original?.stopped}
+                    error={original?.error}
+                    hasContent={(original?.content.length ?? 0) > 0}
+                    providerLabel={provider.label}
                     toolCalls={original?.toolCalls}
                     canReload={original?.id === lastAssistantId && !chat.pending}
+                    onRetry={() => void chat.reload()}
                     onConfirm={(toolCallId, approved) => chat.confirmTool(toolCallId, approved)}
                   />
                 );
               }}
             </ThreadPrimitive.Messages>
-            {connected && chat.error && (
+            {chat.pending && (
+              <p role="status" className="flex items-center gap-2 text-small text-secondary">
+                <span className="size-2 shrink-0 animate-pulse rounded-full bg-accent" aria-hidden="true" />
+                {generatingLabel}
+              </p>
+            )}
+            {bannerError && (
               <p role="alert" className="text-regular text-red-700 dark:text-red-400">
-                {chat.error}
+                {bannerError}
               </p>
             )}
           </ThreadPrimitive.Viewport>
@@ -290,15 +353,24 @@ function ChatMessage({
   own,
   model,
   stopped,
+  error,
+  hasContent,
+  providerLabel,
   toolCalls,
   canReload,
+  onRetry,
   onConfirm,
 }: {
   own: boolean;
   model?: string;
   stopped?: boolean;
+  /** The turn's failure (seq 752), rendered as an error entry. */
+  error?: string;
+  hasContent?: boolean;
+  providerLabel?: string;
   toolCalls?: AiChatToolCall[];
   canReload?: boolean;
+  onRetry: () => void;
   onConfirm: (toolCallId: string, approved: boolean) => void;
 }) {
   const [copied, setCopied] = React.useState(false);
@@ -322,23 +394,27 @@ function ChatMessage({
       <span className="max-w-full truncate text-small text-secondary" title={own ? undefined : model}>
         {own ? "You" : (model ?? "AI")}
       </span>
-      <MessagePrimitive.Parts
-        components={{
-          Text: ({ text }) =>
-            own ? (
-              <p
-                className={cn(
-                  "max-w-full text-regular whitespace-pre-wrap [overflow-wrap:anywhere] select-text",
-                  "rounded-lg bg-control px-2.5 py-1.5",
-                )}
-              >
-                {text}
-              </p>
-            ) : (
-              <AssistantMarkdown text={text} />
-            ),
-        }}
-      />
+      {/* A failed turn with no text shows its error entry, not the
+          streaming ellipsis. */}
+      {!(error && !hasContent) && (
+        <MessagePrimitive.Parts
+          components={{
+            Text: ({ text }) =>
+              own ? (
+                <p
+                  className={cn(
+                    "max-w-full text-regular whitespace-pre-wrap [overflow-wrap:anywhere] select-text",
+                    "rounded-lg bg-control px-2.5 py-1.5",
+                  )}
+                >
+                  {text}
+                </p>
+              ) : (
+                <AssistantMarkdown text={text} />
+              ),
+          }}
+        />
+      )}
       {!own && toolCalls && toolCalls.length > 0 && (
         <div className="flex min-w-0 flex-col gap-1" aria-label="Tool activity">
           {toolCalls.map((call) => (
@@ -347,6 +423,25 @@ function ChatMessage({
         </div>
       )}
       {stopped && <span className="text-small text-secondary">Stopped</span>}
+      {!own && error && (
+        <div role="alert" className="flex min-w-0 flex-col gap-1 rounded-md bg-control px-2.5 py-2">
+          <p className="text-regular text-red-700 [overflow-wrap:anywhere] dark:text-red-400">
+            {hasContent ? "Reply incomplete. " : ""}
+            {error}
+          </p>
+          <p className="text-small text-secondary">
+            {providerLabel}
+            {model ? ` · ${model}` : ""}
+          </p>
+          {canReload && (
+            <div>
+              <Button size="small" variant="accent" onClick={onRetry}>
+                <ArrowClockwiseIcon className="size-3.5" aria-hidden="true" /> Retry
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       {!own && (
         <ActionBarPrimitive.Root className="flex items-center gap-0.5">
           <ActionBarPrimitive.Copy

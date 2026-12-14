@@ -151,7 +151,17 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     tagList: string[] = ["llama3.2:latest"];
     capabilities: Record<string, string[]> = { "llama3.2:latest": ["completion"] };
     showThrows: string[] = [];
-    chatBehavior: "stream" | "error" | "never" | "empty" | "tool-only" | "stream-error" = "stream";
+    chatBehavior:
+      | "stream"
+      | "error"
+      | "never"
+      | "empty"
+      | "tool-only"
+      | "stream-error"
+      | "http-500"
+      | "abort"
+      | "provider-error"
+      | "timeout" = "stream";
     chatError = "The local model could not be reached.";
     /** A mid-stream interruption that names its cause, as the backend
      *  reports it after the Dec 5, 2026 fix (Smit's gpt-6-luna case):
@@ -217,6 +227,24 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
         // text arrived — Smit's Dec 5, 2026 gpt-6-luna case.
         events.onChunk("Hello");
         events.onError(this.streamError);
+      } else if (this.chatBehavior === "http-500") {
+        // The provider answered the start request with HTTP 500.
+        events.onError("The provider could not start the reply. (HTTP 500 Internal Server Error)");
+      } else if (this.chatBehavior === "abort") {
+        // The connection dropped mid-stream, after tool activity and
+        // partial text.
+        events.onToolCall({ id: "c1", name: "titer_list_tables", summary: "List tables" });
+        events.onToolResult({ id: "c1", ok: true, summary: "2 tables" });
+        events.onChunk("Partial answer");
+        events.onError("The provider interrupted the reply. (connection reset)");
+      } else if (this.chatBehavior === "provider-error") {
+        // The provider sent an error event instead of a reply.
+        events.onError("The provider interrupted the reply. (overloaded_error: try again later)");
+      } else if (this.chatBehavior === "timeout") {
+        // No stream event arrived within the idle timeout.
+        events.onToolCall({ id: "c1", name: "titer_list_tables", summary: "List tables" });
+        events.onToolResult({ id: "c1", ok: true, summary: "2 tables" });
+        events.onError("The provider stopped responding. Try again.");
       }
       // "never": the stream stays open until stop() is called.
       return {
@@ -463,8 +491,9 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     await session.send("Will this fail?");
     const snap = session.getSnapshot();
     strictEqual(snap.pending, false);
-    strictEqual(snap.messages.length, 1, "a failed reply leaves no empty assistant turn");
+    strictEqual(snap.messages.length, 2, "a failed reply stays as a visible error entry (seq 752)");
     strictEqual(snap.messages[0].role, "user");
+    strictEqual(snap.messages[1].error, "The local model could not be reached.");
     strictEqual(snap.error, "The local model could not be reached.");
     ok(!snap.error.includes("Will this fail?"), "message contents leaked into the error");
   });
@@ -484,8 +513,9 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     await session.send("yes");
     const snap = session.getSnapshot();
     strictEqual(snap.pending, false);
-    strictEqual(snap.messages.length, 1, "an empty reply leaves no empty assistant turn");
+    strictEqual(snap.messages.length, 2, "an empty reply stays as a visible error entry (seq 752)");
     strictEqual(snap.messages[0].role, "user");
+    ok(snap.messages[1].error?.includes("empty reply"), "the error entry says the reply was empty");
     ok(snap.error !== null, "an empty reply sets an error");
     ok(snap.error.includes("empty reply"), "the error says the reply was empty");
   });
@@ -501,18 +531,20 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     await session.send("yes");
     const snap = session.getSnapshot();
     strictEqual(snap.pending, false);
-    strictEqual(snap.messages.length, 1, "an empty hosted reply leaves no empty assistant turn");
+    strictEqual(snap.messages.length, 2, "an empty hosted reply stays as a visible error entry (seq 752)");
+    ok(snap.messages[1].error?.includes("empty reply"), "the hosted error entry says the reply was empty");
     ok(snap.error !== null && snap.error.includes("empty reply"), "an empty hosted reply sets an error");
   });
 
-  check("ai-chat empty reply: a tool-call-only reply still completes without an error", async () => {
+  check("ai-chat empty reply: a tool-call-only finish is an error entry, tool rows kept (seq 752)", async () => {
     const transport = new MockAiTransport();
     transport.chatBehavior = "tool-only";
     const session = await connectMock(transport);
     await session.send("List my projects.");
     const snap = session.getSnapshot();
     strictEqual(snap.pending, false);
-    strictEqual(snap.error, null, "a tool-call-only reply is not an error");
+    ok(snap.error?.includes("without a reply"), "tool activity alone is not an answer");
+    ok(snap.messages[1].error?.includes("without a reply"), "the error entry rides the assistant message");
     strictEqual(snap.messages.length, 2);
     strictEqual(snap.messages[1].toolCalls?.length, 1);
     strictEqual(snap.messages[1].toolCalls?.[0].status, "done");
@@ -533,6 +565,76 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     // Text that arrived before the interruption is kept, not dropped.
     strictEqual(snap.messages.length, 2);
     strictEqual(snap.messages[1].content, "Hello");
+  });
+
+  // Seq 752 (Dec 14, 2026): a turn that died after tool calls looked
+  // silently dead — composer idle, no error anywhere. Every failure
+  // mode must leave a visible error entry ON the assistant message
+  // (rendered in the transcript with provider/model + Retry, and
+  // persisted in the thread so a reload still shows it), keep any
+  // partial text and tool rows, and re-enable the composer
+  // (pending false). Pre-fix: the error lived only in a transient
+  // banner, empty-content turns were deleted with their tool rows,
+  // and a tool-only finish was a silent success.
+  check("ai-chat silent failure seq752: HTTP 500, provider error event, timeout, abort and empty-after-tools each leave a persisted error entry", async () => {
+    const modes = [
+      { behavior: "http-500" as const, errorIncludes: "HTTP 500", content: "", tools: 0 },
+      { behavior: "provider-error" as const, errorIncludes: "overloaded_error", content: "", tools: 0 },
+      { behavior: "timeout" as const, errorIncludes: "stopped responding", content: "", tools: 1 },
+      { behavior: "abort" as const, errorIncludes: "interrupted", content: "Partial answer", tools: 1 },
+      { behavior: "tool-only" as const, errorIncludes: "without a reply", content: "", tools: 1 },
+      { behavior: "empty" as const, errorIncludes: "empty reply", content: "", tools: 0 },
+    ];
+    for (const mode of modes) {
+      const transport = new MockAiTransport();
+      transport.chatBehavior = mode.behavior;
+      const session = await connectMock(transport);
+      await session.send("Analyze my tables.");
+      const snap = session.getSnapshot();
+      strictEqual(snap.pending, false, `${mode.behavior}: composer must re-enable`);
+      strictEqual(snap.messages.length, 2, `${mode.behavior}: the failed turn must not vanish`);
+      const reply = snap.messages[1];
+      strictEqual(reply.role, "assistant");
+      ok(
+        reply.error !== undefined && reply.error.includes(mode.errorIncludes),
+        `${mode.behavior}: error entry must name the failure, got: ${reply.error}`,
+      );
+      strictEqual(reply.content, mode.content, `${mode.behavior}: partial text is preserved`);
+      strictEqual(reply.toolCalls?.length ?? 0, mode.tools, `${mode.behavior}: tool rows are preserved`);
+      strictEqual(reply.model, "llama3.2:latest", `${mode.behavior}: error entry carries the model`);
+      // Persisted: the stored thread records the error, so a reload
+      // shows the failure instead of a vanished turn.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      strictEqual(transport.storedThreads.length, 1, `${mode.behavior}: thread persisted`);
+      const stored = transport.storedThreads[0].messages[1];
+      ok(
+        stored.error !== undefined && stored.error.includes(mode.errorIncludes),
+        `${mode.behavior}: stored thread must record the error, got: ${stored.error}`,
+      );
+      // A fresh session restoring the thread still shows the error.
+      const fresh = mockAiSession(transport);
+      await fresh.loadThreads();
+      const restored = fresh.getSnapshot().messages[1];
+      ok(
+        restored.error !== undefined && restored.error.includes(mode.errorIncludes),
+        `${mode.behavior}: restored thread must show the error`,
+      );
+    }
+  });
+
+  check("ai-chat silent failure seq752: retry after a failed turn re-runs the user turn and replaces the error entry", async () => {
+    const transport = new MockAiTransport();
+    transport.chatBehavior = "abort";
+    const session = await connectMock(transport);
+    await session.send("Analyze my tables.");
+    ok(session.getSnapshot().messages[1].error !== undefined, "failed turn carries its error");
+    transport.chatBehavior = "stream";
+    await session.reload();
+    const snap = session.getSnapshot();
+    strictEqual(snap.pending, false);
+    strictEqual(snap.messages.length, 2, "retry replaces the failed reply, never duplicates the user turn");
+    strictEqual(snap.messages[1].content, "Hello there");
+    strictEqual(snap.messages[1].error, undefined, "a successful retry clears the error entry");
   });
 
   check("seq 462 hosted chat requires consent and never forwards another provider or project’s conversation", async () => {
@@ -818,12 +920,18 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     const history = transport.lastChatMessages!;
     const record = history.find((m) => m.role === "assistant");
     ok(record, `no assistant record in the follow-up history: ${JSON.stringify(history)}`);
-    strictEqual(record!.content, "[Used tools: titer_list_tables — List tables (done: 2 items)]");
+    // Seq 752: a tool-only finish is a failed turn, and the record
+    // says so — the model must not read it as a completed reply.
+    strictEqual(
+      record!.content,
+      "[Used tools: titer_list_tables — List tables (done: 2 items)] [The reply then failed: The provider finished without a reply after using tools. Try again, or switch models.]",
+    );
     ok(record!.content.includes("titer_list_tables"), "the record must name the tool");
     ok(record!.content.includes("2 items"), "the record must name the outcome");
 
-    // A textless turn with no tool calls is still dropped, not carried
-    // as an empty assistant message.
+    // A textless turn with no tool calls is a failed turn (seq 752):
+    // carried as a bracketed failure record, never as an empty
+    // assistant message and never silently dropped.
     const quiet = new MockAiTransport();
     quiet.chatBehavior = "never";
     const quietSession = await connectMock(quiet);
@@ -832,6 +940,10 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     await quietSession.send("Second question.");
     deepStrictEqual(quiet.lastChatMessages, [
       { role: "user", content: "First, silently." },
+      {
+        role: "assistant",
+        content: "[The previous reply failed: The provider returned an empty reply. Try again, or switch models.]",
+      },
       { role: "user", content: "Second question." },
     ]);
   });
@@ -1370,7 +1482,7 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     strictEqual(session.getSnapshot().messages.length, 2);
   });
 
-  check("ai-chat-history: a failed reply still persists its user message", async () => {
+  check("ai-chat-history: a failed reply persists its user message and its error entry", async () => {
     const transport = new MockAiTransport();
     transport.chatBehavior = "error";
     const session = await connectMock(transport);
@@ -1378,8 +1490,12 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     ok(session.getSnapshot().error !== null, "the error must surface");
     await flushSaves();
     strictEqual(transport.storedThreads.length, 1);
-    strictEqual(transport.storedThreads[0].messages.length, 1);
+    strictEqual(transport.storedThreads[0].messages.length, 2);
     strictEqual(transport.storedThreads[0].messages[0].content, "Will this fail?");
+    ok(
+      transport.storedThreads[0].messages[1].error !== undefined,
+      "the stored thread records the failure (seq 752)",
+    );
   });
 
   check("ai-chat-history: Clear starts a fresh thread and keeps the old one; switching restores it", async () => {
