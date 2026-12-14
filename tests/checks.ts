@@ -31,7 +31,7 @@ import {
   setRQueueSnapshot,
   type RQueueSnapshot,
 } from "../src/stats/r-queue";
-import { PARAM_KEYS_BY_ANALYSIS, parseProjectFile, parseProjectText, readPalette, serializeProjectFile, validateAnalysisParams, type ProjectFilePayload } from "../src/lib/project-file";
+import { nodeKeySpans, PARAM_KEYS_BY_ANALYSIS, parseProjectFile, parseProjectText, readPalette, serializeProjectFile, validateAnalysisParams, type ProjectFilePayload } from "../src/lib/project-file";
 import { captureLayoutStyle } from "../src/lib/saved-layouts";
 import { PARAM_CHOICES } from "../src/lib/param-choices";
 import { createSampleNode, isSampleNode, readFlowSample, type FlowGatingRef, type FlowPopulationRef, type FlowSampleRef, type FlowTransformRef } from "../src/flow/sample";
@@ -10634,6 +10634,25 @@ check("a duplicated node id keeps both copies, and says so", () => {
   deepStrictEqual(result.project.rootOrder, ["t1", "t1__2"]);
   strictEqual(result.updated, true);
   ok(result.issues.some((i) => i.message.includes("Item id “t1” appears twice") && i.message.includes("t1__2")));
+});
+
+check("perf: the duplicate-id text scan finds node keys through escapes and literals, and bails softly", () => {
+  const text =
+    '{"app":"titer","project":{"nodes":{' +
+    '"t1":{"rows":[["a\\\\","b\\"c","}]{"] ,[true,false,null,-1.5e+10,0,42]]},' +
+    '"t\\u0031":{"rows":[]},' +
+    '"a1":{}}}}';
+  const spans = nodeKeySpans(text)!;
+  deepStrictEqual(spans.map((s) => s.id), ["t1", "t1", "a1"]); // the \u0031 key decodes to t1
+  deepStrictEqual(spans.map((s) => text.slice(s.start, s.end)), ['"t1"', '"t\\u0031"', '"a1"']);
+  strictEqual(nodeKeySpans('{"app":"titer"}'), null); // no project object
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":{"rows":[["unterminated]}}}}'), null);
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":01}}}'), null); // not a JSON number
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":tru}}}'), null); // not a JSON literal
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":truex}}}'), null); // a literal prefix is not a literal
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":1.}}}'), null); // a fraction needs a digit
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":1e}}}'), null); // an exponent needs a digit
+  strictEqual(nodeKeySpans('{"project":{\f"nodes":{}}}'), null); // form feed is not JSON whitespace (JSON.parse rejects it too)
 });
 
 check("a file is never trusted: unknown types, R code in params, a huge graph", async () => {
