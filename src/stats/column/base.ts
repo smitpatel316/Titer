@@ -119,6 +119,12 @@ export const describedBy = (v: Record<string, number | null>, groups: { name: st
     n: v[`n_${i}`] ?? 0,
   }));
 
+/** The inline spelling alone, never a binary placeholder. This is the
+ *  exact fallback `rVec` uses, so its edge spellings are the historical
+ *  ones: NaN → `NaN`, ±Infinity → `Infinity`/`-Infinity` (an R error,
+ *  preserved), -0 → `0`. */
+export const rVecInline = (values: number[]) => `c(${values.join(",")})`;
+
 /** Render an R numeric vector from values. Short vectors are spelled
  *  inline (`c(1,2,3)`); long ones travel as binary Float64 and are
  *  spelled `.__titer_bin__("<hash>",n)` (binary-vectors.ts) — inlining
@@ -126,10 +132,10 @@ export const describedBy = (v: Record<string, number | null>, groups: { name: st
  *  2026-11-16: 100k rows ≈ 1.8 MB of literal, ≈ 2.8 s round-trip,
  *  parse-dominated; the binary spelling is a short placeholder plus a
  *  resident `readBin`). The values R receives are bit-identical either
- *  way, and any transfer failure falls back to this inline spelling
+ *  way, and any transfer failure falls back to the inline spelling
  *  (webr.ts). Vectors holding ±Infinity stay inline, preserving the
  *  old behaviour exactly (see binary-vectors.ts). */
-export const rVec = (values: number[]) => rVecBinary(values) ?? `c(${values.join(",")})`;
+export const rVec = (values: number[]) => rVecBinary(values) ?? rVecInline(values);
 
 /** Escape a string for safe embedding in an R double-quoted literal, so a group
  *  or column name containing `"` or `\` can't break (or inject into) the R code. */
@@ -141,6 +147,16 @@ export const rStr = (s: string) =>
 
 /** Declare each group as an R variable `g0`, `g1`, … for use in a test's rCode. */
 export const declareGroups = (groups: Group[]) => groups.map((g, i) => `g${i}<-${rVec(g.values)}`).join(";");
+
+/** `declareGroups` spelled inline, for plugin compute code (sweep 121
+ *  M1): the plugin environment shadows `.__titer_bin__` and the plugin
+ *  eval path carries no binary payloads, so a ≥256-row group declared
+ *  through `declareGroups` threw ".__titer_bin__ is not available to
+ *  plugin code" instead of running. The reader stays shadowed — plugin
+ *  code still cannot read another analysis's resident data — only the
+ *  declaration Titer itself prepends is spelled the pre-binary way. */
+export const declareGroupsInline = (groups: Group[]) =>
+  groups.map((g, i) => `g${i}<-${rVecInline(g.values)}`).join(";");
 
 /** The error for a column a wizard chose that the table no longer has (deleted, or
  *  renamed outside Titer): never fall back on another column. */

@@ -22,7 +22,7 @@ import { registerCliChecks } from "./checks/cli";
 import { registerTrackChecks } from "./checks/tracks";
 import * as vm from "node:vm";
 import { BUNDLED_REPO_URL, cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, evalNamedVectorWithVectors, evalPluginNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageRepoSource, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
-import { base64Decode, base64Encode, binaryPayloadsFor, expandBinaryInline, resetBinaryVectorsForTests, setBinaryVectorsEnabled, setBinaryVectorThreshold, verifyBinaryPayload } from "../src/stats/binary-vectors";
+import { base64Decode, base64Encode, binaryPayloadsFor, expandBinaryInline, poisonBinaryVectorForError, resetBinaryVectorsForTests, setBinaryVectorsEnabled, setBinaryVectorThreshold, verifyBinaryPayload } from "../src/stats/binary-vectors";
 import {
   createEvalQueue,
   getRQueueSnapshot,
@@ -397,7 +397,7 @@ import type { McpJob } from "../src/native";
 import { nestedMeans } from "../src/stats/nested/base";
 import { runNestedTTest } from "../src/stats/nested/nested-t-test";
 import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, builtinBounds, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, globalParamBounds, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, warmStartFit, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
-import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, describe, describedBy, incompleteRows, missingColumn, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
+import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, declareGroupsInline, describe, describedBy, incompleteRows, missingColumn, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
 import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
 import { hclustAvgSilhouette, hclustClusterWithinSs, hclustDistanceMatrix, hclustSuggestedK, hclustWithinSs } from "../src/stats/multiple/hierarchical-clustering";
@@ -32427,12 +32427,15 @@ check("binary vectors: edge values reach R bit-identical to the inline literal",
     const expanded = expandBinaryInline(code);
     ok(expanded !== null && expanded.startsWith("x<-c("), "inline expansion spelling");
     deepStrictEqual(await evalNamedVector(expanded!), first, "inline expansion identical");
-    // Plugin code cannot call the reader: another analysis's resident
-    // column data is not readable from a plugin environment.
+    // Plugin-authored code cannot call the reader: another analysis's
+    // resident column data is not readable from a plugin environment.
+    // (Titer's own group declaration for plugins is spelled inline —
+    // sweep 121 M1, pinned below — so this rejection only ever meets
+    // code the plugin itself wrote.)
     await rejects(
       evalPluginNamedVector(`x<-${rVec(big)};c(m=mean(x))`),
       /not available to plugin code/,
-      "plugin reader call shadowed",
+      "plugin-authored reader call shadowed",
     );
   } finally {
     resetBinaryVectorsForTests();
@@ -32567,6 +32570,102 @@ check("binary vectors: the remote (engine-window) path carries payloads and fall
     const expected = await evalNamedVector(`x<-${rVec(fresh)};c(m=mean(x))`);
     setBinaryVectorsEnabled(true);
     deepStrictEqual(fallenBack, expected, "failed transfer falls back inline, same result");
+    // Sweep 121 L3: the failed marker poisoned the hash in this
+    // (sender) window, so the vector is spelled inline from now on —
+    // after a resident copy under that hash is evicted, this window
+    // can never write its bytes there for another window to misread.
+    ok(rVec(fresh).startsWith("c("), "failed hash poisoned in the sender, spelled inline");
+  } finally {
+    disconnectR();
+    resetBinaryVectorsForTests();
+  }
+});
+
+// Sweep 121 M1: a plugin R analysis on a group past the 256-row binary
+// threshold broke in 2.0.40 — the registry declared groups through
+// `declareGroups`, whose binary placeholder the plugin environment
+// shadows (and the plugin path carries no payloads), so the declaration
+// itself threw. The declaration is spelled inline now; the reader stays
+// shadowed for plugin-authored code (pinned above).
+check("binary vectors: plugin analyses run on groups past the binary threshold (sweep 121 M1)", async () => {
+  resetBinaryVectorsForTests();
+  const { clearPluginRegistry, helloColumn, registerPluginAnalysis, runPluginAnalysis } =
+    await import("../src/plugins/index");
+  clearPluginRegistry();
+  try {
+    const registered = registerPluginAnalysis("example.large-groups", {
+      id: "large-mean",
+      label: "Large mean",
+      tableTypes: ["column"],
+      minColumns: 2,
+      parameters: [],
+      questions: [],
+      compute: { kind: "r", code: "c(ma=mean(g0),mb=mean(g1),na=length(g0))" },
+    });
+    ok(!("errors" in registered), `large-groups plugin must register: ${"errors" in registered ? registered.errors.join(" ") : ""}`);
+    const a = Array.from({ length: 300 }, (_, i) => i + 1);
+    const b = Array.from({ length: 300 }, (_, i) => 2 * (i + 1));
+    const declaration = declareGroupsInline([
+      { name: "A", values: a },
+      { name: "B", values: b },
+    ]);
+    ok(!declaration.includes(".__titer_bin__"), "plugin group declaration carries no binary placeholder");
+    ok(declaration.startsWith("g0<-c(1,2,3,"), `plugin group declaration is inline: ${declaration.slice(0, 24)}`);
+    const outcome = await runPluginAnalysis("plugin:example.large-groups:large-mean", [
+      helloColumn("A", a),
+      helloColumn("B", b),
+    ]);
+    ok(!("error" in outcome), `plugin analysis on 300-row groups runs: ${"error" in outcome ? outcome.error : ""}`);
+    if (!("error" in outcome))
+      deepStrictEqual(outcome.stats.map((s) => s.value), [150.5, 301, 300], "plugin means over 300-row groups");
+  } finally {
+    clearPluginRegistry();
+    resetBinaryVectorsForTests();
+  }
+});
+
+// Sweep 121 L2: materialising a batch past the resident caps (64
+// vectors / 256 MB) evicted the batch's own earlier vectors, so the
+// eval missed, the forced re-send evicted the next, and the run fell
+// back inline — every run. The batch is pinned now: one transfer, no
+// retry, and the re-run sends nothing. L3's marker parsing is pinned
+// alongside: only a failed marker naming a hash poisons it.
+check("binary vectors: a batch past the resident cap is pinned, failed hashes poison (sweep 121 L2/L3)", async () => {
+  resetBinaryVectorsForTests();
+  try {
+    const victim = Array.from({ length: 300 }, (_, i) => i * 1.5 + 0.25);
+    const spelling = rVec(victim);
+    ok(spelling.startsWith(".__titer_bin__"), `victim spelled binary: ${spelling}`);
+    const hash = spelling.match(/"([0-9a-f]{16})"/)![1];
+    poisonBinaryVectorForError(new Error("__titer_bin_failed__:reader"));
+    strictEqual(rVec(victim), spelling, "a non-hash failed marker poisons nothing");
+    poisonBinaryVectorForError(new Error(`__titer_bin_missing__:${hash}`));
+    strictEqual(rVec(victim), spelling, "a missing-resident marker poisons nothing");
+    poisonBinaryVectorForError(new Error(`__titer_bin_failed__:${hash}`));
+    ok(rVec(victim).startsWith("c("), "a failed marker naming the hash poisons it");
+  } finally {
+    resetBinaryVectorsForTests();
+  }
+
+  const vectors = Array.from({ length: 65 }, (_, k) =>
+    Array.from({ length: 300 }, (_, i) => k * 1000 + i),
+  );
+  const code = `c(${vectors.map((v, k) => `m${k}=mean(${rVec(v)})`).join(",")})`;
+  const payloadCounts: number[] = [];
+  connectR((wrapped, payloads) => {
+    payloadCounts.push(payloads?.length ?? 0);
+    return evalNamedVectorWithVectors(wrapped, payloads);
+  });
+  try {
+    const first = await evalNamedVector(code);
+    strictEqual(payloadCounts.length, 1, `65-vector eval transfers once, no retry/fallback: ${payloadCounts}`);
+    strictEqual(payloadCounts[0], 65, "the one transfer carries the whole batch");
+    strictEqual(Object.keys(first).length, 65, "all 65 vectors read resident");
+    strictEqual(first.m0, 149.5, "first batch vector intact");
+    strictEqual(first.m64, 64149.5, "last batch vector intact");
+    const second = await evalNamedVector(code);
+    deepStrictEqual(payloadCounts, [65, 0], "the re-run sends no payload and does not retry");
+    deepStrictEqual(second, first, "65-vector re-run identical");
   } finally {
     disconnectR();
     resetBinaryVectorsForTests();
