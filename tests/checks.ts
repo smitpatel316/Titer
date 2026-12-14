@@ -53630,6 +53630,17 @@ check("2.0.40 perf: undo cap + dataset eviction never break the undo/redo chain"
   // A version still live is not retained history, and its step — which
   // frees nothing — is kept while the next-oldest drops instead.
   deepStrictEqual(trimUndoPast(past, [], stepOf(v[0]).content, 900), [past[0], past[2], past[3], past[4]]);
+  // Sweep 121: the newest step never drops while older shared steps
+  // stay. The two oldest steps share v[0] (dropping either alone frees
+  // nothing) and the newest holds v[1] alone; at a 400 budget the old
+  // trim dropped the newest step and kept both older ones, so Undo
+  // jumped over the most recent edit. Both older steps must go instead.
+  const sharedOldest = [stepOf(v[0]), stepOf(v[0]), stepOf(v[1])];
+  deepStrictEqual(
+    trimUndoPast(sharedOldest, [], live, 400),
+    [sharedOldest[2]],
+    "newest undo step never drops before older shared steps",
+  );
 
   // Through the reducer: ten analysed edits, old readings evicted,
   // then Undo to the start and Redo to the end, exact at both ends.
@@ -70730,7 +70741,8 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   );
   // Pin (2.0.40 claims): measured perf claims only — binary webR
   // transfer speedup at 100k, dense points all drawn with the bubble
-  // cap explicitly unchanged, incremental edit recalc + undo cap.
+  // cap explicitly unchanged, incremental edit recalc + undo-history
+  // trimming with its user-visible trade disclosed (sweep 121).
   const entry2040 = WHAT_S_NEW.find((e) => e.version === "2.0.40");
   ok(
     entry2040?.items.some((item) => item.includes("binary") && item.includes("100,000")),
@@ -70741,8 +70753,10 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
     "2.0.40 What's New entry must state dense points all drawn and the bubble cap unchanged",
   );
   ok(
-    entry2040?.items.some((item) => item.includes("only what changed") && item.includes("undo")),
-    "2.0.40 What's New entry must state incremental edit recalc and the undo memory cap",
+    entry2040?.items.some(
+      (item) => item.includes("only what changed") && item.includes("undo") && item.includes("fewer steps"),
+    ),
+    "2.0.40 What's New entry must state incremental edit recalc and disclose that trimmed undo history may reach back fewer steps",
   );
   // Pin (What's New shows only what you missed): the dialog shows only
   // the entries newer than the version whose news was last shown, most
