@@ -16,7 +16,9 @@
 // permission alone never opens the network — the hosts must be declared
 // too. That is the whole point of "host-scoped": a compromised or
 // curious plugin cannot phone an arbitrary server with the scientist's
-// pairing token.
+// pairing token. Redirects are handled by the broker, never the platform
+// fetch: every hop's origin (relative Locations resolved first) must be
+// declared too, or the fetch stops before that hop is requested.
 //
 // ── Contract (the LabForge plugin, `plugin/index.js`) ────────────────────
 //   args:   { url, method?, headers?, body?, responseType? }
@@ -87,6 +89,16 @@ export interface HostFetchResult {
 
 /** Methods a plugin may use. CONNECT / TRACE are never proxied. */
 const ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
+
+/** Statuses that carry a `Location` fetch would follow. The broker handles
+ *  redirects itself (`redirect: "manual"`) so every hop is re-checked
+ *  against the allowlist before it is requested — the platform default
+ *  follows unchecked, which let a declared host bounce the fetch to an
+ *  origin the plugin never declared. */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/** Redirect hops followed before giving up (the platform fetch default). */
+const HOST_FETCH_MAX_REDIRECTS = 20;
 
 /** Headers a plugin must never set through the bridge. `Cookie` is the
  *  important one: the fetch runs in the app window, so ambient cookies
@@ -465,7 +477,7 @@ export function createHostFetchHandler(options: HostFetchOptions): PluginHostHan
 
   return async (_command: string, args: unknown): Promise<unknown> => {
     const { url, method, headers, body, responseType } = validateHostFetchArgs(args);
-    const origin = new URL(url).origin;
+    let origin = new URL(url).origin;
     if (!allowed.has(origin)) {
       throw plainError(
         `This plugin may only fetch ${allowed.size === 0 ? "the hosts it declares" : [...allowed].join(", ")} — “${origin}” is not one of them. Ask the plugin's author to declare it, or the scientist to allow it.`,
@@ -474,19 +486,77 @@ export function createHostFetchHandler(options: HostFetchOptions): PluginHostHan
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let res: Response;
+    let currentUrl = url;
+    let currentMethod = method;
+    let currentBody = body;
+    const currentHeaders = { ...headers };
     try {
-      res = await fetchImpl(url, { method, headers, body, signal: controller.signal });
-    } catch (err) {
-      // A capability denial is never a network failure (2.0.17 L1):
-      // the guard upstream denies ungranted calls before they reach
-      // this handler, but a denial thrown by the fetch layer itself
-      // must survive as a denial — rewriting it as "Could not reach"
-      // is what made a zero-grant enable look like a down server.
-      if (isCapabilityDeniedError(err)) throw err;
-      if (err instanceof Error && err.name === "AbortError") {
-        throw plainError(`Fetching “${origin}” timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
+      for (let hops = 0; ; hops++) {
+        try {
+          res = await fetchImpl(currentUrl, {
+            method: currentMethod,
+            headers: currentHeaders,
+            body: currentBody,
+            signal: controller.signal,
+            redirect: "manual",
+          });
+        } catch (err) {
+          // A capability denial is never a network failure (2.0.17 L1):
+          // the guard upstream denies ungranted calls before they reach
+          // this handler, but a denial thrown by the fetch layer itself
+          // must survive as a denial — rewriting it as "Could not reach"
+          // is what made a zero-grant enable look like a down server.
+          if (isCapabilityDeniedError(err)) throw err;
+          if (err instanceof Error && err.name === "AbortError") {
+            throw plainError(`Fetching “${origin}” timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
+          }
+          throw plainError(`Could not reach “${origin}” — check the server is running and this computer is online.`);
+        }
+        if (res.type === "opaqueredirect") {
+          // A browser that hides a CORS redirect behind an opaque
+          // response gives no Location to check — fail closed rather
+          // than following or returning the opaque shell as a result.
+          throw plainError(
+            `Fetching “${origin}” was redirected, and the redirect could not be checked, so the fetch was stopped.`,
+          );
+        }
+        if (!REDIRECT_STATUSES.has(res.status)) break;
+        const location = res.headers.get("location");
+        if (!location) break;
+        if (hops >= HOST_FETCH_MAX_REDIRECTS) {
+          throw plainError(`Fetching “${origin}” failed with too many redirects, so the fetch was stopped.`);
+        }
+        await res.body?.cancel().catch(() => undefined);
+        let next: URL;
+        try {
+          next = new URL(location, currentUrl);
+        } catch {
+          throw plainError(`“${origin}” redirected to a URL titer.fetch cannot fetch.`);
+        }
+        const nextOrigin = next.origin;
+        if (next.username !== "" || next.password !== "" || !isFetchableOrigin(next) || !allowed.has(nextOrigin)) {
+          throw plainError(
+            `This plugin may only fetch ${[...allowed].join(", ")} — “${nextOrigin}” is not one of them. The declared server redirected the fetch there, so it was stopped before it left Titer. Ask the plugin's author to declare it, or the scientist to allow it.`,
+          );
+        }
+        if (nextOrigin !== origin) {
+          for (const name of Object.keys(currentHeaders)) {
+            if (name.toLowerCase() === "authorization") delete currentHeaders[name];
+          }
+        }
+        if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === "POST")) {
+          if (currentMethod !== "HEAD") {
+            currentMethod = "GET";
+            currentBody = undefined;
+            for (const name of Object.keys(currentHeaders)) {
+              const lower = name.toLowerCase();
+              if (lower === "content-type" || lower === "content-length") delete currentHeaders[name];
+            }
+          }
+        }
+        currentUrl = next.href;
+        origin = nextOrigin;
       }
-      throw plainError(`Could not reach “${origin}” — check the server is running and this computer is online.`);
     } finally {
       clearTimeout(timer);
     }
