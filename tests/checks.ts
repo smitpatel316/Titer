@@ -59400,9 +59400,17 @@ check("seq 226: a backup is offered only when it is newer than the saved file", 
 check("perf: backup snapshots travel as raw bytes, never base64", () => {
   const bridge = readFileSync("src/native.ts", "utf8");
   ok(bridge.includes('invoke<BackupEntry>("backup_write", bytes'), "backupWrite must send a raw body, not a JSON base64 string");
+  // The header names must match the shell's lookups exactly — a typo here
+  // passes a raw-body-only pin and fails only as a missing-header error at runtime.
+  ok(bridge.includes("identity: encodeURIComponent(identity)"), "backupWrite must send the identity header");
+  ok(bridge.includes("display_name: encodeURIComponent(displayName)"), "backupWrite must send the display_name header");
+  ok(bridge.includes("source_path: encodeURIComponent(sourcePath"), "backupWrite must send the source_path header");
   ok(!bridge.includes("sourcePath: string | null, base64: string"), "backupWrite must not take a base64 string");
   const rust = readFileSync("src-tauri/src/clipboard.rs", "utf8");
   ok(rust.includes("InvokeBody::Raw(data)"), "backup_write must read the raw request body");
+  ok(rust.includes('decode("identity", true)'), "backup_write must require the identity header");
+  ok(rust.includes('decode("display_name", true)'), "backup_write must require the display_name header");
+  ok(rust.includes('decode("source_path", false)'), "backup_write must read the optional source_path header");
   ok(!rust.includes("BASE64.decode(base64)"), "backup_write must not decode a base64 payload");
   const document = readUseDocumentSource();
   ok(!document.includes("bytesToBase64(new TextEncoder().encode(text))"), "the text backup path must not base64 the snapshot");

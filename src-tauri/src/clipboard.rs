@@ -939,9 +939,9 @@ pub(crate) async fn backup_write(
 }
 
 /// The percent-encoded headers `backup_write` reads (the raw-body twin of
-/// `write_file`'s `path` header): identity and display name are required,
-/// an absent or empty source path reads as none (an untitled project has
-/// no source file).
+/// `write_file`'s `path` header): identity and display name are required
+/// (absent or empty is an error), an absent or empty source path reads as
+/// none (an untitled project has no source file).
 fn backup_write_meta(headers: &HeaderMap) -> Result<(String, String, Option<String>), String> {
     let decode = |name: &str, required: bool| -> Result<Option<String>, String> {
         match headers.get(name) {
@@ -950,7 +950,11 @@ fn backup_write_meta(headers: &HeaderMap) -> Result<(String, String, Option<Stri
                     .decode_utf8()
                     .map_err(|e| e.to_string())?
                     .into_owned();
-                Ok(if s.is_empty() { None } else { Some(s) })
+                if s.is_empty() {
+                    if required { Err(format!("empty {name} header")) } else { Ok(None) }
+                } else {
+                    Ok(Some(s))
+                }
             }
             None if required => Err(format!("missing {name} header")),
             None => Ok(None),
@@ -1029,6 +1033,9 @@ mod backup_write_tests {
         assert_eq!(backup_write_meta(&h).unwrap().2, None);
         assert!(backup_write_meta(&headers(&[("display_name", "P")])).is_err());
         assert!(backup_write_meta(&headers(&[("identity", "id1")])).is_err());
+        // Present-but-empty required headers are errors too, not empty identities.
+        assert!(backup_write_meta(&headers(&[("identity", ""), ("display_name", "P")])).is_err());
+        assert!(backup_write_meta(&headers(&[("identity", "id1"), ("display_name", "")])).is_err());
     }
 }
 
