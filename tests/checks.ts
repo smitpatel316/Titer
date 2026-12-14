@@ -3097,6 +3097,28 @@ check("a file Helix had to repair or bring up to date opens to be saved; a sound
   strictEqual(read(JSON.stringify(older)).updated, true);
 });
 
+check("perf: large projects save as compact JSON and round-trip unedited", () => {
+  const bigRows: (string | null)[][] = [];
+  for (let i = 0; i < 60_000; i++) bigRows.push([null, (i * 0.001).toFixed(3), Math.sin(i * 0.01).toFixed(6)]);
+  const bigFile = JSON.parse(serializeProjectFile(payload));
+  bigFile.project.nodes.t1.data.rows = bigRows;
+  const big: ProjectFilePayload = {
+    nodes: bigFile.project.nodes,
+    rootOrder: bigFile.project.rootOrder,
+    childOrder: bigFile.project.childOrder,
+    activeNodeId: bigFile.project.activeNodeId,
+  };
+  const text = serializeProjectFile(big);
+  ok(text.length > 1_000_000, "fixture clears the compact threshold");
+  ok(!text.slice(0, -1).includes("\n"), "a large file saves as one compact JSON document");
+  strictEqual(read(text).updated, false);
+  deepStrictEqual(JSON.parse(text).project.nodes.t1.data.rows, bigRows);
+  // Small projects keep the readable row-per-line format.
+  const small = serializeProjectFile(payload);
+  ok(small.includes("\n  \""), "a small file keeps the indented format");
+  strictEqual(read(small).updated, false);
+});
+
 // R3 #22 (rootOrder leg): a table created after a figure goes before the
 // figure in rootOrder, so the save/load round-trip doesn't report the file as
 // updated. Before the fix `create` appended the table after the figure and

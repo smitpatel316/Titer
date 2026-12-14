@@ -181,8 +181,19 @@ export function serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeI
   };
   // The `template` block lives at the file level, beside `project` (plan 38):
   // a plain `.hlx` never carries one — only the template saver passes it.
-  return format({ ...fileUnknowns, app: "titer", schemaVersion: 1, savedAt: new Date().toISOString(), template, project }, "") + "\n";
+  const file = { ...fileUnknowns, app: "titer", schemaVersion: 1, savedAt: new Date().toISOString(), template, project };
+  // Large projects save as compact JSON: the row-per-line pretty format
+  // costs ~4x the serialize time and ~1/3 more bytes at 500k rows, and
+  // nothing reads the file but JSON.parse (previous releases included, so
+  // compact files still open everywhere). Small files keep the readable
+  // format — a person diffing a small .hlx by hand still reads it row by row.
+  const compact = JSON.stringify(file);
+  return compact.length > COMPACT_SAVE_MIN ? compact + "\n" : format(file, "") + "\n";
 }
+
+/** Above this many characters a saved project goes out as compact JSON
+ *  instead of the row-per-line pretty format (see serializeProjectFile). */
+const COMPACT_SAVE_MIN = 1_000_000;
 
 /** Indented JSON, with each list of plain values (a table row, the column names)
  *  on one line, so a table reads row by row. */
