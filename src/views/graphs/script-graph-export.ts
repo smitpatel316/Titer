@@ -20,7 +20,7 @@ import { buildGraphFigure } from "./graph-figure";
 import { renderFigureRaster, renderFigureSvg } from "../figures/figure-export";
 import { loadPlotly, normalizePlotlySvg } from "./plotly";
 import { withoutSelection } from "./selection";
-import { vectorTraces } from "./plot-helpers";
+import { vectorTraces, withoutDenseNote } from "./plot-helpers";
 import type { ExportFormat } from "../../lib/prism-script";
 
 const WHITE = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
@@ -101,7 +101,7 @@ async function withDrawnGraph<T>(
     // The sheet's drawing objects (seq 418) merge into the export layout,
     // as in the GUI export, so a script export carries them too.
     const mergedLayout = withDrawingObjects(drawnLayout, graphDrawingObjectsExport(graph), size);
-    const figure = { data: vectorTraces(withoutSelection(drawn.data)), layout: mergedLayout };
+    const figure = { data: vectorTraces(withoutSelection(drawn.data)), layout: withoutDenseNote(mergedLayout) };
     return await fn(Plotly, figure, size);
   } finally {
     void loadPlotly().then((Plotly) => Plotly.purge(el));

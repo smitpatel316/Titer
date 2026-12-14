@@ -28,11 +28,13 @@
 // line splits onto an SVG trace of its own, still holding every value
 // (one path, 100k points redraw in ~0.2 s); the error bars thin for
 // the screen with a note on the figure, their full arrays restored at
-// export (`errorTrace`). Hover, click and drag-selection keep working
-// on the WebGL trace (`customdata` rides along), as the volcano's do.
+// export (`errorTrace`). A line-only trace's error bars thin the same
+// way — the line alone never needed the layer, its bars did. Hover,
+// click and drag-selection keep working on the WebGL trace
+// (`customdata` rides along), as the volcano's do.
 import type { GraphOptions } from "../../store/types";
 import type { GraphFigure } from ".";
-import { addNote } from "./plot-helpers";
+import { addNote, DENSE_NOTE_NAME } from "./plot-helpers";
 
 /** The most points a figure draws as SVG shapes, in total across its
  *  point traces. Above it the points go to WebGL, all of them. The old
@@ -63,6 +65,8 @@ interface PointsTrace {
   fill?: string;
   hoverinfo?: string;
   showlegend?: boolean;
+  legendgroup?: string;
+  connectgaps?: boolean;
   marker?: {
     color?: PerPoint<string> | number[];
     colorscale?: unknown;
@@ -96,6 +100,30 @@ function eligible(t: PointsTrace): boolean {
     t.marker.opacity !== 0 &&
     t.marker.colorscale === undefined &&
     !(Array.isArray(t.marker.color) && t.marker.color.some((c) => typeof c === "number"))
+  );
+}
+
+/** Whether a trace carries error bars the carrier split can thin. */
+const hasErrors = (t: PointsTrace): boolean => !!(t.error_y?.array?.length || t.error_x?.array?.length);
+
+/** A line-only trace whose error bars need the dense layer (sweep 121
+ *  L7): the line itself is one SVG path however many points it holds,
+ *  but its error bars are one shape each — 100k of them freeze exactly
+ *  as a points trace's do. Such a trace counts toward the dense
+ *  threshold and splits into its whole line plus a thinned error
+ *  carrier; a pure line (no error arrays) is never counted or touched. */
+function lineErrorEligible(t: PointsTrace): boolean {
+  return (
+    t.type === "scatter" &&
+    !!t.mode?.includes("lines") &&
+    !t.mode.includes("markers") &&
+    !t.mode.includes("text") &&
+    Array.isArray(t.x) &&
+    Array.isArray(t.y) &&
+    t.x.length > 0 &&
+    t.text === undefined &&
+    !t.fill &&
+    hasErrors(t)
   );
 }
 
@@ -138,15 +166,32 @@ const subset = <T>(v: PerPoint<T>, idx: number[]): PerPoint<T> => (Array.isArray
  *  `meta` and `vectorTraces` restores them for every export. */
 export const DENSE_ERROR_BARS = 2500;
 
+/** The error-bar budget a dense figure shares: how many bars the screen
+ *  may still draw, and the shown/total counts the thinning note reads.
+ *  Every error trace counts toward shown/total, thinned or not, so the
+ *  note never understates either side (sweep 121 L6). */
+interface ErrorBudget {
+  left: number;
+  shown: number;
+  total: number;
+}
+
 /** A trace's error bars on their own invisible-marker SVG trace (the
  *  shape the builders already use for a center's whiskers), thinned for
  *  the screen with the full data in `meta` for export — unless an axis
  *  break is set, whose remap would move the thinned bars but not the
- *  stored full ones, so then they stay whole and slow rather than wrong. */
+ *  stored full ones, so then they stay whole and slow rather than wrong.
+ *  Every array is a copy: the axis-break remap rewrites value and error
+ *  arrays in place, and a carrier sharing its line's (or the original
+ *  trace's) array would be remapped twice, the second pass reading
+ *  display coordinates as data and nulling the shared array (sweep 121
+ *  M1). The carrier is tagged `meta.denseAux` so the off-scale alert
+ *  does not recount its subset of the points (sweep 121 L5). */
 function errorTrace(
   t: PointsTrace,
   options: GraphOptions,
-  budget: { left: number; thinned: number; total: number },
+  budget: ErrorBudget,
+  legendgroup: string,
 ): Record<string, unknown> | null {
   const errors: Record<string, ErrorBars> = {};
   if (t.error_y?.array?.length) errors.error_y = t.error_y;
@@ -154,14 +199,26 @@ function errorTrace(
   if (!Object.keys(errors).length) return null;
   const n = t.x!.length;
   const breaks = options.xBreak || options.yBreak || options.y2Break;
-  const stride = !breaks && n > budget.left ? Math.ceil(n / Math.max(budget.left, 1)) : 1;
-  budget.left = Math.max(0, budget.left - Math.ceil(n / stride));
-  const idx = stride === 1 ? null : Array.from({ length: Math.ceil(n / stride) }, (_, k) => k * stride);
-  if (idx) {
-    budget.thinned += idx.length;
-    budget.total += n;
+  // The indices the screen draws: all of them (null), a stride-thinned
+  // subset, or none once the budget is spent — a spent budget shows no
+  // bars rather than one per trace over budget (sweep 121 L6).
+  let idx: number[] | null = null;
+  if (!breaks && budget.left <= 0) idx = [];
+  else if (!breaks && n > budget.left) {
+    const stride = Math.ceil(n / budget.left);
+    idx = Array.from({ length: Math.ceil(n / stride) }, (_, k) => k * stride);
   }
-  const pick = <T>(v: T[] | undefined) => (v && idx ? idx.map((i) => v[i]) : v);
+  const shown = idx ? idx.length : n;
+  budget.left = Math.max(0, budget.left - shown);
+  budget.shown += shown;
+  budget.total += n;
+  const pick = <T>(v: T[] | undefined): T[] | undefined =>
+    v === undefined ? undefined : idx ? idx.map((i) => v[i]) : [...v];
+  const cloneErr = (e: ErrorBars): ErrorBars => ({
+    ...e,
+    array: e.array ? [...e.array] : e.array,
+    ...(e.arrayminus ? { arrayminus: [...e.arrayminus] } : {}),
+  });
   const thinErr = (e: ErrorBars): ErrorBars => ({
     ...e,
     array: pick(e.array),
@@ -170,14 +227,16 @@ function errorTrace(
   const full = {
     type: "scatter",
     mode: "markers",
-    x: t.x,
-    y: t.y,
+    x: [...t.x!],
+    y: [...t.y!],
     ...(t.xaxis ? { xaxis: t.xaxis } : {}),
     ...(t.yaxis ? { yaxis: t.yaxis } : {}),
     marker: { opacity: 0 },
-    ...errors,
+    ...(errors.error_y ? { error_y: cloneErr(errors.error_y) } : {}),
+    ...(errors.error_x ? { error_x: cloneErr(errors.error_x) } : {}),
     hoverinfo: "skip",
     showlegend: false,
+    legendgroup,
   };
   return {
     ...full,
@@ -185,16 +244,23 @@ function errorTrace(
     y: pick(t.y as number[]),
     ...(errors.error_y ? { error_y: thinErr(errors.error_y) } : {}),
     ...(errors.error_x ? { error_x: thinErr(errors.error_x) } : {}),
-    ...(idx ? { meta: { denseFullErrors: full } } : {}),
+    meta: { denseAux: "errors", ...(idx ? { denseFullErrors: full } : {}) },
   };
 }
 
 /** One eligible trace as its dense parts: [line?, error paths?, WebGL
- *  points, styled points?]. Every point and value is kept. */
+ *  points, styled points?]. Every point and value is kept. All parts
+ *  share one `legendgroup` (unique per original trace, so duplicate
+ *  series names stay separate) with only the main points in the legend,
+ *  so a legend click hides the whole series, not just its WebGL points
+ *  (sweep 121 L4). The line's arrays are copies, never the original's
+ *  or the carrier's (sweep 121 M1), and the line is tagged
+ *  `meta.denseAux` so the off-scale alert does not recount it (L5). */
 function densifyTrace(
   t: PointsTrace,
   options: GraphOptions,
-  budget: { left: number; thinned: number; total: number },
+  budget: ErrorBudget,
+  legendgroup: string,
 ): unknown[] {
   const n = t.x!.length;
   const parts: unknown[] = [];
@@ -205,15 +271,18 @@ function densifyTrace(
       type: "scatter",
       mode: "lines",
       name: t.name,
-      x: t.x,
-      y: t.y,
+      x: [...t.x!],
+      y: [...t.y!],
       ...axes,
       line: t.line,
+      ...(t.connectgaps !== undefined ? { connectgaps: t.connectgaps } : {}),
       hoverinfo: "skip",
       showlegend: false,
+      legendgroup,
+      meta: { denseAux: "line" },
     });
   }
-  const errors = errorTrace(t, options, budget);
+  const errors = errorTrace(t, options, budget, legendgroup);
   if (errors) parts.push(errors);
   // The common style and the points that differ from it.
   const counts = new Map<string, number>();
@@ -239,6 +308,7 @@ function densifyTrace(
     marker: styleOf(t, main[0]).marker,
     hoverinfo: t.hoverinfo,
     ...(t.showlegend !== undefined ? { showlegend: t.showlegend } : {}),
+    legendgroup,
   });
   if (styled.length) {
     const m = t.marker!;
@@ -262,25 +332,73 @@ function densifyTrace(
       },
       hoverinfo: t.hoverinfo,
       showlegend: false,
+      legendgroup,
     });
   }
   return parts;
 }
 
+/** One line-only trace with error bars as its dense parts (sweep 121
+ *  L7): the line whole as one SVG path — keeping its hover, legend
+ *  entry and keys, since no points trace carries them — and its error
+ *  bars on the thinned carrier, grouped with it in the legend. */
+function densifyLineErrors(
+  t: PointsTrace,
+  options: GraphOptions,
+  budget: ErrorBudget,
+  legendgroup: string,
+): unknown[] {
+  const axes = { ...(t.xaxis ? { xaxis: t.xaxis } : {}), ...(t.yaxis ? { yaxis: t.yaxis } : {}) };
+  const parts: unknown[] = [
+    {
+      type: "scatter",
+      mode: "lines",
+      name: t.name,
+      x: [...t.x!],
+      y: [...t.y!],
+      ...axes,
+      ...(t.line ? { line: t.line } : {}),
+      ...(t.connectgaps !== undefined ? { connectgaps: t.connectgaps } : {}),
+      ...(t.customdata ? { customdata: [...t.customdata] } : {}),
+      hoverinfo: t.hoverinfo,
+      ...(t.showlegend !== undefined ? { showlegend: t.showlegend } : {}),
+      legendgroup,
+    },
+  ];
+  const errors = errorTrace(t, options, budget, legendgroup);
+  if (errors) parts.push(errors);
+  return parts;
+}
+
 /** `fig` with its point traces on the dense layer when they hold more
  *  than `DENSE_POINTS` points between them; untouched at or under it,
- *  so a small graph's figure is exactly what its builder made. */
+ *  so a small graph's figure is exactly what its builder made. A
+ *  line-only trace with error bars counts toward the same threshold
+ *  (its bars are the freeze, sweep 121 L7); a pure line never does.
+ *  The thinning note is tagged so exports, which draw every error
+ *  bar, strip it (`withoutDenseNote`, sweep 121 L6). */
 export function densify(fig: GraphFigure, options: GraphOptions): GraphFigure {
   const traces = fig.data as PointsTrace[];
-  const total = traces.reduce((sum, t) => sum + (eligible(t) ? t.x!.length : 0), 0);
+  const total = traces.reduce(
+    (sum, t) => sum + (eligible(t) || lineErrorEligible(t) ? t.x!.length : 0),
+    0,
+  );
   if (total <= DENSE_POINTS) return fig;
-  const budget = { left: DENSE_ERROR_BARS, thinned: 0, total: 0 };
-  fig.data = traces.flatMap((t) => (eligible(t) ? densifyTrace(t, options, budget) : [t]));
-  if (budget.total > 0)
+  const budget: ErrorBudget = { left: DENSE_ERROR_BARS, shown: 0, total: 0 };
+  fig.data = traces.flatMap((t, i) => {
+    // One legend group per original trace: its own if it had one, else
+    // unique by place, so duplicate series names never merge (L4).
+    const legendgroup = t.legendgroup ?? `dense:${i}:${t.name ?? ""}`;
+    if (eligible(t)) return densifyTrace(t, options, budget, legendgroup);
+    if (lineErrorEligible(t)) return densifyLineErrors(t, options, budget, legendgroup);
+    return [t];
+  });
+  if (budget.shown < budget.total)
     addNote(
       fig,
-      `Error bars thinned for speed on screen: showing ${budget.thinned} of ${budget.total} (every point is drawn, and an export draws every error bar).`,
+      `Error bars thinned for speed on screen: showing ${budget.shown} of ${budget.total} (every point is drawn, and an export draws every error bar).`,
       options,
+      DENSE_NOTE_NAME,
     );
   return fig;
 }

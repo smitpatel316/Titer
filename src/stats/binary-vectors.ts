@@ -118,6 +118,34 @@ let registryElements = 0;
  *  spelled binary again this session (the inline path is exact). */
 const poisoned = new Set<string>();
 
+/**
+ * Poison `hash` in this window: never spell it binary again this
+ * session (the inline path is exact). Non-hash values are ignored, so
+ * callers may pass a marker suffix unchecked.
+ */
+export function poisonBinaryVector(hash: string): void {
+  if (/^[0-9a-f]{16}$/.test(hash)) poisoned.add(hash);
+}
+
+/**
+ * Poison the hash a `__titer_bin_failed__:<hash>` transfer error names,
+ * if it names one (sweep 121 L3). The marker is how the engine reports
+ * that a resident copy under this hash holds different bytes — a
+ * cross-window hash collision — or that a payload failed verification.
+ * Either way the sender must stop spelling the hash binary: falling
+ * back inline for this eval alone is not enough, because once the
+ * resident copy is evicted this window would write its own bytes under
+ * the hash and the other window (which believes its copy is already
+ * sent) would silently read them. Markers with a non-hash suffix
+ * (`__titer_bin_failed__:reader`, `…:bad-hash`) poison nothing, and a
+ * missing-resident marker is a normal eviction, never a poison.
+ */
+export function poisonBinaryVectorForError(err: unknown): void {
+  const message = err instanceof Error ? err.message : String(err);
+  const match = message.match(new RegExp(`${BIN_FAILED_MARKER}([0-9a-f]{16})\\b`));
+  if (match) poisonBinaryVector(match[1]);
+}
+
 /** The engine restarted (or this window learned it did): resident
  *  copies are gone, so every vector must be re-sent on next use. */
 export function resetBinaryVectorSent(): void {

@@ -22,7 +22,7 @@ import { registerCliChecks } from "./checks/cli";
 import { registerTrackChecks } from "./checks/tracks";
 import * as vm from "node:vm";
 import { BUNDLED_REPO_URL, cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, evalNamedVectorWithVectors, evalPluginNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageRepoSource, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
-import { base64Decode, base64Encode, binaryPayloadsFor, expandBinaryInline, resetBinaryVectorsForTests, setBinaryVectorsEnabled, setBinaryVectorThreshold, verifyBinaryPayload } from "../src/stats/binary-vectors";
+import { base64Decode, base64Encode, binaryPayloadsFor, expandBinaryInline, poisonBinaryVectorForError, resetBinaryVectorsForTests, setBinaryVectorsEnabled, setBinaryVectorThreshold, verifyBinaryPayload } from "../src/stats/binary-vectors";
 import {
   createEvalQueue,
   getRQueueSnapshot,
@@ -31,7 +31,7 @@ import {
   setRQueueSnapshot,
   type RQueueSnapshot,
 } from "../src/stats/r-queue";
-import { PARAM_KEYS_BY_ANALYSIS, parseProjectFile, parseProjectText, readPalette, serializeProjectFile, validateAnalysisParams, type ProjectFilePayload } from "../src/lib/project-file";
+import { contentsEqual, nodeKeySpans, PARAM_KEYS_BY_ANALYSIS, parseProjectFile, parseProjectText, readPalette, serializeProjectFile, validateAnalysisParams, type ProjectFilePayload } from "../src/lib/project-file";
 import { captureLayoutStyle } from "../src/lib/saved-layouts";
 import { PARAM_CHOICES } from "../src/lib/param-choices";
 import { createSampleNode, isSampleNode, readFlowSample, type FlowGatingRef, type FlowPopulationRef, type FlowSampleRef, type FlowTransformRef } from "../src/flow/sample";
@@ -397,7 +397,7 @@ import type { McpJob } from "../src/native";
 import { nestedMeans } from "../src/stats/nested/base";
 import { runNestedTTest } from "../src/stats/nested/nested-t-test";
 import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, builtinBounds, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, globalParamBounds, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, warmStartFit, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
-import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, describe, describedBy, incompleteRows, missingColumn, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
+import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, declareGroupsInline, describe, describedBy, incompleteRows, missingColumn, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
 import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
 import { hclustAvgSilhouette, hclustClusterWithinSs, hclustDistanceMatrix, hclustSuggestedK, hclustWithinSs } from "../src/stats/multiple/hierarchical-clustering";
@@ -450,7 +450,7 @@ import {
 } from "../src/views/graphs/axis-breaks";
 import { runWorkflow, validateWorkflow, type Workflow, type WorkflowHost } from "../src/workflows";
 import { checkNormality } from "../src/views/analyses/normality-check";
-import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, refLineParts, rowValues, scatterOffsets, sideBySide, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, titleOf, vectorTraces, visibleOutline, whiskerBounds, withCaps, withTitle, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
+import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, DENSE_NOTE_NAME, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, pointsOverAxes, refLineParts, rowValues, scatterOffsets, sideBySide, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, titleOf, vectorTraces, visibleOutline, whiskerBounds, withCaps, withoutDenseNote, withTitle, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
 import {
   drawnKeys,
   drawnStyle,
@@ -3095,6 +3095,61 @@ check("a file Helix had to repair or bring up to date opens to be saved; a sound
   const older = file(); // from a Helix before the bars' gap
   delete older.project.nodes.g1.graphOptions.barGap;
   strictEqual(read(JSON.stringify(older)).updated, true);
+});
+
+check("perf: large projects save as compact JSON and round-trip unedited", () => {
+  const bigRows: (string | null)[][] = [];
+  for (let i = 0; i < 60_000; i++) bigRows.push([null, (i * 0.001).toFixed(3), Math.sin(i * 0.01).toFixed(6)]);
+  const bigFile = JSON.parse(serializeProjectFile(payload));
+  bigFile.project.nodes.t1.data.rows = bigRows;
+  const big: ProjectFilePayload = {
+    nodes: bigFile.project.nodes,
+    rootOrder: bigFile.project.rootOrder,
+    childOrder: bigFile.project.childOrder,
+    activeNodeId: bigFile.project.activeNodeId,
+  };
+  const text = serializeProjectFile(big);
+  ok(text.length > 1_000_000, "fixture clears the compact threshold");
+  ok(!text.slice(0, -1).includes("\n"), "a large file saves as one compact JSON document");
+  strictEqual(read(text).updated, false);
+  deepStrictEqual(JSON.parse(text).project.nodes.t1.data.rows, bigRows);
+  // Small projects keep the readable row-per-line format.
+  const small = serializeProjectFile(payload);
+  ok(small.includes("\n  \""), "a small file keeps the indented format");
+  strictEqual(read(small).updated, false);
+});
+
+check("perf: contentsEqual matches the sorted-stringify compare it replaces", () => {
+  const refContents = (v: unknown): string =>
+    JSON.stringify(v, (_, x: unknown) =>
+      x !== null && typeof x === "object" && !Array.isArray(x)
+        ? Object.fromEntries(Object.keys(x as Record<string, unknown>).sort().map((k) => [k, (x as Record<string, unknown>)[k]]))
+        : x,
+    );
+  const pairs: [unknown, unknown][] = [
+    [{ b: 1, a: { d: [1, 2], c: null } }, { a: { c: null, d: [1, 2] }, b: 1 }],
+    [{ a: 1, gone: undefined }, { a: 1 }],
+    [[1, undefined, null], [1, null, null]],
+    [[Number.NaN], [Infinity]],
+    [{ a: Infinity }, { a: null }],
+    [{ a: -Infinity }, { a: null }],
+    [{ a: undefined }, { a: null }],
+    [[1e21], ["1e+21"]],
+    [new Array(1), [null]],
+    [{ a: -0 }, { a: 0 }],
+    [{ a: 1 }, { a: 2 }],
+    [{ a: 1 }, { a: 1, b: 2 }],
+    [{ a: 1, b: 2 }, { a: 1 }],
+    [[1, 2], { 0: 1, 1: 2 }],
+    [[1, 2], [1, 2, 3]],
+    [{ a: "1" }, { a: 1 }],
+    [{ rows: [["a", "1"], [null, "2.5"]] }, { rows: [["a", "1"], [null, "2.5"]] }],
+    [{ rows: [["a", "1"], [null, "2.5"]] }, { rows: [["a", "1"], [null, "2.6"]] }],
+    [{ a: [undefined] }, { a: [null] }],
+    [null, {}],
+    ["x", "x"],
+  ];
+  for (const [a, b] of pairs) strictEqual(contentsEqual(a, b), refContents(a) === refContents(b), JSON.stringify(a));
 });
 
 // R3 #22 (rootOrder leg): a table created after a figure goes before the
@@ -10612,6 +10667,25 @@ check("a duplicated node id keeps both copies, and says so", () => {
   deepStrictEqual(result.project.rootOrder, ["t1", "t1__2"]);
   strictEqual(result.updated, true);
   ok(result.issues.some((i) => i.message.includes("Item id “t1” appears twice") && i.message.includes("t1__2")));
+});
+
+check("perf: the duplicate-id text scan finds node keys through escapes and literals, and bails softly", () => {
+  const text =
+    '{"app":"titer","project":{"nodes":{' +
+    '"t1":{"rows":[["a\\\\","b\\"c","}]{"] ,[true,false,null,-1.5e+10,0,42]]},' +
+    '"t\\u0031":{"rows":[]},' +
+    '"a1":{}}}}';
+  const spans = nodeKeySpans(text)!;
+  deepStrictEqual(spans.map((s) => s.id), ["t1", "t1", "a1"]); // the \u0031 key decodes to t1
+  deepStrictEqual(spans.map((s) => text.slice(s.start, s.end)), ['"t1"', '"t\\u0031"', '"a1"']);
+  strictEqual(nodeKeySpans('{"app":"titer"}'), null); // no project object
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":{"rows":[["unterminated]}}}}'), null);
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":01}}}'), null); // not a JSON number
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":tru}}}'), null); // not a JSON literal
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":truex}}}'), null); // a literal prefix is not a literal
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":1.}}}'), null); // a fraction needs a digit
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":1e}}}'), null); // an exponent needs a digit
+  strictEqual(nodeKeySpans('{"project":{\f"nodes":{}}}'), null); // form feed is not JSON whitespace (JSON.parse rejects it too)
 });
 
 check("a file is never trusted: unknown types, R code in params, a huge graph", async () => {
@@ -23512,6 +23586,450 @@ check("dense layer: line and error bars split off whole; styled points keep thei
   strictEqual((small.data[0] as Trace).type, "scatter");
 });
 
+// Sweep 121 (dense points): the dense layer's parts shared arrays, legend
+// entries, counts and export restores with each other in ways that broke
+// under axis breaks, one-way caps, typed ranges and multi-series figures.
+check("sweep-121 M1: a dense line and error carrier under an axis break remap once, not twice", () => {
+  type Trace = {
+    type: string;
+    mode?: string;
+    x: (number | null)[];
+    y: (number | null)[];
+    error_y?: { array: number[] };
+  };
+  const yBreak: AxisBreak = {
+    segments: 2,
+    style: "|",
+    gapPercent: 5,
+    ranges: [
+      { min: 0, max: 50 },
+      { min: 500, max: 800 },
+    ],
+  };
+  const options = { ...newGraphOptions("xy-scatter"), yBreak };
+  const n = DENSE_POINTS + 1_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const y = x.map((i) => (i % 2 ? 650 : 25));
+  const fig = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "lines+markers",
+          name: "Y",
+          x,
+          y,
+          marker: { color: "#2563eb" },
+          line: { color: "#2563eb", width: 2, dash: "solid" },
+          error_y: { type: "data", array: x.map(() => 5), color: "#2563eb", thickness: 1, width: 4 },
+          hoverinfo: "x+y",
+        },
+      ],
+      layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" } },
+    },
+    options,
+  );
+  const traces = fig.data as Trace[];
+  const line = traces.find((t) => t.mode === "lines")!;
+  const carrier = traces.find((t) => t.error_y)!;
+  // No part shares an array with another part or with the original trace:
+  // the break remap rewrites arrays in place.
+  ok(line.x !== carrier.x && line.y !== carrier.y, "line and carrier hold distinct arrays");
+  ok(line.y !== y && carrier.y !== y, "neither part aliases the builder's array");
+  strictEqual(carrier.x.length, n, "a break disables thinning, so the carrier is whole");
+  applyAxisBreaks(fig, options);
+  // Both parts remapped exactly once: 25 and 650 land in their segments,
+  // nothing is nulled by a second pass reading display values as data.
+  ok(Math.abs((line.y[0] as number) - 0.06785714285714285) < 1e-9, `line y 25 remapped once, got ${line.y[0]}`);
+  ok(Math.abs((line.y[1] as number) - 0.5928571428571429) < 1e-9, `line y 650 remapped once, got ${line.y[1]}`);
+  deepStrictEqual(carrier.y, line.y, "the carrier's bars stand where the line stands");
+  ok(line.y.every((v) => v !== null), "no line point vanished under the break");
+  // The remap itself also dedupes by identity, for any builder (or caps
+  // twin) that still shares an array — values and error arrays alike.
+  const sharedY = [10, 700];
+  const sharedError = { array: [5, 5] };
+  const shared: GraphFigure = {
+    data: [
+      { type: "scatter", mode: "lines+markers", x: [0, 1], y: sharedY, error_y: sharedError },
+      { type: "scatter", mode: "markers", x: [0, 1], y: sharedY, error_y: sharedError },
+    ],
+    layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" } },
+  };
+  applyAxisBreaks(shared, options);
+  ok(Math.abs(sharedY[0] - 0.027142857142857142) < 1e-9, `shared y 10 remapped once, got ${sharedY[0]}`);
+  ok(Math.abs(sharedY[1] - 0.7285714285714285) < 1e-9, `shared y 700 remapped once, got ${sharedY[1]}`);
+  ok(
+    Math.abs(sharedError.array[0] - 0.01357142857142857) < 1e-9,
+    `shared error remapped once, got ${sharedError.array[0]}`,
+  );
+});
+
+check("sweep-121 M2: exported one-way caps are whole, not the thinned screen subset", () => {
+  type Trace = {
+    type: string;
+    mode?: string;
+    x: (number | null)[];
+    y: (number | null)[];
+    legendgroup?: string;
+    error_y?: { array: number[]; width: number };
+    meta?: { denseAux?: string; denseFullErrors?: Trace };
+  };
+  const options = { ...newGraphOptions("xy-scatter"), errorDirection: "above" as const };
+  const n = DENSE_POINTS + 1_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const fig = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "markers",
+          name: "Y",
+          x,
+          y: x.map((i) => i % 10),
+          marker: { color: "#2563eb" },
+          error_y: {
+            type: "data",
+            array: x.map(() => 0.5),
+            symmetric: false,
+            arrayminus: x.map(() => 0),
+            color: "#2563eb",
+            thickness: 1,
+            width: 0,
+          },
+          hoverinfo: "x+y",
+        },
+      ],
+      layout: {},
+    },
+    options,
+  );
+  const capped = withCaps(fig.data, options) as Trace[];
+  const carrier = capped.find((t) => t.error_y?.width === 0)!;
+  const twin = capped.find((t) => t.error_y?.width === options.errorCaps)!;
+  ok(carrier.x.length <= DENSE_ERROR_BARS && twin.x.length === carrier.x.length, "screen caps thin with their bars");
+  strictEqual(twin.meta?.denseFullErrors?.y.length, n, "the twin carries every cap for export");
+  strictEqual(twin.meta?.denseFullErrors?.y[n - 1], 9.5, "the last cap stands at its bar's tip");
+  const exported = vectorTraces(capped) as Trace[];
+  const exportedCarrier = exported.find((t) => t.error_y?.width === 0)!;
+  const exportedTwin = exported.find((t) => t.error_y?.width === options.errorCaps)!;
+  strictEqual(exportedCarrier.error_y!.array.length, n, "exported bars are whole");
+  strictEqual(exportedTwin.y.length, n, "exported caps are whole, not capless past the subset");
+  strictEqual(exportedTwin.y[n - 1], 9.5);
+  strictEqual(exportedTwin.meta, undefined, "the screen bookkeeping does not ride into the file");
+  const main = capped.find((t) => t.type === "scattergl")!;
+  strictEqual(twin.legendgroup, main.legendgroup, "the caps hide with their series in the legend");
+});
+
+check("sweep-121 M3: an export does not resurrect error bars outside a typed axis range", () => {
+  type Trace = {
+    type: string;
+    x: (number | null)[];
+    y: (number | null)[];
+    error_y?: { array: number[]; width: number };
+  };
+  const options = { ...newGraphOptions("xy-scatter"), errorDirection: "above" as const };
+  const n = DENSE_POINTS + 1_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const fig = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "markers",
+          name: "Y",
+          x,
+          y: x.map((i) => (i === n - 1 ? 100 : i % 10)),
+          marker: { color: "#2563eb" },
+          error_y: {
+            type: "data",
+            array: x.map(() => 0.5),
+            symmetric: false,
+            arrayminus: x.map(() => 0),
+            color: "#2563eb",
+            thickness: 1,
+            width: 0,
+          },
+          hoverinfo: "x+y",
+        },
+      ],
+      layout: { xaxis: {}, yaxis: { range: [0, 10] } },
+    },
+    options,
+  );
+  fig.data = withCaps(fig.data, options);
+  pointsOverAxes(fig);
+  const exported = vectorTraces(fig.data) as Trace[];
+  const carrier = exported.find((t) => t.error_y?.width === 0)!;
+  strictEqual(carrier.y.length, n, "the exported carrier is whole");
+  strictEqual(carrier.y[n - 1], null, "no exported bar floats at the hidden point");
+  strictEqual(carrier.y[9], 9, "in-range bars export as drawn");
+  const twin = exported.find((t) => t.error_y?.width === options.errorCaps)!;
+  strictEqual(twin.y.length, n, "the exported caps are whole");
+  strictEqual(twin.y[n - 1], null, "no exported cap floats at the hidden point");
+  strictEqual(twin.y[9], 9.5, "in-range caps export at their tips");
+  strictEqual(exported.find((t) => t.type === "scatter" && !t.error_y)!.y[n - 1], null, "the point itself stays hidden");
+});
+
+check("sweep-121 L4: a dense series' parts share one legend group, duplicate names stay separate", () => {
+  type Trace = {
+    type: string;
+    mode?: string;
+    name?: string;
+    x: number[];
+    showlegend?: boolean;
+    legendgroup?: string;
+    error_y?: { width: number };
+  };
+  const options = { ...newGraphOptions("xy-scatter"), errorDirection: "above" as const };
+  const series = (n: number) => {
+    const x = Array.from({ length: n }, (_, i) => i);
+    return {
+      type: "scatter",
+      mode: "lines+markers",
+      name: "Y",
+      x,
+      y: x.map((i) => i % 10),
+      marker: { color: x.map((i) => (i === 0 ? "#ff0000" : "#2563eb")) },
+      line: { color: "#2563eb", width: 2, dash: "solid" },
+      error_y: {
+        type: "data",
+        array: x.map(() => 0.5),
+        symmetric: false,
+        arrayminus: x.map(() => 0),
+        color: "#2563eb",
+        thickness: 1,
+        width: 0,
+      },
+      hoverinfo: "x+y",
+    };
+  };
+  const fig = densify({ data: [series(3_000), series(3_000)], layout: {} }, options);
+  const traces = withCaps(fig.data, options) as Trace[];
+  const groups = new Set(traces.map((t) => t.legendgroup));
+  strictEqual(groups.size, 2, "two series named alike keep two legend groups");
+  ok(!groups.has(undefined), "every dense part is grouped");
+  for (const group of groups) {
+    const parts = traces.filter((t) => t.legendgroup === group);
+    // Line, error carrier, caps twin, WebGL points, styled point.
+    strictEqual(parts.length, 5, "every part of the series is in its group");
+    const inLegend = parts.filter((t) => t.showlegend !== false);
+    strictEqual(inLegend.length, 1, "one legend entry per series");
+    strictEqual(inLegend[0].type, "scattergl", "the entry is the points; a click hides the whole group");
+  }
+});
+
+check("sweep-121 L5: the off-scale alert counts a dense figure's points once; full errors count", () => {
+  const options = { ...newGraphOptions("xy-scatter"), errorDirection: "above" as const };
+  const n = DENSE_POINTS + 1_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const fig = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "lines+markers",
+          name: "Y",
+          x,
+          y: x.map((i) => (i < 10 ? 100 : 5)),
+          marker: { color: "#2563eb" },
+          line: { color: "#2563eb", width: 2, dash: "solid" },
+          error_y: {
+            type: "data",
+            array: x.map(() => 0.5),
+            symmetric: false,
+            arrayminus: x.map(() => 0),
+            color: "#2563eb",
+            thickness: 1,
+            width: 0,
+          },
+          hoverinfo: "x+y",
+        },
+      ],
+      layout: {},
+    },
+    options,
+  );
+  strictEqual(offScaleCount(fig.data, undefined, undefined, undefined, 10), 10, "line and carrier recount nothing");
+  strictEqual(
+    offScaleCount(withCaps(fig.data, options), undefined, undefined, undefined, 10),
+    10,
+    "cap tips are not points outside the axes",
+  );
+  // Scoped to the dense parts: a non-dense skip trace (a summary grouped
+  // scatter's centers exist only as such traces) still counts.
+  strictEqual(
+    offScaleCount([{ x: [0, 1], y: [100, 100], hoverinfo: "skip" }], undefined, undefined, undefined, 10),
+    2,
+    "a non-dense skip trace still alerts",
+  );
+  // Finite errors only on unsampled indices: the thinned carrier shows
+  // none, but the graph has error values and must not warn it has none.
+  const sparse = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "markers",
+          name: "Y",
+          x,
+          y: x.map(() => 5),
+          marker: { color: "#2563eb" },
+          error_y: {
+            type: "data",
+            array: x.map((i) => (i === 1 ? 0.5 : NaN)),
+            color: "#2563eb",
+            thickness: 1,
+            width: 4,
+          },
+          hoverinfo: "x+y",
+        },
+      ],
+      layout: {},
+    },
+    options,
+  );
+  const carrier = (sparse.data as { error_y?: { array: number[] } }[]).find((t) => t.error_y)!;
+  ok(carrier.error_y!.array.every((v) => Number.isNaN(v)), "the screen subset holds no finite error");
+  strictEqual(tracesHaveErrorBars(sparse.data), true, "the stored full arrays hold the finite error");
+  deepStrictEqual(graphAlertsFor(sparse.data, { error: "sem" }, "xy-scatter"), [], "no false missing-errors alert");
+  strictEqual(
+    tracesHaveErrorBars([{ meta: { denseAux: "caps" }, error_y: { array: [0, 0] } }]),
+    false,
+    "a caps twin's zero-long arrays are not error values",
+  );
+});
+
+check("sweep-121 L6: the thinning note counts every series, a spent budget shows none, exports strip it", () => {
+  type Trace = { x: number[]; error_y?: { array: number[] } };
+  const options = newGraphOptions("xy-scatter");
+  const series = (n: number) => {
+    const x = Array.from({ length: n }, (_, i) => i);
+    return {
+      type: "scatter",
+      mode: "markers",
+      name: "Y",
+      x,
+      y: x.map((i) => i % 10),
+      marker: { color: "#2563eb" },
+      error_y: { type: "data", array: x.map(() => 0.5), color: "#2563eb", thickness: 1, width: 4 },
+      hoverinfo: "x+y",
+    };
+  };
+  // 2,000 shown whole, then 500 of the next 10,000: the note reads the
+  // figure's totals, not only the thinned trace's.
+  const fig = densify(
+    { data: [series(2_000), series(10_000)], layout: { annotations: [{ name: "note", text: "fit" }] } },
+    options,
+  );
+  const notes = fig.layout.annotations as { name?: string; text?: string }[];
+  const denseNote = notes.find((a) => a.name === DENSE_NOTE_NAME)!;
+  ok(denseNote.text?.includes("showing 2500 of 12000"), `the note counts both series, got ${denseNote.text}`);
+  const stripped = withoutDenseNote(fig.layout);
+  deepStrictEqual(
+    (stripped.annotations as { name?: string }[]).map((a) => a.name),
+    ["note"],
+    "an export layout keeps the fit note and drops the screen note",
+  );
+  strictEqual(notes.length, 2, "stripping does not mutate the screen layout");
+  const plain = { annotations: [{ name: "note", text: "fit" }] };
+  strictEqual(withoutDenseNote(plain), plain, "a layout without the dense note is untouched");
+  for (const file of [
+    "src/views/graphs/graph-export.ts",
+    "src/views/figures/figure-export.ts",
+    "src/store/mcp-export.ts",
+    "src/views/graphs/script-graph-export.ts",
+  ])
+    ok(readFileSync(file, "utf8").includes("withoutDenseNote"), `${file} strips the dense note on export`);
+  // A spent budget shows no bars for later series — not one each over
+  // budget — and the note and the export stay honest about it.
+  const spent = densify({ data: [series(2_500), series(3_000), series(3_000)], layout: {} }, options);
+  const carriers = (spent.data as Trace[]).filter((t) => t.error_y);
+  deepStrictEqual(
+    carriers.map((t) => t.x.length),
+    [2_500, 0, 0],
+    "the budget is a budget",
+  );
+  const spentNote = (spent.layout.annotations as { name?: string; text?: string }[]).find(
+    (a) => a.name === DENSE_NOTE_NAME,
+  )!;
+  ok(spentNote.text?.includes("showing 2500 of 8500"), `the spent-budget note is honest, got ${spentNote.text}`);
+  deepStrictEqual(
+    (vectorTraces(spent.data) as Trace[]).filter((t) => t.error_y).map((t) => t.error_y!.array.length),
+    [2_500, 3_000, 3_000],
+    "every error bar still exports",
+  );
+});
+
+check("sweep-121 L7: a line-only series' error bars thin on the dense layer; a pure line is untouched", () => {
+  type Trace = {
+    type: string;
+    mode?: string;
+    x: number[];
+    hoverinfo?: string;
+    showlegend?: boolean;
+    legendgroup?: string;
+    error_y?: { array: number[] };
+    meta?: { denseFullErrors?: { x: number[] } };
+  };
+  const options = newGraphOptions("xy-scatter");
+  const n = DENSE_POINTS + 1_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const lineWithErrors = {
+    type: "scatter",
+    mode: "lines",
+    name: "Y",
+    x,
+    y: x.map((i) => i % 10),
+    line: { color: "#2563eb", width: 2, dash: "solid" },
+    error_y: { type: "data", array: x.map(() => 0.5), color: "#2563eb", thickness: 1, width: 4 },
+    hoverinfo: "x+y",
+  };
+  const fig = densify({ data: [lineWithErrors], layout: {} }, options);
+  const traces = fig.data as Trace[];
+  strictEqual(traces.length, 2, "the line and its error carrier");
+  const [line, carrier] = traces;
+  strictEqual(line.mode, "lines");
+  strictEqual(line.x.length, n, "the line stays whole, one SVG path");
+  strictEqual(line.hoverinfo, "x+y", "the line keeps the hover no points trace carries");
+  ok(line.showlegend !== false, "the line keeps the legend entry");
+  strictEqual(carrier.legendgroup, line.legendgroup, "the carrier hides with the line");
+  ok(carrier.x.length <= DENSE_ERROR_BARS, "the bars thin for the screen");
+  strictEqual(carrier.meta?.denseFullErrors?.x.length, n, "every bar is stored for export");
+  ok(!traces.some((t) => t.type === "scattergl"), "no points, no WebGL");
+  const notes = (fig.layout.annotations as { name?: string; text?: string }[] | undefined) ?? [];
+  ok(notes.some((a) => a.name === DENSE_NOTE_NAME), "the thinning is said on the figure");
+  // A pure line never counts and is never touched, however long.
+  const pure = { ...lineWithErrors, error_y: undefined };
+  const pureFig = densify({ data: [pure], layout: {} }, options);
+  strictEqual(pureFig.data[0], pure, "a pure line is the builder's trace exactly");
+  // Under the threshold a line with errors is untouched too.
+  const small = { ...lineWithErrors, x: x.slice(0, 4_000), y: x.slice(0, 4_000) };
+  strictEqual(densify({ data: [small], layout: {} }, options).data[0], small);
+  // Mixed with points, the line's bars count toward the same threshold
+  // and share the same budget.
+  const points = {
+    type: "scatter",
+    mode: "markers",
+    name: "P",
+    x: x.slice(0, 3_000),
+    y: x.slice(0, 3_000).map((i) => i % 10),
+    marker: { color: "#2563eb" },
+    hoverinfo: "x+y",
+  };
+  const mixedLine = {
+    ...lineWithErrors,
+    x: x.slice(0, 3_000),
+    y: x.slice(0, 3_000).map((i) => i % 10),
+    error_y: { type: "data", array: x.slice(0, 3_000).map(() => 0.5), color: "#2563eb", thickness: 1, width: 4 },
+  };
+  const mixed = densify({ data: [points, mixedLine], layout: {} }, options);
+  const mixedTraces = mixed.data as Trace[];
+  ok(mixedTraces.some((t) => t.type === "scattergl" && t.x.length === 3_000), "the points go to WebGL");
+  const mixedCarrier = mixedTraces.find((t) => t.error_y)!;
+  strictEqual(mixedCarrier.x.length, 1_500, "the line's bars thin to the budget");
+  strictEqual(mixedCarrier.meta?.denseFullErrors?.x.length, 3_000);
+});
+
 check("a log axis: ticks at the powers, a range typed in values, curves drawn evenly in log", () => {
   type Axis = { type: string; tickvals: number[]; ticktext: string[]; range?: number[]; dtick?: number };
   const xy = treatments(["X", "Y"]);
@@ -26236,6 +26754,39 @@ check("the selection ring circles exactly the selected points, and is never expo
   deepStrictEqual([ring.x, ring.y], [[points.x[2]], [5]]);
   deepStrictEqual(withoutSelection([...fig, ring]), fig);
   deepStrictEqual([...drawnKeys(fig)], ["A#0", "A#1", "A#2"]);
+});
+
+check("perf: selection scans never compute point styles they do not need", () => {
+  let markerReads = 0;
+  const trace: Record<string, unknown> = { x: [1, 2], y: [3, 4], customdata: ["A#0", "A#1"] };
+  Object.defineProperty(trace, "marker", {
+    get() {
+      markerReads++;
+      return { color: "#111111", size: 7 };
+    },
+  });
+  strictEqual(selectionRing([trace], new Set(), "#FF0000"), null);
+  strictEqual(markerReads, 0); // an empty selection needs no ring and no styles
+  deepStrictEqual([...drawnKeys([trace])].sort(), ["A#0", "A#1"]);
+  strictEqual(markerReads, 0); // keys alone never read a point's style
+  // A sparse customdata array's holes are not keys (the styled reading's
+  // `map` skips them); explicit entries — dupes across traces included — are.
+  const sparse: string[] = new Array(3);
+  sparse[1] = "A#1";
+  deepStrictEqual([...drawnKeys([{ x: [1], y: [2], customdata: sparse }])], ["A#1"]);
+  strictEqual(drawnKeys([{ x: [], y: [], customdata: new Array(2) }]).size, 0);
+  deepStrictEqual(
+    [
+      ...drawnKeys([
+        { x: [1], y: [2], customdata: ["A#1"] },
+        { x: [3], y: [4], customdata: ["A#1", "B#0"] },
+      ]),
+    ].sort(),
+    ["A#1", "B#0"],
+  );
+  const ring = selectionRing([trace], new Set(["A#1"]), "#FF0000")!;
+  ok(markerReads > 0); // a real ring still reads the selected point's size
+  deepStrictEqual([ring.x, ring.y], [[2], [4]]);
 });
 
 check("a drag picks the points it covers, alone or added to the selection", () => {
@@ -32322,12 +32873,15 @@ check("binary vectors: edge values reach R bit-identical to the inline literal",
     const expanded = expandBinaryInline(code);
     ok(expanded !== null && expanded.startsWith("x<-c("), "inline expansion spelling");
     deepStrictEqual(await evalNamedVector(expanded!), first, "inline expansion identical");
-    // Plugin code cannot call the reader: another analysis's resident
-    // column data is not readable from a plugin environment.
+    // Plugin-authored code cannot call the reader: another analysis's
+    // resident column data is not readable from a plugin environment.
+    // (Titer's own group declaration for plugins is spelled inline —
+    // sweep 121 M1, pinned below — so this rejection only ever meets
+    // code the plugin itself wrote.)
     await rejects(
       evalPluginNamedVector(`x<-${rVec(big)};c(m=mean(x))`),
       /not available to plugin code/,
-      "plugin reader call shadowed",
+      "plugin-authored reader call shadowed",
     );
   } finally {
     resetBinaryVectorsForTests();
@@ -32462,6 +33016,102 @@ check("binary vectors: the remote (engine-window) path carries payloads and fall
     const expected = await evalNamedVector(`x<-${rVec(fresh)};c(m=mean(x))`);
     setBinaryVectorsEnabled(true);
     deepStrictEqual(fallenBack, expected, "failed transfer falls back inline, same result");
+    // Sweep 121 L3: the failed marker poisoned the hash in this
+    // (sender) window, so the vector is spelled inline from now on —
+    // after a resident copy under that hash is evicted, this window
+    // can never write its bytes there for another window to misread.
+    ok(rVec(fresh).startsWith("c("), "failed hash poisoned in the sender, spelled inline");
+  } finally {
+    disconnectR();
+    resetBinaryVectorsForTests();
+  }
+});
+
+// Sweep 121 M1: a plugin R analysis on a group past the 256-row binary
+// threshold broke in 2.0.40 — the registry declared groups through
+// `declareGroups`, whose binary placeholder the plugin environment
+// shadows (and the plugin path carries no payloads), so the declaration
+// itself threw. The declaration is spelled inline now; the reader stays
+// shadowed for plugin-authored code (pinned above).
+check("binary vectors: plugin analyses run on groups past the binary threshold (sweep 121 M1)", async () => {
+  resetBinaryVectorsForTests();
+  const { clearPluginRegistry, helloColumn, registerPluginAnalysis, runPluginAnalysis } =
+    await import("../src/plugins/index");
+  clearPluginRegistry();
+  try {
+    const registered = registerPluginAnalysis("example.large-groups", {
+      id: "large-mean",
+      label: "Large mean",
+      tableTypes: ["column"],
+      minColumns: 2,
+      parameters: [],
+      questions: [],
+      compute: { kind: "r", code: "c(ma=mean(g0),mb=mean(g1),na=length(g0))" },
+    });
+    ok(!("errors" in registered), `large-groups plugin must register: ${"errors" in registered ? registered.errors.join(" ") : ""}`);
+    const a = Array.from({ length: 300 }, (_, i) => i + 1);
+    const b = Array.from({ length: 300 }, (_, i) => 2 * (i + 1));
+    const declaration = declareGroupsInline([
+      { name: "A", values: a },
+      { name: "B", values: b },
+    ]);
+    ok(!declaration.includes(".__titer_bin__"), "plugin group declaration carries no binary placeholder");
+    ok(declaration.startsWith("g0<-c(1,2,3,"), `plugin group declaration is inline: ${declaration.slice(0, 24)}`);
+    const outcome = await runPluginAnalysis("plugin:example.large-groups:large-mean", [
+      helloColumn("A", a),
+      helloColumn("B", b),
+    ]);
+    ok(!("error" in outcome), `plugin analysis on 300-row groups runs: ${"error" in outcome ? outcome.error : ""}`);
+    if (!("error" in outcome))
+      deepStrictEqual(outcome.stats.map((s) => s.value), [150.5, 301, 300], "plugin means over 300-row groups");
+  } finally {
+    clearPluginRegistry();
+    resetBinaryVectorsForTests();
+  }
+});
+
+// Sweep 121 L2: materialising a batch past the resident caps (64
+// vectors / 256 MB) evicted the batch's own earlier vectors, so the
+// eval missed, the forced re-send evicted the next, and the run fell
+// back inline — every run. The batch is pinned now: one transfer, no
+// retry, and the re-run sends nothing. L3's marker parsing is pinned
+// alongside: only a failed marker naming a hash poisons it.
+check("binary vectors: a batch past the resident cap is pinned, failed hashes poison (sweep 121 L2/L3)", async () => {
+  resetBinaryVectorsForTests();
+  try {
+    const victim = Array.from({ length: 300 }, (_, i) => i * 1.5 + 0.25);
+    const spelling = rVec(victim);
+    ok(spelling.startsWith(".__titer_bin__"), `victim spelled binary: ${spelling}`);
+    const hash = spelling.match(/"([0-9a-f]{16})"/)![1];
+    poisonBinaryVectorForError(new Error("__titer_bin_failed__:reader"));
+    strictEqual(rVec(victim), spelling, "a non-hash failed marker poisons nothing");
+    poisonBinaryVectorForError(new Error(`__titer_bin_missing__:${hash}`));
+    strictEqual(rVec(victim), spelling, "a missing-resident marker poisons nothing");
+    poisonBinaryVectorForError(new Error(`__titer_bin_failed__:${hash}`));
+    ok(rVec(victim).startsWith("c("), "a failed marker naming the hash poisons it");
+  } finally {
+    resetBinaryVectorsForTests();
+  }
+
+  const vectors = Array.from({ length: 65 }, (_, k) =>
+    Array.from({ length: 300 }, (_, i) => k * 1000 + i),
+  );
+  const code = `c(${vectors.map((v, k) => `m${k}=mean(${rVec(v)})`).join(",")})`;
+  const payloadCounts: number[] = [];
+  connectR((wrapped, payloads) => {
+    payloadCounts.push(payloads?.length ?? 0);
+    return evalNamedVectorWithVectors(wrapped, payloads);
+  });
+  try {
+    const first = await evalNamedVector(code);
+    strictEqual(payloadCounts.length, 1, `65-vector eval transfers once, no retry/fallback: ${payloadCounts}`);
+    strictEqual(payloadCounts[0], 65, "the one transfer carries the whole batch");
+    strictEqual(Object.keys(first).length, 65, "all 65 vectors read resident");
+    strictEqual(first.m0, 149.5, "first batch vector intact");
+    strictEqual(first.m64, 64149.5, "last batch vector intact");
+    const second = await evalNamedVector(code);
+    deepStrictEqual(payloadCounts, [65, 0], "the re-run sends no payload and does not retry");
+    deepStrictEqual(second, first, "65-vector re-run identical");
   } finally {
     disconnectR();
     resetBinaryVectorsForTests();
@@ -52982,6 +53632,17 @@ check("2.0.40 perf: undo cap + dataset eviction never break the undo/redo chain"
   // A version still live is not retained history, and its step — which
   // frees nothing — is kept while the next-oldest drops instead.
   deepStrictEqual(trimUndoPast(past, [], stepOf(v[0]).content, 900), [past[0], past[2], past[3], past[4]]);
+  // Sweep 121: the newest step never drops while older shared steps
+  // stay. The two oldest steps share v[0] (dropping either alone frees
+  // nothing) and the newest holds v[1] alone; at a 400 budget the old
+  // trim dropped the newest step and kept both older ones, so Undo
+  // jumped over the most recent edit. Both older steps must go instead.
+  const sharedOldest = [stepOf(v[0]), stepOf(v[0]), stepOf(v[1])];
+  deepStrictEqual(
+    trimUndoPast(sharedOldest, [], live, 400),
+    [sharedOldest[2]],
+    "newest undo step never drops before older shared steps",
+  );
 
   // Through the reducer: ten analysed edits, old readings evicted,
   // then Undo to the start and Redo to the end, exact at both ends.
@@ -59397,6 +60058,26 @@ check("seq 226: a backup is offered only when it is newer than the saved file", 
   ok(!backupIsNewerThanSource(1000, 2000), "a backup older than the saved file must never be offered — restoring it would regress the file");
 });
 
+check("perf: backup snapshots travel as raw bytes, never base64", () => {
+  const bridge = readFileSync("src/native.ts", "utf8");
+  ok(bridge.includes('invoke<BackupEntry>("backup_write", bytes'), "backupWrite must send a raw body, not a JSON base64 string");
+  // The header names must match the shell's lookups exactly — a typo here
+  // passes a raw-body-only pin and fails only as a missing-header error at runtime.
+  ok(bridge.includes("identity: encodeURIComponent(identity)"), "backupWrite must send the identity header");
+  ok(bridge.includes("display_name: encodeURIComponent(displayName)"), "backupWrite must send the display_name header");
+  ok(bridge.includes("source_path: encodeURIComponent(sourcePath"), "backupWrite must send the source_path header");
+  ok(!bridge.includes("sourcePath: string | null, base64: string"), "backupWrite must not take a base64 string");
+  const rust = readFileSync("src-tauri/src/clipboard.rs", "utf8");
+  ok(rust.includes("InvokeBody::Raw(data)"), "backup_write must read the raw request body");
+  ok(rust.includes('decode("identity", true)'), "backup_write must require the identity header");
+  ok(rust.includes('decode("display_name", true)'), "backup_write must require the display_name header");
+  ok(rust.includes('decode("source_path", false)'), "backup_write must read the optional source_path header");
+  ok(!rust.includes("BASE64.decode(base64)"), "backup_write must not decode a base64 payload");
+  const document = readUseDocumentSource();
+  ok(!document.includes("bytesToBase64(new TextEncoder().encode(text))"), "the text backup path must not base64 the snapshot");
+  ok(!document.includes("bytesToBase64(new TextEncoder().encode(serializeProjectFile"), "the store backup path must not base64 the snapshot");
+});
+
 check("seq 226: the backup engine, settings, dialog and shell commands are wired", () => {
   const document = readUseDocumentSource();
   ok(document.includes("attemptBackup"), "use-document has no backup attempt");
@@ -59662,6 +60343,41 @@ check("mcp import-data-file: a CSV imports as a new table named for the file, wi
     ["S1", "1.5", "2.5"],
     ["S2", "1.7", "2.9"],
   ]);
+});
+
+check("mcp import-data-file: preserve approved row-title headings across table exports", async () => {
+  const csv = "well,role,value,flag\nA1,standard,2.6409,\nB1,sample,1.2,check";
+  const harness = mcpImportDataHarness({ "/tmp/approved.csv": csv });
+  const done = await harness.run("job-approved", "import-data-file", { path: "/tmp/approved.csv" });
+  const { table_id } = done.result as { table_id: string };
+  const data = harness.state().nodes[table_id].data!;
+  strictEqual(data.columns[0], "Title");
+  strictEqual(tableToCsv(data), csv);
+  strictEqual(tableToTxt(data), csv.replaceAll(",", "\t"));
+  strictEqual(tableToCsv(data, ".", { includeColumnTitles: false }), csv.slice(csv.indexOf("\n") + 1));
+  const reopened = read(serializeProjectFile({
+    nodes: { [table_id]: harness.state().nodes[table_id] },
+    rootOrder: [table_id],
+    childOrder: { [table_id]: [] },
+    activeNodeId: table_id,
+  }));
+  strictEqual(tableToCsv(reopened.project.nodes[table_id].data!), csv);
+  const book = await tableToXlsx(data, "Approved");
+  const restored = await importTabularFile("approved.xlsx", book);
+  strictEqual(restored.data.rowTitleHeader, "well");
+  strictEqual(data.columns[0], "Title");
+});
+
+check("import: only a named row-title column supplies the exported heading", async () => {
+  for (const csv of [",value\nA1,1", "X,value\n1,2", "A1,1\nB1,2"]) {
+    const { data } = await importTabularFile("source.csv", csv);
+    strictEqual(data.rowTitleHeader, undefined);
+    ok(tableToCsv(data).startsWith("Title,"));
+  }
+  const { data } = await importTabularFile("source.csv", "=test,value\nA1,1");
+  strictEqual(tableToCsv(data), "'=test,value\nA1,1");
+  data.columns[0] = "Renamed";
+  strictEqual(tableToCsv(data), "Renamed,value\nA1,1");
 });
 
 check("mcp import-data-file: an .xlsx imports from bytes, and name overrides the file title", async () => {
@@ -70062,7 +70778,8 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   );
   // Pin (2.0.40 claims): measured perf claims only — binary webR
   // transfer speedup at 100k, dense points all drawn with the bubble
-  // cap explicitly unchanged, incremental edit recalc + undo cap.
+  // cap explicitly unchanged, incremental edit recalc + undo-history
+  // trimming with its user-visible trade disclosed (sweep 121).
   const entry2040 = WHAT_S_NEW.find((e) => e.version === "2.0.40");
   ok(
     entry2040?.items.some((item) => item.includes("binary") && item.includes("100,000")),
@@ -70073,8 +70790,10 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
     "2.0.40 What's New entry must state dense points all drawn and the bubble cap unchanged",
   );
   ok(
-    entry2040?.items.some((item) => item.includes("only what changed") && item.includes("undo")),
-    "2.0.40 What's New entry must state incremental edit recalc and the undo memory cap",
+    entry2040?.items.some(
+      (item) => item.includes("only what changed") && item.includes("undo") && item.includes("fewer steps"),
+    ),
+    "2.0.40 What's New entry must state incremental edit recalc and disclose that trimmed undo history may reach back fewer steps",
   );
   // Pin (What's New shows only what you missed): the dialog shows only
   // the entries newer than the version whose news was last shown, most
@@ -70086,41 +70805,41 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.40", "2.0.39", "2.0.38"],
+    ["2.0.41", "2.0.40", "2.0.39"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.40", "2.0.39", "2.0.38"],
+    ["2.0.41", "2.0.40", "2.0.39"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.40", "2.0.39", "2.0.38"],
+    ["2.0.41", "2.0.40", "2.0.39"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.40", "2.0.39", "2.0.38"],
+    ["2.0.41", "2.0.40", "2.0.39"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.40", "2.0.39", "2.0.38"],
+    ["2.0.41", "2.0.40", "2.0.39"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.40", "2.0.39", "2.0.38"], "prev 2.0.12 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.40")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.40"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.41")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.41"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.40"],
+    ["2.0.41"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({

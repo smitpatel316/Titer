@@ -38,12 +38,24 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.41",
+    title: "Titer 2.0.41 — faster opening, saving, selection and backups, plus sweep fixes",
+    items: [
+      "Opening large projects is quicker: the duplicate check and the unchanged-contents compare on open no longer re-read or re-serialize the whole file — measured several-fold faster on large projects, with the same warnings and results.",
+      "Saving large projects is quicker and smaller: big project files are now written as compact JSON (about a quarter smaller in testing), and older Titer versions still open them; files saved by older versions open as before.",
+      "Graph selection on dense plots is much faster: selecting points on large scatter/volcano-style graphs no longer restyles every point — measured more than ten-fold faster at 100,000 points.",
+      "Backups are faster: the automatic backup snapshot now travels as raw bytes instead of encoded text, so large projects back up in a fraction of the time.",
+      "Fixes from the 2.0.40 review: R plugin analyses work again for groups of 256 rows or more; dense-graph error bars, axis breaks, legend toggling and off-scale alerts are corrected; and undo trimming for very large tables never drops your most recent step (Undo may still reach back fewer steps on huge tables).",
+      "Imported row titles are preserved: headings from delimited and spreadsheet imports now survive export instead of being replaced.",
+    ],
+  },
+  {
     version: "2.0.40",
     title: "Titer 2.0.40 — large-table speed: binary stats transfer, dense graphs, incremental edits",
     items: [
       "Faster analyses on large tables: long numeric columns now travel to the statistics engine as binary data instead of text it has to re-read on every run — data transfer measured roughly 18–31× faster at 100,000 rows, with results unchanged (verified bit-identical across 16 analysis families).",
       "Dense graphs draw every point: scatter, individual-value, and box/violin point layers above 5,000 points now render on a fast WebGL layer instead of thinning points away or freezing, and exports still hold the full data. Bubble charts keep their existing point cap, since each bubble carries its own size and colour.",
-      "Editing large tables is quicker: a one-cell edit now re-reads only what changed instead of re-scanning the whole table — several-fold faster recalculation at 100,000 rows and up — and undo history memory is capped so very large tables can't grow it without bound.",
+      "Editing large tables is quicker: a one-cell edit now re-reads only what changed instead of re-scanning the whole table — several-fold faster recalculation at 100,000 rows and up — and undo history for very large tables is trimmed to a memory budget, so Undo may reach back fewer steps instead of growing without bound.",
       "Load warnings and decimal commas, refined: warnings from a previous project no longer linger after load or close, and the decimal-comma Convert now spares columns you typed by hand as categorical or label, so level names are never rewritten.",
       "FlowJo / FCS: keyword sections with empty values are read more robustly, exact keyword spellings win, and per-channel data types no longer leak across channels.",
     ],
