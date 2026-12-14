@@ -50,6 +50,55 @@
   var nextId = 0;
   var pending = {};
 
+  // L2: neutralize any Tauri IPC globals a host platform injected into
+  // this frame. macOS/Linux inject main-frame only, but Windows WebView2
+  // runs document-created scripts in every frame (wry), which would hand
+  // plugin code __TAURI_INTERNALS__.invoke — privileged commands with no
+  // broker in between. Tauri defines those globals non-configurable, so
+  // removal can fail on Windows; the frame CSP (plugin-isolation.html)
+  // denies the fetch transport and nested frames, and shadowing
+  // window.chrome cuts the WebView2 postMessage fallback the invoke
+  // helper falls back to when its fetch fails. Best-effort in a locked
+  // realm, complete where the descriptors allow. This runs before any
+  // plugin entry: init (and with it the entry source) arrives later, by
+  // postMessage. Legitimate plugin code needs only window.titer, built
+  // in init() below; the bridge itself uses only postMessage.
+  function neutralizeInjectedTauriGlobals() {
+    // Each step is best-effort: a platform that locked the global
+    // (non-configurable) refuses removal, and the next step still runs.
+    try {
+      delete window.__TAURI_INTERNALS__;
+    } catch {
+      // Locked by the host platform; the invoke-clearing step below and
+      // the frame CSP carry the defense there.
+    }
+    try {
+      delete window.__TAURI__;
+    } catch {
+      // Locked or absent; nothing more to do.
+    }
+    try {
+      delete window.ipc;
+    } catch {
+      // Locked or absent; the chrome shadow below cuts its transport.
+    }
+    try {
+      var internals = window.__TAURI_INTERNALS__;
+      if (internals) {
+        internals.invoke = undefined;
+        internals.postMessage = undefined;
+      }
+    } catch {
+      // Locked properties refuse assignment; CSP + chrome shadow remain.
+    }
+    try {
+      Object.defineProperty(window, "chrome", { value: undefined, configurable: true });
+    } catch {
+      // Not shadowable on this platform; the CSP transport blocks remain.
+    }
+  }
+  neutralizeInjectedTauriGlobals();
+
   function initKey(data) {
     var commands = Array.isArray(data.commands) ? data.commands.join(",") : "";
     return data.pluginId + "\n" + (data.source || "") + "\n" + commands;

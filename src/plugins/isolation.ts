@@ -504,4 +504,10 @@ export function createPluginHostRouter(handlers: PluginHostHandlers): PluginHost
 // There is no string-built srcDoc frame document: the deprecated
 // buildPluginWebviewSrcDoc was removed (code-scanning #28). The only frame
 // path is the bundled asset (PLUGIN_WEBVIEW_FRAME_URL) plus
-// buildPluginWebviewInit, hashed and authorized by the host.
+// buildPluginWebviewInit, hashed and authorized by the host. L2: that
+// asset also carries a meta CSP denying connect-src/frame-src in the
+// plugin realm, and its bootstrap neutralizes any Tauri IPC globals a
+// platform injected into the frame (Windows WebView2 injects into every
+// frame) before the entry source runs — see public/plugin-isolation.html
+// and public/plugin-isolation.js. The broker guard above remains the only
+// path for legitimate calls on every platform.

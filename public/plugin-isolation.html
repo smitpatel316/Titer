@@ -21,10 +21,19 @@
   -- arrives afterwards by postMessage (titer-plugin-init, built by
   -- buildPluginWebviewInit in src/plugins/isolation.ts) and runs via
   -- new Function, allowed by 'unsafe-eval'. The frame's only host
-  -- access is the postMessage bridge to interceptPluginCall. -->
+  -- access is the postMessage bridge to interceptPluginCall.
+  --
+  -- L2: the meta CSP below narrows THIS document only (directives not
+  -- listed still come from the asset CSP header). connect-src 'none'
+  -- denies the Tauri IPC fetch transport (ipc: / ipc.localhost) from the
+  -- plugin realm, and frame-src/child-src 'none' deny nested frames —
+  -- the two routes plugin code could use to reach an injected
+  -- __TAURI_INTERNALS__ invoke outside the bridge. The bridge itself
+  -- uses postMessage only, so legitimate plugins are unaffected. -->
 <html>
   <head>
     <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; frame-src 'none'; child-src 'none'" />
     <title>Plugin</title>
     <script src="./plugin-isolation.js"></script>
   </head>

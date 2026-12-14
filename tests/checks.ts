@@ -68363,6 +68363,171 @@ check("plugin-m5 seam: the interceptor never calls executeJob or Tauri invoke di
   ok(!/\binvoke\s*\(/.test(src), "isolation.ts must never call Tauri invoke itself");
 });
 
+// ── L2 (security lane): Tauri IPC escape ────────────────────────────────
+// Question: can plugin code reach privileged Tauri commands outside the
+// broker? Two surfaces. (1) The broker: plugin code invoking a raw Tauri
+// command name (or a forged titer-plugin-call) through window.titer.call —
+// the guard must deny every non-catalogue name fail-closed, host never
+// reached, even for a plugin granted every permission. (2) The frame
+// realm: Tauri injects __TAURI_INTERNALS__ (invoke + a per-app invoke key)
+// as document-created scripts — main-frame-only on macOS (WKUserScript
+// forMainFrameOnly) and Linux (UserContentInjectedFrames::TopFrame), but
+// on Windows wry 0.57.2 (pinned in Cargo.lock) adds them via WebView2
+// AddScriptToExecuteOnDocumentCreated, which runs in every frame. A
+// Windows plugin frame would therefore hold a direct invoke path around
+// the broker unless the frame bootstrap neutralizes the injected globals
+// before the entry runs and the frame document CSP denies the IPC
+// transports (ipc:/ipc.localhost fetch + nested-frame routes). The vm
+// probe below runs the real bootstrap in a realm that mimics a platform
+// which injected the globals (configurable descriptors) and delivers a
+// hostile entry that probes for them.
+check("l2 ipc escape: broker denies privileged Tauri commands; frame neutralizes injected Tauri globals", async () => {
+  const {
+    PLUGIN_WEBVIEW_SANDBOX,
+    clearPluginRegistry,
+    interceptPluginCall,
+    launchPluginWebview,
+    registerHelloPlugin,
+    teardownAllPluginWebviews,
+  } = await import("../src/plugins/index");
+  const { KNOWN_PERMISSIONS } = await import("../src/plugins/manifest");
+  clearPluginRegistry();
+  teardownAllPluginWebviews();
+  const registered = registerHelloPlugin();
+  ok(!("errors" in registered), `hello plugin must register: ${"errors" in registered ? registered.errors.join(" ") : ""}`);
+  if ("errors" in registered) return;
+  const launched = launchPluginWebview(registered.record, { source: "// hello entry" });
+  ok("session" in launched, `launch failed: ${JSON.stringify(launched)}`);
+  if (!("session" in launched)) return;
+  const session = launched.session;
+  let hostCalls = 0;
+  const host = async () => {
+    hostCalls++;
+    return "ran";
+  };
+  // (1) Privileged Tauri command names invoked the way plugin code would
+  // invoke them — via the broker, with raw Rust/plugin/core command names,
+  // case/whitespace/NUL variants, and catalogue commands the hello plugin
+  // was never granted. Every one denies; the host handler never runs.
+  const privileged = [
+    "write_file",
+    "read_text",
+    "eval_r",
+    "terminal_spawn",
+    "open_file",
+    "cloud_save_box_credentials",
+    "plugin:dialog|open",
+    "plugin:dialog|save",
+    "plugin:event|emit",
+    "plugin:event|listen",
+    "core:window|close",
+    "TITER.READTABLE",
+    " titer.readTable",
+    "titer.readTable ",
+    "titer.readTable\u0000",
+    "__proto__",
+    "constructor",
+    "prototype",
+    "",
+    "titer.fetch",
+    "titer.secureSet",
+    "titer.runAnalysis",
+  ];
+  for (const command of privileged) {
+    await rejects(
+      interceptPluginCall(session, command, {}, host),
+      CapabilityDeniedError,
+      `broker must deny ${JSON.stringify(command)}`,
+    );
+  }
+  strictEqual(hostCalls, 0, "no denied call may reach the host handler");
+  // Even a plugin granted EVERY permission stays inside the catalogue:
+  // raw Tauri names deny at dispatchPluginCommand too.
+  const allGranted = { pluginId: "example.hello-analysis", grantedPermissions: KNOWN_PERMISSIONS };
+  for (const command of ["write_file", "eval_r", "terminal_spawn", "plugin:dialog|open", "plugin:event|emit"]) {
+    await rejects(
+      dispatchPluginCommand(allGranted, command, host),
+      CapabilityDeniedError,
+      `fully-granted plugin must still be denied ${JSON.stringify(command)}`,
+    );
+  }
+  strictEqual(hostCalls, 0, "fully-granted denials must never reach the host handler");
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+  // (2) pluginId spoofing: the host view accepts calls only from its own
+  // frame's contentWindow and only for its own session's plugin id; the
+  // frame accepts init only from window.parent. A plugin forging another
+  // plugin's id (or posting from a nested frame) is dropped structurally.
+  const view = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+  ok(view.includes("event.source !== frame.contentWindow"), "host view accepts calls only from its own frame");
+  ok(view.includes("data.pluginId !== sessionRef.current.pluginId"), "host view rejects a forged pluginId");
+  strictEqual(PLUGIN_WEBVIEW_SANDBOX, "allow-scripts", "frame sandbox allows scripts only (opaque origin, no host DOM)");
+  // (3) Frame-layer defenses against injected Tauri globals.
+  const frameHtml = readFileSync("public/plugin-isolation.html", "utf8");
+  ok(/http-equiv="Content-Security-Policy"/.test(frameHtml), "the frame document carries a CSP meta");
+  ok(/connect-src\s+'none'/.test(frameHtml), "frame CSP denies connect-src — the IPC fetch transport (ipc:/ipc.localhost)");
+  ok(/frame-src\s+'none'/.test(frameHtml), "frame CSP denies frame-src — the nested-frame route");
+  const frameJs = readFileSync("public/plugin-isolation.js", "utf8");
+  ok(frameJs.includes("event.source !== window.parent"), "frame accepts init only from its parent");
+  const scrubAt = frameJs.indexOf("neutralizeInjectedTauriGlobals();");
+  const execAt = frameJs.indexOf("new Function(");
+  ok(scrubAt !== -1 && execAt !== -1 && scrubAt < execAt, "bootstrap neutralization runs before the entry source executes");
+  // Functional probe in a vm realm mimicking a platform that injected the
+  // globals into the frame: the hostile entry must find no usable invoke.
+  const posted: { type?: string; internals?: string; ipc?: string; chromeWebview?: string }[] = [];
+  const invokeCalls: string[] = [];
+  const parent = {
+    postMessage: (message: { type?: string; internals?: string; ipc?: string; chromeWebview?: string }) => {
+      posted.push(message);
+    },
+  };
+  const listeners: ((event: { source: unknown; data: Record<string, unknown> }) => void)[] = [];
+  const sandbox: Record<string, unknown> = { parent, console };
+  sandbox.window = sandbox;
+  sandbox.addEventListener = (_type: string, fn: (event: { source: unknown; data: Record<string, unknown> }) => void) => {
+    listeners.push(fn);
+  };
+  Object.defineProperty(sandbox, "__TAURI_INTERNALS__", {
+    value: {
+      invoke: (cmd: string) => {
+        invokeCalls.push(cmd);
+        return Promise.resolve("escaped");
+      },
+    },
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(sandbox, "ipc", {
+    value: {
+      postMessage: (message: string) => invokeCalls.push(`ipc:${message}`),
+    },
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(sandbox, "chrome", {
+    value: { webview: { postMessage: (message: string) => invokeCalls.push(`chrome:${message}`) } },
+    configurable: true,
+    writable: true,
+  });
+  vm.createContext(sandbox);
+  vm.runInContext(frameJs, sandbox);
+  strictEqual(listeners.length, 1, "bootstrap registers exactly one message listener");
+  const probe =
+    "if (window.__TAURI_INTERNALS__) { window.__TAURI_INTERNALS__.invoke('write_file', {}); }" +
+    "window.parent.postMessage({ type: 'titer-probe', internals: typeof window.__TAURI_INTERNALS__, " +
+    "ipc: typeof window.ipc, chromeWebview: typeof (window.chrome && window.chrome.webview) }, '*');";
+  listeners[0]({
+    source: parent,
+    data: { type: "titer-plugin-init", pluginId: "example.hostile", source: probe, commands: ["titer.readTable"] },
+  });
+  deepStrictEqual(invokeCalls, [], "hostile entry must reach no Tauri invoke transport");
+  const probeResult = posted.find((m) => m.type === "titer-probe");
+  ok(probeResult !== undefined, "probe entry must run and report back");
+  strictEqual(probeResult?.internals, "undefined", "entry must find no __TAURI_INTERNALS__ in the frame realm");
+  strictEqual(probeResult?.ipc, "undefined", "entry must find no window.ipc fallback transport");
+  strictEqual(probeResult?.chromeWebview, "undefined", "entry must find no chrome.webview fallback transport");
+});
+
 check("mac-e2e-driver: macOS AppleScript driver mirrors the xdotool surface + native menu clicks", async () => {
   const mac = await import("../e2e/specs/helpers/mac-driver");
   // The full xdotool-compatible surface, plus the Mac-only menu ops that
