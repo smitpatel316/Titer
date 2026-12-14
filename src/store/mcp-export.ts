@@ -33,7 +33,7 @@ import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "
 import { renderFigureRaster, renderFigureSvg } from "../views/figures/figure-export";
 import { loadPlotly, normalizePlotlySvg } from "../views/graphs/plotly";
 import { withoutSelection } from "../views/graphs/selection";
-import { vectorTraces } from "../views/graphs/plot-helpers";
+import { vectorTraces, withoutDenseNote } from "../views/graphs/plot-helpers";
 import {
   EXPORT_FORMATS,
   EXPORT_PRESETS,
@@ -430,7 +430,10 @@ async function withDrawnGraphImage<T>(
     // The sheet's drawing objects (seq 418) merge into the export layout,
     // as in the GUI export, so headless exports carry them too.
     const layout = withDrawingObjects(bgLayout, graphDrawingObjectsExport(graph), draw96);
-    const figure = recolorFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout }, colorMode);
+    const figure = recolorFigure(
+      { data: vectorTraces(withoutSelection(drawn.data)), layout: withoutDenseNote(layout) },
+      colorMode,
+    );
     return { value: await fn(Plotly, figure, draw96, dims), overlays };
   } finally {
     void loadPlotly().then((Plotly) => Plotly.purge(el));

@@ -47,7 +47,7 @@ import { coxSurvivalColumns } from "./survival";
 import { FormatPanel } from "./format-panel";
 import { copyGraphImage, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
 import { officeEmbedData } from "../../store/mcp-export";
-import { addNote, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
+import { addNote, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
 import { applyAxisBreaks, type AxisBreakDisplays } from "./axis-breaks";
 import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
 import { useStartAnalysis } from "../analyses/use-analysis-launcher";
@@ -639,7 +639,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       const text = movedText(moved as Record<string, number | undefined>, names);
       if (text) pressed.current = false; // the press moved a text: no points were dragged over
       if (text?.name === "legend") set({ legend: text.at });
-      else if (text?.name === "note") set({ note: text.at });
+      else if (text?.name === "note" || text?.name === DENSE_NOTE_NAME) set({ note: text.at });
       else if (text && drawingIndex(text.name) === undefined)
         set({ points: stylePoints(options.points, [text.name], { labelOffset: text.at }) });
     };

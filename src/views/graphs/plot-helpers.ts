@@ -230,25 +230,57 @@ interface ErrorTrace {
   type: string;
   x: (number | string | null)[];
   y: (number | string | null)[];
+  xaxis?: string;
   yaxis?: string;
   orientation?: string;
   width?: number;
   offsetgroup?: string;
+  legendgroup?: string;
   error_x?: { array: number[]; color: string; thickness: number };
   error_y?: { array: number[]; color: string; thickness: number };
+  meta?: { denseAux?: string; denseFullErrors?: ErrorTrace };
 }
 
 /** The traces as an exported image draws them: WebGL ones (the volcano's genes, fast on
  *  screen) as plain shapes, sharp at any resolution and true vectors in an SVG; and a
  *  dense figure's error bars, thinned on screen, whole again from the full arrays the
- *  dense layer stored in their `meta` (`dense-points.ts`). */
+ *  dense layer stored in their `meta` (`dense-points.ts`). The dense layer's
+ *  `denseAux` tag is screen bookkeeping and does not ride into the file. */
 export function vectorTraces(data: unknown[]): unknown[] {
   return data.map((trace) => {
-    const t = trace as { type?: string; meta?: { denseFullErrors?: object }; cliponaxis?: boolean };
+    const t = trace as {
+      type?: string;
+      meta?: { denseAux?: string; denseFullErrors?: object };
+      cliponaxis?: boolean;
+    };
     if (t.meta?.denseFullErrors)
       return { ...t.meta.denseFullErrors, ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}) };
+    if (t.meta?.denseAux) {
+      const { meta, ...rest } = trace as { meta: Record<string, unknown> } & Record<string, unknown>;
+      const metaRest = { ...meta };
+      delete metaRest.denseAux;
+      const kept = Object.keys(metaRest).length ? { ...rest, meta: metaRest } : rest;
+      return t.type === "scattergl" ? { ...kept, type: "scatter" } : kept;
+    }
     return t.type === "scattergl" ? { ...(trace as object), type: "scatter" } : trace;
   });
+}
+
+/** The dense layer's error-thinning note, by annotation name: a screen
+ *  note (an export draws every error bar), so export layouts strip it
+ *  while every other note — a fit's equation, an alert — stays. */
+export const DENSE_NOTE_NAME = "dense-error-note";
+
+/** `layout` without the dense layer's screen-only thinning note
+ *  (sweep 121 L6); the layout itself when the note is not there. */
+export function withoutDenseNote<T extends object>(layout: T): T {
+  const annotations = (layout as { annotations?: unknown }).annotations;
+  if (!Array.isArray(annotations)) return layout;
+  if (!annotations.some((a) => (a as { name?: string } | null)?.name === DENSE_NOTE_NAME)) return layout;
+  return {
+    ...layout,
+    annotations: annotations.filter((a) => (a as { name?: string } | null)?.name !== DENSE_NOTE_NAME),
+  };
 }
 
 /** A column's bar (its own trace, at its own x): every one in the same `offsetgroup`, so
@@ -258,31 +290,50 @@ export const COLUMN_BAR = { type: "bar", width: 0.6, offsetgroup: "column" } as 
 
 /** The caps of error bars that go one way only: Plotly caps both ends, so those bars
  *  have none, and each such trace gets an invisible twin whose zero-long error bars, at
- *  their tips, are the caps. A bar's twin shares its place (`offsetgroup`). */
+ *  their tips, are the caps. A bar's twin shares its place (`offsetgroup`). The twin's
+ *  arrays are copies — sharing the trace's other axis would let the axis-break remap
+ *  rewrite it twice (sweep 121 M1) — and it joins the trace's legend group, so a
+ *  legend click hides the caps with their series (L4). A dense carrier's twin is
+ *  built from its thinned screen arrays but carries a full twin in its own `meta`,
+ *  so `vectorTraces` restores every cap at export, not just the thinned subset (M2);
+ *  it is tagged `denseAux` like the carrier, so the off-scale alert never counts
+ *  cap tips as points (L5). */
 export function withCaps(data: unknown[], options: GraphOptions): unknown[] {
   if (options.errorDirection !== "above" || !options.errorCaps) return data;
   return (data as ErrorTrace[]).flatMap((trace, i) => {
     const key = trace.error_y ? "error_y" : trace.error_x ? "error_x" : null;
     if (!key) return [trace];
-    const { array, color, thickness } = trace[key]!;
     const along = key === "error_y" ? "y" : "x";
-    const tips = trace[along].map((v, j) => (typeof v === "number" ? v + array[j] : null));
     const bar = trace.type === "bar";
     const group = trace.offsetgroup ?? String(i);
-    const twin = {
-      type: trace.type,
-      orientation: trace.orientation,
-      x: trace.x,
-      y: trace.y,
-      ...(trace.yaxis ? { yaxis: trace.yaxis } : {}),
-      [along]: tips,
-      width: trace.width,
-      ...(bar ? { offsetgroup: group } : { mode: "markers" }),
-      marker: { color: "rgba(0,0,0,0)" },
-      [key]: { type: "data", array: tips.map(() => 0), color, thickness, width: options.errorCaps },
-      hoverinfo: "skip",
-      showlegend: false,
+    const makeTwin = (src: ErrorTrace): Record<string, unknown> => {
+      const { array, color, thickness } = src[key]!;
+      const tips = src[along].map((v, j) =>
+        typeof v === "number" && typeof array[j] === "number" ? v + array[j] : null,
+      );
+      return {
+        type: src.type,
+        orientation: src.orientation,
+        x: [...src.x],
+        y: [...src.y],
+        ...(src.xaxis ? { xaxis: src.xaxis } : {}),
+        ...(src.yaxis ? { yaxis: src.yaxis } : {}),
+        [along]: tips,
+        width: src.width,
+        ...(bar ? { offsetgroup: group } : { mode: "markers" }),
+        marker: { color: "rgba(0,0,0,0)" },
+        [key]: { type: "data", array: tips.map(() => 0), color, thickness, width: options.errorCaps },
+        hoverinfo: "skip",
+        showlegend: false,
+        ...((src.legendgroup ?? trace.legendgroup)
+          ? { legendgroup: src.legendgroup ?? trace.legendgroup }
+          : {}),
+      };
     };
+    const twin = makeTwin(trace);
+    const full = trace.meta?.denseFullErrors;
+    if (full) twin.meta = { denseAux: "caps", denseFullErrors: makeTwin(full) };
+    else if (trace.meta?.denseAux) twin.meta = { denseAux: "caps" };
     return [bar ? { ...trace, offsetgroup: group } : trace, twin];
   });
 }
@@ -351,8 +402,9 @@ export function movedText(moved: Record<string, number | undefined>, names: (str
  *  nothing plotted (a "run the analysis first" prompt) every corner is empty
  *  and it stays top-left, as before. A fitted curve's dense grid counts the
  *  same as the points, so it can't by itself push the note into a corner the
- *  data fills. */
-export function addNote(fig: GraphFigure, text: string, options: GraphOptions) {
+ *  data fills. `name` tags the annotation: "note" for a note the export
+ *  keeps, `DENSE_NOTE_NAME` for the dense layer's screen-only one. */
+export function addNote(fig: GraphFigure, text: string, options: GraphOptions, name = "note") {
   const corners = [
     { x: 0.02, y: 0.98, xanchor: "left", yanchor: "top" },
     { x: 0.98, y: 0.98, xanchor: "right", yanchor: "top" },
@@ -383,7 +435,7 @@ export function addNote(fig: GraphFigure, text: string, options: GraphOptions) {
   fig.layout.annotations = [
     ...((fig.layout.annotations as unknown[]) ?? []),
     {
-      name: "note",
+      name,
       xref: "paper",
       yref: "paper",
       x: corner.x,
@@ -1208,13 +1260,17 @@ interface MarkersTrace {
   xaxis?: string;
   yaxis?: string;
   cliponaxis?: boolean;
+  meta?: { denseAux?: string; denseFullErrors?: MarkersTrace };
 }
 
 /** `fig` with its points drawn whole over the axes, as a figure shows them: a point at an
  *  axis's end (100 on an axis to 100) or on an axis (0) is not cut in half, nor hidden
  *  behind its line. Plotly cuts them at the plot's edge (`cliponaxis`) and draws the axes
  *  over the traces; a graph of bars, areas or cells keeps its axes over them, its
- *  baseline. A point beyond a range typed isn't drawn, as Plotly cut it away before. */
+ *  baseline. A point beyond a range typed isn't drawn, as Plotly cut it away before.
+ *  A dense carrier's stored full arrays take the same nulling, so an export
+ *  restoring them does not resurrect error bars (or caps) for points the
+ *  typed range hid (sweep 121 M3). */
 export function pointsOverAxes(fig: { data: unknown[]; layout: Record<string, unknown> }) {
   const traces = fig.data as MarkersTrace[];
   // Where an axis's range ends, as its layout fixes it (in log10 on a log axis): none on its own.
@@ -1232,18 +1288,29 @@ export function pointsOverAxes(fig: { data: unknown[]; layout: Record<string, un
     };
   };
   const axisKey = (ref: string | undefined, letter: "x" | "y") => `${letter}axis${(ref ?? letter).slice(1)}`;
-  fig.data = traces.map((t) => {
-    if ((t.type !== "scatter" && t.type !== "scattergl") || !t.mode?.includes("markers")) return t;
+  // A trace's y with the points outside its axes' typed ranges nulled,
+  // or undefined when none fall outside.
+  const nulledY = (t: MarkersTrace): (number | null)[] | undefined => {
     const [inX, inY] = [limits(axisKey(t.xaxis, "x")), limits(axisKey(t.yaxis, "y"))];
+    if (!inX && !inY) return undefined;
     const kept = (i: number) => {
       const [x, y] = [t.x?.[i], t.y?.[i]];
       return (x == null || !inX || inX(x)) && (y == null || !inY || inY(y));
     };
-    const hidden = (t.y ?? []).some((_, i) => !kept(i));
+    return (t.y ?? []).some((_, i) => !kept(i)) ? t.y!.map((y, i) => (kept(i) ? y : null)) : undefined;
+  };
+  fig.data = traces.map((t) => {
+    if ((t.type !== "scatter" && t.type !== "scattergl") || !t.mode?.includes("markers")) return t;
+    const y = nulledY(t);
+    const full = t.meta?.denseFullErrors;
+    const fullY = full ? nulledY({ ...full, xaxis: full.xaxis ?? t.xaxis, yaxis: full.yaxis ?? t.yaxis }) : undefined;
     return {
       ...t,
       cliponaxis: false,
-      ...(hidden && { y: t.y!.map((y, i) => (kept(i) ? y : null)) }),
+      ...(y && { y }),
+      ...(full && fullY
+        ? { meta: { ...t.meta, denseFullErrors: { ...full, y: fullY } } }
+        : {}),
     };
   });
   const under = !traces.some((t) => t.type === "bar" || t.type === "heatmap" || (t.fill && t.fill !== "none"));
