@@ -1751,17 +1751,37 @@ function readNode(
   return node;
 }
 
-/** `v` as JSON with its objects' keys in order, to compare contents whatever their order. */
-const contents = (v: unknown) =>
-  JSON.stringify(v, (_, x: unknown) =>
-    isObj(x)
-      ? Object.fromEntries(
-          Object.keys(x)
-            .sort()
-            .map((k) => [k, x[k]]),
-        )
-      : x,
-  );
+/** Whether two JSON-shaped values have the same contents whatever their
+ *  objects' key order — the compare `parseProjectFile` uses for `updated`.
+ *  Mirrors a sorted-key JSON.stringify compare without building two sorted
+ *  copies of the whole project (at 500k rows that was ~300 ms of every open):
+ *  undefined object fields are absent, undefined array elements read as
+ *  null, and NaN/±Infinity read as null — exactly what JSON.stringify does
+ *  with each. For JSON-shaped values only (both sides at the call site are:
+ *  one is `JSON.parse` output, the other reader-built plain values).
+ *  Exported for tests. */
+export function contentsEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  const aNull = a === null || (typeof a === "number" && !Number.isFinite(a));
+  const bNull = b === null || (typeof b === "number" && !Number.isFinite(b));
+  if (aNull || bNull) return aNull && bNull;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!contentsEqual(a[i] === undefined ? null : a[i], b[i] === undefined ? null : b[i])) return false;
+    }
+    return true;
+  }
+  if (isObj(a) && isObj(b)) {
+    const aKeys = Object.keys(a).filter((k) => a[k] !== undefined);
+    if (aKeys.length !== Object.keys(b).filter((k) => b[k] !== undefined).length) return false;
+    for (const k of aKeys) {
+      if (!Object.hasOwn(b, k) || b[k] === undefined || !contentsEqual(a[k], b[k])) return false;
+    }
+    return true;
+  }
+  return false;
+}
 
 // ── Duplicate node ids (FF-F19) ────────────────────────────────────────────
 // JSON itself is last-wins on duplicate keys: `JSON.parse` keeps only the
@@ -2357,7 +2377,7 @@ export function parseProjectFile(
   };
   const filed = Object.fromEntries(PROJECT_KEYS.map((k) => [k, project[k]]));
   filed.childOrder = stripEmptyChildLists(filed.childOrder);
-  return { project: read, issues, updated: contents(known) !== contents(filed) };
+  return { project: read, issues, updated: !contentsEqual(known, filed) };
 }
 
 /** The `scripts` block of a `.hlx` file (seq 228), validated: an entry needs
