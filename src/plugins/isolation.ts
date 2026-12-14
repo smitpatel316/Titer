@@ -381,7 +381,35 @@ export function teardownPluginWebview(pluginId: string): boolean {
   if (!session || session.status === "torn-down") return false;
   session.status = "torn-down";
   activeWebviews.delete(pluginId);
+  // Revoke in-flight calls at once: their broker promises reject with
+  // a denial instead of delivering a result after the user revoked
+  // the plugin (L6). The host work already started cannot be
+  // cancelled (JS promises are uncancellable and host handlers take
+  // no abort signal), but its result is never delivered.
+  const waiters = revocationWaiters.get(pluginId);
+  if (waiters) {
+    revocationWaiters.delete(pluginId);
+    for (const notify of waiters) notify();
+  }
   return true;
+}
+
+/** In-flight call waiters per plugin, fired by teardown (L6). */
+const revocationWaiters = new Map<string, Set<() => void>>();
+
+/** Register `notify` to run when `pluginId`'s frame is torn down;
+ *  returns the unregister function. */
+function onSessionRevoked(pluginId: string, notify: () => void): () => void {
+  let waiters = revocationWaiters.get(pluginId);
+  if (!waiters) {
+    waiters = new Set();
+    revocationWaiters.set(pluginId, waiters);
+  }
+  waiters.add(notify);
+  return () => {
+    waiters.delete(notify);
+    if (waiters.size === 0) revocationWaiters.delete(pluginId);
+  };
 }
 
 /** Tear every running frame down; returns the plugin ids that were torn down. */
@@ -419,6 +447,75 @@ export function onPluginUninstalled(pluginId: string): boolean {
 export type PluginHostHandler = (command: string, args: unknown) => Promise<unknown>;
 
 /**
+ * How long the broker waits for one host call before abandoning it
+ * (L6): a host handler that never settles must not hang the plugin's
+ * call — and the broker's await — forever. Generous on purpose: the
+ * fetch handler caps itself at 60 s (host-fetch.ts), and plugin
+ * analyses legitimately run for minutes; a call that cannot finish
+ * in ten minutes is wedged for panel purposes. The abandoned host
+ * work itself cannot be cancelled (JS promises are uncancellable);
+ * only its delivery is dropped.
+ */
+export const PLUGIN_CALL_TIMEOUT_MS = 600_000;
+
+/**
+ * The largest serialized args or result the broker passes through
+ * (L6), in JSON characters (binary bodies count by byte length — see
+ * `payloadChars`). Above the fetch handler's own 25 MiB body cap
+ * (host-fetch.ts) so a maximal fetch still passes, while bounding
+ * the unbounded pass-through that let one call move an arbitrarily
+ * large payload into the host (and back into the frame).
+ */
+export const PLUGIN_CALL_MAX_PAYLOAD_CHARS = 32 * 1024 * 1024;
+
+/** Per-call overrides for the broker bounds above (tests, or a host
+ *  with tighter needs). Absent or non-positive values use the
+ *  defaults. */
+export interface PluginCallOptions {
+  timeoutMs?: number;
+  maxPayloadChars?: number;
+}
+
+function positiveOr(value: number | undefined, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+/** Serialized size estimate for the payload cap: JSON length, with
+ *  binary bodies (ArrayBuffer / typed-array views, e.g. a saveFile
+ *  body) counted by byte length instead of their near-empty JSON
+ *  form. Throws — circular structures, BigInt — exactly where
+ *  `JSON.stringify` does; the caller fails closed on a throw. */
+function payloadChars(value: unknown): number {
+  let binaryBytes = 0;
+  const serialized = JSON.stringify(value, (_key, entry: unknown) => {
+    if (entry instanceof ArrayBuffer || ArrayBuffer.isView(entry)) {
+      binaryBytes += entry.byteLength;
+      return "";
+    }
+    return entry;
+  });
+  return (serialized?.length ?? 0) + binaryBytes;
+}
+
+/** Deny a payload over the cap (or one that cannot be sized, which
+ *  fails closed the same way). */
+function assertPayloadWithinCap(value: unknown, maxChars: number, what: string): void {
+  let chars: number;
+  try {
+    chars = payloadChars(value);
+  } catch {
+    throw new Error(
+      `The plugin call ${what} is too large to bound within the ${maxChars}-character limit, so it was denied.`,
+    );
+  }
+  if (chars > maxChars) {
+    throw new Error(
+      `The plugin call ${what} is too large (${chars} characters — the limit is ${maxChars}), so it was denied.`,
+    );
+  }
+}
+
+/**
  * Intercept one call from a plugin frame, in the Tauri Isolation
  * pattern's inspection point: check the frame is still alive and its
  * plugin still enabled, then check the granted permissions through the
@@ -426,12 +523,23 @@ export type PluginHostHandler = (command: string, args: unknown) => Promise<unkn
  * every step — a torn-down frame, a disabled plugin, an undeclared or
  * ungranted command, and an unknown command all deny with
  * `CapabilityDeniedError` and never reach the host.
+ *
+ * Lifecycle bounds (L6): the liveness check is not a one-time gate at
+ * entry. Disabling/uninstalling the plugin mid-flight revokes the
+ * call — teardown rejects the broker promise with a denial and the
+ * result is never delivered (the host work already started cannot be
+ * cancelled, but it cannot answer either). A host handler that never
+ * settles is abandoned after `PLUGIN_CALL_TIMEOUT_MS` (or
+ * `opts.timeoutMs`) instead of hanging the call forever, and args /
+ * results over `PLUGIN_CALL_MAX_PAYLOAD_CHARS` (or
+ * `opts.maxPayloadChars`) are denied at the broker.
  */
 export async function interceptPluginCall(
   session: PluginWebviewSession,
   command: string,
   args: unknown,
   host: PluginHostHandler,
+  opts: PluginCallOptions = {},
 ): Promise<unknown> {
   if (session.status !== "running" || activeWebviews.get(session.pluginId) !== session) {
     session.denied++;
@@ -448,17 +556,71 @@ export async function interceptPluginCall(
       `Plugin “${session.pluginId}” is disabled — its webview was torn down, so no call gets through.`,
     );
   }
+  const timeoutMs = positiveOr(opts.timeoutMs, PLUGIN_CALL_TIMEOUT_MS);
+  const maxPayloadChars = positiveOr(opts.maxPayloadChars, PLUGIN_CALL_MAX_PAYLOAD_CHARS);
   try {
+    assertPayloadWithinCap(args, maxPayloadChars, "arguments");
     // Enforce the LIVE grants, not the session's launch-time snapshot:
     // a re-enable with fewer permissions must narrow what this frame
     // may call even before any relaunch (Round 2 Issue 5, seq 469).
-    const result = await dispatchPluginCommand(
+    const hostPromise = dispatchPluginCommand(
       { pluginId: session.pluginId, grantedPermissions: resolveLivePermissions(session) },
       command,
       () => host(command, args),
     );
-    session.calls++;
-    return result;
+    // Side branches so a late host rejection (after timeout/revocation
+    // won the race) or a late race rejection is never unhandled.
+    hostPromise.catch(() => {});
+    let rejectRevoked: (err: Error) => void = () => {};
+    const revoked = new Promise<never>((_resolve, reject) => {
+      rejectRevoked = reject;
+    });
+    revoked.catch(() => {});
+    const offRevoked = onSessionRevoked(session.pluginId, () =>
+      rejectRevoked(
+        new CapabilityDeniedError(
+          command,
+          `Plugin “${session.pluginId}” is not running — its webview was torn down, so no call gets through.`,
+        ),
+      ),
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new Error(
+              `The plugin call “${command}” timed out after ${timeoutMs} ms — the host did not answer in time, so the call was abandoned.`,
+            ),
+          ),
+        timeoutMs,
+      );
+    });
+    timedOut.catch(() => {});
+    try {
+      const result = await Promise.race([hostPromise, revoked, timedOut]);
+      // Re-check liveness on settle: a disable whose teardown hook was
+      // missed must still not deliver this result (L6).
+      if (session.status !== "running" || activeWebviews.get(session.pluginId) !== session) {
+        throw new CapabilityDeniedError(
+          command,
+          `Plugin “${session.pluginId}” is not running — its webview was torn down, so no call gets through.`,
+        );
+      }
+      if (!session.checkEnabled()) {
+        teardownPluginWebview(session.pluginId);
+        throw new CapabilityDeniedError(
+          command,
+          `Plugin “${session.pluginId}” is disabled — its webview was torn down, so no call gets through.`,
+        );
+      }
+      assertPayloadWithinCap(result, maxPayloadChars, "result");
+      session.calls++;
+      return result;
+    } finally {
+      offRevoked();
+      if (timer !== undefined) clearTimeout(timer);
+    }
   } catch (err) {
     session.denied++;
     throw err;

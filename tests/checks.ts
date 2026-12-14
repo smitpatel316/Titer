@@ -68291,6 +68291,124 @@ check("r2-5 revocation: a narrowed re-enable never reuses a stale session, and t
   clearPluginRegistry();
 });
 
+// L6 lifecycle/revocation: revocation must reach calls already in
+// flight, a host call that never settles must time out instead of
+// hanging the broker forever, and oversized args/results must be
+// denied at the broker instead of reaching the host / the frame.
+// On the unpatched broker all three fail: the in-flight call resolves
+// after disable, the hung call never settles, and a 64 KB payload
+// passes a 1 KB cap untouched.
+check("l6 lifecycle: mid-flight disable revokes in-flight calls, hung calls time out, oversized payloads denied", async () => {
+  const { clearPluginRegistry, disablePlugin, interceptPluginCall, launchPluginWebview, registerHelloPlugin, teardownAllPluginWebviews } =
+    await import("../src/plugins/index");
+  const fresh = () => {
+    clearPluginRegistry();
+    teardownAllPluginWebviews();
+    const registered = registerHelloPlugin();
+    ok(!("errors" in registered), `hello plugin must register: ${"errors" in registered ? registered.errors.join(" ") : ""}`);
+    if ("errors" in registered) throw new Error("hello plugin registration failed");
+    const launched = launchPluginWebview(registered.record, { source: "// l6 entry" });
+    ok("session" in launched, `launch failed: ${JSON.stringify(launched)}`);
+    if (!("session" in launched)) throw new Error("launch failed");
+    return { record: registered.record, session: launched.session };
+  };
+  const settleWithin = async (p: Promise<unknown>, ms: number): Promise<unknown> =>
+    Promise.race([
+      p.then(
+        () => "settled",
+        () => "settled",
+      ),
+      new Promise<string>((resolve) => setTimeout(() => resolve("still-pending"), ms)),
+    ]);
+
+  // 1. Legitimate small calls still work under the bounds.
+  {
+    const { session } = fresh();
+    strictEqual(
+      await interceptPluginCall(session, "titer.readTable", { table: "t1" }, async () => "ran", {
+        timeoutMs: 5000,
+        maxPayloadChars: 1024 * 1024,
+      }),
+      "ran",
+      "a legitimate call under the caps must still reach the host",
+    );
+  }
+
+  // 2. Disable mid-flight: the in-flight call must be revoked, not
+  //    delivered after the user revoked the plugin's permissions.
+  {
+    const { record, session } = fresh();
+    let resolveHost: (value: unknown) => void = () => {};
+    const host = () =>
+      new Promise<unknown>((resolve) => {
+        resolveHost = resolve;
+      });
+    const inFlight = interceptPluginCall(session, "titer.readTable", {}, host, {
+      timeoutMs: 5000,
+      maxPayloadChars: 1024 * 1024,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10)); // host entered; call in flight
+    disablePlugin(record);
+    resolveHost("late-result");
+    strictEqual(await settleWithin(inFlight, 1500), "settled", "a mid-flight-disabled call must settle, not hang");
+    await rejects(inFlight, /torn down|disabled/, "disabling mid-flight must revoke the in-flight call — its result must not be delivered");
+    // New calls after disable stay denied too.
+    await rejects(
+      interceptPluginCall(session, "titer.readTable", {}, async () => "ran"),
+      /torn down|disabled/,
+      "a call started after disable must stay denied",
+    );
+  }
+
+  // 3. Hung host: a never-resolving handler must surface a timeout,
+  //    not hang the broker (and the plugin's call) forever.
+  {
+    const { session } = fresh();
+    const hung = interceptPluginCall(session, "titer.readTable", {}, () => new Promise<unknown>(() => {}), {
+      timeoutMs: 100,
+      maxPayloadChars: 1024 * 1024,
+    });
+    strictEqual(await settleWithin(hung, 2000), "settled", "a hung host call must time out at the broker, not hang forever");
+    await rejects(hung, /timed out/, "a hung host call must reject with a timeout");
+  }
+
+  // 4. Oversized args never reach the host.
+  {
+    const { session } = fresh();
+    let hostCalls = 0;
+    await rejects(
+      interceptPluginCall(
+        session,
+        "titer.readTable",
+        { blob: "x".repeat(64 * 1024) },
+        async () => {
+          hostCalls++;
+          return "ran";
+        },
+        { timeoutMs: 5000, maxPayloadChars: 1024 },
+      ),
+      /too large/,
+      "oversized args must be denied at the broker",
+    );
+    strictEqual(hostCalls, 0, "oversized args must never reach the host handler");
+  }
+
+  // 5. Oversized results are not delivered to the frame.
+  {
+    const { session } = fresh();
+    await rejects(
+      interceptPluginCall(session, "titer.readTable", {}, async () => "y".repeat(64 * 1024), {
+        timeoutMs: 5000,
+        maxPayloadChars: 1024,
+      }),
+      /too large/,
+      "an oversized host result must be denied at the broker, not delivered",
+    );
+  }
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+});
+
 check("plugin-m5 copy: UI states a capability boundary, not a sandbox", async () => {
   const { PLUGIN_SAFETY_NOTICE, isolationNoticeForPlugin } = await import("../src/plugins/index");
   ok(
