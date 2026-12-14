@@ -516,6 +516,17 @@ function freshEnvEvalExpression(code: string): string {
  * sibling and loading behaviour would need separate handling — the
  * pre-eval check achieves the same interception with zero R-semantics
  * risk, since only denied names after `::`/`:::` trip it.
+ *
+ * L5 follow-up: the resolver family (get/get0/mget/match.fun/do.call)
+ * and rm() aimed at an explicit environment resolved straight past
+ * these shadows into the shared global environment — writes, deletes,
+ * and real denied functions, all reachable with paste-constructed
+ * spellings no static pattern can see. They now get safe wrappers
+ * beside `assign`'s (explicit envir must be the plugin env or the
+ * decoy; a resolved deny-listed name stops), the JS bridge names
+ * (eval_js/ffi_eval_js) and the missed connection/filesystem
+ * primitives join the plain shadows, and the runtime scan flags the
+ * envir=/pos= and environment<- spellings before eval (gates.ts).
  */
 function pluginEvalExpression(code: string): string {
   // Names the runtime denies inside the plugin environment. Mirrors the
@@ -594,6 +605,31 @@ function pluginEvalExpression(code: string): string {
     // env's parent chain; plugin code must not read another analysis's
     // resident column data through it.
     ".__titer_bin__",
+    // L5: connection/filesystem primitives the deny list missed
+    // (`file.exists(` is not `file(`), function-environment
+    // reassignment, and the webR JS bridge (`webr::eval_js` runs
+    // arbitrary JavaScript in the worker — fetch/WebSocket included —
+    // outside the manifest permission model). `get`/`get0`/`mget`/
+    // `match.fun`/`do.call`/`rm` are NOT here: they get safe wrappers
+    // below instead of a plain throw, like `assign`.
+    "openConnection",
+    "gzfile",
+    "bzfile",
+    "xzfile",
+    "fifo",
+    "file.exists",
+    "file.info",
+    "file.access",
+    "dir.exists",
+    "list.dirs",
+    "Sys.glob",
+    "getwd",
+    "setwd",
+    "sink",
+    "sys.source",
+    "eval_js",
+    "ffi_eval_js",
+    "environment<-",
   ];
   // R vector literal, not JSON: R has no `[...]` literal (that was a
   // parse error — the whole plugin eval failed before any shadow ran).
@@ -614,8 +650,56 @@ function pluginEvalExpression(code: string): string {
     ` if (!missing(envir) && !identical(envir, .__titer_plugin_env__) && !identical(envir, .__titer_decoy_env__)) stop("assign(..., envir=...) outside the plugin environment is not available to plugin code");` +
     ` base::assign(x, value, envir=.__titer_plugin_env__, inherits=FALSE)` +
     ` };` +
+    // L5 safe resolvers, the assign wrapper's siblings: get/get0/mget/
+    // match.fun/do.call/rm aimed at an explicit environment resolve
+    // straight past the plugin-env shadows into the shared global
+    // environment (get("assign", envir=globalenv()) writes it; rm(...,
+    // envir=...) deletes from it), and a paste-constructed name
+    // (get(paste0("sys","tem"), envir=ge)) hides the spelling from
+    // every static pattern. The wrappers see the EVALUATED arguments:
+    // an explicit envir is allowed only when it is the plugin
+    // environment (or the decoy), a resolved name on the deny list
+    // stops, and a missing envir resolves through the plugin
+    // environment — so plain get("g0")/do.call("mean", ...) keep
+    // working. rm() rewrites its own call onto base::rm in the plugin
+    // environment to preserve its .../list forms exactly.
+    ` .__titer_safe_get__ <- function(x, envir, mode = "any", inherits = TRUE) {` +
+    ` if (!missing(envir) && !identical(envir, .__titer_plugin_env__) && !identical(envir, .__titer_decoy_env__)) stop("get(..., envir=...) outside the plugin environment is not available to plugin code");` +
+    ` if (length(x) == 1 && x %in% ${deniedLiteral}) stop(paste0(x, " is not available to plugin code"));` +
+    ` if (missing(envir)) base::get(x, envir = .__titer_plugin_env__, mode = mode, inherits = inherits) else base::get(x, envir = envir, mode = mode, inherits = inherits)` +
+    ` };` +
+    ` .__titer_safe_get0__ <- function(x, envir, mode = "any", inherits = TRUE, ifnotfound = NULL) {` +
+    ` if (!missing(envir) && !identical(envir, .__titer_plugin_env__) && !identical(envir, .__titer_decoy_env__)) stop("get0(..., envir=...) outside the plugin environment is not available to plugin code");` +
+    ` if (length(x) == 1 && x %in% ${deniedLiteral}) stop(paste0(x, " is not available to plugin code"));` +
+    ` if (missing(envir)) base::get0(x, envir = .__titer_plugin_env__, mode = mode, inherits = inherits, ifnotfound = ifnotfound) else base::get0(x, envir = envir, mode = mode, inherits = inherits, ifnotfound = ifnotfound)` +
+    ` };` +
+    ` .__titer_safe_mget__ <- function(x, envir, mode = "any", inherits = FALSE) {` +
+    ` if (!missing(envir) && !identical(envir, .__titer_plugin_env__) && !identical(envir, .__titer_decoy_env__)) stop("mget(..., envir=...) outside the plugin environment is not available to plugin code");` +
+    ` if (any(x %in% ${deniedLiteral})) stop(paste0(x[which(x %in% ${deniedLiteral})[1]], " is not available to plugin code"));` +
+    ` if (missing(envir)) base::mget(x, envir = .__titer_plugin_env__, mode = mode, inherits = inherits) else base::mget(x, envir = envir, mode = mode, inherits = inherits)` +
+    ` };` +
+    ` .__titer_safe_match_fun__ <- function(FUN, envir) {` +
+    ` if (!missing(envir) && !identical(envir, .__titer_plugin_env__) && !identical(envir, .__titer_decoy_env__)) stop("match.fun(..., envir=...) outside the plugin environment is not available to plugin code");` +
+    ` if (is.function(FUN)) FUN else if (is.character(FUN) && length(FUN) == 1 && FUN %in% ${deniedLiteral}) stop(paste0(FUN, " is not available to plugin code")) else base::get(FUN, envir = .__titer_plugin_env__)` +
+    ` };` +
+    ` .__titer_safe_do_call__ <- function(what, args = list(), quote = FALSE, envir) {` +
+    ` if (!missing(envir) && !identical(envir, .__titer_plugin_env__) && !identical(envir, .__titer_decoy_env__)) stop("do.call(..., envir=...) outside the plugin environment is not available to plugin code");` +
+    ` if (is.character(what) && length(what) == 1 && what %in% ${deniedLiteral}) stop(paste0(what, " is not available to plugin code"));` +
+    ` if (missing(envir)) base::do.call(what, args, quote = quote, envir = .__titer_plugin_env__) else base::do.call(what, args, quote = quote, envir = envir)` +
+    ` };` +
+    ` .__titer_safe_rm__ <- function(..., list, pos, envir, inherits = FALSE) {` +
+    ` if (!missing(pos)) stop("rm(..., pos=...) is not available to plugin code");` +
+    ` if (!missing(envir) && !identical(envir, .__titer_plugin_env__) && !identical(envir, .__titer_decoy_env__)) stop("rm(..., envir=...) outside the plugin environment is not available to plugin code");` +
+    ` mc <- match.call(); mc[[1]] <- quote(base::rm); mc$envir <- .__titer_plugin_env__; eval(mc, envir = .__titer_plugin_env__)` +
+    ` };` +
     ` for (.__titer_nm__ in ${deniedLiteral}) assign(.__titer_nm__, .__titer_deny_fn__(.__titer_nm__), envir=.__titer_plugin_env__);` +
     ` assign("assign", .__titer_safe_assign__, envir=.__titer_plugin_env__);` +
+    ` assign("get", .__titer_safe_get__, envir=.__titer_plugin_env__);` +
+    ` assign("get0", .__titer_safe_get0__, envir=.__titer_plugin_env__);` +
+    ` assign("mget", .__titer_safe_mget__, envir=.__titer_plugin_env__);` +
+    ` assign("match.fun", .__titer_safe_match_fun__, envir=.__titer_plugin_env__);` +
+    ` assign("do.call", .__titer_safe_do_call__, envir=.__titer_plugin_env__);` +
+    ` assign("rm", .__titer_safe_rm__, envir=.__titer_plugin_env__);` +
     ` eval(parse(text=${bracedCodeLiteral(code)}), envir=.__titer_plugin_env__)` +
     ` })`
   );

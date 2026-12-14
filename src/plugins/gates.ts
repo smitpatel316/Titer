@@ -173,6 +173,29 @@ const DYNAMIC_R_NAMES = [
   // The binary-vector reader (stats/binary-vectors.ts) reads another
   // analysis's resident column data out of the engine filesystem.
   ".__titer_bin__",
+  // L5: the webR JS bridge (webr::eval_js executes arbitrary JavaScript
+  // in the worker — fetch/WebSocket included — entirely outside the
+  // manifest permission model), connection/file primitives the base
+  // patterns missed (file.exists/file.info are not `file(`), and rm()
+  // (the detach() twin for the shared global environment).
+  "eval_js",
+  "ffi_eval_js",
+  "openConnection",
+  "gzfile",
+  "bzfile",
+  "xzfile",
+  "fifo",
+  "file.exists",
+  "file.info",
+  "file.access",
+  "dir.exists",
+  "list.dirs",
+  "Sys.glob",
+  "getwd",
+  "setwd",
+  "sink",
+  "sys.source",
+  "rm",
 ];
 const dynamicNameAlt = DYNAMIC_R_NAMES.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
 
@@ -354,6 +377,43 @@ const EXTENDED_R_PATTERNS: RPattern[] = [
     pattern: /\bpos\.to\.env\s*\(/,
     message: "must not reach an environment by search-path position (pos.to.env()) — plugin code runs in its own environment",
   },
+  // L5: resolvers and rm() aimed at an explicit environment or search
+  // position (`get("assign", envir=ge)`, `rm(..., envir=ge)`,
+  // `do.call(..., envir=ge)`) reach straight past the plugin-env
+  // shadows — the runtime counterparts are the safe wrappers in
+  // webr.ts. One parenthesis level is tolerated inside the arguments
+  // (`get(paste0("sys","tem"), envir=ge)`); deeper nesting is left to
+  // the wrappers, which see the evaluated arguments.
+  {
+    pattern: /\b(get0?|mget|match\.fun|do\.call|rm)\s*\((?:[^()]|\([^()]*\))*?\b(envir|pos)\s*=/,
+    message:
+      "must not resolve or delete through an explicit environment or search-path position (get()/get0()/mget()/match.fun()/do.call()/rm() with envir=/pos=) — plugin code resolves through the plugin environment only",
+  },
+  {
+    // Reparenting a function (`environment(f) <- globalenv()`) moves the
+    // function's lookup chain out of the plugin environment, so every
+    // shadow stops applying to its body.
+    pattern: /\benvironment\s*(?:\([^()]*\))?\s*<-\s*/,
+    message:
+      "must not reassign a function's environment (environment(f) <- ...) — plugin functions stay in the plugin environment",
+  },
+  {
+    // The webR JS bridge: `webr::eval_js("...")` runs arbitrary
+    // JavaScript in the worker (fetch and WebSocket included) with no
+    // manifest permission consulted — the exact path the capability
+    // boundary exists to close.
+    pattern: /\b(eval_js|ffi_eval_js)\s*\(/,
+    message: "must not execute JavaScript through the webR bridge (eval_js()/ffi_eval_js()) — plugin R code reaches JavaScript only through declared titer.* commands",
+  },
+  {
+    // Connection and filesystem primitives the base patterns missed:
+    // `file.exists(` is not `file(`, and openConnection()/gzfile() open
+    // the same files and sockets readLines()/url() would.
+    pattern:
+      /\b(openConnection|gzfile|bzfile|xzfile|fifo|file\.exists|file\.info|file\.access|dir\.exists|list\.dirs|Sys\.glob|getwd|setwd|sink|sys\.source)\s*\(/,
+    message:
+      "must not touch the filesystem or connections (openConnection()/gzfile()/file.exists()/Sys.glob()/getwd()/setwd()/sink()/sys.source()) — plugin code works on the groups it is handed",
+  },
 ];
 
 /** The full R denylist: the groundwork base plus the M3 extensions. */
@@ -517,7 +577,10 @@ function normalizeRCode(code: string): string {
  *  This is deliberately NARROW — it does not re-run the full denylist.
  *  A direct call (`eval(...)`, `assign(..., envir=.GlobalEnv)`) is
  *  already intercepted by the runtime shadows, and the existing webr
- *  pin proves that path by running such code through the engine. */
+ *  pin proves that path by running such code through the engine.
+ *  L5 adds the resolver/rm envir= spellings and function-environment
+ *  reassignment (environment(f) <- ...), which likewise bypass the
+ *  shadows; the safe wrappers in webr.ts are their backstop. */
 export function scanPluginRCodeRuntime(code: string): GateFinding[] {
   const normalized = normalizeRCode(code);
   const findings: GateFinding[] = [];
@@ -540,6 +603,32 @@ export function scanPluginRCodeRuntime(code: string): GateFinding[] {
       line: lineOf(code, nsMatch.index),
       pattern: nsMatch[0],
       message: `Plugin R code must not reach ${nsMatch[1]} through a namespace (pkg::${nsMatch[1]}) — namespace-qualified access resolves straight into the namespace and bypasses the plugin environment.`,
+    });
+  }
+  // L5: resolvers/rm() aimed at an explicit environment (`get("assign",
+  // envir=ge)`) resolve straight past the plugin-env shadows, and
+  // reparenting a function (`environment(f) <- ...`) moves its lookup
+  // chain out of the plugin environment entirely. Same spellings as the
+  // EXTENDED install patterns; the webr.ts wrappers are the backstop
+  // for nestings these regexes cannot see.
+  const resolverEnvMatch = /\b(get0?|mget|match\.fun|do\.call|rm)\s*\((?:[^()]|\([^()]*\))*?\b(envir|pos)\s*=/.exec(normalized);
+  if (resolverEnvMatch) {
+    findings.push({
+      severity: "error",
+      line: lineOf(code, resolverEnvMatch.index),
+      pattern: resolverEnvMatch[0],
+      message:
+        "Plugin R code must not resolve or delete through an explicit environment or search-path position (get()/get0()/mget()/match.fun()/do.call()/rm() with envir=/pos=) — plugin code resolves through the plugin environment only.",
+    });
+  }
+  const envAssignMatch = /\benvironment\s*(?:\([^()]*\))?\s*<-\s*/.exec(normalized);
+  if (envAssignMatch) {
+    findings.push({
+      severity: "error",
+      line: lineOf(code, envAssignMatch.index),
+      pattern: envAssignMatch[0],
+      message:
+        "Plugin R code must not reassign a function's environment (environment(f) <- ...) — plugin functions stay in the plugin environment.",
     });
   }
   return findings;
