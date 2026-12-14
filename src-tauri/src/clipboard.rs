@@ -1,11 +1,16 @@
 use crate::{backup, check_extension, write_atomically};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use std::{
     fs,
     path::{Path, PathBuf},
 };
-use tauri::{AppHandle, Manager};
+use tauri::{
+    http::HeaderMap,
+    ipc::{InvokeBody, Request},
+    AppHandle, Manager,
+};
 
 /// An AppleScript string literal: backslashes and quotes escaped, line
 /// breaks flattened — a literal line break inside "..." is a syntax
@@ -910,26 +915,51 @@ pub(crate) async fn write_my_palettes(app: AppHandle, text: String) -> Result<()
 // ── Automatic backup (Plane seq 226, 1.8.0) ──────────────────────────────
 // The commands behind src/lib/backup.ts + the frontend backup engine. All
 // disk work runs on a blocking-pool thread (seq 248), like the palettes
-// above; the store itself lives in backup.rs. Bytes cross as base64, like
-// `read_prism_bytes`: a JSON number array would make the webview parse a
-// large file one number at a time.
+// above; the store itself lives in backup.rs. Snapshot writes ride the raw
+// request body (like `write_file`); reads cross as base64, like
+// `read_prism_bytes` — restore is rare and lazy next to the write.
 
 /// Writes (or overwrites) this project's backup snapshot.
 #[tauri::command]
 pub(crate) async fn backup_write(
     app: AppHandle,
-    identity: String,
-    display_name: String,
-    source_path: Option<String>,
-    base64: String,
+    request: Request<'_>,
 ) -> Result<backup::BackupEntry, String> {
-    let bytes = BASE64.decode(base64).map_err(|e| e.to_string())?;
+    let (identity, display_name, source_path) = backup_write_meta(request.headers())?;
+    let InvokeBody::Raw(data) = request.body() else {
+        return Err("expected raw bytes".into());
+    };
+    let bytes = data.clone();
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || {
         backup::write_backup(&dir, &identity, &display_name, source_path.as_deref(), &bytes)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The percent-encoded headers `backup_write` reads (the raw-body twin of
+/// `write_file`'s `path` header): identity and display name are required,
+/// an absent or empty source path reads as none (an untitled project has
+/// no source file).
+fn backup_write_meta(headers: &HeaderMap) -> Result<(String, String, Option<String>), String> {
+    let decode = |name: &str, required: bool| -> Result<Option<String>, String> {
+        match headers.get(name) {
+            Some(v) => {
+                let s = percent_decode_str(v.to_str().map_err(|e| e.to_string())?)
+                    .decode_utf8()
+                    .map_err(|e| e.to_string())?
+                    .into_owned();
+                Ok(if s.is_empty() { None } else { Some(s) })
+            }
+            None if required => Err(format!("missing {name} header")),
+            None => Ok(None),
+        }
+    };
+    let identity = decode("identity", true)?.unwrap_or_default();
+    let display_name = decode("display_name", true)?.unwrap_or_default();
+    let source_path = decode("source_path", false)?;
+    Ok((identity, display_name, source_path))
 }
 
 /// The backups on disk, newest first (stale and incomplete ones pruned).
@@ -962,5 +992,43 @@ pub(crate) async fn backup_read(app: AppHandle, key: String) -> Result<String, S
 pub(crate) async fn backup_delete(app: AppHandle, key: String) -> Result<(), String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || backup::delete_backup(&dir, &key)).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod backup_write_tests {
+    use super::*;
+
+    fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for (k, v) in pairs {
+            h.insert(*k, v.parse().unwrap());
+        }
+        h
+    }
+
+    #[test]
+    fn meta_decodes_percent_encoded_headers() {
+        let h = headers(&[
+            ("identity", "file%3A%2Ftmp%2Fa.hlx"),
+            ("display_name", "My%20Project"),
+            ("source_path", "%2Ftmp%2Fa.hlx"),
+        ]);
+        assert_eq!(
+            backup_write_meta(&h).unwrap(),
+            (
+                "file:/tmp/a.hlx".to_string(),
+                "My Project".to_string(),
+                Some("/tmp/a.hlx".to_string())
+            )
+        );
+    }
+
+    #[test]
+    fn meta_empty_source_path_is_none_and_missing_identity_errors() {
+        let h = headers(&[("identity", "id1"), ("display_name", "P"), ("source_path", "")]);
+        assert_eq!(backup_write_meta(&h).unwrap().2, None);
+        assert!(backup_write_meta(&headers(&[("display_name", "P")])).is_err());
+        assert!(backup_write_meta(&headers(&[("identity", "id1")])).is_err());
+    }
 }
 

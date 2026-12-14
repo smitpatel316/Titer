@@ -59397,6 +59397,18 @@ check("seq 226: a backup is offered only when it is newer than the saved file", 
   ok(!backupIsNewerThanSource(1000, 2000), "a backup older than the saved file must never be offered — restoring it would regress the file");
 });
 
+check("perf: backup snapshots travel as raw bytes, never base64", () => {
+  const bridge = readFileSync("src/native.ts", "utf8");
+  ok(bridge.includes('invoke<BackupEntry>("backup_write", bytes'), "backupWrite must send a raw body, not a JSON base64 string");
+  ok(!bridge.includes("sourcePath: string | null, base64: string"), "backupWrite must not take a base64 string");
+  const rust = readFileSync("src-tauri/src/clipboard.rs", "utf8");
+  ok(rust.includes("InvokeBody::Raw(data)"), "backup_write must read the raw request body");
+  ok(!rust.includes("BASE64.decode(base64)"), "backup_write must not decode a base64 payload");
+  const document = readUseDocumentSource();
+  ok(!document.includes("bytesToBase64(new TextEncoder().encode(text))"), "the text backup path must not base64 the snapshot");
+  ok(!document.includes("bytesToBase64(new TextEncoder().encode(serializeProjectFile"), "the store backup path must not base64 the snapshot");
+});
+
 check("seq 226: the backup engine, settings, dialog and shell commands are wired", () => {
   const document = readUseDocumentSource();
   ok(document.includes("attemptBackup"), "use-document has no backup attempt");

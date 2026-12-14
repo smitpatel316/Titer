@@ -1281,12 +1281,13 @@ export function useDocument() {
       addRecent({ kind: "local", path: target });
       // Prism: the backup is rewritten on every save. The target is passed
       // explicitly: a Save As just moved the project, and the ref still
-      // holds the old path until the next render.
+      // holds the old path until the next render. The just-written text is
+      // the snapshot, so the backup does not serialize the project again.
       void writeBackupSnapshot({
         identity: backupIdentity({ filePath: target }),
         displayName: backupDisplayName({ filePath: target }),
         sourcePath: target,
-      }, undefined, tabId);
+      }, text, tabId);
       // Seq 468: the tab just stopped being untitled — its untitled backup
       // is spent (the file now holds the work), so it goes, with its
       // stored id, rather than being offered back on the next launch.
@@ -1364,12 +1365,13 @@ export function useDocument() {
         addRecent({ kind: "local", path });
         // Prism: the backup is rewritten on every save. The target is passed
         // explicitly: a Save As just moved the project, and the ref still
-        // holds the old path until the next render.
+        // holds the old path until the next render. The just-written text is
+        // the snapshot, so the backup does not serialize the project again.
         void writeBackupSnapshot({
           identity: backupIdentity({ filePath: path }),
           displayName: backupDisplayName({ filePath: path }),
           sourcePath: path,
-        }, undefined, tabId);
+        }, text, tabId);
         // Seq 468: the tab just stopped being untitled — its untitled backup
         // is spent (the file now holds the work), so it goes, with its
         // stored id, rather than being offered back on the next launch.
@@ -1942,8 +1944,7 @@ export function useDocument() {
     if (!target.identity) return false;
     if (text !== undefined) {
       try {
-        const base64 = bytesToBase64(new TextEncoder().encode(text));
-        await native.backupWrite(target.identity, target.displayName, target.sourcePath, base64);
+        await native.backupWrite(target.identity, target.displayName, target.sourcePath, new TextEncoder().encode(text));
         return true;
       } catch (err) {
         logDiagnostic("backup-write", err);
@@ -1954,8 +1955,12 @@ export function useDocument() {
     if (!s) return false;
     const revision = s.revision;
     try {
-      const base64 = bytesToBase64(new TextEncoder().encode(serializeProjectFile(s)));
-      await native.backupWrite(target.identity, target.displayName, target.sourcePath, base64);
+      await native.backupWrite(
+        target.identity,
+        target.displayName,
+        target.sourcePath,
+        new TextEncoder().encode(serializeProjectFile(s)),
+      );
       lastBackupRevisionByTab.current[tabId] = revision;
       return true;
     } catch (err) {
@@ -1975,8 +1980,12 @@ export function useDocument() {
     const target = backupTargetForTab(tabId);
     if (!target.identity) return false;
     try {
-      const base64 = bytesToBase64(new TextEncoder().encode(serializeProjectFile(tab)));
-      await native.backupWrite(target.identity, target.displayName, target.sourcePath, base64);
+      await native.backupWrite(
+        target.identity,
+        target.displayName,
+        target.sourcePath,
+        new TextEncoder().encode(serializeProjectFile(tab)),
+      );
       lastBackupRevisionByTab.current[tabId] = tab.revision;
       return true;
     } catch (err) {
