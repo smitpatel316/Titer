@@ -597,6 +597,9 @@ export function renameColumn(data: TableData, c: number, name: string): TableDat
   if (!name || name === old || data.columns.includes(name)) return data;
   const next = {
     ...data,
+    // Sweep 122: renaming column 0 spends the imported heading, so
+    // renaming back to "Title" cannot resurrect it on export.
+    ...(c === 0 ? { rowTitleHeader: undefined } : {}),
     columns: data.columns.map((n, i) => (i === c ? name : n)),
     widths: renameKey(data.widths, old, name),
     decimals: renameKey(data.decimals, old, name),
@@ -668,6 +671,9 @@ export function pasteNames(
   return {
     data: {
       ...withCalculated,
+      // Sweep 122: pasting a new name onto column 0 spends the imported
+      // row-title heading (see renameColumn).
+      ...(columns[0] !== data.columns[0] ? { rowTitleHeader: undefined } : {}),
       columns,
       // Added columns start empty.
       rows:
@@ -1747,6 +1753,9 @@ export function toTSV(
 /** The column name a copy header shows: a grouped sub-column shows only its
  *  part after the group prefix, as the grid shows it. */
 function columnTitleForCopy(data: TableData, c: number, name: string): string {
+  // Sweep 122: a copy header is a round trip too — show the imported
+  // row-title heading, not the internal "Title" sentinel.
+  if (c === 0 && name === "Title" && data.rowTitleHeader?.trim()) return data.rowTitleHeader;
   const grouped = isGrouped(data) || isNested(data);
   if (!grouped || c < leadOf(data)) return name;
   return name.slice((isNested(data) ? name.lastIndexOf(":") : name.indexOf(":")) + 1);

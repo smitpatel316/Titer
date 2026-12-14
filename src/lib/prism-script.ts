@@ -619,7 +619,13 @@ function sanitizeSheetStem(name: string, fallback: string): string {
 
 /** A table as CSV text: its column names, then its rows. */
 function tableToCsv(data: TableData): string {
-  const lines = [data.columns.map(csvField).join(",")];
+  // Sweep 122: keep the internal row-title sentinel out of script
+  // exports too, like exportColumnTitles does for dialog/MCP export.
+  const titles =
+    data.columns[0] === "Title" && data.rowTitleHeader?.trim()
+      ? [data.rowTitleHeader, ...data.columns.slice(1)]
+      : data.columns;
+  const lines = [titles.map(csvField).join(",")];
   for (const row of data.rows) lines.push(row.map((c) => csvField(c ?? "")).join(","));
   return `${lines.join("\n")}\n`;
 }
