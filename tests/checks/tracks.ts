@@ -376,6 +376,15 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ]) {
       ok(site.includes(asset), `site/index.html must link ${asset}`);
     }
+    // Sweep 122: presence-only includes() passes when a duplicate
+    // link/label (the Intel x64 link appears twice) is left on the old
+    // release — no stale versioned download/tag string may remain.
+    for (const stale of site.matchAll(/releases\/(?:download|tag)\/v(\d+\.\d+\.\d+)\b/g)) {
+      strictEqual(stale[1], ver, `site/index.html must not link stale release v${stale[1]}`);
+    }
+    for (const stale of site.matchAll(/Titer-(\d+\.\d+\.\d+)-/g)) {
+      strictEqual(stale[1], ver, `site/index.html must not name stale asset Titer-${stale[1]}-…`);
+    }
     // Sweep 118: Cargo.lock's titer package and the CITATION date are
     // version surfaces too (the date is pinned for shape only — a
     // today-equality pin would fail the day after the cut).
