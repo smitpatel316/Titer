@@ -19143,6 +19143,7 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
       "convergence",
       "maxIterations",
       "difficultFitHandling",
+      "ciMethod",
       "reportDependency",
       "dontFit",
       "fitRange",
