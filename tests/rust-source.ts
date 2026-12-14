@@ -26,6 +26,15 @@ const MCP_SUBMODULES = [
   "src-tauri/src/mcp/readers.rs",
 ] as const;
 
+const MCP_TEST_SUBMODULES = [
+  "src-tauri/src/mcp/tests/mod.rs",
+  "src-tauri/src/mcp/tests/readers.rs",
+  "src-tauri/src/mcp/tests/tools_and_jobs.rs",
+  "src-tauri/src/mcp/tests/http_smoke.rs",
+  "src-tauri/src/mcp/tests/allowlist_and_settings.rs",
+  "src-tauri/src/mcp/tests/feedback_and_backup.rs",
+] as const;
+
 /** Concatenates `src-tauri/src/main.rs` and its extracted submodules in logical order
  *  (with `main_tests.rs` last under a `#[cfg(test)]` marker so code/test splits stay valid). */
 export function readRustMainSource(rootDir: string = REPO_ROOT): string {
@@ -36,10 +45,10 @@ export function readRustMainSource(rootDir: string = REPO_ROOT): string {
 }
 
 /** Concatenates `src-tauri/src/mcp.rs` and its extracted submodules in logical order
- *  (with `mcp/tests.rs` last under a `#[cfg(test)]` marker so code/test splits stay valid). */
+ *  (with `mcp/tests/` last under a `#[cfg(test)]` marker so code/test splits stay valid). */
 export function readRustMcpSource(rootDir: string = REPO_ROOT): string {
   const parts = MCP_SUBMODULES.map((rel) => readFileSync(join(rootDir, rel), "utf8"));
-  const tests = readFileSync(join(rootDir, "src-tauri/src/mcp/tests.rs"), "utf8");
+  const tests = MCP_TEST_SUBMODULES.map((rel) => readFileSync(join(rootDir, rel), "utf8")).join("\n");
   parts.push(`#[cfg(test)]\nmod tests {\n${tests}\n}`);
   return parts.join("\n");
 }

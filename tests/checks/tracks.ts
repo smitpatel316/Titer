@@ -1040,4 +1040,36 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       "arm step must abort when a cancelled quit took the armed slot",
     );
   });
+
+  check("track 20: vector-export, mcp/tests, and terminal / launch-dialog modularization are wired", () => {
+    for (const file of [
+      "src/lib/vector-export-color.ts",
+      "src/lib/vector-export-svg.ts",
+      "src/lib/vector-export-pdf.ts",
+      "src/lib/vector-export-eps.ts",
+      "src-tauri/src/mcp/tests/mod.rs",
+      "src-tauri/src/mcp/tests/readers.rs",
+      "src-tauri/src/mcp/tests/tools_and_jobs.rs",
+      "src-tauri/src/mcp/tests/http_smoke.rs",
+      "src-tauri/src/mcp/tests/allowlist_and_settings.rs",
+      "src-tauri/src/mcp/tests/feedback_and_backup.rs",
+      "tests/checks/terminal.ts",
+      "tests/checks/launch-dialog.ts",
+    ]) {
+      ok(existsSync(file), `Track 20 module must exist: ${file}`);
+    }
+    ok(!existsSync("src-tauri/src/mcp/tests.rs"), "monolithic src-tauri/src/mcp/tests.rs must be removed");
+    const barrel = readFileSync("src/lib/vector-export.ts", "utf8");
+    for (const sub of [
+      "./vector-export-color",
+      "./vector-export-svg",
+      "./vector-export-pdf",
+      "./vector-export-eps",
+    ]) {
+      ok(barrel.includes(sub), `src/lib/vector-export.ts barrel must re-export ${sub}`);
+    }
+    const checksSrc = readFileSync("tests/checks.ts", "utf8");
+    ok(checksSrc.includes("registerTerminalChecks(check)"), "tests/checks.ts must call registerTerminalChecks(check)");
+    ok(checksSrc.includes("registerLaunchDialogChecks(check)"), "tests/checks.ts must call registerLaunchDialogChecks(check)");
+  });
 }

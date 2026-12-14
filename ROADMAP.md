@@ -181,10 +181,10 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 20 — Vector Export & `tests/checks.ts` Modularization *(Planned)*
+## Track 20 — Vector Export, `mcp/tests.rs`, & `tests/checks.ts` Modularization *(Completed)*
 
-- **Motivation:** `src/lib/vector-export.ts` (`2,052` lines) and `tests/checks.ts` (over 77,000 lines) remain large monolithic files that benefit from focused domain decomposition.
-- **Scope:**
-  - Split `src/lib/vector-export.ts` into focused color, SVG, PDF, and EPS submodules with a thin barrel re-export.
-  - Split `src-tauri/src/mcp/tests.rs` (4,875 L, the item dropped from Track 15 — seq 741) into domain submodules under `src-tauri/src/mcp/tests/`, keeping every test name and assertion.
-  - Extract two cohesive check domains from `tests/checks.ts` into `tests/checks/` modules and verify all gates across Rust, TypeScript, Vite, Node, and Playwright.
+- **Motivation:** `src/lib/vector-export.ts` (`2,052` lines), `src-tauri/src/mcp/tests.rs` (`4,875` lines), and `tests/checks.ts` (over 77,000 lines) remained large monolithic files that benefit from focused domain decomposition.
+- **Delivered:**
+  - Split `src/lib/vector-export.ts` (`35`-line barrel re-export) into `src/lib/vector-export-color.ts` (`205` lines), `src/lib/vector-export-svg.ts` (`1,085` lines), `src/lib/vector-export-pdf.ts` (`389` lines), and `src/lib/vector-export-eps.ts` (`199` lines).
+  - Split `src-tauri/src/mcp/tests.rs` (`4,875` lines, `110` tests — moved from Track 15 per seq 741) into `src-tauri/src/mcp/tests/mod.rs` (`251` lines), `readers.rs` (`470` lines), `tools_and_jobs.rs` (`935` lines), `http_smoke.rs` (`1,730` lines), `allowlist_and_settings.rs` (`824` lines), and `feedback_and_backup.rs` (`685` lines), updating `tests/rust-source.ts` (`MCP_TEST_SUBMODULES`) so all Rust source pins remain intact.
+  - Extracted `tests/checks/terminal.ts` (`163` lines, `registerTerminalChecks`) and `tests/checks/launch-dialog.ts` (`129` lines, `registerLaunchDialogChecks`) from `tests/checks.ts` (`77,611` lines), wired in `tests/checks.ts` with `track 20` pin in `tests/checks/tracks.ts`.

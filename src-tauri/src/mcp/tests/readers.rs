@@ -1,0 +1,470 @@
+use super::*;
+
+#[test]
+fn table_summary_ranges_skip_excluded_and_non_numeric() {
+    let snap = snapshot();
+    let out = table_summary("project-1", &snap, "t1", false, 100).expect("summary");
+    assert_eq!(out["table_type"], "XY");
+    assert_eq!(out["rows"], 4);
+    // Dose [nM]: 0.1, 1, 10, 100.
+    let dose = &out["columns"][0];
+    assert_eq!(dose["role"], "X");
+    assert_eq!(dose["unit_hint"], "nM");
+    assert_eq!(dose["numeric_values"], 4);
+    assert_eq!(dose["range"]["min"], 0.1);
+    assert_eq!(dose["range"]["max"], 100.0);
+    // Response B: 11, (missing), 91, "excluded?" excluded — 2 numeric, 1 missing.
+    // The excluded cell counts in excluded_cells only: excluded cells are
+    // dropped from every count and range (contract §5), so it is NOT
+    // also a non-numeric value. (Fixed 2026-11-14 in v3/mcp-integration:
+    // the test asserted 1 here, contradicting the documented design;
+    // the implementation was already correct.)
+    let resp_b = &out["columns"][2];
+    assert_eq!(resp_b["numeric_values"], 2);
+    assert_eq!(resp_b["missing_values"], 1);
+    assert_eq!(resp_b["non_numeric_values"], 0);
+    assert_eq!(out["excluded_cells"], 1);
+}
+
+#[test]
+fn table_summary_variable_types_on_multiple() {
+    // Seq 331: a Multiple Variables table's columns carry their type
+    // and whether it was set by hand; a column with no stored entry
+    // reads null for both (a fresh table, or an older file). A
+    // non-MV table carries neither key.
+    let snap = json!({
+        "filePath": "/tmp/MV.hlx",
+        "revision": 1,
+        "nodes": {
+            "m1": {
+                "id": "m1", "type": "table", "name": "Subjects", "parentId": null,
+                "tableType": "multiple",
+                "data": {
+                    "columns": ["", "Sex", "Age", "ID"],
+                    "rows": [
+                        ["1", "Female", "34", "S001"],
+                        ["2", "Male", "41", "S002"],
+                        ["3", "female", "29", "S003"],
+                    ],
+                    "variableTypes": {
+                        "Sex": { "type": "categorical", "manual": true },
+                    },
+                }
+            },
+        },
+        "rootOrder": ["m1"],
+        "childOrder": { "m1": [] },
+        "activeNodeId": "m1",
+    });
+    let out = table_summary("project-1", &snap, "m1", false, 100).expect("summary");
+    assert_eq!(out["table_type"], "Multiple variables");
+    let sex = &out["columns"][0];
+    assert_eq!(sex["variable_type"], "categorical");
+    assert_eq!(sex["variable_type_manual"], true);
+    // Age has no stored entry: null, not a guessed type.
+    let age = &out["columns"][1];
+    assert_eq!(age["variable_type"], serde_json::Value::Null);
+    assert_eq!(age["variable_type_manual"], serde_json::Value::Null);
+    // The XY fixture carries neither key.
+    let xy = table_summary("project-1", &snapshot(), "t1", false, 100).expect("summary");
+    assert!(xy["columns"][0].get("variable_type").is_none());
+    assert!(xy["columns"][0].get("variable_type_manual").is_none());
+}
+
+#[test]
+fn table_summary_level_order_on_multiple() {
+    // Seq 340: a Multiple Variables column's levels in display order —
+    // the stored order first, a new level appended in entry order.
+    // Null when the column isn't categorical. A column nobody typed
+    // yet reads its auto-detected order (an untyped text column's
+    // levels in Entry order); a non-MV table carries no level_order key.
+    let snap = json!({
+        "filePath": "/tmp/MV.hlx",
+        "revision": 1,
+        "nodes": {
+            "m1": {
+                "id": "m1", "type": "table", "name": "Subjects", "parentId": null,
+                "tableType": "multiple",
+                "data": {
+                    "columns": ["", "Sex", "Age", "ID"],
+                    "rows": [
+                        ["1", "Female", "34", "S001"],
+                        ["2", "Male", "41", "S002"],
+                        ["3", "female", "29", "S003"],
+                    ],
+                    "variableTypes": {
+                        "Sex": { "type": "categorical", "manual": true },
+                    },
+                    // Stored as normalized keys; "female" shares the
+                    // "Female" key, so the display spelling is the
+                    // first-seen one.
+                    "levelOrder": { "Sex": ["male", "female"] },
+                }
+            },
+        },
+        "rootOrder": ["m1"],
+        "childOrder": { "m1": [] },
+        "activeNodeId": "m1",
+    });
+    let out = table_summary("project-1", &snap, "m1", false, 100).expect("summary");
+    // Stored order wins, in first-seen display spelling.
+    assert_eq!(out["columns"][0]["level_order"], json!(["Male", "Female"]));
+    // Age is numeric: no levels.
+    assert_eq!(out["columns"][1]["level_order"], serde_json::Value::Null);
+    // ID has no stored entry but is text: auto-detected categorical,
+    // levels in Entry order.
+    assert_eq!(out["columns"][2]["level_order"], json!(["S001", "S002", "S003"]));
+    // The XY fixture carries no level_order key.
+    let xy = table_summary("project-1", &snapshot(), "t1", false, 100).expect("summary");
+    assert!(xy["columns"][0].get("level_order").is_none());
+}
+
+#[test]
+fn table_summary_decimals_on_column() {
+    // Seq 374: a data column's decimal places read back on
+    // table_summary — the stored setting, or null when the column
+    // shows full precision. Unlike variable_type / level_order, the
+    // key is present on every table type: the setting lives on the
+    // column, and the GUI/MCP only offer it where decimalsSupported
+    // allows.
+    let snap = json!({
+        "filePath": "/tmp/Dec.hlx",
+        "revision": 1,
+        "nodes": {
+            "c1": {
+                "id": "c1", "type": "table", "name": "Dec", "parentId": null,
+                "tableType": "column",
+                "data": {
+                    "columns": ["", "A", "B"],
+                    "rows": [
+                        ["r1", "1.23456", "2.5"],
+                        ["r2", "3.14159", "4"],
+                    ],
+                    "decimals": { "A": 2 },
+                }
+            },
+        },
+        "rootOrder": ["c1"],
+        "childOrder": { "c1": [] },
+        "activeNodeId": "c1",
+    });
+    let out = table_summary("project-1", &snap, "c1", false, 100).expect("summary");
+    assert_eq!(out["columns"][0]["decimals"], 2);
+    // B has no stored entry: null, not a guessed value.
+    assert_eq!(out["columns"][1]["decimals"], serde_json::Value::Null);
+    // The XY fixture carries no decimals setting: null on its columns.
+    let xy = table_summary("project-1", &snapshot(), "t1", false, 100).expect("summary");
+    assert_eq!(xy["columns"][0]["decimals"], serde_json::Value::Null);
+}
+
+#[test]
+fn table_summary_values_dump_caps_rows() {
+    let snap = snapshot();
+    let out = table_summary("project-1", &snap, "t1", true, 2).expect("summary");
+    assert_eq!(out["values"]["rows_returned"], 2);
+    assert_eq!(out["values"]["rows_total"], 4);
+    // The excluded cell (row 3, col 3) reads as null in the dump.
+    let out = table_summary("project-1", &snap, "t1", true, 100).expect("summary");
+    assert_eq!(out["values"]["rows"][3]["cells"][3], serde_json::Value::Null);
+}
+
+#[test]
+fn table_summary_rejects_a_non_table() {
+    let snap = snapshot();
+    let err = table_summary("project-1", &snap, "a1", false, 100).expect_err("an analysis is not a table");
+    assert!(err.contains("not a table"), "{err}");
+}
+
+#[test]
+fn table_summary_x_format_on_xy() {
+    // Seq 332: an XY table's X format and conversion ride on the summary.
+    let mut snap = snapshot();
+    snap["nodes"]["t1"]["data"]["xFormat"] = serde_json::json!("date");
+    snap["nodes"]["t1"]["data"]["xConversion"] =
+        serde_json::json!({ "units": "weeks", "startDate": "2024-01-01", "dayFirst": true });
+    let out = table_summary("project-1", &snap, "t1", false, 100).expect("summary");
+    assert_eq!(out["x_format"], "date");
+    assert_eq!(out["x_conversion"]["units"], "weeks");
+    assert_eq!(out["x_conversion"]["startDate"], "2024-01-01");
+    assert_eq!(out["x_conversion"]["dayFirst"], true);
+    // A table with no format stored reads as numbers, with no conversion.
+    let out = table_summary("project-1", &snapshot(), "t1", false, 100).expect("summary");
+    assert_eq!(out["x_format"], "numbers");
+    assert_eq!(out["x_conversion"], serde_json::Value::Null);
+}
+
+#[test]
+fn read_results_reports_not_computed() {
+    let snap = snapshot();
+    let results = HashMap::new();
+    let out = read_results("project-1", &snap, &results, "a1").expect("not_computed");
+    assert_eq!(out["status"], "not_computed");
+    assert_eq!(out["analysis_type"], "dose-response-4pl");
+}
+
+#[test]
+fn read_results_returns_a_cached_outcome() {
+    let snap = snapshot();
+    let mut results = HashMap::new();
+    results.insert(
+        ("project-1".to_string(), "a1".to_string()),
+        json!({ "testType": "dose-response-4pl", "stats": [], "groups": [], "notes": "EC50 = 3.2 nM" }),
+    );
+    let out = read_results("project-1", &snap, &results, "a1").expect("computed");
+    assert_eq!(out["status"], "computed");
+    assert_eq!(out["result"]["notes"], "EC50 = 3.2 nM");
+}
+
+#[test]
+fn read_results_errors_on_an_unknown_analysis_id() {
+    // BUG-16: an unknown id used to return a success envelope with
+    // status "unknown_analysis"; it must be a tool error instead.
+    let snap = snapshot();
+    let results = HashMap::new();
+    let err = read_results("project-1", &snap, &results, "nope").expect_err("unknown id is an error");
+    assert!(err.contains("No analysis with id"), "{err}");
+    assert!(err.contains("nope"), "{err}");
+}
+
+#[test]
+fn read_results_errors_on_a_non_analysis_node() {
+    // Same class as BUG-16: "t1" exists but is a table, not an analysis.
+    let snap = snapshot();
+    let results = HashMap::new();
+    let err = read_results("project-1", &snap, &results, "t1").expect_err("a table is not an analysis");
+    assert!(err.contains("not an analysis node"), "{err}");
+}
+
+#[test]
+fn read_results_falls_back_to_cached_result() {
+    // Issue 33: a frozen analysis opened from a file — or a clone,
+    // whose `duplicateNode` copies `cachedResult` — never ran in
+    // this session, so the session map has no entry; its saved
+    // result is the answer, not `not_computed`.
+    let mut snap = snapshot();
+    snap["nodes"]["a1"]["cachedResult"] =
+        json!({ "testType": "dose-response-4pl", "stats": [], "groups": [], "notes": "EC50 = 3.2 nM" });
+    let results = HashMap::new();
+    let out = read_results("project-1", &snap, &results, "a1").expect("computed from cache");
+    assert_eq!(out["status"], "computed");
+    assert_eq!(out["result"]["notes"], "EC50 = 3.2 nM");
+}
+
+#[test]
+fn read_results_prefers_live_outcome_over_cached_result() {
+    // The session's fresh run wins over the saved one: a table edit
+    // followed by a re-run must read back the re-run, not the file's
+    // older numbers.
+    let mut snap = snapshot();
+    snap["nodes"]["a1"]["cachedResult"] = json!({ "notes": "stale" });
+    let mut results = HashMap::new();
+    results.insert(
+        ("project-1".to_string(), "a1".to_string()),
+        json!({ "testType": "dose-response-4pl", "stats": [], "groups": [], "notes": "EC50 = 3.2 nM" }),
+    );
+    let out = read_results("project-1", &snap, &results, "a1").expect("computed");
+    assert_eq!(out["status"], "computed");
+    assert_eq!(out["result"]["notes"], "EC50 = 3.2 nM");
+}
+
+#[test]
+fn read_results_cached_error_reads_as_error() {
+    let mut snap = snapshot();
+    snap["nodes"]["a1"]["cachedResult"] = json!({ "error": "The fit did not converge." });
+    let out = read_results("project-1", &snap, &HashMap::new(), "a1").expect("error envelope");
+    assert_eq!(out["status"], "error");
+    assert_eq!(out["message"], "The fit did not converge.");
+}
+
+#[test]
+fn analyses_staled_by_table_keeps_frozen_and_other_tables() {
+    // Issue 33: editing t1 stales its live child a1 — not the frozen
+    // child a2, not the child of the untouched table t2 — but it does
+    // stale the child of the Transform computed from t1.
+    let snap = json!({
+        "nodes": {
+            "t1": { "id": "t1", "type": "table", "name": "Dose", "parentId": null },
+            "t2": { "id": "t2", "type": "table", "name": "Control", "parentId": null },
+            "tx": { "id": "tx", "type": "table", "name": "% of control", "parentId": null, "transform": { "from": "t1" } },
+            "a1": { "id": "a1", "type": "analysis", "name": "Fit", "parentId": "t1", "analysisType": "nonlinear-regression" },
+            "a2": { "id": "a2", "type": "analysis", "name": "Frozen fit", "parentId": "t1", "analysisType": "nonlinear-regression", "frozen": true },
+            "a3": { "id": "a3", "type": "analysis", "name": "Other", "parentId": "t2", "analysisType": "anova" },
+            "a4": { "id": "a4", "type": "analysis", "name": "Transform fit", "parentId": "tx", "analysisType": "anova" },
+            "a5": { "id": "a5", "type": "analysis", "name": "Orphan", "parentId": null, "orphaned": true, "analysisType": "anova" },
+        }
+    });
+    let mut staled = analyses_staled_by_table(&snap, "t1");
+    staled.sort();
+    assert_eq!(staled, vec!["a1".to_string(), "a4".to_string()]);
+}
+
+#[test]
+fn dropped_cached_results_spots_a_cleared_save() {
+    // Issue 33: the publish after a table edit carries the analysis
+    // without the `cachedResult` the previous publish had.
+    let old = json!({ "nodes": {
+        "a1": { "id": "a1", "type": "analysis", "cachedResult": { "notes": "EC50 = 3.2 nM" } },
+        "a2": { "id": "a2", "type": "analysis", "cachedResult": { "notes": "kept" }, "frozen": true },
+    }});
+    let new = json!({ "nodes": {
+        "a1": { "id": "a1", "type": "analysis" },
+        "a2": { "id": "a2", "type": "analysis", "cachedResult": { "notes": "kept" }, "frozen": true },
+    }});
+    assert_eq!(dropped_cached_results(&old, &new), vec!["a1".to_string()]);
+    // Nothing lost, nothing dropped — a run's publish included.
+    let before = json!({ "nodes": {
+        "a1": { "id": "a1", "type": "analysis" },
+    }});
+    let ran = json!({ "nodes": {
+        "a1": { "id": "a1", "type": "analysis", "cachedResult": { "notes": "fresh" } },
+    }});
+    assert!(dropped_cached_results(&before, &ran).is_empty());
+}
+
+#[test]
+fn publish_drops_stale_error_result_after_table_edit() {
+    // Issue 33: an analysis that errored never gains a `cachedResult`
+    // (errors are published to the session map only, never cached — see
+    // `mcp-dispatch.ts`, which skips `cacheAnalysisResult` for error
+    // outcomes), so a later table edit leaves its `{ error }` outcome
+    // in the session map while `titer_read_results` keeps serving it.
+    // The publish carrying the edited table data must drop it.
+    let old = json!({ "nodes": {
+        "t1": { "id": "t1", "type": "table", "name": "Dose", "data": { "rows": [["1"]] } },
+        "a1": { "id": "a1", "type": "analysis", "name": "Fit", "parentId": "t1", "analysisType": "anova" },
+        "a2": { "id": "a2", "type": "analysis", "name": "Frozen fit", "parentId": "t1", "analysisType": "anova", "frozen": true },
+        "a3": { "id": "a3", "type": "analysis", "name": "Orphan", "parentId": null, "orphaned": true, "analysisType": "anova" },
+    }});
+    let edited = json!({ "nodes": {
+        "t1": { "id": "t1", "type": "table", "name": "Dose", "data": { "rows": [["2"]] } },
+        "a1": { "id": "a1", "type": "analysis", "name": "Fit", "parentId": "t1", "analysisType": "anova" },
+        "a2": { "id": "a2", "type": "analysis", "name": "Frozen fit", "parentId": "t1", "analysisType": "anova", "frozen": true },
+        "a3": { "id": "a3", "type": "analysis", "name": "Orphan", "parentId": null, "orphaned": true, "analysisType": "anova" },
+    }});
+    // Only the live child of the edited table goes: not the frozen
+    // child, not the orphan.
+    assert_eq!(results_dropped_by_publish(&old, &edited), vec!["a1".to_string()]);
+    // Unchanged data stales nothing — a publish after a run keeps its outcome.
+    assert!(results_dropped_by_publish(&old, &old).is_empty());
+}
+
+#[test]
+fn utf8_charset_labels_mcp_response_types() {
+    // BUG-18: rmcp's bare `text/event-stream` (no charset) makes
+    // Latin-1-default clients mojibake every non-ASCII character.
+    assert_eq!(
+        utf8_charset("text/event-stream"),
+        Some("text/event-stream; charset=utf-8".to_string())
+    );
+    assert_eq!(
+        utf8_charset("application/json"),
+        Some("application/json; charset=utf-8".to_string())
+    );
+    // Already labelled: leave alone (no double charset).
+    assert_eq!(utf8_charset("text/event-stream; charset=utf-8"), None);
+    assert_eq!(utf8_charset("application/json; charset=UTF-8"), None);
+    // Non-textual types are not MCP responses: leave alone.
+    assert_eq!(utf8_charset("text/html"), None);
+    assert_eq!(utf8_charset("application/octet-stream"), None);
+}
+
+#[test]
+fn read_graph_links_its_source_and_analysis() {
+    let snap = snapshot();
+    let out = read_graph("project-1", &snap, "g1").expect("graph");
+    assert_eq!(out["source_table"]["name"], "Dose-response");
+    assert_eq!(out["source_table"]["table_type"], "XY");
+    assert_eq!(out["linked_analyses"][0]["analysis_id"], "a1");
+    assert_eq!(out["linked_analyses"][0]["link"], "regAnalysisId");
+}
+
+#[test]
+fn read_graph_lists_extra_source_tables() {
+    // #48: a graph plotting a second table must say so — otherwise an
+    // agent can build a multi-table graph and never read back what it
+    // plots. Pre-fix FAIL pin: read_graph had no extra_source_tables key.
+    let mut snap = two_table_snapshot();
+    snap["nodes"]["g1"]["sourceTableIds"] = json!(["t2"]);
+    let out = read_graph("project-1", &snap, "g1").expect("graph");
+    assert_eq!(out["extra_source_tables"].as_array().map(|a| a.len()), Some(1), "{out}");
+    assert_eq!(out["extra_source_tables"][0]["id"], "t2");
+    assert_eq!(out["extra_source_tables"][0]["name"], "Second");
+    assert_eq!(out["extra_source_tables"][0]["table_type"], "Column");
+    // A single-table graph reports an empty list, not a missing key.
+    let snap = two_table_snapshot();
+    let out = read_graph("project-1", &snap, "g1").expect("graph");
+    assert_eq!(out["extra_source_tables"].as_array().map(|a| a.len()), Some(0), "{out}");
+}
+
+#[test]
+fn project_listing_includes_info_sheets() {
+    // GAP-3 pre-fix FAIL pin: info nodes fell in the `_ => {}` arm of
+    // project_listing, so titer_list_projects never showed them.
+    let snap = snapshot();
+    let mut snapshots = HashMap::new();
+    snapshots.insert("project-1".to_string(), snap);
+    let out = project_listing(&snapshots);
+    let proj = &out["projects"][0];
+    assert_eq!(proj["info_sheets"].as_array().map(|a| a.len()), Some(1));
+    assert_eq!(proj["info_sheets"][0]["id"], "i1");
+    assert_eq!(proj["info_sheets"][0]["name"], "Plate info");
+    assert_eq!(proj["figures"].as_array().map(|a| a.len()), Some(1));
+    assert_eq!(proj["figures"][0]["id"], "f1");
+}
+
+#[test]
+fn list_tables_follows_root_order_not_name_order() {
+    // BUG-13: list_tables sorted by name, so a reorder read back as a
+    // no-op. "Dose-response" (t1) sorts before "Second" (t2) by name,
+    // so a rootOrder of [t2, t1] discriminates the two orders.
+    let mut snap = two_table_snapshot();
+    snap["rootOrder"] = json!(["t2", "t1"]);
+    let out = list_tables("project-1", &snap);
+    let ids: Vec<&str> = out["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec!["t2", "t1"], "{out}");
+    // A table missing from rootOrder still appears, appended in name
+    // order, instead of vanishing from the listing.
+    snap["nodes"]["t3"] = json!({
+        "id": "t3", "type": "table", "name": "Aardvark", "parentId": null, "tableType": "column",
+        "data": { "columns": ["", "A"], "rows": [] }
+    });
+    let out = list_tables("project-1", &snap);
+    let ids: Vec<&str> = out["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec!["t2", "t1", "t3"], "{out}");
+}
+
+#[test]
+fn project_listing_follows_root_and_child_order() {
+    // BUG-13: project_listing sorted every bucket by name. The fixture's
+    // rootOrder [t1, t2, f1] / childOrder [a1, g1] is reversed here so
+    // name order (Dose-response, Figure 1, Second / Curve, Fit) cannot
+    // pass by coincidence.
+    let mut snap = two_table_snapshot();
+    snap["rootOrder"] = json!(["f1", "t2", "t1"]);
+    snap["childOrder"] = json!({ "t1": ["g1", "a1"], "t2": [] });
+    let mut snapshots = HashMap::new();
+    snapshots.insert("project-1".to_string(), snap);
+    let out = project_listing(&snapshots);
+    let proj = &out["projects"][0];
+    // A nested fn, not a closure: a closure's elided output lifetime is
+    // unrelated to its input's, so `|v: &Value| -> Vec<&str>` fails to
+    // compile (lifetime may not live long enough).
+    fn ids(v: &serde_json::Value) -> Vec<&str> {
+        v.as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap()).collect::<Vec<_>>()
+    }
+    assert_eq!(ids(&proj["tables"]), vec!["t2", "t1"], "{out}");
+    assert_eq!(ids(&proj["figures"]), vec!["f1"], "{out}");
+    assert_eq!(ids(&proj["graphs"]), vec!["g1"], "{out}");
+    assert_eq!(ids(&proj["analyses"]), vec!["a1"], "{out}");
+}
+
