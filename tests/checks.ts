@@ -3117,6 +3117,8 @@ check("perf: large projects save as compact JSON and round-trip unedited", () =>
   const small = serializeProjectFile(payload);
   ok(small.includes("\n  \""), "a small file keeps the indented format");
   strictEqual(read(small).updated, false);
+});
+
 check("perf: contentsEqual matches the sorted-stringify compare it replaces", () => {
   const refContents = (v: unknown): string =>
     JSON.stringify(v, (_, x: unknown) =>
