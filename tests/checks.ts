@@ -10674,6 +10674,12 @@ check("perf: the duplicate-id text scan finds node keys through escapes and lite
   strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":1.}}}'), null); // a fraction needs a digit
   strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":1e}}}'), null); // an exponent needs a digit
   strictEqual(nodeKeySpans('{"project":{\f"nodes":{}}}'), null); // form feed is not JSON whitespace (JSON.parse rejects it too)
+  // Sweep 122: case-variant Project/Nodes keys canonicalize in the
+  // reader, so the duplicate rescue must find them too.
+  deepStrictEqual(
+    nodeKeySpans('{"Project":{"Nodes":{"t1":{},"t1":{}}}}')?.map((s) => s.id),
+    ["t1", "t1"],
+  );
 });
 
 check("a file is never trusted: unknown types, R code in params, a huge graph", async () => {
