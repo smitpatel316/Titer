@@ -10774,6 +10774,48 @@ check("perf: streamed worker parse agrees with the synchronous parse, threshold 
   nastyRows[6] = ["y", "", "1"];
   await agrees("streamed cloned mode", payloadWith(nastyRows));
 
+  // A holder whose final chunk is a single empty row (row count
+  // ≡ 1 mod the chunk size, last row []): that chunk joins to "",
+  // which must decode back as one empty row, not zero — dropping it
+  // silently loses a row that a later save would persist.
+  const tailEmptyRows: (string | null)[][] = [...bigRows.slice(0, pp.PARSE_STREAM_CHUNK_ROWS), []];
+  strictEqual(tailEmptyRows.length, 8193);
+  const tailText = payloadWith(tailEmptyRows);
+  const tailSync = parseProjectText(tailText);
+  if ("error" in tailSync) throw new Error(tailSync.error);
+  strictEqual(tailSync.project.nodes.t1.data!.rows.length, 8193);
+  deepStrictEqual(tailSync.project.nodes.t1.data!.rows[8192], []);
+  const tailStreamed = await viaStream(tailText);
+  if ("error" in tailStreamed) throw new Error(tailStreamed.error);
+  strictEqual(tailStreamed.project.nodes.t1.data!.rows.length, 8193);
+  deepStrictEqual(tailStreamed.project.nodes.t1.data!.rows[8192], []);
+  await agrees("streamed final empty row", tailText);
+
+  // Assembly refuses a stream whose received rows do not match the
+  // announced holder counts / rowsTotal (the caller then falls back
+  // to the synchronous parse instead of opening a short table).
+  const collect = (text: string) => [...pp.parseProjectTextMessages(text)].map((m) => structuredClone(m));
+  const feed = (msgs: ReturnType<typeof collect>) =>
+    pp.assembleParseStream(
+      (async function* () {
+        yield* msgs;
+      })(),
+    );
+  const bigText = payloadWith(bigRows);
+  const dropped = collect(bigText);
+  dropped.splice(
+    dropped.findIndex((m) => m.kind === "rows"),
+    1,
+  );
+  await rejects(feed(dropped), /parse stream: .*rows/);
+  const duplicated = collect(bigText);
+  const firstRows = duplicated.findIndex((m) => m.kind === "rows");
+  duplicated.splice(firstRows, 0, structuredClone(duplicated[firstRows]));
+  await rejects(feed(duplicated), /parse stream: .*rows/);
+  const miscounted = collect(bigText);
+  for (const m of miscounted) if (m.kind === "meta") m.rowsTotal += 1;
+  await rejects(feed(miscounted), /parse stream: .*rows/);
+
   // Duplicate-id rescue and unknown-key carry-through survive streaming.
   const dup = JSON.parse(small) as { project: { nodes: Record<string, unknown> } };
   const second = { ...(dup.project.nodes.t1 as object), name: "Second" };

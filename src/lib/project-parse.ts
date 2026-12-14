@@ -117,7 +117,14 @@ function joinRows(rows: (string | null)[][]): string {
 }
 
 function decodeJoined(text: string, into: (string | null)[][]): void {
-  if (text === "") return;
+  // Slices are never empty (the streamer only slices a holder it still
+  // has rows for), so "" is exactly one empty row: joinRows([[]]) === "".
+  // Returning without pushing would silently drop that row — the final
+  // chunk of a holder with row count ≡ 1 (mod chunk size) ending in [].
+  if (text === "") {
+    into.push([]);
+    return;
+  }
   for (const line of text.split(ROW_SEP)) {
     if (line === "") {
       into.push([]);
@@ -223,6 +230,13 @@ export async function assembleParseStream(
   let rowsTotal = 0;
   let rowsSeen = 0;
   const nodes: Record<string, ProjectNode> = {};
+  // Announced streamed holders, keyed by node + path: the rows each
+  // promised in its node message vs the rows actually received. A
+  // mismatch at `done` (or over-delivery mid-stream) throws, so the
+  // caller falls back to the synchronous parse rather than opening a
+  // table that silently lost (or gained) rows in transfer.
+  const announced = new Map<string, { label: string; mode: "joined" | "cloned"; rows: number; received: number }>();
+  const holderKey = (nodeId: string, path: string[]) => JSON.stringify([nodeId, path]);
   for await (const msg of messages) {
     if (msg.kind === "error") return { error: msg.error };
     if (msg.kind === "meta") {
@@ -235,19 +249,55 @@ export async function assembleParseStream(
     if (meta === null) throw new Error("parse stream: message before meta");
     if (msg.kind === "node") {
       nodes[msg.nodeId] = msg.head;
+      for (const h of msg.holders) {
+        const key = holderKey(msg.nodeId, h.path);
+        if (announced.has(key))
+          throw new Error(`parse stream: rows holder ${msg.nodeId}.${h.path.join(".")} announced twice`);
+        announced.set(key, {
+          label: `${msg.nodeId}.${h.path.join(".")}`,
+          mode: h.mode,
+          rows: h.rows,
+          received: 0,
+        });
+      }
       continue;
     }
     if (msg.kind === "rows") {
       const node = nodes[msg.nodeId];
       if (!node) throw new Error(`parse stream: rows for unknown node ${msg.nodeId}`);
+      const holder = announced.get(holderKey(msg.nodeId, msg.path));
+      if (!holder)
+        throw new Error(`parse stream: rows for unannounced holder ${msg.nodeId}.${msg.path.join(".")}`);
+      if (holder.mode !== msg.mode)
+        throw new Error(`parse stream: rows mode ${msg.mode} for ${holder.label}, announced ${holder.mode}`);
       const into = holderRows(node, msg.path);
+      const before = into.length;
       if (msg.mode === "joined") decodeJoined(msg.data, into);
       else into.push(...msg.data);
-      rowsSeen += msg.mode === "joined" ? msg.data.split(ROW_SEP).length : msg.data.length;
+      const got = into.length - before;
+      holder.received += got;
+      rowsSeen += got;
+      if (holder.received > holder.rows)
+        throw new Error(
+          `parse stream: rows over-delivered for ${holder.label}: ${holder.received} received, ${holder.rows} announced`,
+        );
       if (rowsTotal > 0) hooks?.onProgress?.(Math.min(1, rowsSeen / rowsTotal));
       continue;
     }
-    // done
+    // done: every announced holder must have received exactly its
+    // announced rows, and the total must match the meta rowsTotal.
+    let announcedTotal = 0;
+    for (const holder of announced.values()) {
+      announcedTotal += holder.rows;
+      if (holder.received !== holder.rows)
+        throw new Error(
+          `parse stream: rows short for ${holder.label}: ${holder.received} received, ${holder.rows} announced`,
+        );
+    }
+    if (rowsSeen !== rowsTotal || announcedTotal !== rowsTotal)
+      throw new Error(
+        `parse stream: rows total mismatch: ${rowsSeen} received, ${announcedTotal} announced, rowsTotal ${rowsTotal}`,
+      );
     const project = { ...meta, nodes } as unknown as ProjectFilePayload;
     return { project, issues, updated };
   }
