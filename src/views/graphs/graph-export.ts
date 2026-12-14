@@ -6,7 +6,7 @@ import { isMacOs } from "../../lib/channel";
 import { buildOfficeDocument, officeDialogTitle, officeDisplayToColorMode, officeExtension, officeLinkName, pngSize, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
 import { loadPlotly, normalizePlotlySvg } from "./plotly";
 import { withoutSelection } from "./selection";
-import { vectorTraces } from "./plot-helpers";
+import { vectorTraces, withoutDenseNote } from "./plot-helpers";
 import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
 import { withDrawingObjects, type DrawingObjectsExport } from "../../lib/drawing-object-export";
@@ -169,7 +169,10 @@ async function toImage(
   const drawnFormat =
     format === "eps" || format === "pdf" ? "svg" : format === "tiff" || format === "bmp" ? "png" : format;
   const layout = withDrawingObjects(exportLayout(drawn.layout, format, transparentBackground), objects, size);
-  const figure = recolorFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout }, colorMode);
+  const figure = recolorFigure(
+    { data: vectorTraces(withoutSelection(drawn.data)), layout: withoutDenseNote(layout) },
+    colorMode,
+  );
   const vector = format === "svg" || format === "eps" || format === "pdf";
   const scale = vector ? 1 : Number(dpi) / PX_PER_INCH;
   const Plotly = await loadPlotly();

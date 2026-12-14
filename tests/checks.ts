@@ -450,7 +450,7 @@ import {
 } from "../src/views/graphs/axis-breaks";
 import { runWorkflow, validateWorkflow, type Workflow, type WorkflowHost } from "../src/workflows";
 import { checkNormality } from "../src/views/analyses/normality-check";
-import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, refLineParts, rowValues, scatterOffsets, sideBySide, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, titleOf, vectorTraces, visibleOutline, whiskerBounds, withCaps, withTitle, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
+import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, DENSE_NOTE_NAME, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, pointsOverAxes, refLineParts, rowValues, scatterOffsets, sideBySide, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, titleOf, vectorTraces, visibleOutline, whiskerBounds, withCaps, withoutDenseNote, withTitle, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
 import {
   drawnKeys,
   drawnStyle,
@@ -23582,6 +23582,450 @@ check("dense layer: line and error bars split off whole; styled points keep thei
     options,
   );
   strictEqual((small.data[0] as Trace).type, "scatter");
+});
+
+// Sweep 121 (dense points): the dense layer's parts shared arrays, legend
+// entries, counts and export restores with each other in ways that broke
+// under axis breaks, one-way caps, typed ranges and multi-series figures.
+check("sweep-121 M1: a dense line and error carrier under an axis break remap once, not twice", () => {
+  type Trace = {
+    type: string;
+    mode?: string;
+    x: (number | null)[];
+    y: (number | null)[];
+    error_y?: { array: number[] };
+  };
+  const yBreak: AxisBreak = {
+    segments: 2,
+    style: "|",
+    gapPercent: 5,
+    ranges: [
+      { min: 0, max: 50 },
+      { min: 500, max: 800 },
+    ],
+  };
+  const options = { ...newGraphOptions("xy-scatter"), yBreak };
+  const n = DENSE_POINTS + 1_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const y = x.map((i) => (i % 2 ? 650 : 25));
+  const fig = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "lines+markers",
+          name: "Y",
+          x,
+          y,
+          marker: { color: "#2563eb" },
+          line: { color: "#2563eb", width: 2, dash: "solid" },
+          error_y: { type: "data", array: x.map(() => 5), color: "#2563eb", thickness: 1, width: 4 },
+          hoverinfo: "x+y",
+        },
+      ],
+      layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" } },
+    },
+    options,
+  );
+  const traces = fig.data as Trace[];
+  const line = traces.find((t) => t.mode === "lines")!;
+  const carrier = traces.find((t) => t.error_y)!;
+  // No part shares an array with another part or with the original trace:
+  // the break remap rewrites arrays in place.
+  ok(line.x !== carrier.x && line.y !== carrier.y, "line and carrier hold distinct arrays");
+  ok(line.y !== y && carrier.y !== y, "neither part aliases the builder's array");
+  strictEqual(carrier.x.length, n, "a break disables thinning, so the carrier is whole");
+  applyAxisBreaks(fig, options);
+  // Both parts remapped exactly once: 25 and 650 land in their segments,
+  // nothing is nulled by a second pass reading display values as data.
+  ok(Math.abs((line.y[0] as number) - 0.06785714285714285) < 1e-9, `line y 25 remapped once, got ${line.y[0]}`);
+  ok(Math.abs((line.y[1] as number) - 0.5928571428571429) < 1e-9, `line y 650 remapped once, got ${line.y[1]}`);
+  deepStrictEqual(carrier.y, line.y, "the carrier's bars stand where the line stands");
+  ok(line.y.every((v) => v !== null), "no line point vanished under the break");
+  // The remap itself also dedupes by identity, for any builder (or caps
+  // twin) that still shares an array — values and error arrays alike.
+  const sharedY = [10, 700];
+  const sharedError = { array: [5, 5] };
+  const shared: GraphFigure = {
+    data: [
+      { type: "scatter", mode: "lines+markers", x: [0, 1], y: sharedY, error_y: sharedError },
+      { type: "scatter", mode: "markers", x: [0, 1], y: sharedY, error_y: sharedError },
+    ],
+    layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" } },
+  };
+  applyAxisBreaks(shared, options);
+  ok(Math.abs(sharedY[0] - 0.027142857142857142) < 1e-9, `shared y 10 remapped once, got ${sharedY[0]}`);
+  ok(Math.abs(sharedY[1] - 0.7285714285714285) < 1e-9, `shared y 700 remapped once, got ${sharedY[1]}`);
+  ok(
+    Math.abs(sharedError.array[0] - 0.01357142857142857) < 1e-9,
+    `shared error remapped once, got ${sharedError.array[0]}`,
+  );
+});
+
+check("sweep-121 M2: exported one-way caps are whole, not the thinned screen subset", () => {
+  type Trace = {
+    type: string;
+    mode?: string;
+    x: (number | null)[];
+    y: (number | null)[];
+    legendgroup?: string;
+    error_y?: { array: number[]; width: number };
+    meta?: { denseAux?: string; denseFullErrors?: Trace };
+  };
+  const options = { ...newGraphOptions("xy-scatter"), errorDirection: "above" as const };
+  const n = DENSE_POINTS + 1_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const fig = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "markers",
+          name: "Y",
+          x,
+          y: x.map((i) => i % 10),
+          marker: { color: "#2563eb" },
+          error_y: {
+            type: "data",
+            array: x.map(() => 0.5),
+            symmetric: false,
+            arrayminus: x.map(() => 0),
+            color: "#2563eb",
+            thickness: 1,
+            width: 0,
+          },
+          hoverinfo: "x+y",
+        },
+      ],
+      layout: {},
+    },
+    options,
+  );
+  const capped = withCaps(fig.data, options) as Trace[];
+  const carrier = capped.find((t) => t.error_y?.width === 0)!;
+  const twin = capped.find((t) => t.error_y?.width === options.errorCaps)!;
+  ok(carrier.x.length <= DENSE_ERROR_BARS && twin.x.length === carrier.x.length, "screen caps thin with their bars");
+  strictEqual(twin.meta?.denseFullErrors?.y.length, n, "the twin carries every cap for export");
+  strictEqual(twin.meta?.denseFullErrors?.y[n - 1], 9.5, "the last cap stands at its bar's tip");
+  const exported = vectorTraces(capped) as Trace[];
+  const exportedCarrier = exported.find((t) => t.error_y?.width === 0)!;
+  const exportedTwin = exported.find((t) => t.error_y?.width === options.errorCaps)!;
+  strictEqual(exportedCarrier.error_y!.array.length, n, "exported bars are whole");
+  strictEqual(exportedTwin.y.length, n, "exported caps are whole, not capless past the subset");
+  strictEqual(exportedTwin.y[n - 1], 9.5);
+  strictEqual(exportedTwin.meta, undefined, "the screen bookkeeping does not ride into the file");
+  const main = capped.find((t) => t.type === "scattergl")!;
+  strictEqual(twin.legendgroup, main.legendgroup, "the caps hide with their series in the legend");
+});
+
+check("sweep-121 M3: an export does not resurrect error bars outside a typed axis range", () => {
+  type Trace = {
+    type: string;
+    x: (number | null)[];
+    y: (number | null)[];
+    error_y?: { array: number[]; width: number };
+  };
+  const options = { ...newGraphOptions("xy-scatter"), errorDirection: "above" as const };
+  const n = DENSE_POINTS + 1_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const fig = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "markers",
+          name: "Y",
+          x,
+          y: x.map((i) => (i === n - 1 ? 100 : i % 10)),
+          marker: { color: "#2563eb" },
+          error_y: {
+            type: "data",
+            array: x.map(() => 0.5),
+            symmetric: false,
+            arrayminus: x.map(() => 0),
+            color: "#2563eb",
+            thickness: 1,
+            width: 0,
+          },
+          hoverinfo: "x+y",
+        },
+      ],
+      layout: { xaxis: {}, yaxis: { range: [0, 10] } },
+    },
+    options,
+  );
+  fig.data = withCaps(fig.data, options);
+  pointsOverAxes(fig);
+  const exported = vectorTraces(fig.data) as Trace[];
+  const carrier = exported.find((t) => t.error_y?.width === 0)!;
+  strictEqual(carrier.y.length, n, "the exported carrier is whole");
+  strictEqual(carrier.y[n - 1], null, "no exported bar floats at the hidden point");
+  strictEqual(carrier.y[9], 9, "in-range bars export as drawn");
+  const twin = exported.find((t) => t.error_y?.width === options.errorCaps)!;
+  strictEqual(twin.y.length, n, "the exported caps are whole");
+  strictEqual(twin.y[n - 1], null, "no exported cap floats at the hidden point");
+  strictEqual(twin.y[9], 9.5, "in-range caps export at their tips");
+  strictEqual(exported.find((t) => t.type === "scatter" && !t.error_y)!.y[n - 1], null, "the point itself stays hidden");
+});
+
+check("sweep-121 L4: a dense series' parts share one legend group, duplicate names stay separate", () => {
+  type Trace = {
+    type: string;
+    mode?: string;
+    name?: string;
+    x: number[];
+    showlegend?: boolean;
+    legendgroup?: string;
+    error_y?: { width: number };
+  };
+  const options = { ...newGraphOptions("xy-scatter"), errorDirection: "above" as const };
+  const series = (n: number) => {
+    const x = Array.from({ length: n }, (_, i) => i);
+    return {
+      type: "scatter",
+      mode: "lines+markers",
+      name: "Y",
+      x,
+      y: x.map((i) => i % 10),
+      marker: { color: x.map((i) => (i === 0 ? "#ff0000" : "#2563eb")) },
+      line: { color: "#2563eb", width: 2, dash: "solid" },
+      error_y: {
+        type: "data",
+        array: x.map(() => 0.5),
+        symmetric: false,
+        arrayminus: x.map(() => 0),
+        color: "#2563eb",
+        thickness: 1,
+        width: 0,
+      },
+      hoverinfo: "x+y",
+    };
+  };
+  const fig = densify({ data: [series(3_000), series(3_000)], layout: {} }, options);
+  const traces = withCaps(fig.data, options) as Trace[];
+  const groups = new Set(traces.map((t) => t.legendgroup));
+  strictEqual(groups.size, 2, "two series named alike keep two legend groups");
+  ok(!groups.has(undefined), "every dense part is grouped");
+  for (const group of groups) {
+    const parts = traces.filter((t) => t.legendgroup === group);
+    // Line, error carrier, caps twin, WebGL points, styled point.
+    strictEqual(parts.length, 5, "every part of the series is in its group");
+    const inLegend = parts.filter((t) => t.showlegend !== false);
+    strictEqual(inLegend.length, 1, "one legend entry per series");
+    strictEqual(inLegend[0].type, "scattergl", "the entry is the points; a click hides the whole group");
+  }
+});
+
+check("sweep-121 L5: the off-scale alert counts a dense figure's points once; full errors count", () => {
+  const options = { ...newGraphOptions("xy-scatter"), errorDirection: "above" as const };
+  const n = DENSE_POINTS + 1_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const fig = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "lines+markers",
+          name: "Y",
+          x,
+          y: x.map((i) => (i < 10 ? 100 : 5)),
+          marker: { color: "#2563eb" },
+          line: { color: "#2563eb", width: 2, dash: "solid" },
+          error_y: {
+            type: "data",
+            array: x.map(() => 0.5),
+            symmetric: false,
+            arrayminus: x.map(() => 0),
+            color: "#2563eb",
+            thickness: 1,
+            width: 0,
+          },
+          hoverinfo: "x+y",
+        },
+      ],
+      layout: {},
+    },
+    options,
+  );
+  strictEqual(offScaleCount(fig.data, undefined, undefined, undefined, 10), 10, "line and carrier recount nothing");
+  strictEqual(
+    offScaleCount(withCaps(fig.data, options), undefined, undefined, undefined, 10),
+    10,
+    "cap tips are not points outside the axes",
+  );
+  // Scoped to the dense parts: a non-dense skip trace (a summary grouped
+  // scatter's centers exist only as such traces) still counts.
+  strictEqual(
+    offScaleCount([{ x: [0, 1], y: [100, 100], hoverinfo: "skip" }], undefined, undefined, undefined, 10),
+    2,
+    "a non-dense skip trace still alerts",
+  );
+  // Finite errors only on unsampled indices: the thinned carrier shows
+  // none, but the graph has error values and must not warn it has none.
+  const sparse = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "markers",
+          name: "Y",
+          x,
+          y: x.map(() => 5),
+          marker: { color: "#2563eb" },
+          error_y: {
+            type: "data",
+            array: x.map((i) => (i === 1 ? 0.5 : NaN)),
+            color: "#2563eb",
+            thickness: 1,
+            width: 4,
+          },
+          hoverinfo: "x+y",
+        },
+      ],
+      layout: {},
+    },
+    options,
+  );
+  const carrier = (sparse.data as { error_y?: { array: number[] } }[]).find((t) => t.error_y)!;
+  ok(carrier.error_y!.array.every((v) => Number.isNaN(v)), "the screen subset holds no finite error");
+  strictEqual(tracesHaveErrorBars(sparse.data), true, "the stored full arrays hold the finite error");
+  deepStrictEqual(graphAlertsFor(sparse.data, { error: "sem" }, "xy-scatter"), [], "no false missing-errors alert");
+  strictEqual(
+    tracesHaveErrorBars([{ meta: { denseAux: "caps" }, error_y: { array: [0, 0] } }]),
+    false,
+    "a caps twin's zero-long arrays are not error values",
+  );
+});
+
+check("sweep-121 L6: the thinning note counts every series, a spent budget shows none, exports strip it", () => {
+  type Trace = { x: number[]; error_y?: { array: number[] } };
+  const options = newGraphOptions("xy-scatter");
+  const series = (n: number) => {
+    const x = Array.from({ length: n }, (_, i) => i);
+    return {
+      type: "scatter",
+      mode: "markers",
+      name: "Y",
+      x,
+      y: x.map((i) => i % 10),
+      marker: { color: "#2563eb" },
+      error_y: { type: "data", array: x.map(() => 0.5), color: "#2563eb", thickness: 1, width: 4 },
+      hoverinfo: "x+y",
+    };
+  };
+  // 2,000 shown whole, then 500 of the next 10,000: the note reads the
+  // figure's totals, not only the thinned trace's.
+  const fig = densify(
+    { data: [series(2_000), series(10_000)], layout: { annotations: [{ name: "note", text: "fit" }] } },
+    options,
+  );
+  const notes = fig.layout.annotations as { name?: string; text?: string }[];
+  const denseNote = notes.find((a) => a.name === DENSE_NOTE_NAME)!;
+  ok(denseNote.text?.includes("showing 2500 of 12000"), `the note counts both series, got ${denseNote.text}`);
+  const stripped = withoutDenseNote(fig.layout);
+  deepStrictEqual(
+    (stripped.annotations as { name?: string }[]).map((a) => a.name),
+    ["note"],
+    "an export layout keeps the fit note and drops the screen note",
+  );
+  strictEqual(notes.length, 2, "stripping does not mutate the screen layout");
+  const plain = { annotations: [{ name: "note", text: "fit" }] };
+  strictEqual(withoutDenseNote(plain), plain, "a layout without the dense note is untouched");
+  for (const file of [
+    "src/views/graphs/graph-export.ts",
+    "src/views/figures/figure-export.ts",
+    "src/store/mcp-export.ts",
+    "src/views/graphs/script-graph-export.ts",
+  ])
+    ok(readFileSync(file, "utf8").includes("withoutDenseNote"), `${file} strips the dense note on export`);
+  // A spent budget shows no bars for later series — not one each over
+  // budget — and the note and the export stay honest about it.
+  const spent = densify({ data: [series(2_500), series(3_000), series(3_000)], layout: {} }, options);
+  const carriers = (spent.data as Trace[]).filter((t) => t.error_y);
+  deepStrictEqual(
+    carriers.map((t) => t.x.length),
+    [2_500, 0, 0],
+    "the budget is a budget",
+  );
+  const spentNote = (spent.layout.annotations as { name?: string; text?: string }[]).find(
+    (a) => a.name === DENSE_NOTE_NAME,
+  )!;
+  ok(spentNote.text?.includes("showing 2500 of 8500"), `the spent-budget note is honest, got ${spentNote.text}`);
+  deepStrictEqual(
+    (vectorTraces(spent.data) as Trace[]).filter((t) => t.error_y).map((t) => t.error_y!.array.length),
+    [2_500, 3_000, 3_000],
+    "every error bar still exports",
+  );
+});
+
+check("sweep-121 L7: a line-only series' error bars thin on the dense layer; a pure line is untouched", () => {
+  type Trace = {
+    type: string;
+    mode?: string;
+    x: number[];
+    hoverinfo?: string;
+    showlegend?: boolean;
+    legendgroup?: string;
+    error_y?: { array: number[] };
+    meta?: { denseFullErrors?: { x: number[] } };
+  };
+  const options = newGraphOptions("xy-scatter");
+  const n = DENSE_POINTS + 1_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const lineWithErrors = {
+    type: "scatter",
+    mode: "lines",
+    name: "Y",
+    x,
+    y: x.map((i) => i % 10),
+    line: { color: "#2563eb", width: 2, dash: "solid" },
+    error_y: { type: "data", array: x.map(() => 0.5), color: "#2563eb", thickness: 1, width: 4 },
+    hoverinfo: "x+y",
+  };
+  const fig = densify({ data: [lineWithErrors], layout: {} }, options);
+  const traces = fig.data as Trace[];
+  strictEqual(traces.length, 2, "the line and its error carrier");
+  const [line, carrier] = traces;
+  strictEqual(line.mode, "lines");
+  strictEqual(line.x.length, n, "the line stays whole, one SVG path");
+  strictEqual(line.hoverinfo, "x+y", "the line keeps the hover no points trace carries");
+  ok(line.showlegend !== false, "the line keeps the legend entry");
+  strictEqual(carrier.legendgroup, line.legendgroup, "the carrier hides with the line");
+  ok(carrier.x.length <= DENSE_ERROR_BARS, "the bars thin for the screen");
+  strictEqual(carrier.meta?.denseFullErrors?.x.length, n, "every bar is stored for export");
+  ok(!traces.some((t) => t.type === "scattergl"), "no points, no WebGL");
+  const notes = (fig.layout.annotations as { name?: string; text?: string }[] | undefined) ?? [];
+  ok(notes.some((a) => a.name === DENSE_NOTE_NAME), "the thinning is said on the figure");
+  // A pure line never counts and is never touched, however long.
+  const pure = { ...lineWithErrors, error_y: undefined };
+  const pureFig = densify({ data: [pure], layout: {} }, options);
+  strictEqual(pureFig.data[0], pure, "a pure line is the builder's trace exactly");
+  // Under the threshold a line with errors is untouched too.
+  const small = { ...lineWithErrors, x: x.slice(0, 4_000), y: x.slice(0, 4_000) };
+  strictEqual(densify({ data: [small], layout: {} }, options).data[0], small);
+  // Mixed with points, the line's bars count toward the same threshold
+  // and share the same budget.
+  const points = {
+    type: "scatter",
+    mode: "markers",
+    name: "P",
+    x: x.slice(0, 3_000),
+    y: x.slice(0, 3_000).map((i) => i % 10),
+    marker: { color: "#2563eb" },
+    hoverinfo: "x+y",
+  };
+  const mixedLine = {
+    ...lineWithErrors,
+    x: x.slice(0, 3_000),
+    y: x.slice(0, 3_000).map((i) => i % 10),
+    error_y: { type: "data", array: x.slice(0, 3_000).map(() => 0.5), color: "#2563eb", thickness: 1, width: 4 },
+  };
+  const mixed = densify({ data: [points, mixedLine], layout: {} }, options);
+  const mixedTraces = mixed.data as Trace[];
+  ok(mixedTraces.some((t) => t.type === "scattergl" && t.x.length === 3_000), "the points go to WebGL");
+  const mixedCarrier = mixedTraces.find((t) => t.error_y)!;
+  strictEqual(mixedCarrier.x.length, 1_500, "the line's bars thin to the budget");
+  strictEqual(mixedCarrier.meta?.denseFullErrors?.x.length, 3_000);
 });
 
 check("a log axis: ticks at the powers, a range typed in values, curves drawn evenly in log", () => {
