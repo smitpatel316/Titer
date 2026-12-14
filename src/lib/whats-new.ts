@@ -43,7 +43,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     items: [
       "Faster analyses on large tables: long numeric columns now travel to the statistics engine as binary data instead of text it has to re-read on every run — data transfer measured roughly 18–31× faster at 100,000 rows, with results unchanged (verified bit-identical across 16 analysis families).",
       "Dense graphs draw every point: scatter, individual-value, and box/violin point layers above 5,000 points now render on a fast WebGL layer instead of thinning points away or freezing, and exports still hold the full data. Bubble charts keep their existing point cap, since each bubble carries its own size and colour.",
-      "Editing large tables is quicker: a one-cell edit now re-reads only what changed instead of re-scanning the whole table — several-fold faster recalculation at 100,000 rows and up — and undo history memory is capped so very large tables can't grow it without bound.",
+      "Editing large tables is quicker: a one-cell edit now re-reads only what changed instead of re-scanning the whole table — several-fold faster recalculation at 100,000 rows and up — and undo history for very large tables is trimmed to a memory budget, so Undo may reach back fewer steps instead of growing without bound.",
       "Load warnings and decimal commas, refined: warnings from a previous project no longer linger after load or close, and the decimal-comma Convert now spares columns you typed by hand as categorical or label, so level names are never rewritten.",
       "FlowJo / FCS: keyword sections with empty values are read more robustly, exact keyword spellings win, and per-channel data types no longer leak across channels.",
     ],
