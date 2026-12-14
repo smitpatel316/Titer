@@ -14,8 +14,10 @@ import { scanPluginRCodeRuntime } from "../plugins/gates";
 import {
   binaryBytesFor,
   binaryPayloadsFor,
+  binaryPlaceholders,
   expandBinaryInline,
   isBinTransferError,
+  poisonBinaryVectorForError,
   resetBinaryVectorSent,
   verifyBinaryPayload,
   BIN_FAILED_MARKER,
@@ -632,7 +634,9 @@ function pluginEvalExpression(code: string): string {
 
 const BIN_DIR = "/tmp/titer-bin";
 /** Resident caps: past these, oldest vectors are evicted (their next
- *  use re-sends the payload via the missing-marker retry). */
+ *  use re-sends the payload via the missing-marker retry). A single
+ *  eval's batch is pinned against eviction and may exceed the caps
+ *  transiently (sweep 121 L2). */
 const RESIDENT_CAP_COUNT = 64;
 const RESIDENT_CAP_BYTES = 256 * 1024 * 1024;
 
@@ -688,7 +692,17 @@ async function materializeBinaryVectors(vectors: BinVectorPayload[]): Promise<vo
 async function materializeBinaryEntries(
   entries: { hash: string; bytes: Uint8Array }[],
   trustResident: boolean,
+  protect: Iterable<string> = [],
 ): Promise<void> {
+  // Sweep 121 L2: every vector this batch carries — plus any the caller
+  // knows the pending eval references — is pinned against eviction
+  // while the batch materialises. Protecting only the vector just
+  // written let one eval referencing more vectors than the resident
+  // caps (65+ distinct, or >256 MB) evict its own earlier vectors
+  // before it ran: missing marker, forced re-send evicting the next,
+  // inline fallback, repeated on every run. A batch may exceed the
+  // caps transiently; the next materialise trims back to them.
+  const pinned = new Set([...protect, ...entries.map((e) => e.hash)]);
   const webR = await startR();
   try {
     await ensureBinFunction(webR);
@@ -721,10 +735,10 @@ async function materializeBinaryEntries(
     }
     residentVectors.set(payload.hash, bytes.length);
     residentVectorBytes += bytes.length;
-    // Evict oldest past the caps, never the vector just written.
+    // Evict oldest past the caps, never a vector pinned for this batch.
     for (const [hash, size] of residentVectors) {
       if (residentVectors.size <= RESIDENT_CAP_COUNT && residentVectorBytes <= RESIDENT_CAP_BYTES) break;
-      if (hash === payload.hash) continue;
+      if (pinned.has(hash)) continue;
       residentVectors.delete(hash);
       residentVectorBytes -= size;
       void webR.FS.unlink(`${BIN_DIR}/${hash}.f64`).catch(() => {});
@@ -741,26 +755,32 @@ async function materializeBinaryEntries(
  */
 async function withLocalBinary<T>(code: string, run: (code: string) => Promise<T>): Promise<T> {
   if (!code.includes(".__titer_bin__")) return run(code);
+  // Every vector the eval references is pinned while its batch
+  // materialises, including ones already resident (sweep 121 L2).
+  const referenced = binaryPlaceholders(code).map((p) => p.hash);
   const inlineFallback = async (err: unknown): Promise<T> => {
     const inline = expandBinaryInline(code);
     if (inline === null) throw err;
     return run(inline);
   };
   try {
-    await materializeBinaryEntries(binaryBytesFor(code, false), true);
+    await materializeBinaryEntries(binaryBytesFor(code, false), true, referenced);
   } catch (err) {
     if (!isBinTransferError(err)) throw err;
+    poisonBinaryVectorForError(err);
     return inlineFallback(err);
   }
   try {
     return await run(code);
   } catch (err) {
     if (!isBinTransferError(err)) throw err;
+    poisonBinaryVectorForError(err);
     try {
-      await materializeBinaryEntries(binaryBytesFor(code, true), true);
+      await materializeBinaryEntries(binaryBytesFor(code, true), true, referenced);
       return await run(code);
     } catch (err2) {
       if (!isBinTransferError(err2)) throw err2;
+      poisonBinaryVectorForError(err2);
       return inlineFallback(err2);
     }
   }
@@ -790,10 +810,15 @@ async function remoteWithBinary(
     return await run(wrap(code), binaryPayloadsFor(code, false));
   } catch (err) {
     if (!isBinTransferError(err)) throw err;
+    // Sweep 121 L3: a failed marker naming a hash poisons it in this
+    // window, so a cross-window collision can never turn into silently
+    // reading the other window's bytes after an eviction.
+    poisonBinaryVectorForError(err);
     try {
       return await run(wrap(code), binaryPayloadsFor(code, true));
     } catch (err2) {
       if (!isBinTransferError(err2)) throw err2;
+      poisonBinaryVectorForError(err2);
       const inline = expandBinaryInline(code);
       if (inline === null) throw err2;
       return run(wrap(inline));
@@ -922,9 +947,10 @@ async function evalNamedVectorIn(
   const timeoutMs = opts?.timeoutMs ?? EVAL_TIMEOUT_MS;
   const graceMs = opts?.graceMs ?? INTERRUPT_GRACE_MS;
   if (remote && !materialized) {
-    // Plugin code never carries binary placeholders (its data is the
-    // plugin's own, spelled inline by the plugin): it takes the plain
-    // remote path, and the reader is shadowed inside its environment.
+    // Plugin code never carries binary placeholders (its groups are
+    // declared inline by the registry, sweep 121 M1): it takes the
+    // plain remote path, and the reader is shadowed inside its
+    // environment.
     if (plugin) {
       return withEvalWatchdog(remote(pluginEvalExpression(code)), {
         timeoutMs,

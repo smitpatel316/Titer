@@ -69,9 +69,12 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
     }),
   };
   // A line-only series is one SVG path however many points it holds
-  // (~0.2 s at 100k), so it never needs the dense layer; densify leaves
-  // it alone. Points (with or without their line and error bars) go to
-  // WebGL above the threshold, every one of them.
+  // (~0.2 s at 100k), so the line never needs the dense layer — but its
+  // error bars are one shape each and freeze like a points trace's, so
+  // a line carrying them counts toward the threshold and splits into
+  // its whole line plus a thinned carrier (sweep 121 L7); a pure line
+  // is left alone. Points (with or without their line and error bars)
+  // go to WebGL above the threshold, every one of them.
   return densify(fig, options);
 }
 

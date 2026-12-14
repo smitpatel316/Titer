@@ -182,8 +182,19 @@ export function serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeI
   };
   // The `template` block lives at the file level, beside `project` (plan 38):
   // a plain `.hlx` never carries one — only the template saver passes it.
-  return format({ ...fileUnknowns, app: "titer", schemaVersion: 1, savedAt: new Date().toISOString(), template, project }, "") + "\n";
+  const file = { ...fileUnknowns, app: "titer", schemaVersion: 1, savedAt: new Date().toISOString(), template, project };
+  // Large projects save as compact JSON: the row-per-line pretty format
+  // costs ~4x the serialize time and ~1/3 more bytes at 500k rows, and
+  // nothing reads the file but JSON.parse (previous releases included, so
+  // compact files still open everywhere). Small files keep the readable
+  // format — a person diffing a small .hlx by hand still reads it row by row.
+  const compact = JSON.stringify(file);
+  return compact.length > COMPACT_SAVE_MIN ? compact + "\n" : format(file, "") + "\n";
 }
+
+/** Above this many characters a saved project goes out as compact JSON
+ *  instead of the row-per-line pretty format (see serializeProjectFile). */
+const COMPACT_SAVE_MIN = 1_000_000;
 
 /** Indented JSON, with each list of plain values (a table row, the column names)
  *  on one line, so a table reads row by row. */
@@ -239,7 +250,7 @@ const NODE_KEYS = Object.keys({
 } satisfies Record<keyof ProjectNode, 1>);
 // prettier-ignore
 const DATA_KEYS = Object.keys({
-  columns: 1, rows: 1, groups: 1, replicates: 1, summary: 1, subgroups: 1, rowGroups: 1, excluded: 1, cellBackgrounds: 1,
+  columns: 1, rowTitleHeader: 1, rows: 1, groups: 1, replicates: 1, summary: 1, subgroups: 1, rowGroups: 1, excluded: 1, cellBackgrounds: 1,
   widths: 1, decimals: 1, freezeTitle: 1, notes: 1, summaryFormat: 1, errorFormat: 1, calculated: 1, linkedPaste: 1, simulation: 1, variableTypes: 1, labelVariable: 1, xFormat: 1, xConversion: 1, levelOrder: 1,
 } satisfies Record<keyof TableData, 1>);
 
@@ -676,6 +687,7 @@ function readData(
     cellBackgrounds: Object.keys(cellBackgrounds).length ? (cellBackgrounds as Record<string, CellBackgroundColor>) : undefined,
     widths: Object.keys(widths).length ? (widths as Record<string, number>) : undefined,
     decimals: Object.keys(decimals).length ? (decimals as Record<string, number>) : undefined,
+    rowTitleHeader: typeof d.rowTitleHeader === "string" && d.rowTitleHeader.trim() ? d.rowTitleHeader : undefined,
     freezeTitle: d.freezeTitle === true || undefined,
     // Only "sd" or "sem" survives: a hand-edited file holding anything else
     // reads as SEM, the default, instead of carrying a bogus format.
@@ -1122,6 +1134,7 @@ function readFrozenData(raw: unknown): TableData | undefined {
     excluded: Array.isArray(d.excluded) ? d.excluded.filter(onCell) : undefined,
     widths: Object.keys(widths).length ? widths : undefined,
     decimals: Object.keys(decimals).length ? decimals : undefined,
+    rowTitleHeader: typeof d.rowTitleHeader === "string" && d.rowTitleHeader.trim() ? d.rowTitleHeader : undefined,
     freezeTitle: d.freezeTitle === true || undefined,
     errorFormat: oneOf(["sd", "sem"] as const, d.errorFormat),
     summaryFormat: isSummaryFormatValue(d.summaryFormat) ? d.summaryFormat : undefined,
@@ -1744,17 +1757,37 @@ function readNode(
   return node;
 }
 
-/** `v` as JSON with its objects' keys in order, to compare contents whatever their order. */
-const contents = (v: unknown) =>
-  JSON.stringify(v, (_, x: unknown) =>
-    isObj(x)
-      ? Object.fromEntries(
-          Object.keys(x)
-            .sort()
-            .map((k) => [k, x[k]]),
-        )
-      : x,
-  );
+/** Whether two JSON-shaped values have the same contents whatever their
+ *  objects' key order — the compare `parseProjectFile` uses for `updated`.
+ *  Mirrors a sorted-key JSON.stringify compare without building two sorted
+ *  copies of the whole project (at 500k rows that was ~300 ms of every open):
+ *  undefined object fields are absent, undefined array elements read as
+ *  null, and NaN/±Infinity read as null — exactly what JSON.stringify does
+ *  with each. For JSON-shaped values only (both sides at the call site are:
+ *  one is `JSON.parse` output, the other reader-built plain values).
+ *  Exported for tests. */
+export function contentsEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  const aNull = a === null || (typeof a === "number" && !Number.isFinite(a));
+  const bNull = b === null || (typeof b === "number" && !Number.isFinite(b));
+  if (aNull || bNull) return aNull && bNull;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!contentsEqual(a[i] === undefined ? null : a[i], b[i] === undefined ? null : b[i])) return false;
+    }
+    return true;
+  }
+  if (isObj(a) && isObj(b)) {
+    const aKeys = Object.keys(a).filter((k) => a[k] !== undefined);
+    if (aKeys.length !== Object.keys(b).filter((k) => b[k] !== undefined).length) return false;
+    for (const k of aKeys) {
+      if (!Object.hasOwn(b, k) || b[k] === undefined || !contentsEqual(a[k], b[k])) return false;
+    }
+    return true;
+  }
+  return false;
+}
 
 // ── Duplicate node ids (FF-F19) ────────────────────────────────────────────
 // JSON itself is last-wins on duplicate keys: `JSON.parse` keeps only the
@@ -1772,12 +1805,54 @@ const contents = (v: unknown) =>
 /** A key of the `project.nodes` object in the file's text: its id and the span of its quoted spelling. */
 type NodeKeySpan = { id: string; start: number; end: number };
 
-/** The keys of the file's `project.nodes` object (its last one, as `JSON.parse` would read it), or `null` when the text isn't shaped like a project file. */
-function nodeKeySpans(text: string): NodeKeySpan[] | null {
+/** The keys of the file's `project.nodes` object (its last one, as `JSON.parse` would read it), or `null` when the text isn't shaped like a project file. Exported for tests (the FF-F19 pins read spans directly). */
+export function nodeKeySpans(text: string): NodeKeySpan[] | null {
   let i = 0;
   const n = text.length;
   const ws = () => {
-    while (i < n && /\s/.test(text[i])) i++;
+    while (i < n) {
+      const c = text.charCodeAt(i);
+      if (c === 32 || c === 9 || c === 10 || c === 13) i++;
+      else break;
+    }
+  };
+  /** Advances past the string at `i` without building it (a 500k-row file holds
+   *  ~1.5M cell strings; `readString`'s per-character copy cost ~10x the scan).
+   *  The closing quote is the next `"` not preceded by an odd run of
+   *  backslashes. Escape validity (`\u` hex etc.) is not re-checked here:
+   *  a malformed escape still fails the `JSON.parse` that follows the scan,
+   *  exactly as a soft bail did. */
+  const skipString = (): boolean => {
+    i++;
+    for (;;) {
+      const q = text.indexOf('"', i);
+      if (q < 0) return false;
+      let bs = 0;
+      for (let j = q - 1; j >= i && text[j] === "\\"; j--) bs++;
+      i = q + 1;
+      if (bs % 2 === 0) return true;
+    }
+  };
+  /** Advances past the JSON number at `i` (the grammar the old regex spelled:
+   *  `-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?`), or false when there is none. */
+  const skipNumber = (): boolean => {
+    if (text[i] === "-") i++;
+    if (text[i] === "0") i++;
+    else if (text[i] >= "1" && text[i] <= "9") {
+      while (text[i] >= "0" && text[i] <= "9") i++;
+    } else return false;
+    if (text[i] === ".") {
+      i++;
+      if (!(text[i] >= "0" && text[i] <= "9")) return false;
+      while (text[i] >= "0" && text[i] <= "9") i++;
+    }
+    if (text[i] === "e" || text[i] === "E") {
+      i++;
+      if (text[i] === "+" || text[i] === "-") i++;
+      if (!(text[i] >= "0" && text[i] <= "9")) return false;
+      while (text[i] >= "0" && text[i] <= "9") i++;
+    }
+    return true;
   };
   const readString = (): string | null => {
     if (text[i] !== '"') return null;
@@ -1822,8 +1897,8 @@ function nodeKeySpans(text: string): NodeKeySpan[] | null {
   const skipValue = (): boolean => {
     ws();
     const c = text[i];
-    if (c === '"') return readString() !== null;
-    if (c === "{") return scanObject(() => skipValue());
+    if (c === '"') return skipString();
+    if (c === "{") return scanObject(null);
     if (c === "[") {
       i++;
       ws();
@@ -1845,15 +1920,23 @@ function nodeKeySpans(text: string): NodeKeySpan[] | null {
         return false;
       }
     }
-    const lit =
-      /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text.slice(i))?.[0] ??
-      /^(?:true|false|null)/.exec(text.slice(i))?.[0];
-    if (!lit) return false;
-    i += lit.length;
-    return true;
+    if (c === "t" && text.startsWith("true", i)) {
+      i += 4;
+      return true;
+    }
+    if (c === "f" && text.startsWith("false", i)) {
+      i += 5;
+      return true;
+    }
+    if (c === "n" && text.startsWith("null", i)) {
+      i += 4;
+      return true;
+    }
+    return skipNumber();
   };
-  /** Scans one JSON object, calling `onKey` after each key's colon; false when the text isn't valid JSON here. */
-  const scanObject = (onKey: (key: string, start: number, end: number) => boolean): boolean => {
+  /** Scans one JSON object, calling `onKey` after each key's colon (or skipping
+   *  keys unread when `onKey` is null); false when the text isn't valid JSON here. */
+  const scanObject = (onKey: ((key: string, start: number, end: number) => boolean) | null): boolean => {
     ws();
     if (text[i] !== "{") return false;
     i++;
@@ -1865,13 +1948,18 @@ function nodeKeySpans(text: string): NodeKeySpan[] | null {
     for (;;) {
       ws();
       const start = i;
-      const key = readString();
-      if (key === null) return false;
+      let key: string | null = null;
+      if (onKey) {
+        key = readString();
+        if (key === null) return false;
+      } else if (!skipString()) return false;
       const end = i;
       ws();
       if (text[i] !== ":") return false;
       i++;
-      if (!onKey(key, start, end)) return false;
+      if (onKey) {
+        if (!onKey(key!, start, end)) return false;
+      } else if (!skipValue()) return false;
       ws();
       if (text[i] === ",") {
         i++;
@@ -2295,7 +2383,7 @@ export function parseProjectFile(
   };
   const filed = Object.fromEntries(PROJECT_KEYS.map((k) => [k, project[k]]));
   filed.childOrder = stripEmptyChildLists(filed.childOrder);
-  return { project: read, issues, updated: contents(known) !== contents(filed) };
+  return { project: read, issues, updated: !contentsEqual(known, filed) };
 }
 
 /** The `scripts` block of a `.hlx` file (seq 228), validated: an entry needs

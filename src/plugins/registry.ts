@@ -30,7 +30,7 @@
 
 import { ANALYSES } from "../stats/index";
 import { ensurePackages, evalPluginNamedVector, packageErrorMessage } from "../stats/webr";
-import { dataGroups, declareGroups, describe } from "../stats/column/base";
+import { dataGroups, declareGroupsInline, describe } from "../stats/column/base";
 import { mean, median, sd, sem } from "../lib/summary";
 import { readTable } from "../lib/dataset";
 import type { AnalysisResult, AnalysisType, GroupDescriptives, StatRow } from "../stats/types";
@@ -358,8 +358,11 @@ export async function runPluginAnalysis(
     // plugin code ends in a c(name=value, …) named vector. Plugin compute
     // runs through `evalPluginNamedVector`, never the shared first-party
     // primitive: its own environment, `.GlobalEnv` shadowed, code passed
-    // as data (Round 2 Issue 6, seq 470).
-    const v = await evalPluginNamedVector(`${declareGroups(groups)};${spec.compute.code}`);
+    // as data (Round 2 Issue 6, seq 470). The declaration is spelled
+    // inline (`declareGroupsInline`, sweep 121 M1): the plugin
+    // environment shadows the binary-vector reader and this path carries
+    // no payloads, so a binary placeholder here could never resolve.
+    const v = await evalPluginNamedVector(`${declareGroupsInline(groups)};${spec.compute.code}`);
     const { groups: described } = await describe(groups);
     const stats = spec.rows ? spec.rows(v, described, values) : defaultRows(v);
     return {

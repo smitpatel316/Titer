@@ -29,13 +29,28 @@ export const ERROR_BAR_GRAPH_TYPES: ReadonlySet<string> = new Set([
   "grouped-hbars",
 ]);
 
-type Trace = { x?: unknown; y?: unknown; error_x?: { array?: unknown }; error_y?: { array?: unknown } };
+type Trace = {
+  x?: unknown;
+  y?: unknown;
+  error_x?: { array?: unknown };
+  error_y?: { array?: unknown };
+  meta?: {
+    denseAux?: string;
+    denseFullErrors?: { error_x?: { array?: unknown }; error_y?: { array?: unknown } };
+  };
+};
 
 /** Whether any trace carries error bars: an error array holding at least
- *  one finite number. An array of missing values is no error bars. */
+ *  one finite number. An array of missing values is no error bars. A
+ *  dense carrier's stored full arrays count too — its thinned screen
+ *  subset may hold only missing values while an unsampled point has a
+ *  real error (sweep 121 L5) — but a caps twin's zero-long arrays are
+ *  caps, not error values, and never count. */
 export function tracesHaveErrorBars(traces: readonly unknown[]): boolean {
   for (const t of traces as Trace[]) {
-    for (const axis of [t.error_x?.array, t.error_y?.array]) {
+    if (t.meta?.denseAux === "caps") continue;
+    const full = t.meta?.denseFullErrors;
+    for (const axis of [t.error_x?.array, t.error_y?.array, full?.error_x?.array, full?.error_y?.array]) {
       if (!Array.isArray(axis)) continue;
       if (axis.some((v) => typeof v === "number" && Number.isFinite(v))) return true;
     }
@@ -52,7 +67,13 @@ function isPlottableCoordinate(value: unknown): value is number | string {
  *  nothing falls outside. Only finite numbers count — dates and category
  *  labels are not points on a value axis. With an axis break (B17), the
  *  visible range is the segments' union: a point in an omitted range
- *  counts as outside, like one past the axis's ends. */
+ *  counts as outside, like one past the axis's ends. The dense layer's
+ *  auxiliary parts (its line, thinned error carrier and caps twin,
+ *  tagged `meta.denseAux`) are skipped: they redraw the points the main
+ *  and styled traces already count, so counting them double- and
+ *  triple-counted a dense figure (sweep 121 L5). Other `hoverinfo:
+ *  "skip"` traces still count — a summary grouped scatter's centers
+ *  exist only as such traces, and their alert is real. */
 export function offScaleCount(
   traces: readonly unknown[],
   xMin?: number,
@@ -85,9 +106,10 @@ export function offScaleCount(
     return resolved.segments.map((s): [number, number] => [s.min, s.max]);
   };
   if (!xBreak && !yBreak && xMin === undefined && xMax === undefined && yMin === undefined && yMax === undefined) return 0;
+  const counted = (traces as Trace[]).filter((t) => !t.meta?.denseAux);
   const xs: number[] = [];
   const ys: number[] = [];
-  for (const t of traces as Trace[]) {
+  for (const t of counted) {
     if (!Array.isArray(t.x) || !Array.isArray(t.y)) continue;
     for (let i = 0; i < Math.min(t.x.length, t.y.length); i++) {
       const x = t.x[i];
@@ -103,7 +125,7 @@ export function offScaleCount(
   const outside = (v: number, ranges: [number, number][] | null) =>
     ranges !== null && !ranges.some(([lo, hi]) => v >= lo && v <= hi);
   let count = 0;
-  for (const t of traces as Trace[]) {
+  for (const t of counted) {
     if (!Array.isArray(t.x) || !Array.isArray(t.y)) continue;
     for (let i = 0; i < Math.min(t.x.length, t.y.length); i++) {
       const x = t.x[i];

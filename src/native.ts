@@ -423,10 +423,18 @@ export interface BackupEntry {
   size_bytes: number;
 }
 
-/** Writes (or overwrites) this project's backup snapshot. `base64` is the
- *  `.hlx` serialization of the current project. */
-export const backupWrite = (identity: string, displayName: string, sourcePath: string | null, base64: string) =>
-  invoke<BackupEntry>("backup_write", { identity, displayName, sourcePath, base64 });
+/** Writes (or overwrites) this project's backup snapshot. `bytes` is the
+ *  `.hlx` serialization of the current project, sent as a raw body (like
+ *  `writeFile`): as a base64 JSON string a 500k-row snapshot paid ~0.5s of
+ *  chunked `fromCharCode` encoding plus the shell's decode on every save. */
+export const backupWrite = (identity: string, displayName: string, sourcePath: string | null, bytes: Uint8Array) =>
+  invoke<BackupEntry>("backup_write", bytes, {
+    headers: {
+      identity: encodeURIComponent(identity),
+      display_name: encodeURIComponent(displayName),
+      source_path: encodeURIComponent(sourcePath ?? ""),
+    },
+  });
 /** The backups on disk, newest first (stale and incomplete ones pruned). */
 export const backupList = () => invoke<BackupEntry[]>("backup_list");
 /** The backup for one project identity, if it has one within the keep. */

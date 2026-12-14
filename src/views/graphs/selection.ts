@@ -69,8 +69,22 @@ function drawnPoints(data: unknown[]) {
 /** How the figure draws the point `key`, if it does. */
 export const drawnStyle = (data: unknown[], key: string) => drawnPoints(data).find((p) => p.key === key)?.style;
 
-/** The keys of every point the figure draws. */
-export const drawnKeys = (data: unknown[]) => new Set(drawnPoints(data).map((p) => p.key));
+/** The keys of every point the figure draws. Keys only: a trace's `customdata`
+ *  carries them, so no point's style is computed for a caller that needs keys
+ *  alone (the graph view prunes the selection to drawn keys on every draw —
+ *  at 100k points the styled reading cost ~50 ms a draw for nothing). */
+export const drawnKeys = (data: unknown[]) => {
+  const keys = new Set<string>();
+  for (const t of data as PointsTrace[]) {
+    const cd = t.customdata;
+    if (!Array.isArray(cd)) continue;
+    // Index loop with a hole guard: `drawnPoints` reads keys through `map`,
+    // which skips holes in a sparse array — a hole is not a key. (`for..of`
+    // would yield `undefined` for holes and invent one.)
+    for (let i = 0; i < cd.length; i++) if (i in cd) keys.add(cd[i] as string);
+  }
+  return keys;
+};
 
 /** The keys of the points Plotly reports (a click, a dragged rectangle): only drawn
  *  points carry one. */
@@ -83,6 +97,7 @@ export const picked = (selected: ReadonlySet<string>, keys: string[], add: boole
 
 /** A ring in `color` round each selected point, over the rest; none when nothing is. */
 export function selectionRing(data: unknown[], selected: ReadonlySet<string>, color: string) {
+  if (!selected.size) return null; // most draws select nothing: never build every point's style to learn that
   const ringed = drawnPoints(data).filter((p) => selected.has(p.key));
   if (!ringed.length) return null;
   return {

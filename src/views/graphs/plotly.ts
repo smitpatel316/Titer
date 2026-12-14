@@ -226,7 +226,9 @@ export function selectedTextUnder(
     const legend = target instanceof Element ? target.closest(".legend, .colorbar") : null;
     return legend ? { element: "legend", el: legend } : undefined;
   }
-  if (name === "note") {
+  // The dense layer's thinning note ("dense-error-note", DENSE_NOTE_NAME
+  // in plot-helpers) selects as the note it is; exports strip it by name.
+  if (name === "note" || name === "dense-error-note") {
     const note = target instanceof Element ? target.closest(".annotation") : null;
     return note ? { element: "note", el: note } : undefined;
   }
@@ -252,7 +254,7 @@ export function textElementNode(el: PlotElement, element: GraphTextElement): Ele
     case "legend":
       return el.querySelector(".legend, .colorbar");
     case "note": {
-      const i = el.layout.annotations?.findIndex((a) => a.name === "note") ?? -1;
+      const i = el.layout.annotations?.findIndex((a) => a.name === "note" || a.name === "dense-error-note") ?? -1;
       return i < 0 ? null : el.querySelector(`.annotation[data-index="${i}"]`);
     }
   }

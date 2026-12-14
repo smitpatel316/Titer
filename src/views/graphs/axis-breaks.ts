@@ -354,16 +354,20 @@ function traceUsesAxis(trace: Trace, axis: "x" | "y", key: "x" | "y" | "y2"): bo
 /** An error bar's arrays, remapped through the display map: `array` is
  *  the upper side, `arrayminus` the lower. Each tip (value ± error) maps
  *  to its display place, clipped at the segment's edge when the bar
- *  crosses the gap; a point in the gap draws no bar. */
+ *  crosses the gap; a point in the gap draws no bar. An array shared by
+ *  two traces remaps once (`seen`): the second pass would read display
+ *  errors as data errors (sweep 121 M1). */
 function remapError(
   error: { array?: unknown; arrayminus?: unknown } | undefined,
   values: AxisValues,
   segments: ResolvedAxisSegment[],
   display: AxisBreakDisplay,
+  seen: Set<unknown[]>,
 ): void {
   if (!error) return;
   const remap = (arr: unknown, plus: boolean) => {
-    if (!Array.isArray(arr)) return;
+    if (!Array.isArray(arr) || seen.has(arr)) return;
+    seen.add(arr);
     for (let i = 0; i < arr.length; i++) {
       const v = values[i];
       const e = arr[i];
@@ -556,19 +560,30 @@ export function applyAxisBreaks(
       }
       return 1;
     };
+    // Value arrays remap in place, so an array two traces share (a caps
+    // twin's other axis, a dense line and its carrier before they copied)
+    // must remap once: the second pass would read display coordinates
+    // 0–1 as data and null the shared array (sweep 121 M1). The first
+    // trace's snapshot stays the data the later traces' error bars and
+    // bar widths read.
+    const seenValues = new Map<AxisValues, AxisValues>();
+    const seenErrors = new Set<unknown[]>();
     for (const t of mine) {
       const values = traceValues(t, axis);
       if (!values) continue;
-      const orig = [...values];
+      const already = seenValues.has(values);
+      const orig = seenValues.get(values) ?? [...values];
+      if (!already) seenValues.set(values, orig);
       const bar = t.type === "bar";
-      if (axis === "x") remapError(t.error_x, orig, resolved.segments, display);
-      else remapError(t.error_y, orig, resolved.segments, display);
-      for (let i = 0; i < values.length; i++) {
-        const v = values[i];
-        if (typeof v !== "number") continue;
-        const mapped = display.map(v);
-        values[i] = mapped === null ? (bar ? display.clamp(v) : null) : mapped;
-      }
+      if (axis === "x") remapError(t.error_x, orig, resolved.segments, display, seenErrors);
+      else remapError(t.error_y, orig, resolved.segments, display, seenErrors);
+      if (!already)
+        for (let i = 0; i < values.length; i++) {
+          const v = values[i];
+          if (typeof v !== "number") continue;
+          const mapped = display.map(v);
+          values[i] = mapped === null ? (bar ? display.clamp(v) : null) : mapped;
+        }
       if (bar) {
         // A bar's width is measured along its category axis and its base
         // along its value axis — so a break scales the width only when it
