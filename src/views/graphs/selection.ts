@@ -75,8 +75,14 @@ export const drawnStyle = (data: unknown[], key: string) => drawnPoints(data).fi
  *  at 100k points the styled reading cost ~50 ms a draw for nothing). */
 export const drawnKeys = (data: unknown[]) => {
   const keys = new Set<string>();
-  for (const t of data as PointsTrace[])
-    if (Array.isArray(t.customdata)) for (const key of t.customdata as string[]) keys.add(key);
+  for (const t of data as PointsTrace[]) {
+    const cd = t.customdata;
+    if (!Array.isArray(cd)) continue;
+    // Index loop with a hole guard: `drawnPoints` reads keys through `map`,
+    // which skips holes in a sparse array — a hole is not a key. (`for..of`
+    // would yield `undefined` for holes and invent one.)
+    for (let i = 0; i < cd.length; i++) if (i in cd) keys.add(cd[i] as string);
+  }
   return keys;
 };
 

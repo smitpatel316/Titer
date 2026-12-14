@@ -26251,6 +26251,21 @@ check("perf: selection scans never compute point styles they do not need", () =>
   strictEqual(markerReads, 0); // an empty selection needs no ring and no styles
   deepStrictEqual([...drawnKeys([trace])].sort(), ["A#0", "A#1"]);
   strictEqual(markerReads, 0); // keys alone never read a point's style
+  // A sparse customdata array's holes are not keys (the styled reading's
+  // `map` skips them); explicit entries — dupes across traces included — are.
+  const sparse: string[] = new Array(3);
+  sparse[1] = "A#1";
+  deepStrictEqual([...drawnKeys([{ x: [1], y: [2], customdata: sparse }])], ["A#1"]);
+  strictEqual(drawnKeys([{ x: [], y: [], customdata: new Array(2) }]).size, 0);
+  deepStrictEqual(
+    [
+      ...drawnKeys([
+        { x: [1], y: [2], customdata: ["A#1"] },
+        { x: [3], y: [4], customdata: ["A#1", "B#0"] },
+      ]),
+    ].sort(),
+    ["A#1", "B#0"],
+  );
   const ring = selectionRing([trace], new Set(["A#1"]), "#FF0000")!;
   ok(markerReads > 0); // a real ring still reads the selected point's size
   deepStrictEqual([ring.x, ring.y], [[2], [4]]);
