@@ -178,6 +178,7 @@ import {
   addCalculatedVariable,
   parseFormula,
   recomputeCalculated,
+  recomputeCalculatedFrom,
   removeCalculatedVariable,
   renameVariableInFormula,
   setCalculatedFormula,
@@ -49496,6 +49497,62 @@ check("calcvars: functions, comparisons and IF run row by row; aggregates broadc
   const byName = addCalculatedVariable(spaced, "Total", "[Drug dose] + Effect");
   if ("error" in byName) throw new Error(byName.error);
   deepStrictEqual(calcValues(byName.data, "Total"), ["7", "10"]);
+});
+
+check("perf: incremental recompute matches full recompute on every edit shape", () => {
+  const base = mvTable(["Title", "A", "B", "C"], [
+    [null, "2", "3", "9"],
+    [null, "4", "5", "9"],
+    [null, "10", "2", "9"],
+  ]);
+  const withCalc = (name: string, formula: string): TableData => {
+    const r = addCalculatedVariable(base, name, formula);
+    if ("error" in r) throw new Error(r.error);
+    return r.data;
+  };
+  const editCell = (d: TableData, r: number, c: number, v: string | null): TableData => ({
+    ...d,
+    rows: d.rows.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)),
+  });
+  // The incremental result must equal the full recompute of the same edited
+  // table, value for value, on every shape of edit.
+  const eqFull = (d: TableData, p: TableData, name: string) =>
+    deepStrictEqual(calcValues(recomputeCalculatedFrom(d, p), name), calcValues(recomputeCalculated(d), name));
+
+  const prev = withCalc("V", "A * 2 + B"); // [7, 13, 22]
+  eqFull(editCell(prev, 1, 1, "40"), prev, "V"); // dependency edit: only row 1 changes
+  deepStrictEqual(calcValues(recomputeCalculatedFrom(editCell(prev, 1, 1, "40"), prev), "V"), ["7", "85", "22"]);
+  eqFull(editCell(prev, 0, 3, "123"), prev, "V"); // non-dependency edit: nothing changes
+  eqFull(editCell(prev, 2, 1, null), prev, "V"); // dependency blanked
+  eqFull(editCell(prev, 0, 4, "999"), prev, "V"); // a write into the calc column itself is never carried over
+  // Chain: W reads V; an A edit dirties only the rows V actually changed.
+  const prevChain = ((): TableData => {
+    const r = addCalculatedVariable(prev, "W", "V + 1");
+    if ("error" in r) throw new Error(r.error);
+    return r.data;
+  })();
+  eqFull(editCell(prevChain, 1, 1, "40"), prevChain, "V");
+  eqFull(editCell(prevChain, 1, 1, "40"), prevChain, "W");
+  eqFull(editCell(prevChain, 2, 3, "0"), prevChain, "W"); // non-dep edit on the chain head
+  // Aggregate variable: skipped when its inputs are untouched, recomputed when they change.
+  const prevMean = withCalc("M", "MEAN(A)");
+  eqFull(editCell(prevMean, 0, 2, "77"), prevMean, "M");
+  eqFull(editCell(prevMean, 0, 1, "20"), prevMean, "M");
+  // RAND columns are row-seeded: an unrelated edit keeps the same draws.
+  const prevRand = withCalc("R", "RAND()");
+  const randBefore = calcValues(prevRand, "R");
+  deepStrictEqual(calcValues(recomputeCalculatedFrom(editCell(prevRand, 1, 3, "0"), prevRand), "R"), randBefore);
+  eqFull(editCell(prevRand, 2, 1, "7"), prevRand, "R");
+  // CONCATENATE variables carry their untouched rows' text verbatim.
+  const prevText = withCalc("T", "CONCATENATE(A, B)");
+  eqFull(editCell(prevText, 1, 1, "40"), prevText, "T");
+  // Shape changes fall back to a full recompute: excluded toggle, inserted row.
+  eqFull({ ...editCell(prev, 0, 1, "2"), excluded: ["0,1"] }, prev, "V");
+  eqFull({ ...prev, rows: [...prev.rows, [null, "1", "1", "9", null]] }, prev, "V");
+  // A formula change through the setter recomputes that variable (and its dependents) fully.
+  const reset = setCalculatedFormula(prevChain, "V", "A + B");
+  if ("error" in reset) throw new Error(reset.error);
+  deepStrictEqual(calcValues(reset.data, "W"), calcValues(recomputeCalculated(reset.data), "W"));
 });
 
 check("calcvars: a missing source blanks its row, and domain errors blank theirs — never the variable", () => {

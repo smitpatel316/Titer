@@ -1567,7 +1567,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         // Variables table's types are re-detected here too (gray in Prism):
         // an auto type follows the values the user just typed, a manual
         // type (orange) sticks; a Transform keeps its computed types as-is.
-        if (!before.transform) data = recomputeCalculated(data);
+        if (!before.transform) data = recomputeCalculated(data, before.data);
         if (!before.transform && before.tableType === "multiple") data = refreshVariableTypes(data);
         // The stored level orders are maintained by the same funnel (seq 340):
         // a new level appends at the end, a level whose rows are gone drops out.
