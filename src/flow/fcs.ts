@@ -51,6 +51,10 @@ export interface FcsImportSummary {
   datasets: FcsImportDataset[];
   spillover?: FcsImportSpillover | null;
   instrument?: string | null;
+  /** Seconds per Time tick ($TIMESTEP); the stored Time column is
+   *  already in seconds (seq 715). Absent when the file carries no
+   *  usable $TIMESTEP. */
+  timeStep?: number | null;
   normalisations: string[];
   warnings: string[];
   store: FlowSampleInfo;
@@ -95,6 +99,7 @@ export function buildFlowSampleRef(summary: FcsImportSummary): FlowSampleRef {
       ...(p.bits > 0 ? { bits: p.bits } : {}),
     })),
     ...(summary.instrument ? { instrument: summary.instrument } : {}),
+    ...(summary.timeStep ? { timeStep: summary.timeStep } : {}),
     ...(summary.dataset > 0 ? { dataset: summary.dataset } : {}),
     ...(summary.spillover
       ? {

@@ -50,6 +50,16 @@
 //!   domain: the crate converts 32-bit words to f32 before masking, so
 //!   the flag bits rounded the value's low bits first (seq 732).
 //!
+//! Seq 715 ($TIMESTEP): the Time parameter is stored in ticks, with
+//! `$TIMESTEP` seconds per tick (0.01 on the real LSRII file, so raw
+//! ticks read 100x the seconds FlowJo shows). The reader scales the
+//! Time column to seconds at import and reports the keyword in the
+//! summary, so the sample node records it and an FCS export writes
+//! ticks + `$TIMESTEP` back (`flow_export.rs`) instead of
+//! double-scaling on re-import. An unusable $TIMESTEP (empty,
+//! non-numeric, non-positive) warns and leaves Time in ticks, like an
+//! unreadable spillover matrix — never a silent 100x axis.
+//!
 //! How staging works: the file is parsed (HEADER + TEXT per dataset in
 //! the `$NEXTDATA` chain), the guard + datatype checks run on the parsed
 //! values, and only when a normalisation (or the extension gate) requires
@@ -133,6 +143,11 @@ pub struct FcsImportSummary {
     /// Instrument ($CYT), when the file names one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instrument: Option<String>,
+    /// Seconds per Time tick ($TIMESTEP), when the file carries a usable
+    /// one. The stored Time column is already scaled to seconds
+    /// (seq 715); this is the keyword, preserved for export.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_step: Option<f64>,
     /// What staging changed about the file before opening (empty when the
     /// file opened in place).
     pub normalisations: Vec<String>,
@@ -156,6 +171,7 @@ pub(crate) struct ReadFcsSample {
     event_count: usize,
     datasets: Vec<FcsDatasetSummary>,
     spillover: Option<FcsSpilloverSummary>,
+    time_step: Option<f64>,
     normalisations: Vec<String>,
     warnings: Vec<String>,
 }
@@ -1688,6 +1704,34 @@ fn keyword(fcs: &Fcs, key: &str) -> Option<String> {
     fcs.get_keyword_string_value(key).ok().map(|v| v.into_owned())
 }
 
+/// The dataset's $TIMESTEP (seconds per Time tick, seq 715), read from
+/// the parsed TEXT pairs so case/space keyword variants count (the
+/// crate's keyword map is exact-key). An absent keyword is `None` with
+/// no warning; an empty, non-numeric, non-finite or non-positive value
+/// is `None` with a warning — Time stays in ticks and the summary says
+/// so, rather than scaling by a guessed factor.
+fn parse_timestep(pairs: &[(String, String)]) -> (Option<f64>, Option<String>) {
+    let Some(raw) = lookup(pairs, "$TIMESTEP") else {
+        return (None, None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return (
+            None,
+            Some("$TIMESTEP is empty, so Time was left in raw ticks".to_string()),
+        );
+    }
+    match trimmed.parse::<f64>() {
+        Ok(step) if step.is_finite() && step > 0.0 => (Some(step), None),
+        _ => (
+            None,
+            Some(format!(
+                "$TIMESTEP {trimmed:?} is not a positive number, so Time was left in raw ticks"
+            )),
+        ),
+    }
+}
+
 /// Open a (possibly staged) FCS file and extract one dataset's columns
 /// plus the metadata the import summary carries. `dataset` is the
 /// 0-based index into the file's `$NEXTDATA` chain (0 = the first
@@ -1704,6 +1748,13 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
         crate::flow_store::MAX_FLOW_FILE_BYTES,
         "FCS",
     )?;
+    // $TIMESTEP comes from the selected dataset's own TEXT pairs
+    // (seq 715); the chain walk is the same one staging runs.
+    let chain = inspect_chain(&original)?;
+    let (time_step, timestep_warning) = chain
+        .get(dataset)
+        .map(|info| parse_timestep(&info.pairs))
+        .unwrap_or((None, None));
     let staged = stage_fcs_bytes(&original, original_path, dataset)?;
     let open_path: PathBuf;
     let mut staged_file: Option<PathBuf> = None;
@@ -1779,6 +1830,34 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
             }
             columns.push(slice.to_vec());
         }
+        // Seq 715: Time ticks -> seconds. Every parameter named Time
+        // (case-insensitive, the FCS convention) scales; non-finite
+        // values pass through. The keyword rides the summary so the
+        // export can write ticks back.
+        let mut normalisations = staged_normalisations.clone();
+        if let Some(warning) = &timestep_warning {
+            warnings.push(warning.clone());
+        }
+        if let Some(step) = time_step {
+            if step != 1.0 {
+                let mut scaled = false;
+                for (parameter, column) in parameters.iter().zip(columns.iter_mut()) {
+                    if parameter.name.eq_ignore_ascii_case("time") {
+                        for value in column.iter_mut() {
+                            if value.is_finite() {
+                                *value = (*value as f64 * step) as f32;
+                            }
+                        }
+                        scaled = true;
+                    }
+                }
+                if scaled {
+                    normalisations.push(format!(
+                        "Scaled Time by $TIMESTEP {step} (ticks to seconds)"
+                    ));
+                }
+            }
+        }
         let event_count = columns.first().map(|c| c.len()).unwrap_or(0);
         if event_count != tot {
             warnings.push(format!(
@@ -1850,7 +1929,8 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
             event_count,
             datasets,
             spillover,
-            normalisations: staged_normalisations,
+            time_step,
+            normalisations,
             warnings,
         })
     })();
@@ -1952,6 +2032,7 @@ pub(crate) fn import_fcs_sample(
         datasets: sample.datasets,
         spillover: sample.spillover,
         instrument: sample.instrument,
+        time_step: sample.time_step,
         normalisations: sample.normalisations,
         warnings: sample.warnings,
         store: info,
@@ -2706,7 +2787,11 @@ mod tests {
             let sample = read_fcs_sample(&g11, 0).expect("G11.fcs must open after staging");
             assert_eq!(sample.event_count, 5785);
             assert_eq!(sample.parameters.len(), 12);
-            assert_eq!(sample.columns[0][0], 14.0, "G11 Time[0] (flowio: 14)");
+            // Seq 715: G11 carries $TIMESTEP 0.001, so Time[0] reads
+            // 14 ticks as 0.014 s (FlowIO preprocess agrees); pre-fix
+            // this asserted the raw 14 ticks.
+            assert_eq!(sample.time_step, Some(0.001), "G11 $TIMESTEP preserved");
+            assert_eq!(sample.columns[0][0], 0.014, "G11 Time[0] seconds (14 ticks x 0.001)");
             assert_eq!(sample.columns[1][0], 134698.0, "G11 FSC-A[0] (flowio: 134698)");
             assert!(
                 sample.normalisations.iter().any(|n| n.contains("padding")),
@@ -3126,12 +3211,120 @@ mod tests {
             None,
             "seq730-round-trip.fcs",
             None,
+            None,
         )
         .expect("export must build");
         let sample = read_synth("seq730-round-trip", &bytes)
             .expect("Titer's own export must re-import");
         assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0]);
         assert_eq!(sample.event_count, 3);
+    }
+
+    #[test]
+    fn seq715_timestep_scales_time_to_seconds_and_round_trips() {
+        // Seq 715: $TIMESTEP was ignored, so Time read in raw ticks —
+        // 100x the seconds on the real LSRII file ($TIMESTEP 0.01,
+        // FlowKit Time mean 34.6377 s vs raw ticks 3463.767). Pre-fix
+        // the columns below held [0, 100, 346377] ticks and the summary
+        // carried no keyword to preserve.
+        let pairs: Vec<(&str, &str)> = vec![
+            ("$BYTEORD", "1,2,3,4"),
+            ("$DATATYPE", "F"),
+            ("$MODE", "L"),
+            ("$PAR", "2"),
+            ("$TOT", "3"),
+            ("$TIMESTEP", "0.01"),
+            ("$P1B", "32"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FSC-A"),
+            ("$P1R", "262144"),
+            ("$P2B", "32"),
+            ("$P2E", "0,0"),
+            ("$P2N", "Time"),
+            ("$P2R", "262144"),
+            ("$BEGINANALYSIS", "0"),
+            ("$ENDANALYSIS", "0"),
+            ("$BEGINSTEXT", "0"),
+            ("$ENDSTEXT", "0"),
+            ("$NEXTDATA", "0"),
+        ];
+        let data: Vec<u8> = [100.0f32, 0.0, 200.0, 100.0, 300.0, 346377.0]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &data, &[], false);
+        let sample = read_synth("seq715-timestep", &bytes).expect("timestep file must open");
+        assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0], "FSC-A is not scaled");
+        assert_eq!(sample.columns[1][0], 0.0);
+        assert_eq!(sample.columns[1][1], 1.0, "100 ticks at 0.01 s/tick is 1 s");
+        assert!(
+            (sample.columns[1][2] as f64 - 3463.77).abs() < 0.01,
+            "346377 ticks must read as ~3463.77 s, got {}",
+            sample.columns[1][2]
+        );
+        assert_eq!(sample.time_step, Some(0.01), "the keyword is preserved for export");
+        assert!(
+            sample.normalisations.iter().any(|n| n.contains("$TIMESTEP")),
+            "the scaling must be recorded: {:?}",
+            sample.normalisations
+        );
+
+        // Export round-trip: seconds divide back to ticks and the
+        // keyword is written, so re-import lands on the same seconds
+        // instead of scaling a second time.
+        let params = vec![
+            crate::flow_export::ExportParameter {
+                name: "FSC-A".to_string(),
+                range: Some(262144.0),
+                stain: None,
+            },
+            crate::flow_export::ExportParameter {
+                name: "Time".to_string(),
+                range: Some(262144.0),
+                stain: None,
+            },
+        ];
+        let exported = crate::flow_export::build_fcs_bytes(
+            &params,
+            &sample.columns,
+            None,
+            "seq715-round-trip.fcs",
+            None,
+            sample.time_step,
+        )
+        .expect("export must build");
+        let text = String::from_utf8_lossy(&exported);
+        assert!(text.contains("$TIMESTEP/0.01/"), "keyword preserved: {text:.200}");
+        let back = read_synth("seq715-round-trip", &exported).expect("export must re-import");
+        assert_eq!(back.time_step, Some(0.01));
+        assert_eq!(back.columns[0], sample.columns[0]);
+        for (got, want) in back.columns[1].iter().zip(sample.columns[1].iter()) {
+            assert!(
+                (got - want).abs() <= want.abs() * 1e-6 + 1e-6,
+                "Time seconds must round-trip, got {got} want {want}"
+            );
+        }
+    }
+
+    #[test]
+    fn seq715_unusable_timestep_warns_and_leaves_ticks() {
+        // An empty / non-numeric / non-positive $TIMESTEP must not scale
+        // by a guessed factor: Time stays in ticks and the warning
+        // says so.
+        for bad in ["", "abc", "0", "-0.01"] {
+            let mut pairs = seq73x_float_pairs();
+            pairs[7] = ("$P1N", "Time");
+            pairs.push(("$TIMESTEP", bad));
+            let bytes = synth_raw_fcs("FCS3.1", &pairs, &seq73x_float_data(), &[], false);
+            let sample = read_synth("seq715-bad-timestep", &bytes).expect("file must still open");
+            assert_eq!(sample.columns[0], vec![100.0, 200.0], "$TIMESTEP {bad:?} must not scale");
+            assert_eq!(sample.time_step, None);
+            assert!(
+                sample.warnings.iter().any(|w| w.contains("$TIMESTEP")),
+                "$TIMESTEP {bad:?} must warn: {:?}",
+                sample.warnings
+            );
+        }
     }
 
     #[test]

@@ -217,6 +217,7 @@ export async function executeImportFcs(
       parameters: summary.parameters.map((p) => p.name),
       datasets: summary.datasets,
       has_spillover: summary.spillover !== null && summary.spillover !== undefined,
+      time_step: summary.timeStep ?? null,
       normalisations: summary.normalisations,
       warnings: summary.warnings,
     },
@@ -948,6 +949,7 @@ export async function executeExportFlowFcs(
     parameters: ref.parameters,
     sourceFluorochromes: ref.compensation?.fluorochromes ?? null,
     sourceSpillover: ref.compensation?.spillover ?? null,
+    timeStep: ref.timeStep ?? null,
   });
   return {
     result: {
@@ -959,6 +961,7 @@ export async function executeExportFlowFcs(
       total_events: out.totalEvents,
       parameters: out.parameters,
       spillover: out.spillover,
+      time_step: out.timeStep ?? null,
       path: out.path,
       bytes: out.bytes,
     },

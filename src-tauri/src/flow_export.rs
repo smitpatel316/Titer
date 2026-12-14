@@ -46,7 +46,11 @@
 //!   matrix, preserved verbatim, never the inverse).
 //! - DATA: float32 little-endian, event-major, one row per selected
 //!   event, in file parameter order. Values are exactly representable
-//!   in f32, so the round-trip is exact — no epsilon.
+//!   in f32, so the round-trip is exact — no epsilon. The one
+//!   exception is Time under $TIMESTEP (seq 715): the store holds
+//!   seconds (scaled at import), the export divides back to ticks and
+//!   writes the $TIMESTEP keyword, so a re-import lands on the same
+//!   seconds within f32 rounding instead of scaling a second time.
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -82,6 +86,9 @@ pub struct FlowFcsExportSummary {
     /// `"preserved"` when a spillover matrix was written as $SPILLOVER,
     /// `"none"` when the sample carries no matrix.
     pub spillover: String,
+    /// The $TIMESTEP written (seconds per Time tick; the written Time
+    /// column is ticks again), or None when the sample carries none.
+    pub time_step: Option<f64>,
     pub bytes: usize,
 }
 
@@ -135,7 +142,15 @@ pub fn build_fcs_bytes(
     mask: Option<&[bool]>,
     file_name: &str,
     spillover: Option<(&[String], &[Vec<f64>])>,
+    time_step: Option<f64>,
 ) -> Result<Vec<u8>, String> {
+    if let Some(step) = time_step {
+        if !step.is_finite() || step <= 0.0 {
+            return Err(format!(
+                "An FCS export $TIMESTEP must be a positive number (got {step})."
+            ));
+        }
+    }
     if params.is_empty() {
         return Err("An FCS export needs at least one parameter.".to_string());
     }
@@ -192,7 +207,7 @@ pub fn build_fcs_bytes(
     let mut data_end = 0usize;
     let mut text: Vec<u8> = Vec::new();
     for _ in 0..8 {
-        text = build_text(params, selected.len(), data_start, data_end, file_name, spillover);
+        text = build_text(params, selected.len(), data_start, data_end, file_name, spillover, time_step);
         if data_len == 0 {
             break;
         }
@@ -226,8 +241,16 @@ pub fn build_fcs_bytes(
     debug_assert_eq!(out.len(), HEADER_LEN);
     out.extend_from_slice(&text);
     for &event in &selected {
-        for column in columns {
-            out.extend_from_slice(&column[event].to_le_bytes());
+        for (param, column) in params.iter().zip(columns.iter()) {
+            // Seq 715: stored Time is seconds; the file carries ticks
+            // plus $TIMESTEP, as the source file did.
+            let value = match time_step {
+                Some(step) if param.name.eq_ignore_ascii_case("time") && column[event].is_finite() => {
+                    (column[event] as f64 / step) as f32
+                }
+                _ => column[event],
+            };
+            out.extend_from_slice(&value.to_le_bytes());
         }
     }
     debug_assert_eq!(out.len(), HEADER_LEN + text.len() + data_len);
@@ -244,6 +267,7 @@ fn build_text(
     data_end: usize,
     file_name: &str,
     spillover: Option<(&[String], &[Vec<f64>])>,
+    time_step: Option<f64>,
 ) -> Vec<u8> {
     let mut pairs: Vec<(String, String)> = vec![
         // Little-endian, matching the f32 to_le_bytes DATA below
@@ -265,6 +289,11 @@ fn build_text(
         ("$BEGINTEXT".to_string(), HEADER_LEN.to_string()),
         ("$FIL".to_string(), file_name.to_string()),
     ];
+    if let Some(step) = time_step {
+        // Keyword preservation (seq 715): the source file's $TIMESTEP,
+        // with the Time column written back in ticks (see DATA above).
+        pairs.push(("$TIMESTEP".to_string(), format!("{step}")));
+    }
     for (i, param) in params.iter().enumerate() {
         let n = i + 1;
         pairs.push((format!("$P{n}B"), "32".to_string()));
@@ -365,6 +394,7 @@ pub async fn flow_export_fcs(
     parameters: Vec<ExportParameter>,
     source_fluorochromes: Option<Vec<String>>,
     source_spillover: Option<Vec<Vec<f64>>>,
+    time_step: Option<f64>,
 ) -> Result<FlowFcsExportSummary, String> {
     tokio::task::spawn_blocking(move || {
         let store = app.state::<FlowStore>();
@@ -378,6 +408,7 @@ pub async fn flow_export_fcs(
             parameters,
             source_fluorochromes,
             source_spillover,
+            time_step,
         )
     })
     .await
@@ -396,6 +427,7 @@ fn flow_export_fcs_blocking(
     parameters: Vec<ExportParameter>,
     source_fluorochromes: Option<Vec<String>>,
     source_spillover: Option<Vec<Vec<f64>>>,
+    time_step: Option<f64>,
 ) -> Result<FlowFcsExportSummary, String> {
     if path.trim().is_empty() {
         return Err("The export path must not be empty.".to_string());
@@ -443,6 +475,7 @@ fn flow_export_fcs_blocking(
         mask.as_deref(),
         &file_name,
         spillover_ref,
+        time_step,
     )?;
     let byte_len = bytes.len();
     crate::write_atomically(Path::new(&path), &bytes)?;
@@ -459,6 +492,7 @@ fn flow_export_fcs_blocking(
         total_events: event_count,
         parameters: param_names,
         spillover: if spillover.is_some() { "preserved".to_string() } else { "none".to_string() },
+        time_step,
         bytes: byte_len,
     })
 }
@@ -542,6 +576,7 @@ mod tests {
             Some(&[true, false, true, false]),
             "flow-fcs-export-golden.fcs",
             None,
+            None,
         )
         .expect("golden inputs must build")
     }
@@ -612,9 +647,9 @@ mod tests {
 
     #[test]
     fn build_fcs_bytes_whole_sample_and_empty_mask() {
-        let whole = build_fcs_bytes(&golden_params(), &golden_columns(), None, "whole.fcs", None).unwrap();
+        let whole = build_fcs_bytes(&golden_params(), &golden_columns(), None, "whole.fcs", None, None).unwrap();
         assert!(text_of(&whole).contains("$TOT/4/"));
-        let none = build_fcs_bytes(&golden_params(), &golden_columns(), Some(&[false; 4]), "none.fcs", None).unwrap();
+        let none = build_fcs_bytes(&golden_params(), &golden_columns(), Some(&[false; 4]), "none.fcs", None, None).unwrap();
         assert!(text_of(&none).contains("$TOT/0/"));
     }
 
@@ -638,6 +673,7 @@ mod tests {
             None,
             "spill.fcs",
             Some((&["CD4".to_string()], &[vec![1.0]])),
+            None,
         )
         .unwrap();
         let text = text_of(&bytes);
@@ -646,10 +682,37 @@ mod tests {
     }
 
     #[test]
+    fn seq715_build_fcs_bytes_writes_timestep_and_ticks() {
+        // Seq 715: stored Time is seconds; the export writes ticks +
+        // $TIMESTEP so a re-import does not scale a second time.
+        let params = vec![
+            ExportParameter { name: "FSC-A".to_string(), range: Some(262144.0), stain: None },
+            ExportParameter { name: "Time".to_string(), range: Some(262144.0), stain: None },
+        ];
+        let columns = vec![vec![100.0, 200.0], vec![1.0, 34.6377]];
+        let bytes = build_fcs_bytes(&params, &columns, None, "time.fcs", None, Some(0.01)).unwrap();
+        let text = text_of(&bytes);
+        assert!(text.contains("$TIMESTEP/0.01/"), "keyword written: {text}");
+        // DATA is the last 16 bytes: FSC-A, Time ticks, FSC-A, Time ticks.
+        let data = &bytes[bytes.len() - 16..];
+        let value = |i: usize| f32::from_le_bytes(data[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(value(0), 100.0);
+        assert_eq!(value(1), 100.0, "1 s at 0.01 s/tick is 100 ticks");
+        assert_eq!(value(2), 200.0);
+        assert!((value(3) - 3463.77).abs() < 0.01, "34.6377 s is ~3463.77 ticks, got {}", value(3));
+        // No timestep: no keyword, Time written as stored.
+        let plain = build_fcs_bytes(&params, &columns, None, "time.fcs", None, None).unwrap();
+        assert!(!text_of(&plain).contains("$TIMESTEP"), "no keyword without a timestep");
+        // An unusable timestep refuses rather than writing junk.
+        assert!(build_fcs_bytes(&params, &columns, None, "time.fcs", None, Some(0.0)).is_err());
+        assert!(build_fcs_bytes(&params, &columns, None, "time.fcs", None, Some(f64::NAN)).is_err());
+    }
+
+    #[test]
     fn build_fcs_bytes_refuses_ragged_input() {
-        assert!(build_fcs_bytes(&golden_params(), &[vec![1.0], vec![1.0, 2.0], vec![1.0]], None, "x.fcs", None).is_err());
-        assert!(build_fcs_bytes(&golden_params(), &golden_columns(), Some(&[true, false]), "x.fcs", None).is_err());
-        assert!(build_fcs_bytes(&[], &[], None, "x.fcs", None).is_err());
+        assert!(build_fcs_bytes(&golden_params(), &[vec![1.0], vec![1.0, 2.0], vec![1.0]], None, "x.fcs", None, None).is_err());
+        assert!(build_fcs_bytes(&golden_params(), &golden_columns(), Some(&[true, false]), "x.fcs", None, None).is_err());
+        assert!(build_fcs_bytes(&[], &[], None, "x.fcs", None, None).is_err());
     }
 
     /// H1: a HEADER offset field is exactly 8 characters — never 9. An
@@ -675,7 +738,7 @@ mod tests {
     #[test]
     fn build_fcs_bytes_large_data_offsets_carry_in_text() {
         let params = vec![ExportParameter { name: "FSC-A".to_string(), range: Some(262144.0), stain: None }];
-        let bytes = build_fcs_bytes(&params, &[vec![0.0f32; 25_000_000]], None, "large.fcs", None).unwrap();
+        let bytes = build_fcs_bytes(&params, &[vec![0.0f32; 25_000_000]], None, "large.fcs", None, None).unwrap();
         let field = |lo: usize, hi: usize| {
             std::str::from_utf8(&bytes[lo..hi]).unwrap().trim().parse::<usize>().unwrap()
         };
@@ -759,7 +822,7 @@ mod tests {
         // 3.5 here, so nothing passes: the mask shape (not the gate
         // arithmetic, which F3 pins) is what this test owns.
         assert_eq!(mask, vec![false; 4]);
-        let bytes = build_fcs_bytes(&golden_params(), &base, Some(&[true, false, true, false]), "fixture-cd4-hi.fcs", None).unwrap();
+        let bytes = build_fcs_bytes(&golden_params(), &base, Some(&[true, false, true, false]), "fixture-cd4-hi.fcs", None, None).unwrap();
         crate::write_atomically(&path, &bytes).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         let _ = std::fs::remove_dir_all(&dir);

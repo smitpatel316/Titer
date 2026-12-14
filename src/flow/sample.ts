@@ -114,6 +114,11 @@ export interface FlowSampleRef {
   instrument?: string;
   /** Acquisition time ($BTIM / $DATE), as ISO text when known. */
   acquiredAt?: string;
+  /** Seconds per Time tick ($TIMESTEP), when the file carries one. The
+   *  stored Time column is already scaled to seconds at import
+   *  (seq 715); this records the keyword so an FCS export can write
+   *  ticks + $TIMESTEP back instead of double-scaling on re-import. */
+  timeStep?: number;
   /** The spillover matrix, when the file (or the user) supplies one. */
   compensation?: FlowCompensationRef;
   /** Per-parameter display transforms, when any are set. */
@@ -308,6 +313,7 @@ export function readFlowSample(raw: unknown): FlowSampleRef | null {
     "parameters",
     "instrument",
     "acquiredAt",
+    "timeStep",
     "compensation",
     "transforms",
     "gating",
@@ -328,6 +334,8 @@ export function readFlowSample(raw: unknown): FlowSampleRef | null {
     parameters,
     instrument: nonEmptyString(raw.instrument),
     acquiredAt: nonEmptyString(raw.acquiredAt),
+    timeStep:
+      isFiniteNumber(raw.timeStep) && (raw.timeStep as number) > 0 ? (raw.timeStep as number) : undefined,
     compensation: readCompensation(raw.compensation),
     transforms: readTransforms(raw.transforms),
     gating: readGating(raw.gating),
