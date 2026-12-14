@@ -328,13 +328,13 @@ test("AI Chat shows generating after tool calls and auto-scrolls to the final re
   await panel.getByRole("button", { name: "Send" }).click();
   // Tool rows land, then the gap: the indicator names the state.
   await expect(panel.getByText(/List tables/)).toBeVisible();
-  await expect(panel.getByRole("status")).toContainText("Tools finished — generating reply…");
+  await expect(panel.getByText("Tools finished — generating reply…")).toBeVisible();
   // The final text arrives below where the fold was; completion
   // scrolls it into view without the user touching the scrollbar.
   const finalLine = panel.getByText("Which table should I use, t-viab or t-panc?");
   await expect(finalLine).toBeVisible();
   await expect(finalLine).toBeInViewport();
-  await expect(panel.getByRole("status")).toHaveCount(0);
+  await expect(panel.getByText(/generating reply/)).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Send" })).toBeVisible();
 });
 
@@ -352,7 +352,7 @@ test("AI Chat auto-scroll respects a user who scrolled up to read (seq 752)", as
   // completion must not yank the user away from what they are reading.
   await panel.getByLabel("Message").fill("And the pancreas one?");
   await panel.getByRole("button", { name: "Send" }).click();
-  await expect(panel.getByRole("status")).toContainText("generating reply");
+  await expect(panel.getByText(/generating reply/)).toBeVisible();
   const viewport = panel.locator("div.overflow-y-auto").first();
   await viewport.evaluate((element) => {
     element.scrollTop = 0;

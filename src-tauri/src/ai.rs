@@ -1231,7 +1231,7 @@ async fn stream_chat_loop(
     // Whether the CURRENT round produced reply text (seq 752): the
     // final-round verdict reads this, never the turn-global flag —
     // earlier tool activity is not an answer.
-    let mut round_produced_text = false;
+    let mut round_produced_text: bool;
     // A catalog model that rejects tools degrades this turn to
     // text-only once (seq 735) instead of erroring every turn.
     let mut offer_tools = offer_tools;
