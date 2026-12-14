@@ -1414,6 +1414,8 @@ export function useDocument() {
         sourcePath: path,
       },
       text,
+      tabId,
+      tab.revision,
     );
     return true;
   };
