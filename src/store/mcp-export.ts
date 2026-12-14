@@ -1734,6 +1734,16 @@ export function txtField(cell: string): string {
   return /[\t"\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
+// Keep the internal row-title sentinel out of round trips when the source
+// supplied its own heading. An explicit rename in Titer takes precedence.
+function exportColumnTitles(data: TableData): string[] {
+  const { columns, rowTitleHeader } = data;
+  if (columns[0] === "Title" && typeof rowTitleHeader === "string" && rowTitleHeader.trim()) {
+    return [rowTitleHeader, ...columns.slice(1)];
+  }
+  return columns.length ? columns : ["Title"];
+}
+
 /** The table as CSV text (one row per line, CRLF-free). Numeric cells take
  *  the decimal separator; values keep full precision. With
  *  `includeColumnTitles: false` the header row is omitted. */
@@ -1742,7 +1752,7 @@ export function tableToCsv(
   separator: DecimalSeparator = ".",
   options: TableDataExportOptions = {},
 ): string {
-  const header = data.columns.length ? data.columns : ["Title"];
+  const header = exportColumnTitles(data);
   const rows = tableTextRows(data, separator, options.excludedValues ?? "blank");
   const out = options.includeColumnTitles === false ? rows : [header, ...rows];
   return out.map((row) => row.map(csvField).join(",")).join("\n");
@@ -1754,7 +1764,7 @@ export function tableToTxt(
   separator: DecimalSeparator = ".",
   options: TableDataExportOptions = {},
 ): string {
-  const header = data.columns.length ? data.columns : ["Title"];
+  const header = exportColumnTitles(data);
   const rows = tableTextRows(data, separator, options.excludedValues ?? "blank");
   const out = options.includeColumnTitles === false ? rows : [header, ...rows];
   return out.map((row) => row.map(txtField).join("\t")).join("\n");
@@ -1797,7 +1807,7 @@ export async function tableToXlsx(
   separator: DecimalSeparator = ".",
   options: TableDataExportOptions = {},
 ): Promise<Uint8Array> {
-  const header = data.columns.length ? data.columns : ["Title"];
+  const header = exportColumnTitles(data);
   const rows = tableTextRows(data, separator, options.excludedValues ?? "blank");
   const out = options.includeColumnTitles === false ? rows : [header, ...rows];
   // A numeric cell is written as a number, not text, so spreadsheets can

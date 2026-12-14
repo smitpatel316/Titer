@@ -1111,6 +1111,8 @@ export const SUMMARY_TABLES: readonly TableType[] = ["column", "grouped", "xy"];
 
 export interface TableData {
   columns: string[];
+  /** Source heading for the row titles on export. Column zero stays "Title" internally. */
+  rowTitleHeader?: string;
   rows: (string | null)[][];
   /** Calculated variables (Multiple Variables tables only): their formulas,
    *  in column order. Their values are materialized into `rows` by

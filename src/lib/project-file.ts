@@ -249,7 +249,7 @@ const NODE_KEYS = Object.keys({
 } satisfies Record<keyof ProjectNode, 1>);
 // prettier-ignore
 const DATA_KEYS = Object.keys({
-  columns: 1, rows: 1, groups: 1, replicates: 1, summary: 1, subgroups: 1, rowGroups: 1, excluded: 1, cellBackgrounds: 1,
+  columns: 1, rowTitleHeader: 1, rows: 1, groups: 1, replicates: 1, summary: 1, subgroups: 1, rowGroups: 1, excluded: 1, cellBackgrounds: 1,
   widths: 1, decimals: 1, freezeTitle: 1, notes: 1, summaryFormat: 1, errorFormat: 1, calculated: 1, linkedPaste: 1, simulation: 1, variableTypes: 1, labelVariable: 1, xFormat: 1, xConversion: 1, levelOrder: 1,
 } satisfies Record<keyof TableData, 1>);
 
@@ -686,6 +686,7 @@ function readData(
     cellBackgrounds: Object.keys(cellBackgrounds).length ? (cellBackgrounds as Record<string, CellBackgroundColor>) : undefined,
     widths: Object.keys(widths).length ? (widths as Record<string, number>) : undefined,
     decimals: Object.keys(decimals).length ? (decimals as Record<string, number>) : undefined,
+    rowTitleHeader: typeof d.rowTitleHeader === "string" && d.rowTitleHeader.trim() ? d.rowTitleHeader : undefined,
     freezeTitle: d.freezeTitle === true || undefined,
     // Only "sd" or "sem" survives: a hand-edited file holding anything else
     // reads as SEM, the default, instead of carrying a bogus format.
@@ -1132,6 +1133,7 @@ function readFrozenData(raw: unknown): TableData | undefined {
     excluded: Array.isArray(d.excluded) ? d.excluded.filter(onCell) : undefined,
     widths: Object.keys(widths).length ? widths : undefined,
     decimals: Object.keys(decimals).length ? decimals : undefined,
+    rowTitleHeader: typeof d.rowTitleHeader === "string" && d.rowTitleHeader.trim() ? d.rowTitleHeader : undefined,
     freezeTitle: d.freezeTitle === true || undefined,
     errorFormat: oneOf(["sd", "sem"] as const, d.errorFormat),
     summaryFormat: isSummaryFormatValue(d.summaryFormat) ? d.summaryFormat : undefined,
