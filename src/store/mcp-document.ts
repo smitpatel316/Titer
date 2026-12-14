@@ -175,6 +175,9 @@ export interface SaveWriteReport {
   tables_written: string[];
   analyses_written: string[];
   analyses_not_written: string[];
+  /** Graphs/layouts present but not written, named (seq 289). */
+  graphs_not_written: string[];
+  layouts_not_written: string[];
   info_sheets_written: string[];
   issues: PrismWriteIssue[];
   /** The UI's verbatim report text (`formatWriteReport` / `formatPzfxWriteReport`). */
@@ -189,6 +192,8 @@ export function toSaveWriteReport(report: PrismWriteReport, format: "prism" | "p
     tables_written: report.tables,
     analyses_written: report.analyses,
     analyses_not_written: report.analysesNotWritten,
+    graphs_not_written: report.graphsNotWritten ?? [],
+    layouts_not_written: report.layoutsNotWritten ?? [],
     info_sheets_written: report.infoSheets,
     issues: report.issues,
     summary: format === "prism" ? formatWriteReport(report) : formatPzfxWriteReport(report),
