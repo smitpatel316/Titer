@@ -710,7 +710,7 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     // whose key cannot be read: it surfaces a needs-reconnect error
     // and the session shows it instead of reverting to idle.
     const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
-    ok(aiRs.includes("needs its API key again"), "ai_restore_hosted must surface a needs-reconnect error when the stored key is unreadable");
+    ok(aiRs.includes("needs reconnecting"), "ai_restore_hosted must surface a needs-reconnect error when the stored key is unreadable");
     const session = readFileSync("src/lib/ai-chat-session.ts", "utf8");
     ok(session.includes("could not be restored"), "restoreHosted must show the needs-reconnect error instead of swallowing it");
     // Behavioral: a restore that reports a stored-but-keyless

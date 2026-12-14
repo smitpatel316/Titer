@@ -1,5 +1,7 @@
 // Ordinary least-squares simple linear regression of a chosen Y data series on X: an XY
-// table's X, or two variables of a Multiple Variables table (`x`, `y`). Optionally forces the line through the origin (intercept = 0);
+// table's X, or two variables of a Multiple Variables table (`x`, `y`). Optionally forces the line through the origin (intercept = 0)
+// or through any fixed point (seq 706), with interpolation CIs (Y at a chosen X, X at a
+// chosen Y), the departure-from-linearity runs test, and replicates pooled or averaged;
 // reports 95% confidence intervals for the slope and intercept alongside the fit, plus
 // their standard errors, the X-intercept with its Fieller 95% CI, the residual SD (Sy.x),
 // and the F test for slope ≠ 0 (TITER-601); on a table of summaries, of the means
@@ -7,11 +9,73 @@
 import type { AnalysisOutcome, Column, FitRow, LinearRegressionParams, NonlinearWeightScheme, StatRow } from "../types";
 import { describe, identical, outcomeOf, pRow, rBool, rVec, type ColumnTestSpec, type Group } from "../column/base";
 import { evalNamedVector } from "../webr";
-import { pairUp, splitXY, xyDataSetAt, xyPoints, xyProblem, type DataSet } from "../../lib/dataset";
+import { pairUp, splitXY, xyDataSetAt, xyPoints, xyProblem, xyRows, type DataSet } from "../../lib/dataset";
 import { describePoints, describeXY, rWeights, weightsOf, type Weights } from "./summaries";
 import { lineEquation } from "../../lib/format";
 
 const DEFAULTS: LinearRegressionParams = { forceOrigin: false };
+
+/** Seq 706: the fixed point the line is constrained through, if any —
+ *  `fixedPoint` wins over `forceOrigin` (the origin is its {0, 0} case).
+ *  A malformed point (from a file or a direct call) is no constraint;
+ *  the spec's check refuses it plainly instead. */
+export function fixedPointOf(params: LinearRegressionParams | undefined): { x: number; y: number } | undefined {
+  const fp = params?.fixedPoint;
+  if (fp && Number.isFinite(fp.x) && Number.isFinite(fp.y)) return fp;
+  return params?.forceOrigin ? { x: 0, y: 0 } : undefined;
+}
+
+/** R arguments for the seq-706 extras (fixed point, interpolation,
+ *  runs test) as `line()` takes them; empty when none are asked, so
+ *  plain fits keep byte-identical R. */
+const lineExtras = (params: LinearRegressionParams | undefined): string => {
+  const fp = fixedPointOf(params);
+  const parts: string[] = [];
+  if (fp && (fp.x !== 0 || fp.y !== 0)) parts.push(`fx=${fp.x},fy=${fp.y}`);
+  if (params?.interpolateX !== undefined && Number.isFinite(params.interpolateX))
+    parts.push(`ix=${params.interpolateX}`);
+  if (params?.interpolateY !== undefined && Number.isFinite(params.interpolateY))
+    parts.push(`iy=${params.interpolateY}`);
+  if (params?.runsTest) parts.push("runs=TRUE");
+  return parts.length ? `,${parts.join(",")}` : "";
+};
+
+/** The seq-706 result rows (interpolation, runs test) read from a
+ *  named-vector result carrying `line()`'s or the spec rCode's extras.
+ *  Labels name the asked value, as Prism's results do. */
+export function linearExtraRows(
+  v: Record<string, number | null | undefined>,
+  params: LinearRegressionParams | undefined,
+): StatRow[] {
+  const nn = (x: number | null | undefined): number | null => (x == null || Number.isNaN(x) ? null : x);
+  const rows: StatRow[] = [];
+  if (params?.interpolateX !== undefined && Number.isFinite(params.interpolateX)) {
+    const at = `Y value when X = ${params.interpolateX}`;
+    rows.push(
+      { label: at, value: nn(v.yAtX) },
+      { label: `${at} SE`, value: nn(v.yAtXSe) },
+      { label: `${at} 95% CI lower`, value: nn(v.yAtXCiLo) },
+      { label: `${at} 95% CI upper`, value: nn(v.yAtXCiHi) },
+    );
+  }
+  if (params?.interpolateY !== undefined && Number.isFinite(params.interpolateY)) {
+    const at = `X value when Y = ${params.interpolateY}`;
+    rows.push(
+      { label: at, value: nn(v.xAtY) },
+      { label: `${at} 95% CI lower`, value: nn(v.xAtYCiLo) },
+      { label: `${at} 95% CI upper`, value: nn(v.xAtYCiHi) },
+    );
+  }
+  if (params?.runsTest) {
+    rows.push(
+      { label: "Points above line", value: nn(v.runsAbove) },
+      { label: "Points below line", value: nn(v.runsBelow) },
+      { label: "Number of runs", value: nn(v.runsCount) },
+      pRow("P value (runs test)", nn(v.runsP)),
+    );
+  }
+  return rows;
+}
 
 /** R: `line(x, y, origin, w, e)`, the least-squares line and its 95% CIs; on a table of
  *  summaries, of the means weighted by their N (`w`), the scatter around them added (`e`:
@@ -22,28 +86,50 @@ const DEFAULTS: LinearRegressionParams = { forceOrigin: false };
  *  vector also carries the spec's richer results (TITER-601): the slope and intercept SEs,
  *  the residual SD, the F test for slope ≠ 0, and the X-intercept with its Fieller 95% CI
  *  (b and the slope are correlated, Cov = −mx·Var(slope)). */
-export const R_LINE = `line<-function(x,y,origin,w=rep(1,length(y)),e=c(0,0)){
-if(origin){m<-lm(y~x+0,weights=w);ty<-sum(w*y^2)+e[1]}else{mx<-sum(w*x)/sum(w);my<-sum(w*y)/sum(w);m<-lm(I(y-my)~I(x-mx),weights=w);ty<-sum(w*(y-my)^2)+e[1]}
+export const R_LINE = `line<-function(x,y,origin,w=rep(1,length(y)),e=c(0,0),fx=0,fy=0,ix=NA,iy=NA,runs=FALSE){
+fixed<-origin||fx!=0||fy!=0
+if(fixed){m<-lm(I(y-fy)~I(x-fx)+0,weights=w);ty<-sum(w*(y-fy)^2)+e[1]}else{mx<-sum(w*x)/sum(w);my<-sum(w*y)/sum(w);m<-lm(I(y-my)~I(x-mx),weights=w);ty<-sum(w*(y-my)^2)+e[1]}
 ss<-deviance(m)+e[1];df<-df.residual(m)+e[2];V<-summary(m)$cov.unscaled*ss/df;q<-qt(0.975,df);cf<-coef(m);k<-length(cf)
 a<-cf[[k]];sa<-sqrt(V[k,k]);v<-c(slope=a,slopeSe=sa,slo=a-q*sa,shi=a+q*sa,b=0,blo=NA,bhi=NA,r=NA,r2=1-ss/ty,p=2*pt(-abs(a/sa),df),n=sum(w),residSd=sqrt(ss/df),fStat=(a/sa)^2,fDf=df,fP=2*pt(-abs(a/sa),df),xIntercept=0)
-if(!origin){b<-cf[[1]]+my-a*mx;sb<-sqrt(V[1,1]+mx^2*V[2,2]);v[c("b","blo","bhi","interceptSe")]<-c(b,b-q*sb,b+q*sb,sb)
-va<-V[2,2];vb<-sb^2;cv<--mx*va;xi<-if(a==0)NA else -b/a;fA<-a^2-q^2*va;fB<-2*(a*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC
+if(fixed){b<-fy-a*fx;sb<-abs(fx)*sa;cv<--fx*sa^2}else{b<-cf[[1]]+my-a*mx;sb<-sqrt(V[1,1]+mx^2*V[2,2]);cv<--mx*V[2,2]}
+v[c("b","blo","bhi","interceptSe")]<-c(b,b-q*sb,b+q*sb,sb)
+va<-sa^2;vb<-sb^2;xi<-if(a==0)NA else -b/a;fA<-a^2-q^2*va;fB<-2*(a*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC
 v[c("xIntercept","xInterceptCiLo","xInterceptCiHi")]<-c(xi,if(fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA,if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA)
-v[["r"]]<-sum(w*(x-mx)*(y-my))/sqrt(sum(w*(x-mx)^2)*ty)};v}`;
+if(!fixed)v[["r"]]<-sum(w*(x-mx)*(y-my))/sqrt(sum(w*(x-mx)^2)*ty)
+if(!is.na(ix)){yh<-b+a*ix;seh<-sqrt(max(vb+2*ix*cv+ix^2*va,0));v[c("yAtX","yAtXSe","yAtXCiLo","yAtXCiHi")]<-c(yh,seh,yh-q*seh,yh+q*seh)}
+if(!is.na(iy)){gB<-2*(a*(b-iy)-q^2*cv);gC<-(b-iy)^2-q^2*vb;gD<-gB^2-4*fA*gC
+v[c("xAtY","xAtYCiLo","xAtYCiHi")]<-c(if(a==0)NA else (iy-b)/a,if(fA>0&&gD>=0)(-gB-sqrt(gD))/(2*fA) else NA,if(fA>0&&gD>=0)(-gB+sqrt(gD))/(2*fA) else NA)}
+if(runs){o<-order(x);sg<-sign((y-(b+a*x))[o]);sg<-sg[sg!=0];n1<-sum(sg>0);n2<-sum(sg<0);nr<-if(length(sg))1+sum(sg[-1]!=sg[-length(sg)]) else 0
+pmf<-function(R){if(R%%2==0){k<-R/2;exp(log(2)+lchoose(n1-1,k-1)+lchoose(n2-1,k-1)-lchoose(n1+n2,n1))}else{k<-(R-1)/2;exp(lchoose(n1-1,k)+lchoose(n2-1,k-1)-lchoose(n1+n2,n1))+exp(lchoose(n1-1,k-1)+lchoose(n2-1,k)-lchoose(n1+n2,n1))}}
+v[c("runsAbove","runsBelow","runsCount","runsP")]<-c(n1,n2,nr,if(n1>0&&n2>0)sum(sapply(2:nr,pmf)) else NA)}
+v}`;
 
 /** What X and Y lack for a line, or nothing (`weights`: Y's means'; their values may vary
  *  around equal means). Exported for "compare-slopes", whose every set must make a line
  *  before the lines can be compared. */
-export function lineProblem(x: Group, y: Group, origin: boolean, weights?: Weights): string | undefined {
-  const need = origin ? 2 : 3;
+export function lineProblem(
+  x: Group,
+  y: Group,
+  origin: boolean,
+  weights?: Weights,
+  fixedPoint?: { x: number; y: number },
+): string | undefined {
+  const fp = fixedPoint ?? (origin ? { x: 0, y: 0 } : undefined);
+  const need = fp ? 2 : 3;
   const count = weights ? weights.w.reduce((a, b) => a + b, 0) : y.values.length;
   if (count < need) return `“${y.name}” needs at least ${need} ${weights ? "values" : "points"} to be regressed on X.`;
   const scatter = (weights?.e[0] ?? 0) > 0;
-  // Through the origin, a line needs one X other than 0; else, two different Xs and a Y that changes.
-  if (origin) {
-    if (x.values.every((v) => v === 0)) return `“${x.name}” holds only 0s: a line through the origin needs another X.`;
-    if (y.values.every((v) => v === 0) && !scatter)
-      return `“${y.name}” holds only 0s: there is nothing to regress on “${x.name}”.`;
+  // Through a fixed point, a line needs one X other than the point's;
+  // else, two different Xs and a Y that changes.
+  if (fp) {
+    if (x.values.every((v) => v === fp.x))
+      return fp.x === 0 && fp.y === 0
+        ? `“${x.name}” holds only 0s: a line through the origin needs another X.`
+        : `“${x.name}” holds only ${fp.x}s: a line through (${fp.x}, ${fp.y}) needs another X.`;
+    if (y.values.every((v) => v === fp.y) && !scatter)
+      return fp.x === 0 && fp.y === 0
+        ? `“${y.name}” holds only 0s: there is nothing to regress on “${x.name}”.`
+        : `“${y.name}” holds only ${fp.y}s: there is nothing to regress on “${x.name}”.`;
     return undefined;
   }
   if (identical(x.values)) return `“${x.name}”'s values are all identical: a line needs X values that differ.`;
@@ -90,7 +176,18 @@ export function pickXY(columns: Column[], params: LinearRegressionParams | undef
         : params?.y === undefined
           ? ys[0]
           : ys.find((s) => s.name === params.y);
-    if (x && y) [points, names] = [xyPoints(x, y), [x.name, y.name]];
+    if (x && y) {
+      // Seq 706: replicates averaged (Prism's AVERAGE) fit the mean at
+      // each X; pooled (the default) each replicate is its own point.
+      points =
+        params?.replicates === "means"
+          ? (() => {
+              const rows = xyRows(x, y);
+              return { x: rows.x, y: rows.values.map((vs) => vs.reduce((a, b) => a + b, 0) / vs.length) };
+            })()
+          : xyPoints(x, y);
+      names = [x.name, y.name];
+    }
   }
   return points
     ? [
@@ -102,17 +199,35 @@ export function pickXY(columns: Column[], params: LinearRegressionParams | undef
 
 /** R regressing `y` on `x` (on a table of summaries, their means weighted: `weights`), ending
  *  in the spec's named results — the same rich set the values path returns (TITER-601). */
-const lineCode = (x: number[], y: number[], origin: boolean, weights?: Weights) =>
-  `${R_LINE};v<-line(${rVec(x)},${rVec(y)},${rBool(origin)}${rWeights(weights)});` +
+const lineCode = (
+  x: number[],
+  y: number[],
+  origin: boolean,
+  weights?: Weights,
+  params?: LinearRegressionParams,
+) =>
+  `${R_LINE};v<-line(${rVec(x)},${rVec(y)},${rBool(origin)}${rWeights(weights)}${lineExtras(params)});` +
   `c(slope=v[["slope"]],slopeSe=v[["slopeSe"]],intercept=v[["b"]],interceptSe=v[["interceptSe"]],r=v[["r"]],r2=v[["r2"]],p=v[["p"]],` +
   `slopeCiLo=v[["slo"]],slopeCiHi=v[["shi"]],interceptCiLo=v[["blo"]],interceptCiHi=v[["bhi"]],` +
   `xIntercept=v[["xIntercept"]],xInterceptCiLo=v[["xInterceptCiLo"]],xInterceptCiHi=v[["xInterceptCiHi"]],` +
+  `yAtX=v[["yAtX"]],yAtXSe=v[["yAtXSe"]],yAtXCiLo=v[["yAtXCiLo"]],yAtXCiHi=v[["yAtXCiHi"]],` +
+  `xAtY=v[["xAtY"]],xAtYCiLo=v[["xAtYCiLo"]],xAtYCiHi=v[["xAtYCiHi"]],` +
+  `runsAbove=v[["runsAbove"]],runsBelow=v[["runsBelow"]],runsCount=v[["runsCount"]],runsP=v[["runsP"]],` +
   `residSd=v[["residSd"]],fStat=v[["fStat"]],fDf=v[["fDf"]],fP=v[["fP"]])`;
 
 export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
   testType: "linear-regression",
   minGroups: 2,
   check: (columns, params) => {
+    // Seq 706: a malformed fixed point / interpolation value (a file or
+    // a direct call) is refused, never silently dropped to a plain fit.
+    if (params?.fixedPoint !== undefined &&
+        !(Number.isFinite(params.fixedPoint.x) && Number.isFinite(params.fixedPoint.y)))
+      return "The fixed point needs finite X and Y values.";
+    if (params?.interpolateX !== undefined && !Number.isFinite(params.interpolateX))
+      return "The X value to interpolate at must be a finite number.";
+    if (params?.interpolateY !== undefined && !Number.isFinite(params.interpolateY))
+      return "The Y value to interpolate at must be a finite number.";
     if (params?.x !== undefined) {
       const empty = [params.x, params.y].map((n) => columns.find((c) => c.name === n)).find((c) => c && !c.values.length);
       return empty && `“${empty.name}” holds no numbers yet.`;
@@ -158,25 +273,74 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
   // Pearson's r is computed on the centered values too: cor(x,y) itself is
   // 3.7e-8 off at 1e13 (R and NumPy agree on the wrong value), while cor on
   // the centered values matches the exact r to all digits.
-  checkGroups: ([x, y], params) => lineProblem(x, y, (params ?? DEFAULTS).forceOrigin),
+  checkGroups: ([x, y], params) =>
+    lineProblem(x, y, (params ?? DEFAULTS).forceOrigin, undefined, fixedPointOf(params)),
   rCode: (groups, params) => {
-    const origin = (params ?? DEFAULTS).forceOrigin;
     const weights = (params ?? DEFAULTS).weights ?? "none";
     const wAssign = weights === "none" ? "" : `w<-${WEIGHT_R[weights]};`;
     const wArg = weights === "none" ? "" : ",weights=w";
     const meanOf = (v: string) => (weights === "none" ? `mean(${v})` : `weighted.mean(${v},w)`);
     const head = `x<-${rVec(groups[0].values)};y<-${rVec(groups[1].values)};${wAssign}`;
+    // Seq 706 extras, from a/b and their covariance (va/vb/cv) in scope:
+    // Y at a chosen X (mean response), X at a chosen Y (Fieller, the
+    // X-intercept quadratic shifted), and the runs test on residuals in
+    // X order (exact P for so few runs — Prism's departure-from-
+    // linearity test; seq701 fixture: 5 above, 5 below, 7 runs,
+    // P = P(R ≤ 7) = 0.8333).
+    const extras =
+      `yAtX<-NA;yAtXSe<-NA;yAtXCiLo<-NA;yAtXCiHi<-NA;xAtY<-NA;xAtYCiLo<-NA;xAtYCiHi<-NA;` +
+      `runsAbove<-NA;runsBelow<-NA;runsCount<-NA;runsP<-NA;` +
+      (params?.interpolateX !== undefined
+        ? `yh<-b+a*${params.interpolateX};seh<-sqrt(max(vb+2*${params.interpolateX}*cv+${params.interpolateX}^2*va,0));` +
+          `yAtX<-yh;yAtXSe<-seh;yAtXCiLo<-yh-q*seh;yAtXCiHi<-yh+q*seh;`
+        : "") +
+      (params?.interpolateY !== undefined
+        ? `gB<-2*(a*(b-${params.interpolateY})-q^2*cv);gC<-(b-${params.interpolateY})^2-q^2*vb;gD<-gB^2-4*fA*gC;` +
+          `xAtY<-if(a==0)NA else (${params.interpolateY}-b)/a;` +
+          `xAtYCiLo<-if(fA>0&&gD>=0)(-gB-sqrt(gD))/(2*fA) else NA;xAtYCiHi<-if(fA>0&&gD>=0)(-gB+sqrt(gD))/(2*fA) else NA;`
+        : "") +
+      (params?.runsTest
+        ? `o<-order(x);sg<-sign((y-(b+a*x))[o]);sg<-sg[sg!=0];n1<-sum(sg>0);n2<-sum(sg<0);` +
+          `nr<-if(length(sg))1+sum(sg[-1]!=sg[-length(sg)]) else 0;` +
+          `pmf<-function(R){if(R%%2==0){k<-R/2;exp(log(2)+lchoose(n1-1,k-1)+lchoose(n2-1,k-1)-lchoose(n1+n2,n1))}else{k<-(R-1)/2;exp(lchoose(n1-1,k)+lchoose(n2-1,k-1)-lchoose(n1+n2,n1))+exp(lchoose(n1-1,k-1)+lchoose(n2-1,k)-lchoose(n1+n2,n1))}};` +
+          `runsAbove<-n1;runsBelow<-n2;runsCount<-nr;runsP<-if(n1>0&&n2>0)sum(sapply(2:nr,pmf)) else NA;`
+        : "");
+    const extraEntries =
+      `yAtX=unname(yAtX),yAtXSe=unname(yAtXSe),yAtXCiLo=unname(yAtXCiLo),yAtXCiHi=unname(yAtXCiHi),` +
+      `xAtY=unname(xAtY),xAtYCiLo=unname(xAtYCiLo),xAtYCiHi=unname(xAtYCiHi),` +
+      `runsAbove=unname(runsAbove),runsBelow=unname(runsBelow),runsCount=unname(runsCount),runsP=unname(runsP),`;
+
     // summary(lm)'s R² is the weighted one when weights are given, so no
     // further adjustment is needed — centering and scaling leave it unchanged.
-    if (origin) {
+    const fp = fixedPointOf(params);
+    if (fp && fp.x === 0 && fp.y === 0) {
       return (
         `${head}sc<-max(abs(x),abs(y));if(sc==0)sc<-1;m<-lm(I(y/sc)~I(x/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
         // Uniform scaling leaves the slope, its SE, R², P and F unchanged;
         // the scaled residual SD comes back to Y units by ×sc.
         `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
+        `a<-co[1,1];b<-0;va<-co[1,2]^2;vb<-0;cv<-0;fA<-a^2-q^2*va;${extras}` +
         `c(slope=unname(co[1,1]),slopeSe=unname(co[1,2]),intercept=0,r=cor(x-mean(x),y-mean(y)),r2=s$r.squared,p=unname(co[1,4]),` +
         `slopeCiLo=unname(co[1,1]-q*co[1,2]),slopeCiHi=unname(co[1,1]+q*co[1,2]),` +
-        `xIntercept=0,residSd=unname(s$sigma*sc),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
+        `${extraEntries}xIntercept=0,residSd=unname(s$sigma*sc),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
+      );
+    }
+    if (fp) {
+      // Seq 706: through (fx, fy) — one parameter, the slope of
+      // (y − fy) on (x − fx); the intercept b = fy − a·fx inherits its
+      // SE and covariance from the slope alone (Cov = −fx·Var(a)).
+      return (
+        `${head}m<-lm(I(y-${fp.y})~I(x-${fp.x})+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        `a<-co[1,1];b<-${fp.y}-a*${fp.x};sb<-abs(${fp.x})*co[1,2];va<-co[1,2]^2;vb<-sb^2;cv<--${fp.x}*va;` +
+        `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
+        `xi<-if(a==0)NA else -b/a;fA<-a^2-q^2*va;fB<-2*(a*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC;` +
+        `xilo<-if(fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA;xihi<-if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA;${extras}` +
+        `c(slope=unname(a),slopeSe=unname(co[1,2]),intercept=unname(b),interceptSe=unname(sb),` +
+        `r=cor(x-mean(x),y-mean(y)),r2=s$r.squared,p=unname(co[1,4]),` +
+        `slopeCiLo=unname(a-q*co[1,2]),slopeCiHi=unname(a+q*co[1,2]),` +
+        `interceptCiLo=unname(b-q*sb),interceptCiHi=unname(b+q*sb),` +
+        `xIntercept=unname(xi),xInterceptCiLo=unname(xilo),xInterceptCiHi=unname(xihi),` +
+        `${extraEntries}residSd=unname(s$sigma),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
       );
     }
     return (
@@ -189,21 +353,22 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       // audit fixture. A ≤ 0 (slope not significant) or a negative
       // discriminant leaves the interval unbounded: NA.
       `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
-      `xi<-if(co[2,1]==0)NA else -b/co[2,1];` +
+      `a<-co[2,1];xi<-if(co[2,1]==0)NA else -b/co[2,1];` +
       `va<-co[2,2]^2;vb<-sb^2;cv<--mx*va;` +
       `fA<-co[2,1]^2-q^2*va;fB<-2*(co[2,1]*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC;` +
       `xilo<-if(fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA;` +
-      `xihi<-if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA;` +
+      `xihi<-if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA;${extras}` +
       `c(slope=unname(co[2,1]),slopeSe=unname(co[2,2]),intercept=unname(b),interceptSe=unname(sb),` +
       `r=cor(x-mean(x),y-mean(y)),r2=s$r.squared,p=unname(co[2,4]),` +
       `slopeCiLo=unname(co[2,1]-q*co[2,2]),slopeCiHi=unname(co[2,1]+q*co[2,2]),` +
       `interceptCiLo=unname(b-q*sb),interceptCiHi=unname(b+q*sb),` +
       `xIntercept=unname(xi),xInterceptCiLo=unname(xilo),xInterceptCiHi=unname(xihi),` +
-      `residSd=unname(s$sigma),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
+      `${extraEntries}residSd=unname(s$sigma),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
     );
   },
   rows: (v, _groups, params) => {
-    const origin = (params ?? DEFAULTS).forceOrigin;
+    const fp = fixedPointOf(params);
+    const origin = fp !== undefined && fp.x === 0 && fp.y === 0;
     // R's NA crosses into JS as NaN: the Fieller interval and the F
     // statistic are null when they are unbounded (slope not significant,
     // perfect fit), never NaN.
@@ -229,8 +394,10 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       // r is the unweighted cor(x,y): on a weighted fit r² ≠ the weighted R²,
       // so no r is shown (Prism shows none either) — same rule as the
       // multi-Y table below.
-      if (((params ?? DEFAULTS).weights ?? "none") === "none") rows.push({ label: "Pearson r", value: v.r });
+      if (!fp && ((params ?? DEFAULTS).weights ?? "none") === "none")
+        rows.push({ label: "Pearson r", value: v.r });
     }
+    rows.push(...linearExtraRows(v, params));
     rows.push(
       { label: "R squared", value: v.r2 },
       { label: "Sy.x", value: v.residSd },
@@ -243,30 +410,58 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
   },
   notes: (params, groups) => {
     const weights = (params ?? DEFAULTS).weights ?? "none";
+    const fp = fixedPointOf(params);
     return (
       `Ordinary least-squares linear regression of “${groups[1]?.name ?? "Y"}” on “${groups[0]?.name ?? "X"}”` +
-      `${(params ?? DEFAULTS).forceOrigin ? ", forced through the origin" : ""}. ` +
+      `${fp ? (fp.x === 0 && fp.y === 0 ? ", forced through the origin" : `, constrained through (${fp.x}, ${fp.y})`) : ""}` +
+      `${params?.replicates === "means" ? ", replicates averaged at each X" : ""}. ` +
       (weights === "none"
         ? "Assumes a linear relationship and homoscedastic residuals."
-        : `Weighted by ${WEIGHT_LABEL[weights]}; R² is weighted.`)
+        : `Weighted by ${WEIGHT_LABEL[weights]}; R² is weighted.`) +
+      (params?.runsTest
+        ? " The runs test's P value is the exact probability of so few runs of residuals above/below the line (in X order) — a small P is evidence of departure from linearity."
+        : "")
     );
   },
-  subtitle: (params) =>
-    (params ?? DEFAULTS).forceOrigin ? "Simple linear regression (through origin)" : "Simple linear regression",
-  equation: (v, _groups, params) =>
-    v.slope == null ? undefined : lineEquation(v.slope, (params ?? DEFAULTS).forceOrigin ? 0 : v.intercept),
+  subtitle: (params) => {
+    const fp = fixedPointOf(params);
+    return fp
+      ? fp.x === 0 && fp.y === 0
+        ? "Simple linear regression (through origin)"
+        : `Simple linear regression (through (${fp.x}, ${fp.y}))`
+      : "Simple linear regression";
+  },
+  equation: (v, _groups, params) => {
+    if (v.slope == null) return undefined;
+    const fp = fixedPointOf(params);
+    return lineEquation(v.slope, fp ? fp.y - v.slope * fp.x : v.intercept);
+  },
 };
 
 /** An XY table's X and the Y data sets named, each one's points (and their weights, on a
  *  table of summaries); else what one lacks for a line. */
-function lines(columns: Column[], names: (string | undefined)[], origin: boolean) {
+function lines(columns: Column[], names: (string | undefined)[], origin: boolean, params?: LinearRegressionParams) {
   const { x, ys } = splitXY(columns);
   const sets = names.map((name) => (name === undefined ? ys[0] : ys.find((s) => s.name === name)));
   const lacking = sets.findIndex((s) => !s);
   if (!x || lacking >= 0) return xyProblem(columns, names[Math.max(0, lacking)])!;
   const fits = [];
   for (const set of sets as DataSet[]) {
-    const points = xyPoints(x, set);
+    const pooled = xyPoints(x, set);
+    // Seq 706: replicates averaged fit the mean at each X (a summaries
+    // table's means are already that, weighted by N — untouched).
+    const points =
+      params?.replicates === "means" && !set.columns[0]?.spread
+        ? (() => {
+            const rows = xyRows(x, set);
+            return {
+              x: rows.x,
+              y: rows.values.map((vs) => vs.reduce((a, b) => a + b, 0) / vs.length),
+              rows: rows.rows,
+              columns: rows.rows.map(() => set.name),
+            };
+          })()
+        : pooled;
     const weights = weightsOf(set, x, points.rows);
     if (typeof weights === "string") return weights;
     const problem = lineProblem(
@@ -274,6 +469,7 @@ function lines(columns: Column[], names: (string | undefined)[], origin: boolean
       { name: set.name, values: points.y },
       origin,
       weights,
+      fixedPointOf(params),
     );
     if (problem) return problem;
     fits.push({ set, points, weights });
@@ -287,14 +483,14 @@ export async function runLineOfSummaries(
   params: LinearRegressionParams | undefined,
 ): Promise<AnalysisOutcome> {
   const origin = (params ?? DEFAULTS).forceOrigin;
-  const read = lines(columns, [params?.y], origin);
+  const read = lines(columns, [params?.y], origin, params);
   if (typeof read === "string") return { error: read };
   const { set, points, weights } = read.fits[0];
   const groups = [
     { name: read.x.name, values: points.x },
     { name: set.name, values: points.y },
   ];
-  const v = await evalNamedVector(lineCode(points.x, points.y, origin, weights));
+  const v = await evalNamedVector(lineCode(points.x, points.y, origin, weights, params));
   const described = await describePoints(read.x, points.x, set, points.rows, weights!);
   return outcomeOf(linearRegressionSpec, params, groups, columns, v, { groups: described, diff: () => null }, []);
 }
@@ -306,6 +502,15 @@ export async function runLinearRegressions(
   params: LinearRegressionParams & { ys: string[] },
 ): Promise<AnalysisOutcome> {
   const origin = params.forceOrigin;
+  // Seq 706: interpolation and the runs test are single-fit results.
+  if (params.interpolateX !== undefined || params.interpolateY !== undefined || params.runsTest)
+    return {
+      error:
+        "Interpolation and the runs test report on one fit — fit a single Y data set for those, or fit each data set separately.",
+    };
+  if (params.fixedPoint !== undefined &&
+      !(Number.isFinite(params.fixedPoint.x) && Number.isFinite(params.fixedPoint.y)))
+    return { error: "The fixed point needs finite X and Y values." };
   // The multi-Y path never passes through the spec's check(), so weight
   // validity is checked here, per set on the paired points — the same
   // rules as the single-Y check, naming the set that fails them.
@@ -326,7 +531,7 @@ export async function runLinearRegressions(
       error:
         "Weighting by 1/Y^K needs the exponent K, which linear regression doesn't fit — use nonlinear regression with the same weighting.",
     };
-  const read = lines(columns, params.ys, origin);
+  const read = lines(columns, params.ys, origin, params);
   if (typeof read === "string") return { error: read };
   const { x, fits } = read;
   if (weights !== "none") {
@@ -358,8 +563,17 @@ export async function runLinearRegressions(
   const wAssign = weights === "none" ? "" : `w<-${WEIGHT_R[weights]};`;
   const wArg = weights === "none" ? "" : ",weights=w";
   const meanOf = (v: string) => (weights === "none" ? `mean(${v})` : `weighted.mean(${v},w)`);
+  const fp = fixedPointOf(params);
   const fitCode = (p: { x: number[]; y: number[] }, i: number) => {
     const head = `x<-${rVec(p.x)};y<-${rVec(p.y)};${wAssign}`;
+    if (fp && (fp.x !== 0 || fp.y !== 0)) {
+      return (
+        `${head}m<-lm(I(y-${fp.y})~I(x-${fp.x})+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        `b<-${fp.y}-co[1,1]*${fp.x};sb<-abs(${fp.x})*co[1,2];` +
+        `v${i}<-c(slope=unname(co[1,1]),slo=co[1,1]-q*co[1,2],shi=co[1,1]+q*co[1,2],` +
+        `b=unname(b),blo=b-q*sb,bhi=b+q*sb,r=NA,r2=s$r.squared,p=co[1,4],n=length(y))`
+      );
+    }
     if (origin) {
       return (
         `${head}sc<-max(abs(x),abs(y));if(sc==0)sc<-1;m<-lm(I(y/sc)~I(x/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
@@ -379,7 +593,8 @@ export async function runLinearRegressions(
       ? `${R_LINE};` +
         fits
           .map(
-            ({ points: p, weights: w }, i) => `v${i}<-line(${rVec(p.x)},${rVec(p.y)},${rBool(origin)}${rWeights(w)})`,
+            ({ points: p, weights: w }, i) =>
+              `v${i}<-line(${rVec(p.x)},${rVec(p.y)},${rBool(origin)}${rWeights(w)}${lineExtras(params)})`,
           )
           .join(";")
       : fits.map((f, i) => fitCode(f.points, i)).join(";")) +
@@ -396,14 +611,18 @@ export async function runLinearRegressions(
     ...(origin ? [] : [{ label: "95% CI", ranges: range("blo", "bhi") }]),
     // No Pearson r on a weighted fit (it is the unweighted cor(x,y), so
     // r² ≠ the weighted R²) — same rule as the single-Y table above.
-    ...(origin || weights !== "none" ? [] : [{ label: "Pearson r", values: of("r") }]),
+    ...(fp || weights !== "none" ? [] : [{ label: "Pearson r", values: of("r") }]),
     { label: "R squared", values: of("r2") },
     { label: "P value (slope ≠ 0)", values: of("p"), p: true },
     { label: "N", values: of("n") },
   ];
   return {
     testType: "linear-regression",
-    subtitle: origin ? "Simple linear regression (through origin)" : "Simple linear regression",
+    subtitle: fp
+      ? fp.x === 0 && fp.y === 0
+        ? "Simple linear regression (through origin)"
+        : `Simple linear regression (through (${fp.x}, ${fp.y}))`
+      : "Simple linear regression",
     stats: [],
     fit: { sets: sets.map((s) => s.name), rows },
     groups: summaries
@@ -412,7 +631,8 @@ export async function runLinearRegressions(
           .groups,
     notes:
       `Ordinary least-squares linear regression of each Y data set on “${x.name}”, each on its own` +
-      `${origin ? ", forced through the origin" : ""}. ` +
+      `${fp ? (fp.x === 0 && fp.y === 0 ? ", forced through the origin" : `, constrained through (${fp.x}, ${fp.y})`) : ""}` +
+      `${params.replicates === "means" ? ", replicates averaged at each X" : ""}. ` +
       (weights === "none"
         ? "Assumes a linear relationship and homoscedastic residuals."
         : `Weighted by ${WEIGHT_LABEL[weights]}; R² is weighted.`),

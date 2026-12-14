@@ -194,6 +194,12 @@ export const CURVE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ["ambiguous", "Identify ambiguous fits (Prism's older method — dependency above 0.9999)"],
           ["none", "Neither — report best-fit values no matter what"],
         ]),
+        // Seq 705 (Prism's Confidence tab): Wald (asymptotic) or
+        // profile-likelihood CIs — Prism's default is profile.
+        choice("ciMethod", "How should parameter 95% confidence intervals be computed?", [
+          ["wald", "Wald — asymptotic, estimate ± t·SE (faster)"],
+          ["profile", "Profile-likelihood — asymmetric where the data determine a parameter unevenly (Prism's default)"],
+        ]),
         // Seq 387 (Prism's Diagnostics tab): report each parameter's
         // dependency — how much the other parameters can compensate for
         // a change in it. The values are computed on every fit; this
@@ -554,6 +560,7 @@ export const CURVE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ...(a.difficultFitHandling !== undefined && a.difficultFitHandling !== "unstable"
             ? { difficultFitHandling: a.difficultFitHandling as NonlinearRegressionParams["difficultFitHandling"] }
             : {}),
+          ...(a.ciMethod === "profile" ? { ciMethod: "profile" as const } : {}),
           // Seq 387: the dependency report is opt-in (Prism's Diagnostics tab).
           ...(a.reportDependency === "yes" ? { reportDependency: true } : {}),
           ...compareModel,

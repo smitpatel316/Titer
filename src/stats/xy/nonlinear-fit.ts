@@ -132,6 +132,57 @@ export function fitSummaryStatements(spec: ModelSpec, weighted = false, e?: [num
   );
 }
 
+
+/** Seq 705: profile-likelihood 95% CIs for an nls fit, as R run after
+ *  fitSummaryStatements. Each free parameter is fixed at trial values
+ *  while the others refit (optim over the model's deviance via
+ *  setPars), and the bound is where the profiled SS crosses the
+ *  extra-sum-of-squares threshold SS_min·(1 + F(1,df;0.95)/df) — the
+ *  criterion Prism's profile intervals use (verified against the
+ *  seq701 captures to every printed digit; the chi-square
+ *  approximation does not match). A side that never crosses within
+ *  the search is NA (unbounded), never a fake finite bound. Bounds
+ *  are honoured by penalising out-of-bounds trial parameters.
+ *  Overrides `pci()` so derived quantities defined through it (EC50,
+ *  half-life, Tau…) inherit profile intervals, as Prism's do;
+ *  delta-method derived CIs (`dl`) stay Wald and the notes say so.
+ *  lm specs return "" — a linear model's profile interval is its
+ *  Wald interval exactly. */
+export function profileCiStatements(
+  spec: ModelSpec,
+  e?: [number, number],
+  bounds?: Record<string, [number, number]>,
+): string {
+  if (spec.kind !== "nls") return "";
+  const boundEntries = Object.entries(bounds ?? {})
+    .filter(([, [lo, hi]]) => Number.isFinite(lo) || Number.isFinite(hi))
+    .map(([name, [lo, hi]]) => `${name}=c(${Number.isFinite(lo) ? lo : "-Inf"},${Number.isFinite(hi) ? hi : "Inf"})`)
+    .join(",");
+  return (
+    `prof<-list();profBounds<-list(${boundEntries});` +
+    `if(df>0&&is.finite(ss)&&ss>0){crit<-ss*(1+qf(0.95,1,df)/df);pars0<-cf;e0<-${e ? e[0] : 0};` +
+    `ssAt<-function(p,val){others<-setdiff(names(cf),p);` +
+    `obj<-function(v){pp<-pars0;pp[[p]]<-val;if(length(others))pp[others]<-v;` +
+    `for(bn in names(profBounds)){bv<-profBounds[[bn]];if(!is.null(pp[[bn]])&&(pp[[bn]]<bv[1]||pp[[bn]]>bv[2]))return(1e100)};` +
+    `m$m$setPars(pp);d<-m$m$deviance();if(is.finite(d))d+e0 else 1e100};` +
+    `if(!length(others))return(obj(numeric(0)));` +
+    `start<-if(!is.null(profWarm[[p]]))profWarm[[p]] else pars0[others];` +
+    `o<-tryCatch(optim(start,obj,method="BFGS",control=list(maxit=300,reltol=1e-11)),error=function(e)NULL);` +
+    `if(is.null(o)||!is.finite(o$value))return(Inf);profWarm[[p]]<<-o$par;o$value};` +
+    `profWarm<-list();` +
+    `for(p in names(cf)){est<-cf[[p]];se<-sqrt(V[p,p]);` +
+    `if(!is.finite(se)||se<=0){prof[[p]]<-c(est,est);next};` +
+    `bound<-function(dir){step<-se;prev<-est;` +
+    `for(k in 1:80){cand<-est+dir*step;val<-ssAt(p,cand);` +
+    `if(!is.finite(val)||val>=crit){lo<-prev;hi<-cand;` +
+    `for(it in 1:26){mid<-(lo+hi)/2;if(ssAt(p,mid)>=crit)hi<-mid else lo<-mid};return((lo+hi)/2)};` +
+    `prev<-cand;step<-step*2;if(step>1e7*se)break};NA};` +
+    `prof[[p]]<-c(bound(-1),bound(1))};` +
+    `m$m$setPars(pars0)};` +
+    `pci<-function(p)if(!is.null(prof[[p]]))prof[[p]] else cf[[p]]+c(-1,1)*q*sqrt(V[p,p]);`
+  );
+}
+
 /** R statements that assign `x`/`y`, fit `m`, and compute the summary
  *  quantities — everything up to the final `c(...)`. The caller appends its
  *  own result vector, so one eval can cover the fit plus further computation
@@ -166,16 +217,21 @@ export function fitStatements(xs: number[], ys: number[], model: NonlinearModel,
  *  A 5PL's asymmetry S is above 0, so its CI is taken on its log and stays
  *  there (upstream 1.0.7). `prefix` names a second set's entries in a
  *  curve comparison (`a_`/`b_`). */
-export function fitEntries(spec: ModelSpec, prefix = ""): string {
+export function fitEntries(spec: ModelSpec, prefix = "", ciMethod?: "wald" | "profile"): string {
   // Positional coefficient extraction (co has one row per term, in fit order).
   const coefAssigns = spec.terms
     .map((term, i) => {
       const est = `co[${i + 1},1]`;
       const se = `co[${i + 1},2]`;
+      // Seq 705: profile bounds come from pci() (overridden by
+      // profileCiStatements; keyed by the formula variable name).
+      const varName = formulaVariables(spec)?.[i] ?? term;
       const [lo, hi] =
-        term === "S"
-          ? [`${est}*exp(-qt(0.975,df)*${se}/${est})`, `${est}*exp(qt(0.975,df)*${se}/${est})`]
-          : [`${est}-qt(0.975,df)*${se}`, `${est}+qt(0.975,df)*${se}`];
+        ciMethod === "profile" && spec.kind === "nls"
+          ? [`pci("${varName}")[1]`, `pci("${varName}")[2]`]
+          : term === "S"
+            ? [`${est}*exp(-qt(0.975,df)*${se}/${est})`, `${est}*exp(qt(0.975,df)*${se}/${est})`]
+            : [`${est}-qt(0.975,df)*${se}`, `${est}+qt(0.975,df)*${se}`];
       return (
         `${prefix}b${i}=${est},${prefix}se${i}=${se},${prefix}t${i}=co[${i + 1},3],` +
         `${prefix}pv${i}=co[${i + 1},4],${prefix}cl${i}=${lo},${prefix}ch${i}=${hi}`
@@ -422,6 +478,10 @@ export async function fitModelSpec(
     throw new Error(
       "Poisson fitting is not supported for log-Y models — the Poisson weights 1/fitted would be 1/log(Y), not 1/Y. Fit the model on the raw Y scale instead.",
     );
+  if (options?.ciMethod === "profile" && method !== "least-squares")
+    throw new Error(
+      "Profile-likelihood confidence intervals assume least-squares fitting — switch the fitting method to least squares, or the CI method to Wald.",
+    );
   const applied = applyFitOptions(spec, options ?? {});
   const eff = applied.spec;
   const extra = extraAssignments + applied.extraAssignments;
@@ -449,7 +509,10 @@ export async function fitModelSpec(
     const attempt = attempts[j];
     let rCode: string;
     if (method === "least-squares") {
-      rCode = `${fitStatementsForSpec(xs, ys, eff, attempt?.fit, extra, weighted, summaryE)}c(${fitEntries(eff)})`;
+      rCode =
+        `${fitStatementsForSpec(xs, ys, eff, attempt?.fit, extra, weighted, summaryE)}` +
+        `${options?.ciMethod === "profile" ? profileCiStatements(eff, summaryE, options?.bounds) : ""}` +
+        `c(${fitEntries(eff, "", options?.ciMethod)})`;
     } else {
       const wSpec = appliedW!.spec;
       // Warm-start each IRLS refit from the previous round's coefficients

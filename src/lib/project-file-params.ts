@@ -143,7 +143,7 @@ export const PARAMS = {
   // parameters' starting values (numbers by name).
   customEquation: "name",
   customParameters: "numbers-by-name",
-  hypotheticalValue: "number", baseline: "number", q: ROUT_Q, lambda: "number", ecx: EC_ANYTHING,
+  hypotheticalValue: "number", baseline: "number", interpolateX: "number", interpolateY: "number", runsTest: "yes/no", fixedPoint: "numbers-by-name", ciMethod: ["wald", "profile"], q: ROUT_Q, lambda: "number", ecx: EC_ANYTHING,
   // Seq 166 (Prism Range tab): the X-range bounds for nonlinear regression.
   fitXMin: "number", fitXMax: "number",
   // Area under the curve (seq 202): ignore peaks smaller than a % of the Y range.
@@ -537,7 +537,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "roc-curve": ["truth", "score", "positive", "sets"],
   "plot-function": ["equation", "customEquation", "xMin", "xMax", "segments", "curves", "extra", "ligandConcentration", "sets"],
   correlation: ["method", "mode", "datasets", "effectSizes", "sets"],
-  "linear-regression": ["x", "y", "yColumn", "ys", "forceOrigin", "compareSlopes", "weights", "sets"],
+  "linear-regression": ["x", "y", "yColumn", "ys", "forceOrigin", "compareSlopes", "weights", "fixedPoint", "interpolateX", "interpolateY", "runsTest", "replicates", "sets"],
   "compare-slopes": ["ys", "sets"],
   "deming-regression": ["y", "lambda", "sets"],
   "simple-logistic-regression": ["y", "sets"],
@@ -545,7 +545,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "row-means-totals": ["ys", "x", "rowScope", "sets"],
   "nonlinear-regression": [
     "x", "y", "yColumn", "ys", "model", "centered", "fitMethod", "difficultFitHandling", "reportDependency", "compareWith", "compare", "interpolate", "weights", "weightExponent", "maxIterations", "convergence", "replicates", "cleanedData", "dontFit", "fitXMin", "fitXMax", "fixed", "bounds", "fixedConstants",
-    "boundsConstants", "compareModel", "globalY", "sharedParams", "ligandConcentration", "ligandKd",
+    "boundsConstants", "compareModel", "globalY", "sharedParams", "ligandConcentration", "ligandKd", "ciMethod",
     "ligandConcentrationConstant", "ligandKdConstant", "fitKi", "rout", "q", "ecx", "customEquation", "customParameters",
     "sets",
   ],

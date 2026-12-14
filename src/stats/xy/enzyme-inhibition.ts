@@ -7,8 +7,8 @@
 // over concatenated x, y and the per-point inhibitor vector — so there is
 // exactly one stacked-nls implementation in the repo. CIs are the Wald 95%
 // CIs of the shared plan-09 plumbing (estimate ± t·SE);
-// profile-likelihood confint() would be a cross-cutting change to every
-// nonlinear fit, not a plan-17 one.
+// seq 705 added profile-likelihood CIs to nonlinear regression;
+// this runner remains Wald.
 // No Lineweaver–Burk fitting anywhere: Prism offers Lineweaver–Burk only
 // as a display Transform, never to estimate Km/Vmax, and Titer has no
 // transform infrastructure — a display-only LB graph, if ever added, must

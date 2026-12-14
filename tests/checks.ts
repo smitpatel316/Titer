@@ -78283,6 +78283,122 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
   deepStrictEqual(s.nodes.g1.graphOptions!.sigAnalysisIds, ["a1", "a2"]);
 });
 
+
+// Seq 706: simple linear regression completion — interpolation CIs (Y at X,
+// X at Y), the runs test, a fixed-point constraint, and replicate pooling vs
+// averaging. Expected values are Prism 11.2.0's own printed results on the
+// synthetic seq701 fixture (qa/prism-11/seq701/results-text/
+// linear-regression.txt), cross-checked in scipy.
+check("seq706 linear regression: interpolation CIs and runs test match Prism seq701", async () => {
+  const ys = [2.9, 5.2, 6.1, 7.8, 11.3, 12.2, 15.4, 16.1, 17.9, 20.6];
+  const data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: ys.map((y, i) => [null, String(i + 1), String(y)]),
+  };
+  const out = await runAnalysis("linear-regression", data, {
+    y: "Y", forceOrigin: false, interpolateX: 5.5, interpolateY: 0, runsTest: true,
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const stat = (label: string) => out.stats.find((s) => s.label === label)?.value;
+  const close = (label: string, want: number, tol = 5e-4) => {
+    const got = stat(label);
+    ok(got != null && Math.abs(got - want) < tol, `${label}: got ${got}, want ${want}`);
+  };
+  close("Slope", 1.951);
+  close("Y value when X = 5.5", 11.55);
+  close("Y value when X = 5.5 SE", 0.1983);
+  close("Y value when X = 5.5 95% CI lower", 11.09, 5e-3);
+  close("Y value when X = 5.5 95% CI upper", 12.01, 5e-3);
+  // X at Y = 0 is the X-intercept, with Prism's Fieller interval.
+  close("X value when Y = 0", -0.4203);
+  close("X value when Y = 0 95% CI lower", -1.0, 5e-3);
+  close("X value when Y = 0 95% CI upper", 0.08026, 5e-4);
+  strictEqual(stat("Points above line"), 5);
+  strictEqual(stat("Points below line"), 5);
+  strictEqual(stat("Number of runs"), 7);
+  close("P value (runs test)", 0.8333);
+});
+
+check("seq706 linear regression: fixed point and replicate pooling vs means", async () => {
+  const ys = [2.9, 5.2, 6.1, 7.8, 11.3, 12.2, 15.4, 16.1, 17.9, 20.6];
+  const data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: ys.map((y, i) => [null, String(i + 1), String(y)]),
+  };
+  const fixed = await runAnalysis("linear-regression", data, {
+    y: "Y", forceOrigin: false, fixedPoint: { x: 1, y: 3 },
+  } as AnalysisParams);
+  if ("error" in fixed) throw new Error(fixed.error);
+  const fstat = (label: string) => fixed.stats.find((s) => s.label === label)?.value;
+  // scipy: slope through (1,3) = 1.9147368421, SE 0.0358582071, df 9.
+  ok(Math.abs((fstat("Slope") ?? NaN) - 1.9147368421) < 1e-9, `fixed slope ${fstat("Slope")}`);
+  ok(Math.abs((fstat("Slope SE") ?? NaN) - 0.0358582071) < 1e-9, `fixed slope SE ${fstat("Slope SE")}`);
+  strictEqual(fstat("Degrees of freedom"), 9);
+  ok(Math.abs((fstat("Y-intercept") ?? NaN) - (3 - 1.9147368421)) < 1e-9, `fixed intercept ${fstat("Y-intercept")}`);
+
+  const reps: TableData = {
+    columns: ["Title", "X", "Y:Y1", "Y:Y2"],
+    rows: [[null, "1", "2", "4"], [null, "2", "4", "7"], [null, "3", "5", "9"], [null, "4", "9", "10"]],
+    groups: 1,
+    replicates: 2,
+  };
+  const pooled = await runAnalysis("linear-regression", reps, { y: "Y", forceOrigin: false } as AnalysisParams);
+  if ("error" in pooled) throw new Error(pooled.error);
+  const means = await runAnalysis("linear-regression", reps, {
+    y: "Y", forceOrigin: false, replicates: "means",
+  } as AnalysisParams);
+  if ("error" in means) throw new Error(means.error);
+  const slopeSe = (o: typeof pooled) => o.stats.find((s) => s.label === "Slope SE")?.value ?? NaN;
+  // scipy: pooled (8 points) slope SE 0.5066228051; means (4 points) 0.1414213562.
+  ok(Math.abs(slopeSe(pooled) - 0.5066228051) < 1e-9, `pooled slope SE ${slopeSe(pooled)}`);
+  ok(Math.abs(slopeSe(means) - 0.1414213562) < 1e-9, `means slope SE ${slopeSe(means)}`);
+});
+
+// Seq 705: profile-likelihood CIs for nonlinear regression. Expected values
+// are Prism 11.2.0's printed profile intervals on the synthetic seq701
+// fixtures (qa/prism-11/seq701/results-text/profile-*.txt); the Wald run on
+// the same data must keep Prism's asymptotic intervals, so the two methods
+// are told apart.
+check("seq705 nonlinear regression: profile-likelihood CIs match Prism seq701", async () => {
+  const data: TableData = {
+    columns: ["Title", "LogDose", "Response"],
+    rows: [[-3, 4.8], [-2.5, 6.1], [-2, 9.5], [-1.5, 18.2], [-1, 35.0], [-0.5, 58.5], [0, 79.0]]
+      .map(([x, y]) => [null, String(x), String(y)]),
+  };
+  const out = await runAnalysis("nonlinear-regression", data, {
+    y: "Response", model: "sigmoidal-4pl-logx", ciMethod: "profile",
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const coef = (term: string) => out.coefficients?.find((c) => c.term === term);
+  const close = (term: string, lo: number, hi: number) => {
+    const c = coef(term);
+    // Prism prints 4 significant figures (Top high 100.686 -> "100.7").
+    ok(c != null && c.low != null && Math.abs(c.low - lo) < Math.max(5e-3, Math.abs(lo) * 5e-4), `${term} profile low: got ${c?.low}, want ${lo}`);
+    ok(c != null && c.high != null && Math.abs(c.high - hi) < Math.max(5e-3, Math.abs(hi) * 5e-4), `${term} profile high: got ${c?.high}, want ${hi}`);
+  };
+  close("Bottom", 3.721, 4.239);
+  close("Top", 97.74, 100.7);
+  close("LogEC50", -0.6609, -0.6260);
+  // Derived EC50 follows the profile interval of LogEC50 (10^ends), as Prism's.
+  const ec50Row = out.fit?.rows.findIndex((r) => r.label === "EC50") ?? -1;
+  const ec50Ci = ec50Row >= 0 ? out.fit?.rows[ec50Row + 1]?.ranges?.[0] : undefined;
+  ok(ec50Ci?.[0] != null && Math.abs(ec50Ci[0] - 0.2183) < 5e-4, `EC50 profile low ${ec50Ci?.[0]}`);
+  ok(ec50Ci?.[1] != null && Math.abs(ec50Ci[1] - 0.2366) < 5e-4, `EC50 profile high ${ec50Ci?.[1]}`);
+  ok((out.notes ?? "").includes("profile"), `notes name the method: ${out.notes}`);
+
+  const decay: TableData = {
+    columns: ["Title", "Time", "Signal"],
+    rows: [[0, 100], [1, 82], [2, 68], [4, 47], [8, 26], [16, 14]].map(([x, y]) => [null, String(x), String(y)]),
+  };
+  const dout = await runAnalysis("nonlinear-regression", decay, {
+    y: "Signal", model: "one-phase-decay", ciMethod: "profile",
+  } as AnalysisParams);
+  if ("error" in dout) throw new Error(dout.error);
+  const k = dout.coefficients?.find((c) => c.term === "K");
+  ok(k?.low != null && Math.abs(k.low - 0.2218) < 5e-4, `K profile low ${k?.low}`);
+  ok(k?.high != null && Math.abs(k.high - 0.2337) < 5e-4, `K profile high ${k?.high}`);
+});
+
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 

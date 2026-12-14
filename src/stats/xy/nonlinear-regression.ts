@@ -43,6 +43,7 @@ import {
   modelSpec,
   parseFit,
   prepareFit,
+  profileCiStatements,
   withNlsControl,
   type AppliedFitOptions,
   type DerivedRow,
@@ -278,6 +279,11 @@ export async function runNonlinearRegression(
     return { error: "The robust and Poisson fitting methods can't be combined with a global fit yet — fit each data set on its own first." };
   if (fitMethod !== "least-squares" && params?.interpolate)
     return { error: "The robust and Poisson fitting methods can't be combined with interpolation yet — fit the model first, then interpolate from it." };
+  // Seq 705: profile CIs run on the single/several-Y and interpolation
+  // paths; comparison and global fits build their own R and keep Wald,
+  // so the combination is refused rather than silently downgraded.
+  if (params?.ciMethod === "profile" && (comparingModels || comparingSets || global))
+    return { error: "Profile-likelihood confidence intervals can't be combined with comparing models, comparing two data sets, or a global fit yet — fit the curve on its own for profile intervals." };
   if (global && comparingSets)
     return { error: "A global fit can't be combined with comparing two data sets — the global fit already fits them together." };
   if (comparingModels && global)
@@ -455,6 +461,7 @@ export async function runNonlinearRegression(
         ...(boundNames.length ? { bounds } : {}),
         ...(fitMethod !== "least-squares" ? { fitMethod } : {}),
         ...(difficultFitHandling !== "unstable" ? { difficultFitHandling } : {}),
+        ...(params?.ciMethod === "profile" ? { ciMethod: "profile" as const } : {}),
       };
       let applied: AppliedFitOptions;
       try {
@@ -612,6 +619,7 @@ export async function runNonlinearRegression(
     ...(boundNames.length ? { bounds } : {}),
     ...(fitMethod !== "least-squares" ? { fitMethod } : {}),
     ...(difficultFitHandling !== "unstable" ? { difficultFitHandling } : {}),
+    ...(params?.ciMethod === "profile" ? { ciMethod: "profile" as const } : {}),
   };
   // A table of summaries fits its means, each weighted by its N.
   let summaryE: [number, number] | undefined;
@@ -820,9 +828,10 @@ export async function runNonlinearRegression(
     // inside the chain (retryChain takes it), so a summary/vcov failure
     // on a converged retry falls through to the next retry too.
     const rCode =
-      `x<-${rVec(first.xs)};y<-${rVec(first.ys)};${extraAssignments}${retryChain(effSpec, !!weights, bounds?.EC50?.[0], summaryE)};${R_INTERP}\n` +
+      `x<-${rVec(first.xs)};y<-${rVec(first.ys)};${extraAssignments}${retryChain(effSpec, !!weights, bounds?.EC50?.[0], summaryE)};` +
+      `${params?.ciMethod === "profile" ? profileCiStatements(effSpec, summaryE, boundNames.length ? bounds : undefined) : ""}${R_INTERP}\n` +
       `ix<-interp(m,${rVec(unknownY)},${lo},${hi},${spec.positiveX || spec.nonNegativeX ? "TRUE" : "FALSE"})\n` +
-      `${interpolationCode(effSpec, unknownY, lo, hi, summaryE)}c(${fitEntries(effSpec)},${interpNames})`;
+      `${interpolationCode(effSpec, unknownY, lo, hi, summaryE)}c(${fitEntries(effSpec, "", params?.ciMethod)},${interpNames})`;
     try {
       v = await evalNamedVector(rCode);
     } catch (err) {

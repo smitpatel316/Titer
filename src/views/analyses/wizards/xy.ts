@@ -88,11 +88,30 @@ export const XY_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       choice("origin", "Force the line through the origin (0,0)?", [
         ["no", "No — fit both slope and Y-intercept (recommended)"],
         ["yes", "Yes — assume Y = 0 when X = 0"],
+        ["fixed", "Constrain the line through a fixed point instead"],
       ]),
+      ...(a.origin === "fixed"
+        ? [
+            {
+              id: "fixedX",
+              ask: "The fixed point's X value?",
+              kind: "number" as const,
+              label: "Fixed point X =",
+              initial: 0,
+            },
+            {
+              id: "fixedY",
+              ask: "The fixed point's Y value?",
+              kind: "number" as const,
+              label: "Fixed point Y =",
+              initial: 0,
+            },
+          ]
+        : []),
       // Prism's "Test whether the slopes and intercepts are significantly
       // different" (#46): only when ≥ 2 Y data sets are fitted and the line
       // is not forced through the origin (Prism disables it then).
-      ...(type === "xy" && yNames(table).length >= 2 && a.origin !== "yes"
+      ...(type === "xy" && yNames(table).length >= 2 && a.origin === "no"
         ? [
             choice("compare", "Test whether the slopes and intercepts are significantly different?", [
               ["no", "No — fit each line on its own"],
@@ -107,6 +126,28 @@ export const XY_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       // columns, and asks no weighting question. No weighting with the
       // comparison: its F tests pool one residual variance, so the runner
       // refuses a weighting scheme rather than ignoring it.
+      // Seq 706: Prism's departure-from-linearity runs test, and
+      // interpolation CIs — single-fit results, so not with a comparison.
+      ...(a.compare !== "yes"
+        ? [
+            choice("runsTest", "Test for departure from linearity (runs test on the residuals)?", [
+              ["no", "No"],
+              ["yes", "Yes — points above/below the line, number of runs, exact P value"],
+            ]),
+            choice("interpolate", "Report an interpolated value with its 95% CI?", [
+              ["none", "No"],
+              ["yAtX", "Y value (with SE and CI) at a chosen X"],
+              ["xAtY", "X value (with CI) at a chosen Y"],
+              ["both", "Both"],
+            ]),
+            ...(a.interpolate === "yAtX" || a.interpolate === "both"
+              ? [{ id: "interpolateX", ask: "Report Y when X = ?", kind: "number" as const, label: "X =", initial: 0 }]
+              : []),
+            ...(a.interpolate === "xAtY" || a.interpolate === "both"
+              ? [{ id: "interpolateY", ask: "Report X when Y = ?", kind: "number" as const, label: "Y =", initial: 0 }]
+              : []),
+          ]
+        : []),
       ...(type === "xy" && a.compare !== "yes"
         ? [
             choice("weights", "Weight the points?", [
@@ -126,6 +167,16 @@ export const XY_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         // A comparison is never forced through the origin, even when the
         // origin answer was given before the comparison was picked.
         forceOrigin: a.origin === "yes" && a.compare !== "yes",
+        ...(a.origin === "fixed" && a.compare !== "yes"
+          ? { fixedPoint: { x: (a.fixedX as number) ?? 0, y: (a.fixedY as number) ?? 0 } }
+          : {}),
+        ...(a.runsTest === "yes" && a.compare !== "yes" ? { runsTest: true } : {}),
+        ...((a.interpolate === "yAtX" || a.interpolate === "both") && a.compare !== "yes"
+          ? { interpolateX: (a.interpolateX as number) ?? 0 }
+          : {}),
+        ...((a.interpolate === "xAtY" || a.interpolate === "both") && a.compare !== "yes"
+          ? { interpolateY: (a.interpolateY as number) ?? 0 }
+          : {}),
         ...(a.compare === "yes" ? { compareSlopes: true } : {}),
         ...(a.weights !== undefined && a.weights !== "none" && a.compare !== "yes"
           ? { weights: a.weights as LinearRegressionParams["weights"] }

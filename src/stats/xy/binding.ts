@@ -14,8 +14,8 @@
 // Kobs, dissociation = one-phase decay with Koff), so there is exactly one
 // implementation of each exponential form in the repo. Every fitted
 // parameter reports estimate + SE + t + p + Wald 95% CI (the shared
-// plan-09 plumbing — profile-likelihood confint() would be a cross-cutting
-// change to every nonlinear fit, not a plan-16 one).
+// plan-09 plumbing — seq 705 added profile-likelihood CIs to nonlinear regression;
+// this runner remains Wald).
 import { maxOf, minOf } from "../../lib/summary";
 import type {
   AnalysisOutcome,

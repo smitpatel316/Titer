@@ -638,6 +638,26 @@ export interface LinearRegressionParams {
    *  and 1/Y^K: 1/SD² needs the replicate columns this runner never sees,
    *  1/Y^K needs the exponent K this runner never fits). */
   weights?: Exclude<NonlinearWeightScheme, "1/sd2" | "1/yk">;
+  /** Seq 706: constrain the line through this fixed point (Prism's
+   *  "constrain line to go through a fixed point") instead of fitting
+   *  the intercept — one parameter (the slope), df = n − 1. The origin
+   *  is the special case {x: 0, y: 0} (`forceOrigin`); when both are
+   *  set the fixed point wins. */
+  fixedPoint?: { x: number; y: number };
+  /** Seq 706: report the fitted Y at this X with its SE and 95% CI
+   *  (Prism's "95% CI of Y when X = …", the mean response). */
+  interpolateX?: number;
+  /** Seq 706: report the X at which the line reaches this Y, with its
+   *  Fieller 95% CI (Prism's "95% CI of X when Y = …"). */
+  interpolateY?: number;
+  /** Seq 706: Prism's departure-from-linearity runs test on the
+   *  residuals (in X order): points above/below, number of runs, and
+   *  the exact P value for so few runs. */
+  runsTest?: boolean;
+  /** Seq 706: how replicate Y values are fitted — each as its own
+   *  point (default, pooled), or the mean at each X (Prism's
+   *  handleReplicatesAs=AVERAGE). */
+  replicates?: "each" | "means";
 }
 
 /** Params for "compare-slopes" (XY table, #46): which Y data sets' lines to
@@ -945,6 +965,14 @@ export interface NonlinearRegressionParams {
    *  parameter's starting value. The fitter fits the parameters from those starts. */
   customEquation?: string;
   customParameters?: Record<string, number>;
+  /** Seq 705: how parameter 95% CIs are computed — "wald" (asymptotic,
+   *  estimate ± t·SE; the historical default when absent) or "profile"
+   *  (profile-likelihood: Prism's Confidence-tab choice and its
+   *  default — the extra-sum-of-squares inversion, asymmetric where
+   *  the data determine a parameter unevenly). Least-squares nls
+   *  models; a linear-in-parameters (lm) model's profile interval is
+   *  its Wald interval exactly. */
+  ciMethod?: "wald" | "profile";
 }
 
 /** Params for "correlation-matrix": Pearson (parametric) vs. Spearman

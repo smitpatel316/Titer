@@ -621,6 +621,93 @@ if (corpusDir) {
   );
 }
 
+
+// Seq 704/705/706: group-comparison, profile-CI and linear-regression
+// options import from Prism's own seq701 fixture files (synthetic inputs,
+// Prism 11.2.0; qa/prism-11/seq701). Each analysis node must land with the
+// Titer type + params that recompute Prism's result, not "mapping
+// unavailable".
+{
+  const fixture = async (name: string) =>
+    convertPrism(new Uint8Array(await readFile(join(HERE, "..", "qa", "prism-11", "seq701", name))), name);
+  const analysesOf = (r: ConvertResult) =>
+    Object.values(r.project.nodes).filter((n) => n.type === "analysis");
+
+  const unpaired = await fixture("seq701-ttest-unpaired.prism");
+  const ua = analysesOf(unpaired);
+  check(
+    "seq704 unpaired t / Welch / Mann-Whitney import",
+    ua.length === 3 &&
+      ua.every((n) => n.analysisType === "compare-two-groups") &&
+      ua.some((n) => JSON.stringify(n.analysisParams).includes('"equalVariance":true')) &&
+      ua.some((n) => JSON.stringify(n.analysisParams).includes('"equalVariance":false')) &&
+      ua.some((n) => JSON.stringify(n.analysisParams).includes('"gaussian":false')) &&
+      ua.every((n) => JSON.stringify(n.analysisParams).includes('"Control"')),
+    ua.map((n) => `${n.name}:${n.analysisType}:${JSON.stringify(n.analysisParams)}`).join(" | "),
+  );
+
+  const paired = await fixture("seq701-ttest-paired.prism");
+  const pa = analysesOf(paired);
+  check(
+    "seq704 paired t / Wilcoxon import",
+    pa.length === 2 && pa.every((n) => n.analysisType === "compare-two-groups" &&
+      JSON.stringify(n.analysisParams).includes('"paired":true')),
+    pa.map((n) => `${n.name}:${JSON.stringify(n.analysisParams)}`).join(" | "),
+  );
+
+  const one = await fixture("seq701-ttest-onesample.prism");
+  const oa = analysesOf(one);
+  check(
+    "seq704 one-sample t / Wilcoxon import vs hypothetical 10",
+    oa.length === 2 && oa.every((n) => n.analysisType === "one-sample-t" &&
+      JSON.stringify(n.analysisParams).includes('"hypotheticalValue":10')),
+    oa.map((n) => `${n.name}:${n.analysisType}:${JSON.stringify(n.analysisParams)}`).join(" | "),
+  );
+
+  const anova = await fixture("seq701-anova-oneway.prism");
+  const aa = analysesOf(anova);
+  check(
+    "seq704 one-way ANOVA / Brown-Forsythe-Welch / Kruskal-Wallis import with posthocs",
+    aa.length === 3 &&
+      aa.some((n) => n.analysisType === "anova" && JSON.stringify(n.analysisParams).includes('"posthoc":"tukey"')) &&
+      aa.some((n) => n.analysisType === "anova" && JSON.stringify(n.analysisParams).includes('"equalSd":false') &&
+        JSON.stringify(n.analysisParams).includes('"posthoc":"t3"')) &&
+      aa.some((n) => n.analysisType === "kruskal-wallis" && JSON.stringify(n.analysisParams).includes('"posthoc":"dunn"')),
+    aa.map((n) => `${n.name}:${n.analysisType}:${JSON.stringify(n.analysisParams)}`).join(" | "),
+  );
+
+  const twoway = await fixture("seq701-anova-twoway.prism");
+  const ta = analysesOf(twoway);
+  check(
+    "seq704 two-way ANOVA imports",
+    ta.length === 1 && ta[0].analysisType === "two-way-anova",
+    ta.map((n) => `${n.name}:${n.analysisType}:${JSON.stringify(n.analysisParams)}`).join(" | ") ||
+      twoway.report.analysesUnsupported.join("; "),
+  );
+
+  const linear = await fixture("seq701-linear-interp-runs.prism");
+  const la = analysesOf(linear);
+  check(
+    "seq706 linear regression imports interpolation + runs options",
+    la.length === 1 && la[0].analysisType === "linear-regression" &&
+      JSON.stringify(la[0].analysisParams).includes('"interpolateX":5.5') &&
+      JSON.stringify(la[0].analysisParams).includes('"interpolateY":0') &&
+      JSON.stringify(la[0].analysisParams).includes('"runsTest":true') &&
+      !linear.report.issues.some((i) => i.message.includes("not transferred")),
+    `${la.map((n) => JSON.stringify(n.analysisParams)).join(" | ")} issues=${linear.report.issues.map((i) => i.message).join(" | ")}`,
+  );
+
+  const profile = await fixture("seq701-profile-4pl-truncated.prism");
+  const pra = analysesOf(profile);
+  check(
+    "seq705 nonlinear import carries the CI method (profile + Wald)",
+    pra.length === 2 &&
+      pra.some((n) => JSON.stringify(n.analysisParams).includes('"ciMethod":"profile"')) &&
+      pra.some((n) => JSON.stringify(n.analysisParams).includes('"ciMethod":"wald"')),
+    pra.map((n) => `${n.name}:${JSON.stringify(n.analysisParams)}`).join(" | "),
+  );
+}
+
 console.log(
   `\n${checks - failures}/${checks} checks passed${skips ? `, ${skips} skipped (did not run)` : ""}.`,
 );

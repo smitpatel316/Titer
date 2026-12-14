@@ -173,6 +173,11 @@ export interface FitOptions {
   /** How a difficult fit is handled (seq 323): identify unstable
    *  parameters (default) or report best-fit values no matter what. */
   difficultFitHandling?: NonlinearDifficultFitHandling;
+  /** Seq 705: 95% CI method — Wald (default, asymptotic) or
+   *  profile-likelihood (extra-sum-of-squares inversion, Prism's
+   *  Confidence-tab default). Least-squares nls only; lm profile
+   *  intervals equal Wald's exactly. */
+  ciMethod?: "wald" | "profile";
 }
 
 export interface AppliedFitOptions {

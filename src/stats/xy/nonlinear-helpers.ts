@@ -2022,7 +2022,11 @@ export async function assembleResult(
     params?.fitMethod === "robust" ? "Robust fit" : params?.fitMethod === "poisson" ? "Poisson fit" : "Least-squares fit";
   const notes =
     `${methodLabel} ("${MODEL_LABEL[model]}") of ${sets.map((s) => `“${s.name}”`).join(" and ")} on “${xCol.name}”. ` +
-    `95% CIs are asymptotic (from each parameter's standard error${spec.terms.includes("S") ? "; the asymmetry S's, on its log" : ""}).` +
+    (params?.ciMethod === "profile"
+      ? spec.kind === "lm"
+        ? "95% CIs are profile-likelihood intervals (for a linear model they equal the Wald intervals exactly)."
+        : "95% CIs are profile-likelihood intervals (extra-sum-of-squares inversion, as Prism's Confidence tab); derived quantities that are transforms of a parameter inherit them, other derived CIs remain asymptotic."
+      : `95% CIs are asymptotic (from each parameter's standard error${spec.terms.includes("S") ? "; the asymmetry S's, on its log" : ""}).`) +
     frameworkNotes(params, coefficients, first) +
     unstableNote(parsed) +
     ambiguousNote(parsed) +

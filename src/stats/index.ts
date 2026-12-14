@@ -220,10 +220,10 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
       // the option then), not on a Multiple Variables x/y pair, and
       // unweighted — each refusal is explicit, never a silent reinterpretation.
       if (params?.compareSlopes === true) {
-        if (params.forceOrigin)
+        if (params.forceOrigin || params.fixedPoint !== undefined)
           return Promise.resolve({
             error:
-              "Comparing slopes and intercepts is not available when the line is forced through the origin — run it without forcing through the origin.",
+              "Comparing slopes and intercepts is not available when the line is forced through the origin or a fixed point — run it without the constraint.",
           });
         if (params.x !== undefined)
           return Promise.resolve({

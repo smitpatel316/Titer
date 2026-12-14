@@ -26,8 +26,8 @@
 // HillSlope, SchildSlope, Vmax, Km, Ki). Coefficients, SE/t/p and CIs come
 // back in the same shape the single-curve runner returns: Wald 95% CIs
 // (estimate ± t·SE), the repo's nonlinear-runner convention —
-// profile-likelihood confint() would be a cross-cutting change to every
-// nonlinear fit, not a plan-18 one. Per-series R² is computed here from
+// seq 705 added profile-likelihood CIs to nonlinear regression; the
+// global fit remains Wald. Per-series R² is computed here from
 // the model's closed-form evaluator (the same function the graph overlay
 // uses), so the fit and the overlay can never disagree.
 import type { NonlinearDifficultFitHandling, RegressionCoefficient, StatRow } from "../types";

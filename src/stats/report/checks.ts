@@ -221,6 +221,7 @@ export async function checksOf(
       const [x, y] = pickXY(columns, params as LinearRegressionParams | undefined);
       if (!x || !y) return [];
       const origin = (params as LinearRegressionParams | undefined)?.forceOrigin;
+      const fixedPoint = (params as LinearRegressionParams | undefined)?.fixedPoint;
       // The fit the residuals come from is weighted when params.weights is
       // set — the same schemes as linear-regression.ts, over these vectors.
       // A weighted fit's raw residuals are still heteroscedastic, so the
@@ -254,7 +255,11 @@ export async function checksOf(
               : weights === "1/x2"
                 ? "1/xv^2"
                 : undefined;
-      const fit = origin
+      const fit = fixedPoint
+        ? wVec
+          ? `{w<-${wVec};resid(lm(I(${rVec(y.values)}-(${fixedPoint.y}))~I(${rVec(x.values)}-(${fixedPoint.x}))+0,weights=w))*sqrt(w)}`
+          : `resid(lm(I(${rVec(y.values)}-(${fixedPoint.y}))~I(${rVec(x.values)}-(${fixedPoint.x}))+0))`
+        : origin
         ? wVec
           ? `{w<-${wVec};resid(lm(${rVec(y.values)}~${rVec(x.values)}+0,weights=w))*sqrt(w)}`
           : `resid(lm(${rVec(y.values)}~${rVec(x.values)}+0))`
