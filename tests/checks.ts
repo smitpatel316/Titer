@@ -10627,6 +10627,10 @@ check("perf: the duplicate-id text scan finds node keys through escapes and lite
   strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":{"rows":[["unterminated]}}}}'), null);
   strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":01}}}'), null); // not a JSON number
   strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":tru}}}'), null); // not a JSON literal
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":truex}}}'), null); // a literal prefix is not a literal
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":1.}}}'), null); // a fraction needs a digit
+  strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":1e}}}'), null); // an exponent needs a digit
+  strictEqual(nodeKeySpans('{"project":{\f"nodes":{}}}'), null); // form feed is not JSON whitespace (JSON.parse rejects it too)
 });
 
 check("a file is never trusted: unknown types, R code in params, a huge graph", async () => {
