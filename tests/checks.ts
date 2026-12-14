@@ -71501,16 +71501,27 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   ok(Math.abs(applyTransformValue(linearA, 34.6) - (34.6 + 1.2746832452) / (69 + 1.2746832452)) < 1e-12, "linear A must offset both numerator and denominator");
   ok(Math.abs(invertTransformValue(linearA, applyTransformValue(linearA, 34.6)) - 34.6) < 1e-9, "linear A inverse must round-trip");
   throws(() => resolveTransform("linear", { T: 69, A: -69 }), /T \+ A/, "linear T+A=0 must be refused");
+  // Seq 710: logicle/Hyperlog reflect below zero about x1. FlowKit
+  // 1.3.2/FlowUtils on the real 8-color ICS workspace (T=262144, W=1,
+  // M=4.418539922, A=0): -21934.89 -> -0.2987497, -1000 -> 0.06211857.
+  // Pre-fix unreflected root: -0.8440 / 0.05188.
+  const ics = resolveTransform("logicle", { T: 262144, W: 1, M: 4.418539922, A: 0 });
+  ok(Math.abs(applyTransformValue(ics, -21934.89) - -0.2987496988783244) < 1e-12, "seq710 logicle deep-negative must match FlowKit");
+  ok(Math.abs(applyTransformValue(ics, -1000) - 0.06211856987570635) < 1e-12, "seq710 logicle -1000 must match FlowKit");
+  ok(Math.abs(invertTransformValue(ics, applyTransformValue(ics, -21934.89)) - -21934.89) < 1e-6, "seq710 logicle inverse must round-trip below zero");
+  const hyperDefault = resolveTransform("hyperlog", { T: 262144, W: 0.5, M: 4.5, A: 0 });
+  ok(Math.abs(applyTransformValue(hyperDefault, -20000) - -0.5274844547673763) < 1e-12, "seq710 hyperlog deep-negative must match FlowKit");
 
   // 4. Inverse round-trip: invert(forward(x)) recovers x (1e-9 relative),
   // for every kind and param set — except log at/below the pile-up
   // threshold (forward(x) ≤ floor: every non-positive value, plus every
   // positive value below the bottom decade, piles at the floor — the
   // inverse of the floor is 0 by definition) and except the display
-  // clamp: an x outside the forward range (Hyperlog's linear negative
-  // tail puts EH(−2) near −1593 on the default set, so the grid's
-  // −100000 and −10000 clamp) pins at ±2, and the inverse of the edge
-  // is the edge's data value, not the out-of-range x.
+  // clamp: an x outside the forward range (Hyperlog's reflected tail
+  // clamps at 2·x1−2 once −x passes EH(2) ≈ 1593 on the default set,
+  // so the grid's −100000 and −10000 clamp) pins at the display edge
+  // (2, or the reflected 2·x1−2 below zero — seq 710), and the inverse
+  // of the edge is the edge's data value, not the out-of-range x.
   for (const [kind, bySet] of Object.entries(goldens.values)) {
     for (const setName of Object.keys(bySet)) {
       const p = goldens.param_sets[setName];
@@ -71521,9 +71532,10 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
         const back = invertTransformValue(t, y);
         const d = Math.abs(back - x);
         if (d <= 1e-9 * Math.max(1, Math.abs(x))) continue;
+        const x1 = (p.A + p.W) / (p.M + p.A);
         ok(
-          Math.abs(Math.abs(y) - 2) < 1e-9,
-          `${kind}/${setName} round-trip at x=${x}: got ${back} (diff ${d}) — y=${y} is not the ±2 display clamp`,
+          Math.abs(y - 2) < 1e-9 || Math.abs(y - (2 * x1 - 2)) < 1e-9,
+          `${kind}/${setName} round-trip at x=${x}: got ${back} (diff ${d}) — y=${y} is not the display clamp`,
         );
       }
     }
@@ -73438,6 +73450,131 @@ function parseFcsGolden(bytes: Buffer): { keywords: Map<string, string>; dataSta
   for (let i = 0; i + 4 <= view.byteLength; i += 4) values.push(view.getFloat32(i, littleEndian));
   return { keywords, dataStart, dataEnd, values };
 }
+
+check("flow-seq707-708: .wsp reader (samples/comp/transforms/gates, biex→logicle) + compensation from single-stain controls", async () => {
+  // Seq 707: parseFlowWorkspace reads a real FlowJo workspace shape
+  // back into FlowSampleRefs — gate coordinates forward-transformed
+  // from data space to readable space (the writer's inverse). Seq 708:
+  // estimateSpilloverFromControls recovers a known matrix from gated
+  // single-stain controls (median − unstained, normalised by primary).
+  const { parseFlowWorkspace } = await import("../src/flow/wsp-reader");
+  const { buildFlowWorkspace } = await import("../src/flow/workspace");
+  const { estimateSpilloverFromControls } = await import("../src/flow/compensation");
+
+  // 1. Writer → reader round-trip on the F3 fixture (both samples).
+  const { sampleA, sampleB } = flowWspPinSamples();
+  const built = buildFlowWorkspace({
+    samples: [{ sample: sampleA }, { sample: sampleB }],
+    modDate: "Thu Aug 20 12:19:04 EDT 2020",
+  });
+  const parsed = parseFlowWorkspace(built.xml);
+  strictEqual(parsed.samples.length, 2, "both samples must read back");
+  const [readA, readB] = parsed.samples.map((s) => s.sample);
+  strictEqual(readA.name, "Fixture A");
+  strictEqual(readA.eventCount, 20000);
+  deepStrictEqual(readA.parameters.map((p) => p.name), sampleA.parameters.map((p) => p.name));
+  const cd4pos = readA.gating?.populations.find((p) => p.name === "CD4+");
+  ok(cd4pos?.predicate?.kind === "range", "CD4+ must read back as a range gate");
+  if (cd4pos?.predicate?.kind === "range") {
+    ok(Math.abs((cd4pos.predicate.min ?? NaN) - 0.4543375762) < 1e-6, `CD4+ bound must round-trip through data space: ${cd4pos.predicate.min}`);
+  }
+  deepStrictEqual(readB.compensation?.spillover, [[1, 0.05], [0.02, 1]], "compensation matrix must round-trip");
+  const kinds = new Map((readB.gating?.populations ?? []).map((p) => [p.name, p.predicate?.kind]));
+  strictEqual(kinds.get("Lymph"), "rect");
+  strictEqual(kinds.get("CD4 poly"), "polygon");
+  strictEqual(kinds.get("Ellipse"), "ellipse");
+  strictEqual(kinds.get("Q1"), "quadrant");
+  strictEqual(kinds.get("Both"), "boolean");
+  strictEqual(kinds.get("Not Lymph"), "boolean");
+  const both = readB.gating?.populations.find((p) => p.name === "Both");
+  ok(both?.predicate?.kind === "boolean" && both.predicate.populationIds.length === 2, "boolean operands must resolve by path");
+
+  // 2. Real-FlowJo shape: biex transform + Comp- dimensions + $PAR
+  // bounding Comp- keyword parameters (8-color ICS workspace shape,
+  // synthetic values). Biex width=-100/pos=4.418539922 → logicle W=1.
+  const realShape = `<?xml version="1.0" encoding="UTF-8"?>
+<Workspace version="20.0" flowJoVersion="10.6.2" xmlns:gating="http://www.isac-net.org/std/Gating-ML/v2.0/gating" xmlns:transforms="http://www.isac-net.org/std/Gating-ML/v2.0/transformations" xmlns:data-type="http://www.isac-net.org/std/Gating-ML/v2.0/datatypes">
+  <SampleList><Sample>
+    <DataSet uri="file:/data/E01.fcs" sampleID="1"/>
+    <transforms:spilloverMatrix transforms:id="m1" prefix="Comp-" name="Acquisition-defined">
+      <data-type:parameters>
+        <data-type:parameter data-type:name="CD4" userProvidedCompInfix="Comp-CD4"/>
+        <data-type:parameter data-type:name="CD8" userProvidedCompInfix="Comp-CD8"/>
+      </data-type:parameters>
+      <transforms:spillover data-type:parameter="CD4"><transforms:coefficient data-type:parameter="CD4" transforms:value="1"/><transforms:coefficient data-type:parameter="CD8" transforms:value="0.05"/></transforms:spillover>
+      <transforms:spillover data-type:parameter="CD8"><transforms:coefficient data-type:parameter="CD4" transforms:value="0.02"/><transforms:coefficient data-type:parameter="CD8" transforms:value="1"/></transforms:spillover>
+    </transforms:spilloverMatrix>
+    <Transformations>
+      <transforms:biex transforms:length="256" transforms:maxRange="262144" transforms:neg="0" transforms:width="-100" transforms:pos="4.418539922"><data-type:parameter data-type:name="CD4"/></transforms:biex>
+      <transforms:biex transforms:length="256" transforms:maxRange="262144" transforms:neg="0" transforms:width="-100" transforms:pos="4.418539922"><data-type:parameter data-type:name="Comp-CD4"/></transforms:biex>
+      <transforms:linear transforms:minRange="0" transforms:maxRange="262144" gain="1"><data-type:parameter data-type:name="FSC-A"/></transforms:linear>
+    </Transformations>
+    <Keywords>
+      <Keyword name="$PAR" value="3"/><Keyword name="$TOT" value="290172"/>
+      <Keyword name="$P1N" value="FSC-A"/><Keyword name="$P2N" value="CD4"/><Keyword name="$P3N" value="CD8"/>
+      <Keyword name="$P4N" value="Comp-CD4"/><Keyword name="$P5N" value="Comp-CD8"/>
+    </Keywords>
+    <SampleNode name="E01.fcs" count="290172" sampleID="1"><Subpopulations>
+      <Population name="CD4+" count="81032"><Gate><gating:RectangleGate>
+        <gating:dimension gating:min="1000"><data-type:fcs-dimension data-type:name="Comp-CD4"/></gating:dimension>
+      </gating:RectangleGate></Gate></Population>
+    </Subpopulations></SampleNode>
+  </Sample></SampleList>
+</Workspace>`;
+  const real = parseFlowWorkspace(realShape);
+  strictEqual(real.flowJoVersion, "10.6.2");
+  const realSample = real.samples[0].sample;
+  deepStrictEqual(realSample.parameters.map((p) => p.name), ["FSC-A", "CD4", "CD8"], "$PAR must bound Comp- keyword parameters");
+  const cd4Xf = realSample.transforms?.find((t) => t.parameter === "CD4");
+  ok(cd4Xf?.kind === "logicle" && cd4Xf.params.W === 1 && cd4Xf.params.M === 4.418539922, `biex must map to logicle W=1: ${JSON.stringify(cd4Xf)}`);
+  ok(real.warnings.some((w) => w.includes("biex")), "the biex approximation must be warned, not silent");
+  const gate = realSample.gating?.populations.find((p) => p.name === "CD4+");
+  ok(gate?.predicate?.kind === "range" && gate.predicate.param === "CD4", "Comp- dimension must resolve to the bare parameter");
+  if (gate?.predicate?.kind === "range") {
+    // Data-space 1000 under logicle T=262144/W=1/M=4.418539922/A=0 is
+    // display 0.3905196399 (FlowKit point, seq 710 pin).
+    ok(Math.abs((gate.predicate.min ?? NaN) - 0.39051963987361815) < 1e-9, `gate bound must forward-transform: ${gate.predicate.min}`);
+  }
+  strictEqual(Object.values(real.samples[0].counts).includes(81032), true, "stored population counts must read back");
+  throws(() => parseFlowWorkspace("<NotAWorkspace/>"), /not <Workspace>/, "a non-workspace root must be refused");
+
+  // 3. Seq 708: recover a known spillover matrix from synthetic gated
+  // controls. True S = [[1, .05], [.02, 1]]; unstained medians
+  // [100, 200]; control medians = background + primary · S row.
+  const fluors = ["CD4", "CD8"];
+  const col = (median: number) => [median - 10, median, median + 10];
+  const estimated = estimateSpilloverFromControls(
+    fluors,
+    [
+      { fluorochrome: "CD4", columns: [col(100 + 10000), col(200 + 500)] },
+      { fluorochrome: "CD8", columns: [col(100 + 160), col(200 + 8000)] },
+    ],
+    [col(100), col(200)],
+  );
+  deepStrictEqual(estimated.fluorochromes, fluors);
+  ok(Math.abs(estimated.matrix[0][1] - 0.05) < 1e-12, `CD4→CD8 spill must recover 0.05: ${estimated.matrix[0][1]}`);
+  ok(Math.abs(estimated.matrix[1][0] - 0.02) < 1e-12, `CD8→CD4 spill must recover 0.02: ${estimated.matrix[1][0]}`);
+  strictEqual(estimated.matrix[0][0], 1);
+  strictEqual(estimated.matrix[1][1], 1);
+  throws(
+    () => estimateSpilloverFromControls(fluors, [{ fluorochrome: "CD4", columns: [col(10100), col(700)] }]),
+    /No compensation control stains for “CD8”/,
+    "a missing control must be refused",
+  );
+  throws(
+    () =>
+      estimateSpilloverFromControls(
+        fluors,
+        [
+          { fluorochrome: "CD4", columns: [col(90), col(700)] },
+          { fluorochrome: "CD8", columns: [col(260), col(8200)] },
+        ],
+        [col(100), col(200)],
+      ),
+    /does not clear the unstained background/,
+    "a failed stain must be refused",
+  );
+});
 
 check("flow-fcs-export: gated population → new FCS — writer bytes round-trip via the golden, titer_export_flow_fcs wired, executor refuses bad input", async () => {
   // 1. The Rust writer exists and pins the export decision: BASE columns

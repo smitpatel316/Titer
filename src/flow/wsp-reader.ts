@@ -1,0 +1,659 @@
+// FlowJo track, seq 707: the FlowJo v10 `.wsp` workspace READER.
+//
+// The writer (`src/flow/workspace.ts`) has existed since F3; this is the
+// other direction — bring a real FlowJo workspace into Titer: samples
+// (DataSet uri, Keywords), the per-sample spillover matrix, per-parameter
+// transforms, and the population/gate tree, as `FlowSampleRef`s the
+// project can hold. Event data is NOT in a .wsp — the caller imports
+// each sample's FCS file (sourcePath) into the store as usual, then
+// applies compensation/transforms/gates from the reference.
+//
+// Coordinate spaces (the trap the real-data lane proved): gate geometry
+// in a .wsp is DATA space (compensated-linear), while Titer predicates
+// live in readable (compensated + display-transformed) space — so every
+// gate coordinate is forward-transformed through its parameter's
+// transform on the way in, exactly inverting the writer.
+//
+// Transforms: logicle / linear / fasinh (arcsinh) / log map directly.
+// FlowJo's legacy `biex` (neg/width/pos, e.g. width=-100, pos=4.4185)
+// is the same biexponential family: it maps to logicle with
+// T=maxRange, M=pos, A=neg, W=log10(-width)/2 (width -10 → W 0.5, the
+// FlowJo default; -100 → W 1). Checked against FlowKit's
+// WSPBiexTransform LUT: agreement to ~1e-3 of display scale (the LUT
+// is 4096-point and clamps below zero, logicle does not) — a warning
+// records the approximation, never a silent rewrite. Comp-prefixed
+// transform/dimension names (Comp-CD4, Comp1-CD4, …) resolve to the
+// bare parameter when the sample's matrix prefix matches.
+//
+// Gates: RectangleGate (1-D → range, 2-D → rect; a missing bound is
+// unbounded), PolygonGate, EllipsoidGate (→ ellipse via the covariance
+// eigen-decomposition), QuadrantGate (divider + Quadrant position →
+// quadrant), And/Or/NotNode booleans (Dependents are slash paths from
+// the sample root). Anything unrecognised is skipped with a warning —
+// a population whose gate cannot be read keeps its place in the tree
+// (predicate-less) so children and counts still line up.
+
+import type {
+  FlowCompensationRef,
+  FlowParameterMeta,
+  FlowPopulationPredicate,
+  FlowPopulationRef,
+  FlowSampleRef,
+  FlowTransformRef,
+} from "./sample";
+import { applyTransformValue, resolveTransform, type ResolvedFlowTransform } from "./transforms";
+
+/** One sample read from a workspace: the reference plus the population
+ *  counts FlowJo stored (by population id), when present. */
+export interface ParsedWorkspaceSample {
+  sample: FlowSampleRef;
+  counts: Record<string, number>;
+}
+
+export interface ParseFlowWorkspaceResult {
+  /** The Workspace `version` attribute (e.g. "20.0"), when present. */
+  version?: string;
+  /** The Workspace `flowJoVersion` attribute, when present. */
+  flowJoVersion?: string;
+  samples: ParsedWorkspaceSample[];
+  /** Non-fatal notes: approximated transforms, skipped gates, … */
+  warnings: string[];
+}
+
+// ── Minimal XML parser (no DOM in node tests; namespaces by local name) ──
+
+interface XmlNode {
+  tag: string;
+  attrs: Record<string, string>;
+  children: XmlNode[];
+  text: string;
+}
+
+const localName = (name: string): string => name.split(":").pop() ?? name;
+
+function unescapeXml(s: string): string {
+  return s
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&amp;/g, "&");
+}
+
+function parseXml(xml: string): XmlNode {
+  let i = 0;
+  const n = xml.length;
+  const fail = (msg: string): never => {
+    throw new Error(`Cannot read .wsp workspace: ${msg} (at offset ${i}).`);
+  };
+  function parseElement(): XmlNode {
+    // xml[i] === '<', not a PI/comment/CDATA (handled by caller).
+    i++; // '<'
+    const tagStart = i;
+    while (i < n && !/[\s/>]/.test(xml[i])) i++;
+    const rawTag = xml.slice(tagStart, i);
+    if (!rawTag) fail("empty element name");
+    const node: XmlNode = { tag: localName(rawTag), attrs: {}, children: [], text: "" };
+    for (;;) {
+      while (i < n && /\s/.test(xml[i])) i++;
+      if (xml.startsWith("/>", i)) {
+        i += 2;
+        return node;
+      }
+      if (xml[i] === ">") {
+        i++;
+        break;
+      }
+      if (i >= n) fail(`unterminated <${rawTag}>`);
+      const nameStart = i;
+      while (i < n && !/[\s=/>]/.test(xml[i])) i++;
+      const attrName = localName(xml.slice(nameStart, i));
+      while (i < n && /\s/.test(xml[i])) i++;
+      let attrValue = "";
+      if (xml[i] === "=") {
+        i++;
+        while (i < n && /\s/.test(xml[i])) i++;
+        const quote = xml[i];
+        if (quote !== '"' && quote !== "'") fail(`attribute ${attrName} is not quoted`);
+        i++;
+        const valueStart = i;
+        while (i < n && xml[i] !== quote) i++;
+        attrValue = unescapeXml(xml.slice(valueStart, i));
+        i++; // closing quote
+      }
+      if (attrName) node.attrs[attrName] = attrValue;
+    }
+    for (;;) {
+      if (i >= n) fail(`unterminated <${rawTag}>`);
+      if (xml.startsWith("</", i)) {
+        i += 2;
+        const endStart = i;
+        while (i < n && xml[i] !== ">") i++;
+        const endTag = xml.slice(endStart, i).trim();
+        i++; // '>'
+        if (localName(endTag) !== node.tag) fail(`</${endTag}> closes <${rawTag}>`);
+        return node;
+      }
+      if (xml.startsWith("<!--", i)) {
+        const end = xml.indexOf("-->", i);
+        if (end < 0) fail("unterminated comment");
+        i = end + 3;
+        continue;
+      }
+      if (xml.startsWith("<![CDATA[", i)) {
+        const end = xml.indexOf("]]>", i);
+        if (end < 0) fail("unterminated CDATA");
+        node.text += xml.slice(i + 9, end);
+        i = end + 3;
+        continue;
+      }
+      if (xml.startsWith("<?", i)) {
+        const end = xml.indexOf("?>", i);
+        if (end < 0) fail("unterminated processing instruction");
+        i = end + 2;
+        continue;
+      }
+      if (xml[i] === "<") {
+        node.children.push(parseElement());
+        continue;
+      }
+      const textStart = i;
+      while (i < n && xml[i] !== "<") i++;
+      node.text += unescapeXml(xml.slice(textStart, i));
+    }
+  }
+  // Skip prolog, comments, DOCTYPE.
+  for (;;) {
+    while (i < n && /\s/.test(xml[i])) i++;
+    if (xml.startsWith("<?", i)) {
+      const end = xml.indexOf("?>", i);
+      if (end < 0) fail("unterminated processing instruction");
+      i = end + 2;
+    } else if (xml.startsWith("<!--", i)) {
+      const end = xml.indexOf("-->", i);
+      if (end < 0) fail("unterminated comment");
+      i = end + 3;
+    } else if (xml.startsWith("<!", i)) {
+      const end = xml.indexOf(">", i);
+      if (end < 0) fail("unterminated declaration");
+      i = end + 1;
+    } else break;
+  }
+  if (xml[i] !== "<") fail("no root element");
+  return parseElement();
+}
+
+const childrenOf = (node: XmlNode, tag: string): XmlNode[] =>
+  node.children.filter((c) => c.tag === tag);
+const childOf = (node: XmlNode, tag: string): XmlNode | undefined =>
+  node.children.find((c) => c.tag === tag);
+const num = (v: string | undefined): number | undefined => {
+  if (v === undefined || v.trim() === "") return undefined;
+  const parsed = Number(v);
+  return Number.isFinite(parsed) ? parsed : undefined;
+};
+
+// ── Sample pieces ─────────────────────────────────────────────────────────
+
+function sourcePathFromUri(uri: string | undefined): string {
+  if (!uri) return "";
+  let path = uri;
+  if (path.startsWith("file://")) path = path.slice("file://".length);
+  else if (path.startsWith("file:")) path = path.slice("file:".length);
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // Keep the raw spelling.
+  }
+  return path;
+}
+
+function readCompensation(node: XmlNode | undefined, warnings: string[], sampleName: string): FlowCompensationRef | undefined {
+  if (!node) return undefined;
+  const paramsNode = childOf(node, "parameters");
+  const fluorochromes = (paramsNode ? childrenOf(paramsNode, "parameter") : [])
+    .map((p) => p.attrs.name)
+    .filter((name): name is string => !!name);
+  if (!fluorochromes.length) {
+    warnings.push(`Sample "${sampleName}": spillover matrix declares no parameters — compensation skipped.`);
+    return undefined;
+  }
+  const spillover: number[][] = fluorochromes.map(() => fluorochromes.map(() => 0));
+  for (const row of childrenOf(node, "spillover")) {
+    const r = fluorochromes.indexOf(row.attrs.parameter ?? "");
+    if (r < 0) continue;
+    for (const coeff of childrenOf(row, "coefficient")) {
+      const c = fluorochromes.indexOf(coeff.attrs.parameter ?? "");
+      const value = num(coeff.attrs.value);
+      if (c >= 0 && value !== undefined) spillover[r][c] = value;
+    }
+  }
+  return { fluorochromes, spillover, source: "file", applied: false };
+}
+
+interface SampleReadState {
+  sampleName: string;
+  parameters: FlowParameterMeta[];
+  compPrefix: string;
+  transformsByParam: Map<string, ResolvedFlowTransform>;
+  warnings: string[];
+}
+
+/** Comp-CD4 / Comp1-CD4 → CD4 when the prefix is this sample's matrix
+ *  prefix (or a Comp<N>- spelling) and the bare name is a parameter. */
+function bareParam(state: SampleReadState, name: string): string {
+  const names = new Set(state.parameters.map((p) => p.name));
+  if (names.has(name)) return name;
+  if (state.compPrefix && name.startsWith(state.compPrefix)) {
+    const bare = name.slice(state.compPrefix.length);
+    if (names.has(bare)) return bare;
+  }
+  const m = /^Comp\d*-(.+)$/.exec(name);
+  if (m && names.has(m[1])) return m[1];
+  return name;
+}
+
+/** Data-space gate coordinate → readable/display space. */
+function displayValue(state: SampleReadState, param: string, data: number): number {
+  const t = state.transformsByParam.get(param);
+  return t ? applyTransformValue(t, data) : data;
+}
+
+function readTransforms(
+  sampleNode: XmlNode,
+  state: SampleReadState,
+): FlowTransformRef[] {
+  const out: FlowTransformRef[] = [];
+  const seen = new Set<string>();
+  const container = childOf(sampleNode, "Transformations");
+  if (!container) return out;
+  for (const el of container.children) {
+    const paramEl = childOf(el, "parameter");
+    const rawName = paramEl?.attrs.name;
+    if (!rawName) continue;
+    const parameter = bareParam(state, rawName);
+    if (seen.has(parameter)) continue; // Comp- duplicate of the bare entry
+    let ref: FlowTransformRef | undefined;
+    switch (el.tag) {
+      case "logicle":
+        ref = {
+          parameter,
+          kind: "logicle",
+          params: { T: num(el.attrs.T) ?? 262144, W: num(el.attrs.W) ?? 0.5, M: num(el.attrs.M) ?? 4.5, A: num(el.attrs.A) ?? 0 },
+        };
+        break;
+      case "biex": {
+        const width = num(el.attrs.width) ?? -10;
+        const w = width < 0 ? Math.log10(-width) / 2 : 0.5;
+        ref = {
+          parameter,
+          kind: "logicle",
+          params: { T: num(el.attrs.maxRange) ?? 262144, W: w, M: num(el.attrs.pos) ?? 4.5, A: num(el.attrs.neg) ?? 0 },
+        };
+        state.warnings.push(
+          `Sample "${state.sampleName}": FlowJo biex transform on "${parameter}" approximated as logicle (T=${ref.params.T}, W=${w}, M=${ref.params.M}, A=${ref.params.A}) — agreement ~1e-3 of display scale.`,
+        );
+        break;
+      }
+      case "linear":
+        ref = {
+          parameter,
+          kind: "linear",
+          params: { T: num(el.attrs.maxRange) ?? 262144, A: num(el.attrs.minRange) ?? 0 },
+        };
+        break;
+      case "fasinh":
+        ref = {
+          parameter,
+          kind: "arcsinh",
+          params: { T: num(el.attrs.T) ?? 262144, M: num(el.attrs.M) ?? 4.5, A: num(el.attrs.A) ?? 0 },
+        };
+        break;
+      case "log":
+        ref = {
+          parameter,
+          kind: "log",
+          params: { M: num(el.attrs.decades) ?? 4.5, floor: num(el.attrs.offset) ?? 0 },
+        };
+        break;
+      default:
+        state.warnings.push(
+          `Sample "${state.sampleName}": transform "${el.tag}" on "${parameter}" is not supported — skipped, gate coordinates on it read as data space.`,
+        );
+        continue;
+    }
+    try {
+      state.transformsByParam.set(parameter, resolveTransform(ref.kind, ref.params));
+    } catch (e) {
+      state.warnings.push(
+        `Sample "${state.sampleName}": transform on "${parameter}" skipped (${e instanceof Error ? e.message : String(e)}).`,
+      );
+      continue;
+    }
+    seen.add(parameter);
+    out.push(ref);
+  }
+  return out;
+}
+
+// ── Gates ─────────────────────────────────────────────────────────────────
+
+function dimensionParam(state: SampleReadState, dim: XmlNode): string {
+  const fcsDim = childOf(dim, "fcs-dimension") ?? childOf(dim, "parameter");
+  return bareParam(state, fcsDim?.attrs.name ?? dim.attrs.name ?? "");
+}
+
+function readGatePredicate(
+  state: SampleReadState,
+  gateEl: XmlNode,
+  popName: string,
+): FlowPopulationPredicate | undefined {
+  const dims = childrenOf(gateEl, "dimension");
+  switch (gateEl.tag) {
+    case "RectangleGate": {
+      if (dims.length === 1) {
+        const param = dimensionParam(state, dims[0]);
+        const min = num(dims[0].attrs.min);
+        const max = num(dims[0].attrs.max);
+        return {
+          kind: "range",
+          param,
+          ...(min !== undefined ? { min: displayValue(state, param, min) } : {}),
+          ...(max !== undefined ? { max: displayValue(state, param, max) } : {}),
+        };
+      }
+      if (dims.length === 2) {
+        const xParam = dimensionParam(state, dims[0]);
+        const yParam = dimensionParam(state, dims[1]);
+        const bound = (dim: XmlNode, param: string, key: "min" | "max"): number => {
+          const v = num(dim.attrs[key]);
+          return v === undefined
+            ? key === "min"
+              ? Number.NEGATIVE_INFINITY
+              : Number.POSITIVE_INFINITY
+            : displayValue(state, param, v);
+        };
+        return {
+          kind: "rect",
+          xParam,
+          yParam,
+          xMin: bound(dims[0], xParam, "min"),
+          xMax: bound(dims[0], xParam, "max"),
+          yMin: bound(dims[1], yParam, "min"),
+          yMax: bound(dims[1], yParam, "max"),
+        };
+      }
+      break;
+    }
+    case "PolygonGate": {
+      if (dims.length !== 2) break;
+      const xParam = dimensionParam(state, dims[0]);
+      const yParam = dimensionParam(state, dims[1]);
+      const vertices: [number, number][] = [];
+      for (const vertex of childrenOf(gateEl, "vertex")) {
+        const coords = childrenOf(vertex, "coordinate").map((c) => num(c.attrs.value));
+        if (coords.length !== 2 || coords[0] === undefined || coords[1] === undefined) continue;
+        vertices.push([displayValue(state, xParam, coords[0]), displayValue(state, yParam, coords[1])]);
+      }
+      if (vertices.length >= 3) return { kind: "polygon", xParam, yParam, vertices };
+      break;
+    }
+    case "EllipsoidGate": {
+      if (dims.length !== 2) break;
+      const xParam = dimensionParam(state, dims[0]);
+      const yParam = dimensionParam(state, dims[1]);
+      const mean = childOf(gateEl, "mean");
+      const meanCoords = mean ? childrenOf(mean, "coordinate").map((c) => num(c.attrs.value)) : [];
+      const cov = childOf(gateEl, "covarianceMatrix");
+      const rows = cov ? childrenOf(cov, "row").map((r) => childrenOf(r, "entry").map((e) => num(e.attrs.value))) : [];
+      const distanceSquare = num(childOf(gateEl, "distanceSquare")?.attrs.value) ?? 1;
+      if (
+        meanCoords.length !== 2 || meanCoords[0] === undefined || meanCoords[1] === undefined ||
+        rows.length !== 2 || rows.some((r) => r.length !== 2 || r.some((v) => v === undefined))
+      ) break;
+      const [[c11, c12], [, c22]] = rows as [[number, number], [number, number]];
+      // Eigen-decomposition of the symmetric covariance: radii are
+      // sqrt(eigenvalue · distanceSquare), rotation the major axis.
+      const trace = c11 + c22;
+      const disc = Math.sqrt(Math.max(0, ((c11 - c22) / 2) ** 2 + c12 * c12));
+      const l1 = trace / 2 + disc;
+      const l2 = trace / 2 - disc;
+      if (l1 <= 0 || l2 <= 0) break;
+      const rotation = (Math.atan2(2 * c12, c11 - c22) / 2) * (180 / Math.PI);
+      // Centre/radii are data-space; under a display transform the
+      // ellipse is only approximately an ellipse — forward-transform
+      // the centre and the axis endpoints and re-derive radii.
+      const cxData = meanCoords[0];
+      const cyData = meanCoords[1];
+      const rxData = Math.sqrt(l1 * distanceSquare);
+      const ryData = Math.sqrt(l2 * distanceSquare);
+      const cx = displayValue(state, xParam, cxData);
+      const cy = displayValue(state, yParam, cyData);
+      const rx = Math.abs(displayValue(state, xParam, cxData + rxData) - cx) || rxData;
+      const ry = Math.abs(displayValue(state, yParam, cyData + ryData) - cy) || ryData;
+      return { kind: "ellipse", xParam, yParam, cx, cy, rx, ry, ...(rotation ? { rotation } : {}) };
+    }
+    case "QuadrantGate": {
+      const dividers = childrenOf(gateEl, "divider");
+      const quadrants = childrenOf(gateEl, "Quadrant");
+      if (dividers.length !== 2 || !quadrants.length) break;
+      if (quadrants.length > 1) {
+        state.warnings.push(
+          `Sample "${state.sampleName}": quadrant gate "${popName}" carries ${quadrants.length} quadrants — only the first is read.`,
+        );
+      }
+      const dividerInfo = dividers.map((d) => {
+        const param = dimensionParam(state, d);
+        const value = num(childOf(d, "value")?.text.trim());
+        return { id: d.attrs.id ?? param, param, value };
+      });
+      const positions = childrenOf(quadrants[0], "position");
+      const side = (info: (typeof dividerInfo)[number]): boolean | undefined => {
+        const pos = positions.find((p) => p.attrs.divider_ref === info.id);
+        const location = num(pos?.attrs.location);
+        if (location === undefined || info.value === undefined) return undefined;
+        return location > info.value;
+      };
+      const xAbove = side(dividerInfo[0]);
+      const yAbove = side(dividerInfo[1]);
+      if (xAbove === undefined || yAbove === undefined || dividerInfo[0].value === undefined || dividerInfo[1].value === undefined) break;
+      const quadrant = xAbove ? (yAbove ? "Q1" : "Q4") : yAbove ? "Q2" : "Q3";
+      return {
+        kind: "quadrant",
+        xParam: dividerInfo[0].param,
+        yParam: dividerInfo[1].param,
+        xThreshold: displayValue(state, dividerInfo[0].param, dividerInfo[0].value),
+        yThreshold: displayValue(state, dividerInfo[1].param, dividerInfo[1].value),
+        quadrant,
+      };
+    }
+  }
+  state.warnings.push(
+    `Sample "${state.sampleName}": gate "${popName}" (${gateEl.tag}) could not be read — population kept without a predicate.`,
+  );
+  return undefined;
+}
+
+// ── Population tree ───────────────────────────────────────────────────────
+
+interface TreeReadState {
+  state: SampleReadState;
+  populations: FlowPopulationRef[];
+  counts: Record<string, number>;
+  /** Slash path from the root (excluding root) → population id. */
+  idByPath: Map<string, string>;
+  counter: number;
+  /** Boolean populations whose operands resolve after the tree is read. */
+  pendingBooleans: { id: string; op: "and" | "or" | "not"; paths: string[]; name: string }[];
+}
+
+function readPopulationNode(
+  tree: TreeReadState,
+  node: XmlNode,
+  parentId: string,
+  parentPath: string,
+): void {
+  const name = node.attrs.name ?? "(unnamed)";
+  const id = `wsp-pop-${++tree.counter}`;
+  const path = parentPath ? `${parentPath}/${name}` : name;
+  tree.idByPath.set(path, id);
+  const count = num(node.attrs.count);
+  if (count !== undefined) tree.counts[id] = count;
+  const pop: FlowPopulationRef = { id, name, parentId };
+  if (node.tag === "AndNode" || node.tag === "OrNode" || node.tag === "NotNode") {
+    const op = node.tag === "AndNode" ? "and" : node.tag === "OrNode" ? "or" : "not";
+    const dependents = childOf(node, "Dependents");
+    const paths = dependents
+      ? childrenOf(dependents, "Dependent").map((d) => d.attrs.name ?? "").filter(Boolean)
+      : [];
+    tree.pendingBooleans.push({ id, op, paths, name });
+  } else {
+    const gate = childOf(node, "Gate");
+    const gateEl = gate?.children.find((c) => c.tag.endsWith("Gate"));
+    if (gateEl) {
+      const predicate = readGatePredicate(tree.state, gateEl, name);
+      if (predicate) pop.predicate = predicate;
+    }
+  }
+  tree.populations.push(pop);
+  const subs = childOf(node, "Subpopulations");
+  if (subs) {
+    for (const child of subs.children) {
+      if (["Population", "AndNode", "OrNode", "NotNode"].includes(child.tag)) {
+        readPopulationNode(tree, child, id, path);
+      }
+    }
+  }
+}
+
+// ── Entry point ───────────────────────────────────────────────────────────
+
+/** Parse a FlowJo v10 `.wsp` workspace into sample references.
+ *  Throws only when the XML itself is unreadable or the root is not a
+ *  Workspace; per-sample problems land in `warnings`. */
+export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
+  const root = parseXml(xml);
+  if (root.tag !== "Workspace") {
+    throw new Error(`Cannot read .wsp workspace: root element is <${root.tag}>, not <Workspace>.`);
+  }
+  const warnings: string[] = [];
+  const samples: ParsedWorkspaceSample[] = [];
+  const sampleList = childOf(root, "SampleList");
+  const sampleNodes = sampleList ? childrenOf(sampleList, "Sample") : [];
+  if (!sampleNodes.length) warnings.push("The workspace lists no samples (no SampleList/Sample).");
+
+  sampleNodes.forEach((sampleEl, index) => {
+    const dataSet = childOf(sampleEl, "DataSet");
+    const sourcePath = sourcePathFromUri(dataSet?.attrs.uri);
+    const sampleNode = childOf(sampleEl, "SampleNode");
+    const name =
+      sampleNode?.attrs.name ||
+      sourcePath.split(/[\\/]/).pop() ||
+      `Sample ${index + 1}`;
+    // Keywords: $PnN/$PnS/$PnR/$PnB, $TOT, $CYT.
+    const keywords = new Map<string, string>();
+    const keywordsEl = childOf(sampleEl, "Keywords");
+    if (keywordsEl) {
+      for (const kw of childrenOf(keywordsEl, "Keyword")) {
+        if (kw.attrs.name) keywords.set(kw.attrs.name.toUpperCase(), kw.attrs.value ?? "");
+      }
+    }
+    const parameters: FlowParameterMeta[] = [];
+    // $PAR bounds the list: FlowJo appends Comp- parameters past it
+    // ($P16N..$P23N in the 8-color ICS workspace, $PAR=15).
+    const parCount = num(keywords.get("$PAR"));
+    for (let nParam = 1; parCount === undefined || nParam <= parCount; nParam++) {
+      const paramName = keywords.get(`$P${nParam}N`);
+      if (!paramName) break;
+      const stain = keywords.get(`$P${nParam}S`);
+      const range = num(keywords.get(`$P${nParam}R`));
+      const bits = num(keywords.get(`$P${nParam}B`));
+      parameters.push({
+        name: paramName,
+        ...(stain ? { stain } : {}),
+        ...(range !== undefined && range > 0 ? { range } : {}),
+        ...(bits !== undefined && bits > 0 ? { bits } : {}),
+      });
+    }
+    const matrixEl = childOf(sampleEl, "spilloverMatrix");
+    const compPrefix = matrixEl?.attrs.prefix ?? "";
+    const state: SampleReadState = {
+      sampleName: name,
+      parameters,
+      compPrefix,
+      transformsByParam: new Map(),
+      warnings,
+    };
+    const compensation = readCompensation(matrixEl, warnings, name);
+    const transforms = readTransforms(sampleEl, state);
+    if (!parameters.length) {
+      // Fall back to the transform/compensation parameter names so the
+      // sample is still holdable; the FCS import supplies the truth.
+      const names = new Set<string>([
+        ...transforms.map((t) => t.parameter),
+        ...(compensation?.fluorochromes ?? []),
+      ]);
+      for (const paramName of names) parameters.push({ name: paramName });
+      if (parameters.length) {
+        warnings.push(`Sample "${name}": no $PnN keywords — parameters inferred from transforms/compensation.`);
+      }
+    }
+    // Population tree under SampleNode/Subpopulations, with a root.
+    const rootId = `wsp-pop-root-${index + 1}`;
+    const tree: TreeReadState = {
+      state,
+      populations: [{ id: rootId, name: "root", parentId: null }],
+      counts: {},
+      idByPath: new Map(),
+      counter: 0,
+      pendingBooleans: [],
+    };
+    const rootCount = num(sampleNode?.attrs.count);
+    if (rootCount !== undefined) tree.counts[rootId] = rootCount;
+    const subs = sampleNode ? childOf(sampleNode, "Subpopulations") : undefined;
+    if (subs) {
+      for (const child of subs.children) {
+        if (["Population", "AndNode", "OrNode", "NotNode"].includes(child.tag)) {
+          readPopulationNode(tree, child, rootId, "");
+        }
+      }
+    }
+    for (const pending of tree.pendingBooleans) {
+      const populationIds = pending.paths
+        .map((path) => tree.idByPath.get(path))
+        .filter((id): id is string => !!id);
+      const pop = tree.populations.find((p) => p.id === pending.id);
+      if (!pop) continue;
+      if (populationIds.length !== pending.paths.length || !populationIds.length) {
+        warnings.push(
+          `Sample "${name}": boolean gate "${pending.name}" references unknown populations (${pending.paths.join(", ")}) — kept without a predicate.`,
+        );
+        continue;
+      }
+      pop.predicate = { kind: "boolean", op: pending.op, populationIds };
+    }
+    const eventCount = num(keywords.get("$TOT")) ?? rootCount ?? 0;
+    const sample: FlowSampleRef = {
+      sampleId: `wsp-sample-${index + 1}`,
+      sourcePath,
+      sourceKind: "fcs",
+      name,
+      eventCount,
+      parameters,
+      ...(keywords.get("$CYT") ? { instrument: keywords.get("$CYT") } : {}),
+      ...(compensation ? { compensation } : {}),
+      ...(transforms.length ? { transforms } : {}),
+      ...(tree.populations.length > 1 ? { gating: { populations: tree.populations } } : {}),
+    };
+    samples.push({ sample, counts: tree.counts });
+  });
+
+  return {
+    ...(root.attrs.version ? { version: root.attrs.version } : {}),
+    ...(root.attrs.flowJoVersion ? { flowJoVersion: root.attrs.flowJoVersion } : {}),
+    samples,
+    warnings,
+  };
+}

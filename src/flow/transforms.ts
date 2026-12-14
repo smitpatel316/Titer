@@ -13,7 +13,13 @@
 //   hyperlog(x,T,W,M,A) = root(EH(y) − x), EH(y) = a·e^{b·y} + c·y − f.
 //   Both share the display-scale convention: the top of scale T maps to
 //   display 1, and the zero of the data maps to x1 = (A+W)/(M+A)
-//   (B(x1) = EH(x1) = 0 by construction). The Python reference that the
+//   (B(x1) = EH(x1) = 0 by construction). Below zero both REFLECT about
+//   x1 — logicle(x) = 2·x1 − logicle(−x) for x < 0 (seq 710: the raw
+//   biexponential's negative tail is far too shallow; FlowKit/FlowUtils
+//   on the real 8-color ICS workspace put x=−21934.89 at −0.2987 where
+//   the unreflected root gave −0.8440, and the reflected form matches
+//   FlowKit to ~1e-16 across parameter sets). The inverse reflects the
+//   same way below x1. The Python reference that the
 //   goldens come from is ~/workspace/.helix-flowjo/eval/logicle_ref.py
 //   (logicle) + make_transform_goldens.py (Hyperlog, per flowCore).
 // * FlowJo's "biexponential" IS this logicle: FlowJo's own docs say "one
@@ -169,6 +175,8 @@ interface LogicleCoeffs {
   c: number;
   d: number;
   f: number;
+  /** Display value of data zero, (A+W)/(M+A) — the reflection point. */
+  x1: number;
 }
 
 /** d solves 2·(ln d − ln b) + w·(d+b) = 0; d ∈ (0, b] for w > 0, d = b
@@ -198,7 +206,7 @@ function logicleCoeffs(T: number, W: number, M: number, A: number): LogicleCoeff
   const a = T / (Math.exp(b) - fa - ca / Math.exp(d));
   const c = ca * a;
   const f = fa * a;
-  return { a, b, c, d, f };
+  return { a, b, c, d, f, x1 };
 }
 
 const logicleB = (y: number, p: LogicleCoeffs): number =>
@@ -213,6 +221,8 @@ interface HyperlogCoeffs {
   b: number;
   c: number;
   f: number;
+  /** Display value of data zero, (A+W)/(M+A) — the reflection point. */
+  x1: number;
 }
 
 function hyperlogCoeffs(T: number, W: number, M: number, A: number): HyperlogCoeffs {
@@ -227,7 +237,7 @@ function hyperlogCoeffs(T: number, W: number, M: number, A: number): HyperlogCoe
   const a = T / (Math.exp(b) + ca - fa);
   const c = ca * a;
   const f = fa * a;
-  return { a, b, c, f };
+  return { a, b, c, f, x1 };
 }
 
 const hyperlogEH = (y: number, p: HyperlogCoeffs): number => p.a * Math.exp(p.b * y) + p.c * y - p.f;
@@ -241,8 +251,9 @@ const hyperlogDEH = (y: number, p: HyperlogCoeffs): number => p.a * p.b * Math.e
  *  x outside F([−2, 2]) is off the bottom/top of the display and clamps
  *  to the edge (FlowJo piles such events at the axis, it does not extend
  *  it): Hyperlog's negative tail is linear, so a large negative x (e.g.
- *  −100000) is below EH(−2) and returns −2, while logicle's exponential
- *  tail keeps B(−2) far below any realistic x. No bracket expansion —
+ *  −100000) clamps at the reflected edge 2·x1−2, while logicle's
+ *  exponential tail keeps B(−2) far below any realistic x. No bracket
+ *  expansion —
  *  expanding finds a "true" root the reference (and the display) never
  *  shows, and the two sides would disagree. */
 function solveMonotonic(
@@ -289,11 +300,16 @@ export function applyTransformValue(t: ResolvedFlowTransform, x: number): number
       return Math.asinh((x * Math.sinh(t.M * LN10)) / t.T) / ((t.M + t.A) * LN10) + t.A / (t.M + t.A);
     case "logicle": {
       const p = logicleCoeffs(t.T, t.W, t.M, t.A);
-      return solveMonotonic((y) => logicleB(y, p), (y) => logicleDB(y, p), x);
+      // Seq 710: reflect below zero about x1 (see the header note).
+      return x < 0
+        ? 2 * p.x1 - solveMonotonic((y) => logicleB(y, p), (y) => logicleDB(y, p), -x)
+        : solveMonotonic((y) => logicleB(y, p), (y) => logicleDB(y, p), x);
     }
     case "hyperlog": {
       const p = hyperlogCoeffs(t.T, t.W, t.M, t.A);
-      return solveMonotonic((y) => hyperlogEH(y, p), (y) => hyperlogDEH(y, p), x);
+      return x < 0
+        ? 2 * p.x1 - solveMonotonic((y) => hyperlogEH(y, p), (y) => hyperlogDEH(y, p), -x)
+        : solveMonotonic((y) => hyperlogEH(y, p), (y) => hyperlogDEH(y, p), x);
     }
   }
 }
@@ -315,11 +331,11 @@ export function invertTransformValue(t: ResolvedFlowTransform, y: number): numbe
       return (t.T * Math.sinh(((t.M + t.A) * LN10 * (y - t.A / (t.M + t.A)))) ) / Math.sinh(t.M * LN10);
     case "logicle": {
       const p = logicleCoeffs(t.T, t.W, t.M, t.A);
-      return logicleB(y, p);
+      return y < p.x1 ? -logicleB(2 * p.x1 - y, p) : logicleB(y, p);
     }
     case "hyperlog": {
       const p = hyperlogCoeffs(t.T, t.W, t.M, t.A);
-      return hyperlogEH(y, p);
+      return y < p.x1 ? -hyperlogEH(2 * p.x1 - y, p) : hyperlogEH(y, p);
     }
   }
 }

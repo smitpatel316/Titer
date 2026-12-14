@@ -281,3 +281,85 @@ export function parseSpilloverCsv(text: string): SpilloverMatrix {
   }
   return { fluorochromes, matrix };
 }
+
+/** One single-stain compensation control, already gated to its positive
+ *  (bead/cell) population: the fluorochrome it stains for, and its event
+ *  columns aligned to the fluorochrome list passed to
+ *  `estimateSpilloverFromControls` (one column per detector, same order). */
+export interface CompensationControl {
+  fluorochrome: string;
+  columns: readonly (readonly number[] | Float32Array)[];
+}
+
+function medianOf(values: readonly number[] | Float32Array): number {
+  const finite = Array.from(values).filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+  if (!finite.length) throw new Error("A compensation control column holds no finite events.");
+  const mid = Math.floor(finite.length / 2);
+  return finite.length % 2 ? finite[mid] : (finite[mid - 1] + finite[mid]) / 2;
+}
+
+/** Estimate a spillover matrix from single-stain controls (seq 708) —
+ *  the FlowJo compensation calculation: for the control stained with
+ *  fluorochrome i, S[i][j] = (median in detector j − unstained median
+ *  in j) / (median in detector i − unstained median in i), so the
+ *  diagonal is 1 and each row is that fluorochrome's spill into every
+ *  detector. `unstained` (same column alignment) is optional; without
+ *  it the background is taken as 0, which overstates spill for dim
+ *  controls — pass it when the experiment has an unstained control.
+ *  Controls must be gated to their positive population first (the
+ *  median of an ungated control is the negative population, not the
+ *  stain). Throws on a missing/duplicate control, misaligned columns,
+ *  or a control whose primary signal does not clear the unstained
+ *  background (a failed stain would otherwise produce a garbage row). */
+export function estimateSpilloverFromControls(
+  fluorochromes: readonly string[],
+  controls: readonly CompensationControl[],
+  unstained?: readonly (readonly number[] | Float32Array)[],
+): SpilloverMatrix {
+  if (!fluorochromes.length) {
+    throw new Error("Estimating compensation needs at least one fluorochrome.");
+  }
+  if (new Set(fluorochromes).size !== fluorochromes.length) {
+    throw new Error("Estimating compensation must not repeat a fluorochrome.");
+  }
+  const background = fluorochromes.map((_, j) => {
+    if (!unstained) return 0;
+    if (unstained.length !== fluorochromes.length) {
+      throw new Error(
+        `The unstained control needs ${fluorochromes.length} columns (one per fluorochrome): got ${unstained.length}.`,
+      );
+    }
+    return medianOf(unstained[j]);
+  });
+  const byFluor = new Map<string, CompensationControl>();
+  for (const control of controls) {
+    if (!fluorochromes.includes(control.fluorochrome)) {
+      throw new Error(`Compensation control “${control.fluorochrome}” is not in the fluorochrome list.`);
+    }
+    if (byFluor.has(control.fluorochrome)) {
+      throw new Error(`Two compensation controls stain for “${control.fluorochrome}” — keep one per fluorochrome.`);
+    }
+    byFluor.set(control.fluorochrome, control);
+  }
+  const matrix: number[][] = [];
+  for (let i = 0; i < fluorochromes.length; i++) {
+    const control = byFluor.get(fluorochromes[i]);
+    if (!control) {
+      throw new Error(`No compensation control stains for “${fluorochromes[i]}” — every fluorochrome needs its single-stain control.`);
+    }
+    if (control.columns.length !== fluorochromes.length) {
+      throw new Error(
+        `The “${fluorochromes[i]}” control needs ${fluorochromes.length} columns (one per fluorochrome): got ${control.columns.length}.`,
+      );
+    }
+    const medians = control.columns.map((col) => medianOf(col));
+    const primary = medians[i] - background[i];
+    if (!(primary > 0)) {
+      throw new Error(
+        `The “${fluorochromes[i]}” control's primary signal (median ${medians[i]}) does not clear the unstained background (${background[i]}) — check the stain and the positive gate.`,
+      );
+    }
+    matrix.push(medians.map((m, j) => (m - background[j]) / primary));
+  }
+  return { fluorochromes: [...fluorochromes], matrix };
+}
