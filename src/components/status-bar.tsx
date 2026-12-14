@@ -17,6 +17,7 @@ import { useProjectStore } from "../store/use-project-store";
 import { useLayout } from "../store/use-layout";
 import { NODE_NAMES } from "../store/types";
 import { getUpdateStatus, subscribeUpdateStatus } from "../lib/update-status";
+import { getOpeningStatus, subscribeOpeningStatus } from "../lib/open-status";
 import { saveFailureFor, subscribeSaveFailures } from "../lib/save-status";
 import {
   dismissLoadWarnings,
@@ -62,6 +63,11 @@ export function StatusBar() {
     subscribeUpdateStatus,
     getUpdateStatus,
     getUpdateStatus,
+  );
+  const openingStatus = React.useSyncExternalStore(
+    subscribeOpeningStatus,
+    getOpeningStatus,
+    getOpeningStatus,
   );
   const linked = activeNode ? linkedSheetIds(activeNode, nodes, childOrder) : [];
   const openLinked = (e: React.MouseEvent) => {
@@ -110,6 +116,11 @@ export function StatusBar() {
       {updateStatus && (
         <span role="status" className="truncate">
           {updateStatus}
+        </span>
+      )}
+      {openingStatus && (
+        <span role="status" data-testid="opening-status" className="truncate">
+          {openingStatus}
         </span>
       )}
       <span className="flex-1" />

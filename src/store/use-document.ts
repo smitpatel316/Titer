@@ -1,6 +1,8 @@
 import * as React from "react";
 import { useProjectStore, duplicateProjectTab, type ProjectNode } from "./use-project-store";
-import { parseProjectText, serializeProjectFile, PROJECT_FILE_EXTENSION } from "../lib/project-file";
+import { serializeProjectFile, PROJECT_FILE_EXTENSION } from "../lib/project-file";
+import { parseProjectTextAsync, shouldParseInWorker } from "../lib/project-parse";
+import { setOpeningStatus } from "../lib/open-status";
 import { extractFamily } from "../lib/family";
 import {
   foreignTemplateMessage,
@@ -423,6 +425,10 @@ export function useDocument() {
   // `prismOrigin` is set by either Prism import and cleared when a `.hlx`
   // file is opened; `prompted` is per project, per window.
   const prismOrigin = React.useRef(false);
+  // Bumped at every applyProjectText entry: a worker parse of an earlier
+  // open may finish after a later one (the read/parse is async now); the
+  // stale result is discarded instead of landing in the wrong tab.
+  const parseGen = React.useRef(0);
   const prompted = React.useRef(false);
   const pendingPrompt = React.useRef<((choice: SavePromptChoice, remember: boolean) => void) | null>(null);
   // Revert to Saved (seq 306): the file's text as this window last read or
@@ -2755,7 +2761,24 @@ export function useDocument() {
       const foreign = isTemplatePath(target.displayName)
         ? foreignTemplateMessage(fileName(target.displayName), text)
         : null;
-      const parsed = foreign ? { error: foreign } : parseProjectText(text, { allowEmpty: true });
+      const gen = ++parseGen.current;
+      let parsed: Awaited<ReturnType<typeof parseProjectTextAsync>>;
+      if (foreign) parsed = { error: foreign };
+      else if (shouldParseInWorker(text)) {
+        setOpeningStatus(`Opening ${target.displayName}…`);
+        try {
+          parsed = await parseProjectTextAsync(text, { allowEmpty: true }, {
+            onProgress: (f) => setOpeningStatus(`Opening ${target.displayName}… ${Math.round(f * 100)}%`),
+          });
+        } finally {
+          // Only the latest open clears the status: a stale parse finishing
+          // late must not erase the newer open's "Opening…" line.
+          if (gen === parseGen.current) setOpeningStatus(null);
+        }
+      } else parsed = await parseProjectTextAsync(text, { allowEmpty: true });
+      // A newer open superseded this one while it parsed: discard the
+      // stale result (no load, no error surface) — the later open wins.
+      if (gen !== parseGen.current) return false;
       if ("error" in parsed) {
         // The MCP server reads this from the snapshot: the same message the
         // GUI shows, so `titer_open_project` errors instead of reporting
