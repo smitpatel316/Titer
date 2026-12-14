@@ -26744,6 +26744,60 @@ check("the selection ring circles exactly the selected points, and is never expo
   deepStrictEqual([...drawnKeys(fig)], ["A#0", "A#1", "A#2"]);
 });
 
+check("perf: label geometry, labels and rings never build styles they do not need", () => {
+  const geom = (data: unknown[], layout: Record<string, unknown> = {}) =>
+    labelPlotGeometry(data, layout, { width: 800, height: 600 });
+  const clean = [{ x: [0, 10, 20], y: [5, 15, 25], customdata: ["A#0", "A#1", "A#2"] }];
+  deepStrictEqual(geom(clean), { x: [-1, 21], y: [4, 26], width: 724, height: 532 }); // extent + 5% pad
+  deepStrictEqual(geom(clean, { xaxis: { range: [0, 42] } }).x, [0, 42]); // an explicit range wins
+  deepStrictEqual(geom([]), { x: [0, 1], y: [0, 1], width: 724, height: 532 });
+  const sparseOnly: string[] = new Array(3);
+  sparseOnly[1] = "A#1";
+  deepStrictEqual(geom([{ x: [0, 10, 20], y: [0, 1, 2], customdata: sparseOnly }]).x, [9, 11]); // holes are not extent points
+  // A customdata longer than x/y reads undefined there, and the extent
+  // poisons to NaN exactly as the styled reading's extent did.
+  const ragged = geom([
+    { x: [0, 10, 20], y: [5, 15, 25], customdata: ["A#0", "A#1", "A#2"] },
+    { x: [100], y: [-50], customdata: [undefined, "A#1", undefined, "A#3"] },
+    { x: [7, 8], y: [9, 10] }, // no customdata: never part of the extent
+  ]);
+  ok(Number.isNaN(ragged.x[0]) && Number.isNaN(ragged.y[1]));
+  // The ring finds selected points by key scan: duplicates across traces ring
+  // in trace order, sparse holes are skipped, absent keys ring nothing.
+  const ringData = [
+    { x: [1, 2, 50], y: [3, 4, 60], customdata: ["A#0", "A#1", "A#2"], marker: { color: "#111111", size: [7, 9, 11] } },
+    { x: [5], y: [6], customdata: ["A#1"], marker: { color: [42], colorscale: [[0, "#000000"], [1, "#ffffff"]], cmin: 0, cmax: 100, size: 13 } },
+  ];
+  const ring = selectionRing(ringData, new Set(["A#1"]), "#FF0000")!;
+  deepStrictEqual([ring.x, ring.y, ring.marker.size], [[2, 5], [4, 6], [17, 21]]);
+  strictEqual(selectionRing(ringData, new Set(["Z#9"]), "#FF0000"), null);
+  // No labelled points: no styled reading at all (the marker getter is the witness).
+  let reads = 0;
+  const counted = { x: [1, 2], y: [3, 4], customdata: ["A#0", "A#1"] } as Record<string, unknown>;
+  Object.defineProperty(counted, "marker", {
+    get() {
+      reads++;
+      return { color: "#111111", size: 7 };
+    },
+  });
+  deepStrictEqual(pointLabels([counted], undefined, ["First", "Second"], 12), []);
+  strictEqual(reads, 0);
+  const labelled = pointLabels([counted], { "A#1": { label: true } }, ["First", "Second"], 12);
+  strictEqual(labelled.length, 1);
+  ok(reads > 0); // a real label still reads its point's size
+  // A ring over one trace never reads the other trace's styles.
+  let reads2 = 0;
+  const other = { x: [9], y: [9], customdata: ["B#0"] } as Record<string, unknown>;
+  Object.defineProperty(other, "marker", {
+    get() {
+      reads2++;
+      return { color: "#111111", size: 7 };
+    },
+  });
+  selectionRing([counted, other], new Set(["A#0"]), "#FF0000");
+  strictEqual(reads2, 0);
+});
+
 check("perf: selection scans never compute point styles they do not need", () => {
   let markerReads = 0;
   const trace: Record<string, unknown> = { x: [1, 2], y: [3, 4], customdata: ["A#0", "A#1"] };

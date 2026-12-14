@@ -29,40 +29,41 @@ interface PointsTrace {
 const RING = "selection"; // the ring trace's `meta`, which export leaves out
 const at = <T>(v: PerPoint<T> | undefined, i: number, fallback: T) => (Array.isArray(v) ? v[i] : (v ?? fallback));
 
+/** One trace's per-point style builder, shared by drawnPoints and the
+ *  ring's key scan (which builds styles only for the points it rings). */
+function tracePointStyle(t: PointsTrace) {
+  // A numeric `marker.color` is a value per point, not a color: map it
+  // through the trace's own colorscale, the way Plotly draws it — a
+  // `hexOf` on a number would throw and abort the whole draw.
+  const values = Array.isArray(t.marker?.color) && t.marker.color.every((c) => typeof c === "number")
+    ? (t.marker.color as number[])
+    : null;
+  const scale = values && t.marker?.colorscale?.length ? t.marker.colorscale : null;
+  const lo = t.marker?.cmin ?? (values?.length ? minOf(values) : 0);
+  const hi = t.marker?.cmax ?? (values?.length ? maxOf(values) : 0);
+  const colorAt = (i: number) =>
+    scale
+      ? colorscaleColor(scale, values![i], lo, hi)
+      : values
+        ? INK // numeric colors, no scale to map them on: the series' ink
+        : hexOf(at(t.marker?.color as PerPoint<string> | undefined, i, INK));
+  const fillAt = (i: number) =>
+    values ? 1 : opacityOf(at(t.marker?.color as PerPoint<string> | undefined, i, INK));
+  return (i: number): { color: string; size: number; shape: PointShape; fill: number; outline: number } => ({
+    color: colorAt(i),
+    size: at(t.marker?.size, i, 7),
+    shape: at(t.marker?.symbol, i, "circle" as PointShape),
+    fill: fillAt(i),
+    outline: at(t.marker?.line?.width, i, 0),
+  });
+}
+
 /** Every keyed point the figure draws: where, and how (its color, and apart its fill's opacity). */
 function drawnPoints(data: unknown[]) {
   return (data as PointsTrace[]).flatMap((t) => {
-    // A numeric `marker.color` is a value per point, not a color: map it
-    // through the trace's own colorscale, the way Plotly draws it — a
-    // `hexOf` on a number would throw and abort the whole draw.
-    const values = Array.isArray(t.marker?.color) && t.marker.color.every((c) => typeof c === "number")
-      ? (t.marker.color as number[])
-      : null;
-    const scale = values && t.marker?.colorscale?.length ? t.marker.colorscale : null;
-    const lo = t.marker?.cmin ?? (values?.length ? minOf(values) : 0);
-    const hi = t.marker?.cmax ?? (values?.length ? maxOf(values) : 0);
-    const colorAt = (i: number) =>
-      scale
-        ? colorscaleColor(scale, values![i], lo, hi)
-        : values
-          ? INK // numeric colors, no scale to map them on: the series' ink
-          : hexOf(at(t.marker?.color as PerPoint<string> | undefined, i, INK));
-    const fillAt = (i: number) =>
-      values ? 1 : opacityOf(at(t.marker?.color as PerPoint<string> | undefined, i, INK));
-    return Array.isArray(t.customdata)
-      ? (t.customdata as string[]).map((key, i) => ({
-          key,
-          x: t.x[i],
-          y: t.y[i],
-          style: {
-            color: colorAt(i),
-            size: at(t.marker?.size, i, 7),
-            shape: at(t.marker?.symbol, i, "circle" as PointShape),
-            fill: fillAt(i),
-            outline: at(t.marker?.line?.width, i, 0),
-          },
-        }))
-      : [];
+    if (!Array.isArray(t.customdata)) return [];
+    const styleAt = tracePointStyle(t);
+    return (t.customdata as string[]).map((key, i) => ({ key, x: t.x[i], y: t.y[i], style: styleAt(i) }));
   });
 }
 
@@ -98,14 +99,32 @@ export const picked = (selected: ReadonlySet<string>, keys: string[], add: boole
 /** A ring in `color` round each selected point, over the rest; none when nothing is. */
 export function selectionRing(data: unknown[], selected: ReadonlySet<string>, color: string) {
   if (!selected.size) return null; // most draws select nothing: never build every point's style to learn that
-  const ringed = drawnPoints(data).filter((p) => selected.has(p.key));
-  if (!ringed.length) return null;
+  // Find the selected points by their keys and build styles only for them
+  // (a trace with no selected point never reads its marker at all). The
+  // order is drawnPoints' order — trace order, then point index — holes
+  // skipped, duplicate keys ringed wherever they appear.
+  const xs: number[] = [];
+  const ys: number[] = [];
+  const sizes: number[] = [];
+  for (const t of data as PointsTrace[]) {
+    const cd = t.customdata;
+    if (!Array.isArray(cd)) continue;
+    let styleAt: ReturnType<typeof tracePointStyle> | null = null;
+    for (let i = 0; i < cd.length; i++) {
+      if (!(i in cd) || !selected.has(cd[i] as string)) continue;
+      styleAt ??= tracePointStyle(t);
+      xs.push(t.x[i]);
+      ys.push(t.y[i]);
+      sizes.push(styleAt(i).size + 8);
+    }
+  }
+  if (!xs.length) return null;
   return {
     type: "scatter",
     mode: "markers",
-    x: ringed.map((p) => p.x),
-    y: ringed.map((p) => p.y),
-    marker: { symbol: "circle-open", size: ringed.map((p) => p.style.size + 8), color, line: { width: 2, color } },
+    x: xs,
+    y: ys,
+    marker: { symbol: "circle-open", size: sizes, color, line: { width: 2, color } },
     hoverinfo: "skip",
     showlegend: false,
     meta: RING,
@@ -188,24 +207,38 @@ export function labelPlotGeometry(
       ? (range as [number, number])
       : undefined;
   };
-  const pts = drawnPoints(data);
-  const range = (vs: number[], set?: [number, number]): [number, number] => {
+  // The extent straight from the traces' x/y at their customdata indices —
+  // the same points drawnPoints reads, holes skipped — with no style
+  // objects built. Math.min/max over the raw values reproduces extent()
+  // exactly, NaN poisoning included (a customdata longer than x/y reads
+  // undefined there, and Math.min with undefined is NaN).
+  let xLo = Infinity;
+  let xHi = -Infinity;
+  let yLo = Infinity;
+  let yHi = -Infinity;
+  let n = 0;
+  for (const t of data as PointsTrace[]) {
+    const cd = t.customdata;
+    if (!Array.isArray(cd)) continue;
+    for (let i = 0; i < cd.length; i++) {
+      if (!(i in cd)) continue;
+      xLo = Math.min(xLo, t.x[i]);
+      xHi = Math.max(xHi, t.x[i]);
+      yLo = Math.min(yLo, t.y[i]);
+      yHi = Math.max(yHi, t.y[i]);
+      n++;
+    }
+  }
+  const range = (lo: number, hi: number, set?: [number, number]): [number, number] => {
     if (set) return set;
-    if (!vs.length) return [0, 1];
-    const [lo, hi] = extent(vs);
+    if (!n) return [0, 1];
     const pad = (hi - lo) * 0.05 || 1;
     return [lo - pad, hi + pad];
   };
   const { width, height } = plotAreaPx(options as GraphOptions);
   return {
-    x: range(
-      pts.map((p) => p.x),
-      axisRange((layout as { xaxis?: unknown }).xaxis),
-    ),
-    y: range(
-      pts.map((p) => p.y),
-      axisRange((layout as { yaxis?: unknown }).yaxis),
-    ),
+    x: range(xLo, xHi, axisRange((layout as { xaxis?: unknown }).xaxis)),
+    y: range(yLo, yHi, axisRange((layout as { yaxis?: unknown }).yaxis)),
     width,
     height,
   };
@@ -226,6 +259,9 @@ export function pointLabels(
   fontSize: number,
   plot?: LabelPlot,
 ) {
+  // No point shows its name: no styled reading at all (the common case on
+  // every draw of a large graph).
+  if (!points || !Object.values(points).some((p) => p?.label)) return [];
   const textSize = Math.max(fontSize - 2, 8);
   const pts = drawnPoints(data);
   const [x0, x1] = plot?.x ?? extent(pts.map((p) => p.x));
