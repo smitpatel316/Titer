@@ -240,6 +240,12 @@ export interface PluginWebviewSession {
    *  not this snapshot — a re-enable with fewer permissions narrows the
    *  frame's calls without waiting for a relaunch. */
   grantedPermissions: readonly PluginPermission[];
+  /** What the plugin's manifest declared at launch. The interceptor
+   *  enforces declared ∩ granted, recomputed per call: a stored grant
+   *  broader than this manifest (a narrower upgrade, a downgrade, a
+   *  tampered record) grants nothing beyond it. Optional only for
+   *  hand-built test sessions; every launched session carries it. */
+  declaredPermissions?: readonly PluginPermission[];
   status: "running" | "torn-down";
   launchedAt: string;
   calls: number;
@@ -283,20 +289,44 @@ const activeWebviews = new Map<string, PluginWebviewSession>();
  */
 const liveGrantedPermissions = new Map<string, readonly PluginPermission[]>();
 
+/** Live declared permissions, recorded at launch from the record's
+ *  manifest — the other half of the intersection the interceptor
+ *  enforces. Keyed and cleared exactly like the live grants. */
+const liveDeclaredPermissions = new Map<string, readonly PluginPermission[]>();
+
 /** Record the permissions a plugin currently holds (loader enable path). */
 export function setLiveGrantedPermissions(pluginId: string, granted: readonly PluginPermission[]): void {
   liveGrantedPermissions.set(pluginId, [...granted]);
 }
 
-/** Forget a plugin's live grants (loader disable path). */
+/** Record the permissions a plugin's manifest currently declares
+ *  (launch path). */
+export function setLiveDeclaredPermissions(pluginId: string, declared: readonly PluginPermission[]): void {
+  liveDeclaredPermissions.set(pluginId, [...declared]);
+}
+
+/** Forget a plugin's live grants and declared set (loader disable path). */
 export function clearLiveGrantedPermissions(pluginId: string): void {
   liveGrantedPermissions.delete(pluginId);
+  liveDeclaredPermissions.delete(pluginId);
+}
+
+/** The declared set the interceptor enforces for a session: the live
+ *  record when launch recorded one, else the session's snapshot. */
+function resolveLiveDeclared(session: PluginWebviewSession): readonly PluginPermission[] | undefined {
+  return liveDeclaredPermissions.get(session.pluginId) ?? session.declaredPermissions;
 }
 
 /** The permissions the interceptor enforces for a session: the live
- *  grants when the loader recorded any, else the session's snapshot. */
+ *  grants when the loader recorded any, else the session's snapshot —
+ *  intersected with the declared set, so a stored grant broader than
+ *  the manifest it sits beside can never widen a call. The guard
+ *  re-applies the same intersection from the context it is handed;
+ *  this keeps the effective set honest at the broker too. */
 function resolveLivePermissions(session: PluginWebviewSession): readonly PluginPermission[] {
-  return liveGrantedPermissions.get(session.pluginId) ?? session.grantedPermissions;
+  const granted = liveGrantedPermissions.get(session.pluginId) ?? session.grantedPermissions;
+  const declared = resolveLiveDeclared(session);
+  return declared ? granted.filter((p) => declared.includes(p)) : granted;
 }
 
 /** Whether two grant sets hold the same permissions (order-insensitive). */
@@ -331,18 +361,23 @@ export function launchPluginWebview(
   const existing = activeWebviews.get(record.manifest.id);
   if (existing && existing.status === "running") {
     const samePermissions = sameGrantedPermissions(existing.grantedPermissions, record.grantedPermissions);
+    const sameDeclared =
+      existing.declaredPermissions !== undefined &&
+      sameGrantedPermissions(existing.declaredPermissions, record.manifest.permissions);
     const sameSource = opts.source === undefined || opts.source === existing.source;
-    if (samePermissions && sameSource) return { session: existing };
+    if (samePermissions && sameDeclared && sameSource) return { session: existing };
     teardownPluginWebview(record.manifest.id);
   }
   const pluginId = record.manifest.id;
   setLiveGrantedPermissions(pluginId, record.grantedPermissions);
+  setLiveDeclaredPermissions(pluginId, record.manifest.permissions);
   const session: PluginWebviewSession = {
     pluginId,
     pluginName: record.manifest.name,
     ...(record.manifest.entry !== undefined ? { entry: record.manifest.entry } : {}),
     source: opts.source ?? "",
     grantedPermissions: [...record.grantedPermissions],
+    declaredPermissions: [...record.manifest.permissions],
     status: "running",
     launchedAt: new Date().toISOString(),
     calls: 0,
@@ -453,7 +488,11 @@ export async function interceptPluginCall(
     // a re-enable with fewer permissions must narrow what this frame
     // may call even before any relaunch (Round 2 Issue 5, seq 469).
     const result = await dispatchPluginCommand(
-      { pluginId: session.pluginId, grantedPermissions: resolveLivePermissions(session) },
+      {
+        pluginId: session.pluginId,
+        grantedPermissions: resolveLivePermissions(session),
+        declaredPermissions: resolveLiveDeclared(session),
+      },
       command,
       () => host(command, args),
     );

@@ -25,6 +25,7 @@ import {
   onPluginUninstalled,
   type PluginWebviewSession,
 } from "../plugins/isolation";
+import { normalizeAllowedOrigin } from "../plugins/host-fetch";
 import { persistedEntrySource } from "../plugins/loader";
 import { parseSemver } from "../plugins/manifest";
 import { clearPin as clearStoredPin, pinnedVersion as storedPin, savePin as saveStoredPin } from "./pins";
@@ -45,6 +46,19 @@ export interface MarketplaceStoreDeps {
   loadBundledZip?: (name: string) => Promise<Uint8Array>;
   now?: () => number;
   appVersion?: string;
+}
+
+/** Whether two declared host lists name the same origins, compared in
+ *  canonical origin form (so case or a trailing slash never reads as a
+ *  scope change). A list that does not parse falls back to its trimmed
+ *  text — manifest validation already rejects unusable origins, so
+ *  this is only belt-and-braces for hand-built records. */
+function sameOriginSet(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  const canon = (hosts: readonly string[] | undefined): Set<string> =>
+    new Set((hosts ?? []).map((h) => normalizeAllowedOrigin(h) ?? h.trim().toLowerCase()));
+  const sa = canon(a);
+  const sb = canon(b);
+  return sa.size === sb.size && [...sa].every((h) => sb.has(h));
 }
 
 async function defaultFetchText(url: string): Promise<string> {
@@ -551,7 +565,18 @@ export class MarketplaceStore {
       return installed;
     }
     if (pin !== null) saveStoredPin(this.storage, id, target);
-    if (wasEnabled) {
+    // The reviewed network scope is part of the grant: the user approved
+    // `network` against the OLD manifest's hosts. If the update changed
+    // that host set while a network grant would carry over, the grant
+    // must not silently cover hosts nobody reviewed — the updated
+    // plugin stays installed-but-disabled and the user re-enables it
+    // through the review step, which names the new scope. (A hosts
+    // change with no network grant carried over is inert: nothing was
+    // approved, and the re-enable below grants nothing new.)
+    const networkScopeChanged =
+      record.grantedPermissions.includes("network") &&
+      !sameOriginSet(record.manifest.networkHosts, installed.record.manifest.networkHosts);
+    if (wasEnabled && !networkScopeChanged) {
       try {
         this.requestEnable(id);
         // No allowZeroGrants here (2.0.17 L1): a plugin previously

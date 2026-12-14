@@ -127,6 +127,7 @@ export {
   pluginListingSafetyLine,
   pluginWebviewFrameKey,
   setLiveGrantedPermissions,
+  setLiveDeclaredPermissions,
   clearLiveGrantedPermissions,
   teardownAllPluginWebviews,
   teardownPluginWebview,
