@@ -64972,6 +64972,214 @@ check("bug7 zip-bomb: an oversized entry is rejected without full decompression"
   );
 });
 
+// L4 package safety (security lane): two zip-entry escapes reached the
+// loader on the old code — Windows drive-letter paths ("C:/evil.js")
+// and trailing-dot/space parent segments (".. /evil.js", "a/./b.js")
+// passed isUnsafeZipEntryPath (JSZip normalises "../" away but leaves
+// "C:/…" verbatim, so the rule is the only guard for those names), and
+// loadPluginFromZip capped entry and total bytes but not the entry
+// COUNT, so a many-entry zip was processed without bound. Symlink
+// entries and wrong-major apiVersions are pinned as negatives: entries
+// are read into an in-memory map (a symlink's target text is data,
+// never followed), and an apiVersion-major lie can install disabled
+// but never enable.
+check("l4 zip: drive-letter and dot-segment entries refused, entry count capped, symlink not followed", async () => {
+  const { loadPluginFromZip, isUnsafeZipEntryPath, installPlugin, requestEnable, confirmEnable } =
+    await import("../src/plugins/index");
+  // Loose binding for the new cap so this pin fails at runtime on the
+  // old code instead of failing to typecheck (same pattern as R1 above).
+  const loaderMod = (await import("../src/plugins/loader")) as unknown as { MAX_PLUGIN_ZIP_ENTRIES?: number };
+  const JSZip = (await import("jszip")).default;
+  for (const evil of ["C:/evil.js", "C:evil.js", "c:/evil.js", ".. /evil.js", ".. ./evil.js", "a/./b.js", "./plugin.json"]) {
+    ok(isUnsafeZipEntryPath(evil), `zip entry rule must refuse “${evil}”`);
+  }
+  ok(!isUnsafeZipEntryPath("plugin.json"), "the rule must still accept a plain entry");
+  ok(!isUnsafeZipEntryPath("docs/readme.md"), "the rule must still accept a nested entry");
+  const goodManifest = (over: Record<string, unknown> = {}) => ({
+    id: "example.hello-analysis",
+    name: "Hello Analysis",
+    version: "1.0.0",
+    apiVersion: "3.0",
+    author: "Example Author",
+    license: "MIT",
+    permissions: [],
+    analyses: [
+      {
+        id: "hello-mean",
+        label: "Hello mean",
+        tableTypes: ["column"],
+        minColumns: 1,
+        parameters: [],
+        questions: [],
+        compute: { kind: "r", code: "c(mean_value=mean(g0))" },
+      },
+    ],
+    ...over,
+  });
+  const goodJson = JSON.stringify(goodManifest());
+  const zipWith = async (entries: [string, string][]) => {
+    const zip = new JSZip();
+    for (const [name, text] of entries) zip.file(name, text);
+    return loadPluginFromZip(await zip.generateAsync({ type: "uint8array" }), "l4.zip");
+  };
+  // End to end: a drive-letter entry must refuse the whole package.
+  const drive = await zipWith([
+    ["plugin.json", goodJson],
+    ["README.md", "# Hi\n"],
+    ["C:/evil.js", "evil"],
+  ]);
+  ok("errors" in drive, "a drive-letter zip entry must be refused end to end");
+  if ("errors" in drive) ok(drive.errors.some((e) => /unsafe zip entry/i.test(e)), "the drive-letter entry must fail on the entry rule");
+  // Entry-count cap: one entry past the cap refuses the package.
+  const maxEntries = loaderMod.MAX_PLUGIN_ZIP_ENTRIES;
+  ok(typeof maxEntries === "number", "the loader must cap zip entry count (MAX_PLUGIN_ZIP_ENTRIES)");
+  if (typeof maxEntries === "number") {
+    const zip = new JSZip();
+    zip.file("plugin.json", goodJson);
+    zip.file("README.md", "# Hi\n");
+    for (let i = 0; i < maxEntries; i++) zip.file(`f${i}.md`, "x");
+    const many = await loadPluginFromZip(await zip.generateAsync({ type: "uint8array" }), "many.zip");
+    ok("errors" in many, `a zip with more than ${maxEntries} entries must be refused`);
+    if ("errors" in many) ok(many.errors.some((e) => /too many/i.test(e)), "the many-entry zip must fail on the entry count");
+  }
+  // Total-bytes cap across entries (each entry under the per-entry cap).
+  {
+    const zip = new JSZip();
+    zip.file("plugin.json", goodJson);
+    zip.file("a.md", "x".repeat(4 * 1024 * 1024));
+    zip.file("b.md", "y".repeat(4 * 1024 * 1024));
+    zip.file("c.md", "z".repeat(4 * 1024 * 1024));
+    const total = await loadPluginFromZip(
+      await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" }),
+      "total.zip",
+    );
+    ok("errors" in total, "entries over the total-bytes cap must be refused");
+    if ("errors" in total) ok(total.errors.some((e) => /too large in total/i.test(e)), "the over-total zip must fail on total size");
+  }
+  // Symlink entries are data, never followed: a hand-built stored zip
+  // whose index.js is a unix symlink to a canary file outside the
+  // package. The loader keeps the link text; the canary contents must
+  // never appear as the entry source.
+  {
+    const crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+    const crc32 = (bytes: Uint8Array) => {
+      let c = 0xffffffff;
+      for (const b of bytes) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+      return (c ^ 0xffffffff) >>> 0;
+    };
+    const rawZip = (entries: { name: string; data: string; mode?: number }[]): Uint8Array => {
+      const enc = new TextEncoder();
+      const chunks: Uint8Array[] = [];
+      const centrals: Uint8Array[] = [];
+      let offset = 0;
+      for (const e of entries) {
+        const nameBytes = enc.encode(e.name);
+        const dataBytes = enc.encode(e.data);
+        const crc = crc32(dataBytes);
+        const local = new Uint8Array(30);
+        const lv = new DataView(local.buffer);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, dataBytes.length, true);
+        lv.setUint32(22, dataBytes.length, true);
+        lv.setUint16(26, nameBytes.length, true);
+        chunks.push(local, nameBytes, dataBytes);
+        const central = new Uint8Array(46);
+        const cv = new DataView(central.buffer);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, e.mode !== undefined ? (3 << 8) | 20 : 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, dataBytes.length, true);
+        cv.setUint32(24, dataBytes.length, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint32(38, ((e.mode ?? 0o100644) << 16) >>> 0, true);
+        cv.setUint32(42, offset, true);
+        centrals.push(central, nameBytes);
+        offset += 30 + nameBytes.length + dataBytes.length;
+      }
+      const cdOffset = offset;
+      let cdSize = 0;
+      for (const c of centrals) {
+        chunks.push(c);
+        cdSize += c.length;
+      }
+      const eocd = new Uint8Array(22);
+      const ev = new DataView(eocd.buffer);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(8, entries.length, true);
+      ev.setUint16(10, entries.length, true);
+      ev.setUint32(12, cdSize, true);
+      ev.setUint32(16, cdOffset, true);
+      chunks.push(eocd);
+      const out = new Uint8Array(chunks.reduce((s, c) => s + c.length, 0));
+      let p = 0;
+      for (const c of chunks) {
+        out.set(c, p);
+        p += c.length;
+      }
+      return out;
+    };
+    const canaryDir = mkdtempSync(join(tmpdir(), "titer-l4-"));
+    try {
+      const canaryPath = join(canaryDir, "canary.txt");
+      writeFileSync(canaryPath, "CANARY-SECRET-OUTSIDE-PACKAGE");
+      const panelJson = JSON.stringify({
+        id: "example.panel",
+        name: "Panel",
+        version: "1.0.0",
+        apiVersion: "3.0",
+        author: "Example Author",
+        license: "MIT",
+        permissions: [],
+        entry: "index.js",
+      });
+      const linked = await loadPluginFromZip(
+        rawZip([
+          { name: "plugin.json", data: panelJson },
+          { name: "README.md", data: "# Hi\n" },
+          { name: "index.js", data: canaryPath, mode: 0o120777 },
+        ]),
+        "linked.zip",
+      );
+      ok("package" in linked, `a symlink entry zip must still parse: ${JSON.stringify(linked)}`);
+      if ("package" in linked) {
+        strictEqual(linked.package.entrySource, canaryPath, "a symlink entry's target text is data, kept verbatim");
+        ok(
+          !(linked.package.entrySource ?? "").includes("CANARY-SECRET"),
+          "the symlink target file contents must never be read through the link",
+        );
+      }
+    } finally {
+      rmSync(canaryDir, { recursive: true, force: true });
+    }
+  }
+  // apiVersion-major lie: installs disabled, but enabling goes
+  // "incompatible" with no grants — it can never run on this build.
+  {
+    const parsed = await zipWith([
+      ["plugin.json", JSON.stringify(goodManifest({ apiVersion: "99.0" }))],
+      ["README.md", "# Hi\n"],
+    ]);
+    ok("package" in parsed, "a wrong-major apiVersion zip may install (disabled)");
+    if ("package" in parsed) {
+      const inst = installPlugin(parsed.package, [], { kind: "zip", name: "api99.zip" });
+      ok("record" in inst, "a wrong-major apiVersion installs as a disabled record");
+      if ("record" in inst) {
+        const enabled = confirmEnable(requestEnable(inst.record), [], "2.0.41", { allowZeroGrants: true });
+        strictEqual(enabled.status, "incompatible", "a wrong-major apiVersion must never enable");
+        deepStrictEqual(enabled.grantedPermissions, [], "an incompatible plugin holds no grants");
+      }
+    }
+  }
+});
+
 check("plugin-sdk hello: verifyHelloPlugin numbers", async () => {
   const { clearPluginRegistry, verifyHelloPlugin } = await import("../src/plugins/index");
   clearPluginRegistry();

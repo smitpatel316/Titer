@@ -169,6 +169,12 @@ export function parsePluginPackage(
 export const MAX_PLUGIN_ZIP_ENTRY_BYTES = 5 * 1024 * 1024;
 export const MAX_PLUGIN_ZIP_TOTAL_BYTES = 10 * 1024 * 1024;
 
+/** Largest entry COUNT a plugin zip may carry (1,000, directories
+ *  included): the byte caps bound decompressed size, but nothing
+ *  bounded how many entries JSZip materialises and the loader then
+ *  streams — a many-entry zip of tiny files is refused up front. */
+export const MAX_PLUGIN_ZIP_ENTRIES = 1000;
+
 /**
  * Largest entry source persisted on an installed record (512 KB, seq
  * 598): the record lives in localStorage, whose quota is a few MB, and
@@ -192,17 +198,22 @@ export function persistedEntrySource(source: string | undefined): string | undef
  *  package instead of letting an entry escape the plugin folder or
  *  shadow `plugin.json` (Round 2 Issue 7, seq 471). */
 /** Whether a zip entry path is unsafe to read: a `..` segment, an absolute
- *  path, a backslash, or an empty segment (zip-slip). Split out so the
- *  rule itself is directly testable — a zip library normalises `..`
- *  segments away before the loader ever sees them, so an end-to-end zip
- *  can only exercise the absolute-path and backslash arms (Round 2
- *  Issue 7, seq 471). */
+ *  path, a backslash, an empty segment, a Windows drive-letter prefix
+ *  (`C:/…`, `C:…`), or a segment ending in a space or dot (zip-slip).
+ *  The trailing-dot/space arm covers `.`/`..` itself plus the forms
+ *  Windows normalises back to them (`.. /`, `.. ./`), which a plain
+ *  `..` comparison misses. Split out so the rule itself is directly
+ *  testable — a zip library normalises `..` segments away before the
+ *  loader ever sees them, so an end-to-end zip can only exercise the
+ *  absolute-path, backslash and drive-letter arms (Round 2 Issue 7,
+ *  seq 471; L4 drive-letter/dot-segment escapes). */
 export function isUnsafeZipEntryPath(path: string): boolean {
   return (
     path.startsWith("/") ||
     path.startsWith("\\") ||
     path.includes("\\") ||
-    path.split("/").some((seg) => seg === ".." || seg === "")
+    /^[A-Za-z]:/.test(path) ||
+    path.split("/").some((seg) => seg === "" || seg.endsWith(" ") || seg.endsWith("."))
   );
 }
 
@@ -307,6 +318,12 @@ export async function loadPluginFromZip(
     zip = await JSZip.loadAsync(bytes);
   } catch (err) {
     return { errors: [`“${name}” is not a readable zip file: ${err instanceof Error ? err.message : String(err)}`] };
+  }
+  const entryCount = Object.keys(zip.files).length;
+  if (entryCount > MAX_PLUGIN_ZIP_ENTRIES) {
+    return {
+      errors: [`“${name}” has too many zip entries (${entryCount} — the limit is ${MAX_PLUGIN_ZIP_ENTRIES} entries).`],
+    };
   }
   const files = new Map<string, string>();
   let totalBytes = 0;
