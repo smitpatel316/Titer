@@ -270,6 +270,21 @@ const columnIndex = (letters: string): number => {
   return n - 1;
 };
 
+/** How many `<tag…` opens `xml` declares (self-closing ones included).
+ *  Compared against how many the row/cell/string scans actually match:
+ *  a truncated or corrupt part (a row or cell that opens and never
+ *  closes) matches fewer than it declares, and the tail must refuse
+ *  loudly instead of importing the matched prefix as if it were the
+ *  whole sheet — the partial import used to claim success with rows
+ *  silently missing (L5: a sheet cut at 60% imported 601 of 1,001
+ *  rows with no note at all). The lookahead keeps `<col`/`<cols>`
+ *  from counting as cells and `<sheetData>` from counting as strings. */
+const countTags = (xml: string, re: RegExp): number => {
+  let n = 0;
+  for (const _ of xml.matchAll(re)) n++;
+  return n;
+};
+
 /** "B3" → { col: 1, row: 2 } (0-based). Cell refs are uppercase in
  *  Excel-written files; lowercase ones (some generators) name the same
  *  column, so they are read at their column too instead of falling back
@@ -460,6 +475,14 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
       for (const t of body.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeEntities(t[1] ?? "");
       sharedStrings.push(text);
     }
+    // A truncated shared-strings part matches fewer <si> than it
+    // declares; every later string index would then read the wrong
+    // text (or ""), silently. Refuse instead (see countTags).
+    const declaredStrings = countTags(shared, /<si(?=[\s/>])/g);
+    if (declaredStrings !== sharedStrings.length)
+      throw new Error(
+        "This .xlsx file is truncated or corrupt — its shared strings end mid-string, so the text cells can't be read reliably. Re-save the workbook, then try again.",
+      );
   }
 
   // Styles: each cellXfs <xf>'s numFmtId, and any custom numFmt's code —
@@ -498,7 +521,10 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   let skippedCells = 0;
   let formulaCells = 0;
   let unresolvedStrings = 0;
+  let matchedRows = 0;
+  let matchedCells = 0;
   for (const rowMatch of sheetXml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+    matchedRows++;
     const rowAttrs = rowMatch[1];
     const rowInner = rowMatch[2] ?? "";
     const rowRef = attrOf(rowAttrs, "r");
@@ -513,6 +539,9 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
       rowRef !== undefined && /^\d+$/.test(rowRef.trim()) ? parseInt(rowRef.trim(), 10) : NaN;
     const rowIndex = Number.isFinite(parsedRef) && parsedRef >= 1 ? parsedRef - 1 : rows.length;
     if (rowIndex >= MAX_IMPORT_ROWS) {
+      // The row's cells are matched (counted for the truncation check
+      // below) even though they are not imported — skipped is not lost.
+      matchedCells += countTags(rowInner, /<c(?=[\s/>])/g);
       skippedRows++;
       continue;
     }
@@ -520,6 +549,7 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
     const row = rows[rowIndex];
     let nextCol = 0;
     for (const cellMatch of rowInner.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      matchedCells++;
       const cellAttrs = cellMatch[1];
       const inner = cellMatch[2] ?? "";
       const ref = attrOf(cellAttrs, "r");
@@ -600,6 +630,20 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
       }
     }
   }
+  // Truncated/corrupt sheet: fewer rows (or cells) matched than the
+  // sheet declares — a <row>/<c> opens and never closes. Importing the
+  // matched prefix would silently drop the tail (see countTags). One
+  // combined scan counts both (the row scan above already paid one).
+  let declaredRows = 0;
+  let declaredCells = 0;
+  for (const m of sheetXml.matchAll(/<row(?=[\s/>])|<c(?=[\s/>])/g)) {
+    if (m[0].length === 4) declaredRows++;
+    else declaredCells++;
+  }
+  if (matchedRows !== declaredRows || matchedCells !== declaredCells)
+    throw new Error(
+      "This .xlsx file is truncated or corrupt — its sheet data ends mid-row, so the later rows can't be read. Re-save the workbook, then try again.",
+    );
   const notes: string[] = [];
   if (skippedRows > 0)
     notes.push(

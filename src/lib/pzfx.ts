@@ -122,6 +122,44 @@ function decodeEntities(s: string): string {
  *  (and rawChildText below) with a stack-overflow RangeError. */
 const MAX_XML_DEPTH = 200;
 
+/** The largest .pzfx import attempted at all: characters of XML, and
+ *  `<d>` data values in it. The reader builds one XmlNode per value,
+ *  so memory grows ~35× the file size (L5 measured: a 63 MB / 3M-value
+ *  file peaked at 2.2 GB RSS and blocked 5.7 s; 31 MB / 1.5M values
+ *  peaked at 1.2 GB) — in the webview that is an OOM kill or a frozen
+ *  window with no progress, where the delimited importer refuses its
+ *  64 MB ceiling loudly before parsing (tabular-import.ts). Past
+ *  either cap the import refuses with an error naming the limit
+ *  instead of attempting the parse: a loud refusal beats a crash,
+ *  and the data still exports/imports as CSV or XLSX. A 500k-row ×
+ *  3-column table (~31 MB, 1.5M values) stays well inside. */
+export const MAX_PZFX_CHARS = 32 * 1024 * 1024;
+export const MAX_PZFX_VALUES = 2_000_000;
+
+/** How many `<d…` values `text` holds, stopping once past `cap` (a
+ *  crafted giant file must not cost a full scan either). Only `<d>`,
+ *  `<d …>` and `<d/>` count — escaped text (`&lt;d`) and longer tag
+ *  names never match the `<d` + delimiter shape. */
+function countPzfxValues(text: string, cap: number): number {
+  let values = 0;
+  let at = text.indexOf("<d");
+  while (at >= 0 && values <= cap) {
+    const ch = text[at + 2];
+    if (ch === ">" || ch === "/" || ch === " " || ch === "\t" || ch === "\n" || ch === "\r") values++;
+    at = text.indexOf("<d", at + 2);
+  }
+  return values;
+}
+
+/** Shared empty child/segment lists for leaf elements: a `<d>` value
+ *  node needs no arrays of its own (it has no children), and at
+ *  millions of values two fresh arrays per node were a measurable
+ *  share of the import peak. Nothing mutates a returned node's lists
+ *  after parseElement returns it (the parser pushes only while the
+ *  element is open), so sharing the empty ones is safe. */
+const EMPTY_CHILDREN: XmlNode[] = [];
+const EMPTY_SEGMENTS: (string | XmlNode)[] = [];
+
 function parseXml(text: string): XmlNode {
   let i = 0;
   const n = text.length;
@@ -167,7 +205,7 @@ function parseXml(text: string): XmlNode {
       skipWs();
       if (text.startsWith("/>", i)) {
         i += 2;
-        return { tag, attrs, children: [], text: "", segments: [] };
+        return { tag, attrs, children: EMPTY_CHILDREN, text: "", segments: EMPTY_SEGMENTS };
       }
       if (text[i] === ">") {
         i++;
@@ -217,7 +255,12 @@ function parseXml(text: string): XmlNode {
         const end = text.indexOf(">", i);
         if (end < 0) fail("unclosed closing tag");
         i = end + 1;
-        return { tag, attrs, children, text: textParts, segments };
+        // A leaf (no element children — every `<d>` value) shares the
+        // empty lists: its text is all in `textParts`, and rawChildText
+        // falls back to it below.
+        return children.length === 0
+          ? { tag, attrs, children: EMPTY_CHILDREN, text: textParts, segments: EMPTY_SEGMENTS }
+          : { tag, attrs, children, text: textParts, segments };
       }
       if (text.startsWith("<!--", i)) {
         const end = text.indexOf("-->", i + 4);
@@ -265,6 +308,9 @@ function parseXml(text: string): XmlNode {
  *  element's segments, so inline formatting (`H<Sub>2</Sub>O`) keeps its
  *  order (Issue 55) instead of putting all direct text before the children. */
 const rawChildText = (node: XmlNode): string => {
+  // A leaf's segments are the shared empty list (see parseElement):
+  // its direct text is already the whole content, in order.
+  if (node.segments.length === 0) return node.text;
   let out = "";
   for (const seg of node.segments) out += typeof seg === "string" ? seg : rawChildText(seg);
   return out;
@@ -829,6 +875,22 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
 const PRISM_XML_NS = "http://graphpad.com/prism/Prism.htm";
 
 export function parsePzfx(text: string): PzfxImport {
+  // Refuse an oversized file before the XML reader builds a node per
+  // value (see MAX_PZFX_CHARS): the refusal is an error issue in the
+  // usual shape, never a partial import.
+  if (text.length > MAX_PZFX_CHARS || countPzfxValues(text, MAX_PZFX_VALUES) > MAX_PZFX_VALUES) {
+    return {
+      project: { nodes: {}, rootOrder: [], childOrder: {}, activeNodeId: null },
+      tables: [],
+      infoSheets: [],
+      issues: [
+        {
+          severity: "error",
+          message: `This .pzfx file is too large to import safely — over ${MAX_PZFX_VALUES.toLocaleString()} data values (or ${Math.round(MAX_PZFX_CHARS / (1024 * 1024))} MB of XML). Split the table in Prism, or export the data as CSV/XLSX and import that instead.`,
+        },
+      ],
+    };
+  }
   let root: XmlNode;
   try {
     root = parseXml(text);
