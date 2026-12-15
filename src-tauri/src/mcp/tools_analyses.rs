@@ -1202,6 +1202,144 @@ impl TiterMcpServer {
         }
     }
 
+    /// Run one analysis on many tables at once (batch analyze): creates
+    /// the named analysis on every target table that offers it, as one
+    /// undo step. analysis_type must name a concrete test (never a picker
+    /// meta-type). report names every created analysis and every skipped
+    /// table with its reason. The created analyses are nodes, not runs —
+    /// read their results with titer_read_results / titer_rerun_analysis.
+    #[tool(
+        name = "titer_batch_run_analysis",
+        description = "Run one analysis on many tables at once (batch analyze): creates the named analysis on every target table that offers it, as one undo step. analysis_type must name a concrete test (never a picker meta-type). report names every created analysis and every skipped table with its reason. The created analyses are nodes, not runs — read their results with titer_read_results / titer_rerun_analysis.",
+        annotations(
+            title = "Batch run analysis",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn batch_run_analysis(
+        &self,
+        Parameters(args): Parameters<BatchRunAnalysisArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let log_args = serde_json::json!({ "project_id": args.project_id, "analysis_type": args.analysis_type, "table_ids": args.table_ids, "name": args.name });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            {
+                let snapshots = self.state.snapshots();
+                let snap = snapshots.get(&project_id).ok_or_else(|| {
+                    format!("No open project with id “{project_id}”. Ask titer_list_projects for the open projects.")
+                })?;
+                for table_id in &args.table_ids {
+                    snapshot_node(snap, table_id, "table")?;
+                }
+            }
+            self.run_table_job(
+                &project_id,
+                "batch-run-analysis",
+                serde_json::json!({ "analysis_type": args.analysis_type, "table_ids": args.table_ids, "params": args.params, "name": args.name }),
+            )
+            .await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_batch_run_analysis", log_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_batch_run_analysis", log_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Validate a workflow recipe and return its canonical
+    /// `.titer-workflow` file text (seq 94 draft). Nothing is created or
+    /// saved: drafting is pure. An invalid recipe returns valid: false
+    /// with its issues (path + message), never a tool error — fix and
+    /// re-draft. A valid draft returns file (the serialised workflow)
+    /// ready to save to the library or run with titer_run_workflow.
+    #[tool(
+        name = "titer_draft_workflow",
+        description = "Validate a workflow recipe and return its canonical .titer-workflow file text (seq 94 draft). Nothing is created or saved: drafting is pure. An invalid recipe returns valid: false with its issues (path + message), never a tool error — fix and re-draft. A valid draft returns file (the serialised workflow) ready to save to the library or run with titer_run_workflow.",
+        annotations(
+            title = "Draft workflow",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn draft_workflow(
+        &self,
+        Parameters(args): Parameters<DraftWorkflowArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let log_args = serde_json::json!({ "project_id": args.project_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            self.run_table_job(&project_id, "draft-workflow", serde_json::json!({ "workflow": args.workflow }))
+                .await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_draft_workflow", log_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_draft_workflow", log_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Run a workflow recipe against run-input tables (seq 94): each
+    /// step creates real nodes through the store (import / clean /
+    /// analyze / graph / figure), visible in the sidebar. inputs are
+    /// whole tables ({ columns, rows, … }) consumed by import steps in
+    /// order. report names every step's outcome — completed-with-
+    /// failures is reported, not an error. Export steps fail loudly
+    /// (no export writer on the MCP path) and say so in the report.
+    #[tool(
+        name = "titer_run_workflow",
+        description = "Run a workflow recipe against run-input tables (seq 94): each step creates real nodes through the store (import / clean / analyze / graph / figure), visible in the sidebar. inputs are whole tables ({ columns, rows, … }) consumed by import steps in order. report names every step's outcome — completed-with-failures is reported, not an error. Export steps fail loudly (no export writer on the MCP path) and say so in the report.",
+        annotations(
+            title = "Run workflow",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn run_workflow(
+        &self,
+        Parameters(args): Parameters<RunWorkflowArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let log_args = serde_json::json!({ "project_id": args.project_id, "inputs": args.inputs.len() });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            self.run_table_job(
+                &project_id,
+                "run-workflow",
+                serde_json::json!({ "workflow": args.workflow, "inputs": args.inputs }),
+            )
+            .await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_run_workflow", log_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_run_workflow", log_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     /// Run a Prism script against the whole project (File ▸ Run Script…).
     /// script is the script TEXT (Prism-script format: one command per
     /// line, // and /* */ comments, ForEach loops, GoTo/SetInfo/InsertData/

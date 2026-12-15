@@ -644,8 +644,12 @@ export function Grid({
     // Seq 779: Shift+F2 renames the active column's header (the keyboard
     // path to what double-click / the context menu do with the mouse).
     // Enter commits, Escape cancels, and finishEdit returns focus to the
-    // grid input either way. On grouped/nested tables this opens the
-    // same header the bottom header row's double-click renames.
+    // grid input either way. On grouped tables this opens the group
+    // header; on nested tables Shift+F2 opens the subgroup (bottom)
+    // header, and Ctrl+Shift+F2 opens the top-level group header — the
+    // 779 remainder: the top row was mouse-only (double-click) while
+    // the bottom row had keyboard parity.
+    else if (e.key === "F2" && e.shiftKey && e.ctrlKey && nested) startRenameGroup(active.c);
     else if (e.key === "F2" && e.shiftKey) startRename(active.c);
     else if (e.key === "F2") startEdit(active.r, active.c);
     // Esc closes Paste Special even when focus is back on the grid (it

@@ -121,6 +121,8 @@ import {
   executeApplyTemplate,
   executeApplyWand,
   executeBatchRunAnalysis,
+  executeDraftWorkflow,
+  executeRunWorkflow,
   executeRecommendTests,
   executeRedo,
   executeRunScript,
@@ -316,6 +318,10 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeApplyWand(job, deps);
     case "batch-run-analysis":
       return executeBatchRunAnalysis(job, deps);
+    case "run-workflow":
+      return executeRunWorkflow(job, deps);
+    case "draft-workflow":
+      return executeDraftWorkflow(job, deps);
     case "run-script":
       return executeRunScript(job, deps);
     case "export-graph":

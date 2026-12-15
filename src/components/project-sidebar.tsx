@@ -3,7 +3,7 @@ import { PlusCircleIcon, SidebarSimpleIcon } from "@phosphor-icons/react";
 import { Button, IconButton } from "../ui/controls";
 import { NodeIcon, ProjectSearch } from "./project-search";
 import { SidePanel, SidebarItem } from "../ui/layout";
-import { popupMenu } from "../native";
+import { alert, popupMenu } from "../native";
 import { useOutline, useProjectActions, useProjectStore, type OutlineNode } from "../store/use-project-store";
 import { familyEntries, familySheetIds } from "../lib/sheet-navigation";
 import { FLOW_GRAPH_OPTIONS } from "../views/graphs";
@@ -216,7 +216,18 @@ export function ProjectSidebar() {
       Object.values(nodes).some(
         (n) => n.id !== node.id && (n.parentId ?? null) === (node.parentId ?? null) && n.name === trimmed,
       );
-    if (siblingTaken) return;
+    // Seq 762 remainder: the refusal is loud, not silent — the editor
+    // stays open (the clash is visible) and the reason is named. The
+    // store contract is unchanged (rename still refuses a duplicate
+    // sibling name); only the surface speaks.
+    if (siblingTaken) {
+      void alert(
+        "That name is already taken",
+        `Another sheet here is already called “${trimmed}”. Choose a different name — the rename was not applied.`,
+        "error",
+      );
+      return;
+    }
     if (trimmed && trimmed !== node.name) renameNode(node.id, trimmed);
     setRenaming(null);
     listRef.current?.focus();
