@@ -83683,6 +83683,325 @@ check("L1 nonlinear edges FINDING: toe-only 4PL flags unstable Top, EC50 CI open
   deepStrictEqual(out.fit?.rows[ecRow + 1]?.ranges?.[0], [0, null], "EC50 CI should be [0, blank] (FINDING)");
 });
 
+// ── L2 (stats/ttest-nonparametric-edges): t-test + nonparametric edges ─────
+// Reference values are exact-arithmetic results: dividing every value by a
+// power of two is exact in binary floating point and leaves t/Welch df/p
+// unchanged, so R's t.test on the rescaled values (probe-l2*, 2026-12) is the
+// independent oracle for the overflow cases. Method pins assert R's
+// wilcox.test DEFAULT (exact enumeration, even with ties/zeros) — Titer
+// delegates to it; forcing exact=FALSE would be a method change (pinned only).
+{
+  const l2Stat = (out: { stats?: { label: string; value: number | null }[] }, label: string) =>
+    out.stats?.find((s) => s.label === label)?.value;
+  const l2Close = (got: number | null | undefined, want: number, rel = 1e-9) =>
+    ok(got != null && Math.abs(got - want) <= rel * Math.max(1, Math.abs(want)), `got ${got}, want ${want}`);
+  const l2Two = (a: string[], b: string[]): TableData => ({
+    columns: ["Title", "A", "B"],
+    rows: Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [
+      "",
+      a[i] ?? null,
+      b[i] ?? null,
+    ] as (string | null)[]),
+  });
+  const l2Student = { paired: false, gaussian: true, equalVariance: true, tails: "two-sided" } as AnalysisParams;
+  const l2Welch = { paired: false, gaussian: true, equalVariance: false, tails: "two-sided" } as AnalysisParams;
+  const l2PairedT = { paired: true, gaussian: true, equalVariance: true, tails: "two-sided" } as AnalysisParams;
+  const l2MWU = { paired: false, gaussian: false, tails: "two-sided" } as AnalysisParams;
+  const l2Wil = { paired: true, gaussian: false, tails: "two-sided" } as AnalysisParams;
+
+  check("L2 edges: Student t at 1e308 scale matches rescaled exact t (overflow)", async () => {
+    // A=[1e308,1e308], B=[-1e308,0]. Raw R var() overflows to Inf (t=0, p=1);
+    // on values /2^1023 (exact) t.test gives t=3, df=2, p=0.09546596626670913,
+    // CI lower -6.51326364874731e307 (upper 2.15e308 exceeds double range: null).
+    const out = await runAnalysis("compare-two-groups", l2Two(["1e308", "1e308"], ["-1e308", "0"]), l2Student);
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), 3);
+    strictEqual(l2Stat(out, "df"), 2);
+    l2Close(l2Stat(out, "P value"), 0.09546596626670913);
+    l2Close(l2Stat(out, "Mean difference"), 1.5e308);
+    l2Close(l2Stat(out, "95% CI lower"), -6.51326364874731e307, 1e-6);
+    strictEqual(l2Stat(out, "95% CI upper"), null, "upper bound exceeds double range");
+  });
+
+  check("L2 edges: Welch t at 1e308 scale matches rescaled exact (overflow)", async () => {
+    // A=[1e308,9e307], B=[-1e308,0]: rescaled t.test(var.equal=FALSE, /2^1023).
+    const out = await runAnalysis("compare-two-groups", l2Two(["1e308", "9e307"], ["-1e308", "0"]), l2Welch);
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), 2.8856078516089685);
+    l2Close(l2Stat(out, "df"), 1.01999800019998, 1e-6);
+    l2Close(l2Stat(out, "P value"), 0.20841322773911244);
+  });
+
+  check("L2 edges: Student t with one zero-variance group at 1e308 (overflow)", async () => {
+    // A=[1e308 x3] (var 0), B=[0,1e307,2e307]: rescaled t=15.588457268119896.
+    const out = await runAnalysis(
+      "compare-two-groups",
+      l2Two(["1e308", "1e308", "1e308"], ["0", "1e307", "2e307"]),
+      l2Student,
+    );
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), 15.588457268119896);
+    l2Close(l2Stat(out, "P value"), 0.00009888191784481143);
+  });
+
+  check("L2 edges: paired t at 1e308 scale matches rescaled exact (overflow)", async () => {
+    // Diffs [1e308,9e307,5e307]: rescaled t=5.237229365663818, p=0.0345784159490444.
+    const out = await runAnalysis(
+      "compare-two-groups",
+      l2Two(["1e308", "9e307", "5e307"], ["0", "0", "0"]),
+      l2PairedT,
+    );
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), 5.237229365663818);
+    l2Close(l2Stat(out, "P value"), 0.0345784159490444);
+    l2Close(l2Stat(out, "Mean of differences"), 8e307);
+  });
+
+  check("L2 edges: one-sample t at 1e308 scale matches rescaled exact (overflow)", async () => {
+    // [1e308,9e307] vs 0: rescaled t=19.000000000000007, p=0.033475416713148194.
+    const out = await runAnalysis(
+      "one-sample-t",
+      { columns: ["Title", "A"], rows: [["", "1e308"], ["", "9e307"]] },
+      { hypotheticalValue: 0, tails: "two-sided", gaussian: true } as AnalysisParams,
+    );
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "A — t"), 19.000000000000007);
+    l2Close(l2Stat(out, "A — P value"), 0.033475416713148194);
+    // Ordinary values vs a huge mu need no scaling (mu is never squared):
+    // [1,2] vs 1e308 runs unscaled — t overflows double (null), p=0, md=-1e308.
+    // Scaling by mu's scale underflowed the variance to 0 (R error instead).
+    const hugeMu = await runAnalysis(
+      "one-sample-t",
+      { columns: ["Title", "A"], rows: [["", "1"], ["", "2"]] },
+      { hypotheticalValue: 1e308, tails: "two-sided", gaussian: true } as AnalysisParams,
+    );
+    if ("error" in hugeMu) throw new Error(hugeMu.error);
+    strictEqual(l2Stat(hugeMu, "A — t"), null, "t=-(1e308/0.5) overflows double");
+    strictEqual(l2Stat(hugeMu, "A — P value"), 0);
+    l2Close(l2Stat(hugeMu, "A — Mean vs. hypothetical"), -1e308);
+  });
+
+  check("L2 edges: Student t at 1e-308 scale (underflow) matches rescaled exact", async () => {
+    // [1,2]e-308 vs [3,4]e-308: raw var underflows to 0 in R; rescaled (/2^-1022)
+    // t=-2.8284271247461907, p=0.10557280900008409 — the 1e308-free case-5 values.
+    const out = await runAnalysis(
+      "compare-two-groups",
+      l2Two(["1e-308", "2e-308"], ["3e-308", "4e-308"]),
+      l2Student,
+    );
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), -2.8284271247461907);
+    l2Close(l2Stat(out, "P value"), 0.10557280900008409);
+  });
+
+  check("L2 edges: summaries Student t at 1e308 scale matches hand calculation", async () => {
+    // Means 1e308/0, SDs 1e307/1e307, N 2/2: pooled SD 1e307, SE 1e307, t=10, df=2.
+    const data: TableData = {
+      columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+      rows: [["r1", "1e308", "1e307", "2", "0", "1e307", "2"]],
+      summary: "sd",
+      groups: 2,
+      replicates: 3,
+    };
+    const out = await runAnalysis("compare-two-groups", data, l2Student);
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), 10);
+    strictEqual(l2Stat(out, "df"), 2);
+    l2Close(l2Stat(out, "P value"), 0.009852457023325692);
+    l2Close(l2Stat(out, "Mean difference"), 1e308);
+    // Huge mean with ordinary SDs: the SDs are the squared quantities, so no
+    // scaling — t=1e308/1=1e308. Scaling by the mean crushed s² to 0 (t blank).
+    const mixed: TableData = {
+      columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+      rows: [["r1", "1e308", "1", "2", "0", "1", "2"]],
+      summary: "sd",
+      groups: 2,
+      replicates: 3,
+    };
+    const mixedOut = await runAnalysis("compare-two-groups", mixed, l2Student);
+    if ("error" in mixedOut) throw new Error(mixedOut.error);
+    l2Close(l2Stat(mixedOut, "t"), 1e308);
+    strictEqual(l2Stat(mixedOut, "P value"), 0);
+    l2Close(l2Stat(mixedOut, "Mean difference"), 1e308);
+  });
+
+  check("L2 edges: ratio paired t with overflowing ratios uses log-differences", async () => {
+    // A/B ratios overflow double (1e308/1e-308): log(g0/g1) is Inf in R (t blank).
+    // log(g0)-log(g1) gives t=9859.83286452799, p=0.00006456699407908556 (R oracle).
+    const out = await runAnalysis(
+      "compare-two-groups",
+      l2Two(["1e308", "1.5e308"], ["1e-308", "2e-308"]),
+      { paired: true, gaussian: true, ratio: true, tails: "two-sided" } as AnalysisParams,
+    );
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), 9859.83286452799, 1e-6);
+    l2Close(l2Stat(out, "P value"), 0.00006456699407908556, 1e-6);
+  });
+
+  check("L2 edges: group SD at 1e308 scale is finite (describe rescaling)", async () => {
+    // sd([1e308,9e307]): devs ±5e306, sd = sqrt(2*(5e306)^2/1) = 7.0710678118654755e306.
+    const out = await runAnalysis("compare-two-groups", l2Two(["1e308", "9e307"], ["1", "2"]), l2Student);
+    if ("error" in out) throw new Error(out.error);
+    const sd = out.groups?.[0]?.sd;
+    l2Close(sd, 7.0710678118654755e306, 1e-9);
+    // The ordinary sibling keeps its own descriptives: one common scale
+    // square-underflowed B=[1,2] to SD 0 (was 0.7071… before rescaling).
+    l2Close(out.groups?.[1]?.sd, 0.7071067811865476, 1e-12);
+    l2Close(out.groups?.[1]?.mean, 1.5);
+    // A tiny sibling keeps its mean at its own scale (was 0 under the common scale).
+    const tinySibling = await runAnalysis(
+      "compare-two-groups",
+      l2Two(["1e308", "9e307"], ["1e-300", "2e-300"]),
+      l2Student,
+    );
+    if ("error" in tinySibling) throw new Error(tinySibling.error);
+    l2Close(tinySibling.groups?.[1]?.mean, 1.5e-300, 1e-9);
+  });
+
+  check("L2 edges: F variance ratio is Infinity (not blank) when one group has zero variance", async () => {
+    // A=[5,5,5] (var 0), B=[1,2,3]: var.test larger-on-top is 1/0=Inf, Fp=0 (R).
+    // Inf marshals to null; the row must show Infinity, never an unexplained blank.
+    const out = await runAnalysis("compare-two-groups", l2Two(["5", "5", "5"], ["1", "2", "3"]), l2Student);
+    if ("error" in out) throw new Error(out.error);
+    strictEqual(l2Stat(out, "F (variance ratio)"), Infinity);
+    strictEqual(l2Stat(out, "F test P value"), 0);
+    // Same on a table of summaries (SD 0 vs 1, N 3/3).
+    const data: TableData = {
+      columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+      rows: [["r1", "5", "0", "3", "2", "1", "3"]],
+      summary: "sd",
+      groups: 2,
+      replicates: 3,
+    };
+    const summ = await runAnalysis("compare-two-groups", data, l2Student);
+    if ("error" in summ) throw new Error(summ.error);
+    strictEqual(l2Stat(summ, "F (variance ratio)"), Infinity);
+    strictEqual(l2Stat(summ, "F test P value"), 0);
+  });
+
+  check("L2 edges: nonparametric tests run at n=1; Gaussian still refuse", async () => {
+    // R wilcox.test defaults compute exact p at n=1 (1v1: W=1,p=1; 1v3: W=3,p=0.5).
+    const mwu11 = await runAnalysis("compare-two-groups", l2Two(["5"], ["3"]), l2MWU);
+    if ("error" in mwu11) throw new Error(mwu11.error);
+    strictEqual(l2Stat(mwu11, "Test statistic"), 1);
+    strictEqual(l2Stat(mwu11, "P value"), 1);
+    const mwu13 = await runAnalysis("compare-two-groups", l2Two(["5"], ["1", "2", "3"]), l2MWU);
+    if ("error" in mwu13) throw new Error(mwu13.error);
+    strictEqual(l2Stat(mwu13, "Test statistic"), 3);
+    strictEqual(l2Stat(mwu13, "P value"), 0.5);
+    strictEqual(l2Stat(mwu13, "Hodges-Lehmann difference"), 3);
+    const wil1 = await runAnalysis("compare-two-groups", l2Two(["5"], ["3"]), l2Wil);
+    if ("error" in wil1) throw new Error(wil1.error);
+    strictEqual(l2Stat(wil1, "Test statistic"), 1);
+    strictEqual(l2Stat(wil1, "P value"), 1);
+    const one1 = await runAnalysis(
+      "one-sample-t",
+      { columns: ["Title", "A"], rows: [["", "5"]] },
+      { hypotheticalValue: 0, tails: "two-sided", gaussian: false } as AnalysisParams,
+    );
+    if ("error" in one1) throw new Error(one1.error);
+    strictEqual(l2Stat(one1, "A — Test statistic (V)"), 1);
+    strictEqual(l2Stat(one1, "A — P value"), 1);
+    // Gaussian n=1 keeps refusing with the at-least-2 message.
+    const t11 = await runAnalysis("compare-two-groups", l2Two(["5"], ["1", "2", "3"]), l2Student);
+    ok("error" in t11 && t11.error.includes("needs at least 2 in each group"), JSON.stringify(t11));
+    const tOne = await runAnalysis(
+      "one-sample-t",
+      { columns: ["Title", "A"], rows: [["", "5"]] },
+      { hypotheticalValue: 0, tails: "two-sided", gaussian: true } as AnalysisParams,
+    );
+    ok("error" in tOne && tOne.error.includes("needs at least 2 in each group"), JSON.stringify(tOne));
+    const tPaired1 = await runAnalysis("compare-two-groups", l2Two(["5"], ["3"]), l2PairedT);
+    ok("error" in tPaired1 && tPaired1.error.includes("needs at least 2 rows"), JSON.stringify(tPaired1));
+  });
+
+  check("L2 edges FINDING: Mann-Whitney p is R exact-with-ties, unlabelled (pinned)", async () => {
+    // FINDING (method, pinned): R wilcox.test default exact=NULL enumerates the
+    // midrank distribution even with ties (method "exact test"); the normal
+    // approximation (exact=FALSE) differs. Titer follows R silently — no
+    // exact/approximate label (Prism seq701 labels it). Forcing exact=FALSE
+    // would be a method change; pinned here, not changed.
+    // [5,5,6]v[5,6,6]: exact p=1 vs approx 0.6192567541768621.
+    const tied = await runAnalysis("compare-two-groups", l2Two(["5", "5", "6"], ["5", "6", "6"]), l2MWU);
+    if ("error" in tied) throw new Error(tied.error);
+    strictEqual(l2Stat(tied, "P value"), 1, "R exact-with-ties p, not normal approximation");
+    // 15v15 with ties: exact 0.006625686124945783 vs approx 0.007263882678310703.
+    const big = await runAnalysis(
+      "compare-two-groups",
+      l2Two(
+        ["1", "1", "1", "1", "1", "2", "2", "2", "2", "2", "3", "3", "3", "3", "3"],
+        ["2", "2", "2", "2", "2", "3", "3", "3", "3", "3", "4", "4", "4", "4", "4"],
+      ),
+      l2MWU,
+    );
+    if ("error" in big) throw new Error(big.error);
+    l2Close(l2Stat(big, "P value"), 0.006625686124945783, 1e-12);
+  });
+
+  check("L2 edges FINDING: Wilcoxon zero handling is R default (Pratt-flavoured ranks, pinned)", async () => {
+    // FINDING (method, pinned): diffs [9,9,9,0,0] — R default exact test ranks
+    // |diffs| including zeros (V=12, p=0.25); zero-dropped Wilcoxon ranks give
+    // V=6. Titer delegates to R; documented divergence, R wins.
+    const out = await runAnalysis(
+      "compare-two-groups",
+      l2Two(["10", "11", "12", "5", "6"], ["1", "2", "3", "5", "6"]),
+      l2Wil,
+    );
+    if ("error" in out) throw new Error(out.error);
+    strictEqual(l2Stat(out, "Test statistic"), 12);
+    strictEqual(l2Stat(out, "P value"), 0.25);
+  });
+
+  check("L2 edges: degenerate guards refuse cleanly (zero variance, constant diffs, all ties)", async () => {
+    // Both groups zero-variance (Student + Welch + one-tailed): clean refusal,
+    // where R t.test throws "data are essentially constant".
+    for (const params of [l2Student, l2Welch, { paired: false, gaussian: true, equalVariance: true, tails: "greater" }]) {
+      const out = await runAnalysis("compare-two-groups", l2Two(["5", "5", "5"], ["7", "7", "7"]), params as AnalysisParams);
+      ok("error" in out && out.error.includes("needs some scatter"), JSON.stringify(out));
+    }
+    // Paired constant nonzero diffs and all-zero diffs (paired t).
+    const constDiff = await runAnalysis("compare-two-groups", l2Two(["6", "7", "8"], ["5", "6", "7"]), l2PairedT);
+    ok("error" in constDiff && constDiff.error.includes("Every difference"), JSON.stringify(constDiff));
+    // Wilcoxon all-zero diffs: refusal (R would warn and give p=1).
+    const wilZero = await runAnalysis("compare-two-groups", l2Two(["1", "2", "3"], ["1", "2", "3"]), l2Wil);
+    ok("error" in wilZero && wilZero.error.includes("no difference to rank"), JSON.stringify(wilZero));
+    // Mann-Whitney all values identical pooled: refusal (R default p=1).
+    const mwuSame = await runAnalysis("compare-two-groups", l2Two(["5", "5", "5"], ["5", "5", "5"]), l2MWU);
+    ok("error" in mwuSame && mwuSame.error.includes("All the values are identical"), JSON.stringify(mwuSame));
+    // One-sample Wilcoxon every value at the hypothetical value: refusal (R p=1).
+    const oneSame = await runAnalysis(
+      "one-sample-t",
+      { columns: ["Title", "A"], rows: [["", "5"], ["", "5"], ["", "5"]] },
+      { hypotheticalValue: 5, tails: "two-sided", gaussian: false } as AnalysisParams,
+    );
+    ok("error" in oneSame && oneSame.error.includes("no difference to rank"), JSON.stringify(oneSame));
+    // Summaries both SD=0: refusal.
+    const data: TableData = {
+      columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+      rows: [["r1", "5", "0", "3", "7", "0", "3"]],
+      summary: "sd",
+      groups: 2,
+      replicates: 3,
+    };
+    const summZero = await runAnalysis("compare-two-groups", data, l2Student);
+    ok("error" in summZero && summZero.error.includes("SD is 0"), JSON.stringify(summZero));
+  });
+
+  check("L2 edges: NaN/Infinity cells are missing; paired test uses complete rows only", async () => {
+    // parseCell: "NaN"/"Infinity" are non-numeric (missing). Paired rows
+    // [1,2],[NaN,4],[3,6] -> complete diffs [-1,-3]: t=-2, df=1, p=0.2951672353008664.
+    const out = await runAnalysis(
+      "compare-two-groups",
+      { columns: ["Title", "A", "B"], rows: [["", "1", "2"], ["", "NaN", "4"], ["", "3", "6"]] },
+      l2PairedT,
+    );
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), -2);
+    l2Close(l2Stat(out, "P value"), 0.2951672353008664);
+    ok((out.notes ?? "").includes("1 row left out"), out.notes);
+  });
+}
+
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 registerPluginPermissionIntersectionChecks(check);

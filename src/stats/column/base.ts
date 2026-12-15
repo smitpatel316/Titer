@@ -83,6 +83,20 @@ export const R_DESCRIBE =
 // let it through as a value.
 const num = (x: number | null | undefined): number | null => (x == null || Number.isNaN(x) ? null : x);
 
+/** The power-of-two scale that brings extreme magnitudes near 1, so sums of
+ *  squares in R neither overflow to Inf (values ≳1e140: (1e160)² = Inf, t
+ *  collapses to 0) nor underflow to 0 (≲1e-140: R calls the data "essentially
+ *  constant"). Dividing by a power of two is exact in binary floating point,
+ *  and t statistics, Welch df and effect sizes are scale-invariant, so a
+ *  caller runs R on the scaled values and multiplies estimates back by the
+ *  scale (L2). 1 (no scaling) at ordinary magnitudes. */
+export const extremeScale = (values: number[]): number => {
+  const m = values.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+  if (!(m >= 1e140 || (m > 0 && m < 1e-140))) return 1;
+  const e = Math.max(-1023, Math.min(1023, Math.round(Math.log2(m))));
+  return 2 ** e;
+};
+
 /** Each group's descriptives, computed by R, and the difference of means of each of
  *  `pairs` (`diff(i, j)`). An empty group comes back as nulls (n = 0), never
  *  NaN: R's `mean(numeric(0))` is NaN, and `?? null` does not catch NaN, so
@@ -91,20 +105,51 @@ export async function describe(
   groups: Group[],
   pairs: [number, number][] = [],
 ): Promise<{ groups: GroupDescriptives[]; diff: (i: number, j: number) => number | null }> {
+  // At extreme magnitudes R's sd() overflows (blank SD/SEM in the group
+  // table): describe the scaled values and multiply back (exact, L2).
+  // One common scale would crush an ordinary sibling group (values ~1 scaled
+  // by 2^1023 square-underflow to SD 0), so groups at different extreme
+  // scales are described at their own scale; the pair differences still run
+  // on the common scale below, where the shift trick needs them together.
+  const perGroup = groups.map((g) => extremeScale(g.values));
+  const scale = extremeScale(groups.flatMap((g) => g.values));
+  const scaledBy = (by: number[]) =>
+    groups.map((g, i) => (by[i] === 1 ? g : { name: g.name, values: g.values.map((x) => x / by[i]!) }));
+  // An empty group is NULL in R and mean(NULL) warns; coerce once here
+  // so both R_DESCRIBE and the difference below see numeric(0).
+  const coerce = `G<-lapply(G,function(x)if(is.null(x))numeric(0) else x);`;
+  if (!perGroup.some((s) => s !== perGroup[0])) {
+    const v = await evalNamedVector(
+      `G<-list(${scaledBy(perGroup.map(() => scale)).map((g) => rVec(g.values)).join(",")});` +
+        coerce +
+        // The difference of two group means is taken on the values shifted by
+        // the grand mean: at 1e13 scale the raw means differ from each other
+        // only past the 13th digit, so mean(A)−mean(B) loses the difference
+        // (ANOVA post-hoc diffs up to 0.22% off); the shift cancels in the
+        // difference, so it is unchanged — only precise. The descriptives
+        // above stay on the raw values: a group's own mean is what is shown.
+        `gm<-mean(unlist(G));` +
+        `c(${R_DESCRIBE}${pairs.map(([i, j]) => `,d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join("")})`,
+    );
+    if (scale !== 1)
+      for (const k of Object.keys(v))
+        if (!k.startsWith("n_") && v[k] != null) v[k] = v[k]! * scale;
+    return { groups: describedBy(v, groups), diff: (i, j) => num(v[`d_${i}_${j}`]) };
+  }
   const v = await evalNamedVector(
-    `G<-list(${groups.map((g) => rVec(g.values)).join(",")});` +
-      // An empty group is NULL in R and mean(NULL) warns; coerce once here
-      // so both R_DESCRIBE and the difference below see numeric(0).
-      `G<-lapply(G,function(x)if(is.null(x))numeric(0) else x);` +
-      // The difference of two group means is taken on the values shifted by
-      // the grand mean: at 1e13 scale the raw means differ from each other
-      // only past the 13th digit, so mean(A)−mean(B) loses the difference
-      // (ANOVA post-hoc diffs up to 0.22% off); the shift cancels in the
-      // difference, so it is unchanged — only precise. The descriptives
-      // above stay on the raw values: a group's own mean is what is shown.
-      `gm<-mean(unlist(G));` +
-      `c(${R_DESCRIBE}${pairs.map(([i, j]) => `,d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join("")})`,
+    `G<-list(${scaledBy(perGroup).map((g) => rVec(g.values)).join(",")});${coerce}c(${R_DESCRIBE})`,
   );
+  for (const [i, s] of perGroup.entries()) {
+    if (s === 1) continue;
+    for (const k of [`m_${i}`, `s_${i}`, `e_${i}`, `md_${i}`]) if (v[k] != null) v[k] = v[k]! * s;
+  }
+  if (pairs.length) {
+    const dv = await evalNamedVector(
+      `G<-list(${scaledBy(perGroup.map(() => scale)).map((g) => rVec(g.values)).join(",")});${coerce}` +
+        `gm<-mean(unlist(G));c(${pairs.map(([i, j]) => `d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join(",")})`,
+    );
+    for (const k of Object.keys(dv)) v[k] = dv[k] == null || scale === 1 ? dv[k]! : dv[k]! * scale;
+  }
   return { groups: describedBy(v, groups), diff: (i, j) => num(v[`d_${i}_${j}`]) };
 }
 

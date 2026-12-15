@@ -3,14 +3,16 @@
 // lognormal form (the geometric mean: a t test of the logarithms against the value's),
 // or a Wilcoxon signed-rank test (non-parametric), Prism-wizard style.
 import type { OneSampleTParams } from "../types";
-import { ciRows, declareGroups, identical, pRow, R_EFFECT_CI, R_HEDGES, rAlt, type ColumnTestSpec } from "./base";
+import { ciRows, declareGroups, extremeScale, identical, pRow, R_EFFECT_CI, R_HEDGES, rAlt, type ColumnTestSpec } from "./base";
 
 const DEFAULTS: OneSampleTParams = { hypotheticalValue: 0, tails: "two-sided", gaussian: true, effectSizes: true };
 
 export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
   testType: "one-sample-t",
   minGroups: 1,
-  minValues: 2,
+  // 1, not 2: the Wilcoxon path computes at n=1 in R (p=1); checkGroups keeps
+  // the at-least-2 refusal for the Gaussian paths alone (L2).
+  minValues: 1,
   check: (_, params) => {
     const p = { ...DEFAULTS, ...params };
     if (p.gaussian && p.lognormal && !(p.hypotheticalValue > 0))
@@ -19,6 +21,8 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
   checkGroups: (groups, params) => {
     const p = { ...DEFAULTS, ...params };
     for (const g of groups) {
+      if (p.gaussian && g.values.length < 2)
+        return `“${g.name}” holds ${g.values.length} value${g.values.length === 1 ? "" : "s"}; this test needs at least 2 in each group.`;
       const nonPositive = p.gaussian && p.lognormal ? g.values.find((v) => v <= 0) : undefined;
       if (nonPositive !== undefined)
         return `The lognormal t test needs values above 0; “${g.name}” holds ${nonPositive}.`;
@@ -52,7 +56,23 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
       );
       return `${decl};${stmts.join(";")};c(${vals.join(",")})`;
     }
-    const stmts = groups.map((_, i) => `tt${i}<-t.test(g${i},mu=${p.hypotheticalValue},alternative="${alt}")`);
+    // Extreme magnitudes: scale values (and mu) by a power of two (exact; t
+    // and effect sizes are scale-invariant) and multiply estimates back (L2).
+    // The scale follows the values (the squares R computes): a huge mu with
+    // ordinary values needs none — scaling ordinary values by mu's scale
+    // underflows their variance to 0 ("essentially constant"). Only when
+    // mu/scale itself would overflow does the combined scale stand.
+    const scales = groups.map((g) => {
+      const fromValues = extremeScale(g.values);
+      return fromValues === 1 || Number.isFinite(p.hypotheticalValue / fromValues)
+        ? fromValues
+        : extremeScale([...g.values, p.hypotheticalValue]);
+    });
+    const mus = groups.map((_, i) => p.hypotheticalValue / scales[i]!);
+    const stmts = groups.map(
+      (_, i) =>
+        `${scales[i] === 1 ? "" : `g${i}<-g${i}/${scales[i]};`}tt${i}<-t.test(g${i},mu=${mus[i]},alternative="${alt}")`,
+    );
     // Effect size: the distance to the hypothetical value in SDs. Its 95%
     // CI (and Hedges' g's) by noncentral-t inversion: t = d·√n, so the
     // ncp's CI scales by 1/√n; one-tailed, the one-sided bound instead.
@@ -61,12 +81,13 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
         `tc${i}<-if("${alt}"=="two.sided")tci(tt${i}$statistic,tt${i}$parameter)else tci1(tt${i}$statistic,tt${i}$parameter,"${alt}");` +
         `dLo${i}=tc${i}[1]/sqrt(length(g${i}));dHi${i}=tc${i}[2]/sqrt(length(g${i}))`,
     );
+    const backs = groups.map((_, i) => (scales[i] === 1 ? "" : `*${scales[i]}`));
     const vals = groups.map(
       (_, i) =>
         `t${i}=unname(tt${i}$statistic),df${i}=unname(tt${i}$parameter),p${i}=tt${i}$p.value,` +
-        `md${i}=unname(tt${i}$estimate)-${p.hypotheticalValue},ci_lo${i}=tt${i}$conf.int[1],ci_hi${i}=tt${i}$conf.int[2],` +
-        `d${i}=(mean(g${i})-${p.hypotheticalValue})/sd(g${i}),` +
-        `g${i}=(mean(g${i})-${p.hypotheticalValue})/sd(g${i})*J(length(g${i})-1),` +
+        `md${i}=(unname(tt${i}$estimate)-${mus[i]})${backs[i]},ci_lo${i}=tt${i}$conf.int[1]${backs[i]},ci_hi${i}=tt${i}$conf.int[2]${backs[i]},` +
+        `d${i}=(mean(g${i})-${mus[i]})/sd(g${i}),` +
+        `g${i}=(mean(g${i})-${mus[i]})/sd(g${i})*J(length(g${i})-1),` +
         `dLo${i}=dLo${i},dHi${i}=dHi${i},gLo${i}=dLo${i}*J(length(g${i})-1),gHi${i}=dHi${i}*J(length(g${i})-1)`,
     );
     return `${decl};${R_HEDGES};${R_EFFECT_CI};${stmts.join(";")};${tc.join(";")};c(${vals.join(",")})`;
