@@ -11,6 +11,7 @@ import type { AnalysisResult, PoissonRegressionParams } from "../../stats/types"
 import { pairedGroups } from "../../stats/column/base";
 import type { Column } from "../../lib/dataset";
 import { addNote, extent, GUIDE, type Paint, seriesMarker, XY_AXES, xyLayout } from "./plot-helpers";
+import { densify } from "./dense-points";
 import type { GraphFigure, GraphModule } from ".";
 
 /** The one series this graph draws, as the Series section names it. */
@@ -112,6 +113,9 @@ export function addObservedFitted(
       showlegend: false,
     },
   ];
+  // Past the dense threshold the points draw on WebGL, all of them (the
+  // y = x identity line is a 2-point trace the layer leaves alone).
+  densify(fig, options);
 }
 
 function build(_columns: Column[], options: GraphOptions, _paint: Paint): GraphFigure {

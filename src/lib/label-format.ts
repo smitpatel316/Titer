@@ -286,7 +286,22 @@ export function formatLabelNodes(label: string): ReactNode[] {
 const LABEL_KEYS = new Set(["name", "text", "hovertext", "labels", "ticktext", "x", "y", "z", "categoryarray"]);
 
 function formatValue(value: unknown, inAnnotation = false): unknown {
-  if (Array.isArray(value)) return value.map((v) => formatValue(v, inAnnotation));
+  if (Array.isArray(value)) {
+    // A plain numeric (or empty) array holds no label text to convert:
+    // pass it through by reference instead of rebuilding it element by
+    // element — a 500k-point trace carries ~10 such arrays and this
+    // walk runs on every redraw (measured ~90 ms at 500k, more under
+    // load). Formatting only ever rewrites strings, so the result is
+    // identical.
+    let plain = true;
+    for (const v of value) {
+      if (typeof v !== "number" && v !== null && v !== undefined) {
+        plain = false;
+        break;
+      }
+    }
+    return plain ? value : value.map((v) => formatValue(v, inAnnotation));
+  }
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
@@ -315,8 +330,12 @@ function formatValue(value: unknown, inAnnotation = false): unknown {
  *  a 2-D array), anything else falls back to the structural walk. */
 function formatLabelValue(value: unknown): unknown {
   if (typeof value === "string") return formatLabelForPlotly(value);
-  if (Array.isArray(value))
+  if (Array.isArray(value)) {
+    // A numeric label array (a trace's x/y) holds no text to convert:
+    // pass it through, as `formatValue` does for plain numeric arrays.
+    if (value.every((item) => typeof item === "number" || item === null || item === undefined)) return value;
     return value.map((item) => (typeof item === "string" ? formatLabelForPlotly(item) : formatLabelValue(item)));
+  }
   return formatValue(value);
 }
 

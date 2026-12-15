@@ -292,7 +292,15 @@ export function buildGroupedLines(
     };
   });
 
-  return { data, layout: groupedScatterLayout(options, labels, groups.length, undefined, groups.map((g) => g.name), !!values) };
+  const fig: GraphFigure = {
+    data,
+    layout: groupedScatterLayout(options, labels, groups.length, undefined, groups.map((g) => g.name), !!values),
+  };
+  // Past the dense threshold the points (and their thinned error bars)
+  // draw on the dense layer — numeric rows only: WebGL points cannot sit
+  // on a category axis (measured: their labels vanish), so the labels
+  // reading keeps its whole SVG traces.
+  return values ? densify(fig, options) : fig;
 }
 
 /** Interleaved scatter (individual values): every replicate as a jittered point,

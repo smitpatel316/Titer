@@ -11,6 +11,7 @@ import { pairUp, type Column } from "../../lib/dataset";
 import { computeBlandAltman } from "../../stats/column/bland-altman";
 import { num } from "../../lib/format";
 import { extent, GUIDE, INK, type Paint, plotAreaPx, seriesPoints, XY_AXES, xyLayout } from "./plot-helpers";
+import { densify } from "./dense-points";
 import { pointKeyOf } from "../../lib/columns";
 import type { GraphFigure, GraphModule } from ".";
 
@@ -112,10 +113,15 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
       label("bland-upper", s.upper, `Upper limit ${num(s.upper)}`, true, extra),
     );
   }
-  return {
-    data,
-    layout: { ...layout(first.name), annotations },
-  };
+  // Past the dense threshold the points draw on WebGL, all of them
+  // (the three guide lines are 2-point traces the layer leaves alone).
+  return densify(
+    {
+      data,
+      layout: { ...layout(first.name), annotations },
+    },
+    options,
+  );
 }
 
 export const blandAltmanGraph: GraphModule = {

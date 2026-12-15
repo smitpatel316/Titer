@@ -10,6 +10,7 @@ import type { GraphModule, GraphFigure } from ".";
 import { splitXY, type Column } from "../../lib/dataset";
 import type { SummaryFormat } from "../../lib/summary-format";
 import { type Paint, rightYDataset, seriesMarker, seriesPoints, XY_AXES, xyDrawn, xyLayout } from "./plot-helpers";
+import { densify } from "./dense-points";
 
 function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?: (string | null)[], summary?: SummaryFormat): GraphFigure {
   const { x: xCol, ys } = splitXY(columns);
@@ -55,10 +56,15 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
     ];
   });
 
-  return {
-    data,
-    layout: xyLayout(options, xCol.name, ys.length, { zeroBase: true, seriesNames: ys.map((y) => y.name), rightY: right }),
-  };
+  // Past the dense threshold the tips draw on WebGL, all of them (the
+  // stems are lines-only traces the layer leaves whole, as one path).
+  return densify(
+    {
+      data,
+      layout: xyLayout(options, xCol.name, ys.length, { zeroBase: true, seriesNames: ys.map((y) => y.name), rightY: right }),
+    },
+    options,
+  );
 }
 
 export const xySpikes: GraphModule = {
