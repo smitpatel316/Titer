@@ -184,7 +184,7 @@ export function writeBlock(data: TableData, r: number, c: number, cells: Cell[][
   const rowGroups =
     data.rowGroups && height > data.rows.length ? growRowGroups(data.rowGroups, height - data.rows.length) : data.rowGroups;
   // Clearing a cell (blank paste/typing) drops its exclusion too: otherwise the
-  // empty cell keeps a phantom `*` that ⌘E cannot toggle off (valueKeys skips
+  // empty cell keeps a phantom `*` that ⌘E cannot toggle off (the toggle skips
   // empty cells) and any value typed there later is auto-excluded (#21).
   const excluded = new Set(data.excluded);
   block.forEach((line, i) =>
@@ -219,11 +219,26 @@ export function columnsBeyond(data: TableData, c: number, block: Cell[][]): numb
 /** Sets every stored cell of `range` to `value` (null clears). Clearing also
  *  drops the cells' exclusions (#21): an excluded-but-empty cell would keep a
  *  phantom `*` that ⌘E cannot toggle off, and auto-exclude any value typed
- *  there later. Writing a value leaves exclusions untouched. */
+ *  there later. Writing a value leaves exclusions untouched. Slice-and-patch
+ *  (like writeBlock): rows outside the range — and in-range rows the fill
+ *  doesn't change — keep their identity, so a small fill on a huge table
+ *  copies no row arrays it doesn't need to. */
 export function fillRange(data: TableData, range: Range, value: Cell): TableData {
-  const rows = data.rows.map((row, r) =>
-    r < range.r0 || r > range.r1 ? row : row.map((cell, c) => (c >= range.c0 && c <= range.c1 ? value : cell)),
-  );
+  const rows = data.rows.slice();
+  const r1 = Math.min(range.r1, data.rows.length - 1);
+  for (let r = Math.max(0, range.r0); r <= r1; r++) {
+    const src = data.rows[r];
+    const c1 = Math.min(range.c1, src.length - 1);
+    const c0 = Math.max(0, range.c0);
+    if (c1 < c0) continue;
+    let row: Cell[] | undefined;
+    for (let c = c0; c <= c1; c++) {
+      if (src[c] === value) continue;
+      row ??= src.slice();
+      row[c] = value;
+    }
+    if (row) rows[r] = row;
+  }
   if (value !== null) return { ...data, rows };
   const excluded = new Set(data.excluded);
   for (let r = range.r0; r <= range.r1; r++)
@@ -231,31 +246,86 @@ export function fillRange(data: TableData, range: Range, value: Cell): TableData
   return { ...data, rows, excluded: excluded.size ? [...excluded] : undefined };
 }
 
-/** Data cells (column ≥ 1) of `range` that hold a value, as "row,col" keys. */
-function valueKeys(data: TableData, range: Range): string[] {
-  const keys: string[] = [];
-  for (let r = range.r0; r <= Math.min(range.r1, data.rows.length - 1); r++) {
-    for (let c = Math.max(1, range.c0); c <= Math.min(range.c1, data.columns.length - 1); c++) {
-      if (data.rows[r][c] != null) keys.push(`${r},${c}`);
+/** How many stored data cells (column ≥ 1) of `range` hold a value — the
+ *  count ⌘E's size guard needs before it formats a "row,col" key per cell.
+ *  Pure counting: no string allocations. With `limit`, stops as soon as the
+ *  count passes it (the caller only asks "over the limit?"). */
+export function filledCellCount(data: TableData, range: Range, limit = Infinity): number {
+  let count = 0;
+  const r1 = Math.min(range.r1, data.rows.length - 1);
+  const c1 = Math.min(range.c1, data.columns.length - 1);
+  for (let r = Math.max(0, range.r0); r <= r1; r++) {
+    const row = data.rows[r];
+    for (let c = Math.max(1, range.c0); c <= c1; c++) {
+      if (row[c] != null && ++count > limit) return count;
     }
   }
-  return keys;
+  return count;
 }
+
+/** The most filled cells one Exclude/Include toggle may touch (grid ceiling):
+ *  past it, each toggled cell is a retained "row,col" string in the project
+ *  (and inlined again by every save), so toggling a 10M-cell table whole
+ *  froze for seconds and pinned ~2GB. The grid refuses past the limit
+ *  with a loud message instead of hanging. */
+export const EXCLUDE_CELL_LIMIT = 4_000_000;
+
+/** What the grid says when a toggle refuses past EXCLUDE_CELL_LIMIT (the
+ *  count behind it stopped at the limit, so the message names the limit,
+ *  not a partial count). */
+export const excludeOverLimitMessage =
+  `That selection holds more than ${EXCLUDE_CELL_LIMIT.toLocaleString()} filled cells — over the limit for one ` +
+  "Exclude/Include, because every excluded cell is stored in the project file. " +
+  "Exclude a smaller range and try again.";
+
+/** How many stored cells a copy of `range` would serialize (the range cut at
+ *  the stored rows and columns, as toTSV/toHTMLTable/toTiterCells cut it) —
+ *  the count the grid's copy guard needs before it builds the clipboard
+ *  strings. */
+export function rangeCellCount(data: TableData, range: Range): number {
+  const rows = Math.max(0, Math.min(range.r1, data.rows.length - 1) - Math.max(0, range.r0) + 1);
+  const cols = Math.max(0, Math.min(range.c1, data.columns.length - 1) - Math.max(0, range.c0) + 1);
+  return rows * cols;
+}
+
+/** The most stored cells one grid Copy may serialize into the three clipboard
+ *  formats at once: past it the synchronous build freezes the UI and the
+ *  strings alone run to hundreds of MB. The grid refuses past the limit with
+ *  a loud message instead. */
+export const COPY_CELL_LIMIT = 4_000_000;
 
 export function isRangeExcluded(data: TableData, range: Range): boolean {
   const excluded = new Set(data.excluded);
-  const keys = valueKeys(data, range);
-  return keys.length > 0 && keys.every((k) => excluded.has(k));
+  let any = false;
+  const r1 = Math.min(range.r1, data.rows.length - 1);
+  for (let r = Math.max(0, range.r0); r <= r1; r++) {
+    const row = data.rows[r];
+    for (let c = Math.max(1, range.c0); c <= Math.min(range.c1, data.columns.length - 1); c++) {
+      if (row[c] == null) continue;
+      any = true;
+      if (!excluded.has(`${r},${c}`)) return false;
+    }
+  }
+  return any;
 }
 
-/** Prism's ⌘E: excludes the range's values, or includes them back if all are excluded. */
+/** Prism's ⌘E: excludes the range's values, or includes them back if all are excluded.
+ *  Two direct scans (decide, then apply) instead of materializing every cell's
+ *  "row,col" key up front: the old form retained one string per filled cell
+ *  in a keys array on top of the Set it built — at millions of cells that
+ *  transient alone ran to hundreds of MB before the toggle even started. */
 export function toggleExcluded(data: TableData, range: Range): TableData {
-  const keys = valueKeys(data, range);
   const excluded = new Set(data.excluded);
   const include = isRangeExcluded(data, range);
-  for (const k of keys) {
-    if (include) excluded.delete(k);
-    else excluded.add(k);
+  const r1 = Math.min(range.r1, data.rows.length - 1);
+  for (let r = Math.max(0, range.r0); r <= r1; r++) {
+    const row = data.rows[r];
+    for (let c = Math.max(1, range.c0); c <= Math.min(range.c1, data.columns.length - 1); c++) {
+      if (row[c] == null) continue;
+      const key = `${r},${c}`;
+      if (include) excluded.delete(key);
+      else excluded.add(key);
+    }
   }
   return { ...data, excluded: excluded.size ? [...excluded] : undefined };
 }
@@ -1575,16 +1645,67 @@ export function growRowGroups(bands: RowGroup[], extra: number): RowGroup[] {
   return next;
 }
 
-/** Stored cells whose text contains `query` (any case), row by row. */
-export function findCells(data: TableData, query: string): { r: number; c: number }[] {
+/** The most matches one Find scan collects (grid ceiling): past it the scan
+ *  stops and reports `truncated`, because a query like "1" over a million-row
+ *  table matches millions of cells — retaining every one as an {r,c} object
+ *  pinned hundreds of MB per keystroke in the find bar. The grid shows the
+ *  cap with a "+", and steps past the collected prefix with findNextCell. */
+export const FIND_MATCH_LIMIT = 10_000;
+
+/** Stored cells whose text contains `query` (any case), row by row, stopping
+ *  once `limit` matches are collected (`truncated` says more exist). */
+export function findCells(
+  data: TableData,
+  query: string,
+  limit: number = FIND_MATCH_LIMIT,
+): { matches: { r: number; c: number }[]; truncated: boolean } {
   const q = query.toLowerCase();
-  const found: { r: number; c: number }[] = [];
-  data.rows.forEach((row, r) =>
-    row.forEach((cell, c) => {
-      if (cell?.toLowerCase().includes(q)) found.push({ r, c });
-    }),
-  );
-  return found;
+  const matches: { r: number; c: number }[] = [];
+  for (let r = 0; r < data.rows.length; r++) {
+    const row = data.rows[r];
+    for (let c = 0; c < row.length; c++) {
+      const cell = row[c];
+      if (cell != null && cell.toLowerCase().includes(q)) {
+        if (matches.length >= limit) return { matches, truncated: true };
+        matches.push({ r, c });
+      }
+    }
+  }
+  return { matches, truncated: false };
+}
+
+/** The first stored cell holding `query` (any case) after `from` in row-major
+ *  order (dir 1) or before it (dir -1), wrapping around the table; null when
+ *  nothing matches. One direct scan to the first hit — the step Find takes
+ *  past the prefix findCells collected when the match count was capped. */
+export function findNextCell(
+  data: TableData,
+  query: string,
+  from: { r: number; c: number },
+  dir: 1 | -1,
+): { r: number; c: number } | null {
+  const q = query.toLowerCase();
+  const hit = (r: number, c: number) => {
+    const cell = data.rows[r]?.[c];
+    return cell != null && cell.toLowerCase().includes(q);
+  };
+  if (data.rows.length === 0) return null;
+  // `from` may sit outside the stored rows (the grid's active cell can rest
+  // in the empty rows it shows beyond the data): clamp the scan starts — a
+  // start past the end reads as "after the last cell", one before row 0 as
+  // "before the first", and the wrap halves then add nothing.
+  if (dir === 1) {
+    for (let r = Math.max(0, from.r); r < data.rows.length; r++)
+      for (let c = r === from.r ? from.c + 1 : 0; c < data.rows[r].length; c++) if (hit(r, c)) return { r, c };
+    for (let r = 0; r <= Math.min(from.r, data.rows.length - 1); r++)
+      for (let c = 0; c < data.rows[r].length && !(r === from.r && c > from.c); c++) if (hit(r, c)) return { r, c };
+  } else {
+    for (let r = Math.min(from.r, data.rows.length - 1); r >= 0; r--)
+      for (let c = (r === from.r ? from.c - 1 : data.rows[r].length - 1); c >= 0; c--) if (hit(r, c)) return { r, c };
+    for (let r = data.rows.length - 1; r >= from.r; r--)
+      for (let c = data.rows[r].length - 1; c >= 0 && !(r === from.r && c < from.c); c--) if (hit(r, c)) return { r, c };
+  }
+  return null;
 }
 
 
