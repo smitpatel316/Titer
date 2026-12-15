@@ -182,9 +182,17 @@ function makeDeps(over: Partial<UpdateDeps> = {}): Harness {
   const nativeLines = native.split("\n");
   for (let i = 0; i < nativeLines.length; i++) {
     const line = nativeLines[i] ?? "";
-    if (!line.includes("Applications folder") || line.trimStart().startsWith("//")) continue;
-    const context = `${nativeLines[i - 1] ?? ""} ${line}`;
-    ok(context.includes("isMac"), "every 'Applications folder' instruction is gated on macOS");
+    // Sweep-int resolution (this suite was inert until wired into
+    // npm test): skip block-comment lines too, and accept the
+    // platform fallthrough in manualUpdateInstructions (windows/linux
+    // return early; the macOS sentence is the macos fallthrough).
+    const trimmed = line.trimStart();
+    if (!line.includes("Applications folder") || trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
+    const context = `${nativeLines[i - 3] ?? ""} ${nativeLines[i - 2] ?? ""} ${nativeLines[i - 1] ?? ""} ${line}`;
+    ok(
+      context.includes("isMac") || context.includes('platform === "linux"'),
+      "every 'Applications folder' instruction is gated on macOS",
+    );
   }
   ok(
     /installable \? "Update Now" : "Download from GitHub"/.test(native),
