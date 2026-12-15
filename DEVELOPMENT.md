@@ -129,7 +129,7 @@ candidate.
 
 | What changed | Useful verification |
 | --- | --- |
-| TypeScript or shared behavior | `npm run check` and `npm test`. The root [`package.json`](package.json) is the current suite inventory, including workflow and converter tests. |
+| TypeScript or shared behavior | `npm run check` and `npm test`. The root [`package.json`](package.json) is the current suite inventory, including workflow, converter and updater tests. |
 | Numeric results, algorithms, or plots | `npm run gate:scope -- reference parity packages sample-size`. For an intentional change, review the numeric diff and independently check expected values before running `node --import tsx tests/reference.ts --update` with the bundled webR repo present. Rerun the reference leg after reviewing the updated [`tests/reference.json`](tests/reference.json). |
 | File formats or converter | `npm run gate:scope -- prism prism-regen prism-write pzfx-write converter`. Use the [conversion E2E suite](e2e/mcp/) when the desktop/MCP round trip changes. For standalone converter development, use `npm --prefix converter ci` and `npm --prefix converter test`. |
 | Renderer interactions | `npx playwright install --only-shell chromium`, then `npm run test:ui`. Use `--with-deps` on Linux if needed. Playwright starts Vite and writes failure traces and screenshots to `test-results/`. |

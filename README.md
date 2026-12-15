@@ -93,7 +93,7 @@ The **Open Anyway** button only appears after a blocked launch attempt, and only
 
 This is a first-open step for macOS 13.3 (Ventura) and later, the minimum Titer supports — you may need to repeat it after an update. Only do it for the official download (the releases page or titer.smitpatel.net); never override macOS security for a copy from anywhere else.
 
-The last published [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.0.41/Titer-2.0.41-x64.dmg) is v2.0.41.
+The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.2.0/Titer-2.2.0-x64.dmg) is v2.2.0.
 
 When a new version is out, Titer tells you (Titer › Check for Updates…). On a Mac
 it downloads, verifies and installs the update for you, then relaunches with your
@@ -136,9 +136,9 @@ And a spreadsheet that feels like one:
 **61 analyses**, together covering all 56 analyses in GraphPad Prism 10's catalogue —
 every test, fit, and model Prism lists has an equivalent here — and Titer adds a few of
 its own, like K-means clustering. The numbers themselves are checked against
-Prism's own saved results and against reference values: the test suite runs 2826 checks
-(1986 checks, 30 Prism-format, 31 Prism-write, 553 reference results — all matching —
-6 parity, 220 package), and is green.
+Prism's own saved results and against reference values: the main test suite
+alone runs over 2,100 checks — alongside Prism-format, Prism-write,
+reference-result, parity and package suites — and is green.
 
 - **Guided:** an assistant asks which data sets to analyze, whether they are paired and whether they follow a
   normal distribution (or checks it for you), then runs the right test
