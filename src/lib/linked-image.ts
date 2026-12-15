@@ -516,8 +516,9 @@ export function decodeTiff(bytes: Uint8Array): DecodedImage {
     }
   }
 
-  const sample = (index: number): number =>
-    bits[0] === 16 ? (le ? raw[index * 2] | (raw[index * 2 + 1] << 8) : (raw[index * 2] << 8) | raw[index * 2 + 1]) >> 8 : raw[index];
+  const rawSample = (index: number): number =>
+    bits[0] === 16 ? (le ? raw[index * 2] | (raw[index * 2 + 1] << 8) : (raw[index * 2] << 8) | raw[index * 2 + 1]) : raw[index];
+  const sample = (index: number): number => (bits[0] === 16 ? rawSample(index) >> 8 : raw[index]);
   const rgba = new Uint8ClampedArray(width * height * 4);
   for (let px = 0; px < width * height; px++) {
     const at = px * samples;
@@ -526,7 +527,9 @@ export function decodeTiff(bytes: Uint8Array): DecodedImage {
     let b = 0;
     let a = 255;
     if (photometric === 3) {
-      const idx = sample(at) * (bits[0] === 16 ? 256 : 1);
+      // The palette index is the full sample: sample() keeps only the
+      // high byte, which would read entry 256 for index 0x0101.
+      const idx = rawSample(at);
       const entries = (palette!.length / 3) | 0;
       const pick = (channel: number) => (palette![channel * entries + Math.min(idx, entries - 1)] ?? 0) >> 8;
       r = pick(0);

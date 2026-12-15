@@ -135,6 +135,7 @@ function isManifest(value: unknown): value is ChannelManifest {
       if (!isRecord(platforms)) return false;
       if (platforms.mac !== undefined && !isValidPlatform(platforms.mac)) return false;
       if (platforms.linux !== undefined && !isValidPlatform(platforms.linux)) return false;
+      if (platforms.windows !== undefined && !isValidPlatform(platforms.windows)) return false;
     }
   }
   return true;

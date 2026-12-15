@@ -667,16 +667,25 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
   }
 
   // Analyses: a .pzfx file never contains them — Prism recomputes on open.
-  // Name every analysis node present so none is silently dropped.
+  // Name every analysis node present so none is silently dropped: the
+  // tables' children first, then a sweep for analyses no table claims
+  // (orphaned at the project root, parentId null), as prism-write does.
+  const namedAnalysisIds = new Set<string>();
+  const nameAnalysis = (node: (typeof project.nodes)[string]) => {
+    if (namedAnalysisIds.has(node.id)) return;
+    namedAnalysisIds.add(node.id);
+    report.analysesNotWritten.push(
+      `${node.name} (${node.pluginAnalysisId ?? node.analysisType} — .pzfx never contains analyses)`,
+    );
+  };
   for (const table of tables) {
     for (const childId of project.childOrder[table.id] ?? []) {
       const node = project.nodes[childId];
-      if (node?.type === "analysis") {
-        report.analysesNotWritten.push(
-          `${node.name} (${node.pluginAnalysisId ?? node.analysisType} — .pzfx never contains analyses)`,
-        );
-      }
+      if (node?.type === "analysis") nameAnalysis(node);
     }
+  }
+  for (const node of Object.values(project.nodes)) {
+    if (node.type === "analysis") nameAnalysis(node);
   }
   const graphsWarning = graphsLayoutsWarning(
     report,
