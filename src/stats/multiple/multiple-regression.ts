@@ -13,7 +13,7 @@ import type {
   VifRow,
 } from "../types";
 import { dagostinoPearson } from "../column/shapiro-wilk";
-import { describe, pRow, rVec } from "../column/base";
+import { describe, extremeScale, identical, pRow, rVec } from "../column/base";
 import {
   alignedGroups,
   categoricalPredictorsNote,
@@ -22,7 +22,6 @@ import {
   selectPredictors,
   aliasedPredictorsError,
 } from "./predictors";
-import { sd } from "../../lib/summary";
 import { evalNamedVector } from "../webr";
 
 export async function runMultipleRegression(
@@ -50,14 +49,36 @@ export async function runMultipleRegression(
   // A constant dependent has no variation to explain: R fits it (intercept
   // only, slopes 0) but summary() returns NULL R² / adjusted R² / F / P, so
   // the fit presents as a row of nulls with no message (#150). Checked on
-  // the complete-case values, like the R3-23 predictor check.
-  if (sd(aligned[0]) === 0) {
+  // the complete-case values, like the R3-23 predictor check. Exact
+  // equality, not SD = 0: at 1e-308 magnitudes the SD underflows to 0 for
+  // varying values, which refused real fits as "constant".
+  if (identical(aligned[0])) {
     return {
       error:
         `“${dep.name}” is constant — Multiple linear regression cannot fit a model when the dependent ` +
         `variable has no variation. Enter values that vary and try again.`,
     };
   }
+
+  // Extreme magnitudes (1e308 / 1e-308): the centered fit's sums of squares
+  // overflow/underflow in R and summary() returns NA for every SE/P/R²,
+  // while the QR slopes stay right — a table of estimates over blanks.
+  // Dividing dependent and each design column by its own power-of-two
+  // `extremeScale` (exact, and 1 for ordinary magnitudes, so well-behaved
+  // fits are untouched) makes it the same fit at O(1); the results are
+  // rescaled back below (slopes by sy/sx, sums of squares by sy², AIC by
+  // 2n·log(sy); R²/F/P/t/VIF are scale-invariant).
+  const syScale = extremeScale(aligned[0]);
+  const sxScales = design.map((d) => extremeScale(d.values));
+  const scaled = syScale !== 1 || sxScales.some((s) => s !== 1);
+  const yFit = scaled ? aligned[0].map((v) => v / syScale) : aligned[0];
+  const xFit = scaled ? design.map((d, j) => d.values.map((v) => v / sxScales[j])) : design.map((d) => d.values);
+  const resc = (x: number | null | undefined, f: number): number | null => {
+    if (x == null || Number.isNaN(x)) return null;
+    const r = x * f;
+    return Number.isFinite(r) ? r : null;
+  };
+  const coefFactor = [syScale, ...sxScales.map((s) => syScale / s)];
 
   // Each coefficient row t (0 = intercept) pulled from summary()'s coefficient
   // matrix by explicit index → keyed names, so extraction never depends on order.
@@ -153,7 +174,7 @@ export async function runMultipleRegression(
   // error fires first). Dummy columns centre like any other column (0/1 → mean
   // = level share).
   const code =
-    `y<-${rVec(aligned[0])};X<-cbind(${design.map((_, i) => rVec(aligned[i + 1])).join(",")});` +
+    `y<-${rVec(yFit)};X<-cbind(${xFit.map((vals) => rVec(vals)).join(",")});` +
     `mx<-colMeans(X);my<-mean(y);m<-lm(I(y-my)~sweep(X,2,mx));s<-summary(m);co<-s$coefficients;na<-is.na(coef(m));nal<-any(na);f<-s$fstatistic;` +
     `if(!nal){V<-vcov(m)[-1,-1,drop=FALSE];b0<-co[1,1]+my-sum(co[-1,1]*mx);se0<-sqrt(co[1,2]^2+drop(mx%*%V%*%mx));` +
     `t0<-b0/se0;co[1,]<-c(b0,se0,t0,2*pt(-abs(t0),df.residual(m)))};` +
@@ -191,34 +212,36 @@ export async function runMultipleRegression(
   const terms = ["Intercept", ...design.map((d) => d.term)];
   const coefficients: RegressionCoefficient[] = terms.map((term, t) => ({
     term,
-    estimate: v[`b${t}`] ?? null,
-    stdError: v[`se${t}`] ?? null,
+    estimate: resc(v[`b${t}`], coefFactor[t]),
+    stdError: resc(v[`se${t}`], coefFactor[t]),
     t: v[`t${t}`] ?? null,
     p: v[`pv${t}`] ?? null,
   }));
   const vif: VifRow[] = design.map((d, j) => ({ term: d.term, vif: v[`vf${j}`] ?? null }));
+  const ssrO = resc(resc(v.ssr, syScale), syScale);
+  const sseO = resc(resc(v.sse, syScale), syScale);
   const anovaTable: AnovaRow[] = [
-    { source: "Regression", df: p, ss: v.ssr ?? null, ms: v.ssr != null ? v.ssr / p : null, f: v.fstat ?? null, p: v.fp ?? null },
+    { source: "Regression", df: p, ss: ssrO, ms: ssrO != null ? ssrO / p : null, f: v.fstat ?? null, p: v.fp ?? null },
     {
       source: "Residual",
       df: n - p - 1,
-      ss: v.sse ?? null,
-      ms: v.sse != null ? v.sse / (n - p - 1) : null,
+      ss: sseO,
+      ms: sseO != null ? sseO / (n - p - 1) : null,
       f: null,
       p: null,
     },
   ];
   const covariance: CovarianceMatrix = {
     variables: terms,
-    values: terms.map((_, i) => terms.map((_, j) => v[`cv${i}_${j}`] ?? null)),
+    values: terms.map((_, i) => terms.map((_, j) => resc(v[`cv${i}_${j}`], coefFactor[i] * coefFactor[j]))),
   };
   // Per-row residuals, in complete-case order, keyed to their table rows
   // (sel.rows) so a flagged row can be found in the table.
   const residuals: MultipleRegressionResidualRow[] = sel.rows.map((tableRow, i) => ({
     row: tableRow + 1,
-    observed: v[`ob${i}`] ?? null,
-    fitted: v[`ft${i}`] ?? null,
-    residual: v[`re${i}`] ?? null,
+    observed: resc(v[`ob${i}`], syScale),
+    fitted: resc(v[`ft${i}`], syScale),
+    residual: resc(v[`re${i}`], syScale),
     standardized: v[`rs${i}`] ?? null,
     leverage: v[`hv${i}`] ?? null,
     cooks: v[`cd${i}`] ?? null,
@@ -291,8 +314,8 @@ export async function runMultipleRegression(
     stats: [
       { label: "R squared", value: v.r2 },
       { label: "Adjusted R squared", value: v.adjr2 },
-      { label: "AIC", value: v.aic ?? null },
-      { label: "AICc", value: v.aicc ?? null },
+      { label: "AIC", value: v.aic == null ? null : scaled ? v.aic + 2 * n * Math.log(syScale) : v.aic },
+      { label: "AICc", value: v.aicc == null ? null : scaled ? v.aicc + 2 * n * Math.log(syScale) : v.aicc },
       { label: "F", value: v.fstat },
       pRow("P value (model)", v.fp ?? null),
       { label: "Complete rows (n)", value: v.n },

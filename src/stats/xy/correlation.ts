@@ -3,7 +3,7 @@
 // runner (not ColumnTestSpec) since each mode's result shape differs (a per-Y
 // list, a single scalar pair, or a matrix).
 import type { AnalysisOutcome, Column, CorrelationRow, XYCorrelationParams } from "../types";
-import { dataGroups, describe, identical, pRow, R_RCI, rVec } from "../column/base";
+import { dataGroups, describe, identical, pRow, R_RCI, rVec, scaledForR } from "../column/base";
 import { pairUp, splitXY, xyPoints, xyProblem } from "../../lib/dataset";
 import { lineProblem, R_LINE } from "./linear-regression";
 import { describeXY, rWeights, weightsOf } from "./summaries";
@@ -61,7 +61,7 @@ export async function runXYCorrelation(
     if (still)
       return { error: `“${still.name}”'s values are all identical: a correlation needs both data sets to vary.` };
     const v = await evalNamedVector(
-      `${R_RCI};ct<-suppressWarnings(cor.test(${rVec(xs)},${rVec(ys)},method="${method}"));ci<-rci(ct,${xs.length});` +
+      `${R_RCI};ct<-suppressWarnings(cor.test(${rVec(scaledForR(xs))},${rVec(scaledForR(ys))},method="${method}"));ci<-rci(ct,${xs.length});` +
         `c(r=unname(ct$estimate),p=ct$p.value,lo=ci[1],hi=ci[2],r2=unname(ct$estimate)^2)`,
     );
     return {
@@ -103,13 +103,13 @@ export async function runXYCorrelation(
       summaries = R_LINE;
       stmts.push(
         `v_${i}<-line(${rVec(xs)},${rVec(ys)},FALSE${rWeights(weights)});n_${i}<-v_${i}[["n"]];r_${i}<-v_${i}[["r"]]`,
-        `ci_${i}<-if(n_${i}<4||abs(r_${i})>=1)c(NA,NA) else tanh(atanh(r_${i})+c(-1,1)*qnorm(0.975)/sqrt(n_${i}-3))`,
+        `ci_${i}<-if(n_${i}<4||is.na(r_${i})||abs(r_${i})>=1)c(NA,NA) else tanh(atanh(r_${i})+c(-1,1)*qnorm(0.975)/sqrt(n_${i}-3))`,
       );
       assigns.push(`r_${i}=r_${i},p_${i}=v_${i}[["p"]],lo_${i}=ci_${i}[1],hi_${i}=ci_${i}[2]`);
     } else {
       if (xs.length < MIN_PAIRS || identical(xs) || identical(ys)) continue;
       stmts.push(
-        `ct_${i}<-suppressWarnings(cor.test(${rVec(xs)},${rVec(ys)},method="${method}"));ci_${i}<-rci(ct_${i},${xs.length})`,
+        `ct_${i}<-suppressWarnings(cor.test(${rVec(scaledForR(xs))},${rVec(scaledForR(ys))},method="${method}"));ci_${i}<-rci(ct_${i},${xs.length})`,
       );
       assigns.push(`r_${i}=unname(ct_${i}$estimate),p_${i}=ct_${i}$p.value,lo_${i}=ci_${i}[1],hi_${i}=ci_${i}[2]`);
     }

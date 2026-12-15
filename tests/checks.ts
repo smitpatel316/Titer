@@ -773,6 +773,7 @@ import { formatFigureLabels, formatLabelForPlotly, labelRuns } from "../src/lib/
 import type { AnalysisOutcome, AnalysisParams, AnalysisResult, AnalysisType, AnovaParams, ChiSquareGofParams, ComparedCell, DoseResponseSpecialParams, GroupDescriptives, KMeansConsensusRow, LinearRegressionParams, MonteCarloParams, NonlinearRegressionParams, PlotFunctionParams, RegressionCoefficient, RemoveBaselineParams, RmAnovaParams, SimulationSpec, ThreeWayAnovaParams } from "../src/stats/types";
 import { formatSimulatedValue, simulationRCode, validateSimulationSpec } from "../src/stats/simulation/simulate";
 import { aicc, coefficientsForSet, invertMethod, invertModel, nestedPair } from "../src/stats/xy/nonlinear-regression";
+import { R_LINE } from "../src/stats/xy/linear-regression";
 import { evaluate as evaluateCurve } from "../src/views/graphs/fitted-curve";
 import { parseInhibitorConcentration } from "../src/stats/xy/enzyme-inhibition";
 import { runGlobalFit } from "../src/stats/xy/global-fit";
@@ -78281,6 +78282,298 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
   ok(s.nodes.a1, "undo brings the analysis back");
   strictEqual(s.nodes.g1.graphOptions!.sigAnalysisId, "a1", "undo restores the links");
   deepStrictEqual(s.nodes.g1.graphOptions!.sigAnalysisIds, ["a1", "a2"]);
+});
+
+// ── L5 corr-regression-edges: extreme magnitudes never leak a raw R error or
+// blank inference. Reference values are R (cor.test/lm/summary) computed on
+// the same data divided by a power of ten (slope/R²/P invariant; intercepts
+// and SEs rescaled by the same factor) — derivation per case below. Base
+// behaviour: simple regression and correlation at 1e308/1e-308 errored with
+// "Could not run the test: missing value where TRUE/FALSE needed", multiple
+// regression returned correct slopes over null SE/P/R² (huge) or refused a
+// varying 1e-308 dependent as "constant" (its SD underflows to 0 in JS).
+check("corr-regression-edges: simple regression at 1e-308 and 1e308 magnitudes fits the scaled reference", async () => {
+  const rel = (got: number | null | undefined, want: number, what: string) => {
+    if (got == null || Math.abs(got - want) > 1e-6 * Math.abs(want))
+      throw new Error(`${what}: got ${got}, expected ${want} (scaled R reference)`);
+  };
+  const stat = (out: Awaited<ReturnType<typeof runAnalysis>>, label: string) =>
+    "error" in out ? undefined : out.stats.find((s) => s.label === label)?.value;
+  // Tiny: cells are [10,5,2,1,3] / [5.1,2.6,1.1,0.49,1.6] ×1e-309; R lm on the
+  // unscaled shape gives slope 0.5069291339, SE 0.006892950144,
+  // intercept 0.048897637795275124, intercept SE 0.03634356579977916,
+  // p 5.540582292e-6, R² 0.9994456345 (×1e-309 for the last two
+  // intercept quantities below).
+  const tiny = await runAnalysis(
+    "linear-regression",
+    {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        ["", "1e-308", "5.1e-309"],
+        ["", "5e-309", "2.6e-309"],
+        ["", "2e-309", "1.1e-309"],
+        ["", "1e-309", "4.9e-310"],
+        ["", "3e-309", "1.6e-309"],
+      ],
+    },
+    { forceOrigin: false },
+  );
+  if ("error" in tiny) throw new Error(`tiny regression errored: ${tiny.error}`);
+  rel(stat(tiny, "Slope"), 0.5069291339, "tiny slope");
+  rel(stat(tiny, "Slope SE"), 0.006892950144, "tiny slope SE");
+  rel(stat(tiny, "Y-intercept"), 4.88976378e-311, "tiny intercept");
+  rel(stat(tiny, "Y-intercept SE"), 3.63435658e-311, "tiny intercept SE");
+  rel(stat(tiny, "R squared"), 0.9994456345, "tiny R²");
+  rel(stat(tiny, "P value (slope ≠ 0)"), 5.540582292e-6, "tiny P");
+  rel(stat(tiny, "Sy.x"), 4.91288947e-311, "tiny Sy.x");
+  // Huge: cells are [100,50,20,10,30] / [51,26,11,4.9,16] ×1e306; R lm on the
+  // unscaled shape gives the same slope/SE/P/R², intercept 0.48897637795275206
+  // and intercept SE 0.36343565799779326 (×1e306 below).
+  const huge = await runAnalysis(
+    "linear-regression",
+    {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        ["", "1e308", "5.1e307"],
+        ["", "5e307", "2.6e307"],
+        ["", "2e307", "1.1e307"],
+        ["", "1e307", "4.9e306"],
+        ["", "3e307", "1.6e307"],
+      ],
+    },
+    { forceOrigin: false },
+  );
+  if ("error" in huge) throw new Error(`huge regression errored: ${huge.error}`);
+  rel(stat(huge, "Slope"), 0.5069291339, "huge slope");
+  rel(stat(huge, "Slope SE"), 0.006892950144, "huge slope SE");
+  rel(stat(huge, "Y-intercept"), 4.88976378e305, "huge intercept");
+  rel(stat(huge, "Y-intercept SE"), 3.63435658e305, "huge intercept SE");
+  rel(stat(huge, "R squared"), 0.9994456345, "huge R²");
+  rel(stat(huge, "P value (slope ≠ 0)"), 5.540582292e-6, "huge P");
+});
+
+check("corr-regression-edges: correlation at extreme magnitudes matches scaled cor.test", async () => {
+  const rel = (got: number | null | undefined, want: number, what: string) => {
+    if (got == null || Math.abs(got - want) > 1e-6 * Math.abs(want))
+      throw new Error(`${what}: got ${got}, expected ${want} (scaled cor.test)`);
+  };
+  // Same tiny shape as above: cor.test on [10,5,2,1,3]/[5.1,2.6,1.1,0.49,1.6]
+  // gives r 0.9997227788, p 5.540582292e-6, CI [0.9955771125,
+  // 0.9999826579] (correlation is scale-invariant).
+  const tiny = await runAnalysis(
+    "correlation",
+    {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        ["", "1e-308", "5.1e-309"],
+        ["", "5e-309", "2.6e-309"],
+        ["", "2e-309", "1.1e-309"],
+        ["", "1e-309", "4.9e-310"],
+        ["", "3e-309", "1.6e-309"],
+      ],
+    },
+    { method: "pearson", mode: "two-datasets", datasets: ["X", "Y"] },
+  );
+  if ("error" in tiny) throw new Error(`tiny correlation errored: ${tiny.error}`);
+  const tStat = (label: string) => tiny.stats.find((s) => s.label === label)?.value;
+  rel(tStat("Pearson r"), 0.9997227788, "tiny r");
+  rel(tStat("P value"), 5.540582292e-6, "tiny correlation P");
+  rel(tStat("95% CI lower"), 0.9955771125, "tiny CI lower");
+  rel(tStat("95% CI upper"), 0.9999826579, "tiny CI upper");
+  // Huge x-vs-every-y: cor.test on [100,50,20,10,30]/[51,26,11,4.9,16] gives
+  // r 0.9997227788, p 5.540582292e-6.
+  const huge = await runAnalysis(
+    "correlation",
+    {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        ["", "1e308", "5.1e307"],
+        ["", "5e307", "2.6e307"],
+        ["", "2e307", "1.1e307"],
+        ["", "1e307", "4.9e306"],
+        ["", "3e307", "1.6e307"],
+      ],
+    },
+    { method: "pearson", mode: "x-vs-every-y" },
+  );
+  if ("error" in huge) throw new Error(`huge correlation errored: ${huge.error}`);
+  const c = huge.correlations?.[0];
+  rel(c?.r, 0.9997227788, "huge r");
+  rel(c?.p, 5.540582292e-6, "huge correlation P");
+});
+
+check("corr-regression-edges: multiple regression at 1e307 and 1e-308 magnitudes fits the scaled reference", async () => {
+  const rel = (got: number | null | undefined, want: number, what: string) => {
+    if (got == null || Math.abs(got - want) > 1e-6 * Math.abs(want))
+      throw new Error(`${what}: got ${got}, expected ${want} (scaled R reference)`);
+  };
+  // One shape at two scales: Y=[11,16,21,26,31,36], X1=[10,5,2,1,2,3],
+  // X2=[3,1,4,2,5,3]. R lm on the unscaled shape: intercept 26.191082802547765
+  // (SE 9.935489105753092), X1 −1.9108280254777048 (SE 1.082334106,
+  // p 0.1756655061), X2 1.544585987 (SE 2.5344496498826277),
+  // R² 0.5796178344, F 2.068181818. Slopes/SEs of X1/X2 are
+  // invariant here (Y and X scaled together); the intercept/SE scale with Y.
+  const mk = (x1: string[], x2: string[], ys: string[]): TableData => ({
+    columns: ["Title", "Y", "X1", "X2"],
+    rows: ys.map((y, i) => ["", y, x1[i], x2[i]]),
+  });
+  const huge = await runAnalysis(
+    "multiple-regression",
+    mk(
+      ["1e307", "5e306", "2e306", "1e306", "2e306", "3e306"],
+      ["3e306", "1e306", "4e306", "2e306", "5e306", "3e306"],
+      ["1.1e307", "1.6e307", "2.1e307", "2.6e307", "3.1e307", "3.6e307"],
+    ),
+    { dependent: "Y", predictors: ["X1", "X2"] },
+  );
+  if ("error" in huge) throw new Error(`huge multiple regression errored: ${huge.error}`);
+  const hCoef = (term: string) => huge.coefficients?.find((c) => c.term === term);
+  rel(hCoef("Intercept")?.estimate, 2.61910828e307, "huge intercept");
+  rel(hCoef("Intercept")?.stdError, 9.935489106e306, "huge intercept SE");
+  rel(hCoef("X1")?.estimate, -1.910828025, "huge X1");
+  rel(hCoef("X1")?.stdError, 1.082334106, "huge X1 SE");
+  rel(hCoef("X1")?.p, 0.1756655061, "huge X1 P");
+  rel(hCoef("X2")?.estimate, 1.544585987, "huge X2");
+  rel(huge.stats.find((s) => s.label === "R squared")?.value, 0.5796178344, "huge R²");
+  rel(huge.stats.find((s) => s.label === "F")?.value, 2.068181818, "huge F");
+  const tiny = await runAnalysis(
+    "multiple-regression",
+    mk(
+      ["1e-308", "5e-309", "2e-309", "1e-309", "2e-309", "3e-309"],
+      ["3e-309", "1e-309", "4e-309", "2e-309", "5e-309", "3e-309"],
+      ["1.1e-308", "1.6e-308", "2.1e-308", "2.6e-308", "3.1e-308", "3.6e-308"],
+    ),
+    { dependent: "Y", predictors: ["X1", "X2"] },
+  );
+  if ("error" in tiny) throw new Error(`tiny multiple regression errored: ${tiny.error}`);
+  const tCoef = (term: string) => tiny.coefficients?.find((c) => c.term === term);
+  rel(tCoef("Intercept")?.estimate, 2.61910828e-308, "tiny intercept");
+  rel(tCoef("X1")?.estimate, -1.910828025, "tiny X1");
+  rel(tCoef("X1")?.p, 0.1756655061, "tiny X1 P");
+  rel(tiny.stats.find((s) => s.label === "R squared")?.value, 0.5796178344, "tiny R²");
+});
+
+check("corr-regression-edges: a tiny constant predictor is named constant, not collinear", async () => {
+  // XC never varies (all 1e-309): R aliases it; the error must classify it by
+  // exact values. The JS SD underflows to 0 at this magnitude, which used to
+  // misname varying collinear predictors the same way.
+  const out = await runAnalysis(
+    "multiple-regression",
+    {
+      columns: ["Title", "Y", "X1", "XC"],
+      rows: [
+        ["", "1.1e-308", "1e-308", "1e-309"],
+        ["", "1.6e-308", "5e-309", "1e-309"],
+        ["", "2.1e-308", "2e-309", "1e-309"],
+        ["", "2.6e-308", "1e-309", "1e-309"],
+        ["", "3.1e-308", "2e-309", "1e-309"],
+        ["", "3.6e-308", "3e-309", "1e-309"],
+      ],
+    },
+    { dependent: "Y", predictors: ["X1", "XC"] },
+  );
+  if (!("error" in out)) throw new Error("tiny constant predictor should be refused");
+  ok(out.error.includes("“XC” is constant"), `expected constant classification, got: ${out.error}`);
+});
+
+check("corr-regression-edges: R_LINE (summaries line) at extreme magnitudes fits the scaled reference", async () => {
+  const rel = (got: number | null | undefined, want: number, what: string) => {
+    if (got == null || Math.abs(got - want) > 1e-6 * Math.abs(want))
+      throw new Error(`${what}: got ${got}, expected ${want} (scaled R reference)`);
+  };
+  // line() on the tiny shape ×1e-309 (values path, w=1, e=0) must equal the
+  // lm reference of the unscaled shape, intercept/Sy.x rescaled by 1e-309.
+  const tiny = await evalNamedVector(
+    `${R_LINE};v<-line(c(1e-308,5e-309,2e-309,1e-309,3e-309),c(5.1e-309,2.6e-309,1.1e-309,4.9e-310,1.6e-309),FALSE);` +
+      `c(slope=v[["slope"]],se=v[["slopeSe"]],r=v[["r"]],r2=v[["r2"]],p=v[["p"]],residSd=v[["residSd"]])`,
+  );
+  rel(tiny.slope, 0.5069291339, "R_LINE tiny slope");
+  rel(tiny.se, 0.006892950144, "R_LINE tiny SE");
+  rel(tiny.r, 0.9997227788, "R_LINE tiny r");
+  rel(tiny.r2, 0.9994456345, "R_LINE tiny R²");
+  rel(tiny.residSd, 4.91288947e-311, "R_LINE tiny residSd");
+  const huge = await evalNamedVector(
+    `${R_LINE};v<-line(c(1e308,5e307,2e307,1e307,3e307),c(5.1e307,2.6e307,1.1e307,4.9e306,1.6e307),FALSE);` +
+      `c(slope=v[["slope"]],se=v[["slopeSe"]],r=v[["r"]],r2=v[["r2"]],p=v[["p"]],residSd=v[["residSd"]])`,
+  );
+  rel(huge.slope, 0.5069291339, "R_LINE huge slope");
+  rel(huge.r, 0.9997227788, "R_LINE huge r");
+  rel(huge.residSd, 4.91288947e305, "R_LINE huge residSd");
+});
+
+// FINDING (pinned, not fixed — presentation of R's own perfect-fit dust):
+// summary(lm) on an exactly linear fit returns SEs ~1e-16 (float residue of
+// the QR), so the slope P is ~1e-47, never 0; R warns "essentially perfect
+// fit: summary may be unreliable". Titer shows R's numbers. Pinned so a
+// future change here is a deliberate decision, not drift.
+check("FINDING corr-regression-edges: perfect simple-regression fit shows R's dust SEs and tiny P", async () => {
+  const out = await runAnalysis(
+    "linear-regression",
+    {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        ["", "1", "2"],
+        ["", "2", "4"],
+        ["", "3", "6"],
+        ["", "4", "8"],
+        ["", "5", "10"],
+      ],
+    },
+    { forceOrigin: false },
+  );
+  if ("error" in out) throw new Error(`perfect fit errored: ${out.error}`);
+  const slope = out.stats.find((s) => s.label === "Slope")?.value;
+  const se = out.stats.find((s) => s.label === "Slope SE")?.value;
+  const p = out.stats.find((s) => s.label === "P value (slope ≠ 0)")?.value;
+  strictEqual(Math.abs((slope ?? NaN) - 2) < 1e-12, true, `perfect-fit slope ≈ 2, got ${slope}`);
+  ok(se != null && se > 0 && se < 1e-12, `FINDING: dust slope SE expected, got ${se}`);
+  ok(p != null && p > 0 && p < 1e-40, `FINDING: dust P expected, got ${p}`);
+});
+
+// FINDING (pinned, deliberate in multiple-regression.ts): a perfect fit's F
+// is infinite in R; the runner caps it at .Machine$double.xmax so the value
+// survives as a JSON number instead of vanishing to null. Its P is 0.
+check("FINDING corr-regression-edges: saturated perfect multiple fit caps F at the largest finite double", async () => {
+  const out = await runAnalysis(
+    "multiple-regression",
+    {
+      columns: ["Title", "Y", "X1", "X2"],
+      rows: [
+        ["", "8", "1", "1"],
+        ["", "13", "2", "1"],
+        ["", "18", "3", "2"],
+        ["", "23", "4", "2"],
+      ],
+    },
+    { dependent: "Y", predictors: ["X1", "X2"] },
+  );
+  if ("error" in out) throw new Error(`saturated perfect fit errored: ${out.error}`);
+  strictEqual(out.stats.find((s) => s.label === "R squared")?.value, 1);
+  strictEqual(out.stats.find((s) => s.label === "F")?.value, Number.MAX_VALUE);
+});
+
+// FINDING (pinned — matches R): with 3 pairs R's cor.test sets no conf.int
+// (Fisher's z needs n > 3), so a perfect n=3 correlation shows r and P with
+// a blank CI rather than a degenerate [1, 1].
+check("FINDING corr-regression-edges: perfect n=3 correlation has r=1, P=0 and no CI", async () => {
+  const out = await runAnalysis(
+    "correlation",
+    {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        ["", "1", "2"],
+        ["", "2", "4"],
+        ["", "3", "6"],
+      ],
+    },
+    { method: "pearson", mode: "x-vs-every-y" },
+  );
+  if ("error" in out) throw new Error(`perfect n=3 correlation errored: ${out.error}`);
+  const c = out.correlations?.[0];
+  strictEqual(c?.r, 1);
+  strictEqual(c?.p, 0);
+  strictEqual(c?.low, null);
+  strictEqual(c?.high, null);
 });
 
 registerAiChatChecks(check, payload);
