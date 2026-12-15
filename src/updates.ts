@@ -447,14 +447,15 @@ export async function checkForUpdatesDaily(
         return false;
       }
       if (!manifest) return false;
-      if (!isNewer(latestManifestVersion(manifest, isMacOs(), currentPlatform()), offered)) return false;
-      let namesNewer = false;
+      // Judge only this platform's block: the legacy boolean form reads
+      // the linux block off macOS, which vetoed a newer windows offer
+      // whenever linux.latest lagged it (sweep 127). A malformed
+      // latestVersion for this platform decides nothing either.
       try {
-        namesNewer = isNewer(latestManifestVersion(manifest, isMacOs()), offered);
+        if (!isNewer(latestManifestVersion(manifest, isMacOs(), currentPlatform()), offered)) return false;
       } catch {
         return false;
       }
-      if (!namesNewer) return false;
       // A newer version than the one already offered: fall through and run
       // the check, which offers it.
     }

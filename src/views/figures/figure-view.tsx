@@ -500,6 +500,10 @@ export function FigureView({ node }: { node: ProjectNode }) {
       if (!graph) return;
       const copyId = duplicateNode(panel.graphId);
       insertPanel({ ...panel, graphId: copyId, graphName: graph.name, label: "", labelManual: false });
+      // duplicateNode activates the graph copy (the store's duplicate
+      // reducer sets activeNodeId); duplicating a panel must stay in
+      // this figure, where the new panel is selected (sweep 127).
+      setActiveNode(node.id);
     } else {
       insertPanel({ ...panel, label: "", labelManual: false });
     }

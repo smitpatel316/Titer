@@ -772,9 +772,11 @@ export function Grid({
       opts,
       payload,
     );
-    // The payload's marks ride with its block (plainPasteBlock prefers the
-    // payload when it parses), so an excluded cell pastes excluded.
-    const marks = parseTiterCellsFull(payload)?.marks ?? null;
+    // The payload's marks ride with its block, so an excluded cell pastes
+    // excluded — unless the older text format is the saved default, in
+    // which case the marks are dropped, as Paste Special drops them
+    // (confirmPasteSpecial): a text-format paste carries no marks.
+    const marks = opts.olderTextFormat ? null : (parseTiterCellsFull(payload)?.marks ?? null);
     const single = block.length === 1 && block[0].length === 1;
     // One value pasted over a selection fills it, as in Excel.
     if (single && (range.r0 !== range.r1 || range.c0 !== range.c1)) {
