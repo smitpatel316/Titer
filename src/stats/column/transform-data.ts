@@ -229,10 +229,32 @@ export function rankValues(byRow: (number | null)[]): (number | null)[] {
 export function zscoreValues(byRow: (number | null)[]): (number | null)[] {
   const vals = byRow.filter((v): v is number => v != null);
   if (vals.length < 2) return byRow.map(() => null);
-  const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-  const sd = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / (vals.length - 1));
+  let mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+  let sd = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / (vals.length - 1));
+  if (!Number.isFinite(mean) || !Number.isFinite(sd)) {
+    // Overflow fallback only: at 1e308 magnitudes the sum and the squared
+    // deviations overflow, and the naive ratios degrade to silent 0s
+    // (SD = Infinity) or NaN cells. Scaling by the largest magnitude keeps
+    // every intermediate finite and the scale cancels in the ratio — same
+    // estimator, engaged only when the naive path is non-finite.
+    const scale = vals.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
+    if (!(scale > 0)) return byRow.map(() => null);
+    const u = vals.map((v) => v / scale);
+    mean = u.reduce((a, b) => a + b, 0) / u.length;
+    sd = Math.sqrt(u.reduce((a, b) => a + (b - mean) ** 2, 0) / (u.length - 1));
+    if (!(sd > 0)) return byRow.map(() => null);
+    return byRow.map((v) => {
+      if (v == null) return null;
+      const z = (v / scale - mean) / sd;
+      return Number.isFinite(z) ? z : null;
+    });
+  }
   if (!(sd > 0)) return byRow.map(() => null);
-  return byRow.map((v) => (v == null ? null : (v - mean) / sd));
+  return byRow.map((v) => {
+    if (v == null) return null;
+    const z = (v - mean) / sd;
+    return Number.isFinite(z) ? z : null;
+  });
 }
 
 /** One value transformed, or null when the function is undefined for it
@@ -357,7 +379,11 @@ export function transformValue(
       if (!Number.isInteger(constant) || constant! < 0 || constant! > 15) return null;
       {
         const factor = 10 ** constant!;
-        out = Math.round(value * factor) / factor;
+        const scaled = value * factor;
+        // At magnitudes where value*factor overflows, the double has no
+        // fractional part at this precision to round: the value is its own
+        // rounding (R round(1e308, 15) = 1e308, finite).
+        out = Number.isFinite(scaled) ? Math.round(scaled) / factor : value;
       }
       break;
     case "y-power-k":
