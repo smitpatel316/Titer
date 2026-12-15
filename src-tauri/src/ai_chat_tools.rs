@@ -17,6 +17,7 @@
 // derived from the same annotations. `titer_run_script` is never
 // offered. Every gated call (Tier 2/3/4) waits for the user's per-call
 // decision; there is no "always allow".
+use crate::ai::write_private_record;
 use crate::ai_provider::{sanitize_schema_for_gemini, AiProvider};
 use crate::mcp::{McpState, TiterMcpServer, ALLOWLIST_GROUPS};
 use genai::chat::{Tool as GenaiTool, ToolCall, ToolResponse};
@@ -119,13 +120,20 @@ const CHAT_FLOW_FILE_TOOLS: &[&str] = &[
 /// tools inside those groups (write/edit table, refresh linked
 /// data, delete/arrange drawing objects, delete floating
 /// note/layout, close tab) are offered fresh as a recorded
-/// decision: in-app effects only, each call confirmed per call —
-/// the exact list is pinned in the test below, so a ninth Tier 4
-/// tool cannot join silently. Groups with effects outside the app
-/// stay opt-in: destructive (delete node, run script), export to
-/// disk, cloud, feedback, project open/save/close, and flow files
-/// (FCS import and the flow exports — see the `flow` split above).
-/// Only an explicit Settings choice enables any of them.
+/// decision, each call confirmed per call — the exact list is
+/// pinned in the test below, so a ninth Tier 4 tool cannot join
+/// silently. Seven have in-app effects only; the exception is
+/// `titer_close_tab` with `save: "save"`, which writes the tab's
+/// project back to its file before closing. That save is not
+/// hidden behind the tab label: the Settings tabs description
+/// names it, and the per-call confirmation summary says "Save
+/// the project and close tab …" so the approval the user gives
+/// is an approval of the save itself. Groups with effects
+/// outside the app otherwise stay opt-in: destructive (delete
+/// node, run script), export to disk, cloud, feedback, the
+/// project open/save/close tools, and flow files (FCS import
+/// and the flow exports — see the `flow` split above). Only an
+/// explicit Settings choice enables any of them.
 pub const CHAT_DEFAULT_GROUPS: &[&str] = &[
     "read",
     "read_more",
@@ -319,6 +327,20 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
         "titer_list_projects" => "List projects".to_string(),
         "titer_list_tables" => "List tables".to_string(),
         "titer_list_tabs" => "List tabs".to_string(),
+        // Close tab is Tier 4 and its `save` mode writes the project
+        // file, so the confirmation label names that effect plainly
+        // instead of the generic "close tab (id, save)" fallback: the
+        // user approves the save (or the discard), not just a close.
+        "titer_close_tab" => {
+            let tab = arg_str(args, "tab_id").unwrap_or("");
+            match arg_str(args, "save") {
+                Some("save") => format!("Save the project and close tab {tab}"),
+                Some("discard") => {
+                    format!("Close tab {tab} and discard unsaved changes")
+                }
+                _ => format!("Close tab {tab}"),
+            }
+        }
         "titer_list_jobs" => "List jobs".to_string(),
         "titer_list_backups" => "List backups".to_string(),
         "titer_list_layouts" => "List layouts".to_string(),
@@ -700,6 +722,39 @@ fn migrate_chat_tool_groups(groups: HashSet<String>) -> HashSet<String> {
     }
 }
 
+/// Serialises every chat-tools record read-modify-write in this
+/// process: the migration inside `read_chat_tool_groups` and the
+/// Settings save in `set_chat_tool_groups` hold it, so a first chat
+/// load migrating an unversioned record can never overwrite a
+/// Settings opt-out saved at the same moment (and vice versa).
+static CHAT_TOOLS_LOCK: Mutex<()> = Mutex::new(());
+
+fn chat_tools_guard() -> std::sync::MutexGuard<'static, ()> {
+    // A poisoned lock only means some holder panicked; the record on
+    // disk is still the authority, so keep going rather than wedging
+    // every later chat turn and Settings read.
+    CHAT_TOOLS_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Parse a persisted record into its enabled groups (unknown ids
+/// dropped) and whether it still needs the one-time migration.
+/// `None` for a malformed record or one without a `groups` array.
+fn parse_chat_tool_record(text: &str) -> Option<(HashSet<String>, bool)> {
+    let value = serde_json::from_str::<serde_json::Value>(text).ok()?;
+    let groups = value.get("groups").and_then(|v| v.as_array())?;
+    let groups: HashSet<String> = groups
+        .iter()
+        .filter_map(|v| v.as_str())
+        .filter(|id| is_chat_tool_group(id))
+        .map(str::to_string)
+        .collect();
+    let needs_migration = match value.get("version") {
+        None => true,
+        Some(version) => matches!(version.as_u64(), Some(v) if v < CHAT_TOOLS_VERSION),
+    };
+    Some((groups, needs_migration))
+}
+
 /// The enabled groups from the persisted record: the `groups` array,
 /// with unknown ids dropped. No record yet (fresh install, or no
 /// Settings visit) reads as `CHAT_DEFAULT_GROUPS` (seq 719). A
@@ -718,48 +773,63 @@ fn migrate_chat_tool_groups(groups: HashSet<String>) -> HashSet<String> {
 /// (sweep 117): only a genuinely missing record is a fresh install,
 /// so only `NotFound` earns the defaults — a permission error or
 /// invalid UTF-8 over an explicit opt-out must not re-enable the
-/// analyses group.
+/// analyses group. The whole read-migrate-write holds
+/// `CHAT_TOOLS_LOCK`, and the migration rechecks that the record is
+/// still the one it read before stamping it, so a concurrent
+/// Settings opt-out is never clobbered.
 fn read_chat_tool_groups(dir: &Path) -> HashSet<String> {
-    let text = match std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
-        }
-        Err(_) => return HashSet::new(),
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return HashSet::new();
-    };
-    let Some(groups) = value.get("groups").and_then(|v| v.as_array()) else {
-        return HashSet::new();
-    };
-    let groups: HashSet<String> = groups
-        .iter()
-        .filter_map(|v| v.as_str())
-        .filter(|id| is_chat_tool_group(id))
-        .map(str::to_string)
-        .collect();
-    match value.get("version") {
-        // Pre-migration record: migrate once and stamp the version
-        // so the merge never runs again over a later opt-out.
-        None => {
-            let migrated = migrate_chat_tool_groups(groups);
-            let _ = write_chat_tool_groups(dir, &migrated);
-            migrated
-        }
-        Some(version) => match version.as_u64() {
-            Some(v) if v < CHAT_TOOLS_VERSION => {
-                let migrated = migrate_chat_tool_groups(groups);
-                let _ = write_chat_tool_groups(dir, &migrated);
-                migrated
+    let _guard = chat_tools_guard();
+    // Bounded re-read loop for the migration recheck: the lock
+    // serialises writers in this process, but another process sharing
+    // the profile could still swap the record between our read and
+    // the migration write. If it did, honour the newer record
+    // (re-applying the rules to it) instead of clobbering it.
+    for _ in 0..3 {
+        let text = match std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
             }
+            Err(_) => return HashSet::new(),
+        };
+        let Some((groups, needs_migration)) = parse_chat_tool_record(&text) else {
+            return HashSet::new();
+        };
+        if !needs_migration {
             // Current (or future) version, or an unrecognised
             // version shape: honoured exactly as written.
-            _ => groups,
+            return groups;
+        }
+        // Pre-migration record: migrate once and stamp the version
+        // so the merge never runs again over a later opt-out — but
+        // only if the record is still the one we read.
+        let migrated = migrate_chat_tool_groups(groups);
+        match std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)) {
+            Ok(current) if current != text => continue,
+            _ => {
+                let _ = write_chat_tool_groups(dir, &migrated);
+                return migrated;
+            }
+        }
+    }
+    // The record kept changing under us: honour the latest read
+    // (migrating in memory only if it is still pre-version) without
+    // stamping it, and let the next read retry the write.
+    match std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)) {
+        Ok(text) => match parse_chat_tool_record(&text) {
+            Some((groups, true)) => migrate_chat_tool_groups(groups),
+            Some((groups, false)) => groups,
+            None => HashSet::new(),
         },
+        Err(_) => HashSet::new(),
     }
 }
 
+/// Write the record atomically (temp file + rename via
+/// `write_private_record`, mode 0600): a failed or interrupted write
+/// leaves the previous record intact instead of truncating it, so a
+/// migration rewrite that fails can simply be retried on the next
+/// read. Callers hold `CHAT_TOOLS_LOCK` (tests excepted).
 fn write_chat_tool_groups(dir: &Path, groups: &HashSet<String>) -> Result<(), String> {
     let mut sorted: Vec<&String> = groups.iter().collect();
     sorted.sort();
@@ -769,13 +839,14 @@ fn write_chat_tool_groups(dir: &Path, groups: &HashSet<String>) -> Result<(), St
         .unwrap_or(0);
     let record = serde_json::json!({ "groups": sorted, "ts": ts, "version": CHAT_TOOLS_VERSION });
     let text = serde_json::to_string(&record).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(CHAT_TOOLS_FILE), text).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(dir.join(CHAT_TOOLS_FILE), std::fs::Permissions::from_mode(0o600));
-    }
-    Ok(())
+    write_private_record(&dir.join(CHAT_TOOLS_FILE), text.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Record the user's Settings choice under `CHAT_TOOLS_LOCK`, so it
+/// cannot interleave with a migration read-modify-write.
+fn set_chat_tool_groups(dir: &Path, groups: &HashSet<String>) -> Result<(), String> {
+    let _guard = chat_tools_guard();
+    write_chat_tool_groups(dir, groups)
 }
 
 /// The groups the user enabled for the chat, from the persisted record.
@@ -815,7 +886,9 @@ pub struct ChatToolSettings {
 /// The chat groups as Settings shows them: the shared allowlist
 /// groups, with `flow` split into the in-app gating group and the
 /// opt-in `flow_files` group (import/export), each listing exactly
-/// the tools its toggle offers the chat.
+/// the tools its toggle offers the chat. The `tabs` description is
+/// chat-specific too: closing a tab can save its project to disk,
+/// and the toggle that offers that must say so.
 fn chat_tool_groups_for_settings(enabled: &HashSet<String>) -> Vec<ChatToolGroup> {
     let mut groups = Vec::new();
     for g in ALLOWLIST_GROUPS {
@@ -838,7 +911,11 @@ fn chat_tool_groups_for_settings(enabled: &HashSet<String>) -> Vec<ChatToolGroup
             groups.push(ChatToolGroup {
                 id: g.id.to_string(),
                 label: g.label.to_string(),
-                description: g.description.to_string(),
+                description: if g.id == "tabs" {
+                    "List, open, close and switch the window's tabs. Closing a tab can save its project to its file first, confirmed per call.".to_string()
+                } else {
+                    g.description.to_string()
+                },
                 tools: chat_group_tools(g.id).iter().map(|t| t.to_string()).collect(),
                 enabled: enabled.contains(g.id),
             });
@@ -875,7 +952,7 @@ pub fn ai_chat_tools_set_groups(
         .into_iter()
         .filter(|id| is_chat_tool_group(id))
         .collect();
-    write_chat_tool_groups(&dir, &enabled)?;
+    set_chat_tool_groups(&dir, &enabled)?;
     ai_chat_tools_settings(app, state)
 }
 
@@ -1180,10 +1257,13 @@ mod tests {
             }
         }
         // Recorded decision (Dec 14 2026): exactly these eight Tier 4
-        // tools are offered on a fresh install — in-app effects only,
-        // each call confirmed per call, so offering never auto-runs
-        // one. A ninth Tier 4 tool offered fresh fails this pin and
-        // needs its own recorded decision, not a silent widening.
+        // tools are offered on a fresh install, each call confirmed
+        // per call, so offering never auto-runs one. Seven are
+        // in-app effects only; titer_close_tab's save mode writes
+        // the project file, named in its confirmation summary and
+        // the Settings tabs description (pinned below). A ninth
+        // Tier 4 tool offered fresh fails this pin and needs its own
+        // recorded decision, not a silent widening.
         let mut tier4_offered: Vec<&str> = offered
             .iter()
             .map(String::as_str)
@@ -1372,6 +1452,93 @@ mod tests {
     }
 
     #[test]
+    fn chat_tools_record_write_is_atomic_and_migration_keeps_a_concurrent_opt_out() {
+        // The record write is temp-file + rename: a successful write
+        // leaves no temp behind and the record is private (0600 on
+        // Unix); a failed write leaves the previous record untouched
+        // instead of truncating it, so a failed migration stamp can
+        // be retried on the next read. And the migration's
+        // read-modify-write is serialised with the Settings save, so
+        // an opt-out saved while a first chat load migrates an
+        // unversioned record is never clobbered by the migration.
+        let dir = std::env::temp_dir().join(format!("titer-chat-tools-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let record_path = dir.join(CHAT_TOOLS_FILE);
+        let temp_leftovers = |dir: &Path| -> Vec<String> {
+            std::fs::read_dir(dir)
+                .expect("read dir")
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|name| name.contains(".tmp"))
+                .collect()
+        };
+
+        let groups: HashSet<String> = ["tables".to_string()].into_iter().collect();
+        write_chat_tool_groups(&dir, &groups).expect("write record");
+        assert_eq!(read_chat_tool_groups(&dir), groups);
+        assert!(temp_leftovers(&dir).is_empty(), "no temp file left after a write");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&record_path).expect("record metadata").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "record stays private");
+        }
+
+        // Failed write (a directory where the record belongs, so the
+        // rename cannot land): the existing entry survives and the
+        // temp file is cleaned up.
+        std::fs::remove_file(&record_path).expect("remove record");
+        std::fs::create_dir(&record_path).expect("record as directory");
+        assert!(write_chat_tool_groups(&dir, &groups).is_err(), "rename over a directory fails");
+        assert!(record_path.is_dir(), "previous record entry untouched by the failed write");
+        assert!(temp_leftovers(&dir).is_empty(), "no temp file left after a failed write");
+        std::fs::remove_dir(&record_path).expect("remove record directory");
+
+        // Concurrent migration vs Settings opt-out, repeated: either
+        // order is fine, but the opt-out must be what survives.
+        let opt_out: HashSet<String> = ["read".to_string()].into_iter().collect();
+        for _ in 0..20 {
+            std::fs::write(
+                &record_path,
+                r#"{"groups":["read","read_more","discovery","analyses"],"ts":1}"#,
+            )
+            .expect("old record");
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let reader = {
+                let dir = dir.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    read_chat_tool_groups(&dir)
+                })
+            };
+            let writer = {
+                let dir = dir.clone();
+                let opt_out = opt_out.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    set_chat_tool_groups(&dir, &opt_out).expect("settings opt-out");
+                })
+            };
+            let read_groups = reader.join().expect("reader thread");
+            writer.join().expect("writer thread");
+            assert!(
+                read_groups == opt_out
+                    || read_groups
+                        == CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
+                "reader sees the migrated set or the opt-out, never a torn mix: {read_groups:?}"
+            );
+            assert_eq!(
+                read_chat_tool_groups(&dir),
+                opt_out,
+                "the Settings opt-out survives a concurrent migration"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn tier_classification_matches_the_design() {
         let tiers = chat_tool_tiers(&server());
         assert_eq!(tiers["titer_list_projects"], ChatToolTier::Read);
@@ -1438,6 +1605,32 @@ mod tests {
         assert_eq!(key, "dose");
         let (summary, _) = summarize_tool_call("titer_list_projects", &serde_json::json!({}));
         assert_eq!(summary, "List projects");
+        // Close tab's save mode writes the project file: the
+        // confirmation label must name the save (or the discard),
+        // never hide it behind a plain "close tab".
+        let (summary, _) = summarize_tool_call(
+            "titer_close_tab",
+            &serde_json::json!({ "tab_id": "tab-1", "save": "save" }),
+        );
+        assert_eq!(summary, "Save the project and close tab tab-1");
+        let (summary, _) = summarize_tool_call(
+            "titer_close_tab",
+            &serde_json::json!({ "tab_id": "tab-1", "save": "discard" }),
+        );
+        assert_eq!(summary, "Close tab tab-1 and discard unsaved changes");
+        let (summary, _) =
+            summarize_tool_call("titer_close_tab", &serde_json::json!({ "tab_id": "tab-1" }));
+        assert_eq!(summary, "Close tab tab-1");
+        // And the Settings tabs toggle says closing can save.
+        let tabs = chat_tool_groups_for_settings(&HashSet::new())
+            .into_iter()
+            .find(|g| g.id == "tabs")
+            .expect("tabs group");
+        assert!(
+            tabs.description.contains("save its project to its file"),
+            "tabs description must disclose the close-tab save: {}",
+            tabs.description
+        );
         // Seq 744 secondary: the floating-note writes summarise by name,
         // not the generic fallback.
         let (summary, _) = summarize_tool_call(

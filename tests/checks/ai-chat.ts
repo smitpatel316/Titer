@@ -1851,9 +1851,14 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
   // same groups; custom records and post-migration opt-outs are
   // preserved. The eight Tier 4 tools offered fresh inside the
   // default groups are a recorded decision, each confirmed per
-  // call; the exact list and the migration behaviour are pinned in
-  // the Rust tests in ai_chat_tools.rs — this keeps the wiring
-  // honest.
+  // call; seven are in-app only, and titer_close_tab's save mode
+  // writes the project file — named in its confirmation summary
+  // and the Settings tabs description, not hidden behind the tab
+  // label. The record write is atomic (temp + rename) and the
+  // migration is serialised with the Settings save so it cannot
+  // clobber a concurrent opt-out. The exact list and the migration
+  // behaviour are pinned in the Rust tests in ai_chat_tools.rs —
+  // this keeps the wiring honest.
   check("seq-719 ai-chat: fresh-install chat tool groups default in-app tools on, external opt-in", () => {
     const tools = readFileSync("src-tauri/src/ai_chat_tools.rs", "utf8");
     ok(tools.includes("CHAT_DEFAULT_GROUPS"), "the fresh-install chat groups must be a named default");
@@ -1867,7 +1872,7 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     }
     // The one-time migration stays wired: version marker, the
     // old-default set, and the flow_files split.
-    for (const marker of ["CHAT_TOOLS_VERSION", "CHAT_OLD_DEFAULT_GROUPS", "CHAT_MIGRATION_GROUPS", "flow_files", "old_default_chat_record_migrates_once_custom_records_preserved"]) {
+    for (const marker of ["CHAT_TOOLS_VERSION", "CHAT_OLD_DEFAULT_GROUPS", "CHAT_MIGRATION_GROUPS", "flow_files", "old_default_chat_record_migrates_once_custom_records_preserved", "CHAT_TOOLS_LOCK", "write_private_record", "chat_tools_record_write_is_atomic_and_migration_keeps_a_concurrent_opt_out", "Save the project and close tab", "save its project to its file"]) {
       ok(tools.includes(marker), `${marker} stays in the Rust migration pin`);
     }
     // The recorded eight Tier 4 fresh-offered tools stay named in the
