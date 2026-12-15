@@ -78300,6 +78300,10 @@ check("README and repo docs state counts, formats and licence that match the cod
   );
   ok(readme.includes("license-GPL--3.0--or--later"), "README licence badge must say GPL-3.0-or-later");
   ok(
+    readme.includes("releases/download/v2.0.41/Titer-2.0.41-x64.dmg) is v2.0.41"),
+    "README Intel Mac DMG line must name the last published Intel build (v2.0.41, per the release assets)",
+  );
+  ok(
     readme.includes("2826 checks") && readme.includes("(1986 checks, 30 Prism-format, 31 Prism-write, 553 reference results"),
     "README test totals must match the current suite legs (1986 + 30 + 31 + 553 + 6 + 220)",
   );
