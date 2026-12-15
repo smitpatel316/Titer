@@ -186,6 +186,27 @@ export interface LabelPlot {
   height: number;
 }
 
+/** The extent of every keyed point the figure draws, read straight off
+ *  the traces' arrays (no styled point objects). Shared by the label
+ *  geometry and the no-geometry label fallback, whose ranges must span
+ *  ALL drawn points — a labelled subset's own extent would put every
+ *  label mid-plot and never flip it at the edge (G-F4). */
+function keyedExtent(data: unknown[]): { x: [number, number] | null; y: [number, number] | null } {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const t of data as PointsTrace[]) {
+    if (!Array.isArray(t.customdata)) continue;
+    for (let i = 0; i < t.customdata.length; i++) {
+      if (typeof t.x[i] === "number") xs.push(t.x[i]);
+      if (typeof t.y[i] === "number") ys.push(t.y[i]);
+    }
+  }
+  return {
+    x: xs.length ? extent(xs) : null,
+    y: ys.length ? extent(ys) : null,
+  };
+}
+
 /** The plot geometry for a figure's labels: the layout's explicit ranges
  *  where set, else the drawn points' extent padded the way Plotly's
  *  autorange pads it; the plot area's px size from the figure's options.
@@ -203,30 +224,17 @@ export function labelPlotGeometry(
       ? (range as [number, number])
       : undefined;
   };
-  // The drawn points' extent, read straight off the traces' keyed
-  // arrays — no styled point objects (the geometry is computed on
-  // every redraw, labelled points or not; measured ~0.5 s at 500k
-  // points when it styled every point to learn two numbers).
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (const t of data as PointsTrace[]) {
-    if (!Array.isArray(t.customdata)) continue;
-    for (let i = 0; i < t.customdata.length; i++) {
-      if (typeof t.x[i] === "number") xs.push(t.x[i]);
-      if (typeof t.y[i] === "number") ys.push(t.y[i]);
-    }
-  }
-  const range = (vs: number[], set?: [number, number]): [number, number] => {
+  const { x: xs, y: ys } = keyedExtent(data);
+  const rangeOf = (ext: [number, number] | null, set?: [number, number]): [number, number] => {
     if (set) return set;
-    if (!vs.length) return [0, 1];
-    const [lo, hi] = extent(vs);
-    const pad = (hi - lo) * 0.05 || 1;
-    return [lo - pad, hi + pad];
+    if (!ext) return [0, 1];
+    const pad = (ext[1] - ext[0]) * 0.05 || 1;
+    return [ext[0] - pad, ext[1] + pad];
   };
   const { width, height } = plotAreaPx(options as GraphOptions);
   return {
-    x: range(xs, axisRange((layout as { xaxis?: unknown }).xaxis)),
-    y: range(ys, axisRange((layout as { yaxis?: unknown }).yaxis)),
+    x: rangeOf(xs, axisRange((layout as { xaxis?: unknown }).xaxis)),
+    y: rangeOf(ys, axisRange((layout as { yaxis?: unknown }).yaxis)),
     width,
     height,
   };
@@ -254,8 +262,12 @@ export function pointLabels(
   const labelled = new Set(Object.keys(points ?? {}).filter((k) => points?.[k]?.label));
   if (!labelled.size) return [];
   const pts = drawnPoints(data, labelled);
-  const [x0, x1] = plot?.x ?? extent(pts.map((p) => p.x));
-  const [y0, y1] = plot?.y ?? extent(pts.map((p) => p.y));
+  // Without geometry the ranges span every drawn point (not just the
+  // labelled subset above), as before the only-filter: an edge point's
+  // label flips because the full extent puts it at the edge (G-F4).
+  const fallback = plot ? null : keyedExtent(data);
+  const [x0, x1] = plot?.x ?? fallback?.x ?? [0, 0];
+  const [y0, y1] = plot?.y ?? fallback?.y ?? [0, 0];
   const plotW = plot?.width ?? 564;
   const plotH = plot?.height ?? 392;
   const labelH = textSize + 4;

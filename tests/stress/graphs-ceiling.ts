@@ -290,6 +290,10 @@ const typesOf = (traces: unknown[]) => (traces as Trace[]).map((t) => `${t.type}
   eq(pointLabels(fig.data, undefined, [], 13).length, 0, "no labelled points → no labels");
   const labels = pointLabels(fig.data, { "Y:0": { label: true } }, ["RowA"], 13);
   eq(labels.length, 1, "one labelled point → one label");
+  // Without geometry the flip ranges span ALL drawn points, not just
+  // the labelled subset (G-F4): the rightmost point's long label flips.
+  const edge = pointLabels(fig.data, { "Y:2": { label: true } }, ["a", "b", "A very long row title here"], 13);
+  truthy(edge[0].ax < 0, "right-edge label flips left against the full drawn extent");
 }
 
 // ── Flow dot plots say when their dots are capped ──────────────────────
