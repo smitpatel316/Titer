@@ -285,10 +285,12 @@ export async function runMultifactorAnova(
   const rFactor = (i: number) => `factor(c(${at.map((row) => rStr(row[i]!)).join(",")}))`;
   // Extreme magnitudes only: center and divide the response by its max
   // magnitude so drop1's sums of squares neither overflow nor underflow;
-  // SS, mse and sstot below are ×sc² back. At ordinary magnitudes the
-  // response runs raw, exactly as before (centering shifts last-digit
+  // SS, mse and sstot below are ×sc² back (NA — blank, never left scaled —
+  // when sc² itself overflows/underflows, with the scaled `…SSSc`/
+  // `sstotSc` copies kept for the eta² ratios). At ordinary magnitudes
+  // the response runs raw, exactly as before (centering shifts last-digit
   // rounding in drop1's RSS differences, which the reference fixtures pin).
-  const setup = `v<-${rVec(values)};vc<-v-mean(v);sc<-max(abs(vc));if(sc>1e100||(sc>0&&sc<1e-100))v<-vc/sc else sc<-1;sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else 1;${factors.map((_, i) => `F${i + 1}<-${rFactor(i)}`).join(";")}`;
+  const setup = `v<-${rVec(values)};vc<-v-mean(v);sc<-max(abs(vc));if(sc>1e100||(sc>0&&sc<1e-100))v<-vc/sc else sc<-1;sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else NA;${factors.map((_, i) => `F${i + 1}<-${rFactor(i)}`).join(";")}`;
   const formula = factors.length === 1 ? "v~F1" : `v~(${factors.map((_, i) => `F${i + 1}`).join("+")})^3`;
   // Type III sums of squares (matches GraphPad Prism on unbalanced designs; on
   // balanced designs Type I = II = III, so nothing changes there). Base-R recipe:
@@ -318,25 +320,26 @@ export async function runMultifactorAnova(
       .map(
         (t) =>
           `${keyOf(t.rTerm)}F=${pick(t.rTerm, '"F value"')},${keyOf(t.rTerm)}Df=${pick(t.rTerm, "Df")},` +
-          `${keyOf(t.rTerm)}P=${pick(t.rTerm, '"Pr(>F)"')},${keyOf(t.rTerm)}SS=${pick(t.rTerm, '"Sum of Sq"')}*sc2,` +
+          `${keyOf(t.rTerm)}P=${pick(t.rTerm, '"Pr(>F)"')},${keyOf(t.rTerm)}SS=${pick(t.rTerm, '"Sum of Sq"')}*sc2,${keyOf(t.rTerm)}SSSc=${pick(t.rTerm, '"Sum of Sq"')},` +
           `${keyOf(t.rTerm)}Lo=ec${keyOf(t.rTerm)}[1],${keyOf(t.rTerm)}Hi=ec${keyOf(t.rTerm)}[2]`,
       )
-      .join(",")},dfResid=dfr,mse=if(sc2==sc^2)mse*sc2 else NA,mseS=mse,vscale=sc,sstot=sstot*sc2)`;
+      .join(",")},dfResid=dfr,mse=if(is.finite(sc2))mse*sc2 else NA,mseS=mse,vscale=sc,sstot=sstot*sc2,sstotSc=sstot)`;
 
   const v = await evalNamedVector(rCode);
-  // Raw-scale mse when representable; the scaled mseS otherwise (the term
-  // SS above stay on that same scale then, so the ratios still read).
+  // Ratios from the scaled SS throughout (the raw SS/sstot are NA where
+  // sc² overflowed/underflowed; at ordinary magnitudes scaled = raw).
   const ssResid =
-    v.mse != null && v.dfResid != null ? v.mse * v.dfResid : v.mseS != null && v.dfResid != null ? v.mseS * v.dfResid : null;
+    v.mseS != null && v.dfResid != null ? v.mseS * v.dfResid : v.mse != null && v.dfResid != null ? v.mse * v.dfResid : null;
+  const sstot = v.sstotSc ?? v.sstot;
   const effect = (term: Term) => {
     // drop1's Sum of Sq is an RSS difference: mathematically >= 0, so a
     // negative value is rounding dust (centering the response shifts
     // which terms land on -1e-16 rather than exact 0) — clamp it, or
     // eta/partial go tiny-negative and Cohen's f sqrt()s a negative.
-    const ssRaw = v[`${keyOf(term.rTerm)}SS`] ?? null;
+    const ssRaw = v[`${keyOf(term.rTerm)}SSSc`] ?? v[`${keyOf(term.rTerm)}SS`] ?? null;
     const ss = ssRaw != null && ssRaw < 0 ? 0 : ssRaw;
     const partial = ss != null && ssResid != null ? ss / (ss + ssResid) : null;
-    const eta = ss != null && v.sstot != null && v.sstot !== 0 ? ss / v.sstot : null;
+    const eta = ss != null && sstot != null && sstot !== 0 ? ss / sstot : null;
     // Prism's Source of Variation Summary, per term (seq 389): % of total
     // variation = 100 × eta squared; Cohen's f = √(partial / (1 − partial)),
     // the same formula effectSizeRow uses — null when partial is null, 1

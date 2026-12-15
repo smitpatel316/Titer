@@ -230,12 +230,15 @@ function anovaFrom(setup: string, groups: Group[], params: AnovaParams | undefin
   // At extreme magnitudes the setups run the fits on the centered response
   // divided by `sc` (see rCode), so sums of squares come back divided by
   // sc² and comparison intervals by sc (F, P and eta² are scale-invariant).
-  // `rs` puts the reported quantities back on the raw scale; the lognormal
-  // path never scales (its logs are O(100) at any magnitude), so sc is 1
-  // there and no wrap is needed.
+  // `rs` puts the reported quantities back on the raw scale; when sc²
+  // itself overflows/underflows the raw SS are unrepresentable and come
+  // back NA (blank) — never left at the scaled magnitude — with the scaled
+  // copies (`ssBSc`/`ssESc`) kept for the eta² ratios. The lognormal path
+  // never scales (its logs are O(100) at any magnitude), so sc is 1 there
+  // and no wrap is needed.
   const rsDef = lognormal(p)
     ? ""
-    : `;rs<-function(o){if(sc!=1){q<-if(is.finite(sc^2)&&sc^2>0)sc^2 else 1;k<-names(o);i<-k%in%c("ssB","ssE");o[i]<-o[i]*q;j<-grepl("^(lo|hi)_",k);o[j]<-o[j]*sc;if("trSlope"%in%k)o["trSlope"]<-o["trSlope"]*sc};o}`;
+    : `;rs<-function(o){if(sc!=1){q<-if(is.finite(sc^2)&&sc^2>0)sc^2 else NA;k<-names(o);i<-k%in%c("ssB","ssE");if(any(i))o[paste0(k[i],"Sc")]<-o[i];o[i]<-o[i]*q;j<-grepl("^(lo|hi)_",k);o[j]<-o[j]*sc;if("trSlope"%in%k)o["trSlope"]<-o["trSlope"]*sc};o}`;
   const wrap = (expr: string) => (lognormal(p) ? expr : `rs(${expr})`);
   if (p.posthoc === "none") return `${setup}${rsDef}${bf};${main}${tr}${geometric};${wrap(trend(p) ? "c(r,tr)" : "r")}`;
   const ph = comparisons(groups, p, centered);
@@ -394,11 +397,13 @@ export const anovaSpec: ColumnTestSpec<AnovaParams> = {
     params?.effectSizes === false || welch(params)
       ? undefined
       : [
+          // Ratios from the scaled SS when the fit was scaled (the raw SS
+          // are NA where sc² overflowed/underflowed; see `rs`).
           effectSizeRow(
             "Between groups",
-            v.ssB,
-            v.ssE,
-            (v.ssB ?? 0) + (v.ssE ?? 0),
+            v.ssBSc ?? v.ssB,
+            v.ssESc ?? v.ssE,
+            (v.ssBSc ?? v.ssB ?? 0) + (v.ssESc ?? v.ssE ?? 0),
             v.pLo,
             v.pHi,
           ),

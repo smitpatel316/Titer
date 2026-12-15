@@ -92,7 +92,10 @@ export const rmAnovaSpec: ColumnTestSpec<RmAnovaParams> = {
       : `ec<-etaCI(a$"F value"[1],a$Df[1],a$Df[3],${n * k})`;
     // `rs`: undo the extreme-magnitude scaling for the reported SS (÷sc²)
     // and comparison intervals (÷sc); F, P, eta² and epsilon are invariant.
-    const rsDef = `;rs<-function(o){if(sc!=1){q<-if(is.finite(sc^2)&&sc^2>0)sc^2 else 1;k<-names(o);i<-k%in%c("ssT","ssS","ssE");o[i]<-o[i]*q;j<-grepl("^(lo|hi)_",k);o[j]<-o[j]*sc};o}`;
+    // When sc² itself overflows/underflows the raw SS are unrepresentable
+    // and come back NA (blank) — never left at the scaled magnitude — with
+    // the scaled copies (`ssTSc` etc.) kept for the eta² ratios.
+    const rsDef = `;rs<-function(o){if(sc!=1){q<-if(is.finite(sc^2)&&sc^2>0)sc^2 else NA;k<-names(o);i<-k%in%c("ssT","ssS","ssE");if(any(i))o[paste0(k[i],"Sc")]<-o[i];o[i]<-o[i]*q;j<-grepl("^(lo|hi)_",k);o[j]<-o[j]*sc};o}`;
     const head = `${R_EFFECT_CI};${setup};${a};${corrected(params) ? gg : ""};${ec}${rsDef}`;
     const posthoc = posthocIn(params);
     if (posthoc === "none") return `${head};rs(c(${main}))`;
@@ -134,13 +137,19 @@ export const rmAnovaSpec: ColumnTestSpec<RmAnovaParams> = {
   // Treatment: partial eta squared (its R² is the eta squared above);
   // Matching: Prism's R² for the subjects effect (SS_subjects / SS_total) —
   // an eta squared, not a partial one, so its partial / f / CI stay null.
-  effectSizes: (v, _groups, params) =>
-    params?.effectSizes === false
-      ? undefined
-      : [
-          effectSizeRow("Treatment", v.ssT, v.ssE, (v.ssT ?? 0) + (v.ssS ?? 0) + (v.ssE ?? 0), v.pLo, v.pHi),
-          effectSizeRow("Matching (subjects)", v.ssS, null, (v.ssT ?? 0) + (v.ssS ?? 0) + (v.ssE ?? 0), null, null),
-        ],
+  effectSizes: (v, _groups, params) => {
+    if (params?.effectSizes === false) return undefined;
+    // Ratios from the scaled SS when the fit was scaled (the raw SS are NA
+    // where sc² overflowed/underflowed; see `rs`).
+    const ssT = v.ssTSc ?? v.ssT;
+    const ssS = v.ssSSc ?? v.ssS;
+    const ssE = v.ssESc ?? v.ssE;
+    const ssTotal = (ssT ?? 0) + (ssS ?? 0) + (ssE ?? 0);
+    return [
+      effectSizeRow("Treatment", ssT, ssE, ssTotal, v.pLo, v.pHi),
+      effectSizeRow("Matching (subjects)", ssS, null, ssTotal, null, null),
+    ];
+  },
   posthoc: (params) => posthocOf({ posthoc: posthocIn(params) }),
   pairs: (groups, params) =>
     posthocIn(params) === "tukey" ? pairIndices(groups.length) : comparedPairs(groups, params?.compared),

@@ -83,6 +83,20 @@ export const R_DESCRIBE =
 // let it through as a value.
 const num = (x: number | null | undefined): number | null => (x == null || Number.isNaN(x) ? null : x);
 
+/** The power-of-two scale that brings extreme magnitudes near 1, so sums of
+ *  squares in R neither overflow to Inf (values ≳1e140: (1e160)² = Inf, t
+ *  collapses to 0) nor underflow to 0 (≲1e-140: R calls the data "essentially
+ *  constant"). Dividing by a power of two is exact in binary floating point,
+ *  and t statistics, Welch df and effect sizes are scale-invariant, so a
+ *  caller runs R on the scaled values and multiplies estimates back by the
+ *  scale (L2). 1 (no scaling) at ordinary magnitudes. */
+export const extremeScale = (values: number[]): number => {
+  const m = values.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+  if (!(m >= 1e140 || (m > 0 && m < 1e-140))) return 1;
+  const e = Math.max(-1023, Math.min(1023, Math.round(Math.log2(m))));
+  return 2 ** e;
+};
+
 /** Each group's descriptives, computed by R, and the difference of means of each of
  *  `pairs` (`diff(i, j)`). An empty group comes back as nulls (n = 0), never
  *  NaN: R's `mean(numeric(0))` is NaN, and `?? null` does not catch NaN, so
@@ -91,8 +105,13 @@ export async function describe(
   groups: Group[],
   pairs: [number, number][] = [],
 ): Promise<{ groups: GroupDescriptives[]; diff: (i: number, j: number) => number | null }> {
+  // At extreme magnitudes R's sd() overflows (blank SD/SEM in the group
+  // table): describe the scaled values and multiply back (exact, L2).
+  const scale = extremeScale(groups.flatMap((g) => g.values));
+  const scaled =
+    scale === 1 ? groups : groups.map((g) => ({ name: g.name, values: g.values.map((x) => x / scale) }));
   const v = await evalNamedVector(
-    `G<-list(${groups.map((g) => rVec(g.values)).join(",")});` +
+    `G<-list(${scaled.map((g) => rVec(g.values)).join(",")});` +
       // An empty group is NULL in R and mean(NULL) warns; coerce once here
       // so both R_DESCRIBE and the difference below see numeric(0).
       `G<-lapply(G,function(x)if(is.null(x))numeric(0) else x);` +
@@ -102,21 +121,12 @@ export async function describe(
       // (ANOVA post-hoc diffs up to 0.22% off); the shift cancels in the
       // difference, so it is unchanged — only precise. The descriptives
       // above stay on the raw values: a group's own mean is what is shown.
-      `u<-unlist(G);gm<-mean(u);` +
-      // At extreme magnitudes R's sd() squares the deviations: at 1e308 it
-      // overflows to Inf (shown blank) and at 1e-308 it underflows to 0
-      // (shown as an exact 0) — both wrong where the scaled SD is perfectly
-      // representable. The SD is shift- and scale-equivariant, so at
-      // extremes only it is taken on (x-gm)/sc and multiplied back by sc;
-      // at ordinary magnitudes the plain sd(x) runs exactly as R_DESCRIBE
-      // had it (the shifted form differs in the last digits at 1e13-scale
-      // offsets, which the reference fixtures pin). The mean and median
-      // stay on the raw values, as R_DESCRIBE names them.
-      `sc<-if(length(u))max(abs(u-gm))else 1;if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;` +
-      `c(unlist(lapply(seq_along(G),function(i){x<-G[[i]];n<-length(x);s<-if(n>1)if(sc!=1)sd((x-gm)/sc)*sc else sd(x) else NA;` +
-      'setNames(c(n,mean(x),s,s/sqrt(n),median(x)),paste0(c("n_","m_","s_","e_","md_"),i-1))}))' +
-      `${pairs.map(([i, j]) => `,d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join("")})`,
+      `gm<-mean(unlist(G));` +
+      `c(${R_DESCRIBE}${pairs.map(([i, j]) => `,d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join("")})`,
   );
+  if (scale !== 1)
+    for (const k of Object.keys(v))
+      if (!k.startsWith("n_") && v[k] != null) v[k] = v[k]! * scale;
   return { groups: describedBy(v, groups), diff: (i, j) => num(v[`d_${i}_${j}`]) };
 }
 

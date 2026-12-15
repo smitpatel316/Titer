@@ -606,9 +606,12 @@ async function runRepeatedMeasures(
   // Extreme magnitudes only: sp's sums of squares overflow/underflow
   // there, so the centered values are divided by their max magnitude
   // (sc=1 at ordinary magnitudes); F, P, eta² and epsilon are invariant,
-  // the mse returned below is multiplied back, and the Geisser-Greenhouse
-  // comparisons' differences are rescaled in TypeScript via `vscale`.
-  const setup = `${R_EFFECT_CI};${R_PTUKEY};${R_CRIT};${R_ADJUST};v<-${rVec(values)};v<-v-mean(v);sc<-max(abs(v));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;v<-v/sc;g<-${rFactor(group)};r<-${rFactor(row)};id<-${rFactor(subject)}`;
+  // the mse and SS returned below are multiplied back by sc² (NA — blank,
+  // never left scaled — when sc² itself overflows/underflows, with the
+  // scaled `…SSSc` copies kept for the eta² ratios and the scaled mse),
+  // and the Geisser-Greenhouse comparisons' differences are rescaled in
+  // TypeScript via `vscale`.
+  const setup = `${R_EFFECT_CI};${R_PTUKEY};${R_CRIT};${R_ADJUST};v<-${rVec(values)};v<-v-mean(v);sc<-max(abs(v));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else NA;v<-v/sc;g<-${rFactor(group)};r<-${rFactor(row)};id<-${rFactor(subject)}`;
   // Y: a subject per row (values come subject by subject, rows in order); gs its group.
   // Geisser-Greenhouse: epsilon of the rows' covariance pooled over the groups, double-centered.
   // A zero denominator means the differences have no variance at all (sphericity holds
@@ -650,12 +653,13 @@ async function runRepeatedMeasures(
     // No scatter within subjects: nothing is testable. Between subjects only (each group's
     // subjects alike on average): the groups' effect alone isn't.
     `if(${R_FLAT('e2$"Sum Sq"[3]')})c(flat=1) else{gf<-${R_FLAT('e1$"Sum Sq"[2]')};` +
-    `${gg};${ecG};${ecR};${ecI};c(gflat=gf,gS=if(gf)NA else e1$"F value"[1],gDf=e1$Df[1],gP=if(gf)NA else e1$"Pr(>F)"[1],gDfResid=e1$Df[2],gMse=if(gf)NA else if(is.finite(sc^2)&&sc^2>0)e1$"Sum Sq"[2]/e1$Df[2]*sc^2 else NA,` +
+    `${gg};${ecG};${ecR};${ecI};c(gflat=gf,gS=if(gf)NA else e1$"F value"[1],gDf=e1$Df[1],gP=if(gf)NA else e1$"Pr(>F)"[1],gDfResid=e1$Df[2],gMse=if(gf)NA else e1$"Sum Sq"[2]/e1$Df[2]*sc2,` +
     `${within("r", 'e2$"F value"[1]', "e2$Df[1]", "e2$Df[3]", 'e2$"Pr(>F)"[1]')},` +
     `${within("i", 'e2$"F value"[2]', "e2$Df[2]", "e2$Df[3]", 'e2$"Pr(>F)"[2]')},` +
-    `gSS=e1$"Sum Sq"[1],e1SS=e1$"Sum Sq"[2],rSS=e2$"Sum Sq"[1],iSS=e2$"Sum Sq"[2],e2SS=e2$"Sum Sq"[3],` +
+    `gSS=e1$"Sum Sq"[1]*sc2,e1SS=e1$"Sum Sq"[2]*sc2,rSS=e2$"Sum Sq"[1]*sc2,iSS=e2$"Sum Sq"[2]*sc2,e2SS=e2$"Sum Sq"[3]*sc2,` +
+    `gSSSc=e1$"Sum Sq"[1],e1SSSc=e1$"Sum Sq"[2],rSSSc=e2$"Sum Sq"[1],iSSSc=e2$"Sum Sq"[2],e2SSSc=e2$"Sum Sq"[3],` +
     `gLo=ecG[1],gHi=ecG[2],rLo=ecR[1],rHi=ecR[2],iLo=ecI[1],iHi=ecI[2],` +
-    `rMse=if(is.finite(sc^2)&&sc^2>0)e2$"Sum Sq"[3]/e2$Df[3]*sc^2 else NA,eps=e,vscale=sc${posthoc ? "," + posthoc.rCode : ""})}`;
+    `rMse=e2$"Sum Sq"[3]/e2$Df[3]*sc2,eps=e,vscale=sc${posthoc ? "," + posthoc.rCode : ""})}`;
 
   const v = await evalNamedVector(rCode);
   if (v.flat != null) return { error: NO_SCATTER };
@@ -690,8 +694,8 @@ async function runRepeatedMeasures(
   const mseScaled =
     mse == null && vscale !== 1
       ? params.posthocTarget === "groups"
-        ? v.e1SS != null && v.gDfResid ? v.e1SS / v.gDfResid : null
-        : v.e2SS != null && dfResid ? v.e2SS / dfResid : null
+        ? v.e1SSSc != null && v.gDfResid ? v.e1SSSc / v.gDfResid : null
+        : v.e2SSSc != null && dfResid ? v.e2SSSc / dfResid : null
       : null;
   const comparisons = posthoc
     ? posthoc.labels.map(([group1, group2], k): ComparisonRow => ({
@@ -758,14 +762,21 @@ async function runRepeatedMeasures(
     }
   }
   // Each effect against its own error stratum (see the `etaCI` note above).
-  const ssTotal = (v.gSS ?? 0) + (v.e1SS ?? 0) + (v.rSS ?? 0) + (v.iSS ?? 0) + (v.e2SS ?? 0);
+  // Ratios from the scaled SS (the raw SS are NA where sc² overflowed/
+  // underflowed; at ordinary magnitudes the two are the same numbers).
+  const gSS = v.gSSSc ?? v.gSS;
+  const e1SS = v.e1SSSc ?? v.e1SS;
+  const rSS = v.rSSSc ?? v.rSS;
+  const iSS = v.iSSSc ?? v.iSS;
+  const e2SS = v.e2SSSc ?? v.e2SS;
+  const ssTotal = (gSS ?? 0) + (e1SS ?? 0) + (rSS ?? 0) + (iSS ?? 0) + (e2SS ?? 0);
   const effectSizes =
     params.effectSizes === false
       ? undefined
       : [
-          effectSizeRow("Group", v.gSS, v.e1SS, ssTotal, v.gLo, v.gHi),
-          effectSizeRow("Row", v.rSS, v.e2SS, ssTotal, v.rLo, v.rHi),
-          effectSizeRow("Interaction", v.iSS, v.e2SS, ssTotal, v.iLo, v.iHi),
+          effectSizeRow("Group", gSS, e1SS, ssTotal, v.gLo, v.gHi),
+          effectSizeRow("Row", rSS, e2SS, ssTotal, v.rLo, v.rHi),
+          effectSizeRow("Interaction", iSS, e2SS, ssTotal, v.iLo, v.iHi),
         ];
   return {
     testType: "two-way-anova",
@@ -945,14 +956,16 @@ export async function runTwoWayAnova(
       // mse (the flat check above stays on the scaled-consistent pair
       // e/tot, and F/P/eta² are computed scaled, so they never move). When
       // sc² itself overflows/underflows the true SS/mse are not
-      // representable either: the SS stay scaled (their ratios — eta² —
-      // still read correctly) and mse comes back NA so no post-hoc runs
-      // on a wrong scale.
-      `sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else 1;for(nm in intersect(names(s),c("g","r","i","e")))s[nm]<-s[[nm]]*sc2;` +
+      // representable either: they come back NA (blank) — never left at
+      // the scaled magnitude — with the scaled `…SSSc` copies kept for
+      // the eta² ratios, and mse NA so no post-hoc runs on a wrong scale.
+      `sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else NA;ssSc<-s;for(nm in intersect(names(s),c("g","r","i","e")))s[nm]<-s[[nm]]*sc2;` +
       `c(gS=f[[1]],gDf=d[1],gP=p[[1]],rS=f[[2]],rDf=d[2],rP=p[[2]],` +
       (replicated ? `iS=f[[3]],iDf=d[3],iP=p[[3]],` : "") +
-      `dfResid=dfr,mse=if(sc2==sc^2)mse*sc2 else NA,mseS=mse,vscale=sc,gSS=s[["g"]],rSS=s[["r"]],eSS=s[["e"]],` +
+      `dfResid=dfr,mse=if(is.finite(sc2))mse*sc2 else NA,mseS=mse,vscale=sc,gSS=s[["g"]],rSS=s[["r"]],eSS=s[["e"]],` +
       (replicated ? `iSS=s[["i"]],` : "") +
+      `gSSSc=ssSc[["g"]],rSSSc=ssSc[["r"]],eSSSc=ssSc[["e"]],` +
+      (replicated ? `iSSSc=ssSc[["i"]],` : "") +
       `gLo=ec[1,1],gHi=ec[1,2],rLo=ec[2,1],rHi=ec[2,2]` +
       (replicated ? `,iLo=ec[3,1],iHi=ec[3,2]` : "") +
       `)}`;
@@ -977,15 +990,21 @@ export async function runTwoWayAnova(
     ...(nonparametric ? [] : [{ label: "DFd (residual)", value: v.dfResid ?? null }]),
   ];
   // Scheirer-Ray-Hare's H statistics carry no sums of squares, so no
-  // effect-size table; the parametric designs get one per effect.
-  const ssTotal = (v.gSS ?? 0) + (v.rSS ?? 0) + (v.iSS ?? 0) + (v.eSS ?? 0);
+  // effect-size table; the parametric designs get one per effect. Ratios
+  // from the scaled SS (the raw SS are NA where sc² overflowed/
+  // underflowed; at ordinary magnitudes the two are the same numbers).
+  const gSS = v.gSSSc ?? v.gSS;
+  const rSS = v.rSSSc ?? v.rSS;
+  const iSS = v.iSSSc ?? v.iSS;
+  const eSS = v.eSSSc ?? v.eSS;
+  const ssTotal = (gSS ?? 0) + (rSS ?? 0) + (iSS ?? 0) + (eSS ?? 0);
   const effectSizes =
     nonparametric || params.effectSizes === false
       ? undefined
       : [
-          effectSizeRow("Group", v.gSS, v.eSS, ssTotal, v.gLo, v.gHi),
-          effectSizeRow("Row", v.rSS, v.eSS, ssTotal, v.rLo, v.rHi),
-          ...(replicated ? [effectSizeRow("Interaction", v.iSS, v.eSS, ssTotal, v.iLo, v.iHi)] : []),
+          effectSizeRow("Group", gSS, eSS, ssTotal, v.gLo, v.gHi),
+          effectSizeRow("Row", rSS, eSS, ssTotal, v.rLo, v.rHi),
+          ...(replicated ? [effectSizeRow("Interaction", iSS, eSS, ssTotal, v.iLo, v.iHi)] : []),
         ];
   const groups = summaries
     ? await pooledGroups(groupNames.map((name) => ({ name, cells: rowIndex.map((r) => cells.get(name)![r]!.r) })))

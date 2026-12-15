@@ -78662,6 +78662,152 @@ check("anova-edges: two-way post-hoc at 1e-308 runs on the scaled mse (compariso
   }
 });
 
+check("anova-edges: eta2 ratios survive sc2 overflow/underflow (SS blank, never left scaled)", async () => {
+  // When sc itself is ~1e308 (or ~1e-308), sc^2 overflows to Inf (or
+  // underflows to 0): the raw-scale SS are unrepresentable and must come
+  // back blank (NA) — nested already pins that for its displayed SS — but
+  // eta2/partial eta2/Cohen's f are ratios, so they must still read from
+  // the scaled SS, never blank and never from a wrong-scale SS. Hand SS
+  // below are on the unit (x1e308) scale; the ratios are scale-invariant.
+  const eff = (
+    o: { effectSizes?: { effect: string; eta2: number | null; partialEta2: number | null; cohensF: number | null }[] },
+    name: string,
+  ) => o.effectSizes?.find((e) => e.effect === name);
+  // One-way tiny 1..6: SSB=16, SSW=1.5, SST=17.5 (see the F=16 pin above).
+  const tiny = anovaEdgeCol([
+    ["A", ["1e-308", "2e-308"]],
+    ["B", ["3e-308", "4e-308"]],
+    ["C", ["5e-308", "6e-308"]],
+  ]);
+  const tinyOut = await runAnalysis("anova", tiny, { posthoc: "none", equalSd: true });
+  ok(!("error" in tinyOut), `tiny one-way errored: ${"error" in tinyOut ? tinyOut.error : ""}`);
+  anovaEdgeClose(eff(tinyOut, "Between groups")?.eta2 ?? null, 16 / 17.5, 1e-9, "tiny one-way eta2");
+  anovaEdgeClose(eff(tinyOut, "Between groups")?.partialEta2 ?? null, 16 / 17.5, 1e-9, "tiny one-way partial eta2");
+  anovaEdgeClose(eff(tinyOut, "Between groups")?.cohensF ?? null, Math.sqrt(16 / 1.5), 1e-9, "tiny one-way Cohen's f");
+  // One-way huge (sc^2 overflow proper): eta2 from R aov on the /1e308 twin.
+  const huge = anovaEdgeCol([
+    ["A", ["1e308", "1.0001e308"]],
+    ["B", ["-1e308", "-1.0001e308"]],
+    ["C", ["0", "1e300"]],
+  ]);
+  const hugeRef = await evalNamedVector(
+    `v<-c(1e308,1.0001e308,-1e308,-1.0001e308,0,1e300)/1e308;gr<-factor(rep(1:3,c(2,2,2)));a<-summary(aov(v~gr))[[1]];c(eta2=a$"Sum Sq"[1]/sum(a$"Sum Sq"))`,
+  );
+  const hugeOut = await runAnalysis("anova", huge, { posthoc: "none", equalSd: true });
+  ok(!("error" in hugeOut), `huge one-way errored: ${"error" in hugeOut ? hugeOut.error : ""}`);
+  anovaEdgeClose(eff(hugeOut, "Between groups")?.eta2 ?? null, hugeRef.eta2!, 1e-9, "huge one-way eta2");
+  anovaEdgeClose(eff(hugeOut, "Between groups")?.partialEta2 ?? null, hugeRef.eta2!, 1e-9, "huge one-way partial eta2");
+  // Column RM tiny (F=98 pin above): ssT=98/3, ssS=62/3, ssE=2/3, SST=54.
+  const rmTiny = anovaEdgeCol([
+    ["A", ["1e-308", "2e-308", "4e-308"]],
+    ["B", ["3e-308", "4e-308", "7e-308"]],
+    ["C", ["5e-308", "7e-308", "9e-308"]],
+  ]);
+  const rmOut = await runAnalysis("rm-anova", rmTiny, { posthoc: "none" });
+  ok(!("error" in rmOut), `RM tiny errored: ${"error" in rmOut ? rmOut.error : ""}`);
+  anovaEdgeClose(eff(rmOut, "Treatment")?.eta2 ?? null, 98 / 162, 1e-9, "RM tiny treatment eta2");
+  anovaEdgeClose(eff(rmOut, "Treatment")?.partialEta2 ?? null, 0.98, 1e-9, "RM tiny treatment partial eta2");
+  anovaEdgeClose(eff(rmOut, "Matching (subjects)")?.eta2 ?? null, 62 / 162, 1e-9, "RM tiny matching eta2");
+  // Two-way tiny 1..8: SSg=32, SSr=8, SSi=0, SSe=2, SST=42.
+  const twoTiny = anovaEdgeGrouped(["A", "B"], {
+    A: [["1e-308", "2e-308"], ["3e-308", "4e-308"]],
+    B: [["5e-308", "6e-308"], ["7e-308", "8e-308"]],
+  });
+  const twoOut = await runAnalysis("two-way-anova", twoTiny, {
+    design: "ordinary",
+    posthoc: "none",
+    posthocTarget: "groups",
+  });
+  ok(!("error" in twoOut), `two-way tiny errored: ${"error" in twoOut ? twoOut.error : ""}`);
+  anovaEdgeClose(eff(twoOut, "Group")?.eta2 ?? null, 32 / 42, 1e-9, "two-way tiny Group eta2");
+  anovaEdgeClose(eff(twoOut, "Group")?.partialEta2 ?? null, 32 / 34, 1e-9, "two-way tiny Group partial eta2");
+  anovaEdgeClose(eff(twoOut, "Row")?.eta2 ?? null, 8 / 42, 1e-9, "two-way tiny Row eta2");
+  anovaEdgeClose(eff(twoOut, "Row")?.partialEta2 ?? null, 0.8, 1e-9, "two-way tiny Row partial eta2");
+  ok(Math.abs(eff(twoOut, "Interaction")?.eta2 ?? 1) < 1e-12, `two-way tiny Interaction eta2 must be ~0: ${eff(twoOut, "Interaction")?.eta2}`);
+  // RM two-way tiny: subjects A1(1,3) A2(2,5) B1(6,9) B2(7,12) x1e-308.
+  // Hand strata SS: SSg=66.125, SSe1=6.25, SSr=21.125, SSi=1.125,
+  // SSe2=1.25, SST=95.875.
+  const rmTwoTiny = anovaEdgeGrouped(["A", "B"], {
+    A: [["1e-308", "2e-308"], ["3e-308", "5e-308"]],
+    B: [["6e-308", "7e-308"], ["9e-308", "12e-308"]],
+  });
+  const rmTwoOut = await runAnalysis("two-way-anova", rmTwoTiny, {
+    design: "repeated-measures",
+    posthoc: "none",
+    posthocTarget: "groups",
+  });
+  ok(!("error" in rmTwoOut), `RM two-way tiny errored: ${"error" in rmTwoOut ? rmTwoOut.error : ""}`);
+  anovaEdgeClose(eff(rmTwoOut, "Group")?.eta2 ?? null, 66.125 / 95.875, 1e-9, "RM two-way tiny Group eta2");
+  anovaEdgeClose(eff(rmTwoOut, "Group")?.partialEta2 ?? null, 66.125 / 72.375, 1e-9, "RM two-way tiny Group partial eta2");
+  anovaEdgeClose(eff(rmTwoOut, "Row")?.eta2 ?? null, 21.125 / 95.875, 1e-9, "RM two-way tiny Row eta2");
+  anovaEdgeClose(eff(rmTwoOut, "Row")?.partialEta2 ?? null, 21.125 / 22.375, 1e-9, "RM two-way tiny Row partial eta2");
+  anovaEdgeClose(eff(rmTwoOut, "Interaction")?.partialEta2 ?? null, 1.125 / 2.375, 1e-9, "RM two-way tiny Interaction partial eta2");
+  // Three-way tiny (fixture above): eta2 per term from R drop1 SS on the
+  // unit twin, over the same SS-total the runner forms (terms + residual).
+  const tw3tiny = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    rows: [
+      [null, "1e-308", "2e-308", "5e-308", "6e-308"],
+      [null, "2e-308", "4e-308", "6e-308", "8e-308"],
+      [null, "3e-308", "5e-308", "7e-308", "9e-308"],
+      [null, "4e-308", "7e-308", "8e-308", "12e-308"],
+    ],
+    groups: 2,
+    replicates: 2,
+    rowGroups: [{ name: "WT", count: 2 }, { name: "KO", count: 2 }],
+  } as unknown as TableData;
+  const tRef = await evalNamedVector(
+    `v<-c(1,2,2,4,3,5,4,7,5,6,6,8,7,9,8,12);A<-factor(rep(c("A","B"),each=8));B<-factor(rep(rep(1:2,each=2),4));C<-factor(rep(rep(c("WT","KO"),each=4),2));` +
+      `contrasts(A)<-"contr.sum";contrasts(B)<-"contr.sum";contrasts(C)<-"contr.sum";f<-aov(v~A*B*C);a<-drop1(f,~.,test="F");ss<-a$"Sum of Sq"[-1];` +
+      `c(etaA=ss[1]/(sum(ss)+deviance(f)),partA=ss[1]/(ss[1]+deviance(f)))`,
+  );
+  const tOut = await runAnalysis("three-way-anova", tw3tiny, { posthoc: "none" });
+  ok(!("error" in tOut), `three-way tiny errored: ${"error" in tOut ? tOut.error : ""}`);
+  anovaEdgeClose(eff(tOut, "A — Group")?.eta2 ?? null, tRef.etaA!, 1e-9, "three-way tiny A eta2");
+  anovaEdgeClose(eff(tOut, "A — Group")?.partialEta2 ?? null, tRef.partA!, 1e-9, "three-way tiny A partial eta2");
+  // Multifactor tiny (F=16.9 pin above): SSB=169/6, SSW=20/3, SST=209/6,
+  // so eta2 = partial eta2 = 169/209.
+  const mvTiny = {
+    columns: ["Title", "Response", "Treatment"],
+    rows: [
+      [null, "1e-308", "Placebo"], [null, "2e-308", "Placebo"], [null, "3e-308", "Placebo"],
+      [null, "5e-308", "Drug"], [null, "6e-308", "Drug"], [null, "8e-308", "Drug"],
+    ],
+  } as unknown as TableData;
+  const mOut = await runAnalysis("multifactor-anova", mvTiny, {
+    response: "Response",
+    factors: ["Treatment"],
+    posthoc: "none",
+  });
+  ok(!("error" in mOut), `multifactor tiny errored: ${"error" in mOut ? mOut.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(mOut, "Treatment eta squared"), 169 / 209, 1e-9, "multifactor tiny eta2");
+  anovaEdgeClose(anovaEdgeStat(mOut, "Treatment % of total variation"), (100 * 169) / 209, 1e-9, "multifactor tiny % total");
+});
+
+check("anova-edges: mixed-model diff is the scaled diff rescaled, not a difference of back-scaled means", async () => {
+  // Values at 2^1023 + k*2^971 (one ulp at that magnitude is 2^971).
+  // Group means sit at fractional ulps — A at +3.25 ulp, B at +14.75 ulp —
+  // so the true A-B difference is exactly -11.5 ulp, but each back-scaled
+  // mean rounds to a whole ulp (A +3, B +15) and differencing those reads
+  // -12 ulp, 4% off. The diff must be taken on the scaled model means and
+  // multiplied back. Complete subjects, so the model means are the group
+  // means by hand.
+  const base = 2 ** 1023;
+  const ulp = 2 ** 971;
+  const at = (ks: number[]) => ks.map((k) => String(base + k * ulp));
+  const data = anovaEdgeCol([
+    ["A", at([0, 2, 4, 7])],
+    ["B", at([11, 13, 16, 19])],
+    ["C", at([23, 25, 28, 31])],
+  ]);
+  const out = await runAnalysis("rm-anova", data, { posthoc: "tukey", mixed: true });
+  ok(!("error" in out), `mixed huge errored: ${"error" in out ? out.error : ""}`);
+  const ab = out.comparisons?.find((c) => c.group1 === "A" && c.group2 === "B");
+  ok(ab, `expected an A-B comparison, got ${JSON.stringify(out.comparisons)}`);
+  anovaEdgeClose(ab.diff ?? null, -11.5 * ulp, 1e-9, "mixed A-B diff (scaled, not back-scaled means)");
+  ok(ab.low != null && ab.high != null && ab.low < ab.diff! && ab.diff! < ab.high, `mixed CI must bracket diff: ${JSON.stringify(ab)}`);
+});
+
 check("anova-edges FINDING: a cell typed past DBL_MAX (\"2e308\") silently blanks (parse layer, pinned as-is)", async () => {
   // FINDING (documented, not fixed in this lane — the stats layer reads
   // what the numeric parser gives it): "2e308" overflows Number to

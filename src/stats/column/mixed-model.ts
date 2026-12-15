@@ -165,7 +165,10 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
   // refusal. There — and only there — the fit runs on the centered
   // responses divided by their max magnitude (yScale=1 at ordinary
   // magnitudes); the means, SDs and comparison SEs are multiplied back
-  // below, and F/df/P/lr are scale-invariant.
+  // below, and F/df/P/lr are scale-invariant. A comparison's difference is
+  // the scaled difference multiplied back, never a difference of the
+  // back-scaled means: at 1e308 each back-scaled mean rounds to a whole
+  // ulp (~2e292), so differencing them loses the difference's own digits.
   const yOffset = y[0] ?? 0;
   const yDevs = y.map((v) => v - yOffset);
   // Divide before summing: at 1e308 the raw sum overflows to Inf (and the
@@ -181,17 +184,19 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
     .map(([i, j], q) => {
       const l = `replace(numeric(${k}),c(${i + 1},${j + 1}),c(1,-1))`;
       return (
-        `{l<-${l};z<-m$test(l);d<-sum(l*m$beta);se<-z[["se"]]*${yScale};t<-d/se;` +
+        `{l<-${l};z<-m$test(l);d<-sum(l*m$beta)*${yScale};se<-z[["se"]]*${yScale};t<-d/se;` +
         `c(d_${q}=d,t_${q}=t,df_${q}=z[["df"]],se_${q}=se)}`
       );
     })
     .join(",");
   const v = await evalNamedVector(
     `${R_PTUKEY};${R_CRIT};${R_ADJUST};${R_MIXED}\n` +
-      `tryCatch({m<-mx(${rVec(yRan)},${rVec(g)},${rVec(s)},"${dfMethod}");m$beta<-m$beta*${yScale}+(${yBack});o<-m$test(cbind(-1,diag(${k - 1})));` +
+      `tryCatch({m<-mx(${rVec(yRan)},${rVec(g)},${rVec(s)},"${dfMethod}");o<-m$test(cbind(-1,diag(${k - 1})));` +
       `x<-c(F=o[["F"]],dfn=${k - 1},dfd=o[["df"]],p=pf(o[["F"]],${k - 1},o[["df"]],lower.tail=FALSE),` +
       `sb=sqrt(m$sb2)*${yScale},se=sqrt(m$s2)*${yScale},lr=m$lr,lrp=pchisq(m$lr,1,lower.tail=FALSE),legacy=as.numeric(m$legacy),` +
-      `setNames(m$beta,paste0("mean_",0:${k - 1}))${comparisons ? "," + comparisons : ""})\n` +
+      // Only the reported means are back-scaled (m$beta stays scaled, so
+      // the comparisons above difference the scaled means).
+      `setNames(m$beta*${yScale}+(${yBack}),paste0("mean_",0:${k - 1}))${comparisons ? "," + comparisons : ""})\n` +
       (pairs.length
         ? // The P values and CIs of the comparisons, from their t and df.
           `T<-x[paste0("t_",0:${pairs.length - 1})];DF<-x[paste0("df_",0:${pairs.length - 1})];SE<-x[paste0("se_",0:${pairs.length - 1})];` +

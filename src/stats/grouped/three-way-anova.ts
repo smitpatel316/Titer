@@ -344,8 +344,10 @@ export async function runThreeWayAnova(
   // common shift that cancels in every difference of means.
   // Extreme magnitudes only: divide the centered response by its max
   // magnitude (sc=1 at ordinary magnitudes) so drop1's sums of squares
-  // neither overflow nor underflow; mse below is multiplied back by sc².
-  const setup = `${R_EFFECT_CI};v<-${rVec(flat.values)};v<-v-mean(v);sc<-max(abs(v));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;v<-v/sc;sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else 1;A<-${rFactor(flat.a)};B<-${rFactor(flat.b)};C<-${rFactor(flat.c)}`;
+  // neither overflow nor underflow; mse below is multiplied back by sc²
+  // (NA — blank, never left scaled — when sc² itself overflows/
+  // underflows; the eta² ratios then read from the scaled mseS).
+  const setup = `${R_EFFECT_CI};v<-${rVec(flat.values)};v<-v-mean(v);sc<-max(abs(v));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;v<-v/sc;sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else NA;A<-${rFactor(flat.a)};B<-${rFactor(flat.b)};C<-${rFactor(flat.c)}`;
   // Type III sums of squares (matches GraphPad Prism on unbalanced designs; on
   // balanced designs Type I = II = III, so nothing changes there). Base-R recipe:
   // sum-to-zero contrasts on the factors + drop1 over the full scope. Contrasts are
@@ -364,7 +366,7 @@ export async function runThreeWayAnova(
     `c(${TERMS.map(
       (t) =>
         `${keyOf(t)}F=${pick(t, '"F value"')},${keyOf(t)}Df=${pick(t, "Df")},${keyOf(t)}P=${pick(t, '"Pr(>F)"')}`,
-    ).join(",")},dfResid=dfr,mse=if(sc2==sc^2)mse*sc2 else NA,mseS=mse,vscale=sc,` +
+    ).join(",")},dfResid=dfr,mse=if(is.finite(sc2))mse*sc2 else NA,mseS=mse,vscale=sc,` +
     `${TERMS.map((t, k) => `${keyOf(t)}Lo=ec[${k + 1},1],${keyOf(t)}Hi=ec[${k + 1},2]`).join(",")})`;
 
   const v = await evalNamedVector(rCode);
