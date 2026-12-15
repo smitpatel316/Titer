@@ -210,7 +210,11 @@ pub fn ai_disconnect_hosted(window: WebviewWindow, provider: AiProvider) {
                                 .values()
                                 .any(|other| keyless_record_matches_connection(&record, other))
                     }
-                    StoredConnectionRead::Absent => false,
+                    // Absent: nothing stored. Malformed: the file cannot
+                    // be ownership-checked, so disconnect must not delete
+                    // it (a reconnect overwrites it; deleting evidence a
+                    // user never disconnected is the worse failure).
+                    StoredConnectionRead::Absent | StoredConnectionRead::Malformed => false,
                 };
             }
         }
@@ -256,6 +260,13 @@ pub async fn ai_restore_hosted(window: WebviewWindow) -> Result<Option<HostedRes
         StoredConnectionRead::Absent => return Ok(None),
         StoredConnectionRead::KeyMissing(_) => {
             return Err("Your saved AI connection needs its API key again — reconnect to continue.".into());
+        }
+        // A stored file that no longer decodes or validates (garbled, or
+        // written by a newer record version) must not read as "no
+        // connection": say it could not be restored. The file stays on
+        // disk untouched; the next connect overwrites it.
+        StoredConnectionRead::Malformed => {
+            return Err("Your saved AI connection could not be restored — reconnect to continue.".into());
         }
         StoredConnectionRead::Present(record) => record,
     };
@@ -470,6 +481,12 @@ enum StoredConnectionRead {
     Absent,
     KeyMissing(StoredHostedConnection),
     Present(StoredHostedConnection),
+    /// A stored file exists but does not decode or validate (garbled, a
+    /// future record version, or no usable models left). Distinct from
+    /// `Absent`: restore must say the saved connection could not be
+    /// restored (a loud reconnect), never present the connect form as if
+    /// nothing was ever saved. The file is left in place untouched.
+    Malformed,
 }
 
 /// Classify a decoded record against the keychain key. Pure over
@@ -495,10 +512,29 @@ fn classify_stored_connection(
 
 fn read_stored_connection_state(app: &AppHandle) -> StoredConnectionRead {
     let Some(path) = stored_connection_path(app) else { return StoredConnectionRead::Absent };
-    let Some(record) = read_stored_connection_from(&path) else { return StoredConnectionRead::Absent };
+    stored_connection_read_from(&path, load_api_key_from_keychain())
+}
+
+/// Classify the stored-connection file at `path` against a keychain key.
+/// Pure over the path and the key (the legacy-key migration below writes
+/// through the same keychain helpers the state read always used), so the
+/// absent / malformed / key-missing split is testable without an app
+/// handle or a keychain. A file that exists but does not decode is
+/// `Malformed`, never `Absent` — collapsing the two silently presented
+/// a garbled or future-version record as "no connection saved" on the
+/// first launch after an update. The file is never modified here except
+/// by the legacy migration (a decoded legacy key moves to the keychain
+/// and the file is rewritten without it, as before).
+fn stored_connection_read_from(path: &Path, keychain_key: Option<String>) -> StoredConnectionRead {
+    let Some(record) = read_stored_connection_from(path) else {
+        return if path.exists() {
+            StoredConnectionRead::Malformed
+        } else {
+            StoredConnectionRead::Absent
+        };
+    };
     let had_legacy_key = !record.api_key.is_empty();
-    let state = classify_stored_connection(Some(record), load_api_key_from_keychain());
-    match state {
+    match classify_stored_connection(Some(record), keychain_key) {
         StoredConnectionRead::KeyMissing(record) => {
             eprintln!("ai hosted connection: stored record exists but its API key could not be read from the OS keychain");
             StoredConnectionRead::KeyMissing(record)
@@ -507,7 +543,7 @@ fn read_stored_connection_state(app: &AppHandle) -> StoredConnectionRead {
             if had_legacy_key {
                 match save_api_key_to_keychain(&resolved.api_key) {
                     Ok(()) => {
-                        save_stored_connection_to(&path, &resolved);
+                        save_stored_connection_to(path, &resolved);
                     }
                     Err(_) => {
                         eprintln!("ai hosted connection: could not move the stored API key into the OS keychain; leaving the legacy file in place");
@@ -516,7 +552,7 @@ fn read_stored_connection_state(app: &AppHandle) -> StoredConnectionRead {
             }
             StoredConnectionRead::Present(resolved)
         }
-        StoredConnectionRead::Absent => StoredConnectionRead::Absent,
+        other => other,
     }
 }
 
@@ -1959,6 +1995,51 @@ mod tests {
         std::fs::write(&path, "{not json").expect("scratch file");
         assert!(read_stored_connection_from(&path).is_none());
         assert!(path.exists(), "a malformed file is left in place");
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn stored_connection_read_distinguishes_absent_malformed_and_key_missing() {
+        // Lane L4 (first launch after update): a stored file that exists
+        // but no longer decodes — garbled, or a future record version —
+        // must classify as Malformed (loud reconnect), NEVER as Absent
+        // (silent "no connection saved"). The file is left byte-identical.
+        let path = temp_hosted_connection_path("read-classify");
+        let parent = path.parent().unwrap().to_path_buf();
+        let _ = std::fs::remove_dir_all(&parent);
+
+        // No file at all: the only Absent.
+        assert!(matches!(stored_connection_read_from(&path, None), StoredConnectionRead::Absent));
+
+        // Garbled file: Malformed, left untouched.
+        std::fs::create_dir_all(&parent).expect("scratch dir");
+        std::fs::write(&path, "{not json").expect("scratch file");
+        assert!(
+            matches!(stored_connection_read_from(&path, None), StoredConnectionRead::Malformed),
+            "a garbled stored file is Malformed, not Absent"
+        );
+        assert_eq!(std::fs::read_to_string(&path).expect("file reads"), "{not json", "the malformed file is not modified");
+
+        // A future record version: Malformed (loud), not silently dropped.
+        let future = serde_json::json!({
+            "version": 2, "provider": "openrouter",
+            "models": ["openrouter/free"], "model": "openrouter/free", "allow_hosted": true,
+        })
+        .to_string();
+        std::fs::write(&path, &future).expect("scratch file");
+        assert!(
+            matches!(stored_connection_read_from(&path, Some("test-only-key".into())), StoredConnectionRead::Malformed),
+            "a future-version record is Malformed, not Absent"
+        );
+        assert_eq!(std::fs::read_to_string(&path).expect("file reads"), future, "the future-version file is not modified");
+
+        // A valid metadata-only record with no keychain key stays
+        // KeyMissing (the pre-existing loud path), unchanged.
+        std::fs::write(&path, encode_stored_connection(&stored_openrouter())).expect("scratch file");
+        assert!(
+            matches!(stored_connection_read_from(&path, None), StoredConnectionRead::KeyMissing(_)),
+            "a valid keyless record is still KeyMissing"
+        );
         let _ = std::fs::remove_dir_all(&parent);
     }
 

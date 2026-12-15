@@ -3,6 +3,7 @@
 // the .hlx file. `printPageCss` is the `@page` rule the shell injects, so
 // File ▸ Print and a script's Print print on the chosen paper.
 import { clamp } from "../store/types";
+import { preserveCorruptStoredValue } from "./stored";
 
 export type PaperSize = "letter" | "a4";
 export type PrintOrientation = "portrait" | "landscape";
@@ -44,9 +45,15 @@ export const PRINT_SETTINGS_CHANGED_EVENT = "titer:print-settings-changed";
 /** The stored settings, or the defaults when nothing (or nothing usable)
  *  is stored. Never throws. */
 export function loadPrintSettings(): PrintSettings {
+  let raw: string | null = null;
   try {
-    const saved = JSON.parse(localStorage.getItem(PRINT_KEY) ?? "null") as Partial<PrintSettings> | null;
-    if (!saved || typeof saved !== "object") return DEFAULT_PRINT_SETTINGS;
+    raw = localStorage.getItem(PRINT_KEY);
+    if (raw === null) return DEFAULT_PRINT_SETTINGS;
+    const saved = JSON.parse(raw) as Partial<PrintSettings> | null;
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) {
+      preserveCorruptStoredValue(PRINT_KEY, raw);
+      return DEFAULT_PRINT_SETTINGS;
+    }
     return {
       paperSize: saved.paperSize === "a4" ? "a4" : "letter",
       orientation: saved.orientation === "landscape" ? "landscape" : "portrait",
@@ -60,6 +67,7 @@ export function loadPrintSettings(): PrintSettings {
       ...(saved.headerTime === true ? { headerTime: true } : {}),
     };
   } catch {
+    if (raw !== null) preserveCorruptStoredValue(PRINT_KEY, raw);
     return DEFAULT_PRINT_SETTINGS;
   }
 }
