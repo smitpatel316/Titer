@@ -1,6 +1,6 @@
 // Saving a graph as an image file, or copying it to the clipboard.
 import { joinFilePath, parentDir } from "../../lib/paths";
-import { alert, copyPdfToClipboard, handoffPngToKeynote, isNative, pickSavePath, writeFile } from "../../native";
+import { alert, copyPdfToClipboard, copyPngToClipboard, handoffPngToKeynote, isNative, pickSavePath, writeFile } from "../../native";
 import { DEFAULT_LOCATIONS_CHANGED_EVENT, defaultSaveFolder } from "../../lib/preferences";
 import { isMacOs } from "../../lib/channel";
 import { buildOfficeDocument, officeDialogTitle, officeDisplayToColorMode, officeExtension, officeLinkName, pngSize, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
@@ -161,6 +161,9 @@ async function toImage(
   // The sheet's drawing objects (seq 418): merged into the export
   // layout, so every format derived from the figure carries them.
   objects?: DrawingObjectsExport,
+  // Forced paper/plot backgrounds over the layout (the paste-ready PNG
+  // copy's opaque-white default): undefined keeps exportLayout's choice.
+  backgrounds?: { paper_bgcolor: string; plot_bgcolor: string },
 ) {
   validateExportColorMode(format, colorMode);
   const drawn = el as HTMLElement & { data: unknown[]; layout: object };
@@ -168,7 +171,8 @@ async function toImage(
   // built from the PNG Plotly draws (it has no TIFF/BMP output).
   const drawnFormat =
     format === "eps" || format === "pdf" ? "svg" : format === "tiff" || format === "bmp" ? "png" : format;
-  const layout = withDrawingObjects(exportLayout(drawn.layout, format, transparentBackground), objects, size);
+  const baseLayout = exportLayout(drawn.layout, format, transparentBackground);
+  const layout = withDrawingObjects(backgrounds ? { ...baseLayout, ...backgrounds } : baseLayout, objects, size);
   const figure = recolorFigure(
     { data: vectorTraces(withoutSelection(drawn.data)), layout: withoutDenseNote(layout) },
     colorMode,
@@ -289,6 +293,61 @@ export function vectorClipboardItem(
   return pdf ? { "application/pdf": pdf, "image/png": png } : { "image/png": png };
 }
 
+/** The paste-ready PNG copy's resolution (parity/clipboard-svg-png300):
+ *  fixed at 300 DPI whatever the Export section's resolution choice says,
+ *  so a pasted graph lands at print size in Word / PowerPoint / Keynote. */
+export const COPY_PNG_DPI: Resolution = "300";
+
+/** The Plotly scale a paste-ready PNG copy at `dpi` draws at: the handed
+ *  size is CSS px at 96 DPI (PX_PER_INCH), so 300 DPI scales by
+ *  300/96 = 3.125. The stamped PNG's pHYs chunk then declares 300 DPI,
+ *  and the pasted image sits at its true inches (CSS px / 96). */
+export function clipboardPngScale(dpi: Resolution = COPY_PNG_DPI): number {
+  return Number(dpi) / PX_PER_INCH;
+}
+
+/** The pixel size a paste-ready PNG copy of `size` comes out at: the
+ *  handed size times the copy scale, rounded to whole pixels as Plotly
+ *  draws it. A 5 x 3.75 in graph (480 x 360 CSS px) at 300 DPI is
+ *  1500 x 1125 px. Pure, like the other export helpers. */
+export function clipboardPngPixelSize(size: Size, dpi: Resolution = COPY_PNG_DPI): Size {
+  const scale = clipboardPngScale(dpi);
+  return { width: Math.round(size.width * scale), height: Math.round(size.height * scale) };
+}
+
+/** The backgrounds a paste-ready PNG copy draws on: opaque white by
+ *  default — a transparent PNG pasted onto a white slide or page looks
+ *  broken (invisible-on-white) — and fully clear (paper and plot area
+ *  alike) when the Export section's transparent-background choice is on.
+ *  The graph's own background is untouched either way. */
+export function clipboardPngBackgrounds(transparentBackground = false): { paper_bgcolor: string; plot_bgcolor: string } {
+  return transparentBackground ? { ...CLEAR } : { ...WHITE };
+}
+
+/** `layout` with a paste-ready PNG copy's backgrounds over it: both
+ *  colours forced (see `clipboardPngBackgrounds`), every other key kept. */
+export function clipboardPngLayout(layout: object, transparentBackground = false): object {
+  return { ...layout, ...clipboardPngBackgrounds(transparentBackground) };
+}
+
+/** The clipboard payload for a Copy SVG: the SVG itself as
+ *  `image/svg+xml`, with the same SVG source as `text/plain` alongside —
+ *  apps that take no SVG image (and webviews whose ClipboardItem refuses
+ *  the type) still paste the markup into an editor. Both entries read
+ *  the one promised blob. */
+export function svgClipboardItem(svg: Promise<Blob>): Record<string, Promise<Blob>> {
+  return {
+    "image/svg+xml": svg,
+    "text/plain": svg.then(async (b) => new Blob([await b.text()], { type: "text/plain" })),
+  };
+}
+
+/** The clipboard payload for a Copy PNG: the bitmap alone, as
+ *  `image/png`. */
+export function pngClipboardItem(png: Promise<Blob>): Record<string, Promise<Blob>> {
+  return { "image/png": png };
+}
+
 /** Starts the clipboard write inside the click, with promised images, as
  *  WebKit requires. Vector PDF first (seq 431 — Prism copies a graph as
  *  vector PDF on Mac), PNG as the fallback for apps that take no PDF.
@@ -335,6 +394,70 @@ export async function writeVectorToClipboard(pdf: Promise<Blob>, png: Promise<Bl
   try {
     const [pdfBlob, pngBlob] = await Promise.all([pdf, png]);
     await copyPdfToClipboard(new Uint8Array(await pdfBlob.arrayBuffer()), new Uint8Array(await pngBlob.arrayBuffer()));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Copy the graph as SVG (parity/clipboard-svg-png300): the same SVG the
+ *  SVG export writes (normalized, stamped), offered to the clipboard as
+ *  `image/svg+xml` with a `text/plain` twin. The write starts inside the
+ *  click, with the promised blob, as WebKit requires; a webview that
+ *  refuses the item (no ClipboardItem, or no SVG flavour) falls back to
+ *  writing the SVG source as text, so editors still paste the markup.
+ *  The Export section's transparent-background choice applies, as it
+ *  does to an SVG file export. */
+export async function copyGraphSvg(el: HTMLElement, size: Size, transparentBackground = false, objects?: DrawingObjectsExport) {
+  const svg = toImage(el, size, "svg", COPY_PNG_DPI, "color", "24bit", transparentBackground, objects).then((out) => out.blob);
+  const textFallback = () =>
+    svg
+      .then((b) => b.text())
+      .then((text) => navigator.clipboard.writeText(text))
+      .catch((err) => alert("Couldn't Copy the Graph", reason(err), "error"));
+  if (typeof ClipboardItem === "undefined" || typeof navigator === "undefined" || !navigator.clipboard?.write) {
+    void textFallback();
+    return;
+  }
+  navigator.clipboard.write([new ClipboardItem(svgClipboardItem(svg))]).catch(() => void textFallback());
+}
+
+/** Copy the graph as a paste-ready PNG at 300 DPI
+ *  (parity/clipboard-svg-png300): the existing PNG render at
+ *  `COPY_PNG_DPI` (scale 300/96 over the CSS-px size, pHYs-stamped at
+ *  300 DPI so Word / PowerPoint / Keynote place it at its true inches),
+ *  on the `clipboardPngBackgrounds` background — opaque white unless the
+ *  Export section's transparent-background choice is on. Native-first on
+ *  macOS (`writePngToClipboard`, as the vector copy is), then the
+ *  webview's ClipboardItem. Always colour: the clipboard has no CMYK or
+ *  monochrome PNG form the app writes (as with `copyGraphImage`). */
+export async function copyGraphPng(el: HTMLElement, size: Size, transparentBackground = false, objects?: DrawingObjectsExport) {
+  const why = tooLarge(size, COPY_PNG_DPI);
+  if (why) return void alert("Couldn't Copy the Graph", why, "error");
+  const png = toImage(el, size, "png", COPY_PNG_DPI, "color", "24bit", transparentBackground, objects, clipboardPngBackgrounds(transparentBackground)).then(
+    (out) => out.blob,
+  );
+  if (await writePngToClipboard(png)) return;
+  if (typeof ClipboardItem === "undefined")
+    return void alert("Couldn't Copy the Graph", "This webview cannot copy images to the clipboard.", "error");
+  navigator.clipboard
+    .write([new ClipboardItem(pngClipboardItem(png))])
+    .catch((err) => alert("Couldn't Copy the Graph", reason(err), "error"));
+}
+
+/** The native-first PNG copy (seq 296's `copyPngToClipboard`), shared by
+ *  the paste-ready PNG copy above: on the macOS app the shell writes the
+ *  PNG to the pasteboard directly, which needs no webview clipboard
+ *  permission — the Tauri webview's `navigator.clipboard.write` can
+ *  refuse without one. Returns true when the native write took it;
+ *  false anywhere else (plain browser, tests, non-macOS) and when it
+ *  fails, so the caller falls through to the webview write with the
+ *  promised blob still usable. */
+export async function writePngToClipboard(png: Promise<Blob>): Promise<boolean> {
+  if (!isNative || !isMacOs()) return false;
+  try {
+    const blob = await png;
+    await copyPngToClipboard(new Uint8Array(await blob.arrayBuffer()));
     return true;
   } catch {
     return false;

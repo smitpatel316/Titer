@@ -45,7 +45,7 @@ import { addForestPlot } from "./forest-plot";
 import { addEstimationPlot } from "./estimation-plot";
 import { coxSurvivalColumns } from "./survival";
 import { FormatPanel } from "./format-panel";
-import { copyGraphImage, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
+import { copyGraphImage, copyGraphPng, copyGraphSvg, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
 import { officeEmbedData } from "../../store/mcp-export";
 import { addNote, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
 import { applyAxisBreaks, type AxisBreakDisplays } from "./axis-breaks";
@@ -1632,6 +1632,18 @@ export function GraphView({ node }: { node: ProjectNode }) {
             const draw = widthIn === undefined ? size : drawSizeAtWidth(size, widthIn);
             if (plottedRef.current) {
               copyGraphImage(plottedRef.current, draw, dpi, colorMode, transparentBackground, graphDrawingObjectsExport(node));
+            }
+          }}
+          onCopySvg={(widthIn, transparentBackground) => {
+            const draw = widthIn === undefined ? size : drawSizeAtWidth(size, widthIn);
+            if (plottedRef.current) {
+              copyGraphSvg(plottedRef.current, draw, transparentBackground ?? false, graphDrawingObjectsExport(node));
+            }
+          }}
+          onCopyPng={(widthIn, transparentBackground) => {
+            const draw = widthIn === undefined ? size : drawSizeAtWidth(size, widthIn);
+            if (plottedRef.current) {
+              copyGraphPng(plottedRef.current, draw, transparentBackground ?? false, graphDrawingObjectsExport(node));
             }
           }}
           onSendToOffice={(target, dpi, options) =>

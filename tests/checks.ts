@@ -30688,6 +30688,88 @@ check("copy-446: graph/figure copy writes the vector PDF natively on macOS", asy
   );
 });
 
+check("parity/clipboard-svg-png300: Copy SVG + Copy PNG 300 DPI builders (scale, backgrounds, payload types)", async () => {
+  const {
+    COPY_PNG_DPI,
+    clipboardPngScale,
+    clipboardPngPixelSize,
+    clipboardPngBackgrounds,
+    clipboardPngLayout,
+    svgClipboardItem,
+    pngClipboardItem,
+    writePngToClipboard,
+    copyGraphSvg,
+    copyGraphPng,
+  } = await import("../src/views/graphs/graph-export");
+  // Hand-computed reference (independent of the code under test): Plotly
+  // draws 1 px per 1/96 inch (PX_PER_INCH in image-stamp.ts), so a 300 DPI
+  // raster scales the handed CSS-px size by 300/96 = 3.125 exactly
+  // (96 x 3 = 288, remainder 12/96 = 0.125). A 5 x 3.75 in graph is
+  // 480 x 360 px at 96 DPI (5x96, 3.75x96) and 1500 x 1125 px at 300 DPI
+  // (5x300, 3.75x300).
+  strictEqual(COPY_PNG_DPI, "300", "the paste-ready PNG copy is pinned to 300 DPI");
+  strictEqual(clipboardPngScale(), 3.125, "300 DPI scale is 300/96 = 3.125");
+  strictEqual(clipboardPngScale("100"), 25 / 24, "100 DPI scale is 100/96 = 25/24");
+  deepStrictEqual(clipboardPngPixelSize({ width: 480, height: 360 }), { width: 1500, height: 1125 }, "5x3.75 in at 300 DPI is 1500x1125 px");
+  deepStrictEqual(clipboardPngPixelSize({ width: 480, height: 360 }, "100"), { width: 500, height: 375 }, "5x3.75 in at 100 DPI is 500x375 px");
+  // Backgrounds: opaque white by default (a transparent PNG pasted on a
+  // white slide or page looks broken), both colours clear on request.
+  deepStrictEqual(clipboardPngBackgrounds(false), { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" });
+  deepStrictEqual(clipboardPngBackgrounds(), { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" }, "default is opaque white");
+  deepStrictEqual(clipboardPngBackgrounds(true), { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" });
+  const layout = clipboardPngLayout({ paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "#eeeeee", margin: { t: 10 } }, false);
+  deepStrictEqual(layout, { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", margin: { t: 10 } }, "opaque copy overrides both backgrounds, keeps the rest");
+  deepStrictEqual(
+    clipboardPngLayout({ paper_bgcolor: "#ffffff" }, true),
+    { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" },
+    "transparent copy clears both backgrounds",
+  );
+  // SVG payload: image/svg+xml plus a text/plain twin, carrying the full
+  // export SVG (ids, data paths and labels intact).
+  const svg = Promise.resolve(new Blob([seq216Svg], { type: "image/svg+xml" }));
+  const svgItem = svgClipboardItem(svg);
+  deepStrictEqual(Object.keys(svgItem).sort(), ["image/svg+xml", "text/plain"]);
+  const svgBlob = await svgItem["image/svg+xml"]!;
+  strictEqual(svgBlob.type, "image/svg+xml");
+  const svgText = await svgBlob.text();
+  strictEqual(svgText, seq216Svg, "the SVG item carries the export SVG byte for byte");
+  ok(svgText.includes('id="xyplot"') && svgText.includes("url(#xyplot)"), "clip ids survive");
+  ok(svgText.includes("Dose (nM)") && svgText.includes("Dose response"), "labels survive");
+  const textBlob = await svgItem["text/plain"]!;
+  strictEqual(textBlob.type, "text/plain");
+  strictEqual(await textBlob.text(), seq216Svg, "the text fallback carries the same SVG source");
+  // PNG payload: image/png only, real PNG bytes.
+  const pngBytes = readFileSync("docs/hero-dose-response.png");
+  const png = Promise.resolve(new Blob([pngBytes as BlobPart], { type: "image/png" }));
+  const pngItem = pngClipboardItem(png);
+  deepStrictEqual(Object.keys(pngItem), ["image/png"]);
+  const pngBlob = await pngItem["image/png"]!;
+  strictEqual(pngBlob.type, "image/png");
+  deepStrictEqual(
+    [...new Uint8Array(await pngBlob.arrayBuffer()).slice(0, 8)],
+    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    "the PNG item carries real PNG bytes",
+  );
+  // Native-first PNG write refuses outside the native app (node harness),
+  // leaving the promised blob usable for the webview write — same contract
+  // as writeVectorToClipboard (copy-446).
+  strictEqual(await writePngToClipboard(png), false, "not the native app here, so no native PNG write");
+  strictEqual((await png).type, "image/png", "the PNG promise survives the refused native write");
+  // The actions + panel wiring exist.
+  strictEqual(typeof copyGraphSvg, "function", "copyGraphSvg exists");
+  strictEqual(typeof copyGraphPng, "function", "copyGraphPng exists");
+  const graphSrc = readFileSync("src/views/graphs/graph-export.ts", "utf8");
+  ok(graphSrc.includes('"image/svg+xml"'), "copyGraphSvg offers an SVG clipboard item");
+  ok(graphSrc.includes("writeText"), "copyGraphSvg falls back to a text write");
+  ok(graphSrc.includes("clipboardPngBackgrounds(transparentBackground)"), "copyGraphPng passes its backgrounds into the render");
+  const panelSrc = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+  ok(panelSrc.includes("Copy SVG"), "the Export section offers Copy SVG");
+  ok(panelSrc.includes("Copy PNG (300 DPI)"), "the Export section offers Copy PNG (300 DPI)");
+  const viewSrc = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(viewSrc.includes("copyGraphSvg("), "the graph view wires Copy SVG");
+  ok(viewSrc.includes("copyGraphPng("), "the graph view wires Copy PNG");
+});
+
 check("error-log-452: opt-in anonymous error logging via the feedback channel", async () => {
   const { scrubErrorText } = await import("../src/lib/error-log");
   // The scrubber strips home-directory paths (the username leak) and
