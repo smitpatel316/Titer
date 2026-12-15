@@ -69,6 +69,7 @@ import type {
   LinearRegressionParams,
   NonlinearRegressionParams,
   PoissonRegressionParams,
+  MultipleLogisticRegressionParams,
   SimpleLogisticRegressionParams,
 } from "../../stats/types";
 import {
@@ -92,7 +93,7 @@ import { addSmoothCurve } from "./smooth-curve";
 import { addLogisticCurve, logisticCurveNote } from "./logistic-curve";
 import { addForestPlot } from "./forest-plot";
 import { addEstimationPlot } from "./estimation-plot";
-import { addObservedFitted } from "./observed-fitted";
+import { addObservedFitted, addObservedFittedLogistic } from "./observed-fitted";
 import { addCovarianceHeatmap } from "./covariance-heatmap";
 import { addScreePlot } from "./scree-plot";
 import { addMonteCarloHistogram } from "./monte-carlo-histogram";
@@ -488,6 +489,12 @@ export async function buildGraphFigure(
   const coxParams = (coxAnalysis?.analysisParams ?? undefined) as CoxPHParams | undefined;
   const poissonAnalysis = options.poissonAnalysisId ? nodes[options.poissonAnalysisId] : undefined;
   const poissonParams = (poissonAnalysis?.analysisParams ?? undefined) as PoissonRegressionParams | undefined;
+  const multiLogisticAnalysis = options.multiLogisticAnalysisId
+    ? nodes[options.multiLogisticAnalysisId]
+    : undefined;
+  const multiLogisticParams = (multiLogisticAnalysis?.analysisParams ?? undefined) as
+    | MultipleLogisticRegressionParams
+    | undefined;
   const mlrAnalysis = options.mlrAnalysisId ? nodes[options.mlrAnalysisId] : undefined;
   const logisticY = columns[1]?.name;
 
@@ -509,6 +516,7 @@ export async function buildGraphFigure(
     coxResolved,
     ttestResolved,
     poissonResolved,
+    multiLogisticResolved,
     mlrResolved,
     pcaResolved,
     kmeansResolved,
@@ -536,6 +544,9 @@ export async function buildGraphFigure(
       : Promise.resolve(noOutcome),
     type === "observed-fitted"
       ? resolveOutcome(poissonAnalysis, "poisson-regression", data, sheets, run)
+      : Promise.resolve(noOutcome),
+    type === "observed-fitted"
+      ? resolveOutcome(multiLogisticAnalysis, "multiple-logistic-regression", data, sheets, run)
       : Promise.resolve(noOutcome),
     type === "covariance-heatmap"
       ? resolveOutcome(mlrAnalysis, "multiple-regression", data, sheets, run)
@@ -592,6 +603,7 @@ export async function buildGraphFigure(
   const coxResult = resultOf(coxResolved);
   const ttestResult = resultOf(ttestResolved);
   const poissonResult = resultOf(poissonResolved);
+  const multiLogisticResult = resultOf(multiLogisticResolved);
   const mlrResult = resultOf(mlrResolved);
   const pcaResult = resultOf(pcaResolved);
   const kmeansResult = resultOf(kmeansResolved);
@@ -806,6 +818,13 @@ export async function buildGraphFigure(
         "observed-fitted",
         () => addObservedFitted(fig, columns, poissonResult, poissonParams, paint, buildOptions),
         "The Poisson fit has no fitted counts to draw.",
+      );
+    } else if (multiLogisticResult) {
+      apply(
+        "observed-fitted",
+        () =>
+          addObservedFittedLogistic(fig, columns, multiLogisticResult, multiLogisticParams, paint, buildOptions),
+        "The logistic fit has no fitted probabilities to draw.",
       );
     } else if (poissonResolved.error) {
       record("observed-fitted", "error", poissonResolved.error);

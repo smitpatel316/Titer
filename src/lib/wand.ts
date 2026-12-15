@@ -18,7 +18,7 @@ export const WAND_LINK_FIELDS = [
   "regAnalysisId",
   "demingAnalysisId",
   "coxAnalysisId",
-  "poissonAnalysisId",
+  "poissonAnalysisId", "multiLogisticAnalysisId",
   "mlrAnalysisId",
   "pcaAnalysisId",
   "kmeansAnalysisId",

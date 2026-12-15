@@ -556,6 +556,11 @@ export interface GraphOptions {
   // fitted counts from (see observed-fitted.ts) — the graph runs the same
   // cached runAnalysis result.
   poissonAnalysisId?: string;
+  // Multiple logistic regression (Multiple Variables only): the sibling
+  // "Multiple logistic regression" analysis the same observed-vs-fitted
+  // graph draws its fitted probabilities from (seq 342) — observed 0/1
+  // against the model's predicted probability.
+  multiLogisticAnalysisId?: string;
   // Multiple linear regression (Multiple Variables only): the sibling
   // "Multiple regression" analysis a covariance heatmap draws its
   // coefficients' covariance matrix from (see covariance-heatmap.ts) —

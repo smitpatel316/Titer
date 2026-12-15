@@ -256,6 +256,7 @@ export const XY_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       },
     ],
     finish: (a) => ({ type: "deming-regression", params: { y: a.y as string, lambda: a.lambda as number } }),
+    checklist: () => CHECKLISTS["deming-regression"],
   },
 
   "simple-logistic-regression": {
@@ -263,6 +264,7 @@ export const XY_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       yNames(table).length > 1 && choice("y", "Which Y data set holds the outcome, 1 or 0?", names(yNames(table))),
     ],
     finish: (a) => ({ type: "simple-logistic-regression", params: a.y === undefined ? {} : { y: a.y as string } }),
+    checklist: () => CHECKLISTS["simple-logistic-regression"],
   },
 
   "area-under-curve": {

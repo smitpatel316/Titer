@@ -18702,18 +18702,32 @@ check("every analysis checklist is complete and the coverage boundary holds", ()
   deepStrictEqual(
     withChecklist.map(([name]) => name).sort(),
     [
+      "binomial-test",
+      "bland-altman",
+      "chi-square",
+      "chi-square-gof",
       "compare-many-groups",
       "compare-slopes",
       "compare-two-groups",
       "correlation",
       "correlation-matrix",
       "cox-proportional-hazards",
+      "deming-regression",
       "linear-regression",
+      "mcnemar",
       "multifactor-anova",
+      "multiple-logistic-regression",
+      "multiple-regression",
       "multiple-t-tests",
+      "nested-anova",
+      "nested-t-test",
       "nonlinear-regression",
       "one-sample-ks",
       "one-sample-t",
+      "poisson-regression",
+      "roc-curve",
+      "shapiro-wilk",
+      "simple-logistic-regression",
       "survival",
       "three-way-anova",
       "two-way-anova",
@@ -18724,7 +18738,7 @@ check("every analysis checklist is complete and the coverage boundary holds", ()
     ok(CHECKLIST_KEYS.includes(Object.entries(CHECKLISTS).find(([, c]) => c === list)![0] as never), list.title);
   }
   // Wizards outside the covered set have no checklist (yet).
-  for (const name of ["descriptive-statistics", "chi-square", "monte-carlo", "mixed-effects"] as const) {
+  for (const name of ["descriptive-statistics", "monte-carlo", "mixed-effects"] as const) {
     strictEqual(WIZARDS[name]!.checklist, undefined);
   }
 });
