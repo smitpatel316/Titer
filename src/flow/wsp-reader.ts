@@ -72,13 +72,22 @@ interface XmlNode {
 const localName = (name: string): string => name.split(":").pop() ?? name;
 
 function unescapeXml(s: string): string {
+  // A numeric character reference past U+10FFFF (or naming a lone
+  // surrogate) makes String.fromCodePoint throw a raw RangeError;
+  // refuse it with the parser's own error instead.
+  const charRef = (entity: string, code: number): string => {
+    if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+      throw new Error(`Cannot read .wsp workspace: invalid numeric character reference "${entity}".`);
+    }
+    return String.fromCodePoint(code);
+  };
   return s
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (m, h) => charRef(m, parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (m, d) => charRef(m, parseInt(d, 10)))
     .replace(/&amp;/g, "&");
 }
 
@@ -109,6 +118,10 @@ function parseXml(xml: string): XmlNode {
       if (i >= n) fail(`unterminated <${rawTag}>`);
       const nameStart = i;
       while (i < n && !/[\s=/>]/.test(xml[i])) i++;
+      // A stray "/" (not part of "/>") or "=" here consumes nothing, so
+      // the loop would repeat at the same offset forever — refuse the
+      // malformed tag instead of hanging the import.
+      if (i === nameStart) fail(`malformed attribute in <${rawTag}>`);
       const attrName = localName(xml.slice(nameStart, i));
       while (i < n && /\s/.test(xml[i])) i++;
       let attrValue = "";
@@ -182,7 +195,24 @@ function parseXml(xml: string): XmlNode {
     } else break;
   }
   if (xml[i] !== "<") fail("no root element");
-  return parseElement();
+  const root = parseElement();
+  // Only whitespace, comments and processing instructions may follow
+  // the root — trailing junk or a second root element means a
+  // concatenated/corrupt file, not a workspace to half-read.
+  for (;;) {
+    while (i < n && /\s/.test(xml[i])) i++;
+    if (xml.startsWith("<?", i)) {
+      const end = xml.indexOf("?>", i);
+      if (end < 0) fail("unterminated processing instruction");
+      i = end + 2;
+    } else if (xml.startsWith("<!--", i)) {
+      const end = xml.indexOf("-->", i);
+      if (end < 0) fail("unterminated comment");
+      i = end + 3;
+    } else break;
+  }
+  if (i < n) fail("trailing content after the root element");
+  return root;
 }
 
 const childrenOf = (node: XmlNode, tag: string): XmlNode[] =>
@@ -394,7 +424,14 @@ function readGatePredicate(
       const vertices: [number, number][] = [];
       for (const vertex of childrenOf(gateEl, "vertex")) {
         const coords = childrenOf(vertex, "coordinate").map((c) => num(c.attrs.value));
-        if (coords.length !== 2 || coords[0] === undefined || coords[1] === undefined) continue;
+        if (coords.length !== 2 || coords[0] === undefined || coords[1] === undefined) {
+          // Dropping the vertex would silently change the polygon's
+          // shape — refuse the predicate, keep the population.
+          state.warnings.push(
+            `Sample "${state.sampleName}": polygon gate "${popName}" has a vertex with missing or non-numeric coordinates — population kept without a predicate.`,
+          );
+          return undefined;
+        }
         vertices.push([displayValue(state, xParam, coords[0]), displayValue(state, yParam, coords[1])]);
       }
       if (vertices.length >= 3) return { kind: "polygon", xParam, yParam, vertices };
@@ -408,12 +445,17 @@ function readGatePredicate(
       const meanCoords = mean ? childrenOf(mean, "coordinate").map((c) => num(c.attrs.value)) : [];
       const cov = childOf(gateEl, "covarianceMatrix");
       const rows = cov ? childrenOf(cov, "row").map((r) => childrenOf(r, "entry").map((e) => num(e.attrs.value))) : [];
-      const distanceSquare = num(childOf(gateEl, "distanceSquare")?.attrs.value) ?? 1;
+      const distanceEl = childOf(gateEl, "distanceSquare");
+      const distanceSquare = distanceEl ? num(distanceEl.attrs.value) : 1;
       if (
         meanCoords.length !== 2 || meanCoords[0] === undefined || meanCoords[1] === undefined ||
-        rows.length !== 2 || rows.some((r) => r.length !== 2 || r.some((v) => v === undefined))
+        rows.length !== 2 || rows.some((r) => r.length !== 2 || r.some((v) => v === undefined)) ||
+        // distanceSquare ≤ 0 (or unreadable when present) gives zero /
+        // NaN radii — the gating-ml importer refuses it; so does this.
+        distanceSquare === undefined || distanceSquare <= 0
       ) break;
-      const [[c11, c12], [, c22]] = rows as [[number, number], [number, number]];
+      const [[c11, c12], [c21, c22]] = rows as [[number, number], [number, number]];
+      if (Math.abs(c12 - c21) > 1e-9 * Math.max(1, Math.abs(c12), Math.abs(c21))) break;
       // Eigen-decomposition of the symmetric covariance: radii are
       // sqrt(eigenvalue · distanceSquare), rotation the major axis.
       const trace = c11 + c22;
