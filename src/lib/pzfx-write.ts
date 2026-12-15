@@ -117,12 +117,36 @@ const GROUPED_SUMMARY_YFORMAT: Record<Exclude<SummaryFormat, "replicates">, stri
 
 const DATE_SHAPE = /^\d{1,2}-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{4}$/;
 
-/** Escape a value for XML text. Never throws: Prism sometimes writes a
- *  rich-text object `{ string, version, formatting }` where a string
- *  belongs (info notes, constant values — BUG-5), and a stray object or
- *  number must not take the whole export down. Rich text unwraps to its
- *  plain string; other primitives take their String() form; null,
- *  undefined and any other object become "". Never "[object Object]". */
+/** The first character XML 1.0 cannot represent in this text, named as
+ *  `U+XXXX` — or null when the text is representable. XML forbids the C0
+ *  controls except tab/LF/CR, the noncharacters U+FFFE/U+FFFF, and lone
+ *  surrogates (which UTF-8 encoding would silently replace with U+FFFD). */
+const xmlUnrepresentable = (text: string): string | null => {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 0xfffe || code === 0xffff || (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d)) {
+      return `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+    }
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) i++;
+      else return `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+    }
+  }
+  return null;
+};
+
+/** Escape a value for XML text. Rich-text objects and primitives never
+ *  throw (BUG-5: a stray object must not take the whole export down — rich
+ *  text unwraps to its plain string, other primitives take their String()
+ *  form, null/undefined/other objects become "", never "[object Object]").
+ *  The one loud failure is a character XML cannot represent at all
+ *  (C0 controls, U+FFFE/U+FFFF, lone surrogates): emitting it raw would
+ *  write a file no XML parser (Prism included) can open, and silently
+ *  replacing it would lose the character without a word — so the write
+ *  refuses and names the character instead. */
 const escapeXml = (s: unknown): string => {
   let text: string;
   if (typeof s === "string") text = s;
@@ -131,6 +155,11 @@ const escapeXml = (s: unknown): string => {
     const rich = (s as { string?: unknown }).string;
     text = typeof rich === "string" ? rich : "";
   } else text = String(s);
+  const bad = xmlUnrepresentable(text);
+  if (bad !== null)
+    throw new Error(
+      `Cannot write .pzfx: a value contains ${bad}, which XML cannot represent — remove that character and try again.`,
+    );
   return text
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

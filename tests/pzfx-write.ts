@@ -974,6 +974,348 @@ check("W6 (seq 605): a schema-compilation failure is reported as schema-error, n
   strictEqual(interpretValidatorOutput("MECHANISM lxml\n"), null, "a half-printed verdict is no verdict");
 });
 
+// ── F-series (fuzz lane L2): .pzfx round-trip edge cases ─────────────
+// F1–F8 pin FIXED silent-loss behaviour (fail on the pre-fix reader/writer,
+// pass now). P1–P7 are PINNED-ONLY findings: they assert the exact current
+// lossy/coercive behaviour, labelled FINDING, because changing it would
+// alter valid-file behaviour (the trim and the comma heuristic are the
+// importer's documented readings of real files; a Template warning would
+// fire on every real Prism file and break the checks.ts pin that the
+// column fixture imports with zero issues). M1–M4 pin malformed-input
+// handling that already failed loudly. Synthetic data only.
+
+const fuzzProject = (rows: (string | null)[][], extra: { excluded?: string[] } = {}, name = "Fuzz") =>
+  syntheticProject(
+    {
+      table_1: {
+        id: "table_1",
+        type: "table",
+        name,
+        parentId: null,
+        tableType: "column",
+        data: { columns: ["Title", "A"], rows, ...extra },
+      },
+    },
+    ["table_1"],
+  );
+const fuzzBack = (project: ReturnType<typeof fuzzProject>) =>
+  tablesOf(parsePzfx(xmlOf(writePzfx(project, APP_VERSION))).project)[0];
+const fuzzXml = (inner: string, attrs = 'TableType="OneWay" XFormat="none"') =>
+  `<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile PrismXMLVersion="5.00">` +
+  `<Table ID="Table0" ${attrs}><Title>Crafted</Title>${inner}</Table></GraphPadPrismFile>`;
+
+check("F1 writer refuses XML-unrepresentable control characters, naming the codepoint", () => {
+  throws(
+    () => writePzfx(fuzzProject([[null, "a\u0001b"]]), APP_VERSION),
+    (err: unknown) => err instanceof Error && err.message.includes("U+0001") && err.message.includes("Cannot write .pzfx"),
+  );
+  throws(
+    () => writePzfx(fuzzProject([[null, "x\u000By"]]), APP_VERSION),
+    (err: unknown) => err instanceof Error && err.message.includes("U+000B"),
+  );
+  // Tab is representable XML and stays allowed, interior position exact.
+  strictEqual(
+    JSON.stringify(fuzzBack(fuzzProject([[null, "a\tb"]], {}, "HasTab")).data!.rows),
+    JSON.stringify([[null, "a\tb"]]),
+    "tab survives",
+  );
+});
+
+check("F2 writer refuses a lone surrogate instead of silently writing U+FFFD", () => {
+  throws(
+    () => writePzfx(fuzzProject([[null, "bad\uD800x"]]), APP_VERSION),
+    (err: unknown) => err instanceof Error && err.message.includes("U+D800"),
+  );
+  // A paired surrogate (emoji) is representable and round-trips exactly.
+  strictEqual(JSON.stringify(fuzzBack(fuzzProject([[null, "ok 😀"]])).data!.rows), JSON.stringify([[null, "ok 😀"]]));
+});
+
+check("F3 writer refuses a control character in a table name, not just in cells", () => {
+  throws(
+    () => writePzfx(fuzzProject([[null, "1"]], {}, "Bad\u001FName"), APP_VERSION),
+    (err: unknown) => err instanceof Error && err.message.includes("U+001F"),
+  );
+});
+
+check("F4 reader rejects content after the root element instead of ignoring it", () => {
+  const junk = fuzzXml(`<YColumn><Title>Y</Title><Subcolumn><d>5</d></Subcolumn></YColumn>`) + `<Table><Title>Evil</Title></Table>`;
+  const imported = parsePzfx(junk);
+  strictEqual(imported.tables.length, 0, "no table imports from a two-document file");
+  ok(
+    imported.issues.some((i) => i.severity === "error" && i.message.includes("content after the root element")),
+    `error names the trailing content: ${imported.issues.map((i) => i.message).join(" | ")}`,
+  );
+});
+
+check("F5 reader warns when X subcolumns past X+X-error are left out", () => {
+  const imported = parsePzfx(
+    fuzzXml(
+      `<XColumn><Title>X</Title><Subcolumn><d>1</d></Subcolumn><Subcolumn><d>0.1</d></Subcolumn><Subcolumn><d>999</d></Subcolumn></XColumn><YColumn><Title>Y</Title><Subcolumn><d>5</d></Subcolumn></YColumn>`,
+      'TableType="XY" XFormat="error"',
+    ),
+  );
+  strictEqual(
+    JSON.stringify(tablesOf(imported.project)[0].data!.columns),
+    JSON.stringify(["Title", "X", "X error", "Y"]),
+    "X and X error kept, third subcolumn dropped",
+  );
+  ok(
+    imported.issues.some((i) => i.severity === "warning" && i.message.includes("were left out")),
+    `warns the extra subcolumn was left out: ${imported.issues.map((i) => i.message).join(" | ")}`,
+  );
+});
+
+check("F6 reader warns when a second XColumn is left out, naming it", () => {
+  const imported = parsePzfx(
+    fuzzXml(
+      `<XColumn><Title>X</Title><Subcolumn><d>1</d></Subcolumn></XColumn><XColumn><Title>X2</Title><Subcolumn><d>2</d></Subcolumn></XColumn><YColumn><Title>Y</Title><Subcolumn><d>5</d></Subcolumn></YColumn>`,
+      'TableType="XY" XFormat="numbers"',
+    ),
+  );
+  ok(
+    imported.issues.some((i) => i.severity === "warning" && i.message.includes("X2") && i.message.includes("left out")),
+    `warns X2 was left out: ${imported.issues.map((i) => i.message).join(" | ")}`,
+  );
+});
+
+check("F7 reader warns when a second RowTitlesColumn is left out", () => {
+  const imported = parsePzfx(
+    fuzzXml(
+      `<RowTitlesColumn><Subcolumn><d>R1</d></Subcolumn></RowTitlesColumn><RowTitlesColumn><Subcolumn><d>R2</d></Subcolumn></RowTitlesColumn><YColumn><Title>Y</Title><Subcolumn><d>5</d></Subcolumn></YColumn>`,
+    ),
+  );
+  strictEqual(JSON.stringify(tablesOf(imported.project)[0].data!.rows), JSON.stringify([["R1", "5"]]), "first titles kept");
+  ok(
+    imported.issues.some((i) => i.severity === "warning" && i.message.includes("RowTitlesColumn")),
+    "warns the second RowTitlesColumn was left out",
+  );
+});
+
+check("F8 reader warns when a grouped title's “:” is sanitized to “-”", () => {
+  const imported = parsePzfx(
+    fuzzXml(
+      `<YColumn><Title>1:10</Title><Subcolumn><d>1</d></Subcolumn><Subcolumn><d>2</d></Subcolumn></YColumn>`,
+      'TableType="TwoWay" XFormat="none" YFormat="replicates" Replicates="2"',
+    ),
+  );
+  strictEqual(
+    JSON.stringify(tablesOf(imported.project)[0].data!.columns),
+    JSON.stringify(["Title", "1-10:Y1", "1-10:Y2"]),
+    "group imported sanitized",
+  );
+  ok(
+    imported.issues.some((i) => i.severity === "warning" && i.message.includes("1:10") && i.message.includes("1-10")),
+    `warns about the rename: ${imported.issues.map((i) => i.message).join(" | ")}`,
+  );
+});
+
+check("F9 survivors round-trip exactly: unicode/emoji/RTL, spellings, exclusions, duplicates, 1x1", () => {
+  const project = syntheticProject(
+    {
+      table_1: {
+        id: "table_1",
+        type: "table",
+        name: "Tablé 😀 مرحبا",
+        parentId: null,
+        tableType: "column",
+        data: {
+          columns: ["Title", "café ☃", "café ☃"],
+          rows: [
+            ["日本語タイトル", "NaN", "-0"],
+            ["مرحبا بالعالم", "Infinity", "1e+07"],
+            [null, null, "x".repeat(5000)],
+          ],
+          excluded: ["2,2"],
+        },
+      },
+    },
+    ["table_1"],
+  );
+  const back = fuzzBack(project as never);
+  strictEqual(back.name, "Tablé 😀 مرحبا", "unicode table name exact");
+  strictEqual(JSON.stringify(back.data), JSON.stringify(project.nodes.table_1.data), "whole table exact");
+});
+
+check("F10 a 1-row all-null column round-trips (no phantom drop)", () => {
+  strictEqual(JSON.stringify(fuzzBack(fuzzProject([[null, null]])).data!.rows), JSON.stringify([[null, null]]));
+});
+
+check("F11 reader rejects a trailing DOCTYPE after the root element", () => {
+  const imported = parsePzfx(fuzzXml(`<YColumn><Title>Y</Title><Subcolumn><d>5</d></Subcolumn></YColumn>`) + `<!DOCTYPE x>`);
+  strictEqual(imported.tables.length, 0, "no table imports when a DOCTYPE trails the root");
+  ok(
+    imported.issues.some((i) => i.severity === "error" && i.message.includes("content after the root element")),
+    `error names the trailing content: ${imported.issues.map((i) => i.message).join(" | ")}`,
+  );
+});
+
+check("F12 reader warns when a RowTitlesColumn's second subcolumn is left out", () => {
+  const imported = parsePzfx(
+    fuzzXml(
+      `<RowTitlesColumn><Subcolumn><d>R1</d></Subcolumn><Subcolumn><d>RX</d></Subcolumn></RowTitlesColumn><YColumn><Title>Y</Title><Subcolumn><d>5</d></Subcolumn></YColumn>`,
+    ),
+  );
+  strictEqual(JSON.stringify(tablesOf(imported.project)[0].data!.rows), JSON.stringify([["R1", "5"]]), "first subcolumn kept");
+  ok(
+    imported.issues.some((i) => i.severity === "warning" && i.message.includes("RowTitlesColumn") && i.message.includes("left out")),
+    `warns the second subcolumn was left out: ${imported.issues.map((i) => i.message).join(" | ")}`,
+  );
+});
+
+check("F13 reader warns when an XAdvancedColumn's second subcolumn is left out", () => {
+  const imported = parsePzfx(
+    fuzzXml(
+      `<XColumn><Title>X</Title><Subcolumn><d>1</d></Subcolumn></XColumn><XAdvancedColumn><Title>X</Title><Subcolumn><d>d1</d></Subcolumn><Subcolumn><d>dX</d></Subcolumn></XAdvancedColumn><YColumn><Title>Y</Title><Subcolumn><d>5</d></Subcolumn></YColumn>`,
+      'TableType="XY" XFormat="date"',
+    ),
+  );
+  ok(
+    imported.issues.some((i) => i.severity === "warning" && i.message.includes("XAdvancedColumn") && i.message.includes("left out")),
+    `warns the second subcolumn was left out: ${imported.issues.map((i) => i.message).join(" | ")}`,
+  );
+});
+
+// ── Pinned-only findings (exact current behaviour, suite stays green) ──
+
+check("P1 FINDING (coercion, pinned): data cells are trimmed on import — “ 42 ”→“42”, “ ”/“”→null", () => {
+  const back = fuzzBack(fuzzProject([["r", " 42 "], ["r2", " hello "], ["r3", " "], ["r4", ""]]));
+  strictEqual(
+    JSON.stringify(back.data!.rows),
+    JSON.stringify([["r", "42"], ["r2", "hello"], ["r3", null], ["r4", null]]),
+    "padding and empty-string distinction lost exactly as pinned",
+  );
+});
+
+check("P2 FINDING (coercion, pinned): comma numbers with no dot evidence read as comma decimals — “1,000”→“1.000”", () => {
+  const back = fuzzBack(fuzzProject([[null, "1,000"], [null, "1,5"], [null, "4,096e+007"]]));
+  strictEqual(
+    JSON.stringify(back.data!.rows),
+    JSON.stringify([[null, "1.000"], [null, "1.5"], [null, "4.096e+007"]]),
+    "the reader's documented heuristic, pinned for the writer round-trip",
+  );
+});
+
+check("P3 FINDING (coercion, pinned): newline in titles collapses to one space; interior data newline survives", () => {
+  const project = syntheticProject(
+    {
+      table_1: {
+        id: "table_1",
+        type: "table",
+        name: "My\nTable",
+        parentId: null,
+        tableType: "column",
+        data: {
+          columns: ["Title", "A\nB"],
+          rows: [["row\ntitle", "cell\nvalue"]],
+        },
+      },
+    },
+    ["table_1"],
+  );
+  const back = fuzzBack(project as never);
+  strictEqual(back.name, "My Table", "table name newline collapsed");
+  strictEqual(JSON.stringify(back.data!.columns), JSON.stringify(["Title", "A B"]), "column name newline collapsed");
+  strictEqual(
+    JSON.stringify(back.data!.rows),
+    JSON.stringify([["row title", "cell\nvalue"]]),
+    "row-title newline collapsed, data newline kept",
+  );
+});
+
+check("P4 FINDING (data loss disclosure, pinned): a non-empty <Template> blob imports tables with no Template warning", () => {
+  const xml =
+    `<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile PrismXMLVersion="5.00">` +
+    `<Table ID="Table0" XFormat="none" TableType="OneWay"><Title>T</Title><YColumn><Title>Y</Title><Subcolumn><d>5</d></Subcolumn></YColumn></Table>` +
+    `<Template dt:dt="bin.base64" xmlns:dt="urn:schemas-microsoft-com:datatypes">QUJD</Template></GraphPadPrismFile>`;
+  const imported = parsePzfx(xml);
+  strictEqual(imported.tables.length, 1, "tables still import");
+  ok(
+    !imported.issues.some((i) => i.message.includes("Template")),
+    "pinned: analyses/graphs in the blob are dropped without a reader warning (fixing would break the zero-issues pin on real files)",
+  );
+});
+
+check("P5 FINDING (cosmetic, pinned): only Excluded=\"1\" exactly counts — TRUE/true/“1 ” are ignored", () => {
+  const imported = parsePzfx(
+    fuzzXml(
+      `<YColumn><Title>Y</Title><Subcolumn><d Excluded="TRUE">1</d><d Excluded="true">2</d><d Excluded="1 ">3</d><d Excluded="0">4</d><d Excluded="1">5</d></Subcolumn></YColumn>`,
+    ),
+  );
+  strictEqual(
+    JSON.stringify(tablesOf(imported.project)[0].data!.excluded ?? []),
+    JSON.stringify(["4,1"]),
+    "only the exact “1” marks excluded",
+  );
+});
+
+check("P6 FINDING (coercion, pinned): out-of-model JS number cells coerce via String() — -0→“0”, NaN→“NaN”", () => {
+  const back = fuzzBack(fuzzProject([[null, -0 as never], [null, NaN as never], [null, Infinity as never]]));
+  strictEqual(
+    JSON.stringify(back.data!.rows),
+    JSON.stringify([[null, "0"], [null, "NaN"], [null, "Infinity"]]),
+    "number cells are outside the string model; String(-0) is “0”",
+  );
+});
+
+check("P7 FINDING (cosmetic disclosure, pinned): graphs are not enumerated on write — only the generic warning names them", () => {
+  const project = {
+    nodes: {
+      t1: { id: "t1", type: "table", name: "T", parentId: null, tableType: "column", data: { columns: ["Title", "A"], rows: [[null, "1"]] } },
+      g1: { id: "g1", type: "graph", name: "My Graph", parentId: "t1" },
+      a1: { id: "a1", type: "analysis", name: "My ANOVA", parentId: "t1", analysisType: "anova", analysisParams: {} },
+    },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1", "g1"] },
+    activeNodeId: "t1",
+  } as unknown as ProjectFilePayload;
+  const written = writePzfx(project, APP_VERSION);
+  strictEqual(
+    JSON.stringify(written.report.analysesNotWritten),
+    JSON.stringify(["My ANOVA (anova — .pzfx never contains analyses)"]),
+    "analyses enumerated by name",
+  );
+  ok(written.report.issues.some((i) => i.message.includes("Graphs and layouts are not written")), "generic graph warning present");
+  ok(!written.report.issues.some((i) => i.message.includes("My Graph")), "pinned: the graph itself is never named");
+});
+
+// ── Malformed inputs: clear errors, no hang, no silent success ─────────
+
+check("M1 truncated XML errors clearly and imports nothing", () => {
+  const imported = parsePzfx(fuzzXml(`<YColumn><Title>Y</Title><Subcolumn><d>5</d>`).slice(0, 120));
+  strictEqual(imported.tables.length, 0);
+  ok(imported.issues.some((i) => i.severity === "error" && i.message.includes("Not a valid .pzfx file")), "clear error");
+});
+
+check("M2 nesting deeper than the cap errors instead of overflowing the stack", () => {
+  const deep = `<?xml version="1.0"?><GraphPadPrismFile>${"<a>".repeat(500)}${"</a>".repeat(500)}</GraphPadPrismFile>`;
+  const imported = parsePzfx(deep);
+  strictEqual(imported.tables.length, 0);
+  ok(imported.issues.some((i) => i.severity === "error" && i.message.includes("deeper")), "depth error named");
+});
+
+check("M3 a DOCTYPE entity definition errors immediately — no expansion, no hang", () => {
+  const xml =
+    `<?xml version="1.0"?><!DOCTYPE GraphPadPrismFile [<!ENTITY x "0123456789">]>` +
+    `<GraphPadPrismFile PrismXMLVersion="5.00"><Table ID="Table0" TableType="OneWay" XFormat="none"><Title>T</Title>` +
+    `<YColumn><Title>Y</Title><Subcolumn><d>&x;&x;</d></Subcolumn></YColumn></Table></GraphPadPrismFile>`;
+  const imported = parsePzfx(xml);
+  strictEqual(imported.tables.length, 0, "entity file does not import");
+  ok(imported.issues.some((i) => i.severity === "error"), "loud error");
+});
+
+check("M4 declared counts that lie are tolerated from the actual elements (Subcolumns/Replicates attrs ignored)", () => {
+  const lied = parsePzfx(fuzzXml(`<YColumn Subcolumns="99"><Title>Y</Title><Subcolumn><d>5</d><d>6</d></Subcolumn></YColumn>`));
+  strictEqual(JSON.stringify(tablesOf(lied.project)[0].data!.rows), JSON.stringify([[null, "5"], [null, "6"]]), "actual rows kept");
+  const huge = parsePzfx(
+    fuzzXml(`<YColumn><Title>G</Title><Subcolumn><d>1</d></Subcolumn></YColumn>`, 'TableType="TwoWay" XFormat="none" YFormat="replicates" Replicates="999999999"'),
+  );
+  strictEqual(
+    JSON.stringify(tablesOf(huge.project)[0].data!.columns),
+    JSON.stringify(["Title", "G:Y1"]),
+    "huge declared Replicates does not fabricate columns",
+  );
+});
+
 console.log(`\nXSD validation ran via: ${[...mechanisms].join(", ") || "none"}`);
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);
