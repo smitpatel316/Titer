@@ -39,6 +39,38 @@ test("shared Dialog (Rename): focus starts in the name field, Tab trapped, Esc c
   await expect(invoker).toBeFocused();
 });
 
+test("shared Dialog (Rename): opened without invoker focus, Esc returns focus to the invoker, not stale focus", async ({ page }) => {
+  await page.goto("/tests/ui/dialogs-a11y.html");
+  // Stale focus elsewhere; open without focusing the invoker (WebKit
+  // mouse clicks do not focus buttons; programmatic click() neither).
+  await page.getByRole("button", { name: "Open Test Advisor" }).focus();
+  await page.evaluate(() => {
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent?.trim() === "Open Rename")
+      ?.click();
+  });
+  const dialog = page.getByRole("dialog", { name: "Rename Project" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Open Rename" })).toBeFocused();
+});
+
+test("ConvertToNestedDialog: opened without invoker focus, Esc returns focus to the invoker", async ({ page }) => {
+  await page.goto("/tests/ui/dialogs-a11y.html");
+  await page.getByRole("button", { name: "Open Test Advisor" }).focus();
+  await page.evaluate(() => {
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent?.trim() === "Open Convert To Nested")
+      ?.click();
+  });
+  const dialog = page.getByRole("dialog", { name: "Convert to Nested" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Open Convert To Nested" })).toBeFocused();
+});
+
 test("UniversalModal list: first row focused, arrows move, Esc closes and returns focus", async ({ page }) => {
   await page.goto("/tests/ui/dialogs-a11y.html");
   const invoker = await openWithKeyboard(page, "Open Universal List");

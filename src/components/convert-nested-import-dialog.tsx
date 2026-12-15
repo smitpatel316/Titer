@@ -15,6 +15,7 @@
 // behind stays inert while the sheet stands.
 import * as React from "react";
 import { Button } from "../ui/controls";
+import { returnFocusTarget } from "../ui/dialog";
 import { useProjectStore } from "../store/use-project-store";
 import { nestedImportShape } from "../views/tables/table-data";
 
@@ -41,7 +42,7 @@ export function ConvertNestedImportDialog() {
   // while the sheet still stands.
   React.useEffect(() => {
     if (!tableId) return;
-    const previous = document.activeElement;
+    const previous = returnFocusTarget() ?? document.activeElement;
     const panel = panelRef.current;
     panel?.focus();
     const onKeyDown = (e: KeyboardEvent) => {

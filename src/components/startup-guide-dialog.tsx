@@ -18,6 +18,7 @@
 // its Skip control.
 import * as React from "react";
 import { Button } from "../ui/controls";
+import { returnFocusTarget } from "../ui/dialog";
 import { GUIDE_STEPS } from "../lib/startup-guide";
 import { isNative, openSupportEmail } from "../native";
 import { SendFeedbackButton } from "./send-feedback-dialog";
@@ -40,7 +41,7 @@ export function StartupGuideDialog({ open, onClose }: { open: boolean; onClose: 
   // no tour the rest of the time, and must not answer keys then.
   React.useEffect(() => {
     if (!open) return;
-    const previous = document.activeElement;
+    const previous = returnFocusTarget() ?? document.activeElement;
     panelRef.current?.focus();
     return () => {
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();

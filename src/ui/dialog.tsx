@@ -37,12 +37,17 @@ export function shouldRunDialogDefault(event: {
     !event.target.closest("button, select, textarea, summary, a[href], [contenteditable]");
 }
 
-// The last element focused outside any <dialog>: the invoker a dialog
-// must return focus to. Tracked module-wide because many dialogs mount
+// The last control focused or clicked: the invoker a dialog must
+// return focus to. Tracked module-wide because many dialogs mount
 // already open (their owner renders null while closed), so by the time
 // a Dialog instance exists the invoker's focusin has already happened —
 // and an autofocused field inside may hold focus before showModal.
+// Clicks count too: WebKit does not focus buttons on mousedown, and a
+// programmatic click() never focuses, so a mouse-opened dialog's
+// invoker is invisible to focusin alone (restore would land on
+// whatever was focused before it instead).
 let lastOutsideFocus: Element | null = null;
+let lastFocus: Element | null = null;
 let trackerInstalled = false;
 function installFocusTracker() {
   if (trackerInstalled || typeof document === "undefined") return;
@@ -51,10 +56,38 @@ function installFocusTracker() {
     "focusin",
     (e) => {
       const t = e.target;
-      if (t instanceof Element && !t.closest("dialog")) lastOutsideFocus = t;
+      if (!(t instanceof Element)) return;
+      lastFocus = t;
+      if (!t.closest("dialog")) lastOutsideFocus = t;
     },
     true,
   );
+  document.addEventListener(
+    "click",
+    (e) => {
+      const t = e.target;
+      if (!(t instanceof Element)) return;
+      const control = t.closest("button, a[href], input, select, textarea, summary, [tabindex]");
+      if (!control) return;
+      // A real click lands on the topmost element at its point; a
+      // programmatic click on a control covered by an open sheet (or
+      // inert behind a modal) is not an invocation the user made.
+      const r = control.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return;
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (top && top !== control && !control.contains(top)) return;
+      lastFocus = control;
+      if (!control.closest("dialog")) lastOutsideFocus = control;
+    },
+    true,
+  );
+}
+
+/** Where a hand-rolled sheet returns focus on close: the last focused
+ * or clicked control (see the tracker above). Read before the sheet
+ * focuses its own panel. */
+export function returnFocusTarget(): Element | null {
+  return lastFocus;
 }
 // Installed at import: a dialog that mounts already open must already
 // know where focus came from.
@@ -84,7 +117,9 @@ export function Dialog({
   React.useLayoutEffect(() => {
     const dialog = ref.current!;
     if (open && !dialog.open) {
-      invokerRef.current = lastOutsideFocus;
+      // Last focused/clicked control, unless an autofocused field inside
+      // this dialog already took it — then the last outside control.
+      invokerRef.current = lastFocus && !dialog.contains(lastFocus) ? lastFocus : lastOutsideFocus;
       dialog.showModal();
       isOpenRef.current = true;
     }
