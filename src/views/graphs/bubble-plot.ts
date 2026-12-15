@@ -9,7 +9,7 @@ import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
 import { pointKeyOf } from "../../lib/columns";
 import { colorscaleOf, paletteColor, paletteOf, withOpacity } from "../../lib/palettes";
-import { addNote, type Paint, XY_AXES, xyLayout } from "./plot-helpers";
+import { addNote, DENSE_NOTE_NAME, type Paint, XY_AXES, xyLayout } from "./plot-helpers";
 import { XY_SCATTER_MAX_POINTS } from "./xy-scatter";
 
 /** The smallest bubble, in px of diameter, so a tiny value stays visible. */
@@ -102,71 +102,77 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
   // (with its scale, titled by the variable), a text one one palette color per
   // distinct value; else the series' color. A point styled one by one wins over
   // its color, size, shape, fill and outline — except over a numeric gradient,
-  // where a hand-picked color would break the scale.
+  // where a hand-picked color would break the scale. Built per point list so
+  // the capped screen trace and its full export twin (seq 371) share it.
   const palette = paletteOf(options);
-  const numericColor = !!colorCol && drawn.every((p) => p.colorValue != null);
-  const groups = numericColor ? [] : [...new Set(drawn.map((p) => p.colorText))];
-  const baseColor = paint.dot(yName, 0);
-  const baseShape = paint.shape(yName);
-  const keys = drawn.map((p) => pointKeyOf(yName, p.row));
-  const own = keys.map((k) => options.points?.[k]);
-  const anyOwnColor = own.some((o) => o?.color !== undefined);
-  const anyOwnShape = own.some((o) => o?.shape !== undefined);
-  const anyOwnOutline = own.some((o) => o?.outline !== undefined || o?.outlineColor !== undefined);
-  const colorOf = (p: (typeof drawn)[number], i: number): string => {
-    const o = own[i];
-    if (o?.color !== undefined && !numericColor) return o.color;
-    if (numericColor) return baseColor; // unused: the values array colors it
-    if (colorCol) return paletteColor(palette, groups.indexOf(p.colorText), groups.length);
-    return baseColor;
-  };
-  const markerColor: unknown = numericColor
-    ? drawn.map((p) => p.colorValue)
-    : anyOwnColor || colorCol
-      ? drawn.map((p, i) => withOpacity(colorOf(p, i), own[i]?.fill ?? options.pointFill))
-      : baseColor;
-  const marker = {
-    color: markerColor,
-    size: drawn.map((p, i) => own[i]?.size ?? p.size),
-    sizemode: "diameter" as const,
-    symbol: anyOwnShape ? drawn.map((_, i) => own[i]?.shape ?? baseShape) : baseShape,
-    line: {
-      color: anyOwnOutline
-        ? drawn.map((p, i) => paint.outlineColor(colorOf(p, i), own[i]?.outlineColor))
-        : paint.outlineColor(baseColor),
-      width: anyOwnOutline ? drawn.map((_, i) => own[i]?.outline ?? paint.outline) : paint.outline,
-    },
-    ...(numericColor
-      ? {
-          colorscale: colorscaleOf(palette),
-          showscale: true,
-          colorbar: { title: { text: colorCol!.name } },
-        }
-      : {}),
-  };
-
-  fig.data = [
-    {
+  const traceFor = (list: typeof points) => {
+    const numericColor = !!colorCol && list.every((p) => p.colorValue != null);
+    const groups = numericColor ? [] : [...new Set(list.map((p) => p.colorText))];
+    const baseColor = paint.dot(yName, 0);
+    const baseShape = paint.shape(yName);
+    const keys = list.map((p) => pointKeyOf(yName, p.row));
+    const own = keys.map((k) => options.points?.[k]);
+    const anyOwnColor = own.some((o) => o?.color !== undefined);
+    const anyOwnShape = own.some((o) => o?.shape !== undefined);
+    const anyOwnOutline = own.some((o) => o?.outline !== undefined || o?.outlineColor !== undefined);
+    const colorOf = (p: (typeof list)[number], i: number): string => {
+      const o = own[i];
+      if (o?.color !== undefined && !numericColor) return o.color;
+      if (numericColor) return baseColor; // unused: the values array colors it
+      if (colorCol) return paletteColor(palette, groups.indexOf(p.colorText), groups.length);
+      return baseColor;
+    };
+    const markerColor: unknown = numericColor
+      ? list.map((p) => p.colorValue)
+      : anyOwnColor || colorCol
+        ? list.map((p, i) => withOpacity(colorOf(p, i), own[i]?.fill ?? options.pointFill))
+        : baseColor;
+    const marker = {
+      color: markerColor,
+      size: list.map((p, i) => own[i]?.size ?? p.size),
+      sizemode: "diameter" as const,
+      symbol: anyOwnShape ? list.map((_, i) => own[i]?.shape ?? baseShape) : baseShape,
+      line: {
+        color: anyOwnOutline
+          ? list.map((p, i) => paint.outlineColor(colorOf(p, i), own[i]?.outlineColor))
+          : paint.outlineColor(baseColor),
+        width: anyOwnOutline ? list.map((_, i) => own[i]?.outline ?? paint.outline) : paint.outline,
+      },
+      ...(numericColor
+        ? {
+            colorscale: colorscaleOf(palette),
+            showscale: true,
+            colorbar: { title: { text: colorCol!.name } },
+          }
+        : {}),
+    };
+    return {
       type: "scatter",
       mode: "markers",
       name: yName,
-      x: drawn.map((p) => p.x),
-      y: drawn.map((p) => p.y),
+      x: list.map((p) => p.x),
+      y: list.map((p) => p.y),
       customdata: keys,
-      text: drawn.map((p) => p.hover),
+      text: list.map((p) => p.hover),
       hoverinfo: "text",
       marker,
       showlegend: false,
-    },
+    };
+  };
+
+  const screen = traceFor(drawn);
+  fig.data = [
+    stride > 1 ? { ...screen, meta: { denseFullPoints: traceFor(points) } } : screen,
   ];
   if (stride > 1) {
-    // Named cap (fuzz/771): the note rides into every export (only the
-    // dense layer's screen note is stripped), so it names the bubble
-    // plot's point cap and both counts — an export never thins silently.
+    // Named cap (fuzz/771, seq 371): loud on screen, tagged screen-only —
+    // the export restores every point (`denseFullPoints`) and strips the
+    // note, so no export ever thins, silently or otherwise.
     addNote(
       fig,
       `Bubble plot point cap: showing 1 in ${stride} points (${drawn.length} of ${points.length} plotted).`,
       options,
+      DENSE_NOTE_NAME,
     );
   }
   return fig;

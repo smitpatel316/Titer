@@ -156,7 +156,8 @@ export function paintOf(options: GraphOptions, count: number, order?: string[]):
     edge,
     line: (key, index) => ({
       color: color(key, index),
-      width: options.lineWidth,
+      // A series' own line width (seq 367) wins over the graph's.
+      width: options.series?.[key]?.lineWidth ?? options.lineWidth,
       dash: options.series?.[key]?.dash ?? options.lineDash,
     }),
     bars: (key, index) => {
@@ -357,22 +358,32 @@ interface ErrorTrace {
  *  dense layer stored in their `meta` (`dense-points.ts`). The dense layer's
  *  `denseAux` tag is screen bookkeeping and does not ride into the file. */
 export function vectorTraces(data: unknown[]): unknown[] {
-  return data.map((trace) => {
+  // A decimated trace's parts (seq 371) share one full-trace object: the
+  // markers part restores it whole (points, line and error bars), and its
+  // line/error sibling parts — whose pieces the restored trace already
+  // carries — drop out instead of drawing twice.
+  const restored = new Set<object>();
+  return data.flatMap((trace) => {
     const t = trace as {
       type?: string;
-      meta?: { denseAux?: string; denseFullErrors?: object };
+      meta?: { denseAux?: string; denseFullErrors?: object; denseFullPoints?: object };
       cliponaxis?: boolean;
     };
+    if (t.meta?.denseFullPoints) {
+      if (restored.has(t.meta.denseFullPoints)) return [];
+      restored.add(t.meta.denseFullPoints);
+      return [{ ...t.meta.denseFullPoints, ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}) }];
+    }
     if (t.meta?.denseFullErrors)
-      return { ...t.meta.denseFullErrors, ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}) };
+      return [{ ...t.meta.denseFullErrors, ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}) }];
     if (t.meta?.denseAux) {
       const { meta, ...rest } = trace as { meta: Record<string, unknown> } & Record<string, unknown>;
       const metaRest = { ...meta };
       delete metaRest.denseAux;
       const kept = Object.keys(metaRest).length ? { ...rest, meta: metaRest } : rest;
-      return t.type === "scattergl" ? { ...kept, type: "scatter" } : kept;
+      return [t.type === "scattergl" ? { ...kept, type: "scatter" } : kept];
     }
-    return t.type === "scattergl" ? { ...(trace as object), type: "scatter" } : trace;
+    return [t.type === "scattergl" ? { ...(trace as object), type: "scatter" } : trace];
   });
 }
 
@@ -395,8 +406,18 @@ export const VECTOR_EXPORT_SHAPE_CAP = 50_000;
  *  the counting without a DOM. */
 export function exportShapeCount(data: unknown[]): number {
   let shapes = 0;
-  for (const trace of data as Record<string, unknown>[]) {
-    if (!trace || typeof trace !== "object") continue;
+  // A decimated trace's parts share one full trace (seq 371): the export
+  // draws that one restored trace, so count it once — from the full
+  // arrays — and skip its screen sibling parts.
+  const restored = new Set<object>();
+  for (const raw of data as Record<string, unknown>[]) {
+    if (!raw || typeof raw !== "object") continue;
+    const full = (raw.meta as { denseFullPoints?: Record<string, unknown> } | undefined)?.denseFullPoints;
+    if (full) {
+      if (restored.has(full)) continue;
+      restored.add(full);
+    }
+    const trace = full ?? raw;
     const z = trace.z;
     if (Array.isArray(z)) {
       // A heatmap/contour grid: every cell is a shape in an SVG export.

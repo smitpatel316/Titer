@@ -29,8 +29,27 @@ export function styleControls(context: SectionContext): React.ReactNode {
       {own}
       {lines}
       {errors}
+      {screenGroup(context)}
       {legendGroup(context)}
     </>
+  );
+}
+
+/** The screen-only point cap (seq 371): past it the screen stride-thins
+ *  points and says so on the figure; every export draws all of them.
+ *  0 (the default reading) draws every point on screen too. */
+function screenGroup({ graphType, options, set }: SectionContext) {
+  if (!GRAPHS[graphType].points?.(options)) return null;
+  return (
+    <Group title="Screen rendering">
+      <Stepper
+        label="Point cap on screen (0 = all)"
+        value={options.screenPointCap ?? 0}
+        {...GRAPH_LIMITS.screenPointCap}
+        step={250}
+        onChange={(screenPointCap) => set({ screenPointCap: screenPointCap > 0 ? screenPointCap : undefined })}
+      />
+    </Group>
   );
 }
 
@@ -148,6 +167,13 @@ function linesGroup({ graphType, options, set }: SectionContext) {
         onChange={(lineWidth) => set({ lineWidth })}
       />
       <DashRow value={options.lineDash} onChange={(lineDash) => set({ lineDash })} />
+      {graphType === "xy-scatter" && (
+        <Toggle
+          label="Connect lines across gaps"
+          checked={options.connectGaps ?? false}
+          onChange={(connectGaps) => set({ connectGaps })}
+        />
+      )}
       {(graphType === "before-after" || graphType === "grouped-before-after") && (
         <Toggle
           label="Show arrows on lines"
@@ -220,6 +246,7 @@ function errorsGroup({ graphType, options, set, replicates, allNames }: SectionC
   const bandCapable =
     bars &&
     ((graphType === "xy-scatter" && replicates && options.xyReplicates === "mean") ||
+      graphType === "xy-area" ||
       graphType === "grouped-lines" ||
       (graphType === "mean-error" && options.shape === "line"));
   const band = bandCapable && options.errorStyle === "band";
