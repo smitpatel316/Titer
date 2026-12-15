@@ -623,10 +623,15 @@ async function runRepeatedMeasures(
     `Y<-matrix(v,ncol=${q},byrow=TRUE);gs<-factor(g[seq(1,length(v),by=${q})]);` +
     `S<-Reduce("+",lapply(split(seq_len(nrow(Y)),gs),function(i)if(length(i)>1)(length(i)-1)*cov(Y[i,,drop=FALSE])else matrix(0,${q},${q})))/(nrow(Y)-nlevels(gs));` +
     `H<-diag(${q})-1/${q};C<-H%*%S%*%H;ggd<-(${q - 1})*sum(C*C);e<-if(ggd>0)min(1,sum(diag(C))^2/ggd)else 1`;
+  // A within-subject effect's F with both df/P pairs: the headline ones
+  // (Geisser-Greenhouse corrected when sphericity is not assumed, plain
+  // otherwise) and the uncorrected pair alongside (suffix U), so the result
+  // table reports the correction rather than replacing the plain values.
   const within = (k: string, f: string, df: string, resid: string, p: string) =>
     corrected
-      ? `${k}S=${f},${k}Df=e*${df},${k}DfResid=e*${resid},${k}P=pf(${f},e*${df},e*${resid},lower.tail=FALSE)`
-      : `${k}S=${f},${k}Df=${df},${k}DfResid=${resid},${k}P=${p}`;
+      ? `${k}S=${f},${k}Df=e*${df},${k}DfResid=e*${resid},${k}P=pf(${f},e*${df},e*${resid},lower.tail=FALSE),` +
+        `${k}DfU=${df},${k}DfResidU=${resid},${k}PU=pf(${f},${df},${resid},lower.tail=FALSE)`
+      : `${k}S=${f},${k}Df=${df},${k}DfResid=${resid},${k}P=${p},${k}DfU=${df},${k}DfResidU=${resid},${k}PU=${p}`;
   // Partial eta squared (seq 161) per effect: each effect's SS over itself
   // plus its own error stratum's SS — Group on the between-subjects error
   // (e1's residual), Row and Interaction on the within-subjects error (e2's
@@ -663,16 +668,42 @@ async function runRepeatedMeasures(
 
   const v = await evalNamedVector(rCode);
   if (v.flat != null) return { error: NO_SCATTER };
-  const effect = (label: string, k: string) => [
+  // The full strata table: each effect's SS, MS (on its uncorrected df — the
+  // Geisser-Greenhouse correction scales only the reference df, never the
+  // mean squares), F, df and P, then the two error strata (Subjects = the
+  // between-subjects error, the within-subjects residual) as SS/df/MS. With
+  // sphericity not assumed, each within-subject effect also carries its
+  // uncorrected DFn/DFd/P and its epsilon (one pooled-covariance epsilon in
+  // this mixed design: Row and Interaction share it) alongside the corrected
+  // headline values.
+  const msOf = (ss: number | null | undefined, df: number | null | undefined) =>
+    ss != null && df ? ss / df : null;
+  const effect = (label: string, k: string, ssKey: string, dfUKey: string) => [
+    { label: `${label} SS`, value: v[ssKey] ?? null },
+    { label: `${label} MS`, value: msOf(v[ssKey], v[dfUKey]) },
     { label: `${label} F`, value: v[`${k}S`] ?? null },
     { label: `${label} DFn`, value: v[`${k}Df`] ?? null },
-    ...(corrected && k !== "g" ? [{ label: `${label} DFd`, value: v[`${k}DfResid`] ?? null }] : []),
+    { label: `${label} DFd`, value: v[`${k}DfResid`] ?? null },
     pRow(`${label} P value`, v[`${k}P`] ?? null),
+    ...(corrected && k !== "g"
+      ? [
+          { label: `${label} DFn (uncorrected)`, value: v[`${k}DfU`] ?? null },
+          { label: `${label} DFd (uncorrected)`, value: v[`${k}DfResidU`] ?? null },
+          pRow(`${label} P value (uncorrected)`, v[`${k}PU`] ?? null),
+          { label: `${label} Geisser-Greenhouse epsilon`, value: v.eps ?? null },
+        ]
+      : []),
   ];
   const stats = [
-    ...effect("Group", "g"),
-    ...effect("Row", "r"),
-    ...effect("Interaction", "i"),
+    ...effect("Group", "g", "gSS", "gDf"),
+    ...effect("Row", "r", "rSS", "rDfU"),
+    ...effect("Interaction", "i", "iSS", "iDfU"),
+    { label: "Subjects SS", value: v.e1SS ?? null },
+    { label: "Subjects DF", value: v.gDfResid ?? null },
+    { label: "Subjects MS", value: msOf(v.e1SS, v.gDfResid) },
+    { label: "Residual (within subjects) SS", value: v.e2SS ?? null },
+    { label: "Residual (within subjects) DF", value: v.rDfResidU ?? null },
+    { label: "Residual (within subjects) MS", value: msOf(v.e2SS, v.rDfResidU) },
     ...(corrected ? [{ label: "Geisser-Greenhouse epsilon", value: v.eps ?? null }] : []),
   ];
   const { groups } = await describe(
@@ -749,7 +780,7 @@ async function runRepeatedMeasures(
       "Matched by row: each replicate column is treated as the same subject across every row within its group. " +
       (corrected
         ? "Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and " +
-          "interaction effects" +
+          "interaction effects (the uncorrected degrees of freedom and P values are reported alongside)" +
           (posthoc
             ? ", and each comparison has its own error (rows within a group: a paired t test; groups within a row: " +
               "that row's pooled SD)."
