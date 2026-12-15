@@ -1526,6 +1526,9 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     "W18b graphless project gets no graphs/layouts warning (seq 289)",
     w18CleanProblems.length === 0,
     w18CleanProblems.join("; ") || "no warning, empty graphs/layouts lists",
+  );
+}
+
 // L3 (fuzz/prism-warning-accuracy): every dropped category/item in a rich
 // project is NAMED in the write report — graphs, layouts (figure nodes,
 // PR #42's naming), saved layout style presets, scripts, flow samples,

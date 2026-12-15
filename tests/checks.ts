@@ -82445,6 +82445,8 @@ check("hlx-roundtrip fuzz FINDING (pinned-only): a second serialize is semantica
   const round2 = read(second);
   strictEqual(round2.updated, false);
   deepStrictEqual(round2.project.nodes, round1.project.nodes);
+});
+
 // ── fuzz/backup-restore: backup write -> restore round-trip ─────────────
 // Lane L7. A backup is the raw `.hlx` bytes (src/lib/backup.ts identity ->
 // src-tauri/src/backup.rs store -> restore through applyProjectText in
