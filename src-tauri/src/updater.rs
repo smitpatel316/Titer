@@ -354,6 +354,63 @@ fn verify_downloaded_asset(path: &str, size: u64, sha256: &str) -> Result<(), St
     Ok(())
 }
 
+/// The curl arguments that fetch the update asset: `-f` refuses HTTP
+/// error statuses (a 404 body never lands as the zip), redirects stay on
+/// https, the whole transfer is capped at 900 s, and a stalled transfer
+/// aborts instead of dripping until that cap: below 1 KB/s averaged over
+/// 60 s curl gives up with "Operation too slow" — at that rate the
+/// ~137 MB asset would take over a day, so failing loud (the frontend
+/// offers a retry or the manual download) beats fifteen minutes of
+/// silent "Downloading…" followed by the same failure. Pure, so the
+/// tests pin the flags without a network.
+fn download_curl_args(url: &str, file: &str) -> Vec<String> {
+    [
+        "-fsSL",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--max-time",
+        "900",
+        "--speed-limit",
+        "1024",
+        "--speed-time",
+        "60",
+        "-o",
+        file,
+        url,
+    ]
+    .iter()
+    .map(|arg| arg.to_string())
+    .collect()
+}
+
+/// Creates a fresh staging dir (`staging_dir`) with owner-only
+/// permissions on Unix: the staged zip is verified here, then handed
+/// to `apply_update`, which re-hashes it — between those checks another
+/// local user must not be able to read or swap the file, and a 0700
+/// dir denies traversal outright. The random suffix already stops a
+/// plant at a guessed path; this stops tampering with the real one.
+fn create_staging_dir(purpose: &str) -> Result<PathBuf, String> {
+    let dir = staging_dir(purpose);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {dir:?}: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("couldn't protect {dir:?}: {e}"))?;
+    }
+    Ok(dir)
+}
+
+/// Removes a staging dir and everything in it, best-effort: a failed
+/// download or apply must leave no partial zip behind for the next
+/// attempt to trip over — and no ~137 MB leak per failure. The caller
+/// surfaces the original error either way.
+fn cleanup_staging_dir(dir: &Path) {
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Downloads the update asset to a temp file, checks its size and sha256
 /// against the channel manifest, and returns the temp path. The artifact
 /// is resolved strictly inside Rust from CHANNEL_MANIFEST_URL: the
@@ -381,27 +438,14 @@ fn download_update_sync() -> Result<String, String> {
         return Err("in-place updates are macOS-only; download the release instead".to_string());
     }
     let (_version, url, sha256, size) = channel_update_asset()?;
-    let dir = staging_dir("download");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {dir:?}: {e}"))?;
+    let dir = create_staging_dir("download")?;
     let file = dir.join("Titer-update.zip");
     let outcome = (|| -> Result<String, String> {
         let _ = std::fs::remove_file(&file);
         let file_str = file.to_str().ok_or("temp path isn't UTF-8")?;
-        run(
-            "curl",
-            &[
-                "-fsSL",
-                "--proto",
-                "=https",
-                "--proto-redir",
-                "=https",
-                "--max-time",
-                "900",
-                "-o",
-                file_str,
-                url.as_str(),
-            ],
-        )?;
+        let args = download_curl_args(url.as_str(), file_str);
+        let refs: Vec<&str> = args.iter().map(|arg| arg.as_str()).collect();
+        run("curl", &refs)?;
         verify_downloaded_asset(file_str, size, &sha256)?;
         Ok(file.to_string_lossy().into_owned())
     })();
@@ -409,7 +453,9 @@ fn download_update_sync() -> Result<String, String> {
         // A failed download leaves nothing behind: the staging dir holds
         // the ~137 MB partial zip, and every failed attempt would leak
         // another one. Best-effort — the download error is what matters.
-        let _ = std::fs::remove_dir_all(&dir);
+        // The next attempt starts from a fresh dir (`staging_dir`), so a
+        // partial is never resumed or reused poisonously either.
+        cleanup_staging_dir(&dir);
     }
     outcome
 }
@@ -683,16 +729,14 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     std::fs::write(&probe, b"").map_err(|e| format!("can't write beside Titer ({parent:?}): {e}"))?;
     let _ = std::fs::remove_file(&probe);
 
-    let stage = staging_dir(&version);
-    let _ = std::fs::remove_dir_all(&stage);
-    std::fs::create_dir_all(&stage).map_err(|e| format!("couldn't make {stage:?}: {e}"))?;
+    let stage = create_staging_dir(&version)?;
     // Claim the armed slot before the helper exists (seq 692): a
     // racing apply that lost the claim stages nothing and spawns no
     // second helper. Released below if this apply fails; kept on
     // success until `cancel_quit` disarms it or the process exits.
     let marker = armed_marker_path(&stage);
     if let Err(e) = claim_armed_update(marker.clone()) {
-        let _ = std::fs::remove_dir_all(&stage);
+        cleanup_staging_dir(&stage);
         return Err(e);
     }
     let outcome = (|| -> Result<String, String> {
@@ -747,7 +791,7 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         // The armed claim goes too, so a retry is not refused by a
         // helper that never started.
         release_armed_update(&marker);
-        let _ = std::fs::remove_dir_all(&stage);
+        cleanup_staging_dir(&stage);
     }
     outcome
 }
@@ -1207,5 +1251,121 @@ mod tests {
         disarm_armed_update();
         assert!(!replacement.exists(), "disarm removes the replacement's marker");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Download-integrity lane (L1): the curl flags are the download's
+    // first line of defence — `-f` keeps HTTP error bodies out of the
+    // zip, the proto pins keep redirects on https, `--max-time` bounds
+    // the whole transfer, and the speed limit aborts a stalled drip
+    // (`--speed-time 60` under 1 KB/s) instead of hanging on the
+    // frontend's static "Downloading…" status until the 900 s cap.
+    // Pre-fix FAIL: no `--speed-*` flags existed, so a dripping server
+    // held the download for the full fifteen minutes (reproduced with
+    // a local stub server: base flags still running at 25 s against a
+    // 1-byte/3 s drip; the speed flags abort at ~60 s).
+    #[test]
+    fn download_curl_args_abort_a_stalled_transfer() {
+        let args = download_curl_args(
+            "https://titer.smitpatel.net/downloads/Titer-9.9.9.zip",
+            "/tmp/titer-update-download-x/Titer-update.zip",
+        );
+        let joined = args.join(" ");
+        for needle in [
+            "-fsSL",
+            "--proto =https",
+            "--proto-redir =https",
+            "--max-time 900",
+            "--speed-limit 1024",
+            "--speed-time 60",
+            "-o /tmp/titer-update-download-x/Titer-update.zip",
+        ] {
+            assert!(joined.contains(needle), "{needle} missing from: {joined}");
+        }
+        assert_eq!(
+            args.last().map(|s| s.as_str()),
+            Some("https://titer.smitpatel.net/downloads/Titer-9.9.9.zip"),
+            "{joined}"
+        );
+    }
+
+    // Download-integrity lane (L1): every bad body a broken transfer
+    // can land in the staging file must be refused by the verify gate
+    // before `apply_update` ever sees it — truncated at 50%, a clean
+    // short chunked end, a same-size bit flip, a 200 HTML error page,
+    // an empty body, and a vanished file. The manifest's size+sha are
+    // the good zip's, exactly as `download_update_sync` holds them after
+    // curl lands. Behaviour pins: the gate already refused these (see
+    // `verify_downloaded_asset_refuses_size_and_sha_mismatches`); this
+    // widens the crafted-body coverage so a future refactor cannot
+    // quietly admit one.
+    #[test]
+    fn verify_downloaded_asset_refuses_crafted_bad_bodies() {
+        let dir = std::env::temp_dir().join(format!("titer-updater-crafted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let good: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8).collect();
+        let good_file = dir.join("good.zip");
+        std::fs::write(&good_file, &good).unwrap();
+        let good_path = good_file.to_str().unwrap();
+        let good_sha = sha256_file(good_path).unwrap();
+        let good_size = good.len() as u64;
+        assert!(verify_downloaded_asset(good_path, good_size, &good_sha).is_ok());
+
+        // Truncated mid-download (50%) and a clean-but-short chunked
+        // end land the same way: fewer bytes than the manifest says.
+        let mut flipped = good.clone();
+        flipped[123] ^= 0xFF;
+        let cases: Vec<(&str, Vec<u8>)> = vec![
+            ("truncated.zip", good[..good.len() / 2].to_vec()),
+            ("bitflipped.zip", flipped),
+            ("error-page.zip", b"<html><body>Bad Gateway</body></html>".to_vec()),
+            ("empty.zip", Vec::new()),
+        ];
+        for (name, bytes) in cases {
+            let file = dir.join(name);
+            std::fs::write(&file, &bytes).unwrap();
+            let err = verify_downloaded_asset(file.to_str().unwrap(), good_size, &good_sha)
+                .expect_err("a crafted bad body must be refused");
+            assert!(err.contains("manifest says") || err.contains("sha256"), "{name}: {err}");
+        }
+        // A file that vanishes between curl and verify is refused, not
+        // treated as an empty match.
+        assert!(verify_downloaded_asset(
+            dir.join("vanished.zip").to_str().unwrap(),
+            good_size,
+            &good_sha
+        )
+        .is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Download-integrity lane (L1): staging dirs are owner-only on
+    // Unix, so another local user cannot traverse in and swap the zip
+    // between the download verify and apply's re-hash. Pre-fix FAIL:
+    // dirs were created with the umask default (world-traversable).
+    #[cfg(unix)]
+    #[test]
+    fn create_staging_dir_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = create_staging_dir("download").unwrap();
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{dir:?} mode {mode:o}");
+        cleanup_staging_dir(&dir);
+        assert!(!dir.exists());
+    }
+
+    // Download-integrity lane (L1): a failed download's staging dir —
+    // partial zip and all — is removed whole, and the next attempt
+    // gets a fresh dir, so a partial is never resumed or reused.
+    #[test]
+    fn cleanup_staging_dir_removes_the_partial_and_restart_is_fresh() {
+        let first = create_staging_dir("download").unwrap();
+        std::fs::write(first.join("Titer-update.zip"), b"partial").unwrap();
+        cleanup_staging_dir(&first);
+        assert!(!first.exists(), "the failed download's dir must be gone");
+        let second = create_staging_dir("download").unwrap();
+        assert_ne!(first, second, "a retry must not reuse the failed dir");
+        cleanup_staging_dir(&second);
+        assert!(!second.exists());
     }
 }
