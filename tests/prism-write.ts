@@ -1613,8 +1613,10 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   const notWritten = rich.report.analysesNotWritten.join("\n");
   check(
     "L3W1 every dropped category/item is named (graphs, layouts, style presets, scripts, samples, frozen, colors, decimals, row bands, info link, constant notes)",
-    msgs.includes("Graphs not written (1): My Graph") &&
-      msgs.includes("Layouts not written (1): My Figure") &&
+    msgs.includes("“My Graph” (graph on “Main”)") &&
+      msgs.includes("“My Figure” (figure/layout)") &&
+      !msgs.includes("Graphs not written (1):") &&
+      !msgs.includes("Layouts not written (1):") &&
       msgs.includes("Flow samples not written (1): SampleNode") &&
       msgs.includes("Saved layout style presets not written (1): JournalStyle") &&
       msgs.includes("Project scripts not written (1): MyScript") &&
