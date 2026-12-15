@@ -67,7 +67,7 @@ import { createSummaryTableNode } from "../flow/summary";
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, newFigurePanels } from "../lib/figure";
 import { clearRegenPlans } from "../lib/prism-graph-regen";
 import { clearLoadWarnings } from "../lib/load-warnings";
-import { applyLayoutStyle, captureLayoutStyle, newLayoutId, uniqueLayoutName } from "../lib/saved-layouts";
+import { applyBuiltInLayout, applyLayoutStyle, builtinLayoutById, captureLayoutStyle, newLayoutId, uniqueLayoutName } from "../lib/saved-layouts";
 import type { FigureGrid, FigureLabelStyle, FigurePanel, FigureSize, Resolution, SharedLegend, TextStyle } from "./types";
 
 export type { ProjectNode } from "./types";
@@ -2101,9 +2101,14 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
     }
     case "applyLayout": {
       const layout = (state.savedLayouts ?? []).find((l) => l.id === action.layoutId);
+      // Parity2 L6: a built-in id applies the factory layout (keeping the
+      // target's axis labels) when no project layout carries that id.
+      const builtIn = layout ? undefined : builtinLayoutById(action.layoutId);
       const node = state.nodes[action.graphId];
-      if (!layout || !node || node.type !== "graph") return state;
-      const options = applyLayoutStyle(node.graphOptions ?? DEFAULT_GRAPH_OPTIONS, layout.style);
+      if ((!layout && !builtIn) || !node || node.type !== "graph") return state;
+      const options = builtIn
+        ? applyBuiltInLayout(node.graphOptions ?? DEFAULT_GRAPH_OPTIONS, builtIn)
+        : applyLayoutStyle(node.graphOptions ?? DEFAULT_GRAPH_OPTIONS, layout!.style);
       if (JSON.stringify(options) === JSON.stringify(node.graphOptions ?? {})) return state;
       return {
         ...state,

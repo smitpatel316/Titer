@@ -10,6 +10,7 @@ import * as React from "react";
 import { Button, Input } from "../ui/controls";
 import { Dialog } from "../ui/dialog";
 import { useProjectStore } from "../store/use-project-store";
+import { BUILT_IN_LAYOUTS } from "../lib/saved-layouts";
 
 export function SavedLayoutsDialog() {
   const { nodes, selector, closeSelector, savedLayouts, saveLayout, applyLayout, renameLayout, updateLayout, deleteLayout } =
@@ -144,6 +145,24 @@ export function SavedLayoutsDialog() {
             ))}
           </ul>
         )}
+        <div className="flex flex-col gap-1.5">
+          <p className="text-regular">Built-in layouts</p>
+          <ul className="flex flex-col gap-1.5">
+            {BUILT_IN_LAYOUTS.map((layout) => (
+              <li key={layout.id} className="flex items-center gap-2 rounded-md bg-control px-2 py-1.5">
+                <span className="min-w-0 flex-1 truncate text-regular">{layout.name}</span>
+                <Button size="small" variant="accent" onClick={() => apply(layout.id)}>
+                  Apply
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <p className="text-small text-secondary">
+            Built-in layouts ship with Titer and can't be renamed or deleted — apply one, adjust the graph, then save
+            its style as a project layout above to make your own version. Applying a built-in keeps this graph's axis
+            labels.
+          </p>
+        </div>
         <p className="text-small text-secondary">
           Deleting a layout leaves the graphs that used it exactly as they were. Applying a layout overwrites this
           graph's axis labels with the layout's.
