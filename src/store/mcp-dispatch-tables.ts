@@ -1,5 +1,6 @@
 // Data-table import, create, write, edit, linked-refresh, conversion, and node tree handlers for MCP dispatch.
 import { fileName, fileTitle } from "../lib/paths";
+import { missingNodeMessage } from "../lib/missing-node";
 import { importTabularFile } from "../lib/tabular-import";
 import { defaultDocumentIo, readFileWithTimeout } from "./mcp-document";
 import { type McpJob } from "../native";
@@ -100,7 +101,7 @@ export async function executeFreezeTable(job: McpJob, deps: JobDeps): Promise<Jo
     throw new Error(
       node
         ? `“${tableId}” is not a table (it is a ${node.type}).`
-        : `No table with id “${tableId}” in this project.`,
+        : missingNodeMessage("table", tableId),
     );
   }
   const freeze =

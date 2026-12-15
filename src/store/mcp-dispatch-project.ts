@@ -20,6 +20,7 @@ import { extractMethod, foreignTemplateMessage, methodForTable, remapGraphOption
 import { TEMPLATES, planTemplateApply, templateById } from "../lib/templates";
 import { runScript } from "../lib/prism-script";
 import { type McpJob } from "../native";
+import { missingNodeMessage } from "../lib/missing-node";
 import type { ProjectNode } from "./types";
 import { TABLES } from "../views/tables/index";
 
@@ -409,7 +410,7 @@ export async function executeRecommendTests(job: McpJob, getState: JobDeps["getS
     const tableId = String(rawTableId);
     const node = getState().nodes[tableId];
     if (!node) {
-      throw new Error(`No node with id “${tableId}” — ask titer_list_tables for the project's tables.`);
+      throw new Error(`${missingNodeMessage("table", tableId)} Ask titer_list_tables for the project's tables.`);
     }
     if (node.type !== "table") {
       throw new Error(`Node “${tableId}” (${node.type}) is not a table — pass a table id from titer_list_tables.`);

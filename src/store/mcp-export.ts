@@ -84,6 +84,7 @@ import { writePzfx } from "../lib/pzfx-write";
 import { version as appVersion } from "../../package.json";
 import { planExportAll, sanitizeExportAllStem, type ExportAllItem, type ExportAllKind } from "../lib/export-all";
 import { parentDir } from "../lib/paths";
+import { missingNodeJobMessage, missingNodeMessage } from "../lib/missing-node";
 import {
   DEFAULT_GRAPH_OPTIONS,
   GRAPH_LIMITS,
@@ -317,7 +318,7 @@ export function sanitizeFileStem(name: string, fallback: string): string {
  *  plain error. */
 function graphNode(job: McpJob, state: ExportJobState, graphId: string): ProjectNode {
   const node = state.nodes[graphId];
-  if (!node) throw jobErr(job, `has no graph with id “${graphId}” in this project. Ask titer_list_projects for the ids.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("graph", graphId)} Ask titer_list_projects for the ids.`);
   if (node.type !== "graph") {
     throw jobErr(job, `“${graphId}” is not a graph (it is a ${node.type}).`);
   }
@@ -661,7 +662,7 @@ export async function executeExportGraph(job: McpJob, deps: ExportJobDeps): Prom
  *  a plain error. */
 function figureNode(job: McpJob, state: ExportJobState, figureId: string): ProjectNode {
   const node = state.nodes[figureId];
-  if (!node) throw jobErr(job, `has no figure with id “${figureId}” in this project. Ask titer_list_projects for the ids.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("figure", figureId)} Ask titer_list_projects for the ids.`);
   if (node.type !== "figure") {
     throw jobErr(job, `“${figureId}” is not a figure (it is a ${node.type}).`);
   }
@@ -672,7 +673,7 @@ function figureNode(job: McpJob, state: ExportJobState, figureId: string): Proje
  *  plain error. */
 function tableNode(job: McpJob, state: ExportJobState, tableId: string): ProjectNode {
   const node = state.nodes[tableId];
-  if (!node) throw jobErr(job, `has no table with id “${tableId}” in this project. Ask titer_list_tables for the ids.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("table", tableId)} Ask titer_list_tables for the ids.`);
   if (node.type !== "table") {
     throw jobErr(job, `“${tableId}” is not a table (it is a ${node.type}).`);
   }
@@ -1358,7 +1359,7 @@ export async function runOfficeSendBatch(
   const overlays: GraphOverlayStatus[] = [];
   for (const graphId of graphIds) {
     const graph = state.nodes[graphId];
-    if (!graph) throw new Error(`No graph with id “${graphId}” in this project.`);
+    if (!graph) throw new Error(missingNodeMessage("graph", graphId));
     if (graph.type !== "graph") throw new Error(`“${graphId}” is not a graph (it is a ${graph.type}).`);
     const size96 = graphDrawSize(graph);
     const out = await renderGraphImage(graph, state.nodes, "png", dpi, size96, deps.run, officeDisplayToColorMode(display), state.rootOrder);
@@ -1376,7 +1377,7 @@ export async function runOfficeSendBatch(
   }
   for (const figureId of figureIds) {
     const figure = state.nodes[figureId];
-    if (!figure) throw new Error(`No figure with id “${figureId}” in this project.`);
+    if (!figure) throw new Error(missingNodeMessage("figure", figureId));
     if (figure.type !== "figure") throw new Error(`“${figureId}” is not a figure (it is a ${figure.type}).`);
     if (!figure.panels?.length) {
       throw new Error(`Cannot send figure “${figure.name}” — add a panel first.`);

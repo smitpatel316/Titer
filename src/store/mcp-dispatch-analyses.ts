@@ -24,6 +24,7 @@ import { type McpJob } from "../native";
 import { publishAnalysisResult } from "./mcp-publish";
 import { groupsOf, readTable, setColumns } from "../lib/dataset";
 import { CELL_BACKGROUND_COLORS, isCellBackgroundColor, resultCellBackgroundKey } from "../lib/cell-colors";
+import { missingNodeJobMessage, missingNodeMessage } from "../lib/missing-node";
 
 import type { JobCompletion, JobDeps } from "./mcp-dispatch-types";
 import { argString, jobErr, optString, reqString, settleAfterDispatch, tableActions } from "./mcp-dispatch-types";
@@ -74,7 +75,7 @@ export async function executeCreatePluginAnalysis(job: McpJob, deps: JobDeps): P
   const state = deps.getState();
   const table = state.nodes[tableId];
   if (!table || table.type !== "table") {
-    throw new Error(`No table with id “${tableId}” in this project.`);
+    throw new Error(missingNodeMessage("table", tableId));
   }
   const data = table.data;
   const tableType = table.tableType;
@@ -164,7 +165,7 @@ export async function executeCreateAnalysis(job: McpJob, deps: JobDeps): Promise
   const state = deps.getState();
   const table = state.nodes[tableId];
   if (!table || table.type !== "table") {
-    throw new Error(`No table with id “${tableId}” in this project.`);
+    throw new Error(missingNodeMessage("table", tableId));
   }
   // The picker offers each test only for the table types it makes sense
   // on — the same gate, so an agent gets the valid list instead of a
@@ -266,7 +267,7 @@ export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<Jo
   const state = deps.getState();
   const node = state.nodes[analysisId];
   if (!node || node.type !== "analysis") {
-    throw new Error(`No analysis with id “${analysisId}” in this project.`);
+    throw new Error(missingNodeMessage("analysis", analysisId));
   }
   if (node.frozen) {
     throw new Error(`Analysis “${node.name}” is frozen — unfreeze it before running it again.`);
@@ -390,7 +391,7 @@ export async function executeFreezeAnalysis(job: McpJob, deps: JobDeps): Promise
     throw new Error(
       node
         ? `“${analysisId}” is not an analysis (it is a ${node.type}).`
-        : `No analysis with id “${analysisId}” in this project.`,
+        : missingNodeMessage("analysis", analysisId),
     );
   }
   if (node.orphaned) {
@@ -444,7 +445,7 @@ export async function executeSetResultCellBackground(job: McpJob, deps: JobDeps)
     throw new Error(
       node
         ? `“${analysisId}” is not an analysis (it is a ${node.type}).`
-        : `No analysis with id “${analysisId}” in this project.`,
+        : missingNodeMessage("analysis", analysisId),
     );
   }
   const paint =
@@ -475,7 +476,7 @@ export async function executeCloneNode(job: McpJob, deps: JobDeps): Promise<JobC
   const nodeId = argString(job, job.args, argName);
   const state = deps.getState();
   const node = state.nodes[nodeId];
-  if (!node) throw jobErr(job, `no ${kind} with id “${nodeId}” in this project.`);
+  if (!node) throw jobErr(job, missingNodeJobMessage(kind, nodeId));
   if (node.type !== kind) throw jobErr(job, `“${node.name}” is a ${node.type}, not a ${kind}.`);
   const before = new Set(Object.keys(state.nodes));
   const beforeRevision = state.revision;
@@ -509,7 +510,7 @@ export async function executeRepointAnalysis(job: McpJob, deps: JobDeps): Promis
       job,
       node
         ? `“${analysisId}” is not an analysis (it is a ${node.type}).`
-        : `No analysis with id “${analysisId}” in this project.`,
+        : missingNodeMessage("analysis", analysisId),
     );
   }
   if (!node.orphaned) {
@@ -521,7 +522,7 @@ export async function executeRepointAnalysis(job: McpJob, deps: JobDeps): Promis
       job,
       table
         ? `“${tableId}” is not a table (it is a ${table.type}).`
-        : `No table with id “${tableId}” in this project.`,
+        : missingNodeMessage("table", tableId),
     );
   }
   const candidates = repointCandidates(node, state.nodes);
