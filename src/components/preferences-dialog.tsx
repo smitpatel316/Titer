@@ -134,6 +134,8 @@ export function PreferencesDialog() {
   // elsewhere (another window, the menu) is reflected here.
   const flowOn = React.useSyncExternalStore(subscribeFlowEnabled, isFlowEnabled, isFlowEnabled);
 
+  const flowDescriptionId = React.useId();
+  const feedbackDescriptionId = React.useId();
   const navigationRef = React.useRef<HTMLElement>(null);
   const bodyRef = React.useRef<HTMLDivElement>(null);
 
@@ -378,8 +380,11 @@ export function PreferencesDialog() {
           </Section>
 
           <Section id="data-entry" activeSection={section}>
-            <Field label="Decimal separator">
+            <div className="flex items-center justify-between gap-4 text-regular">
+              <span>Decimal separator</span>
+              <div className="w-40">
               <Segmented<DecimalSeparator>
+                ariaLabel="Decimal separator"
                 value={decimalSeparator}
                 onChange={(v) => {
                   setDecimalSeparator(v);
@@ -390,7 +395,8 @@ export function PreferencesDialog() {
                   { value: ",", label: "Comma (1,5)" },
                 ]}
               />
-            </Field>
+              </div>
+            </div>
             <p className="text-small text-secondary">
               How numbers are entered, pasted, shown, copied and exported as text. Stored values always keep full
               precision with a period.
@@ -443,6 +449,7 @@ export function PreferencesDialog() {
 
           <Section id="appearance" activeSection={section}>
             <RadioList<Theme>
+              label="Theme"
               value={theme}
               onChange={(v) => {
                 setThemeState(v);
@@ -486,19 +493,23 @@ export function PreferencesDialog() {
               />
             </Field>
             <p className="text-small text-secondary">The font Info sheets and floating notes are set in.</p>
-            <Field label="Measurement units">
-              <Segmented<MeasurementUnit>
-                value={measurementUnit}
-                onChange={(v) => {
-                  setMeasurementUnit(v);
-                  saveMeasurementUnit(v);
-                }}
-                options={[
-                  { value: "in", label: "Inches" },
-                  { value: "cm", label: "Centimeters" },
-                ]}
-              />
-            </Field>
+            <div className="flex items-center justify-between gap-4 text-regular">
+              <span>Measurement units</span>
+              <div className="w-40">
+                <Segmented<MeasurementUnit>
+                  ariaLabel="Measurement units"
+                  value={measurementUnit}
+                  onChange={(v) => {
+                    setMeasurementUnit(v);
+                    saveMeasurementUnit(v);
+                  }}
+                  options={[
+                    { value: "in", label: "Inches" },
+                    { value: "cm", label: "Centimeters" },
+                  ]}
+                />
+              </div>
+            </div>
             <p className="text-small text-secondary">The unit figure sizes are shown in.</p>
           </Section>
 
@@ -538,16 +549,20 @@ export function PreferencesDialog() {
                 onChange={(v) => changeNewGraphDefaults({ showPoints: v })}
               />
             </label>
-            <Field label="Error bars on new graphs">
-              <Segmented<"sem" | "none">
-                value={newGraphDefaults.error}
-                onChange={(v) => changeNewGraphDefaults({ error: v })}
-                options={[
-                  { value: "sem", label: "SEM" },
-                  { value: "none", label: "None" },
-                ]}
-              />
-            </Field>
+            <div className="flex items-center justify-between gap-4 text-regular">
+              <span>Error bars on new graphs</span>
+              <div className="w-40">
+                <Segmented<"sem" | "none">
+                  ariaLabel="Error bars on new graphs"
+                  value={newGraphDefaults.error}
+                  onChange={(v) => changeNewGraphDefaults({ error: v })}
+                  options={[
+                    { value: "sem", label: "SEM" },
+                    { value: "none", label: "None" },
+                  ]}
+                />
+              </div>
+            </div>
             <Field label="Color scheme for new graphs">
               <Select<string>
                 value={newGraphDefaults.colorScheme}
@@ -623,16 +638,20 @@ export function PreferencesDialog() {
                 }}
               />
             </Field>
-            <Field label="Error bar direction on new graphs">
-              <Segmented<"both" | "above">
-                value={newGraphDefaults.errorDirection}
-                onChange={(v) => changeNewGraphDefaults({ errorDirection: v })}
-                options={[
-                  { value: "both", label: "Both ways" },
-                  { value: "above", label: "Above only" },
-                ]}
-              />
-            </Field>
+            <div className="flex items-center justify-between gap-4 text-regular">
+              <span>Error bar direction on new graphs</span>
+              <div className="w-40">
+                <Segmented<"both" | "above">
+                  ariaLabel="Error bar direction on new graphs"
+                  value={newGraphDefaults.errorDirection}
+                  onChange={(v) => changeNewGraphDefaults({ errorDirection: v })}
+                  options={[
+                    { value: "both", label: "Both ways" },
+                    { value: "above", label: "Above only" },
+                  ]}
+                />
+              </div>
+            </div>
             <Field label="Axis width on new graphs (px)">
               <NumberInput
                 value={newGraphDefaults.axisWidth}
@@ -754,11 +773,12 @@ export function PreferencesDialog() {
             <Field label="Projects folder">
               <div className="flex gap-2">
                 <Input
+                  aria-label="Projects folder"
                   value={defaultLocations.projectsFolder}
                   placeholder="Default — wherever the system puts it"
                   onChange={(e) => changeDefaultLocations({ projectsFolder: e.target.value })}
                 />
-                <Button disabled={!isNative} onClick={() => void chooseFolder("projects")}>
+                <Button aria-label="Choose projects folder…" disabled={!isNative} onClick={() => void chooseFolder("projects")}>
                   Choose…
                 </Button>
               </div>
@@ -766,11 +786,12 @@ export function PreferencesDialog() {
             <Field label="Imports folder">
               <div className="flex gap-2">
                 <Input
+                  aria-label="Imports folder"
                   value={defaultLocations.importsFolder}
                   placeholder="Default — wherever the system puts it"
                   onChange={(e) => changeDefaultLocations({ importsFolder: e.target.value })}
                 />
-                <Button disabled={!isNative} onClick={() => void chooseFolder("imports")}>
+                <Button aria-label="Choose imports folder…" disabled={!isNative} onClick={() => void chooseFolder("imports")}>
                   Choose…
                 </Button>
               </div>
@@ -778,11 +799,12 @@ export function PreferencesDialog() {
             <Field label="Exports folder">
               <div className="flex gap-2">
                 <Input
+                  aria-label="Exports folder"
                   value={defaultLocations.exportsFolder}
                   placeholder="Default — wherever the system puts it"
                   onChange={(e) => changeDefaultLocations({ exportsFolder: e.target.value })}
                 />
-                <Button disabled={!isNative} onClick={() => void chooseFolder("exports")}>
+                <Button aria-label="Choose exports folder…" disabled={!isNative} onClick={() => void chooseFolder("exports")}>
                   Choose…
                 </Button>
               </div>
@@ -814,13 +836,14 @@ export function PreferencesDialog() {
               Enable the FlowJo module
               <Switch
                 checked={flowEnabled}
+                aria-describedby={flowDescriptionId}
                 onChange={(v) => {
                   setFlowEnabledState(v);
                   setFlowEnabled(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
+            <p id={flowDescriptionId} className="text-small text-secondary">
               {flowEnabled
                 ? "On — FCS import, compensation, gating and population statistics are available in the app. AI assistants also need the FlowJo group on in AI Connections → Permissions."
                 : "Off — FlowJo stays hidden and its jobs refuse. Turn it on to import FCS files."}
@@ -831,8 +854,10 @@ export function PreferencesDialog() {
             <label className="flex items-center justify-between gap-4 text-regular">
               Share feedback with the Titer team
               <Switch checked={feedbackSharing ?? false} disabled={feedbackBusy || !isNative} onChange={(v) => void toggleFeedback(v)} />
+              Share anonymous feedback with the Titer team
+              <Switch checked={feedbackSharing ?? false} disabled={feedbackBusy || !isNative} aria-describedby={feedbackDescriptionId} onChange={(v) => void toggleFeedback(v)} />
             </label>
-            <p className="text-small text-secondary">
+            <p id={feedbackDescriptionId} className="text-small text-secondary">
               {feedbackSharing === null
                 ? "Not set yet — feedback stays on this computer until you choose."
                 : feedbackSharing
@@ -853,16 +878,20 @@ export function PreferencesDialog() {
                 ]}
               />
             </Field>
-            <Field label="Orientation">
-              <Segmented<PrintOrientation>
-                value={print.orientation}
-                onChange={(v) => changePrint({ orientation: v })}
+            <div className="flex items-center justify-between gap-4 text-regular">
+              <span>Orientation</span>
+              <div className="w-40">
+                <Segmented<PrintOrientation>
+                  ariaLabel="Orientation"
+                  value={print.orientation}
+                  onChange={(v) => changePrint({ orientation: v })}
                 options={[
                   { value: "portrait", label: "Portrait" },
                   { value: "landscape", label: "Landscape" },
-                ]}
-              />
-            </Field>
+                  ]}
+                />
+              </div>
+            </div>
             <Field label="Margins (mm)">
               <Input
                 type="number"

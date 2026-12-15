@@ -219,6 +219,19 @@ function Steps({
   const checkAbort = React.useRef<AbortController | null>(null);
   // Each question takes the keyboard (its chosen answer), so ↑↓ and Return go on working.
   const field = React.useRef<HTMLDivElement>(null);
+  // Steps mounts fresh and unmounts on close, so the native dialog never
+  // gets to restore focus itself (its element leaves the DOM with the
+  // wizard): keyboard focus would fall to <body> and the user would have
+  // to Tab from the top of the window. Remember the invoker at first
+  // render (before the step effect moves focus into the field) and give
+  // focus back on unmount — the same return a persistent <dialog> does.
+  const invokerRef = React.useRef<Element | null>(typeof document !== "undefined" ? document.activeElement : null);
+  React.useEffect(() => {
+    const invoker = invokerRef.current;
+    return () => {
+      if (invoker instanceof HTMLElement && invoker !== document.body && document.contains(invoker)) invoker.focus();
+    };
+  }, []);
   React.useEffect(() => {
     const input = (selector: string) => field.current?.querySelector<HTMLInputElement>(selector);
     (input("input:checked") ?? input("input"))?.focus();
@@ -338,7 +351,7 @@ function Steps({
             ? "Running the Shapiro-Wilk normality test…"
             : emptyChoice
               ? (q.kind === "choice" && q.emptyMessage) || emptyMessage
-              : (textError ?? numberError ?? namesShortfall(q, value) ?? q.ask)
+              : q.ask
       }
       footer={
         !checking && (
@@ -358,7 +371,7 @@ function Steps({
     >
       {!checking && (
         <div ref={field}>
-          <AnswerField question={q} value={value} onChange={setValue} />
+          <AnswerField question={q} value={value} onChange={setValue} error={textError ?? numberError} />
           {checklist && (
             <section className="mt-4 rounded-lg border border-separator px-4 py-3">
               <p className="text-strong">{checklist.title}</p>
@@ -383,47 +396,93 @@ function AnswerField({
   question: q,
   value,
   onChange,
+  error,
 }: {
   question: Question;
   value: Answer | null;
   onChange: (value: Answer | null) => void;
+  /** This answer's validation error, when it has one: rendered under the
+   *  field as a live alert and wired to the control with aria-invalid +
+   *  aria-describedby, so a screen-reader user hears why Next is blocked
+   *  while focused in the field (it used to live only in the dialog
+   *  description, which nothing announces from inside the field). */
+  error: string | null;
 }) {
+  const errorId = React.useId();
+  const hintId = React.useId();
   if (q.kind === "choice") {
     return (
       <RadioList
         value={value as string}
         onChange={onChange}
+        label={q.ask}
         options={q.normality ? [...q.options, NOT_SURE] : q.options}
       />
     );
   }
   if (q.kind === "number") {
     return (
-      <Field label={q.label}>
-        <NumberInput value={value as number | null} onChange={onChange} min={q.min} max={q.max} step={q.step} />
-      </Field>
+      <>
+        <Field label={q.label}>
+          <NumberInput
+            value={value as number | null}
+            onChange={onChange}
+            min={q.min}
+            max={q.max}
+            step={q.step}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+          />
+        </Field>
+        {error && (
+          <p id={errorId} role="alert" className="mt-2 text-regular text-red-700 dark:text-red-400">
+            {error}
+          </p>
+        )}
+      </>
     );
   }
   if (q.kind === "text") {
     return (
-      <Field label={q.label}>
-        <Input
-          value={(value as string | null) ?? ""}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={q.placeholder}
-        />
-      </Field>
+      <>
+        <Field label={q.label}>
+          <Input
+            value={(value as string | null) ?? ""}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={q.placeholder}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+          />
+        </Field>
+        {error && (
+          <p id={errorId} role="alert" className="mt-2 text-regular text-red-700 dark:text-red-400">
+            {error}
+          </p>
+        )}
+      </>
     );
   }
   const ticked = value as string[];
+  const shortfall = namesShortfall(q, value);
   return (
-    <div className="flex flex-col gap-2">
-      {q.options.map((name) => (
-        <label key={name} className="flex items-center gap-2 text-regular">
-          <Checkbox checked={ticked.includes(name)} onChange={(on) => onChange(toggled(q.options, ticked, name, on))} />
-          {name}
-        </label>
-      ))}
-    </div>
+    <>
+      <div className="flex flex-col gap-2">
+        {q.options.map((name) => (
+          <label key={name} className="flex items-center gap-2 text-regular">
+            <Checkbox
+              checked={ticked.includes(name)}
+              onChange={(on) => onChange(toggled(q.options, ticked, name, on))}
+              aria-describedby={shortfall ? hintId : undefined}
+            />
+            {name}
+          </label>
+        ))}
+      </div>
+      {shortfall && (
+        <p id={hintId} className="mt-2 text-small text-secondary">
+          {shortfall}
+        </p>
+      )}
+    </>
   );
 }
