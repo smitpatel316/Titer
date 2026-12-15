@@ -52786,6 +52786,23 @@ check("a failed R boot is recorded as engine boot status, and a good boot clears
   deepStrictEqual(await evalNamedVector("c(a=1)"), { a: 1 });
 });
 
+// perf: the engine window used to boot R eagerly at launch
+// (`startR().catch(() => {})` at engine.ts top level — ~0.6–0.8s of WASM
+// init plus a resident R, paid by every launch whether or not an analysis
+// ever runs). Boot is now lazy: the first evaluation awaits the memoized
+// startR() (pinned by the boot-status checks above and the webr suites),
+// so launch no longer pays it and the first analysis includes exactly
+// that boot. Source pin: no eager boot call in engine.ts, and the status
+// subscription + serveR registration stay ahead of any possible boot.
+check("perf: the engine window does not boot R at launch (lazy first-evaluation boot)", () => {
+  const engine = readFileSync("src/engine.ts", "utf8");
+  ok(!/^\s*startR\(\)/m.test(engine), "engine.ts must not call startR() eagerly at load");
+  ok(engine.includes("onEngineBootStatus((status) => publishEngineBootStatus(status))"), "boot-status subscription stays");
+  ok(engine.includes("serveR(evalNamedVectorWithVectors)"), "engine still serves evaluations on demand");
+  const webr = readFileSync("src/stats/webr.ts", "utf8");
+  ok(webr.includes("engine ??="), "startR stays memoized: concurrent first evaluations share one boot");
+});
+
 check("the engine boot line shows only a failed boot, with its reason", () => {
   strictEqual(engineStatusText(null), "");
   strictEqual(engineStatusText({ state: "booting" }), "");
