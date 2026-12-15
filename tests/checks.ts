@@ -27835,6 +27835,8 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     "equiv",
     "converter",
     "updates",
+    "parity2",
+    "stress",
     "cargo-check",
     "cargo-test",
   ])
@@ -27884,6 +27886,21 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
       pkg.scripts?.["test:updates"]?.includes(`node --import tsx tests/updates/${file}.ts`),
       `test:updates must run tests/updates/${file}.ts`,
     );
+  // Parity2/stress regression pins (tests/parity2/*.ts, tests/stress/*.ts)
+  // must stay wired: glob the directories against the scripts, so a pin
+  // file added by a future lane cannot land orphaned — executed by
+  // nothing while the gate stays green (sweep 128; the 2.2.0 parity2 and
+  // stress suites shipped exactly that way).
+  for (const dir of ["parity2", "stress"]) {
+    ok(pkg.scripts?.test?.includes(`npm run test:${dir}`), `npm test must run the ${dir} pins via test:${dir}`);
+    const files = readdirSync(`tests/${dir}`).filter((name) => name.endsWith(".ts"));
+    ok(files.length > 0, `tests/${dir} must contain pin files for this wiring pin to mean anything`);
+    for (const file of files)
+      ok(
+        pkg.scripts?.[`test:${dir}`]?.includes(`node --import tsx tests/${dir}/${file}`),
+        `test:${dir} must run tests/${dir}/${file} — wire it in package.json (and keep the ${dir} scoped-gate leg)`,
+      );
+  }
 });
 
 check("a multi-graph Word export holds every graph under its own title (Office)", async () => {
@@ -56212,12 +56229,18 @@ check("the debug binary's dev URL matches the Vite dev server port (b1-dev-url-p
 check("the Vite dev watcher ignores project files and E2E runtime state (q77-dev-watch-ignores-project-files)", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const vite = readFileSync(join(root, "vite.config.ts"), "utf8");
-  for (const pattern of ["**/*.hlx", "**/*.pzt", "**/e2e-home-*/**", "**/e2e-out-*/**"]) {
-    ok(
-      vite.includes(`"${pattern}"`),
-      `vite.config.ts server.watch.ignored must include ${pattern} so autosave/E2E state cannot full-reload the page`,
-    );
-  }
+  // Parse the server.watch.ignored array literal itself, not mere string
+  // presence anywhere in the file: a pattern surviving only in a comment,
+  // a dead variable, or under build: must fail here, and the pre-existing
+  // src-tauri ignore must not silently drop out (sweep 128).
+  const m = vite.match(/watch:\s*\{\s*ignored:\s*\[([^\]]*)\]/);
+  ok(m, "vite.config.ts must declare server.watch.ignored as an array literal");
+  const ignored = [...m[1].matchAll(/"([^"]+)"/g)].map((entry) => entry[1]);
+  deepStrictEqual(
+    ignored,
+    ["**/src-tauri/**", "**/*.hlx", "**/*.pzt", "**/e2e-home-*/**", "**/e2e-out-*/**"],
+    "server.watch.ignored must be exactly the src-tauri build output, project files, and E2E runtime dirs, so autosave/E2E state cannot full-reload the page",
+  );
 });
 
 // An empty project file opens blank, like a new window. The E2E cold-start

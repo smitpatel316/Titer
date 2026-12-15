@@ -15,8 +15,11 @@
 //
 // Run: node --import tsx tests/parity2/curve-fitting.ts
 // On the base commit this pin FAILS (compareModels / aiccComparisonTable
-// do not exist); on the lane head it passes. The webR section reports an
-// honest SKIP line and still passes the pure pins if webR cannot boot.
+// do not exist); on the lane head it passes. If webR cannot boot the file
+// exits 2 (UNTESTABLE, matching tests/stress/analyses-ceiling.ts) so a
+// webR boot regression cannot green the gate; set TITER_ALLOW_WEBR_SKIP=1
+// only in an environment that genuinely has no webR, to run the pure
+// pins alone (sweep 128).
 import { ok, strictEqual } from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { aiccComparisonTable } from "../../src/stats/xy/nonlinear-regression";
@@ -181,7 +184,16 @@ try {
   ]);
   rRan = true;
 } catch (err) {
-  console.log(`SKIP webR section (webR did not boot in this environment): ${err instanceof Error ? err.message : err}`);
+  const why = err instanceof Error ? err.message : err;
+  if (process.env.TITER_ALLOW_WEBR_SKIP === "1") {
+    console.log(`SKIP webR section (TITER_ALLOW_WEBR_SKIP=1; webR did not boot): ${why}`);
+  } else {
+    console.error(
+      `UNTESTABLE in this environment: webR did not boot (${why}) — the R-backed compareModels pins did not run. ` +
+        "Set TITER_ALLOW_WEBR_SKIP=1 only where webR genuinely cannot run.",
+    );
+    process.exit(2);
+  }
 }
 
 if (rRan) {

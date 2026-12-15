@@ -23,6 +23,8 @@ const legs = new Map([
   ["equiv", [npm, "run", "test:equiv"]],
   ["converter", [npm, "run", "test:converter"]],
   ["updates", [npm, "run", "test:updates"]],
+  ["parity2", [npm, "run", "test:parity2"]],
+  ["stress", [npm, "run", "test:stress"]],
   ["browser", [npm, "run", "test:ui"]],
   ["cargo-check", ["cargo", "check", "--locked", "--tests", "--manifest-path", "src-tauri/Cargo.toml"]],
   ["cargo-test", ["cargo", "test", "--locked", "--manifest-path", "src-tauri/Cargo.toml"]],
