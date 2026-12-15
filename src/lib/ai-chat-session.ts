@@ -30,6 +30,11 @@ export interface AiChatMessage {
   content: string;
   /** The reply was cut short by Stop. */
   stopped?: boolean;
+  /** The turn failed (seq 752): the plain-language failure, rendered
+   *  as an error entry on this message and persisted with the thread,
+   *  so a reload still shows what happened. Any partial `content` and
+   *  tool rows stay, marked incomplete by the entry. */
+  error?: string;
   model?: string;
   /** Tool activity during this reply, in call order. Empty for a
    *  plain-text reply; the raw tool results never live here. */
@@ -658,7 +663,23 @@ export class AiChatSession {
         // tools ran. Rebuild the turn from its activity rows — tool,
         // summary, outcome — as bracketed assistant text instead.
         if (message.content.length === 0 && (message.toolCalls?.length ?? 0) > 0) {
-          return { role: message.role, content: this.toolCallRecord(message.toolCalls ?? []) };
+          const record = this.toolCallRecord(message.toolCalls ?? []);
+          return {
+            role: message.role,
+            content: message.error ? `${record} [The reply then failed: ${message.error}]` : record,
+          };
+        }
+        if (message.error) {
+          // A failed turn stays visible to the model as what it was —
+          // partial text (or nothing) plus the failure — never as a
+          // completed reply.
+          return {
+            role: message.role,
+            content:
+              message.content.length > 0
+                ? `${message.content}\n\n[This reply was interrupted before it finished: ${message.error}]`
+                : `[The previous reply failed: ${message.error}]`,
+          };
         }
         return { role: message.role, content: message.content };
       })
@@ -750,14 +771,21 @@ export class AiChatSession {
           onDone: () => {
             if (!this.isCurrent(seq, key)) return;
             const last = this.messages[this.messages.length - 1];
-            if (last?.role === "assistant" && last.content === "" && (last.toolCalls?.length ?? 0) === 0) {
-              // The turn finished without showing the user anything —
-              // an empty provider reply, or a transport that ended
-              // without content. Never leave a bare model-only bubble:
-              // surface it as the error it is. (The backend returns
-              // the same message for its own empty turns; this covers
-              // transports that finish without content.)
-              this.finishRequest(seq, "The provider returned an empty reply. Try again, or switch models.");
+            if (last?.role === "assistant" && last.content === "") {
+              // The turn finished without a reply — an empty provider
+              // reply, or a final round after tool activity that came
+              // back with no text (seq 752: tool rows alone looked
+              // like a silently dead conversation). Tool activity is
+              // not an answer: surface it as the error it is, keeping
+              // the tool rows. (The backend returns the same verdict
+              // for its own empty final rounds; this covers transports
+              // that finish without content.)
+              this.finishRequest(
+                seq,
+                (last.toolCalls?.length ?? 0) > 0
+                  ? "The provider finished without a reply after using tools. Try again, or switch models."
+                  : "The provider returned an empty reply. Try again, or switch models.",
+              );
               return;
             }
             this.finishRequest(seq, null);
@@ -780,10 +808,11 @@ export class AiChatSession {
         effort,
       );
     } catch {
-      // The transport failed before the stream started: drop the empty
-      // assistant turn so the conversation keeps only what was sent.
+      // The transport failed before the stream started. The turn stays
+      // in the transcript as an error entry (seq 752) — deleting it
+      // left the user message hanging with only a transient banner.
+      // Fixed text: raw transport errors may carry credential material.
       if (this.isCurrent(seq, key)) {
-        this.messages = this.messages.slice(0, -1);
         this.finishRequest(
           seq,
           hosted ? "The provider could not be reached." : "The local model could not be reached.",
@@ -879,15 +908,19 @@ export class AiChatSession {
     this.activeHandle = null;
     this.stopRequested = false;
     if (error !== null) {
-      // A failed reply leaves no empty assistant turn behind.
+      // The failure lands ON the assistant message as a visible,
+      // persisted error entry (seq 752): partial text and tool rows
+      // stay, marked incomplete by the entry, and a reload shows the
+      // failure instead of a vanished turn. The snapshot error stays
+      // set for the banner path; the panel dedupes the two.
       const last = this.messages[this.messages.length - 1];
-      if (last?.role === "assistant" && last.content === "") {
-        this.messages = this.messages.slice(0, -1);
+      if (last?.role === "assistant") {
+        this.messages = [...this.messages.slice(0, -1), { ...last, error }];
       }
       this.error = error;
     }
-    // The thread is stored now that its latest turn is complete.
-    // Errors persist too: the user message and its failure stay.
+    // The thread is stored now that its latest turn is complete,
+    // error entry included.
     this.persistCurrentThread();
     this.onChange();
   }

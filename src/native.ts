@@ -1097,7 +1097,10 @@ export class TauriAiTransport implements AiChatTransport {
       if (chunk.tool_call) events.onToolCall(chunk.tool_call);
       if (chunk.tool_result) events.onToolResult(chunk.tool_result);
       if (chunk.tool_confirm) events.onToolConfirm(chunk.tool_confirm);
-      if (!chunk.done) return;
+      // An error is terminal even if a chunk ever arrives without
+      // `done` (seq 752): ignoring it would leave the turn hanging
+      // with no error shown.
+      if (!chunk.done && !chunk.error) return;
       finished = true;
       if (chunk.error) events.onError(chunk.error);
       else if (chunk.cancelled) events.onCancelled();

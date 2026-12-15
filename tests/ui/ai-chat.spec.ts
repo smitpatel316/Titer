@@ -214,6 +214,11 @@ test("AI Chat surfaces a stream auth error instead of a generic interruption", a
   await panel.getByRole("button", { name: "Send" }).click();
   await expect(panel.getByRole("alert")).toContainText("rejected the API key (401 Unauthorized)");
   await expect(panel.getByText("The provider interrupted the reply.")).toHaveCount(0);
+  // Seq 752: the failure is an error entry on the turn itself, naming
+  // provider + model, with a Retry that re-runs the user turn.
+  await expect(panel.getByRole("alert")).toContainText("OpenRouter · openrouter/free");
+  await expect(panel.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Send" })).toBeVisible();
 });
 
 test("AI Chat fits the inspector at a narrow width with a result preview open", async ({ page }) => {
@@ -306,4 +311,55 @@ test("AI Chat composer stays visible and the panel stays docked after a long rep
   expect(Math.abs(sheetBox!.x + sheetBox!.width - asideBox!.x)).toBeLessThanOrEqual(1);
   expect(asideBox!.y + asideBox!.height).toBeLessThanOrEqual(statusBox!.y);
   expect(pageErrors).toEqual([]);
+});
+
+// Seq 752 (Dec 14, 2026): Smit's turn completed after 8 tool calls,
+// but the final reply landed below the fold and the generation gap
+// after the tools showed nothing — the conversation looked silently
+// dead. The panel must show a generating indicator during the gap
+// and auto-scroll the final text into view on completion.
+test("AI Chat shows generating after tool calls and auto-scrolls to the final reply (seq 752)", async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 560 });
+  await page.goto("/tests/ui/ai-chat.html?reply=tools-gap");
+  const panel = page.getByLabel("AI Chat");
+  await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
+  await panel.getByRole("combobox", { name: "Model", exact: true }).selectOption("llama3.2:latest");
+  await panel.getByLabel("Message").fill("Which table is the viability one?");
+  await panel.getByRole("button", { name: "Send" }).click();
+  // Tool rows land, then the gap: the indicator names the state.
+  await expect(panel.getByText(/List tables/)).toBeVisible();
+  await expect(panel.getByText("Tools finished — generating reply…")).toBeVisible();
+  // The final text arrives below where the fold was; completion
+  // scrolls it into view without the user touching the scrollbar.
+  const finalLine = panel.getByText("Which table should I use, t-viab or t-panc?");
+  await expect(finalLine).toBeVisible();
+  await expect(finalLine).toBeInViewport();
+  await expect(panel.getByText(/generating reply/)).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Send" })).toBeVisible();
+});
+
+test("AI Chat auto-scroll respects a user who scrolled up to read (seq 752)", async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 560 });
+  await page.goto("/tests/ui/ai-chat.html?reply=tools-gap");
+  const panel = page.getByLabel("AI Chat");
+  await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
+  await panel.getByRole("combobox", { name: "Model", exact: true }).selectOption("llama3.2:latest");
+  // First turn fills the transcript past the fold.
+  await panel.getByLabel("Message").fill("Which table is the viability one?");
+  await panel.getByRole("button", { name: "Send" }).click();
+  await expect(panel.getByText("Which table should I use, t-viab or t-panc?")).toBeInViewport();
+  // Second turn: scroll to the top during the generation gap — the
+  // completion must not yank the user away from what they are reading.
+  await panel.getByLabel("Message").fill("And the pancreas one?");
+  await panel.getByRole("button", { name: "Send" }).click();
+  await expect(panel.getByText(/generating reply/)).toBeVisible();
+  const viewport = panel.locator("div.overflow-y-auto").first();
+  await viewport.evaluate((element) => {
+    element.scrollTop = 0;
+    element.dispatchEvent(new Event("scroll"));
+  });
+  await expect(panel.getByText("Which table should I use, t-viab or t-panc?")).toHaveCount(2);
+  await expect(panel.getByRole("button", { name: "Send" })).toBeVisible();
+  const scrollTop = await viewport.evaluate((element) => element.scrollTop);
+  expect(scrollTop).toBeLessThan(40);
 });
