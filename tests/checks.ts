@@ -81874,6 +81874,34 @@ registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 registerPluginPermissionIntersectionChecks(check);
 
+// ── Website copy accuracy (docs/website-copy-accuracy) ────────────────────
+// site/README.md said the page carries "no external image files", but the
+// footer embeds the AlternativeTo badge from alternativeto.net; and
+// site/stats.html promised "active installs" while usage reporting is
+// still awaiting opt-in, so no install counts exist to show. Both texts
+// must stay gone; the corrected wordings must stay present.
+check("site copy accuracy: README names the external badge, stats page promises no install counts (docs/website-copy-accuracy)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const siteReadme = readFileSync(join(root, "site/README.md"), "utf8");
+  ok(
+    !siteReadme.includes("no external image"),
+    "site/README.md must not claim the page has no external images (the footer badge is external)",
+  );
+  ok(
+    siteReadme.includes("AlternativeTo badge"),
+    "site/README.md must name the footer AlternativeTo badge as the external image",
+  );
+  const statsPage = readFileSync(join(root, "site/stats.html"), "utf8");
+  ok(
+    !statsPage.includes("Release traffic and active installs"),
+    "site/stats.html must not promise active installs while usage reporting is awaiting opt-in",
+  );
+  ok(
+    statsPage.includes("no install counts are shown yet"),
+    "site/stats.html must say no install counts are shown yet",
+  );
+});
+
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
 // for the rebrand regression check alone, without the full suite).
