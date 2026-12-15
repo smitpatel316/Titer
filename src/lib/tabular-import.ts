@@ -320,7 +320,7 @@ export function excelSerialToIso(serial: number, date1904 = false): string {
  *  `<tag/>`): a part truncated inside an otherwise valid ZIP would
  *  otherwise import as a silently shorter sheet (fuzz/xlsx-roundtrip). */
 const xmlPartComplete = (xml: string, tag: string): boolean =>
-  new RegExp(`</${tag}>`).test(xml) || new RegExp(`<${tag}\\b[^>]*\\/>`).test(xml);
+  new RegExp(`</${tag}\\s*>`).test(xml) || new RegExp(`<${tag}\\b[^>]*\\/>`).test(xml);
 
 /** The largest decompressed size one ZIP entry may reach on import. A
  *  crafted .xlsx/.prism entry can decompress to gigabytes from a few KB
@@ -526,19 +526,28 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
       // as no <v> at all — except t="str", where an empty <v> is a
       // legitimate cached empty string, and t="e", which already gets
       // the formula-error note.
+      let formulaCounted = false;
       if (
         /<f[\s/>]/.test(inner) &&
         type !== "e" &&
         (cached === undefined || (cached.trim() === "" && type !== "str"))
-      )
+      ) {
         formulaCells++;
+        formulaCounted = true;
+      }
       if (type === "s") {
-        const idx = parseInt(value, 10);
-        if (Number.isFinite(idx) && idx >= 0 && idx < sharedStrings.length) {
+        // The ref must be a plain decimal index (pretty-print padding
+        // aside): parseInt alone would silently truncate spellings like
+        // "2.9" or "2abc" to index 2 and import the wrong string.
+        const ref = value.trim();
+        const idx = /^\d+$/.test(ref) ? parseInt(ref, 10) : NaN;
+        if (Number.isFinite(idx) && idx < sharedStrings.length) {
           row[col] = sharedStrings[idx];
         } else {
           row[col] = "";
-          unresolvedStrings++;
+          // A formula cell already counted above ("no cached value")
+          // must not be named a second time as a bad string reference.
+          if (!formulaCounted) unresolvedStrings++;
         }
       } else if (type === "inlineStr" || type === "str") {
         // <rPh> phonetic-guide runs are pronunciation, not the visible

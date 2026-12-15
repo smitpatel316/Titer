@@ -1832,6 +1832,12 @@ export function sheetName(name: string): string {
   // whole and the name comes out at 30 units.
   let out = "";
   for (const ch of clean) {
+    // A lone surrogate is one code unit, so the loop yields it whole
+    // (an astral character yields a 2-unit string whose first unit is
+    // also a high surrogate — length distinguishes them); drop the
+    // lone one, no reader can hold it.
+    const code = ch.charCodeAt(0);
+    if (ch.length === 1 && code >= 0xd800 && code <= 0xdfff) continue;
     if (out.length + ch.length > 31) break;
     out += ch;
   }

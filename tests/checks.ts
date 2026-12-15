@@ -78380,6 +78380,9 @@ check("xlsx-fuzz: sheet names decode entities and truncate to 31 UTF-16 units, n
   // FINDING (cosmetic, pinned): Excel's invalid sheet-name characters are
   // silently dropped from the sheet label (the Titer table keeps its name).
   strictEqual(sheetName("a/b:c*d?e[f]g\\h"), "abcdefgh");
+  // A lone surrogate cannot be held by any XML reader; sheetName drops it
+  // whole (the writer's escapeXmlAttr would strip it downstream anyway).
+  strictEqual(sheetName("\uD800abc😀"), "abc😀");
 });
 
 check("xlsx-fuzz: formula cells without a cached value (incl. empty <v>) blank loudly (notes), cached values read", async () => {
@@ -78403,14 +78406,18 @@ check("xlsx-fuzz: formula cells without a cached value (incl. empty <v>) blank l
   const parsed = await parseXlsx(
     await make(
       `<c r="A1"><f>SUM(B1:B2)</f><v>3</v></c><c r="B1"><f>NOW()</f></c><c r="C1" t="str"><f>CONCAT(A1)</f><v>hello</v></c><c r="D1" t="e"><f>1/0</f><v>#DIV/0!</v></c><c r="E1" t="str"><f>NOW()</f></c>` +
-        `<c r="F1"><f>1+1</f><v></v></c><c r="G1"><f>2+2</f><v>\n  </v></c><c r="H1" t="str"><f>CONCAT()</f><v></v></c><c r="I1" t="b"><f>TRUE()</f><v></v></c>`,
+        `<c r="F1"><f>1+1</f><v></v></c><c r="G1"><f>2+2</f><v>\n  </v></c><c r="H1" t="str"><f>CONCAT()</f><v></v></c><c r="I1" t="b"><f>TRUE()</f><v></v></c>` +
+        // J1: t="s" formula with no cache — counted once (formula note),
+        // not again as an unresolvable shared-string reference.
+        `<c r="J1" t="s"><f>X()</f></c>`,
     ),
   );
-  deepStrictEqual(parsed.sheet.rows, [["3", "", "hello", "", "", "", "", "", ""]]);
+  deepStrictEqual(parsed.sheet.rows, [["3", "", "hello", "", "", "", "", "", "", ""]]);
   ok(
-    parsed.notes.some((n) => n.includes("5 cells held a formula with no cached value")),
+    parsed.notes.some((n) => n.includes("6 cells held a formula with no cached value")),
     `formula-without-cache note missing: ${JSON.stringify(parsed.notes)}`,
   );
+  ok(!parsed.notes.some((n) => n.includes("shared string")), `double-counted note: ${JSON.stringify(parsed.notes)}`);
   ok(parsed.notes.some((n) => n.includes("formula error")), "error-cell note missing");
 });
 
@@ -78427,7 +78434,7 @@ check("xlsx-fuzz: unresolvable shared-string references blank loudly (notes)", a
     );
     zip.file(
       "xl/worksheets/sheet1.xml",
-      `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>7</v></c><c r="C1" t="s"><v>-1</v></c><c r="D1" t="s"><v>abc</v></c></row></sheetData></worksheet>`,
+      `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>7</v></c><c r="C1" t="s"><v>-1</v></c><c r="D1" t="s"><v>abc</v></c><c r="E1" t="s"><v>2.9</v></c><c r="F1" t="s"><v>2abc</v></c></row></sheetData></worksheet>`,
     );
     zip.file("xl/worksheets/sheet2.xml", `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1"><v>9</v></c></row></sheetData></worksheet>`);
     if (ss !== null) zip.file("xl/sharedStrings.xml", ss);
@@ -78435,14 +78442,15 @@ check("xlsx-fuzz: unresolvable shared-string references blank loudly (notes)", a
   };
   const ss = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Alpha</t></si></sst>`;
   const parsed = await parseXlsx(await make(ss));
-  deepStrictEqual(parsed.sheet.rows, [["Alpha", "", "", ""]]);
+  // E1/F1: non-decimal spellings must not truncate via parseInt to index 2.
+  deepStrictEqual(parsed.sheet.rows, [["Alpha", "", "", "", "", ""]]);
   deepStrictEqual(parsed.otherSheets, ["A & B"]);
   ok(
-    parsed.notes.some((n) => n.includes("3 cells referenced a shared string that isn't in the file")),
+    parsed.notes.some((n) => n.includes("5 cells referenced a shared string that isn't in the file")),
     `shared-string note missing: ${JSON.stringify(parsed.notes)}`,
   );
   const missing = await parseXlsx(await make(null));
-  deepStrictEqual(missing.sheet.rows, [["", "", "", ""]]);
+  deepStrictEqual(missing.sheet.rows, [["", "", "", "", "", ""]]);
   ok(missing.notes.some((n) => n.includes("shared string")), "missing-part note missing");
 });
 
@@ -78488,6 +78496,15 @@ check("xlsx-fuzz: truncated XML parts inside a valid ZIP are refused, not silent
     ),
     /truncated/,
   );
+  // Whitespace before the closing bracket is valid XML, not truncation.
+  const spaced = await parseXlsx(
+    await book({
+      "xl/workbook.xml": wb.replace("</workbook>", "</workbook >"),
+      "xl/_rels/workbook.xml.rels": rels,
+      "xl/worksheets/sheet1.xml": `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData ></worksheet>`,
+    }),
+  );
+  deepStrictEqual(spaced.sheet.rows, [["1"]]);
 });
 
 check("xlsx-fuzz: pretty-printed numbers and booleans trim, lowercase refs keep their column, unknown booleans stay blank", async () => {
