@@ -328,7 +328,9 @@ export function gridMenu({ data, type, zone, range, update, rename, renameGroup,
       if (rowOrderForSort(data, range.c0, direction) === null) {
         void alert(
           "Can't Sort Rows",
-          "This table's rows are in bands (a third factor) that must stay together. Remove the bands, then sort.",
+          data.linkedPaste && data.linkedPaste.rows > 1
+            ? "This table holds a linked paste spanning several rows. Sorting would scatter its rows, so remove the link first, then sort."
+            : "This table's rows are in bands (a third factor) that must stay together. Remove the bands, then sort.",
           "error",
         );
         return;
