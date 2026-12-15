@@ -1222,7 +1222,7 @@ check("P3 FINDING (coercion, pinned): newline in titles collapses to one space; 
   );
 });
 
-check("P4 FINDING (data loss disclosure, pinned): a non-empty <Template> blob imports tables with no Template warning", () => {
+check("P4: a non-empty <Template> blob imports tables and warns what was not transferred", () => {
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile PrismXMLVersion="5.00">` +
     `<Table ID="Table0" XFormat="none" TableType="OneWay"><Title>T</Title><YColumn><Title>Y</Title><Subcolumn><d>5</d></Subcolumn></YColumn></Table>` +
@@ -1230,8 +1230,10 @@ check("P4 FINDING (data loss disclosure, pinned): a non-empty <Template> blob im
   const imported = parsePzfx(xml);
   strictEqual(imported.tables.length, 1, "tables still import");
   ok(
-    !imported.issues.some((i) => i.message.includes("Template")),
-    "pinned: analyses/graphs in the blob are dropped without a reader warning (fixing would break the zero-issues pin on real files)",
+    imported.issues.some(
+      (i) => i.message.includes("<Template>") && i.message.includes("not transferred"),
+    ),
+    "workflow fidelity (#124): analyses/graphs/layouts in the blob are named as not transferred, never dropped silently",
   );
 });
 
