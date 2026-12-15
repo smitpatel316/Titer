@@ -794,6 +794,45 @@ if (corpusDir) {
       oneWayFdr.report.issues.some((i) => i.message.includes("FDR approach (BKY")),
     `${oneWayParams} issues=${oneWayFdr.report.issues.map((i) => i.message).join(" | ")}`,
   );
+  // Sweep 127: Kruskal–Wallis Dunn on selected pairs / vs a control has
+  // no compared/control param to land in — it must warn and import
+  // without comparisons, never Dunn on every pair.
+  const kruskalDesign = async (pairwiseDesign: Record<string, unknown>) =>
+    convertPrism(new Uint8Array(await buildPrism({
+      ...columnSpec,
+      analyses: [{
+        title: "Kruskal Dunn design", analysisClass: "ONE_WAY_ANOVA",
+        inputDataSets: [{ uid: "C0000001" }, { uid: "C0000002" }, { uid: "C0000003" }],
+        params: { content: {
+          experimentalDesign: "KRUSKAL_WALLIS_TEST",
+          postTests: { type: "PAIRWISE_TESTS", pairwiseTests: {
+            pairwiseDesign,
+            multipleComparisons: { type: "STATISTICAL", statistical: { test: "DUNN" } },
+          } },
+        } },
+      }],
+    })), "kruskal-design.prism");
+  const kruskalSelected = await kruskalDesign({
+    type: "SELECTED_PAIRS",
+    selectedPairIDList: [{ first: { col: { uid: "C0000001" } }, second: { col: { uid: "C0000002" } } }],
+  });
+  const kruskalControl = await kruskalDesign({
+    type: "ALL_VS_CONTROL",
+    controlID: { col: { uid: "C0000001" } },
+  });
+  const kruskalParamsOf = (r: typeof kruskalSelected) =>
+    JSON.stringify(analysesOf(r)[0]?.analysisParams ?? {});
+  check(
+    "sweep127 Kruskal Dunn selected-pairs/vs-control warns and drops posthoc (never every pair)",
+    analysesOf(kruskalSelected)[0]?.analysisType === "kruskal-wallis" &&
+      kruskalParamsOf(kruskalSelected).includes('"posthoc":"none"') &&
+      kruskalSelected.report.issues.some((i) => i.message.includes("selected-pairs")) &&
+      analysesOf(kruskalControl)[0]?.analysisType === "kruskal-wallis" &&
+      kruskalParamsOf(kruskalControl).includes('"posthoc":"none"') &&
+      kruskalControl.report.issues.some((i) => i.message.includes("against a control")),
+    `selected=${kruskalParamsOf(kruskalSelected)} issues=${kruskalSelected.report.issues.map((i) => i.message).join(" | ")} ` +
+      `control=${kruskalParamsOf(kruskalControl)} issues=${kruskalControl.report.issues.map((i) => i.message).join(" | ")}`,
+  );
   const dupImport = await convertPrism(new Uint8Array(await buildPrism({
     tables: [{
       sheetTitle: "Duplicates", format: "column", dataFormat: "y_replicates",
