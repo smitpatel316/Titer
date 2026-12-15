@@ -78283,6 +78283,204 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
   deepStrictEqual(s.nodes.g1.graphOptions!.sigAnalysisIds, ["a1", "a2"]);
 });
 
+// LANE L7 pin: a repeated-measures two-way ANOVA (the mixed split-plot the
+// grouped table represents: groups between subjects, rows within) reports the
+// full strata table — SS/df/MS for each effect, Subjects and the within
+// residual — and, with sphericity not assumed, the Greenhouse-Geisser
+// corrected df/P ALONGSIDE the uncorrected ones, with a per-effect epsilon.
+// References below are computed in-test from cell means and the pooled
+// covariance by the textbook split-plot decomposition (Montgomery, Design
+// and Analysis of Experiments) and the Greenhouse & Geisser (1959) epsilon
+// of the double-centered covariance, tr(C)^2 / ((k-1) tr(C^2)); F P values
+// come from a local incomplete-beta continued fraction. Nothing here calls
+// the implementation under test.
+check("L7: RM two-way ANOVA reports SS/df/MS and GG alongside uncorrected", async () => {
+  const A = [
+    [10, 12, 20],
+    [11, 13, 22],
+    [9, 15, 19],
+    [12, 11, 23],
+  ];
+  const B = [
+    [14, 13, 24],
+    [15, 17, 25],
+    [13, 12, 26],
+    [16, 14, 27],
+  ];
+  const data = [A, B];
+  const G = 2,
+    Rr = 3,
+    perG = 4,
+    N = 8;
+  const table: TableData = {
+    columns: ["Title", ...A.map((_, i) => `A:Y${i + 1}`), ...B.map((_, i) => `B:Y${i + 1}`)],
+    rows: [0, 1, 2].map((r) => ["", ...A.map((s) => String(s[r])), ...B.map((s) => String(s[r]))]),
+    groups: 2,
+    replicates: 4,
+  };
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const all = [...A, ...B];
+  const m = mean(all.flat());
+  const mg = data.map((g) => mean(g.flat()));
+  const mr = [0, 1, 2].map((r) => mean(all.map((s) => s[r])));
+  const mgr = data.map((g) => [0, 1, 2].map((r) => mean(g.map((s) => s[r]))));
+  const subjMean = all.map((s) => mean(s));
+  const ssG = Rr * perG * mg.reduce((acc, x) => acc + (x - m) ** 2, 0);
+  const ssSubj = Rr * all.reduce((acc, _s, i) => acc + (subjMean[i] - mg[i < perG ? 0 : 1]) ** 2, 0);
+  const ssR = N * mr.reduce((acc, x) => acc + (x - m) ** 2, 0);
+  const ssI = data.reduce(
+    (acc, _g, gi) => acc + perG * [0, 1, 2].reduce((a2, r) => a2 + (mgr[gi][r] - mg[gi] - mr[r] + m) ** 2, 0),
+    0,
+  );
+  const ssE2 = all.reduce((acc, s, i) => {
+    const gi = i < perG ? 0 : 1;
+    return acc + s.reduce((a2, y, r) => a2 + (y - subjMean[i] - mgr[gi][r] + mg[gi]) ** 2, 0);
+  }, 0);
+  const dfG = G - 1,
+    dfSubj = N - G,
+    dfR = Rr - 1,
+    dfI = (G - 1) * (Rr - 1),
+    dfE2 = (N - G) * (Rr - 1);
+  const fOf = (ss: number, df: number, ssE: number, dfE: number) => ss / df / (ssE / dfE);
+  const fG = fOf(ssG, dfG, ssSubj, dfSubj),
+    fR = fOf(ssR, dfR, ssE2, dfE2),
+    fI = fOf(ssI, dfI, ssE2, dfE2);
+  const covOf = (g: number[][]) => {
+    const mu = [0, 1, 2].map((r) => mean(g.map((s) => s[r])));
+    return [0, 1, 2].map((i) =>
+      [0, 1, 2].map((j) => g.reduce((acc, s) => acc + (s[i] - mu[i]) * (s[j] - mu[j]), 0) / (g.length - 1)),
+    );
+  };
+  const cA = covOf(A),
+    cB = covOf(B);
+  const S = [0, 1, 2].map((i) => [0, 1, 2].map((j) => ((perG - 1) * cA[i][j] + (perG - 1) * cB[i][j]) / (N - G)));
+  const H = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (i === j ? 1 : 0) - 1 / Rr));
+  const mul = (X: number[][], Y: number[][]) =>
+    X.map((row) => Y[0].map((_, j) => row.reduce((acc, x, k) => acc + x * Y[k][j], 0)));
+  const C = mul(mul(H, S), H);
+  const trC = [0, 1, 2].reduce((acc, i) => acc + C[i][i], 0);
+  const trCC = C.flat().reduce((acc, x) => acc + x * x, 0);
+  const eps = Math.min(1, (trC * trC) / ((Rr - 1) * trCC));
+  ok(eps > 0 && eps <= 1 && eps < 1, `reference epsilon ${eps} must lie strictly inside (0, 1)`);
+  // F survival function from the regularized incomplete beta (continued
+  // fraction, Numerical Recipes §6.4) — independent of the R pf under test.
+  const betacf = (x: number, a: number, b: number) => {
+    const MAXIT = 500,
+      EPS = 3e-14,
+      FPMIN = 1e-300;
+    const qab = a + b,
+      qap = a + 1,
+      qam = a - 1;
+    let c = 1,
+      d = 1 - (qab * x) / qap;
+    if (Math.abs(d) < FPMIN) d = FPMIN;
+    d = 1 / d;
+    let h = d;
+    for (let m = 1; m <= MAXIT; m++) {
+      const m2 = 2 * m;
+      let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2));
+      d = 1 + aa * d;
+      if (Math.abs(d) < FPMIN) d = FPMIN;
+      c = 1 + aa / c;
+      if (Math.abs(c) < FPMIN) c = FPMIN;
+      d = 1 / d;
+      h *= d * c;
+      aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
+      d = 1 + aa * d;
+      if (Math.abs(d) < FPMIN) d = FPMIN;
+      c = 1 + aa / c;
+      if (Math.abs(c) < FPMIN) c = FPMIN;
+      d = 1 / d;
+      const del = d * c;
+      h *= del;
+      if (Math.abs(del - 1) < EPS) break;
+    }
+    return h;
+  };
+  const lgamma = (x: number): number => {
+    // Lanczos approximation (Numerical Recipes §6.1), g = 7, n = 9.
+    const cof = [
+      0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059,
+      12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7,
+    ];
+    if (x < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * x)) - lgamma(1 - x);
+    x -= 1;
+    let a = cof[0];
+    const t = x + 7.5;
+    for (let i = 1; i < cof.length; i++) a += cof[i] / (x + i);
+    return 0.5 * Math.log(2 * Math.PI) + (x + 0.5) * Math.log(t) - t + Math.log(a);
+  };
+  const betai = (x: number, a: number, b: number) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    const bt = Math.exp(
+      lgamma(a + b) - lgamma(a) - lgamma(b) + a * Math.log(x) + b * Math.log(1 - x),
+    );
+    return x < (a + 1) / (a + b + 2) ? (bt * betacf(x, a, b)) / a : 1 - (bt * betacf(1 - x, b, a)) / b;
+  };
+  const fSf = (f: number, d1: number, d2: number) => betai(d2 / (d2 + d1 * f), d2 / 2, d1 / 2);
+  const params = {
+    design: "repeated-measures",
+    sphericity: false,
+    posthoc: "none",
+    posthocTarget: "groups",
+  } as AnalysisParams;
+  const out = await runAnalysis("two-way-anova", table, params);
+  if ("error" in out) throw new Error(`expected a result, got ${out.error}`);
+  const st = Object.fromEntries(out.stats.map((s) => [s.label, s.value]));
+  const close = (label: string, expected: number) => {
+    const got = st[label];
+    ok(
+      typeof got === "number" && Math.abs(got - expected) <= 1e-9 * Math.abs(expected) + 1e-12,
+      `${label}: got ${String(got)}, reference ${expected}`,
+    );
+  };
+  // SS/df/MS per effect and per error stratum (Subjects = between-subjects
+  // error, Residual = within-subjects error).
+  close("Group SS", ssG);
+  close("Group MS", ssG / dfG);
+  close("Group DFd", dfSubj);
+  close("Subjects SS", ssSubj);
+  close("Subjects DF", dfSubj);
+  close("Subjects MS", ssSubj / dfSubj);
+  close("Row SS", ssR);
+  close("Row MS", ssR / dfR);
+  close("Interaction SS", ssI);
+  close("Interaction MS", ssI / dfI);
+  close("Residual (within subjects) SS", ssE2);
+  close("Residual (within subjects) DF", dfE2);
+  close("Residual (within subjects) MS", ssE2 / dfE2);
+  // F is the same corrected or not; only its reference df change.
+  close("Group F", fG);
+  close("Row F", fR);
+  close("Interaction F", fI);
+  // One epsilon for the pooled row covariance, reported per within effect.
+  close("Geisser-Greenhouse epsilon", eps);
+  close("Row Geisser-Greenhouse epsilon", eps);
+  close("Interaction Geisser-Greenhouse epsilon", eps);
+  // Corrected df = eps * df (exact), uncorrected alongside.
+  close("Row DFn", eps * dfR);
+  close("Row DFd", eps * dfE2);
+  close("Row DFn (uncorrected)", dfR);
+  close("Row DFd (uncorrected)", dfE2);
+  close("Interaction DFn", eps * dfI);
+  close("Interaction DFd", eps * dfE2);
+  close("Interaction DFn (uncorrected)", dfI);
+  close("Interaction DFd (uncorrected)", dfE2);
+  close("Row P value", fSf(fR, eps * dfR, eps * dfE2));
+  close("Row P value (uncorrected)", fSf(fR, dfR, dfE2));
+  close("Interaction P value", fSf(fI, eps * dfI, eps * dfE2));
+  close("Interaction P value (uncorrected)", fSf(fI, dfI, dfE2));
+  close("Group P value", fSf(fG, dfG, dfSubj));
+  // Sphericity assumed: the same uncorrected values, and no epsilon rows.
+  const assumed = await runAnalysis("two-way-anova", table, { ...params, sphericity: true });
+  if ("error" in assumed) throw new Error(`expected a result with sphericity assumed, got ${assumed.error}`);
+  const ast = Object.fromEntries(assumed.stats.map((s) => [s.label, s.value]));
+  ok(!assumed.stats.some((s) => s.label.includes("Geisser-Greenhouse epsilon")), "no epsilon row when assumed");
+  ok(Math.abs((ast["Row P value"] ?? NaN) - fSf(fR, dfR, dfE2)) <= 1e-9 * fSf(fR, dfR, dfE2) + 1e-12, "assumed Row P");
+  ok(Math.abs((ast["Residual (within subjects) SS"] ?? NaN) - ssE2) <= 1e-9 * ssE2, "assumed residual SS");
+});
+
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 
