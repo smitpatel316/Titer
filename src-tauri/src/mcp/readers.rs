@@ -413,7 +413,14 @@ pub(super) fn list_tables(project_id: &str, snapshot: &serde_json::Value) -> ser
     // a no-op). A table missing from rootOrder (a snapshot that predates
     // it, or a repair) is appended in name order so nothing disappears.
     let root_order = snapshot_order(snapshot, "rootOrder");
-    let rank = |id: &str| root_order.iter().position(|o| o == id).unwrap_or(usize::MAX);
+    // Rank by map, not a linear scan per comparison: position() inside
+    // the sort made listing quadratic in the table count (L6 stress).
+    // First occurrence wins, as position() did.
+    let mut ranks: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for (i, id) in root_order.iter().enumerate() {
+        ranks.entry(id.as_str()).or_insert(i);
+    }
+    let rank = |id: &str| ranks.get(id).copied().unwrap_or(usize::MAX);
     entries.sort_by(|(a_id, a), (b_id, b)| rank(a_id).cmp(&rank(b_id)).then_with(|| node_name(a).cmp(node_name(b))));
     for (id, node) in entries {
         let data = node.get("data");
