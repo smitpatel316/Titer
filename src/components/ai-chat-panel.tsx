@@ -534,11 +534,14 @@ function ToolCallRow({
     detail !== undefined &&
     detail !== "" &&
     !(call.status === "error" && detail === call.resultSummary);
+  // The error outcome is part of the visible label, so it is part of
+  // the expand control's accessible name too (PR #95 review).
+  const outcome = call.status === "error" && call.resultSummary ? ` — ${call.resultSummary}` : "";
   const label = (
     <>
       <span aria-hidden="true">{mark} </span>
       {call.summary}
-      {call.status === "error" && call.resultSummary ? ` — ${call.resultSummary}` : ""}
+      {outcome}
     </>
   );
   return (
@@ -548,7 +551,7 @@ function ToolCallRow({
           type="button"
           className="flex min-w-0 items-start gap-1 text-left text-small text-secondary [overflow-wrap:anywhere] hover:text-strong"
           aria-expanded={expanded}
-          aria-label={`${expanded ? "Hide" : "Show"} details: ${call.summary}`}
+          aria-label={`${expanded ? "Hide" : "Show"} details: ${call.summary}${outcome}`}
           onClick={() => setExpanded((value) => !value)}
         >
           {expanded ? (

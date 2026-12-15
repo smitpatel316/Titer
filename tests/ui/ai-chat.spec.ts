@@ -324,8 +324,12 @@ test("AI Chat collapses tool rows to plain labels; raw JSON expands, errors stay
   await expect(panel.getByText(/xy-scatter/)).toBeHidden();
   await expect(panel.getByText(/"graph_type"/)).toBeHidden();
 
-  // The error outcome is visible without expanding anything.
+  // The error outcome is visible without expanding anything, and it
+  // is part of the expand control's accessible name.
   await expect(panel.getByText(/Read g-missing graph — Failed: no such graph/)).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: "Show details: Read g-missing graph — Failed: no such graph" }),
+  ).toBeVisible();
 
   // Expanding reveals the raw JSON; collapsing hides it again.
   await row.click();

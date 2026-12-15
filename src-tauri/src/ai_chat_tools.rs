@@ -297,13 +297,24 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
             arg_str(args, "analysis_id").unwrap_or("analysis"),
             arg_str(args, "table_id").unwrap_or("table")
         ),
-        "titer_build_graph" => {
-            format!("Build graph on {}", arg_str(args, "table_id").unwrap_or("table"))
-        }
+        // The graph type rides the label (PR #95 review): this summary
+        // is also the confirmation row, so two graph types on the same
+        // table must be distinguishable before the user approves one.
+        "titer_build_graph" => match arg_str(args, "graph_type") {
+            Some(graph_type) => format!(
+                "Build {graph_type} graph on {}",
+                arg_str(args, "table_id").unwrap_or("table")
+            ),
+            None => format!("Build graph on {}", arg_str(args, "table_id").unwrap_or("table")),
+        },
         // Alias of titer_build_graph (seq 763): same plain label shape.
-        "titer_create_graph" => {
-            format!("Create graph on {}", arg_str(args, "table_id").unwrap_or("table"))
-        }
+        "titer_create_graph" => match arg_str(args, "graph_type") {
+            Some(graph_type) => format!(
+                "Create {graph_type} graph on {}",
+                arg_str(args, "table_id").unwrap_or("table")
+            ),
+            None => format!("Create graph on {}", arg_str(args, "table_id").unwrap_or("table")),
+        },
         "titer_cloud_status" => "Check cloud status".to_string(),
         "titer_cloud_list" => "List cloud files".to_string(),
         "titer_cloud_metadata" => "Read cloud file details".to_string(),
@@ -316,40 +327,111 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
     (summary, key_args)
 }
 
+/// The partial-outcome part of a JSON-object result, if it carries
+/// one: a top-level `error`, non-empty `warnings`, or `sent: false`
+/// (feedback saved locally but not delivered — sharing off, or the
+/// POST failed). These must reach the row summary instead of being
+/// flattened to "Done" (PR #95 review); the raw JSON still rides the
+/// expandable detail.
+fn object_attention_summary(value: &serde_json::Value) -> Option<String> {
+    let error = value
+        .get("error")
+        .and_then(|v| {
+            v.as_str()
+                .or_else(|| v.get("message").and_then(|m| m.as_str()))
+        })
+        .map(str::trim)
+        .filter(|e| !e.is_empty());
+    let mut parts: Vec<String> = Vec::new();
+    if value.get("sent").and_then(|v| v.as_bool()) == Some(false) {
+        match error {
+            Some(error) => parts.push(format!("Not sent — {error}")),
+            None if value.get("sharing").and_then(|v| v.as_str()) == Some("disabled") => {
+                parts.push("Saved locally, not sent (sharing off)".to_string())
+            }
+            None => parts.push("Not sent".to_string()),
+        }
+    } else if let Some(error) = error {
+        parts.push(format!("Error: {error}"));
+    }
+    let warnings: Vec<&str> = match value.get("warnings") {
+        Some(serde_json::Value::Array(items)) => items
+            .iter()
+            .filter_map(|w| w.as_str())
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+            .collect(),
+        Some(serde_json::Value::String(warning)) if !warning.trim().is_empty() => {
+            vec![warning.trim()]
+        }
+        _ => Vec::new(),
+    };
+    if let Some(first) = warnings.first() {
+        let label = if warnings.len() == 1 { "Warning" } else { "Warnings" };
+        let more = if warnings.len() > 1 {
+            format!(" (+{} more)", warnings.len() - 1)
+        } else {
+            String::new()
+        };
+        parts.push(format!("{label}: {first}{more}"));
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(truncate_str(&parts.join(" · "), 200))
+    }
+}
+
 /// The one-line outcome an activity row resolves to. A failed call shows
 /// the error; a table summary shows its shape; a queued analysis shows
-/// its job; anything else shows the first line of the result.
+/// its job; anything else shows the first line of the result. A
+/// partial outcome (error / warnings / not sent) is appended to — or
+/// replaces — the plain outcome, never flattened to "Done".
 pub fn summarize_tool_result(name: &str, ok: bool, text: &str) -> String {
     let first_line = text.lines().next().unwrap_or("").trim();
     if !ok {
         let error = if first_line.is_empty() { "failed" } else { first_line };
         return truncate_str(&format!("Failed: {error}"), 120);
     }
-    if name == "titer_read_table_summary" {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(text) {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(text) {
+        let attention = if value.is_object() {
+            object_attention_summary(&value)
+        } else {
+            None
+        };
+        let base = if name == "titer_read_table_summary" {
             let rows = value.get("rows").and_then(|v| v.as_u64());
             let cols = value.get("columns").and_then(|v| v.as_array()).map(|a| a.len());
-            if let (Some(rows), Some(cols)) = (rows, cols) {
-                return format!("{rows} rows × {cols} columns");
+            match (rows, cols) {
+                (Some(rows), Some(cols)) => Some(format!("{rows} rows × {cols} columns")),
+                _ => None,
             }
+        } else {
+            None
         }
-    }
-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(text) {
-        if let Some(job_id) = value.get("job_id").and_then(|v| v.as_str()) {
-            let status = value.get("status").and_then(|v| v.as_str()).unwrap_or("queued");
-            return format!("{status} — {job_id}");
-        }
-        if let Some(items) = value.as_array() {
-            return format!("{} items", items.len());
-        }
-        if let Some(count) = value.get("count").and_then(|v| v.as_u64()) {
-            return format!("{count} items");
-        }
+        .or_else(|| {
+            value.get("job_id").and_then(|v| v.as_str()).map(|job_id| {
+                let status = value.get("status").and_then(|v| v.as_str()).unwrap_or("queued");
+                format!("{status} — {job_id}")
+            })
+        })
+        .or_else(|| value.as_array().map(|items| format!("{} items", items.len())))
+        .or_else(|| {
+            value
+                .get("count")
+                .and_then(|v| v.as_u64())
+                .map(|count| format!("{count} items"))
+        })
         // A JSON object with no plain outcome above: the row says
         // "Done" and the raw JSON rides the expandable detail instead
         // of leaking into the activity row (seq 763).
-        if value.is_object() {
-            return "Done".to_string();
+        .or_else(|| value.is_object().then(|| "Done".to_string()));
+        if let Some(base) = base {
+            return match attention {
+                Some(attention) if base == "Done" => attention,
+                Some(attention) => truncate_str(&format!("{base} · {attention}"), 200),
+                None => base,
+            };
         }
     }
     if first_line.is_empty() { "Done".to_string() } else { truncate_str(first_line, 120) }
@@ -412,8 +494,14 @@ pub fn tool_call_dedupe_key(name: &str, args: &serde_json::Value) -> String {
             other => out.push_str(&other.to_string()),
         }
     }
-    let mut key = String::with_capacity(name.len() + 64);
-    key.push_str(name);
+    // The build/create graph alias is one operation (seq 763): a
+    // consecutive repeat under the other name collapses to the first
+    // outcome — including a decline — instead of asking again or
+    // enqueueing a second graph. Only the key canonicalises; dispatch
+    // and the activity log keep the name actually called.
+    let canonical_name = if name == "titer_create_graph" { "titer_build_graph" } else { name };
+    let mut key = String::with_capacity(canonical_name.len() + 64);
+    key.push_str(canonical_name);
     key.push('\u{0}');
     canonical(args, &mut key);
     key
@@ -1053,17 +1141,23 @@ mod tests {
         );
         assert_eq!(summary, "Delete floating note note_1");
         // Seq 763: build/create graph rows read as plain labels, not
-        // the generic fallback with raw key args.
+        // the generic fallback with raw key args. The graph type
+        // rides the label (PR #95 review): the same summary is the
+        // confirmation row, so graph types on one table must differ
+        // before approval.
         let (summary, _) = summarize_tool_call(
             "titer_build_graph",
             &serde_json::json!({ "table_id": "t1", "graph_type": "xy-scatter" }),
         );
-        assert_eq!(summary, "Build graph on t1");
+        assert_eq!(summary, "Build xy-scatter graph on t1");
         let (summary, _) = summarize_tool_call(
             "titer_create_graph",
-            &serde_json::json!({ "table_id": "t1", "graph_type": "xy-scatter" }),
+            &serde_json::json!({ "table_id": "t1", "graph_type": "column-bar" }),
         );
-        assert_eq!(summary, "Create graph on t1");
+        assert_eq!(summary, "Create column-bar graph on t1");
+        let (summary, _) =
+            summarize_tool_call("titer_build_graph", &serde_json::json!({ "table_id": "t1" }));
+        assert_eq!(summary, "Build graph on t1");
         let (summary, _) = summarize_tool_call(
             "titer_read_graph",
             &serde_json::json!({ "graph_id": "g-viab" }),
@@ -1109,6 +1203,51 @@ mod tests {
         assert_eq!(
             summarize_tool_result("titer_build_graph", true, "Built graph g1\nmore"),
             "Built graph g1"
+        );
+        // PR #95 review: a partial outcome never flattens to "Done" —
+        // feedback saved locally but not sent keeps its error, the
+        // sharing-off shape says so, and graph/import warnings ride
+        // the summary (appended to a plain outcome when there is one).
+        assert_eq!(
+            summarize_tool_result(
+                "titer_send_feedback",
+                true,
+                r#"{"feedback_id":"fb-1","received":true,"sent":false,"sharing":"enabled","error":"The feedback server refused the report (HTTP 500)."}"#
+            ),
+            "Not sent — The feedback server refused the report (HTTP 500)."
+        );
+        assert_eq!(
+            summarize_tool_result(
+                "titer_send_feedback",
+                true,
+                r#"{"feedback_id":"fb-1","received":true,"sent":false,"sharing":"disabled","note":"sharing is off"}"#
+            ),
+            "Saved locally, not sent (sharing off)"
+        );
+        assert_eq!(
+            summarize_tool_result(
+                "titer_build_graph",
+                true,
+                r#"{"graph_id":"g1","warnings":["Linked analysis a1 is not computed yet."]}"#
+            ),
+            "Warning: Linked analysis a1 is not computed yet."
+        );
+        assert_eq!(
+            summarize_tool_result(
+                "titer_run_analysis",
+                true,
+                r#"{"job_id":"job-1","status":"queued","warnings":["first","second"]}"#
+            ),
+            "queued — job-1 · Warnings: first (+1 more)"
+        );
+        assert_eq!(
+            summarize_tool_result("titer_read_graph", true, r#"{"error":{"message":"no such graph"}}"#),
+            "Error: no such graph"
+        );
+        // Empty/absent partial-outcome fields stay plain "Done".
+        assert_eq!(
+            summarize_tool_result("titer_build_graph", true, r#"{"graph_id":"g1","warnings":[],"error":null}"#),
+            "Done"
         );
     }
 
@@ -1310,6 +1449,23 @@ mod tests {
             tool_call_dedupe_key("titer_list_tables", &serde_json::json!({})),
             tool_call_dedupe_key("titer_list_tables", &serde_json::json!({})),
             "argument-free duplicates collapse too"
+        );
+        // PR #95 review: build/create graph are one operation, so a
+        // consecutive repeat under the alias keys alike (a decline
+        // covers both names); different arguments still differ.
+        let graph_args = serde_json::json!({ "table_id": "t1", "graph_type": "xy-scatter" });
+        assert_eq!(
+            tool_call_dedupe_key("titer_build_graph", &graph_args),
+            tool_call_dedupe_key("titer_create_graph", &graph_args),
+            "the graph alias canonicalises for dedupe"
+        );
+        assert_ne!(
+            tool_call_dedupe_key("titer_build_graph", &graph_args),
+            tool_call_dedupe_key(
+                "titer_create_graph",
+                &serde_json::json!({ "table_id": "t1", "graph_type": "column-bar" })
+            ),
+            "a different graph type under the alias is a different call"
         );
     }
 

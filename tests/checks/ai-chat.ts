@@ -840,6 +840,10 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
     ok(panel.includes("aria-expanded={expanded}"), "tool rows must expose an expand control");
     ok(panel.includes('call.status === "error" && call.resultSummary'), "error outcomes stay visible collapsed");
+    ok(
+      panel.includes('aria-label={`${expanded ? "Hide" : "Show"} details: ${call.summary}${outcome}`}'),
+      "the expand control's accessible name includes the error outcome",
+    );
     ok(panel.includes("const detail = call.detail ? call.detail : call.resultSummary;"), "restored and empty-detail rows expand to the stored summary");
   });
 
