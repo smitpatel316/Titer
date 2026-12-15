@@ -1621,6 +1621,7 @@
           "bky",
           "by"
         ],
+        "default": "bh",
         "required": false,
         "description": "The FDR approach's method (`posthoc: \"fdr\"` only); omitted, Benjamini-Hochberg."
       },
@@ -1629,12 +1630,14 @@
         "type": "number",
         "min": 0.01,
         "max": 50.0,
+        "default": 5,
         "required": false,
         "description": "The FDR approach's Q (%), the maximum false-discovery rate (`posthoc: \"fdr\"` only); omitted, 5."
       },
       {
         "name": "effectSizes",
         "type": "boolean",
+        "default": true,
         "required": false,
         "description": "Include each term's eta squared, partial eta squared (with its 95% CI) and Cohen's f rows; false omits them (the F table stays)."
       },
@@ -1826,6 +1829,7 @@
       {
         "name": "effectSizes",
         "type": "boolean",
+        "default": true,
         "required": false,
         "description": "Include the effect-size table — eta squared (= partial eta squared, omega squared (= partial omega squared), Cohen's f, with the partial eta squared's 95% CI, computed on the subcolumn means; false omits it."
       }
