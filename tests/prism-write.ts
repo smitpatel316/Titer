@@ -1530,6 +1530,7 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   check(
     "L3W2 info constant notes not written (no invented field), named in warning; value + sheet notes round-trip",
     !infoSheetText.includes("CONST-NOTES-MARKER") &&
+      msgs.includes("“Info sheet” has notes on 1 info constant (Dose) — constant notes are not written to .prism") &&
       !infoSheetText.includes('"notes"') &&
       richInfo?.info?.constants?.[0]?.notes === undefined &&
       richInfo?.info?.constants?.[0]?.value === "5 mg" &&
@@ -1595,9 +1596,10 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     bare.report.issues.map((i) => i.message).join(" | "),
   );
 }
-// FINDING (cosmetic/presentation, pinned-only): table node notes, data
-// notes and tags are Titer-local and are not written or named. Asserted by
-// marker absence so a future fix that names them updates this pin.
+// Table node notes, data notes, tags, highlight and floating notes are
+// Titer-local presentation with no .prism home: they are named by
+// category (never by content — the markers stay out of the report) so
+// the drop is never silent.
 {
   const noted = await writePrism(
     {
@@ -1615,9 +1617,94 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   );
   const allText = [...noted.report.issues.map((i) => i.message), ...noted.report.analysesNotWritten].join("\n");
   check(
-    "L3W5 FINDING table notes/tags/highlight/floating notes dropped unnamed (presentation only)",
-    !allText.includes("NODE-NOTE-MARKER") && !allText.includes("DATA-NOTE-MARKER") && !allText.includes("FLOAT-MARKER"),
+    "L3W5 table notes/tags/highlight/floating notes named by category, content never echoed",
+    allText.includes("“Noted” has its note; its tags (red); its highlight; 1 floating note — not written to .prism.") &&
+      allText.includes("“Noted” has its provenance note — not written to .prism; every value is written.") &&
+      !allText.includes("NODE-NOTE-MARKER") &&
+      !allText.includes("DATA-NOTE-MARKER") &&
+      !allText.includes("FLOAT-MARKER"),
     allText.replace(/\n/g, " | ") || "(no issues)",
+  );
+}
+// Remaining Titer-only drops named (adversarial review): linked-paste
+// link, simulation spec, widths, frozen title column, SD error format,
+// row-title heading, transform link, MV extras (formulas/variable
+// types/level orders/label variable), written-analysis result-cell
+// colors, a frozen info sheet written unfrozen, and tables/info sheets
+// missing from rootOrder left out entirely. Values stay written; only
+// the report grows.
+{
+  const extra = await writePrism(
+    {
+      nodes: {
+        t: {
+          id: "t", type: "table", name: "Extras", parentId: null, tableType: "column",
+          transform: { from: "other", kind: "log10" },
+          data: {
+            columns: ["Title", "A"], rows: [[null, "1"]], rowTitleHeader: "My Rows",
+            widths: { A: 120 }, freezeTitle: true, errorFormat: "sd",
+            notes: "PROV-MARKER",
+            simulation: { distribution: "gaussian", mean: 0, sd: 1, n: 1, datasets: 1, seed: 7 },
+            linkedPaste: { sourcePath: "/tmp/x.csv", sourceName: "x.csv", kind: "csv", row: 0, col: 1, rows: 1, cols: 1, autoUpdate: true },
+          },
+        },
+        mv: {
+          id: "mv", type: "table", name: "MVx", parentId: null, tableType: "multiple",
+          data: {
+            columns: ["Title", "Dose", "Resp"], rows: [[null, "1", "2"]],
+            calculated: [{ name: "Double", formula: "=Resp * 2" }],
+            variableTypes: { Dose: { type: "categorical", manual: true } },
+            levelOrder: { Dose: ["a", "b"] }, labelVariable: "Dose",
+          },
+        },
+        ts: {
+          id: "ts", type: "table", name: "SurvX", parentId: null, tableType: "survival",
+          data: { columns: ["Title", "X", "G"], rows: [[null, "10", "1"]] },
+        },
+        a: {
+          id: "a", type: "analysis", name: "LRx", parentId: "ts", analysisType: "survival",
+          analysisParams: { curveTest: "logrank" }, resultCellBackgrounds: { "Statistics|0|0": "yellow" },
+        },
+        i1: {
+          id: "i1", type: "info", name: "FrozenInfo", parentId: null, frozen: true,
+          info: { constants: [], notes: "" },
+        },
+        ghost: {
+          id: "ghost", type: "table", name: "GhostTable", parentId: null, tableType: "column",
+          data: { columns: ["Title", "A"], rows: [[null, "9"]] },
+        },
+        gi: {
+          id: "gi", type: "info", name: "GhostInfo", parentId: null,
+          info: { constants: [], notes: "" },
+        },
+      },
+      rootOrder: ["t", "mv", "ts", "i1"],
+      childOrder: { t: [], mv: [], ts: ["a"], i1: [] },
+      activeNodeId: "t",
+    } as never,
+    "1.0.7",
+  );
+  const emsgs = extra.report.issues.map((i) => i.message).join("\n");
+  check(
+    "L3W6 linked/sim/widths/freezeTitle/SD/heading/transform/MV extras/result colors/frozen info/unvisited named",
+    emsgs.includes("its linked-paste link") &&
+      emsgs.includes("its simulation spec") &&
+      emsgs.includes("its provenance note") &&
+      emsgs.includes("custom column widths") &&
+      emsgs.includes("its frozen title column") &&
+      emsgs.includes("its SD error format") &&
+      emsgs.includes("its row-title heading “My Rows”") &&
+      emsgs.includes("its transform link") &&
+      emsgs.includes("calculated variables (Double)") &&
+      emsgs.includes("per-column variable types") &&
+      emsgs.includes("categorical level orders") &&
+      emsgs.includes("its label variable “Dose”") &&
+      emsgs.includes("“LRx” has 1 colored result cell") &&
+      emsgs.includes("FrozenInfo") &&
+      emsgs.includes("“GhostTable” is missing from the project order") &&
+      emsgs.includes("“GhostInfo” is missing from the project order") &&
+      !emsgs.includes("PROV-MARKER"),
+    emsgs.replace(/\n/g, " | "),
   );
 }
 
