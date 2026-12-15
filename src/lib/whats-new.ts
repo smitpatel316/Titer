@@ -43,8 +43,8 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     items: [
       "Opening large projects is quicker: the duplicate check and the unchanged-contents compare on open no longer re-read or re-serialize the whole file — measured several-fold faster on large projects, with the same warnings and results.",
       "Saving large projects is quicker and smaller: big project files are now written as compact JSON (about a quarter smaller in testing), and older Titer versions still open them; files saved by older versions open as before.",
-      "Graph selection on dense plots is much faster: selecting points on large scatter/volcano-style graphs no longer restyles every point — measured more than ten-fold faster at 100,000 points.",
-      "Backups are faster: the automatic backup snapshot now travels as raw bytes instead of encoded text, so large projects back up in a fraction of the time.",
+      "Graph selection on dense plots is quicker: the check that runs on every draw to drop selected points that are no longer drawn now reads point keys alone instead of restyling every point, and an empty selection skips building the selection ring altogether.",
+      "Backups are faster: the automatic backup snapshot writes now travel as raw bytes instead of encoded text, so large projects back up in a fraction of the time.",
       "Fixes from the 2.0.40 review: R plugin analyses work again for groups of 256 rows or more; dense-graph error bars, axis breaks, legend toggling and off-scale alerts are corrected; and undo trimming for very large tables never drops your most recent step (Undo may still reach back fewer steps on huge tables).",
       "Imported row titles are preserved: headings from delimited and spreadsheet imports now survive export instead of being replaced.",
     ],
@@ -64,7 +64,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     version: "2.0.39",
     title: "Titer 2.0.39 — persistent load warnings, decimal-comma convert, and sweep fixes",
     items: [
-      "Warnings that stay put: anything in an opened project that couldn't be read as it was — a panel kept as a placeholder, a linked image Titer can't display yet — now shows as a warning count in the status bar until you dismiss it, instead of a one-time dialog on open. Click the count for the full list.",
+      "Warnings that stay put: anything in an opened project that couldn't be read as it was — a panel kept as a placeholder, a linked image Titer can't display yet — now shows as a warning count in the status bar until you dismiss it, instead of a one-time dialog on open. Click the count to see them.",
       "Decimal commas: with a period decimal separator, cells typed or pasted as decimal-comma numbers (like 1,5) are now detected above the table with a one-click Convert to numbers. A bare thousands group like 1,234 is never converted by mistake.",
       "AI chat: disconnecting a provider that has no key no longer disturbs other windows, and an unreadable chat-tools record can no longer widen which tools are on. Tool calling with Muse models is still being verified, so Titer doesn't claim it works yet.",
       "Figures: updating a figure through MCP now preserves compatibility panels, drag-replacing a panel drops its stale payload, and free placement accounts for panel spans.",
@@ -280,7 +280,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     title: "Titer 2.0.18 — AI Chat redesign and OpenRouter (launch preview)",
     items: [
       "AI Chat redesign: a compact sidebar and composer, with Send and Stop in one toolbar.",
-      "OpenRouter (optional): connect a free model such as Nemotron 3 Ultra; the key stays in memory until you disconnect or close the window.",
+      "OpenRouter (optional): connect a free model such as Nemotron 3 Ultra; your key is kept in the OS keychain and removed on disconnect — if the keychain refuses it, the connection lasts for that window only.",
       "Result preview: add an AI result to your next message explicitly, with the exact text and destination shown.",
       "Keyboard focus: Tab moves through the chat in a predictable order.",
     ],
@@ -334,7 +334,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     version: "2.0.13",
     title: "Titer 2.0.13 — AI Chat, plugin panel fix, and Cox bounds",
     items: [
-      "AI Chat: ask about your analysis in a panel that runs entirely on this computer — local Ollama models only, nothing sent to the cloud, and your conversation never leaves the session.",
+      "AI Chat: ask about your analysis in a panel that, in this release, runs entirely on this computer — local Ollama models only, nothing sent to the cloud, and your conversation never leaves the session.",
       "LabForge plugin: the panel renders again after restarting the app, and a denied connection stays denied.",
       "Cox regression: exact, Efron and Breslow confidence bounds are now correct when the covariate's units make the numbers tiny.",
       "Plugin security: the static gate now blocks the remaining R and JavaScript escape routes, and oversized plugin zips are rejected before they can exhaust memory.",
@@ -437,7 +437,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     title: "Titer 2.0.0 — our public launch",
     items: [
       "Plugin marketplace, free only: install, enable, and run community plugins from inside Titer — no paid plugins, no marketplace cut, no license allowlist.",
-      "Rebuilt Import dialog — five tabs (File, Prism, Text, Clipboard, Script) with a live preview grid — and .dat / .prn files now import directly.",
+      "Rebuilt Import dialog — five tabs (Source, View, Filter, Placement, Info & Notes) with a live preview grid — and .dat / .prn files now import directly.",
       "Mac clipboard fixes: Paste Special from the native menu, full-precision Excel values, table copies that paste as a real table, and graph copies as vector PDF.",
       "Help menu completed, and four new MCP tools bring the total to 80 (was 76) — every one of Titer's 61 analyses is reachable from an AI assistant.",
     ],
