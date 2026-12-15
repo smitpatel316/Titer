@@ -13,9 +13,11 @@ import { expect, test } from "./fixtures";
 //
 // Written pin-first on the unmodified base: the excluded-cell,
 // selection-extent, Find-bar and Paste-Special tests FAIL there
-// (demonstrating each barrier); the FINDING test pins the mouse-only
-// header rename as suite-green documentation until a keyboard gesture
-// for it is decided; the Esc-cancel test is a regression guard.
+// (demonstrating each barrier); the FINDING test pins the headers'
+// tabIndex=-1 state (no Tab/F2 path to header rename) as suite-green
+// documentation until a keyboard gesture for it is decided — see that
+// test for the Menu-key context-menu path this fixture cannot drive;
+// the Esc-cancel test is a regression guard.
 
 const loadGrid = async (page: import("@playwright/test").Page) => {
   test.setTimeout(300000);
@@ -100,7 +102,7 @@ test("Find bar has an accessible name, announces its match count, and Esc return
   await expect(input).toBeFocused();
 });
 
-test("Paste Special is a dialog: focus moves in, Tab stays inside, Esc closes and returns focus", async ({
+test("Paste Special is a dialog: focus moves in, Tab reaches its controls, Esc and confirm return focus", async ({
   page,
 }) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -125,24 +127,54 @@ test("Paste Special is a dialog: focus moves in, Tab stays inside, Esc closes an
     });
   await expect.poll(focusInside).toBe(true);
 
+  // Tab from the Values radio lands on the Paste button (the next
+  // control in DOM order). The dialog is not modal — past the last
+  // control Tab leaves it for the app chrome — so no trap is asserted;
+  // what matters is every control is reachable in order.
   await page.keyboard.press("Tab");
   expect(await focusInside()).toBe(true);
+  await expect(page.getByRole("button", { name: "Paste", exact: true })).toBeFocused();
 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(input).toBeFocused();
+
+  // Confirming by keyboard pastes and returns focus to the grid too.
+  await page.evaluate(async () => {
+    await navigator.clipboard.writeText("99");
+  });
+  await editCommand(page, "paste-special");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('[role="gridcell"][aria-rowindex="1"][aria-colindex="2"]')).toHaveText("99");
+  await expect(input).toBeFocused();
 });
 
-// FINDING (pinned, suite-green): renaming a column, group or subgroup
-// has no keyboard path. Headers render with tabIndex={-1} and rename
-// only on double-click or via the right-click grid menu
+// FINDING (pinned, suite-green): the grid's own Tab/F2 paths never
+// reach header rename. Headers render with tabIndex={-1} and rename
+// on double-click or via the right-click grid menu
 // (src/views/tables/grid.tsx headerCell onDoubleClick/onContextMenu;
 // src/views/tables/grid-menu.ts "Rename Column"). Tab from the grid
 // input moves the cell selection instead of landing on a header, and
-// F2 edits the active cell. A keyboard rename gesture needs a product
-// decision (e.g. a Shift+F10 grid menu, or F2 on a focused header), so
-// this pins the current state rather than asserting a fix.
-test("FINDING pinned: column headers are not keyboard-focusable and cannot be renamed by keyboard", async ({
+// F2 edits the active cell (clicking a header only focuses the grid
+// input and selects its column — still no rename editor).
+//
+// Scope note (re-driven in review): the Menu key is one keyboard path
+// this fixture cannot drive. A Menu-key contextmenu event on the grid
+// input bubbles to the pane's onContextMenu, which opens the cell
+// menu — and that menu includes "Rename Column" (grid-menu.ts, cell
+// zone). But the menu itself is the native popup (src/native.ts
+// popupMenu returns immediately when not native, as in this browser
+// fixture), and Shift+F10 dispatched no contextmenu in Chromium here,
+// so whether Menu-key rename works in the shipped app is per
+// platform/webview and cannot be pinned from this spec. The finding
+// is therefore scoped to Tab/F2/header focus, not an absolute
+// "no key sequence". A deliberate keyboard rename gesture still needs
+// a product decision (e.g. F2 on a focused header), so this pins the
+// current tabIndex state rather than asserting a fix.
+test("FINDING pinned: column headers are not keyboard-focusable and Tab/F2 reach no header rename", async ({
   page,
 }) => {
   const { grid, input } = await loadGrid(page);
@@ -154,7 +186,7 @@ test("FINDING pinned: column headers are not keyboard-focusable and cannot be re
   expect(new Set(headerTabIndexes)).toEqual(new Set(["-1"]));
 
   // Tab x3 from the grid input walks cells; focus never leaves the
-  // grid input for a header, so no key sequence reaches header rename.
+  // grid input for a header, so Tab reaches no header rename.
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
