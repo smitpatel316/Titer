@@ -1,6 +1,6 @@
 // MCP tools in the in-app AI chat (2.0.20).
 //
-// The chat backend offers a subset of the 107 MCP tools to the model and
+// The chat backend offers a subset of the 108 MCP tools to the model and
 // executes the model's calls in-process against the shared `McpState` —
 // no HTTP round-trip to the MCP server. The dispatch question from the
 // design (MCP-TOOLS-IN-CHAT-DESIGN.md §3, "the one implementation
@@ -297,6 +297,13 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
             arg_str(args, "analysis_id").unwrap_or("analysis"),
             arg_str(args, "table_id").unwrap_or("table")
         ),
+        "titer_build_graph" => {
+            format!("Build graph on {}", arg_str(args, "table_id").unwrap_or("table"))
+        }
+        // Alias of titer_build_graph (seq 763): same plain label shape.
+        "titer_create_graph" => {
+            format!("Create graph on {}", arg_str(args, "table_id").unwrap_or("table"))
+        }
         "titer_cloud_status" => "Check cloud status".to_string(),
         "titer_cloud_list" => "List cloud files".to_string(),
         "titer_cloud_metadata" => "Read cloud file details".to_string(),
@@ -337,6 +344,12 @@ pub fn summarize_tool_result(name: &str, ok: bool, text: &str) -> String {
         }
         if let Some(count) = value.get("count").and_then(|v| v.as_u64()) {
             return format!("{count} items");
+        }
+        // A JSON object with no plain outcome above: the row says
+        // "Done" and the raw JSON rides the expandable detail instead
+        // of leaking into the activity row (seq 763).
+        if value.is_object() {
+            return "Done".to_string();
         }
     }
     if first_line.is_empty() { "Done".to_string() } else { truncate_str(first_line, 120) }
@@ -787,7 +800,7 @@ mod tests {
 
     #[test]
     fn all_router_tools_convert_to_typed_genai_tools() {
-        // Every one of the 107 converts, and every converted schema is
+        // Every one of the 108 converts, and every converted schema is
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);
@@ -798,7 +811,7 @@ mod tests {
         }
         // The full router converts too, not just the default set.
         let all = server().tool_router().list_all();
-        assert_eq!(all.len(), 107, "the router still carries 107 tools");
+        assert_eq!(all.len(), 108, "the router still carries 108 tools");
         for tool in &all {
             assert!(tool.input_schema.get("type").and_then(|v| v.as_str()) == Some("object"), "{}", tool.name);
         }
@@ -869,7 +882,7 @@ mod tests {
         }
         let all_groups: HashSet<String> = ALLOWLIST_GROUPS.iter().map(|g| g.id.to_string()).collect();
         let tools = chat_tools_for_request(&server(), &all_groups, AiProvider::Gemini);
-        assert_eq!(tools.len(), 106, "every offered tool converts for Gemini");
+        assert_eq!(tools.len(), 107, "every offered tool converts for Gemini");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
@@ -895,7 +908,7 @@ mod tests {
         let all_groups: HashSet<String> = ALLOWLIST_GROUPS.iter().map(|g| g.id.to_string()).collect();
         let offered = chat_offered_tool_names(&server(), &all_groups);
         assert!(!offered.contains(&"titer_run_script".to_string()), "run_script must never be offered");
-        assert_eq!(offered.len(), 106, "every other tool is offered with all groups on");
+        assert_eq!(offered.len(), 107, "every other tool is offered with all groups on");
         // And the default set never contains it either.
         assert!(!chat_default_tool_names(&server()).contains(&"titer_run_script".to_string()));
     }
@@ -983,6 +996,8 @@ mod tests {
         // Ordinary mutating tools are Tier 3: off by default, confirmed.
         assert_eq!(tiers["titer_create_table"], ChatToolTier::Change);
         assert_eq!(tiers["titer_build_graph"], ChatToolTier::Change);
+        // The alias tiers exactly like its target (seq 763).
+        assert_eq!(tiers["titer_create_graph"], ChatToolTier::Change);
         assert_eq!(tiers["titer_open_project"], ChatToolTier::Change);
         assert!(!ChatToolTier::Read.needs_confirmation());
         assert!(ChatToolTier::Analyze.needs_confirmation());
@@ -1037,6 +1052,23 @@ mod tests {
             &serde_json::json!({ "node_id": "g1", "note_id": "note_1" }),
         );
         assert_eq!(summary, "Delete floating note note_1");
+        // Seq 763: build/create graph rows read as plain labels, not
+        // the generic fallback with raw key args.
+        let (summary, _) = summarize_tool_call(
+            "titer_build_graph",
+            &serde_json::json!({ "table_id": "t1", "graph_type": "xy-scatter" }),
+        );
+        assert_eq!(summary, "Build graph on t1");
+        let (summary, _) = summarize_tool_call(
+            "titer_create_graph",
+            &serde_json::json!({ "table_id": "t1", "graph_type": "xy-scatter" }),
+        );
+        assert_eq!(summary, "Create graph on t1");
+        let (summary, _) = summarize_tool_call(
+            "titer_read_graph",
+            &serde_json::json!({ "graph_id": "g-viab" }),
+        );
+        assert_eq!(summary, "Read g-viab graph");
     }
 
     #[test]
@@ -1062,6 +1094,40 @@ mod tests {
             "Failed: No project is open in Titer yet."
         );
         assert_eq!(summarize_tool_result("titer_list_projects", true, ""), "Done");
+        // Seq 763: a JSON-object result with no plain outcome never
+        // leaks raw JSON into the activity row — the row says "Done"
+        // and the raw text rides the expandable detail.
+        assert_eq!(
+            summarize_tool_result(
+                "titer_read_graph",
+                true,
+                r#"{"id":"g-viab","graph_type":"xy-scatter","options":{"title":"Viability"}}"#
+            ),
+            "Done"
+        );
+        // Plain-text results keep their first line.
+        assert_eq!(
+            summarize_tool_result("titer_build_graph", true, "Built graph g1\nmore"),
+            "Built graph g1"
+        );
+    }
+
+    #[test]
+    fn create_graph_alias_cross_references_build_graph() {
+        // Seq 763: both descriptions name each other, and the alias
+        // carries the same input schema as its target.
+        let tools = server().tool_router().list_all();
+        let build = tools.iter().find(|t| t.name == "titer_build_graph").expect("build tool");
+        let create = tools.iter().find(|t| t.name == "titer_create_graph").expect("alias tool");
+        let build_desc = build.description.as_deref().unwrap_or("");
+        let create_desc = create.description.as_deref().unwrap_or("");
+        assert!(build_desc.contains("titer_create_graph"), "{build_desc}");
+        assert!(create_desc.contains("Alias of titer_build_graph"), "{create_desc}");
+        assert_eq!(build.input_schema, create.input_schema, "alias schema matches target");
+        assert_eq!(
+            build.annotations.as_ref().and_then(|a| a.read_only_hint),
+            create.annotations.as_ref().and_then(|a| a.read_only_hint),
+        );
     }
 
     #[test]

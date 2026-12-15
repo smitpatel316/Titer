@@ -2,7 +2,7 @@
 use crate::ai_chat_tools::{
     chat_offered_tool_names, chat_tool_tiers, chat_tools_for_request, load_chat_tool_groups,
     resolve_tool_confirm, summarize_tool_call, summarize_tool_result, tool_call_dedupe_key,
-    tool_response_for, wait_for_tool_confirm, ChatToolRunner, ChatToolTier, ToolConfirmOutcome,
+    tool_response_for, truncate_tool_result, wait_for_tool_confirm, ChatToolRunner, ChatToolTier, ToolConfirmOutcome,
     CHAT_TOOL_CONFIRM_TIMEOUT_SECS, CHAT_TOOL_LOOP_CAP,
 };
 use crate::ai_provider::{
@@ -682,8 +682,9 @@ struct ShowResponse {
 
 /// Tool activity inside a reply: the frontend renders each call as a
 /// compact row inside the assistant message, and answers `tool_confirm`
-/// via `ai_chat_tool_confirm`. The raw tool results never go to the
-/// frontend — the model summarises them in its reply text.
+/// via `ai_chat_tool_confirm`. Rows collapse to a plain label; the raw
+/// result rides `detail` behind the row's expand control only (seq
+/// 763) and is never persisted in the stored transcript.
 #[derive(Serialize, Clone)]
 pub struct AiChatToolCallEvent {
     id: String,
@@ -696,6 +697,10 @@ pub struct AiChatToolResultEvent {
     id: String,
     ok: bool,
     summary: String,
+    /// The raw result text (truncated like the model-facing copy),
+    /// shown only when the user expands the row. Live-only: the
+    /// frontend strips it before persisting the thread.
+    detail: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -1514,6 +1519,7 @@ async fn execute_tool_calls(
                     id: call.call_id.clone(),
                     ok,
                     summary: "Duplicate — not run separately".to_string(),
+                    detail: None,
                 }))
                 .map_err(|_| "The chat window closed.".to_string())?;
             responses.push(tool_response_for(call, &duplicate_text));
@@ -1544,6 +1550,7 @@ async fn execute_tool_calls(
                 id: call.call_id.clone(),
                 ok,
                 summary: result_summary,
+                detail: Some(truncate_tool_result(&text)),
             }))
             .map_err(|_| "The chat window closed.".to_string())?;
         responses.push(tool_response_for(call, &text));

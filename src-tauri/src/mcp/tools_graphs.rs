@@ -27,7 +27,7 @@ impl TiterMcpServer {
     /// also plots (one graph from multiple tables).
     #[tool(
         name = "titer_build_graph",
-        description = "Build a graph on a table: graph_type must be offered for the table's type (otherwise the error names the valid types); options is a partial GraphOptions over the type's defaults (titles, axis limits, linked analyses, palette by built-in name or { name, kind, colors }); name overrides the display name; source_table_ids adds further tables of the same type whose data sets the graph also plots. A flow graph (flow-dot, flow-density, flow-contour, flow-pseudocolor, flow-histogram) takes a flow sample's id as table_id instead — the graph is parented under the sample it plots (FlowJo must be on); options names its parameters (flowXParam, flowYParam) and populations (flowPopulationId, flowPopulationIds for histogram overlays), defaulting to the sample's first two parameters. Warnings says when a linked analysis is not computed yet.",
+        description = "Build a graph on a table: graph_type must be offered for the table's type (otherwise the error names the valid types); options is a partial GraphOptions over the type's defaults (titles, axis limits, linked analyses, palette by built-in name or { name, kind, colors }); name overrides the display name; source_table_ids adds further tables of the same type whose data sets the graph also plots. A flow graph (flow-dot, flow-density, flow-contour, flow-pseudocolor, flow-histogram) takes a flow sample's id as table_id instead — the graph is parented under the sample it plots (FlowJo must be on); options names its parameters (flowXParam, flowYParam) and populations (flowPopulationId, flowPopulationIds for histogram overlays), defaulting to the sample's first two parameters. Warnings says when a linked analysis is not computed yet. Also available as titer_create_graph, an identical alias.",
         annotations(
             title = "Build graph",
             read_only_hint = false,
@@ -40,38 +40,29 @@ impl TiterMcpServer {
         &self,
         Parameters(args): Parameters<BuildGraphArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
-        let call_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id, "graph_type": args.graph_type, "options_given": args.options.is_some(), "name": args.name });
-        let result: Result<serde_json::Value, String> = async {
-            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
-            let mut job_args = serde_json::json!({ "table_id": args.table_id, "graph_type": args.graph_type });
-            if let Some(options) = &args.options {
-                job_args["options"] = options.clone();
-            }
-            if let Some(name) = &args.name {
-                job_args["name"] = serde_json::Value::String(name.clone());
-            }
-            if let Some(source_table_ids) = &args.source_table_ids {
-                job_args["source_table_ids"] = serde_json::json!(source_table_ids);
-            }
-            let job = self.state.enqueue_job(&project_id, "build-graph", job_args, serde_json::json!({}))?;
-            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
-            if done.status == JobStatus::Done {
-                done.result.ok_or_else(|| "The graph build finished without reporting its graph.".to_string())
-            } else {
-                Err(done.error.unwrap_or_else(|| "Building the graph failed.".to_string()))
-            }
-        }
-        .await;
-        match result {
-            Ok(out) => {
-                self.state.log_call("titer_build_graph", call_args, true, None);
-                Ok(Json(out))
-            }
-            Err(e) => {
-                self.state.log_call("titer_build_graph", call_args, false, Some(&e));
-                Err(e)
-            }
-        }
+        self.build_graph_named("titer_build_graph", args).await
+    }
+
+    /// Alias of `titer_build_graph` (seq 763): models reach for the
+    /// "create" verb, so both names build the same graph with the
+    /// same arguments, validation, and result. The activity log
+    /// records the name actually called.
+    #[tool(
+        name = "titer_create_graph",
+        description = "Alias of titer_build_graph — identical arguments, validation, and result: build a graph on a table (graph_type must be offered for the table's type; options is a partial GraphOptions over the type's defaults; source_table_ids adds further tables of the same type). Prefer either name; titer_build_graph carries the full description, including flow graphs.",
+        annotations(
+            title = "Create graph",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_graph(
+        &self,
+        Parameters(args): Parameters<BuildGraphArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        self.build_graph_named("titer_create_graph", args).await
     }
 
     /// List the graphs a Prism import can regenerate (seq 291): the

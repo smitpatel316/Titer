@@ -307,3 +307,33 @@ test("AI Chat composer stays visible and the panel stays docked after a long rep
   expect(asideBox!.y + asideBox!.height).toBeLessThanOrEqual(statusBox!.y);
   expect(pageErrors).toEqual([]);
 });
+
+test("AI Chat collapses tool rows to plain labels; raw JSON expands, errors stay visible", async ({ page }) => {
+  await page.goto("/tests/ui/ai-chat.html?reply=tools");
+  const panel = page.getByLabel("AI Chat");
+  await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
+  await panel.getByRole("combobox", { name: "Model", exact: true }).selectOption("llama3.2:latest");
+  await panel.getByLabel("Message").fill("Read the viability graph");
+  await panel.getByRole("button", { name: "Send" }).click();
+
+  // Assistant text is primary; the done row is just check + label.
+  await expect(panel.getByText("The viability graph is an XY scatter.")).toBeVisible();
+  const row = panel.getByRole("button", { name: "Show details: Read g-viab graph" });
+  await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute("aria-expanded", "false");
+  await expect(panel.getByText(/xy-scatter/)).toBeHidden();
+  await expect(panel.getByText(/"graph_type"/)).toBeHidden();
+
+  // The error outcome is visible without expanding anything.
+  await expect(panel.getByText(/Read g-missing graph — Failed: no such graph/)).toBeVisible();
+
+  // Expanding reveals the raw JSON; collapsing hides it again.
+  await row.click();
+  await expect(panel.getByRole("button", { name: "Hide details: Read g-viab graph" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expect(panel.getByText(/"graph_type":"xy-scatter"/)).toBeVisible();
+  await panel.getByRole("button", { name: "Hide details: Read g-viab graph" }).click();
+  await expect(panel.getByText(/"graph_type"/)).toBeHidden();
+});

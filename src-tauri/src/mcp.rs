@@ -2,9 +2,9 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 107 tools: 28 read-only (list/read/job/
+// Settings → AI connections. 108 tools: 28 read-only (list/read/job/
 // activity/error-log/cloud reads + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the 2.0.38 recommend-tests tool + the Track 16 floating-notes read + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list)
-// and 79 mutating (incl. the feedback tool + the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the seq 305 convert-nested-import tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools + the floating-note tools), via the L0 Rust→frontend dispatch + job queue —
+// and 80 mutating (incl. the seq 763 titer_create_graph alias of titer_build_graph + the feedback tool + the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the seq 305 convert-nested-import tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools + the floating-note tools), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
 // Why rmcp, not tauri-plugin-mcp-commands — short version: rmcp is the official Rust
@@ -45,7 +45,7 @@
 // ServerConfig exists in both.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
 use rmcp::{
-    handler::server::{router::tool::ToolRouter, tool::ToolCallContext},
+    handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Json},
     model::*,
     tool_handler, ErrorData, RoleServer, ServerHandler,
 };
@@ -1471,6 +1471,48 @@ impl TiterMcpServer {
         }
     }
 
+    /// Shared body of `titer_build_graph` and its `titer_create_graph`
+    /// alias (seq 763): enqueue the build-graph job, wait for the
+    /// frontend dispatcher, log under the name actually called.
+    async fn build_graph_named(
+        &self,
+        tool_name: &str,
+        args: BuildGraphArgs,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id, "graph_type": args.graph_type, "options_given": args.options.is_some(), "name": args.name });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let mut job_args = serde_json::json!({ "table_id": args.table_id, "graph_type": args.graph_type });
+            if let Some(options) = &args.options {
+                job_args["options"] = options.clone();
+            }
+            if let Some(name) = &args.name {
+                job_args["name"] = serde_json::Value::String(name.clone());
+            }
+            if let Some(source_table_ids) = &args.source_table_ids {
+                job_args["source_table_ids"] = serde_json::json!(source_table_ids);
+            }
+            let job = self.state.enqueue_job(&project_id, "build-graph", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The graph build finished without reporting its graph.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Building the graph failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call(tool_name, call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call(tool_name, call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     /// Enqueue an export job and wait for the frontend to render + write
     /// it, then return the job's result (L8). Rendering (Plotly at up to
     /// 1200 DPI) is slower than a store dispatch, so 120 s; past it the
@@ -1786,10 +1828,10 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 107 tools, gated by the allowlist in Settings → AI Connections \
+                It exposes up to 108 tools, gated by the allowlist in Settings → AI Connections \
                 (contract §12): by default only the 7 read tools below are enabled, and the user \
                 can enable more groups there — a tool that is not listed cannot be called. \
-                28 of the 107 are read-only and 79 change the open project. \
+                28 of the 108 are read-only and 80 change the open project. \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \

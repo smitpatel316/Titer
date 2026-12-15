@@ -794,6 +794,49 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     strictEqual(transport.confirmedTools.length, 1);
   });
 
+  // Seq 763: tool rows collapse to a plain label; the raw result rides
+  // the live-only `detail` behind the expand control and is stripped
+  // before the thread persists, so the stored transcript is unchanged.
+  // The panel source pins the collapsed-by-default rendering and the
+  // always-visible error outcome.
+  check("seq-763 ai-chat: raw tool detail is live-only and stripped from the persisted transcript", async () => {
+    const transport = new MockAiTransport();
+    transport.chatBehavior = "never";
+    const session = await connectMock(transport);
+    await session.send("Read the viability graph");
+    const events = transport.capturedEvents!;
+    events.onToolCall({ id: "call-1", name: "titer_read_graph", summary: "Read g-viab graph" });
+    events.onToolResult({
+      id: "call-1",
+      ok: true,
+      summary: "Done",
+      detail: '{"id":"g-viab","graph_type":"xy-scatter"}',
+    });
+    events.onToolCall({ id: "call-2", name: "titer_read_graph", summary: "Read g-missing graph" });
+    events.onToolResult({ id: "call-2", ok: false, summary: "Failed: no such graph", detail: "no such graph" });
+    events.onChunk("The viability graph is an XY scatter.");
+    events.onDone();
+    const snap = session.getSnapshot();
+    strictEqual(snap.messages[1].toolCalls?.[0].detail, '{"id":"g-viab","graph_type":"xy-scatter"}');
+    strictEqual(snap.messages[1].toolCalls?.[0].resultSummary, "Done");
+    await flushSaves();
+    const stored = transport.storedThreads[0];
+    ok(stored, "the turn must persist its thread");
+    strictEqual(stored.messages[1].toolCalls?.[0].detail, undefined, "raw detail must not persist");
+    strictEqual(stored.messages[1].toolCalls?.[1].detail, undefined, "raw error detail must not persist");
+    strictEqual(stored.messages[1].toolCalls?.[0].summary, "Read g-viab graph");
+    strictEqual(stored.messages[1].toolCalls?.[0].resultSummary, "Done");
+    strictEqual(stored.messages[1].toolCalls?.[1].resultSummary, "Failed: no such graph");
+    ok(!JSON.stringify(stored).includes("xy-scatter"), "raw JSON reached the stored transcript");
+    // Live rows keep their detail after the save (expand still works).
+    strictEqual(session.getSnapshot().messages[1].toolCalls?.[0].detail, '{"id":"g-viab","graph_type":"xy-scatter"}');
+    // Panel: collapsed by default, expand control, error outcome inline.
+    const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
+    ok(panel.includes("aria-expanded={expanded}"), "tool rows must expose an expand control");
+    ok(panel.includes('call.status === "error" && call.resultSummary'), "error outcomes stay visible collapsed");
+    ok(panel.includes("const detail = call.detail ?? call.resultSummary;"), "restored rows expand to the stored summary");
+  });
+
   // Sweep-74 ai-chat-history: a reply that only called tools has no
   // text, so send() used to drop the whole turn from the next turn's
   // history and the model lost the record of its prior tool calls. The

@@ -49,14 +49,20 @@ export interface ChatMessage {
 export type VerifyFailure = "unavailable" | "unsupported-version" | "cloud-enabled";
 
 /** A tool call the model made during a reply: one activity row in the
- *  assistant message. `resultSummary` is the one-line outcome; the raw
- *  tool result never reaches the frontend. */
+ *  assistant message. `resultSummary` is the one-line outcome; `detail`
+ *  is the raw result, live-only — it renders behind the row's expand
+ *  control and is stripped before the thread is persisted, so the
+ *  stored transcript never carries it. */
 export interface AiChatToolCall {
   id: string;
   name: string;
   summary: string;
   status: "running" | "awaiting-confirmation" | "done" | "error";
   resultSummary?: string;
+  /** Raw result text for the expanded row. Absent on restored
+   *  threads (never persisted); the row then expands to
+   *  `resultSummary`. */
+  detail?: string;
   /** Epoch ms by which a gated call must be answered or it is not
    *  run (seq 691). Set while "awaiting-confirmation", cleared when
    *  the call resolves; the confirm row counts it down. */
@@ -74,6 +80,9 @@ export interface AiChatToolResultEvent {
   id: string;
   ok: boolean;
   summary: string;
+  /** Raw result text for the expanded row (seq 763). Optional/null so
+   *  older transports and duplicate-call events still type-check. */
+  detail?: string | null;
 }
 
 export interface AiChatToolConfirmEvent {
