@@ -662,14 +662,23 @@ import {
   newFigurePanels,
   panelPlotSize,
   panelRects,
+  panelsOverlap,
   parseFigurePreset,
+  placeFigurePanel,
   planFigureDrop,
   presetLabel,
   sharedLegendCheck,
   validateFigureSize,
 } from "../src/lib/figure";
 import { buildBaseFigure, buildGraphFigure, type AnalysisRunner } from "../src/views/graphs/graph-figure";
-import { decodeTiff, linkedRefFor, resolveLinkedPath } from "../src/lib/linked-image";
+import {
+  decodeTiff,
+  linkedImageMimeForBytes,
+  linkedRefFor,
+  rebaseLinkedImageNodes,
+  rebaseLinkedRef,
+  resolveLinkedPath,
+} from "../src/lib/linked-image";
 import {
   beginFigureDrag,
   endFigureDrag,
@@ -78525,6 +78534,34 @@ check("seq 725: linked image paths and TIFF decoding", () => {
   });
   strictEqual(linkedRefFor(null, "/data/gel.png").absolute, true, "no project place: absolute, flagged");
   strictEqual(linkedRefFor("C:\\lab\\project.hlx", "D:\\gel.png").absolute, true, "another drive: absolute");
+  // PR #49 fix-first: the root rides exactly once — a Windows drive, a
+  // UNC share, and a project directly under the POSIX root.
+  strictEqual(resolveLinkedPath("C:\\work\\a.hlx", { path: "a.png" }), "C:\\work\\a.png", "Windows drive root once");
+  strictEqual(resolveLinkedPath("C:\\a.hlx", { path: "a.png" }), "C:\\a.png", "project at a drive root");
+  strictEqual(resolveLinkedPath("C:/work/a.hlx", { path: "../a.png" }), "C:/a.png", "forward-slash drive path");
+  strictEqual(
+    resolveLinkedPath("\\\\server\\share\\proj\\a.hlx", { path: "a.png" }),
+    "\\\\server\\share\\proj\\a.png",
+    "UNC root kept",
+  );
+  strictEqual(
+    resolveLinkedPath("\\\\server\\share\\a.hlx", { path: "..\\a.png" }),
+    "\\\\server\\share\\a.png",
+    ".. stops at the UNC share root",
+  );
+  strictEqual(resolveLinkedPath("/a.hlx", { path: "a.png" }), "/a.png", "project at the POSIX root");
+  strictEqual(resolveLinkedPath("/lab/a.hlx", { path: "../../a.png" }), "/a.png", ".. stops at the POSIX root");
+  strictEqual(resolveLinkedPath("/lab/a.hlx", { path: "C:gel.png" }), "C:gel.png", "a drive-relative ref rides as stored");
+  deepStrictEqual(linkedRefFor("C:\\a.hlx", "C:\\gel.png").ref, { path: "gel.png", relative: true });
+  deepStrictEqual(linkedRefFor("\\\\server\\share\\proj\\a.hlx", "\\\\server\\share\\proj\\gel.png").ref, {
+    path: "gel.png",
+    relative: true,
+  });
+  strictEqual(
+    linkedRefFor("\\\\server\\share1\\proj\\a.hlx", "\\\\server\\share2\\gel.png").absolute,
+    true,
+    "another UNC share: absolute, never a .. across shares",
+  );
 
   // A 2x1 RGB TIFF built by the app's own encoder decodes back.
   const rgba = new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255]);
@@ -78542,6 +78579,283 @@ check("seq 725: linked image paths and TIFF decoding", () => {
   ok(refused.includes("TIFF"), `a non-TIFF is a named error: ${refused}`);
 });
 
+
+// PR #49 fix-first (seq 724): Duplicate Panel kept its span but took the
+// first free CELL — a 2×1 copy in a nearly-full 2×2 landed on its
+// neighbour. Placement now finds a free rectangle for the whole span,
+// growing the grid when none fits, and never overlaps or leaves the grid.
+check("seq 724 fix: panel placement fits the whole span, never overlaps", () => {
+  const mk = (row: number, col: number, rowSpan: number, colSpan: number, label: string): FigurePanel => ({
+    graphId: "",
+    kind: "blank",
+    label,
+    title: "",
+    row,
+    col,
+    rowSpan,
+    colSpan,
+  });
+  const valid = (panels: FigurePanel[], placed: FigurePanel, grid: { rows: number; cols: number }) => {
+    ok(placed.row >= 0 && placed.col >= 0, "placed inside the grid (origin)");
+    ok(placed.row + placed.rowSpan <= grid.rows, "placed inside the grid (rows)");
+    ok(placed.col + placed.colSpan <= grid.cols, "placed inside the grid (cols)");
+    ok(!panels.some((p) => panelsOverlap(p, placed)), "placed panel overlaps nothing");
+  };
+  // The reported case: 2×2 with one free cell, duplicating a 2×1 panel.
+  const occupied = [mk(0, 0, 2, 1, "A"), mk(0, 1, 1, 1, "B")];
+  const grown = placeFigurePanel(occupied, { rows: 2, cols: 2 }, mk(0, 0, 2, 1, ""));
+  valid(occupied, grown.panel, grown.grid);
+  strictEqual(grown.panel.rowSpan, 2, "the copy keeps its span");
+  ok(grown.grid.rows >= 4, `the grid grew enough for the span: ${JSON.stringify(grown.grid)}`);
+  // A free rectangle is used before growing.
+  const fits = placeFigurePanel(occupied, { rows: 2, cols: 3 }, mk(0, 0, 2, 1, ""));
+  deepStrictEqual([fits.panel.row, fits.panel.col, fits.grid], [0, 2, { rows: 2, cols: 3 }]);
+  // An explicit empty-cell target is honoured when the span fits there,
+  // and falls back to a valid placement when it does not.
+  const at = placeFigurePanel(occupied, { rows: 2, cols: 3 }, mk(0, 0, 1, 1, ""), { row: 1, col: 2 });
+  deepStrictEqual([at.panel.row, at.panel.col], [1, 2]);
+  const atBad = placeFigurePanel(occupied, { rows: 2, cols: 2 }, mk(0, 0, 2, 1, ""), { row: 1, col: 1 });
+  valid(occupied, atBad.panel, atBad.grid);
+  const view = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(view.includes("placeFigurePanel(panels, grid, panel, at)"), "insertPanel places by rectangle, not first free cell");
+});
+
+// PR #49 fix-first (seq 725): TIFF metadata expansion. The decoder read
+// every tag's values before the dimension guard, so a crafted directory
+// (many entries, huge counts, repeated offsets) expanded unboundedly in
+// the webview. Entries, per-tag counts and the aggregate are bounded,
+// scalars + dimensions are checked before array tags expand, and a
+// truncated strip is a named error instead of invented black pixels.
+check("seq 725 fix: TIFF metadata is bounded before it expands", () => {
+  type Entry = [tag: number, type: number, count: number, value: number];
+  const build = (makeEntries: (dataStart: number) => Entry[], extra: Uint8Array) => {
+    const count = makeEntries(0).length;
+    const dataStart = 8 + 2 + count * 12 + 4;
+    const bytes = new Uint8Array(dataStart + extra.length);
+    const view = new DataView(bytes.buffer);
+    bytes.set([0x49, 0x49, 42, 0], 0);
+    view.setUint32(4, 8, true);
+    view.setUint16(8, count, true);
+    makeEntries(dataStart).forEach(([tag, type, n, value], i) => {
+      const at = 10 + i * 12;
+      view.setUint16(at, tag, true);
+      view.setUint16(at + 2, type, true);
+      view.setUint32(at + 4, n, true);
+      if (type === 3 && n === 1) view.setUint16(at + 8, value, true);
+      else view.setUint32(at + 8, value, true);
+    });
+    bytes.set(extra, dataStart);
+    return bytes;
+  };
+  const gray = (over: Partial<Record<number, Entry>> = {}, extra = new Uint8Array([128])) =>
+    build((dataStart) => {
+      const base: Entry[] = [
+        [256, 4, 1, 1],
+        [257, 4, 1, 1],
+        [258, 3, 1, 8],
+        [259, 3, 1, 1],
+        [262, 3, 1, 1],
+        [273, 4, 1, dataStart],
+        [277, 3, 1, 1],
+        [278, 4, 1, 1],
+        [279, 4, 1, 1],
+      ];
+      return base.map((e) => over[e[0]] ?? e).concat(over[0] ? [over[0]] : []);
+    }, extra);
+  deepStrictEqual([...decodeTiff(gray()).rgba], [128, 128, 128, 255], "a minimal gray TIFF still decodes");
+  // A directory claiming thousands of entries is refused by count.
+  const many = new Uint8Array(10);
+  many.set([0x49, 0x49, 42, 0, 8, 0, 0, 0], 0);
+  new DataView(many.buffer).setUint16(8, 2000, true);
+  throws(() => decodeTiff(many), /entries|metadata/, "entry count is bounded");
+  // A strip table claiming millions of offsets into a tiny file.
+  throws(
+    () => decodeTiff(gray({ 273: [273, 4, 5_000_000, 0] })),
+    /metadata|strip/,
+    "strip count is bounded before expansion",
+  );
+  // A duplicated palette tag: metadata is not expanded twice.
+  const paletteExtra = new Uint8Array(1 + 1536);
+  paletteExtra[0] = 0;
+  const duplicatedPalette = build(
+    (dataStart) => [
+      [256, 4, 1, 1],
+      [257, 4, 1, 1],
+      [258, 3, 1, 8],
+      [259, 3, 1, 1],
+      [262, 3, 1, 3],
+      [273, 4, 1, dataStart],
+      [277, 3, 1, 1],
+      [278, 4, 1, 1],
+      [279, 4, 1, 1],
+      [320, 3, 768, dataStart + 1],
+      [320, 3, 768, dataStart + 1],
+    ],
+    paletteExtra,
+  );
+  throws(() => decodeTiff(duplicatedPalette), /metadata|duplicate/, "a repeated tag is refused, not re-expanded");
+  // An unbounded sample count sizes the decode buffer: refused first.
+  throws(
+    () => decodeTiff(gray({ 262: [262, 3, 1, 2], 277: [277, 3, 1, 1000] })),
+    /samples|color shape/,
+    "sample count is bounded",
+  );
+  // A strip pointing past the file is truncated data, not black pixels.
+  throws(
+    () => decodeTiff(gray({ 273: [273, 4, 1, 999_999] })),
+    /truncated|image data/,
+    "a strip past the file is a named error",
+  );
+});
+
+// PR #49 fix-first (seq 725): Save As / Move broke relative links — the
+// stored path resolved against the new folder. Refs are rebased to keep
+// naming the same file; a same-folder rename leaves them byte-identical.
+check("seq 725 fix: Save As rebases relative linked-image refs", () => {
+  deepStrictEqual(rebaseLinkedRef("/lab/a.hlx", "/lab/sub/b.hlx", { path: "gel.png", relative: true, width: 10 }), {
+    path: "../gel.png",
+    relative: true,
+    width: 10,
+  });
+  deepStrictEqual(rebaseLinkedRef("/lab/sub/a.hlx", "/lab/b.hlx", { path: "../gel.png", relative: true }), {
+    path: "gel.png",
+    relative: true,
+  });
+  const same = { path: "./gel.png", relative: true };
+  strictEqual(rebaseLinkedRef("/lab/a.hlx", "/lab/b.hlx", same), same, "same folder: unchanged, byte for byte");
+  const absolute = { path: "/data/gel.png" };
+  strictEqual(rebaseLinkedRef("/lab/a.hlx", "/elsewhere/b.hlx", absolute), absolute, "absolute refs never move");
+  strictEqual(
+    rebaseLinkedRef(null, "/lab/b.hlx", same),
+    same,
+    "first save of an unsaved project: the relative ref now resolves beside it",
+  );
+  deepStrictEqual(rebaseLinkedRef("C:\\lab\\a.hlx", "D:\\work\\b.hlx", { path: "gel.png", relative: true }), {
+    path: "C:\\lab\\gel.png",
+  }, "cross-drive: absolute, still naming the same file");
+  deepStrictEqual(
+    rebaseLinkedRef("\\\\server\\share\\lab\\a.hlx", "/lab/b.hlx", { path: "gel.png", relative: true }),
+    { path: "\\\\server\\share\\lab\\gel.png" },
+    "UNC to local: absolute UNC target preserved",
+  );
+
+  const figure: ProjectNode = {
+    id: "f1",
+    type: "figure",
+    name: "Figure",
+    parentId: null,
+    panels: [
+      {
+        graphId: "",
+        kind: "image",
+        image: { path: "gel.png", relative: true },
+        imageName: "gel.png",
+        label: "A",
+        title: "",
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+      },
+    ],
+    grid: { rows: 1, cols: 1 },
+    figureSize: { widthIn: 10, heightIn: 7.5 },
+    labelStyle: { position: "top-left", fontSizePt: 12, bold: true },
+    figureTitle: "",
+    sharedLegend: "none",
+    dpi: "600",
+  } as ProjectNode;
+  const nodes = { f1: figure };
+  strictEqual(rebaseLinkedImageNodes(nodes, "/lab/a.hlx", "/lab/b.hlx"), nodes, "no change, same nodes object");
+  const rebased = rebaseLinkedImageNodes(nodes, "/lab/a.hlx", "/lab/sub/b.hlx");
+  strictEqual(rebased.f1.panels![0].image!.path, "../gel.png");
+  strictEqual(nodes.f1.panels![0].image!.path, "gel.png", "the input is untouched");
+
+  const initial = makeInitialState();
+  const loaded = reducer(initial, {
+    type: "load",
+    nodes,
+    rootOrder: ["f1"],
+    childOrder: {},
+    activeNodeId: "f1",
+    filePath: "/lab/a.hlx",
+  });
+  const saved = reducer(loaded, { type: "markSaved", filePath: "/lab/sub/b.hlx", savedRevision: loaded.revision });
+  strictEqual(saved.nodes.f1.panels![0].image!.path, "../gel.png", "Save As rebases the live refs");
+  strictEqual(saved.isDirty, false, "the rebased refs are what was written");
+  const moved = reducer(loaded, { type: "relocate", filePath: "/archive/a.hlx" });
+  strictEqual(moved.nodes.f1.panels![0].image!.path, "../lab/gel.png", "Move To rebases the live refs");
+  strictEqual(moved.isDirty, true, "a move that rebases refs is unsaved until the file is rewritten");
+  strictEqual(moved.revision, loaded.revision);
+  const renamed = reducer(loaded, { type: "relocate", filePath: "/lab/b.hlx" });
+  strictEqual(renamed.nodes, loaded.nodes, "a same-folder rename touches no refs");
+  strictEqual(renamed.isDirty, false);
+
+  const doc = readUseDocumentSource();
+  ok(doc.includes("rebaseLinkedImageNodes"), "the document save paths serialize rebased refs");
+  const mcp = readFileSync("src/store/mcp-document.ts", "utf8");
+  ok(mcp.includes("rebaseLinkedImageNodes"), "the MCP save path serializes rebased refs");
+});
+
+// PR #49 fix-first (seq 725): an invalid linked image exported as a blank
+// cell — the loader trusted the extension and the raster compositor
+// swallowed the decode failure. Contents are validated in the shared
+// loader (so raster, SVG, office and MCP exports all fail loudly), and
+// the compositor rethrows for a linked panel instead of blanking it.
+check("seq 725 fix: invalid linked image contents fail loudly", () => {
+  const png = new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  );
+  strictEqual(linkedImageMimeForBytes("gel.png", png), "image/png");
+  strictEqual(linkedImageMimeForBytes("gel.jpg", png), "image/png", "the contents name the kind, not the extension");
+  throws(
+    () => linkedImageMimeForBytes("gel.png", new TextEncoder().encode("not an image at all")),
+    /readable/,
+    "text renamed .png is refused",
+  );
+  throws(() => linkedImageMimeForBytes("gel.png", png.subarray(0, png.length - 10)), /readable/, "a truncated PNG is refused");
+  const jpeg = new Uint8Array([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
+    0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x01, 0x00, 0x01, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11,
+    0x01, 0xff, 0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3f, 0x00, 0x00, 0x11, 0x22,
+    0xff, 0xd9,
+  ]);
+  strictEqual(linkedImageMimeForBytes("gel.jpg", jpeg), "image/jpeg");
+  throws(() => linkedImageMimeForBytes("gel.jpg", jpeg.subarray(0, jpeg.length - 2)), /readable/, "a JPEG with no end marker is refused");
+  const progressive = new Uint8Array([
+    ...jpeg.subarray(0, jpeg.length - 2),
+    0xff, 0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3f, 0x00, 0x44, 0xff, 0xd9,
+  ]);
+  strictEqual(linkedImageMimeForBytes("gel.jpg", progressive), "image/jpeg", "a progressive JPEG's second scan is not damage");
+  strictEqual(
+    linkedImageMimeForBytes("gel.gif", new Uint8Array([...new TextEncoder().encode("GIF89a"), 1, 0, 1, 0, 0, 0, 0, 0x3b])),
+    "image/gif",
+  );
+  strictEqual(
+    linkedImageMimeForBytes("gel.bmp", encodeBmp(new Uint8Array([255, 0, 0, 255]), 1, 1, { dpi: 72 })),
+    "image/bmp",
+  );
+  strictEqual(
+    linkedImageMimeForBytes("gel.svg", new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>')),
+    "image/svg+xml",
+  );
+  throws(
+    () => linkedImageMimeForBytes("gel.svg", new TextEncoder().encode("<html><body>nope</body></html>")),
+    /readable/,
+    "HTML renamed .svg is refused",
+  );
+  const loader = readFileSync("src/views/figures/linked-panel-image.ts", "utf8");
+  ok(loader.includes("linkedImageMimeForBytes"), "the shared loader validates contents");
+  ok(loader.includes(".decode()"), "the shared loader proves the picture decodes before export embeds it");
+  const exporter = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(
+    exporter.includes("linked image file is unreadable"),
+    "the raster compositor fails loudly for a linked panel, never a blank cell",
+  );
+});
 
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);

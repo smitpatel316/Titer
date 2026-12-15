@@ -25,12 +25,12 @@ import {
   duplicateLabels,
   figureCellMenu,
   figurePanelMenu,
-  firstFreeCell,
   hasEmptyCell,
   isGraphPanel,
   missingPanels,
   panelsOverlap,
   parseFigurePreset,
+  placeFigurePanel,
   planFigureDrop,
   presetLabel,
   sharedLegendCheck,
@@ -372,16 +372,13 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const legend = sharedLegendCheck(panels, figureNodes);
   const dupes = duplicateLabels(panels);
 
-  // Places a panel in the first free cell, growing a row when the grid is
-  // full rather than stacking a panel on top of another.
+  // Places a panel where its whole span fits (seq 724 fix): the
+  // requested cell, else the first free rectangle, else a grid grown
+  // by the span — never stacked on top of another panel. A duplicated
+  // 2×1 panel in a nearly full 2×2 used to take the first free cell
+  // and overlap its neighbour.
   const insertPanel = (panel: FigurePanel, at?: { row: number; col: number }) => {
-    const cell = at ?? firstFreeCell(panels, grid);
-    const nextGrid = cell ? grid : { rows: grid.rows + 1, cols: grid.cols };
-    const placed: FigurePanel = {
-      ...panel,
-      row: cell ? cell.row : grid.rows,
-      col: cell ? cell.col : 0,
-    };
+    const { panel: placed, grid: nextGrid } = placeFigurePanel(panels, grid, panel, at);
     const next = assignLabels([...panels, placed]);
     set({ panels: next, grid: nextGrid });
     setSelectedKey(panelKey(placed));

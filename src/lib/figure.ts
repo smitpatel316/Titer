@@ -141,6 +141,46 @@ export function hasEmptyCell(panels: FigurePanel[], grid: FigureGrid): boolean {
   return firstFreeCell(panels, grid) !== null;
 }
 
+/** Where a new panel goes, span and all (seq 724 fix): the requested
+ *  cell when the panel's whole rectangle fits there, else the first
+ *  free rectangle that fits it, else a grown grid — rows added below
+ *  for the full span (and columns widened to the span, within the
+ *  column cap) — rather than stacking the panel on a neighbour. The
+ *  first free CELL is not enough: a duplicated 2×1 panel in a nearly
+ *  full 2×2 took that cell and overlapped the panel below it. The
+ *  result always validates: inside the returned grid, overlapping no
+ *  existing panel. */
+export function placeFigurePanel(
+  panels: FigurePanel[],
+  grid: FigureGrid,
+  panel: FigurePanel,
+  at?: { row: number; col: number },
+): { panel: FigurePanel; grid: FigureGrid } {
+  const colSpan = Math.max(1, Math.min(Math.max(FIGURE_MAX_COLS, grid.cols), Math.floor(panel.colSpan) || 1));
+  const rowSpan = Math.max(1, Math.floor(panel.rowSpan) || 1);
+  const cols = Math.max(grid.cols, colSpan);
+  const fits = (row: number, col: number, rows: number): boolean =>
+    row >= 0 &&
+    col >= 0 &&
+    row + rowSpan <= rows &&
+    col + colSpan <= cols &&
+    !panels.some((p) => panelsOverlap({ ...panel, row, col, rowSpan, colSpan }, p));
+  if (at && fits(at.row, at.col, grid.rows))
+    return { panel: { ...panel, row: at.row, col: at.col, rowSpan, colSpan }, grid: { rows: grid.rows, cols } };
+  for (let row = 0; row + rowSpan <= grid.rows; row++)
+    for (let col = 0; col + colSpan <= cols; col++)
+      if (fits(row, col, grid.rows))
+        return { panel: { ...panel, row, col, rowSpan, colSpan }, grid: { rows: grid.rows, cols } };
+  // Grow below the grid until a rectangle fits — the first grown band
+  // is empty in a valid layout, and the loop keeps the guarantee even
+  // when an existing panel already strays past the grid's edge.
+  for (let rows = grid.rows + rowSpan; ; rows += rowSpan)
+    for (let row = grid.rows; row + rowSpan <= rows; row++)
+      for (let col = 0; col + colSpan <= cols; col++)
+        if (fits(row, col, rows))
+          return { panel: { ...panel, row, col, rowSpan, colSpan }, grid: { rows, cols } };
+}
+
 /** A panel brought inside the grid: its row/col clamped, its spans at least 1
  *  and never past the grid's edge. */
 export function clampPanel(panel: FigurePanel, grid: FigureGrid): FigurePanel {

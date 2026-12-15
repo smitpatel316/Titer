@@ -2,7 +2,19 @@
 // native shell reads the file, a TIFF is decoded to a PNG data URL
 // here, every other kind rides as its own data URL. The export embeds
 // the result — an exported figure never references the file.
-import { decodeTiff, imageMime, isTiffName, pathBasename, resolveLinkedPath } from "../../lib/linked-image";
+//
+// Contents are validated, never the extension (seq 725 fix): a file
+// that isn't a readable picture throws here, in the one loader every
+// surface shares, so the placeholder names the reason and raster,
+// SVG, office and MCP exports all fail loudly instead of embedding a
+// blank cell.
+import {
+  decodeTiff,
+  isTiffBytes,
+  linkedImageMimeForBytes,
+  pathBasename,
+  resolveLinkedPath,
+} from "../../lib/linked-image";
 import { isNative, readImageBytes } from "../../native";
 import type { FigurePanel, ProjectNode } from "../../store/types";
 
@@ -12,6 +24,28 @@ const fromBase64 = (b64: string): Uint8Array => {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes;
 };
+
+/** Prove a raster picture actually decodes in this webview before it
+ *  is shown or embedded: structural validation catches a renamed or
+ *  truncated file, this catches corrupt pixel data the structure
+ *  checks can't see. SVG rides on its structural check — an SVG with
+ *  no intrinsic size is still a picture the export can place. */
+async function assertDecodes(name: string, url: string): Promise<void> {
+  if (typeof Image === "undefined") return;
+  const img = new Image();
+  img.src = url;
+  try {
+    await img.decode();
+  } catch {
+    throw new Error(
+      `“${name}” isn't a readable image — the file is damaged or isn't the picture its name claims. Locate the image again, or replace the file.`,
+    );
+  }
+  if (!img.naturalWidth || !img.naturalHeight)
+    throw new Error(
+      `“${name}” isn't a readable image — the file is damaged or isn't the picture its name claims. Locate the image again, or replace the file.`,
+    );
+}
 
 /** A linked panel's picture as a data URL. Throws a sentence naming the
  *  file when it can't be read — the placeholder and the export both
@@ -39,8 +73,9 @@ export async function loadLinkedImageDataUrl(
         : `“${name}” couldn't be read: ${why}`,
     );
   }
-  if (isTiffName(name) || isTiffName(path)) {
-    const decoded = decodeTiff(fromBase64(b64));
+  const bytes = fromBase64(b64);
+  if (isTiffBytes(bytes)) {
+    const decoded = decodeTiff(bytes);
     const canvas = document.createElement("canvas");
     canvas.width = decoded.width;
     canvas.height = decoded.height;
@@ -48,9 +83,10 @@ export async function loadLinkedImageDataUrl(
     ctx.putImageData(new ImageData(decoded.rgba as Uint8ClampedArray<ArrayBuffer>, decoded.width, decoded.height), 0, 0);
     return canvas.toDataURL("image/png");
   }
-  const mime = imageMime(name) ?? imageMime(path);
-  if (!mime) throw new Error(`“${name}” isn't an image kind Titer can show.`);
-  return `data:${mime};base64,${b64}`;
+  const mime = linkedImageMimeForBytes(name, bytes);
+  const url = `data:${mime};base64,${b64}`;
+  if (mime !== "image/svg+xml") await assertDecodes(name, url);
+  return url;
 }
 
 /** The figure with every linked panel's picture embedded for export

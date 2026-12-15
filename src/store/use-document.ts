@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useProjectStore, duplicateProjectTab, type ProjectNode } from "./use-project-store";
 import { parseProjectText, serializeProjectFile, PROJECT_FILE_EXTENSION } from "../lib/project-file";
+import { rebaseLinkedImageNodes } from "../lib/linked-image";
 import { extractFamily } from "../lib/family";
 import {
   foreignTemplateMessage,
@@ -1258,8 +1259,10 @@ export function useDocument() {
     if (!s) return false;
     const revision = s.revision;
     // The exact text written: the revert baseline (seq 306) — the file on
-    // disk holds this text until something else rewrites it.
-    const text = serializeProjectFile(s);
+    // disk holds this text until something else rewrites it. A Save As
+    // writes relative linked-image refs rebased to the target folder
+    // (seq 725 fix), so they keep naming the same files.
+    const text = serializeProjectFile({ ...s, nodes: rebaseLinkedImageNodes(s.nodes, s.filePath, target) });
     // B-13: never silently overwrite a version another program wrote over
     // ours since the baseline. A manual save asks first (Replace writes
     // anyway, and the baseline then follows); a silent autosave/quit-save
@@ -1349,8 +1352,9 @@ export function useDocument() {
         addRecent({ kind: "local", path });
         } else {
         // The exact text written: the revert baseline (seq 306) — the file on
-        // disk holds this text until something else rewrites it.
-        const text = serializeProjectFile(s);
+        // disk holds this text until something else rewrites it. Relative
+        // linked-image refs rebase to the target folder (seq 725 fix).
+        const text = serializeProjectFile({ ...s, nodes: rebaseLinkedImageNodes(s.nodes, s.filePath, path) });
         // B-13 (sweep 105): same external-change guard as saveDirect —
         // a script SaveAs must not silently overwrite a file another
         // program changed. Refuse by throwing: the script log reports
@@ -1444,7 +1448,10 @@ export function useDocument() {
     const s = latest.current.getTabState(tabId);
     if (!s) return false;
     try {
-      await native.writeFile(target, serializeProjectFile(s));
+      await native.writeFile(
+        target,
+        serializeProjectFile({ ...s, nodes: rebaseLinkedImageNodes(s.nodes, s.filePath, target) }),
+      );
       addRecent({ kind: "local", path: target });
       return true;
     } catch (err) {
@@ -1485,8 +1492,9 @@ export function useDocument() {
       latest.current.closeTab(tabId);
       return false;
     }
+    const copyNodes = rebaseLinkedImageNodes(copy.nodes, filePath, target);
     try {
-      await native.writeFile(target, serializeProjectFile(copy));
+      await native.writeFile(target, serializeProjectFile({ ...copy, nodes: copyNodes }));
     } catch (err) {
       logDiagnostic("duplicate-project", err);
       await native.alert(
@@ -1499,7 +1507,7 @@ export function useDocument() {
     }
     addRecent({ kind: "local", path: target });
     latest.current.loadProjectIntoTab(tabId, {
-      nodes: copy.nodes,
+      nodes: copyNodes,
       rootOrder: copy.rootOrder,
       childOrder: copy.childOrder,
       activeNodeId: copy.activeNodeId,
@@ -1532,7 +1540,10 @@ export function useDocument() {
     );
     if (!target) return false;
     try {
-      await native.writeFile(target, serializeProjectFile(family));
+      await native.writeFile(
+        target,
+        serializeProjectFile({ ...family, nodes: rebaseLinkedImageNodes(family.nodes, s.filePath, target) }),
+      );
       addRecent({ kind: "local", path: target });
       return true;
     } catch (err) {
