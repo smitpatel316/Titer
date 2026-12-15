@@ -654,7 +654,7 @@ export async function buildGraphFigure(
     } else {
       apply(
         "significance",
-        () => addSignificance(fig, columns, type, buildOptions, comparisons, dataset.titles),
+        () => addSignificance(fig, columns, type, buildOptions, comparisons, dataset.titles, dataset.summary),
         "The linked analysis has no pairwise comparisons to draw.",
       );
     }

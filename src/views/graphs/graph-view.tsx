@@ -1135,7 +1135,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       );
       setDrawnTitles((was) => (JSON.stringify(was) === JSON.stringify(titles) ? was : titles));
       if (curStars && (comparisons?.length ?? 0) > 0)
-        addSignificance(fig, curColumns, type, curOptions, comparisons ?? [], curDataset?.titles);
+        addSignificance(fig, curColumns, type, curOptions, comparisons ?? [], curDataset?.titles, curDataset?.summary);
       if (type === "xy-scatter" && curveParams) {
         const { x, ys } = splitXY(curColumns);
         const fitted = curveParams.ys ?? [curveParams.y ?? ys[0]?.name ?? ""];

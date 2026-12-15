@@ -7,6 +7,7 @@
 import type { AnalysisOutcome, ComparedCell } from "../../stats/types";
 import type { GraphOptions, GraphType, ProjectNode, SeriesStyle } from "../../store/types";
 import type { Column } from "../../lib/dataset";
+import type { SummaryFormat } from "../../lib/summary-format";
 import type { GraphFigure } from ".";
 import { isSignificant, pEquals, pStars, pText } from "../../lib/format";
 import {
@@ -153,9 +154,10 @@ function columnTops(
   center: GraphOptions["center"],
   error: GraphOptions["error"],
   styles?: Record<string, SeriesStyle>,
+  summary?: SummaryFormat,
 ): number[] {
   const middle = centers(columns, center, styles);
-  const err = errors(columns, error, middle, styles);
+  const err = errors(columns, error, middle, styles, summary);
   return columns.map((c, i) => {
     if (c.values.length === 0 || Number.isNaN(middle[i])) return 0;
     const errTop = middle[i] + (err?.error[i] ?? 0);
@@ -567,6 +569,7 @@ export function addSignificance(
   options: GraphOptions,
   comparisons: SigComparison[],
   titles?: (string | null)[],
+  summary?: SummaryFormat,
 ) {
   const letters = options.sigDisplay === "letters";
   const label = { size: options.sigSize, gap: options.sigGap ?? 0, fontSize: options.fontSize };
@@ -579,7 +582,7 @@ export function addSignificance(
   const middle = centers(columns, options.center, options.series);
   const spots = grouped
     ? groupedSpots(columns, graphType, options, titles)
-    : columnTops(columns, graphType, options.center, options.error, options.series).map((top, i) => ({
+    : columnTops(columns, graphType, options.center, options.error, options.series, summary).map((top, i) => ({
         key: columns[i].name,
         x: i,
         top,
