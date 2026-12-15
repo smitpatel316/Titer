@@ -174,6 +174,39 @@ export class MockAiTransport implements AiChatTransport {
         confirmTool: () => {},
       };
     }
+    if (new URLSearchParams(window.location.search).get("reply") === "tools") {
+      // Seq 763: one done call with raw JSON detail + one error call,
+      // then the assistant text — rows collapse to plain labels, the
+      // JSON hides behind expand, the error stays visible.
+      timers.push(
+        setTimeout(() => {
+          events.onToolCall({ id: "call-1", name: "titer_read_graph", summary: "Read g-viab graph" });
+          events.onToolResult({
+            id: "call-1",
+            ok: true,
+            summary: "Done",
+            detail: '{"id":"g-viab","graph_type":"xy-scatter","options":{"title":"Viability"}}',
+          });
+          events.onToolCall({ id: "call-2", name: "titer_read_graph", summary: "Read g-missing graph" });
+          events.onToolResult({
+            id: "call-2",
+            ok: false,
+            summary: "Failed: no such graph",
+            detail: "no such graph: g-missing",
+          });
+        }, 200),
+      );
+      timers.push(setTimeout(() => events.onChunk("The viability graph is an XY scatter."), 400));
+      timers.push(setTimeout(() => events.onDone(), 600));
+      return {
+        requestId: "smoke-tools",
+        stop: () => {
+          for (const timer of timers) clearTimeout(timer);
+          events.onCancelled();
+        },
+        confirmTool: () => {},
+      };
+    }
     timers.push(setTimeout(() => events.onChunk("Partial "), 200));
     timers.push(setTimeout(() => events.onChunk("more"), 1500));
     timers.push(setTimeout(() => events.onDone(), 3000));

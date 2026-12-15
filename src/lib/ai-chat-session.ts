@@ -37,7 +37,8 @@ export interface AiChatMessage {
   error?: string;
   model?: string;
   /** Tool activity during this reply, in call order. Empty for a
-   *  plain-text reply; the raw tool results never live here. */
+   *  plain-text reply. A call's raw `detail` is live-only and stripped
+   *  before the thread is stored. */
   toolCalls?: AiChatToolCall[];
 }
 
@@ -324,8 +325,18 @@ export class AiChatSession {
       createdAt: existing?.createdAt ?? Date.now(),
       updatedAt: Date.now(),
       // A copy: the session replaces this array on every chunk, and
-      // the queued save must keep the turn it was taken from.
-      messages: [...this.messages],
+      // the queued save must keep the turn it was taken from. Raw
+      // tool `detail` is stripped here — the persisted transcript is
+      // unchanged by the expandable rows (seq 763); restored rows
+      // expand to their stored result summary instead.
+      messages: this.messages.map((message) =>
+        message.toolCalls?.some((call) => call.detail !== undefined)
+          ? {
+              ...message,
+              toolCalls: message.toolCalls.map(({ detail: _detail, ...call }) => call),
+            }
+          : message,
+      ),
     };
   }
 
@@ -748,6 +759,7 @@ export class AiChatSession {
                       ...call,
                       status: event.ok ? "done" : "error",
                       resultSummary: event.summary,
+                      detail: event.detail ?? undefined,
                       confirmDeadlineAt: undefined,
                     }
                   : call,

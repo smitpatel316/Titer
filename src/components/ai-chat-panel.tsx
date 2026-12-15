@@ -24,6 +24,8 @@ import {
 } from "@assistant-ui/react";
 import {
   ArrowClockwiseIcon,
+  CaretDownIcon,
+  CaretRightIcon,
   CheckIcon,
   CopyIcon,
   PaperclipIcon,
@@ -577,16 +579,19 @@ function ChatThreadList({ chat }: { chat: AiChatContextValue }) {
   );
 }
 
-// One tool call inside an assistant reply: a compact activity row. While
-// it runs it shows an ellipsis; when it resolves, a ✓ with the one-line
-// outcome (or ✗ + the error). A gated call waits here for the user's
+// One tool call inside an assistant reply: a compact activity row,
+// collapsed by default to a mark + plain label ("✓ Read g-viab graph")
+// so the assistant text stays primary (seq 763). The outcome and the
+// raw result sit behind the row's expand control; an error's outcome
+// stays visible without expanding, so failures never hide. While it
+// runs it shows an ellipsis. A gated call waits here for the user's
 // [Run] / [Cancel] — one decision per call, no "always allow" — and
 // counts down the backend's answer deadline (seq 691): unanswered, the
 // call is not run, and the row says so before it happens instead of
 // the model reporting a decline nobody made. The row scrolls itself
 // into view when the decision appears, so it cannot sit unseen below
-// the fold while the clock runs. The raw tool result never renders;
-// the model summarises it in its reply text.
+// the fold while the clock runs. The raw tool result renders only
+// inside the expanded row; the model summarises it in its reply text.
 function ToolCallRow({
   call,
   onConfirm,
@@ -610,15 +615,60 @@ function ToolCallRow({
       : null;
   const mark =
     call.status === "done" ? "✓" : call.status === "error" ? "✗" : call.status === "awaiting-confirmation" ? "?" : "…";
+  const [expanded, setExpanded] = React.useState(false);
+  // What the expand control reveals: the raw result when this session
+  // has it, else the stored one-line outcome (restored threads). An
+  // empty raw result falls back too, so a done row still expands to
+  // its outcome instead of losing the toggle entirely.
+  const detail = call.detail ? call.detail : call.resultSummary;
+  const resolved = call.status === "done" || call.status === "error";
+  // An error's outcome is part of the collapsed row; expanding then
+  // only adds the raw detail, so no toggle when there is none.
+  const expandable =
+    resolved &&
+    detail !== undefined &&
+    detail !== "" &&
+    !(call.status === "error" && detail === call.resultSummary);
+  // The error outcome is part of the visible label, so it is part of
+  // the expand control's accessible name too (PR #95 review).
+  const outcome = call.status === "error" && call.resultSummary ? ` — ${call.resultSummary}` : "";
+  const label = (
+    <>
+      <span aria-hidden="true">{mark} </span>
+      {call.summary}
+      {outcome}
+    </>
+  );
   return (
     <div ref={rowRef} className="flex min-w-0 flex-col gap-1 rounded-md bg-control px-2 py-1.5">
-      <p className="min-w-0 text-small text-secondary [overflow-wrap:anywhere]">
-        <span aria-hidden="true">{mark} </span>
-        {call.summary}
-        {(call.status === "done" || call.status === "error") && call.resultSummary
-          ? ` — ${call.resultSummary}`
-          : ""}
-      </p>
+      {expandable ? (
+        <button
+          type="button"
+          className="flex min-w-0 items-start gap-1 text-left text-small text-secondary [overflow-wrap:anywhere] hover:text-strong"
+          aria-expanded={expanded}
+          aria-label={`${expanded ? "Hide" : "Show"} details: ${call.summary}${outcome}`}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? (
+            <CaretDownIcon className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+          ) : (
+            <CaretRightIcon className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+          )}
+          <span className="min-w-0">{label}</span>
+        </button>
+      ) : (
+        <p className="min-w-0 text-small text-secondary [overflow-wrap:anywhere]">{label}</p>
+      )}
+      {expandable && expanded && (
+        <>
+          {call.status === "done" && call.detail !== undefined && call.resultSummary && call.resultSummary !== detail && (
+            <p className="min-w-0 text-small text-secondary [overflow-wrap:anywhere]">{call.resultSummary}</p>
+          )}
+          <pre className="max-h-64 max-w-full overflow-auto rounded-md bg-surface px-2 py-1.5 text-small whitespace-pre-wrap [overflow-wrap:anywhere] select-text">
+            {detail}
+          </pre>
+        </>
+      )}
       {awaiting && (
         <div className="flex flex-wrap items-center gap-2">
           <Button size="small" variant="accent" onClick={() => onConfirm(call.id, true)}>

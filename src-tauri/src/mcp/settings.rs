@@ -1193,6 +1193,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
         description: "Build, update and clone graphs; save, apply and manage graph layouts; make figures and info sheets; freeze graphs and figures; draw and add sticky notes.",
         tools: &[
             "titer_build_graph",
+            "titer_create_graph",
             "titer_update_graph",
             "titer_clone_graph",
             "titer_unify_graphs",
