@@ -286,6 +286,8 @@ const PLAIN_NUMBER_FIELDS = [
   // Seq 357 heatmap completion: colour limits, cell gap, cell-value size
   // and decimals (the builders clamp gap ≥ 0, size ≥ 6, decimals 0–10).
   "heatmapZMin", "heatmapZMax", "heatmapGap", "heatmapCellSize", "heatmapDecimals",
+  // Seq 407: tick-label rotation in degrees (the draw clamps to ±180).
+  "xTickAngle", "yTickAngle", "y2TickAngle",
 ];
 
 /** Additional tick positions (seq 402): lists of finite numbers. */
@@ -326,6 +328,13 @@ const BOOLEAN_FIELDS = [
   "xHidden",
   "yHidden",
   "y2Hidden",
+  // Seq 405/406: computed minor ticks on/off, reversed axes.
+  "xShowMinorTicks",
+  "yShowMinorTicks",
+  "y2ShowMinorTicks",
+  "xReversed",
+  "yReversed",
+  "y2Reversed",
 ];
 
 /** Plain string fields. */
@@ -364,6 +373,13 @@ const STRING_FIELDS = [
   "flowPopulationId",
   // Seq 357: the colour legend's title.
   "heatmapColorbarTitle",
+  // Seq 407: tick-label prefix/suffix.
+  "xTickPrefix",
+  "xTickSuffix",
+  "yTickPrefix",
+  "yTickSuffix",
+  "y2TickPrefix",
+  "y2TickSuffix",
 ];
 
 /** The options that name a sibling analysis (see `GraphOptions`): the

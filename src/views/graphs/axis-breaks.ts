@@ -547,6 +547,13 @@ export function applyAxisBreaks(
       dataMax,
     );
     if (!resolved) continue;
+    // Seq 406: the reverse toggle XORs with high-to-low limits. Segments
+    // stay in ascending data order; the flag only flips the display range
+    // set below ([1, 0]), so glyphs and ticks follow the same display map.
+    if (options[`${logical}Reversed` as const]) {
+      if (resolved.reversed) delete resolved.reversed;
+      else resolved.reversed = true;
+    }
     const display = axisBreakDisplay(resolved);
     applied.displays[key] = display;
     const ticks = axisBreakTicks(resolved);

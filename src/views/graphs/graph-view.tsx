@@ -48,7 +48,7 @@ import { coxSurvivalColumns } from "./survival";
 import { FormatPanel } from "./format-panel";
 import { copyGraphImage, copyGraphPng, copyGraphSvg, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
 import { officeEmbedData } from "../../store/mcp-export";
-import { addNote, applyAdditionalTicks, applyAxisVisibility, applyScaleBars, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
+import { addNote, applyAdditionalTicks, applyAxisLabelExtras, applyAxisReversal, applyAxisVisibility, applyMinorTicks, applyScaleBars, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
 import { applyAxisBreaks, type AxisBreakDisplays } from "./axis-breaks";
 import { withInset } from "./graph-inset";
 import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
@@ -1156,6 +1156,16 @@ export function GraphView({ node }: { node: ProjectNode }) {
           (curData.xFormat === "date" || curData.xFormat === "elapsed"),
       });
       applyScaleBars(fig, curBuildOptions, GRAPHS[type].horizontal);
+      // Seq 403-407 axis passes, as the export pipeline draws them: minor
+      // ticks compose over seq 402's, reversal flips the axis (a break
+      // composes its own below), label extras wrap the final labels.
+      applyMinorTicks(fig, curBuildOptions, GRAPHS[type].horizontal, {
+        dateX: hasTableXAxis(type, curBuildOptions) && !!curData && (curData.xFormat === "date" || curData.xFormat === "elapsed"),
+      });
+      applyAxisReversal(fig, curBuildOptions, GRAPHS[type].horizontal);
+      applyAxisLabelExtras(fig, curBuildOptions, GRAPHS[type].horizontal, {
+        dateX: hasTableXAxis(type, curBuildOptions) && !!curData && (curData.xFormat === "date" || curData.xFormat === "elapsed"),
+      });
       fig.data = withCaps(fig.data, curOptions);
       // The graph alerts (seq 225 remainder L6): error bars asked for with
       // no error values to draw, and points outside the axes the user set —

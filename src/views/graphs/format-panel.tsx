@@ -553,6 +553,21 @@ export function FormatPanel(props: Props) {
             "xScaleBar",
             "yScaleBar",
             "y2ScaleBar",
+            "xReversed",
+            "yReversed",
+            "y2Reversed",
+            "xShowMinorTicks",
+            "yShowMinorTicks",
+            "y2ShowMinorTicks",
+            "xTickPrefix",
+            "xTickSuffix",
+            "yTickPrefix",
+            "yTickSuffix",
+            "y2TickPrefix",
+            "y2TickSuffix",
+            "xTickAngle",
+            "yTickAngle",
+            "y2TickAngle",
           ])}
         >
           {/* BUG-REPORT #131 (seq 616): the Y rows follow yKind, as the X
@@ -798,6 +813,34 @@ export function FormatPanel(props: Props) {
                 onChange={(y2Hidden) => set({ y2Hidden })}
               />
             )}
+            {/* Seq 406/407: reversed axes and tick-label rotation. */}
+            {xKind && (
+              <Toggle label="Reverse X axis" checked={options.xReversed ?? false} onChange={(xReversed) => set({ xReversed })} />
+            )}
+            {yKind && (
+              <Toggle label="Reverse Y axis" checked={options.yReversed ?? false} onChange={(yReversed) => set({ yReversed })} />
+            )}
+            {right && (
+              <Toggle
+                label="Reverse right Y axis"
+                checked={options.y2Reversed ?? false}
+                onChange={(y2Reversed) => set({ y2Reversed })}
+              />
+            )}
+            {xKind && (
+              <NumRow
+                label="X tick label angle (°)"
+                value={options.xTickAngle}
+                onChange={(xTickAngle) => set({ xTickAngle })}
+              />
+            )}
+            {yKind && (
+              <NumRow
+                label="Y tick label angle (°)"
+                value={options.yTickAngle}
+                onChange={(yTickAngle) => set({ yTickAngle })}
+              />
+            )}
             {xKind === "scale" && !isDateX && (
               <>
                 <TicksRow label="X major ticks" value={options.xTicks} onChange={(xTicks) => set({ xTicks })} />
@@ -805,6 +848,17 @@ export function FormatPanel(props: Props) {
                   label="X minor ticks"
                   value={options.xMinorTicks}
                   onChange={(xMinorTicks) => set({ xMinorTicks })}
+                />
+                <MinorTicksRow axis="X" value={options.xShowMinorTicks} onChange={(xShowMinorTicks) => set({ xShowMinorTicks })} />
+                <TextRow
+                  label="X tick label prefix"
+                  value={options.xTickPrefix ?? ""}
+                  onChange={(xTickPrefix) => set({ xTickPrefix: xTickPrefix ? xTickPrefix : undefined })}
+                />
+                <TextRow
+                  label="X tick label suffix"
+                  value={options.xTickSuffix ?? ""}
+                  onChange={(xTickSuffix) => set({ xTickSuffix: xTickSuffix ? xTickSuffix : undefined })}
                 />
               </>
             )}
@@ -815,6 +869,17 @@ export function FormatPanel(props: Props) {
                   label="Y minor ticks"
                   value={options.yMinorTicks}
                   onChange={(yMinorTicks) => set({ yMinorTicks })}
+                />
+                <MinorTicksRow axis="Y" value={options.yShowMinorTicks} onChange={(yShowMinorTicks) => set({ yShowMinorTicks })} />
+                <TextRow
+                  label="Y tick label prefix"
+                  value={options.yTickPrefix ?? ""}
+                  onChange={(yTickPrefix) => set({ yTickPrefix: yTickPrefix ? yTickPrefix : undefined })}
+                />
+                <TextRow
+                  label="Y tick label suffix"
+                  value={options.yTickSuffix ?? ""}
+                  onChange={(yTickSuffix) => set({ yTickSuffix: yTickSuffix ? yTickSuffix : undefined })}
                 />
               </>
             )}
@@ -829,6 +894,26 @@ export function FormatPanel(props: Props) {
                   label="Right Y minor ticks"
                   value={options.y2MinorTicks}
                   onChange={(y2MinorTicks) => set({ y2MinorTicks })}
+                />
+                <MinorTicksRow
+                  axis="Right"
+                  value={options.y2ShowMinorTicks}
+                  onChange={(y2ShowMinorTicks) => set({ y2ShowMinorTicks })}
+                />
+                <TextRow
+                  label="Right Y tick label prefix"
+                  value={options.y2TickPrefix ?? ""}
+                  onChange={(y2TickPrefix) => set({ y2TickPrefix: y2TickPrefix ? y2TickPrefix : undefined })}
+                />
+                <TextRow
+                  label="Right Y tick label suffix"
+                  value={options.y2TickSuffix ?? ""}
+                  onChange={(y2TickSuffix) => set({ y2TickSuffix: y2TickSuffix ? y2TickSuffix : undefined })}
+                />
+                <NumRow
+                  label="Right Y tick label angle (°)"
+                  value={options.y2TickAngle}
+                  onChange={(y2TickAngle) => set({ y2TickAngle })}
                 />
               </>
             )}
@@ -917,7 +1002,10 @@ export function FormatPanel(props: Props) {
               Major ticks replace automatic spacing on an automatic axis; they add to a log axis&rsquo;s powers. Minor
               ticks always add. No added ticks draw on a category, date or broken axis. A scale bar draws inside the
               plot when its length fits the axis span, in the axis&rsquo;s units; blank its label to write the length
-              itself.
+              itself. Computed minor ticks (seq 405) subdivide each scale&rsquo;s own steps — hand-listed ones draw
+              either way. Reversing an axis (seq 406) flips its direction; on a broken axis the segments draw
+              reversed. Prefix/suffix (seq 407) wrap numeric tick labels only; the angle rotates tick labels,
+              category axes included.
             </p>
           </Group>
         </Section>
@@ -1423,6 +1511,33 @@ function NumberFormat({
   );
 }
 
+/** An axis's computed minor ticks (seq 405): Automatic keeps the scale's
+ *  own (log10/ln minors drawn, log2/linear none beyond minor gridlines),
+ *  On draws the computed subdivisions, Off suppresses them. Hand-listed
+ *  minor ticks (seq 402) draw either way. */
+function MinorTicksRow({
+  axis,
+  value,
+  onChange,
+}: {
+  axis: "X" | "Y" | "Right";
+  value: boolean | undefined;
+  onChange: (v: boolean | undefined) => void;
+}) {
+  return (
+    <Choice
+      label={`${axis} minor ticks`}
+      value={value === undefined ? "auto" : value ? "on" : "off"}
+      onChange={(v) => onChange(v === "auto" ? undefined : v === "on")}
+      items={[
+        { value: "auto", label: "Automatic" },
+        { value: "on", label: "On (computed)" },
+        { value: "off", label: "Off" },
+      ]}
+    />
+  );
+}
+
 /** An axis's scale, and how many values a log scale can't show. */
 function Scale({
   axis,
@@ -1445,6 +1560,7 @@ function Scale({
           { value: "linear", label: "Linear" },
           { value: "log10", label: "Log10" },
           { value: "log2", label: "Log2" },
+          { value: "ln", label: "Ln (natural log)" },
         ]}
       />
       {value !== "linear" && leftOut > 0 && (
