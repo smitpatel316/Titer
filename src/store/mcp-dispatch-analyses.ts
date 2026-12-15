@@ -257,6 +257,32 @@ export async function executeCreateAnalysis(job: McpJob, deps: JobDeps): Promise
   };
 }
 
+/** Seq 758: an MCP run must never publish/cache an outcome computed on
+ *  data the table no longer holds. The UI route guards this by data-
+ *  object identity (`done.data === data` in use-analysis.ts); the MCP
+ *  route had only cancellation checks, so a mid-run edit left the
+ *  pre-mutation result cached and published as fresh. Freshness is
+ *  re-checked after every await (run, publish): "stale" reruns on the
+ *  current data (bounded), "gone" (node not in the active project —
+ *  project switch or deletion, indistinguishable through JobDeps)
+ *  keeps the legacy publish/return with the cache write lost, and a
+ *  node frozen mid-run is never overwritten. */
+const MAX_RUN_ATTEMPTS = 4;
+type Freshness = "fresh" | "stale" | "gone" | "frozen";
+function checkFreshness(deps: JobDeps, analysisId: string, capturedData: unknown): Freshness {
+  const now = deps.getState().nodes[analysisId];
+  if (!now || now.type !== "analysis") return "gone";
+  if (now.frozen) return "frozen";
+  const parent = now.parentId ? deps.getState().nodes[now.parentId] : undefined;
+  const currentData = parent?.type === "table" ? parent.data : undefined;
+  return currentData === capturedData ? "fresh" : "stale";
+}
+function staleError(name: string): Error {
+  return new Error(
+    `Analysis “${name}” kept changing while it ran (${MAX_RUN_ATTEMPTS} attempts) — the table was edited during every run, so no result was published or cached. Run it again.`,
+  );
+}
+
 export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
   const args = (job.args as { analysis_id?: unknown; params?: unknown } | null | undefined) ?? {};
   const analysisId = args.analysis_id;
@@ -292,34 +318,51 @@ export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<Jo
         `Analysis “${node.name}” is a plugin analysis — its parameters can't be overridden here. Change them in the app, or run it again with titer_run_plugin_analysis.`,
       );
     }
-    const pluginParent = node.parentId ? state.nodes[node.parentId] : undefined;
-    const pluginData = pluginParent?.type === "table" ? pluginParent.data : undefined;
-    if (!pluginData) {
-      throw new Error(`Analysis “${node.name}” has no table to run on.`);
-    }
-    const pluginOutcome = await (deps.runPluginAnalysis ?? runPluginAnalysisOnTable)(
-      node.pluginAnalysisId,
-      pluginData,
-      node.pluginAnalysisParams,
-    );
-    // A cancel that landed mid-run discards the outcome: publishing
-    // or caching it would resurrect a result for a cancelled job
-    // (state_q16_cancel_job — Rust purges the session entry on
-    // cancel, and the drain's completion report is ignored there).
-    if (deps.isJobCancelled?.(job.job_id)) {
+    for (let attempt = 1; ; attempt++) {
+      const nowNode = deps.getState().nodes[analysisId];
+      const liveNode = nowNode?.type === "analysis" ? nowNode : node;
+      const pluginParent = liveNode.parentId ? deps.getState().nodes[liveNode.parentId] : undefined;
+      const pluginData = pluginParent?.type === "table" ? pluginParent.data : undefined;
+      if (!pluginData) {
+        throw new Error(`Analysis “${node.name}” has no table to run on.`);
+      }
+      const pluginOutcome = await (deps.runPluginAnalysis ?? runPluginAnalysisOnTable)(
+        node.pluginAnalysisId,
+        pluginData,
+        liveNode.pluginAnalysisParams,
+      );
+      // A cancel that landed mid-run discards the outcome: publishing
+      // or caching it would resurrect a result for a cancelled job
+      // (state_q16_cancel_job — Rust purges the session entry on
+      // cancel, and the drain's completion report is ignored there).
+      if (deps.isJobCancelled?.(job.job_id)) {
+        return { result: pluginOutcome, created: { analysis_id: analysisId } };
+      }
+      const fresh = checkFreshness(deps, analysisId, pluginData);
+      if (fresh === "frozen") {
+        throw new Error(`Analysis “${node.name}” was frozen while it ran — its frozen result was left untouched.`);
+      }
+      if (fresh === "stale") {
+        if (attempt >= MAX_RUN_ATTEMPTS) throw staleError(node.name);
+        continue;
+      }
+      await (deps.publishResult ?? publishAnalysisResult)(analysisId, pluginOutcome);
+      // Re-check after the publish await: a cancel (or edit, or freeze)
+      // that landed while the publish was in flight must not re-cache
+      // the outcome — the pre-publish check above cannot see it.
+      if (deps.isJobCancelled?.(job.job_id)) {
+        return { result: pluginOutcome, created: { analysis_id: analysisId } };
+      }
+      const afterPublish = checkFreshness(deps, analysisId, pluginData);
+      if (afterPublish === "stale") {
+        if (attempt >= MAX_RUN_ATTEMPTS) throw staleError(node.name);
+        continue;
+      }
+      if (afterPublish !== "frozen" && !("error" in pluginOutcome)) {
+        deps.cacheAnalysisResult(analysisId, pluginOutcome);
+      }
       return { result: pluginOutcome, created: { analysis_id: analysisId } };
     }
-    await (deps.publishResult ?? publishAnalysisResult)(analysisId, pluginOutcome);
-    // Re-check after the publish await: a cancel that landed while
-    // the publish was in flight must not re-cache the outcome the
-    // cancel handler just purged — the pre-publish check above
-    // cannot see it, and the cached copy would be republished by
-    // the snapshot and served for a cancelled job.
-    if (deps.isJobCancelled?.(job.job_id)) {
-      return { result: pluginOutcome, created: { analysis_id: analysisId } };
-    }
-    if (!("error" in pluginOutcome)) deps.cacheAnalysisResult(analysisId, pluginOutcome);
-    return { result: pluginOutcome, created: { analysis_id: analysisId } };
   }
   if (args.params !== undefined) {
     if (node.orphaned) {
@@ -341,38 +384,63 @@ export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<Jo
     setParams(analysisId, merged);
     storedParams = merged;
   }
-  const parent = node.parentId ? state.nodes[node.parentId] : undefined;
-  const data = parent?.type === "table" ? parent.data : undefined;
-  if (!type || !data) {
+  if (!type) {
     throw new Error(`Analysis “${node.name}” has no table to run on.`);
   }
-  // Info-constant hooks resolve live, exactly as the analysis view
-  // does — a hook that can't resolve is an error, never a guessed number.
-  const sheets = infoSheetsOf(state.nodes, state.rootOrder);
-  const resolved = resolveAnalysisParams(storedParams, type, sheets);
-  if ("error" in resolved) throw new Error(resolved.error);
-  const outcome = await (deps.run ?? runAnalysis)(type, data, resolved.params);
-  // A cancel that landed mid-run discards the outcome: publishing or
-  // caching it would resurrect a result for a cancelled job
-  // (state_q16_cancel_job — Rust purges the session entry on cancel,
-  // and the drain's completion report is ignored there).
-  if (deps.isJobCancelled?.(job.job_id)) {
+  for (let attempt = 1; ; attempt++) {
+    const liveState = deps.getState();
+    const liveNode = liveState.nodes[analysisId];
+    const parentId = liveNode?.type === "analysis" ? liveNode.parentId : node.parentId;
+    const parent = parentId ? liveState.nodes[parentId] : undefined;
+    const data = parent?.type === "table" ? parent.data : undefined;
+    if (!data) {
+      throw new Error(`Analysis “${node.name}” has no table to run on.`);
+    }
+    // Info-constant hooks resolve live, exactly as the analysis view
+    // does — a hook that can't resolve is an error, never a guessed number.
+    // Re-resolved per attempt, so a rerun sees current constants.
+    const sheets = infoSheetsOf(liveState.nodes, liveState.rootOrder);
+    const resolved = resolveAnalysisParams(storedParams, type, sheets);
+    if ("error" in resolved) throw new Error(resolved.error);
+    const outcome = await (deps.run ?? runAnalysis)(type, data, resolved.params);
+    // A cancel that landed mid-run discards the outcome: publishing or
+    // caching it would resurrect a result for a cancelled job
+    // (state_q16_cancel_job — Rust purges the session entry on cancel,
+    // and the drain's completion report is ignored there).
+    if (deps.isJobCancelled?.(job.job_id)) {
+      return { result: outcome, created: { analysis_id: analysisId } };
+    }
+    const fresh = checkFreshness(deps, analysisId, data);
+    if (fresh === "frozen") {
+      throw new Error(`Analysis “${node.name}” was frozen while it ran — its frozen result was left untouched.`);
+    }
+    if (fresh === "stale") {
+      if (attempt >= MAX_RUN_ATTEMPTS) throw staleError(node.name);
+      continue;
+    }
+    // Await the publish: the result must be in the server's map before
+    // this job reports done, or a follow-up `titer_read_results` can see
+    // "not_computed" (v1.6 F7).
+    await (deps.publishResult ?? publishAnalysisResult)(analysisId, outcome);
+    // Re-check after the publish await: a cancel (or edit, or freeze)
+    // that landed while the publish was in flight must not re-cache
+    // the outcome — the pre-publish check above cannot see it, and the
+    // cached copy would be republished by the snapshot and served for
+    // a cancelled job. A stale-after-publish outcome is replaced by
+    // the rerun's publish before this job reports done.
+    if (deps.isJobCancelled?.(job.job_id)) {
+      return { result: outcome, created: { analysis_id: analysisId } };
+    }
+    const afterPublish = checkFreshness(deps, analysisId, data);
+    if (afterPublish === "stale") {
+      if (attempt >= MAX_RUN_ATTEMPTS) throw staleError(node.name);
+      continue;
+    }
+    if (afterPublish !== "frozen" && !("error" in outcome)) {
+      deps.cacheAnalysisResult(analysisId, outcome);
+    }
     return { result: outcome, created: { analysis_id: analysisId } };
   }
-  // Await the publish: the result must be in the server's map before
-  // this job reports done, or a follow-up `titer_read_results` can see
-  // "not_computed" (v1.6 F7).
-  await (deps.publishResult ?? publishAnalysisResult)(analysisId, outcome);
-  // Re-check after the publish await: a cancel that landed while
-  // the publish was in flight must not re-cache the outcome the
-  // cancel handler just purged — the pre-publish check above
-  // cannot see it, and the cached copy would be republished by
-  // the snapshot and served for a cancelled job.
-  if (deps.isJobCancelled?.(job.job_id)) {
-    return { result: outcome, created: { analysis_id: analysisId } };
-  }
-  if (!("error" in outcome)) deps.cacheAnalysisResult(analysisId, outcome);
-  return { result: outcome, created: { analysis_id: analysisId } };
 }
 
 export async function executeFreezeAnalysis(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
