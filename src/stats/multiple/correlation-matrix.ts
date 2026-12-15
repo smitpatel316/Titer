@@ -2,7 +2,7 @@
 // P value) between every pair of data-bearing variables, computed pairwise-complete.
 // Bespoke runner (not ColumnTestSpec) — its result is a matrix, not a scalar set.
 import type { AnalysisOutcome, Column, CorrelationParams } from "../types";
-import { dataGroups, describe, identical, pairIndices, R_RCI, rVec } from "../column/base";
+import { dataGroups, describe, identical, pairIndices, R_RCI, rVec, scaledForR } from "../column/base";
 import { pairUp } from "../../lib/dataset";
 import { evalNamedVector } from "../webr";
 
@@ -36,7 +36,7 @@ export async function runCorrelationMatrix(
       continue;
     }
     const ct = `ct_${i}_${j}`;
-    stmts.push(`${ct}<-cor.test(${rVec(xs)},${rVec(ys)},method="${method}");ci_${i}_${j}<-rci(${ct},${xs.length})`);
+    stmts.push(`${ct}<-cor.test(${rVec(scaledForR(xs))},${rVec(scaledForR(ys))},method="${method}");ci_${i}_${j}<-rci(${ct},${xs.length})`);
     assigns.push(
       `r_${i}_${j}=unname(${ct}$estimate),p_${i}_${j}=${ct}$p.value,lo_${i}_${j}=ci_${i}_${j}[1],hi_${i}_${j}=ci_${i}_${j}[2]`,
     );

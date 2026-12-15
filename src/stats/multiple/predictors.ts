@@ -27,9 +27,8 @@
 // dropped predictor(s) in the fit's notes instead (R2-m5, bug-fix queue item
 // 39). A chosen name that is not a column at all never reaches here:
 // runAnalysis errors on it first with missingColumn.
-import { dataGroups, type Group } from "../column/base";
+import { dataGroups, identical, type Group } from "../column/base";
 import { levelsOf, orderLevels } from "../../lib/dataset";
-import { sd } from "../../lib/summary";
 import type { Column } from "../types";
 
 /** One column of the design matrix a fit runs on: a numeric predictor as-is,
@@ -402,8 +401,10 @@ export function aliasedPredictorsError(
   const idx = design.map((_, i) => i).filter((i) => aliased[i] === 1);
   if (idx.length === 0) return null;
   const names = (list: number[]) => list.map((i) => `“${design[i].term}”`).join(", ");
-  const constant = idx.filter((i) => sd(design[i].values) === 0);
-  const collinear = idx.filter((i) => sd(design[i].values) !== 0);
+  // Exact equality, not SD = 0: at 1e-308 magnitudes the SD underflows to 0
+  // for varying values, which would misname a collinear predictor constant.
+  const constant = idx.filter((i) => identical(design[i].values));
+  const collinear = idx.filter((i) => !identical(design[i].values));
   const parts: string[] = [];
   if (constant.length > 0) {
     parts.push(

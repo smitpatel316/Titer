@@ -87,15 +87,18 @@ export function linearExtraRows(
  *  the residual SD, the F test for slope ≠ 0, and the X-intercept with its Fieller 95% CI
  *  (b and the slope are correlated, Cov = −mx·Var(slope)). */
 export const R_LINE = `line<-function(x,y,origin,w=rep(1,length(y)),e=c(0,0),fx=0,fy=0,ix=NA,iy=NA,runs=FALSE){
+cm<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140)){k<-2^floor(log2(s));sum(w*(v/k))/sum(w)*k}else sum(w*v)/sum(w)}
+scl<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140))2^floor(log2(s))else 1}
 fixed<-origin||fx!=0||fy!=0
-if(fixed){m<-lm(I(y-fy)~I(x-fx)+0,weights=w);ty<-sum(w*(y-fy)^2)+e[1]}else{mx<-sum(w*x)/sum(w);my<-sum(w*y)/sum(w);m<-lm(I(y-my)~I(x-mx),weights=w);ty<-sum(w*(y-my)^2)+e[1]}
-ss<-deviance(m)+e[1];df<-df.residual(m)+e[2];V<-summary(m)$cov.unscaled*ss/df;q<-qt(0.975,df);cf<-coef(m);k<-length(cf)
-a<-cf[[k]];sa<-sqrt(V[k,k]);v<-c(slope=a,slopeSe=sa,slo=a-q*sa,shi=a+q*sa,b=0,blo=NA,bhi=NA,r=NA,r2=1-ss/ty,p=2*pt(-abs(a/sa),df),n=sum(w),residSd=sqrt(ss/df),fStat=(a/sa)^2,fDf=df,fP=2*pt(-abs(a/sa),df),xIntercept=0,yAtX=NA,yAtXSe=NA,yAtXCiLo=NA,yAtXCiHi=NA,xAtY=NA,xAtYCiLo=NA,xAtYCiHi=NA,runsAbove=NA,runsBelow=NA,runsCount=NA,runsP=NA)
-if(fixed){b<-fy-a*fx;sb<-abs(fx)*sa;cv<--fx*sa^2}else{b<-cf[[1]]+my-a*mx;sb<-sqrt(V[1,1]+mx^2*V[2,2]);cv<--mx*V[2,2]}
-v[c("b","blo","bhi","interceptSe")]<-c(b,b-q*sb,b+q*sb,sb)
+if(fixed){u<-x-fx;vv<-y-fy;sx<-scl(u);sy<-scl(vv);m<-lm(I(vv/sy)~I(u/sx)+0,weights=w);ty<-sum(w*(vv/sy)^2)+e[1]/sy/sy;ss<-deviance(m)+e[1]/sy/sy}else{mx<-cm(x);my<-cm(y);xc<-x-mx;yc<-y-my;sx<-scl(xc);sy<-scl(yc);m<-lm(I(yc/sy)~I(xc/sx),weights=w);ty<-sum(w*(yc/sy)^2)+e[1]/sy/sy;ss<-deviance(m)+e[1]/sy/sy}
+df<-df.residual(m)+e[2];V<-summary(m)$cov.unscaled*ss/df;q<-qt(0.975,df);cf<-coef(m);k<-length(cf)
+a<-cf[[k]]*sy/sx;sa<-sqrt(V[k,k])*sy/sx;v<-c(slope=a,slopeSe=sa,slo=a-q*sa,shi=a+q*sa,b=0,blo=NA,bhi=NA,r=NA,r2=1-ss/ty,p=2*pt(-abs(a/sa),df),n=sum(w),residSd=sqrt(ss/df)*sy,fStat=(a/sa)^2,fDf=df,fP=2*pt(-abs(a/sa),df),xIntercept=0,yAtX=NA,yAtXSe=NA,yAtXCiLo=NA,yAtXCiHi=NA,xAtY=NA,xAtYCiLo=NA,xAtYCiHi=NA,runsAbove=NA,runsBelow=NA,runsCount=NA,runsP=NA)
+if(fixed){b<-fy-a*fx;sb<-abs(fx)*sa;cv<--fx*sa^2;v[c("b","blo","bhi","interceptSe")]<-c(b,b-q*sb,b+q*sb,sb)
 va<-sa^2;vb<-sb^2;xi<-if(a==0)NA else -b/a;fA<-a^2-q^2*va;fB<-2*(a*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC
-v[c("xIntercept","xInterceptCiLo","xInterceptCiHi")]<-c(xi,if(fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA,if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA)
-if(!fixed)v[["r"]]<-sum(w*(x-mx)*(y-my))/sqrt(sum(w*(x-mx)^2)*ty)
+v[c("xIntercept","xInterceptCiLo","xInterceptCiHi")]<-c(xi,if(fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA,if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA)}else{b<-cf[[1]]*sy+my-a*mx;t1<-sqrt(V[1,1]);t2<-(mx/sx)*sqrt(V[2,2]);mm<-max(abs(t1),abs(t2));sb<-if(mm==0)0 else sy*mm*sqrt((t1/mm)^2+(t2/mm)^2);v[c("b","blo","bhi","interceptSe")]<-c(b,b-q*sb,b+q*sb,sb)
+bs<-cf[[1]]+my/sy;xi<-if(cf[[2]]==0)NA else mx+sx*(-bs/cf[[2]]);fA<-cf[[2]]^2-q^2*V[2,2];fB<-2*cf[[2]]*bs;fC<-bs^2-q^2*V[1,1];fD<-fB^2-4*fA*fC
+v[c("xIntercept","xInterceptCiLo","xInterceptCiHi")]<-c(xi,if(fA>0&&fD>=0)mx+sx*(-fB-sqrt(fD))/(2*fA) else NA,if(fA>0&&fD>=0)mx+sx*(-fB+sqrt(fD))/(2*fA) else NA)
+v[["r"]]<-sum(w*(xc/sx)*(yc/sy))/sqrt(sum(w*(xc/sx)^2)*ty);va<-sa^2;vb<-sb^2;cv<--mx*va;fA<-a^2-q^2*va}
 if(!is.na(ix)){yh<-b+a*ix;seh<-sqrt(max(vb+2*ix*cv+ix^2*va,0));v[c("yAtX","yAtXSe","yAtXCiLo","yAtXCiHi")]<-c(yh,seh,yh-q*seh,yh+q*seh)}
 if(!is.na(iy)){gB<-2*(a*(b-iy)-q^2*cv);gC<-(b-iy)^2-q^2*vb;gD<-gB^2-4*fA*gC
 v[c("xAtY","xAtYCiLo","xAtYCiHi")]<-c(if(a==0)NA else (iy-b)/a,if(fA>0&&gD>=0)(-gB-sqrt(gD))/(2*fA) else NA,if(fA>0&&gD>=0)(-gB+sqrt(gD))/(2*fA) else NA)}
@@ -279,7 +282,17 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
     const weights = (params ?? DEFAULTS).weights ?? "none";
     const wAssign = weights === "none" ? "" : `w<-${WEIGHT_R[weights]};`;
     const wArg = weights === "none" ? "" : ",weights=w";
-    const meanOf = (v: string) => (weights === "none" ? `mean(${v})` : `weighted.mean(${v},w)`);
+    // Overflow-safe means and conditional power-of-two scales for the centered
+    // fit (R_LINE's cm/scl): at 1e308/1e-308 the unscaled sums are Inf/0 and
+    // lm/summary return NA; scaled, the slope rescales by sy/sx below.
+    const cmOf = (v: string) =>
+      weights === "none"
+        ? `cm(${v})`
+        : `cw(${v})`;
+    const cmDefs =
+      `cm<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140)){k<-2^floor(log2(s));mean(v/k)*k}else mean(v)};` +
+      `cw<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140)){k<-2^floor(log2(s));weighted.mean(v/k,w)*k}else weighted.mean(v,w)};` +
+      `scl<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140))2^floor(log2(s))else 1};`;
     const head = `x<-${rVec(groups[0].values)};y<-${rVec(groups[1].values)};${wAssign}`;
     // Seq 706 extras, from a/b and their covariance (va/vb/cv) in scope:
     // Y at a chosen X (mean response), X at a chosen Y (Fieller, the
@@ -344,26 +357,28 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       );
     }
     return (
-      `${head}mx<-${meanOf("x")};my<-${meanOf("y")};m<-lm(I(y-my)~I(x-mx)${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
-      `b<-co[1,1]+my-co[2,1]*mx;sb<-sqrt(co[1,2]^2+(mx*co[2,2])^2);` +
-      // F test (slope ≠ 0) and the X-intercept with its Fieller interval:
-      // b and the slope are correlated (Cov = −mx·Var(slope), the centered
-      // intercept and slope being uncorrelated), so a Wald interval on −b/a
-      // is wrong — Fieller's quadratic gives Prism's −1.047 to 1.013 on the
-      // audit fixture. A ≤ 0 (slope not significant) or a negative
-      // discriminant leaves the interval unbounded: NA.
+      `${head}${cmDefs}mx<-${cmOf("x")};my<-${cmOf("y")};xc<-x-mx;yc<-y-my;sx<-scl(xc);sy<-scl(yc);mux<-cm(x);muy<-cm(y);m<-lm(I(yc/sy)~I(xc/sx)${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+      `sl<-co[2,1]*sy/sx;slse<-co[2,2]*sy/sx;b<-co[1,1]*sy+my-sl*mx;t1<-co[1,2];t2<-(mx/sx)*co[2,2];mm<-max(abs(t1),abs(t2));sb<-if(mm==0)0 else sy*mm*sqrt((t1/mm)^2+(t2/mm)^2);` +
+      // F test (slope ≠ 0) and the X-intercept with its Fieller interval,
+      // computed in the scaled centered fit (bs = its intercept shifted to
+      // y = 0, uncorrelated with its slope) and mapped back by mx + sx·root:
+      // at original scale b² and sb² overflow/underflow at extreme
+      // magnitudes. A ≤ 0 (slope not significant) or a negative discriminant
+      // leaves the interval unbounded: NA.
       `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
-      `a<-co[2,1];xi<-if(co[2,1]==0)NA else -b/co[2,1];` +
-      `va<-co[2,2]^2;vb<-sb^2;cv<--mx*va;` +
-      `fA<-co[2,1]^2-q^2*va;fB<-2*(co[2,1]*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC;` +
-      `xilo<-if(fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA;` +
-      `xihi<-if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA;${extras}` +
-      `c(slope=unname(co[2,1]),slopeSe=unname(co[2,2]),intercept=unname(b),interceptSe=unname(sb),` +
-      `r=cor(x-mean(x),y-mean(y)),r2=s$r.squared,p=unname(co[2,4]),` +
-      `slopeCiLo=unname(co[2,1]-q*co[2,2]),slopeCiHi=unname(co[2,1]+q*co[2,2]),` +
+      `bs<-co[1,1]+my/sy;xi<-if(co[2,1]==0)NA else mx+sx*(-bs/co[2,1]);` +
+      `fA<-co[2,1]^2-q^2*co[2,2]^2;fB<-2*co[2,1]*bs;fC<-bs^2-q^2*co[1,2]^2;fD<-fB^2-4*fA*fC;` +
+      `xilo<-if(fA>0&&fD>=0)mx+sx*(-fB-sqrt(fD))/(2*fA) else NA;` +
+      `xihi<-if(fA>0&&fD>=0)mx+sx*(-fB+sqrt(fD))/(2*fA) else NA;` +
+      // Seq-706 extras read a/b/va/vb/cv/fA at original scale (the scaled
+      // fA above served the X-intercept Fieller interval only).
+      `a<-sl;va<-slse^2;vb<-sb^2;cv<--mx*va;fA<-a^2-q^2*va;${extras}` +
+      `c(slope=unname(sl),slopeSe=unname(slse),intercept=unname(b),interceptSe=unname(sb),` +
+      `r=cor((x-mux)/sx,(y-muy)/sy),r2=s$r.squared,p=unname(co[2,4]),` +
+      `slopeCiLo=unname(sl-q*slse),slopeCiHi=unname(sl+q*slse),` +
       `interceptCiLo=unname(b-q*sb),interceptCiHi=unname(b+q*sb),` +
       `xIntercept=unname(xi),xInterceptCiLo=unname(xilo),xInterceptCiHi=unname(xihi),` +
-      `${extraEntries}residSd=unname(s$sigma),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
+      `${extraEntries}residSd=unname(s$sigma*sy),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
     );
   },
   rows: (v, _groups, params) => {
@@ -564,8 +579,12 @@ export async function runLinearRegressions(
   // weighted by their N with the scatter around them added (`R_LINE`).
   const wAssign = weights === "none" ? "" : `w<-${WEIGHT_R[weights]};`;
   const wArg = weights === "none" ? "" : ",weights=w";
-  const meanOf = (v: string) => (weights === "none" ? `mean(${v})` : `weighted.mean(${v},w)`);
   const fp = fixedPointOf(params);
+  const cmOf = (v: string) => (weights === "none" ? `cm(${v})` : `cw(${v})`);
+  const cmDefs =
+    `cm<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140)){k<-2^floor(log2(s));mean(v/k)*k}else mean(v)};` +
+    `cw<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140)){k<-2^floor(log2(s));weighted.mean(v/k,w)*k}else weighted.mean(v,w)};` +
+    `scl<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140))2^floor(log2(s))else 1};`;
   const fitCode = (p: { x: number[]; y: number[] }, i: number) => {
     const head = `x<-${rVec(p.x)};y<-${rVec(p.y)};${wAssign}`;
     if (fp && (fp.x !== 0 || fp.y !== 0)) {
@@ -584,10 +603,10 @@ export async function runLinearRegressions(
       );
     }
     return (
-      `${head}mx<-${meanOf("x")};my<-${meanOf("y")};m<-lm(I(y-my)~I(x-mx)${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
-      `b<-co[1,1]+my-co[2,1]*mx;sb<-sqrt(co[1,2]^2+(mx*co[2,2])^2);` +
-      `v${i}<-c(slope=unname(co[2,1]),slo=co[2,1]-q*co[2,2],shi=co[2,1]+q*co[2,2],` +
-      `b=unname(b),blo=b-q*sb,bhi=b+q*sb,r=cor(x-mean(x),y-mean(y)),r2=s$r.squared,p=co[2,4],n=length(y))`
+      `${head}${cmDefs}mx<-${cmOf("x")};my<-${cmOf("y")};xc<-x-mx;yc<-y-my;sx<-scl(xc);sy<-scl(yc);mux<-cm(x);muy<-cm(y);m<-lm(I(yc/sy)~I(xc/sx)${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+      `sl<-co[2,1]*sy/sx;slse<-co[2,2]*sy/sx;b<-co[1,1]*sy+my-sl*mx;t1<-co[1,2];t2<-(mx/sx)*co[2,2];mm<-max(abs(t1),abs(t2));sb<-if(mm==0)0 else sy*mm*sqrt((t1/mm)^2+(t2/mm)^2);` +
+      `v${i}<-c(slope=unname(sl),slo=sl-q*slse,shi=sl+q*slse,` +
+      `b=unname(b),blo=b-q*sb,bhi=b+q*sb,r=cor((x-mux)/sx,(y-muy)/sy),r2=s$r.squared,p=co[2,4],n=length(y))`
     );
   };
   const v = await evalNamedVector(
