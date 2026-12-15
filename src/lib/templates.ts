@@ -43,7 +43,9 @@ const blank = (tableType: TableType, description: string): BuiltInTemplate => ({
   kind: "blank",
 });
 
-/** The gallery: seven blanks (one per table type except Parts of Whole, which has none yet) + four worked examples. */
+/** The gallery: eight blanks (one per table type — Parts of Whole included,
+ *  seq 786: its Welcome row existed but resolved to no template) + five
+ *  worked examples. */
 export const TEMPLATES: BuiltInTemplate[] = [
   blank("column", "An empty Column table — one group per column, one row per replicate."),
   blank("xy", "An empty XY table — X values in the first column, Y series after it."),
@@ -52,6 +54,10 @@ export const TEMPLATES: BuiltInTemplate[] = [
   blank("multiple", "An empty Multiple Variables table — one variable per column, one subject per row."),
   blank("contingency", "An empty Contingency table — row categories by outcome counts."),
   blank("survival", "An empty Survival table — one subject per row: its time, then 1 (event) or 0 (censored)."),
+  blank(
+    "parts-of-whole",
+    "An empty Parts of Whole table — one row per part, one column per data set; a pie shows one data set's shares of its total.",
+  ),
   {
     id: "example-dose-response",
     name: "Dose–response",
@@ -118,6 +124,30 @@ export const TEMPLATES: BuiltInTemplate[] = [
     graphs: [{ graphType: "survival" }],
   },
   {
+    // Seq 786: rows are the parts, columns the data sets. The stacked bar
+    // (percent of total by default) is the opening graph — it draws from
+    // every data set at once; the pie/donut graphs pick one data set, as
+    // the table type offers them in the New Graph picker.
+    id: "example-parts-of-whole",
+    name: "Parts of a whole",
+    description:
+      "A Parts of Whole table of monthly spending shares — one row per part, stacked to 100% — and its stacked-bar graph.",
+    tableType: "parts-of-whole",
+    kind: "example",
+    data: {
+      columns: ["Title", "January", "February"],
+      rows: [
+        ["Housing", "950", "950"],
+        ["Food", "420", "455"],
+        ["Transport", "180", "165"],
+        ["Utilities", "210", "230"],
+        ["Savings", "300", "340"],
+        ["Other", "140", "120"],
+      ],
+    },
+    graphs: [{ graphType: "pow-stacked" }],
+  },
+  {
     id: "example-contingency",
     name: "Treatment outcome (2×2)",
     description: "A Contingency table of responders by treatment arm, and its grouped-bars graph.",
@@ -139,7 +169,7 @@ export const templateById = (id: string): BuiltInTemplate | undefined =>
   TEMPLATES.find((t) => t.id === id);
 
 /** The blank template for a table type — always one (the gallery holds all
- *  seven); the fallback builds one rather than returning undefined. */
+ *  eight); the fallback builds one rather than returning undefined. */
 export function blankTemplateFor(tableType: TableType): BuiltInTemplate {
   return (
     TEMPLATES.find((t) => t.kind === "blank" && t.tableType === tableType) ?? blank(tableType, "")
@@ -162,6 +192,7 @@ export const graphPortfolio: GraphPortfolioEntry[] = [
   { graphType: "mean-error", templateId: "example-two-group", label: "Mean with error bars — two groups" },
   { graphType: "survival", templateId: "example-survival", label: "Survival curve — two groups" },
   { graphType: "grouped-bars", templateId: "example-contingency", label: "Grouped bars — treatment outcome" },
+  { graphType: "pow-stacked", templateId: "example-parts-of-whole", label: "Stacked bar — parts of a whole" },
 ];
 
 /** The example template that showcases a graph type, or undefined when the

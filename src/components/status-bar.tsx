@@ -138,11 +138,16 @@ export function StatusBar() {
           {loadWarnings.length} warning{loadWarnings.length === 1 ? "" : "s"}
         </Button>
       )}
-      {openingStatus && (
-        <span role="status" data-testid="opening-status" className="truncate">
-          {openingStatus}
-        </span>
-      )}
+      {/* Seq 782: always mounted (empty when idle), like update-status
+          below — a region created together with its content is not
+          announced by several screen readers. */}
+      <span
+        role="status"
+        data-testid="opening-status"
+        className={openingStatus ? "truncate" : "sr-only"}
+      >
+        {openingStatus ?? ""}
+      </span>
       <span
         role="status"
         data-testid="update-status"

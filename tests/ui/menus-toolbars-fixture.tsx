@@ -121,7 +121,15 @@ function Harness() {
         <button type="button" onClick={() => actions.openTab()}>
           Add tab
         </button>
-        <TabBar onRequestCloseTab={() => {}} onRequestNewTab={() => {}} />
+        {/* Lane E (seq 783): record close requests so the spec can pin
+            keyboard close (Delete on the focused tab) — additive only. */}
+        <TabBar
+          onRequestCloseTab={(id) => {
+            document.getElementById("closed-tab")!.textContent = id;
+          }}
+          onRequestNewTab={() => {}}
+        />
+        <span id="closed-tab" data-testid="closed-tab" />
       </section>
 
       <section data-testid="sidebar-section" className="flex h-[420px]">

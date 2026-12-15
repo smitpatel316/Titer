@@ -323,7 +323,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
         </p>
       )}
       {progress && <p className="text-regular">{progress}</p>}
-      {error && <p className="text-regular text-red-600">{error}</p>}
+      {error && <p className="text-regular text-support-red">{error}</p>}
       {error && privacyRecourse && (
         <div className="flex gap-2">
           <Button onClick={() => native.openLink("macos-privacy-files-and-folders")}>

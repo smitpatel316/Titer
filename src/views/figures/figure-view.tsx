@@ -789,7 +789,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
             embed — the export embeds it either way. Or drag a graph from the sidebar onto a panel — or drag a
             panel onto another — to arrange the figure. Right-click a panel or an empty cell for its menu.
           </p>
-          {error && <p className="text-small text-red-600">{error}</p>}
+          {error && <p className="text-small text-support-red">{error}</p>}
           {selected && (
             <div className="flex flex-col gap-2 border-t border-separator pt-2">
               <Field label="Label">
@@ -904,7 +904,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
               onChange={(v) => changeSize(null, v === null ? null : lengthToInches(v, measurementUnit))}
             />
           </Field>
-          {sizeError && <p className="text-small text-red-600">{sizeError}</p>}
+          {sizeError && <p className="text-small text-support-red">{sizeError}</p>}
           <Field label="Figure title">
             <Input
               value={figureTitle}
@@ -1161,13 +1161,13 @@ export function FigureView({ node }: { node: ProjectNode }) {
                   </p>
                 )}
                 {missing.length > 0 && (
-                  <p className="mb-2 text-center text-small text-red-600">
+                  <p className="mb-2 text-center text-small text-support-red">
                     {missing.length} panel{missing.length === 1 ? "" : "s"} couldn&apos;t be drawn —{" "}
                     {missing.length === 1 ? "its" : "their"} graph is missing.
                   </p>
                 )}
                 {dupes.length > 0 && (
-                  <p className="mb-2 text-center text-small text-red-600">
+                  <p className="mb-2 text-center text-small text-support-red">
                     Duplicate label{ dupes.length === 1 ? "" : "s" }: {dupes.join(", ")}.
                   </p>
                 )}

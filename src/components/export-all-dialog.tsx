@@ -218,9 +218,9 @@ export function ExportAllDialog() {
           </details>
         </div>
       )}
-      {planError && <p className="text-regular text-red-600">{planError}</p>}
+      {planError && <p className="text-regular text-support-red">{planError}</p>}
       {progress && <p role="status" className="text-regular">{progress}</p>}
-      {error && <p role="alert" className="text-regular text-red-600">{error}</p>}
+      {error && <p role="alert" className="text-regular text-support-red">{error}</p>}
       {done && (
         <div className="flex flex-col gap-2">
           <p role="status" className="break-words text-regular">
@@ -236,7 +236,7 @@ export function ExportAllDialog() {
             </p>
           )}
           {done.failed.length > 0 && (
-            <p className="text-regular text-red-600">
+            <p className="text-regular text-support-red">
               Failed: {done.failed.map((f) => `${f.name} — ${f.error}`).join("; ")}
             </p>
           )}

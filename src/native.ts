@@ -1697,7 +1697,12 @@ export function includeAppWindowList(isMacOs: boolean): boolean {
  *  place where its items keep their kinds and order (see `update`), so macOS
  *  doesn't redraw it — a flash across the screen — on every install. */
 export function installMenuBar(menus: MenuItems, windowItems: MenuItems, helpItems: MenuItems): Promise<void> {
-  if (!isNative) return Promise.resolve();
+  // Seq 780: in the web fallback the bar renders as DOM (same specs,
+  // same actions) instead of silently not existing.
+  if (!isNative) {
+    installFallbackMenuBar(menus, windowItems, helpItems);
+    return Promise.resolve();
+  }
   const install = async () => {
     try {
       await installMenuBarInner(menus, windowItems, helpItems);
@@ -1709,6 +1714,11 @@ export function installMenuBar(menus: MenuItems, windowItems: MenuItems, helpIte
       // The rejection still propagates: a project window's
       // unhandled-rejection capture logs it in the local error log.
       console.error(`[menu] installMenuBar failed in ${win().label}:`, err);
+      // Seq 780: the items must not be lost with the native path — the
+      // HTML fallback bar carries the same specs and actions. (Under
+      // the Playwright fixtures' Tauri mock the native install always
+      // throws, so the fallback is what those builds render.)
+      installFallbackMenuBar(menus, windowItems, helpItems);
       throw err;
     }
   };
@@ -1783,8 +1793,238 @@ function shifted({ rgba, width, height }: Picture, by: number): Picture {
  *  clamped to the visible viewport: a click's coordinates can arrive stale (below the
  *  fold after a scroll-into-view), and an anchor far off-screen parks the main thread
  *  the same way (BUG-2). */
+// ── HTML menu fallback (seq 780) ────────────────────────────────────────
+// Without Tauri (`npm run web`, the Playwright fixtures) the native menus
+// do not exist, and popupMenu/installMenuBar used to return silently —
+// every context-menu action (Rename, Paste Special, sidebar commands…)
+// simply vanished. The fallback renders the same item specs as a real
+// DOM menu: role=menu/menuitem, arrow-key navigation, Escape closes and
+// returns focus to the invoker, and the returned promise resolves when
+// the menu closes, exactly like the native popup. Native builds never
+// reach this path (`isNative` guard at every entry).
+type FallbackMenu = {
+  el: HTMLDivElement;
+  buttons: HTMLButtonElement[];
+  invoker: Element | null;
+  resolve: () => void;
+  onOutside: (e: PointerEvent) => void;
+};
+let fallbackMenu: FallbackMenu | null = null;
+let lastPointer = { x: 16, y: 16 };
+if (!isNative && typeof window !== "undefined") {
+  const track = (e: PointerEvent | MouseEvent) => {
+    lastPointer = { x: e.clientX, y: e.clientY };
+  };
+  window.addEventListener("pointerdown", track, true);
+  window.addEventListener("contextmenu", track, true);
+}
+
+const MENU_CSS = {
+  el: "position:fixed;z-index:9999;min-width:210px;max-width:min(340px,92vw);background:var(--surface,#fcfcfc);color:var(--fg,#000);border:1px solid var(--color-separator,rgba(0,0,0,.15));border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.25);padding:4px;font:13px system-ui,sans-serif;",
+  item: "display:flex;align-items:center;gap:16px;width:100%;text-align:left;padding:4px 8px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer;white-space:nowrap;",
+  hint: "margin-left:auto;opacity:.55;font-size:12px;",
+  sep: "border-top:1px solid var(--color-separator,rgba(0,0,0,.12));margin:4px 8px;",
+};
+
+function closeFallback(restoreFocus: boolean, resolveIt = true) {
+  const menu = fallbackMenu;
+  if (!menu) return;
+  fallbackMenu = null;
+  document.removeEventListener("pointerdown", menu.onOutside, true);
+  menu.el.remove();
+  if (restoreFocus && menu.invoker instanceof HTMLElement && menu.invoker.isConnected) menu.invoker.focus();
+  if (resolveIt) menu.resolve();
+}
+
+/** The fallback popup at (x, y); resolves when it closes. Submenu items
+ *  reopen it with their own items (the parent promise resolves after). */
+function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }): Promise<void> {
+  closeFallback(false);
+  return new Promise<void>((resolve) => {
+    const el = document.createElement("div");
+    el.setAttribute("role", "menu");
+    el.style.cssText = MENU_CSS.el;
+    el.style.left = `${Math.max(0, Math.min(at.x, window.innerWidth - 230))}px`;
+    el.style.top = `${Math.max(0, Math.min(at.y, window.innerHeight - 320))}px`;
+    const buttons: HTMLButtonElement[] = [];
+    const buttonFor = (item: PopupItem): HTMLButtonElement | null => {
+      if ("item" in item && item.item !== undefined) {
+        const sep = document.createElement("div");
+        sep.setAttribute("role", "separator");
+        sep.style.cssText = MENU_CSS.sep;
+        el.appendChild(sep);
+        return null;
+      }
+      const spec = item as { text?: string; action?: () => void; enabled?: boolean; checked?: boolean; accelerator?: string; items?: PopupItem[] };
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.style.cssText = MENU_CSS.item;
+      const checked = spec.checked !== undefined;
+      btn.setAttribute("role", checked ? "menuitemcheckbox" : "menuitem");
+      if (checked) btn.setAttribute("aria-checked", String(spec.checked === true));
+      const submenu = Array.isArray(spec.items);
+      if (submenu) btn.setAttribute("aria-haspopup", "menu");
+      if (spec.enabled === false) {
+        btn.disabled = true;
+        btn.setAttribute("aria-disabled", "true");
+        btn.style.opacity = "0.45";
+        btn.style.cursor = "default";
+      }
+      const [label, hint] = (spec.text ?? "").split("\t");
+      const text = document.createElement("span");
+      text.textContent = label;
+      btn.appendChild(text);
+      const tail = document.createElement("span");
+      tail.style.cssText = MENU_CSS.hint;
+      tail.textContent = submenu ? "›" : (hint ?? spec.accelerator ?? "");
+      btn.appendChild(tail);
+      btn.addEventListener("mouseenter", () => {
+        if (!btn.disabled) btn.style.background = "var(--color-control, rgba(0,0,0,.06))";
+      });
+      btn.addEventListener("mouseleave", () => {
+        btn.style.background = "transparent";
+      });
+      btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        const rect = btn.getBoundingClientRect();
+        // Detach without resolving: a submenu's promise resolves the
+        // parent when IT closes; a leaf action resolves it right away.
+        closeFallback(false, false);
+        if (submenu) {
+          void openFallbackMenu(spec.items!, { x: rect.right - 8, y: rect.top - 4 }).then(resolve, resolve);
+        } else {
+          spec.action?.();
+          resolve();
+        }
+      });
+      el.appendChild(btn);
+      return btn;
+    };
+    for (const item of items) {
+      const btn = buttonFor(item);
+      if (btn) buttons.push(btn);
+    }
+    const focusable = () => buttons.filter((b) => !b.disabled);
+    const focusStep = (from: HTMLButtonElement | null, dir: 1 | -1) => {
+      const list = focusable();
+      if (!list.length) return;
+      const i = from ? list.indexOf(from) : dir === 1 ? -1 : 0;
+      list[(i + dir + list.length) % list.length].focus();
+    };
+    el.addEventListener("keydown", (e) => {
+      const current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        focusStep(current, 1);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        focusStep(current, -1);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        focusable()[0]?.focus();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        focusable().at(-1)?.focus();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closeFallback(true);
+      } else if (e.key === "Tab") {
+        closeFallback(false);
+      } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const list = focusable();
+        const start = current ? list.indexOf(current) : -1;
+        const hit = list.findIndex(
+          (b, i) => i > start && (b.textContent ?? "").trim().toLowerCase().startsWith(e.key.toLowerCase()),
+        );
+        const bare = hit >= 0 ? list[hit] : list.find((b) => (b.textContent ?? "").trim().toLowerCase().startsWith(e.key.toLowerCase()));
+        if (bare) {
+          e.preventDefault();
+          bare.focus();
+        }
+      }
+    });
+    const onOutside = (e: PointerEvent) => {
+      if (!el.contains(e.target as Node)) closeFallback(false);
+    };
+    fallbackMenu = {
+      el,
+      buttons,
+      invoker: document.activeElement,
+      resolve,
+      onOutside,
+    };
+    document.addEventListener("pointerdown", onOutside, true);
+    document.body.appendChild(el);
+    // Keep the whole menu inside the viewport once measured.
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom > window.innerHeight) el.style.top = `${Math.max(0, window.innerHeight - rect.height - 4)}px`;
+    if (rect.right > window.innerWidth) el.style.left = `${Math.max(0, window.innerWidth - rect.width - 4)}px`;
+    focusable()[0]?.focus();
+  });
+}
+
+/** The fallback menu bar (seq 780): the same top-level specs the native
+ *  bar carries, as Tab-reachable buttons whose popups reuse the fallback
+ *  renderer. Rebuilt per install (web only); focus is kept on the same
+ *  top-level button across rebuilds. */
+function installFallbackMenuBar(menus: MenuItems, windowItems: MenuItems, helpItems: MenuItems): void {
+  if (typeof document === "undefined") return;
+  const barId = "titer-fallback-menubar";
+  let bar = document.getElementById(barId) as HTMLElement | null;
+  const focusIndex = bar && bar.contains(document.activeElement) ? Array.from(bar.querySelectorAll("button")).indexOf(document.activeElement as HTMLButtonElement) : -1;
+  if (!bar) {
+    bar = document.createElement("nav");
+    bar.id = barId;
+    bar.setAttribute("aria-label", "Application menu");
+    bar.style.cssText = "position:fixed;top:0;left:0;right:0;height:28px;z-index:9998;display:flex;align-items:stretch;gap:2px;padding:2px 8px;background:var(--surface,#fcfcfc);color:var(--fg,#000);border-bottom:1px solid var(--color-separator,rgba(0,0,0,.15));font:13px system-ui,sans-serif;";
+    document.body.prepend(bar);
+    document.body.style.paddingTop = "28px";
+  }
+  bar.replaceChildren();
+  const specs = [
+    ...(menus as unknown as PopupItem[]),
+    { text: "Window", items: [...(windowItems as unknown as PopupItem[]), ...windowMenuItems([], () => {}) as unknown as PopupItem[]] },
+    { text: "Help", items: helpItems as unknown as PopupItem[] },
+  ] as PopupItem[];
+  const topButtons: HTMLButtonElement[] = [];
+  for (const spec of specs) {
+    if (!("text" in spec) || typeof spec.text !== "string" || !spec.text) continue;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = spec.text;
+    btn.setAttribute("aria-haspopup", "menu");
+    const s = spec as { enabled?: boolean; items?: PopupItem[]; action?: () => void };
+    if (s.enabled === false) btn.disabled = true;
+    btn.style.cssText = "background:transparent;border:0;border-radius:4px;color:inherit;font:inherit;padding:2px 8px;cursor:pointer;";
+    btn.addEventListener("mouseenter", () => {
+      if (!btn.disabled) btn.style.background = "var(--color-control, rgba(0,0,0,.06))";
+    });
+    btn.addEventListener("mouseleave", () => {
+      btn.style.background = "transparent";
+    });
+    btn.addEventListener("click", () => {
+      const rect = btn.getBoundingClientRect();
+      btn.setAttribute("aria-expanded", "true");
+      const done = () => btn.setAttribute("aria-expanded", "false");
+      if (Array.isArray(s.items)) void openFallbackMenu(s.items, { x: rect.left, y: rect.bottom + 2 }).then(done, done);
+      else {
+        s.action?.();
+        done();
+      }
+    });
+    bar.appendChild(btn);
+    topButtons.push(btn);
+  }
+  if (focusIndex >= 0) topButtons[focusIndex]?.focus();
+}
+
 export async function popupMenu(items: PopupItem[], event?: { clientX: number; clientY: number }) {
-  if (!isNative) return;
+  if (!isNative) {
+    const at = event
+      ? { x: Math.min(Math.max(event.clientX, 0), window.innerWidth - 1), y: Math.min(Math.max(event.clientY, 0), window.innerHeight - 1) }
+      : lastPointer;
+    return openFallbackMenu(items, at);
+  }
   const images: Image[] = [];
   // Each picture becomes an image the menu can show, freed once it has closed; in a menu
   // of pictures alone (as main.rs tells them: no text; separators aside), centered.
@@ -1806,6 +2046,26 @@ export async function popupMenu(items: PopupItem[], event?: { clientX: number; c
       }),
     ) as Promise<MenuItems>;
   };
+  // Seq 780: if the native path is unavailable (no Tauri, or the menu
+  // plugin refuses — the test fixtures mock Tauri's internals, under
+  // which Menu.new throws), render the same items as an HTML menu
+  // instead of losing them. In the real app the native popup succeeds
+  // and this catch never runs.
+  //
+  // The snapshot matters: Tauri's prepareItem MUTATES the items it is
+  // given (it deletes `action`, replacing it with a Channel handler, and
+  // rewrites submenu `items`), so a failed native attempt that ran
+  // prepareItem first would leave the fallback with actionless specs.
+  const cloneItems = (list: PopupItem[]): PopupItem[] =>
+    list.map((item) => {
+      const copy = { ...item } as PopupItem & { items?: PopupItem[] };
+      if ("items" in item && Array.isArray(item.items)) copy.items = cloneItems(item.items as PopupItem[]);
+      return copy;
+    });
+  const snapshot = cloneItems(items);
+  const at = event
+    ? { x: Math.min(Math.max(event.clientX, 0), window.innerWidth - 1), y: Math.min(Math.max(event.clientY, 0), window.innerHeight - 1) }
+    : lastPointer;
   return inTurn(async () => {
     const menu = await Menu.new({ items: await withImages(items) });
     if (event) {
@@ -1815,5 +2075,5 @@ export async function popupMenu(items: PopupItem[], event?: { clientX: number; c
     } else await menu.popup();
     await menu.close();
     for (const image of images) void image.close();
-  });
+  }).catch(() => openFallbackMenu(snapshot, at));
 }
