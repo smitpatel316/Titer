@@ -78341,6 +78341,12 @@ check("csv-fuzz L4 fix: adjusted column names and skipped empty rows are noted",
     ["r3", "3"],
   ]);
   ok(blank.notes.some((n) => n.includes("empty row")), `empty-row note missing: ${JSON.stringify(blank.notes)}`);
+  const trailing = await importTabularFile("x.csv", "Title,A\nr1,1\n\n\n");
+  deepStrictEqual(trailing.data.rows, [["r1", "1"]]);
+  ok(
+    trailing.notes.some((n) => n.includes("empty row")),
+    `trailing-empty-row note missing: ${JSON.stringify(trailing.notes)}`,
+  );
 });
 
 check("csv-fuzz L4 fix: prism-csv unterminated quote throws instead of merging rows", () => {

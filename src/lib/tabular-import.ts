@@ -60,16 +60,18 @@ const decimalCommaToPoint = (cell: string): string => decimalCommaConverted(cell
  *  the delimiter, quotes (doubled) and line breaks; CRLF, LF and lone CR
  *  all end a row. A quote in the middle of an unquoted field stays literal.
  *  A leading byte-order mark is file encoding, not data.
- *  A trailing empty line is dropped; an empty field is "" (the caller
- *  turns "" into null). When the delimiter is " " (whitespace separation,
+ *  Trailing empty rows are dropped, unless `keepTrailingEmptyRows` — the
+ *  importer keeps them so `rowsToTable` can count and note the drop (the
+ *  linked-paste and import-choice callers keep the drop). An empty field
+ *  is "" (the caller turns "" into null). When the delimiter is " " (whitespace separation,
  *  a .dat/.prn table), a run of spaces/tabs is ONE separator and a run at
  *  the start of a row is spacing, not an empty first field — a quoted
  *  field still keeps its spaces. */
-export function parseDelimited(text: string, delimiter: string): string[][] {
-  return readDelimited(text, delimiter);
+export function parseDelimited(text: string, delimiter: string, keepTrailingEmptyRows = false): string[][] {
+  return readDelimited(text, delimiter, undefined, keepTrailingEmptyRows);
 }
 
-function readDelimited(text: string, delimiter: string, sampleSize?: number): string[][] {
+function readDelimited(text: string, delimiter: string, sampleSize?: number, keepTrailingEmptyRows = false): string[][] {
   // Refuse an oversized file before parsing it into rows: the row/column
   // caps in rowsToTable only run after the whole text is parsed in memory,
   // so a multi-gigabyte file would freeze or OOM the webview first.
@@ -145,8 +147,10 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number): st
     );
   // Last row without a trailing newline.
   if (i === n && (field !== "" || row.length > 0)) endRow();
-  // A trailing all-empty row is only ever the file's final newline.
-  while (rows.length && rows[rows.length - 1].every((c) => c === "")) rows.pop();
+  // A trailing all-empty row is only ever the file's final newline —
+  // dropped here, unless the caller asked to keep them so the drop can
+  // be counted and noted downstream (rowsToTable does both).
+  if (!keepTrailingEmptyRows) while (rows.length && rows[rows.length - 1].every((c) => c === "")) rows.pop();
   return rows;
 }
 
@@ -848,7 +852,9 @@ export async function importTabularFile(
     ext === "tsv" || ext === "txt" || isDatPrn ? "\t" : ",",
     isDatPrn,
   );
-  const parsedRows = parseDelimited(content, delimiter);
+  // Keep trailing empty rows: rowsToTable drops and notes them (the
+  // parser's own pop would swallow the drop silently).
+  const parsedRows = parseDelimited(content, delimiter, true);
   // A FlowJo stats table (TITER-460) is detected and mapped here too —
   // the one-shot path (MCP import-data-file, which never prompts) takes
   // the auto-detected mapping, and the metadata header is reported in
