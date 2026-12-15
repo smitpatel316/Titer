@@ -30,6 +30,7 @@ import {
   canTransposeTable,
   setCellBackground,
   toggleExcluded,
+  transposeMove,
   transposeTable,
   type Range,
 } from "./table-data";
@@ -344,13 +345,15 @@ export function gridMenu({ data, type, zone, range, update, rename, renameGroup,
   // columns and back, exclusions and backgrounds following their cells.
   // Only a plain grid can flip (canTransposeTable); through update() it
   // is one undo step and stales dependent analyses like any other edit.
-  // No move: no old column survives as a column to follow.
+  // The move deletes every old data column (only column 0 survives as a
+  // column), so a yColumn/name-pinned fit orphans instead of silently
+  // rebinding to a same-titled transposed column in its slot.
   if (canTransposeTable(data, type)) {
     const text = "Transpose Rows and Columns";
     items.push(SEPARATOR, {
       text,
       enabled: !tableFrozen,
-      action: () => update(transposeTable(data, type), text),
+      action: () => update(transposeTable(data, type), text, transposeMove(data)),
     });
   }
   return items;

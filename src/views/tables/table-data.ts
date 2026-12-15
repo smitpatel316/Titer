@@ -1873,7 +1873,10 @@ export function canTransposeTable(data: TableData, type: TableType): boolean {
   if (data.groups || data.replicates || data.subgroups || data.summaryFormat || data.summary) return false;
   if (data.rowGroups?.length || data.calculated?.length || data.linkedPaste) return false;
   if (type === "xy" && data.xFormat && data.xFormat !== "numbers") return false;
-  const titles = data.rows.map((row, r) => transposedTitle(row, r));
+  // Column 0's header stays put, so it is part of the duplicate check: a
+  // row titled like it (or an untitled row whose "Row N" fallback matches
+  // it) would flip to two columns sharing that title.
+  const titles = [data.columns[0], ...data.rows.map((row, r) => transposedTitle(row, r))];
   return new Set(titles).size === titles.length;
 }
 
@@ -1925,6 +1928,21 @@ export function transposeTable(data: TableData, type: TableType): TableData {
     xConversion: undefined,
     errorFormat: undefined,
     simulation: undefined,
+  };
+}
+
+/** The column-move a transpose carries: only column 0 survives as a
+ *  column (`permuted: [0]`); every old data column is `deleted` — it
+ *  becomes a row, so no new column is the old series, even one that
+ *  lands in the same slot under the same title (a row titled like the
+ *  old column). Without the move, a fit pinned by `yColumn` and name
+ *  keeps its slot and silently recomputes on that transposed series;
+ *  with it, the store funnel orphans the fit — frozen results,
+ *  re-pointable — as for a deleted column (TITER-588 follow-up 3). */
+export function transposeMove(data: TableData): TableMove {
+  return {
+    permuted: [0],
+    deleted: data.columns.slice(1).map((name, c) => ({ index: c + 1, name })),
   };
 }
 
