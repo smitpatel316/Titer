@@ -36870,6 +36870,252 @@ check("Baptista–Pike odds-ratio intervals match Prism 11 (TITER-589)", async (
   ok("error" in big, "odds-ratio method on a larger table is refused");
 });
 
+// Contingency edges (lane stats/contingency-edges). Reference values are R's
+// own (webR chisq.test / fisher.test / binom.test / mcnemar.test run directly)
+// or hand arithmetic stated in place; FIX pins fail on the pre-fix code,
+// FINDING pins assert the current behaviour and stay green until a method
+// change fixes them deliberately.
+const contEdgeStat = (out: AnalysisResult, label: string) => out.stats.find((s) => s.label === label)?.value;
+const contEdgeClose = (got: number | null | undefined, want: number, tol: number, label: string) => {
+  if (got == null || Math.abs(got - want) > tol) throw new Error(`${label}: got ${got}, expected ${want}`);
+};
+const contEdgeTable = (rows: (string | null)[][], cols: string[] = ["Title", "A", "B"]): TableData => ({
+  columns: cols,
+  rows: rows.map((r, i) => [`r${i + 1}`, ...r]),
+});
+const contEdgeError = async (p: Promise<AnalysisOutcome>, want: string, label: string) => {
+  const out = await p;
+  if (!("error" in out)) throw new Error(`${label}: expected an error, got stats ${JSON.stringify(out.stats?.slice(0, 3))}`);
+  if (!out.error.includes(want)) throw new Error(`${label}: error "${out.error}" should mention "${want}"`);
+};
+
+check("contingency edges FIX: overflowing counts are a clear error, never nulls or a raw R failure", async () => {
+  // Counts near 1e308 overflow every total: row/column sums, the GOF total,
+  // the binomial trial count and McNemar's discordant count all go non-finite.
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["1e308", "1e308"], ["1e308", "1e308"], ["1e308", "1e308"]])),
+    "too large", "3x2 all-1e308");
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["1e308", "1", "1"], ["1", "1e308", "1"], ["1", "1", "1"]], ["Title", "A", "B", "C"])),
+    "too large", "3x3 diagonal 1e308");
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["1e308", "1e308"], ["5e307", "1e308"], ["1", "1e308"]]), { trendOrdered: true } as AnalysisParams),
+    "too large", "trend with overflowing totals");
+  await contEdgeError(
+    runAnalysis("chi-square-gof", contEdgeTable([["1e308"], ["1e308"]], ["Title", "C"])),
+    "too large", "gof [1e308, 1e308]");
+  await contEdgeError(
+    runAnalysis("binomial-test", contEdgeTable([["1e308"], ["1e308"]], ["Title", "C"])),
+    "too large", "binomial [1e308, 1e308]");
+  await contEdgeError(
+    runAnalysis("mcnemar", contEdgeTable([["10", "1e308"], ["1e308", "10"]])),
+    "too large", "mcnemar discordant overflow");
+  // Finite totals can still overflow downstream (reviewer probes, 2026-12):
+  // R's expected counts are outer(rowSums, colSums)/total — the product
+  // overflows at cells near 1e160 while every sum stays finite; a skewed
+  // GOF count's squared deviation overflows the same way; and R's
+  // binom.test fails raw past ~1e9 trials on a skewed split (and garbles
+  // its interval on huge symmetric ones), which McNemar's exact P shares.
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["1e160", "1e160"], ["1e160", "1e160"], ["1e160", "1e160"]])),
+    "too large", "3x2 all-1e160 (row-by-column product overflow)");
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["1e308", "1"], ["1", "1"], ["1", "1"]])),
+    "too large", "3x2 one 1e308 cell (finite total, overflowing product)");
+  await contEdgeError(
+    runAnalysis("chi-square-gof", contEdgeTable([["1e308"], ["1"]], ["Title", "C"])),
+    "too large", "gof [1e308, 1] squared-deviation overflow");
+  await contEdgeError(
+    runAnalysis("binomial-test", contEdgeTable([["1e308"], ["1"]], ["Title", "C"])),
+    "too large", "binomial [1e308, 1] finite-n breakdown");
+  await contEdgeError(
+    runAnalysis("binomial-test", contEdgeTable([["1000000000"], ["1"]], ["Title", "C"])),
+    "too large", "binomial skewed past 1e9 trials");
+  await contEdgeError(
+    runAnalysis("mcnemar", contEdgeTable([["10", "1e308"], ["1", "10"]])),
+    "too large", "mcnemar b=1e308 c=1 finite-discordant breakdown");
+  await contEdgeError(
+    runAnalysis("mcnemar", contEdgeTable([["1e308", "5"], ["3", "1e308"]])),
+    "too large", "mcnemar concordant total overflow");
+});
+
+check("contingency edges FIX: a row with a missing count is disclosed, not silently dropped", async () => {
+  // Row 2 holds a count in A only: the complete-rows matrix is the 2x2
+  // [[15,5],[10,10]] (R fisher.test on it: p = 0.19079257232761151), and the
+  // notes must say a row was left out — pre-fix they claimed "2×2, N = 40"
+  // with no word about the dropped row of the entered 3-row table.
+  const out = await runAnalysis("chi-square", contEdgeTable([["15", "5"], ["6", ""], ["10", "10"]]));
+  if ("error" in out) throw new Error(`incomplete-row chi-square should run, got ${out.error}`);
+  contEdgeClose(contEdgeStat(out, "P value (Fisher's exact test)"), 0.19079257232761151, 1e-12, "complete-rows Fisher p");
+  ok(out.notes?.includes("1 row left out for missing data"), `notes disclose the dropped row: ${out.notes}`);
+  const complete = await runAnalysis("chi-square", contEdgeTable([["15", "5"], ["10", "10"]]));
+  if ("error" in complete) throw new Error(`complete chi-square should run, got ${complete.error}`);
+  ok(!complete.notes?.includes("left out"), "a complete table's notes stay unchanged");
+  const mc = await runAnalysis("mcnemar", contEdgeTable([["20", "12"], ["5", ""], ["4", "30"]]));
+  if ("error" in mc) throw new Error(`incomplete-row mcnemar should run, got ${mc.error}`);
+  ok(mc.notes?.includes("left out for missing data"), `mcnemar notes disclose the dropped row: ${mc.notes}`);
+});
+
+check("contingency edges FIX: Phi and Cramér's V confidence bounds stay inside their parameter space", async () => {
+  // Perfect association: the noncentral-chi-square inversion's upper bound
+  // exceeds 1 (sqrt(lambda_hi / n) with lambda_hi > n). Phi and V are
+  // correlations bounded by 1, so the bounds clip to the parameter space.
+  const perfect = await runAnalysis("chi-square", contEdgeTable([["10", "0"], ["0", "10"]]));
+  if ("error" in perfect) throw new Error(`perfect table should run, got ${perfect.error}`);
+  contEdgeClose(contEdgeStat(perfect, "Phi 95% CI upper"), 1, 1e-12, "Phi CI upper clips to 1");
+  const perfectNeg = await runAnalysis("chi-square", contEdgeTable([["0", "10"], ["10", "0"]]));
+  if ("error" in perfectNeg) throw new Error(`perfect-negative table should run, got ${perfectNeg.error}`);
+  contEdgeClose(contEdgeStat(perfectNeg, "Phi 95% CI lower"), -1, 1e-12, "Phi CI lower clips to -1");
+  const three = await runAnalysis("chi-square", contEdgeTable([["10", "0"], ["0", "10"], ["10", "0"]]));
+  if ("error" in three) throw new Error(`perfect 3x2 should run, got ${three.error}`);
+  contEdgeClose(contEdgeStat(three, "Cramér's V"), 1, 1e-12, "perfect Cramér's V");
+  contEdgeClose(contEdgeStat(three, "Cramér's V 95% CI upper"), 1, 1e-12, "Cramér's V CI upper clips to 1");
+});
+
+check("contingency edges: 2x2 default is Fisher at every expected count; Yates and Pearson match R", async () => {
+  // No expected-count switching rule exists: the default (and the wizard's
+  // first choice) is Fisher's exact test even when every expected count is
+  // 5 or more. Literals are R's fisher.test / chisq.test(correct=TRUE/FALSE)
+  // on the same tables, run directly in webR.
+  for (const [rows, fisherP, yatesX, yatesP, pearsonX, pearsonP] of [
+    [[[8, 2], [2, 8]], 0.02301413756522111, 5, 0.025347318677468304, 7.2, 0.007290358091535635],
+    [[[10, 2], [2, 10]], 0.003328949957029107, 8.166666666666666, 0.004266724822176136, 10.666666666666666, 0.001090835176125298],
+  ] as const) {
+    const table = contEdgeTable(rows.map((r) => r.map(String)));
+    const def = await runAnalysis("chi-square", table);
+    if ("error" in def) throw new Error(`default 2x2 should run, got ${def.error}`);
+    contEdgeClose(contEdgeStat(def, "P value (Fisher's exact test)"), fisherP, 1e-12, `default Fisher p for ${JSON.stringify(rows)}`);
+    const yates = await runAnalysis("chi-square", table, { test: "yates" } as AnalysisParams);
+    if ("error" in yates) throw new Error(`yates should run, got ${yates.error}`);
+    contEdgeClose(contEdgeStat(yates, "Chi-square (Yates' correction)"), yatesX, 1e-9, "Yates statistic");
+    contEdgeClose(contEdgeStat(yates, "P value"), yatesP, 1e-12, "Yates p");
+    const pearson = await runAnalysis("chi-square", table, { test: "chi-square" } as AnalysisParams);
+    if ("error" in pearson) throw new Error(`pearson should run, got ${pearson.error}`);
+    contEdgeClose(contEdgeStat(pearson, "Chi-square"), pearsonX, 1e-9, "Pearson statistic");
+    contEdgeClose(contEdgeStat(pearson, "P value"), pearsonP, 1e-12, "Pearson p");
+  }
+  // Zero cell [[5,0],[2,8]]: R fisher p = 0.006993006993006987; Yates
+  // chi-square 5.658482142857142, p = 0.017371150054409222; Pearson
+  // 8.571428571428571, p = 0.0034147911781178134 (R chisq.test directly).
+  // Relative risk by hand: (5/5)/(2/10) = 5 exactly (Katz log interval).
+  const zeroCell = contEdgeTable([["5", "0"], ["2", "8"]]);
+  const zf = await runAnalysis("chi-square", zeroCell);
+  if ("error" in zf) throw new Error(`zero-cell should run, got ${zf.error}`);
+  contEdgeClose(contEdgeStat(zf, "P value (Fisher's exact test)"), 0.006993006993006987, 1e-12, "zero-cell Fisher p");
+  contEdgeClose(contEdgeStat(zf, "Relative risk (A)"), 5, 1e-12, "zero-cell relative risk");
+  const zy = await runAnalysis("chi-square", zeroCell, { test: "yates" } as AnalysisParams);
+  if ("error" in zy) throw new Error(`zero-cell yates should run, got ${zy.error}`);
+  contEdgeClose(contEdgeStat(zy, "Chi-square (Yates' correction)"), 5.658482142857142, 1e-9, "zero-cell Yates statistic");
+  contEdgeClose(contEdgeStat(zy, "P value"), 0.017371150054409222, 1e-12, "zero-cell Yates p");
+  const zp = await runAnalysis("chi-square", zeroCell, { test: "chi-square" } as AnalysisParams);
+  if ("error" in zp) throw new Error(`zero-cell pearson should run, got ${zp.error}`);
+  contEdgeClose(contEdgeStat(zp, "Chi-square"), 8.571428571428571, 1e-9, "zero-cell Pearson statistic");
+  // Tiny [[1,0],[0,1]] by hand: Pearson chi-square = 2 (each cell (0.5)^2/0.5),
+  // p = 0.15729920705028447 (upper tail of chi-square 1 df at 2); Yates
+  // subtracts the whole 0.5 deviation, statistic 0, p = 1; Fisher p = 1
+  // (both margin-compatible tables have probability 1/2).
+  const tiny = contEdgeTable([["1", "0"], ["0", "1"]]);
+  const tp = await runAnalysis("chi-square", tiny, { test: "chi-square" } as AnalysisParams);
+  if ("error" in tp) throw new Error(`tiny should run, got ${tp.error}`);
+  contEdgeClose(contEdgeStat(tp, "Chi-square"), 2, 1e-12, "tiny Pearson statistic");
+  contEdgeClose(contEdgeStat(tp, "P value"), 0.15729920705028447, 1e-12, "tiny Pearson p");
+  const ty = await runAnalysis("chi-square", tiny, { test: "yates" } as AnalysisParams);
+  if ("error" in ty) throw new Error(`tiny yates should run, got ${ty.error}`);
+  contEdgeClose(contEdgeStat(ty, "Chi-square (Yates' correction)"), 0, 1e-12, "tiny Yates statistic");
+  contEdgeClose(contEdgeStat(ty, "P value"), 1, 1e-12, "tiny Yates p");
+});
+
+check("contingency edges: empty margins and 1xN shapes are clear errors", async () => {
+  // R's chisq.test on a zero-margin table returns NaN statistic and P; Titer
+  // names the empty row/column instead (the guard pre-dates this lane).
+  await contEdgeError(runAnalysis("chi-square", contEdgeTable([["5", "3"], ["0", "0"], ["4", "6"]])), "row 2 holds no counts", "zero row");
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["0", "5", "3"], ["0", "4", "6"]], ["Title", "A", "B", "C"])),
+    "column “A” holds no counts", "zero column");
+  await contEdgeError(runAnalysis("chi-square", contEdgeTable([["5", "10", "15"]], ["Title", "A", "B", "C"])), "at least 2 rows", "1x3 table");
+  await contEdgeError(runAnalysis("chi-square", contEdgeTable([["5"], ["10"]], ["Title", "A"])), "at least 2 group columns", "2x1 table");
+  await contEdgeError(runAnalysis("chi-square", contEdgeTable([["2.5", "18"], ["5", "15"]])), "whole numbers", "fractional count");
+  await contEdgeError(runAnalysis("chi-square", contEdgeTable([["-1", "18"], ["5", "15"]])), "can't be negative", "negative count");
+});
+
+check("contingency edges FINDING: phi/V interval collapses below the estimate at huge statistics", async () => {
+  // FINDING (pinned-only): at chi-square = 7.2e6 the noncentral-chi-square
+  // inversion in xci (src/stats/column/base.ts) collapses — R's pnchisq does
+  // not converge at noncentrality ~1e7 and both bounds land below Cramér's V
+  // itself. An accurate large-noncentrality inversion is a method change in
+  // the shared helper, so this pins the current wrong behaviour until then.
+  const scaled = await runAnalysis("chi-square", contEdgeTable([["8000000", "2000000"], ["2000000", "8000000"], ["5000000", "5000000"]]));
+  if ("error" in scaled) throw new Error(`scaled table should run, got ${scaled.error}`);
+  const v = contEdgeStat(scaled, "Cramér's V");
+  const vHi = contEdgeStat(scaled, "Cramér's V 95% CI upper");
+  ok(v != null && vHi != null && vHi < v, `FINDING: V CI upper ${vHi} is below V ${v} (collapsed inversion)`);
+});
+
+check("contingency edges FINDING: infinite odds and relative risks render as unexplained nulls", async () => {
+  // FINDING (pinned-only): R's fisher.test estimate is Inf on [[10,0],[0,10]]
+  // and the relative risk is 1/0; both cross the webR boundary as null and
+  // the notes never say "infinite" (McNemar's notes do say it for c = 0).
+  // The Baptista–Pike zero-cell null convention is pinned in TITER-589 above;
+  // this pins the Fisher-conditional and relative-risk rows the same way.
+  const perfect = await runAnalysis("chi-square", contEdgeTable([["10", "0"], ["0", "10"]]));
+  if ("error" in perfect) throw new Error(`perfect table should run, got ${perfect.error}`);
+  strictEqual(contEdgeStat(perfect, "Odds ratio (conditional estimate)"), null, "FINDING: infinite odds ratio is null");
+  strictEqual(contEdgeStat(perfect, "Odds ratio 95% CI upper"), null, "FINDING: infinite odds-ratio bound is null");
+  strictEqual(contEdgeStat(perfect, "Relative risk (A)"), null, "FINDING: infinite relative risk is null");
+  strictEqual(contEdgeStat(perfect, "Relative risk 95% CI lower"), null, "FINDING: relative-risk CI lower is null");
+  strictEqual(contEdgeStat(perfect, "Relative risk 95% CI upper"), null, "FINDING: relative-risk CI upper is null");
+  ok(!perfect.notes?.includes("infinite"), "FINDING: notes do not explain the nulls");
+  // FINDING (pinned-only): the 10M-subject Fisher cap refuses even a
+  // Pearson-only run (fisher.test still runs inside for the odds ratio).
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["6000000", "1000000"], ["1000000", "6000000"]]), { test: "chi-square" } as AnalysisParams),
+    "10,000,000", "over-cap Pearson choice");
+});
+
+check("contingency edges: GOF, binomial and McNemar edge values match R and hand arithmetic", async () => {
+  // GOF [0, 10] equal expectations by hand: E = 5 each, chi-square =
+  // (25/5) + (25/5) = 10 on 1 df, p = 0.0015654022580025519.
+  const gof = await runAnalysis("chi-square-gof", contEdgeTable([["0"], ["10"]], ["Title", "C"]));
+  if ("error" in gof) throw new Error(`gof [0,10] should run, got ${gof.error}`);
+  contEdgeClose(contEdgeStat(gof, "Chi-square"), 10, 1e-12, "gof [0,10] statistic");
+  contEdgeClose(contEdgeStat(gof, "P value"), 0.0015654022580025519, 1e-12, "gof [0,10] p");
+  // GOF blank row: blank rows are not categories (documented in
+  // readObservedCounts), so [10, blank, 10] is the two-category [10, 10] run.
+  const gofBlank = await runAnalysis("chi-square-gof", { columns: ["Title", "C"], rows: [["a", "10"], ["b", ""], ["c", "10"]] });
+  if ("error" in gofBlank) throw new Error(`gof blank should run, got ${gofBlank.error}`);
+  strictEqual(gofBlank.gofCategories?.map((c) => c.category).join(","), "a,c", "gof blank row is not a category");
+  contEdgeClose(contEdgeStat(gofBlank, "Chi-square"), 0, 1e-12, "gof blank statistic");
+  // Binomial at the proportion boundary follows R binom.test's definitions
+  // (run directly): p0 = 0 with k = 8 of 10 gives two-sided p = 0 and
+  // one-tailed "fewer" p = 1; k = 0 gives all three p values 1.
+  const binP0 = await runAnalysis("binomial-test", contEdgeTable([["8"], ["2"]], ["Title", "C"]), { expectedProportion: 0 } as AnalysisParams);
+  if ("error" in binP0) throw new Error(`binom p0=0 should run, got ${binP0.error}`);
+  contEdgeClose(contEdgeStat(binP0, "P value (two-tailed)"), 0, 1e-12, "binom [8,2] p0=0 two-tailed");
+  contEdgeClose(contEdgeStat(binP0, "P value (one-tailed, fewer)"), 1, 1e-12, "binom [8,2] p0=0 fewer");
+  const bin00 = await runAnalysis("binomial-test", contEdgeTable([["0"], ["10"]], ["Title", "C"]), { expectedProportion: 0 } as AnalysisParams);
+  if ("error" in bin00) throw new Error(`binom [0,10] p0=0 should run, got ${bin00.error}`);
+  contEdgeClose(contEdgeStat(bin00, "P value (two-tailed)"), 1, 1e-12, "binom [0,10] p0=0 two-tailed");
+  contEdgeClose(contEdgeStat(bin00, "Observed proportion 95% CI upper"), 0.30849710781876083, 1e-12, "binom [0,10] CI upper");
+  const bin1 = await runAnalysis("binomial-test", contEdgeTable([["10"], ["0"]], ["Title", "C"]), { expectedProportion: 1 } as AnalysisParams);
+  if ("error" in bin1) throw new Error(`binom p0=1 should run, got ${bin1.error}`);
+  contEdgeClose(contEdgeStat(bin1, "P value (two-tailed)"), 1, 1e-12, "binom [10,0] p0=1 two-tailed");
+  contEdgeClose(contEdgeStat(bin1, "Observed proportion 95% CI lower"), 0.6915028921812392, 1e-12, "binom [10,0] CI lower");
+  // McNemar b = 0: R mcnemar.test statistic 3.2, p = 0.07363827012030277;
+  // exact binomial p = 0.0625; paired odds ratio 0/c = 0 with CI from
+  // binom.test(0, 5)'s interval [0, 1.091279105182546] on the odds scale.
+  const mcB0 = await runAnalysis("mcnemar", contEdgeTable([["10", "0"], ["5", "10"]]));
+  if ("error" in mcB0) throw new Error(`mcnemar b=0 should run, got ${mcB0.error}`);
+  contEdgeClose(contEdgeStat(mcB0, "McNemar's chi-square"), 3.2, 1e-12, "mcnemar b=0 statistic");
+  contEdgeClose(contEdgeStat(mcB0, "P value (exact binomial)"), 0.0625, 1e-12, "mcnemar b=0 exact p");
+  contEdgeClose(contEdgeStat(mcB0, "Odds ratio (paired, b/c)"), 0, 1e-12, "mcnemar b=0 odds ratio");
+  contEdgeClose(contEdgeStat(mcB0, "Odds ratio (paired) 95% CI upper"), 1.091279105182546, 1e-12, "mcnemar b=0 CI upper");
+  // McNemar c = 0: the odds ratio is undefined and the notes say so.
+  const mcC0 = await runAnalysis("mcnemar", contEdgeTable([["10", "5"], ["0", "10"]]));
+  if ("error" in mcC0) throw new Error(`mcnemar c=0 should run, got ${mcC0.error}`);
+  strictEqual(contEdgeStat(mcC0, "Odds ratio (paired, b/c)"), null, "mcnemar c=0 odds ratio is null");
+  ok(mcC0.notes?.includes("undefined here (c = 0"), `mcnemar c=0 notes explain: ${mcC0.notes}`);
+});
+
 // QAB-4: the 2×2 chi-square shown for reference is the UNCORRECTED Pearson
 // statistic (Prism's default), not R's Yates-corrected default. Fisher's exact
 // test is the primary result and must stay untouched.
