@@ -15,11 +15,12 @@
     "check": "tsc --noEmit",
     "lint": "eslint src --max-warnings 0",
     "sample": "node --import tsx tests/sample-project.ts",
-    "test": "node --import tsx tests/checks.ts && node --import tsx tests/cloud.ts && node --import tsx tests/prism.ts && node --import tsx tests/prism-regen.ts && node --import tsx tests/prism-write.ts && node --import tsx tests/pzfx-write.ts && node --import tsx tests/reference.ts && node --import tsx tests/parity.ts && node --import tsx tests/packages.ts && node --import tsx tests/mcp-coverage-180.ts && node --import tsx tests/sample-size-power.ts && npm run test:workflows && npm run test:converter",
+    "test": "node --import tsx tests/checks.ts && node --import tsx tests/cloud.ts && node --import tsx tests/prism.ts && node --import tsx tests/prism-regen.ts && node --import tsx tests/prism-write.ts && node --import tsx tests/pzfx-write.ts && node --import tsx tests/reference.ts && node --import tsx tests/parity.ts && node --import tsx tests/packages.ts && node --import tsx tests/mcp-coverage-180.ts && node --import tsx tests/sample-size-power.ts && npm run test:workflows && npm run test:converter && npm run test:updates",
     "gate:scope": "node scripts/scoped-gate.mjs",
     "test:e2e-conversion": "python3 -B e2e/mcp/suite.py --repo .",
     "test:converter": "npm --prefix converter test",
     "test:workflows": "node --import tsx tests/workflows.ts",
+    "test:updates": "node --import tsx tests/updates/channel-manifest.ts && node --import tsx tests/updates/concurrent-update-guards.ts && node --import tsx tests/updates/first-launch-migration.ts && node --import tsx tests/updates/offline-proxy-handling.ts && node --import tsx tests/updates/platform-install-paths.ts && node --import tsx tests/updates/swap-apply-slow-quit.ts && node --import tsx tests/updates/update-ux-text.ts",
     "test:release-channel": "node --import tsx tests/release-channel.ts",
     "format": "prettier --write .",
     "test:ui": "playwright test"
