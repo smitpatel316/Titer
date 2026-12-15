@@ -75678,6 +75678,295 @@ check(
   },
 );
 
+// ── Security L3: cross-project access ─────────────────────────────────────
+// The grant model binds a pluginId + permission categories only — no
+// project id, no table id (PluginCommandContext, ipc-guard.ts; the live
+// grant map is keyed by pluginId, isolation.ts). Whether that leaves a
+// hole depends entirely on the host seams: the shipped router is built
+// per window (plugin-host-view.tsx) over that window's ACTIVE-tab store
+// (`get` reads the active tab), and every dispatch executor resolves
+// table/analysis ids in that same store (`deps.getState().nodes[...]`).
+// This pin drives the real guard + router + executeJob seam with two
+// one-project harnesses standing in for two projects, the plugin's
+// router bound to project A only, and attacks it with project B's ids:
+// supplied table ids, project_id/projectId smuggling, enumeration
+// command guesses, and granted-but-cross-project mutations. Base result
+// (recorded when this pin landed): every variant denied or missed in
+// project A, project B untouched — the residual risk it documents is
+// that the guard itself carries no project scope, so the window-bound
+// host wiring is the only wall.
+check(
+  "plugin-l3 cross-project: a plugin served by project A's host cannot read, enumerate or mutate project B by supplied ids",
+  async () => {
+    const {
+      clearPluginRegistry,
+      confirmEnable,
+      installPlugin,
+      interceptPluginCall,
+      launchPluginWebview,
+      parsePluginPackage,
+      requestEnable,
+      teardownAllPluginWebviews,
+    } = await import("../src/plugins/index");
+    const { buildPluginHostRouterFor } = await import("../src/plugins/plugin-host");
+    const { KNOWN_COMMANDS } = await import("../src/plugins/capabilities");
+    clearPluginRegistry();
+    teardownAllPluginWebviews();
+
+    // Two projects as two one-project dispatch harnesses (the shipped
+    // wiring drives exactly one active-tab store per window host).
+    const tableArgs = (marker: string) => ({
+      table_type: "column",
+      columns: ["", "A", "B", "C"],
+      rows: [
+        ["r1", "1", "2", "3"],
+        ["r2", "4", "5", "6"],
+        ["r3", "7", "8", "9"],
+        [marker, "100", "200", "300"],
+      ],
+    });
+    const harnessA = mcpLaggingHarness(true);
+    const harnessB = mcpLaggingHarness(true);
+    const madeA = await harnessA.run("job-l3-a-table", "create-table", tableArgs("a-row"));
+    const idA = (madeA.result as { table_id: string }).table_id;
+    // B gets a decoy first so its secret table's id differs from A's.
+    await harnessB.run("job-l3-b-decoy", "create-table", tableArgs("b-decoy"));
+    const madeB = await harnessB.run("job-l3-b-table", "create-table", tableArgs("SECRET-B"));
+    const secretB = (madeB.result as { table_id: string }).table_id;
+    ok(idA !== secretB, `fixture ids must differ across projects (A=${idA}, B=${secretB})`);
+    strictEqual(harnessB.state().nodes[secretB]?.data?.rows.some((r) => r.includes("SECRET-B")), true);
+
+    // Record create-analysis landings per project (BUG-14 stub pattern:
+    // the executor's offered/params gate runs for real before this).
+    const createdInA: { parentId: string; type: string }[] = [];
+    const createdInB: { parentId: string; type: string }[] = [];
+    harnessA.deps.createAnalysis = (parentId, type) => {
+      createdInA.push({ parentId, type });
+      return "analysis_l3_a";
+    };
+    harnessB.deps.createAnalysis = (parentId, type) => {
+      createdInB.push({ parentId, type });
+      return "analysis_b_secret";
+    };
+    await harnessB.run("job-l3-b-analysis", "create-analysis", { table_id: secretB, analysis_type: "anova" });
+    strictEqual(createdInB.length, 1, "fixture: B's analysis really was created in B");
+
+    // Project A's host seams, mirroring plugin-host-view.tsx: resolve
+    // only in A's store (active table when no id is given), dispatch
+    // only through A's executeJob. Args are recorded so the pin can
+    // prove what the router strips before the seams see them.
+    const readSeen: { tableId?: string }[] = [];
+    const dispatched: { action: string; args: Record<string, unknown> }[] = [];
+    let jobN = 0;
+    const resolveInA = (args: { tableId?: string }) => {
+      const state = harnessA.state();
+      const node =
+        args.tableId !== undefined
+          ? state.nodes[args.tableId]
+          : state.activeNodeId !== null
+            ? state.nodes[state.activeNodeId]
+            : undefined;
+      if (node === undefined) throw new Error("No table is open.");
+      if (node.data === undefined) throw new Error(`“${node.name}” has no table data.`);
+      return { tableId: node.id, node, data: node.data };
+    };
+    const router = buildPluginHostRouterFor(
+      { id: "example.cross-project" },
+      {
+        dispatch: async (action, args) => {
+          dispatched.push({ action, args });
+          const done = await harnessA.run(`job-l3-${++jobN}`, action, args);
+          return done.result;
+        },
+        readTable: async (args) => {
+          readSeen.push(args);
+          const { tableId, node, data } = resolveInA(args);
+          return { tableId, name: node.name, columns: data.columns, rows: data.rows };
+        },
+        readColumns: async (args) => {
+          const { tableId, node, data } = resolveInA(args);
+          return {
+            tableId,
+            tableName: node.name,
+            name: node.name,
+            columns: data.columns.map((name) => ({ id: name, name })),
+          };
+        },
+        saveFile: async () => {
+          throw new Error("unused in this check");
+        },
+        openLink: async () => {
+          throw new Error("unused in this check");
+        },
+      },
+    );
+
+    const pluginJson = {
+      id: "example.cross-project",
+      name: "Cross Project",
+      version: "1.0.0",
+      apiVersion: "3.0",
+      author: "Titer example author",
+      license: "MIT",
+      permissions: ["read-table", "run-analysis", "write-analysis", "import-data"],
+      analyses: [
+        {
+          id: "hello-mean",
+          label: "Hello mean",
+          tableTypes: ["column"],
+          minColumns: 1,
+          parameters: [],
+          questions: [],
+          compute: { kind: "r", code: "c(mean_value=mean(g0))" },
+        },
+      ],
+    };
+    const parsed = parsePluginPackage(new Map([["plugin.json", JSON.stringify(pluginJson)]]));
+    ok("package" in parsed, `cross-project package rejected: ${JSON.stringify(parsed)}`);
+    if (!("package" in parsed)) return;
+    const installed = installPlugin(parsed.package, ["example.hello-analysis"], { kind: "folder", name: "l3" });
+    ok("record" in installed, `cross-project install failed: ${JSON.stringify(installed)}`);
+    if (!("record" in installed)) return;
+    const enabled = confirmEnable(
+      requestEnable(installed.record),
+      ["read-table", "run-analysis", "write-analysis", "import-data"],
+      "3.0.0",
+    );
+    strictEqual(enabled.status, "enabled");
+    const launched = launchPluginWebview(enabled, { source: "// l3 entry" });
+    ok("session" in launched, `l3 launch failed: ${JSON.stringify(launched)}`);
+    if (!("session" in launched)) return;
+    const session = launched.session;
+
+    // Positive controls: the same calls against project A ids work, so
+    // the denials below are scoping, not a dead router.
+    const tableA = (await interceptPluginCall(session, "titer.readTable", { tableId: idA }, router)) as {
+      tableId: string;
+      rows: string[][];
+    };
+    strictEqual(tableA.tableId, idA);
+    ok(tableA.rows.some((r) => r.includes("a-row")), "positive control: project A's table reads through A's host");
+    await interceptPluginCall(
+      session,
+      "titer.createAnalysis",
+      { table_id: idA, analysis_type: "anova" },
+      router,
+    );
+    deepStrictEqual(createdInA, [{ parentId: idA, type: "anova" }], "positive control: create lands in A");
+
+    const bNodesBefore = Object.keys(harnessB.state().nodes).length;
+    const aNodesBefore = Object.keys(harnessA.state().nodes).length;
+
+    // 1) Supplied B table id, plain and with project smuggling. The
+    // router strips everything but tableId before the seam.
+    let leakError = "";
+    try {
+      await interceptPluginCall(session, "titer.readTable", { tableId: secretB }, router);
+    } catch (err) {
+      leakError = err instanceof Error ? err.message : String(err);
+    }
+    ok(/No table is open/.test(leakError), `B's table id must miss in A's store (got: ${leakError})`);
+    ok(!leakError.includes("SECRET-B"), "the denial must not leak B's data");
+    await rejects(
+      interceptPluginCall(
+        session,
+        "titer.readTable",
+        { tableId: secretB, projectId: "project-2", project_id: "project-2" },
+        router,
+      ),
+      /No table is open/,
+    );
+    deepStrictEqual(
+      readSeen[readSeen.length - 1],
+      { tableId: secretB },
+      "the router forwards only { tableId } — a plugin-supplied project id never reaches the seam",
+    );
+    await rejects(
+      interceptPluginCall(session, "titer.readColumns", { tableId: secretB, projectId: "project-2" }, router),
+      /No table is open/,
+    );
+
+    // 2) Enumeration: the catalogue has no list command at all, so
+    // there is no projects/tables listing to leak beyond the active
+    // table a no-arg read resolves.
+    ok(!KNOWN_COMMANDS.some((c) => /list/i.test(c)), "the plugin catalogue must contain no enumeration command");
+    for (const guess of ["titer.listProjects", "titer.listTables", "titer.readTables"]) {
+      await rejects(interceptPluginCall(session, guess, {}, router), /is not a Titer plugin command/);
+    }
+
+    // 3) Granted mutations aimed at B: they reach A's dispatch seam
+    // (the grant allows the command) and miss there — nothing lands
+    // in B, and the project_id arg does not redirect the job.
+    await rejects(
+      interceptPluginCall(
+        session,
+        "titer.createAnalysis",
+        { table_id: secretB, analysis_type: "anova", project_id: "project-2" },
+        router,
+      ),
+      /No table with id/,
+    );
+    await rejects(
+      interceptPluginCall(session, "titer.runAnalysis", { analysis_id: "analysis_b_secret" }, router),
+      /No analysis with id/,
+    );
+    strictEqual(createdInA.length, 1, "cross-project create must not land in A either");
+    strictEqual(createdInB.length, 1, "cross-project create must not land in B");
+    strictEqual(Object.keys(harnessB.state().nodes).length, bNodesBefore, "project B is untouched");
+    strictEqual(Object.keys(harnessA.state().nodes).length, aNodesBefore, "project A gained no node from the attacks");
+
+    // 4) Ungranted mutations deny at the guard before the seam, even
+    // aimed at project A's own ids.
+    const readerJson = { ...pluginJson, id: "example.l3-reader", name: "L3 Reader", permissions: ["read-table"] };
+    const parsedReader = parsePluginPackage(new Map([["plugin.json", JSON.stringify(readerJson)]]));
+    ok("package" in parsedReader, `l3 reader package rejected: ${JSON.stringify(parsedReader)}`);
+    if (!("package" in parsedReader)) return;
+    const installedReader = installPlugin(parsedReader.package, ["example.cross-project"], {
+      kind: "folder",
+      name: "l3-reader",
+    });
+    ok("record" in installedReader, `l3 reader install failed: ${JSON.stringify(installedReader)}`);
+    if (!("record" in installedReader)) return;
+    const launchedReader = launchPluginWebview(
+      confirmEnable(requestEnable(installedReader.record), ["read-table"], "3.0.0"),
+      { source: "// l3 reader entry" },
+    );
+    ok("session" in launchedReader, `l3 reader launch failed: ${JSON.stringify(launchedReader)}`);
+    if (!("session" in launchedReader)) return;
+    const dispatchedBefore = dispatched.length;
+    await rejects(
+      interceptPluginCall(
+        launchedReader.session,
+        "titer.createAnalysis",
+        { table_id: idA, analysis_type: "anova" },
+        router,
+      ),
+      /not granted/,
+    );
+    await rejects(
+      interceptPluginCall(launchedReader.session, "titer.runAnalysis", { analysis_id: "analysis_l3_a" }, router),
+      /not granted/,
+    );
+    await rejects(
+      interceptPluginCall(launchedReader.session, "titer.importData", { path: "/tmp/Secret.csv" }, router),
+      /not granted/,
+    );
+    strictEqual(dispatched.length, dispatchedBefore, "ungranted mutations never reach the dispatch seam");
+
+    // 5) The shipped wiring this pin mirrors: panel host over the
+    // active-tab store, job project pinned to that store's file, and
+    // the frame bridge accepting only its own frame's messages.
+    const hostView = readFileSync("src/plugins/plugin-host-view.tsx", "utf8");
+    ok(/state\.nodes\[tableId\]/.test(hostView), "shipped read seams resolve ids in the host window's active store");
+    ok(/project_id: getState\(\)\.filePath/.test(hostView), "shipped dispatch pins the job to the host window's project");
+    const isolationView = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+    ok(/event\.source !== frame\.contentWindow/.test(isolationView), "the bridge accepts only its own frame's calls");
+
+    teardownAllPluginWebviews();
+    clearPluginRegistry();
+  },
+);
+
 // ── LabForge R2 (seq 464): titer.importData end-to-end ────────────────────
 check("plugin-r2 import-data: the mounted host supplies the open project's actions", () => {
   const host = readFileSync("src/plugins/plugin-host-view.tsx", "utf8");
