@@ -163,15 +163,10 @@ export async function askToUpdate(
   // carries the quit's truth: the restart runs through quit_app,
   // which asks about unsaved changes per window, and cancelling
   // that quit keeps this version (the helper is disarmed).
-  const manualDetail = isMac
-    ? "Download it from GitHub, then replace Titer in your Applications folder."
-    : "Download it from GitHub, then install it, replacing the current Titer.";
   const detail = !installable
     ? manualReason
       ? `${manualReason} ${manualUpdateInstructions(currentPlatform())}`
       : manualUpdateInstructions(currentPlatform())
-      ? `${manualReason} ${manualDetail}`
-      : manualDetail
     : forced
       ? "This version can no longer run — update to keep using Titer."
       : "Download it now, and Titer will quit and reopen on the new version to install it. If Titer asks you to save changes before it quits, cancelling that quit keeps this version running instead.";

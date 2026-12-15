@@ -22,6 +22,7 @@ import { registerAiMcpDescriptionChecks } from "./checks/ai-mcp-descriptions";
 import { registerCliChecks } from "./checks/cli";
 import { registerTrackChecks } from "./checks/tracks";
 import { registerLaunchDialogChecks } from "./checks/launch-dialog";
+import { registerSweep127UiChecks } from "./checks/sweep-127-ui";
 import { registerTerminalChecks } from "./checks/terminal";
 import { registerPluginPermissionIntersectionChecks } from "./checks/plugin-permission-intersection";
 import * as vm from "node:vm";
@@ -81098,6 +81099,7 @@ check("seq188 battery: APPLICABLE matches the analyses the app offers per table"
 });
 
 registerLaunchDialogChecks(check);
+registerSweep127UiChecks(check);
 // Sweep 113: the drawing-object resize handle claimed role="slider"
 // with a 1–1000 range but only answered the pointer, and a pointer
 // resize (8 px floor, no ceiling) could take the width past the stated

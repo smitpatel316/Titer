@@ -137,11 +137,6 @@ export function StatusBar() {
           {loadWarnings.length} warning{loadWarnings.length === 1 ? "" : "s"}
         </Button>
       )}
-      {updateStatus && (
-        <span role="status" className="truncate">
-          {updateStatus}
-        </span>
-      )}
       {openingStatus && (
         <span role="status" data-testid="opening-status" className="truncate">
           {openingStatus}
