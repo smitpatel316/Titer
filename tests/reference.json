@@ -42477,6 +42477,14 @@
   "subtitle": "Repeated-measures two-way ANOVA",
   "stats": [
    {
+    "label": "Group SS",
+    "value": 745.7416667
+   },
+   {
+    "label": "Group MS",
+    "value": 372.8708333
+   },
+   {
     "label": "Group F",
     "value": 152.3995232
    },
@@ -42485,9 +42493,21 @@
     "value": 2
    },
    {
+    "label": "Group DFd",
+    "value": 5
+   },
+   {
     "label": "Group P value",
     "value": 0.00003309213745,
     "p": true
+   },
+   {
+    "label": "Row SS",
+    "value": 634.35
+   },
+   {
+    "label": "Row MS",
+    "value": 158.5875
    },
    {
     "label": "Row F",
@@ -42507,6 +42527,31 @@
     "p": true
    },
    {
+    "label": "Row DFn (uncorrected)",
+    "value": 4
+   },
+   {
+    "label": "Row DFd (uncorrected)",
+    "value": 20
+   },
+   {
+    "label": "Row P value (uncorrected)",
+    "value": 1.599643946e-14,
+    "p": true
+   },
+   {
+    "label": "Row Geisser-Greenhouse epsilon",
+    "value": 0.3947297175
+   },
+   {
+    "label": "Interaction SS",
+    "value": 146.05
+   },
+   {
+    "label": "Interaction MS",
+    "value": 18.25625
+   },
+   {
     "label": "Interaction F",
     "value": 16.90393519
    },
@@ -42522,6 +42567,47 @@
     "label": "Interaction P value",
     "value": 0.0007963933421,
     "p": true
+   },
+   {
+    "label": "Interaction DFn (uncorrected)",
+    "value": 8
+   },
+   {
+    "label": "Interaction DFd (uncorrected)",
+    "value": 20
+   },
+   {
+    "label": "Interaction P value (uncorrected)",
+    "value": 2.48173096e-7,
+    "p": true
+   },
+   {
+    "label": "Interaction Geisser-Greenhouse epsilon",
+    "value": 0.3947297175
+   },
+   {
+    "label": "Subjects SS",
+    "value": 12.23333333
+   },
+   {
+    "label": "Subjects DF",
+    "value": 5
+   },
+   {
+    "label": "Subjects MS",
+    "value": 2.446666667
+   },
+   {
+    "label": "Residual (within subjects) SS",
+    "value": 21.6
+   },
+   {
+    "label": "Residual (within subjects) DF",
+    "value": 20
+   },
+   {
+    "label": "Residual (within subjects) MS",
+    "value": 1.08
    },
    {
     "label": "Geisser-Greenhouse epsilon",
@@ -42580,7 +42666,7 @@
     "partialEta2Hi": 0.7581689027
    }
   ],
-  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects, and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row). FDR approach (Benjamini-Hochberg, Q = 5%): 12 of 15 comparisons are discoveries (adjusted P < 0.05). The P values are FDR-adjusted.",
+  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects (the uncorrected degrees of freedom and P values are reported alongside), and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row). FDR approach (Benjamini-Hochberg, Q = 5%): 12 of 15 comparisons are discoveries (adjusted P < 0.05). The P values are FDR-adjusted.",
   "comparisons": [
    {
     "group1": "A (Day 1)",
@@ -42880,6 +42966,14 @@
   "subtitle": "Repeated-measures two-way ANOVA",
   "stats": [
    {
+    "label": "Group SS",
+    "value": 745.7416667
+   },
+   {
+    "label": "Group MS",
+    "value": 372.8708333
+   },
+   {
     "label": "Group F",
     "value": 152.3995232
    },
@@ -42888,9 +42982,21 @@
     "value": 2
    },
    {
+    "label": "Group DFd",
+    "value": 5
+   },
+   {
     "label": "Group P value",
     "value": 0.00003309213745,
     "p": true
+   },
+   {
+    "label": "Row SS",
+    "value": 634.35
+   },
+   {
+    "label": "Row MS",
+    "value": 158.5875
    },
    {
     "label": "Row F",
@@ -42910,6 +43016,31 @@
     "p": true
    },
    {
+    "label": "Row DFn (uncorrected)",
+    "value": 4
+   },
+   {
+    "label": "Row DFd (uncorrected)",
+    "value": 20
+   },
+   {
+    "label": "Row P value (uncorrected)",
+    "value": 1.599643946e-14,
+    "p": true
+   },
+   {
+    "label": "Row Geisser-Greenhouse epsilon",
+    "value": 0.3947297175
+   },
+   {
+    "label": "Interaction SS",
+    "value": 146.05
+   },
+   {
+    "label": "Interaction MS",
+    "value": 18.25625
+   },
+   {
     "label": "Interaction F",
     "value": 16.90393519
    },
@@ -42925,6 +43056,47 @@
     "label": "Interaction P value",
     "value": 0.0007963933421,
     "p": true
+   },
+   {
+    "label": "Interaction DFn (uncorrected)",
+    "value": 8
+   },
+   {
+    "label": "Interaction DFd (uncorrected)",
+    "value": 20
+   },
+   {
+    "label": "Interaction P value (uncorrected)",
+    "value": 2.48173096e-7,
+    "p": true
+   },
+   {
+    "label": "Interaction Geisser-Greenhouse epsilon",
+    "value": 0.3947297175
+   },
+   {
+    "label": "Subjects SS",
+    "value": 12.23333333
+   },
+   {
+    "label": "Subjects DF",
+    "value": 5
+   },
+   {
+    "label": "Subjects MS",
+    "value": 2.446666667
+   },
+   {
+    "label": "Residual (within subjects) SS",
+    "value": 21.6
+   },
+   {
+    "label": "Residual (within subjects) DF",
+    "value": 20
+   },
+   {
+    "label": "Residual (within subjects) MS",
+    "value": 1.08
    },
    {
     "label": "Geisser-Greenhouse epsilon",
@@ -42983,7 +43155,7 @@
     "partialEta2Hi": 0.7581689027
    }
   ],
-  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects, and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
+  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects (the uncorrected degrees of freedom and P values are reported alongside), and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
   "comparisons": [
    {
     "group1": "A (Day 1)",
@@ -43283,6 +43455,14 @@
   "subtitle": "Repeated-measures two-way ANOVA",
   "stats": [
    {
+    "label": "Group SS",
+    "value": 745.7416667
+   },
+   {
+    "label": "Group MS",
+    "value": 372.8708333
+   },
+   {
     "label": "Group F",
     "value": 152.3995232
    },
@@ -43291,9 +43471,21 @@
     "value": 2
    },
    {
+    "label": "Group DFd",
+    "value": 5
+   },
+   {
     "label": "Group P value",
     "value": 0.00003309213745,
     "p": true
+   },
+   {
+    "label": "Row SS",
+    "value": 634.35
+   },
+   {
+    "label": "Row MS",
+    "value": 158.5875
    },
    {
     "label": "Row F",
@@ -43304,9 +43496,21 @@
     "value": 4
    },
    {
+    "label": "Row DFd",
+    "value": 20
+   },
+   {
     "label": "Row P value",
     "value": 1.599643946e-14,
     "p": true
+   },
+   {
+    "label": "Interaction SS",
+    "value": 146.05
+   },
+   {
+    "label": "Interaction MS",
+    "value": 18.25625
    },
    {
     "label": "Interaction F",
@@ -43317,9 +43521,37 @@
     "value": 8
    },
    {
+    "label": "Interaction DFd",
+    "value": 20
+   },
+   {
     "label": "Interaction P value",
     "value": 2.48173096e-7,
     "p": true
+   },
+   {
+    "label": "Subjects SS",
+    "value": 12.23333333
+   },
+   {
+    "label": "Subjects DF",
+    "value": 5
+   },
+   {
+    "label": "Subjects MS",
+    "value": 2.446666667
+   },
+   {
+    "label": "Residual (within subjects) SS",
+    "value": 21.6
+   },
+   {
+    "label": "Residual (within subjects) DF",
+    "value": 20
+   },
+   {
+    "label": "Residual (within subjects) MS",
+    "value": 1.08
    }
   ],
   "groups": [
@@ -43674,6 +43906,14 @@
   "subtitle": "Repeated-measures two-way ANOVA",
   "stats": [
    {
+    "label": "Group SS",
+    "value": 745.7416667
+   },
+   {
+    "label": "Group MS",
+    "value": 372.8708333
+   },
+   {
     "label": "Group F",
     "value": 152.3995232
    },
@@ -43682,9 +43922,21 @@
     "value": 2
    },
    {
+    "label": "Group DFd",
+    "value": 5
+   },
+   {
     "label": "Group P value",
     "value": 0.00003309213745,
     "p": true
+   },
+   {
+    "label": "Row SS",
+    "value": 634.35
+   },
+   {
+    "label": "Row MS",
+    "value": 158.5875
    },
    {
     "label": "Row F",
@@ -43704,6 +43956,31 @@
     "p": true
    },
    {
+    "label": "Row DFn (uncorrected)",
+    "value": 4
+   },
+   {
+    "label": "Row DFd (uncorrected)",
+    "value": 20
+   },
+   {
+    "label": "Row P value (uncorrected)",
+    "value": 1.599643946e-14,
+    "p": true
+   },
+   {
+    "label": "Row Geisser-Greenhouse epsilon",
+    "value": 0.3947297175
+   },
+   {
+    "label": "Interaction SS",
+    "value": 146.05
+   },
+   {
+    "label": "Interaction MS",
+    "value": 18.25625
+   },
+   {
     "label": "Interaction F",
     "value": 16.90393519
    },
@@ -43719,6 +43996,47 @@
     "label": "Interaction P value",
     "value": 0.0007963933421,
     "p": true
+   },
+   {
+    "label": "Interaction DFn (uncorrected)",
+    "value": 8
+   },
+   {
+    "label": "Interaction DFd (uncorrected)",
+    "value": 20
+   },
+   {
+    "label": "Interaction P value (uncorrected)",
+    "value": 2.48173096e-7,
+    "p": true
+   },
+   {
+    "label": "Interaction Geisser-Greenhouse epsilon",
+    "value": 0.3947297175
+   },
+   {
+    "label": "Subjects SS",
+    "value": 12.23333333
+   },
+   {
+    "label": "Subjects DF",
+    "value": 5
+   },
+   {
+    "label": "Subjects MS",
+    "value": 2.446666667
+   },
+   {
+    "label": "Residual (within subjects) SS",
+    "value": 21.6
+   },
+   {
+    "label": "Residual (within subjects) DF",
+    "value": 20
+   },
+   {
+    "label": "Residual (within subjects) MS",
+    "value": 1.08
    },
    {
     "label": "Geisser-Greenhouse epsilon",
@@ -43777,7 +44095,7 @@
     "partialEta2Hi": 0.7581689027
    }
   ],
-  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects, and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
+  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects (the uncorrected degrees of freedom and P values are reported alongside), and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
   "comparisons": [
    {
     "group1": "A (Day 1)",
@@ -44077,6 +44395,14 @@
   "subtitle": "Repeated-measures two-way ANOVA",
   "stats": [
    {
+    "label": "Group SS",
+    "value": 745.7416667
+   },
+   {
+    "label": "Group MS",
+    "value": 372.8708333
+   },
+   {
     "label": "Group F",
     "value": 152.3995232
    },
@@ -44085,9 +44411,21 @@
     "value": 2
    },
    {
+    "label": "Group DFd",
+    "value": 5
+   },
+   {
     "label": "Group P value",
     "value": 0.00003309213745,
     "p": true
+   },
+   {
+    "label": "Row SS",
+    "value": 634.35
+   },
+   {
+    "label": "Row MS",
+    "value": 158.5875
    },
    {
     "label": "Row F",
@@ -44107,6 +44445,31 @@
     "p": true
    },
    {
+    "label": "Row DFn (uncorrected)",
+    "value": 4
+   },
+   {
+    "label": "Row DFd (uncorrected)",
+    "value": 20
+   },
+   {
+    "label": "Row P value (uncorrected)",
+    "value": 1.599643946e-14,
+    "p": true
+   },
+   {
+    "label": "Row Geisser-Greenhouse epsilon",
+    "value": 0.3947297175
+   },
+   {
+    "label": "Interaction SS",
+    "value": 146.05
+   },
+   {
+    "label": "Interaction MS",
+    "value": 18.25625
+   },
+   {
     "label": "Interaction F",
     "value": 16.90393519
    },
@@ -44122,6 +44485,47 @@
     "label": "Interaction P value",
     "value": 0.0007963933421,
     "p": true
+   },
+   {
+    "label": "Interaction DFn (uncorrected)",
+    "value": 8
+   },
+   {
+    "label": "Interaction DFd (uncorrected)",
+    "value": 20
+   },
+   {
+    "label": "Interaction P value (uncorrected)",
+    "value": 2.48173096e-7,
+    "p": true
+   },
+   {
+    "label": "Interaction Geisser-Greenhouse epsilon",
+    "value": 0.3947297175
+   },
+   {
+    "label": "Subjects SS",
+    "value": 12.23333333
+   },
+   {
+    "label": "Subjects DF",
+    "value": 5
+   },
+   {
+    "label": "Subjects MS",
+    "value": 2.446666667
+   },
+   {
+    "label": "Residual (within subjects) SS",
+    "value": 21.6
+   },
+   {
+    "label": "Residual (within subjects) DF",
+    "value": 20
+   },
+   {
+    "label": "Residual (within subjects) MS",
+    "value": 1.08
    },
    {
     "label": "Geisser-Greenhouse epsilon",
@@ -44180,7 +44584,7 @@
     "partialEta2Hi": 0.7581689027
    }
   ],
-  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects, and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
+  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects (the uncorrected degrees of freedom and P values are reported alongside), and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
   "comparisons": [
    {
     "group1": "Day 1 (A)",
@@ -44980,6 +45384,14 @@
   "subtitle": "Repeated-measures two-way ANOVA",
   "stats": [
    {
+    "label": "Group SS",
+    "value": 13.13474804
+   },
+   {
+    "label": "Group MS",
+    "value": 6.567374018
+   },
+   {
     "label": "Group F",
     "value": 70.06743271
    },
@@ -44988,9 +45400,21 @@
     "value": 2
    },
    {
+    "label": "Group DFd",
+    "value": 6
+   },
+   {
     "label": "Group P value",
     "value": 0.00006921372439,
     "p": true
+   },
+   {
+    "label": "Row SS",
+    "value": 12.46991253
+   },
+   {
+    "label": "Row MS",
+    "value": 4.15663751
    },
    {
     "label": "Row F",
@@ -45001,9 +45425,21 @@
     "value": 3
    },
    {
+    "label": "Row DFd",
+    "value": 18
+   },
+   {
     "label": "Row P value",
     "value": 3.118290235e-9,
     "p": true
+   },
+   {
+    "label": "Interaction SS",
+    "value": 0.7735347748
+   },
+   {
+    "label": "Interaction MS",
+    "value": 0.1289224625
    },
    {
     "label": "Interaction F",
@@ -45014,9 +45450,37 @@
     "value": 6
    },
    {
+    "label": "Interaction DFd",
+    "value": 18
+   },
+   {
     "label": "Interaction P value",
     "value": 0.1806901274,
     "p": true
+   },
+   {
+    "label": "Subjects SS",
+    "value": 0.5623760223
+   },
+   {
+    "label": "Subjects DF",
+    "value": 6
+   },
+   {
+    "label": "Subjects MS",
+    "value": 0.09372933706
+   },
+   {
+    "label": "Residual (within subjects) SS",
+    "value": 1.372690201
+   },
+   {
+    "label": "Residual (within subjects) DF",
+    "value": 18
+   },
+   {
+    "label": "Residual (within subjects) MS",
+    "value": 0.07626056671
    }
   ],
   "groups": [
@@ -59036,6 +59500,14 @@
   "subtitle": "Repeated-measures two-way ANOVA",
   "stats": [
    {
+    "label": "Group SS",
+    "value": 745.7416667
+   },
+   {
+    "label": "Group MS",
+    "value": 372.8708333
+   },
+   {
     "label": "Group F",
     "value": 152.3995232
    },
@@ -59044,9 +59516,21 @@
     "value": 2
    },
    {
+    "label": "Group DFd",
+    "value": 5
+   },
+   {
     "label": "Group P value",
     "value": 0.00003309213745,
     "p": true
+   },
+   {
+    "label": "Row SS",
+    "value": 634.35
+   },
+   {
+    "label": "Row MS",
+    "value": 158.5875
    },
    {
     "label": "Row F",
@@ -59057,9 +59541,21 @@
     "value": 4
    },
    {
+    "label": "Row DFd",
+    "value": 20
+   },
+   {
     "label": "Row P value",
     "value": 1.599643946e-14,
     "p": true
+   },
+   {
+    "label": "Interaction SS",
+    "value": 146.05
+   },
+   {
+    "label": "Interaction MS",
+    "value": 18.25625
    },
    {
     "label": "Interaction F",
@@ -59070,9 +59566,37 @@
     "value": 8
    },
    {
+    "label": "Interaction DFd",
+    "value": 20
+   },
+   {
     "label": "Interaction P value",
     "value": 2.48173096e-7,
     "p": true
+   },
+   {
+    "label": "Subjects SS",
+    "value": 12.23333333
+   },
+   {
+    "label": "Subjects DF",
+    "value": 5
+   },
+   {
+    "label": "Subjects MS",
+    "value": 2.446666667
+   },
+   {
+    "label": "Residual (within subjects) SS",
+    "value": 21.6
+   },
+   {
+    "label": "Residual (within subjects) DF",
+    "value": 20
+   },
+   {
+    "label": "Residual (within subjects) MS",
+    "value": 1.08
    }
   ],
   "groups": [
