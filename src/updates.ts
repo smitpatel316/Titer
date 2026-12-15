@@ -181,7 +181,28 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
       } finally {
         releaseTurn();
       }
-    } else if (!quiet) {
+      return true;
+    }
+    if (channelError) {
+      // The channel fetch failed and the fallback names nothing newer:
+      // "up to date" here would be a verdict from a failed fetch — a
+      // captive portal answering both hosts, a proxy error body, or a
+      // malformed fallback (no string version) all land here, and the
+      // channel may still hold a newer (or forced) release the fallback
+      // cannot see. Never say up to date from a failed fetch: the manual
+      // check says it couldn't check, the quiet launch check stays
+      // silent, and returning false records no decision, so the daily
+      // check tries again on the next launch instead of consuming the
+      // day on a non-answer (the stale-cache guard above, same rule).
+      if (!quiet) {
+        await deps.alert(
+          "Couldn't Check for Updates",
+          `Could not reach the update channel (${channelError}). Check your internet connection and try again.`,
+        );
+      }
+      return false;
+    }
+    if (!quiet) {
       await deps.alert("Titer is up to date", `Version ${current} is the latest.`, "info");
     }
     return true;
