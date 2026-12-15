@@ -78472,9 +78472,13 @@ check("fuzz/backup-restore: newer-version backups are refused at restore (kept, 
   const document = readUseDocumentSource();
   const restoreAt = document.indexOf("const resolveBackupRecovery");
   const restore = document.slice(restoreAt, document.indexOf("const saveTemplate", restoreAt));
-  ok(restore.includes("backupSchemaVersion > 1"), "restore must refuse a backup whose schemaVersion is newer than this Titer writes (F3)");
+  ok(restore.includes("backupVersionNumber > 1"), "restore must refuse a backup whose schemaVersion is newer than this Titer writes (F3)");
+  // A numeric-string "999" is still a newer version (review probe): the
+  // guard coerces it instead of letting the forgiving reader misread it.
+  ok(restore.includes("Number(backupSchemaVersion)"), "restore must refuse a numeric-string newer schemaVersion too (F3)");
+  ok(restore.includes("text.replace(/^\\uFEFF/"), "restore must strip a BOM before reading schemaVersion, or a newer backup hides behind the damaged path (F3)");
   ok(restore.includes("newer version of Titer"), "the refusal must say the backup needs a newer Titer (F3)");
-  const guard = restore.slice(restore.indexOf("backupSchemaVersion > 1"));
+  const guard = restore.slice(restore.indexOf("backupVersionNumber > 1"));
   ok(
     guard.indexOf("return;") >= 0 && guard.indexOf("return;") < guard.indexOf("applyProjectText("),
     "the version refusal must return before anything loads — current project untouched, backup kept",

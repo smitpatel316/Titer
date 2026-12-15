@@ -2243,11 +2243,21 @@ export function useDocument() {
     // untouched. Older backups keep migrating through the reader below.
     let backupSchemaVersion: unknown;
     try {
-      backupSchemaVersion = (JSON.parse(text) as { schemaVersion?: unknown }).schemaVersion;
+      // Strip a BOM first: JSON.parse rejects it, which would hide a
+      // newer version behind the damaged-file path (and its deletion).
+      backupSchemaVersion = (JSON.parse(text.replace(/^\uFEFF/, "")) as { schemaVersion?: unknown }).schemaVersion;
     } catch {
       backupSchemaVersion = undefined;
     }
-    if (typeof backupSchemaVersion === "number" && backupSchemaVersion > 1) {
+    // Coerce a numeric string too: `"999"` is still a newer version,
+    // and the forgiving reader below ignores the field either way.
+    const backupVersionNumber =
+      typeof backupSchemaVersion === "number"
+        ? backupSchemaVersion
+        : typeof backupSchemaVersion === "string"
+          ? Number(backupSchemaVersion)
+          : NaN;
+    if (backupVersionNumber > 1) {
       await native.alert(
         "Couldn't Restore Backup",
         "That backup was made by a newer version of Titer. Update Titer to restore it — your current project is unchanged, and the backup is kept.",
