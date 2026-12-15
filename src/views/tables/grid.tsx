@@ -929,15 +929,13 @@ export function Grid({
     if (opts?.manyDigits) next = clearDecimalsForRange(next, range.c0, block[0].length);
     update(next, label);
     const beyond = columnsBeyond(data, range.c0, block);
-    // A table of summaries holds each data set on one row: rows past its
-    // limit don't fit, and are said so (a Column table of summaries holds
-    // each data set's on one row).
+    // A table of summaries holds one row: rows past its limit don't fit,
+    // and are said so.
     const below = range.r0 + block.length - rowLimit(data, type);
     if (below > 0)
       void alert(
         "Some Values Weren't Pasted",
-        `${below === 1 ? "1 row" : `${below} rows`} didn't fit: a Column table of summaries holds ` +
-          "each data set's on one row.",
+        `${below === 1 ? "1 row" : `${below} rows`} didn't fit: a Column table of summaries has only one row.`,
       );
     else if (beyond)
       void alert(

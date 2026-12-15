@@ -48,7 +48,7 @@ export async function checkNormality(
   // A data set the test can't take (too few values, or all identical) is said, not judged.
   const tested = rows.flatMap((r) => (r.p == null ? [] : [r.p]));
   const summary = rows
-    .map((r) => `${r.group}: ${r.p == null ? "not tested (too few or identical values)" : pText(r.p)}`)
+    .map((r) => `${r.group}: ${r.p == null ? "not tested (too few, too many, or identical values)" : pText(r.p)}`)
     .join("\n");
   if (!tested.length) {
     await alert("Couldn't Run the Shapiro-Wilk Test", summary, "error");

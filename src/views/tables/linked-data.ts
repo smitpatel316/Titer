@@ -114,7 +114,7 @@ export async function refreshLinkedFromFile(
   try {
     content = await readLinkedSource(link.sourcePath, link.kind);
   } catch {
-    throw new Error(`“${link.sourceName}” couldn't be read — the file may have moved or been deleted.`);
+    throw new Error(`“${link.sourceName}” couldn't be read.`);
   }
   return refreshLinked(data, link, content, type);
 }

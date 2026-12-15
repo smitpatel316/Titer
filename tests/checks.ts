@@ -81868,6 +81868,57 @@ check("error-bars-summary-sd pin: column graphs draw a summary column's stored S
     const [bracket] = fig.layout.shapes as { y0: number }[];
     ok(bracket.y0 > 24, `sig bracket clears B's whisker cap 24, got ${bracket.y0}`);
   }
+// L5 error-message accuracy (docs/error-message-accuracy): the fixed
+// literals below were wrong on base — the autosave tip claimed autosave
+// for untitled projects and with Autosave off (attemptAutosave refuses
+// both, src/store/use-document.ts; the 10 s debounce itself is
+// AUTOSAVE_DEBOUNCE_MS in src/lib/autosave.ts); "every analysis and
+// graph" ignored frozen snapshots (a frozen graph draws its snapshot,
+// src/views/graphs/graph-view.tsx); the summary-paste alert said "each
+// data set's on one row" while rowLimit caps a Column table of
+// summaries at 1 row total (src/views/tables/table-data.ts rowLimit);
+// the Shapiro-Wilk summary omitted the too-many cause (the test refuses
+// over 5000 values, src/stats/column/shapiro-wilk.ts testFn); and the
+// linked-refresh error blamed a moved/deleted file for every read
+// failure its catch swallowed. The frozen claim also appeared verbatim
+// in the startup guide (src/lib/startup-guide.ts) and is fixed there too.
+// The last assertions PIN the code-wrong items instead of fixing them
+// (behavior change, deferred to its own lane): the .prism/.pzfx save-back
+// catches and the export folder-picker catch drop Tauri's plain-string
+// rejection (src/lib/invoke-error.ts) for a generic fallback, the update
+// check's no-channel fallback says "is the latest" for a malformed
+// version field too, and the data-set manager drops its remove reason
+// silently. They pass today and must fail — deliberately, in that lane —
+// when those discards are fixed; the .prism/.pzfx literals occur twice
+// each (save-as generation catch + save-back catch), so the pins count
+// occurrences rather than mere presence.
+check("L5: error and tip wording matches the behavior it describes", () => {
+  const menus = readFileSync("src/menus.ts", "utf8");
+  ok(menus.includes("With Autosave on (Settings ▸ Preferences), a saved project autosaves 10 seconds"), "autosave tip names the toggle and the saved-project condition");
+  ok(menus.includes("Untitled work is never autosaved."), "autosave tip says untitled work is never autosaved");
+  ok(!menus.includes("Titer autosaves 10 seconds after you stop editing"), "old unconditional autosave tip is gone");
+  ok(menus.includes("every unfrozen analysis and graph on it updates at once"), "update tip excludes frozen analyses and graphs");
+  ok(!menus.includes("every analysis and graph on it updates at once"), "old every-analysis tip is gone");
+  const guide = readFileSync("src/lib/startup-guide.ts", "utf8");
+  ok(guide.includes("every unfrozen analysis and graph on it updates at once"), "startup guide excludes frozen analyses and graphs");
+  ok(!guide.includes("every analysis and graph on it updates at once"), "old every-analysis guide claim is gone");
+  const grid = readFileSync("src/views/tables/grid.tsx", "utf8");
+  ok(grid.includes("a Column table of summaries has only one row."), "summary paste alert states the one-row limit");
+  ok(!grid.includes("each data set's on one row"), "broken summary paste wording is gone");
+  const normality = readFileSync("src/views/analyses/normality-check.ts", "utf8");
+  ok(normality.includes("not tested (too few, too many, or identical values)"), "Shapiro-Wilk summary names all three not-tested causes");
+  ok(!normality.includes("too few or identical values"), "old two-cause wording is gone");
+  const linked = readFileSync("src/views/tables/linked-data.ts", "utf8");
+  ok(!linked.includes("the file may have moved or been deleted"), "linked refresh no longer blames a moved file for every read failure");
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  ok(doc.split(`"This project couldn't be written as .prism."`).length === 3, "PINNED code-wrong: prism catches discard the string rejection at both sites (fix deferred)");
+  ok(doc.split(`"This project couldn't be written as .pzfx."`).length === 3, "PINNED code-wrong: pzfx catches discard the string rejection at both sites (fix deferred)");
+  const exportAll = readFileSync("src/components/export-all-dialog.tsx", "utf8");
+  ok(exportAll.includes(`"Couldn't open the folder picker."`), "PINNED code-wrong: folder-picker catch discards the string rejection (fix deferred)");
+  const updates = readFileSync("src/updates.ts", "utf8");
+  ok(updates.split("is the latest.").length === 3, "PINNED code-wrong: both up-to-date fallbacks say 'is the latest' without a valid latest version (fix deferred)");
+  const datasets = readFileSync("src/components/dataset-manager-dialog.tsx", "utf8");
+  ok(datasets.includes(`if ("error" in removed) return;`), "PINNED code-wrong: data-set manager drops the remove reason silently (fix deferred)");
 });
 
 registerAiChatChecks(check, payload);

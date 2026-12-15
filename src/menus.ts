@@ -54,8 +54,8 @@ const showTips = () =>
     "Titer Tips",
     [
       "F1 opens the User Guide.",
-      "Titer autosaves 10 seconds after you stop editing, and when you switch sheets or quit.",
-      "Change a value and every analysis and graph on it updates at once.",
+      "With Autosave on (Settings ▸ Preferences), a saved project autosaves 10 seconds after you stop editing, and when you switch sheets or quit. Untitled work is never autosaved.",
+      "Change a value and every unfrozen analysis and graph on it updates at once.",
       "Paste straight from Excel or Numbers into a table.",
       "Settings → AI Connections lets an AI assistant drive Titer through MCP.",
     ].join("\n"),
