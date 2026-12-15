@@ -13,6 +13,9 @@
 //                    backed by the same headless store
 //                    (src/workflows/run.ts).
 //
+// Single-series fit: PARAMS selects Y1 only, so the fixture's Y2
+// replicate is ballast here — replicate pooling is not under test.
+//
 // The fit itself is one engine call (runAnalysis) on all routes, so
 // fitted values must agree to 1e-9 relative. Upstream, MCP
 // create-table used to drop `excluded` (seq 757), so a bare MCP
@@ -67,6 +70,10 @@ setPackageRepo(`http://127.0.0.1:${(repoServer.address() as { port: number }).po
 await startR(fileURLToPath(new URL("../../node_modules/webr/dist/", import.meta.url)), { timeoutMs: 120000 });
 
 const PARAMS: AnalysisParams = { y: "Y1", model: "sigmoidal-4pl-x", interpolate: true };
+/** Fresh params per route: a shared object would let one route's
+ *  in-place mutation contaminate the others and make params equality
+ *  a same-reference tautology. */
+const params = (): AnalysisParams => structuredClone(PARAMS);
 const ANALYSIS_TYPE: AnalysisType = "nonlinear-regression";
 
 // ── Headless store (synchronous twins of the store actions) ───────────
@@ -250,7 +257,7 @@ function readBack(store: Store, tableId: string, analysisId: string, outcome: An
 /** Run the fit the way the analysis view does, then persist it. */
 async function runAndCache(store: Store, tableId: string, analysisId: string): Promise<AnalysisOutcome> {
   const data = store.tableNode(tableId).data!;
-  const outcome = await runAnalysis(ANALYSIS_TYPE, data, PARAMS);
+  const outcome = await runAnalysis(ANALYSIS_TYPE, data, params());
   if (!("error" in outcome)) store.cacheAnalysisResult(analysisId, outcome);
   return outcome;
 }
@@ -261,7 +268,7 @@ async function runUiRoute(): Promise<RouteRun> {
   const before = new Set(store.state().rootOrder);
   store.createTableWithData("xy", fx.tableData, fx.name);
   const tableId = store.createdTableId(before);
-  const analysisId = store.createAnalysisNode(tableId, ANALYSIS_TYPE, PARAMS);
+  const analysisId = store.createAnalysisNode(tableId, ANALYSIS_TYPE, params());
   const outcome = await runAndCache(store, tableId, analysisId);
   return readBack(store, tableId, analysisId, outcome);
 }
@@ -278,7 +285,7 @@ async function runMcpRoute(): Promise<RouteRun & { published: unknown }> {
   const created = await job("l1-mcp-create-analysis", "create-analysis", {
     table_id: tableId,
     analysis_type: ANALYSIS_TYPE,
-    params: PARAMS,
+    params: params(),
   });
   const analysisId = (created.result as { analysis_id: string }).analysis_id;
   const done = await job("l1-mcp-run-analysis", "run-analysis", { analysis_id: analysisId });
@@ -332,7 +339,7 @@ async function runWorkflowRoute(): Promise<RouteRun & { reportStatus: string }> 
         id: "s2",
         table: { source: "import-step", stepId: "s1" },
         analysisType: ANALYSIS_TYPE,
-        params: PARAMS,
+        params: params(),
         bindings: { y: { role: "y", index: 0 } },
       },
     ],
@@ -464,6 +471,9 @@ test("bare MCP create-table carries the exclusion, so its 4PL fit matches the UI
     "ui-store": stripRoute(ui),
     "mcp-dispatch": stripRoute(mcp),
   });
+  // Sweep-int resolution: seq 757 (on main) fixed the bare-create
+  // divergence sweep-125 pinned — routes now agree, as this test's
+  // title states; the sweep's equivalent=false pin is obsolete here.
   equal(comparison.equivalent, true);
 });
 

@@ -233,14 +233,21 @@ case_("project file from a newer version keeps unknown envelope keys [pin]", () 
   eq(again.project.futureProjectKey, "keep-me", "unknown project key survives a save");
 });
 
-case_("truncated project text throws for the caller to alert loudly [pin]", () => {
+case_("truncated project text refuses loudly for the caller to alert [pin]", () => {
+  // Sweep-int resolution: seq 746 (on main, after this pin was written)
+  // changed parseProjectText's contract — unparseable text now returns
+  // the loud { error } every other unreadable file gets instead of
+  // throwing past the function (callers that catch keep working). The
+  // one throw that remains: empty/BOM-only text without allowEmpty.
+  const truncated = parseProjectText("{truncated");
+  ok("error" in truncated, "truncated JSON reads as a loud { error }, never a silent project");
   let threw = false;
   try {
-    parseProjectText("{truncated");
+    parseProjectText("");
   } catch {
     threw = true;
   }
-  ok(threw, "JSON.parse failure propagates (use-document/document-import catch and alert; the file is never written)");
+  ok(threw, "empty text without allowEmpty still fails by exception (seq 746)");
 });
 
 // ── What's New seen-marker: garbled never suppresses, never moves back [pin] ──
@@ -280,7 +287,7 @@ case_("rust: undecodable hosted-connection file is Malformed (loud reconnect), n
   ok(ai.includes("Malformed"), "ai.rs has a Malformed stored-connection classification");
   const restore = ai.slice(ai.indexOf("pub async fn ai_restore_hosted"), ai.indexOf("ai_set_hosted_consent"));
   ok(restore.includes("Malformed"), "ai_restore_hosted handles the Malformed case");
-  ok(/Malformed[^}]*Err\(/.test(restore.replace(/\n/g, " ")) || restore.includes("Err("), "Malformed restore returns Err (the frontend shows a loud reconnect message)");
+  ok(/StoredConnectionRead::Malformed => \{\s*return Err\(/.test(restore), "Malformed restore returns Err (the frontend shows a loud reconnect message)");
 });
 
 // ── Crash-on-open loop: no rollback/clean-launch detection exists [pinned-only] ──

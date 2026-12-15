@@ -694,7 +694,12 @@ export function pasteNames(
   from: number,
   text: string,
 ): { data: TableData; renamed: Record<string, string>; unplaced: number } | { problem: string } {
-  const block = parseTSV(text);
+  let block: Cell[][];
+  try {
+    block = parseTSV(text, true);
+  } catch (err) {
+    return { problem: err instanceof Error ? err.message : "The clipboard text couldn't be read as cells." };
+  }
   const names = block.length === 1 ? block[0] : block.map((row) => row[0] ?? null);
   // What each name goes to: a column, or a grouped table's group (its key, as "A").
   // A nested table pastes onto its groups too (its menu offers "Paste Group
@@ -2098,12 +2103,18 @@ export function toHTMLTable(
   return `<table>${thead}<tbody>${rows.join("")}</tbody></table>`;
 }
 
-/** Parses tab-separated text, including Excel's quoted cells (with tabs or line breaks inside). */
-export function parseTSV(text: string): Cell[][] {
+/** Parses tab-separated text, including Excel's quoted cells (with tabs or line breaks inside).
+ *  Forgiving by default (the shared checks.ts clipboard-fuzz FINDING pins it:
+ *  an unterminated quote swallows the rest into one cell, junk after a
+ *  closing quote appends). Paste paths pass `strict` (fuzz/765): an
+ *  unterminated quote or junk after a closing quote throws instead, so a
+ *  malformed paste is refused loudly rather than merging rows silently. */
+export function parseTSV(text: string, strict = false): Cell[][] {
   const rows: Cell[][] = [];
   let row: Cell[] = [];
   let cell = "";
   let quoted = false;
+  let afterQuote = false;
   // Whether the cell being built opened quoted: a quoted cell's spaces are
   // intentional and survive, while an unquoted cell still trims.
   let cellQuoted = false;
@@ -2119,6 +2130,7 @@ export function parseTSV(text: string): Cell[][] {
     row.push(value === "" ? null : value);
     cell = "";
     cellQuoted = false;
+    afterQuote = false;
   };
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
@@ -2127,7 +2139,10 @@ export function parseTSV(text: string): Cell[][] {
       if (ch !== '"') cell += ch;
       else if (text[i + 1] === '"')
         cell += text[++i]; // "" is an escaped quote
-      else quoted = false;
+      else {
+        quoted = false;
+        afterQuote = true;
+      }
     } else if (ch === '"' && cell === "") {
       endedAtBreak = false;
       quoted = true;
@@ -2141,11 +2156,19 @@ export function parseTSV(text: string): Cell[][] {
       rows.push(row);
       row = [];
       endedAtBreak = true;
+    } else if (strict && afterQuote && ch !== " " && ch !== "\t") {
+      throw new Error(
+        "The clipboard text has characters after a closing quote — a quoted cell must end at the tab or the line ending. Copy the cells again, then paste.",
+      );
     } else {
       endedAtBreak = false;
       cell += ch;
     }
   }
+  if (strict && quoted)
+    throw new Error(
+      "The clipboard text has an unterminated quoted cell — a quote opens and never closes, so the remaining rows would merge into one cell. Copy the cells again, then paste.",
+    );
   if (!endedAtBreak) {
     endCell();
     rows.push(row);
@@ -2386,12 +2409,12 @@ export function pasteSpecialBlock(
   opts: PasteSpecialOptions,
   cellsPayload: string | null = null,
 ): Cell[][] {
-  if (opts.olderTextFormat) return parseTSV(text);
+  if (opts.olderTextFormat) return parseTSV(text, true);
   const cells = parseTiterCells(cellsPayload);
   if (cells !== null) return cells;
-  if (html === null) return parseTSV(text);
+  if (html === null) return parseTSV(text, true);
   const fromHtml = parseClipboardHTML(html, opts.manyDigits);
-  return fromHtml.length ? fromHtml : parseTSV(text);
+  return fromHtml.length ? fromHtml : parseTSV(text, true);
 }
 
 /** Clears the decimal-places display setting on the `count` columns from
@@ -2483,6 +2506,6 @@ export function plainPasteBlock(
 ): Cell[][] {
   const cells = parseTiterCells(cellsPayload);
   if (cells !== null) return cells;
-  if (!opts.manyDigits) return parseTSV(text);
+  if (!opts.manyDigits) return parseTSV(text, true);
   return pasteSpecialBlock(html, text, opts);
 }

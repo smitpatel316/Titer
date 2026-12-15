@@ -7,9 +7,9 @@ import { Workspace } from "./workspace";
 import { TabBar } from "./tab-bar";
 import { useAppMenu } from "../app-menu";
 import { useDocument } from "../store/use-document";
-import { useProjectStore } from "../store/use-project-store";
+import { useProjectActions, useProjectStore } from "../store/use-project-store";
 import { useLayout } from "../store/use-layout";
-import { alert, isMac, onFullscreenChange } from "../native";
+import { alert, isMac, isNative, onFullscreenChange } from "../native";
 import { SearchProvider } from "../store/use-search";
 import { UniversalModal } from "./universal-modal";
 import { Dialog } from "../ui/dialog";
@@ -184,6 +184,28 @@ export function AppShell() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [terminal, setLayout]);
+  // Seq 782: Undo/Redo by keyboard where no native menu accelerator
+  // exists (the web fallback, seq 780). Native builds keep the menu's
+  // CmdOrCtrl+Z (app-menu.ts) — installing this there too could fire
+  // twice. Routing mirrors the menu's: a real text field keeps the
+  // browser's own undo; the grid's idle input and everywhere else go
+  // to the project store.
+  const projectActions = useProjectActions();
+  React.useEffect(() => {
+    if (isNative) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "z") return;
+      const el = document.activeElement;
+      const inText =
+        (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && !el.hasAttribute("data-grid-idle");
+      if (inText) return;
+      e.preventDefault();
+      if (e.shiftKey) projectActions.redo();
+      else projectActions.undo();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [projectActions]);
   const printPath = documentActions.filePath ?? documentActions.remote?.path;
   const printFileName = printPath ? fileName(printPath) : documentActions.title;
   // Seq 227: the `@page` rule for the print settings (paper, orientation,

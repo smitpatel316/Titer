@@ -22,6 +22,7 @@ import { registerAiMcpDescriptionChecks } from "./checks/ai-mcp-descriptions";
 import { registerCliChecks } from "./checks/cli";
 import { registerTrackChecks } from "./checks/tracks";
 import { registerLaunchDialogChecks } from "./checks/launch-dialog";
+import { registerSweep127UiChecks } from "./checks/sweep-127-ui";
 import { registerTerminalChecks } from "./checks/terminal";
 import { registerPluginPermissionIntersectionChecks } from "./checks/plugin-permission-intersection";
 import * as vm from "node:vm";
@@ -2538,7 +2539,7 @@ check("ui polish: plugin surfaces use the token type scale, the shared Checkbox 
   // Shared Checkbox, not a raw input — permission logic untouched.
   ok(review.includes("<Checkbox"), "review uses the shared Checkbox");
   ok(!review.includes('<input type="checkbox"'), "review has no raw checkbox");
-  ok(review.includes('<p role="alert" className="text-regular text-red-600">'), "review error is the reference error pattern");
+  ok(review.includes('<p role="alert" className="text-regular text-support-red">'), "review error is the reference error pattern (seq 784: support-red token, AA in both themes)");
   // Scorecard: Phosphor icons, not raw glyphs.
   ok(!scorecard.includes("✓"), "scorecard has no raw ✓");
   ok(!scorecard.includes("✗"), "scorecard has no raw ✗");
@@ -2547,7 +2548,7 @@ check("ui polish: plugin surfaces use the token type scale, the shared Checkbox 
   // Isolation error: shared Button, reference error pattern, no red tint box.
   ok(!isolation.includes("red-500"), "isolation error has no red-500 opacity classes");
   ok(!isolation.includes("<button"), "isolation Retry is a shared Button, not a raw button");
-  ok(isolation.includes("text-red-600"), "isolation error uses the reference error color");
+  ok(isolation.includes("text-support-red"), "isolation error uses the reference error color (seq 784 token)");
   ok(isolation.includes("rounded-md bg-control p-3"), "isolation error keeps a card for layout");
 });
 
@@ -2570,7 +2571,7 @@ check("ui polish: marketplace dialog uses the reference Section, wide size, sele
   ok(grantRow.includes("Checkbox"), "review step uses the shared Checkbox");
   ok(!grantRow.includes("<input"), "no raw checkbox in the grant row");
   ok(!dialog.includes("<input"), "no raw inputs in the dialog");
-  ok(dialog.includes('<p role="alert" className="text-regular text-red-600">'), "error is the reference error pattern");
+  ok(dialog.includes('<p role="alert" className="text-regular text-support-red">'), "error is the reference error pattern (seq 784: support-red token)");
 });
 
 check("ui polish: drive-bys use shared primitives (What's New, feedback consent, status bar)", () => {
@@ -10958,6 +10959,59 @@ check("perf: streamed worker parse agrees with the synchronous parse, threshold 
   await agrees("truncated", small.slice(0, Math.floor(small.length / 2)));
   await agrees("empty allowEmpty", "", { allowEmpty: true });
   await agrees("empty refused", "");
+});
+
+// Sweep 127: an abort landing after the worker already queued every
+// chunk (done included) must still reject with AbortError, not drain
+// the queue into a success. The fake Worker posts the whole stream
+// synchronously, so the abort below lands with `done` already queued —
+// pre-fix this resolved as if never aborted. (The worker-side yield +
+// cancelled-id leak have no node harness; the Playwright spec owns the
+// real Worker hop.)
+check("sweep 127: aborting a worker parse rejects even with done already queued", async () => {
+  const pp = await import("../src/lib/project-parse");
+  const payload = JSON.parse(
+    serializeProjectFile({
+      nodes: {
+        t1: {
+          id: "t1",
+          type: "table",
+          name: "T",
+          parentId: null,
+          tableType: "xy",
+          data: { columns: ["", "X"], rows: [[null, "1"]] },
+        },
+      },
+      rootOrder: ["t1"],
+      childOrder: {},
+      activeNodeId: "t1",
+    } as never),
+  ) as { project: Record<string, unknown> };
+  payload.project.futureKey = "x".repeat(pp.PARSE_WORKER_MIN_CHARS);
+  const text = JSON.stringify(payload);
+  ok(pp.parseWorthWorker(text), "the text is worker-sized");
+  class FakeWorker {
+    onmessage: ((e: { data: unknown }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    postMessage(data: { kind: string; id: number; text?: string; opts?: { allowEmpty?: boolean } }) {
+      if (data.kind !== "parse") return;
+      for (const m of pp.parseProjectTextMessages(data.text!, data.opts)) {
+        this.onmessage?.({ data: { id: data.id, ...structuredClone(m) } });
+      }
+    }
+  }
+  const hadWorker = "Worker" in globalThis;
+  const realWorker = (globalThis as { Worker?: unknown }).Worker;
+  Object.assign(globalThis, { Worker: FakeWorker });
+  try {
+    const controller = new AbortController();
+    const pending = pp.parseProjectTextAsync(text, undefined, { signal: controller.signal });
+    controller.abort();
+    await rejects(pending, (err: unknown) => err instanceof DOMException && err.name === "AbortError");
+  } finally {
+    if (hadWorker) Object.assign(globalThis, { Worker: realWorker });
+    else delete (globalThis as { Worker?: unknown }).Worker;
+  }
 });
 
 check("perf: the duplicate-id text scan finds node keys through escapes and literals, and bails softly", () => {
@@ -27778,7 +27832,9 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     "mcp-coverage",
     "sample-size",
     "workflows",
+    "equiv",
     "converter",
+    "updates",
     "cargo-check",
     "cargo-test",
   ])
@@ -27806,6 +27862,28 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
   ok(gate.includes("reused a passing result"), "a reused leg must say so");
   const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { scripts?: Record<string, string> };
   strictEqual(pkg.scripts?.["gate:scope"], "node scripts/scoped-gate.mjs");
+  // The cross-route equivalence lanes must actually execute in the
+  // gate: `npm test` chains test:equiv, and test:equiv runs every lane.
+  ok(pkg.scripts?.test?.includes("npm run test:equiv"), "npm test must run the equivalence lanes");
+  for (const lane of ["l0-smoke", "l1-4pl", "l2-mutation", "l3-graph", "l4-failures", "l5-stale", "l6-export"])
+    ok(pkg.scripts?.["test:equiv"]?.includes(`tests/equiv/${lane}.ts`), `test:equiv must run ${lane}`);
+  // Updater regression pins (tests/updates/*.ts) must stay wired: every
+  // file chained in test:updates, and test:updates part of npm test, so
+  // the suite cannot go inert again (sweep 127).
+  ok(pkg.scripts?.test?.includes("npm run test:updates"), "npm test must run the updater pins via test:updates");
+  for (const file of [
+    "channel-manifest",
+    "concurrent-update-guards",
+    "first-launch-migration",
+    "offline-proxy-handling",
+    "platform-install-paths",
+    "swap-apply-slow-quit",
+    "update-ux-text",
+  ])
+    ok(
+      pkg.scripts?.["test:updates"]?.includes(`node --import tsx tests/updates/${file}.ts`),
+      `test:updates must run tests/updates/${file}.ts`,
+    );
 });
 
 check("a multi-graph Word export holds every graph under its own title (Office)", async () => {
@@ -31523,16 +31601,21 @@ check("updater-2.0.32: the swap helper waits out a slow quit instead of deleting
     "the cancelled-quit cleanup runs before any bundle is moved",
   );
   ok(helperBody.includes("marker = sh_quote(&armed_marker_path(stage))"), "the marker checked is the armed still-wanted marker");
-  // The stage is removed exactly twice: the cancelled-quit cleanup
-  // above, and once after the swap + relaunch. Any third removal —
-  // e.g. a timeout branch deleting the stage mid-wait — fails here.
-  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 2, "the stage is removed only on cancelled quit and after the swap");
+  // The stage is removed exactly five times: the cancelled-quit
+  // cleanup above, once on each of the three failure exits (sweep
+  // 127 — a failed swap must not leak the extracted stage or the
+  // download dir, and a restore-gated cleanup runs only after its
+  // restore `mv` succeeds), and once after the swap + relaunch. Any
+  // further removal — e.g. a timeout branch deleting the stage
+  // mid-wait — fails here.
+  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 5, "the stage is removed on cancelled quit, on each failure exit, and after the swap");
+  strictEqual((helperBody.match(/rm -rf \{download_dir\}/g) ?? []).length, 4, "the download dir is removed on each failure exit and after the swap");
   // The backup lifecycle is unchanged: the old bundle is kept aside
   // until the new one is in place, and restored if the new bundle
   // cannot be moved in. (The helper script is a Rust string literal,
   // so the shell quotes appear backslash-escaped in this source.)
-  ok(helperBody.includes('mv \\"$OLD\\" \\"$BACKUP\\" || exit 1'), "the old bundle is moved aside before the swap");
-  ok(helperBody.includes('mv \\"$BACKUP\\" \\"$OLD\\"; exit 1'), "a failed move-in restores the old bundle");
+  ok(helperBody.includes('if ! mv \\"$OLD\\" \\"$BACKUP\\"; then rm -rf {stage}; rm -rf {download_dir}; exit 1; fi'), "the old bundle is moved aside before the swap, cleaning up on failure");
+  ok(helperBody.includes('if mv \\"$BACKUP\\" \\"$OLD\\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1'), "a failed move-in restores the old bundle, cleaning up only once the restore lands");
   ok(helperBody.includes('open \\"$OLD\\"'), "the new app is opened after the swap");
   // The apply path still builds the helper through the extracted
   // function — no second inline copy of the wait to drift.
@@ -43525,6 +43608,41 @@ check("telemetry: the update check carries version and platform", () => {
   ok(updater.includes("fetch_channel_manifest_sync(update_check_url())"), "the download path fetches the parameterized URL");
 });
 
+// Sweep 127: isManifest validated the mac/linux platform blocks but
+// not windows, so a malformed windows block passed the fetch parser,
+// got cached, and only threw later in decideUpdate.
+check("sweep 127: a malformed windows platform block is not a manifest", async () => {
+  const stored: Record<string, string> = {};
+  const storage = {
+    getItem: (k: string) => stored[k] ?? null,
+    setItem: (k: string, v: string) => void (stored[k] = v),
+  };
+  Object.assign(globalThis, { localStorage: storage });
+  const realError = console.error;
+  console.error = () => {};
+  try {
+    const malformed = JSON.stringify({
+      version: "2.1.0",
+      startup: { platforms: { windows: { latestVersion: "banana", minVersion: "2.0.0" } } },
+    });
+    strictEqual(await fetchChannelManifest(async () => malformed), null, "malformed windows latestVersion refused");
+    ok(lastChannelFetchError()?.includes("not with a manifest"), "the refusal is named, not a silent quiet");
+    const malformedMin = JSON.stringify({
+      version: "2.1.0",
+      startup: { platforms: { windows: { latestVersion: "2.1.0", minVersion: 210 } } },
+    });
+    strictEqual(await fetchChannelManifest(async () => malformedMin), null, "malformed windows minVersion refused");
+    const valid = JSON.stringify({
+      version: "2.1.0",
+      startup: { platforms: { windows: { latestVersion: "2.1.0", minVersion: "2.0.0" } } },
+    });
+    strictEqual((await fetchChannelManifest(async () => valid))?.version, "2.1.0", "a valid windows block passes");
+  } finally {
+    console.error = realError;
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
 check("an equal or older channel manifest stays quiet", () => {
   deepStrictEqual(decideUpdate("1.1.0", { version: "1.1.0" }), { kind: "quiet" });
   deepStrictEqual(decideUpdate("1.1.0", { version: "1.0.7" }), { kind: "quiet" });
@@ -44125,6 +44243,18 @@ check("bugfix-br-105: a release outranks its own pre-release, and the seen recor
     [WHAT_S_NEW[0]?.version],
     "one-step upgrade on the real entries: only the current entry shows",
   );
+});
+
+// Sweep 127: prerelease numeric identifiers compared through Number(),
+// so distinct large identifiers collapsed (the float64 bug the BigInt
+// core fix removed) and alphanumeric identifiers like "1e3" read as
+// numbers instead of sorting above numeric ones, as semver requires.
+check("sweep 127: prerelease identifiers compare exactly, digits only are numeric", () => {
+  ok(isNewer("2.1.0-rc.9007199254740993", "2.1.0-rc.9007199254740992"));
+  ok(!isNewer("2.1.0-rc.9007199254740992", "2.1.0-rc.9007199254740993"));
+  ok(isNewer("2.1.0-1e3", "2.1.0-2000"), "1e3 is alphanumeric: above any numeric identifier");
+  ok(!isNewer("2.1.0-2000", "2.1.0-1e3"));
+  ok(isNewer("2.1.0-0x10", "2.1.0-999"), "0x10 is alphanumeric too");
 });
 
 // BR-108: closing the What's New dialog overwrote titer.whats-new-seen
@@ -50369,6 +50499,16 @@ check("perf: incremental recompute matches full recompute on every edit shape", 
   // CONCATENATE variables carry their untouched rows' text verbatim.
   const prevText = withCalc("T", "CONCATENATE(A, B)");
   eqFull(editCell(prevText, 1, 1, "40"), prevText, "T");
+  // …but a CONCATENATE embedding a whole-column aggregate re-evaluates
+  // every row: one A edit changes the sum text on untouched rows too
+  // (sweep 127: the text exemption left stale aggregate text behind).
+  const prevTextAgg = withCalc("T", 'CONCATENATE("sum=", SUM(A))');
+  eqFull(editCell(prevTextAgg, 0, 1, "20"), prevTextAgg, "T");
+  deepStrictEqual(calcValues(recomputeCalculatedFrom(editCell(prevTextAgg, 0, 1, "20"), prevTextAgg), "T"), [
+    "sum=34",
+    "sum=34",
+    "sum=34",
+  ]);
   // Shape changes fall back to a full recompute: excluded toggle, inserted row.
   eqFull({ ...editCell(prev, 0, 1, "2"), excluded: ["0,1"] }, prev, "V");
   eqFull({ ...prev, rows: [...prev.rows, [null, "1", "1", "9", null]] }, prev, "V");
@@ -50376,6 +50516,28 @@ check("perf: incremental recompute matches full recompute on every edit shape", 
   const reset = setCalculatedFormula(prevChain, "V", "A + B");
   if ("error" in reset) throw new Error(reset.error);
   deepStrictEqual(calcValues(reset.data, "W"), calcValues(recomputeCalculated(reset.data), "W"));
+  // Error recovery (sweep 127): X errored (blank everywhere) and Y read
+  // it, so Y's blanks are error blanks, not values. Fixing X leaves rows
+  // 0–1 blank in X (SQRT of a negative) — unchanged text — but Y must
+  // still evaluate there (IS_DEFINED of a blank is 0), not carry over.
+  const prevErrored = recomputeCalculated({
+    ...base,
+    columns: ["Title", "A", "X", "Y"],
+    rows: [
+      [null, "2", null, null],
+      [null, "4", null, null],
+      [null, "10", null, null],
+    ],
+    calculated: [
+      { name: "X", formula: "Nope + 1" },
+      { name: "Y", formula: "IS_DEFINED(X)" },
+    ],
+  });
+  ok(prevErrored.calculated?.every((v) => v.error !== undefined), JSON.stringify(prevErrored.calculated));
+  const recovered = setCalculatedFormula(prevErrored, "X", "SQRT(A - 5)");
+  if ("error" in recovered) throw new Error(recovered.error);
+  deepStrictEqual(calcValues(recovered.data, "Y"), ["0", "0", "1"]);
+  deepStrictEqual(calcValues(recovered.data, "Y"), calcValues(recomputeCalculated(recovered.data), "Y"));
 });
 
 check("calcvars: a missing source blanks its row, and domain errors blank theirs — never the variable", () => {
@@ -55472,7 +55634,7 @@ check("the method report names what was applied and what was skipped", () => {
 
 check("the gallery holds one blank template per table type, plus worked examples", () => {
   const blanks = TEMPLATES.filter((t) => t.kind === "blank");
-  strictEqual(blanks.length, 7, `want 7 blank templates, got ${blanks.length}`);
+  strictEqual(blanks.length, 8, `want 8 blank templates, got ${blanks.length}`);
   for (const type of Object.keys(TABLES) as TableType[]) {
     const b = blankTemplateFor(type);
     strictEqual(b.kind, "blank");
@@ -55484,7 +55646,7 @@ check("the gallery holds one blank template per table type, plus worked examples
   const ids = TEMPLATES.map((t) => t.id);
   strictEqual(new Set(ids).size, ids.length, "template ids are unique");
   const examples: BuiltInTemplate[] = TEMPLATES.filter((t) => t.kind === "example");
-  strictEqual(examples.length, 4, `want 4 example templates, got ${examples.length}`);
+  strictEqual(examples.length, 5, `want 5 example templates, got ${examples.length}`);
   for (const e of examples) {
     ok((e.data?.rows.length ?? 0) > 0, `${e.id} has sample data`);
     ok((e.graphs?.length ?? 0) > 0, `${e.id} opens with a graph`);
@@ -73026,50 +73188,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.2.0", "2.1.0", "2.0.41"],
+    ["2.3.0", "2.2.0", "2.1.0"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.2.0", "2.1.0", "2.0.41"],
+    ["2.3.0", "2.2.0", "2.1.0"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.2.0", "2.1.0", "2.0.41"],
+    ["2.3.0", "2.2.0", "2.1.0"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.2.0", "2.1.0", "2.0.41"],
+    ["2.3.0", "2.2.0", "2.1.0"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.2.0", "2.1.0", "2.0.41"],
+    ["2.3.0", "2.2.0", "2.1.0"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.2.0", "2.1.0", "2.0.41"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.2.0", "2.1.0", "2.0.41"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.2.0", "2.1.0", "2.0.41"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.2.0", "2.1.0", "2.0.41"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.2.0", "2.1.0", "2.0.41"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.2.0", "2.1.0", "2.0.41"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.2.0", "2.1.0", "2.0.41"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.1.0")), ["2.2.0"], "prev 2.1.0 sees only the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.2.0")), ["2.3.0"], "prev 2.2.0 sees only the new entry");
   deepStrictEqual(
-    shownVersions(visibleWhatsNewEntries("2.0.41")),
-    ["2.2.0", "2.1.0"],
-    "prev 2.0.41 sees the two newer entries",
+    shownVersions(visibleWhatsNewEntries("2.1.0")),
+    ["2.3.0", "2.2.0"],
+    "prev 2.1.0 sees the two newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.2.0")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.2.0"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.3.0")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.3.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.2.0"],
+    ["2.3.0"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -74122,8 +74284,8 @@ check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhe
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("28 of the 108 are read-only and 80 change the open project"),
-    "server instructions must say 28 of the 108 are read-only and 80 change the project",
+    mcp.includes("28 of the 108 are read-only and 80 are not"),
+    "server instructions must say 28 of the 108 are read-only and 80 are not",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -81125,6 +81287,7 @@ check("seq188 battery: APPLICABLE matches the analyses the app offers per table"
 });
 
 registerLaunchDialogChecks(check);
+registerSweep127UiChecks(check);
 // Sweep 113: the drawing-object resize handle claimed role="slider"
 // with a 1–1000 range but only answered the pointer, and a pointer
 // resize (8 px floor, no ceiling) could take the width past the stated
@@ -81556,6 +81719,12 @@ check("seq704 two-way single-family Sidak matches Prism seq701", async () => {
     design: "ordinary", posthoc: "tukey", posthocTarget: "groups", posthocFamily: "single",
   } as AnalysisParams);
   ok("error" in tukeySingle && tukeySingle.error.includes("single family"), "Tukey single-family refused plainly");
+  // Sweep 127: Dunnett single-family too — comparisons in different rows
+  // share no control mean, so Dunnett's weights/correlation don't apply.
+  const dunnettSingle = await runAnalysis("two-way-anova", data, {
+    design: "ordinary", posthoc: "dunnett", posthocTarget: "groups", posthocFamily: "single", control: "Control",
+  } as AnalysisParams);
+  ok("error" in dunnettSingle && dunnettSingle.error.includes("single family"), "Dunnett single-family refused plainly");
   // Wizard: family question, finish, and restore round-trip.
   const table = readTable(data);
   const wizard = WIZARDS["two-way-anova"]!;
@@ -81565,6 +81734,74 @@ check("seq704 two-way single-family Sidak matches Prism seq701", async () => {
   const params = { design: "ordinary", posthoc: "sidak", posthocTarget: "groups", posthocFamily: "single" } as AnalysisParams;
   const answers = answersFromParams("two-way-anova", params, table);
   deepStrictEqual(wizard.finish(answers!, table).params, params);
+});
+
+// Sweep 127: fixed-point lm branches scale the deviations — at 1e200
+// (and 1e-200) the unscaled QR over/underflowed to NA although the
+// slope is O(1). Deviations from (1,2)·10^k: dx=[0,1,2,3], dy(A)=
+// [0,2.1,3.9,6.05] → slope 28.05/14, SE 0.0230534723, Sy.x
+// 0.0862581949·10^k; dy(B)=[0,1.05,1.95,3.02] → slope 14.01/14.
+check("sweep127 linear fixed point at extreme magnitudes (single and multi-Y)", async () => {
+  for (const k of [200, -200]) {
+    const u = (v: number) => `${v}e${k}`;
+    const data: TableData = {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        [null, u(1), u(2)],
+        [null, u(2), u(4.1)],
+        [null, u(3), u(5.9)],
+        [null, u(4), u(8.05)],
+      ],
+    };
+    const out = await runAnalysis("linear-regression", data, {
+      y: "Y", forceOrigin: false, fixedPoint: { x: Number(u(1)), y: Number(u(2)) },
+    } as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    const stat = (label: string) => out.stats.find((s) => s.label === label)?.value ?? NaN;
+    ok(Math.abs(stat("Slope") - 2.0035714285714286) < 1e-9, `fixed slope 1e${k}: ${stat("Slope")}`);
+    ok(Math.abs(stat("Slope SE") - 0.023053472298853663) < 1e-9, `fixed slope SE 1e${k}: ${stat("Slope SE")}`);
+    ok(Math.abs(stat("Sy.x") / Number(`8.625819491779425e${k - 2}`) - 1) < 1e-9, `fixed Sy.x 1e${k}: ${stat("Sy.x")}`);
+  }
+  const multi: TableData = {
+    columns: ["Title", "X", "A", "B"],
+    rows: [
+      [null, "1e200", "2e200", "2e200"],
+      [null, "2e200", "4.1e200", "3.05e200"],
+      [null, "3e200", "5.9e200", "3.95e200"],
+      [null, "4e200", "8.05e200", "5.02e200"],
+    ],
+  };
+  const mout = await runAnalysis("linear-regression", multi, {
+    ys: ["A", "B"], forceOrigin: false, fixedPoint: { x: 1e200, y: 2e200 },
+  } as AnalysisParams);
+  if ("error" in mout) throw new Error(mout.error);
+  const slopes = mout.fit?.rows.find((r) => r.label === "Slope")?.values ?? [];
+  ok(Math.abs((slopes[0] ?? NaN) - 2.0035714285714286) < 1e-9, `multi fixed slope A: ${slopes[0]}`);
+  ok(Math.abs((slopes[1] ?? NaN) - 1.0007142857142857) < 1e-9, `multi fixed slope B: ${slopes[1]}`);
+});
+
+// Sweep 127: RM two-way with a flat between-subjects stratum (each
+// group's subjects alike on average) omits groups post-hoc at ordinary
+// magnitude; the scaled-mse fallback must not resurrect it at 1e200.
+check("sweep127 RM flat groups stratum omits post-hoc at extreme magnitude too", async () => {
+  const mk = (s: string): TableData => ({
+    columns: ["Title", "Control:Y1", "Control:Y2", "Treated:Y1", "Treated:Y2"],
+    rows: [
+      ["R1", `0${s}`, `2${s}`, `3${s}`, `5${s}`],
+      ["R2", `1${s}`, `1${s}`, `4${s}`, `4${s}`],
+      ["R3", `2${s}`, `0${s}`, `5${s}`, `3${s}`],
+    ],
+    groups: 2,
+    replicates: 2,
+  });
+  for (const s of ["", "e200"]) {
+    const out = await runAnalysis("two-way-anova", mk(s), {
+      design: "repeated-measures", posthoc: "bonferroni", posthocTarget: "groups",
+      sphericity: true, effectSizes: false,
+    } as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    ok(!out.comparisons?.length, `flat RM groups post-hoc omitted (${s || "ordinary"}): ${JSON.stringify(out.comparisons)}`);
+  }
 });
 
 // Wizard restore/stale-answer pins: Multiple Variables fixed/runs/interp,
@@ -81641,6 +81878,10 @@ check("seq705 profile bounds use formula variables; derived NA is safe", async (
   const stmts = profileCiStatements(spec, undefined, { HillSlope: [0, 1.05] });
   ok(stmts.includes('"h"=c((0),(1.05))'), `profile bounds keyed by h: ${stmts.slice(0, 120)}`);
   ok(!stmts.includes("HillSlope=c"), "profile bounds not keyed by display name");
+  // Sweep 127: the out-of-bounds/overflow penalty is scale-relative to
+  // crit, never the fixed 1e100 that reads as below threshold at SS>1e100.
+  ok(stmts.includes("pen<-min(max(1e100,crit*100),.Machine$double.xmax)"), "profile penalty scale-relative");
+  ok(!stmts.includes("return(1e100)") && !stmts.includes("else 1e100"), "no fixed profile penalty");
   const halfLife = modelSpec("one-phase-decay").derived?.find((d) => d.label === "Half-life");
   ok((halfLife?.low ?? "").includes("is.finite"), `overK NA-safe: ${halfLife?.low}`);
 
@@ -82068,6 +82309,51 @@ check("seq 725 fix: TIFF metadata is bounded before it expands", () => {
     /truncated|image data/,
     "a strip past the file is a named error",
   );
+});
+
+// Sweep 127: a 16-bit palette TIFF's index lost its low byte — the
+// palette branch scaled the high-byte sample() by 256, so index
+// 0x0101 read entry 256 instead of 257.
+check("sweep 127: a 16-bit palette TIFF keeps the full palette index", () => {
+  type Entry = [tag: number, type: number, count: number, value: number];
+  const entries = 65536;
+  const palette = new Uint8Array(entries * 3 * 2);
+  const paletteView = new DataView(palette.buffer);
+  // Entry 257 is red, entry 256 is green: the wrong entry is visible.
+  paletteView.setUint16(257 * 2, 65535, true);
+  paletteView.setUint16((entries + 256) * 2, 65535, true);
+  const extra = new Uint8Array(2 + palette.length);
+  new DataView(extra.buffer).setUint16(0, 0x0101, true);
+  extra.set(palette, 2);
+  const makeEntries = (dataStart: number): Entry[] => [
+    [256, 4, 1, 1],
+    [257, 4, 1, 1],
+    [258, 3, 1, 16],
+    [259, 3, 1, 1],
+    [262, 3, 1, 3],
+    [273, 4, 1, dataStart],
+    [277, 3, 1, 1],
+    [278, 4, 1, 1],
+    [279, 4, 1, 2],
+    [320, 3, entries * 3, dataStart + 2],
+  ];
+  const count = makeEntries(0).length;
+  const dataStart = 8 + 2 + count * 12 + 4;
+  const bytes = new Uint8Array(dataStart + extra.length);
+  const view = new DataView(bytes.buffer);
+  bytes.set([0x49, 0x49, 42, 0], 0);
+  view.setUint32(4, 8, true);
+  view.setUint16(8, count, true);
+  makeEntries(dataStart).forEach(([tag, type, n, value], i) => {
+    const at = 10 + i * 12;
+    view.setUint16(at, tag, true);
+    view.setUint16(at + 2, type, true);
+    view.setUint32(at + 4, n, true);
+    if (type === 3 && n === 1) view.setUint16(at + 8, value, true);
+    else view.setUint32(at + 8, value, true);
+  });
+  bytes.set(extra, dataStart);
+  deepStrictEqual([...decodeTiff(bytes).rgba], [255, 0, 0, 255], "index 0x0101 reads entry 257 (red), not 256 (green)");
 });
 
 // PR #49 fix-first (seq 725): Save As / Move broke relative links — the
@@ -82587,7 +82873,7 @@ check("L5: error and tip wording matches the behavior it describes", () => {
 check("L2 help texts: autosave, frozen updates, guide paths and platform wording match the code", () => {
   const read = (p: string) => readFileSync(p, "utf8");
   const menus = read("src/menus.ts");
-  ok(menus.includes("With Autosave on in Settings → Preferences, Titer saves 10 seconds after you stop editing"), "Tips names the Autosave toggle and the file/cloud-location condition");
+  ok(menus.includes("a saved project autosaves 10 seconds after you stop editing, and when you switch sheets or quit"), "Tips names the Autosave toggle and the file/cloud-location condition (sweep-127 ui: the truncated duplicate sentence is deleted; the delay is stated once)");
   ok(!menus.includes("Titer autosaves 10 seconds after you stop editing, and when you switch sheets or quit."), "Tips no longer states autosave unconditionally");
   ok(menus.includes("frozen sheets keep their snapshot"), "Tips scopes the updates-at-once claim to unfrozen sheets");
   const step = (id: string) => GUIDE_STEPS.find((s) => s.id === id)?.body ?? "";
@@ -82622,8 +82908,8 @@ check("L2 help texts: autosave, frozen updates, guide paths and platform wording
 
 // README/docs audit (lane L3): the counts and licence badge in the public
 // docs must match the code — 59 registered graph types (54 picker + 5 FlowJo),
-// the full export format/DPI lists, the GPL-3.0-or-later grant, the current
-// test-leg totals, and the vendored webR package table from the built manifest.
+// the full export format/DPI lists, the GPL-3.0-or-later grant, the Intel
+// DMG release, the main-suite check count, and the vendored webR package table.
 check("README and repo docs state counts, formats and licence that match the code", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const readme = readFileSync(join(root, "README.md"), "utf8");
@@ -82636,15 +82922,25 @@ check("README and repo docs state counts, formats and licence that match the cod
     "README export formats/DPI must match EXPORT_FORMATS and RESOLUTIONS in graph-export.ts",
   );
   ok(readme.includes("license-GPL--3.0--or--later"), "README licence badge must say GPL-3.0-or-later");
+  const pkgVersion = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string }).version;
   ok(
-    readme.includes("releases/download/v2.0.41/Titer-2.0.41-x64.dmg) is v2.0.41"),
-    "README Intel Mac DMG line must name the last published Intel build (v2.0.41, per the release assets)",
+    readme.includes(`releases/download/v${pkgVersion}/Titer-${pkgVersion}-x64.dmg) is v${pkgVersion}`),
+    "README Intel Mac DMG line must name the current release's Intel build (the x64 DMG ships with every release)",
   );
+  // The README's check-count claim is a lower bound verified by counting
+  // registrations, not by string-matching a stale exact total: count
+  // top-level check(...) registrations in checks.ts and its modules.
+  const countRegistrations = (source: string) => source.match(/^\s*check\(/gm)?.length ?? 0;
+  const registeredChecks =
+    countRegistrations(readFileSync(join(root, "tests/checks.ts"), "utf8")) +
+    readdirSync(join(root, "tests/checks"))
+      .filter((name) => name.endsWith(".ts"))
+      .reduce((sum, name) => sum + countRegistrations(readFileSync(join(root, "tests/checks", name), "utf8")), 0);
+  ok(readme.includes("over 2,100 checks"), "README must state the main suite's check count as the verified lower bound");
   ok(
-    readme.includes("2826 checks") && readme.includes("(1986 checks, 30 Prism-format, 31 Prism-write, 553 reference results"),
-    "README test totals must match the current suite legs (1986 + 30 + 31 + 553 + 6 + 220)",
+    registeredChecks > 2100,
+    `README claims over 2,100 checks in the main suite; counted ${registeredChecks} registrations`,
   );
-  ok(readme.includes("6 parity, 220 package"), "README parity/package leg counts must match the suite");
   const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
   ok(agents.includes("(GPL-3.0-or-later)"), "AGENTS.md must state the GPL-3.0-or-later grant");
   const notices = readFileSync(join(root, "THIRD-PARTY-NOTICES.md"), "utf8");
@@ -84678,6 +84974,14 @@ check("L8 descriptive/transform edges: zscore transform at 1e308 (no silent zero
   l8Close(z2[2], -1.1547005383792517, 1e-12, "zscore[2] overflow case");
   // A constant huge column has no spread: blank (null), never NaN.
   deepStrictEqual(zscoreValues([1e308, 1e308]), [null, null]);
+  // Sweep 127: tiny magnitudes — squared deviations underflow to SD 0
+  // although the values differ; true z-scores are -1/0/+1. A constant
+  // tiny column still blanks.
+  const z3 = zscoreValues([1e-200, 2e-200, 3e-200]);
+  l8Close(z3[0], -1, 1e-12, "zscore[0] tiny");
+  l8Close(z3[1], 0, 1e-12, "zscore[1] tiny");
+  l8Close(z3[2], 1, 1e-12, "zscore[2] tiny");
+  deepStrictEqual(zscoreValues([1e-200, 1e-200, 1e-200]), [null, null, null]);
   await bootL8R();
   const out = await runAnalysis("transform-data", l8ColTable(["1e308", "-1e308", "0"]), { function: "zscore" } as never);
   if ("error" in out) throw new Error(out.error);
@@ -84818,7 +85122,7 @@ check("L8 descriptive/transform edges: Descriptive statistics at n=1 and n=2 (R 
   strictEqual((await desc([0, 0]))?.cv, null);
 });
 
-check("L8 descriptive/transform edges: FINDING Descriptive statistics blanks match R overflow (cross-sign 1e308)", async () => {
+check("L8 descriptive/transform edges: Descriptive statistics scaled at cross-sign 1e308 (seq 778, supersedes FINDING pin)", async () => {
   await bootL8R();
   const desc = async (values: (number | string)[]) => {
     const out = await runAnalysis("descriptive-statistics", l8ColTable(values), undefined as never);
@@ -84834,8 +85138,8 @@ check("L8 descriptive/transform edges: FINDING Descriptive statistics blanks mat
   // from the reference engine and is a method decision, not this lane.
   const cross = await desc(["1e308", "-1e308"]);
   strictEqual(cross?.mean, 0);
-  strictEqual(cross?.sd, null);
-  strictEqual(cross?.sem, null);
+  l8Close(cross?.sd, Math.SQRT2 * 1e308, 1e308 * 1e-12, "cross-sign SD scaled (seq 778)");
+  l8Close(cross?.sem, 1e308, 1e308 * 1e-12, "cross-sign SEM scaled (seq 778)");
   strictEqual(cross?.ciLow, null);
   strictEqual(cross?.range, null);
   strictEqual(cross?.q1, -1e308);
@@ -84843,8 +85147,8 @@ check("L8 descriptive/transform edges: FINDING Descriptive statistics blanks mat
   // Same for the moment skewness/kurtosis at n=3: R's m2 overflows to Inf and
   // the ratio is NaN, blanked — asserted as-is (see above).
   const cross3 = await desc(["1e308", "-1e308", "1e308"]);
-  strictEqual(cross3?.skewness, null);
-  strictEqual(cross3?.kurtosis, null);
+  l8Close(cross3?.skewness, -1 / Math.SQRT2, 1e-12, "cross3 skewness scaled (seq 778)");
+  l8Close(cross3?.kurtosis, -1.5, 1e-12, "cross3 kurtosis scaled (seq 778)");
   // Constant huge column: R mean/sd stay finite (mean 1e308, SD 0), so the
   // descriptives are complete except the sum (3e308 unrepresentable -> blank,
   // matching R's Inf). The geometric mean carries the usual exp(mean(log))

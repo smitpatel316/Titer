@@ -641,6 +641,12 @@ export function Grid({
     };
     if (steps[e.key]) move(...steps[e.key], extend);
     else if (e.key === "Backspace" || e.key === "Delete") clear(range);
+    // Seq 779: Shift+F2 renames the active column's header (the keyboard
+    // path to what double-click / the context menu do with the mouse).
+    // Enter commits, Escape cancels, and finishEdit returns focus to the
+    // grid input either way. On grouped/nested tables this opens the
+    // same header the bottom header row's double-click renames.
+    else if (e.key === "F2" && e.shiftKey) startRename(active.c);
     else if (e.key === "F2") startEdit(active.r, active.c);
     // Esc closes Paste Special even when focus is back on the grid (it
     // wins over collapsing the selection to the active cell).
@@ -766,15 +772,23 @@ export function Grid({
     e.preventDefault();
     const opts = loadSavedPasteSpecialOptions() ?? defaultPasteSpecialOptions();
     const payload = e.clipboardData.getData(TITER_CELLS_MIME) || null;
-    const block = plainPasteBlock(
-      e.clipboardData.getData("text/html") || null,
-      e.clipboardData.getData("text/plain"),
-      opts,
-      payload,
-    );
-    // The payload's marks ride with its block (plainPasteBlock prefers the
-    // payload when it parses), so an excluded cell pastes excluded.
-    const marks = parseTiterCellsFull(payload)?.marks ?? null;
+    let block: ReturnType<typeof plainPasteBlock>;
+    try {
+      block = plainPasteBlock(
+        e.clipboardData.getData("text/html") || null,
+        e.clipboardData.getData("text/plain"),
+        opts,
+        payload,
+      );
+    } catch (err) {
+      void alert("Couldn't Paste", err instanceof Error ? err.message : "The clipboard text couldn't be read as cells.");
+      return;
+    }
+    // The payload's marks ride with its block, so an excluded cell pastes
+    // excluded — unless the older text format is the saved default, in
+    // which case the marks are dropped, as Paste Special drops them
+    // (confirmPasteSpecial): a text-format paste carries no marks.
+    const marks = opts.olderTextFormat ? null : (parseTiterCellsFull(payload)?.marks ?? null);
     const single = block.length === 1 && block[0].length === 1;
     // One value pasted over a selection fills it, as in Excel.
     if (single && (range.r0 !== range.r1 || range.c0 !== range.c1)) {
@@ -1045,7 +1059,13 @@ export function Grid({
     }
     // The internal payload wins when it is there (bug 129): the titled text
     // would transpose the header into the block.
-    const block = parseTiterCells(clip.cells) ?? parseTSV(clip.text);
+    let block: ReturnType<typeof parseTSV>;
+    try {
+      block = parseTiterCells(clip.cells) ?? parseTSV(clip.text, true);
+    } catch (err) {
+      void alert("Couldn't Paste", err instanceof Error ? err.message : "The clipboard text couldn't be read as cells.");
+      return;
+    }
     const full = parseTiterCellsFull(clip.cells);
     pasteBlock(transposeBlock(block), "Paste Transposed", undefined, full ? transposeMarks(full.marks) : null);
   };
@@ -1070,15 +1090,21 @@ export function Grid({
     if (!pasteOffer) return;
     if (pasteOffer.saveAsDefault)
       savePasteSpecialOptions({ olderTextFormat: pasteOffer.olderTextFormat, manyDigits: pasteOffer.manyDigits });
-    const block = pasteSpecialBlock(
-      pasteOffer.html,
-      pasteOffer.text,
-      {
-        olderTextFormat: pasteOffer.olderTextFormat,
-        manyDigits: pasteOffer.manyDigits,
-      },
-      pasteOffer.cells,
-    );
+    let block: ReturnType<typeof pasteSpecialBlock>;
+    try {
+      block = pasteSpecialBlock(
+        pasteOffer.html,
+        pasteOffer.text,
+        {
+          olderTextFormat: pasteOffer.olderTextFormat,
+          manyDigits: pasteOffer.manyDigits,
+        },
+        pasteOffer.cells,
+      );
+    } catch (err) {
+      void alert("Couldn't Paste", err instanceof Error ? err.message : "The clipboard text couldn't be read as cells.");
+      return;
+    }
     // The payload's marks align with its block unless the older text
     // format was chosen over it (pasteSpecialBlock then parses the text).
     const full = pasteOffer.olderTextFormat ? null : parseTiterCellsFull(pasteOffer.cells);
@@ -1419,6 +1445,8 @@ export function Grid({
       // reveal() scrolls it into the window first). Dropped while
       // editing, so the editor's own value is what gets read.
       aria-activedescendant={cellEditing ? undefined : cellId(id, inputAt.r, inputAt.c)}
+      // Seq 779: Shift+F2 renames this column's header (F2 edits the cell).
+      aria-keyshortcuts={cellEditing ? undefined : "Shift+F2"}
       value={cellEditing?.value ?? ""}
       data-grid-idle={cellEditing ? undefined : ""}
       style={box(inputAt.c, inputAt.r * ROW_H, ROW_H)}

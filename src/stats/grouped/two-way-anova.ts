@@ -731,8 +731,14 @@ async function runRepeatedMeasures(
   // Uncorrected post-hoc at extremes where the raw mse is unrepresentable:
   // the scaled stratum SS (returned on the scaled values) over its df is
   // the scaled mse; runPosthoc then runs on scaled cell values below.
+  // Not when the groups stratum is flat (gflat): there gMse is NA by
+  // design (subjects within a group alike on average — untestable), and
+  // the ~0 scaled mse would resurrect comparisons with t≈∞ at extreme
+  // magnitudes that ordinary magnitudes omit. Scale must not change
+  // whether comparisons run. (Rows target: rMse is null only when sc²
+  // is unrepresentable — a flat within stratum returns NO_SCATTER above.)
   const mseScaled =
-    mse == null && vscale !== 1
+    mse == null && vscale !== 1 && !(params.posthocTarget === "groups" && v.gflat === 1)
       ? params.posthocTarget === "groups"
         ? v.e1SSSc != null && v.gDfResid ? v.e1SSSc / v.gDfResid : null
         : v.e2SSSc != null && dfResid ? v.e2SSSc / dfResid : null
@@ -923,10 +929,15 @@ export async function runTwoWayAnova(
         error:
           "Cell and marginal-mean comparisons are already one family — the single-family choice applies only to groups within each row or rows within each group.",
       };
-    if (params.posthoc === "tukey" || params.posthoc === "games-howell")
+    // Dunnett too (sweep 127): its weights and joint distribution assume
+    // every comparison shares one control mean, but single-family
+    // comparisons in different rows/groups share no control cell (and
+    // each row/group has its own control n), so the merged family's
+    // adjusted P values and CIs would use the wrong correlation.
+    if (params.posthoc === "tukey" || params.posthoc === "games-howell" || params.posthoc === "dunnett")
       return {
         error:
-          "Tukey's and Games-Howell use the studentized range for the means in one row/group, so a single family across rows/groups is not available for them — choose Bonferroni, Šídák, Holm–Šídák, Fisher's LSD, Dunnett or the FDR approach, or split families.",
+          "Tukey's and Games-Howell use the studentized range for the means in one row/group, and Dunnett's comparisons in different rows/groups share no control mean, so a single family across rows/groups is not available for them — choose Bonferroni, Šídák, Holm–Šídák, Fisher's LSD or the FDR approach, or split families.",
       };
   }
   const targetLabel =

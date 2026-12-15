@@ -390,7 +390,9 @@ export const POSTHOC_TARGETS = ["groups", "rows", "cells", "group-means", "row-m
  *  row's comparisons (groups within rows) or each group's (rows within
  *  groups) as its own family; `single` corrects every such comparison
  *  as one family — Prism's "single family" means design. Cell and
- *  marginal-mean targets are already one family. */
+ *  marginal-mean targets are already one family. Single is refused for
+ *  Tukey/Games-Howell (studentized range is per row/group) and Dunnett
+ *  (comparisons in different rows/groups share no control mean). */
 export const POSTHOC_FAMILIES = ["split", "single"] as const;
 /** A two-way ANOVA's comparisons: those of a repeated-measures one, and on the ordinary one
  *  each against a control (Dunnett) or every pair without equal SDs (Games-Howell); or the
@@ -593,7 +595,8 @@ export interface RmAnovaParams {
   compared?: string[];
   /** A mixed-effects model (REML), every value kept: subjects may miss some. */
   mixed?: boolean;
-  /** Denominator degrees of freedom for the mixed-effects model. Defaults to Kenward-Roger. */
+  /** Denominator degrees of freedom for the mixed-effects model. Defaults to Kenward-Roger.
+   *  "auto" tries Kenward-Roger, then Satterthwaite, then Legacy, with the result notes naming the method used. */
   dfMethod?: MixedEffectsDfMethod;
   /** Include the effect-size table — eta squared, partial eta squared, Cohen's f, with the
    *  partial eta squared's 95% CI; false omits it. */
@@ -1748,8 +1751,13 @@ export interface NormalizeParams {
  *    over Legacy on incomplete or unbalanced data.
  *  - "kenward-roger": Satterthwaite plus a correction of the fixed-effect
  *    covariance matrix for the bias from estimating the variance
- *    components (pbkrtest) — the most accurate, and Prism's default. */
-export type MixedEffectsDfMethod = "legacy" | "satterthwaite" | "kenward-roger";
+ *    components (pbkrtest) — the most accurate, and Prism's default.
+ *  - "auto": Kenward-Roger when it can be computed (pbkrtest present and
+ *    the correction succeeds), otherwise Satterthwaite, otherwise
+ *    Legacy — the result notes say which method actually ran. An
+ *    explicit "kenward-roger" keeps Prism's own fallback (Legacy when
+ *    pbkrtest cannot compute, an error when the package is missing). */
+export type MixedEffectsDfMethod = "legacy" | "satterthwaite" | "kenward-roger" | "auto";
 
 /** Params for "mixed-effects" (Column or Grouped table): a repeated-measures
  *  model fit with lme4::lmer (plan 20). The denominator DF behind the
@@ -1784,7 +1792,9 @@ export interface MixedEffectsParams {
    *  offered none and always used Satterthwaite). Omitted keeps
    *  "satterthwaite", so saved analyses and the reference pins don't
    *  move; the wizard always sets it, defaulting to "kenward-roger"
-   *  (Prism's default). */
+   *  (Prism's default). "auto" chooses Kenward-Roger when it can be
+   *  computed, otherwise Satterthwaite (Legacy only if Satterthwaite
+   *  is unavailable), and the result notes say which it used. */
   dfMethod?: MixedEffectsDfMethod;
 }
 

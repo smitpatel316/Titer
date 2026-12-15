@@ -830,7 +830,7 @@ export function AiConnectionsDialog() {
               </Disclosure>
             </div>
           </div>
-          {error && <p role="alert" className="break-words text-regular text-red-600">{error}</p>}
+          {error && <p role="alert" className="break-words text-regular text-support-red">{error}</p>}
         </>
       )}
     </Dialog>

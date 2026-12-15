@@ -287,6 +287,14 @@ const OPTIONAL_OPTIONS = {
   xNumberFormat: "numberFormat", yNumberFormat: "numberFormat", y2NumberFormat: "numberFormat",
   xBreak: "axisBreak", yBreak: "axisBreak", y2Break: "axisBreak",
   inset: "inset",
+  // Seq 401/402: hidden axes, additional ticks, scale bars.
+  xHidden: "boolean", yHidden: "boolean", y2Hidden: "boolean",
+  xTicks: "numbers", yTicks: "numbers", y2Ticks: "numbers",
+  xMinorTicks: "numbers", yMinorTicks: "numbers", y2MinorTicks: "numbers",
+  xScaleBar: "scaleBar", yScaleBar: "scaleBar", y2ScaleBar: "scaleBar",
+  // Seq 357: heatmap formatting completion.
+  heatmapGap: "number", heatmapZMin: "number", heatmapZMax: "number",
+  heatmapCellSize: "number", heatmapDecimals: "number", heatmapColorbarTitle: "text",
 } as const satisfies Record<OptionalOption, keyof typeof READ_OPTION>;
 // A graph's links to its analyses (FF-F13): the graph options that name a
 // sibling analysis node — the source of an overlay (significance brackets,
@@ -550,8 +558,31 @@ function readPointStyles(v: unknown): Record<string, PointStyle> | undefined {
   return out.length ? Object.fromEntries(out) : undefined;
 }
 
+/** A scale bar (seq 401) as a file holds it: a positive finite length in
+ *  data units, an optional label and ink colour. Without a usable length
+ *  there is no bar. */
+function readScaleBar(v: unknown) {
+  if (!isObj(v)) return undefined;
+  const bar = canonical(v, ["length", "label", "color"]);
+  if (!isFiniteNumber(bar.length) || (bar.length as number) <= 0) return undefined;
+  const label = typeof bar.label === "string" && bar.label.trim() ? bar.label.slice(0, 80) : undefined;
+  return defined({ length: bar.length, label, color: isHex(bar.color) ? bar.color : undefined });
+}
+
+/** Additional tick positions (seq 402) as a file holds them: the finite
+ *  numbers, capped — a hand-edited file listing thousands of ticks is
+ *  cut to the cap Plotly draws well, never kept whole. */
+const MAX_EXTRA_TICKS = 500;
+const readTickList = (v: unknown): number[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const kept = v.filter(isFiniteNumber).slice(0, MAX_EXTRA_TICKS);
+  return kept.length ? kept : undefined;
+};
+
 const READ_OPTION = {
   number: (v: unknown) => (isFiniteNumber(v) ? v : undefined),
+  numbers: readTickList,
+  scaleBar: readScaleBar,
   text: (v: unknown) => (typeof v === "string" ? v : undefined),
   boolean: (v: unknown) => (typeof v === "boolean" ? v : undefined),
   texts: (v: unknown) => {
@@ -663,6 +694,9 @@ function readData(
   linkedPasteDropped: boolean;
   /** Rows that weren't arrays in the file (a hand edit) — emptied on read, so the caller can say so. */
   badRows: number;
+  /** Exclusion marks that named no cell (malformed or out of bounds in a
+   *  hand-edited file) — dropped on read, so the caller can say so (fuzz/766). */
+  excludedDropped: number;
 } | null {
   const { seriesColors, pointColors, ...d } = canonical(raw, [...DATA_KEYS, "seriesColors", "pointColors"]);
   if (!Array.isArray(d.columns) || !Array.isArray(d.rows)) return null;
@@ -693,7 +727,9 @@ function readData(
     const [r, c] = typeof k === "string" && /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [Infinity];
     return r < rows.length && c < columns.length;
   };
-  const excluded = Array.isArray(d.excluded) ? d.excluded.filter(onCell) : [];
+  const excludedAll = Array.isArray(d.excluded) ? d.excluded : [];
+  const excluded = excludedAll.filter(onCell);
+  const excludedDropped = excludedAll.length - excluded.length;
   // Cell background colors survive only as in-bounds "row,col" keys naming
   // one of Prism's 8 colors; anything else is dropped, like a bogus exclusion.
   const cellBackgrounds = isObj(d.cellBackgrounds)
@@ -863,6 +899,7 @@ function readData(
     rowGroupsDropped: rowGroups.dropped,
     linkedPasteDropped,
     badRows,
+    excludedDropped,
   };
 }
 
@@ -1670,6 +1707,12 @@ function readNode(
       issues.push({
         severity: "warning",
         message: `Table “${node.name}” had ${read.badRows === 1 ? "a row" : `${read.badRows} rows`} that couldn't be read as saved; ${read.badRows === 1 ? "it was" : "they were"} left empty.`,
+      });
+    }
+    if (read.excludedDropped) {
+      issues.push({
+        severity: "warning",
+        message: `Table “${node.name}” had ${read.excludedDropped === 1 ? "an excluded-cell mark" : `${read.excludedDropped} excluded-cell marks`} that named no cell in the table; ${read.excludedDropped === 1 ? "it was" : "they were"} left out.`,
       });
     }
     node.parentId = null;

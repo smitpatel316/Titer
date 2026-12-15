@@ -81,7 +81,14 @@ export function TabBar({
                 // The close button handles its own keys; a key pressed on
                 // it must not also activate the tab.
                 if (e.target !== e.currentTarget) return;
-                if ((e.key === "Enter" || e.key === " ") && !active) {
+                // Seq 783: Delete closes the focused tab (the close button
+                // itself is a mouse target, out of the tab order — see
+                // tabIndex={-1} below). The shell's ask-to-save flow runs
+                // either way, through onRequestCloseTab.
+                if (e.key === "Delete" || e.key === "Backspace") {
+                  e.preventDefault();
+                  onRequestCloseTab(tab.id);
+                } else if ((e.key === "Enter" || e.key === " ") && !active) {
                   e.preventDefault();
                   actions.activateTab(tab.id);
                 } else if (e.key === "ArrowRight" && tabs.length > 1) {
@@ -160,8 +167,12 @@ export function TabBar({
             >
               <span className="min-w-0 flex-1 truncate">{tab.title}</span>
               {tab.isDirty ? (
+                // Seq 783: tabIndex={-1} — the close targets are mouse
+                // affordances, not tab stops; the roving tabindex belongs
+                // to the tabs alone (Delete on a focused tab closes it).
                 <button
                   type="button"
+                  tabIndex={-1}
                   aria-label={`Close ${tab.title} (unsaved changes)`}
                   title="Unsaved changes — close asks what to do"
                   onClick={(e) => {
@@ -176,6 +187,7 @@ export function TabBar({
               ) : (
                 <button
                   type="button"
+                  tabIndex={-1}
                   aria-label={`Close ${tab.title}`}
                   onClick={(e) => {
                     e.stopPropagation();

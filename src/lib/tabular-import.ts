@@ -84,11 +84,21 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number, kee
   let row: string[] = [];
   let field = "";
   let quoted = false;
+  // Just closed a quoted field (fuzz/768, as in prism-csv): junk hard
+  // against the closing quote (`"a"b`) would silently rewrite the value,
+  // so a full parse refuses it. Junk after padding stays forgiving — the
+  // import dialog's headings mode reads `"New York" 2.5` as one field
+  // (import-429). A sampling parse (detectDelimiter) stays lenient, like
+  // the unterminated-quote rule below.
+  let afterQuote = false;
+  let quoteFresh = false;
   let i = 0;
   const n = text.length;
   const endField = () => {
     row.push(field);
     field = "";
+    afterQuote = false;
+    quoteFresh = false;
   };
   const endRow = () => {
     endField();
@@ -104,6 +114,8 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number, kee
           i += 2;
         } else {
           quoted = false;
+          afterQuote = true;
+          quoteFresh = true;
           i++;
         }
       } else {
@@ -133,7 +145,19 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number, kee
     } else if (c === "\n") {
       endRow();
       i++;
+    } else if (
+      afterQuote &&
+      quoteFresh &&
+      sampleSize === undefined &&
+      c !== " " &&
+      c !== "\t" &&
+      !(delimiter === " " && (c === " " || c === "\t"))
+    ) {
+      throw new Error(
+        "This file has characters after a closing quote — a quoted field must end at the separator or the line ending. Fix the quote, then try again.",
+      );
     } else {
+      if (afterQuote && (c === " " || c === "\t")) quoteFresh = false;
       field += c;
       i++;
     }

@@ -37,7 +37,6 @@ import {
   test,
   type RouteResult,
 } from "./harness";
-import { normalizeForCompare } from "./normalize";
 import { analysisTitle, runAnalysis } from "../../src/stats";
 import { startR } from "../../src/stats/webr";
 import { executeJob, type JobDeps } from "../../src/store/mcp-dispatch";
@@ -112,8 +111,11 @@ function headlessStore() {
     renameNode: (id, name) => dispatch({ type: "rename", id, name }),
     actions: { createTableWithData } as unknown as JobDeps["actions"],
   };
-  // Structural inventory: what exists afterwards (ids excluded —
-  // creation counters differ per route only if op counts differ).
+  // Structural inventory: what exists afterwards, including parent
+  // linkage, stored params, and cached-result presence — a route that
+  // parents the analysis elsewhere, stores different params, or
+  // caches on failure must not compare equal. (Node ids themselves
+  // are excluded; parentId is normalized by compareRoutes.)
   const inventory = () =>
     Object.values(s.nodes)
       .map((node) => ({
@@ -121,6 +123,9 @@ function headlessStore() {
         name: node.name,
         tableType: node.tableType ?? null,
         analysisType: node.analysisType ?? null,
+        parentId: node.parentId ?? null,
+        analysisParams: node.analysisParams ?? null,
+        hasCachedResult: node.cachedResult != null,
       }))
       .sort((a, b) => `${a.name}|${a.type}`.localeCompare(`${b.name}|${b.type}`));
   return { state: () => s, dispatch, createTableWithData, createAnalysis, deps, published, cached, inventory };
@@ -332,16 +337,17 @@ test("DIVERGENCE case 1: missing table id — UI silently refuses, MCP throws, w
   // UI pin: silent refusal, phantom id, no throw, baseline-only inventory.
   equal(ui.status, "ok");
   if (ui.status === "ok") {
-    const v = ui.value as { returnedIdExists: boolean; readMissing: unknown };
+    const v = ui.value as { returnedIdExists: boolean; readMissing: unknown; inventory: unknown[] };
     equal(v.returnedIdExists, false);
     equal(v.readMissing, null);
+    equal(v.inventory.length, 1, "UI aftermath is baseline-only (no stray node)");
   }
   // MCP pins: exact thrown messages, plain Error, no code, no aftermath.
   equal(mcpCreate.status, "error");
   if (mcpCreate.status === "error") {
     equal(mcpCreate.name, "Error");
     equal(mcpCreate.code, undefined);
-    equal(normalizeForCompare(mcpCreate.message), normalizeForCompare(ERR_MCP_NO_TABLE));
+    equal(mcpCreate.message, ERR_MCP_NO_TABLE, "exact message, including the missing id it names");
   }
   equal(mcpRun.status, "error");
   if (mcpRun.status === "error") {
@@ -351,6 +357,7 @@ test("DIVERGENCE case 1: missing table id — UI silently refuses, MCP throws, w
   }
   equal(mcpStore.published.length, 0);
   equal(mcpStore.cached.length, 0);
+  equal(mcpStore.inventory().length, 1, "MCP aftermath is baseline-only (no stray node)");
   // Workflow pin: engine-level step failure, zero host calls, no nodes.
   equal(wf.status, "ok");
   if (wf.status === "ok") {
@@ -427,7 +434,7 @@ async function assertRunnerFailure(label: string, data: TableData, engineError: 
   });
   equal(comparison.equivalent, false);
   ok(
-    comparison.diffs.some((d) => d.includes("$.failure.kind")),
+    comparison.diffs.some((d) => d.includes("$.value.failure.kind")),
     `${label}: diff names the envelope kind: ${comparison.diffs.join("; ")}`,
   );
   // Aftermath: identical node inventories on all three routes — the

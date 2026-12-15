@@ -37,6 +37,7 @@
 // shows them as gone; re-tick them) — only a *table* rename is followed
 // (see `remapQualifiedOptions`). Point styles on an extra table survive
 // a primary-table edit (see `restoreForeignPoints`).
+import { missingNodeJobMessage } from "./missing-node";
 import { DEFAULT_GRAPH_OPTIONS, hasXColumn, type GraphOptions, type ProjectNode, type TableData, type TableType } from "../store/types";
 import { nestedGroupsOf, readTable, type Column, type DataSet, type Dataset } from "./dataset";
 import { summaryFormatOf } from "./summary-format";
@@ -153,7 +154,7 @@ export function validateGraphSources(
     seen.add(id);
     const table = nodes[id];
     if (!table) {
-      errors.push(`no table with id “${id}” — run titer_list_tables to see the tables.`);
+      errors.push(`${missingNodeJobMessage("table", id)} Run titer_list_tables to see the tables.`);
       continue;
     }
     if (table.type !== "table") {

@@ -51,10 +51,12 @@ export function isNewer(a: string, b: string): boolean {
     if (xi === undefined) return false; // shorter list is older when it is a prefix
     if (yi === undefined) return true;
     if (xi === yi) continue;
-    const [xn, yn] = [Number(xi), Number(yi)];
-    const xNumeric = xi !== "" && Number.isInteger(xn);
-    const yNumeric = yi !== "" && Number.isInteger(yn);
-    if (xNumeric && yNumeric) return xn > yn;
+    // Numeric identifiers are digits only (semver): Number() would also
+    // read "1e3"/"0x10" as numeric, and float64 collapses distinct large
+    // identifiers (…993 vs …992) the way the BigInt core fix removed.
+    const xNumeric = /^\d+$/.test(xi);
+    const yNumeric = /^\d+$/.test(yi);
+    if (xNumeric && yNumeric) return BigInt(xi) > BigInt(yi);
     if (xNumeric) return false; // numeric identifiers sort below alphanumeric ones
     if (yNumeric) return true;
     return xi > yi;

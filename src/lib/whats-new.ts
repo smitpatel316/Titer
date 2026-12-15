@@ -38,6 +38,19 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.3.0",
+    title: "Titer 2.3.0 — correctness hardening, route equivalence, accessibility",
+    items: [
+      "AI/MCP analyses can no longer publish or cache a stale result: if the data changes mid-run, the analysis reruns on the current data instead of returning the old outcome.",
+      "The UI, MCP and workflow routes now behave the same where they used to diverge — workflow hosts get undo/redo and named undo steps, MCP-created graphs get autocomplete titles, and staleness is handled identically on every route.",
+      "Statistics correctness at the extremes: descriptive statistics stay accurate at very large and very small magnitudes, and Dunnett, Fieller, Kruskal, repeated-measures and z-score edge cases refuse or compute correctly instead of silently returning wrong numbers.",
+      "Flow cytometry hardening: a workspace file that could hang the importer is now bounded, and legacy scaling keywords, Gating-ML and compensation matrices are validated with named refusals.",
+      "File-format hardening: clipboard/CSV imports refuse junk after closing quotes, and Prism/HLX import names every mark or padding it drops instead of dropping it silently.",
+      "More Prism parity: automatic degrees of freedom, heatmap formatting, missing-value variables, hiding axis/scale bars, and extra axis ticks.",
+      "Accessibility: keyboard grid rename, menu and tab-bar keyboard navigation, screen-reader labels and live regions, and higher-contrast error text.",
+    ],
+  },
+  {
     version: "2.2.0",
     title: "Titer 2.2.0 — stress ceilings with loud refusals, new graph types, deeper analyses",
     items: [

@@ -344,7 +344,7 @@ export function RegenerateGraphsDialog({
           );
         })}
       </div>
-      {applyError && <p className="text-regular text-red-600">{applyError}</p>}
+      {applyError && <p className="text-regular text-support-red">{applyError}</p>}
     </Dialog>
   );
 }

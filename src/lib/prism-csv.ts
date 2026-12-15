@@ -13,11 +13,20 @@ export function parseCsv(text: string): string[][] {
   let row: string[] = [];
   let field = "";
   let quoted = false;
+  // Just closed a quoted field: a separator, line ending, EOF, or padding
+  // spaces/tabs may follow. Junk hard against the closing quote (`"a"b`)
+  // is malformed — appending it would silently rewrite the value
+  // (fuzz/768). Junk after padding space stays forgiving, as the import
+  // dialog's headings mode relies on (`"New York" 2.5` is one field).
+  let afterQuote = false;
+  let quoteFresh = false;
   let i = 0;
   const n = text.length;
   const endField = () => {
     row.push(field);
     field = "";
+    afterQuote = false;
+    quoteFresh = false;
   };
   const endRow = () => {
     endField();
@@ -33,6 +42,8 @@ export function parseCsv(text: string): string[][] {
           i += 2;
         } else {
           quoted = false;
+          afterQuote = true;
+          quoteFresh = true;
           i++;
         }
       } else {
@@ -56,7 +67,12 @@ export function parseCsv(text: string): string[][] {
     } else if (c === "\n") {
       endRow();
       i++;
+    } else if (afterQuote && quoteFresh && c !== " " && c !== "\t") {
+      throw new Error(
+        "This file has characters after a closing quote — a quoted field must end at the comma or the line ending. Fix the quote, then try again.",
+      );
     } else {
+      if (afterQuote && (c === " " || c === "\t")) quoteFresh = false;
       field += c;
       i++;
     }

@@ -11,9 +11,11 @@ import {
   type PointShape,
   type PointStyle,
   type RefLabelPlace,
+  type ScaleBar,
   type SeriesStyle,
   type TextStyle,
 } from "../../store/types";
+import { num } from "../../lib/format";
 import { fontOverrides, styledPlotlyText } from "./selected-text";
 import { xyPoints, xyRows, type Column, type DataSet } from "../../lib/dataset";
 import { pointKeyOf } from "../../lib/columns";
@@ -1281,6 +1283,217 @@ export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, hori
     if (axis.tickmode === "array") continue;
     axis.tickformat = tickformat;
   }
+}
+
+/** A tick label for a user-added tick (seq 402): the axis's number format
+ *  when one is set, else the shared num() (4 significant figures) the
+ *  other labels use. */
+function addedTickLabel(v: number, fmt: AxisNumberFormat | undefined): string {
+  if (fmt && fmt.format !== "auto") {
+    const decimals = Math.max(0, Math.min(15, Math.floor(fmt.decimals ?? 2)));
+    return fmt.format === "scientific" ? v.toExponential(decimals) : v.toFixed(decimals);
+  }
+  return num(v);
+}
+
+/** User-added tick positions (seq 402) as drawn: the finite ones, each
+ *  once, in axis order. */
+function cleanTicks(values: number[] | undefined): number[] {
+  if (!values?.length) return [];
+  return [...new Set(values.filter((v) => Number.isFinite(v)))].sort((a, b) => a - b);
+}
+
+/** One physical axis's seq 401/402 options, in the physical keys the
+ *  layout carries. Horizontal graphs keep their value-axis settings in
+ *  the y keys (see applyNumberFormats), so X and Y swap there; the
+ *  right axis never swaps. */
+interface AxisOptionRow {
+  key: string;
+  hidden?: boolean;
+  ticks?: number[];
+  minorTicks?: number[];
+  scaleBar?: ScaleBar;
+  broken: boolean;
+  format?: AxisNumberFormat;
+}
+
+function axisOptionRows(options: GraphOptions, horizontal: boolean): AxisOptionRow[] {
+  const x = {
+    hidden: options.xHidden,
+    ticks: options.xTicks,
+    minorTicks: options.xMinorTicks,
+    scaleBar: options.xScaleBar,
+    broken: !!options.xBreak,
+    format: options.xNumberFormat,
+  };
+  const y = {
+    hidden: options.yHidden,
+    ticks: options.yTicks,
+    minorTicks: options.yMinorTicks,
+    scaleBar: options.yScaleBar,
+    broken: !!options.yBreak,
+    format: options.yNumberFormat,
+  };
+  return [
+    { key: "xaxis", ...(horizontal ? y : x) },
+    { key: "yaxis", ...(horizontal ? x : y) },
+    {
+      key: "yaxis2",
+      hidden: options.y2Hidden,
+      ticks: options.y2Ticks,
+      minorTicks: options.y2MinorTicks,
+      scaleBar: options.y2ScaleBar,
+      broken: !!options.y2Break,
+      format: options.y2NumberFormat,
+    },
+  ];
+}
+
+/** Hides an axis's furniture (seq 401): spine, tick marks, tick labels,
+ *  gridlines and title go; the axis's range and the data stay, so the
+ *  plot is unchanged underneath. Mutates the figure in place, like
+ *  applyNumberFormats. */
+export function applyAxisVisibility(fig: GraphFigure, options: GraphOptions, horizontal = false): void {
+  for (const row of axisOptionRows(options, horizontal)) {
+    if (!row.hidden) continue;
+    const axis = fig.layout[row.key] as Record<string, unknown> | undefined;
+    if (!axis || typeof axis !== "object") continue;
+    axis.showline = false;
+    axis.showticklabels = false;
+    axis.ticks = "";
+    axis.showgrid = false;
+    if (axis.minor && typeof axis.minor === "object") {
+      const minor = axis.minor as Record<string, unknown>;
+      minor.showgrid = false;
+      minor.ticks = "";
+    }
+    if (axis.title && typeof axis.title === "object") (axis.title as Record<string, unknown>).text = "";
+  }
+}
+
+/** Draws the user-added ticks (seq 402). Major ticks are added to an
+ *  axis that already lists its ticks (a log axis's powers); on an
+ *  automatic axis they become the tick set, replacing the automatic
+ *  spacing. Minor ticks always add to the axis's own minor ticks.
+ *  Category axes, a broken axis (the break owns its ticks) and a date
+ *  X axis take none — the Format panel says so. Mutates in place. */
+export function applyAdditionalTicks(
+  fig: GraphFigure,
+  options: GraphOptions,
+  horizontal = false,
+  opts: { dateX?: boolean } = {},
+): void {
+  for (const row of axisOptionRows(options, horizontal)) {
+    const majors = cleanTicks(row.ticks);
+    const minors = cleanTicks(row.minorTicks);
+    if (!majors.length && !minors.length) continue;
+    if (opts.dateX && row.key === "xaxis") continue;
+    if (row.broken) continue;
+    const axis = fig.layout[row.key] as Record<string, unknown> | undefined;
+    if (!axis || typeof axis !== "object" || axis.type === "category") continue;
+    if (majors.length) {
+      if (axis.tickmode === "array" && Array.isArray(axis.tickvals)) {
+        const labelByVal = new Map<number, string>();
+        const existingText = Array.isArray(axis.ticktext) ? (axis.ticktext as unknown[]) : [];
+        (axis.tickvals as unknown[]).forEach((v, i) => {
+          if (typeof v === "number" && Number.isFinite(v))
+            labelByVal.set(v, typeof existingText[i] === "string" ? (existingText[i] as string) : addedTickLabel(v, row.format));
+        });
+        for (const v of majors) {
+          // A listed power (10^k) and the user's decimal for it are the
+          // same tick at float precision — one tick, labelled once.
+          const dup = [...labelByVal.keys()].some((k) => Math.abs(k - v) <= 1e-9 * Math.max(1, Math.abs(v)));
+          if (!dup) labelByVal.set(v, addedTickLabel(v, row.format));
+        }
+        const merged = [...labelByVal.keys()].sort((a, b) => a - b);
+        axis.tickvals = merged;
+        axis.ticktext = merged.map((v) => labelByVal.get(v)!);
+      } else {
+        axis.tickmode = "array";
+        axis.tickvals = majors;
+        axis.ticktext = majors.map((v) => addedTickLabel(v, row.format));
+      }
+    }
+    if (minors.length) {
+      const minor =
+        axis.minor && typeof axis.minor === "object" ? (axis.minor as Record<string, unknown>) : {};
+      minor.tickmode = "array";
+      minor.tickvals = minors;
+      if (minor.ticks === undefined) minor.ticks = options.tickDirection === "none" ? "" : options.tickDirection;
+      if (minor.ticklen === undefined) minor.ticklen = Math.max(options.tickLength - 2, 0);
+      axis.minor = minor;
+    }
+  }
+}
+
+/** The axis span a scale bar can anchor to (seq 401): its set range, else
+ *  the span of its listed ticks. Null when the axis is automatic and
+ *  lists nothing — the bar's data-unit length has nothing honest to
+ *  anchor to before Plotly draws. */
+function scaleBarSpan(axis: Record<string, unknown>): [number, number] | null {
+  const range = axis.range;
+  if (Array.isArray(range) && range.length === 2 && range.every((v) => typeof v === "number" && Number.isFinite(v)))
+    return [Math.min(range[0] as number, range[1] as number), Math.max(range[0] as number, range[1] as number)];
+  if (Array.isArray(axis.tickvals)) {
+    const vals = (axis.tickvals as unknown[]).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+    if (vals.length >= 2) return [Math.min(...vals), Math.max(...vals)];
+  }
+  return null;
+}
+
+/** Draws each axis's scale bar (seq 401): a bar of the stated data-unit
+ *  length inside the plot along its axis, end caps and all, with its
+ *  label (its own, else the length written out). A bar longer than the
+ *  axis span is not drawn — a clipped bar would lie about its length.
+ *  Runs before applyAxisBreaks in both pipelines, so a bar on a broken
+ *  axis remaps with the axis like every other anchored shape. */
+export function applyScaleBars(fig: GraphFigure, options: GraphOptions, horizontal = false): void {
+  const shapes: Record<string, unknown>[] = [];
+  const annotations: Record<string, unknown>[] = [];
+  for (const row of axisOptionRows(options, horizontal)) {
+    const bar = row.scaleBar;
+    if (!bar || !Number.isFinite(bar.length) || bar.length <= 0) continue;
+    const axis = fig.layout[row.key] as Record<string, unknown> | undefined;
+    if (!axis || typeof axis !== "object" || axis.type === "category") continue;
+    const span = scaleBarSpan(axis);
+    if (!span) continue;
+    const [lo, hi] = span;
+    const width = hi - lo;
+    if (!(width > 0) || !Number.isFinite(width)) continue;
+    if (axis.type === "log" && lo <= 0) continue;
+    if (bar.length > width * 0.96) continue;
+    const color = bar.color ?? INK;
+    const label = bar.label?.trim() ? bar.label : addedTickLabel(bar.length, row.format);
+    const start = lo + width * 0.02;
+    const end = start + bar.length;
+    const font = { size: Math.max(options.fontSize - 2, 9), color };
+    if (row.key === "xaxis") {
+      shapes.push(
+        { type: "line", xref: "x", yref: "paper", x0: start, x1: end, y0: 0.04, y1: 0.04, line: { color, width: 2.5 } },
+        { type: "line", xref: "x", yref: "paper", x0: start, x1: start, y0: 0.028, y1: 0.052, line: { color, width: 2.5 } },
+        { type: "line", xref: "x", yref: "paper", x0: end, x1: end, y0: 0.028, y1: 0.052, line: { color, width: 2.5 } },
+      );
+      annotations.push({
+        xref: "x", yref: "paper", x: start + bar.length / 2, y: 0.08, text: label,
+        showarrow: false, xanchor: "middle", yanchor: "bottom", font,
+      });
+    } else {
+      const atRight = row.key === "yaxis2";
+      const barX = atRight ? 0.96 : 0.04;
+      shapes.push(
+        { type: "line", xref: "paper", yref: "y", x0: barX, x1: barX, y0: start, y1: end, line: { color, width: 2.5 } },
+        { type: "line", xref: "paper", yref: "y", x0: barX - 0.012, x1: barX + 0.012, y0: start, y1: start, line: { color, width: 2.5 } },
+        { type: "line", xref: "paper", yref: "y", x0: barX - 0.012, x1: barX + 0.012, y0: end, y1: end, line: { color, width: 2.5 } },
+      );
+      annotations.push({
+        xref: "paper", yref: "y",
+        x: atRight ? barX - 0.02 : barX + 0.02, y: start + bar.length / 2, text: label,
+        showarrow: false, xanchor: atRight ? "right" : "left", yanchor: "middle", font,
+      });
+    }
+  }
+  if (shapes.length) fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
+  if (annotations.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
 }
 
 /** The graph types whose X axis is the table's X column (seq 332 part D):

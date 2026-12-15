@@ -31,6 +31,7 @@
 // Run: node --import tsx tests/equiv/l2-mutation.ts
 
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { buildElisaFixture, EXCLUDED_POINT } from "./fixture";
 import {
   assertRoutesEquivalent,
@@ -58,6 +59,9 @@ import type { WorkflowHost } from "../../src/workflows/run";
 const TABLE_ID = "table_l2seed";
 const ANALYSIS_ID = "analysis_l2seed";
 const PARAMS = { y: "Y1", model: "sigmoidal-4pl-x" } as AnalysisParams;
+/** Fresh params per use: sharing one object across routes would let
+ *  an in-place mutation leak and make params equality identity. */
+const params = (): AnalysisParams => structuredClone(PARAMS);
 /** The edited cell: Std 10 (row 5), Y1 (column 2) — not the excluded point. */
 const EDIT_ROW = 5;
 const EDIT_COL = 2;
@@ -86,7 +90,7 @@ function headlessStore() {
         name: "Nonlinear regression",
         parentId: TABLE_ID,
         analysisType: "nonlinear-regression",
-        analysisParams: PARAMS,
+        analysisParams: params(),
       },
     });
     // A completed analysis, as the analysis view caches it. Caching is
@@ -171,6 +175,9 @@ interface Snapshot {
   frozen: boolean | null;
   orphaned: boolean | null;
   params: AnalysisParams | undefined;
+  /** The whole cached result (fit/stats/notes included), cloned so
+   *  snapshot equality is by value, not object identity. */
+  cachedResult: AnalysisResult | null;
   coefficients: RegressionCoefficient[] | null;
 }
 
@@ -179,12 +186,13 @@ function snapshot(store: ReturnType<typeof headlessStore>): Snapshot {
   const analysis = store.state().nodes[ANALYSIS_ID]!;
   const cached = analysis.cachedResult as AnalysisResult | undefined;
   return {
-    data: table.data!,
+    data: structuredClone(table.data!),
     hasCachedResult: cached != null,
     frozen: analysis.frozen ?? null,
     orphaned: analysis.orphaned ?? null,
-    params: analysis.analysisParams,
-    coefficients: cached?.coefficients ?? null,
+    params: analysis.analysisParams ? structuredClone(analysis.analysisParams) : undefined,
+    cachedResult: cached ? structuredClone(cached) : null,
+    coefficients: cached?.coefficients ? structuredClone(cached.coefficients) : null,
   };
 }
 
@@ -252,7 +260,7 @@ let fitPromise: Promise<AnalysisOutcome> | undefined;
 function completedFit(): Promise<AnalysisOutcome> {
   fitPromise ??= (async () => {
     await startR(fileURLToPath(new URL("../../node_modules/webr/dist/", import.meta.url)));
-    return runAnalysis("nonlinear-regression", buildElisaFixture().tableData, PARAMS);
+    return runAnalysis("nonlinear-regression", buildElisaFixture().tableData, params());
   })();
   return fitPromise;
 }
@@ -296,7 +304,7 @@ function lifecycle(route: "ui-store" | "mcp-dispatch" | "workflow-host"): Promis
       }
       const labelAfterEdit = store.state().past.at(-1)?.label ?? null;
       const postEdit = snapshot(store);
-      const refit = await runAnalysis("nonlinear-regression", postEdit.data, PARAMS);
+      const refit = await runAnalysis("nonlinear-regression", postEdit.data, params());
       if ("error" in refit) throw new Error(`recompute failed (${route}): ${refit.error}`);
       const recompute = { coefficients: refit.coefficients, fit: refit.fit, stats: refit.stats };
       if (route === "mcp-dispatch") {
@@ -437,23 +445,25 @@ test("DIVERGENCE: the edit's undo step name differs — ui-store 'Typing' vs mcp
   equal(mcp.undoneLabel, "Edit Table");
 });
 
-test("DIVERGENCE: WorkflowHost exposes no undo/redo and no label on updateTable", async () => {
-  // Exact current surface (src/workflows/run.ts WorkflowHost):
-  //   methods: createTable, updateTable(nodeId, data), createAnalysis,
-  //            createGraph, createFigure, exportFile — no undo, no redo.
-  //   updateTable.length === 2: nodeId and data only; no label param, so
-  //   a workflow edit's undo step cannot be named through the host (the
-  //   store's updateTable requires one — this lane's host passes
-  //   "Edit Table"). Undo/redo exist on the other routes: store actions
-  //   undo()/redo() (UI) and executeJob "undo"/"redo" returning
-  //   { undone, can_redo } / { redone, can_undo } (MCP). The workflow
-  //   lifecycle above therefore undoes through the underlying store
-  //   dispatch, which restores the identical state — the gap is the
-  //   host surface, not the outcome.
-  const host = workflowHost(headlessStore());
-  equal(typeof (host as unknown as Record<string, unknown>).undo, "undefined");
-  equal(typeof (host as unknown as Record<string, unknown>).redo, "undefined");
-  equal(host.updateTable.length, 2);
+test("WorkflowHost exposes undo/redo and a label on updateTable (seq 762)", async () => {
+  // Exact current surface (src/workflows/run.ts WorkflowHost, seq 762):
+  //   updateTable(nodeId, data, label?) names the undo step (the engine
+  //   passes "Workflow clean"), and optional undo()/redo() return the
+  //   step label or null — matching the UI store actions and the MCP
+  //   executeJob "undo"/"redo" route. This was a pinned DIVERGENCE
+  //   (no undo/redo/label on the host) until plane B (seq 759-762)
+  //   closed it; the pin now asserts the fixed surface so a regression
+  //   turns the gate red.
+  // Pin the PRODUCTION interface, not this lane's host double (whose
+  // shape would pass by construction): slice WorkflowHost out of
+  // run.ts and assert the surface there.
+  const runSrc = readFileSync("src/workflows/run.ts", "utf8");
+  const hostStart = runSrc.indexOf("export interface WorkflowHost");
+  ok(hostStart >= 0, "WorkflowHost interface exists in run.ts");
+  const hostSlice = runSrc.slice(hostStart, runSrc.indexOf("\n}", hostStart));
+  ok(/undo\?\(\): Promise<string \| null>/.test(hostSlice), "production WorkflowHost has undo");
+  ok(/redo\?\(\): Promise<string \| null>/.test(hostSlice), "production WorkflowHost has redo");
+  ok(hostSlice.includes("updateTable(nodeId: string, data: TableData, label?: string)"), "production updateTable takes a label");
   const wf = await lifecycle("workflow-host");
   equal(wf.labelAfterEdit, "Edit Table", "test host's chosen label (interface carries none)");
   ok(sameNormalized(wf.postUndo, wf.pre), "store undo under the workflow host restores identically");

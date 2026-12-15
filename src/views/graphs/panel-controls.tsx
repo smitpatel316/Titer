@@ -504,6 +504,57 @@ export function NumRow({
   );
 }
 
+/** The tick positions a TicksRow's text holds (seq 402): comma-, space-
+ *  or semicolon-separated numbers, each once, in axis order; anything
+ *  that is not a finite number is left out. Pure, so the checks pin the
+ *  parsing without a DOM. */
+export function parseTicksText(text: string): number[] {
+  return [
+    ...new Set(
+      text
+        .split(/[\s,;]+/)
+        .filter((s) => s !== "")
+        .map((s) => Number(s))
+        .filter((v) => Number.isFinite(v)),
+    ),
+  ].sort((a, b) => a - b);
+}
+
+/** A comma-separated list of tick positions (seq 402), committed on blur
+ *  like NumRow — the text stays as typed while editing, and Reset/Undo
+ *  (a new value) re-keys the field. Blank clears the list. */
+export function TicksRow({
+  label,
+  value,
+  help,
+  onChange,
+}: {
+  label: string;
+  value?: number[];
+  help?: string;
+  onChange: (v?: number[]) => void;
+}) {
+  const shown = value?.length ? value.join(", ") : "";
+  return (
+    <Row label={label} help={help}>
+      <Input
+        aria-label={label}
+        key={shown}
+        type="text"
+        defaultValue={shown}
+        placeholder="None"
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        onBlur={(e) => {
+          const typed = e.currentTarget.value;
+          if (typed === shown) return;
+          const parsed = parseTicksText(typed);
+          onChange(parsed.length ? parsed : undefined);
+        }}
+      />
+    </Row>
+  );
+}
+
 /** A labelled single-select row built on SegmentedControl. `wrap` lets the
  *  options flow onto more rows instead of squeezing into one (a long model
  *  list would clip otherwise). */

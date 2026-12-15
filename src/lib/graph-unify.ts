@@ -68,6 +68,12 @@ export const UNIFY_EXTRA_KEYS = [
   "tickDirection",
   "gridX",
   "gridY",
+  // Seq 401: a hidden axis is appearance, so unify carries it (the
+  // additional ticks and scale bars stay out — they are in the source
+  // graph's data units and span, like its ranges).
+  "xHidden",
+  "yHidden",
+  "y2Hidden",
 ] as const satisfies readonly (keyof GraphOptions)[];
 
 /** Every scalar style key unify can copy or propagate: the Match groups'
@@ -120,6 +126,7 @@ export function styleFieldMaps(key: keyof GraphOptions, target: Matched, example
     case "y2Scale":
     case "y2Label":
     case "y2NumberFormat":
+    case "y2Hidden":
       if (!target.options.rightYDataset) return "no right Y axis";
       return null;
     case "xLabel":
@@ -129,9 +136,11 @@ export function styleFieldMaps(key: keyof GraphOptions, target: Matched, example
       if (!yKind) return "no Y axis to label";
       return null;
     case "gridX":
+    case "xHidden":
       if (!xKind) return "no X axis for gridlines";
       return null;
     case "gridY":
+    case "yHidden":
       if (!yKind) return "no Y axis for gridlines";
       return null;
     case "tickLength":

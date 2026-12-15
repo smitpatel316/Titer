@@ -33,6 +33,8 @@ import { isFlowGraphType } from "../views/graphs/flow-plots";
 import { isFlowEnabled } from "../flow/feature-flag";
 import { readFlowSample, type FlowSampleRef } from "../flow/sample";
 import { validateGraphSources } from "../lib/multi-table";
+import { missingNodeJobMessage } from "../lib/missing-node";
+import { loadAutocompleteTitles } from "../lib/preferences";
 import { PALETTES, paletteNamed, savedPalette } from "../lib/palettes";
 import {
   DEFAULT_FIGURE_SIZE,
@@ -279,7 +281,18 @@ const LIMIT_FIELDS = Object.keys(GRAPH_LIMITS);
 /** Numerics with no limit: any finite number. A step (tick interval) must
  *  be positive — a 0 or negative step draws no ticks. `binWidth` 0 and
  *  under reads as R's own bins, so it stays unconstrained. */
-const PLAIN_NUMBER_FIELDS = ["yMin", "yMax", "xMin", "xMax", "y2Min", "y2Max", "binWidth"];
+const PLAIN_NUMBER_FIELDS = [
+  "yMin", "yMax", "xMin", "xMax", "y2Min", "y2Max", "binWidth",
+  // Seq 357 heatmap completion: colour limits, cell gap, cell-value size
+  // and decimals (the builders clamp gap ≥ 0, size ≥ 6, decimals 0–10).
+  "heatmapZMin", "heatmapZMax", "heatmapGap", "heatmapCellSize", "heatmapDecimals",
+];
+
+/** Additional tick positions (seq 402): lists of finite numbers. */
+const NUMBER_LIST_FIELDS = ["xTicks", "yTicks", "y2Ticks", "xMinorTicks", "yMinorTicks", "y2MinorTicks"];
+
+/** Scale bars (seq 401): { length, label?, color? } objects. */
+const SCALE_BAR_FIELDS = ["xScaleBar", "yScaleBar", "y2ScaleBar"];
 const POSITIVE_NUMBER_FIELDS = ["yStep", "xStep", "y2Step"];
 
 /** Axis number formats: `{ format, decimals? }` objects (see `AxisNumberFormat`). */
@@ -309,6 +322,10 @@ const BOOLEAN_FIELDS = [
   "volcanoShowThresholds",
   "lettersFontAuto",
   "showLegend",
+  // Seq 401: hidden axes.
+  "xHidden",
+  "yHidden",
+  "y2Hidden",
 ];
 
 /** Plain string fields. */
@@ -345,6 +362,8 @@ const STRING_FIELDS = [
   "flowXParam",
   "flowYParam",
   "flowPopulationId",
+  // Seq 357: the colour legend's title.
+  "heatmapColorbarTitle",
 ];
 
 /** The options that name a sibling analysis (see `GraphOptions`): the
@@ -406,6 +425,9 @@ const GRAPH_OPTION_KEYS = [
   "xBreak",
   "yBreak",
   "y2Break",
+  // Seq 401/402: additional ticks and scale bars.
+  ...NUMBER_LIST_FIELDS,
+  ...SCALE_BAR_FIELDS,
 ].sort();
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -503,6 +525,39 @@ function validatedPoints(job: McpJob, value: unknown): Record<string, unknown> {
   return out;
 }
 
+/** Additional tick positions as the tool spells them (seq 402): a list
+ *  of finite numbers in the axis's data units, at most 500 (the file
+ *  reader's cap, so MCP and files agree). */
+function validatedTickList(job: McpJob, key: string, value: unknown): number[] {
+  if (!Array.isArray(value) || !value.every(isFiniteNumber))
+    throw jobErr(job, `option “${key}” must be a list of tick positions (finite numbers) — got ${JSON.stringify(value)}.`);
+  if (value.length > 500)
+    throw jobErr(job, `option “${key}” lists ${value.length} tick positions — at most 500 are drawn; trim the list.`);
+  return [...new Set(value as number[])];
+}
+
+/** A scale bar as the tool spells it (seq 401): `{ length, label?, color? }`
+ *  — a positive length in the axis's data units, an optional label, an
+ *  optional #rrggbb colour. */
+function validatedScaleBar(job: McpJob, key: string, value: unknown): { length: number; label?: string; color?: string } {
+  if (!isPlainObject(value))
+    throw jobErr(job, `option “${key}” must be a scale bar object { length, label?, color? } — got ${JSON.stringify(value)}.`);
+  for (const field of Object.keys(value))
+    if (!["length", "label", "color"].includes(field))
+      throw jobErr(job, `unknown scale bar field “${field}” on “${key}” — use length, label or color.`);
+  if (!isFiniteNumber(value.length) || (value.length as number) <= 0)
+    throw jobErr(job, `option “${key}.length” must be a positive number (the bar's length in data units) — got ${JSON.stringify(value.length)}.`);
+  if (value.label !== undefined && typeof value.label !== "string")
+    throw jobErr(job, `option “${key}.label” must be a string — got ${JSON.stringify(value.label)}.`);
+  if (value.color !== undefined && (typeof value.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.color)))
+    throw jobErr(job, `option “${key}.color” must be a #rrggbb colour — got ${JSON.stringify(value.color)}.`);
+  return {
+    length: value.length as number,
+    ...(typeof value.label === "string" && value.label.trim() ? { label: value.label } : {}),
+    ...(typeof value.color === "string" ? { color: value.color } : {}),
+  };
+}
+
 function validatedPlace(job: McpJob, name: string, value: unknown): { x: number; y: number } {
   if (!isPlainObject(value) || !isFiniteNumber(value.x) || !isFiniteNumber(value.y))
     throw jobErr(job, `“${name}” must be { x, y } numbers.`);
@@ -587,7 +642,7 @@ function checkLink(
   warnings: string[],
 ): void {
   const linked = state.nodes[value];
-  if (!linked) throw jobErr(job, `no analysis with id “${value}” for option “${key}” — run titer_list_projects to see the analyses.`);
+  if (!linked) throw jobErr(job, `${missingNodeJobMessage("analysis", value)} for option “${key}”. Run titer_list_projects to see the analyses.`);
   if (linked.type !== "analysis")
     throw jobErr(job, `“${value}” for option “${key}” is a ${linked.type}, not an analysis.`);
   // Not for `sigAnalysisIds`: a multi-source significance list names copy
@@ -693,6 +748,10 @@ function validateGraphOptions(
       options[key] = validatedRefLines(job, value);
     } else if (key === "xBreak" || key === "yBreak" || key === "y2Break") {
       options[key] = validatedAxisBreak(job, key, value);
+    } else if (NUMBER_LIST_FIELDS.includes(key)) {
+      options[key] = validatedTickList(job, key, value);
+    } else if (SCALE_BAR_FIELDS.includes(key)) {
+      options[key] = validatedScaleBar(job, key, value);
     } else if (key === "palette") {
       options[key] = validatedPalette(job, value);
     } else if (key === "series") {
@@ -815,7 +874,7 @@ function validateFigureLayout(
         const graphId = p.graphId;
         if (typeof graphId !== "string" || !graphId) throw jobErr(job, `panel ${i} needs a “graphId”.`);
         const graph = state.nodes[graphId];
-        if (!graph) throw jobErr(job, `panel ${i} names no graph with id “${graphId}” — run titer_list_projects to see the graphs.`);
+        if (!graph) throw jobErr(job, `panel ${i} names no graph with id “${graphId}” in this project. Run titer_list_projects to see the graphs.`);
         if (graph.type !== "graph") throw jobErr(job, `panel ${i} names “${graph.name}”, a ${graph.type}, not a graph.`);
       }
       const samePanel =
@@ -1168,6 +1227,30 @@ function validateFlowGraphOptions(
   return { flowSampleId: parentId, flowXParam: xParam, ...(yParam !== undefined ? { flowYParam: yParam } : {}) };
 }
 
+/** Build-graph title + name rules (seq 761), mirroring the UI store's
+ *  createGraph: an explicit `options.title` always wins (even blank);
+ *  otherwise the caller's `name` becomes the drawn title; otherwise
+ *  the source's name is suggested when title autocomplete is on
+ *  (the store action does this only when no options are passed at
+ *  all, which the MCP merge would otherwise defeat). A `name` a
+ *  sibling already holds is refused before anything is created —
+ *  the reducer's rename-into-duplicate refusal, surfaced as an
+ *  error instead of a silently unrenamed "successful" graph. */
+function buildGraphTitle(
+  job: McpJob,
+  merged: GraphOptions,
+  patch: Partial<GraphOptions>,
+  name: string | undefined,
+  sourceName: string,
+  siblingsTaken: boolean,
+): GraphOptions {
+  if (name !== undefined && siblingsTaken)
+    throw jobErr(job, `a graph named “${name}” already exists under “${sourceName}” — pick another name.`);
+  if ("title" in patch) return merged;
+  if (name !== undefined) return { ...merged, title: name };
+  return loadAutocompleteTitles() ? { ...merged, title: sourceName } : merged;
+}
+
 /** `titer_build_graph`: a graph of `graph_type` on `table_id`, with a
  *  partial `GraphOptions` over the type's defaults (incl. its palette
  *  and the table's error format, exactly as the UI's create-graph path).
@@ -1186,7 +1269,7 @@ export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
   if (name !== undefined && name === "") throw jobErr(job, `“name” must not be empty.`);
   const state = deps.getState();
   const table = state.nodes[tableId];
-  if (!table) throw jobErr(job, `no table with id “${tableId}” — run titer_list_tables to see the tables.`);
+  if (!table) throw jobErr(job, `${missingNodeJobMessage("table", tableId)} Run titer_list_tables to see the tables.`);
   // FlowJo (seq 450): a sample parent takes a flow graph, not a table
   // graph — the graph is parented under the sample it plots.
   if (table.type === "sample") {
@@ -1202,7 +1285,15 @@ export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
       throw jobErr(job, `a flow graph plots one sample — “source_table_ids” does not apply.`);
     const { options, warnings } = validateGraphOptions(job, args.options, state, undefined);
     const flow = validateFlowGraphOptions(job, graphType as GraphType, tableId, ref, options);
-    const merged: GraphOptions = { ...newGraphOptions(graphType as GraphType), ...options, ...flow };
+    const clash = name !== undefined && Object.values(state.nodes).some((n) => n.parentId === tableId && n.name === name);
+    const merged: GraphOptions = buildGraphTitle(
+      job,
+      { ...newGraphOptions(graphType as GraphType), ...options, ...flow },
+      options,
+      name,
+      table.name,
+      clash,
+    );
     const createGraph = need(job, deps.createGraph, "create a graph");
     const graphId = createGraph(tableId, graphType as GraphType, merged);
     if (name !== undefined) need(job, deps.renameNode, "rename a graph")(graphId, name);
@@ -1229,10 +1320,18 @@ export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
     sourceTableIds = [...(args.source_table_ids as string[])];
   }
   const { options, warnings } = validateGraphOptions(job, args.options, state, tableId);
-  const merged: GraphOptions = {
-    ...newGraphOptions(graphType as GraphType, table.data?.errorFormat),
-    ...options,
-  };
+  const clash = name !== undefined && Object.values(state.nodes).some((n) => n.parentId === tableId && n.name === name);
+  const merged: GraphOptions = buildGraphTitle(
+    job,
+    {
+      ...newGraphOptions(graphType as GraphType, table.data?.errorFormat),
+      ...options,
+    },
+    options,
+    name,
+    table.name,
+    clash,
+  );
   const createGraph = need(job, deps.createGraph, "create a graph");
   const graphId = createGraph(tableId, graphType as GraphType, merged, sourceTableIds);
   if (name !== undefined) need(job, deps.renameNode, "rename a graph")(graphId, name);
@@ -1263,7 +1362,7 @@ export function executeUpdateGraph(job: McpJob, deps: GraphJobDeps): GraphJobOut
     throw jobErr(job, `needs “options” — the graph options to change —, “source_table_ids” to change the graph’s sources, or “graph_type” to change the graph’s type.`);
   const state = deps.getState();
   const node = state.nodes[graphId];
-  if (!node) throw jobErr(job, `no graph with id “${graphId}” — run titer_list_projects to see the graphs.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("graph", graphId)} Run titer_list_projects to see the graphs.`);
   if (node.type !== "graph") throw jobErr(job, `“${node.name}” is a ${node.type}, not a graph.`);
   const tableId = node.parentId && state.nodes[node.parentId]?.type === "table" ? node.parentId : undefined;
   const { options, warnings, clears } = validateGraphOptions(job, args.options, state, tableId);
@@ -1367,7 +1466,7 @@ export function executeCloneGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
   const graphId = reqStr(job, args, "graph_id");
   const state = deps.getState();
   const node = state.nodes[graphId];
-  if (!node) throw jobErr(job, `no graph with id “${graphId}” — run titer_list_projects to see the graphs.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("graph", graphId)} Run titer_list_projects to see the graphs.`);
   if (node.type !== "graph") throw jobErr(job, `“${node.name}” is a ${node.type}, not a graph.`);
   const table = node.parentId ? state.nodes[node.parentId] : undefined;
   if (!table || table.type !== "table") throw jobErr(job, `the graph “${node.name}” has no data table to clone.`);
@@ -1416,11 +1515,11 @@ export function executeUnifyGraphs(job: McpJob, deps: GraphJobDeps): GraphJobOut
   }
   const state = deps.getState();
   const source = state.nodes[sourceId];
-  if (!source) throw jobErr(job, `no graph with id “${sourceId}” — run titer_list_projects to see the graphs.`);
+  if (!source) throw jobErr(job, `${missingNodeJobMessage("graph", sourceId)} Run titer_list_projects to see the graphs.`);
   if (source.type !== "graph") throw jobErr(job, `“${source.name}” is a ${source.type}, not a graph.`);
   for (const id of targetIds) {
     const target = state.nodes[id];
-    if (!target) throw jobErr(job, `no graph with id “${id}” — run titer_list_projects to see the graphs.`);
+    if (!target) throw jobErr(job, `${missingNodeJobMessage("graph", id)} Run titer_list_projects to see the graphs.`);
     if (target.type !== "graph") throw jobErr(job, `“${target.name}” is a ${target.type}, not a graph.`);
   }
   const planned = unifyGraphsPlan(state.nodes, sourceId, targetIds);
@@ -1475,7 +1574,7 @@ export function executeCreateFigure(job: McpJob, deps: GraphJobDeps): GraphJobOu
       if (seen.has(id)) throw jobErr(job, `graph “${id}” is listed twice — a figure shows each graph once.`);
       seen.add(id);
       const graph = state.nodes[id];
-      if (!graph) throw jobErr(job, `no graph with id “${id}” — run titer_list_projects to see the graphs.`);
+      if (!graph) throw jobErr(job, `${missingNodeJobMessage("graph", id)} Run titer_list_projects to see the graphs.`);
       if (graph.type !== "graph") throw jobErr(job, `“${graph.name}” is a ${graph.type}, not a graph.`);
     }
   }
@@ -1511,7 +1610,7 @@ export function executeUpdateFigure(job: McpJob, deps: GraphJobDeps): GraphJobOu
   if (args.layout === undefined) throw jobErr(job, `needs “layout” — the figure fields to change.`);
   const state = deps.getState();
   const node = state.nodes[figureId];
-  if (!node) throw jobErr(job, `no figure with id “${figureId}” — run titer_list_projects to see the figures.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("figure", figureId)} Run titer_list_projects to see the figures.`);
   if (node.type !== "figure") throw jobErr(job, `“${node.name}” is a ${node.type}, not a figure.`);
   const currentPanels = node.panels ?? [];
   const currentGrid = node.grid ?? { rows: 1, cols: 1 };
@@ -1547,7 +1646,7 @@ export function executeCreateInfoSheet(job: McpJob, deps: GraphJobDeps): GraphJo
   const state = deps.getState();
   if (linkedTableId !== undefined) {
     const table = state.nodes[linkedTableId];
-    if (!table) throw jobErr(job, `no table with id “${linkedTableId}” to link the info sheet to.`);
+    if (!table) throw jobErr(job, `${missingNodeJobMessage("table", linkedTableId)} to link the info sheet to.`);
     if (table.type !== "table") throw jobErr(job, `“${table.name}” is a ${table.type}, not a table.`);
   }
   const sheetCount = state.rootOrder.filter((id) => state.nodes[id]?.type === "info").length;
@@ -1570,7 +1669,7 @@ export function executeUpdateInfoSheet(job: McpJob, deps: GraphJobDeps): GraphJo
   const raw = reqObj(job, args, "info");
   const state = deps.getState();
   const node = state.nodes[infoSheetId];
-  if (!node) throw jobErr(job, `no info sheet with id “${infoSheetId}” — run titer_list_projects to see the info sheets.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("info sheet", infoSheetId)} Run titer_list_projects to see the info sheets.`);
   if (node.type !== "info") throw jobErr(job, `“${node.name}” is a ${node.type}, not an info sheet.`);
   const current: InfoSheetData = node.info ?? { constants: [], notes: "", linkedTableId: null };
 
@@ -1622,7 +1721,7 @@ export function executeUpdateInfoSheet(job: McpJob, deps: GraphJobDeps): GraphJo
       if (typeof raw.linkedTableId !== "string")
         throw jobErr(job, `“info.linkedTableId” must be a table id, or null to unlink the sheet.`);
       const table = state.nodes[raw.linkedTableId];
-      if (!table) throw jobErr(job, `no table with id “${raw.linkedTableId}” to link the info sheet to.`);
+      if (!table) throw jobErr(job, `${missingNodeJobMessage("table", raw.linkedTableId)} to link the info sheet to.`);
       if (table.type !== "table") throw jobErr(job, `“${table.name}” is a ${table.type}, not a table.`);
       linkedTableId = raw.linkedTableId;
     } else {
@@ -1654,7 +1753,7 @@ const ARRANGE_OPS: ArrangeOp[] = [
 function drawingSheet(job: McpJob, state: GraphJobState, nodeId: string): ProjectNode {
   const node = state.nodes[nodeId];
   if (!node)
-    throw jobErr(job, `no sheet with id “${nodeId}” — run titer_list_projects to see the graphs and figures.`);
+    throw jobErr(job, `${missingNodeJobMessage("sheet", nodeId)} Run titer_list_projects to see the graphs and figures.`);
   if (node.type !== "graph" && node.type !== "figure")
     throw jobErr(job, `“${node.name}” is a ${node.type}, not a graph or a figure — drawing objects live on graphs and figures.`);
   return node;
@@ -1676,7 +1775,7 @@ export function executeFreezeGraph(job: McpJob, deps: GraphJobDeps): GraphJobOut
   if (typeof args.frozen !== "boolean") throw jobErr(job, `“frozen” must be true or false.`);
   const state = deps.getState();
   const node = state.nodes[graphId];
-  if (!node) throw jobErr(job, `no graph with id “${graphId}” — run titer_list_projects to see the graphs.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("graph", graphId)} Run titer_list_projects to see the graphs.`);
   if (node.type !== "graph") throw jobErr(job, `“${node.name}” is a ${node.type}, not a graph.`);
   if (args.frozen === true) {
     const parent = node.parentId ? state.nodes[node.parentId] : undefined;
@@ -1696,7 +1795,7 @@ export function executeFreezeFigure(job: McpJob, deps: GraphJobDeps): GraphJobOu
   if (typeof args.frozen !== "boolean") throw jobErr(job, `“frozen” must be true or false.`);
   const state = deps.getState();
   const node = state.nodes[figureId];
-  if (!node) throw jobErr(job, `no figure with id “${figureId}” — run titer_list_projects to see the figures.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("figure", figureId)} Run titer_list_projects to see the figures.`);
   if (node.type !== "figure") throw jobErr(job, `“${node.name}” is a ${node.type}, not a figure.`);
   if (args.frozen === true) {
     const hasData = (node.panels ?? []).some((panel) => {
@@ -1761,7 +1860,7 @@ function reqProjectLayout(job: McpJob, state: GraphJobState, layoutId: string) {
 /** The graph a layout job names, or a plain error pointing at the list. */
 function reqLayoutGraph(job: McpJob, state: GraphJobState, graphId: string) {
   const node = state.nodes[graphId];
-  if (!node) throw jobErr(job, `no graph with id “${graphId}” — run titer_list_projects to see the graphs.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("graph", graphId)} Run titer_list_projects to see the graphs.`);
   if (node.type !== "graph") throw jobErr(job, `“${node.name}” is a ${node.type}, not a graph.`);
   if (!node.graphOptions) throw jobErr(job, `graph “${node.name}” has no style to save or apply to.`);
   return node;
@@ -2002,7 +2101,7 @@ const FLOATING_NOTE_COORD_MAX = 100_000;
 
 function floatingNoteTarget(job: McpJob, state: GraphJobState, nodeId: string): ProjectNode {
   const node = state.nodes[nodeId];
-  if (!node) throw jobErr(job, `no sheet with id “${nodeId}” — ask titer_list_projects for the ids.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("sheet", nodeId)} Ask titer_list_projects for the ids.`);
   return node;
 }
 

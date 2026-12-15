@@ -9,9 +9,11 @@ import {
   ColorRow,
   DashRow,
   Group,
+  NumRow,
   OutlineRows,
   PercentRow,
   ShapeRow,
+  TextRow,
   ThicknessRow,
   Toggle,
 } from "./panel-controls";
@@ -631,13 +633,58 @@ function ownStyle(context: SectionContext): React.ReactNode {
         />,
       );
     case "heatmap":
+    case "covariance-heatmap":
+      // Seq 357: the heatmap family's Cells group, completed — gap,
+      // colour limits, value size/decimals and the colour legend's
+      // title (the palette itself is the Series section's). The
+      // covariance heatmap always shows its values, so it has no
+      // Show-values toggle; the rest applies to both.
       return (
         <Group title="Cells">
-          <Toggle
-            label="Show values"
-            checked={options.heatmapShowValues}
-            onChange={(heatmapShowValues) => set({ heatmapShowValues })}
+          {graphType === "heatmap" && (
+            <Toggle
+              label="Show values"
+              checked={options.heatmapShowValues}
+              onChange={(heatmapShowValues) => set({ heatmapShowValues })}
+            />
+          )}
+          <NumRow
+            label="Cell gap (px)"
+            value={options.heatmapGap}
+            onChange={(heatmapGap) => set({ heatmapGap })}
           />
+          <NumRow
+            label="Colour scale min"
+            value={options.heatmapZMin}
+            onChange={(heatmapZMin) => set({ heatmapZMin })}
+          />
+          <NumRow
+            label="Colour scale max"
+            value={options.heatmapZMax}
+            onChange={(heatmapZMax) => set({ heatmapZMax })}
+          />
+          <NumRow
+            label="Value font size"
+            value={options.heatmapCellSize}
+            onChange={(heatmapCellSize) => set({ heatmapCellSize })}
+          />
+          <NumRow
+            label="Value decimals"
+            value={options.heatmapDecimals}
+            onChange={(heatmapDecimals) => set({ heatmapDecimals })}
+          />
+          <TextRow
+            label="Colour legend title"
+            value={options.heatmapColorbarTitle ?? ""}
+            onChange={(heatmapColorbarTitle) =>
+              set({ heatmapColorbarTitle: heatmapColorbarTitle.trim() ? heatmapColorbarTitle : undefined })
+            }
+          />
+          <p className="text-small text-secondary">
+            Blank colour limits use the data&rsquo;s own range
+            {graphType === "covariance-heatmap" ? " (symmetric about 0)" : ""}; blank decimals write values as on
+            the axes.
+          </p>
         </Group>
       );
     default:

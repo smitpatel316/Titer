@@ -15,9 +15,9 @@
 //   MCP route:        executeJob "run-analysis"
 //                     (src/store/mcp-dispatch-analyses.ts) — reads the
 //                     parent table's data object, awaits deps.run, then
-//                     publish + cacheAnalysisResult. Its only post-await
-//                     guards are isJobCancelled checks; there is NO
-//                     revision / data-identity re-check.
+//                     publish + cacheAnalysisResult. Post-await guards:
+//                     isJobCancelled + data-identity freshness
+//                     (seq 758: stale outcomes rerun, never land).
 //   Workflow route:   runWorkflow (src/workflows/run.ts) through a
 //                     WorkflowHost backed by the same headless store
 //                     (create node + run + cache, as the interface
@@ -332,11 +332,16 @@ class UiSession {
     this.onCache(outcome);
   }
 
-  /** Effect re-run after the data object changed: cleanup + fresh run. */
+  /** Effect re-run after the data object changed: the same session
+   *  (component) now points at the new data object and starts a fresh
+   *  run, so the identity guard in settle() is what discards the
+   *  in-flight outcome — as in the hook, where one `done` state is
+   *  guarded by `done.data === data`. */
   restart(data: TableData): UiSession {
-    this.alive = false;
+    this.data = data;
     this.shownFp = null;
-    return new UiSession(this.startRun, this.onCache, data);
+    void this.startRun(data).then((outcome) => this.settle(data, outcome));
+    return this;
   }
 
   /** Unmount (tab switch away / sheet closed). */
@@ -383,7 +388,7 @@ async function runUiScenario(opts: { mutate: boolean; switchTab?: boolean }): Pr
   runner.resolveCall(0);
   await flush();
   const classification: RouteClassification = {
-    visibleFp: opts.switchTab ? null : live.shownFp,
+    visibleFp: live.shownFp,
     cachedFp: cachedFpOf(h.tabState("tabA"), analysisId),
     tableFp: fingerprint(tableDataOf(h.tabState("tabA"), tableId)!),
   };
@@ -460,6 +465,13 @@ async function runMcpScenario(opts: {
   if (opts.switchTab) h.dispatch({ type: "activateTab", id: "tabB" });
 
   runner.resolveCall(0);
+  // Seq 758: a mid-run mutation makes the MCP route rerun on current
+  // data — resolve each rerun call as it appears until the job settles.
+  for (let i = 1; i < 8; i++) {
+    await flush();
+    if (runner.calls.length > i) runner.resolveCall(i);
+    else break;
+  }
   const done = await settle(jobPromise, "run-analysis");
   const jobFp = fpOfOutcome(done.result);
 
@@ -578,16 +590,22 @@ async function runWorkflowScenario(opts: {
 
 test("source pins: UI identity guard, MCP cancel-only guards, workflow snapshot, tab routing", () => {
   const hook = readFileSync("src/views/analyses/use-analysis.ts", "utf8");
-  ok(hook.includes("done.data === data"), "useAnalysis returns only the outcome for the current data object");
-  ok(hook.includes("current && setDone"), "useAnalysis drops outcomes after effect cleanup");
-  ok(hook.includes("current = false"), "useAnalysis cleanup flips current");
+  // Scope to useAnalysis itself: the same strings appear in
+  // usePluginAnalysis/useAnalyses, so whole-file pins would stay
+  // green if the guard were deleted from useAnalysis alone.
+  const hookStart = hook.indexOf("export function useAnalysis(");
+  const hookSlice = hook.slice(hookStart, hook.indexOf("export function usePluginAnalysis", hookStart));
+  ok(hookStart >= 0 && hookSlice.length > 0, "useAnalysis slice found");
+  ok(hookSlice.includes("done.data === data"), "useAnalysis returns only the outcome for the current data object");
+  ok(hookSlice.includes("current && setDone"), "useAnalysis drops outcomes after effect cleanup");
+  ok(hookSlice.includes("current = false"), "useAnalysis cleanup flips current");
 
   const analyses = readFileSync("src/store/mcp-dispatch-analyses.ts", "utf8");
   const runStart = analyses.indexOf("export async function executeRunAnalysis");
   const runSlice = analyses.slice(runStart, analyses.indexOf("executeFreezeAnalysis", runStart));
   ok(runStart >= 0 && runSlice.includes("isJobCancelled"), "run-analysis checks job cancellation after the await");
   ok(runSlice.includes("cacheAnalysisResult(analysisId, outcome)"), "run-analysis caches the outcome on the node");
-  ok(!runSlice.includes("revision"), "run-analysis has NO revision re-check after the await (the L5 divergence mechanism)");
+  ok(runSlice.includes("checkFreshness"), "run-analysis re-checks data identity after the await (seq 758 fix)");
 
   const runnerSrc = readFileSync("src/workflows/run.ts", "utf8");
   ok(runnerSrc.includes("outcomeById.set(step.id, created.outcome)"), "workflow runner stores the host outcome verbatim");
@@ -609,23 +627,16 @@ test("UI route: a mutation mid-run discards the stale outcome; the fresh run the
   equal(r.eventualCachedFp, FP_AFTER);
 });
 
-test("DIVERGENCE: MCP run-analysis silently keeps the pre-mutation result as fresh", async () => {
-  // Exact current values, pinned (not fixed here — tests only):
-  //   job result fingerprint:    398831 (pre-mutation data)
-  //   node cachedResult fp:      398831 (pre-mutation data)
-  //   published fingerprint:     398831
-  //   table fingerprint now:     498337 (post-mutation data)
-  //   cachedFp right after edit: null (updateTable dropped it, Issue 33)
-  // Why: executeRunAnalysis captures the data object, awaits deps.run,
-  // and its only post-await guards are isJobCancelled checks
-  // (src/store/mcp-dispatch-analyses.ts). No revision or data-identity
-  // re-check before publish + cacheAnalysisResult, so the stale outcome
-  // lands on the node as if fresh.
+test("FIXED seq 758: MCP run-analysis reruns on current data after a mid-run mutation", async () => {
+  // Pre-fix pinned values were job/published/cached = 398831 (stale)
+  // against table 498337. Post-fix the stale outcome is neither
+  // published nor cached; the job reruns and every surface carries
+  // the post-mutation fingerprint 498337.
   const r = await runMcpScenario({ mutate: true });
   equal(r.cachedAfterMutate, null);
-  equal(r.jobFp, FP_BEFORE);
-  equal(r.publishedFp, FP_BEFORE);
-  deepEqual(r.classification, { visibleFp: FP_BEFORE, cachedFp: FP_BEFORE, tableFp: FP_AFTER });
+  equal(r.jobFp, FP_AFTER);
+  equal(r.publishedFp, FP_AFTER);
+  deepEqual(r.classification, { visibleFp: FP_AFTER, cachedFp: FP_AFTER, tableFp: FP_AFTER });
 });
 
 test("DIVERGENCE: workflow analyze step reports success on the pre-mutation outcome", async () => {
@@ -651,23 +662,19 @@ test("no mutation, no switch: all three routes agree (cached fingerprint 398831)
   assertRoutesEquivalent("unmutated 4PL run classification", { "ui-store": ui, "mcp-dispatch": mcp, workflow: wf });
 });
 
-test("DIVERGENCE: cross-route mutation classifications differ only at the stale outcome", async () => {
-  // Exact classifications at the moment the in-flight run settles:
-  //   mcp-dispatch: { visibleFp: 398831, cachedFp: 398831, tableFp: 498337 }
-  //   workflow:     { visibleFp: 398831, cachedFp: 398831, tableFp: 498337 }
-  //   ui-store:     { visibleFp: null,   cachedFp: null,   tableFp: 498337 }
+test("cross-route mutation: MCP fixed (fresh), workflow still stale, UI discards-then-reruns", async () => {
+  //   mcp-dispatch: { visibleFp: 498337, cachedFp: 498337, tableFp: 498337 }
+  //   workflow:     { visibleFp: 398831, cachedFp: 398831, tableFp: 498337 } (seq 759)
+  //   ui-store:     { visibleFp: null,   cachedFp: null,   tableFp: 498337 } at settle
   const mcp = await captureRoute("mcp-dispatch", async () => (await runMcpScenario({ mutate: true })).classification);
   const wf = await captureRoute("workflow", async () => (await runWorkflowScenario({ mutate: true })).classification);
   const ui = await captureRoute("ui-store", async () => (await runUiScenario({ mutate: true })).classification);
-  const comparison = compareRoutes("mutation mid-run classification", {
-    "mcp-dispatch": mcp,
-    workflow: wf,
-    "ui-store": ui,
-  });
-  equal(comparison.equivalent, false);
-  equal(comparison.diffs.length, 1);
-  ok(comparison.diffs[0]!.includes("$.cachedFp"), `the one diff is the cached fingerprint: ${comparison.diffs[0]}`);
-  ok(!comparison.diffs[0]!.includes("workflow"), "workflow agrees with MCP on the stale-kept outcome");
+  for (const [route, result] of [["mcp-dispatch", mcp], ["workflow", wf], ["ui-store", ui]] as const) {
+    if (result.status !== "ok") throw new Error(`${route} scenario failed: ${result.message}`);
+  }
+  deepEqual((mcp as { value: unknown }).value, { visibleFp: FP_AFTER, cachedFp: FP_AFTER, tableFp: FP_AFTER });
+  deepEqual((wf as { value: unknown }).value, { visibleFp: FP_BEFORE, cachedFp: FP_BEFORE, tableFp: FP_AFTER });
+  deepEqual((ui as { value: unknown }).value, { visibleFp: null, cachedFp: null, tableFp: FP_AFTER });
 });
 
 test("MCP cancellation mid-run: outcome returned to the job, but neither published nor cached", async () => {
@@ -728,7 +735,7 @@ test("DIVERGENCE: cross-route project-switch classifications — MCP and workflo
   });
   equal(comparison.equivalent, false);
   equal(comparison.diffs.length, 1);
-  ok(comparison.diffs[0]!.includes("$.visibleFp"), `the one diff is the caller-visible outcome: ${comparison.diffs[0]}`);
+  ok(comparison.diffs[0]!.includes("$.value.visibleFp"), `the one diff is the caller-visible outcome: ${comparison.diffs[0]}`);
 });
 
 main();

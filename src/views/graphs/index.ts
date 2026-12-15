@@ -13,7 +13,7 @@ import {
   type TableType,
 } from "../../store/types";
 import type { SelectorOption } from "../../components/universal-modal";
-import { readTable, seriesOfDataset, splitXY, type Column, type Dataset } from "../../lib/dataset";
+import { isLabelVariable, readTable, seriesOfDataset, splitXY, type Column, type Dataset } from "../../lib/dataset";
 import type { SummaryFormat } from "../../lib/summary-format";
 import { paletteNamed, savedPalette } from "../../lib/palettes";
 import { loadNewGraphDefaults } from "../../lib/preferences";
@@ -252,11 +252,22 @@ export const GRAPHS: Record<GraphType, GraphModule> = {
 };
 
 /** The two variables a scatter of a Multiple Variables table plots, X then Y: the ones
- *  chosen, else (none, or gone) the first two holding numbers. */
-export function variablePair<T extends { name: string }>(numeric: T[], options: GraphOptions): [T?, T?] {
-  const byName = (name?: string) => numeric.find((c) => c.name === name);
-  const x = byName(options.xVariable) ?? numeric[0];
-  return [x, byName(options.yVariable) ?? numeric.find((c) => c !== x)];
+ *  chosen, else (none, or gone, or a label variable — seq 358: a label
+ *  column is never a plot variable, by default or by choice, matching
+ *  the analyses' rule) the first two holding numbers. Untyped columns
+ *  are eligible exactly as before. */
+export function variablePair<T extends { name: string; variableType?: Column["variableType"] }>(
+  numeric: T[],
+  options: GraphOptions,
+): [T?, T?] {
+  const eligible = numeric.filter((c) => !isLabelVariable(c));
+  const byName = (name?: string) => eligible.find((c) => c.name === name);
+  const x = byName(options.xVariable) ?? eligible[0];
+  const yChosen = byName(options.yVariable);
+  // A Y that resolves to X itself (chosen so, or X fell back to it) would
+  // plot a variable against itself — take the next eligible instead.
+  const y = yChosen && yChosen !== x ? yChosen : eligible.find((c) => c !== x);
+  return [x, y];
 }
 
 /** The columns a graph plots: every column for the volcano (it maps text labels
@@ -313,9 +324,12 @@ export function plotColumns(
   // columns, not just the numeric ones.
   if (type === "bubble-plot" && tableType === "multiple") {
     const [x, y] = variablePair(numeric, options);
-    const byName = (name?: string) => numeric.find((c) => c.name === name);
+    // The size variable follows the same rule (seq 358): never a label
+    // column, by default or by choice.
+    const eligible = numeric.filter((c) => !isLabelVariable(c));
+    const byName = (name?: string) => eligible.find((c) => c.name === name);
     const color = columns.find((c) => c.name === options.bubbleColorVariable);
-    const size = byName(options.bubbleSizeVariable) ?? numeric.find((c) => c !== x && c !== y && c !== color);
+    const size = byName(options.bubbleSizeVariable) ?? eligible.find((c) => c !== x && c !== y && c !== color);
     return [x, y, size, color].filter((c): c is (typeof numeric)[number] => c !== undefined);
   }
   // A Multiple Variables table's histogram: its one variable, as a scatter's X.

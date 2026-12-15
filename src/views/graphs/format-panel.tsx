@@ -76,6 +76,7 @@ import {
   SizeRow,
   TextRow,
   ThicknessRow,
+  TicksRow,
   Toggle,
 } from "./panel-controls";
 import { axesRangeInputs, hasTableXAxis, logScaleOffered, rightYDataset, withTitle } from "./plot-helpers";
@@ -159,6 +160,12 @@ const STYLE_OPTIONS: (keyof GraphOptions)[] = [
   "pieShowPercent",
   "heatmapShowValues",
   "heatmapShowScale",
+  "heatmapGap",
+  "heatmapZMin",
+  "heatmapZMax",
+  "heatmapCellSize",
+  "heatmapDecimals",
+  "heatmapColorbarTitle",
   "volcanoLabelCount",
 ];
 
@@ -534,6 +541,18 @@ export function FormatPanel(props: Props) {
             "gridY",
             "tickDirection",
             "tickLength",
+            "xHidden",
+            "yHidden",
+            "y2Hidden",
+            "xTicks",
+            "yTicks",
+            "y2Ticks",
+            "xMinorTicks",
+            "yMinorTicks",
+            "y2MinorTicks",
+            "xScaleBar",
+            "yScaleBar",
+            "y2ScaleBar",
           ])}
         >
           {/* BUG-REPORT #131 (seq 616): the Y rows follow yKind, as the X
@@ -756,6 +775,151 @@ export function FormatPanel(props: Props) {
             step={1}
             onChange={(tickLength) => set({ tickLength })}
           />
+          {/* Seq 401/402: hidden axes, user-added ticks and scale bars.
+              The rows follow the axis kinds, as the blocks above do:
+              ticks and scale bars only where the axis is numeric, and
+              no X ticks on a date axis (neither set draws there, or on
+              a broken axis — the note below says so). */}
+          <Group title="Ticks, hidden axes & scale bars">
+            <Toggle
+              label="Hide X axis"
+              checked={options.xHidden ?? false}
+              onChange={(xHidden) => set({ xHidden })}
+            />
+            <Toggle
+              label="Hide Y axis"
+              checked={options.yHidden ?? false}
+              onChange={(yHidden) => set({ yHidden })}
+            />
+            {right && (
+              <Toggle
+                label="Hide right Y axis"
+                checked={options.y2Hidden ?? false}
+                onChange={(y2Hidden) => set({ y2Hidden })}
+              />
+            )}
+            {xKind === "scale" && !isDateX && (
+              <>
+                <TicksRow label="X major ticks" value={options.xTicks} onChange={(xTicks) => set({ xTicks })} />
+                <TicksRow
+                  label="X minor ticks"
+                  value={options.xMinorTicks}
+                  onChange={(xMinorTicks) => set({ xMinorTicks })}
+                />
+              </>
+            )}
+            {yKind === "scale" && (
+              <>
+                <TicksRow label="Y major ticks" value={options.yTicks} onChange={(yTicks) => set({ yTicks })} />
+                <TicksRow
+                  label="Y minor ticks"
+                  value={options.yMinorTicks}
+                  onChange={(yMinorTicks) => set({ yMinorTicks })}
+                />
+              </>
+            )}
+            {right && (
+              <>
+                <TicksRow
+                  label="Right Y major ticks"
+                  value={options.y2Ticks}
+                  onChange={(y2Ticks) => set({ y2Ticks })}
+                />
+                <TicksRow
+                  label="Right Y minor ticks"
+                  value={options.y2MinorTicks}
+                  onChange={(y2MinorTicks) => set({ y2MinorTicks })}
+                />
+              </>
+            )}
+            {xKind === "scale" && (
+              <>
+                <NumRow
+                  label="X scale bar length"
+                  value={options.xScaleBar?.length}
+                  onChange={(length) =>
+                    set({ xScaleBar: length === undefined ? undefined : { length, label: options.xScaleBar?.label, color: options.xScaleBar?.color } })
+                  }
+                />
+                {options.xScaleBar && (
+                  <TextRow
+                    label="X scale bar label"
+                    value={options.xScaleBar.label ?? ""}
+                    onChange={(text) =>
+                      set({
+                        xScaleBar: {
+                          length: options.xScaleBar!.length,
+                          color: options.xScaleBar!.color,
+                          label: text.trim() ? text : undefined,
+                        },
+                      })
+                    }
+                  />
+                )}
+              </>
+            )}
+            {yKind === "scale" && (
+              <>
+                <NumRow
+                  label="Y scale bar length"
+                  value={options.yScaleBar?.length}
+                  onChange={(length) =>
+                    set({ yScaleBar: length === undefined ? undefined : { length, label: options.yScaleBar?.label, color: options.yScaleBar?.color } })
+                  }
+                />
+                {options.yScaleBar && (
+                  <TextRow
+                    label="Y scale bar label"
+                    value={options.yScaleBar.label ?? ""}
+                    onChange={(text) =>
+                      set({
+                        yScaleBar: {
+                          length: options.yScaleBar!.length,
+                          color: options.yScaleBar!.color,
+                          label: text.trim() ? text : undefined,
+                        },
+                      })
+                    }
+                  />
+                )}
+                {options.yScaleBar?.length !== undefined && options.yScaleBar.length <= 0 && (
+                  <p className="text-small text-secondary">A scale bar needs a positive length — it is not drawn.</p>
+                )}
+              </>
+            )}
+            {right && (
+              <>
+                <NumRow
+                  label="Right Y scale bar length"
+                  value={options.y2ScaleBar?.length}
+                  onChange={(length) =>
+                    set({ y2ScaleBar: length === undefined ? undefined : { length, label: options.y2ScaleBar?.label, color: options.y2ScaleBar?.color } })
+                  }
+                />
+                {options.y2ScaleBar && (
+                  <TextRow
+                    label="Right Y scale bar label"
+                    value={options.y2ScaleBar.label ?? ""}
+                    onChange={(text) =>
+                      set({
+                        y2ScaleBar: {
+                          length: options.y2ScaleBar!.length,
+                          color: options.y2ScaleBar!.color,
+                          label: text.trim() ? text : undefined,
+                        },
+                      })
+                    }
+                  />
+                )}
+              </>
+            )}
+            <p className="text-small text-secondary">
+              Major ticks replace automatic spacing on an automatic axis; they add to a log axis&rsquo;s powers. Minor
+              ticks always add. No added ticks draw on a category, date or broken axis. A scale bar draws inside the
+              plot when its length fits the axis span, in the axis&rsquo;s units; blank its label to write the length
+              itself.
+            </p>
+          </Group>
         </Section>
       )}
 

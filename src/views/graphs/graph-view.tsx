@@ -24,7 +24,7 @@ import { distinctTruthValues } from "../../stats/column/roc-curve";
 import { useProjectStore } from "../../store/use-project-store";
 import { useFound } from "../../store/use-search";
 import { useZoom, ZOOM_LIMITS } from "../../store/use-zoom";
-import { groupsOf, isGrouped, readTable, splitXY, xyProblem, type Column } from "../../lib/dataset";
+import { groupsOf, isGrouped, readTable, splitXY, variableObjectsOf, xyProblem, type Column } from "../../lib/dataset";
 import { xZeroMs } from "../../lib/date-time";
 import { mergedGraphData, overlayAnalysisData } from "../../lib/multi-table";
 import { summaryTableProblem } from "../../lib/summary-format";
@@ -48,7 +48,7 @@ import { coxSurvivalColumns } from "./survival";
 import { FormatPanel } from "./format-panel";
 import { copyGraphImage, copyGraphPng, copyGraphSvg, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
 import { officeEmbedData } from "../../store/mcp-export";
-import { addNote, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
+import { addNote, applyAdditionalTicks, applyAxisVisibility, applyScaleBars, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
 import { applyAxisBreaks, type AxisBreakDisplays } from "./axis-breaks";
 import { withInset } from "./graph-inset";
 import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
@@ -1144,6 +1144,18 @@ export function GraphView({ node }: { node: ProjectNode }) {
           zeroMs: curData.xFormat === "date" ? xZeroMs(curDataset?.columns[0]?.cells ?? [], conversion) : null,
         });
       }
+      // Hidden axes, user-added ticks and scale bars (seq 401/402), after
+      // the number/date passes they compose with; the scale-bar shapes
+      // land before the axis breaks further below, so a broken axis
+      // remaps them with the data.
+      applyAxisVisibility(fig, curBuildOptions, GRAPHS[type].horizontal);
+      applyAdditionalTicks(fig, curBuildOptions, GRAPHS[type].horizontal, {
+        dateX:
+          hasTableXAxis(type, curBuildOptions) &&
+          !!curData &&
+          (curData.xFormat === "date" || curData.xFormat === "elapsed"),
+      });
+      applyScaleBars(fig, curBuildOptions, GRAPHS[type].horizontal);
       fig.data = withCaps(fig.data, curOptions);
       // The graph alerts (seq 225 remainder L6): error bars asked for with
       // no error values to draw, and points outside the axes the user set —
@@ -1651,7 +1663,13 @@ export function GraphView({ node }: { node: ProjectNode }) {
           replicates={parent?.tableType === "xy" && Boolean(data && isGrouped(data))}
           summary={dataset?.summary}
           onFindGenes={findGenes}
-          numericNames={dataset?.numeric.map((c) => c.name) ?? []}
+          numericNames={
+            dataset
+              ? variableObjectsOf(dataset, { withLevels: false })
+                  .filter((v) => v.type !== "label" && v.column.values.length > 0)
+                  .map((v) => v.name)
+              : []
+          }
           allNames={dataset?.columns.map((c) => c.name) ?? []}
           fitError={curveOutcome && "error" in curveOutcome ? curveOutcome.error : null}
           onNewAnalysis={(test, sets) => {
