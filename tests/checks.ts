@@ -82565,7 +82565,7 @@ check("L2 help texts: autosave, frozen updates, guide paths and platform wording
   ok(menus.includes("frozen sheets keep their snapshot"), "Tips scopes the updates-at-once claim to unfrozen sheets");
   const step = (id: string) => GUIDE_STEPS.find((s) => s.id === id)?.body ?? "";
   ok(!step("welcome").includes("running entirely on your computer"), "guide welcome no longer claims the app runs entirely on the computer");
-  ok(step("import").includes(".prism, .pzfx or .pzf file"), "guide import step names .pzf alongside .prism and .pzfx");
+  ok(step("import").includes(".prism, .pzfx, or .pzf file"), "guide import step names .pzf alongside .prism and .pzfx");
   ok(step("analysis").includes("frozen sheets keep their snapshot until unfrozen"), "guide analysis step scopes updates-at-once past frozen sheets");
   ok(step("graph").includes("View → Gallery shows the graphs from your tables on one sheet"), "guide gallery claim matches galleryItems (table graphs only)");
   ok(!step("graph").includes("shows every graph on one sheet"), "guide no longer claims the Gallery shows every graph");

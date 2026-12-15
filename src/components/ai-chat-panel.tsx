@@ -288,21 +288,6 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                 {bannerError}
               </p>
             )}
-            {connected && chat.error && (
-              <div className="flex flex-wrap items-center gap-2">
-                <p role="alert" className="min-w-0 flex-1 text-regular text-red-700 dark:text-red-400">
-                  {chat.error}
-                </p>
-                <Button
-                  size="small"
-                  variant="ghost"
-                  disabled={chat.pending}
-                  onClick={() => void chat.reload()}
-                >
-                  Retry
-                </Button>
-              </div>
-            )}
           </ThreadPrimitive.Viewport>
 
           <div className="flex shrink-0 flex-col gap-2 border-t border-separator px-3 py-2.5">

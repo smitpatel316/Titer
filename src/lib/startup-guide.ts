@@ -42,12 +42,12 @@ export const GUIDE_STEPS: GuideStep[] = [
   {
     id: "import",
     title: "1 · Bring your data in",
-    body: "File → Import Data File… reads CSV, Excel, or text. File → Import Prism File… opens a .prism, .pzfx or .pzf file. Or paste straight from Excel or Numbers into a table.",
+    body: "File → Import Data File… reads CSV, Excel, or text. File → Import Prism File… opens a .prism, .pzfx, or .pzf file. Or paste straight from Excel or Numbers into a table.",
   },
   {
     id: "analysis",
     title: "2 · Run an analysis",
-    body: "With a table active, pick an analysis from the Analysis menu — a t-test, ANOVA, regression, and more. Change a value and its analyses and graphs update at once, unless you froze one.",
+    body: "With a table active, pick an analysis from the Analysis menu — a t-test, ANOVA, regression, and more. Change a value and every unfrozen analysis and graph on it updates at once — frozen sheets keep their snapshot until unfrozen.",
   },
   {
     id: "graph",
