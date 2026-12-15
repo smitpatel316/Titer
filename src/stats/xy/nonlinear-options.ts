@@ -150,8 +150,9 @@ function startVariables(expr: string): string[] | undefined {
 // the 5PL's inner nls (which only supplies starts) is rewritten the same
 // way. Bounds switch the fit to algorithm="port" with lower/upper vectors
 // aligned with the remaining parameters' start order (±Inf where unbounded);
-// a start outside its bounds makes nls fail with "initial par violates
-// constraints", surfaced as the usual fit error. Weights add `weights=w`
+// a start outside its bounds is clipped into them (L1: port otherwise
+// fails with "initial par violates constraints" on a feasible problem).
+// Weights add `weights=w`
 // (the vector is assigned before the fit) and the summary quantities become
 // the weighted ones — summary(lm)'s R² is the weighted one, so the weighted
 // SS/SST definitions below match it (verified in R: 0.998473 either way).
@@ -331,7 +332,6 @@ function transformNlsCall(
   fixedByVar: Record<string, number>,
   boundsByVar: Record<string, [number, number]>,
   remainingVars?: string[],
-  clipStart = false,
 ): string {
   const yAt = call.indexOf("y~");
   const startAt = call.indexOf(",start=", yAt);
@@ -405,9 +405,11 @@ function transformNlsCall(
       return i >= 0 && builtinUpper ? builtinUpper[i]! : "Inf";
     });
     args += `,lower=c(${lower.join(",")}),upper=c(${upper.join(",")})`;
-    if (clipStart || Object.values(boundsByVar).some(([lo, hi]) => !Number.isFinite(lo) || !Number.isFinite(hi))) {
-      start = `local({v<-unlist(${start});as.list(pmin(pmax(v,c(${lower.join(",")})),c(${upper.join(",")})))})`;
-    }
+    // L1: always clip the start into the bounds — a data-derived start
+    // outside them made port fail with "initial par violates constraints"
+    // even when a feasible optimum exists (MM with Km bound [0, 1] and
+    // start Km = median(X)). Clipping is a no-op for a feasible start.
+    start = `local({v<-unlist(${start});as.list(pmin(pmax(v,c(${lower.join(",")})),c(${upper.join(",")})))})`;
   }
   if (control) args += `,${control.trim()}`;
   return `${head}${expr},start=${start}${args})`;
@@ -460,7 +462,7 @@ export function applyFitOptions(spec: ModelSpec, opts: FitOptions): AppliedFitOp
       ? {
           retryFits: spec.retryFits.map((r) => ({
             ...r,
-            fit: transformNlsCall(r.fit, fixedByVar, boundsByVar, remainingVars, r.compareResiduals),
+            fit: transformNlsCall(r.fit, fixedByVar, boundsByVar, remainingVars),
           })),
         }
       : {}),
@@ -699,6 +701,11 @@ export function prepareFit(
       error: `Not enough complete points${scope}${yScope}${rangeScope} (${xs.length}) to fit this curve; need at least ${nParams + 1}.`,
     };
   }
+  // L1: an lm curve with a slope-like term cannot be estimated from a
+  // single distinct X — R's summary extraction failed cryptically
+  // ("subscript out of bounds"). The horizontal line (a mean) is exempt.
+  if (spec.kind === "lm" && model !== "horizontal-line" && new Set(xs).size < 2)
+    return { error: "All fitted X values are equal — a slope cannot be estimated from a single X value." };
   if (ENZYME_MODELS.includes(model)) {
     // Substrate concentrations: negative X is a data error, and Km/Khalf
     // is unidentifiable with no positive X or with all X equal — validate

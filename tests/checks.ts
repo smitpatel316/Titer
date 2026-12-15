@@ -78283,6 +78283,114 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
   deepStrictEqual(s.nodes.g1.graphOptions!.sigAnalysisIds, ["a1", "a2"]);
 });
 
+// ── L1 nonlinear-regression edges (stats/nonlinear-edges) ────────────────
+// Edge inputs probed against independent R (evalNamedVector, same starts) or
+// hand calculation. FIX pins fail on the base and pass after the stats-layer
+// guard; FINDING pins assert current behaviour where the correct fix would
+// change the statistical method (documented, suite stays green).
+check("L1 nonlinear edges: constant Y line reports no R squared (SST = 0)", async () => {
+  // Reference (in R): SST is exactly 0, so 1 − SS/SST is undefined — R's
+  // summary(lm)$r.squared instead returns rounding garbage (0.4667 here).
+  const ref = await evalNamedVector(`y<-rep(5,6);c(sst=sum((y-mean(y))^2))`);
+  strictEqual(ref.sst, 0);
+  const t: TableData = { columns: ["Title", "X", "Y"], rows: [0, 1, 2, 3, 4, 5].map((x) => [null, String(x), "5"]) };
+  const out = await runAnalysis("nonlinear-regression", t, { model: "line" });
+  if ("error" in out) throw new Error(out.error);
+  const r2 = out.fit?.rows.find((r) => r.label === "R squared")?.values?.[0];
+  strictEqual(r2, null, `constant-Y R squared must be null (undefined), got ${r2}`);
+  const intercept = out.coefficients?.find((c) => c.term === "Intercept")?.estimate;
+  ok(intercept != null && Math.abs(intercept - 5) < 1e-9, `intercept should stay 5, got ${intercept}`);
+});
+check("L1 nonlinear edges: huge-Y line refuses instead of reporting null coefficients", async () => {
+  // Reference (in R): lm() at Y ~ 1e308 returns NA coefficients and Inf SS.
+  const ref = await evalNamedVector(`x<-0:5;y<-1e308+x*1e307;m<-lm(y~x);c(bad=as.numeric(any(!is.finite(coef(m)))))`);
+  strictEqual(ref.bad, 1);
+  const huge: TableData = { columns: ["Title", "X", "Y"], rows: [0, 1, 2, 3, 4, 5].map((x) => [null, String(x), String(1e308 + x * 1e307)]) };
+  const out = await runAnalysis("nonlinear-regression", huge, { model: "line" });
+  ok("error" in out && /coefficient/i.test(out.error), `expected a plain refusal naming the coefficient problem, got ${JSON.stringify(out).slice(0, 300)}`);
+});
+check("L1 nonlinear edges: overflowing weights refuse plainly, not as an R Infinity leak", async () => {
+  const xs = [0, 1, 2, 3, 4, 5];
+  const tiny1: TableData = { columns: ["Title", "X", "Y"], rows: xs.map((x) => [null, String(x), x === 3 ? "1e-320" : String(1 + 2 * x)]) };
+  const a = await runAnalysis("nonlinear-regression", tiny1, { model: "line", weights: "1/y" });
+  ok("error" in a && /weight/i.test(a.error) && !a.error.includes("not found"), `1/Y at Y=1e-320 should refuse about the weights, got ${JSON.stringify(a).slice(0, 300)}`);
+  const tiny2: TableData = { columns: ["Title", "X", "Y"], rows: xs.map((x) => [null, String(x), x === 2 ? "1e-200" : String(1 + x)]) };
+  const b = await runAnalysis("nonlinear-regression", tiny2, { model: "line", weights: "1/y2" });
+  ok("error" in b && /weight/i.test(b.error) && !b.error.includes("not found"), `1/Y² at Y=1e-200 should refuse about the weights, got ${JSON.stringify(b).slice(0, 300)}`);
+});
+check("L1 nonlinear edges: a bounded fit clips an out-of-bounds start (MM Km bound)", async () => {
+  // Reference (in R): port from the clipped start Km = 1 (the bound).
+  const xs = [0, 1, 2, 4, 8, 16, 32, 64];
+  const ys = xs.map((x) => (100 * x) / (50 + x));
+  const ref = await evalNamedVector(
+    `x<-c(${xs.join(",")});y<-c(${ys.join(",")});m<-nls(y~Vmax*x/(Km+x),start=list(Vmax=max(y)*1.1,Km=1),algorithm="port",lower=c(-Inf,0),upper=c(Inf,1),control=nls.control(maxiter=200));c(vmax=as.numeric(coef(m)[1]),km=as.numeric(coef(m)[2]),ss=sum(residuals(m)^2))`,
+  );
+  const t: TableData = { columns: ["Title", "X", "Y"], rows: xs.map((x, i) => [null, String(x), String(ys[i])]) };
+  const out = await runAnalysis("nonlinear-regression", t, { model: "michaelis-menten", bounds: { Km: [0, 1] } });
+  if ("error" in out) throw new Error(out.error);
+  const km = out.coefficients?.find((c) => c.term === "Km")?.estimate;
+  const vmax = out.coefficients?.find((c) => c.term === "Vmax")?.estimate;
+  ok(km != null && Math.abs(km - ref.km!) < 1e-6, `Km should sit at its bound like R (${ref.km}), got ${km}`);
+  ok(vmax != null && Math.abs(vmax - ref.vmax!) < 1e-4, `Vmax should match R (${ref.vmax}), got ${vmax}`);
+  ok((out.notes ?? "").includes("fitted at its bound"), "notes should name Km fitted at its bound");
+});
+check("L1 nonlinear edges: all-identical X line refuses plainly", async () => {
+  const t: TableData = { columns: ["Title", "X", "Y"], rows: [1, 2, 3, 4, 5].map((y) => [null, "2", String(y)]) };
+  const out = await runAnalysis("nonlinear-regression", t, { model: "line" });
+  ok("error" in out && /All fitted X values are equal/.test(out.error), `expected a plain equal-X refusal, got ${JSON.stringify(out).slice(0, 300)}`);
+});
+check("L1 nonlinear edges FINDING: interpolation beyond the searched grid stays blank (MM near asymptote)", async () => {
+  // FINDING (pinned, not fixed): the interpolation search only extends to
+  // 10× the largest standard X (upstream R_INTERP extent), so an unknown
+  // the curve reaches at X ≈ 12740 reports blank. Widening the search is a
+  // method change; the closed-form inverse (invertModel) is finite.
+  const xs99 = [99, 99.2, 99.4, 99.6, 99.8, 100];
+  const noise = [0.01, -0.01, 0.01, -0.01, 0.01, -0.01];
+  const mm = (x: number) => (100 * x) / (99.5 + x);
+  const t: TableData = {
+    columns: ["Title", "X", "Y1"],
+    rows: [...xs99.map((x, i) => [null, String(x), String(mm(x) + noise[i])]), [null, null, "96"]],
+  };
+  const out = await runAnalysis("nonlinear-regression", t, { y: "Y1", model: "michaelis-menten", interpolate: true });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.interpolated?.[0]?.x, null, "interpolated X beyond the search grid is blank (FINDING)");
+  const closed = invertModel("michaelis-menten", out.coefficients!, 96);
+  ok(closed != null && closed > 1000, `closed-form inverse should be finite and far right, got ${closed}`);
+});
+check("L1 nonlinear edges FINDING: flat hyperbola matches R (Kd ~ 0, SS = 25)", async () => {
+  // FINDING (pinned): constant Y = 5 with an X = 0 point — the hyperbola is
+  // 0 at X = 0 for every Kd, so SS = 25 is optimal and Kd collapses to ~0.
+  // Independent R from the same starts gives the identical fit.
+  const xs = [0, 0.5, 1, 2, 4, 8, 16];
+  const ref = await evalNamedVector(
+    `x<-c(${xs.join(",")});y<-rep(5,7);m<-nls(y~Bmax*x/(Kd+x),start=list(Bmax=max(y)*1.1,Kd=median(x[x>0])),control=nls.control(maxiter=200));c(kd=as.numeric(coef(m)[2]),ss=sum(residuals(m)^2))`,
+  );
+  const t: TableData = { columns: ["Title", "X", "Y"], rows: xs.map((x) => [null, String(x), "5"]) };
+  const out = await runAnalysis("nonlinear-regression", t, { model: "hyperbola" });
+  if ("error" in out) throw new Error(out.error);
+  const kd = out.coefficients?.find((c) => c.term === "Kd")?.estimate;
+  const ss = out.fit?.rows.find((r) => r.label === "Sum of squares")?.values?.[0];
+  ok(kd != null && ref.kd != null && Math.abs(kd - ref.kd) < 1e-6, `Kd should match R (${ref.kd}), got ${kd}`);
+  ok(ss != null && ref.ss != null && Math.abs(ss - ref.ss) < 1e-6, `SS should match R (${ref.ss}), got ${ss}`);
+});
+check("L1 nonlinear edges FINDING: toe-only 4PL flags unstable Top, EC50 CI open above", async () => {
+  // FINDING (pinned): data on the toe only (true LogEC50 = 2, data X ≤ −1)
+  // cannot determine Top/HillSlope — flagged unstable honestly — but the
+  // EC50 CI is [0, blank] and LogEC50 (SE ~1e17) is not flagged. Prism's
+  // greedy unstable check is the stated method; changing it is a method fix.
+  const xs = [-3, -2.5, -2, -1.5, -1];
+  const ys = xs.map((x, i) => 100 / (1 + 10 ** (2 - x)) + [0.05, -0.04, 0.03, -0.02, 0.01][i]);
+  const t: TableData = { columns: ["Title", "X", "Y"], rows: xs.map((x, i) => [null, String(x), String(ys[i])]) };
+  const out = await runAnalysis("nonlinear-regression", t, { model: "sigmoidal-4pl-logx" });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.coefficients?.find((c) => c.term === "Top")?.unstable, true, "Top should be flagged unstable (FINDING)");
+  const lec = out.coefficients?.find((c) => c.term === "LogEC50");
+  ok(lec != null && (lec.stdError ?? 0) > 1e15, `LogEC50 SE should be astronomically large, got ${lec?.stdError}`);
+  const ecRow = (out.fit?.rows ?? []).findIndex((r) => r.label === "EC50");
+  ok(ecRow >= 0, "EC50 derived row should exist");
+  deepStrictEqual(out.fit?.rows[ecRow + 1]?.ranges?.[0], [0, null], "EC50 CI should be [0, blank] (FINDING)");
+});
+
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 

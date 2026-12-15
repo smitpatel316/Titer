@@ -668,6 +668,14 @@ export function computeWeights(
   // Prism multiplies each weighting factor by N when fitting means.
   const ns = first.ns;
   if (ns && ns.some((n) => n !== 1)) weights = weights!.map((w, i) => w * ns[i]);
+  // L1: an extreme fitted value can overflow a weight to Infinity (1/Y at
+  // Y = 1e-320) or underflow it to 0 (1/Y² at Y = 1e200) — spelled into R
+  // that leaked as "object 'Infinity' not found". Refuse plainly instead.
+  if (weights!.some((w) => !Number.isFinite(w) || w <= 0))
+    return {
+      error:
+        "These weights overflow or underflow — a weight is infinite or zero, so a fitted value is too close to 0 (or too large) for this weighting. Fit without weighting, or check the extreme values.",
+    };
   return { weights };
 }
 
