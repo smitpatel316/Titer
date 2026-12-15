@@ -85122,7 +85122,7 @@ check("L8 descriptive/transform edges: Descriptive statistics at n=1 and n=2 (R 
   strictEqual((await desc([0, 0]))?.cv, null);
 });
 
-check("L8 descriptive/transform edges: FINDING Descriptive statistics blanks match R overflow (cross-sign 1e308)", async () => {
+check("L8 descriptive/transform edges: Descriptive statistics scaled at cross-sign 1e308 (seq 778, supersedes FINDING pin)", async () => {
   await bootL8R();
   const desc = async (values: (number | string)[]) => {
     const out = await runAnalysis("descriptive-statistics", l8ColTable(values), undefined as never);
@@ -85138,8 +85138,8 @@ check("L8 descriptive/transform edges: FINDING Descriptive statistics blanks mat
   // from the reference engine and is a method decision, not this lane.
   const cross = await desc(["1e308", "-1e308"]);
   strictEqual(cross?.mean, 0);
-  strictEqual(cross?.sd, null);
-  strictEqual(cross?.sem, null);
+  l8Close(cross?.sd, Math.SQRT2 * 1e308, 1e308 * 1e-12, "cross-sign SD scaled (seq 778)");
+  l8Close(cross?.sem, 1e308, 1e308 * 1e-12, "cross-sign SEM scaled (seq 778)");
   strictEqual(cross?.ciLow, null);
   strictEqual(cross?.range, null);
   strictEqual(cross?.q1, -1e308);
@@ -85147,8 +85147,8 @@ check("L8 descriptive/transform edges: FINDING Descriptive statistics blanks mat
   // Same for the moment skewness/kurtosis at n=3: R's m2 overflows to Inf and
   // the ratio is NaN, blanked — asserted as-is (see above).
   const cross3 = await desc(["1e308", "-1e308", "1e308"]);
-  strictEqual(cross3?.skewness, null);
-  strictEqual(cross3?.kurtosis, null);
+  l8Close(cross3?.skewness, -1 / Math.SQRT2, 1e-12, "cross3 skewness scaled (seq 778)");
+  l8Close(cross3?.kurtosis, -1.5, 1e-12, "cross3 kurtosis scaled (seq 778)");
   // Constant huge column: R mean/sd stay finite (mean 1e308, SD 0), so the
   // descriptives are complete except the sum (3e308 unrepresentable -> blank,
   // matching R's Inf). The geometric mean carries the usual exp(mean(log))
