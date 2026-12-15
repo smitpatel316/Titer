@@ -428,6 +428,35 @@ pub async fn download_update() -> Result<String, String> {
 /// The download itself, sync so it can run on a blocking-pool thread:
 /// a sync command runs on macOS's main thread, and curl's `--max-time
 /// 900` would park the UI for up to 15 minutes.
+/// One update download at a time, process-wide (lane L7): the
+/// frontend's in-flight join (`inFlightCheck`) is per-window JS state,
+/// so two windows — or a manual check racing the launch check in
+/// another window — could each start the ~137 MB download. Each
+/// writes its own random staging dir, so nothing corrupts, but the
+/// second download is pure waste and its apply is refused later by
+/// the armed slot, surfacing in its window as a failed install.
+/// Claiming here refuses the second download up front, loudly; the
+/// frontend turns that refusal into an info notice (the first
+/// window's flow owns the update). Released on every exit path of
+/// `download_update_sync`, success or failure.
+static UPDATE_DOWNLOADING: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+
+fn claim_update_download() -> Result<(), String> {
+    let mut downloading = UPDATE_DOWNLOADING.lock().unwrap_or_else(|e| e.into_inner());
+    if *downloading {
+        return Err(
+            "an update is already downloading in another window; wait for it to finish".to_string(),
+        );
+    }
+    *downloading = true;
+    Ok(())
+}
+
+fn release_update_download() {
+    let mut downloading = UPDATE_DOWNLOADING.lock().unwrap_or_else(|e| e.into_inner());
+    *downloading = false;
+}
+
 fn download_update_sync() -> Result<String, String> {
     // In-place updates are macOS-only: the channel's asset is a macOS
     // .app.zip and apply_update is a stub off macOS, so there is nothing
@@ -437,6 +466,13 @@ fn download_update_sync() -> Result<String, String> {
     if !cfg!(target_os = "macos") {
         return Err("in-place updates are macOS-only; download the release instead".to_string());
     }
+    claim_update_download()?;
+    let outcome = download_update_inner();
+    release_update_download();
+    outcome
+}
+
+fn download_update_inner() -> Result<String, String> {
     let (_version, url, sha256, size) = channel_update_asset()?;
     let dir = create_staging_dir("download")?;
     let file = dir.join("Titer-update.zip");
@@ -1367,5 +1403,21 @@ mod tests {
         assert_ne!(first, second, "a retry must not reuse the failed dir");
         cleanup_staging_dir(&second);
         assert!(!second.exists());
+    // Lane L7: one download at a time, process-wide. The frontend
+    // in-flight join is per-window, so a second window's download
+    // previously ran the full ~137 MB fetch only to be refused at
+    // apply time. The claim refuses it up front instead; releasing
+    // (success or failure exits through `download_update_sync`) lets
+    // the next download proceed. Pre-fix FAIL: no claim existed — a
+    // second concurrent download was accepted.
+    #[test]
+    fn update_download_claim_refuses_a_second_concurrent_download() {
+        release_update_download();
+        claim_update_download().expect("first download claims the slot");
+        let err = claim_update_download().expect_err("a second concurrent download must be refused");
+        assert!(err.contains("already downloading"), "{err}");
+        release_update_download();
+        claim_update_download().expect("the slot frees after the first download settles");
+        release_update_download();
     }
 }
