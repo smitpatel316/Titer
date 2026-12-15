@@ -227,10 +227,12 @@ impl TiterMcpServer {
 
     /// A table's shape: its columns (with roles and value ranges), row
     /// count, and units where recorded — a summary, not a data dump, unless
-    /// include_values asks for the cells (capped at max_rows).
+    /// include_values asks for the cells (capped at max_rows, paged by
+    /// offset, byte-budgeted; `values.truncated` and `next_offset` say
+    /// when more rows remain). The summary stats always cover every row.
     #[tool(
         name = "titer_read_table_summary",
-        description = "Read a table's summary: columns with roles, row count, value ranges and units where recorded. Returns cell values only when include_values is true (capped at max_rows, default 100).",
+        description = "Read a table's summary: columns with roles, row count, value ranges and units where recorded. Returns cell values only when include_values is true (capped at max_rows, default 100, at most 1000; page with offset — values.next_offset continues, values.truncated says when the table has more rows). The column counts and ranges always cover every row.",
         annotations(
             title = "Read table summary",
             read_only_hint = true,
@@ -245,10 +247,10 @@ impl TiterMcpServer {
     ) -> Result<Json<serde_json::Value>, String> {
         let snapshots = self.state.snapshots();
         let last = self.state.lock().last_published.clone();
-        let summary_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id, "include_values": args.include_values });
+        let summary_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id, "include_values": args.include_values, "offset": args.offset });
         let result = (|| {
             let (id, snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
-            table_summary(&id, &snap, &args.table_id, args.include_values, args.max_rows.unwrap_or(DEFAULT_MAX_ROWS))
+            table_summary_at(&id, &snap, &args.table_id, args.include_values, args.max_rows.unwrap_or(DEFAULT_MAX_ROWS), args.offset.unwrap_or(0))
         })();
         match result {
             Ok(out) => {
@@ -266,9 +268,11 @@ impl TiterMcpServer {
     /// intervals and notes — as computed in this Titer session. An analysis
     /// that has not been run since Titer opened reports that plainly
     /// (status "not_computed") instead of a stale or invented result.
+    /// A result too large for one payload is truncated with
+    /// `truncated: true` saying so (per-row arrays are cut first).
     #[tool(
         name = "titer_read_results",
-        description = "Read the result of a named analysis (statistics, p-values, confidence intervals, notes) as computed in this Titer session. If the analysis has not been run since Titer opened, the result says so (status not_computed) — open the analysis in Titer to run it.",
+        description = "Read the result of a named analysis (statistics, p-values, confidence intervals, notes) as computed in this Titer session. If the analysis has not been run since Titer opened, the result says so (status not_computed) — open the analysis in Titer to run it. Oversized results are truncated with truncated:true and a truncation_note.",
         annotations(
             title = "Read results",
             read_only_hint = true,
@@ -354,13 +358,10 @@ impl TiterMcpServer {
         match self.state.read_job(&args.job_id) {
             Some(job) => {
                 self.state.log_call("titer_read_job", job_args, true, None);
-                // The job's args stay out of tool outputs (they can hold
-                // whole tables); the frontend got them with `mcp_take_jobs`.
-                let mut value = serde_json::to_value(job).unwrap_or(serde_json::Value::Null);
-                if let Some(obj) = value.as_object_mut() {
-                    obj.remove("args");
-                }
-                Ok(Json(value))
+                // The job's args stay out (they can hold whole tables —
+                // `job_read_payload`); the frontend got them with
+                // `mcp_take_jobs`. The result is payload-capped there too.
+                Ok(Json(job_read_payload(&job)))
             }
             None => {
                 let e = format!("No job with id “{}”. Ask titer_list_jobs for the jobs.", args.job_id);
@@ -572,7 +573,23 @@ impl TiterMcpServer {
         Parameters(args): Parameters<ActivityArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
         let limit = args.limit.unwrap_or(DEFAULT_ACTIVITY_LIMIT).clamp(1, MAX_ACTIVITY_LIMIT);
-        let lines = self.state.dir().map(|dir| activity_lines(&dir, limit as usize)).unwrap_or_default();
+        // Stored lines pass through as-is, but one pathological line
+        // (an error echoing megabytes of data) must not reach the
+        // model whole: cap each returned line.
+        let lines: Vec<String> = self
+            .state
+            .dir()
+            .map(|dir| activity_lines(&dir, limit as usize))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|line| {
+                if line.chars().count() > 4000 {
+                    format!("{}… [truncated]", line.chars().take(4000).collect::<String>())
+                } else {
+                    line
+                }
+            })
+            .collect();
         self.state.log_call("titer_read_activity", serde_json::json!({ "limit": limit }), true, None);
         Ok(Json(serde_json::json!({ "lines": lines })))
     }

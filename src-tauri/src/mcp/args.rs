@@ -526,6 +526,10 @@ pub struct TableSummaryArgs {
     /// Rows returned when include_values is true (default 100, at most 1000).
     #[serde(default)]
     pub max_rows: Option<usize>,
+    /// Row offset for include_values paging (default 0): values start
+    /// at this row; the result's `next_offset` continues the page.
+    #[serde(default)]
+    pub offset: Option<usize>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
