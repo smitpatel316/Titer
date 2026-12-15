@@ -766,12 +766,18 @@ export function Grid({
     e.preventDefault();
     const opts = loadSavedPasteSpecialOptions() ?? defaultPasteSpecialOptions();
     const payload = e.clipboardData.getData(TITER_CELLS_MIME) || null;
-    const block = plainPasteBlock(
-      e.clipboardData.getData("text/html") || null,
-      e.clipboardData.getData("text/plain"),
-      opts,
-      payload,
-    );
+    let block: ReturnType<typeof plainPasteBlock>;
+    try {
+      block = plainPasteBlock(
+        e.clipboardData.getData("text/html") || null,
+        e.clipboardData.getData("text/plain"),
+        opts,
+        payload,
+      );
+    } catch (err) {
+      void alert("Couldn't Paste", err instanceof Error ? err.message : "The clipboard text couldn't be read as cells.");
+      return;
+    }
     // The payload's marks ride with its block (plainPasteBlock prefers the
     // payload when it parses), so an excluded cell pastes excluded.
     const marks = parseTiterCellsFull(payload)?.marks ?? null;
@@ -1045,7 +1051,13 @@ export function Grid({
     }
     // The internal payload wins when it is there (bug 129): the titled text
     // would transpose the header into the block.
-    const block = parseTiterCells(clip.cells) ?? parseTSV(clip.text);
+    let block: ReturnType<typeof parseTSV>;
+    try {
+      block = parseTiterCells(clip.cells) ?? parseTSV(clip.text, true);
+    } catch (err) {
+      void alert("Couldn't Paste", err instanceof Error ? err.message : "The clipboard text couldn't be read as cells.");
+      return;
+    }
     const full = parseTiterCellsFull(clip.cells);
     pasteBlock(transposeBlock(block), "Paste Transposed", undefined, full ? transposeMarks(full.marks) : null);
   };
@@ -1070,15 +1082,21 @@ export function Grid({
     if (!pasteOffer) return;
     if (pasteOffer.saveAsDefault)
       savePasteSpecialOptions({ olderTextFormat: pasteOffer.olderTextFormat, manyDigits: pasteOffer.manyDigits });
-    const block = pasteSpecialBlock(
-      pasteOffer.html,
-      pasteOffer.text,
-      {
-        olderTextFormat: pasteOffer.olderTextFormat,
-        manyDigits: pasteOffer.manyDigits,
-      },
-      pasteOffer.cells,
-    );
+    let block: ReturnType<typeof pasteSpecialBlock>;
+    try {
+      block = pasteSpecialBlock(
+        pasteOffer.html,
+        pasteOffer.text,
+        {
+          olderTextFormat: pasteOffer.olderTextFormat,
+          manyDigits: pasteOffer.manyDigits,
+        },
+        pasteOffer.cells,
+      );
+    } catch (err) {
+      void alert("Couldn't Paste", err instanceof Error ? err.message : "The clipboard text couldn't be read as cells.");
+      return;
+    }
     // The payload's marks align with its block unless the older text
     // format was chosen over it (pasteSpecialBlock then parses the text).
     const full = pasteOffer.olderTextFormat ? null : parseTiterCellsFull(pasteOffer.cells);

@@ -160,9 +160,12 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
     },
   ];
   if (stride > 1) {
+    // Named cap (fuzz/771): the note rides into every export (only the
+    // dense layer's screen note is stripped), so it names the bubble
+    // plot's point cap and both counts — an export never thins silently.
     addNote(
       fig,
-      `Large series thinned for speed: showing 1 in ${stride} points (${drawn.length} of ${points.length} plotted).`,
+      `Bubble plot point cap: showing 1 in ${stride} points (${drawn.length} of ${points.length} plotted).`,
       options,
     );
   }

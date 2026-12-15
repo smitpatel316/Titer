@@ -663,6 +663,9 @@ function readData(
   linkedPasteDropped: boolean;
   /** Rows that weren't arrays in the file (a hand edit) — emptied on read, so the caller can say so. */
   badRows: number;
+  /** Exclusion marks that named no cell (malformed or out of bounds in a
+   *  hand-edited file) — dropped on read, so the caller can say so (fuzz/766). */
+  excludedDropped: number;
 } | null {
   const { seriesColors, pointColors, ...d } = canonical(raw, [...DATA_KEYS, "seriesColors", "pointColors"]);
   if (!Array.isArray(d.columns) || !Array.isArray(d.rows)) return null;
@@ -693,7 +696,9 @@ function readData(
     const [r, c] = typeof k === "string" && /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [Infinity];
     return r < rows.length && c < columns.length;
   };
-  const excluded = Array.isArray(d.excluded) ? d.excluded.filter(onCell) : [];
+  const excludedAll = Array.isArray(d.excluded) ? d.excluded : [];
+  const excluded = excludedAll.filter(onCell);
+  const excludedDropped = excludedAll.length - excluded.length;
   // Cell background colors survive only as in-bounds "row,col" keys naming
   // one of Prism's 8 colors; anything else is dropped, like a bogus exclusion.
   const cellBackgrounds = isObj(d.cellBackgrounds)
@@ -863,6 +868,7 @@ function readData(
     rowGroupsDropped: rowGroups.dropped,
     linkedPasteDropped,
     badRows,
+    excludedDropped,
   };
 }
 
@@ -1670,6 +1676,12 @@ function readNode(
       issues.push({
         severity: "warning",
         message: `Table “${node.name}” had ${read.badRows === 1 ? "a row" : `${read.badRows} rows`} that couldn't be read as saved; ${read.badRows === 1 ? "it was" : "they were"} left empty.`,
+      });
+    }
+    if (read.excludedDropped) {
+      issues.push({
+        severity: "warning",
+        message: `Table “${node.name}” had ${read.excludedDropped === 1 ? "an excluded-cell mark" : `${read.excludedDropped} excluded-cell marks`} that named no cell in the table; ${read.excludedDropped === 1 ? "it was" : "they were"} left out.`,
       });
     }
     node.parentId = null;
