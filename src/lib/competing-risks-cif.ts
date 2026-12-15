@@ -5,9 +5,16 @@
 // n(τ) is the number still at risk at τ, d_k(τ) the cause-k events at
 // τ, and S the overall (any-cause) Kaplan–Meier survival just before
 // τ. With a single cause this reduces exactly to 1 − KM. The stacked-
-// step cumulative-incidence graph is the display of these curves; the
-// competing-risks analysis engine (#145) computes the same quantities
-// for its results tables and can share this function.
+// step cumulative-incidence graph is the display of these curves.
+//
+// CANONICAL shared implementation (plane4 CIF dedupe, stacked on #155):
+// this module is the ONE Aalen–Johansen implementation. The
+// competing-risks analysis engine (#145, `src/stats/survival/
+// competing-risks.ts`) currently carries its own recurrence
+// (`cifAtLastEvent`) with the same oracle; at integration it deletes
+// that copy and calls `cumulativeIncidenceAtLastEvent` below (exact
+// replacement stated in the dedupe PR). Both oracles agree:
+// (1,1)(2,2)(3,1)(4,0)(5,2)(6,1)(7,0)(8,0) → CIF₁ 0.40625, CIF₂ 0.28125.
 //
 // Invalid input is loud, never guessed: a non-positive or non-finite
 // time, a negative or non-integer status, or no observations at all
@@ -78,4 +85,27 @@ export function cumulativeIncidence(observations: readonly CifObservation[]): Cu
     survival *= 1 - eventsHere / atRisk;
   }
   return { t: eventTimes, causes, cif };
+}
+
+/**
+ * Final cumulative incidence per cause — the competing-risks engine's
+ * results-table quantity (#145's `cifAtLastEvent`): each cause's CIF
+ * at the last event time, keyed by cause code. `causes` names the
+ * table-wide cause union; a cause absent from these observations
+ * (e.g. one group of a grouped analysis) reads 0, and an all-censored
+ * group reads 0 for every cause — the engine's pinned per-group
+ * behaviour. Omitting `causes` uses the causes present here.
+ */
+export function cumulativeIncidenceAtLastEvent(
+  observations: readonly CifObservation[],
+  causes?: readonly number[],
+): Map<number, number> {
+  const all = causes ?? [...new Set(observations.filter((o) => o.status > 0).map((o) => o.status))].sort((a, b) => a - b);
+  const out = new Map<number, number>(all.map((k) => [k, 0]));
+  if (!observations.length) return out;
+  const full = cumulativeIncidence(observations);
+  full.causes.forEach((cause, k) => {
+    if (out.has(cause)) out.set(cause, full.cif[k].at(-1) ?? 0);
+  });
+  return out;
 }
