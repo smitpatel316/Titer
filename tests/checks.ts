@@ -82987,6 +82987,234 @@ check("xlsx-fuzz: malformed bytes and empty sheets error clearly; a lying dimens
   await rejects(importTabularFile("empty.xlsx", await empty.generateAsync({ type: "uint8array" })), /no data to import/);
 });
 
+// ── fuzz L8: graph export fidelity ──────────────────────────────────────
+// The export spec (the figure `vectorTraces` hands Plotly) must carry every
+// series, point and error bar the screen draws; the SVG→PDF/EPS conversion
+// must draw every segment it reads. Anything it cannot represent must error
+// loudly, never silently coerce, truncate or drop.
+
+check("fuzz L8: export spec keeps every series, point and error bar exact", () => {
+  type Trace = { name?: string; type?: string; mode?: string; x: number[]; y: number[]; customdata?: string[] };
+  // Excluded cells are absent per series — neither drawn nor exported — and
+  // the surviving points keep their exact values and keys, in order.
+  const opts = newGraphOptions("xy-scatter");
+  const table = readTable({
+    columns: ["Title", "X", "Y1", "Y2"],
+    rows: [
+      [null, "1", "10", "100"],
+      [null, "2", "20", "200"],
+      [null, "3", "30", "300"],
+      [null, "4", "40", "400"],
+    ],
+    excluded: ["1,2", "2,3"],
+  } as never);
+  const fig = GRAPHS["xy-scatter"].build(table.columns, opts, paintOf(opts, 2));
+  const exported = vectorTraces(fig.data) as Trace[];
+  deepStrictEqual(exported.map((t) => t.name), ["Y1", "Y2"]);
+  deepStrictEqual(exported[0].x, [1, 3, 4]);
+  deepStrictEqual(exported[0].y, [10, 30, 40]);
+  deepStrictEqual(exported[0].customdata, ["Y1#0", "Y1#2", "Y1#3"]);
+  deepStrictEqual(exported[1].x, [1, 2, 4]);
+  deepStrictEqual(exported[1].y, [100, 200, 400]);
+  deepStrictEqual(exported[1].customdata, ["Y2#0", "Y2#1", "Y2#3"]);
+  // Number spellings: "NaN"/"Infinity"/comma-decimal cells plot nothing
+  // (absent, never coerced to a wrong value); "-0" plots at 0; "1e3" at 1000.
+  const spelled = GRAPHS["xy-scatter"].build(
+    readTable({
+      columns: ["Title", "X", "Y"],
+      rows: [[null, "1", "NaN"], [null, "2", "Infinity"], [null, "3", "-0"], [null, "4", "1e3"], [null, "5", "1,5"]],
+    }).columns,
+    opts,
+    paintOf(opts, 1),
+  );
+  const only = spelled.data[0] as Trace;
+  deepStrictEqual(only.x, [3, 4]);
+  ok(only.y[0] === 0 && only.y[1] === 1000, JSON.stringify(only.y));
+  // Unicode series names ride the builder and a grayscale recolor exactly;
+  // only colour-valued fields change.
+  const uni = GRAPHS["xy-scatter"].build(
+    readTable({ columns: ["Title", "X", "😀 café", "日本語"], rows: [[null, "1", "2", "3"]] }).columns,
+    opts,
+    paintOf(opts, 2),
+  );
+  deepStrictEqual((uni.data as Trace[]).map((t) => t.name), ["😀 café", "日本語"]);
+  const gray = recolorFigure(uni, "grayscale");
+  deepStrictEqual(
+    (gray.data as Trace[]).map((t) => t.name),
+    ["😀 café", "日本語"],
+  );
+  deepStrictEqual(
+    (gray.data as Trace[]).map((t) => t.y),
+    (uni.data as Trace[]).map((t) => t.y),
+  );
+  // An all-blank series invents no trace; a single point stays a single point.
+  const blank = GRAPHS["xy-scatter"].build(
+    readTable({ columns: ["Title", "X", "Y"], rows: [[null, "1", ""], [null, "2", ""]] }).columns,
+    opts,
+    paintOf(opts, 1),
+  );
+  deepStrictEqual(blank.data, []);
+  const one = GRAPHS["xy-scatter"].build(
+    readTable({ columns: ["Title", "X", "Y"], rows: [[null, "1", "2"]] }).columns,
+    opts,
+    paintOf(opts, 1),
+  );
+  deepStrictEqual((one.data[0] as Trace).x, [1]);
+  deepStrictEqual((one.data[0] as Trace).y, [2]);
+});
+
+check("fuzz L8: a 60k-point dense series exports whole — points, line and asymmetric error bars exact", () => {
+  const n = 60_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const y = x.map((i) => i % 97);
+  const err = x.map((i) => (i % 13) + 0.5);
+  const errMinus = x.map((i) => (i % 7) + 0.25);
+  const fig = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "lines+markers",
+          name: "S",
+          x,
+          y,
+          marker: { color: "#000000", size: 5, symbol: "circle" },
+          line: { color: "#000000", width: 1 },
+          error_y: { type: "data", array: err, arrayminus: errMinus, symmetric: false, color: "#ff0000", thickness: 1, width: 0 },
+        },
+      ],
+      layout: {},
+    },
+    newGraphOptions("xy-scatter"),
+  );
+  type Trace = { type?: string; mode?: string; x: number[]; error_y?: { array: number[]; arrayminus?: number[] } };
+  const exported = vectorTraces(fig.data) as Trace[];
+  // Line whole, carrier whole, points whole: no trace thinned for export.
+  const line = exported.find((t) => t.mode === "lines")!;
+  deepStrictEqual(line.x, x);
+  const carrier = exported.find((t) => t.error_y)!;
+  deepStrictEqual(carrier.error_y!.array, err);
+  deepStrictEqual(carrier.error_y!.arrayminus, errMinus);
+  const points = exported.find((t) => t.type === "scatter" && t.mode === "markers")!;
+  deepStrictEqual(points.x, x);
+  deepStrictEqual(points.x.length, n);
+  // Error-bar caps at export: the carrier's twin also restores whole (M2).
+  const capped = withCaps(fig.data, { ...newGraphOptions("xy-scatter"), errorDirection: "above", errorCaps: 4 } as never);
+  const capLens = (vectorTraces(capped) as Trace[]).filter((t) => t.error_y).map((t) => t.error_y!.array.length);
+  deepStrictEqual(capLens, [n, n]);
+});
+
+check("fuzz L8 FINDING (pinned-only): the bubble plot's export carries its stride-thinned points, disclosed by its note", () => {
+  // FINDING (data loss, disclosed): the bubble builder stride-thins at build
+  // time (its per-point sizes / numeric colourscale cannot scalarize onto
+  // the dense layer), so screen and export alike hold 3,000 of 6,000 points.
+  // The in-file note discloses the thinning, so it is not silent — but the
+  // exported file still lacks the dropped points. Fixing it means a dense
+  // split for bubble traces (large); pinned at the exact lossy behaviour.
+  const opts = newGraphOptions("bubble-plot");
+  const rows = Array.from({ length: 6000 }, (_, i) => [null, String(i), String(i % 100), String(1 + (i % 10))]);
+  const table = readTable({ columns: ["Title", "X", "Y", "Size"], rows });
+  const fig = GRAPHS["bubble-plot"].build(table.columns, opts, paintOf(opts, 1));
+  const onScreen = (fig.data[0] as { x: number[] }).x.length;
+  const exported = (vectorTraces(fig.data)[0] as { x: number[] }).x.length;
+  strictEqual(onScreen, 3000);
+  strictEqual(exported, 3000);
+  const notes = (withoutDenseNote(fig.layout) as { annotations?: { name?: string; text?: string }[] }).annotations ?? [];
+  const note = notes.find((a) => a.name === "note");
+  ok(note && (note.text ?? "").includes("3000 of 6000"), JSON.stringify(notes));
+});
+
+check("fuzz L8: SVG to PDF/EPS keeps every segment of every series and every text run", () => {
+  const seg = (from: number, to: number, fn: (i: number) => [number, number]) =>
+    `M${fn(from).join(" ")}` + Array.from({ length: to - from }, (_, k) => `L${fn(from + k + 1).join(" ")}`).join("");
+  const line1 = seg(0, 99, (i) => [i, 99 - i]); // crossing pair
+  const line2 = seg(0, 99, (i) => [i, i]);
+  const bars = [10, 50, 90].map((x) => `<line x1="${x}" y1="10" x2="${x}" y2="90" stroke="#ff0000"/>`).join("");
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480">` +
+    `<path d="${line1}" stroke="#000000" fill="none"/><path d="${line2}" stroke="#0000ff" fill="none"/>${bars}` +
+    `<text x="10" y="20" font-size="12" fill="#000000">Dose</text></svg>`;
+  const count = (s: string, re: RegExp) => s.split("\n").filter((l) => re.test(l)).length;
+  const pdf = pdfContentStream(svgToPdf(svg));
+  strictEqual(count(pdf, / m$/), 5); // 2 series paths + 3 error-bar lines
+  strictEqual(count(pdf, / l$/), 201); // 99 + 99 polyline segments + 3 bars
+  ok(pdf.includes("(Dose)"), "the text run is drawn");
+  const eps = new TextDecoder().decode(svgToEps(svg));
+  // The EPS backend emits each path twice (its fill pass, then its stroke
+  // pass — a stroke-only shape paints on the second), plus the text
+  // origin's moveto: 2 × 5 + 1 movetos, 2 × 201 linetos, every segment in.
+  strictEqual(count(eps, / moveto$/), 11);
+  strictEqual(count(eps, / lineto$/), 402);
+  ok(eps.includes("(Dose)"), "the EPS text run is drawn");
+});
+
+check("fuzz L8: malformed SVG/PNG/JPEG inputs error loudly — never coerced, truncated or dropped", async () => {
+  const wrap = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480">${inner}</svg>`;
+  // Non-finite numbers used to become 0 (fmt) or a dropped shape (num):
+  // both conversions now refuse, so the caller falls back loudly.
+  throws(() => svgToPdf(wrap(`<path d="M0 0L1e999 5" stroke="#000000" fill="none"/>`)), VectorExportError);
+  throws(() => svgToEps(wrap(`<path d="M0 0L1e999 5" stroke="#000000" fill="none"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<circle cx="NaN" cy="10" r="5" fill="#ff0000"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<rect x="0" y="0" width="1e999" height="10" fill="#ff0000"/>`)), VectorExportError);
+  // Garbage between path tokens used to be stepped over ("XYZ" read as Z).
+  throws(() => svgToPdf(wrap(`<path d="M0 0 L10 10 XYZ" stroke="#000000" fill="none"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<path d="M0 0;L10 10" stroke="#000000" fill="none"/>`)), VectorExportError);
+  const { parsePathData } = await import("../src/lib/vector-export");
+  deepStrictEqual(parsePathData("M0 0L10 10"), [
+    { kind: "M", x: 0, y: 0 },
+    { kind: "L", x: 10, y: 10 },
+  ]);
+  // A dangling polyline coordinate used to draw a shorter shape silently.
+  throws(() => svgToPdf(wrap(`<polyline points="0,0 10,10 20" stroke="#000000" fill="none"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<polyline points="0,0 NaN,10 20,20" stroke="#000000" fill="none"/>`)), VectorExportError);
+  // A <use> clone used to vanish; a duplicate attribute used to last-win.
+  throws(() => svgToPdf(wrap(`<defs><path id="p" d="M0 0L10 10"/></defs><use href="#p"/>`)), VectorExportError);
+  throws(() => parseSvg(wrap(`<rect x="0" y="0" width="10" height="10" fill="#ff0000" fill="#0000ff"/>`)), VectorExportError);
+  // Text the vector fonts cannot draw (emoji/CJK) errors, naming the glyph:
+  // PDF callers fall back to raster, EPS callers surface the error.
+  throws(() => svgToPdf(wrap(`<text x="10" y="20" font-size="12" fill="#000000">hi 😀</text>`)), VectorExportError);
+  throws(() => svgToEps(wrap(`<text x="10" y="20" font-size="12" fill="#000000">你好</text>`)), VectorExportError);
+  // Truncated documents error instead of converting a prefix.
+  throws(() => parseSvg(`<svg width="10" height="10"><g>`), VectorExportError);
+  // Raster stamps refuse truncated/non-image bytes instead of writing a
+  // corrupt file that looks like a successful export.
+  throws(() => stamped(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]), "png", 300), /not a readable PNG/);
+  throws(() => stamped(new Uint8Array([1, 2, 3, 4]), "jpeg", 300), /not a readable JPEG/);
+  // Number() coercions the first pass missed: "" reads as 0 and "0x10" as
+  // 16, in lengths, points and transforms alike — all malformed here.
+  throws(() => svgToPdf(wrap(`<rect x="0" y="0" width="" height="10" fill="#ff0000"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<rect x="0" y="0" width="0x10" height="10" fill="#ff0000"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<polyline points="0x10,0 20,20" stroke="#000000" fill="none"/>`)), VectorExportError);
+  throws(
+    () => svgToPdf(wrap(`<g transform="translate(0x10 5)"><path d="M0 0L10 10" stroke="#000000" fill="none"/></g>`)),
+    VectorExportError,
+  );
+  // A "__proto__" attribute never becomes an own property, so the
+  // duplicate check needs the seen-name set, not the attrs object.
+  throws(() => parseSvg(wrap(`<rect __proto__="a" __proto__="b" width="10" height="10"/>`)), VectorExportError);
+  // A JPEG APP segment shorter than its own length field is malformed.
+  throws(() => stamped(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0xff, 0xd9]), "jpeg", 300), /truncated JPEG/);
+});
+
+check("fuzz L8: export size math is exact at the requested DPI (capping stays loud)", () => {
+  // Uncapped: inches × DPI exactly, no rounding drift.
+  deepStrictEqual(figureExportSize({ widthIn: 10, heightIn: 7.5 }, 300), {
+    width: 3000,
+    height: 2250,
+    capped: false,
+  });
+  deepStrictEqual(figureExportSize({ widthIn: 3.25, heightIn: 2 }, 150), {
+    width: 488,
+    height: 300,
+    capped: false,
+  });
+  // Capped: flagged with a reason, inside the pixel cap, aspect preserved.
+  const capped = figureExportSize({ widthIn: 20, heightIn: 15 }, 1200);
+  ok(capped.capped && capped.reason !== undefined, JSON.stringify(capped));
+  ok(capped.width * capped.height <= 7500 * 5625, `${capped.width} × ${capped.height}`);
+  ok(Math.abs(capped.width / capped.height - 4 / 3) < 0.01, `${capped.width} × ${capped.height}`);
+});
+
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
 // for the rebrand regression check alone, without the full suite).
