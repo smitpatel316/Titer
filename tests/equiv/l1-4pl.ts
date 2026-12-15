@@ -6,19 +6,19 @@
 //   UI store:        createTableWithData semantics + a create-analysis
 //                    dispatch + runAnalysis + cacheAnalysisResult
 //                    (src/store/use-project-store.tsx, src/stats).
-//   MCP dispatch:    executeJob create-table → write-table (sets the
-//                    excluded mark create-table cannot carry — the L0
-//                    divergence workaround) → create-analysis →
+//   MCP dispatch:    executeJob create-table (carries the excluded
+//                    mark since seq 757) → create-analysis →
 //                    run-analysis (src/store/mcp-dispatch*.ts).
 //   Workflow host:   runWorkflow import + analyze steps over a host
 //                    backed by the same headless store
 //                    (src/workflows/run.ts).
 //
 // The fit itself is one engine call (runAnalysis) on all routes, so
-// fitted values must agree to 1e-9 relative. The one real divergence
-// is upstream: MCP create-table drops `excluded` (pinned green in
-// l0-smoke.ts), so a bare MCP create-table fits the excluded point
-// too — pinned below as a DIVERGENCE with exact per-route values.
+// fitted values must agree to 1e-9 relative. Upstream, MCP
+// create-table used to drop `excluded` (seq 757), so a bare MCP
+// create-table fitted the excluded point too (N=10, EC50 3.121 vs
+// UI N=9, EC50 3.164); the second test pins that bare-create parity
+// now holds at the exact with-exclusion values.
 //
 // Run: node --import tsx tests/equiv/l1-4pl.ts
 
@@ -266,7 +266,7 @@ async function runUiRoute(): Promise<RouteRun> {
   return readBack(store, tableId, analysisId, outcome);
 }
 
-async function runMcpRoute(withExclusionWrite: boolean): Promise<RouteRun & { published: unknown }> {
+async function runMcpRoute(): Promise<RouteRun & { published: unknown }> {
   const fx = buildElisaFixture();
   const store = headlessStore();
   const published: { id: string; outcome: unknown }[] = [];
@@ -275,16 +275,6 @@ async function runMcpRoute(withExclusionWrite: boolean): Promise<RouteRun & { pu
     executeJob({ job_id: jobId, project_id: "project-1", action, args, status: "queued" }, deps);
   const made = await job("l1-mcp-create-table", "create-table", fx.mcpCreateTableArgs);
   const tableId = (made.result as { table_id: string }).table_id;
-  if (withExclusionWrite) {
-    // create-table cannot carry `excluded` (L0 divergence); the
-    // follow-up write-table is the MCP route's way to apply the mark.
-    await job("l1-mcp-write-table", "write-table", {
-      table_id: tableId,
-      columns: fx.tableData.columns,
-      rows: fx.tableData.rows,
-      excluded: [EXCLUDED_POINT.key],
-    });
-  }
   const created = await job("l1-mcp-create-analysis", "create-analysis", {
     table_id: tableId,
     analysis_type: ANALYSIS_TYPE,
@@ -402,20 +392,12 @@ const PINNED_WITH_EXCLUSION = {
   N: 9,
   df: 5,
 };
-const PINNED_MCP_BARE = {
-  Bottom: 2.5285106693261152,
-  Top: 0.04508836971719105,
-  EC50: 3.1205448574400534,
-  HillSlope: -1.0668954830640232,
-  N: 10,
-  df: 6,
-};
 
 // ── Tests ───────────────────────────────────────────────────────────────
 
 test("4PL fit agrees across UI store, MCP dispatch, and workflow routes (exclusion applied on every route)", async () => {
   const ui = await captureRoute("ui-store", () => runUiRoute());
-  const mcp = await captureRoute("mcp-dispatch", () => runMcpRoute(true));
+  const mcp = await captureRoute("mcp-dispatch", () => runMcpRoute());
   const wf = await captureRoute("workflow", () => runWorkflowRoute());
   // Compare the common RouteRun shape only (each route also returns
   // route-specific extras asserted separately below).
@@ -462,37 +444,27 @@ test("4PL fit agrees across UI store, MCP dispatch, and workflow routes (exclusi
   });
 });
 
-test("DIVERGENCE: bare MCP create-table drops the exclusion, so its 4PL fit includes the excluded point", async () => {
-  // Exact current values, pinned (not fixed here — tests only):
-  //   ui-store (exclusion carried at create):
-  //     excluded ["4,2"], N 9, df 5, coefficients PINNED_WITH_EXCLUSION
-  //   mcp-dispatch (create-table only, no follow-up write):
-  //     excluded undefined, N 10, df 6, coefficients PINNED_MCP_BARE
-  // Why: executeCreateTable/buildTableData has no excluded arg (the L0
-  // divergence in l0-smoke.ts). The MCP route reaches the same fit as
-  // the other routes once a follow-up write-table-applied exclusion
-  // is in place (previous test). The divergence is the create call.
+test("bare MCP create-table carries the exclusion, so its 4PL fit matches the UI at 1e-9 (seq 757)", async () => {
+  // Exact values, pinned: both routes excluded ["4,2"], N 9, df 5,
+  // coefficients PINNED_WITH_EXCLUSION. Before seq 757 the MCP route
+  // had excluded undefined, N 10, df 6, EC50 3.1205448574400534.
   const ui = await captureRoute("ui-store", () => runUiRoute());
-  const mcp = await captureRoute("mcp-dispatch", () => runMcpRoute(false));
+  const mcp = await captureRoute("mcp-dispatch", () => runMcpRoute());
   if (ui.status !== "ok" || mcp.status !== "ok") throw new Error("both routes must run the fit");
   const uiRun = ui.value as RouteRun;
   const mcpRun = mcp.value as RouteRun;
   okOutcome(uiRun);
   okOutcome(mcpRun);
   deepEqual(uiRun.excluded, ["4,2"]);
-  equal(mcpRun.excluded, undefined);
+  deepEqual(mcpRun.excluded, ["4,2"]);
   deepClose(fitSummary(uiRun), PINNED_WITH_EXCLUSION, { relTol: 1e-9, message: "ui-store fit summary pin" });
-  deepClose(fitSummary(mcpRun), PINNED_MCP_BARE, { relTol: 1e-9, message: "mcp-dispatch bare fit summary pin" });
+  deepClose(fitSummary(mcpRun), PINNED_WITH_EXCLUSION, { relTol: 1e-9, message: "mcp-dispatch bare-create fit summary pin" });
 
   const comparison = compareRoutes("4PL fit, MCP bare create-table vs UI store", {
     "ui-store": stripRoute(ui),
     "mcp-dispatch": stripRoute(mcp),
   });
-  equal(comparison.equivalent, false);
-  ok(
-    comparison.diffs.some((d) => d.includes("$.excluded")),
-    `diff names the excluded path: ${comparison.diffs.join("; ")}`,
-  );
+  equal(comparison.equivalent, true);
 });
 
 // Exit explicitly (as tests/checks.ts does): the repo server and the

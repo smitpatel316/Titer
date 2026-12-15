@@ -612,7 +612,9 @@ export function detectSummaryFormat(suffixes: string[]): SummaryFormat | undefin
  *  marks, row-group bands, column widths, error format, freeze flag and
  *  notes carry over; `excluded` replaces the marks when the call says so,
  *  `rowGroupsIn` replaces the bands when the call says so (an empty list
- *  clears them). A fresh table (create) starts with none of those.
+ *  clears them). A fresh table (create, no base) carries over nothing,
+ *  but explicit `excluded` / `cellBackgroundsIn` still apply — dropping
+ *  them on create silently changed fits (seq 757).
  */
 export function buildTableData(
   job: McpJob,
@@ -733,9 +735,10 @@ export function buildTableData(
   // values decide (auto) — a replace re-detects the auto ones from the new
   // values while its manual entries (kept below) stick.
   if (type === "multiple") data.variableTypes = variableTypesOf(data);
-  if (!base) return data;
 
-  // A replace keeps what the call did not replace: the marks, the bands,
+  // Explicit excluded marks / cell colors apply with or without a base
+  // (create passes them too, seq 757); a replace additionally keeps what
+  // the call did not replace: the marks, the bands,
   // the widths, the error format, the freeze flag and the notes. It does
   // NOT keep a linked paste (seq 168): the values no longer come from the
   // source, so a later refresh must not overwrite the replacement — the
@@ -762,7 +765,7 @@ export function buildTableData(
       }
     }
     if ((excludedIn as string[]).length) data.excluded = [...(excludedIn as string[])];
-  } else if (base.excluded) {
+  } else if (base?.excluded) {
     const kept = base.excluded.filter(onCell);
     if (kept.length) data.excluded = kept;
   }
@@ -799,10 +802,12 @@ export function buildTableData(
       colors[key] = value;
     }
     if (Object.keys(colors).length) data.cellBackgrounds = colors;
-  } else if (base.cellBackgrounds) {
+  } else if (base?.cellBackgrounds) {
     const kept = Object.fromEntries(Object.entries(base.cellBackgrounds).filter(([k]) => onColorCell(k)));
     if (Object.keys(kept).length) data.cellBackgrounds = kept;
   }
+  // Everything below is replace-only carry-over from the base table.
+  if (!base) return data;
   if (!rowGroupsGiven && base.rowGroups) {
     const oldCount = base.rows.length;
     if (rows.length === oldCount) {

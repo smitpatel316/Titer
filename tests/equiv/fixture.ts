@@ -15,9 +15,9 @@
 // The store's exclusion representation is `TableData.excluded`: a list
 // of "row,col" keys in full-grid coordinates (column 0 holds the row
 // titles and is never excluded). The fixture marks one standard point
-// excluded in the store/workflow payloads and also exports the
-// coordinates (`EXCLUDED_POINT`) so lanes can apply the same exclusion
-// through routes whose create call cannot carry it (see README).
+// excluded in every route's payload (MCP create-table carries
+// `excluded` since seq 757) and also exports the coordinates
+// (`EXCLUDED_POINT`) for lanes that assert on the mark directly.
 //
 // Deterministic: Y values come from the known 4PL truth plus a seeded
 // LCG jitter. No Math.random, no dates. Two calls return deeply equal
@@ -95,14 +95,13 @@ export interface ElisaFixture {
    *  excluded-point mark. */
   tableData: TableData;
   /** MCP `create-table` job args: numeric cells as numbers, as a real
-   *  MCP client sends them. Create carries no `excluded` field — apply
-   *  `excludedPoint.key` via a follow-up write if a lane needs it
-   *  stored through this route. */
+   *  MCP client sends them, plus the excluded mark (seq 757). */
   mcpCreateTableArgs: {
     table_type: "xy";
     name: string;
     columns: string[];
     rows: (string | number | null)[][];
+    excluded?: string[];
   };
   /** WorkflowHost.createTable args: the full TableData, exclusion included. */
   workflowHostArgs: { tableType: "xy"; data: TableData; name: string };
@@ -154,6 +153,7 @@ export function buildElisaFixture(options: BuildElisaFixtureOptions = {}): Elisa
       name: FIXTURE_TABLE_NAME,
       columns: [...FIXTURE_COLUMNS],
       rows: mcpRows,
+      ...(includeExclusion ? { excluded: [EXCLUDED_POINT.key] } : {}),
     },
     workflowHostArgs: { tableType: "xy", data: buildTableData(), name: FIXTURE_TABLE_NAME },
     excludedPoint: EXCLUDED_POINT,
