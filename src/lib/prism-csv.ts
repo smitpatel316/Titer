@@ -61,6 +61,13 @@ export function parseCsv(text: string): string[][] {
       i++;
     }
   }
+  // A quote that never closes would silently merge every remaining row
+  // into one cell — refuse the file instead (the same rule as the
+  // delimited-text importer in tabular-import.ts).
+  if (quoted)
+    throw new Error(
+      "This file has an unterminated quoted field — a quote opens and never closes, so the remaining rows would merge into one cell.",
+    );
   // Last row without a trailing newline.
   if (field !== "" || row.length > 0) endRow();
   // No rows are dropped here: a trailing all-empty row is real data (or a

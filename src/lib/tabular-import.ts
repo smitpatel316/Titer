@@ -60,16 +60,18 @@ const decimalCommaToPoint = (cell: string): string => decimalCommaConverted(cell
  *  the delimiter, quotes (doubled) and line breaks; CRLF, LF and lone CR
  *  all end a row. A quote in the middle of an unquoted field stays literal.
  *  A leading byte-order mark is file encoding, not data.
- *  A trailing empty line is dropped; an empty field is "" (the caller
- *  turns "" into null). When the delimiter is " " (whitespace separation,
+ *  Trailing empty rows are dropped, unless `keepTrailingEmptyRows` — the
+ *  importer keeps them so `rowsToTable` can count and note the drop (the
+ *  linked-paste and import-choice callers keep the drop). An empty field
+ *  is "" (the caller turns "" into null). When the delimiter is " " (whitespace separation,
  *  a .dat/.prn table), a run of spaces/tabs is ONE separator and a run at
  *  the start of a row is spacing, not an empty first field — a quoted
  *  field still keeps its spaces. */
-export function parseDelimited(text: string, delimiter: string): string[][] {
-  return readDelimited(text, delimiter);
+export function parseDelimited(text: string, delimiter: string, keepTrailingEmptyRows = false): string[][] {
+  return readDelimited(text, delimiter, undefined, keepTrailingEmptyRows);
 }
 
-function readDelimited(text: string, delimiter: string, sampleSize?: number): string[][] {
+function readDelimited(text: string, delimiter: string, sampleSize?: number, keepTrailingEmptyRows = false): string[][] {
   // Refuse an oversized file before parsing it into rows: the row/column
   // caps in rowsToTable only run after the whole text is parsed in memory,
   // so a multi-gigabyte file would freeze or OOM the webview first.
@@ -145,8 +147,10 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number): st
     );
   // Last row without a trailing newline.
   if (i === n && (field !== "" || row.length > 0)) endRow();
-  // A trailing all-empty row is only ever the file's final newline.
-  while (rows.length && rows[rows.length - 1].every((c) => c === "")) rows.pop();
+  // A trailing all-empty row is only ever the file's final newline —
+  // dropped here, unless the caller asked to keep them so the drop can
+  // be counted and noted downstream (rowsToTable does both).
+  if (!keepTrailingEmptyRows) while (rows.length && rows[rows.length - 1].every((c) => c === "")) rows.pop();
   return rows;
 }
 
@@ -641,7 +645,11 @@ const TABLE_TYPE_LABELS: Record<TableType, string> = {
  *  regression, and the one-shot MCP import must not force the XY shape. */
 export function rowsToTable(rows: string[][], source: string, header?: boolean, forcedTableType?: TableType, sniffTimeColumn = true): TabularTable {
   // Trailing empty rows and columns are the file's padding, not data.
+  // Empty rows anywhere are dropped (a blank line in the file is not a
+  // data row) — counted so the drop is reported in the notes below,
+  // never silent: an interior empty row's position is lost either way.
   let grid = rows.filter((row) => row.some((c) => c !== ""));
+  const droppedEmptyRows = rows.length - grid.length;
   while (grid.length && grid[grid.length - 1].every((c) => c === "")) grid.pop();
   if (grid.length === 0) throw new Error(`“${source}” has no data to import.`);
   // A plain loop, not Math.max(...lengths): spreading 200k rows onto the
@@ -655,6 +663,10 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
   if (width === 0) throw new Error(`“${source}” has no data to import.`);
   grid = grid.map((r) => r.slice(0, width));
   const notes: string[] = [];
+  if (droppedEmptyRows > 0)
+    notes.push(
+      `${droppedEmptyRows} empty row${droppedEmptyRows === 1 ? "" : "s"} ${droppedEmptyRows === 1 ? "was" : "were"} skipped.`,
+    );
   if (grid.length > MAX_IMPORT_ROWS) {
     notes.push(
       `Only the first ${MAX_IMPORT_ROWS.toLocaleString()} rows were imported — the file has ${grid.length.toLocaleString()}.`,
@@ -734,6 +746,7 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
   };
   const taken = new Set<string>();
   const names: string[] = [];
+  let namesAdjusted = false;
   for (let c = 0; c < dataColumns; c++) {
     const base = cleanColumnName(headerNames[c] ?? "") || fallbackName(c);
     let candidate = base;
@@ -741,7 +754,15 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
     while (taken.has(candidate)) candidate = `${base} ${n++}`;
     names.push(candidate);
     taken.add(candidate);
+    // A fallback name for a blank header cell is not an adjustment;
+    // any other difference from the file's own heading is, and the
+    // notes say so (the module reports every judgement call).
+    if (headerRow && (headerNames[c] ?? "") !== "" && candidate !== (headerNames[c] ?? "")) namesAdjusted = true;
   }
+  if (namesAdjusted)
+    notes.push(
+      "Some column names were adjusted to fit — duplicates numbered, and names trimmed, shortened, or rewritten without colons.",
+    );
 
   // An XY table: the first data column is the X values — headed "X" (the
   // Prism shape), or a time column (a kinetic read's time axis, when the
@@ -853,7 +874,9 @@ export async function importTabularFile(
     ext === "tsv" || ext === "txt" || isDatPrn ? "\t" : ",",
     isDatPrn,
   );
-  const parsedRows = parseDelimited(content, delimiter);
+  // Keep trailing empty rows: rowsToTable drops and notes them (the
+  // parser's own pop would swallow the drop silently).
+  const parsedRows = parseDelimited(content, delimiter, true);
   // A FlowJo stats table (TITER-460) is detected and mapped here too —
   // the one-shot path (MCP import-data-file, which never prompts) takes
   // the auto-detected mapping, and the metadata header is reported in

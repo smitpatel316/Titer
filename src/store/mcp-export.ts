@@ -1687,6 +1687,22 @@ export function resolveTableDataExportOptions(
  *  cells take the decimal separator. Excluded cells (data columns only)
  *  follow `excludedValues`: blank, the stored value, or the value with
  *  an asterisk. */
+/** `cell` (a numeric cell) rendered with a decimal comma. A bare
+ *  thousands-shaped result ("1,234" from 1.234) would be read back as
+ *  the text "1,234" — the decimal-comma guard in decimal-format.ts
+ *  refuses a bare `\d{1,3},\d{3}` as ambiguous — so it takes the
+ *  exponent spelling the guard accepts as a decimal comma ("1,234e0"
+ *  reads back as the number 1.234). A trailing bare point ("5.")
+ *  likewise takes a trailing zero ("5,0"), which the guard reads as
+ *  a decimal comma. Only those exact shapes change; every other
+ *  numeric cell is the plain comma rendering. */
+const commaDecimalText = (cell: string): string => {
+  const trimmed = cell.replace(".", ",").trim();
+  if (/^[+-]?\d{1,3},\d{3}$/.test(trimmed)) return `${trimmed}e0`;
+  if (/^[+-]?\d+,$/.test(trimmed)) return `${trimmed}0`;
+  return cell.replace(".", ",");
+};
+
 export function tableTextRows(
   data: TableData,
   separator: DecimalSeparator = ".",
@@ -1698,7 +1714,7 @@ export function tableTextRows(
     columns.map((_, c) => {
       const cell = row[c];
       if (cell === null || cell === undefined) return "";
-      const text = separator === "," && parseCell(cell) !== null ? cell.replace(".", ",") : cell;
+      const text = separator === "," && parseCell(cell) !== null ? commaDecimalText(cell) : cell;
       if (c >= 1 && excluded.has(`${r},${c}`)) {
         if (excludedValues === "blank") return "";
         if (excludedValues === "asterisk") return `${text}*`;
