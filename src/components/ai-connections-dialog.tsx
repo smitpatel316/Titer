@@ -95,13 +95,23 @@ function ToggleRow({ label, description, checked, disabled, onChange }: {
   disabled?: boolean;
   onChange: (enabled: boolean) => void;
 }) {
+  const descriptionId = React.useId();
   return (
     <div>
       <label className="flex min-h-7 cursor-pointer items-center justify-between gap-3 text-regular">
         <span>{label}</span>
-        <Switch checked={checked} disabled={disabled} onChange={onChange} />
+        <Switch
+          checked={checked}
+          disabled={disabled}
+          onChange={onChange}
+          aria-describedby={description ? descriptionId : undefined}
+        />
       </label>
-      {description && <p className="text-small text-secondary">{description}</p>}
+      {description && (
+        <p id={descriptionId} className="text-small text-secondary">
+          {description}
+        </p>
+      )}
     </div>
   );
 }
