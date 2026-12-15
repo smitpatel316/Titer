@@ -11,6 +11,9 @@ import type {
 import type { AiChatThread } from "../../src/lib/ai-chat-threads";
 
 export class MockAiTransport implements AiChatTransport {
+  // One-shot: the first auth-failure probe errors, a retry of the same
+  // turn succeeds — so a spec can drive error -> Retry -> reply.
+  private authFailureSeen = false;
   async connectHosted(
     provider: HostedAiProviderId,
     apiKey: string,
@@ -93,7 +96,8 @@ export class MockAiTransport implements AiChatTransport {
     ) {
       throw new Error("Wrong destination, model or consent for the custom chat request");
     }
-    if (_messages.some((message) => message.content.includes("auth-failure"))) {
+    if (_messages.some((message) => message.content.includes("auth-failure")) && !this.authFailureSeen) {
+      this.authFailureSeen = true;
       const timer = setTimeout(
         () => events.onError("The provider rejected the API key (401 Unauthorized). Check the key and reconnect."),
         200,
@@ -108,6 +112,85 @@ export class MockAiTransport implements AiChatTransport {
       };
     }
     const timers: ReturnType<typeof setTimeout>[] = [];
+    // A gated tool call: announce the call, then ask for confirmation
+    // and wait for confirmTool (the spec's Run/Cancel press) before
+    // resolving it. Mirrors the backend's confirm contract.
+    if (_messages.some((message) => message.content.includes("tool-confirm"))) {
+      timers.push(
+        setTimeout(
+          () =>
+            events.onToolCall({
+              id: "tool-1",
+              name: "titer_list_sheets",
+              summary: "List sheets in the project",
+            }),
+          200,
+        ),
+      );
+      timers.push(
+        setTimeout(
+          () =>
+            events.onToolConfirm({
+              id: "tool-1",
+              name: "titer_list_sheets",
+              summary: "List sheets in the project",
+              args: "{}",
+              timeout_secs: 60,
+            }),
+          400,
+        ),
+      );
+      return {
+        requestId: "smoke-tool-confirm",
+        stop: () => {
+          for (const timer of timers) clearTimeout(timer);
+          events.onCancelled();
+        },
+        confirmTool: (_toolCallId: string, approved: boolean) => {
+          timers.push(
+            setTimeout(() => {
+              events.onToolResult({
+                id: "tool-1",
+                ok: approved,
+                summary: approved ? "Listed 2 sheets" : "Declined by you",
+              });
+              events.onChunk(approved ? "Here are your sheets." : "Okay, I won't run that.");
+              events.onDone();
+            }, 150),
+          );
+        },
+      };
+    }
+    // An ungated tool call that fails: the row must read as failed.
+    if (_messages.some((message) => message.content.includes("tool-error"))) {
+      timers.push(
+        setTimeout(
+          () =>
+            events.onToolCall({
+              id: "tool-err",
+              name: "titer_table_summary",
+              summary: "Summarize the first table",
+            }),
+          200,
+        ),
+      );
+      timers.push(
+        setTimeout(
+          () => events.onToolResult({ id: "tool-err", ok: false, summary: "Table unavailable" }),
+          600,
+        ),
+      );
+      timers.push(setTimeout(() => events.onChunk("That didn't work."), 800));
+      timers.push(setTimeout(() => events.onDone(), 1000));
+      return {
+        requestId: "smoke-tool-error",
+        stop: () => {
+          for (const timer of timers) clearTimeout(timer);
+          events.onCancelled();
+        },
+        confirmTool: () => {},
+      };
+    }
     if (new URLSearchParams(window.location.search).get("reply") === "long") {
       const chunks = [
         "Here is what I can do in this project.\n\n### Project & Workspace Discovery\n\n- titer_cloud_metadata: project title, owner, and save state\n- titer_list_sheets: every table, graph, and analysis in the project\n- titer_open_sheet: jump to a sheet by name\n- titer_search_sheets: find a sheet by a word in its title\n\n### Table & Data Inspection\n\n- titer_table_summary: row and column counts, column types\n- titer_table_preview: the first rows of a table\n- titer_column_stats: mean, median, and spread for a column\n- titer_find_value: locate a value anywhere in a table\n\n### Analysis Operations\n\n- titer_run_analysis: run a t-test, ANOVA, or regression\n- titer_analysis_result: read back the result of an analysis\n- titer_fit_curve: fit a dose-response curve to XY data\n- titer_compare_groups: compare two or more groups\n\n### Graph & Figure Inspection\n\n- titer_graph_list: every graph in the project\n- titer_graph_data: the plotted points behind a graph\n- titer_export_graph: save a graph as an image\n\n### Flow Cytometry (FlowJo module, opt-in)\n\n- titer_flow_samples: list the samples in a FlowJo workspace\n- titer_flow_gates: the gates applied to a sample\n\n### Utilities & Diagnostics\n\n- titer_version: the Titer version and build\n- titer_health: whether the local engine is responding\n\nAsk me to run any of these, or tell me what you want to find out.",

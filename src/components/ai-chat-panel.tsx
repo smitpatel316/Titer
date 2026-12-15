@@ -60,7 +60,24 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
   const { activeNode } = useProjectStore();
   const [preview, setPreview] = React.useState<ResultSnapshot | null>(null);
   const previewPanel = React.useRef<HTMLDivElement>(null);
+  // The Add-result button unmounts while its preview is open, so the
+  // invoker ref is re-pointed at the new node by the callback ref and
+  // the focus lands in an effect after the preview closes.
+  const addResultButton = React.useRef<HTMLButtonElement>(null);
+  const focusInvokerOnClose = React.useRef(false);
   const composerInput = React.useRef<HTMLTextAreaElement>(null);
+  // Screen-reader completion announcement. Streaming chunks never
+  // write here (token-by-token would spam), and the streaming text
+  // itself is aria-live="off"; this updates once, when a run ends.
+  const [announcement, setAnnouncement] = React.useState("");
+  const wasPending = React.useRef(false);
+  React.useEffect(() => {
+    if (wasPending.current && !chat.pending && !chat.error) {
+      const last = [...chat.messages].reverse().find((message) => message.role === "assistant");
+      if (last) setAnnouncement(last.stopped ? "Assistant reply stopped." : "Assistant reply finished.");
+    }
+    wasPending.current = chat.pending;
+  }, [chat.pending, chat.messages, chat.error]);
 
   // A preview belongs to the analysis it was built from; switching
   // sheets drops it rather than letting it stand for another result.
@@ -72,9 +89,23 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
     if (preview) previewPanel.current?.focus();
   }, [preview]);
 
+  React.useEffect(() => {
+    if (!preview && focusInvokerOnClose.current) {
+      focusInvokerOnClose.current = false;
+      addResultButton.current?.focus();
+    }
+  }, [preview]);
+
   const closePreview = () => {
     setPreview(null);
     composerInput.current?.focus();
+  };
+
+  // Escape/Cancel leave the preview the way a dialog does: focus back
+  // to the button that opened it. Include keeps the composer focus.
+  const closePreviewToInvoker = () => {
+    focusInvokerOnClose.current = true;
+    setPreview(null);
   };
 
   const snapshot = activeNode && !chat.attachment && !preview ? buildResultSnapshot(activeNode) : null;
@@ -145,11 +176,19 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-col" aria-label="AI Chat">
       <ProviderConnection chat={chat} connected={connected} />
+      <span data-testid="chat-announcer" role="status" className="sr-only">
+        {announcement}
+      </span>
 
       <AssistantRuntimeProvider runtime={runtime}>
         <ChatThreadList chat={chat} />
         <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
-          <ThreadPrimitive.Viewport className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3">
+          <ThreadPrimitive.Viewport
+            role="log"
+            aria-label="Conversation"
+            aria-live="polite"
+            className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3"
+          >
             {!preview && (
               <ThreadPrimitive.Empty>
                 <div className="m-auto flex max-w-56 flex-col items-center gap-2 py-3 text-center">
@@ -177,9 +216,19 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
               }}
             </ThreadPrimitive.Messages>
             {connected && chat.error && (
-              <p role="alert" className="text-regular text-red-700 dark:text-red-400">
-                {chat.error}
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p role="alert" className="min-w-0 flex-1 text-regular text-red-700 dark:text-red-400">
+                  {chat.error}
+                </p>
+                <Button
+                  size="small"
+                  variant="ghost"
+                  disabled={chat.pending}
+                  onClick={() => void chat.reload()}
+                >
+                  Retry
+                </Button>
+              </div>
             )}
           </ThreadPrimitive.Viewport>
 
@@ -203,12 +252,19 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                 </Button>
               </div>
             ) : preview ? (
+              /* eslint-disable jsx-a11y/no-noninteractive-element-interactions -- Escape closes the preview; focus sits on this container or a button inside it, and the group takes no other input */
               <div
                 className="flex min-w-0 flex-col gap-2 rounded-lg border border-separator p-2"
                 aria-label="Result summary preview"
                 role="group"
                 ref={previewPanel}
                 tabIndex={-1}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    closePreviewToInvoker();
+                  }
+                }}
               >
                 <p className="text-strong">Result summary</p>
                 <p className="text-small text-secondary">
@@ -218,7 +274,7 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                   {preview.text}
                 </pre>
                 <div className="flex justify-end gap-2">
-                  <Button variant="ghost" onClick={closePreview}>
+                  <Button variant="ghost" onClick={closePreviewToInvoker}>
                     Cancel
                   </Button>
                   <Button
@@ -232,6 +288,7 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                   </Button>
                 </div>
               </div>
+              /* eslint-enable jsx-a11y/no-noninteractive-element-interactions */
             ) : null}
             {chat.provider === "custom-openai" && chat.endpoint && (
               <p className="text-small text-secondary [overflow-wrap:anywhere]">To: {chat.endpoint}</p>
@@ -241,10 +298,16 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                 Context {Math.round(contextRatio * 100)}% full — start a new chat before it fills.
               </p>
             )}
+            {sendBlock && (
+              <p id="chat-send-block" className="sr-only">
+                {sendBlock}
+              </p>
+            )}
             <ComposerPrimitive.Root className="flex min-w-0 flex-col rounded-lg border border-separator focus-within:border-accent">
               <ComposerPrimitive.Input
                 ref={composerInput}
                 aria-label="Message"
+                aria-describedby={sendBlock ? "chat-composer-hint chat-send-block" : "chat-composer-hint"}
                 placeholder={sendBlock ?? "Type a message…"}
                 rows={2}
                 className="max-h-24 min-w-0 resize-none bg-transparent px-2.5 pt-2 text-regular outline-none placeholder:text-secondary"
@@ -252,6 +315,9 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
               <div className="flex items-center gap-1 p-1">
                 {snapshot && (
                   <Button
+                    ref={(el) => {
+                      addResultButton.current = el;
+                    }}
                     variant="ghost"
                     className="min-w-0"
                     aria-label="Add result summary"
@@ -264,21 +330,28 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                 )}
                 <ThreadPrimitive.If running={false}>
                   <ComposerPrimitive.Send asChild>
-                    <Button variant="accent" className="ml-auto shrink-0">
+                    <Button
+                      variant="accent"
+                      className="ml-auto shrink-0"
+                      onClick={() => composerInput.current?.focus()}
+                    >
                       <PaperPlaneTiltIcon className="size-4" aria-hidden="true" /> Send
                     </Button>
                   </ComposerPrimitive.Send>
                 </ThreadPrimitive.If>
                 <ThreadPrimitive.If running>
                   <ComposerPrimitive.Cancel asChild>
-                    <Button className="ml-auto shrink-0">
+                    <Button className="ml-auto shrink-0" onClick={() => composerInput.current?.focus()}>
                       <StopIcon className="size-4" aria-hidden="true" /> Stop
                     </Button>
                   </ComposerPrimitive.Cancel>
                 </ThreadPrimitive.If>
               </div>
             </ComposerPrimitive.Root>
-            <p className="text-small text-secondary">Verify AI replies against your results.</p>
+            <p className="text-small text-secondary">
+              <span id="chat-composer-hint">Enter to send · Shift+Enter for a new line.</span> Verify AI replies
+              against your results.
+            </p>
           </div>
         </ThreadPrimitive.Root>
       </AssistantRuntimeProvider>
@@ -370,6 +443,9 @@ function ChatMessage({
               <ArrowClockwiseIcon className="size-3.5" aria-hidden="true" />
             </ActionBarPrimitive.Reload>
           )}
+          <span role="status" aria-live="polite" className="sr-only">
+            {copied ? "Copied" : ""}
+          </span>
         </ActionBarPrimitive.Root>
       )}
     </MessagePrimitive.Root>
@@ -454,7 +530,7 @@ function ChatThreadList({ chat }: { chat: AiChatContextValue }) {
                   </ThreadListItemPrimitive.Trigger>
                   <button
                     type="button"
-                    className="grid size-6 shrink-0 place-items-center rounded-md text-secondary opacity-0 hover:bg-control hover:text-strong focus-visible:opacity-100 group-hover:opacity-100"
+                    className="grid size-6 shrink-0 place-items-center rounded-md text-secondary hover:bg-control hover:text-strong focus-visible:opacity-100"
                     aria-label={`Rename ${title}`}
                     title="Rename"
                     disabled={chat.pending}
@@ -466,7 +542,7 @@ function ChatThreadList({ chat }: { chat: AiChatContextValue }) {
                     <PencilSimpleIcon className="size-3.5" aria-hidden="true" />
                   </button>
                   <ThreadListItemPrimitive.Delete
-                    className="grid size-6 shrink-0 place-items-center rounded-md text-secondary opacity-0 hover:bg-control hover:text-strong focus-visible:opacity-100 group-hover:opacity-100"
+                    className="grid size-6 shrink-0 place-items-center rounded-md text-secondary hover:bg-control hover:text-strong focus-visible:opacity-100"
                     aria-label={`Delete ${title}`}
                     title="Delete"
                   >
@@ -515,10 +591,21 @@ function ToolCallRow({
       : null;
   const mark =
     call.status === "done" ? "✓" : call.status === "error" ? "✗" : call.status === "awaiting-confirmation" ? "?" : "…";
+  // The mark is aria-hidden, so a screen reader needs the status as
+  // words — done, failed, running, and waiting all read alike without it.
+  const statusText =
+    call.status === "done"
+      ? "Completed: "
+      : call.status === "error"
+        ? "Failed: "
+        : call.status === "awaiting-confirmation"
+          ? "Waiting for confirmation: "
+          : "Running: ";
   return (
     <div ref={rowRef} className="flex min-w-0 flex-col gap-1 rounded-md bg-control px-2 py-1.5">
       <p className="min-w-0 text-small text-secondary [overflow-wrap:anywhere]">
         <span aria-hidden="true">{mark} </span>
+        <span className="sr-only">{statusText}</span>
         {call.summary}
         {(call.status === "done" || call.status === "error") && call.resultSummary
           ? ` — ${call.resultSummary}`
@@ -526,6 +613,9 @@ function ToolCallRow({
       </p>
       {awaiting && (
         <div className="flex flex-wrap items-center gap-2">
+          <span role="alert" className="sr-only">
+            Waiting for confirmation: {call.summary}. Activate Run to allow this tool, or Cancel to decline.
+          </span>
           <Button size="small" variant="accent" onClick={() => onConfirm(call.id, true)}>
             Run
           </Button>
@@ -552,11 +642,14 @@ function ToolCallRow({
 function AssistantMarkdown({ text }: { text: string }) {
   if (text === "") {
     return (
-      <p className="max-w-full text-regular whitespace-pre-wrap [overflow-wrap:anywhere] select-text">…</p>
+      <p aria-live="off" className="max-w-full text-regular whitespace-pre-wrap [overflow-wrap:anywhere] select-text">
+        …
+      </p>
     );
   }
   return (
     <div
+      aria-live="off"
       data-testid="assistant-markdown"
       className="flex max-w-full min-w-0 flex-col gap-2 text-regular [overflow-wrap:anywhere] select-text"
     >
