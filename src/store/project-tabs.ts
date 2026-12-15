@@ -77,8 +77,13 @@ export function createTabsMachine(deps: {
   makeInitialState: () => ProjectState;
   reducer: (state: ProjectState, action: Action) => ProjectState;
   uniqueNodeId: (base: string, nodes: Record<string, ProjectNode>) => string;
+  /** Forget a closing tab's derived table caches (L8): closeTab drops
+   *  the state without a load dispatch, so nothing else evicts its
+   *  versions and the strong diff registry would pin them. Optional
+   *  so test machines keep working without cache plumbing. */
+  evictStateCaches?: (state: ProjectState) => void;
 }) {
-  const { makeInitialState, reducer, uniqueNodeId } = deps;
+  const { makeInitialState, reducer, uniqueNodeId, evictStateCaches } = deps;
 
   function makeInitialTabsState(): TabsState {
     const id = newTabId();
@@ -145,9 +150,11 @@ export function createTabsMachine(deps: {
         if (!state.tabs[action.id] || state.order.length === 0) return state;
         if (state.order.length === 1) {
           // The last tab goes, a fresh blank one takes its place.
+          evictStateCaches?.(state.tabs[action.id]);
           const id = newTabId();
           return { tabs: { [id]: makeInitialState() }, order: [id], activeId: id };
         }
+        evictStateCaches?.(state.tabs[action.id]);
         const order = state.order.filter((id) => id !== action.id);
         const tabs = { ...state.tabs };
         delete tabs[action.id];
