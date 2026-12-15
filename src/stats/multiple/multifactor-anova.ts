@@ -433,15 +433,21 @@ export async function runMultifactorAnova(
     // Omega squared / partial omega squared (Hays, 1994; Lakens, 2013): the
     // Type III SS with the chance-expected share (df·MSE) removed — as
     // computed, never clipped. Point estimates only, like the table's.
+    // Scaled quantities throughout (sweep 128): `ss`, `ssResid` and
+    // `sstot` are the scaled copies, so the MSE must be the scaled one
+    // too — the raw `v.mse`/`v.sstot` are ×sc² (or NA when sc² itself is
+    // unrepresentable), which mixed scales and broke omega at extreme
+    // magnitudes while every sibling ANOVA stayed scale-consistent.
     const dfTerm = v[`${keyOf(term.rTerm)}Df`] ?? null;
-    const adjSS = ss != null && dfTerm != null && v.mse != null ? ss - dfTerm * v.mse : null;
+    const mseS = v.mseS ?? v.mse;
+    const adjSS = ss != null && dfTerm != null && mseS != null ? ss - dfTerm * mseS : null;
     const omega =
-      adjSS != null && v.sstot != null && v.mse != null && v.sstot + v.mse > 0
-        ? adjSS / (v.sstot + v.mse)
+      adjSS != null && sstot != null && mseS != null && sstot + mseS > 0
+        ? adjSS / (sstot + mseS)
         : null;
     const partialOmega =
-      adjSS != null && ssResid != null && ss != null && v.mse != null && ss + ssResid + v.mse > 0
-        ? adjSS / (ss + ssResid + v.mse)
+      adjSS != null && ssResid != null && ss != null && mseS != null && ss + ssResid + mseS > 0
+        ? adjSS / (ss + ssResid + mseS)
         : null;
     return [
       { label: `${term.label} F`, value: v[`${keyOf(term.rTerm)}F`] ?? null },

@@ -319,6 +319,12 @@ export async function runNonlinearRegression(
       return { error: "ROUT can't be combined with comparing models yet — fit the model with ROUT first, then compare it with the other models." };
     if (fitMethod !== "least-squares")
       return { error: "The robust and Poisson fitting methods can't be combined with comparing models yet — fit the model on its own first." };
+    // Sweep 128: the seq-705 profile refusal above names the pairwise
+    // comparison but not this several-model one (declared after it), so
+    // profile + compareModels silently downgraded to Wald. Refuse here
+    // too, with the same words.
+    if (params?.ciMethod === "profile")
+      return { error: "Profile-likelihood confidence intervals can't be combined with comparing models, comparing two data sets, or a global fit yet — fit the curve on its own for profile intervals." };
   }
   if (global && params?.interpolate)
     return { error: "Interpolation can't be combined with a global fit — fit one curve first, then interpolate from it." };
