@@ -549,13 +549,18 @@ fn truncate_str(text: &str, max_chars: usize) -> String {
 }
 
 /// Truncate a tool result before it is fed back to the model, with a
-/// note that it was truncated.
+/// note that it was truncated — including how large the full result
+/// was and how to ask narrower, so the model does not treat the cut
+/// text as the whole answer (stress/ai-mcp-scale).
 pub fn truncate_tool_result(text: &str) -> String {
-    if text.chars().count() <= CHAT_TOOL_RESULT_TRUNCATE_CHARS {
+    let total = text.chars().count();
+    if total <= CHAT_TOOL_RESULT_TRUNCATE_CHARS {
         text.to_string()
     } else {
         let truncated: String = text.chars().take(CHAT_TOOL_RESULT_TRUNCATE_CHARS).collect();
-        format!("{truncated}\n[…truncated to {CHAT_TOOL_RESULT_TRUNCATE_CHARS} characters]")
+        format!(
+            "{truncated}\n[…truncated to {CHAT_TOOL_RESULT_TRUNCATE_CHARS} characters; the full result was {total} characters. Ask for a narrower read — specific stats, search, or fewer rows — instead of the whole payload.]"
+        )
     }
 }
 

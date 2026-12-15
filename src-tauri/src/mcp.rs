@@ -438,9 +438,24 @@ impl McpState {
     fn log_call(&self, tool: &str, args: serde_json::Value, ok: bool, error: Option<&str>) {
         let Some(dir) = self.dir() else { return };
         let ts = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        // Defense in depth (stress/ai-mcp-scale): tools log summaries,
+        // never values — but a summary gone wrong, or an error echoing
+        // a megabyte of data, must not land whole in a log that
+        // `titer_read_activity` hands back to a model.
+        let args_len = serde_json::to_string(&args).map(|s| s.len()).unwrap_or(0);
+        let args = if args_len > 2048 {
+            serde_json::json!({ "args_truncated": true, "args_bytes": args_len })
+        } else {
+            args
+        };
         let mut entry = serde_json::json!({ "ts": ts, "tool": tool, "args": args, "ok": ok });
         if let Some(error) = error {
-            entry["error"] = serde_json::Value::String(error.to_string());
+            let stored = if error.chars().count() > MAX_ERROR_MESSAGE_CHARS {
+                format!("{}… [truncated]", error.chars().take(MAX_ERROR_MESSAGE_CHARS).collect::<String>())
+            } else {
+                error.to_string()
+            };
+            entry["error"] = serde_json::Value::String(stored);
         }
         let line = serde_json::to_string(&entry).unwrap_or_default();
         use std::io::Write;

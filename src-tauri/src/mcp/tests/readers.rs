@@ -519,3 +519,183 @@ fn search_nodes_counts_past_the_cap_at_scale() {
     assert_eq!(matches.len(), SEARCH_MAX_RESULTS);
 }
 
+// ── stress/ai-mcp-scale pins ──────────────────────────────────────────
+// Behavior pins, not timing: payload sizes and truncation flags are
+// deterministic. On base (origin/main readers) the payloads below
+// ship whole and carry no truncated/total markers, so these fail;
+// two of them (`table_summary_at`, `job_read_payload`) name new fns
+// and fail to compile on base instead — noted per test.
+
+fn payload_bytes(v: &serde_json::Value) -> usize {
+    serde_json::to_string(v).map(|s| s.len()).unwrap_or(0)
+}
+
+fn many_tables_snapshot(n: usize) -> serde_json::Value {
+    let mut nodes = serde_json::Map::new();
+    let mut order: Vec<serde_json::Value> = Vec::new();
+    for i in 0..n {
+        let id = format!("t{i}");
+        order.push(json!(id));
+        nodes.insert(
+            id.clone(),
+            json!({ "id": id, "type": "table", "name": format!("Table {i}"), "parentId": null,
+                "tableType": "column", "data": { "columns": ["", "A"], "rows": [["1", "2"]] } }),
+        );
+    }
+    json!({ "nodes": nodes, "rootOrder": order, "childOrder": { "t0": [] } })
+}
+
+#[test]
+fn table_summary_values_report_truncation() {
+    // Pre-fix FAIL pin: the values dump said rows_returned/rows_total
+    // but never `truncated`, and there was no next page to ask for.
+    let snap = snapshot();
+    let out = table_summary("project-1", &snap, "t1", true, 2).expect("summary");
+    assert_eq!(out["values"]["truncated"], true, "{out}");
+    assert_eq!(out["values"]["rows_total"], 4);
+    assert_eq!(out["values"]["rows_returned"], 2);
+    assert_eq!(out["values"]["next_offset"], 2);
+    // A dump that fits says so: truncated false, no next_offset.
+    let out = table_summary("project-1", &snap, "t1", true, 100).expect("summary");
+    assert_eq!(out["values"]["truncated"], false, "{out}");
+    assert!(out["values"].get("next_offset").is_none(), "{out}");
+}
+
+#[test]
+fn table_summary_offset_pages_values() {
+    // New fn on head (compile-fail on base): offset selects the page,
+    // next_offset continues it, and the summary stats still cover
+    // every row.
+    let snap = snapshot();
+    let out = table_summary_at("project-1", &snap, "t1", true, 1, 2).expect("summary");
+    assert_eq!(out["values"]["offset"], 2);
+    assert_eq!(out["values"]["rows"][0]["row"], 2);
+    assert_eq!(out["values"]["next_offset"], 3);
+    assert_eq!(out["values"]["truncated"], true);
+    assert_eq!(out["rows"], 4);
+    // At/past the end: no rows, not truncated, offset clamped to total.
+    let out = table_summary_at("project-1", &snap, "t1", true, 2, 999).expect("summary");
+    assert_eq!(out["values"]["rows_returned"], 0);
+    assert_eq!(out["values"]["offset"], 4);
+    assert_eq!(out["values"]["truncated"], false);
+}
+
+#[test]
+fn table_summary_values_respect_byte_budget_on_wide_table() {
+    // Pre-fix FAIL pin: max_rows alone bounded height, not bytes —
+    // 1000 rows × 100 data columns serialized to ~538 KB (bench).
+    let data_cols = 300usize;
+    let mut columns: Vec<serde_json::Value> = vec![json!("")];
+    for c in 0..data_cols {
+        columns.push(json!(format!("Col{}", c + 1)));
+    }
+    let row: Vec<serde_json::Value> = std::iter::once(json!("r0"))
+        .chain((0..data_cols).map(|_| json!(1.5)))
+        .collect();
+    let rows: Vec<serde_json::Value> = (0..50).map(|_| serde_json::Value::Array(row.clone())).collect();
+    let snap = json!({
+        "nodes": { "t1": { "id": "t1", "type": "table", "name": "Wide", "parentId": null,
+            "tableType": "column", "data": { "columns": columns, "rows": rows } } },
+        "rootOrder": ["t1"], "childOrder": { "t1": [] },
+    });
+    let out = table_summary("project-1", &snap, "t1", true, 1000).expect("summary");
+    assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
+    assert_eq!(out["truncated"], true, "{out}");
+    assert_eq!(out["values"]["truncated"], true);
+    // The counts stay honest about what survived the cap.
+    assert_eq!(
+        out["values"]["rows_returned"].as_u64().unwrap_or(0) as usize,
+        out["values"]["rows"].as_array().map(|r| r.len()).unwrap_or(usize::MAX)
+    );
+}
+
+#[test]
+fn read_results_caps_huge_outcome_with_flag() {
+    // Pre-fix FAIL pin: a per-row outcome shipped whole — 5000
+    // residual rows ~470 KB here; 500k rows measured 63 MB / ~9 s.
+    let mut snap = snapshot();
+    let residuals: Vec<serde_json::Value> =
+        (0..5000).map(|i| json!({ "observed": i, "fitted": 1.5, "residual": 0.25 })).collect();
+    snap["nodes"]["a1"]["cachedResult"] = json!({
+        "testType": "multiple-regression",
+        "stats": [{ "label": "R²", "value": 0.99 }],
+        "residuals": residuals,
+        "notes": "done",
+    });
+    let out = read_results("project-1", &snap, &HashMap::new(), "a1").expect("computed");
+    assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
+    assert_eq!(out["truncated"], true, "{out}");
+    assert_eq!(out["result"]["stats"][0]["label"], "R²");
+    assert!(out["result"]["residuals"].as_array().map(|r| r.len()).unwrap_or(usize::MAX) <= 1000);
+    // A small outcome is byte-identical: no truncated keys appear.
+    let small = read_results("project-1", &snapshot(), &{
+        let mut m = HashMap::new();
+        m.insert(("project-1".to_string(), "a1".to_string()), json!({ "notes": "EC50 = 3.2 nM" }));
+        m
+    }, "a1").expect("computed");
+    assert!(small.get("truncated").is_none(), "{small}");
+}
+
+#[test]
+fn project_listing_caps_many_objects_with_totals() {
+    // Pre-fix FAIL pin: 2000 tables listed whole (~242 KB, bench);
+    // counts now describe the whole project even when arrays are cut.
+    let snap = many_tables_snapshot(2000);
+    let mut snapshots = HashMap::new();
+    snapshots.insert("project-1".to_string(), snap);
+    let out = project_listing(&snapshots);
+    assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
+    assert_eq!(out["truncated"], true, "{out}");
+    let proj = &out["projects"][0];
+    assert_eq!(proj["counts"]["tables"], 2000, "{out}");
+    assert!(proj["tables"].as_array().map(|t| t.len()).unwrap_or(usize::MAX) < 2000);
+}
+
+#[test]
+fn list_tables_caps_many_tables_with_total() {
+    let snap = many_tables_snapshot(2000);
+    let out = list_tables("project-1", &snap);
+    assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
+    assert_eq!(out["truncated"], true, "{out}");
+    assert_eq!(out["total_tables"], 2000, "{out}");
+    assert!(out["tables"].as_array().map(|t| t.len()).unwrap_or(usize::MAX) < 2000);
+}
+
+#[test]
+fn read_floating_notes_caps_huge_note_list() {
+    // Pre-fix FAIL pin: every note on the sheet, whole (~210 KB here).
+    let notes: Vec<serde_json::Value> = (0..500)
+        .map(|i| json!({ "id": format!("n{i}"), "text": "x".repeat(400), "color": "yellow" }))
+        .collect();
+    let snap = json!({ "nodes": { "t1": { "id": "t1", "type": "table", "name": "T", "floatingNotes": notes } } });
+    let out = read_floating_notes("project-1", &snap, Some("t1")).expect("notes");
+    assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
+    assert_eq!(out["truncated"], true, "{out}");
+}
+
+#[test]
+fn job_read_payload_caps_result_and_drops_args() {
+    // New fn on head (compile-fail on base): titer_read_job used to
+    // return the job's full result verbatim, args aside.
+    let residuals: Vec<serde_json::Value> =
+        (0..5000).map(|i| json!({ "observed": i, "residual": 0.25 })).collect();
+    let job = Job {
+        job_id: "job-1".to_string(),
+        project_id: "project-1".to_string(),
+        action: "run-analysis".to_string(),
+        args: json!({ "rows": ["whole-table-worth"] }),
+        status: JobStatus::Done,
+        analysis_id: Some("a1".to_string()),
+        created: serde_json::Value::Null,
+        result: Some(json!({ "stats": [{ "label": "R²" }], "residuals": residuals })),
+        error: None,
+        created_ts: 1,
+        started_ts: None,
+        finished_ts: None,
+    };
+    let out = job_read_payload(&job);
+    assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
+    assert_eq!(out["truncated"], true, "{out}");
+    assert!(out.get("args").is_none(), "{out}");
+    assert_eq!(out["result"]["stats"][0]["label"], "R²");
+}
