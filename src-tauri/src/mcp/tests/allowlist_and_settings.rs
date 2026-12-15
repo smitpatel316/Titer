@@ -790,6 +790,10 @@ fn arg_schemas_name_every_accepted_table_type_and_color_mode() {
     // so the generated input schemas must say so.
     let schema_text = serde_json::to_string(&schemars::schema_for!(CreateTableArgs)).expect("schema serializes");
     assert!(schema_text.contains("parts-of-whole"), "create-table schema omits parts-of-whole: {schema_text}");
+    // Seq 757: create must be able to carry the marks write carries, or
+    // excluded points silently re-enter fits.
+    assert!(schema_text.contains("\"excluded\""), "create-table schema omits excluded: {schema_text}");
+    assert!(schema_text.contains("\"cell_backgrounds\""), "create-table schema omits cell_backgrounds: {schema_text}");
     for args in [
         serde_json::to_string(&schemars::schema_for!(ExportGraphArgs)).expect("schema serializes"),
         serde_json::to_string(&schemars::schema_for!(ExportFigureArgs)).expect("schema serializes"),

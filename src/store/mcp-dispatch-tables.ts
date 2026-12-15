@@ -194,7 +194,13 @@ export async function executeCreateTable(job: McpJob, deps: JobDeps): Promise<Jo
   const preState = deps.getState();
   const before = new Set(preState.rootOrder);
   const beforeRevision = preState.revision;
+  const args = job.args as Record<string, unknown> | null | undefined;
   if (!hasColumns && !hasRows) {
+    // Marks/colors address cells of the supplied data — without it there
+    // is nothing to mark, and silently dropping them is seq 757.
+    if (args?.excluded != null || args?.cell_backgrounds != null || args?.row_groups != null) {
+      throw jobErr(job, "needs columns and rows with excluded, cell_backgrounds, or row_groups — pass them together, or omit all for an empty table.");
+    }
     // The empty table of that type — Table ▸ New Table, with its defaults.
     if (name !== undefined) actions.createTableWithData(type, TABLES[type].defaultData(), name);
     else actions.createTable(type);
@@ -202,7 +208,7 @@ export async function executeCreateTable(job: McpJob, deps: JobDeps): Promise<Jo
     if (!hasColumns || !hasRows) {
       throw jobErr(job, "needs columns and rows together — pass both, or neither for an empty table.");
     }
-    const data = buildTableData(job, type, (job.args as Record<string, unknown>).columns, (job.args as Record<string, unknown>).rows, undefined, undefined, (job.args as Record<string, unknown>).row_groups);
+    const data = buildTableData(job, type, args?.columns, args?.rows, undefined, args?.excluded, args?.row_groups, args?.cell_backgrounds);
     actions.createTableWithData(type, data, name ?? "Table");
   }
   await settleAfterDispatch(deps, beforeRevision);

@@ -1003,6 +1003,15 @@ pub struct CreateTableArgs {
     /// Omit for no third factor.
     #[serde(default)]
     pub row_groups: Option<Vec<RowGroup>>,
+    /// Excluded-cell marks ("row,col") to set on the new table, as in
+    /// titer_write_table; needs columns and rows. Omit for no exclusions.
+    #[serde(default)]
+    pub excluded: Option<Vec<String>>,
+    /// Cell background colors, as "row,col" -> color-name pairs, as in
+    /// titer_write_table; needs columns and rows. The colors are
+    /// yellow, red, blue, green, purple, orange, tan or gray.
+    #[serde(default)]
+    pub cell_backgrounds: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

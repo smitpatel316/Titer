@@ -16,7 +16,6 @@ import { buildElisaFixture, EXPECTED_4PL, EXCLUDED_POINT, STANDARD_CONCENTRATION
 import {
   assertRoutesEquivalent,
   captureRoute,
-  compareRoutes,
   deepClose,
   deepEqual,
   equal,
@@ -264,16 +263,11 @@ test("smoke: UI store createTableWithData vs MCP create-table produce equivalent
   assertRoutesEquivalent("create ELISA XY table", { "ui-store": ui, "mcp-dispatch": mcp });
 });
 
-test("DIVERGENCE: MCP create-table drops the excluded mark that the UI store route keeps", async () => {
-  // Exact current values, pinned (not fixed here — tests only):
-  //   ui-store:     data.excluded === ["4,2"]
-  //   mcp-dispatch: data.excluded === undefined
-  // Why: executeCreateTable builds data via buildTableData with no
-  // base and passes no excluded arg, and buildTableData returns early
-  // for a fresh table before any carried-mark handling
-  // (src/store/mcp-dispatch-tables.ts, src/store/mcp-dispatch-types.ts).
-  // The workflow host route carries the full TableData, exclusion
-  // included. A follow-up MCP write-table CAN set the marks.
+test("MCP create-table carries the excluded mark the UI store route keeps (seq 757)", async () => {
+  // Was the L0 DIVERGENCE: MCP create yielded data.excluded ===
+  // undefined while the UI kept ["4,2"], so fits silently included the
+  // excluded point. Create now carries `excluded` end to end (Rust
+  // CreateTableArgs, executeCreateTable, buildTableData with no base).
   const fx = buildElisaFixture();
 
   const ui = await captureRoute("ui-store", async () => {
@@ -285,7 +279,7 @@ test("DIVERGENCE: MCP create-table drops the excluded mark that the UI store rou
   const mcp = await captureRoute("mcp-dispatch", async () => {
     const store = headlessStore();
     const done = await executeJob(
-      { job_id: "l0-smoke-divergence", project_id: "project-1", action: "create-table", args: fx.mcpCreateTableArgs, status: "queued" },
+      { job_id: "l0-smoke-excluded", project_id: "project-1", action: "create-table", args: fx.mcpCreateTableArgs, status: "queued" },
       store.deps,
     );
     const result = done.result as { table_id: string };
@@ -294,23 +288,40 @@ test("DIVERGENCE: MCP create-table drops the excluded mark that the UI store rou
   });
 
   if (ui.status !== "ok" || mcp.status !== "ok") throw new Error("both routes must succeed");
-  const uiData = (ui.value as { data: TableData }).data;
-  const mcpData = (mcp.value as { data: TableData }).data;
-  deepEqual(uiData.excluded, ["4,2"]);
-  equal(mcpData.excluded, undefined);
-  // Everything else still agrees:
-  deepEqual(mcpData.columns, uiData.columns);
-  deepEqual(mcpData.rows, uiData.rows);
-
-  const comparison = compareRoutes("create ELISA XY table with exclusion", {
+  deepEqual((ui.value as { data: TableData }).data.excluded, ["4,2"]);
+  deepEqual((mcp.value as { data: TableData }).data.excluded, ["4,2"]);
+  assertRoutesEquivalent("create ELISA XY table with exclusion", {
     "ui-store": ui,
     "mcp-dispatch": mcp,
   });
-  equal(comparison.equivalent, false);
-  ok(
-    comparison.diffs.some((d) => d.includes("$.data.excluded")),
-    `diff names the excluded path: ${comparison.diffs.join("; ")}`,
-  );
+});
+
+test("MCP create-table: cell_backgrounds carry, bad marks refuse instead of dropping (seq 757)", async () => {
+  const fx = buildElisaFixture();
+  const create = (jobId: string, args: unknown) => {
+    const store = headlessStore();
+    return executeJob({ job_id: jobId, project_id: "project-1", action: "create-table", args, status: "queued" }, store.deps).then(
+      (done) => store.state().nodes[(done.result as { table_id: string }).table_id]!.data!,
+    );
+  };
+  const colored = await create("l0-create-colors", { ...fx.mcpCreateTableArgs, cell_backgrounds: { "4,2": "yellow" } });
+  deepEqual(colored.excluded, ["4,2"]);
+  deepEqual(colored.cellBackgrounds, { "4,2": "yellow" });
+
+  const refuses = async (jobId: string, args: unknown, needle: string) => {
+    let message = "";
+    try {
+      await create(jobId, args);
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    }
+    ok(message.includes(needle), `${jobId} refuses with "${needle}", got: ${message || "(no error)"}`);
+  };
+  // Out of bounds, empty cell (U1 X is null), and marks with no data.
+  await refuses("l0-create-oob", { ...fx.mcpCreateTableArgs, excluded: ["99,2"] }, "outside the new table");
+  await refuses("l0-create-empty", { ...fx.mcpCreateTableArgs, excluded: ["10,1"] }, "holding no value");
+  await refuses("l0-create-nodata", { table_type: "xy", excluded: ["4,2"] }, "needs columns and rows");
+  await refuses("l0-create-badcolor", { ...fx.mcpCreateTableArgs, cell_backgrounds: { "4,2": "mauve" } }, "naming");
 });
 
 main();

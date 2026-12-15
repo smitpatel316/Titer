@@ -1,6 +1,59 @@
 use super::*;
 use rmcp::{handler::server::wrapper::Parameters, tool, tool_router, Json};
 
+/// Bounds/color check for the `excluded` + `cell_backgrounds` a create or
+/// write carries (seq 757: create used to have neither field, so marks
+/// were silently dropped and fits included excluded points). The frontend
+/// re-validates in buildTableData, including that an excluded cell holds
+/// a value; this is the snapshot-side refusal with the same wording.
+fn validate_marks(
+    columns: &[String],
+    rows: &[Vec<serde_json::Value>],
+    excluded: Option<&Vec<String>>,
+    cell_backgrounds: Option<&std::collections::BTreeMap<String, String>>,
+) -> Result<(), String> {
+    if let Some(excluded) = excluded {
+        for key in excluded {
+            let (r, c) = key
+                .split_once(',')
+                .and_then(|(r, c)| Some((r.parse::<usize>().ok()?, c.parse::<usize>().ok()?)))
+                .unwrap_or((usize::MAX, usize::MAX));
+            if r >= rows.len() || c >= columns.len() || c < 1 {
+                return Err(format!(
+                    "Excluded cell “{key}” is outside the new table ({} rows, {} columns; column 0 is never excluded).",
+                    rows.len(),
+                    columns.len()
+                ));
+            }
+        }
+    }
+    // Cell background colors (seq 325) may sit on column 0 (a flagged row
+    // title) — the only bounds check is the table itself — and the color
+    // must be one of Prism's 8.
+    if let Some(colors) = cell_backgrounds {
+        for (key, color) in colors {
+            let (r, c) = key
+                .split_once(',')
+                .and_then(|(r, c)| Some((r.parse::<usize>().ok()?, c.parse::<usize>().ok()?)))
+                .unwrap_or((usize::MAX, usize::MAX));
+            if r >= rows.len() || c >= columns.len() {
+                return Err(format!(
+                    "Cell background “{key}” is outside the new table ({} rows, {} columns).",
+                    rows.len(),
+                    columns.len()
+                ));
+            }
+            if !CELL_BACKGROUND_COLORS.contains(&color.as_str()) {
+                return Err(format!(
+                    "Cell background “{key}” names color “{color}” — the colors are {}.",
+                    CELL_BACKGROUND_COLORS.join(", ")
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[tool_router(router = tools_tables, vis = "pub(super)")]
 impl TiterMcpServer {
     // ── Data-table tools (L3) ────────────────────────────────────────────
@@ -12,7 +65,7 @@ impl TiterMcpServer {
     /// the given columns and rows. Column 0 is the row-title column.
     #[tool(
         name = "titer_create_table",
-        description = "Create a data table: the empty table of a type (column, xy, grouped, nested, multiple, contingency, survival, parts-of-whole), or one filled with the given columns and rows. Grouped tables only: row_groups sets the row bands (factor-C levels) as {\"name\", \"count\"} pairs tiling the rows exactly. Column 0 is the row-title column.",
+        description = "Create a data table: the empty table of a type (column, xy, grouped, nested, multiple, contingency, survival, parts-of-whole), or one filled with the given columns and rows. With columns and rows, excluded sets excluded-cell marks (\"row,col\") and cell_backgrounds sets cell colors, as in titer_write_table. Grouped tables only: row_groups sets the row bands (factor-C levels) as {\"name\", \"count\"} pairs tiling the rows exactly. Column 0 is the row-title column.",
         annotations(
             title = "Create table",
             read_only_hint = false,
@@ -33,6 +86,8 @@ impl TiterMcpServer {
             "name": args.name,
             "columns": args.columns.as_ref().map(|c| c.len()),
             "rows": args.rows.as_ref().map(|r| r.len()),
+            "excluded": args.excluded.as_ref().map(|e| e.len()),
+            "cell_backgrounds": args.cell_backgrounds.as_ref().map(|c| c.len()),
         });
         let outcome: Result<serde_json::Value, String> = async {
             let (id, _snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
@@ -44,14 +99,17 @@ impl TiterMcpServer {
                     return Err("The table name must not be empty.".into());
                 }
             }
-            if args.row_groups.is_some() && (args.columns.is_none() || args.rows.is_none()) {
-                return Err("row_groups needs columns and rows — pass them together.".into());
+            if (args.row_groups.is_some() || args.excluded.is_some() || args.cell_backgrounds.is_some())
+                && (args.columns.is_none() || args.rows.is_none())
+            {
+                return Err("row_groups, excluded, and cell_backgrounds need columns and rows — pass them together.".into());
             }
             let job_args = match (&args.columns, &args.rows) {
                 (None, None) => serde_json::json!({ "table_type": args.table_type, "name": args.name }),
                 (Some(columns), Some(rows)) => {
                     validate_table_shape(columns, rows)?;
-                    serde_json::json!({ "table_type": args.table_type, "name": args.name, "columns": columns, "rows": rows, "row_groups": args.row_groups })
+                    validate_marks(columns, rows, args.excluded.as_ref(), args.cell_backgrounds.as_ref())?;
+                    serde_json::json!({ "table_type": args.table_type, "name": args.name, "columns": columns, "rows": rows, "row_groups": args.row_groups, "excluded": args.excluded, "cell_backgrounds": args.cell_backgrounds })
                 }
                 _ => return Err("columns and rows go together — pass both, or neither for an empty table.".into()),
             };
@@ -121,45 +179,7 @@ impl TiterMcpServer {
             if args.rows.is_empty() {
                 return Err("rows must be a non-empty array — writing zero rows would erase the table's data. To empty a table, delete its rows with titer_edit_table (delete-rows); to start a new empty table, use titer_create_table with no columns or rows.".into());
             }
-            if let Some(excluded) = &args.excluded {
-                for key in excluded {
-                    let (r, c) = key
-                        .split_once(',')
-                        .and_then(|(r, c)| Some((r.parse::<usize>().ok()?, c.parse::<usize>().ok()?)))
-                        .unwrap_or((usize::MAX, usize::MAX));
-                    if r >= args.rows.len() || c >= args.columns.len() || c < 1 {
-                        return Err(format!(
-                            "Excluded cell “{key}” is outside the new table ({} rows, {} columns; column 0 is never excluded).",
-                            args.rows.len(),
-                            args.columns.len()
-                        ));
-                    }
-                }
-            }
-            // Cell background colors (seq 325) may sit on column 0 (a
-            // flagged row title) — the only bounds check is the table
-            // itself — and the color must be one of Prism's 8.
-            if let Some(colors) = &args.cell_backgrounds {
-                for (key, color) in colors {
-                    let (r, c) = key
-                        .split_once(',')
-                        .and_then(|(r, c)| Some((r.parse::<usize>().ok()?, c.parse::<usize>().ok()?)))
-                        .unwrap_or((usize::MAX, usize::MAX));
-                    if r >= args.rows.len() || c >= args.columns.len() {
-                        return Err(format!(
-                            "Cell background “{key}” is outside the new table ({} rows, {} columns).",
-                            args.rows.len(),
-                            args.columns.len()
-                        ));
-                    }
-                    if !CELL_BACKGROUND_COLORS.contains(&color.as_str()) {
-                        return Err(format!(
-                            "Cell background “{key}” names color “{color}” — the colors are {}.",
-                            CELL_BACKGROUND_COLORS.join(", ")
-                        ));
-                    }
-                }
-            }
+            validate_marks(&args.columns, &args.rows, args.excluded.as_ref(), args.cell_backgrounds.as_ref())?;
             let done = self.run_table_job(
                 &id,
                 "write-table",

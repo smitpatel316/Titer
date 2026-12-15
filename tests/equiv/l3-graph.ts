@@ -377,9 +377,8 @@ async function routeWorkflow(fx: ElisaFixture): Promise<RouteOutcome> {
 // ── Tests ──────────────────────────────────────────────────────────────
 
 test("explicit patch: ui-store = mcp-dispatch = workflow-host (xy-scatter from the 4PL analysis)", async () => {
-  // No-exclusion fixture: L0 pinned that MCP create-table cannot carry
-  // the excluded mark; that table-level divergence is out of scope
-  // here (see l0-smoke.ts) and must not contaminate the graph spec.
+  // No-exclusion fixture: the graph spec is what this lane compares;
+  // the excluded mark's table-level parity is pinned in l0-smoke.ts.
   const fx = buildElisaFixture({ includeExclusion: false });
 
   const ui = await captureRoute("ui-store", () => routeUiStore(fx));
