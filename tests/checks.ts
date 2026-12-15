@@ -58765,6 +58765,38 @@ check("main-sweep: XLSX date imports honor the workbook date system", async () =
   }
 });
 
+// perf: attrOf compiled its two RegExps on every call — per cell (r, t, s)
+// that is up to 6 constructions per cell, ~25-35% of a large import. The
+// patterns are now compiled once per attribute name and cached. Pin by
+// counting global RegExp constructions during one parse: a 20-row sheet
+// built 223 before, 18 after (the 9 attribute names × 2 quote styles);
+// the threshold sits far from both. Behavior is pinned too: the parsed
+// rows must be exactly what the uncached code produced.
+check("perf: XLSX attribute patterns are compiled once, not per cell", async () => {
+  const rows: (string | null)[][] = [["Title", "A", "B"]];
+  for (let i = 1; i <= 20; i++) rows.push([`r${i}`, `${i}.5`, "x"]);
+  const bytes = await tableToXlsx({ columns: ["Title", "A", "B"], rows }, "Data");
+  const OrigRegExp = globalThis.RegExp;
+  let constructions = 0;
+  class CountingRegExp extends OrigRegExp {
+    constructor(pattern: string | RegExp, flags?: string) {
+      super(pattern, flags);
+      constructions++;
+    }
+  }
+  globalThis.RegExp = CountingRegExp as typeof RegExp;
+  try {
+    const parsed = await parseXlsx(bytes);
+    ok(constructions < 60, `expected attribute patterns cached (few RegExp constructions), got ${constructions}`);
+    deepStrictEqual(parsed.sheet.rows[1], ["Title", "A", "B"]);
+    deepStrictEqual(parsed.sheet.rows[2], ["r1", "1.5", "x"]);
+    deepStrictEqual(parsed.sheet.rows[21], ["r20", "20.5", "x"]);
+  } finally {
+    globalThis.RegExp = OrigRegExp;
+  }
+  strictEqual(globalThis.RegExp, OrigRegExp);
+});
+
 check("main-sweep: early Excel dates account for the phantom leap day in 1900", () => {
   strictEqual(excelSerialToIso(0), "1899-12-31");
   strictEqual(excelSerialToIso(0.5), "1899-12-31 12:00");

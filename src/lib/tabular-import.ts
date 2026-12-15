@@ -240,10 +240,24 @@ const decodeEntities = (s: string): string =>
 /** The value of attribute `name` in a tag's attribute text, if present.
  *  The name is anchored to the start of the text or to whitespace, so an
  *  attribute whose name merely ends in `name` (e.g. `spans="1:3"` when
- *  looking for `s`) never matches. */
-const attrOf = (attrs: string, name: string): string | undefined =>
-  new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`).exec(attrs)?.[1] ??
-  new RegExp(`(?:^|\\s)${name}\\s*=\\s*'([^']*)'`).exec(attrs)?.[1];
+ *  looking for `s`) never matches. The two patterns per name (double- and
+ *  single-quoted) are compiled once and cached: `attrOf` runs per cell
+ *  (`r`, `t`, sometimes `s`), so rebuilding them per call cost ~25% of a
+ *  500k-row import. Names come only from this module's own call sites.
+ *  Neither pattern has flags, so `exec` always scans from the start and
+ *  reuse across calls is stateless. */
+const attrPatterns = new Map<string, readonly [RegExp, RegExp]>();
+const attrOf = (attrs: string, name: string): string | undefined => {
+  let pair = attrPatterns.get(name);
+  if (pair === undefined) {
+    pair = [
+      new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`),
+      new RegExp(`(?:^|\\s)${name}\\s*=\\s*'([^']*)'`),
+    ];
+    attrPatterns.set(name, pair);
+  }
+  return pair[0].exec(attrs)?.[1] ?? pair[1].exec(attrs)?.[1];
+};
 
 /** A spreadsheet column letter ("A", "AA") as a 0-based index. */
 const columnIndex = (letters: string): number => {
