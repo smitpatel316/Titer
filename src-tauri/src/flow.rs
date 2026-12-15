@@ -45,6 +45,13 @@
 //! - TEXT segments space-padded to a block boundary, or missing their
 //!   closing delimiter (a dangling final key included), parse leniently
 //!   and are rebuilt canonically in the staged copy.
+//! - Legacy log-amp / gain scaling (seq 709): `$PnE` decades > 0
+//!   linearise as `f2 · 10^(f1·x/$PnR)` and `$PnG` gain ≠ 0,1 divides
+//!   (FACSCalibur/FACScan FCS 2.0; FlowIO/FlowKit preprocessing — the
+//!   public data1.fcs FL1-H median 252 channels is 9.647 linear, FSC-H
+//!   258/3.67). Applied to the decoded columns and recorded as a
+//!   normalisation; digital-linear files (PnE 0,0 / PnG 1 or 0) are
+//!   untouched.
 //! - Integer DATA words carrying flag bits above the `$PnR` range are
 //!   masked to the range bits in the staged copy, in the integer
 //!   domain: the crate converts 32-bit words to f32 before masking, so
@@ -1732,6 +1739,45 @@ fn parse_timestep(pairs: &[(String, String)]) -> (Option<f64>, Option<String>) {
     }
 }
 
+/// Seq 709: legacy `$PnE`/`$PnG` linearisation for one decoded column.
+/// `$PnE` is "f1,f2" (decades, value at channel 0): f1 > 0 means the
+/// stored channels are log-amplified, so linear = f2·10^(f1·x/$PnR).
+/// `$PnG` is the amplifier gain: linear = x/gain, with gain 0 spelled
+/// for "no gain" on some instruments (the public zero_gain corpus) and
+/// 1 the identity. Both may apply (PnE first, then gain — FlowIO's
+/// preprocessing order). Returns the note to record, when anything was
+/// applied; malformed keywords are ignored (the raw column stands).
+fn linearise_legacy_scaling(
+    column: &mut [f32],
+    pne: Option<&str>,
+    png: Option<&str>,
+    range: usize,
+) -> Option<String> {
+    let mut notes: Vec<String> = Vec::new();
+    if let Some(pne) = pne {
+        let mut parts = pne.split(',').map(|v| v.trim().parse::<f64>());
+        if let (Some(Ok(decades)), Some(Ok(log0))) = (parts.next(), parts.next()) {
+            if decades > 0.0 && range > 0 && decades.is_finite() && log0.is_finite() {
+                for v in column.iter_mut() {
+                    *v = (log0 * 10f64.powf(decades * (*v as f64) / range as f64)) as f32;
+                }
+                notes.push(format!("$PnE {decades},{log0} log-amp linearised over $PnR {range}"));
+            }
+        }
+    }
+    if let Some(png) = png {
+        if let Ok(gain) = png.trim().parse::<f64>() {
+            if gain != 0.0 && gain != 1.0 && gain.is_finite() {
+                for v in column.iter_mut() {
+                    *v = (*v as f64 / gain) as f32;
+                }
+                notes.push(format!("$PnG gain {gain} divided out"));
+            }
+        }
+    }
+    if notes.is_empty() { None } else { Some(notes.join("; ")) }
+}
+
 /// Open a (possibly staged) FCS file and extract one dataset's columns
 /// plus the metadata the import summary carries. `dataset` is the
 /// 0-based index into the file's `$NEXTDATA` chain (0 = the first
@@ -1809,6 +1855,7 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
         let mut parameters = Vec::with_capacity(par);
         let mut columns: Vec<Vec<f32>> = Vec::with_capacity(par);
         let mut warnings: Vec<String> = Vec::new();
+        let mut legacy_notes: Vec<String> = Vec::new();
         for (i, name) in names.iter().enumerate() {
             let n = i + 1;
             let bits = keyword(&fcs, &format!("$P{n}B"))
@@ -1828,7 +1875,16 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
                     slice.len()
                 ));
             }
-            columns.push(slice.to_vec());
+            let mut column = slice.to_vec();
+            if let Some(note) = linearise_legacy_scaling(
+                &mut column,
+                keyword(&fcs, &format!("$P{n}E")).as_deref(),
+                keyword(&fcs, &format!("$P{n}G")).as_deref(),
+                range,
+            ) {
+                legacy_notes.push(format!("Parameter {name}: {note} (seq 709)"));
+            }
+            columns.push(column);
         }
         // Seq 715: Time ticks -> seconds. Every parameter named Time
         // (case-insensitive, the FCS convention) scales; non-finite
@@ -1930,7 +1986,11 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
             datasets,
             spillover,
             time_step,
-            normalisations,
+            normalisations: {
+                let mut all = normalisations;
+                all.extend(legacy_notes);
+                all
+            },
             warnings,
         })
     })();
@@ -2094,6 +2154,29 @@ mod tests {
             }
         }
         None
+    }
+
+    #[test]
+    fn seq709_pne_png_linearisation() {
+        // data1.fcs (FACSCalibur, public): FL1-H $PnE 4,1 $PnR 1024 —
+        // channel 252 -> 10^(4*252/1024) = 9.6466 (FlowKit median);
+        // FSC-H $PnG 3.67 — 258 -> 70.2997. PnG 0/1 and PnE 0,0 are
+        // no-ops (zero_gain corpus spells gain 0).
+        let mut col = vec![252.0f32, 768.0, 0.0];
+        let note = linearise_legacy_scaling(&mut col, Some("4.0,1.0"), Some("1.0"), 1024);
+        assert!(note.is_some(), "PnE must record a note");
+        assert!((col[0] as f64 - 10f64.powf(4.0 * 252.0 / 1024.0)).abs() < 1e-5, "{}", col[0]);
+        assert!((col[1] - 1000.0).abs() < 1e-3, "768 channels = 3 decades: {}", col[1]);
+        assert_eq!(col[2], 1.0, "channel 0 is f2");
+        let mut col = vec![258.0f32];
+        assert!(linearise_legacy_scaling(&mut col, Some("0.0,0.0"), Some("3.67"), 1024).is_some());
+        assert!((col[0] as f64 - 258.0 / 3.67).abs() < 1e-5, "{}", col[0]);
+        let mut col = vec![42.0f32];
+        assert!(linearise_legacy_scaling(&mut col, Some("0,0"), Some("0"), 262144).is_none());
+        assert_eq!(col[0], 42.0, "PnG 0 is no gain, column untouched");
+        let mut col = vec![42.0f32];
+        assert!(linearise_legacy_scaling(&mut col, None, None, 0).is_none());
+        assert_eq!(col[0], 42.0);
     }
 
     #[test]
@@ -2803,7 +2886,19 @@ mod tests {
             let sample = read_fcs_sample(&data1, 0).expect("data1.fcs must open after staging");
             assert_eq!(sample.event_count, 13367);
             assert_eq!(sample.parameters.len(), 8);
-            assert_eq!(sample.columns[0][0], 323.0, "data1 FSC-H[0] (flowio: 323)");
+            // Seq 709: FSC-H carries $PnG 3.67, so the stored column is
+            // linearised (flowio raw 323 -> 323/3.67); FL1-H $PnE 4,1
+            // over $PnR 1024 linearises its log-amp channels.
+            assert!(
+                (sample.columns[0][0] as f64 - 323.0 / 3.67).abs() < 1e-4,
+                "data1 FSC-H[0] must be gain-divided: {}",
+                sample.columns[0][0]
+            );
+            assert!(
+                sample.normalisations.iter().any(|n| n.contains("$PnE")),
+                "data1 $PnE linearisation must be recorded: {:?}",
+                sample.normalisations
+            );
             // Sweep 117 version-aware tokenising: data1 is FCS 2.0, so
             // TEXT splits on every delimiter (the crate's
             // Escaping::None for <3.1) and the trailing doubled
