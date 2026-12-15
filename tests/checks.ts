@@ -81677,6 +81677,86 @@ check("L7: RM two-way ANOVA reports SS/df/MS and GG alongside uncorrected", asyn
   ok(Math.abs((ast["Residual (within subjects) SS"] ?? NaN) - ssE2) <= 1e-9 * ssE2, "assumed residual SS");
 });
 
+check("error-bars-summary-sd pin: column graphs draw a summary column's stored SD/SEM and track a recompute", () => {
+  // Reference arithmetic, independent of the code under test (textbook
+  // definitions): sample SD = sqrt(sum((x - mean)^2) / (n - 1));
+  // SEM = SD / sqrt(n). The summary table's cells are filled from raw
+  // replicates by this arithmetic alone, then mutated and recomputed the
+  // same way — the graphs must follow with no manual re-entry.
+  const summarize = (raw: number[]) => {
+    const mean = raw.reduce((a, b) => a + b, 0) / raw.length;
+    const sd = Math.sqrt(raw.reduce((a, b) => a + (b - mean) ** 2, 0) / (raw.length - 1));
+    return { mean, sd, sem: sd / Math.sqrt(raw.length), n: raw.length };
+  };
+  const mk = (a: ReturnType<typeof summarize>, b: ReturnType<typeof summarize>): TableData => ({
+    columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+    rows: [[null, String(a.mean), String(a.sd), String(a.n), String(b.mean), String(b.sd), String(b.n)]],
+    groups: 2,
+    replicates: 3,
+    summary: "sd",
+  });
+  const close = (got: number, want: number, label: string) =>
+    ok(Math.abs(got - want) <= 1e-9 * Math.max(1, Math.abs(want)), `${label}: got ${got}, want ${want}`);
+  const run = (data: TableData, error: "sd" | "sem") => {
+    const ds = readTable(data);
+    const out: Record<string, number[]> = {};
+    for (const type of ["mean-error", "column-hbars", "individual"] as const) {
+      const options = { ...newGraphOptions(type), error };
+      const fig = GRAPHS[type].build(ds.numeric, options, paintOf(options, 2), ds.titles, ds.summary);
+      const traces = fig.data as { y?: number[]; error_y?: { array: number[] }; error_x?: { array: number[] } }[];
+      out[type] = traces.flatMap((t) => t.error_y?.array ?? t.error_x?.array ?? []);
+      if (type === "mean-error") out.centers = traces.filter((t) => t.error_y).map((t) => t.y![0]!);
+    }
+    return out;
+  };
+  // A [8,10,12]: mean 10, SD 2, SEM 2/sqrt(3). B [16,20,24]: mean 20, SD 4.
+  const a0 = summarize([8, 10, 12]);
+  const b0 = summarize([16, 20, 24]);
+  strictEqual(a0.mean, 10);
+  strictEqual(a0.sd, 2);
+  strictEqual(b0.sd, 4);
+  let got = run(mk(a0, b0), "sd");
+  close(got.centers![0]!, 10, "mean-error center A");
+  close(got.centers![1]!, 20, "mean-error center B");
+  for (const type of ["mean-error", "column-hbars", "individual"] as const) {
+    close(got[type]![0]!, 2, `${type} SD error A`);
+    close(got[type]![1]!, 4, `${type} SD error B`);
+  }
+  got = run(mk(a0, b0), "sem");
+  close(got["mean-error"]![0]!, 2 / Math.sqrt(3), "mean-error SEM error A");
+  close(got["column-hbars"]![1]!, 4 / Math.sqrt(3), "column-hbars SEM error B");
+  close(got["individual"]![0]!, 2 / Math.sqrt(3), "individual SEM error A");
+  // Mutate one raw replicate (12 -> 18) and recompute the summary by the
+  // same reference arithmetic: A mean 12, SD sqrt(28), SEM sqrt(28/3);
+  // B unchanged. The plotted errors must track the new values.
+  const a1 = summarize([8, 10, 18]);
+  strictEqual(a1.mean, 12);
+  close(a1.sd, Math.sqrt(28), "reference SD after mutation");
+  got = run(mk(a1, b0), "sd");
+  close(got.centers![0]!, 12, "mean-error center A after mutation");
+  for (const type of ["mean-error", "column-hbars", "individual"] as const) {
+    close(got[type]![0]!, Math.sqrt(28), `${type} SD error A after mutation`);
+    close(got[type]![1]!, 4, `${type} SD error B after mutation`);
+  }
+  got = run(mk(a1, b0), "sem");
+  close(got["mean-error"]![0]!, Math.sqrt(28 / 3), "mean-error SEM error A after mutation");
+  // An SEM-stored summary: the stored spread is SEM x sqrt(N) as an SD, so
+  // SD bars draw 1 x sqrt(4) = 2 (and 4), SEM bars the stored 1 (and 2).
+  const semData: TableData = {
+    columns: ["Title", "A:Mean", "A:SEM", "A:N", "B:Mean", "B:SEM", "B:N"],
+    rows: [[null, "10", "1", "4", "20", "2", "4"]],
+    groups: 2,
+    replicates: 3,
+    summary: "sem",
+  };
+  got = run(semData, "sd");
+  close(got["mean-error"]![0]!, 2, "SEM-stored summary SD error A");
+  close(got["mean-error"]![1]!, 4, "SEM-stored summary SD error B");
+  got = run(semData, "sem");
+  close(got["mean-error"]![0]!, 1, "SEM-stored summary SEM error A");
+  close(got["mean-error"]![1]!, 2, "SEM-stored summary SEM error B");
+});
+
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 registerPluginPermissionIntersectionChecks(check);

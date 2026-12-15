@@ -830,15 +830,29 @@ export function xyDrawn(
  *  builders' convention); `errorMinus` is null outright when the kind is
  *  symmetric, so callers pass it only where it exists. Each column takes its
  *  series' error override when it has one, else the graph's kind — and off
- *  stays off unless a series overrides to a real kind. */
+ *  stays off unless a series overrides to a real kind.
+ *
+ *  On a summary table (`summary` given and not "replicates"), a collapsed
+ *  summary column (`spread`: a table of summaries' one Mean per data set,
+ *  its stored SD/N beside it) reads its error from that stored spread via
+ *  `summaryErrorAt` — the SD/SEM column typed on the table, converted to
+ *  the graph's kind exactly via N — never from the SD of its Mean values
+ *  (a single typed Mean would give a zero bar). A spread column holding
+ *  several values keeps the replicates reading, as the centers do. */
 export const errors = (
   cols: Column[],
   kind: GraphOptions["error"],
   center: number[],
   styles?: Record<string, SeriesStyle>,
+  summary?: SummaryFormat,
 ): { error: number[]; errorMinus: number[] | null } | null => {
   if (kind === "none" && !cols.some((c) => seriesError(styles, c.name, kind) !== "none")) return null;
-  const pairs = cols.map((c, i) => errorOf(c.values, seriesError(styles, c.name, kind), center[i]));
+  const pairs = cols.map((c, i) => {
+    const k = seriesError(styles, c.name, kind);
+    return summary !== undefined && summary !== "replicates" && c.spread && c.values.length === 1
+      ? summaryErrorAt([c], c.rows[0]!, summary, k)
+      : errorOf(c.values, k, center[i]);
+  });
   const minus = pairs.map((p) => p.errorMinus);
   return {
     error: pairs.map((p) => p.error ?? NaN),
