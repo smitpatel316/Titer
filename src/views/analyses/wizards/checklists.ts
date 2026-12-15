@@ -25,7 +25,8 @@ export type ChecklistKey =
   | "survival"
   | "cox-ph"
   | "correlation-pearson"
-  | "correlation-spearman";
+  | "correlation-spearman"
+  | "correlation-kendall";
 
 /** The assumption checklists: one per analysis (or per branch of one — a
  *  t test and its rank-based alternative check different things). Content is
@@ -765,6 +766,33 @@ export const CHECKLISTS: Record<ChecklistKey, AnalysisChecklist> = {
         assumption:
           "A strong correlation does not mean one variable causes the other — a third variable, or the study design, may explain both.",
         ifNot: "Treat r as a measure of association, and look for the cause elsewhere.",
+      },
+    ],
+  },
+  "correlation-kendall": {
+    title: "Kendall's tau correlation — checklist",
+    whenToUse:
+      "Use this when you want one number for how consistently two variables rise (or fall) together, based on whether pairs of observations agree in order — without assuming a straight line or a normal distribution. Prefer it for small samples or many tied values.",
+    items: [
+      {
+        assumption:
+          "Both variables are at least ordered — numbers, or ranks such as scores — so that pairs of observations can be compared in order.",
+        ifNot: "For unordered categories this test does not apply.",
+      },
+      {
+        assumption:
+          "The relationship is monotonic: as one rises, the other consistently rises (or consistently falls), even if not in a straight line.",
+        ifNot:
+          "A U-shaped or other non-monotonic relationship gives a tau near zero even when the variables are strongly related — plot the data first.",
+      },
+      {
+        assumption: "The pairs are independent — no subject contributes two pairs.",
+        ifNot: "Repeated measurements need a method that accounts for the repeats.",
+      },
+      {
+        assumption:
+          "A strong correlation does not mean one variable causes the other — a third variable, or the study design, may explain both.",
+        ifNot: "Treat tau as a measure of association, and look for the cause elsewhere.",
       },
     ],
   },

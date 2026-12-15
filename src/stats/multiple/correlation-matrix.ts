@@ -13,7 +13,7 @@ export async function runCorrelationMatrix(
   columns: Column[],
   params: CorrelationParams | undefined,
 ): Promise<AnalysisOutcome> {
-  const method = params?.method === "spearman" ? "spearman" : "pearson";
+  const method = params?.method === "spearman" ? "spearman" : params?.method === "kendall" ? "kendall" : "pearson";
   const vars = dataGroups(columns);
   if (vars.length < 2) {
     return { error: "A correlation matrix needs at least 2 columns containing numeric data." };
@@ -57,17 +57,21 @@ export async function runCorrelationMatrix(
   }
   const { groups: described } = await describe(vars);
   // effectSizes false: r and P only — the CI arrays stay out of the matrix,
-  // so the results view renders no CI table for it.
-  const showCi = params?.effectSizes !== false;
+  // so the results view renders no CI table for it. Kendall's tau never
+  // carries a CI (see xy/correlation.ts): tau and P only.
+  const showCi = params?.effectSizes !== false && method !== "kendall";
   return {
     testType: "correlation-matrix",
-    subtitle: method === "spearman" ? "Spearman correlation matrix" : "Pearson correlation matrix",
+    subtitle:
+      method === "spearman" ? "Spearman correlation matrix" : method === "kendall" ? "Kendall's tau-b matrix" : "Pearson correlation matrix",
     stats: [],
     groups: described,
     notes:
       (method === "spearman"
         ? "Spearman rank correlation between every pair of variables, computed on pairwise-complete rows; non-parametric, no linearity assumption."
-        : "Pearson correlation between every pair of variables, computed on pairwise-complete rows; assumes linear relationships.") +
+        : method === "kendall"
+          ? "Kendall's tau-b between every pair of variables, computed on pairwise-complete rows (ties rank-adjusted); non-parametric, based on concordant and discordant pairs. No confidence interval is computed for tau."
+          : "Pearson correlation between every pair of variables, computed on pairwise-complete rows; assumes linear relationships.") +
       (showCi ? " Each r carries its 95% confidence interval." : "") +
       (blank
         ? ` A blank cell: fewer than ${MIN_PAIRS} complete rows, or a variable whose values are identical on them.`
@@ -77,7 +81,7 @@ export async function runCorrelationMatrix(
       r,
       p,
       ...(showCi ? { lo, hi } : {}),
-      label: "Correlation matrix (r)",
+      label: method === "kendall" ? "Kendall's tau-b matrix (tau)" : "Correlation matrix (r)",
     },
   };
 }

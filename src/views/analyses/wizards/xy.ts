@@ -54,6 +54,7 @@ export const XY_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         choice("method", "Which correlation coefficient should be computed?", [
           ["pearson", "Pearson (parametric)"],
           ["spearman", "Spearman (non-parametric)"],
+          ["kendall", "Kendall's tau (non-parametric)"],
         ]),
         choice("mode", "What do you want to correlate?", modes),
         a.mode === "two-datasets" && choice("first", "Which is the first data set?", names(ys)),
@@ -75,7 +76,10 @@ export const XY_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         ...(a.mode === "two-datasets" ? { datasets: [a.first as string, a.second as string] as [string, string] } : {}),
       },
     }),
-    checklist: (a) => CHECKLISTS[a.method === "spearman" ? "correlation-spearman" : "correlation-pearson"],
+    checklist: (a) =>
+      CHECKLISTS[
+        a.method === "spearman" ? "correlation-spearman" : a.method === "kendall" ? "correlation-kendall" : "correlation-pearson"
+      ],
   },
 
   "linear-regression": {

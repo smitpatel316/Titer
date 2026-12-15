@@ -50,13 +50,17 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       choice("method", "Which correlation coefficient should be computed for every pair of variables?", [
         ["pearson", "Pearson (parametric)"],
         ["spearman", "Spearman (non-parametric)"],
+        ["kendall", "Kendall's tau (non-parametric)"],
       ]),
     ],
     finish: (a) => ({
       type: "correlation-matrix",
       params: withSets(a, { method: a.method as CorrelationParams["method"] }),
     }),
-    checklist: (a) => CHECKLISTS[a.method === "spearman" ? "correlation-spearman" : "correlation-pearson"],
+    checklist: (a) =>
+      CHECKLISTS[
+        a.method === "spearman" ? "correlation-spearman" : a.method === "kendall" ? "correlation-kendall" : "correlation-pearson"
+      ],
   },
 
   "multiple-regression": {

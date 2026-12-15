@@ -211,6 +211,7 @@ export function conclusionOf(
         return `${k} of ${m} pairs of variables ${k === 1 ? "is" : "are"} significantly correlated (each P on its own, not corrected for testing every pair).`;
       }
       const spearman = p?.method === "spearman";
+      const kendall = p?.method === "kendall";
       const one = (
         x: string,
         y: string,
@@ -219,7 +220,9 @@ export function conclusionOf(
         lo?: number | null,
         hi?: number | null,
       ) => {
-        const at = `${spearman ? "Spearman " : ""}r = ${num(r)}${lo != null && hi != null ? `, ${ci(lo, hi)}` : ""}, ${P(pv)}`;
+        const at = kendall
+          ? `Kendall's tau = ${num(r)}, ${P(pv)}`
+          : `${spearman ? "Spearman " : ""}r = ${num(r)}${lo != null && hi != null ? `, ${ci(lo, hi)}` : ""}, ${P(pv)}`;
         return sig(pv)
           ? `${q(x)} and ${q(y)} are ${(r ?? 0) > 0 ? "positively correlated: they tend to rise together" : "negatively correlated: one tends to fall as the other rises"} (${at}).`
           : `The data don't show a correlation between ${q(x)} and ${q(y)} (${at}).`;
@@ -238,7 +241,7 @@ export function conclusionOf(
         ? one(
             A,
             B,
-            stat(spearman ? "Spearman r" : "Pearson r"),
+            stat(kendall ? "Kendall's tau" : spearman ? "Spearman r" : "Pearson r"),
             stat("P value"),
             stat("95% CI lower"),
             stat("95% CI upper"),

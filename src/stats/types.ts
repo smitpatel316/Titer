@@ -227,7 +227,7 @@ export const NONLINEAR_MODELS = [
 ] as const;
 /** What comparing two curves asks: is the EC50 different, or does one curve fit both. */
 export const CURVE_COMPARISONS = ["ec50", "all"] as const;
-export const CORRELATION_METHODS = ["pearson", "spearman"] as const;
+export const CORRELATION_METHODS = ["pearson", "spearman", "kendall"] as const;
 /** The Transform functions (Prism's documented standard set — Prism 8 User
  *  Guide, "Transform data"): log10, ln, log2, sqrt, reciprocal, exp, square —
  *  plus Prism's arithmetic transforms (seq 205), which apply a constant K to
@@ -597,6 +597,8 @@ export interface RmAnovaParams {
  *  (Bonferroni-, Šídák- or Holm–Šídák-corrected). */
 export interface KruskalWallisParams {
   posthoc: (typeof RANK_POSTHOCS)[number];
+  /** Include epsilon-squared (H/(N−1)) with the overall test; false reports H alone. */
+  effectSizes?: boolean;
 }
 
 /** Params for "friedman": optional Dunn's post-hoc pairwise comparisons between groups
@@ -604,6 +606,9 @@ export interface KruskalWallisParams {
  *  Holm–Šídák-corrected). */
 export interface FriedmanParams {
   posthoc: (typeof RANK_POSTHOCS)[number];
+  /** Include Kendall's W (concordance of the within-block ranks) with the overall
+   *  test; false reports Q alone. */
+  effectSizes?: boolean;
 }
 
 /** Params for "linear-regression": which Y series to regress on X, and whether to

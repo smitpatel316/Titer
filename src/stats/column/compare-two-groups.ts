@@ -15,6 +15,7 @@ import {
   noScatter,
   matchedRowsNote,
   pairedGroups,
+  pooledTies,
   pRow,
   R_EFFECT_CI,
   R_HEDGES,
@@ -79,12 +80,18 @@ function rCode(groups: Group[], p: CompareTwoGroupsParams): string {
   const decl = declareGroups(groups);
   const alt = `alternative="${rAlt(p.tails)}"`;
   if (!p.gaussian) {
+    // The Hodges-Lehmann estimate and its CI come from wilcox.test's conf.int
+    // (already requested); the paired matched-pairs rank-biserial correlation
+    // (Kerby 1958: (V+ − V−)/(V+ + V−) over the non-zero differences' ranks)
+    // is returned alongside — the unpaired AUC/rank-biserial are pure
+    // transforms of W and the group sizes, computed in `rows` below.
     return (
       `${decl};w<-suppressWarnings(${p.paired ? "wilcox.test(g0,g1,paired=TRUE" : "wilcox.test(g0,g1"},${alt},conf.int=TRUE));` +
       (p.paired
-        ? `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),mdn=median(g0)-median(g1))`
+        ? `d<-g0-g1;z<-d[d!=0];rk<-rank(abs(z));rb<-(sum(rk[z>0])-sum(rk[z<0]))/sum(rk);` +
+          `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),hlLo=w$conf.int[1],hlHi=w$conf.int[2],mdn=median(g0)-median(g1),rb=rb)`
         : `ra<-rank(c(g0,g1));sa<-sum(ra[seq_along(g0)]);` +
-          `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),mdn=median(g0)-median(g1),sa=sa,sb=sum(ra)-sa)`)
+          `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),hlLo=w$conf.int[1],hlHi=w$conf.int[2],mdn=median(g0)-median(g1),sa=sa,sb=sum(ra)-sa)`)
     );
   }
   if (p.paired && p.ratio) {
@@ -271,6 +278,7 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
         pRow("P value", v.p),
         { label: "Median difference", value: v.mdn },
         { label: "Hodges-Lehmann difference", value: v.hl },
+        ...ciRows(p.tails, v.hlLo ?? null, v.hlHi ?? null, "Hodges-Lehmann difference "),
       ];
       if (!p.paired) {
         rows.splice(
@@ -282,6 +290,40 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
             value: v.sb,
           },
         );
+        // Probability of superiority (the AUC of the two samples,
+        // W/(n0·n1): P(first > second) with ties counting half) and the
+        // rank-biserial correlation 2·AUC − 1 (Cureton 1956). The 95% CI is
+        // Hanley & McNeil's (1982) closed-form standard error for the AUC,
+        // clamped to [0, 1] (degenerate at AUC 0 or 1, where the formula's
+        // variance collapses); the rank-biserial CI is the same interval
+        // rescaled. Stated in the notes — no bootstrap is run.
+        if (p.effectSizes !== false && v.W != null) {
+          const n0 = groups[0].n;
+          const n1 = groups[1].n;
+          const auc = v.W / (n0 * n1);
+          let lo = auc;
+          let hi = auc;
+          if (auc > 0 && auc < 1) {
+            const q1 = auc / (2 - auc);
+            const q2 = (2 * auc * auc) / (1 + auc);
+            const se = Math.sqrt(
+              Math.max(0, auc * (1 - auc) + (n0 - 1) * (q1 - auc * auc) + (n1 - 1) * (q2 - auc * auc)) /
+                (n0 * n1),
+            );
+            lo = Math.min(1, Math.max(0, auc - 1.96 * se));
+            hi = Math.min(1, Math.max(0, auc + 1.96 * se));
+          }
+          rows.push(
+            { label: "Probability of superiority (AUC)", value: auc },
+            ...ciRows("two-sided", lo, hi, "Probability of superiority "),
+            { label: "Rank-biserial correlation", value: 2 * auc - 1 },
+            ...ciRows("two-sided", 2 * lo - 1, 2 * hi - 1, "Rank-biserial correlation "),
+          );
+        }
+      } else if (p.effectSizes !== false) {
+        // Kerby's matched-pairs rank-biserial correlation from R (see rCode);
+        // a point value only — its CI needs a bootstrap, which is not run.
+        rows.push({ label: "Matched-pairs rank-biserial correlation", value: v.rb ?? null });
       }
       return rows;
     }
@@ -337,8 +379,14 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
   // computed) or a one-tailed one (R's CI is one-sided: one bound null).
   difference: (v, _groups, params) => {
     const p = withDefaults(params);
-    if (!p.gaussian) return undefined;
     const finite = (x: number | null | undefined): x is number => typeof x === "number" && Number.isFinite(x);
+    if (!p.gaussian) {
+      // The Hodges-Lehmann difference with wilcox.test's CI (two-sided only:
+      // a one-tailed run's interval has a null bound, and the finite check
+      // refuses it).
+      if (!finite(v.hl) || !finite(v.hlLo) || !finite(v.hlHi) || v.hlLo > v.hlHi) return undefined;
+      return { mode: "difference", estimate: v.hl, low: v.hlLo, high: v.hlHi, label: "Hodges-Lehmann difference" };
+    }
     // The ratio variants carry the geometric-mean ratio, the others the mean difference.
     const ratio = p.paired ? p.ratio : p.lognormal;
     const [estimate, low, high] = ratio ? [v.gmr, v.ci_lo, v.ci_hi] : [v.md, v.ci_lo, v.ci_hi];
@@ -365,7 +413,28 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
   notes: (params, groups, columns) => {
     const p = withDefaults(params);
     const rows = p.paired ? ` ${matchedRowsNote(dataGroups(columns).slice(0, 2))}` : "";
-    if (p.groupBy !== undefined || p.response !== undefined) return notes(p) + rows;
+    // Rank tests state their own approximation honestly: ties (or zero
+    // paired differences) take R off the exact distribution, and the
+    // AUC interval is Hanley–McNeil's closed form, not a bootstrap.
+    const rankNote = (() => {
+      if (p.gaussian) return "";
+      if (p.paired) {
+        const diffs = groups[0].values.map((v, i) => v - groups[1].values[i]);
+        const absDiffs = diffs.filter((d) => d !== 0).map(Math.abs);
+        const tied = new Set(absDiffs).size !== absDiffs.length;
+        const zeros = diffs.some((d) => d === 0);
+        return tied || zeros
+          ? ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
+          : "";
+      }
+      return (
+        ` The probability of superiority's 95% CI is Hanley–McNeil's closed-form interval (no bootstrap is run).` +
+        (pooledTies(groups)
+          ? ` Tied values present — the P value uses the normal approximation with tie correction, not the exact distribution.`
+          : "")
+      );
+    })();
+    if (p.groupBy !== undefined || p.response !== undefined) return notes(p) + rankNote + rows;
     const ignored = dataGroups(columns)
       .slice(2)
       .map((c) => c.name);
@@ -373,7 +442,7 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
       ? ` Compares “${groups[0].name}” and “${groups[1].name}”, the first two columns with data; ` +
         `not included: ${ignored.map((n) => `“${n}”`).join(", ")}.`
       : "";
-    return notes(p) + rows + which;
+    return notes(p) + rankNote + rows + which;
   },
   subtitle: (params) => subtitle(withDefaults(params)),
 };
