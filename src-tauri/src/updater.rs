@@ -888,18 +888,18 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     // The channel's word on this version: the manifest must promise this
     // version, and the file must hash to the manifest's sha256.
     let (manifest_version, _url, sha256, _size) =
-        channel_update_asset().map_err(|e| { clean_download(); e })?;
+        channel_update_asset().inspect_err(|_| clean_download())?;
     if manifest_version != version {
         clean_download();
         return Err(format!("channel manifest promises {manifest_version}, not {version}"));
     }
     let asset_str = asset.to_str().ok_or_else(|| { clean_download(); "asset path isn't UTF-8" })?;
-    let actual_sha = sha256_file(asset_str).map_err(|e| { clean_download(); e })?;
+    let actual_sha = sha256_file(asset_str).inspect_err(|_| clean_download())?;
     if !actual_sha.eq_ignore_ascii_case(&sha256) {
         clean_download();
         return Err("update asset's sha256 doesn't match the channel manifest".to_string());
     }
-    let bundle = current_bundle().map_err(|e| { clean_download(); e })?;
+    let bundle = current_bundle().inspect_err(|_| clean_download())?;
     let parent = bundle.parent().ok_or_else(|| { clean_download(); "Titer isn't in a folder" })?.to_path_buf();
     // The swap needs to write beside the running bundle: prove it now, so
     // a read-only /Applications fails here, before anything is staged.
@@ -907,7 +907,7 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     std::fs::write(&probe, b"").map_err(|e| { clean_download(); format!("can't write beside Titer ({parent:?}): {e}") })?;
     let _ = std::fs::remove_file(&probe);
 
-    let stage = create_staging_dir(&version).map_err(|e| { clean_download(); e })?;
+    let stage = create_staging_dir(&version).inspect_err(|_| clean_download())?;
     // Claim the armed slot before the helper exists (seq 692): a
     // racing apply that lost the claim stages nothing and spawns no
     // second helper. Released below if this apply fails; kept on

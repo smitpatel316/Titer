@@ -47,7 +47,7 @@ export const GUIDE_STEPS: GuideStep[] = [
   {
     id: "analysis",
     title: "2 · Run an analysis",
-    body: "With a table active, pick an analysis from the Analysis menu — a t-test, ANOVA, regression, and more. Change a value and every unfrozen analysis and graph on it updates at once — frozen sheets keep their snapshot until unfrozen.",
+    body: "With a table active, pick an analysis from the Analysis menu — a t-test, ANOVA, regression, and more. Change a value and every unfrozen analysis and graph on it updates at once — frozen sheets keep their snapshot until unfrozen, unless you froze one.",
   },
   {
     id: "graph",
