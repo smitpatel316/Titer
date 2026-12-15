@@ -78283,6 +78283,96 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
   deepStrictEqual(s.nodes.g1.graphOptions!.sigAnalysisIds, ["a1", "a2"]);
 });
 
+// ── Graph inset/zoom panel (parity/graph-inset-zoom) ────────────────────
+// The inset option duplicates the main panel's scatter traces into a small
+// second axes pair (Plotly xaxis2/yaxis2 domains), restricted to the zoom
+// window, rebuilt from the same table data on every draw — a linked view,
+// not a snapshot. Reference values below are hand-listed from the fixture:
+// X = 0..9, Y1 = X, Y2 = 10·X; window x∈[2,5], y∈[2,25] keeps Y1 points
+// (2,2) (3,3) (4,4) (5,5) (bounds inclusive) and Y2 point (2,20) only.
+
+check("graph inset: second axis pair with exact domains/ranges, in-window traces only, main panel unchanged", async () => {
+  const xyRows = Array.from({ length: 10 }, (_, i) => [null, String(i), String(i), String(10 * i)]);
+  const xyTable: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "XY",
+    parentId: null,
+    tableType: "xy",
+    data: { columns: ["Title", "X", "Y1", "Y2"], rows: xyRows },
+  };
+  const inset = { xMin: 2, xMax: 5, yMin: 2, yMax: 25, xDomain: [0.6, 0.95] as [number, number], yDomain: [0.65, 0.95] as [number, number] };
+  const graph: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Scatter",
+    parentId: "t1",
+    graphType: "xy-scatter",
+    graphOptions: { ...newGraphOptions("xy-scatter"), inset },
+  };
+  const nodes: Record<string, ProjectNode> = { t1: xyTable, g1: graph };
+  const noRun = async (): Promise<never> => {
+    throw new Error("no analysis should run for an unlinked scatter");
+  };
+  const { figure } = await buildGraphFigure(graph, nodes, { run: noRun });
+  ok(figure, "the figure builds");
+  const layout = figure!.layout as Record<string, Record<string, unknown>>;
+  // The inset is a second axes pair at the exact domains and ranges asked for.
+  deepStrictEqual(layout.xaxis2?.domain, [0.6, 0.95], "inset x domain");
+  deepStrictEqual(layout.xaxis2?.range, [2, 5], "inset x range");
+  strictEqual(layout.xaxis2?.autorange, false, "inset x range is fixed");
+  strictEqual(layout.xaxis2?.anchor, "yaxis2", "inset x anchored to inset y");
+  deepStrictEqual(layout.yaxis2?.domain, [0.65, 0.95], "inset y domain");
+  deepStrictEqual(layout.yaxis2?.range, [2, 25], "inset y range");
+  strictEqual(layout.yaxis2?.autorange, false, "inset y range is fixed");
+  strictEqual(layout.yaxis2?.anchor, "xaxis2", "inset y anchored to inset x");
+  // Main panel unchanged: both series, every point, no axis override.
+  const traces = figure!.data as Record<string, unknown>[];
+  strictEqual(traces.length, 4, `two main traces plus two inset traces, got ${traces.length}`);
+  deepStrictEqual(traces[0].y, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], "main Y1 keeps all points");
+  deepStrictEqual(traces[1].y, [0, 10, 20, 30, 40, 50, 60, 70, 80, 90], "main Y2 keeps all points");
+  strictEqual(traces[0].xaxis, undefined, "main trace stays on the main axes");
+  strictEqual(traces[1].yaxis, undefined, "main trace stays on the main axes");
+  // Inset traces: exactly the in-window points (bounds inclusive), on xaxis2/yaxis2.
+  deepStrictEqual(traces[2].x, [2, 3, 4, 5], "inset Y1 x subset");
+  deepStrictEqual(traces[2].y, [2, 3, 4, 5], "inset Y1 y subset");
+  strictEqual(traces[2].xaxis, "xaxis2");
+  strictEqual(traces[2].yaxis, "yaxis2");
+  strictEqual(traces[2].showlegend, false, "inset copies stay out of the legend");
+  strictEqual(traces[2].name, traces[0].name, "inset copy keeps its series name");
+  deepStrictEqual(traces[3].x, [2], "inset Y2 x subset");
+  deepStrictEqual(traces[3].y, [20], "inset Y2 y subset");
+  // Linked, not a snapshot: editing the source table moves the inset on rebuild.
+  const edited: ProjectNode = {
+    ...xyTable,
+    data: {
+      columns: ["Title", "X", "Y1", "Y2"],
+      rows: xyRows.map((r, i) => (i === 3 ? [null, "3", "4", "30"] : i === 8 ? [null, "8", "4.5", "80"] : r)),
+    },
+  };
+  const rebuilt = await buildGraphFigure(graph, { t1: edited, g1: graph }, { run: noRun });
+  const rebuiltTraces = rebuilt.figure!.data as Record<string, unknown>[];
+  deepStrictEqual(rebuiltTraces[2].y, [2, 4, 4, 5], "inset follows the edited in-window source value");
+  deepStrictEqual(rebuiltTraces[2].x, [2, 3, 4, 5], "out-of-window edit adds no inset point");
+  // No inset option: no second axes, no extra traces.
+  const plain: ProjectNode = { ...graph, graphOptions: newGraphOptions("xy-scatter") };
+  const plainBuilt = await buildGraphFigure(plain, { t1: xyTable, g1: plain }, { run: noRun });
+  const plainLayout = plainBuilt.figure!.layout as Record<string, unknown>;
+  strictEqual(plainLayout.xaxis2, undefined, "no inset axes without the option");
+  strictEqual((plainBuilt.figure!.data as unknown[]).length, 2, "no inset traces without the option");
+  // An empty window (xMin ≥ xMax) draws no inset instead of a broken axis.
+  const broken: ProjectNode = {
+    ...graph,
+    graphOptions: { ...newGraphOptions("xy-scatter"), inset: { ...inset, xMin: 5, xMax: 2 } },
+  };
+  const brokenBuilt = await buildGraphFigure(broken, { t1: xyTable, g1: broken }, { run: noRun });
+  strictEqual((brokenBuilt.figure!.layout as Record<string, unknown>).xaxis2, undefined, "an invalid inset window draws nothing");
+  // The option round-trips through the project file.
+  const text = serializeProjectFile({ nodes, rootOrder: ["t1"], childOrder: { t1: ["g1"] }, activeNodeId: "g1" });
+  const reread = read(text);
+  deepStrictEqual(reread.project.nodes.g1.graphOptions?.inset, inset, "the inset option survives a file round-trip");
+});
+
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 

@@ -49,6 +49,7 @@ import { copyGraphImage, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } fr
 import { officeEmbedData } from "../../store/mcp-export";
 import { addNote, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
 import { applyAxisBreaks, type AxisBreakDisplays } from "./axis-breaks";
+import { withInset } from "./graph-inset";
 import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
 import { useStartAnalysis } from "../analyses/use-analysis-launcher";
 import {
@@ -1254,6 +1255,11 @@ export function GraphView({ node }: { node: ProjectNode }) {
         addToLayout(fig, refLineParts(curOptions, !!curHorizontal, type));
       // What was drawn by hand, over everything else, on a graph with axes.
       if (curAxesX || curAxesY) addDrawings(fig, curOptions, curLogDrawn);
+      // The inset panel (parity/graph-inset-zoom): copies of the built
+      // traces (base chart and overlays alike) inside the zoom window,
+      // added after the point labels (so they label the main panel only)
+      // and before the breaks, whose remap leaves the inset axes alone.
+      withInset(fig, curBuildOptions);
       // B17: the breaks draw last, over the base chart and every overlay, so
       // the traces, brackets, curves, reference lines and drawings all
       // remap together (the selection ring below reads the remapped data).

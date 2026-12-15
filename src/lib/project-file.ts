@@ -30,6 +30,7 @@ import {
   type FloatingNote,
   type FloatingNoteColor,
   type Limits,
+  type GraphInset,
   type GraphOptions,
   type GraphPalette,
   type InfoSheetData,
@@ -78,6 +79,7 @@ import { readInfoConstants } from "./info-sheets";
 import { TABLES } from "../views/tables";
 import { GRAPHS, graphOptions } from "../views/graphs";
 import { sanitizeAxisBreak } from "../views/graphs/axis-breaks";
+import { validGraphInset } from "../views/graphs/graph-inset";
 import { ANALYSES } from "../stats";
 import { parsePluginAnalysisId, type PluginParamValues } from "../plugins";
 import { isGrouped, isNested } from "./dataset";
@@ -279,6 +281,7 @@ const OPTIONAL_OPTIONS = {
   titleStyle: "textStyle", xLabelStyle: "textStyle", yLabelStyle: "textStyle", y2LabelStyle: "textStyle", legendStyle: "textStyle", noteStyle: "textStyle",
   xNumberFormat: "numberFormat", yNumberFormat: "numberFormat", y2NumberFormat: "numberFormat",
   xBreak: "axisBreak", yBreak: "axisBreak", y2Break: "axisBreak",
+  inset: "inset",
 } as const satisfies Record<OptionalOption, keyof typeof READ_OPTION>;
 // A graph's links to its analyses (FF-F13): the graph options that name a
 // sibling analysis node — the source of an overlay (significance brackets,
@@ -511,6 +514,9 @@ const READ_OPTION = {
   numberFormat: readNumberFormat,
   textStyle: readTextStyle,
   axisBreak: sanitizeAxisBreak,
+  // An inset whose window or domain can't draw (see validGraphInset) reads
+  // as no inset, never a broken axis.
+  inset: (v: unknown) => validGraphInset(v as GraphInset) ?? undefined,
   // Numbers by name, the others left out.
   shifts: (v: unknown) =>
     isObj(v) ? Object.fromEntries(Object.entries(v).filter(([, n]) => isFiniteNumber(n))) : undefined,

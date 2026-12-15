@@ -130,6 +130,7 @@ import {
 } from "./plot-helpers";
 import { addDrawings } from "./drawings/drawings";
 import { applyAxisBreaks } from "./axis-breaks";
+import { withInset } from "./graph-inset";
 
 /** Run an analysis: `runAnalysis` by default; a test harness injects a
  *  stub returning fixture outcomes, so the builder needs no R engine. */
@@ -926,6 +927,11 @@ export async function buildGraphFigure(
   // What was drawn by hand, over everything else, as the view draws it — an
   // export that dropped the drawings showed a different graph than the screen.
   if (axes.x || axes.y) addDrawings(fig, options, logDrawn);
+  // The inset panel (parity/graph-inset-zoom): copies of the built traces
+  // (base chart and overlays alike) inside the zoom window, added before
+  // the breaks so their remap — main axes only — leaves the copies on true
+  // data coordinates.
+  withInset(fig, buildOptions);
   // B17: the breaks draw last, over the base chart and every overlay, so
   // the traces, brackets, curves and reference lines all remap together.
   applyAxisBreaks(fig, buildOptions, horizontal);

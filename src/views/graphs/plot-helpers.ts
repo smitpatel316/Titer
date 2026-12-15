@@ -913,7 +913,7 @@ function axisRange(min?: number, max?: number, step?: number, zeroBase?: boolean
  *  axis line and every tick uniformly. `grid` is that axis's gridlines choice. */
 export const GRID_MAJOR_COLOR = "#E5E7EB";
 export const GRID_MINOR_COLOR = "#F3F4F6";
-function axisChrome(options: GraphOptions, grid: GraphOptions["gridX"] = "none"): Record<string, unknown> {
+export function axisChrome(options: GraphOptions, grid: GraphOptions["gridX"] = "none"): Record<string, unknown> {
   const ticks = options.tickDirection === "none" ? "" : options.tickDirection;
   return {
     showgrid: grid !== "none",
