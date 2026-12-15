@@ -305,8 +305,11 @@ const overK = (label: string, c: string, k = "K"): Derived => {
   return {
     label,
     expr: `ifelse(cf[["${k}"]]>0,${c}/cf[["${k}"]],NA_real_)`,
-    low: `if(prod(pci("${k}"))>0)${ends}[1] else NA`,
-    high: `if(prod(pci("${k}"))>0)${ends}[2] else NA`,
+    // An unbounded profile side is NA: prod() of it is NA and if(NA)
+    // errors, so finiteness is checked first — the derived interval is
+    // then NA (unbounded), never an error or a fake finite bound.
+    low: `if(all(is.finite(pci("${k}")))&&prod(pci("${k}"))>0)${ends}[1] else NA`,
+    high: `if(all(is.finite(pci("${k}")))&&prod(pci("${k}"))>0)${ends}[2] else NA`,
   };
 };
 /** `f` × a coefficient (a FWHM from a width), its CI `f` × the

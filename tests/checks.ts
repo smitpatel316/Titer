@@ -384,7 +384,7 @@ import { buildPanelFigure, frozenFigureNodes } from "../src/views/figures/panel-
 import type { McpJob } from "../src/native";
 import { nestedMeans } from "../src/stats/nested/base";
 import { runNestedTTest } from "../src/stats/nested/nested-t-test";
-import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, builtinBounds, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, globalParamBounds, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, warmStartFit, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
+import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, builtinBounds, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, globalParamBounds, profileCiStatements, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, warmStartFit, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
 import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, declareGroupsInline, describe, describedBy, incompleteRows, missingColumn, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
 import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
@@ -16325,11 +16325,11 @@ check("the linear-regression wizard offers the slopes/intercepts comparison on t
     type: "linear-regression",
     params: { ys: ["A", "B"], forceOrigin: false, compareSlopes: true },
   });
-  // A comparison never carries the origin or the weights, even when those
-  // answers were given before it was picked.
+  // A stale compare answer (picked, then origin changed to yes) must not
+  // win over the origin constraint the user last chose.
   deepStrictEqual(wizard.finish({ ys: ["A", "B"], origin: "yes", compare: "yes", weights: "1/y" }, table), {
     type: "linear-regression",
-    params: { ys: ["A", "B"], forceOrigin: false, compareSlopes: true },
+    params: { ys: ["A", "B"], forceOrigin: true, weights: "1/y" },
   });
   ok(wizard.checklist!({ compare: "yes" }, table)?.title.includes("Compare slopes and intercepts"));
 });
@@ -78403,6 +78403,206 @@ check("seq705 nonlinear regression: profile-likelihood CIs match Prism seq701", 
   const k = dout.coefficients?.find((c) => c.term === "K");
   ok(k?.low != null && Math.abs(k.low - 0.2218) < 5e-4, `K profile low ${k?.low}`);
   ok(k?.high != null && Math.abs(k.high - 0.2337) < 5e-4, `K profile high ${k?.high}`);
+});
+
+
+// FIX-FIRST seq703–706: summary-table plain/fixed-origin fits, negative
+// interpolation, and multi-Y fixed (0,0) must be the origin fit, never a
+// free fit under a "through origin" subtitle.
+check("seq706 summary and multi-Y fixed-origin fits and negative interpolation", async () => {
+  const summaries: TableData = {
+    columns: ["Title", "X", "Y:Mean", "Y:SD", "Y:N", "Z:Mean", "Z:SD", "Z:N"],
+    rows: [
+      [null, "1", "3", "1", "3", "2", "1", "3"],
+      [null, "2", "5", "1", "3", "4", "1", "3"],
+      [null, "3", "7", "1", "3", "9", "1", "3"],
+      [null, "4", "10", "1", "3", "11", "1", "3"],
+    ],
+    groups: 2,
+    replicates: 3,
+    summary: "sd",
+  };
+  const stat = (o: Awaited<ReturnType<typeof runAnalysis>>, label: string) =>
+    "error" in o ? NaN : (o.stats.find((r) => r.label === label)?.value ?? NaN);
+  const plain = await runAnalysis("linear-regression", summaries, { y: "Y", forceOrigin: false } as AnalysisParams);
+  ok(!("error" in plain), `plain summary fit: ${"error" in plain ? plain.error : ""}`);
+  ok(Math.abs(stat(plain, "Slope") - 2.3) < 1e-9, `summary slope ${stat(plain, "Slope")}`);
+  ok(Math.abs(stat(plain, "Y-intercept") - 0.5) < 1e-9, `summary intercept ${stat(plain, "Y-intercept")}`);
+  const fixedSummary = await runAnalysis("linear-regression", summaries, {
+    y: "Y", forceOrigin: false, fixedPoint: { x: 0, y: 0 },
+  } as AnalysisParams);
+  ok(Math.abs(stat(fixedSummary, "Slope") - 74 / 30) < 1e-9, `summary origin slope ${stat(fixedSummary, "Slope")}`);
+  strictEqual(stat(fixedSummary, "Y-intercept"), 0);
+
+  const raw: TableData = {
+    columns: ["Title", "X", "A", "B"],
+    rows: [[null, "1", "3", "2"], [null, "2", "5", "4"], [null, "3", "7", "9"], [null, "4", "10", "11"]],
+  };
+  const multiRaw = await runAnalysis("linear-regression", raw, {
+    ys: ["A", "B"], forceOrigin: false, fixedPoint: { x: 0, y: 0 },
+  } as AnalysisParams);
+  if ("error" in multiRaw) throw new Error(multiRaw.error);
+  const slopeRow = multiRaw.fit?.rows.find((r) => r.label === "Slope");
+  const interceptRow = multiRaw.fit?.rows.find((r) => r.label === "Y-intercept");
+  ok(Math.abs((slopeRow?.values?.[0] ?? NaN) - 74 / 30) < 1e-9, `multi raw A slope ${slopeRow?.values?.[0]}`);
+  ok(Math.abs((slopeRow?.values?.[1] ?? NaN) - 2.7) < 1e-9, `multi raw B slope ${slopeRow?.values?.[1]}`);
+  deepStrictEqual(interceptRow?.values, [0, 0]);
+  const multiSummary = await runAnalysis("linear-regression", summaries, {
+    ys: ["Y", "Z"], forceOrigin: false, fixedPoint: { x: 0, y: 0 },
+  } as AnalysisParams);
+  if ("error" in multiSummary) throw new Error(multiSummary.error);
+  const summarySlopes = multiSummary.fit?.rows.find((r) => r.label === "Slope")?.values ?? [];
+  ok(Math.abs((summarySlopes[0] ?? NaN) - 74 / 30) < 1e-9, `multi summary Y slope ${summarySlopes[0]}`);
+  ok(Math.abs((summarySlopes[1] ?? NaN) - 2.7) < 1e-9, `multi summary Z slope ${summarySlopes[1]}`);
+
+  const ys = [2.9, 5.2, 6.1, 7.8, 11.3, 12.2, 15.4, 16.1, 17.9, 20.6];
+  const neg = await runAnalysis("linear-regression", {
+    columns: ["Title", "X", "Y"],
+    rows: ys.map((y, i) => [null, String(i + 1), String(y)]),
+  }, { y: "Y", forceOrigin: false, interpolateX: -5 } as AnalysisParams);
+  // scipy: Y(-5) = -8.934545, SE 0.7515868 (R parses -5^2 as -(5^2)
+  // unparenthesised, which read SE 0.5714).
+  ok(Math.abs(stat(neg, "Y value when X = -5") - -8.9345454545) < 1e-9, `neg interp ${stat(neg, "Y value when X = -5")}`);
+  ok(Math.abs(stat(neg, "Y value when X = -5 SE") - 0.7515867512) < 1e-9, `neg interp SE ${stat(neg, "Y value when X = -5 SE")}`);
+  ok(Math.abs(stat(neg, "Y value when X = -5 95% CI lower") - -10.66770761) < 1e-7, "neg interp CI lower");
+  ok(Math.abs(stat(neg, "Y value when X = -5 95% CI upper") - -7.201383299) < 1e-7, "neg interp CI upper");
+});
+
+// Seq701 two-way Šídák: Prism's single family (1 family × 3 comparisons)
+// adjusts Low P to 0.0095 with CI −5.262…−0.7381; split families read
+// 0.0032 / −4.779…−1.221. Cell means/SDs reproduce the fixture exactly.
+check("seq704 two-way single-family Sidak matches Prism seq701", async () => {
+  const data: TableData = {
+    columns: ["Title", "Control:Y1", "Control:Y2", "Control:Y3", "Treated:Y1", "Treated:Y2", "Treated:Y3"],
+    rows: [
+      ["Low", "9", "10", "11", "12", "13", "14"],
+      ["Mid", "14", "15", "16", "19", "20", "21"],
+      ["High", "17", "18", "19", "26", "27", "28"],
+    ],
+    groups: 2,
+    replicates: 3,
+  };
+  const run = (posthocFamily?: string) =>
+    runAnalysis("two-way-anova", data, {
+      design: "ordinary", posthoc: "sidak", posthocTarget: "groups", effectSizes: false,
+      ...(posthocFamily ? { posthocFamily } : {}),
+    } as AnalysisParams);
+  const single = await run("single");
+  if ("error" in single) throw new Error(single.error);
+  const low = single.comparisons?.[0];
+  ok(low != null && Math.abs((low.p ?? NaN) - 0.0095) < 5e-5, `single Low adjP ${low?.p}, want Prism 0.0095`);
+  ok(low != null && Math.abs((low.low ?? NaN) - -5.262) < 5e-4, `single Low CI low ${low?.low}`);
+  ok(low != null && Math.abs((low.high ?? NaN) - -0.7381) < 5e-4, `single Low CI high ${low?.high}`);
+  ok((single.comparisonsLabel ?? "").includes("one family"), `label ${single.comparisonsLabel}`);
+  const split = await run();
+  if ("error" in split) throw new Error(split.error);
+  ok(Math.abs((split.comparisons?.[0]?.p ?? NaN) - 0.0031822144) < 1e-9, `split Low adjP ${split.comparisons?.[0]?.p}`);
+  const tukeySingle = await runAnalysis("two-way-anova", data, {
+    design: "ordinary", posthoc: "tukey", posthocTarget: "groups", posthocFamily: "single",
+  } as AnalysisParams);
+  ok("error" in tukeySingle && tukeySingle.error.includes("single family"), "Tukey single-family refused plainly");
+  // Wizard: family question, finish, and restore round-trip.
+  const table = readTable(data);
+  const wizard = WIZARDS["two-way-anova"]!;
+  const ids = wizard.questions({ design: "ordinary", posthoc: "sidak", posthocTarget: "groups" }, table)
+    .flatMap((q) => (q ? [q.id] : []));
+  ok(ids.includes("posthocFamily"), `family question asked: ${ids.join(",")}`);
+  const params = { design: "ordinary", posthoc: "sidak", posthocTarget: "groups", posthocFamily: "single" } as AnalysisParams;
+  const answers = answersFromParams("two-way-anova", params, table);
+  deepStrictEqual(wizard.finish(answers!, table).params, params);
+});
+
+// Wizard restore/stale-answer pins: Multiple Variables fixed/runs/interp,
+// replicates means, stale compare, interpolate ciMethod, overlay means +
+// pinned duplicate Y.
+check("seq705/706 wizard restore, stale compare and overlay pins", () => {
+  const mv: TableData = {
+    columns: ["Title", "Age", "Height", "Weight"],
+    rows: [[null, "1", "2", "9"], [null, "2", "4", "7"], [null, "3", "5", "6"], [null, "4", "9", "1"]],
+  };
+  const mvTable = readTable(mv);
+  const linear = WIZARDS["linear-regression"]!;
+  const mvParams = {
+    x: "Height", y: "Weight", forceOrigin: false,
+    fixedPoint: { x: 1, y: 2 }, runsTest: true, interpolateX: 3,
+  } as AnalysisParams;
+  const mvAnswers = answersFromParams("linear-regression", mvParams, mvTable, "multiple");
+  deepStrictEqual(linear.finish(mvAnswers!, mvTable, "multiple").params, mvParams);
+
+  const reps: TableData = {
+    columns: ["Title", "X", "Y:Y1", "Y:Y2", "Z"],
+    rows: [[null, "1", "0", "10", "1"], [null, "2", "10", null, "2"], [null, "3", "15", "15", "3"], [null, "4", "20", "20", "4"]],
+    groups: 2,
+    replicates: 2,
+  };
+  const repsTable = readTable(reps);
+  const repIds = linear.questions({ origin: "no" }, repsTable, "xy").flatMap((q) => (q ? [q.id] : []));
+  ok(repIds.includes("replicates"), `replicates question asked: ${repIds.join(",")}`);
+  const repParams = { y: "Y", forceOrigin: false, replicates: "means" } as AnalysisParams;
+  const repAnswers = answersFromParams("linear-regression", repParams, repsTable, "xy");
+  deepStrictEqual(linear.finish(repAnswers!, repsTable, "xy").params, repParams);
+  // Stale compare (picked, then origin changed to fixed) must not win.
+  const stale = linear.finish(
+    { ys: ["Y"], origin: "fixed", fixedX: 0, fixedY: 0, compare: "yes", runsTest: "yes" },
+    repsTable, "xy",
+  ).params as Record<string, unknown>;
+  strictEqual(stale.compareSlopes, undefined);
+  deepStrictEqual(stale.fixedPoint, { x: 0, y: 0 });
+  strictEqual(stale.runsTest, true);
+  const staleIds = linear.questions({ origin: "fixed", compare: "yes" }, repsTable, "xy")
+    .flatMap((q) => (q ? [q.id] : []));
+  ok(staleIds.includes("runsTest") && staleIds.includes("interpolate"), `stale compare questions: ${staleIds.join(",")}`);
+
+  const interpAnswers = answersFromParams(
+    "nonlinear-regression",
+    { y: "Response", model: "sigmoidal-4pl-logx", interpolate: true, ciMethod: "profile" } as AnalysisParams,
+    repsTable, "xy",
+  );
+  strictEqual(interpAnswers?.ciMethod, "profile");
+
+  // Overlay fits replicate means (slope 5), not pooled replicates.
+  const fig: GraphFigure = { data: [], layout: {} };
+  const options = { ...DEFAULT_GRAPH_OPTIONS, regShowLine: true, regShowBand: false, regShowEquation: true };
+  addRegression(fig, repsTable.columns, options,
+    { y: "Y", forceOrigin: false, replicates: "means" } as LinearRegressionParams, paintOf(options, 2));
+  const note = (fig.layout.annotations as { text: string }[])[0].text;
+  ok(note.includes("Y = 5*X"), `overlay means equation: ${note}`);
+  // Overlay honours the pinned duplicate-title Y column (slope 2, not flat).
+  const dup = readTable({
+    columns: ["Title", "X", "Response", "Response"],
+    rows: [[null, "1", "100", "2"], [null, "2", "100", "4"], [null, "3", "100", "6"], [null, "4", "100", "8"]],
+  });
+  const dupFig: GraphFigure = { data: [], layout: {} };
+  addRegression(dupFig, dup.columns, options,
+    { y: "Response", yColumn: 2, forceOrigin: false } as LinearRegressionParams, paintOf(options, 2));
+  const dupNote = (dupFig.layout.annotations as { text: string }[])[0].text;
+  ok(dupNote.includes("Y = 2*X"), `overlay pinned equation: ${dupNote}`);
+});
+
+// Profile bounds are keyed by formula variable (HillSlope -> h) and
+// derived overK intervals survive an NA profile side.
+check("seq705 profile bounds use formula variables; derived NA is safe", async () => {
+  const spec = modelSpec("allosteric-sigmoidal");
+  const stmts = profileCiStatements(spec, undefined, { HillSlope: [0, 1.05] });
+  ok(stmts.includes('"h"=c((0),(1.05))'), `profile bounds keyed by h: ${stmts.slice(0, 120)}`);
+  ok(!stmts.includes("HillSlope=c"), "profile bounds not keyed by display name");
+  const halfLife = modelSpec("one-phase-decay").derived?.find((d) => d.label === "Half-life");
+  ok((halfLife?.low ?? "").includes("is.finite"), `overK NA-safe: ${halfLife?.low}`);
+
+  const data: TableData = {
+    columns: ["Title", "Dose", "Response"],
+    rows: [
+      ["0.001", "4.6"], ["0.00316", "5.1"], ["0.01", "8.4"], ["0.0316", "15.2"],
+      ["0.1", "34.1"], ["0.316", "59.2"], ["1", "82.8"], ["3.16", "93.1"], ["10", "98.2"],
+    ].map(([x, y]) => [null, x, y]),
+  };
+  const out = await runAnalysis("nonlinear-regression", data, {
+    y: "Response", model: "allosteric-sigmoidal", ciMethod: "profile",
+    bounds: { HillSlope: [0, 1.05] },
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const hill = out.coefficients?.find((c) => c.term === "HillSlope" || c.term === "Hill slope");
+  ok(hill != null && hill.high != null && hill.high <= 1.050001, `bounded HillSlope profile high ${hill?.high}`);
 });
 
 registerAiChatChecks(check, payload);

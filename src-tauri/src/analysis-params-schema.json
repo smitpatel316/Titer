@@ -3761,6 +3761,16 @@
         "required": false
       },
       {
+        "name": "posthocFamily",
+        "type": "string",
+        "enum": [
+          "split",
+          "single"
+        ],
+        "required": false,
+        "description": "Family grouping for groups/rows targets; omitted or \"split\" is a family per row/group, \"single\" is one family for every comparison."
+      },
+      {
         "name": "sphericity",
         "type": "boolean",
         "required": false,

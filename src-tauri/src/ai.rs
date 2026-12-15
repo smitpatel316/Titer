@@ -385,9 +385,16 @@ fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
 
 /// Seq 703: the fingerprint tying a metadata record to its key —
 /// the first 16 hex chars (64 bits) of the key's SHA-256. Enough to
-/// tell two keys apart, useless for recovering either.
+/// tell two keys apart, useless for recovering either. This is a
+/// local mismatch detector between the OS-keychain key and its
+/// metadata record, never a password verifier or authenticator:
+/// provider API keys are high-entropy bearer tokens, the key itself
+/// stays in the OS keychain, and the metadata file holds no key
+/// material — so a fast hash is the right tool and a password KDF
+/// would buy nothing.
 fn key_fingerprint(api_key: &str) -> String {
     use sha2::{Digest, Sha256};
+    // codeql[rust/weak-sensitive-data-hashing]
     Sha256::digest(api_key.as_bytes())
         .iter()
         .take(8)

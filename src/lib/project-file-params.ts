@@ -36,6 +36,7 @@ import {
   NORMALIZE_ZERO_DEFS,
   ODDS_RATIO_METHODS,
   PLOT_FUNCTION_DISTRIBUTIONS,
+  POSTHOC_FAMILIES,
   POSTHOC_TARGETS,
   PRUNE_ROWS_CONDITIONS,
   P_VALUE_STACK_METHODS,
@@ -103,7 +104,7 @@ export const PARAMS = {
   // clean error (the spline-lowess precedent), so it needs no PARAM_CHOICES
   // narrowing.
   method: [...CORRELATION_METHODS, "spline", "lowess", "rout", "grubbs", ...P_VALUE_STACK_METHODS],
-  mode: CORRELATION_MODES, design: TWO_WAY_DESIGNS, posthocTarget: POSTHOC_TARGETS, correction: [...CORRECTIONS, ...MULTIPLE_T_TEST_CORRECTIONS], curveTest: CURVE_TESTS, compare: CURVE_COMPARISONS,
+  mode: CORRELATION_MODES, design: TWO_WAY_DESIGNS, posthocTarget: POSTHOC_TARGETS, posthocFamily: POSTHOC_FAMILIES, correction: [...CORRECTIONS, ...MULTIPLE_T_TEST_CORRECTIONS], curveTest: CURVE_TESTS, compare: CURVE_COMPARISONS,
   // Nonlinear regression framework (plan 26): weighting, model comparison,
   // global fitting, fixed parameters and bounds.
   weights: ["none", "1/y", "1/y2", "1/x", "1/x2", "1/sd2", "1/yk"],
@@ -557,7 +558,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   ],
   "spline-lowess": ["y", "method", "f", "spar", "df", "sets"],
   "smooth-differentiate-integrate": ["ys", "x", "operation", "window", "order", "smoothResults", "baseline", "startValue", "sets"],
-  "two-way-anova": ["design", "posthoc", "posthocTarget", "sphericity", "effectSizes", "control", "fdrMethod", "fdrQ", "sets"],
+  "two-way-anova": ["design", "posthoc", "posthocTarget", "posthocFamily", "sphericity", "effectSizes", "control", "fdrMethod", "fdrQ", "sets"],
   "three-way-anova": ["posthoc", "posthocTerm", "effectSizes", "posthocScope", "control", "fdrMethod", "fdrQ", "sets"],
   "multiple-t-tests": ["paired", "gaussian", "pooledSd", "correction", "q", "sets"],
   "nested-t-test": ["sets"],

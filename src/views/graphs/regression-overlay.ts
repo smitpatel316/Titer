@@ -6,7 +6,7 @@
 // (checked by `npm test`).
 import type { GraphOptions } from "../../store/types";
 import type { LinearRegressionParams, NonlinearWeightScheme } from "../../stats/types";
-import { splitXY, xyPoints, type Column } from "../../lib/dataset";
+import { splitXY, xyDataSetAt, xyPoints, xyRows, type Column } from "../../lib/dataset";
 import type { GraphFigure } from ".";
 import { num, pText } from "../../lib/format";
 import { tCrit95, tTwoSidedP } from "../../lib/student-t";
@@ -230,9 +230,22 @@ export function addRegression(
   const failed: string[] = [];
   const wantsFit = options.regShowLine || options.regShowBand || options.regShowEquation;
   for (const name of names) {
-    const y = ys.find((s) => s.name === name);
+    // A pinned Y column names the exact data set (duplicate titles);
+    // without it the first set of that name is the fit's.
+    const y =
+      !many && params?.yColumn !== undefined
+        ? xyDataSetAt(columns, params.yColumn, params.y ?? name)
+        : ys.find((s) => s.name === name);
     if (!y) continue;
-    const pairs = xyPoints(x, y);
+    // Replicates averaged fit the mean at each X, as the analysis does;
+    // pooling them here drew a different line than the results sheet.
+    const pairs =
+      params?.replicates === "means" && !y.columns[0]?.spread
+        ? (() => {
+            const rows = xyRows(x, y);
+            return { x: rows.x, y: rows.values.map((vs) => vs.reduce((a, b) => a + b, 0) / vs.length) };
+          })()
+        : xyPoints(x, y);
     const fit = fitLinear(pairs.x, pairs.y, params?.forceOrigin ?? false, params?.weights ?? "none", params?.fixedPoint);
     if (!fit) {
       if (wantsFit) {

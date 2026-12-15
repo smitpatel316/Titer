@@ -385,6 +385,13 @@ export function fdrQError(q: number): string | undefined {
  *  averaged over rows (main effect of the groups) and the row means averaged
  *  over groups (main effect of the rows). */
 export const POSTHOC_TARGETS = ["groups", "rows", "cells", "group-means", "row-means"] as const;
+/** How a two-way ANOVA's simple-effect comparisons are grouped into
+ *  multiplicity families (seq 704): `split` (the default) corrects each
+ *  row's comparisons (groups within rows) or each group's (rows within
+ *  groups) as its own family; `single` corrects every such comparison
+ *  as one family — Prism's "single family" means design. Cell and
+ *  marginal-mean targets are already one family. */
+export const POSTHOC_FAMILIES = ["split", "single"] as const;
 /** A two-way ANOVA's comparisons: those of a repeated-measures one, and on the ordinary one
  *  each against a control (Dunnett) or every pair without equal SDs (Games-Howell); or the
  *  FDR approach instead of a family-wise correction (raw P values, Benjamini-Hochberg /
@@ -1261,6 +1268,9 @@ export interface TwoWayAnovaParams {
    *  / row mean. */
   control?: string;
   posthocTarget: (typeof POSTHOC_TARGETS)[number];
+  /** Family grouping for groups/rows targets; omitted or "split" is a
+   *  family per row/group, "single" is one family for every comparison. */
+  posthocFamily?: (typeof POSTHOC_FAMILIES)[number];
   /** The FDR approach's method (`posthoc: "fdr"` only): Benjamini-Hochberg,
    *  Benjamini-Krieger-Yekutieli (two-stage) or Benjamini-Yekutieli; omitted,
    *  Benjamini-Hochberg. */

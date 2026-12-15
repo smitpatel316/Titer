@@ -154,9 +154,21 @@ export function profileCiStatements(
   bounds?: Record<string, [number, number]>,
 ): string {
   if (spec.kind !== "nls") return "";
-  const boundEntries = Object.entries(bounds ?? {})
-    .filter(([, [lo, hi]]) => Number.isFinite(lo) || Number.isFinite(hi))
-    .map(([name, [lo, hi]]) => `${name}=c(${Number.isFinite(lo) ? lo : "-Inf"},${Number.isFinite(hi) ? hi : "Inf"})`)
+  // Bounds arrive keyed by display/term name; the profile trial
+  // parameters are formula variables (the allosteric HillSlope is `h`),
+  // so translate before building profBounds — keyed by term, a bound
+  // never matched a trial parameter and was silently unpenalised.
+  // Built-in bounds count too, intersected with the caller's.
+  const vars = formulaVariables(spec);
+  const effectiveBounds = globalParamBounds(spec, bounds ?? {});
+  const boundEntries = spec.terms
+    .flatMap((term, i) => {
+      const bound = effectiveBounds[term];
+      if (!bound || (!Number.isFinite(bound[0]) && !Number.isFinite(bound[1]))) return [];
+      const varName = vars?.[i] ?? term;
+      const [lo, hi] = bound;
+      return [`${JSON.stringify(varName)}=c(${Number.isFinite(lo) ? `(${lo})` : "-Inf"},${Number.isFinite(hi) ? `(${hi})` : "Inf"})`];
+    })
     .join(",");
   return (
     `prof<-list();profBounds<-list(${boundEntries});` +

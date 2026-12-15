@@ -31,11 +31,11 @@ export function fixedPointOf(params: LinearRegressionParams | undefined): { x: n
 const lineExtras = (params: LinearRegressionParams | undefined): string => {
   const fp = fixedPointOf(params);
   const parts: string[] = [];
-  if (fp && (fp.x !== 0 || fp.y !== 0)) parts.push(`fx=${fp.x},fy=${fp.y}`);
+  if (fp && (fp.x !== 0 || fp.y !== 0)) parts.push(`fx=(${fp.x}),fy=(${fp.y})`);
   if (params?.interpolateX !== undefined && Number.isFinite(params.interpolateX))
-    parts.push(`ix=${params.interpolateX}`);
+    parts.push(`ix=(${params.interpolateX})`);
   if (params?.interpolateY !== undefined && Number.isFinite(params.interpolateY))
-    parts.push(`iy=${params.interpolateY}`);
+    parts.push(`iy=(${params.interpolateY})`);
   if (params?.runsTest) parts.push("runs=TRUE");
   return parts.length ? `,${parts.join(",")}` : "";
 };
@@ -90,7 +90,7 @@ export const R_LINE = `line<-function(x,y,origin,w=rep(1,length(y)),e=c(0,0),fx=
 fixed<-origin||fx!=0||fy!=0
 if(fixed){m<-lm(I(y-fy)~I(x-fx)+0,weights=w);ty<-sum(w*(y-fy)^2)+e[1]}else{mx<-sum(w*x)/sum(w);my<-sum(w*y)/sum(w);m<-lm(I(y-my)~I(x-mx),weights=w);ty<-sum(w*(y-my)^2)+e[1]}
 ss<-deviance(m)+e[1];df<-df.residual(m)+e[2];V<-summary(m)$cov.unscaled*ss/df;q<-qt(0.975,df);cf<-coef(m);k<-length(cf)
-a<-cf[[k]];sa<-sqrt(V[k,k]);v<-c(slope=a,slopeSe=sa,slo=a-q*sa,shi=a+q*sa,b=0,blo=NA,bhi=NA,r=NA,r2=1-ss/ty,p=2*pt(-abs(a/sa),df),n=sum(w),residSd=sqrt(ss/df),fStat=(a/sa)^2,fDf=df,fP=2*pt(-abs(a/sa),df),xIntercept=0)
+a<-cf[[k]];sa<-sqrt(V[k,k]);v<-c(slope=a,slopeSe=sa,slo=a-q*sa,shi=a+q*sa,b=0,blo=NA,bhi=NA,r=NA,r2=1-ss/ty,p=2*pt(-abs(a/sa),df),n=sum(w),residSd=sqrt(ss/df),fStat=(a/sa)^2,fDf=df,fP=2*pt(-abs(a/sa),df),xIntercept=0,yAtX=NA,yAtXSe=NA,yAtXCiLo=NA,yAtXCiHi=NA,xAtY=NA,xAtYCiLo=NA,xAtYCiHi=NA,runsAbove=NA,runsBelow=NA,runsCount=NA,runsP=NA)
 if(fixed){b<-fy-a*fx;sb<-abs(fx)*sa;cv<--fx*sa^2}else{b<-cf[[1]]+my-a*mx;sb<-sqrt(V[1,1]+mx^2*V[2,2]);cv<--mx*V[2,2]}
 v[c("b","blo","bhi","interceptSe")]<-c(b,b-q*sb,b+q*sb,sb)
 va<-sa^2;vb<-sb^2;xi<-if(a==0)NA else -b/a;fA<-a^2-q^2*va;fB<-2*(a*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC
@@ -291,12 +291,12 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       `yAtX<-NA;yAtXSe<-NA;yAtXCiLo<-NA;yAtXCiHi<-NA;xAtY<-NA;xAtYCiLo<-NA;xAtYCiHi<-NA;` +
       `runsAbove<-NA;runsBelow<-NA;runsCount<-NA;runsP<-NA;` +
       (params?.interpolateX !== undefined
-        ? `yh<-b+a*${params.interpolateX};seh<-sqrt(max(vb+2*${params.interpolateX}*cv+${params.interpolateX}^2*va,0));` +
+        ? `yh<-b+a*(${params.interpolateX});seh<-sqrt(max(vb+2*(${params.interpolateX})*cv+(${params.interpolateX})^2*va,0));` +
           `yAtX<-yh;yAtXSe<-seh;yAtXCiLo<-yh-q*seh;yAtXCiHi<-yh+q*seh;`
         : "") +
       (params?.interpolateY !== undefined
-        ? `gB<-2*(a*(b-${params.interpolateY})-q^2*cv);gC<-(b-${params.interpolateY})^2-q^2*vb;gD<-gB^2-4*fA*gC;` +
-          `xAtY<-if(a==0)NA else (${params.interpolateY}-b)/a;` +
+        ? `gB<-2*(a*(b-(${params.interpolateY}))-q^2*cv);gC<-(b-(${params.interpolateY}))^2-q^2*vb;gD<-gB^2-4*fA*gC;` +
+          `xAtY<-if(a==0)NA else ((${params.interpolateY})-b)/a;` +
           `xAtYCiLo<-if(fA>0&&gD>=0)(-gB-sqrt(gD))/(2*fA) else NA;xAtYCiHi<-if(fA>0&&gD>=0)(-gB+sqrt(gD))/(2*fA) else NA;`
         : "") +
       (params?.runsTest
@@ -330,8 +330,8 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       // (y − fy) on (x − fx); the intercept b = fy − a·fx inherits its
       // SE and covariance from the slope alone (Cov = −fx·Var(a)).
       return (
-        `${head}m<-lm(I(y-${fp.y})~I(x-${fp.x})+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
-        `a<-co[1,1];b<-${fp.y}-a*${fp.x};sb<-abs(${fp.x})*co[1,2];va<-co[1,2]^2;vb<-sb^2;cv<--${fp.x}*va;` +
+        `${head}m<-lm(I(y-(${fp.y}))~I(x-(${fp.x}))+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        `a<-co[1,1];b<-(${fp.y})-a*(${fp.x});sb<-abs((${fp.x}))*co[1,2];va<-co[1,2]^2;vb<-sb^2;cv<- -(${fp.x})*va;` +
         `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
         `xi<-if(a==0)NA else -b/a;fA<-a^2-q^2*va;fB<-2*(a*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC;` +
         `xilo<-if(fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA;xihi<-if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA;${extras}` +
@@ -482,7 +482,8 @@ export async function runLineOfSummaries(
   columns: Column[],
   params: LinearRegressionParams | undefined,
 ): Promise<AnalysisOutcome> {
-  const origin = (params ?? DEFAULTS).forceOrigin;
+  const fp = fixedPointOf(params);
+  const origin = fp !== undefined && fp.x === 0 && fp.y === 0;
   const read = lines(columns, [params?.y], origin, params);
   if (typeof read === "string") return { error: read };
   const { set, points, weights } = read.fits[0];
@@ -501,7 +502,8 @@ export async function runLinearRegressions(
   columns: Column[],
   params: LinearRegressionParams & { ys: string[] },
 ): Promise<AnalysisOutcome> {
-  const origin = params.forceOrigin;
+  const fp0 = fixedPointOf(params);
+  const origin = fp0 !== undefined && fp0.x === 0 && fp0.y === 0;
   // Seq 706: interpolation and the runs test are single-fit results.
   if (params.interpolateX !== undefined || params.interpolateY !== undefined || params.runsTest)
     return {
@@ -568,8 +570,8 @@ export async function runLinearRegressions(
     const head = `x<-${rVec(p.x)};y<-${rVec(p.y)};${wAssign}`;
     if (fp && (fp.x !== 0 || fp.y !== 0)) {
       return (
-        `${head}m<-lm(I(y-${fp.y})~I(x-${fp.x})+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
-        `b<-${fp.y}-co[1,1]*${fp.x};sb<-abs(${fp.x})*co[1,2];` +
+        `${head}m<-lm(I(y-(${fp.y}))~I(x-(${fp.x}))+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        `b<-(${fp.y})-co[1,1]*(${fp.x});sb<-abs((${fp.x}))*co[1,2];` +
         `v${i}<-c(slope=unname(co[1,1]),slo=co[1,1]-q*co[1,2],shi=co[1,1]+q*co[1,2],` +
         `b=unname(b),blo=b-q*sb,bhi=b+q*sb,r=NA,r2=s$r.squared,p=co[1,4],n=length(y))`
       );

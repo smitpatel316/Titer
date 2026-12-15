@@ -235,6 +235,21 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
             error:
               "Comparing slopes and intercepts uses unweighted fits (one residual variance is pooled) — run it without weighting.",
           });
+        if (params.replicates === "means")
+          return Promise.resolve({
+            error:
+              "Comparing slopes and intercepts fits each replicate as its own point — averaging replicates at each X is not available for the comparison.",
+          });
+        if (params.interpolateX !== undefined || params.interpolateY !== undefined || params.runsTest)
+          return Promise.resolve({
+            error:
+              "Interpolation and the runs test report on one fit — they are not available when comparing slopes and intercepts.",
+          });
+        if (params.yColumn !== undefined)
+          return Promise.resolve({
+            error:
+              "Comparing slopes and intercepts selects Y data sets by name and cannot honour a pinned Y column — fit that data set on its own.",
+          });
         const ys = params.ys ?? (params.y !== undefined ? [params.y] : undefined);
         // The comparison keeps its own stats, fit and summary — but the
         // result is stored under this analysis, and a saved result only

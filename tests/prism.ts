@@ -37,6 +37,9 @@ import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
 import { parseProjectFile, serializeProjectFile } from "../src/lib/project-file";
 import { convertPrism, formatReport, type ConvertResult } from "../src/lib/prism";
+import { runAnalysis } from "../src/stats/index";
+import { startR } from "../src/stats/webr";
+import { buildPrism } from "../converter/tests/build-prism";
 import { parseCsv } from "../src/lib/prism-csv";
 import { detectThousandsMode, expectedRows, resolveLayout, type SetJson } from "./prism-layout-spec";
 
@@ -678,11 +681,140 @@ if (corpusDir) {
 
   const twoway = await fixture("seq701-anova-twoway.prism");
   const ta = analysesOf(twoway);
+  const twowayTable = ta.length ? twoway.project.nodes[ta[0].parentId ?? ""] : undefined;
+  await startR(fileURLToPath(new URL("../node_modules/webr/dist/", import.meta.url)));
+  const twowayRun =
+    ta.length && twowayTable?.data
+      ? await runAnalysis("two-way-anova", twowayTable.data, ta[0].analysisParams as never)
+      : undefined;
+  const low = twowayRun && !("error" in twowayRun) ? twowayRun.comparisons?.[0] : undefined;
   check(
-    "seq704 two-way ANOVA imports",
-    ta.length === 1 && ta[0].analysisType === "two-way-anova",
-    ta.map((n) => `${n.name}:${n.analysisType}:${JSON.stringify(n.analysisParams)}`).join(" | ") ||
-      twoway.report.analysesUnsupported.join("; "),
+    "seq704 two-way ANOVA imports single-family Sidak at Prism adjP 0.0095",
+    ta.length === 1 &&
+      ta[0].analysisType === "two-way-anova" &&
+      JSON.stringify(ta[0].analysisParams).includes('"posthocFamily":"single"') &&
+      low != null &&
+      Math.abs((low.p ?? NaN) - 0.0095) < 5e-5 &&
+      Math.abs((low.low ?? NaN) - -5.262) < 5e-4 &&
+      Math.abs((low.high ?? NaN) - -0.7381) < 5e-4,
+    `${ta.map((n) => `${n.name}:${n.analysisType}:${JSON.stringify(n.analysisParams)}`).join(" | ")} Low=${JSON.stringify(low)}`,
+  );
+
+  // Synthetic importer pins: FDR method/Q, selected pairs, significance
+  // level, and duplicate titles are transferred or named, never dropped
+  // silently into wrong statistics.
+  const groupedSpec = {
+    tables: [{
+      sheetTitle: "Grouped", format: "grouped", dataFormat: "y_replicates", replicatesCount: 3,
+      sets: [
+        { uid: "C0000001", title: "Control", replicates: [1, 1, 1] },
+        { uid: "C0000002", title: "Treated", replicates: [1, 1, 1] },
+      ],
+      csv: [["9", "10", "11", "12", "13", "14"], ["14", "15", "16", "19", "20", "21"], ["17", "18", "19", "26", "27", "28"]],
+    }],
+  };
+  const fdrImport = await convertPrism(new Uint8Array(await buildPrism({
+    ...groupedSpec,
+    analyses: [{
+      title: "Two-way FDR", analysisClass: "TWO_WAY_ANOVA",
+      inputDataSets: [{ uid: "C0000001" }, { uid: "C0000002" }],
+      params: { content: {
+        experimentalDesign: "ORDINARY_ANOVA",
+        postTests: { type: "PAIRWISE_TESTS", pairwiseTests: {
+          meansDesignType: "COMPARE_CELLS_BY_COLUMNS_WITHIN_ROWS_SINGLE_FAMILY",
+          pairwiseDesign: { type: "ALL_VS_ALL" },
+          multipleComparisons: { type: "FDR", fdr: { test: "BENJAMINI_KRIEGER_YEKUTIELI", options: { discoveryLevel: 0.1 } } },
+        } },
+      } },
+    }],
+  })), "fdr.prism");
+  const fdrParams = JSON.stringify(analysesOf(fdrImport)[0]?.analysisParams ?? {});
+  check(
+    "seq704 two-way FDR import carries method, Q and single family",
+    fdrParams.includes('"posthoc":"fdr"') && fdrParams.includes('"fdrMethod":"bky"') &&
+      fdrParams.includes('"fdrQ":10') && fdrParams.includes('"posthocFamily":"single"'),
+    fdrParams,
+  );
+  const selectedImport = await convertPrism(new Uint8Array(await buildPrism({
+    ...groupedSpec,
+    analyses: [{
+      title: "Two-way selected", analysisClass: "TWO_WAY_ANOVA",
+      inputDataSets: [{ uid: "C0000001" }, { uid: "C0000002" }],
+      params: { content: {
+        experimentalDesign: "ORDINARY_ANOVA",
+        postTests: { type: "PAIRWISE_TESTS", pairwiseTests: {
+          meansDesignType: "COMPARE_CELLS_BY_COLUMNS_WITHIN_ROWS_SINGLE_FAMILY",
+          pairwiseDesign: { type: "SELECTED_PAIRS", selectedPairIDList: [
+            { first: { col: { uid: "C0000001" } }, second: { col: { uid: "C0000002" } } },
+          ] },
+          multipleComparisons: { type: "STATISTICAL", statistical: {
+            test: "BONFERRONI_SIDAK", options: { significanceLevel: 0.01 },
+          } },
+        } },
+      } },
+    }],
+  })), "selected.prism");
+  const selectedParams = JSON.stringify(analysesOf(selectedImport)[0]?.analysisParams ?? {});
+  const selectedIssues = selectedImport.report.issues.map((i) => i.message).join(" | ");
+  check(
+    "seq704 two-way selected pairs and alpha warn and drop posthoc",
+    selectedParams.includes('"posthoc":"none"') &&
+      selectedIssues.includes("selected-pairs") && selectedIssues.includes("significance level 0.01"),
+    `${selectedParams} issues=${selectedIssues}`,
+  );
+  const columnSpec = {
+    tables: [{
+      sheetTitle: "Columns", format: "column", dataFormat: "y_replicates",
+      sets: [
+        { uid: "C0000001", title: "A", replicates: [1] },
+        { uid: "C0000002", title: "B", replicates: [1] },
+        { uid: "C0000003", title: "C", replicates: [1] },
+      ],
+      csv: [["1", "4", "7"], ["2", "5", "8"], ["3", "6", "9"]],
+    }],
+  };
+  const oneWayFdr = await convertPrism(new Uint8Array(await buildPrism({
+    ...columnSpec,
+    analyses: [{
+      title: "One-way FDR", analysisClass: "ONE_WAY_ANOVA",
+      inputDataSets: [{ uid: "C0000001" }, { uid: "C0000002" }, { uid: "C0000003" }],
+      params: { content: {
+        experimentalDesign: "ORDINARY_ANOVA",
+        postTests: { type: "PAIRWISE_TESTS", pairwiseTests: {
+          pairwiseDesign: { type: "ALL_VS_ALL" },
+          multipleComparisons: { type: "FDR", fdr: { test: "BENJAMINI_KRIEGER_YEKUTIELI", options: { discoveryLevel: 0.05 } } },
+        } },
+      } },
+    }],
+  })), "oneway-fdr.prism");
+  const oneWayParams = JSON.stringify(analysesOf(oneWayFdr)[0]?.analysisParams ?? {});
+  check(
+    "seq704 one-way BKY FDR warns and drops posthoc (BH-only runner)",
+    oneWayParams.includes('"posthoc":"none"') &&
+      oneWayFdr.report.issues.some((i) => i.message.includes("FDR approach (BKY")),
+    `${oneWayParams} issues=${oneWayFdr.report.issues.map((i) => i.message).join(" | ")}`,
+  );
+  const dupImport = await convertPrism(new Uint8Array(await buildPrism({
+    tables: [{
+      sheetTitle: "Duplicates", format: "column", dataFormat: "y_replicates",
+      sets: [
+        { uid: "C0000001", title: "Response", replicates: [1] },
+        { uid: "C0000002", title: "Response", replicates: [1] },
+        { uid: "C0000003", title: "Other", replicates: [1] },
+      ],
+      csv: [["100", "1", "4"], ["100", "2", "5"], ["100", "3", "6"]],
+    }],
+    analyses: [{
+      title: "Duplicate t", analysisClass: "T_TESTS_AND_NONPARAMETRIC",
+      inputDataSets: [{ uid: "C0000002" }, { uid: "C0000003" }],
+      params: { content: { experimentalDesign: "UNPAIRED_T_TEST" } },
+    }],
+  })), "duplicate.prism");
+  check(
+    "seq704 duplicate-title input resolves unsupported, not the wrong dataset",
+    analysesOf(dupImport).length === 0 &&
+      dupImport.report.analysesUnsupported.some((m) => m.includes("shares the title")),
+    dupImport.report.analysesUnsupported.join("; "),
   );
 
   const linear = await fixture("seq701-linear-interp-runs.prism");

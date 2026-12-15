@@ -473,8 +473,9 @@ interface PrismAnalysisParameters {
         };
         multipleComparisons?: {
           type?: string;
-          statistical?: { test?: string };
-          fdr?: { options?: { discoveryLevel?: number } };
+          statistical?: { test?: string; options?: { significanceLevel?: number } };
+          fdr?: { test?: string; options?: { discoveryLevel?: number } };
+          noCorrection?: { options?: { significanceLevel?: number } };
         };
       };
     };
@@ -2145,16 +2146,28 @@ export async function convertPrism(
       };
       const sets = inputs.map((ds) => setNameOf(inputDatasetUid(ds)));
       const unresolved = sets.findIndex((n) => n === undefined);
-      if (inputs.length === 0 || unresolved >= 0) {
+      if (inputs.length === 0) {
+        report.analysesUnsupported.push(`${name} (${analysisClass} — no input datasets in the archive)`);
+        continue;
+      }
+      if (unresolved >= 0) {
         report.analysesUnsupported.push(
           `${name} (${analysisClass} — an input dataset has no imported columns)`,
         );
         continue;
       }
       const setNames = sets as string[];
-      if (new Set(setNames).size !== setNames.length) {
+      // Duplicate titles anywhere in the table, not just among the
+      // inputs: Titer selects data sets by name, so a non-input dataset
+      // sharing an input's title would be picked up (or picked instead)
+      // and the analysis would silently recompute on the wrong data.
+      const tableSetNames = (parentEntry?.datasetUids ?? [])
+        .map((uid) => setNameOf(uid))
+        .filter((n): n is string => n !== undefined);
+      const ambiguous = setNames.find((n) => tableSetNames.filter((m) => m === n).length > 1);
+      if (ambiguous !== undefined) {
         report.analysesUnsupported.push(
-          `${name} (${analysisClass} — two input datasets share the title “${setNames.find((n, i) => setNames.indexOf(n) !== i)}”; Titer selects data sets by name and cannot tell them apart)`,
+          `${name} (${analysisClass} — another dataset in the table shares the title “${ambiguous}”; Titer selects data sets by name and cannot tell them apart)`,
         );
         continue;
       }
@@ -2162,18 +2175,114 @@ export async function convertPrism(
         issues.push({ severity: "warning", message: `Analysis “${name}”: ${message}` });
       if (content.options?.pValueTailType && content.options.pValueTailType !== "P_VALUE_TWO_TAILED")
         warn("the one-tailed P value is not transferred — Titer reports the two-tailed P value.");
+      const warnAlpha = (level: number | undefined) => {
+        if (typeof level === "number" && Number.isFinite(level) && Math.abs(level - 0.05) > 1e-12)
+          warn(
+            `Prism's significance level ${level} is not transferred — Titer reports 95% confidence intervals and alpha = 0.05.`,
+          );
+      };
+      warnAlpha(content.options?.significanceLevel);
       const effectSizes = content.report?.effectSizes === true;
 
       // Post-hoc mapping shared by the ANOVA family. Prism's test names
       // (seq701 fixtures: TUKEY, DUNNET_T3, DUNN, BONFERRONI_SIDAK) to
       // Titer's posthoc values; an unmapped test imports the ANOVA
       // without comparisons and says so.
-      const posthocOf = (): { posthoc: string; control?: string; compared?: string[] } => {
+      const posthocOf = (
+        kind: "one-way" | "two-way",
+      ): { posthoc: string; control?: string; compared?: string[]; fdrMethod?: string; fdrQ?: number } => {
         const pt = content.postTests;
         if (!pt || pt.type === "NO_TESTS" || pt.type === undefined) return { posthoc: "none" };
         const mc = pt.pairwiseTests?.multipleComparisons;
-        if (mc?.type === "FDR") return { posthoc: "fdr" };
-        if (mc?.type === "NO_CORRECTION") return { posthoc: "lsd" };
+        warnAlpha(mc?.statistical?.options?.significanceLevel);
+        warnAlpha(mc?.noCorrection?.options?.significanceLevel);
+        const designType = pt.pairwiseTests?.pairwiseDesign?.type;
+        const pairCorrections = ["bonferroni", "sidak", "holm-sidak", "lsd", "fdr"];
+        // The comparison design (all pairs / vs control / selected pairs)
+        // applied to a mapped method: anything Titer cannot express
+        // imports without comparisons and says so — never every pair in
+        // place of the chosen ones.
+        const withDesign = (
+          posthoc: string,
+          extra: { fdrMethod?: string; fdrQ?: number } = {},
+        ): { posthoc: string; control?: string; compared?: string[]; fdrMethod?: string; fdrQ?: number } => {
+          if (posthoc === "dunnett" || designType === "ALL_VS_CONTROL") {
+            const control = setNameOf(pt.pairwiseTests?.pairwiseDesign?.controlID?.col?.uid);
+            if (!control || !setNames.includes(control)) {
+              warn("the control comparison is not transferred — the ANOVA imports without comparisons.");
+              return { posthoc: "none" };
+            }
+            if (posthoc === "dunnett") return { posthoc, control };
+            // Vs-control with a pair correction is the chosen pairs
+            // (control against each other set) on a one-way ANOVA; a
+            // two-way control repeats within each row/group, which only
+            // Dunnett expresses here.
+            if (kind === "one-way" && pairCorrections.includes(posthoc))
+              return {
+                posthoc,
+                ...extra,
+                compared: setNames.filter((n) => n !== control).map((n) => `${control}\u0000${n}`),
+              };
+            warn(
+              `the ${posthoc} comparisons against a control are not transferred — the ANOVA imports without comparisons.`,
+            );
+            return { posthoc: "none" };
+          }
+          if (designType && designType !== "ALL_VS_ALL") {
+            if (kind === "two-way") {
+              warn(
+                "the selected-pairs comparison list is not transferred — the ANOVA imports without comparisons (comparing every pair would change the correction).",
+              );
+              return { posthoc: "none" };
+            }
+            if (!pairCorrections.includes(posthoc)) {
+              warn(
+                `the selected-pairs ${posthoc} comparisons are not transferred — the ANOVA imports without comparisons.`,
+              );
+              return { posthoc: "none" };
+            }
+            const pairs = pt.pairwiseTests?.pairwiseDesign?.selectedPairIDList ?? [];
+            const compared = pairs.flatMap((pair) => {
+              const a = setNameOf(pair.first?.col?.uid);
+              const b = setNameOf(pair.second?.col?.uid);
+              return a && b && a !== b && setNames.includes(a) && setNames.includes(b)
+                ? [`${a}\u0000${b}`]
+                : [];
+            });
+            if (compared.length && compared.length === pairs.length) return { posthoc, ...extra, compared };
+            warn("the selected-pairs comparison list is not transferred — the ANOVA imports without comparisons.");
+            return { posthoc: "none" };
+          }
+          return { posthoc, ...extra };
+        };
+        if (mc?.type === "FDR") {
+          const methods: Record<string, string> = {
+            BENJAMINI_HOCHBERG: "bh",
+            BENJAMINI_KRIEGER_YEKUTIELI: "bky",
+            BENJAMINI_YEKUTIELI: "by",
+          };
+          const fdrMethod = methods[mc.fdr?.test ?? ""];
+          const level = mc.fdr?.options?.discoveryLevel;
+          // Prism writes the discovery level as a fraction (0.05 = Q 5%);
+          // Titer's fdrQ is the percent.
+          const fdrQ = typeof level === "number" && Number.isFinite(level) ? (level <= 1 ? level * 100 : level) : undefined;
+          if (!fdrMethod || fdrQ === undefined || fdrQ < 0.01 || fdrQ > 50) {
+            warn("the FDR approach (method or discovery level) is not transferred — the ANOVA imports without comparisons.");
+            return { posthoc: "none" };
+          }
+          if (kind === "one-way" && (fdrMethod !== "bh" || Math.abs(fdrQ - 5) > 1e-9)) {
+            warn(
+              `the FDR approach (${fdrMethod.toUpperCase()}, Q = ${fdrQ}%) is not transferred — one-way ANOVA's FDR is Benjamini-Hochberg at Q = 5%, so it imports without comparisons.`,
+            );
+            return { posthoc: "none" };
+          }
+          return withDesign("fdr", kind === "two-way" ? { fdrMethod, fdrQ } : {});
+        }
+        if (mc?.type === "NO_CORRECTION") return withDesign("lsd");
+        if (mc?.type !== undefined && mc.type !== "STATISTICAL") {
+          warn(`the ${mc.type} multiple-comparisons correction is not transferred — the ANOVA imports without comparisons.`);
+          return { posthoc: "none" };
+        }
         const test = mc?.statistical?.test ?? "";
         const mapped: Record<string, string> = {
           TUKEY: "tukey",
@@ -2193,22 +2302,7 @@ export async function convertPrism(
           warn(`the ${test || "multiple-comparisons"} post-hoc test is not transferred — the ANOVA imports without comparisons.`);
           return { posthoc: "none" };
         }
-        const designType = pt.pairwiseTests?.pairwiseDesign?.type;
-        if (posthoc === "dunnett" || designType === "ALL_VS_CONTROL") {
-          const control = setNameOf(pt.pairwiseTests?.pairwiseDesign?.controlID?.col?.uid);
-          return control ? { posthoc, control } : { posthoc };
-        }
-        if (designType && designType !== "ALL_VS_ALL") {
-          const pairs = pt.pairwiseTests?.pairwiseDesign?.selectedPairIDList ?? [];
-          const compared = pairs.flatMap((pair) => {
-            const a = setNameOf(pair.first?.col?.uid);
-            const b = setNameOf(pair.second?.col?.uid);
-            return a && b ? [`${a}\u0000${b}`] : [];
-          });
-          if (compared.length && compared.length === pairs.length) return { posthoc, compared };
-          warn("the selected-pairs comparison list is not transferred — every pair is compared instead.");
-        }
-        return { posthoc };
+        return withDesign(posthoc);
       };
 
       let nodeType: AnalysisType | undefined;
@@ -2249,7 +2343,7 @@ export async function convertPrism(
             },
           ];
       } else if (analysisClass === "ONE_WAY_ANOVA") {
-        const post = posthocOf();
+        const post = posthocOf("one-way");
         if (design === "ORDINARY_ANOVA")
           [nodeType, nodeParams] = ["anova", { ...post, effectSizes, sets: setNames }];
         else if (design === "BROWN_FORSYTHE_ANOVA" || design === "WELCH_ANOVA") {
@@ -2273,21 +2367,53 @@ export async function convertPrism(
         }
         if (content.options?.includeInteractionTerm === false)
           warn("the no-interaction model is not transferred — Titer's two-way ANOVA includes the interaction.");
-        const post = posthocOf();
-        const meansDesign = content.postTests?.pairwiseTests?.meansDesignType ?? "";
-        // Prism compares cells by columns within rows (seq701 fixture)
-        // or by rows within columns; Titer's targets name the same two.
-        const posthocTarget = meansDesign.includes("BY_ROWS_WITHIN_COLUMNS") ? "rows" : "groups";
-        if (design === "ORDINARY_ANOVA")
+        if (design === "ORDINARY_ANOVA") {
+          const post = posthocOf("two-way");
+          const meansDesign = content.postTests?.pairwiseTests?.meansDesignType ?? "";
+          // Prism compares cells by columns within rows (seq701 fixture:
+          // COMPARE_CELLS_BY_COLUMNS_WITHIN_ROWS_SINGLE_FAMILY) or by
+          // rows within columns; SINGLE_FAMILY corrects every such
+          // comparison as one family instead of a family per row/group.
+          let posthocTarget = "groups";
+          let posthocFamily: string | undefined;
+          let mappedPost = post;
+          if (post.posthoc !== "none") {
+            if (meansDesign.includes("BY_COLUMNS_WITHIN_ROWS")) posthocTarget = "groups";
+            else if (meansDesign.includes("BY_ROWS_WITHIN_COLUMNS")) posthocTarget = "rows";
+            else {
+              warn(
+                `the ${meansDesign || "unspecified"} comparison design is not transferred — the ANOVA imports without comparisons.`,
+              );
+              mappedPost = { posthoc: "none" };
+            }
+            if (mappedPost.posthoc !== "none" && meansDesign.includes("SINGLE_FAMILY")) {
+              if (post.posthoc === "tukey" || post.posthoc === "games-howell") {
+                warn(
+                  `the single-family ${post.posthoc} comparisons are not transferred — the ANOVA imports without comparisons.`,
+                );
+                mappedPost = { posthoc: "none" };
+              } else posthocFamily = "single";
+            }
+          }
           [nodeType, nodeParams] = [
             "two-way-anova",
-            { design: "ordinary", ...post, posthocTarget, effectSizes, sets: setNames },
+            {
+              design: "ordinary",
+              ...mappedPost,
+              posthocTarget,
+              ...(posthocFamily ? { posthocFamily } : {}),
+              effectSizes,
+              sets: setNames,
+            },
           ];
-        else if (design === "NONPARAMETRIC_ANOVA" || design === "FRIEDMAN_TEST")
+        } else if (design === "NONPARAMETRIC_ANOVA" || design === "FRIEDMAN_TEST") {
+          if (content.postTests?.type && content.postTests.type !== "NO_TESTS")
+            warn("the post-hoc comparisons are not transferred — the non-parametric two-way ANOVA imports without comparisons.");
           [nodeType, nodeParams] = [
             "two-way-anova",
-            { design: "nonparametric", posthoc: "none", posthocTarget, sets: setNames },
+            { design: "nonparametric", posthoc: "none", posthocTarget: "groups", sets: setNames },
           ];
+        }
       }
       if (!nodeType || !nodeParams) {
         report.analysesUnsupported.push(
