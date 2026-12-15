@@ -65,9 +65,9 @@ const analysis: ProjectNode = {
   type: "analysis",
   name: "A",
   parentId: "t1",
-  analysisType: "ttest",
+  analysisType: "one-sample-t",
 };
-ok(sidebarPreviewLines(analysis, { parentName: "Data 1" }).includes("ttest"), "analysis line");
+ok(sidebarPreviewLines(analysis, { parentName: "Data 1" }).includes("one-sample-t"), "analysis line");
 
 // ── 327: thumbnail cache renders once per version ────────────────────
 let loads = 0;
