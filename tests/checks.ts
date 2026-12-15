@@ -70793,15 +70793,15 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   // import tabs are Source/View/Filter/Placement/Info & Notes
   // (import-dialog.tsx), and the 2.0.13 local-only chat claim is scoped
   // to that release (hosted providers and persisted threads now exist).
-  const entry2041 = WHAT_S_NEW.find((e) => e.version === "2.0.41");
+  const entry2041Accuracy = WHAT_S_NEW.find((e) => e.version === "2.0.41");
   ok(
-    entry2041?.items.some(
+    entry2041Accuracy?.items.some(
       (item) => item.includes("reads point keys alone") && item.includes("empty selection skips") && !item.includes("ten-fold"),
     ),
     "2.0.41 What's New entry must scope the selection speedup to the keys-only prune and the empty-selection ring skip, with no ten-fold claim",
   );
   ok(
-    entry2041?.items.some((item) => item.includes("snapshot writes now travel as raw bytes")),
+    entry2041Accuracy?.items.some((item) => item.includes("snapshot writes now travel as raw bytes")),
     "2.0.41 What's New entry must scope the raw-bytes backup claim to writes",
   );
   const entry2039b = WHAT_S_NEW.find((e) => e.version === "2.0.39");
