@@ -1298,7 +1298,9 @@
     "partialEta2": 0.4096752805,
     "cohensF": 0.8330563806,
     "partialEta2Lo": 0.03441037262,
-    "partialEta2Hi": 0.5783426835
+    "partialEta2Hi": 0.5783426835,
+    "omega2": 0.3164476135,
+    "partialOmega2": 0.3164476135
    }
   ],
   "groups": [
@@ -1407,7 +1409,9 @@
     "partialEta2": 0.4096752805,
     "cohensF": 0.8330563806,
     "partialEta2Lo": 0.03441037262,
-    "partialEta2Hi": 0.5783426835
+    "partialEta2Hi": 0.5783426835,
+    "omega2": 0.3164476135,
+    "partialOmega2": 0.3164476135
    }
   ],
   "groups": [
@@ -1567,7 +1571,9 @@
     "partialEta2": 0.4096752805,
     "cohensF": 0.8330563806,
     "partialEta2Lo": 0.03441037262,
-    "partialEta2Hi": 0.5783426835
+    "partialEta2Hi": 0.5783426835,
+    "omega2": 0.3164476135,
+    "partialOmega2": 0.3164476135
    }
   ],
   "groups": [
@@ -1727,7 +1733,9 @@
     "partialEta2": 0.4096752805,
     "cohensF": 0.8330563806,
     "partialEta2Lo": 0.03441037262,
-    "partialEta2Hi": 0.5783426835
+    "partialEta2Hi": 0.5783426835,
+    "omega2": 0.3164476135,
+    "partialOmega2": 0.3164476135
    }
   ],
   "groups": [
@@ -1863,7 +1871,9 @@
     "partialEta2": 0.4096752805,
     "cohensF": 0.8330563806,
     "partialEta2Lo": 0.03441037262,
-    "partialEta2Hi": 0.5783426835
+    "partialEta2Hi": 0.5783426835,
+    "omega2": 0.3164476135,
+    "partialOmega2": 0.3164476135
    }
   ],
   "groups": [
@@ -2023,7 +2033,9 @@
     "partialEta2": 0.4096752805,
     "cohensF": 0.8330563806,
     "partialEta2Lo": 0.03441037262,
-    "partialEta2Hi": 0.5783426835
+    "partialEta2Hi": 0.5783426835,
+    "omega2": 0.3164476135,
+    "partialOmega2": 0.3164476135
    }
   ],
   "groups": [
@@ -2171,7 +2183,9 @@
     "partialEta2": 0.4096752805,
     "cohensF": 0.8330563806,
     "partialEta2Lo": 0.03441037262,
-    "partialEta2Hi": 0.5783426835
+    "partialEta2Hi": 0.5783426835,
+    "omega2": 0.3164476135,
+    "partialOmega2": 0.3164476135
    }
   ],
   "groups": [
@@ -2347,7 +2361,9 @@
     "partialEta2": 0.5428188982,
     "cohensF": 1.089640771,
     "partialEta2Lo": 0.1555200478,
-    "partialEta2Hi": 0.6789068775
+    "partialEta2Hi": 0.6789068775,
+    "omega2": 0.467333221,
+    "partialOmega2": 0.467333221
    }
   ],
   "groups": [
@@ -2524,7 +2540,9 @@
     "partialEta2": 0.5428188982,
     "cohensF": 1.089640771,
     "partialEta2Lo": 0.1555200478,
-    "partialEta2Hi": 0.6789068775
+    "partialEta2Hi": 0.6789068775,
+    "omega2": 0.467333221,
+    "partialOmega2": 0.467333221
    }
   ],
   "groups": [
@@ -2837,7 +2855,9 @@
     "partialEta2": 0.4096752805,
     "cohensF": 0.8330563806,
     "partialEta2Lo": 0.03441037262,
-    "partialEta2Hi": 0.5783426835
+    "partialEta2Hi": 0.5783426835,
+    "omega2": 0.3164476135,
+    "partialOmega2": 0.3164476135
    }
   ],
   "groups": [
@@ -2943,6 +2963,10 @@
     "label": "P value",
     "value": 0.000752704677,
     "p": true
+   },
+   {
+    "label": "Epsilon squared",
+    "value": 0.7027884615
    }
   ],
   "groups": [
@@ -3058,6 +3082,10 @@
     "label": "P value",
     "value": 0.000752704677,
     "p": true
+   },
+   {
+    "label": "Epsilon squared",
+    "value": 0.7027884615
    }
   ],
   "groups": [
@@ -3191,7 +3219,9 @@
     "partialEta2": 0.978721345,
     "cohensF": 6.781994662,
     "partialEta2Lo": 0.440924817,
-    "partialEta2Hi": 0.9819532847
+    "partialEta2Hi": 0.9819532847,
+    "omega2": 0.9477718165,
+    "partialOmega2": 0.9506994879
    },
    {
     "effect": "Matching (subjects)",
@@ -3199,7 +3229,9 @@
     "partialEta2": null,
     "cohensF": null,
     "partialEta2Lo": null,
-    "partialEta2Hi": null
+    "partialEta2Hi": null,
+    "omega2": null,
+    "partialOmega2": null
    }
   ],
   "groups": [
@@ -3352,7 +3384,9 @@
     "partialEta2": 0.978721345,
     "cohensF": 6.781994662,
     "partialEta2Lo": 0.440924817,
-    "partialEta2Hi": 0.9819532847
+    "partialEta2Hi": 0.9819532847,
+    "omega2": 0.9477718165,
+    "partialOmega2": 0.9506994879
    },
    {
     "effect": "Matching (subjects)",
@@ -3360,7 +3394,9 @@
     "partialEta2": null,
     "cohensF": null,
     "partialEta2Lo": null,
-    "partialEta2Hi": null
+    "partialEta2Hi": null,
+    "omega2": null,
+    "partialOmega2": null
    }
   ],
   "groups": [
@@ -3501,7 +3537,9 @@
     "partialEta2": 0.978721345,
     "cohensF": 6.781994662,
     "partialEta2Lo": 0.440924817,
-    "partialEta2Hi": 0.9819532847
+    "partialEta2Hi": 0.9819532847,
+    "omega2": 0.9477718165,
+    "partialOmega2": 0.9506994879
    },
    {
     "effect": "Matching (subjects)",
@@ -3509,7 +3547,9 @@
     "partialEta2": null,
     "cohensF": null,
     "partialEta2Lo": null,
-    "partialEta2Hi": null
+    "partialEta2Hi": null,
+    "omega2": null,
+    "partialOmega2": null
    }
   ],
   "groups": [
@@ -3645,6 +3685,10 @@
     "label": "P value",
     "value": 0.1116102251,
     "p": true
+   },
+   {
+    "label": "Kendall's W",
+    "value": 1
    }
   ],
   "groups": [
@@ -3762,6 +3806,10 @@
     "label": "P value",
     "value": 0.1116102251,
     "p": true
+   },
+   {
+    "label": "Kendall's W",
+    "value": 1
    }
   ],
   "groups": [
@@ -4326,7 +4374,9 @@
     "partialEta2": 0.9626630824,
     "cohensF": 5.077710398,
     "partialEta2Lo": 0.9599036533,
-    "partialEta2Hi": 0.9648126933
+    "partialEta2Hi": 0.9648126933,
+    "omega2": 0.9624771761,
+    "partialOmega2": 0.9624771761
    }
   ],
   "groups": [
@@ -4495,7 +4545,9 @@
     "partialEta2": 0.8991843224,
     "cohensF": 2.986484922,
     "partialEta2Lo": 0.6837325229,
-    "partialEta2Hi": 0.9359303969
+    "partialEta2Hi": 0.9359303969,
+    "omega2": 0.8750303117,
+    "partialOmega2": 0.8750303117
    }
   ],
   "groups": [
@@ -6524,7 +6576,9 @@
     "partialEta2": 0.9626630824,
     "cohensF": 5.077710398,
     "partialEta2Lo": 0.9599036533,
-    "partialEta2Hi": 0.9648126933
+    "partialEta2Hi": 0.9648126933,
+    "omega2": 0.9624771761,
+    "partialOmega2": 0.9624771761
    }
   ],
   "groups": [
@@ -6984,7 +7038,9 @@
     "partialEta2": 0.8991843224,
     "cohensF": 2.986484922,
     "partialEta2Lo": 0.6837325229,
-    "partialEta2Hi": 0.9359303969
+    "partialEta2Hi": 0.9359303969,
+    "omega2": 0.8750303117,
+    "partialOmega2": 0.8750303117
    }
   ],
   "groups": [
@@ -7108,7 +7164,9 @@
     "partialEta2": 0.4096752805,
     "cohensF": 0.8330563806,
     "partialEta2Lo": 0.03441037262,
-    "partialEta2Hi": 0.5783426835
+    "partialEta2Hi": 0.5783426835,
+    "omega2": 0.3164476135,
+    "partialOmega2": 0.3164476135
    }
   ],
   "groups": [
@@ -7403,7 +7461,9 @@
     "partialEta2": 0.4096752805,
     "cohensF": 0.8330563806,
     "partialEta2Lo": 0.03441037262,
-    "partialEta2Hi": 0.5783426835
+    "partialEta2Hi": 0.5783426835,
+    "omega2": 0.3164476135,
+    "partialOmega2": 0.3164476135
    }
   ],
   "groups": [
@@ -7672,7 +7732,9 @@
     "partialEta2": 0.4096752805,
     "cohensF": 0.8330563806,
     "partialEta2Lo": 0.03441037262,
-    "partialEta2Hi": 0.5783426835
+    "partialEta2Hi": 0.5783426835,
+    "omega2": 0.3164476135,
+    "partialOmega2": 0.3164476135
    }
   ],
   "groups": [
@@ -7759,6 +7821,10 @@
     "label": "P value",
     "value": 0.000752704677,
     "p": true
+   },
+   {
+    "label": "Epsilon squared",
+    "value": 0.7027884615
    }
   ],
   "groups": [
@@ -7892,7 +7958,9 @@
     "partialEta2": 0.978721345,
     "cohensF": 6.781994662,
     "partialEta2Lo": 0.440924817,
-    "partialEta2Hi": 0.9819532847
+    "partialEta2Hi": 0.9819532847,
+    "omega2": 0.9477718165,
+    "partialOmega2": 0.9506994879
    },
    {
     "effect": "Matching (subjects)",
@@ -7900,7 +7968,9 @@
     "partialEta2": null,
     "cohensF": null,
     "partialEta2Lo": null,
-    "partialEta2Hi": null
+    "partialEta2Hi": null,
+    "omega2": null,
+    "partialOmega2": null
    }
   ],
   "groups": [
@@ -8002,7 +8072,9 @@
     "partialEta2": 0.978721345,
     "cohensF": 6.781994662,
     "partialEta2Lo": 0.440924817,
-    "partialEta2Hi": 0.9819532847
+    "partialEta2Hi": 0.9819532847,
+    "omega2": 0.9477718165,
+    "partialOmega2": 0.9506994879
    },
    {
     "effect": "Matching (subjects)",
@@ -8010,7 +8082,9 @@
     "partialEta2": null,
     "cohensF": null,
     "partialEta2Lo": null,
-    "partialEta2Hi": null
+    "partialEta2Hi": null,
+    "omega2": null,
+    "partialOmega2": null
    }
   ],
   "groups": [
@@ -8163,7 +8237,9 @@
     "partialEta2": 0.978721345,
     "cohensF": 6.781994662,
     "partialEta2Lo": 0.440924817,
-    "partialEta2Hi": 0.9819532847
+    "partialEta2Hi": 0.9819532847,
+    "omega2": 0.9477718165,
+    "partialOmega2": 0.9506994879
    },
    {
     "effect": "Matching (subjects)",
@@ -8171,7 +8247,9 @@
     "partialEta2": null,
     "cohensF": null,
     "partialEta2Lo": null,
-    "partialEta2Hi": null
+    "partialEta2Hi": null,
+    "omega2": null,
+    "partialOmega2": null
    }
   ],
   "groups": [
@@ -8307,6 +8385,10 @@
     "label": "P value",
     "value": 0.1116102251,
     "p": true
+   },
+   {
+    "label": "Kendall's W",
+    "value": 1
    }
   ],
   "groups": [
@@ -8441,7 +8523,9 @@
     "partialEta2": 0.8137614158,
     "cohensF": 2.090324526,
     "partialEta2Lo": 0.3266226574,
-    "partialEta2Hi": 0.8466430909
+    "partialEta2Hi": 0.8466430909,
+    "omega2": 0.6436676056,
+    "partialOmega2": 0.7623164257
    },
    {
     "effect": "Matching (subjects)",
@@ -8449,7 +8533,9 @@
     "partialEta2": null,
     "cohensF": null,
     "partialEta2Lo": null,
-    "partialEta2Hi": null
+    "partialEta2Hi": null,
+    "omega2": null,
+    "partialOmega2": null
    }
   ],
   "groups": [
@@ -8543,7 +8629,9 @@
     "partialEta2": 0.8137614158,
     "cohensF": 2.090324526,
     "partialEta2Lo": 0.07503331522,
-    "partialEta2Hi": 0.7831256475
+    "partialEta2Hi": 0.7831256475,
+    "omega2": 0.6436676056,
+    "partialOmega2": 0.7623164257
    },
    {
     "effect": "Matching (subjects)",
@@ -8551,7 +8639,9 @@
     "partialEta2": null,
     "cohensF": null,
     "partialEta2Lo": null,
-    "partialEta2Hi": null
+    "partialEta2Hi": null,
+    "omega2": null,
+    "partialOmega2": null
    }
   ],
   "groups": [
@@ -8676,7 +8766,9 @@
     "partialEta2": 0.8137614158,
     "cohensF": 2.090324526,
     "partialEta2Lo": 0.07503331522,
-    "partialEta2Hi": 0.7831256475
+    "partialEta2Hi": 0.7831256475,
+    "omega2": 0.6436676056,
+    "partialOmega2": 0.7623164257
    },
    {
     "effect": "Matching (subjects)",
@@ -8684,7 +8776,9 @@
     "partialEta2": null,
     "cohensF": null,
     "partialEta2Lo": null,
-    "partialEta2Hi": null
+    "partialEta2Hi": null,
+    "omega2": null,
+    "partialOmega2": null
    }
   ],
   "groups": [
@@ -35637,7 +35731,9 @@
     "partialEta2": 0.9587900295,
     "cohensF": 4.823481338,
     "partialEta2Lo": 0.8913048163,
-    "partialEta2Hi": 0.96086275
+    "partialEta2Hi": 0.96086275,
+    "omega2": 0.506158212,
+    "partialOmega2": 0.9545914561
    },
    {
     "effect": "Row",
@@ -35645,7 +35741,9 @@
     "partialEta2": 0.9433831352,
     "cohensF": 4.08198257,
     "partialEta2Lo": 0.8518638746,
-    "partialEta2Hi": 0.9463551604
+    "partialEta2Hi": 0.9463551604,
+    "omega2": 0.3605675397,
+    "partialOmega2": 0.9337509452
    },
    {
     "effect": "Interaction",
@@ -35653,7 +35751,9 @@
     "partialEta2": 0.8295412067,
     "cohensF": 2.206019145,
     "partialEta2Lo": 0.5814325169,
-    "partialEta2Hi": 0.8405529993
+    "partialEta2Hi": 0.8405529993,
+    "omega2": 0.1001680724,
+    "partialOmega2": 0.7779454141
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -35681,6 +35781,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0003078). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
    }
   ]
  },
@@ -35765,7 +35869,9 @@
     "partialEta2": 0.9587900295,
     "cohensF": 4.823481338,
     "partialEta2Lo": 0.8913048163,
-    "partialEta2Hi": 0.96086275
+    "partialEta2Hi": 0.96086275,
+    "omega2": 0.506158212,
+    "partialOmega2": 0.9545914561
    },
    {
     "effect": "Row",
@@ -35773,7 +35879,9 @@
     "partialEta2": 0.9433831352,
     "cohensF": 4.08198257,
     "partialEta2Lo": 0.8518638746,
-    "partialEta2Hi": 0.9463551604
+    "partialEta2Hi": 0.9463551604,
+    "omega2": 0.3605675397,
+    "partialOmega2": 0.9337509452
    },
    {
     "effect": "Interaction",
@@ -35781,7 +35889,9 @@
     "partialEta2": 0.8295412067,
     "cohensF": 2.206019145,
     "partialEta2Lo": 0.5814325169,
-    "partialEta2Hi": 0.8405529993
+    "partialEta2Hi": 0.8405529993,
+    "omega2": 0.1001680724,
+    "partialOmega2": 0.7779454141
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -36082,6 +36192,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0003078). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
    }
   ]
  },
@@ -36166,7 +36280,9 @@
     "partialEta2": 0.9587900295,
     "cohensF": 4.823481338,
     "partialEta2Lo": 0.8913048163,
-    "partialEta2Hi": 0.96086275
+    "partialEta2Hi": 0.96086275,
+    "omega2": 0.506158212,
+    "partialOmega2": 0.9545914561
    },
    {
     "effect": "Row",
@@ -36174,7 +36290,9 @@
     "partialEta2": 0.9433831352,
     "cohensF": 4.08198257,
     "partialEta2Lo": 0.8518638746,
-    "partialEta2Hi": 0.9463551604
+    "partialEta2Hi": 0.9463551604,
+    "omega2": 0.3605675397,
+    "partialOmega2": 0.9337509452
    },
    {
     "effect": "Interaction",
@@ -36182,7 +36300,9 @@
     "partialEta2": 0.8295412067,
     "cohensF": 2.206019145,
     "partialEta2Lo": 0.5814325169,
-    "partialEta2Hi": 0.8405529993
+    "partialEta2Hi": 0.8405529993,
+    "omega2": 0.1001680724,
+    "partialOmega2": 0.7779454141
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -36753,6 +36873,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0003078). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
    }
   ]
  },
@@ -36837,7 +36961,9 @@
     "partialEta2": 0.9587900295,
     "cohensF": 4.823481338,
     "partialEta2Lo": 0.8913048163,
-    "partialEta2Hi": 0.96086275
+    "partialEta2Hi": 0.96086275,
+    "omega2": 0.506158212,
+    "partialOmega2": 0.9545914561
    },
    {
     "effect": "Row",
@@ -36845,7 +36971,9 @@
     "partialEta2": 0.9433831352,
     "cohensF": 4.08198257,
     "partialEta2Lo": 0.8518638746,
-    "partialEta2Hi": 0.9463551604
+    "partialEta2Hi": 0.9463551604,
+    "omega2": 0.3605675397,
+    "partialOmega2": 0.9337509452
    },
    {
     "effect": "Interaction",
@@ -36853,7 +36981,9 @@
     "partialEta2": 0.8295412067,
     "cohensF": 2.206019145,
     "partialEta2Lo": 0.5814325169,
-    "partialEta2Hi": 0.8405529993
+    "partialEta2Hi": 0.8405529993,
+    "omega2": 0.1001680724,
+    "partialOmega2": 0.7779454141
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -37154,6 +37284,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0003078). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
    }
   ]
  },
@@ -37238,7 +37372,9 @@
     "partialEta2": 0.9587900295,
     "cohensF": 4.823481338,
     "partialEta2Lo": 0.8913048163,
-    "partialEta2Hi": 0.96086275
+    "partialEta2Hi": 0.96086275,
+    "omega2": 0.506158212,
+    "partialOmega2": 0.9545914561
    },
    {
     "effect": "Row",
@@ -37246,7 +37382,9 @@
     "partialEta2": 0.9433831352,
     "cohensF": 4.08198257,
     "partialEta2Lo": 0.8518638746,
-    "partialEta2Hi": 0.9463551604
+    "partialEta2Hi": 0.9463551604,
+    "omega2": 0.3605675397,
+    "partialOmega2": 0.9337509452
    },
    {
     "effect": "Interaction",
@@ -37254,7 +37392,9 @@
     "partialEta2": 0.8295412067,
     "cohensF": 2.206019145,
     "partialEta2Lo": 0.5814325169,
-    "partialEta2Hi": 0.8405529993
+    "partialEta2Hi": 0.8405529993,
+    "omega2": 0.1001680724,
+    "partialOmega2": 0.7779454141
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -37825,6 +37965,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0003078). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
    }
   ]
  },
@@ -37909,7 +38053,9 @@
     "partialEta2": 0.9587900295,
     "cohensF": 4.823481338,
     "partialEta2Lo": 0.8913048163,
-    "partialEta2Hi": 0.96086275
+    "partialEta2Hi": 0.96086275,
+    "omega2": 0.506158212,
+    "partialOmega2": 0.9545914561
    },
    {
     "effect": "Row",
@@ -37917,7 +38063,9 @@
     "partialEta2": 0.9433831352,
     "cohensF": 4.08198257,
     "partialEta2Lo": 0.8518638746,
-    "partialEta2Hi": 0.9463551604
+    "partialEta2Hi": 0.9463551604,
+    "omega2": 0.3605675397,
+    "partialOmega2": 0.9337509452
    },
    {
     "effect": "Interaction",
@@ -37925,7 +38073,9 @@
     "partialEta2": 0.8295412067,
     "cohensF": 2.206019145,
     "partialEta2Lo": 0.5814325169,
-    "partialEta2Hi": 0.8405529993
+    "partialEta2Hi": 0.8405529993,
+    "omega2": 0.1001680724,
+    "partialOmega2": 0.7779454141
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -38226,6 +38376,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0003078). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
    }
   ]
  },
@@ -38310,7 +38464,9 @@
     "partialEta2": 0.9587900295,
     "cohensF": 4.823481338,
     "partialEta2Lo": 0.8913048163,
-    "partialEta2Hi": 0.96086275
+    "partialEta2Hi": 0.96086275,
+    "omega2": 0.506158212,
+    "partialOmega2": 0.9545914561
    },
    {
     "effect": "Row",
@@ -38318,7 +38474,9 @@
     "partialEta2": 0.9433831352,
     "cohensF": 4.08198257,
     "partialEta2Lo": 0.8518638746,
-    "partialEta2Hi": 0.9463551604
+    "partialEta2Hi": 0.9463551604,
+    "omega2": 0.3605675397,
+    "partialOmega2": 0.9337509452
    },
    {
     "effect": "Interaction",
@@ -38326,7 +38484,9 @@
     "partialEta2": 0.8295412067,
     "cohensF": 2.206019145,
     "partialEta2Lo": 0.5814325169,
-    "partialEta2Hi": 0.8405529993
+    "partialEta2Hi": 0.8405529993,
+    "omega2": 0.1001680724,
+    "partialOmega2": 0.7779454141
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). FDR approach (Benjamini-Hochberg, Q = 5%): 13 of 15 comparisons are discoveries (adjusted P < 0.05). The P values are FDR-adjusted.",
@@ -38627,6 +38787,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0003078). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
    }
   ]
  },
@@ -38711,7 +38875,9 @@
     "partialEta2": 0.9587900295,
     "cohensF": 4.823481338,
     "partialEta2Lo": 0.8913048163,
-    "partialEta2Hi": 0.96086275
+    "partialEta2Hi": 0.96086275,
+    "omega2": 0.506158212,
+    "partialOmega2": 0.9545914561
    },
    {
     "effect": "Row",
@@ -38719,7 +38885,9 @@
     "partialEta2": 0.9433831352,
     "cohensF": 4.08198257,
     "partialEta2Lo": 0.8518638746,
-    "partialEta2Hi": 0.9463551604
+    "partialEta2Hi": 0.9463551604,
+    "omega2": 0.3605675397,
+    "partialOmega2": 0.9337509452
    },
    {
     "effect": "Interaction",
@@ -38727,7 +38895,9 @@
     "partialEta2": 0.8295412067,
     "cohensF": 2.206019145,
     "partialEta2Lo": 0.5814325169,
-    "partialEta2Hi": 0.8405529993
+    "partialEta2Hi": 0.8405529993,
+    "omega2": 0.1001680724,
+    "partialOmega2": 0.7779454141
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). FDR approach (Benjamini-Krieger-Yekutieli (two-stage), Q = 10%): 14 of 15 comparisons are discoveries (adjusted P < 0.1). The P values are FDR-adjusted.",
@@ -39028,6 +39198,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0003078). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
    }
   ]
  },
@@ -39112,7 +39286,9 @@
     "partialEta2": 0.9587900295,
     "cohensF": 4.823481338,
     "partialEta2Lo": 0.8913048163,
-    "partialEta2Hi": 0.96086275
+    "partialEta2Hi": 0.96086275,
+    "omega2": 0.506158212,
+    "partialOmega2": 0.9545914561
    },
    {
     "effect": "Row",
@@ -39120,7 +39296,9 @@
     "partialEta2": 0.9433831352,
     "cohensF": 4.08198257,
     "partialEta2Lo": 0.8518638746,
-    "partialEta2Hi": 0.9463551604
+    "partialEta2Hi": 0.9463551604,
+    "omega2": 0.3605675397,
+    "partialOmega2": 0.9337509452
    },
    {
     "effect": "Interaction",
@@ -39128,7 +39306,9 @@
     "partialEta2": 0.8295412067,
     "cohensF": 2.206019145,
     "partialEta2Lo": 0.5814325169,
-    "partialEta2Hi": 0.8405529993
+    "partialEta2Hi": 0.8405529993,
+    "omega2": 0.1001680724,
+    "partialOmega2": 0.7779454141
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). FDR approach (Benjamini-Yekutieli, Q = 5%): 20 of 30 comparisons are discoveries (adjusted P < 0.05). The P values are FDR-adjusted.",
@@ -39699,6 +39879,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0003078). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
    }
   ]
  },
@@ -39783,7 +39967,9 @@
     "partialEta2": 0.9587900295,
     "cohensF": 4.823481338,
     "partialEta2Lo": 0.8913048163,
-    "partialEta2Hi": 0.96086275
+    "partialEta2Hi": 0.96086275,
+    "omega2": 0.506158212,
+    "partialOmega2": 0.9545914561
    },
    {
     "effect": "Row",
@@ -39791,7 +39977,9 @@
     "partialEta2": 0.9433831352,
     "cohensF": 4.08198257,
     "partialEta2Lo": 0.8518638746,
-    "partialEta2Hi": 0.9463551604
+    "partialEta2Hi": 0.9463551604,
+    "omega2": 0.3605675397,
+    "partialOmega2": 0.9337509452
    },
    {
     "effect": "Interaction",
@@ -39799,7 +39987,9 @@
     "partialEta2": 0.8295412067,
     "cohensF": 2.206019145,
     "partialEta2Lo": 0.5814325169,
-    "partialEta2Hi": 0.8405529993
+    "partialEta2Hi": 0.8405529993,
+    "omega2": 0.1001680724,
+    "partialOmega2": 0.7779454141
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -41720,6 +41910,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0003078). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
    }
   ]
  },
@@ -41804,7 +41998,9 @@
     "partialEta2": 0.9587900295,
     "cohensF": 4.823481338,
     "partialEta2Lo": 0.8913048163,
-    "partialEta2Hi": 0.96086275
+    "partialEta2Hi": 0.96086275,
+    "omega2": 0.506158212,
+    "partialOmega2": 0.9545914561
    },
    {
     "effect": "Row",
@@ -41812,7 +42008,9 @@
     "partialEta2": 0.9433831352,
     "cohensF": 4.08198257,
     "partialEta2Lo": 0.8518638746,
-    "partialEta2Hi": 0.9463551604
+    "partialEta2Hi": 0.9463551604,
+    "omega2": 0.3605675397,
+    "partialOmega2": 0.9337509452
    },
    {
     "effect": "Interaction",
@@ -41820,7 +42018,9 @@
     "partialEta2": 0.8295412067,
     "cohensF": 2.206019145,
     "partialEta2Lo": 0.5814325169,
-    "partialEta2Hi": 0.8405529993
+    "partialEta2Hi": 0.8405529993,
+    "omega2": 0.1001680724,
+    "partialOmega2": 0.7779454141
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -42103,6 +42303,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0003078). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
    }
   ]
  },
@@ -42187,7 +42391,9 @@
     "partialEta2": 0.9587900295,
     "cohensF": 4.823481338,
     "partialEta2Lo": 0.8913048163,
-    "partialEta2Hi": 0.96086275
+    "partialEta2Hi": 0.96086275,
+    "omega2": 0.506158212,
+    "partialOmega2": 0.9545914561
    },
    {
     "effect": "Row",
@@ -42195,7 +42401,9 @@
     "partialEta2": 0.9433831352,
     "cohensF": 4.08198257,
     "partialEta2Lo": 0.8518638746,
-    "partialEta2Hi": 0.9463551604
+    "partialEta2Hi": 0.9463551604,
+    "omega2": 0.3605675397,
+    "partialOmega2": 0.9337509452
    },
    {
     "effect": "Interaction",
@@ -42203,7 +42411,9 @@
     "partialEta2": 0.8295412067,
     "cohensF": 2.206019145,
     "partialEta2Lo": 0.5814325169,
-    "partialEta2Hi": 0.8405529993
+    "partialEta2Hi": 0.8405529993,
+    "omega2": 0.1001680724,
+    "partialOmega2": 0.7779454141
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -42258,6 +42468,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0003078). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
    }
   ]
  },
@@ -42342,7 +42556,9 @@
     "partialEta2": 0.9587900295,
     "cohensF": 4.823481338,
     "partialEta2Lo": 0.8913048163,
-    "partialEta2Hi": 0.96086275
+    "partialEta2Hi": 0.96086275,
+    "omega2": 0.506158212,
+    "partialOmega2": 0.9545914561
    },
    {
     "effect": "Row",
@@ -42350,7 +42566,9 @@
     "partialEta2": 0.9433831352,
     "cohensF": 4.08198257,
     "partialEta2Lo": 0.8518638746,
-    "partialEta2Hi": 0.9463551604
+    "partialEta2Hi": 0.9463551604,
+    "omega2": 0.3605675397,
+    "partialOmega2": 0.9337509452
    },
    {
     "effect": "Interaction",
@@ -42358,7 +42576,9 @@
     "partialEta2": 0.8295412067,
     "cohensF": 2.206019145,
     "partialEta2Lo": 0.5814325169,
-    "partialEta2Hi": 0.8405529993
+    "partialEta2Hi": 0.8405529993,
+    "omega2": 0.1001680724,
+    "partialOmega2": 0.7779454141
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -42469,6 +42689,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0003078). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
    }
   ]
  },
@@ -42561,7 +42785,9 @@
     "partialEta2": 0.9838605055,
     "cohensF": 7.807676304,
     "partialEta2Lo": 0.5381469783,
-    "partialEta2Hi": 0.9518111893
+    "partialEta2Hi": 0.9518111893,
+    "omega2": 0.4741667049,
+    "partialOmega2": 0.9742598953
    },
    {
     "effect": "Row",
@@ -42569,7 +42795,9 @@
     "partialEta2": 0.9670706609,
     "cohensF": 5.419230163,
     "partialEta2Lo": 0.5889930618,
-    "partialEta2Hi": 0.9285860424
+    "partialEta2Hi": 0.9285860424,
+    "omega2": 0.4035924423,
+    "partialOmega2": 0.958905986
    },
    {
     "effect": "Interaction",
@@ -42577,7 +42805,9 @@
     "partialEta2": 0.8711601551,
     "cohensF": 2.600302689,
     "partialEta2Lo": 0.1744421734,
-    "partialEta2Hi": 0.7581689027
+    "partialEta2Hi": 0.7581689027,
+    "omega2": 0.08802380441,
+    "partialOmega2": 0.8143780004
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects, and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row). FDR approach (Benjamini-Hochberg, Q = 5%): 12 of 15 comparisons are discoveries (adjusted P < 0.05). The P values are FDR-adjusted.",
@@ -42873,7 +43103,13 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 12 of 15 pairs differ significantly in the comparisons."
+  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 12 of 15 pairs differ significantly in the comparisons.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.3947) corrects the degrees of freedom of the row and interaction effects: the rows' differences vary in scatter from pair to pair."
+   }
+  ]
  },
  "two-way-anova grouped {\"design\":\"repeated-measures\",\"posthoc\":\"sidak\",\"posthocTarget\":\"groups\",\"sphericity\":false}": {
   "testType": "two-way-anova",
@@ -42964,7 +43200,9 @@
     "partialEta2": 0.9838605055,
     "cohensF": 7.807676304,
     "partialEta2Lo": 0.5381469783,
-    "partialEta2Hi": 0.9518111893
+    "partialEta2Hi": 0.9518111893,
+    "omega2": 0.4741667049,
+    "partialOmega2": 0.9742598953
    },
    {
     "effect": "Row",
@@ -42972,7 +43210,9 @@
     "partialEta2": 0.9670706609,
     "cohensF": 5.419230163,
     "partialEta2Lo": 0.5889930618,
-    "partialEta2Hi": 0.9285860424
+    "partialEta2Hi": 0.9285860424,
+    "omega2": 0.4035924423,
+    "partialOmega2": 0.958905986
    },
    {
     "effect": "Interaction",
@@ -42980,7 +43220,9 @@
     "partialEta2": 0.8711601551,
     "cohensF": 2.600302689,
     "partialEta2Lo": 0.1744421734,
-    "partialEta2Hi": 0.7581689027
+    "partialEta2Hi": 0.7581689027,
+    "omega2": 0.08802380441,
+    "partialOmega2": 0.8143780004
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects, and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
@@ -43276,7 +43518,13 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 11 of 15 pairs differ significantly in the comparisons."
+  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 11 of 15 pairs differ significantly in the comparisons.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.3947) corrects the degrees of freedom of the row and interaction effects: the rows' differences vary in scatter from pair to pair."
+   }
+  ]
  },
  "two-way-anova grouped {\"design\":\"repeated-measures\",\"posthoc\":\"tukey\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
@@ -43355,7 +43603,9 @@
     "partialEta2": 0.9838605055,
     "cohensF": 7.807676304,
     "partialEta2Lo": 0.5381469783,
-    "partialEta2Hi": 0.9518111893
+    "partialEta2Hi": 0.9518111893,
+    "omega2": 0.4741667049,
+    "partialOmega2": 0.9742598953
    },
    {
     "effect": "Row",
@@ -43363,7 +43613,9 @@
     "partialEta2": 0.9670706609,
     "cohensF": 5.419230163,
     "partialEta2Lo": 0.8707876847,
-    "partialEta2Hi": 0.9621029648
+    "partialEta2Hi": 0.9621029648,
+    "omega2": 0.4035924423,
+    "partialOmega2": 0.958905986
    },
    {
     "effect": "Interaction",
@@ -43371,7 +43623,9 @@
     "partialEta2": 0.8711601551,
     "cohensF": 2.600302689,
     "partialEta2Lo": 0.5549017579,
-    "partialEta2Hi": 0.8563150194
+    "partialEta2Hi": 0.8563150194,
+    "omega2": 0.08802380441,
+    "partialOmega2": 0.8143780004
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Assumes sphericity (no Geisser-Greenhouse correction). 1 replicate column excluded (missing a value in at least one row).",
@@ -43758,7 +44012,9 @@
     "partialEta2": 0.9838605055,
     "cohensF": 7.807676304,
     "partialEta2Lo": 0.5381469783,
-    "partialEta2Hi": 0.9518111893
+    "partialEta2Hi": 0.9518111893,
+    "omega2": 0.4741667049,
+    "partialOmega2": 0.9742598953
    },
    {
     "effect": "Row",
@@ -43766,7 +44022,9 @@
     "partialEta2": 0.9670706609,
     "cohensF": 5.419230163,
     "partialEta2Lo": 0.5889930618,
-    "partialEta2Hi": 0.9285860424
+    "partialEta2Hi": 0.9285860424,
+    "omega2": 0.4035924423,
+    "partialOmega2": 0.958905986
    },
    {
     "effect": "Interaction",
@@ -43774,7 +44032,9 @@
     "partialEta2": 0.8711601551,
     "cohensF": 2.600302689,
     "partialEta2Lo": 0.1744421734,
-    "partialEta2Hi": 0.7581689027
+    "partialEta2Hi": 0.7581689027,
+    "omega2": 0.08802380441,
+    "partialOmega2": 0.8143780004
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects, and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
@@ -44070,7 +44330,13 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 12 of 15 pairs differ significantly in the comparisons."
+  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 12 of 15 pairs differ significantly in the comparisons.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.3947) corrects the degrees of freedom of the row and interaction effects: the rows' differences vary in scatter from pair to pair."
+   }
+  ]
  },
  "two-way-anova grouped {\"design\":\"repeated-measures\",\"posthoc\":\"bonferroni\",\"posthocTarget\":\"rows\",\"sphericity\":false}": {
   "testType": "two-way-anova",
@@ -44161,7 +44427,9 @@
     "partialEta2": 0.9838605055,
     "cohensF": 7.807676304,
     "partialEta2Lo": 0.5381469783,
-    "partialEta2Hi": 0.9518111893
+    "partialEta2Hi": 0.9518111893,
+    "omega2": 0.4741667049,
+    "partialOmega2": 0.9742598953
    },
    {
     "effect": "Row",
@@ -44169,7 +44437,9 @@
     "partialEta2": 0.9670706609,
     "cohensF": 5.419230163,
     "partialEta2Lo": 0.5889930618,
-    "partialEta2Hi": 0.9285860424
+    "partialEta2Hi": 0.9285860424,
+    "omega2": 0.4035924423,
+    "partialOmega2": 0.958905986
    },
    {
     "effect": "Interaction",
@@ -44177,7 +44447,9 @@
     "partialEta2": 0.8711601551,
     "cohensF": 2.600302689,
     "partialEta2Lo": 0.1744421734,
-    "partialEta2Hi": 0.7581689027
+    "partialEta2Hi": 0.7581689027,
+    "omega2": 0.08802380441,
+    "partialOmega2": 0.8143780004
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects, and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
@@ -44743,7 +45015,13 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 11 of 30 pairs differ significantly in the comparisons."
+  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 11 of 30 pairs differ significantly in the comparisons.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.3947) corrects the degrees of freedom of the row and interaction effects: the rows' differences vary in scatter from pair to pair."
+   }
+  ]
  },
  "two-way-anova grouped {\"design\":\"nonparametric\",\"posthoc\":\"none\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
@@ -44918,7 +45196,9 @@
     "partialEta2": 0.8715932267,
     "cohensF": 2.605331299,
     "partialEta2Lo": 0.6719426079,
-    "partialEta2Hi": 0.8867404746
+    "partialEta2Hi": 0.8867404746,
+    "omega2": 0.456911428,
+    "partialOmega2": 0.8563111559
    },
    {
     "effect": "Row",
@@ -44926,7 +45206,9 @@
     "partialEta2": 0.8656668464,
     "cohensF": 2.538538693,
     "partialEta2Lo": 0.6557644454,
-    "partialEta2Hi": 0.8812919869
+    "partialEta2Hi": 0.8812919869,
+    "omega2": 0.4306570725,
+    "partialOmega2": 0.8441503117
    },
    {
     "effect": "Interaction",
@@ -44934,7 +45216,9 @@
     "partialEta2": 0.2855846156,
     "cohensF": 0.6322546106,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.3679247709
+    "partialEta2Hi": 0.3679247709,
+    "omega2": 0.01020530212,
+    "partialOmega2": 0.1038882947
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -44972,6 +45256,10 @@
    {
     "ok": true,
     "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5977)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.8827): consistent with equal SDs."
    }
   ]
  },
@@ -45052,7 +45340,9 @@
     "partialEta2": 0.9589420363,
     "cohensF": 4.832785005,
     "partialEta2Lo": 0.4040823377,
-    "partialEta2Hi": 0.9057185632
+    "partialEta2Hi": 0.9057185632,
+    "omega2": 0.4557782768,
+    "partialOmega2": 0.9388316292
    },
    {
     "effect": "Row",
@@ -45060,7 +45350,9 @@
     "partialEta2": 0.9008358307,
     "cohensF": 3.014015191,
     "partialEta2Lo": 0.6430984229,
-    "partialEta2Hi": 0.8923584009
+    "partialEta2Hi": 0.8923584009,
+    "omega2": 0.4311848144,
+    "partialOmega2": 0.8794633993
    },
    {
     "effect": "Interaction",
@@ -45068,7 +45360,9 @@
     "partialEta2": 0.3604164445,
     "cohensF": 0.7506779417,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.3861445199
+    "partialEta2Hi": 0.3861445199,
+    "omega2": 0.01112985886,
+    "partialOmega2": 0.1421702722
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Assumes sphericity (no Geisser-Greenhouse correction).",
@@ -46880,7 +47174,9 @@
     "partialEta2": 0.8878579077,
     "cohensF": 2.813762299,
     "partialEta2Lo": 0.6640316715,
-    "partialEta2Hi": 0.9096974095
+    "partialEta2Hi": 0.9096974095,
+    "omega2": 0.2385927713,
+    "partialOmega2": 0.8747182312
    },
    {
     "effect": "B — Row",
@@ -46888,7 +47184,9 @@
     "partialEta2": 0.9295981878,
     "cohensF": 3.633755607,
     "partialEta2Lo": 0.7770534815,
-    "partialEta2Hi": 0.9426450454
+    "partialEta2Hi": 0.9426450454,
+    "omega2": 0.3991860343,
+    "partialOmega2": 0.9211449324
    },
    {
     "effect": "C — Row group",
@@ -46896,7 +47194,9 @@
     "partialEta2": 0.6831096051,
     "cohensF": 1.468218385,
     "partialEta2Lo": 0.2748026272,
-    "partialEta2Hi": 0.7567437684
+    "partialEta2Hi": 0.7567437684,
+    "omega2": 0.06358108995,
+    "partialOmega2": 0.6504219266
    },
    {
     "effect": "A:B",
@@ -46904,7 +47204,9 @@
     "partialEta2": 0.6513962396,
     "cohensF": 1.366962466,
     "partialEta2Lo": 0.2341296956,
-    "partialEta2Hi": 0.733995626
+    "partialEta2Hi": 0.733995626,
+    "omega2": 0.05486090601,
+    "partialOmega2": 0.6161832669
    },
    {
     "effect": "A:C",
@@ -46912,7 +47214,9 @@
     "partialEta2": 0.1479629224,
     "cohensF": 0.416722743,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.3613534298
+    "partialEta2Hi": 0.3613534298,
+    "omega2": 0.003376483051,
+    "partialOmega2": 0.08992204759
    },
    {
     "effect": "B:C",
@@ -46920,7 +47224,9 @@
     "partialEta2": 0.8569110105,
     "cohensF": 2.447173456,
     "partialEta2Lo": 0.5885987067,
-    "partialEta2Hi": 0.8857209821
+    "partialEta2Hi": 0.8857209821,
+    "omega2": 0.1800104335,
+    "partialOmega2": 0.8404517368
    },
    {
     "effect": "A:B:C",
@@ -46928,11 +47234,23 @@
     "partialEta2": 0.3551240643,
     "cohensF": 0.7420821167,
     "partialEta2Lo": 0.02065595025,
-    "partialEta2Hi": 0.5241424911
+    "partialEta2Hi": 0.5241424911,
+    "omega2": 0.01482892472,
+    "partialOmega2": 0.3026222072
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells.",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5386)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.7976): consistent with equal SDs."
+   }
+  ]
  },
  "three-way-anova grouped3way {\"posthoc\":\"tukey\",\"posthocTerm\":\"A:B\"}": {
   "testType": "three-way-anova",
@@ -47059,7 +47377,9 @@
     "partialEta2": 0.8878579077,
     "cohensF": 2.813762299,
     "partialEta2Lo": 0.6640316715,
-    "partialEta2Hi": 0.9096974095
+    "partialEta2Hi": 0.9096974095,
+    "omega2": 0.2385927713,
+    "partialOmega2": 0.8747182312
    },
    {
     "effect": "B — Row",
@@ -47067,7 +47387,9 @@
     "partialEta2": 0.9295981878,
     "cohensF": 3.633755607,
     "partialEta2Lo": 0.7770534815,
-    "partialEta2Hi": 0.9426450454
+    "partialEta2Hi": 0.9426450454,
+    "omega2": 0.3991860343,
+    "partialOmega2": 0.9211449324
    },
    {
     "effect": "C — Row group",
@@ -47075,7 +47397,9 @@
     "partialEta2": 0.6831096051,
     "cohensF": 1.468218385,
     "partialEta2Lo": 0.2748026272,
-    "partialEta2Hi": 0.7567437684
+    "partialEta2Hi": 0.7567437684,
+    "omega2": 0.06358108995,
+    "partialOmega2": 0.6504219266
    },
    {
     "effect": "A:B",
@@ -47083,7 +47407,9 @@
     "partialEta2": 0.6513962396,
     "cohensF": 1.366962466,
     "partialEta2Lo": 0.2341296956,
-    "partialEta2Hi": 0.733995626
+    "partialEta2Hi": 0.733995626,
+    "omega2": 0.05486090601,
+    "partialOmega2": 0.6161832669
    },
    {
     "effect": "A:C",
@@ -47091,7 +47417,9 @@
     "partialEta2": 0.1479629224,
     "cohensF": 0.416722743,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.3613534298
+    "partialEta2Hi": 0.3613534298,
+    "omega2": 0.003376483051,
+    "partialOmega2": 0.08992204759
    },
    {
     "effect": "B:C",
@@ -47099,7 +47427,9 @@
     "partialEta2": 0.8569110105,
     "cohensF": 2.447173456,
     "partialEta2Lo": 0.5885987067,
-    "partialEta2Hi": 0.8857209821
+    "partialEta2Hi": 0.8857209821,
+    "omega2": 0.1800104335,
+    "partialOmega2": 0.8404517368
    },
    {
     "effect": "A:B:C",
@@ -47107,7 +47437,9 @@
     "partialEta2": 0.3551240643,
     "cohensF": 0.7420821167,
     "partialEta2Lo": 0.02065595025,
-    "partialEta2Hi": 0.5241424911
+    "partialEta2Hi": 0.5241424911,
+    "omega2": 0.01482892472,
+    "partialOmega2": 0.3026222072
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B term (A:B cell means).",
@@ -47162,7 +47494,17 @@
    }
   ],
   "comparisonsLabel": "Tukey's multiple comparisons test (A:B cell means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5386)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.7976): consistent with equal SDs."
+   }
+  ]
  },
  "three-way-anova grouped3way {\"posthoc\":\"bonferroni\",\"posthocTerm\":\"A:B:C\"}": {
   "testType": "three-way-anova",
@@ -47289,7 +47631,9 @@
     "partialEta2": 0.8878579077,
     "cohensF": 2.813762299,
     "partialEta2Lo": 0.6640316715,
-    "partialEta2Hi": 0.9096974095
+    "partialEta2Hi": 0.9096974095,
+    "omega2": 0.2385927713,
+    "partialOmega2": 0.8747182312
    },
    {
     "effect": "B — Row",
@@ -47297,7 +47641,9 @@
     "partialEta2": 0.9295981878,
     "cohensF": 3.633755607,
     "partialEta2Lo": 0.7770534815,
-    "partialEta2Hi": 0.9426450454
+    "partialEta2Hi": 0.9426450454,
+    "omega2": 0.3991860343,
+    "partialOmega2": 0.9211449324
    },
    {
     "effect": "C — Row group",
@@ -47305,7 +47651,9 @@
     "partialEta2": 0.6831096051,
     "cohensF": 1.468218385,
     "partialEta2Lo": 0.2748026272,
-    "partialEta2Hi": 0.7567437684
+    "partialEta2Hi": 0.7567437684,
+    "omega2": 0.06358108995,
+    "partialOmega2": 0.6504219266
    },
    {
     "effect": "A:B",
@@ -47313,7 +47661,9 @@
     "partialEta2": 0.6513962396,
     "cohensF": 1.366962466,
     "partialEta2Lo": 0.2341296956,
-    "partialEta2Hi": 0.733995626
+    "partialEta2Hi": 0.733995626,
+    "omega2": 0.05486090601,
+    "partialOmega2": 0.6161832669
    },
    {
     "effect": "A:C",
@@ -47321,7 +47671,9 @@
     "partialEta2": 0.1479629224,
     "cohensF": 0.416722743,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.3613534298
+    "partialEta2Hi": 0.3613534298,
+    "omega2": 0.003376483051,
+    "partialOmega2": 0.08992204759
    },
    {
     "effect": "B:C",
@@ -47329,7 +47681,9 @@
     "partialEta2": 0.8569110105,
     "cohensF": 2.447173456,
     "partialEta2Lo": 0.5885987067,
-    "partialEta2Hi": 0.8857209821
+    "partialEta2Hi": 0.8857209821,
+    "omega2": 0.1800104335,
+    "partialOmega2": 0.8404517368
    },
    {
     "effect": "A:B:C",
@@ -47337,7 +47691,9 @@
     "partialEta2": 0.3551240643,
     "cohensF": 0.7420821167,
     "partialEta2Lo": 0.02065595025,
-    "partialEta2Hi": 0.5241424911
+    "partialEta2Hi": 0.5241424911,
+    "omega2": 0.01482892472,
+    "partialOmega2": 0.3026222072
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B:C term (A:B:C cell means).",
@@ -47568,7 +47924,17 @@
    }
   ],
   "comparisonsLabel": "Bonferroni-corrected multiple comparisons test (A:B:C cell means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5386)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.7976): consistent with equal SDs."
+   }
+  ]
  },
  "three-way-anova grouped3way {\"posthoc\":\"sidak\",\"posthocTerm\":\"A:B\"}": {
   "testType": "three-way-anova",
@@ -47695,7 +48061,9 @@
     "partialEta2": 0.8878579077,
     "cohensF": 2.813762299,
     "partialEta2Lo": 0.6640316715,
-    "partialEta2Hi": 0.9096974095
+    "partialEta2Hi": 0.9096974095,
+    "omega2": 0.2385927713,
+    "partialOmega2": 0.8747182312
    },
    {
     "effect": "B — Row",
@@ -47703,7 +48071,9 @@
     "partialEta2": 0.9295981878,
     "cohensF": 3.633755607,
     "partialEta2Lo": 0.7770534815,
-    "partialEta2Hi": 0.9426450454
+    "partialEta2Hi": 0.9426450454,
+    "omega2": 0.3991860343,
+    "partialOmega2": 0.9211449324
    },
    {
     "effect": "C — Row group",
@@ -47711,7 +48081,9 @@
     "partialEta2": 0.6831096051,
     "cohensF": 1.468218385,
     "partialEta2Lo": 0.2748026272,
-    "partialEta2Hi": 0.7567437684
+    "partialEta2Hi": 0.7567437684,
+    "omega2": 0.06358108995,
+    "partialOmega2": 0.6504219266
    },
    {
     "effect": "A:B",
@@ -47719,7 +48091,9 @@
     "partialEta2": 0.6513962396,
     "cohensF": 1.366962466,
     "partialEta2Lo": 0.2341296956,
-    "partialEta2Hi": 0.733995626
+    "partialEta2Hi": 0.733995626,
+    "omega2": 0.05486090601,
+    "partialOmega2": 0.6161832669
    },
    {
     "effect": "A:C",
@@ -47727,7 +48101,9 @@
     "partialEta2": 0.1479629224,
     "cohensF": 0.416722743,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.3613534298
+    "partialEta2Hi": 0.3613534298,
+    "omega2": 0.003376483051,
+    "partialOmega2": 0.08992204759
    },
    {
     "effect": "B:C",
@@ -47735,7 +48111,9 @@
     "partialEta2": 0.8569110105,
     "cohensF": 2.447173456,
     "partialEta2Lo": 0.5885987067,
-    "partialEta2Hi": 0.8857209821
+    "partialEta2Hi": 0.8857209821,
+    "omega2": 0.1800104335,
+    "partialOmega2": 0.8404517368
    },
    {
     "effect": "A:B:C",
@@ -47743,7 +48121,9 @@
     "partialEta2": 0.3551240643,
     "cohensF": 0.7420821167,
     "partialEta2Lo": 0.02065595025,
-    "partialEta2Hi": 0.5241424911
+    "partialEta2Hi": 0.5241424911,
+    "omega2": 0.01482892472,
+    "partialOmega2": 0.3026222072
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B term (A:B cell means).",
@@ -47798,7 +48178,17 @@
    }
   ],
   "comparisonsLabel": "Šídák-corrected multiple comparisons test (A:B cell means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5386)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.7976): consistent with equal SDs."
+   }
+  ]
  },
  "three-way-anova grouped3way {\"posthoc\":\"holm-sidak\",\"posthocTerm\":\"A\"}": {
   "testType": "three-way-anova",
@@ -47925,7 +48315,9 @@
     "partialEta2": 0.8878579077,
     "cohensF": 2.813762299,
     "partialEta2Lo": 0.6640316715,
-    "partialEta2Hi": 0.9096974095
+    "partialEta2Hi": 0.9096974095,
+    "omega2": 0.2385927713,
+    "partialOmega2": 0.8747182312
    },
    {
     "effect": "B — Row",
@@ -47933,7 +48325,9 @@
     "partialEta2": 0.9295981878,
     "cohensF": 3.633755607,
     "partialEta2Lo": 0.7770534815,
-    "partialEta2Hi": 0.9426450454
+    "partialEta2Hi": 0.9426450454,
+    "omega2": 0.3991860343,
+    "partialOmega2": 0.9211449324
    },
    {
     "effect": "C — Row group",
@@ -47941,7 +48335,9 @@
     "partialEta2": 0.6831096051,
     "cohensF": 1.468218385,
     "partialEta2Lo": 0.2748026272,
-    "partialEta2Hi": 0.7567437684
+    "partialEta2Hi": 0.7567437684,
+    "omega2": 0.06358108995,
+    "partialOmega2": 0.6504219266
    },
    {
     "effect": "A:B",
@@ -47949,7 +48345,9 @@
     "partialEta2": 0.6513962396,
     "cohensF": 1.366962466,
     "partialEta2Lo": 0.2341296956,
-    "partialEta2Hi": 0.733995626
+    "partialEta2Hi": 0.733995626,
+    "omega2": 0.05486090601,
+    "partialOmega2": 0.6161832669
    },
    {
     "effect": "A:C",
@@ -47957,7 +48355,9 @@
     "partialEta2": 0.1479629224,
     "cohensF": 0.416722743,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.3613534298
+    "partialEta2Hi": 0.3613534298,
+    "omega2": 0.003376483051,
+    "partialOmega2": 0.08992204759
    },
    {
     "effect": "B:C",
@@ -47965,7 +48365,9 @@
     "partialEta2": 0.8569110105,
     "cohensF": 2.447173456,
     "partialEta2Lo": 0.5885987067,
-    "partialEta2Hi": 0.8857209821
+    "partialEta2Hi": 0.8857209821,
+    "omega2": 0.1800104335,
+    "partialOmega2": 0.8404517368
    },
    {
     "effect": "A:B:C",
@@ -47973,7 +48375,9 @@
     "partialEta2": 0.3551240643,
     "cohensF": 0.7420821167,
     "partialEta2Lo": 0.02065595025,
-    "partialEta2Hi": 0.5241424911
+    "partialEta2Hi": 0.5241424911,
+    "omega2": 0.01482892472,
+    "partialOmega2": 0.3026222072
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A term (A means). No multiplicity-adjusted confidence interval exists for this method, so the comparisons carry none.",
@@ -47988,7 +48392,17 @@
    }
   ],
   "comparisonsLabel": "Holm–Šídák multiple comparisons test (A means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5386)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.7976): consistent with equal SDs."
+   }
+  ]
  },
  "three-way-anova grouped3way {\"posthoc\":\"lsd\",\"posthocTerm\":\"A:B:C\"}": {
   "testType": "three-way-anova",
@@ -48115,7 +48529,9 @@
     "partialEta2": 0.8878579077,
     "cohensF": 2.813762299,
     "partialEta2Lo": 0.6640316715,
-    "partialEta2Hi": 0.9096974095
+    "partialEta2Hi": 0.9096974095,
+    "omega2": 0.2385927713,
+    "partialOmega2": 0.8747182312
    },
    {
     "effect": "B — Row",
@@ -48123,7 +48539,9 @@
     "partialEta2": 0.9295981878,
     "cohensF": 3.633755607,
     "partialEta2Lo": 0.7770534815,
-    "partialEta2Hi": 0.9426450454
+    "partialEta2Hi": 0.9426450454,
+    "omega2": 0.3991860343,
+    "partialOmega2": 0.9211449324
    },
    {
     "effect": "C — Row group",
@@ -48131,7 +48549,9 @@
     "partialEta2": 0.6831096051,
     "cohensF": 1.468218385,
     "partialEta2Lo": 0.2748026272,
-    "partialEta2Hi": 0.7567437684
+    "partialEta2Hi": 0.7567437684,
+    "omega2": 0.06358108995,
+    "partialOmega2": 0.6504219266
    },
    {
     "effect": "A:B",
@@ -48139,7 +48559,9 @@
     "partialEta2": 0.6513962396,
     "cohensF": 1.366962466,
     "partialEta2Lo": 0.2341296956,
-    "partialEta2Hi": 0.733995626
+    "partialEta2Hi": 0.733995626,
+    "omega2": 0.05486090601,
+    "partialOmega2": 0.6161832669
    },
    {
     "effect": "A:C",
@@ -48147,7 +48569,9 @@
     "partialEta2": 0.1479629224,
     "cohensF": 0.416722743,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.3613534298
+    "partialEta2Hi": 0.3613534298,
+    "omega2": 0.003376483051,
+    "partialOmega2": 0.08992204759
    },
    {
     "effect": "B:C",
@@ -48155,7 +48579,9 @@
     "partialEta2": 0.8569110105,
     "cohensF": 2.447173456,
     "partialEta2Lo": 0.5885987067,
-    "partialEta2Hi": 0.8857209821
+    "partialEta2Hi": 0.8857209821,
+    "omega2": 0.1800104335,
+    "partialOmega2": 0.8404517368
    },
    {
     "effect": "A:B:C",
@@ -48163,7 +48589,9 @@
     "partialEta2": 0.3551240643,
     "cohensF": 0.7420821167,
     "partialEta2Lo": 0.02065595025,
-    "partialEta2Hi": 0.5241424911
+    "partialEta2Hi": 0.5241424911,
+    "omega2": 0.01482892472,
+    "partialOmega2": 0.3026222072
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B:C term (A:B:C cell means).",
@@ -48394,7 +48822,17 @@
    }
   ],
   "comparisonsLabel": "Fisher's LSD (uncorrected) multiple comparisons test (A:B:C cell means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5386)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.7976): consistent with equal SDs."
+   }
+  ]
  },
  "three-way-anova grouped3way {\"posthoc\":\"dunnett\",\"posthocTerm\":\"A\",\"control\":\"Placebo\"}": {
   "testType": "three-way-anova",
@@ -48521,7 +48959,9 @@
     "partialEta2": 0.8878579077,
     "cohensF": 2.813762299,
     "partialEta2Lo": 0.6640316715,
-    "partialEta2Hi": 0.9096974095
+    "partialEta2Hi": 0.9096974095,
+    "omega2": 0.2385927713,
+    "partialOmega2": 0.8747182312
    },
    {
     "effect": "B — Row",
@@ -48529,7 +48969,9 @@
     "partialEta2": 0.9295981878,
     "cohensF": 3.633755607,
     "partialEta2Lo": 0.7770534815,
-    "partialEta2Hi": 0.9426450454
+    "partialEta2Hi": 0.9426450454,
+    "omega2": 0.3991860343,
+    "partialOmega2": 0.9211449324
    },
    {
     "effect": "C — Row group",
@@ -48537,7 +48979,9 @@
     "partialEta2": 0.6831096051,
     "cohensF": 1.468218385,
     "partialEta2Lo": 0.2748026272,
-    "partialEta2Hi": 0.7567437684
+    "partialEta2Hi": 0.7567437684,
+    "omega2": 0.06358108995,
+    "partialOmega2": 0.6504219266
    },
    {
     "effect": "A:B",
@@ -48545,7 +48989,9 @@
     "partialEta2": 0.6513962396,
     "cohensF": 1.366962466,
     "partialEta2Lo": 0.2341296956,
-    "partialEta2Hi": 0.733995626
+    "partialEta2Hi": 0.733995626,
+    "omega2": 0.05486090601,
+    "partialOmega2": 0.6161832669
    },
    {
     "effect": "A:C",
@@ -48553,7 +48999,9 @@
     "partialEta2": 0.1479629224,
     "cohensF": 0.416722743,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.3613534298
+    "partialEta2Hi": 0.3613534298,
+    "omega2": 0.003376483051,
+    "partialOmega2": 0.08992204759
    },
    {
     "effect": "B:C",
@@ -48561,7 +49009,9 @@
     "partialEta2": 0.8569110105,
     "cohensF": 2.447173456,
     "partialEta2Lo": 0.5885987067,
-    "partialEta2Hi": 0.8857209821
+    "partialEta2Hi": 0.8857209821,
+    "omega2": 0.1800104335,
+    "partialOmega2": 0.8404517368
    },
    {
     "effect": "A:B:C",
@@ -48569,7 +49019,9 @@
     "partialEta2": 0.3551240643,
     "cohensF": 0.7420821167,
     "partialEta2Lo": 0.02065595025,
-    "partialEta2Hi": 0.5241424911
+    "partialEta2Hi": 0.5241424911,
+    "omega2": 0.01482892472,
+    "partialOmega2": 0.3026222072
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A term (A means).",
@@ -48584,7 +49036,17 @@
    }
   ],
   "comparisonsLabel": "Dunnett's (vs. Placebo) multiple comparisons test (A means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5386)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.7976): consistent with equal SDs."
+   }
+  ]
  },
  "three-way-anova grouped3way {\"posthoc\":\"games-howell\",\"posthocTerm\":\"A:B\"}": {
   "testType": "three-way-anova",
@@ -48711,7 +49173,9 @@
     "partialEta2": 0.8878579077,
     "cohensF": 2.813762299,
     "partialEta2Lo": 0.6640316715,
-    "partialEta2Hi": 0.9096974095
+    "partialEta2Hi": 0.9096974095,
+    "omega2": 0.2385927713,
+    "partialOmega2": 0.8747182312
    },
    {
     "effect": "B — Row",
@@ -48719,7 +49183,9 @@
     "partialEta2": 0.9295981878,
     "cohensF": 3.633755607,
     "partialEta2Lo": 0.7770534815,
-    "partialEta2Hi": 0.9426450454
+    "partialEta2Hi": 0.9426450454,
+    "omega2": 0.3991860343,
+    "partialOmega2": 0.9211449324
    },
    {
     "effect": "C — Row group",
@@ -48727,7 +49193,9 @@
     "partialEta2": 0.6831096051,
     "cohensF": 1.468218385,
     "partialEta2Lo": 0.2748026272,
-    "partialEta2Hi": 0.7567437684
+    "partialEta2Hi": 0.7567437684,
+    "omega2": 0.06358108995,
+    "partialOmega2": 0.6504219266
    },
    {
     "effect": "A:B",
@@ -48735,7 +49203,9 @@
     "partialEta2": 0.6513962396,
     "cohensF": 1.366962466,
     "partialEta2Lo": 0.2341296956,
-    "partialEta2Hi": 0.733995626
+    "partialEta2Hi": 0.733995626,
+    "omega2": 0.05486090601,
+    "partialOmega2": 0.6161832669
    },
    {
     "effect": "A:C",
@@ -48743,7 +49213,9 @@
     "partialEta2": 0.1479629224,
     "cohensF": 0.416722743,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.3613534298
+    "partialEta2Hi": 0.3613534298,
+    "omega2": 0.003376483051,
+    "partialOmega2": 0.08992204759
    },
    {
     "effect": "B:C",
@@ -48751,7 +49223,9 @@
     "partialEta2": 0.8569110105,
     "cohensF": 2.447173456,
     "partialEta2Lo": 0.5885987067,
-    "partialEta2Hi": 0.8857209821
+    "partialEta2Hi": 0.8857209821,
+    "omega2": 0.1800104335,
+    "partialOmega2": 0.8404517368
    },
    {
     "effect": "A:B:C",
@@ -48759,7 +49233,9 @@
     "partialEta2": 0.3551240643,
     "cohensF": 0.7420821167,
     "partialEta2Lo": 0.02065595025,
-    "partialEta2Hi": 0.5241424911
+    "partialEta2Hi": 0.5241424911,
+    "omega2": 0.01482892472,
+    "partialOmega2": 0.3026222072
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B term (A:B cell means).",
@@ -48814,7 +49290,17 @@
    }
   ],
   "comparisonsLabel": "Games-Howell multiple comparisons test (A:B cell means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5386)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.7976): consistent with equal SDs."
+   }
+  ]
  },
  "three-way-anova grouped3way {\"posthoc\":\"fdr\",\"posthocTerm\":\"A:B\"}": {
   "testType": "three-way-anova",
@@ -48941,7 +49427,9 @@
     "partialEta2": 0.8878579077,
     "cohensF": 2.813762299,
     "partialEta2Lo": 0.6640316715,
-    "partialEta2Hi": 0.9096974095
+    "partialEta2Hi": 0.9096974095,
+    "omega2": 0.2385927713,
+    "partialOmega2": 0.8747182312
    },
    {
     "effect": "B — Row",
@@ -48949,7 +49437,9 @@
     "partialEta2": 0.9295981878,
     "cohensF": 3.633755607,
     "partialEta2Lo": 0.7770534815,
-    "partialEta2Hi": 0.9426450454
+    "partialEta2Hi": 0.9426450454,
+    "omega2": 0.3991860343,
+    "partialOmega2": 0.9211449324
    },
    {
     "effect": "C — Row group",
@@ -48957,7 +49447,9 @@
     "partialEta2": 0.6831096051,
     "cohensF": 1.468218385,
     "partialEta2Lo": 0.2748026272,
-    "partialEta2Hi": 0.7567437684
+    "partialEta2Hi": 0.7567437684,
+    "omega2": 0.06358108995,
+    "partialOmega2": 0.6504219266
    },
    {
     "effect": "A:B",
@@ -48965,7 +49457,9 @@
     "partialEta2": 0.6513962396,
     "cohensF": 1.366962466,
     "partialEta2Lo": 0.2341296956,
-    "partialEta2Hi": 0.733995626
+    "partialEta2Hi": 0.733995626,
+    "omega2": 0.05486090601,
+    "partialOmega2": 0.6161832669
    },
    {
     "effect": "A:C",
@@ -48973,7 +49467,9 @@
     "partialEta2": 0.1479629224,
     "cohensF": 0.416722743,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.3613534298
+    "partialEta2Hi": 0.3613534298,
+    "omega2": 0.003376483051,
+    "partialOmega2": 0.08992204759
    },
    {
     "effect": "B:C",
@@ -48981,7 +49477,9 @@
     "partialEta2": 0.8569110105,
     "cohensF": 2.447173456,
     "partialEta2Lo": 0.5885987067,
-    "partialEta2Hi": 0.8857209821
+    "partialEta2Hi": 0.8857209821,
+    "omega2": 0.1800104335,
+    "partialOmega2": 0.8404517368
    },
    {
     "effect": "A:B:C",
@@ -48989,7 +49487,9 @@
     "partialEta2": 0.3551240643,
     "cohensF": 0.7420821167,
     "partialEta2Lo": 0.02065595025,
-    "partialEta2Hi": 0.5241424911
+    "partialEta2Hi": 0.5241424911,
+    "omega2": 0.01482892472,
+    "partialOmega2": 0.3026222072
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B term (A:B cell means). No multiplicity-adjusted confidence interval exists for this method, so the comparisons carry none. FDR approach (Benjamini-Hochberg, Q = 5%): 6 of 6 comparisons are discoveries (adjusted P < 0.05). The P values are FDR-adjusted.",
@@ -49044,7 +49544,17 @@
    }
   ],
   "comparisonsLabel": "FDR approach (Benjamini-Hochberg, Q = 5%) multiple comparisons test (A:B cell means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5386)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.7976): consistent with equal SDs."
+   }
+  ]
  },
  "three-way-anova grouped3way {\"posthoc\":\"tukey\",\"posthocTerm\":\"A:B\",\"posthocScope\":\"simple\"}": {
   "testType": "three-way-anova",
@@ -49171,7 +49681,9 @@
     "partialEta2": 0.8878579077,
     "cohensF": 2.813762299,
     "partialEta2Lo": 0.6640316715,
-    "partialEta2Hi": 0.9096974095
+    "partialEta2Hi": 0.9096974095,
+    "omega2": 0.2385927713,
+    "partialOmega2": 0.8747182312
    },
    {
     "effect": "B — Row",
@@ -49179,7 +49691,9 @@
     "partialEta2": 0.9295981878,
     "cohensF": 3.633755607,
     "partialEta2Lo": 0.7770534815,
-    "partialEta2Hi": 0.9426450454
+    "partialEta2Hi": 0.9426450454,
+    "omega2": 0.3991860343,
+    "partialOmega2": 0.9211449324
    },
    {
     "effect": "C — Row group",
@@ -49187,7 +49701,9 @@
     "partialEta2": 0.6831096051,
     "cohensF": 1.468218385,
     "partialEta2Lo": 0.2748026272,
-    "partialEta2Hi": 0.7567437684
+    "partialEta2Hi": 0.7567437684,
+    "omega2": 0.06358108995,
+    "partialOmega2": 0.6504219266
    },
    {
     "effect": "A:B",
@@ -49195,7 +49711,9 @@
     "partialEta2": 0.6513962396,
     "cohensF": 1.366962466,
     "partialEta2Lo": 0.2341296956,
-    "partialEta2Hi": 0.733995626
+    "partialEta2Hi": 0.733995626,
+    "omega2": 0.05486090601,
+    "partialOmega2": 0.6161832669
    },
    {
     "effect": "A:C",
@@ -49203,7 +49721,9 @@
     "partialEta2": 0.1479629224,
     "cohensF": 0.416722743,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.3613534298
+    "partialEta2Hi": 0.3613534298,
+    "omega2": 0.003376483051,
+    "partialOmega2": 0.08992204759
    },
    {
     "effect": "B:C",
@@ -49211,7 +49731,9 @@
     "partialEta2": 0.8569110105,
     "cohensF": 2.447173456,
     "partialEta2Lo": 0.5885987067,
-    "partialEta2Hi": 0.8857209821
+    "partialEta2Hi": 0.8857209821,
+    "omega2": 0.1800104335,
+    "partialOmega2": 0.8404517368
    },
    {
     "effect": "A:B:C",
@@ -49219,7 +49741,9 @@
     "partialEta2": 0.3551240643,
     "cohensF": 0.7420821167,
     "partialEta2Lo": 0.02065595025,
-    "partialEta2Hi": 0.5241424911
+    "partialEta2Hi": 0.5241424911,
+    "omega2": 0.01482892472,
+    "partialOmega2": 0.3026222072
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B term (simple effects (the first factor's levels within each B level)).",
@@ -49242,7 +49766,17 @@
    }
   ],
   "comparisonsLabel": "Tukey's multiple comparisons test (simple effects (the first factor's levels within each B level))",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5386)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.7976): consistent with equal SDs."
+   }
+  ]
  },
  "three-way-anova grouped3way {\"posthoc\":\"dunnett\",\"posthocTerm\":\"A:B:C\",\"posthocScope\":\"simple\",\"control\":\"Placebo (Day 1)\"}": {
   "testType": "three-way-anova",
@@ -49369,7 +49903,9 @@
     "partialEta2": 0.8878579077,
     "cohensF": 2.813762299,
     "partialEta2Lo": 0.6640316715,
-    "partialEta2Hi": 0.9096974095
+    "partialEta2Hi": 0.9096974095,
+    "omega2": 0.2385927713,
+    "partialOmega2": 0.8747182312
    },
    {
     "effect": "B — Row",
@@ -49377,7 +49913,9 @@
     "partialEta2": 0.9295981878,
     "cohensF": 3.633755607,
     "partialEta2Lo": 0.7770534815,
-    "partialEta2Hi": 0.9426450454
+    "partialEta2Hi": 0.9426450454,
+    "omega2": 0.3991860343,
+    "partialOmega2": 0.9211449324
    },
    {
     "effect": "C — Row group",
@@ -49385,7 +49923,9 @@
     "partialEta2": 0.6831096051,
     "cohensF": 1.468218385,
     "partialEta2Lo": 0.2748026272,
-    "partialEta2Hi": 0.7567437684
+    "partialEta2Hi": 0.7567437684,
+    "omega2": 0.06358108995,
+    "partialOmega2": 0.6504219266
    },
    {
     "effect": "A:B",
@@ -49393,7 +49933,9 @@
     "partialEta2": 0.6513962396,
     "cohensF": 1.366962466,
     "partialEta2Lo": 0.2341296956,
-    "partialEta2Hi": 0.733995626
+    "partialEta2Hi": 0.733995626,
+    "omega2": 0.05486090601,
+    "partialOmega2": 0.6161832669
    },
    {
     "effect": "A:C",
@@ -49401,7 +49943,9 @@
     "partialEta2": 0.1479629224,
     "cohensF": 0.416722743,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.3613534298
+    "partialEta2Hi": 0.3613534298,
+    "omega2": 0.003376483051,
+    "partialOmega2": 0.08992204759
    },
    {
     "effect": "B:C",
@@ -49409,7 +49953,9 @@
     "partialEta2": 0.8569110105,
     "cohensF": 2.447173456,
     "partialEta2Lo": 0.5885987067,
-    "partialEta2Hi": 0.8857209821
+    "partialEta2Hi": 0.8857209821,
+    "omega2": 0.1800104335,
+    "partialOmega2": 0.8404517368
    },
    {
     "effect": "A:B:C",
@@ -49417,7 +49963,9 @@
     "partialEta2": 0.3551240643,
     "cohensF": 0.7420821167,
     "partialEta2Lo": 0.02065595025,
-    "partialEta2Hi": 0.5241424911
+    "partialEta2Hi": 0.5241424911,
+    "omega2": 0.01482892472,
+    "partialOmega2": 0.3026222072
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B:C term (simple effects (the first factor's levels within each C level)).",
@@ -49472,7 +50020,17 @@
    }
   ],
   "comparisonsLabel": "Dunnett's (vs. Placebo (Day 1)) multiple comparisons test (simple effects (the first factor's levels within each C level))",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5386)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.7976): consistent with equal SDs."
+   }
+  ]
  },
  "two-way-anova grouped3way {\"design\":\"ordinary\",\"posthoc\":\"none\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
@@ -49547,7 +50105,9 @@
     "partialEta2": 0.8878579077,
     "cohensF": 2.813762299,
     "partialEta2Lo": 0.6640316715,
-    "partialEta2Hi": 0.9096974095
+    "partialEta2Hi": 0.9096974095,
+    "omega2": 0.2385927713,
+    "partialOmega2": 0.8747182312
    },
    {
     "effect": "Row",
@@ -49555,7 +50115,9 @@
     "partialEta2": 0.9552542735,
     "cohensF": 4.620444022,
     "partialEta2Lo": 0.8516333871,
-    "partialEta2Hi": 0.963159218
+    "partialEta2Hi": 0.963159218,
+    "omega2": 0.6427775577,
+    "partialOmega2": 0.944223826
    },
    {
     "effect": "Interaction",
@@ -49563,7 +50125,9 @@
     "partialEta2": 0.7216756315,
     "cohensF": 1.610257773,
     "partialEta2Lo": 0.2966992721,
-    "partialEta2Hi": 0.7804204859
+    "partialEta2Hi": 0.7804204859,
+    "omega2": 0.07306631378,
+    "partialOmega2": 0.6580429751
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -49587,6 +50151,10 @@
    {
     "ok": true,
     "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5386)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.7976): consistent with equal SDs."
    }
   ]
  },
@@ -49715,7 +50283,9 @@
     "partialEta2": 0.9477184441,
     "cohensF": 4.257605463,
     "partialEta2Lo": 0.8304137012,
-    "partialEta2Hi": 0.9571830639
+    "partialEta2Hi": 0.9571830639,
+    "omega2": 0.521396642,
+    "partialOmega2": 0.9413748131
    },
    {
     "effect": "B — Row",
@@ -49723,7 +50293,9 @@
     "partialEta2": 0.8871408463,
     "cohensF": 2.803676446,
     "partialEta2Lo": 0.6622057092,
-    "partialEta2Hi": 0.9091376661
+    "partialEta2Hi": 0.9091376661,
+    "omega2": 0.2250744841,
+    "partialOmega2": 0.8739227627
    },
    {
     "effect": "C — Row group",
@@ -49731,7 +50303,9 @@
     "partialEta2": 0.863518321,
     "cohensF": 2.51535102,
     "partialEta2Lo": 0.6041345298,
-    "partialEta2Hi": 0.8908096029
+    "partialEta2Hi": 0.8908096029,
+    "omega2": 0.1808102913,
+    "partialOmega2": 0.8477567619
    },
    {
     "effect": "A:B",
@@ -49739,7 +50313,9 @@
     "partialEta2": 0.3118267847,
     "cohensF": 0.6731437622,
     "partialEta2Lo": 0.00811614718,
-    "partialEta2Hi": 0.4924718224
+    "partialEta2Hi": 0.4924718224,
+    "omega2": 0.01127443159,
+    "partialOmega2": 0.2577307464
    },
    {
     "effect": "A:C",
@@ -49747,7 +50323,9 @@
     "partialEta2": 0.07208233012,
     "cohensF": 0.2787145788,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.2852604407
+    "partialEta2Hi": 0.2852604407,
+    "omega2": 0.0004381886357,
+    "partialOmega2": 0.01331525924
    },
    {
     "effect": "B:C",
@@ -49755,7 +50333,9 @@
     "partialEta2": 0.4069989954,
     "cohensF": 0.8284550585,
     "partialEta2Lo": 0.04051836751,
-    "partialEta2Hi": 0.5613548685
+    "partialEta2Hi": 0.5613548685,
+    "omega2": 0.01800566013,
+    "partialOmega2": 0.3567156369
    },
    {
     "effect": "A:B:C",
@@ -49763,11 +50343,23 @@
     "partialEta2": 0.04971975627,
     "cohensF": 0.2287381716,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.2574410865
+    "partialEta2Hi": 0.2574410865,
+    "omega2": -0.0002937893434,
+    "partialOmega2": -0.009130476974
    }
   ],
   "notes": "A = Group (A, B); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells.",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction” and “the B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P = 0.01601, P = 0.00439). The data don't show an effect of “the A×C interaction” and “the A×B×C interaction”."
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction” and “the B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P = 0.01601, P = 0.00439). The data don't show an effect of “the A×C interaction” and “the A×B×C interaction”.",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.8587)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.8723): consistent with equal SDs."
+   }
+  ]
  },
  "three-way-anova grouped3wayEmpty {\"posthoc\":\"none\"}": {
   "error": "Every combination of the three factors needs at least one value. Drug × Day 2 × KO has no values."
@@ -49811,6 +50403,14 @@
     "value": 0.9857433809
    },
    {
+    "label": "Treatment omega squared",
+    "value": 0.5022414271
+   },
+   {
+    "label": "Treatment partial omega squared",
+    "value": 0.9817073171
+   },
+   {
     "label": "Treatment partial eta squared 95% CI lower",
     "value": 0.8824597554
    },
@@ -49846,6 +50446,14 @@
    {
     "label": "Time partial eta squared",
     "value": 0.9857433809
+   },
+   {
+    "label": "Time omega squared",
+    "value": 0.5022414271
+   },
+   {
+    "label": "Time partial omega squared",
+    "value": 0.9817073171
    },
    {
     "label": "Time partial eta squared 95% CI lower",
@@ -49885,6 +50493,14 @@
     "value": 0.9442532691
    },
    {
+    "label": "Genotype omega squared",
+    "value": 0.1222514917
+   },
+   {
+    "label": "Genotype partial omega squared",
+    "value": 0.9288919235
+   },
+   {
     "label": "Genotype partial eta squared 95% CI lower",
     "value": 0.6215698524
    },
@@ -49920,6 +50536,14 @@
    {
     "label": "Treatment:Time partial eta squared",
     "value": 0.8557618926
+   },
+   {
+    "label": "Treatment:Time omega squared",
+    "value": 0.04214550534
+   },
+   {
+    "label": "Treatment:Time partial omega squared",
+    "value": 0.8182951147
    },
    {
     "label": "Treatment:Time partial eta squared 95% CI lower",
@@ -49959,6 +50583,14 @@
     "value": 0.00700525394
    },
    {
+    "label": "Treatment:Genotype omega squared",
+    "value": -0.000988487332
+   },
+   {
+    "label": "Treatment:Genotype partial omega squared",
+    "value": -0.1180981595
+   },
+   {
     "label": "Treatment:Genotype partial eta squared 95% CI lower",
     "value": 0
    },
@@ -49996,6 +50628,14 @@
     "value": 0.718050721
    },
    {
+    "label": "Time:Genotype omega squared",
+    "value": 0.01749750953
+   },
+   {
+    "label": "Time:Genotype partial omega squared",
+    "value": 0.6515296367
+   },
+   {
     "label": "Time:Genotype partial eta squared 95% CI lower",
     "value": 0.09259680417
    },
@@ -50031,6 +50671,14 @@
    {
     "label": "Treatment:Time:Genotype partial eta squared",
     "value": 0.3636363636
+   },
+   {
+    "label": "Treatment:Time:Genotype omega squared",
+    "value": 0.00311951197
+   },
+   {
+    "label": "Treatment:Time:Genotype partial omega squared",
+    "value": 0.25
    },
    {
     "label": "Treatment:Time:Genotype partial eta squared 95% CI lower",
@@ -50127,7 +50775,13 @@
    "detail": "by “Treatment”, “Time” and “Genotype”",
    "left": []
   },
-  "summary": "“Treatment”, “Time”, “Genotype”, “Treatment:Time” and “Time:Genotype” affect “Response” (P < 0.0001, P < 0.0001, P < 0.0001, P = 0.0003521, P = 0.003926). The data don't show an effect of “Treatment:Genotype” and “Treatment:Time:Genotype”."
+  "summary": "“Treatment”, “Time”, “Genotype”, “Treatment:Time” and “Time:Genotype” affect “Response” (P < 0.0001, P < 0.0001, P < 0.0001, P = 0.0003521, P = 0.003926). The data don't show an effect of “Treatment:Genotype” and “Treatment:Time:Genotype”.",
+  "checks": [
+   {
+    "ok": false,
+    "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.000178). Transforming the data (logarithms) may help. With few values the test rarely flags a departure; with many, even a slight one."
+   }
+  ]
  },
  "multifactor-anova mv3 {\"response\":\"Response\",\"factors\":[\"Treatment\",\"Time\",\"Genotype\"],\"posthoc\":\"tukey\",\"posthocTerm\":\"Treatment:Time\"}": {
   "testType": "multifactor-anova",
@@ -50157,6 +50811,14 @@
    {
     "label": "Treatment partial eta squared",
     "value": 0.9857433809
+   },
+   {
+    "label": "Treatment omega squared",
+    "value": 0.5022414271
+   },
+   {
+    "label": "Treatment partial omega squared",
+    "value": 0.9817073171
    },
    {
     "label": "Treatment partial eta squared 95% CI lower",
@@ -50196,6 +50858,14 @@
     "value": 0.9857433809
    },
    {
+    "label": "Time omega squared",
+    "value": 0.5022414271
+   },
+   {
+    "label": "Time partial omega squared",
+    "value": 0.9817073171
+   },
+   {
     "label": "Time partial eta squared 95% CI lower",
     "value": 0.8824597554
    },
@@ -50231,6 +50901,14 @@
    {
     "label": "Genotype partial eta squared",
     "value": 0.9442532691
+   },
+   {
+    "label": "Genotype omega squared",
+    "value": 0.1222514917
+   },
+   {
+    "label": "Genotype partial omega squared",
+    "value": 0.9288919235
    },
    {
     "label": "Genotype partial eta squared 95% CI lower",
@@ -50270,6 +50948,14 @@
     "value": 0.8557618926
    },
    {
+    "label": "Treatment:Time omega squared",
+    "value": 0.04214550534
+   },
+   {
+    "label": "Treatment:Time partial omega squared",
+    "value": 0.8182951147
+   },
+   {
     "label": "Treatment:Time partial eta squared 95% CI lower",
     "value": 0.3034078283
    },
@@ -50305,6 +50991,14 @@
    {
     "label": "Treatment:Genotype partial eta squared",
     "value": 0.00700525394
+   },
+   {
+    "label": "Treatment:Genotype omega squared",
+    "value": -0.000988487332
+   },
+   {
+    "label": "Treatment:Genotype partial omega squared",
+    "value": -0.1180981595
    },
    {
     "label": "Treatment:Genotype partial eta squared 95% CI lower",
@@ -50344,6 +51038,14 @@
     "value": 0.718050721
    },
    {
+    "label": "Time:Genotype omega squared",
+    "value": 0.01749750953
+   },
+   {
+    "label": "Time:Genotype partial omega squared",
+    "value": 0.6515296367
+   },
+   {
     "label": "Time:Genotype partial eta squared 95% CI lower",
     "value": 0.09259680417
    },
@@ -50379,6 +51081,14 @@
    {
     "label": "Treatment:Time:Genotype partial eta squared",
     "value": 0.3636363636
+   },
+   {
+    "label": "Treatment:Time:Genotype omega squared",
+    "value": 0.00311951197
+   },
+   {
+    "label": "Treatment:Time:Genotype partial omega squared",
+    "value": 0.25
    },
    {
     "label": "Treatment:Time:Genotype partial eta squared 95% CI lower",
@@ -50514,7 +51224,13 @@
    "detail": "by “Treatment”, “Time” and “Genotype”",
    "left": []
   },
-  "summary": "“Treatment”, “Time”, “Genotype”, “Treatment:Time” and “Time:Genotype” affect “Response” (P < 0.0001, P < 0.0001, P < 0.0001, P = 0.0003521, P = 0.003926). The data don't show an effect of “Treatment:Genotype” and “Treatment:Time:Genotype”. 5 of 6 pairs differ significantly in the comparisons."
+  "summary": "“Treatment”, “Time”, “Genotype”, “Treatment:Time” and “Time:Genotype” affect “Response” (P < 0.0001, P < 0.0001, P < 0.0001, P = 0.0003521, P = 0.003926). The data don't show an effect of “Treatment:Genotype” and “Treatment:Time:Genotype”. 5 of 6 pairs differ significantly in the comparisons.",
+  "checks": [
+   {
+    "ok": false,
+    "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.000178). Transforming the data (logarithms) may help. With few values the test rarely flags a departure; with many, even a slight one."
+   }
+  ]
  },
  "multifactor-anova mv3 {\"response\":\"Response\",\"factors\":[\"Treatment\",\"Time\",\"Genotype\"],\"posthoc\":\"bonferroni\",\"posthocTerm\":\"Treatment:Time:Genotype\"}": {
   "testType": "multifactor-anova",
@@ -50544,6 +51260,14 @@
    {
     "label": "Treatment partial eta squared",
     "value": 0.9857433809
+   },
+   {
+    "label": "Treatment omega squared",
+    "value": 0.5022414271
+   },
+   {
+    "label": "Treatment partial omega squared",
+    "value": 0.9817073171
    },
    {
     "label": "Treatment partial eta squared 95% CI lower",
@@ -50583,6 +51307,14 @@
     "value": 0.9857433809
    },
    {
+    "label": "Time omega squared",
+    "value": 0.5022414271
+   },
+   {
+    "label": "Time partial omega squared",
+    "value": 0.9817073171
+   },
+   {
     "label": "Time partial eta squared 95% CI lower",
     "value": 0.8824597554
    },
@@ -50618,6 +51350,14 @@
    {
     "label": "Genotype partial eta squared",
     "value": 0.9442532691
+   },
+   {
+    "label": "Genotype omega squared",
+    "value": 0.1222514917
+   },
+   {
+    "label": "Genotype partial omega squared",
+    "value": 0.9288919235
    },
    {
     "label": "Genotype partial eta squared 95% CI lower",
@@ -50657,6 +51397,14 @@
     "value": 0.8557618926
    },
    {
+    "label": "Treatment:Time omega squared",
+    "value": 0.04214550534
+   },
+   {
+    "label": "Treatment:Time partial omega squared",
+    "value": 0.8182951147
+   },
+   {
     "label": "Treatment:Time partial eta squared 95% CI lower",
     "value": 0.3034078283
    },
@@ -50692,6 +51440,14 @@
    {
     "label": "Treatment:Genotype partial eta squared",
     "value": 0.00700525394
+   },
+   {
+    "label": "Treatment:Genotype omega squared",
+    "value": -0.000988487332
+   },
+   {
+    "label": "Treatment:Genotype partial omega squared",
+    "value": -0.1180981595
    },
    {
     "label": "Treatment:Genotype partial eta squared 95% CI lower",
@@ -50731,6 +51487,14 @@
     "value": 0.718050721
    },
    {
+    "label": "Time:Genotype omega squared",
+    "value": 0.01749750953
+   },
+   {
+    "label": "Time:Genotype partial omega squared",
+    "value": 0.6515296367
+   },
+   {
     "label": "Time:Genotype partial eta squared 95% CI lower",
     "value": 0.09259680417
    },
@@ -50766,6 +51530,14 @@
    {
     "label": "Treatment:Time:Genotype partial eta squared",
     "value": 0.3636363636
+   },
+   {
+    "label": "Treatment:Time:Genotype omega squared",
+    "value": 0.00311951197
+   },
+   {
+    "label": "Treatment:Time:Genotype partial omega squared",
+    "value": 0.25
    },
    {
     "label": "Treatment:Time:Genotype partial eta squared 95% CI lower",
@@ -51033,7 +51805,13 @@
    "detail": "by “Treatment”, “Time” and “Genotype”",
    "left": []
   },
-  "summary": "“Treatment”, “Time”, “Genotype”, “Treatment:Time” and “Time:Genotype” affect “Response” (P < 0.0001, P < 0.0001, P < 0.0001, P = 0.0003521, P = 0.003926). The data don't show an effect of “Treatment:Genotype” and “Treatment:Time:Genotype”. 20 of 28 pairs differ significantly in the comparisons."
+  "summary": "“Treatment”, “Time”, “Genotype”, “Treatment:Time” and “Time:Genotype” affect “Response” (P < 0.0001, P < 0.0001, P < 0.0001, P = 0.0003521, P = 0.003926). The data don't show an effect of “Treatment:Genotype” and “Treatment:Time:Genotype”. 20 of 28 pairs differ significantly in the comparisons.",
+  "checks": [
+   {
+    "ok": false,
+    "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.000178). Transforming the data (logarithms) may help. With few values the test rarely flags a departure; with many, even a slight one."
+   }
+  ]
  },
  "multifactor-anova mv4 {\"response\":\"Response\",\"factors\":[\"Treatment\",\"Time\",\"Genotype\",\"Sex\"],\"posthoc\":\"none\"}": {
   "testType": "multifactor-anova",
@@ -51063,6 +51841,14 @@
    {
     "label": "Treatment partial eta squared",
     "value": 0.9445807892
+   },
+   {
+    "label": "Treatment omega squared",
+    "value": 0.3447423138
+   },
+   {
+    "label": "Treatment partial omega squared",
+    "value": 0.9378685925
    },
    {
     "label": "Treatment partial eta squared 95% CI lower",
@@ -51102,6 +51888,14 @@
     "value": 0.9666124608
    },
    {
+    "label": "Time omega squared",
+    "value": 0.5864630851
+   },
+   {
+    "label": "Time partial omega squared",
+    "value": 0.9625172345
+   },
+   {
     "label": "Time partial eta squared 95% CI lower",
     "value": 0.8610787893
    },
@@ -51137,6 +51931,14 @@
    {
     "label": "Genotype partial eta squared",
     "value": 0.6322132652
+   },
+   {
+    "label": "Genotype omega squared",
+    "value": 0.03362745974
+   },
+   {
+    "label": "Genotype partial omega squared",
+    "value": 0.5955371772
    },
    {
     "label": "Genotype partial eta squared 95% CI lower",
@@ -51176,6 +51978,14 @@
     "value": 0.003460207612
    },
    {
+    "label": "Sex omega squared",
+    "value": -0.001198305915
+   },
+   {
+    "label": "Sex partial omega squared",
+    "value": -0.05537459283
+   },
+   {
     "label": "Sex partial eta squared 95% CI lower",
     "value": 0
    },
@@ -51211,6 +52021,14 @@
    {
     "label": "Treatment:Time partial eta squared",
     "value": 0.7251098956
+   },
+   {
+    "label": "Treatment:Time omega squared",
+    "value": 0.05228077642
+   },
+   {
+    "label": "Treatment:Time partial omega squared",
+    "value": 0.6959720252
    },
    {
     "label": "Treatment:Time partial eta squared 95% CI lower",
@@ -51250,6 +52068,14 @@
     "value": 0.3193752077
    },
    {
+    "label": "Treatment:Genotype omega squared",
+    "value": 0.008257076695
+   },
+   {
+    "label": "Treatment:Genotype partial omega squared",
+    "value": 0.2655403252
+   },
+   {
     "label": "Treatment:Genotype partial eta squared 95% CI lower",
     "value": 0.007818316205
    },
@@ -51285,6 +52111,14 @@
    {
     "label": "Treatment:Sex partial eta squared",
     "value": 0.003460207612
+   },
+   {
+    "label": "Treatment:Sex omega squared",
+    "value": -0.001198305915
+   },
+   {
+    "label": "Treatment:Sex partial omega squared",
+    "value": -0.05537459283
    },
    {
     "label": "Treatment:Sex partial eta squared 95% CI lower",
@@ -51324,6 +52158,14 @@
     "value": 0.3193752077
    },
    {
+    "label": "Time:Genotype omega squared",
+    "value": 0.008257076695
+   },
+   {
+    "label": "Time:Genotype partial omega squared",
+    "value": 0.2655403252
+   },
+   {
     "label": "Time:Genotype partial eta squared 95% CI lower",
     "value": 0.007818316205
    },
@@ -51359,6 +52201,14 @@
    {
     "label": "Time:Sex partial eta squared",
     "value": 0.003460207612
+   },
+   {
+    "label": "Time:Sex omega squared",
+    "value": -0.001198305915
+   },
+   {
+    "label": "Time:Sex partial omega squared",
+    "value": -0.05537459283
    },
    {
     "label": "Time:Sex partial eta squared 95% CI lower",
@@ -51398,6 +52248,14 @@
     "value": 0.2433808136
    },
    {
+    "label": "Genotype:Sex omega squared",
+    "value": 0.005261311908
+   },
+   {
+    "label": "Genotype:Sex partial omega squared",
+    "value": 0.1872378787
+   },
+   {
     "label": "Genotype:Sex partial eta squared 95% CI lower",
     "value": 0
    },
@@ -51433,6 +52291,14 @@
    {
     "label": "Treatment:Time:Genotype partial eta squared",
     "value": 0.3193752077
+   },
+   {
+    "label": "Treatment:Time:Genotype omega squared",
+    "value": 0.008257076695
+   },
+   {
+    "label": "Treatment:Time:Genotype partial omega squared",
+    "value": 0.2655403252
    },
    {
     "label": "Treatment:Time:Genotype partial eta squared 95% CI lower",
@@ -51472,6 +52338,14 @@
     "value": 0.003460207612
    },
    {
+    "label": "Treatment:Time:Sex omega squared",
+    "value": -0.001198305915
+   },
+   {
+    "label": "Treatment:Time:Sex partial omega squared",
+    "value": -0.05537459283
+   },
+   {
     "label": "Treatment:Time:Sex partial eta squared 95% CI lower",
     "value": 0
    },
@@ -51509,6 +52383,14 @@
     "value": 0.003460207612
    },
    {
+    "label": "Treatment:Genotype:Sex omega squared",
+    "value": -0.001198305915
+   },
+   {
+    "label": "Treatment:Genotype:Sex partial omega squared",
+    "value": -0.05537459283
+   },
+   {
     "label": "Treatment:Genotype:Sex partial eta squared 95% CI lower",
     "value": 0
    },
@@ -51544,6 +52426,14 @@
    {
     "label": "Time:Genotype:Sex partial eta squared",
     "value": 0.003460207612
+   },
+   {
+    "label": "Time:Genotype:Sex omega squared",
+    "value": -0.001198305915
+   },
+   {
+    "label": "Time:Genotype:Sex partial omega squared",
+    "value": -0.05537459283
    },
    {
     "label": "Time:Genotype:Sex partial eta squared 95% CI lower",
@@ -51704,7 +52594,13 @@
    "detail": "by “Treatment”, “Time”, “Genotype” and “Sex”",
    "left": []
   },
-  "summary": "“Treatment”, “Time”, “Genotype”, “Treatment:Time”, “Treatment:Genotype”, “Time:Genotype”, “Genotype:Sex” and “Treatment:Time:Genotype” affect “Response” (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.01453, P = 0.01453, P = 0.03748, P = 0.01453). The data don't show an effect of “Sex”, “Treatment:Sex”, “Time:Sex”, “Treatment:Time:Sex”, “Treatment:Genotype:Sex” and “Time:Genotype:Sex”."
+  "summary": "“Treatment”, “Time”, “Genotype”, “Treatment:Time”, “Treatment:Genotype”, “Time:Genotype”, “Genotype:Sex” and “Treatment:Time:Genotype” affect “Response” (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.01453, P = 0.01453, P = 0.03748, P = 0.01453). The data don't show an effect of “Sex”, “Treatment:Sex”, “Time:Sex”, “Treatment:Time:Sex”, “Treatment:Genotype:Sex” and “Time:Genotype:Sex”.",
+  "checks": [
+   {
+    "ok": false,
+    "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P < 0.0001). Transforming the data (logarithms) may help. With few values the test rarely flags a departure; with many, even a slight one."
+   }
+  ]
  },
  "multifactor-anova mv1 {\"response\":\"Response\",\"factors\":[\"Treatment\"],\"posthoc\":\"none\"}": {
   "testType": "multifactor-anova",
@@ -51734,6 +52630,14 @@
    {
     "label": "Treatment partial eta squared",
     "value": 0.9796587487
+   },
+   {
+    "label": "Treatment omega squared",
+    "value": 0.9696425005
+   },
+   {
+    "label": "Treatment partial omega squared",
+    "value": 0.9696425005
    },
    {
     "label": "Treatment partial eta squared 95% CI lower",
@@ -51782,7 +52686,17 @@
    "detail": "by “Treatment”",
    "left": []
   },
-  "summary": "“Treatment” affects “Response” (P = 0.0001562)."
+  "summary": "“Treatment” affects “Response” (P = 0.0001562).",
+  "checks": [
+   {
+    "ok": true,
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.628)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.7247): consistent with equal SDs."
+   }
+  ]
  },
  "multifactor-anova mv3Empty {\"response\":\"Response\",\"factors\":[\"Treatment\",\"Time\",\"Genotype\"],\"posthoc\":\"none\"}": {
   "error": "Every combination of the factors in each tested term needs at least one value. Treatment Drug × Time Day 2 × Genotype KO has no values."
@@ -51861,6 +52775,18 @@
  },
  "nested-anova nested3 {\"posthoc\":\"none\"}": {
   "testType": "nested-anova",
+  "effectSizes": [
+   {
+    "effect": "Between groups",
+    "eta2": 0.9529616725,
+    "partialEta2": 0.9529616725,
+    "cohensF": 4.501028689,
+    "partialEta2Lo": 0.6961433035,
+    "partialEta2Hi": 0.9709751165,
+    "omega2": 0.929991357,
+    "partialOmega2": 0.929991357
+   }
+  ],
   "stats": [
    {
     "label": "F",
@@ -51927,10 +52853,32 @@
    }
   ],
   "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). One-way ANOVA on the subcolumn means, assuming normal distributions with equal variances.",
-  "summary": "At least one of the 3 nested groups' means differs from the others (P = 0.0001041)."
+  "summary": "At least one of the 3 nested groups' means differs from the others (P = 0.0001041).",
+  "checks": [
+   {
+    "ok": false,
+    "text": "Normality of each group's subcolumn means (Shapiro-Wilk): “Control”, “Treated” and “High” may not be normal (“Control” P < 0.0001, “Treated” P < 0.0001, “High” P < 0.0001). A rank-based test on the subcolumn means doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs of the subcolumn means across groups (Brown-Forsythe, P = 0.8966): consistent with equal SDs."
+   }
+  ]
  },
  "nested-anova nested3 {\"posthoc\":\"tukey\"}": {
   "testType": "nested-anova",
+  "effectSizes": [
+   {
+    "effect": "Between groups",
+    "eta2": 0.9529616725,
+    "partialEta2": 0.9529616725,
+    "cohensF": 4.501028689,
+    "partialEta2Lo": 0.6961433035,
+    "partialEta2Hi": 0.9709751165,
+    "omega2": 0.929991357,
+    "partialOmega2": 0.929991357
+   }
+  ],
   "stats": [
    {
     "label": "F",
@@ -52018,10 +52966,32 @@
    }
   ],
   "comparisonsLabel": "Tukey's multiple comparisons test",
-  "summary": "At least one of the 3 nested groups' means differs from the others (P = 0.0001041)."
+  "summary": "At least one of the 3 nested groups' means differs from the others (P = 0.0001041).",
+  "checks": [
+   {
+    "ok": false,
+    "text": "Normality of each group's subcolumn means (Shapiro-Wilk): “Control”, “Treated” and “High” may not be normal (“Control” P < 0.0001, “Treated” P < 0.0001, “High” P < 0.0001). A rank-based test on the subcolumn means doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs of the subcolumn means across groups (Brown-Forsythe, P = 0.8966): consistent with equal SDs."
+   }
+  ]
  },
  "nested-anova nested3 {\"posthoc\":\"bonferroni\"}": {
   "testType": "nested-anova",
+  "effectSizes": [
+   {
+    "effect": "Between groups",
+    "eta2": 0.9529616725,
+    "partialEta2": 0.9529616725,
+    "cohensF": 4.501028689,
+    "partialEta2Lo": 0.6961433035,
+    "partialEta2Hi": 0.9709751165,
+    "omega2": 0.929991357,
+    "partialOmega2": 0.929991357
+   }
+  ],
   "stats": [
    {
     "label": "F",
@@ -52109,10 +53079,32 @@
    }
   ],
   "comparisonsLabel": "Bonferroni-corrected multiple comparisons",
-  "summary": "At least one of the 3 nested groups' means differs from the others (P = 0.0001041)."
+  "summary": "At least one of the 3 nested groups' means differs from the others (P = 0.0001041).",
+  "checks": [
+   {
+    "ok": false,
+    "text": "Normality of each group's subcolumn means (Shapiro-Wilk): “Control”, “Treated” and “High” may not be normal (“Control” P < 0.0001, “Treated” P < 0.0001, “High” P < 0.0001). A rank-based test on the subcolumn means doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs of the subcolumn means across groups (Brown-Forsythe, P = 0.8966): consistent with equal SDs."
+   }
+  ]
  },
  "nested-anova nestedBig {\"posthoc\":\"none\"}": {
   "testType": "nested-anova",
+  "effectSizes": [
+   {
+    "effect": "Between groups",
+    "eta2": 0.9583223776,
+    "partialEta2": 0.9583223776,
+    "cohensF": 4.795173738,
+    "partialEta2Lo": 0.7270004055,
+    "partialEta2Hi": 0.9742564185,
+    "omega2": 0.9379148268,
+    "partialOmega2": 0.9379148268
+   }
+  ],
   "stats": [
    {
     "label": "F",
@@ -52179,10 +53171,32 @@
    }
   ],
   "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). One-way ANOVA on the subcolumn means, assuming normal distributions with equal variances.",
-  "summary": "At least one of the 3 nested groups' means differs from the others (P < 0.0001)."
+  "summary": "At least one of the 3 nested groups' means differs from the others (P < 0.0001).",
+  "checks": [
+   {
+    "ok": false,
+    "text": "Normality of each group's subcolumn means (Shapiro-Wilk): “Control” may not be normal (P = 0.01297). A rank-based test on the subcolumn means doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs of the subcolumn means across groups (Brown-Forsythe, P = 0.7468): consistent with equal SDs."
+   }
+  ]
  },
  "nested-anova nestedBig {\"posthoc\":\"tukey\"}": {
   "testType": "nested-anova",
+  "effectSizes": [
+   {
+    "effect": "Between groups",
+    "eta2": 0.9583223776,
+    "partialEta2": 0.9583223776,
+    "cohensF": 4.795173738,
+    "partialEta2Lo": 0.7270004055,
+    "partialEta2Hi": 0.9742564185,
+    "omega2": 0.9379148268,
+    "partialOmega2": 0.9379148268
+   }
+  ],
   "stats": [
    {
     "label": "F",
@@ -52270,10 +53284,32 @@
    }
   ],
   "comparisonsLabel": "Tukey's multiple comparisons test",
-  "summary": "At least one of the 3 nested groups' means differs from the others (P < 0.0001)."
+  "summary": "At least one of the 3 nested groups' means differs from the others (P < 0.0001).",
+  "checks": [
+   {
+    "ok": false,
+    "text": "Normality of each group's subcolumn means (Shapiro-Wilk): “Control” may not be normal (P = 0.01297). A rank-based test on the subcolumn means doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs of the subcolumn means across groups (Brown-Forsythe, P = 0.7468): consistent with equal SDs."
+   }
+  ]
  },
  "nested-anova nestedBig {\"posthoc\":\"bonferroni\"}": {
   "testType": "nested-anova",
+  "effectSizes": [
+   {
+    "effect": "Between groups",
+    "eta2": 0.9583223776,
+    "partialEta2": 0.9583223776,
+    "cohensF": 4.795173738,
+    "partialEta2Lo": 0.7270004055,
+    "partialEta2Hi": 0.9742564185,
+    "omega2": 0.9379148268,
+    "partialOmega2": 0.9379148268
+   }
+  ],
   "stats": [
    {
     "label": "F",
@@ -52361,7 +53397,17 @@
    }
   ],
   "comparisonsLabel": "Bonferroni-corrected multiple comparisons",
-  "summary": "At least one of the 3 nested groups' means differs from the others (P < 0.0001)."
+  "summary": "At least one of the 3 nested groups' means differs from the others (P < 0.0001).",
+  "checks": [
+   {
+    "ok": false,
+    "text": "Normality of each group's subcolumn means (Shapiro-Wilk): “Control” may not be normal (P = 0.01297). A rank-based test on the subcolumn means doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs of the subcolumn means across groups (Brown-Forsythe, P = 0.7468): consistent with equal SDs."
+   }
+  ]
  },
  "nested-t-test nested3 {}": {
   "error": "Nested t test needs exactly two groups — this table has 3."
@@ -59108,7 +60154,9 @@
     "partialEta2": 0.9838605055,
     "cohensF": 7.807676304,
     "partialEta2Lo": 0.5381469783,
-    "partialEta2Hi": 0.9518111893
+    "partialEta2Hi": 0.9518111893,
+    "omega2": 0.4741667049,
+    "partialOmega2": 0.9742598953
    },
    {
     "effect": "Row",
@@ -59116,7 +60164,9 @@
     "partialEta2": 0.9670706609,
     "cohensF": 5.419230163,
     "partialEta2Lo": 0.8707876847,
-    "partialEta2Hi": 0.9621029648
+    "partialEta2Hi": 0.9621029648,
+    "omega2": 0.4035924423,
+    "partialOmega2": 0.958905986
    },
    {
     "effect": "Interaction",
@@ -59124,7 +60174,9 @@
     "partialEta2": 0.8711601551,
     "cohensF": 2.600302689,
     "partialEta2Lo": 0.5549017579,
-    "partialEta2Hi": 0.8563150194
+    "partialEta2Hi": 0.8563150194,
+    "omega2": 0.08802380441,
+    "partialOmega2": 0.8143780004
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Assumes sphericity (no Geisser-Greenhouse correction). 1 replicate column excluded (missing a value in at least one row).",
@@ -59209,7 +60261,9 @@
     "partialEta2": 0.5333333333,
     "cohensF": 1.069044968,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.7067801905
+    "partialEta2Hi": 0.7067801905,
+    "omega2": 0.1139240506,
+    "partialOmega2": 0.2432432432
    },
    {
     "effect": "Row",
@@ -59217,7 +60271,9 @@
     "partialEta2": 0.75,
     "cohensF": 1.732050808,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.8193292361
+    "partialEta2Hi": 0.8193292361,
+    "omega2": 0.3544303797,
+    "partialOmega2": 0.4444444444
    }
   ],
   "notes": "One value per cell (no replicates): the interaction can't be told apart from random scatter, so the model assumes there is none and tests the group and row effects only; if there is an interaction, their P values mean little. Comparisons within rows or groups need replicates. Assumes normal distributions with equal variances.",
@@ -60699,7 +61755,9 @@
     "partialEta2": 0.2719491866,
     "cohensF": 0.6111714187,
     "partialEta2Lo": 0,
-    "partialEta2Hi": 0.4971360018
+    "partialEta2Hi": 0.4971360018,
+    "omega2": 0.1836274242,
+    "partialOmega2": 0.1836274242
    }
   ],
   "groups": [
@@ -60861,7 +61919,9 @@
     "partialEta2": 0.8229053319,
     "cohensF": 2.155619955,
     "partialEta2Lo": 0.5373595454,
-    "partialEta2Hi": 0.8518108693
+    "partialEta2Hi": 0.8518108693,
+    "omega2": 0.2886860205,
+    "partialOmega2": 0.8060713526
    },
    {
     "effect": "Row",
@@ -60869,7 +61929,9 @@
     "partialEta2": 0.8936345116,
     "cohensF": 2.898541995,
     "partialEta2Lo": 0.6872432286,
-    "partialEta2Hi": 0.9083168234
+    "partialEta2Hi": 0.9083168234,
+    "omega2": 0.5147146095,
+    "partialOmega2": 0.8663915582
    },
    {
     "effect": "Interaction",
@@ -60877,7 +61939,9 @@
     "partialEta2": 0.6444869191,
     "cohensF": 1.346415991,
     "partialEta2Lo": 0.2010476277,
-    "partialEta2Hi": 0.7052088807
+    "partialEta2Hi": 0.7052088807,
+    "omega2": 0.1006873719,
+    "partialOmega2": 0.559179139
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -60996,6 +62060,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.0002466). The Scheirer-Ray-Hare test doesn't assume it. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.9999): consistent with equal SDs."
    }
   ]
  },
