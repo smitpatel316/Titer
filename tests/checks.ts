@@ -730,7 +730,7 @@ import {
   type ImportChoices,
   type ImportOffer,
 } from "../src/lib/import-choices";
-import { executeExportTableData, resolveTableDataExportOptions, tableTextRows, tableToCsv, tableToTxt, tableToXml, tableToXlsx } from "../src/store/mcp-export";
+import { executeExportTableData, resolveTableDataExportOptions, sheetName, tableTextRows, tableToCsv, tableToTxt, tableToXml, tableToXlsx } from "../src/store/mcp-export";
 import {
   exportTableData,
   serializeTableData,
@@ -78285,6 +78285,309 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
 
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
+
+// ── XLSX round-trip fidelity (fuzz/xlsx-roundtrip, lane L5) ───────────────
+// Appended block (no existing pin modified): write -> read exactness for
+// Titer's own .xlsx (tableToXlsx -> parseXlsx), crafted-workbook reader
+// edges, and malformed parts. Checks named "FINDING" pin the exact current
+// lossy behaviour on purpose (documented, suite stays green) where a fix
+// would change shared import semantics or an already-pinned convention.
+check("xlsx-fuzz: numeric spellings and 17-digit precision round-trip exactly", async () => {
+  const values = [
+    "-0", "-0.0", "0", "NaN", "Infinity", "-Infinity", "1e3", "1E3", ".5", "1.", "+1.5",
+    "1e-300", "1e300", "0.30000000000000004", "9007199254740993", "1.0000000000000002",
+    "1e21", "123456789012345678", "0.1", "2.5",
+  ];
+  const bytes = await tableToXlsx(
+    { columns: ["Title", "V"], rows: values.map((v) => ["r", v]) },
+    "Nums",
+  );
+  const parsed = await parseXlsx(bytes);
+  deepStrictEqual(parsed.sheet.rows[0], ["Title", "V"]);
+  deepStrictEqual(
+    parsed.sheet.rows.slice(1).map((r) => r[1]),
+    values,
+    "a numeric spelling was coerced on the .xlsx round trip",
+  );
+  // FINDING (coercion, pinned): a number padded with spaces is written as
+  // the bare number — numericText trims before deciding, so the padding
+  // is lost. The value is exact; only the spelling changes.
+  const padded = await parseXlsx(
+    await tableToXlsx({ columns: ["Title", "V"], rows: [["r", " 1.5 "]] }, "T"),
+  );
+  strictEqual(padded.sheet.rows[1]?.[1], "1.5");
+});
+
+check("xlsx-fuzz: formula-looking, unicode and control-whitespace text round-trips exactly", async () => {
+  const values = [
+    "=SUM(A1:A2)", "=2+2", "@SUM(A1)", "+cmd", "-2+5", "'=SUM(A1)",
+    "héllo", "日本語テスト", "emoji 😀🎉", "RTL مرحبا שלום", "combining e\u0301",
+    "tab\tsep", "line\nbreak",
+  ];
+  const bytes = await tableToXlsx(
+    { columns: ["Title", "V"], rows: values.map((v) => ["r", v]) },
+    "Text",
+  );
+  const parsed = await parseXlsx(bytes);
+  deepStrictEqual(parsed.sheet.rows.slice(1).map((r) => r[1]), values);
+  // FINDING (coercion, pinned): a bare CR round-trips through Titer's own
+  // reader, but XML parsers normalise CR/CRLF to LF and OOXML writes CR as
+  // _x000D_ — a spec-compliant external reader may hand back "a\nb", and an
+  // external _x000D_ is not decoded on import. Rare in cell text; pinned.
+  const cr = await parseXlsx(
+    await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "a\rb"]] }, "T"),
+  );
+  strictEqual(cr.sheet.rows[1]?.[1], "a\rb");
+});
+
+check("xlsx-fuzz: the writer strips XML-invalid characters instead of emitting invalid sheet XML", async () => {
+  const dirty = "a\u0001b\u000Bc\u000Cd\u001Fe\uFFFEf\uFFFFg\uD800h";
+  const bytes = await tableToXlsx({ columns: ["Title", "V"], rows: [["r", dirty]] }, "T");
+  const zip = await JSZip.loadAsync(bytes);
+  const sheetXml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
+  for (const bad of ["\u0001", "\u000B", "\u000C", "\u001F", "\uFFFE", "\uFFFF", "\uD800"]) {
+    ok(!sheetXml.includes(bad), `sheet XML holds a raw XML-invalid character (U+${bad.charCodeAt(0).toString(16)})`);
+  }
+  const parsed = await parseXlsx(bytes);
+  strictEqual(parsed.sheet.rows[1]?.[1], "abcdefgh");
+});
+
+check("xlsx-fuzz: sheet names decode entities and truncate by code point, never mid-surrogate", async () => {
+  const amp = await parseXlsx(await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "1"]] }, "A & B"));
+  strictEqual(amp.sheet.name, "A & B");
+  const quoted = await parseXlsx(
+    await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "1"]] }, `Q "x" <y>`),
+  );
+  strictEqual(quoted.sheet.name, `Q "x" <y>`);
+  const emojiName = "😀".repeat(20);
+  const emoji = await parseXlsx(await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "1"]] }, emojiName));
+  strictEqual(emoji.sheet.name, emojiName);
+  strictEqual([...sheetName("😀".repeat(40))].length, 31);
+  strictEqual(sheetName("😀".repeat(40)), "😀".repeat(31));
+  // FINDING (cosmetic, pinned): Excel's invalid sheet-name characters are
+  // silently dropped from the sheet label (the Titer table keeps its name).
+  strictEqual(sheetName("a/b:c*d?e[f]g\\h"), "abcdefgh");
+});
+
+check("xlsx-fuzz: formula cells without a cached value blank loudly (notes), cached values read", async () => {
+  const make = async (inner: string): Promise<Uint8Array> => {
+    const zip = new JSZip();
+    zip.file(
+      "xl/workbook.xml",
+      `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    );
+    zip.file(
+      "xl/_rels/workbook.xml.rels",
+      `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    );
+    zip.file("xl/worksheets/sheet1.xml", `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">${inner}</row></sheetData></worksheet>`);
+    return zip.generateAsync({ type: "uint8array" });
+  };
+  const parsed = await parseXlsx(
+    await make(
+      `<c r="A1"><f>SUM(B1:B2)</f><v>3</v></c><c r="B1"><f>NOW()</f></c><c r="C1" t="str"><f>CONCAT(A1)</f><v>hello</v></c><c r="D1" t="e"><f>1/0</f><v>#DIV/0!</v></c><c r="E1" t="str"><f>NOW()</f></c>`,
+    ),
+  );
+  deepStrictEqual(parsed.sheet.rows, [["3", "", "hello", "", ""]]);
+  ok(
+    parsed.notes.some((n) => n.includes("2 cells held a formula with no cached value")),
+    `formula-without-cache note missing: ${JSON.stringify(parsed.notes)}`,
+  );
+  ok(parsed.notes.some((n) => n.includes("formula error")), "error-cell note missing");
+});
+
+check("xlsx-fuzz: unresolvable shared-string references blank loudly (notes)", async () => {
+  const make = async (ss: string | null): Promise<Uint8Array> => {
+    const zip = new JSZip();
+    zip.file(
+      "xl/workbook.xml",
+      `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/><sheet name="A &amp; B" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+    );
+    zip.file(
+      "xl/_rels/workbook.xml.rels",
+      `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`,
+    );
+    zip.file(
+      "xl/worksheets/sheet1.xml",
+      `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>7</v></c><c r="C1" t="s"><v>-1</v></c><c r="D1" t="s"><v>abc</v></c></row></sheetData></worksheet>`,
+    );
+    zip.file("xl/worksheets/sheet2.xml", `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1"><v>9</v></c></row></sheetData></worksheet>`);
+    if (ss !== null) zip.file("xl/sharedStrings.xml", ss);
+    return zip.generateAsync({ type: "uint8array" });
+  };
+  const ss = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Alpha</t></si></sst>`;
+  const parsed = await parseXlsx(await make(ss));
+  deepStrictEqual(parsed.sheet.rows, [["Alpha", "", "", ""]]);
+  deepStrictEqual(parsed.otherSheets, ["A & B"]);
+  ok(
+    parsed.notes.some((n) => n.includes("3 cells referenced a shared string that isn't in the file")),
+    `shared-string note missing: ${JSON.stringify(parsed.notes)}`,
+  );
+  const missing = await parseXlsx(await make(null));
+  deepStrictEqual(missing.sheet.rows, [["", "", "", ""]]);
+  ok(missing.notes.some((n) => n.includes("shared string")), "missing-part note missing");
+});
+
+check("xlsx-fuzz: truncated XML parts inside a valid ZIP are refused, not silently shortened", async () => {
+  const book = async (parts: Record<string, string>): Promise<Uint8Array> => {
+    const zip = new JSZip();
+    for (const [path, text] of Object.entries(parts)) zip.file(path, text);
+    return zip.generateAsync({ type: "uint8array" });
+  };
+  const wb = `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+  const rels = `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="t" Target="worksheets/sheet1.xml"/></Relationships>`;
+  // Sheet cut mid-row: rows 1-2 must not import as a shorter sheet.
+  await rejects(
+    parseXlsx(
+      await book({
+        "xl/workbook.xml": wb,
+        "xl/_rels/workbook.xml.rels": rels,
+        "xl/worksheets/sheet1.xml": `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="2"><c r="A2"><v>2`,
+      }),
+    ),
+    /truncated/,
+  );
+  // Shared strings cut: later indices would silently shift.
+  await rejects(
+    parseXlsx(
+      await book({
+        "xl/workbook.xml": wb,
+        "xl/_rels/workbook.xml.rels": rels,
+        "xl/worksheets/sheet1.xml": `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1" t="s"><v>1</v></c></row></sheetData></worksheet>`,
+        "xl/sharedStrings.xml": `<?xml version="1.0"?><sst><si><t>Alpha</t></si><si><t>Be`,
+      }),
+    ),
+    /truncated/,
+  );
+  // Workbook cut: a sheet list read from half a workbook is not trusted.
+  await rejects(
+    parseXlsx(
+      await book({
+        "xl/workbook.xml": `<?xml version="1.0"?><workbook><sheets><sheet name="S" r:id="rId1"/>`,
+        "xl/_rels/workbook.xml.rels": rels,
+        "xl/worksheets/sheet1.xml": `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`,
+      }),
+    ),
+    /truncated/,
+  );
+});
+
+check("xlsx-fuzz: pretty-printed numbers trim, lowercase refs keep their column, unknown booleans stay blank", async () => {
+  const zip = new JSZip();
+  zip.file(
+    "xl/workbook.xml",
+    `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+  );
+  zip.file(
+    "xl/_rels/workbook.xml.rels",
+    `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+  );
+  zip.file(
+    "xl/worksheets/sheet1.xml",
+    `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+      `<row r="1"><c r="A1"><v>\n  3.5\n</v></c><c r="b2"><v>9</v></c><c r="d2"><v>7</v></c></row>` +
+      `<row r="2"><c r="A2" t="b"><v>yes</v></c><c r="B2" t="b"><v></v></c><c r="C2" t="b"><v>1</v></c><c r="D2" t="b"><v>0</v></c></row>` +
+      `</sheetData></worksheet>`,
+  );
+  const parsed = await parseXlsx(await zip.generateAsync({ type: "uint8array" }));
+  deepStrictEqual(parsed.sheet.rows[0], ["3.5", "9", "", "7"]);
+  deepStrictEqual(parsed.sheet.rows[1], ["", "", "TRUE", "FALSE"]);
+});
+
+check("xlsx-fuzz FINDING: rowsToTable drops empty rows (positional loss on the shared import path)", async () => {
+  // Pinned-only: parseXlsx keeps the empty row in place, but rowsToTable
+  // (the CSV+XLSX importer) filters every all-empty row, so data below a
+  // blank row shifts up. Fixing this changes shared delimited-import
+  // semantics (header sniffing reads the first kept row), so it needs its
+  // own lane — pinned here as the exact current behaviour.
+  const bytes = await tableToXlsx(
+    { columns: ["Title", "V"], rows: [["r1", "1"], [null, null], ["r3", "3"]] },
+    "T",
+  );
+  const parsed = await parseXlsx(bytes);
+  deepStrictEqual(parsed.sheet.rows, [["Title", "V"], ["r1", "1"], [], ["r3", "3"]]);
+  const table = rowsToTable(parsed.sheet.rows, "t.xlsx");
+  deepStrictEqual(table.data.rows, [
+    ["r1", "1"],
+    ["r3", "3"],
+  ]);
+  // FINDING (cosmetic, pinned): trailing empty cells shorten the parsed
+  // row (the importer pads ragged rows with a note; values are unaffected).
+  const trailing = await parseXlsx(
+    await tableToXlsx({ columns: ["Title", "A", "B"], rows: [["r1", "1", ""]] }, "T"),
+  );
+  deepStrictEqual(trailing.sheet.rows, [
+    ["Title", "A", "B"],
+    ["r1", "1"],
+  ]);
+});
+
+check("xlsx-fuzz FINDING: time-only, negative and leap-bug-edge serials import as epoch dates", () => {
+  // Pinned-only (coercion): excelSerialToIso has no time-only form, so a
+  // time-only serial gains the epoch date; serial 60 is Excel's fictitious
+  // 1900-02-29 and stays a raw number, including values that round into
+  // it. The 1900-system forms are already pinned by earlier checks; the
+  // 1904 and rounding edges are pinned here.
+  strictEqual(excelSerialToIso(0.75, true), "1904-01-01 18:00");
+  strictEqual(excelSerialToIso(59.99999999), "59.99999999");
+  strictEqual(excelSerialToIso(-1), "1899-12-30");
+});
+
+check("xlsx-fuzz FINDING: over-long cells and excluded marks have no .xlsx representation", async () => {
+  // Pinned-only: a 40,000-character cell exceeds Excel's 32,767-char cell
+  // limit; Titer's writer emits it verbatim and Titer's reader returns it
+  // exactly, but Excel may truncate or refuse it. Excluded cells export
+  // blank by default (the export option can keep values), and .xlsx has
+  // nowhere to store the exclusion mark itself on re-import.
+  const long = "x".repeat(40_000);
+  const longRt = await parseXlsx(
+    await tableToXlsx({ columns: ["Title", "V"], rows: [["r", long]] }, "T"),
+  );
+  strictEqual(longRt.sheet.rows[1]?.[1], long);
+  const excluded = { columns: ["Title", "V"], rows: [["r1", "9"]], excluded: ["0,1"] };
+  const blankRt = await parseXlsx(await tableToXlsx(excluded as never, "T"));
+  deepStrictEqual(blankRt.sheet.rows[1], ["r1"]);
+  const kept = await tableToXlsx(excluded as never, "T", ".", { excludedValues: "value" });
+  strictEqual((await parseXlsx(kept)).sheet.rows[1]?.[1], "9");
+  // FINDING (cosmetic, pinned): a header-only table re-imports as a
+  // one-row data table (rowsToTable reads the only row as data).
+  const headerOnly = await tableToXlsx({ columns: ["Title"], rows: [] } as never, "T");
+  const reimported = rowsToTable((await parseXlsx(headerOnly)).sheet.rows, "t.xlsx");
+  deepStrictEqual(reimported.data.columns, ["Title", "A"]);
+  deepStrictEqual(reimported.data.rows, [[null, "Title"]]);
+});
+
+check("xlsx-fuzz: malformed bytes and empty sheets error clearly; a lying dimension is ignored", async () => {
+  const good = await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "1"]] }, "T");
+  await rejects(parseXlsx(good.slice(0, Math.floor(good.length / 2))), /valid \.xlsx workbook/);
+  await rejects(parseXlsx(new Uint8Array(0)), /valid \.xlsx workbook/);
+  const zip = new JSZip();
+  zip.file(
+    "xl/workbook.xml",
+    `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+  );
+  zip.file(
+    "xl/_rels/workbook.xml.rels",
+    `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+  );
+  zip.file(
+    "xl/worksheets/sheet1.xml",
+    `<?xml version="1.0"?><worksheet><dimension ref="A1:Z99"/><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c></row></sheetData></worksheet>`,
+  );
+  const lying = await parseXlsx(await zip.generateAsync({ type: "uint8array" }));
+  deepStrictEqual(lying.sheet.rows, [["1", "2"]]);
+  const empty = new JSZip();
+  empty.file(
+    "xl/workbook.xml",
+    `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+  );
+  empty.file(
+    "xl/_rels/workbook.xml.rels",
+    `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+  );
+  empty.file("xl/worksheets/sheet1.xml", `<?xml version="1.0"?><worksheet><sheetData/></worksheet>`);
+  await rejects(importTabularFile("empty.xlsx", await empty.generateAsync({ type: "uint8array" })), /no data to import/);
+});
 
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
