@@ -445,19 +445,15 @@ test("DIVERGENCE: the edit's undo step name differs — ui-store 'Typing' vs mcp
   equal(mcp.undoneLabel, "Edit Table");
 });
 
-test("DIVERGENCE: WorkflowHost exposes no undo/redo and no label on updateTable", async () => {
-  // Exact current surface (src/workflows/run.ts WorkflowHost):
-  //   methods: createTable, updateTable(nodeId, data), createAnalysis,
-  //            createGraph, createFigure, exportFile — no undo, no redo.
-  //   updateTable.length === 2: nodeId and data only; no label param, so
-  //   a workflow edit's undo step cannot be named through the host (the
-  //   store's updateTable requires one — this lane's host passes
-  //   "Edit Table"). Undo/redo exist on the other routes: store actions
-  //   undo()/redo() (UI) and executeJob "undo"/"redo" returning
-  //   { undone, can_redo } / { redone, can_undo } (MCP). The workflow
-  //   lifecycle above therefore undoes through the underlying store
-  //   dispatch, which restores the identical state — the gap is the
-  //   host surface, not the outcome.
+test("WorkflowHost exposes undo/redo and a label on updateTable (seq 762)", async () => {
+  // Exact current surface (src/workflows/run.ts WorkflowHost, seq 762):
+  //   updateTable(nodeId, data, label?) names the undo step (the engine
+  //   passes "Workflow clean"), and optional undo()/redo() return the
+  //   step label or null — matching the UI store actions and the MCP
+  //   executeJob "undo"/"redo" route. This was a pinned DIVERGENCE
+  //   (no undo/redo/label on the host) until plane B (seq 759-762)
+  //   closed it; the pin now asserts the fixed surface so a regression
+  //   turns the gate red.
   // Pin the PRODUCTION interface, not this lane's host double (whose
   // shape would pass by construction): slice WorkflowHost out of
   // run.ts and assert the surface there.
@@ -465,9 +461,9 @@ test("DIVERGENCE: WorkflowHost exposes no undo/redo and no label on updateTable"
   const hostStart = runSrc.indexOf("export interface WorkflowHost");
   ok(hostStart >= 0, "WorkflowHost interface exists in run.ts");
   const hostSlice = runSrc.slice(hostStart, runSrc.indexOf("\n}", hostStart));
-  ok(!/\bundo\b/.test(hostSlice), "production WorkflowHost has no undo");
-  ok(!/\bredo\b/.test(hostSlice), "production WorkflowHost has no redo");
-  ok(hostSlice.includes("updateTable(nodeId: string, data: TableData)"), "production updateTable takes no label");
+  ok(/undo\?\(\): Promise<string \| null>/.test(hostSlice), "production WorkflowHost has undo");
+  ok(/redo\?\(\): Promise<string \| null>/.test(hostSlice), "production WorkflowHost has redo");
+  ok(hostSlice.includes("updateTable(nodeId: string, data: TableData, label?: string)"), "production updateTable takes a label");
   const wf = await lifecycle("workflow-host");
   equal(wf.labelAfterEdit, "Edit Table", "test host's chosen label (interface carries none)");
   ok(sameNormalized(wf.postUndo, wf.pre), "store undo under the workflow host restores identically");

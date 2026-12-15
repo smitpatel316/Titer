@@ -39,7 +39,6 @@ import {
   deepEqual,
   equal,
   main,
-  ok,
   test,
   type RouteResult,
 } from "./harness";
@@ -428,22 +427,22 @@ test("explicit patch: ui-store = mcp-dispatch = workflow-host (xy-scatter from t
   });
 });
 
-test("DIVERGENCE: defaults-only creation — UI autocomplete title vs MCP empty title", async () => {
-  // Exact current values, pinned (not fixed here — tests only):
+test("defaults-only creation — autocomplete title on every route (seq 759-762)", async () => {
+  // Exact current values, pinned:
   //   ui-store:      graphOptions.title === "ELISA fixture 1"
   //                  (createGraph with no options suggests the table
   //                  name; loadAutocompleteTitles defaults on. The
   //                  " 1" is the reducer's nextName numbering, applied
   //                  to the fixture name on every route's table.)
-  //   mcp-dispatch:  graphOptions.title === ""
-  //                  (executeBuildGraph merges newGraphOptions only —
-  //                  the autocomplete preference is never consulted)
+  //   mcp-dispatch:  graphOptions.title === "ELISA fixture 1"
+  //                  (executeBuildGraph now consults the autocomplete
+  //                  preference — plane B, seq 759-762; this was a
+  //                  pinned DIVERGENCE with title "" before that fix)
   //   workflow-host: graphOptions.title === "ELISA fixture 1"
   //                  (a recorded workflow carries the source graph's
   //                  options verbatim, autocomplete title included,
   //                  and run.ts passes them through untouched)
-  // Everything else in the spec is identical across routes (proven by
-  // the title-stripped comparison at the end).
+  // The whole defaults-only spec is identical across routes.
   const fx = buildElisaFixture({ includeExclusion: false });
   const recordedTitle = "ELISA fixture 1"; // UI-created defaults graph's title, as recorded
 
@@ -521,7 +520,7 @@ test("DIVERGENCE: defaults-only creation — UI autocomplete title vs MCP empty 
   if (ui.status !== "ok" || mcp.status !== "ok" || wf.status !== "ok") throw new Error("all routes must succeed");
   const titleOf = (value: unknown) => ((value as Record<string, unknown>).graphOptions as GraphOptions).title;
   equal(titleOf(ui.value), "ELISA fixture 1");
-  equal(titleOf(mcp.value), "");
+  equal(titleOf(mcp.value), "ELISA fixture 1");
   equal(titleOf(wf.value), "ELISA fixture 1");
 
   const comparison = compareRoutes("defaults-only xy-scatter spec", {
@@ -529,24 +528,7 @@ test("DIVERGENCE: defaults-only creation — UI autocomplete title vs MCP empty 
     "mcp-dispatch": mcp,
     "workflow-host": wf,
   });
-  equal(comparison.equivalent, false);
-  ok(
-    comparison.diffs.some((d) => d.includes("$.value.graphOptions.title")),
-    `diff names the title path: ${comparison.diffs.join("; ")}`,
-  );
-
-  // The title is the ONLY divergence: with it stripped, the three
-  // defaults-only specs are equivalent.
-  const stripped = (r: Extract<RouteResult, { status: "ok" }>): RouteResult => {
-    const spec = structuredClone(r.value) as Record<string, unknown>;
-    delete (spec.graphOptions as Record<string, unknown>).title;
-    return { route: r.route, status: "ok", value: spec };
-  };
-  assertRoutesEquivalent("defaults-only xy-scatter spec (title stripped)", {
-    "ui-store": stripped(ui),
-    "mcp-dispatch": stripped(mcp),
-    "workflow-host": stripped(wf),
-  });
+  equal(comparison.equivalent, true, `defaults-only specs equivalent: ${comparison.diffs.join("; ")}`);
 });
 
 main();
