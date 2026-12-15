@@ -748,6 +748,7 @@ pub(super) fn level_order_summary(
     serde_json::json!(ordered.iter().map(|k| display(k)).collect::<Vec<_>>())
 }
 
+#[cfg(test)]
 pub(super) fn table_summary(
     project_id: &str,
     snapshot: &serde_json::Value,
