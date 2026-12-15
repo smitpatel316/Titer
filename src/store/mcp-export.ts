@@ -1794,8 +1794,38 @@ export function tableToTxt(
   return out.map((row) => row.map(txtField).join("\t")).join("\n");
 }
 
+/** Drop characters XML 1.0 cannot hold at all (C0 controls other than
+ *  tab/LF/CR, U+FFFE/U+FFFF, lone surrogates): written raw they make the
+ *  sheet invalid XML and Excel/LibreOffice refuse or repair the file.
+ *  Decision (explicit, fuzz/xlsx-roundtrip): strip them — do not
+ *  `_xHHHH_`-encode or substitute U+FFFD. The loss is deliberate and
+ *  bounded to characters no XML 1.0 reader can hold; encoding would
+ *  surface as literal `_x0001_` text in readers that don't decode the
+ *  OOXML escape (this app's own reader included), trading an invisible
+ *  control for visible junk in the data. The file stays openable and
+ *  valid cell text is
+ *  untouched. */
+const stripInvalidXmlChars = (text: string): string => {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdfff) {
+      const next = text.charCodeAt(i + 1);
+      if (code <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+        out += text[i] + text[i + 1];
+        i++;
+      }
+      continue;
+    }
+    if (code === 0xfffe || code === 0xffff) continue;
+    if (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) continue;
+    out += text[i];
+  }
+  return out;
+};
+
 const escapeXml = (text: string) =>
-  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  stripInvalidXmlChars(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Attribute-context escaping: quotes too, so a value placed inside
  *  `attr="..."` in generated XML cannot break out of the attribute. */
@@ -1814,10 +1844,28 @@ export function colLetter(n: number): string {
 }
 
 /** A sheet name Excel accepts: the table name without `[]:*?/\`,
- *  at most 31 characters. */
+ *  at most 31 UTF-16 code units. */
 export function sheetName(name: string): string {
   const clean = name.replace(/[[\]:*?/\\]/g, "").trim();
-  return clean ? clean.slice(0, 31) : "Table";
+  if (!clean) return "Table";
+  // Excel's 31-character limit counts UTF-16 code units (its native
+  // string), not code points: 31 astral characters are 62 units and
+  // Excel refuses/repairs the workbook. Walk whole code points and stop
+  // before one that would cross the limit, so a surrogate pair is never
+  // split either — an astral character straddling unit 31 is dropped
+  // whole and the name comes out at 30 units.
+  let out = "";
+  for (const ch of clean) {
+    // A lone surrogate is one code unit, so the loop yields it whole
+    // (an astral character yields a 2-unit string whose first unit is
+    // also a high surrogate — length distinguishes them); drop the
+    // lone one, no reader can hold it.
+    const code = ch.charCodeAt(0);
+    if (ch.length === 1 && code >= 0xd800 && code <= 0xdfff) continue;
+    if (out.length + ch.length > 31) break;
+    out += ch;
+  }
+  return out;
 }
 
 /** The table as a minimal .xlsx workbook (JSZip + inline strings, the
