@@ -52,7 +52,7 @@ export const GUIDE_STEPS: GuideStep[] = [
   {
     id: "graph",
     title: "3 · Make a graph",
-    body: "Graph → New Graph… draws the active table. The Inspector's Format panel styles it, and View → Gallery shows the graphs from your tables on one sheet — every table graph.",
+    body: "Graph → New Graph… draws the active table. The Inspector's Format panel styles it, and View → Gallery shows the graphs from your tables on one sheet, every table graph on one sheet.",
   },
   {
     id: "export",
