@@ -50,6 +50,8 @@ import { copyGraphImage, copyGraphPng, copyGraphSvg, drawSizeAtWidth, saveGraphI
 import { officeEmbedData } from "../../store/mcp-export";
 import { addNote, applyAdditionalTicks, applyAxisVisibility, applyScaleBars, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
 import { applyAxisBreaks, type AxisBreakDisplays } from "./axis-breaks";
+import { applyAxisFrame } from "./axis-frame";
+import { graphInspectorGroups } from "./graph-inspector";
 import { withInset } from "./graph-inset";
 import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
 import { useStartAnalysis } from "../analyses/use-analysis-launcher";
@@ -1300,6 +1302,15 @@ export function GraphView({ node }: { node: ProjectNode }) {
         addToLayout(fig, refLineParts(curOptions, !!curHorizontal, type));
       // What was drawn by hand, over everything else, on a graph with axes.
       if (curAxesX || curAxesY) addDrawings(fig, curOptions, curLogDrawn);
+      // Seq 408–414: frame, page colours, spines, origins, Y-title
+      // placement, category ticks and row-title labels — after the
+      // overlays above, before the inset copies and the breaks (a broken
+      // axis remaps the origin lines and owns its ticks).
+      applyAxisFrame(fig, curBuildOptions, {
+        horizontal: !!curHorizontal,
+        rowTitles: curDrawDataset?.titles,
+        rowXs: splitXY(curColumns).x?.values,
+      });
       // The inset panel (parity/graph-inset-zoom): copies of the built
       // traces (base chart and overlays alike) inside the zoom window,
       // added after the point labels (so they label the main panel only)
@@ -1618,6 +1629,12 @@ export function GraphView({ node }: { node: ProjectNode }) {
           comparisons={comparisons}
           seriesNames={seriesNames}
           setSeriesStyle={setSeriesStyle}
+          inspector={graphInspectorGroups({
+            options,
+            selectedKeys: [...selected],
+            drawnStyleOf: (key) => drawnStyle(drawn, key),
+            pickedDrawing: chosen !== null ? drawings[chosen] : undefined,
+          })}
           selection={
             firstStyle && {
               count: selected.size,

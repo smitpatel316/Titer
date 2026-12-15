@@ -174,6 +174,10 @@ export const GRAPH_CHOICES = {
   // the same look), or a shaded band around the line of centers.
   errorStyle: ["bars", "caps", "band"],
   background: ["white", "transparent"],
+  // The frame around the plot (seq 409): the box (spines on all four
+  // sides), open (left + bottom spines only, as graphs have always
+  // drawn), or none (no spines; ticks and labels stay).
+  frameStyle: ["box", "open", "none"],
   gridX: ["none", "major", "major-minor"],
   gridY: ["none", "major", "major-minor"],
   tickDirection: ["outside", "inside", "none"],
@@ -206,6 +210,19 @@ export const GRAPH_LIMITS = {
   fitWidth: { min: 0.5, max: 6 },
   bandFill: { min: 0, max: 1 },
   axisWidth: { min: 0.5, max: 6 },
+  // Per-spine thickness (seq 411), each clamped like the shared axis width.
+  xSpineWidth: { min: 0.5, max: 6 },
+  ySpineWidth: { min: 0.5, max: 6 },
+  y2SpineWidth: { min: 0.5, max: 6 },
+  /** The Y axis title's place along its axis (seq 412), as a fraction of
+   *  the plot height: 0 at the bottom, 1 at the top. */
+  yTitleLocation: { min: 0, max: 1 },
+  /** The Y axis title's rotation (seq 412), in degrees. */
+  yTitleRotation: { min: -180, max: 180 },
+  /** Category tick labels shown: every Nth (seq 414). */
+  catTickSkip: { min: 1, max: 50 },
+  /** Category tick labels' angle (seq 414), in degrees. */
+  catTickRotate: { min: -90, max: 90 },
   errorCaps: { min: 0, max: 20 },
   errorBandOpacity: { min: 0, max: 1 },
   sigWidth: { min: 0.5, max: 6 },
@@ -809,6 +826,47 @@ export interface GraphOptions {
   xScaleBar?: ScaleBar;
   yScaleBar?: ScaleBar;
   y2ScaleBar?: ScaleBar;
+  // Row titles as X tick labels (seq 408): on a numeric X axis, each tick
+  // is labelled with its row's title instead of its number. Only where
+  // the X positions come from the table's rows (XY family); a log, date
+  // or broken X axis keeps its own ticks. Omitted: numbers, as before.
+  xRowTitleLabels?: boolean;
+  // The frame and page colours (seq 409): `frameStyle` (omitted: open,
+  // as graphs have always drawn), and custom paper/plot colours — hex
+  // `#rrggbb` — that replace the `background` choice's white/transparent
+  // when set, on screen and in every export format that carries a
+  // background (a per-export transparent background still wins there).
+  frameStyle?: Choice<"frameStyle">;
+  paperColor?: string;
+  plotColor?: string;
+  // Origin position (seq 410): where each axis crosses the other, in
+  // data units — `xOrigin` is the vertical crossing line's X value,
+  // `yOrigin` the horizontal one's Y value. Drawn as full-span lines in
+  // the crossed spine's colour and width; the edge spines stay. Numeric
+  // linear axes only (never log, category or date). Omitted: no lines.
+  xOrigin?: number;
+  yOrigin?: number;
+  // Per-spine colour and thickness (seq 411): each spine's own, over the
+  // shared axis ink and `axisWidth`. Omitted: the shared look, as before.
+  xSpineColor?: string;
+  ySpineColor?: string;
+  y2SpineColor?: string;
+  xSpineWidth?: number;
+  ySpineWidth?: number;
+  y2SpineWidth?: number;
+  // Y title placement (seq 412): where along the Y axis its title sits
+  // (0–1 of the plot height; omitted: centred at 0.5) and its rotation
+  // in degrees (omitted: −90, reading bottom-to-top as always). A
+  // non-default either one draws the title as a placed annotation
+  // instead of the axis title.
+  yTitleLocation?: number;
+  yTitleRotation?: number;
+  // Category tick controls (seq 414): show every Nth category label
+  // (`catTickSkip`, ≥1) and/or turn the labels to an angle
+  // (`catTickRotate`, degrees). Omitted: every label, auto-angled, as
+  // before (the draw-time fit may still thin crowded labels).
+  catTickSkip?: number;
+  catTickRotate?: number;
   // The sheet behind the graph: white, or none (a PNG or SVG with a transparent background;
   // JPEG has no transparency and stays on white).
   background: Choice<"background">;
@@ -997,6 +1055,24 @@ export interface GraphLayoutStyle {
   xHidden?: boolean;
   yHidden?: boolean;
   y2Hidden?: boolean;
+  // Frame, page colours, spines, Y title placement and category ticks
+  // (seq 409/411/412/414): part of the look, so a layout carries them
+  // when the source graph set them. Row-title labels (408) and origin
+  // positions (410) stay out — they name the source graph's rows and
+  // data values, like its ranges.
+  frameStyle?: Choice<"frameStyle">;
+  paperColor?: string;
+  plotColor?: string;
+  xSpineColor?: string;
+  ySpineColor?: string;
+  y2SpineColor?: string;
+  xSpineWidth?: number;
+  ySpineWidth?: number;
+  y2SpineWidth?: number;
+  yTitleLocation?: number;
+  yTitleRotation?: number;
+  catTickSkip?: number;
+  catTickRotate?: number;
   // Heatmap cell look (seq 357), when the source graph set it: the cell
   // gap, the shown values' size and decimals, and the colour legend's
   // title. The colour limits (`heatmapZMin`/`heatmapZMax`) stay out —

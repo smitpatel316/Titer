@@ -74,6 +74,23 @@ export const UNIFY_EXTRA_KEYS = [
   "xHidden",
   "yHidden",
   "y2Hidden",
+  // Seq 409/411/412/414: frame, page colours, spines, Y-title placement
+  // and category ticks are appearance, so unify carries them. Row-title
+  // labels and origin positions stay out — they name the source graph's
+  // rows and data values, like its ranges.
+  "frameStyle",
+  "paperColor",
+  "plotColor",
+  "xSpineColor",
+  "ySpineColor",
+  "y2SpineColor",
+  "xSpineWidth",
+  "ySpineWidth",
+  "y2SpineWidth",
+  "yTitleLocation",
+  "yTitleRotation",
+  "catTickSkip",
+  "catTickRotate",
 ] as const satisfies readonly (keyof GraphOptions)[];
 
 /** Every scalar style key unify can copy or propagate: the Match groups'
@@ -127,7 +144,23 @@ export function styleFieldMaps(key: keyof GraphOptions, target: Matched, example
     case "y2Label":
     case "y2NumberFormat":
     case "y2Hidden":
+    case "y2SpineColor":
+    case "y2SpineWidth":
       if (!target.options.rightYDataset) return "no right Y axis";
+      return null;
+    case "xSpineColor":
+    case "xSpineWidth":
+      if (!xKind) return "no X axis for its spine";
+      return null;
+    case "ySpineColor":
+    case "ySpineWidth":
+    case "yTitleLocation":
+    case "yTitleRotation":
+      if (!yKind) return "no Y axis for its spine/title";
+      return null;
+    case "catTickSkip":
+    case "catTickRotate":
+      if (!xKind && !yKind) return "no axes for category ticks";
       return null;
     case "xLabel":
       if (!xKind) return "no X axis to label";

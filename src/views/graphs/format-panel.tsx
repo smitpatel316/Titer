@@ -90,6 +90,7 @@ import {
 } from "../../lib/axis-dates";
 import { VOLCANO_SERIES } from "./volcano";
 import { MatchSection } from "./match-graph";
+import type { InspectorGroup } from "./graph-inspector";
 import { DrawingsSection } from "./drawings-section";
 import { useLayout } from "../../store/use-layout";
 
@@ -108,6 +109,9 @@ interface Props extends SectionContext {
   graphId: string;
   setSeriesStyle: (key: string, style: SeriesStyle) => void;
   selection?: Selection;
+  /** The Graph Inspector's read-only rows (seq 413), resolved in the graph
+   *  view from its selection and drawn figure. Absent: no inspector. */
+  inspector?: InspectorGroup[];
   /** The graph's drawings, the one picked, and what the Drawings section does with them. */
   drawings: Omit<React.ComponentProps<typeof DrawingsSection>, "collapsed" | "onToggle">;
   canExport: boolean;
@@ -344,6 +348,27 @@ export function FormatPanel(props: Props) {
 
   return (
     <>
+      {/* Seq 413: the Graph Inspector — what is picked, as drawn. Read-only;
+          the sections below own the editing. It leads the panel and is not
+          part of SECTIONS, so the established section order is unchanged. */}
+      {props.inspector && (
+        <Section title="Graph Inspector" icon={<CursorClickIcon />} {...fold("Graph Inspector")}>
+          {props.inspector.map((group) => (
+            <div key={group.title} className="flex flex-col gap-1">
+              <span className="text-small-strong text-primary">{group.title}</span>
+              {group.rows.map((r) => (
+                <div key={r.label} className="flex items-baseline justify-between gap-2">
+                  <span className="text-small text-secondary">{r.label}</span>
+                  <span className="min-w-0 truncate text-right text-small text-primary" title={r.value}>
+                    {r.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </Section>
+      )}
+
       {statistics && (
         <Section title="Statistics" icon={<SigmaIcon />} {...fold("Statistics")}>
           {statistics}
@@ -553,6 +578,20 @@ export function FormatPanel(props: Props) {
             "xScaleBar",
             "yScaleBar",
             "y2ScaleBar",
+            "xRowTitleLabels",
+            "frameStyle",
+            "xOrigin",
+            "yOrigin",
+            "xSpineColor",
+            "ySpineColor",
+            "y2SpineColor",
+            "xSpineWidth",
+            "ySpineWidth",
+            "y2SpineWidth",
+            "yTitleLocation",
+            "yTitleRotation",
+            "catTickSkip",
+            "catTickRotate",
           ])}
         >
           {/* BUG-REPORT #131 (seq 616): the Y rows follow yKind, as the X
@@ -920,6 +959,124 @@ export function FormatPanel(props: Props) {
               itself.
             </p>
           </Group>
+          {/* Seq 408–412, 414: frame, spines, origins, the Y title's
+              placement, row-title labels and category tick controls.
+              Each row follows its axis kind, as the groups above. */}
+          <Group title="Frame, spines & titles">
+            <Choice
+              label="Frame"
+              value={options.frameStyle ?? "open"}
+              onChange={(frameStyle) => set({ frameStyle })}
+              items={[
+                { value: "box", label: "Box (all four sides)" },
+                { value: "open", label: "Open (left & bottom)" },
+                { value: "none", label: "None (no spines)" },
+              ]}
+            />
+            {xKind && (
+              <ColorRow
+                label="X spine colour"
+                palette={palette}
+                color={options.xSpineColor}
+                same="Axis ink"
+                onChange={(color) => set({ xSpineColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            )}
+            {yKind && (
+              <ColorRow
+                label="Y spine colour"
+                palette={palette}
+                color={options.ySpineColor}
+                same="Axis ink"
+                onChange={(color) => set({ ySpineColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            )}
+            {right && (
+              <ColorRow
+                label="Right Y spine colour"
+                palette={palette}
+                color={options.y2SpineColor}
+                same="Axis ink"
+                onChange={(color) => set({ y2SpineColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            )}
+            {xKind && (
+              <NumRow
+                label="X spine thickness (px)"
+                value={options.xSpineWidth}
+                onChange={(xSpineWidth) => set({ xSpineWidth })}
+              />
+            )}
+            {yKind && (
+              <NumRow
+                label="Y spine thickness (px)"
+                value={options.ySpineWidth}
+                onChange={(ySpineWidth) => set({ ySpineWidth })}
+              />
+            )}
+            {right && (
+              <NumRow
+                label="Right Y spine thickness (px)"
+                value={options.y2SpineWidth}
+                onChange={(y2SpineWidth) => set({ y2SpineWidth })}
+              />
+            )}
+            {xKind === "scale" && !isDateX && (
+              <>
+                <NumRow label="Axes cross at X = " value={options.xOrigin} onChange={(xOrigin) => set({ xOrigin })} />
+                <Toggle
+                  label="Use row titles as X tick labels"
+                  checked={options.xRowTitleLabels ?? false}
+                  onChange={(xRowTitleLabels) => set({ xRowTitleLabels })}
+                />
+              </>
+            )}
+            {yKind === "scale" && (
+              <NumRow label="Axes cross at Y = " value={options.yOrigin} onChange={(yOrigin) => set({ yOrigin })} />
+            )}
+            {yKind && (
+              <>
+                <Stepper
+                  label="Y title along axis (0 bottom – 1 top)"
+                  value={options.yTitleLocation ?? 0.5}
+                  {...GRAPH_LIMITS.yTitleLocation}
+                  step={0.25}
+                  onChange={(yTitleLocation) => set({ yTitleLocation })}
+                />
+                <Stepper
+                  label="Y title rotation (°)"
+                  value={options.yTitleRotation ?? -90}
+                  {...GRAPH_LIMITS.yTitleRotation}
+                  step={15}
+                  onChange={(yTitleRotation) => set({ yTitleRotation })}
+                />
+              </>
+            )}
+            {(xKind === "labels" || yKind === "labels") && (
+              <>
+                <NumRow
+                  label="Show every Nth category label"
+                  value={options.catTickSkip}
+                  onChange={(catTickSkip) => set({ catTickSkip })}
+                />
+                <Stepper
+                  label="Category label angle (°)"
+                  value={options.catTickRotate ?? 0}
+                  {...GRAPH_LIMITS.catTickRotate}
+                  step={15}
+                  onChange={(catTickRotate) => set({ catTickRotate })}
+                />
+              </>
+            )}
+            <p className="text-small text-secondary">
+              A spine&rsquo;s own colour and thickness replace the shared axis look for that spine alone. Origin
+              lines draw across the plot at the crossing values, in the crossed spine&rsquo;s look — numeric linear
+              axes only, never log, category or date. Moving or turning the Y title redraws it in place; it can no
+              longer be dragged. Row titles label a numeric X axis by its rows&rsquo; titles (untitled rows keep
+              their number); a broken X axis keeps its break ticks. Category controls thin and turn listed category
+              labels; crowded labels may still be thinned automatically as the graph is drawn.
+            </p>
+          </Group>
         </Section>
       )}
 
@@ -929,7 +1086,7 @@ export function FormatPanel(props: Props) {
         title="Export"
         icon={<ExportIcon />}
         {...fold("Export")}
-        action={reset(["width", "height", "background"])}
+        action={reset(["width", "height", "background", "paperColor", "plotColor"])}
       >
         <SizeRow width={options.width} height={options.height} onChange={set} />
         <Choice
@@ -941,6 +1098,26 @@ export function FormatPanel(props: Props) {
             { value: "transparent", label: "Transparent" },
           ]}
         />
+        <ColorRow
+          label="Page (paper) colour"
+          palette={palette}
+          color={options.paperColor}
+          same="Background choice"
+          onChange={(color) => set({ paperColor: color === SAME_AS_FILL ? undefined : color })}
+        />
+        <ColorRow
+          label="Plot area colour"
+          palette={palette}
+          color={options.plotColor}
+          same="Background choice"
+          onChange={(color) => set({ plotColor: color === SAME_AS_FILL ? undefined : color })}
+        />
+        {(options.paperColor || options.plotColor) && (
+          <p className="text-small text-secondary">
+            A page or plot colour replaces the background choice on screen and in exports that carry a background;
+            an export&rsquo;s own transparent-background choice still wins for that export. JPEG stays on white.
+          </p>
+        )}
         <Choice
           label="Preset"
           value={exported.preset}
