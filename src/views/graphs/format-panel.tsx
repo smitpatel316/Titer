@@ -116,6 +116,9 @@ interface Props extends SectionContext {
    *  remainder, round 2): the graph's own background is untouched. */
   onSave: (format: ExportFormat, dpi: Resolution, colorMode: ColorMode, widthIn?: number, depth?: ColorDepth, transparentBackground?: boolean) => void;
   onCopy: (dpi: Resolution, colorMode: ColorMode, widthIn?: number, transparentBackground?: boolean) => void;
+  /** Copy as SVG / as a paste-ready PNG at 300 DPI (parity/clipboard-svg-png300), at the export's final width, each taking the transparent-background choice above. */
+  onCopySvg?: (widthIn?: number, transparentBackground?: boolean) => void;
+  onCopyPng?: (widthIn?: number, transparentBackground?: boolean) => void;
   /** The table's series, in order: each shown one takes its place's color. */
   allSeries: string[];
   /** Where a new reference line goes: the middle of the value axis as drawn. */
@@ -903,6 +906,32 @@ export function FormatPanel(props: Props) {
             Copy as PDF
           </Button>
         </div>
+        {(props.onCopySvg || props.onCopyPng) && (
+          <div className="flex gap-2">
+            {props.onCopySvg && (
+              <Button
+                className="flex-1"
+                disabled={!props.canExport}
+                onClick={() =>
+                  props.onCopySvg!(exportFinalWidthIn(exported.size, exported.customWidth, exported.customUnit), exported.transparentBackground)
+                }
+              >
+                Copy SVG
+              </Button>
+            )}
+            {props.onCopyPng && (
+              <Button
+                className="flex-1"
+                disabled={!props.canExport}
+                onClick={() =>
+                  props.onCopyPng!(exportFinalWidthIn(exported.size, exported.customWidth, exported.customUnit), exported.transparentBackground)
+                }
+              >
+                Copy PNG (300 DPI)
+              </Button>
+            )}
+          </div>
+        )}
         {props.onSendToOffice && (
           <>
             <Choice
