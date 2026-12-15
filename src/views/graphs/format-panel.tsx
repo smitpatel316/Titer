@@ -79,7 +79,12 @@ import {
   TicksRow,
   Toggle,
 } from "./panel-controls";
+import { TEXT_FONT_FAMILIES } from "./selected-text";
 import { axesRangeInputs, hasTableXAxis, logScaleOffered, rightYDataset, withTitle } from "./plot-helpers";
+
+/** The Text section's Font choices (seq 352): the Default font preference,
+ *  or a named face — the same faces the Selected Text dialog offers. */
+const GRAPH_FONT_CHOICES = TEXT_FONT_FAMILIES.map((f) => ({ value: f.family ?? "default", label: f.label }));
 import { AXIS_BREAK_STYLES, axisBreakOffered, DEFAULT_AXIS_BREAK_GAP, MAX_AXIS_BREAK_GAP } from "./axis-breaks";
 import { dataControls, statisticsControls, styleControls, type SectionContext } from "./format-sections";
 import {
@@ -458,7 +463,7 @@ export function FormatPanel(props: Props) {
         title="Text"
         icon={<TextTIcon />}
         {...fold("Text")}
-        action={reset(["fontSize", "xTitleGap", "yTitleGap", "legend", "note", "sigShifts"])}
+        action={reset(["fontSize", "fontFamily", "xTitleGap", "yTitleGap", "legend", "note", "sigShifts"])}
       >
         <TextRow label="Title" value={options.title} onChange={(title) => set({ title })} />
         {constants.length > 0 && (
@@ -501,6 +506,16 @@ export function FormatPanel(props: Props) {
           step={1}
           onChange={(fontSize) => set({ fontSize })}
         />
+        <Choice
+          label="Font"
+          value={options.fontFamily ?? "default"}
+          onChange={(fontFamily) => set({ fontFamily: fontFamily === "default" ? undefined : fontFamily })}
+          items={GRAPH_FONT_CHOICES}
+        />
+        <p className="text-small text-secondary">
+          The graph&rsquo;s font for every text; one text&rsquo;s own style (Change &gt; Selected Text…) still
+          wins for that text. SVG exports name this face; PDF and EPS draw its closest standard substitute.
+        </p>
       </Section>
 
       {hasAxes && (

@@ -17,6 +17,7 @@ import {
   type PointStyle,
 } from "../../store/types";
 import { PALETTES, paletteNamed, swatchesOf, withOpacity } from "../../lib/palettes";
+import { eyeDropperSupported, pickScreenColor } from "../../lib/eyedropper";
 import { keepPalette, loadMyPalettes } from "../../store/my-palettes";
 import { popupMenu, type Picture } from "../../native";
 import { separator } from "../../menus";
@@ -235,9 +236,23 @@ export async function choosePalette(
   );
 }
 
+/** The eyedropper line (seq 320), where the webview offers one: pick any
+ *  color on screen and it lands exactly like a menu swatch. Absent where
+ *  unsupported (the macOS webview), so nothing there pretends to work. */
+const screenColorItem = (pick: (color: string) => void) =>
+  eyeDropperSupported()
+    ? [
+        separator,
+        {
+          text: "Pick Color from Screen…",
+          action: () => void pickScreenColor().then((c) => c && pick(c)),
+        },
+      ]
+    : [];
+
 /** A series' color among the palette's swatches, the current one ringed. */
 export const chooseSwatch = (palette: GraphPalette, current: string, pick: (color: string) => void) =>
-  popupMenu(swatchesOf(palette).map((c) => swatch(c, current, pick)));
+  popupMenu([...swatchesOf(palette).map((c) => swatch(c, current, pick)), ...screenColorItem(pick)]);
 
 /** A pattern over a series' fill (or none), drawn in its `color`. */
 export const choosePattern = (
@@ -296,7 +311,7 @@ export function chooseDrawingColor(
     action: () => pick(undefined),
   };
   const colors = [...NEUTRALS, ...ownColors(palette)].filter((c) => c.toLowerCase() !== none?.toLowerCase());
-  return popupMenu([first, ...colors.map((c) => swatch(c, current ?? "", pick))]);
+  return popupMenu([first, ...colors.map((c) => swatch(c, current ?? "", pick)), ...screenColorItem(pick)]);
 }
 
 /** Menu lines picking the color of an outline or error bars (`current`; none is
@@ -313,6 +328,7 @@ function colorItems(palette: GraphPalette, current: string | undefined, same: st
     ...swatchesOf(palette)
       .filter((c) => !NEUTRALS.includes(c.toUpperCase()))
       .map(item),
+    ...screenColorItem(pick),
   ];
 }
 

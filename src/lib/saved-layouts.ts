@@ -27,7 +27,7 @@ import {
   type SeriesStyle,
 } from "../store/types";
 import { PALETTES } from "./palettes";
-import { readTextStyle } from "../views/graphs/selected-text";
+import { readGraphFontFamily, readTextStyle } from "../views/graphs/selected-text";
 
 /** A new layout's id, in the codebase's `<type>_<random>` shape. */
 export function newLayoutId(): string {
@@ -107,6 +107,7 @@ export function captureLayoutStyle(options: GraphOptions): GraphLayoutStyle {
   if (options.fitColor) style.fitColor = options.fitColor;
   if (options.bandFill !== undefined) style.bandFill = options.bandFill;
   if (options.bandColor) style.bandColor = options.bandColor;
+  if (options.fontFamily !== undefined) style.fontFamily = options.fontFamily;
   if (options.titleStyle) style.titleStyle = { ...options.titleStyle };
   if (options.xLabelStyle) style.xLabelStyle = { ...options.xLabelStyle };
   if (options.yLabelStyle) style.yLabelStyle = { ...options.yLabelStyle };
@@ -312,6 +313,8 @@ export function readLayoutStyle(raw: unknown): GraphLayoutStyle | null {
   for (const k of ["heatmapGap", "heatmapCellSize", "heatmapDecimals"] as const)
     if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
   if (typeof raw.heatmapColorbarTitle === "string") style.heatmapColorbarTitle = raw.heatmapColorbarTitle;
+  const graphFont = readGraphFontFamily(raw.fontFamily);
+  if (graphFont) style.fontFamily = graphFont;
   return style;
 }
 

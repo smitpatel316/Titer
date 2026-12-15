@@ -760,6 +760,11 @@ export interface GraphOptions {
   // font size (px) for tick labels, axis titles, and the chart title.
   axisWidth: number;
   fontSize: number;
+  // The graph's own font face (seq 352): a known CSS family stack (see
+  // TEXT_FONT_FAMILIES in views/graphs/selected-text.ts). Omitted: the
+  // Default font preference, as before. A text element's own style
+  // (titleStyle &c.) still wins over it for that element.
+  fontFamily?: string;
   // One text element's own style (2.0.19 F13, Change > Selected Text…):
   // the graph title's, each axis title's, the legend's, the fit note's.
   // Omitted: the element draws in the defaults above. A style set on one
@@ -1036,6 +1041,8 @@ export interface GraphLayoutStyle {
   y2LabelStyle?: TextStyle;
   legendStyle?: TextStyle;
   noteStyle?: TextStyle;
+  /** The source graph's font face (seq 352), when it set one. */
+  fontFamily?: string;
   /** The fit note's hand-moved place, like the legend's. */
   note?: Place;
 }

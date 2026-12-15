@@ -48,7 +48,8 @@ import { coxSurvivalColumns } from "./survival";
 import { FormatPanel } from "./format-panel";
 import { copyGraphImage, copyGraphPng, copyGraphSvg, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
 import { officeEmbedData } from "../../store/mcp-export";
-import { addNote, applyAdditionalTicks, applyAxisVisibility, applyScaleBars, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
+import { addNote, applyAdditionalTicks, applyAxisVisibility, applyScaleBars, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, resizeBoth, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
+import { renameDataSetByName } from "../../lib/dataset-manager";
 import { applyAxisBreaks, type AxisBreakDisplays } from "./axis-breaks";
 import { withInset } from "./graph-inset";
 import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
@@ -144,7 +145,7 @@ type Size = { width: number; height: number };
 type Margins = { l: number; r: number; t: number; b: number };
 
 export function GraphView({ node }: { node: ProjectNode }) {
-  const { nodes, rootOrder, childOrder, updateGraph, setGraphSources, openSelector } = useProjectStore();
+  const { nodes, rootOrder, childOrder, updateGraph, updateTable, setGraphSources, openSelector } = useProjectStore();
   const type = node.graphType!;
   const family = GRAPHS[type].family;
   // A flow graph reads its events from the event store, not a table.
@@ -221,6 +222,9 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const titleKey = (of: "x" | "y" | "y2") => (of === "y2" ? "y2" : settingsAxis(type, of));
   // The title being typed in place, if one is.
   const [titleTyping, setTitleTyping] = React.useState<TitleTyping | null>(null);
+  // The legend entry being renamed in place (seq 355), if one is: its words
+  // are the data set's name, typed over where the entry lies.
+  const [legendTyping, setLegendTyping] = React.useState<TitleTyping | null>(null);
   // Selected Text (2.0.20 F13): the text element picked on this graph, if
   // any — the Graph menu's Selected Text… item and the dialog read it.
   const selectedText = useSelectedText();
@@ -1491,6 +1495,42 @@ export function GraphView({ node }: { node: ProjectNode }) {
     );
   };
 
+  // The corner zone (seq 356): one drag resizes both sides — the bottom-left
+  // corner where the two axis zones meet, dragged out to grow, in to shrink.
+  const onResizeBoth = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const start = { x: e.clientX, y: e.clientY, ...size };
+    let next = size;
+    const onMove = (ev: PointerEvent) => {
+      next = resizeBoth(start, ev.clientX - start.x, ev.clientY - start.y, zoom);
+      setDrag(next);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      set(next);
+      setDrag(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  // The corner from the keyboard: ←/→ the width, ↑/↓ the height, as the
+  // axis zones step theirs (Shift for 1 px).
+  const onResizeBothKey = (e: React.KeyboardEvent) => {
+    const step = e.shiftKey ? 1 : 10;
+    const dw = e.key === "ArrowRight" ? step : e.key === "ArrowLeft" ? -step : 0;
+    const dh = e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0;
+    if (!dw && !dh) return;
+    e.preventDefault();
+    set({
+      width: clamp(size.width + dw, GRAPH_LIMITS.width),
+      height: clamp(size.height + dh, GRAPH_LIMITS.height),
+    });
+  };
+
   const box = drag ?? size;
   const m = margins ?? marginsFor(options); // until Plotly reports the real ones
 
@@ -1803,11 +1843,46 @@ export function GraphView({ node }: { node: ProjectNode }) {
                         // title's gap), so the title branch below still runs
                         // for it.
                         const textHit = plotEl && selectedTextUnder(plotEl, e.target);
+                        // A press that picks (or types in) a legend entry must not
+                        // also toggle its series: Plotly toggles on the click that
+                        // follows this pointerdown, so swallow that one click.
+                        const swallowNextClick = () => {
+                          const swallow = (ev: Event) => {
+                            ev.stopPropagation();
+                            window.removeEventListener("click", swallow, true);
+                          };
+                          window.addEventListener("click", swallow, true);
+                        };
                         if (textHit && pressSelectsText(getSelectedText().selection, node.id, textHit.element)) {
                           setSelectedText({ nodeId: node.id, kind: "graph", element: textHit.element });
+                          if (textHit.element === "legend") swallowNextClick();
                           taken.current = true;
                           e.preventDefault();
                           return e.stopPropagation();
+                        }
+                        // Legend direct edit (seq 355): a second press on a legend
+                        // entry — the legend already picked — types its words in
+                        // place, renaming the data set it names. An entry that
+                        // names no single data set (a color legend, a fitted
+                        // curve) keeps its old meaning: the press falls through.
+                        if (textHit?.element === "legend" && plotEl && parent?.data && parent.tableType && !node.frozen && !parent.frozen) {
+                          const entryEl = e.target instanceof Element ? e.target.closest(".legendtext") : null;
+                          const entryText = entryEl?.textContent?.trim();
+                          if (entryEl && entryText && renameDataSetByName(parent.data, parent.tableType, entryText, " probe")) {
+                            const r = entryEl.getBoundingClientRect();
+                            const c = plotEl.getBoundingClientRect();
+                            setLegendTyping({
+                              of: "x",
+                              x: (r.left + r.width / 2 - c.left) / zoom,
+                              y: (r.top + r.height / 2 - c.top) / zoom,
+                              width: Math.max(Math.max(r.width, r.height) / zoom + 40, 180),
+                              text: entryText,
+                            });
+                            swallowNextClick();
+                            taken.current = true;
+                            e.preventDefault();
+                            return e.stopPropagation();
+                          }
                         }
                         const title = plotEl && titleUnder(e.target);
                         if (title) {
@@ -1899,6 +1974,22 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       }}
                     />
                   )}
+                  {/* A legend entry typed in place (seq 355): keeps its words on
+                      commit as the data set's new name, through the store's
+                      rename funnel so graphs naming the set follow it. */}
+                  {legendTyping && (
+                    <TitleField
+                      typing={legendTyping}
+                      label="Legend entry"
+                      fontSize={options.fontSize}
+                      done={(text) => {
+                        setLegendTyping(null);
+                        if (text === null || !parent?.data || !parent.tableType) return;
+                        const renamed = renameDataSetByName(parent.data, parent.tableType, legendTyping.text, text);
+                        if (renamed) updateTable(parent.id, renamed.data, "Rename Data Set", { renamed: renamed.renamed });
+                      }}
+                    />
+                  )}
                   {/* Selected Text (2.0.20 F13): the picked text's outline, over the plot area. */}
                   {textSelection && textSelBox && (
                     <div
@@ -1959,6 +2050,20 @@ export function GraphView({ node }: { node: ProjectNode }) {
                     title="Drag the Y axis to resize, or use the arrow keys"
                     className="absolute z-10 cursor-ns-resize rounded-full hover:bg-accent/10 focus-visible:bg-accent/20 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
                     style={{ left: m.l - 7, width: 14, top: m.t, bottom: m.b }}
+                  />
+                  <div
+                    onPointerDown={onResizeBoth}
+                    onKeyDown={onResizeBothKey}
+                    tabIndex={0}
+                    role="slider"
+                    aria-label="Resize width and height"
+                    aria-valuemin={GRAPH_LIMITS.width.min}
+                    aria-valuemax={GRAPH_LIMITS.width.max}
+                    aria-valuenow={Math.round(box.width)}
+                    aria-valuetext={`${Math.round(box.width)} × ${Math.round(box.height)} pixels`}
+                    title="Drag the corner to resize both sides, or use the arrow keys"
+                    className="absolute z-10 cursor-nesw-resize rounded-full hover:bg-accent/10 focus-visible:bg-accent/20 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
+                    style={{ left: m.l - 7, bottom: m.b - 7, width: 14, height: 14 }}
                   />
                   {/* Its size, under it and unscaled, live while an axis is dragged. */}
                   <p

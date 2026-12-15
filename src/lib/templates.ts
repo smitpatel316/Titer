@@ -10,12 +10,13 @@
 
 import { TABLES } from "../views/tables";
 import { GRAPHS, newGraphOptions } from "../views/graphs";
-import type {
-  GraphOptions,
-  GraphType,
-  ProjectNode,
-  TableData,
-  TableType,
+import {
+  DEFAULT_GRAPH_OPTIONS,
+  type GraphOptions,
+  type GraphType,
+  type ProjectNode,
+  type TableData,
+  type TableType,
 } from "../store/types";
 import type { ProjectFilePayload } from "./project-file";
 
@@ -44,8 +45,9 @@ const blank = (tableType: TableType, description: string): BuiltInTemplate => ({
 });
 
 /** The gallery: eight blanks (one per table type — Parts of Whole included,
- *  seq 786: its Welcome row existed but resolved to no template) + five
- *  worked examples. */
+ *  seq 786: its Welcome row existed but resolved to no template) + seven
+ *  worked examples (the Magic-match and graph-font pair included, seq
+ *  353/352). */
 export const TEMPLATES: BuiltInTemplate[] = [
   blank("column", "An empty Column table — one group per column, one row per replicate."),
   blank("xy", "An empty XY table — X values in the first column, Y series after it."),
@@ -162,6 +164,60 @@ export const TEMPLATES: BuiltInTemplate[] = [
     },
     graphs: [{ graphType: "grouped-bars" }],
   },
+  {
+    // The Prism Magic example (seq 353): two graphs over one table — a
+    // styled mean-with-error-bars and a plain individual-values graph.
+    // Open the plain one and use Format ▸ Match (Prism's Magic) with the
+    // styled one as the example to copy its look across.
+    id: "example-magic-match",
+    name: "Magic match (two graphs)",
+    description:
+      "A Column table with a styled mean-with-error-bars graph and a plain individual-values graph — open the plain one and use Format ▸ Match to copy the styled one's look (Prism's Magic).",
+    tableType: "column",
+    kind: "example",
+    data: {
+      columns: ["Title", "Control", "Treated"],
+      rows: [
+        [null, "9", "15"],
+        [null, "11", "19"],
+        [null, "10", "17"],
+        [null, "12", "21"],
+        [null, "10", "18"],
+        [null, "11", "20"],
+      ],
+    },
+    graphs: [
+      { graphType: "mean-error", options: { ...DEFAULT_GRAPH_OPTIONS, fontSize: 16, pointSize: 9, title: "Styled example" } },
+      { graphType: "individual" },
+    ],
+  },
+  {
+    // The graph-font example (seq 352): an XY scatter set in Times New
+    // Roman — the graph's own font face, changed in Format ▸ Text ▸ Font.
+    id: "example-graph-font",
+    name: "Graph font (Times New Roman)",
+    description:
+      "An XY table with a scatter graph set in Times New Roman — the graph's own font face (Format ▸ Text ▸ Font); SVG exports name the face.",
+    tableType: "xy",
+    kind: "example",
+    data: {
+      columns: ["Title", "X", "Response"],
+      rows: [
+        [null, "1", "22"],
+        [null, "2", "35"],
+        [null, "3", "41"],
+        [null, "4", "58"],
+        [null, "5", "63"],
+        [null, "6", "79"],
+      ],
+    },
+    graphs: [
+      {
+        graphType: "xy-scatter",
+        options: { ...DEFAULT_GRAPH_OPTIONS, fontFamily: "'Times New Roman', Times, serif", title: "Times New Roman graph font" },
+      },
+    ],
+  },
 ];
 
 /** A template by id, or undefined when no built-in template has it. */
@@ -193,6 +249,7 @@ export const graphPortfolio: GraphPortfolioEntry[] = [
   { graphType: "survival", templateId: "example-survival", label: "Survival curve — two groups" },
   { graphType: "grouped-bars", templateId: "example-contingency", label: "Grouped bars — treatment outcome" },
   { graphType: "pow-stacked", templateId: "example-parts-of-whole", label: "Stacked bar — parts of a whole" },
+  { graphType: "individual", templateId: "example-magic-match", label: "Individual values — the Magic (Match) example" },
 ];
 
 /** The example template that showcases a graph type, or undefined when the
