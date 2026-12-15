@@ -84561,6 +84561,280 @@ check("anova-edges FINDING: a cell typed past DBL_MAX (\"2e308\") silently blank
   ok(!("error" in out), `overflow-cell errored: ${"error" in out ? out.error : ""}`);
   strictEqual(out.groups?.find((g) => g.name === "A")?.n, 2, "the 2e308 cell must currently blank (n=2 FINDING)");
 });
+
+// ── L8: descriptive statistics + transforms edge inputs ─────────────────
+// Edge magnitudes (1e308), n=1/2, constant columns, -0, zero references.
+// Reference values are R's (webR, same engine the runners use) or hand
+// calculations stated inline; R quantile type 6 is Prism's method (see
+// descriptive-statistics.ts). Overflow fallbacks must leave every
+// well-behaved result bit-identical: they engage only when the naive
+// arithmetic is non-finite.
+let l8Booted = false;
+const bootL8R = async () => {
+  if (!l8Booted) {
+    await startR(fileURLToPath(new URL("../node_modules/webr/dist/", import.meta.url)));
+    l8Booted = true;
+  }
+};
+const l8ColTable = (values: (number | string)[]): TableData => ({
+  columns: ["Title", "V"],
+  rows: values.map((v) => [null, String(v)]),
+});
+const l8Close = (got: number | null | undefined, want: number, tol: number, what: string) =>
+  ok(got != null && Number.isFinite(got) && Math.abs(got - want) <= tol, `${what}: got ${got}, expected ${want}`);
+
+check("L8 descriptive/transform edges: lib summary helpers stay finite at 1e308 (mean, SD, median, quartiles)", async () => {
+  const { mean, sd, median, quantile, geometricMean, geometricSdFactor, geometricCi } = await import("../src/lib/summary");
+  // R reference (webR): mean(c(1e308,1e308)) = 1e308 (finite), sd of a constant
+  // 1e308 column = 0, median(c(1e308,1e308)) = 1e308. The naive sum/2 and
+  // (a+b)/2 overflow to Infinity in doubles.
+  strictEqual(mean([1e308, 1e308]), 1e308);
+  l8Close(mean([1e308, 1e308, -1e308]), 1e308 / 3, 1e292, "mean of [1e308,1e308,-1e308]");
+  strictEqual(sd([1e308, 1e308, 1e308]), 0);
+  // Hand value: sd([a,-a]) = a*sqrt(2). R's own sd overflows to Inf here (its
+  // shifted squares overflow); the graph helpers use the same estimator with
+  // scaled arithmetic, so they stay finite where R blanks — documented
+  // divergence, same precedent as describe()'s grand-mean shift in base.ts.
+  l8Close(sd([1e308, -1e308]), Math.SQRT2 * 1e308, Math.SQRT2 * 1e308 * 1e-12, "sd of [1e308,-1e308]");
+  strictEqual(median([1e308, 1e308]), 1e308);
+  // R quantile type 6 of [-1e308,1e308,1e308,1e308] at 0.25 = -5e307 (weighted
+  // form 0.75*(-1e308)+0.25*(1e308)); the difference form a+g*(b-a) overflows.
+  l8Close(quantile([-1e308, 1e308, 1e308, 1e308], 0.25), -5e307, 5e307 * 1e-12, "type-6 q1 cross-sign");
+  // n=1 / n=2 quartiles and median equal the observed value(s) — R type 6
+  // agrees (quantile(5, .25/.75, type=6) = 5; c(10,20) -> 10 and 20).
+  strictEqual(median([5]), 5);
+  strictEqual(quantile([5], 0.25), 5);
+  strictEqual(quantile([5], 0.75), 5);
+  strictEqual(quantile([10, 20], 0.25), 10);
+  strictEqual(quantile([10, 20], 0.75), 20);
+  // The graph helpers' n<2 contract: SD 0 (a zero-length error bar), where
+  // Descriptive statistics (R) reports no SD. Documented display behavior.
+  strictEqual(sd([5]), 0);
+  // Geometric helpers: unrepresentable results blank (null), never Infinity
+  // (errorOf maps null to no bar; Infinity would draw an infinite bar).
+  l8Close(geometricMean([1e308, 1e308]), 1e308, 1e308 * 1e-12, "geometric mean of huge pair");
+  strictEqual(geometricMean([0, 1]), null);
+  strictEqual(geometricMean([-1, 1]), null);
+  // exp(sd(logs)) = exp(~1002.9) exceeds the double range: null, not Infinity.
+  strictEqual(geometricSdFactor([1e308, 1e-308]), null);
+  strictEqual(geometricCi([1e-308, 1e308], 12.706204736432095), null);
+});
+
+check("L8 descriptive/transform edges: zscore transform at 1e308 (no silent zeros, no NaN cells)", async () => {
+  // Hand values: [a,-a,0] has mean 0 and SD a, so z = [1,-1,0]. The naive
+  // mean/SD overflowed: SD=Inf made every z 0 with excluded=0 (silent wrong
+  // numbers), and [a,a,-a] produced NaN cells counted as present.
+  const z1 = zscoreValues([1e308, -1e308, 0]);
+  ok(z1.every((v) => v != null && Number.isFinite(v)), `zscore cross-sign must be finite, got ${JSON.stringify(z1)}`);
+  l8Close(z1[0], 1, 1e-12, "zscore[0] cross-sign");
+  l8Close(z1[1], -1, 1e-12, "zscore[1] cross-sign");
+  l8Close(z1[2], 0, 1e-12, "zscore[2] cross-sign");
+  // [a,a,-a]: scaled u=[1,1,-1], mean 1/3, SD sqrt(4/3); z = [1/sqrt(6)*2…]
+  // = [0.5773502691896258, 0.5773502691896258, -1.1547005383792517].
+  const z2 = zscoreValues([1e308, 1e308, -1e308]);
+  ok(z2.every((v) => v != null && Number.isFinite(v)), `zscore overflow case must be finite, got ${JSON.stringify(z2)}`);
+  l8Close(z2[0], 0.5773502691896258, 1e-12, "zscore[0] overflow case");
+  l8Close(z2[2], -1.1547005383792517, 1e-12, "zscore[2] overflow case");
+  // A constant huge column has no spread: blank (null), never NaN.
+  deepStrictEqual(zscoreValues([1e308, 1e308]), [null, null]);
+  await bootL8R();
+  const out = await runAnalysis("transform-data", l8ColTable(["1e308", "-1e308", "0"]), { function: "zscore" } as never);
+  if ("error" in out) throw new Error(out.error);
+  const vals = out.transformed?.[0].values ?? [];
+  ok(vals.every((v) => v != null && Number.isFinite(v)), `transformed zscores must be finite, got ${JSON.stringify(vals)}`);
+  l8Close(vals[0], 1, 1e-12, "transform-data zscore[0]");
+  strictEqual(out.transformed?.[0].excluded, 0);
+});
+
+check("L8 descriptive/transform edges: round-k at 1e308 returns the value (R round agrees)", async () => {
+  // R reference (webR): round(1e308, 15) = 1e308, finite. Doubles at that
+  // magnitude have no fractional part to round, so the value is its own
+  // rounding; the intermediate value*10^K overflowed and blanked it.
+  strictEqual(transformValue("round-k", 1e308, 15), 1e308);
+  l8Close(transformValue("round-k", 123.456, 2), 123.46, 1e-12, "round-k ordinary");
+  await bootL8R();
+  const out = await runAnalysis("transform-data", l8ColTable(["1e308"]), { function: "round-k", constant: 15 } as never);
+  if ("error" in out) throw new Error(out.error);
+  deepStrictEqual(out.transformed?.[0].values, [1e308]);
+  strictEqual(out.transformed?.[0].excluded, 0);
+  // FINDING (pinned, method change not made): round-k rounds half toward
+  // +Infinity (JS Math.round: 2.5 -> 3), where R's round() rounds half to
+  // even (2.5 -> 2). Prism's tie rule is not verified clean-room, so the
+  // current behavior is asserted as-is rather than silently switched.
+  strictEqual(transformValue("round-k", 2.5, 0), 3);
+});
+
+check("L8 descriptive/transform edges: normalize reference overflow (control mean, 0-100 scale, tiny constant)", async () => {
+  const { runNormalize } = await import("../src/stats/xy/normalize");
+  const norm = async (table: TableData, params: never) => {
+    const out = await runNormalize(readTable(table).columns, params, readTable(table).titles);
+    if ("error" in out) throw new Error(out.error);
+    return out;
+  };
+  // Controls [1e308,1e308]: the true mean is 1e308 (R mean agrees, finite),
+  // so Y=5 is 5e-306 percent. The naive sum overflowed to Infinity and every
+  // normalized value silently became 0.
+  const ctlTable: TableData = {
+    columns: ["Title", "Ctl", "Y"],
+    rows: [[null, "1e308", "5"], [null, "1e308", "5"]],
+  };
+  const ctl = await norm(ctlTable, { normalizeMethod: "percent-of-mean-controls", controls: ["Ctl"], ys: ["Y"] } as never);
+  strictEqual(ctl.normalized?.[0].reference, 1e308);
+  ok(ctl.normalized?.[0].rows.every((r) => r.normalized != null && Number.isFinite(r.normalized)), "control-mean rows must be finite");
+  l8Close(ctl.normalized?.[0].rows[0].normalized, 5e-306, 5e-318, "percent of huge control mean");
+  // 0-100% across signs: [-1e308,0,1e308] is [0,50,100] by definition. The
+  // differences overflowed (Inf/Inf), blanking the top value and reporting 0
+  // for the middle one.
+  const scale = await norm(l8ColTable(["-1e308", "0", "1e308"]), { normalizeMethod: "zero-to-hundred", zeroDef: "smallest", hundredDef: "largest" } as never);
+  const srows = scale.normalized?.[0].rows.map((r) => r.normalized) ?? [];
+  l8Close(srows[0], 0, 1e-9, "0-100% bottom");
+  l8Close(srows[1], 50, 1e-9, "0-100% middle");
+  l8Close(srows[2], 100, 1e-9, "0-100% top");
+  // A tiny nonzero constant (1e-308) overflows the percent, not a zero
+  // division: the blank must say overflow, not blame a zero reference.
+  const tiny = await norm(l8ColTable([1, 2]), { normalizeMethod: "percent-of-constant", constant: 1e-308 } as never);
+  ok(tiny.normalized?.[0].rows.every((r) => r.normalized === null), "tiny-constant rows blank");
+  ok((tiny.notes ?? "").includes("overflowed"), `tiny-constant note must name overflow: ${tiny.notes}`);
+  ok(!(tiny.notes ?? "").includes("reference is 0"), `tiny-constant note must not claim a zero reference: ${tiny.notes}`);
+  // A true zero constant still gets the zero-division reason.
+  const zero = await norm(l8ColTable([1, 2]), { normalizeMethod: "percent-of-constant", constant: 0 } as never);
+  ok((zero.notes ?? "").includes("reference is 0"), `zero-constant note: ${zero.notes}`);
+  // 100% = sum of [1e308,1e308] is unrepresentable: every value blanks with
+  // the overflow reason (the naive scale silently produced 0s).
+  const sumScale = await norm(l8ColTable(["1e308", "1e308"]), { normalizeMethod: "zero-to-hundred", zeroDef: "smallest", hundredDef: "sum" } as never);
+  ok(sumScale.normalized?.[0].rows.every((r) => r.normalized === null), "unrepresentable sum scale blanks every value");
+  ok((sumScale.notes ?? "").includes("overflowed"), `sum-scale note must name overflow: ${sumScale.notes}`);
+  // FINDING-documented correct arithmetic: a negative control mean flips
+  // signs (percent of a negative reference). Reference -3 is reported in the
+  // stats, so the flip is auditable: 10 -> -333.33...%.
+  const negTable: TableData = {
+    columns: ["Title", "Ctl", "Y"],
+    rows: [[null, "-2", "10"], [null, "-4", "20"]],
+  };
+  const neg = await norm(negTable, { normalizeMethod: "percent-of-mean-controls", controls: ["Ctl"], ys: ["Y"] } as never);
+  strictEqual(neg.normalized?.[0].reference, -3);
+  l8Close(neg.normalized?.[0].rows[0].normalized, -333.3333333333333, 1e-9, "percent of negative control mean");
+});
+
+check("L8 descriptive/transform edges: concentration conversion overflow blanks instead of Infinity", async () => {
+  await bootL8R();
+  // 1e308 M -> pM is 1e320, beyond the double range: the converted cell must
+  // blank (null, "—" in the view) with a note, never Infinity. The finite
+  // entry still converts (1 M = 1e12 pM).
+  const out = await runAnalysis(
+    "transform-concentrations",
+    l8ColTable(["1e308", "1"]),
+    { column: "V", fromUnit: "M", toUnit: "pM" } as never,
+  );
+  if ("error" in out) throw new Error(out.error);
+  const vals = out.convertedColumns?.[0].values ?? [];
+  strictEqual(vals[0].converted, null);
+  strictEqual(vals[1].converted, 1e12);
+  ok((out.notes ?? "").includes("overflow"), `concentration note must name the overflow: ${out.notes}`);
+  strictEqual(convertConcentration(1e100, "M", "pM"), 1e112);
+});
+
+check("L8 descriptive/transform edges: Descriptive statistics at n=1 and n=2 (R type 6 quartiles)", async () => {
+  await bootL8R();
+  const desc = async (values: (number | string)[]) => {
+    const out = await runAnalysis("descriptive-statistics", l8ColTable(values), undefined as never);
+    if ("error" in out) throw new Error(out.error);
+    return out.groups?.[0];
+  };
+  // n=1: median and both quartiles are the value itself (R quantile type 6:
+  // quantile(5, c(.25,.75), type=6) = 5,5); SD/SEM/CI/CV/skewness/kurtosis
+  // have no meaning under 2-3 values and blank, as the notes explain.
+  const one = await desc([5]);
+  strictEqual(one?.mean, 5);
+  strictEqual(one?.median, 5);
+  strictEqual(one?.q1, 5);
+  strictEqual(one?.q3, 5);
+  strictEqual(one?.min, 5);
+  strictEqual(one?.max, 5);
+  strictEqual(one?.range, 0);
+  strictEqual(one?.sum, 5);
+  strictEqual(one?.sd, null);
+  strictEqual(one?.sem, null);
+  strictEqual(one?.ciLow, null);
+  strictEqual(one?.ciHigh, null);
+  strictEqual(one?.cv, null);
+  strictEqual(one?.skewness, null);
+  strictEqual(one?.kurtosis, null);
+  // Geometric mean at n=1 is exp(log(5)) — exact in R's arithmetic to the ULP.
+  l8Close(one?.geoMean, 5, 1e-12, "geometric mean n=1");
+  // n=2: type 6 quartiles clamp to the extremes (R: quantile(c(10,20), .25,
+  // type=6) = 10, .75 -> 20); SD is sqrt(50), the t CI uses df 1.
+  const two = await desc([10, 20]);
+  strictEqual(two?.q1, 10);
+  strictEqual(two?.q3, 20);
+  strictEqual(two?.median, 15);
+  l8Close(two?.sd, 7.0710678118654755, 1e-12, "sd n=2");
+  l8Close(two?.geoMean, 14.14213562373095, 1e-9, "geometric mean n=2");
+  // Geometric mean blanks when any value is at or under 0 (log undefined);
+  // a zero mean blanks the CV. Both match R's guards in the runner verbatim.
+  strictEqual((await desc([0, 1]))?.geoMean, null);
+  strictEqual((await desc([-1, 4]))?.geoMean, null);
+  strictEqual((await desc([0, 0]))?.cv, null);
+});
+
+check("L8 descriptive/transform edges: FINDING Descriptive statistics blanks match R overflow (cross-sign 1e308)", async () => {
+  await bootL8R();
+  const desc = async (values: (number | string)[]) => {
+    const out = await runAnalysis("descriptive-statistics", l8ColTable(values), undefined as never);
+    if ("error" in out) throw new Error(out.error);
+    return out.groups?.[0];
+  };
+  // FINDING (pinned, no method change): for [1e308,-1e308] the true SD is
+  // sqrt(2)*1e308 (finite) and the true range is 2e308 (unrepresentable).
+  // R's sd() also overflows to Inf here (webR reference: is.finite(sd) is
+  // FALSE), so Titer blanks SD/SEM/CI/range/CV exactly as R does — the blank
+  // is R-faithful, but the notes only explain blanks for n<2, so this blank
+  // reads unexplained. Asserted as-is; a scaled R-side SD would diverge
+  // from the reference engine and is a method decision, not this lane.
+  const cross = await desc(["1e308", "-1e308"]);
+  strictEqual(cross?.mean, 0);
+  strictEqual(cross?.sd, null);
+  strictEqual(cross?.sem, null);
+  strictEqual(cross?.ciLow, null);
+  strictEqual(cross?.range, null);
+  strictEqual(cross?.q1, -1e308);
+  strictEqual(cross?.q3, 1e308);
+  // Same for the moment skewness/kurtosis at n=3: R's m2 overflows to Inf and
+  // the ratio is NaN, blanked — asserted as-is (see above).
+  const cross3 = await desc(["1e308", "-1e308", "1e308"]);
+  strictEqual(cross3?.skewness, null);
+  strictEqual(cross3?.kurtosis, null);
+  // Constant huge column: R mean/sd stay finite (mean 1e308, SD 0), so the
+  // descriptives are complete except the sum (3e308 unrepresentable -> blank,
+  // matching R's Inf). The geometric mean carries the usual exp(mean(log))
+  // ULP drift R itself produces (1.0000000000000136e308).
+  const huge = await desc(["1e308", "1e308", "1e308"]);
+  strictEqual(huge?.mean, 1e308);
+  strictEqual(huge?.sd, 0);
+  strictEqual(huge?.sum, null);
+  l8Close(huge?.geoMean, 1e308, 1e308 * 1e-12, "geometric mean constant huge");
+});
+
+check("L8 descriptive/transform edges: -0 cells blank under log/reciprocal, never Infinity", async () => {
+  await bootL8R();
+  // "-0" parses to -0 in a cell. log10(-0) is undefined (≤ 0) and 1/-0 would
+  // be -Infinity: both must blank with the counted reason, never write an
+  // Infinity into the transformed results.
+  const logged = await runAnalysis("transform-data", l8ColTable(["-0", "10"]), { function: "log10" } as never);
+  if ("error" in logged) throw new Error(logged.error);
+  deepStrictEqual(logged.transformed?.[0].values, [null, 1]);
+  strictEqual(logged.transformed?.[0].excluded, 1);
+  const recip = await runAnalysis("transform-data", l8ColTable(["-0", "2"]), { function: "reciprocal" } as never);
+  if ("error" in recip) throw new Error(recip.error);
+  deepStrictEqual(recip.transformed?.[0].values, [null, 0.5]);
+  strictEqual(recip.transformed?.[0].excluded, 1);
+  // sqrt of a negative blanks; reciprocal of the smallest denormal overflows
+  // and blanks (true value 2e323 is unrepresentable) — both already guarded
+  // in transformValue, pinned here at the runner level.
+  strictEqual(transformValue("sqrt", -4), null);
+  strictEqual(transformValue("reciprocal", 5e-324), null);
+  strictEqual(transformValue("log10", 0), null);
+});
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 registerPluginPermissionIntersectionChecks(check);
