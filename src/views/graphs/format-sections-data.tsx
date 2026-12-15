@@ -336,6 +336,29 @@ function dataOptions(c: SectionContext): React.ReactNode {
           {showAs("Count")}
         </>
       );
+    case "density-plot":
+    case "ridgeline-plot":
+      return (
+        <>
+          <NumRow
+            label="Bandwidth ×"
+            value={options.densityBandwidth}
+            onChange={(densityBandwidth) => set({ densityBandwidth })}
+          />
+          {graphType === "ridgeline-plot" && (
+            <NumRow
+              label="Ridge height"
+              value={options.ridgelineOverlap}
+              onChange={(ridgelineOverlap) => set({ ridgelineOverlap })}
+            />
+          )}
+          <p className="text-small text-secondary">
+            Gaussian kernel density. The bandwidth is Silverman's rule of thumb (as in R's bw.nrd0) times the
+            factor above — 1 is the rule itself. The curve is drawn on a fixed grid ({graphType === "ridgeline-plot" ? "256" : "128"} points),
+            with every value contributing; nothing is sampled or thinned.
+          </p>
+        </>
+      );
     case "pie":
     case "donut":
       // A Parts-of-Whole pie's slices are its rows, not its columns: there is

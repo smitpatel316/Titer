@@ -1,0 +1,275 @@
+/// <reference types="node" />
+// Parity2 lane L5 (graph types) pins, standalone: `node --import tsx tests/parity2/graph-types.ts`.
+// New types: density-plot, ridgeline-plot, waterfall. Regression pins: box-violin (violin kind),
+// histogram and estimation-plot already on main, so those must pass on the base too.
+// KDE reference values computed independently in Python (Silverman rule of thumb as R's
+// bw.nrd0: h = 0.9 * min(SD, IQRtype7/1.34) * n^-0.2; Gaussian kernel; grid min-3h..max+3h,
+// 128 points) — hardcoded below, relative tolerance 1e-9.
+import { ok, strictEqual } from "node:assert/strict";
+import { gaussianKde, silvermanBandwidth } from "../../src/lib/kde";
+import { parseProjectFile, serializeProjectFile } from "../../src/lib/project-file";
+import type { ProjectNode } from "../../src/store/types";
+import { GRAPH_OPTIONS_BY_TABLE, GRAPHS, graphOptions, newGraphOptions } from "../../src/views/graphs";
+import { buildBaseFigure } from "../../src/views/graphs/graph-figure";
+
+let n = 0;
+const check = (name: string, fn: () => void) => {
+  fn();
+  n++;
+  console.log(`ok ${n} - ${name}`);
+};
+const near = (got: number, want: number, what: string) =>
+  ok(Math.abs(got - want) <= 1e-9 * Math.abs(want), `${what}: got ${got}, want ${want}`);
+
+// --- KDE core (src/lib/kde.ts) ---
+const A = [1, 2, 2, 3, 4, 5, 9];
+const B = [0.5, 1.5, 2.5, 3.5];
+check("Silverman bandwidth matches R bw.nrd0 rule (Python reference)", () => {
+  near(silvermanBandwidth(A), 1.1377795187694641, "bw A");
+  near(silvermanBandwidth(B), 0.76351394208546164, "bw B");
+});
+check("bandwidth fallbacks: constant columns still get R nrd0's fallback bandwidth", () => {
+  near(silvermanBandwidth([0, 0, 0, 0]), 0.68207245492967916, "bw const 0");
+  near(silvermanBandwidth([5, 5, 5, 5]), 3.4103622746483957, "bw const 5");
+  near(silvermanBandwidth([1, 1, 1, 2]), 0.12725232368091027, "bw near-const");
+  strictEqual(silvermanBandwidth([3]), 0, "bw single value");
+  strictEqual(silvermanBandwidth([]), 0, "bw empty");
+});
+check("Gaussian KDE on the 128-point cut=3 grid matches the Python reference", () => {
+  const { x, y } = gaussianKde(A, silvermanBandwidth(A), 128);
+  strictEqual(x.length, 128);
+  near(x[0], -2.4133385563083927, "grid lo");
+  near(x[64], 5.058372744537861, "grid mid");
+  near(x[127], 12.413338556308393, "grid hi");
+  near(y[0], 0.00061121928489305682, "f(lo)");
+  near(y[64], 0.095187003216680013, "f(mid)");
+  near(y[127], 0.00055645336006487835, "f(hi)");
+  const kb = gaussianKde(B, silvermanBandwidth(B), 128);
+  near(kb.y[64], 0.24875131998962124, "f B(mid)");
+});
+
+// --- helpers to build figures the way the app does ---
+// TableData's column 0 is the row-title column: data columns follow it.
+const columnTable = (columns: string[], rows: (string | null)[][]): ProjectNode => ({
+  id: "t1",
+  type: "table",
+  name: "Data",
+  parentId: null,
+  tableType: "column",
+  data: { columns: ["Title", ...columns], rows },
+});
+const graphNode = (graphType: ProjectNode["graphType"], extra: Record<string, unknown> = {}): ProjectNode => ({
+  id: "g1",
+  type: "graph",
+  name: "G",
+  parentId: "t1",
+  graphType,
+  graphOptions: { ...newGraphOptions(graphType!), ...extra },
+});
+type Trace = { type?: string; name?: string; x?: unknown[]; y?: unknown[]; base?: unknown[]; text?: string[] };
+const tracesOf = (fig: ReturnType<typeof buildBaseFigure>): Trace[] => (fig!.data ?? []) as Trace[];
+const nums = (v: unknown[] | undefined) => v as number[];
+
+// --- density-plot on a Column table ---
+check("density-plot: one KDE curve per column on the reference grid", () => {
+  const table = columnTable(
+    ["ColA", "ColB"],
+    [
+      ["r1", "1", "0.5"],
+      ["r2", "2", "1.5"],
+      ["r3", "2", "2.5"],
+      ["r4", "3", "3.5"],
+      ["r5", "4", null],
+      ["r6", "5", null],
+      ["r7", "9", null],
+    ],
+  );
+  const graph = graphNode("density-plot");
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  ok(fig, "density figure builds");
+  const traces = tracesOf(fig);
+  strictEqual(traces.length, 2, "one curve per column");
+  strictEqual(traces[0].name, "ColA");
+  strictEqual(nums(traces[0].x).length, 128);
+  near(nums(traces[0].y)[64], 0.095187003216680013, "ColA f(mid)");
+  strictEqual(traces[1].name, "ColB");
+  near(nums(traces[1].y)[64], 0.24875131998962124, "ColB f(mid)");
+  strictEqual(
+    ((fig!.layout.yaxis as { title?: { text?: string } }).title?.text ?? ""),
+    "Density",
+    "y axis titled Density",
+  );
+});
+
+// --- density-plot on a Grouped table pools each group's replicates ---
+check("density-plot on grouped: one curve per group, pooled replicates", () => {
+  const table: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Grouped",
+    parentId: null,
+    tableType: "grouped",
+    data: {
+      columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+      rows: [
+        ["r1", "1", "3", "0.5", "2.5"],
+        ["r2", "2", "4", "1.5", "3.5"],
+        ["r3", "2", "5", null, null],
+        ["r4", "9", null, null, null],
+      ],
+    },
+  };
+  const graph = graphNode("density-plot");
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  ok(fig, "grouped density builds");
+  const traces = tracesOf(fig);
+  strictEqual(traces.length, 2, "one curve per group");
+  strictEqual(traces[0].name, "A");
+  strictEqual(traces[1].name, "B");
+  // Group A pooled = [1,3,2,4,2,5,9] = A sorted — same distribution as the KDE reference.
+  near(Math.max(...nums(traces[0].y)), Math.max(...gaussianKde(A, silvermanBandwidth(A), 128).y), "group A peak");
+});
+
+// --- ridgeline-plot: closed filled ridges, first series on top ---
+check("ridgeline-plot: stacked closed ridges on a common grid, first column on top", () => {
+  const table = columnTable(
+    ["ColA", "ColB"],
+    [
+      ["r1", "1", "0.5"],
+      ["r2", "2", "1.5"],
+      ["r3", "2", "2.5"],
+      ["r4", "3", "3.5"],
+      ["r5", "4", null],
+      ["r6", "5", null],
+      ["r7", "9", null],
+    ],
+  );
+  const graph = graphNode("ridgeline-plot");
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  ok(fig, "ridgeline builds");
+  const traces = tracesOf(fig);
+  strictEqual(traces.length, 2, "one ridge per column");
+  // Closed polygon: 256 grid points forward + 256 back along the baseline.
+  strictEqual(nums(traces[0].x).length, 512, "closed ridge polygon on the 256-point common grid");
+  strictEqual(nums(traces[0].x)[511], nums(traces[0].x)[0], "polygon closes back at the first grid point");
+  strictEqual(nums(traces[0].y)[256], 0, "the return leg runs along the bottom slot's baseline");
+  // First column sits at the top slot (y=1), drawn last so it overlaps the ridge below.
+  strictEqual(traces[1].name, "ColA");
+  ok(Math.max(...nums(traces[1].y)) > 1, "top ridge rises above its slot");
+  const yaxis = fig!.layout.yaxis as { ticktext?: string[]; tickvals?: number[]; range?: number[] };
+  strictEqual(yaxis.ticktext?.join("|"), "ColA|ColB", "tick labels pair with tickvals [1, 0]");
+  strictEqual(yaxis.tickvals?.join(","), "1,0", "first column at the top slot");
+  strictEqual(yaxis.range?.join(","), "-0.5,1.5");
+});
+
+// --- waterfall on XY and Column tables ---
+check("waterfall (XY): floating bars from running totals, dashed connectors, cumulative hover", () => {
+  const table: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "XY",
+    parentId: null,
+    tableType: "xy",
+    data: {
+      columns: ["Title", "X", "Delta"],
+      rows: [
+        ["", "1", "10"],
+        ["", "2", "-3"],
+        ["", "3", "5"],
+        ["", "4", "-2"],
+      ],
+    },
+  };
+  const graph = graphNode("waterfall");
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  ok(fig, "waterfall builds");
+  const traces = tracesOf(fig);
+  const bars = traces.find((t) => t.type === "bar")!;
+  strictEqual(nums(bars.y).join(","), "10,-3,5,-2", "increments");
+  strictEqual(nums(bars.base).join(","), "0,10,7,12", "floating bases are running totals before each step");
+  const conn = traces.find((t) => t.type === "scatter")!;
+  // Segments at cumulative-after levels 10, 7, 12 between neighbouring bars.
+  strictEqual(nums(conn.y).filter((v) => v != null).join(","), "10,10,7,7,12,12", "connector levels");
+  ok(bars.text?.[1]?.includes("-3") && bars.text?.[1]?.includes("7"), `hover names step and cumulative: ${bars.text?.[1]}`);
+});
+check("waterfall (Column): first column's values in row order, row titles label the steps", () => {
+  const table = columnTable(
+    ["Delta"],
+    [
+      ["Start", "5"],
+      ["Dip", "-2"],
+      ["Rise", "8"],
+    ],
+  );
+  const graph = graphNode("waterfall");
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  ok(fig, "column waterfall builds");
+  const bars = tracesOf(fig).find((t) => t.type === "bar")!;
+  strictEqual(nums(bars.y).join(","), "5,-2,8");
+  strictEqual(nums(bars.base).join(","), "0,5,3");
+  const xaxis = fig!.layout.xaxis as { ticktext?: string[] };
+  strictEqual(xaxis.ticktext?.join("|"), "Start|Dip|Rise", "row titles label the steps");
+});
+
+// --- registration: pickers and the MCP build-graph surface read these lists ---
+check("registration: density/ridgeline/waterfall offered where they belong (and not on summary tables)", () => {
+  const offered = (t: Parameters<typeof graphOptions>[0]) => GRAPH_OPTIONS_BY_TABLE[t].map((o) => o.value);
+  ok(offered("column").includes("density-plot") && offered("column").includes("ridgeline-plot") && offered("column").includes("waterfall"));
+  ok(offered("grouped").includes("density-plot") && offered("grouped").includes("ridgeline-plot"));
+  ok(offered("xy").includes("waterfall"));
+  ok(!graphOptions("column", "sd").some((o) => o.value === "density-plot"), "no density on a summary table");
+  strictEqual(newGraphOptions("density-plot").densityBandwidth, 1, "default bandwidth multiplier");
+  strictEqual(newGraphOptions("ridgeline-plot").ridgelineOverlap, 1.4, "default ridge overlap");
+});
+
+// --- round-trip through the .hlx project file ---
+check(".hlx round-trip: new graph types and their options survive save/open", () => {
+  const table = columnTable(["ColA"], [["r1", "1"], ["r2", "2"], ["r3", "3"]]);
+  const tableXY: ProjectNode = {
+    id: "t2",
+    type: "table",
+    name: "XY",
+    parentId: null,
+    tableType: "xy",
+    data: { columns: ["Title", "X", "Delta"], rows: [["", "1", "4"], ["", "2", "-1"]] },
+  };
+  const gDensity = graphNode("density-plot", { densityBandwidth: 1.5 });
+  const gRidge = { ...graphNode("ridgeline-plot", { ridgelineOverlap: 2 }), id: "g2" };
+  const gWater = { ...graphNode("waterfall"), id: "g3", parentId: "t2" };
+  const nodes = { t1: table, t2: tableXY, g1: gDensity, g2: gRidge, g3: gWater };
+  const text = serializeProjectFile({ nodes, rootOrder: ["t1", "t2"], childOrder: { t1: ["g1", "g2"], t2: ["g3"] }, activeNodeId: "g1" });
+  const readOk = (raw: unknown) => {
+    const r = parseProjectFile(raw);
+    if ("error" in r) throw new Error(r.error);
+    return r;
+  };
+  const read = readOk(JSON.parse(text));
+  strictEqual(read.project.nodes.g1.graphType, "density-plot");
+  strictEqual(read.project.nodes.g1.graphOptions?.densityBandwidth, 1.5, "bandwidth multiplier kept");
+  strictEqual(read.project.nodes.g2.graphType, "ridgeline-plot");
+  strictEqual(read.project.nodes.g2.graphOptions?.ridgelineOverlap, 2, "ridge overlap kept");
+  strictEqual(read.project.nodes.g3.graphType, "waterfall");
+  // A bogus bandwidth in a hand-edited file reads back clamped, never NaN.
+  const raw = JSON.parse(text);
+  raw.project.nodes.g1.graphOptions.densityBandwidth = 50;
+  const clamped = readOk(raw).project.nodes.g1.graphOptions?.densityBandwidth;
+  ok(clamped != null && clamped <= 10 && Number.isFinite(clamped), `bandwidth clamped into limits, got ${clamped}`);
+});
+
+// --- regression pins: already on main (must pass on the base too) ---
+check("regression: box-violin violin kind, histogram and estimation plot exist on column tables", () => {
+  const table = columnTable(
+    ["ColA"],
+    [["r1", "1"], ["r2", "2"], ["r3", "3"], ["r4", "4"], ["r5", "5"]],
+  );
+  const violin = graphNode("box-violin", { kind: "violin" });
+  const vfig = buildBaseFigure(violin, { t1: table, g1: violin });
+  ok(tracesOf(vfig).some((t) => t.type === "violin"), "violin trace builds");
+  const hist = graphNode("histogram");
+  const hfig = buildBaseFigure(hist, { t1: table, g1: hist });
+  ok(tracesOf(hfig).some((t) => t.type === "bar"), "histogram bars build");
+  ok(GRAPH_OPTIONS_BY_TABLE.column.some((o) => o.value === "estimation-plot"), "estimation plot offered");
+  ok(GRAPHS["box-violin"] && GRAPHS["histogram"], "modules registered");
+});
+
+console.log(`\n${n} graph-types pins passed`);
