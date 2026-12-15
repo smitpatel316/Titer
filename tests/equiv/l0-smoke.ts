@@ -16,6 +16,7 @@ import { buildElisaFixture, EXPECTED_4PL, EXCLUDED_POINT, STANDARD_CONCENTRATION
 import {
   assertRoutesEquivalent,
   captureRoute,
+  compareRoutes,
   deepClose,
   deepEqual,
   equal,
