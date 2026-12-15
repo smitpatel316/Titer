@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
 import { convertPrism } from "../src/lib/prism";
-import { writePrism } from "../src/lib/prism-write";
+import { formatWriteReport, writePrism } from "../src/lib/prism-write";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const DEMO = join(HERE, "testdata", "prism", "prism2R-demo_dataset.prism");
@@ -1409,6 +1409,123 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     "W16 data sheets carry Prism identity (seq 302)",
     w16Problems.length === 0,
     w16Problems.join("; ") || "uid/$id/fenID on both sheets, table $id on both",
+  );
+}
+
+// W18 (seq 289 remainder): graphs/layouts are still never written (the
+// PCFFGRA4 data.bin blob is undocumented and a fake one is forbidden), but
+// they must be NAMED, not covered by one generic warning — and a project
+// with no graphs/layouts must not warn about them at all. Analyses that
+// cannot be written because their table was skipped, or that sit under no
+// written table, are named too; a plugin analysis is named by its plugin
+// id, never "undefined".
+{
+  const w18Project = {
+    nodes: {
+      t1: {
+        id: "t1",
+        type: "table",
+        name: "Data 1",
+        parentId: null,
+        tableType: "column",
+        data: { columns: ["Title", "A", "B"], rows: [[null, "1", "2"], [null, "3", "4"]] },
+      },
+      g1: { id: "g1", type: "graph", name: "Dose curve", parentId: "t1" },
+      g2: { id: "g2", type: "graph", name: "Bars", parentId: "t1" },
+      f1: { id: "f1", type: "figure", name: "Figure 1", parentId: null },
+      t_empty: {
+        id: "t_empty",
+        type: "table",
+        name: "Empty",
+        parentId: null,
+        tableType: "column",
+        data: { columns: ["Title"], rows: [[null]] },
+      },
+      a_skipped: {
+        id: "a_skipped",
+        type: "analysis",
+        name: "Skipped fit",
+        parentId: "t_empty",
+        analysisType: "nonlinear-regression",
+        analysisParams: { model: "sigmoidal-4pl-logx" },
+      },
+      a_orphan: {
+        id: "a_orphan",
+        type: "analysis",
+        name: "Orphan test",
+        parentId: null,
+        analysisType: "multiple-t-tests",
+        analysisParams: {},
+      },
+      a_plugin: {
+        id: "a_plugin",
+        type: "analysis",
+        name: "Plugin fit",
+        parentId: "t1",
+        pluginAnalysisId: "plugin:acme:fit",
+      },
+    },
+    rootOrder: ["t1", "f1", "t_empty"],
+    childOrder: { t1: ["g1", "a_plugin", "g2"], t_empty: ["a_skipped"] },
+    activeNodeId: "t1",
+  };
+  const w18 = await writePrism(w18Project as never, "1.0.7");
+  const w18Problems: string[] = [];
+  if (JSON.stringify(w18.report.graphsNotWritten) !== JSON.stringify(["Dose curve", "Bars"]))
+    w18Problems.push(`graphsNotWritten ${JSON.stringify(w18.report.graphsNotWritten)}`);
+  if (JSON.stringify(w18.report.layoutsNotWritten) !== JSON.stringify(["Figure 1"]))
+    w18Problems.push(`layoutsNotWritten ${JSON.stringify(w18.report.layoutsNotWritten)}`);
+  const w18Issue = w18.report.issues.find((i) => i.message.includes("not written"))?.message ?? "";
+  if (!w18Issue.includes("Dose curve") || !w18Issue.includes("Bars") || !w18Issue.includes("Figure 1"))
+    w18Problems.push(`issue does not name every graph/layout: ${w18Issue}`);
+  const w18Text = formatWriteReport(w18.report);
+  if (!w18Text.includes("Graphs not written: 2 — Dose curve, Bars"))
+    w18Problems.push(`summary misses graphs line: ${w18Text}`);
+  if (!w18Text.includes("Layouts not written: 1 — Figure 1"))
+    w18Problems.push(`summary misses layouts line: ${w18Text}`);
+  for (const want of ["Skipped fit", "Orphan test", "Plugin fit (plugin:acme:fit"]) {
+    if (!w18.report.analysesNotWritten.some((a) => a.includes(want)))
+      w18Problems.push(`analysesNotWritten misses ${want}: ${w18.report.analysesNotWritten.join("; ")}`);
+  }
+  if (w18.report.analysesNotWritten.some((a) => a.includes("undefined")))
+    w18Problems.push(`analysesNotWritten says undefined: ${w18.report.analysesNotWritten.join("; ")}`);
+  check(
+    "W18a graphs/layouts named, not silently dropped (seq 289)",
+    w18Problems.length === 0,
+    w18Problems.join("; ") || `${w18Issue} | not written: ${w18.report.analysesNotWritten.join("; ")}`,
+  );
+
+  const w18Clean = await writePrism(
+    {
+      nodes: {
+        t1: {
+          id: "t1",
+          type: "table",
+          name: "Data 1",
+          parentId: null,
+          tableType: "column",
+          data: { columns: ["Title", "A"], rows: [[null, "1"]] },
+        },
+      },
+      rootOrder: ["t1"],
+      childOrder: { t1: [] },
+      activeNodeId: "t1",
+    } as never,
+    "1.0.7",
+  );
+  const w18CleanProblems: string[] = [];
+  if (JSON.stringify(w18Clean.report.graphsNotWritten) !== "[]")
+    w18CleanProblems.push(`graphsNotWritten ${JSON.stringify(w18Clean.report.graphsNotWritten)}`);
+  if (JSON.stringify(w18Clean.report.layoutsNotWritten) !== "[]")
+    w18CleanProblems.push(`layoutsNotWritten ${JSON.stringify(w18Clean.report.layoutsNotWritten)}`);
+  if (w18Clean.report.issues.some((i) => /graph|layout/i.test(i.message)))
+    w18CleanProblems.push(
+      `graphless project still warns: ${w18Clean.report.issues.map((i) => i.message).join("; ")}`,
+    );
+  check(
+    "W18b graphless project gets no graphs/layouts warning (seq 289)",
+    w18CleanProblems.length === 0,
+    w18CleanProblems.join("; ") || "no warning, empty graphs/layouts lists",
   );
 }
 

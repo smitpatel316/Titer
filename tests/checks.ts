@@ -54443,6 +54443,8 @@ check("titer_save_project returns the write report (Mansi P0 #6, MCP side)", asy
     tables_written: ["Table A", "Table B"],
     analyses_written: [],
     analyses_not_written: ["T-test (multiple-t-tests — not yet supported in Prism)"],
+    graphs_not_written: [],
+    layouts_not_written: [],
     info_sheets_written: ["Project info 1"],
     issues: [
       {
@@ -54544,6 +54546,8 @@ check("titer_save_project returns the write report (Mansi P0 #6, MCP side)", asy
       tables_written: string[];
       analyses_written: string[];
       analyses_not_written: string[];
+      graphs_not_written: string[];
+      layouts_not_written: string[];
       info_sheets_written: string[];
       issues: { severity: string; message: string }[];
       summary: string;
@@ -54563,9 +54567,14 @@ check("titer_save_project returns the write report (Mansi P0 #6, MCP side)", asy
   deepStrictEqual(prism.write_report?.analyses_written, []);
   deepStrictEqual(prism.write_report?.analyses_not_written, ["ANOVA (anova — not yet supported in Prism)"]);
   deepStrictEqual(prism.write_report?.info_sheets_written, ["Project info 1"]);
+  // Seq 289: this project has no graphs/layouts, so the report names none
+  // and carries no graphs warning (the old unconditional warning fired on
+  // every save, graphless or not).
+  deepStrictEqual(prism.write_report?.graphs_not_written, []);
+  deepStrictEqual(prism.write_report?.layouts_not_written, []);
   ok(
-    prism.write_report?.issues.some((i) => i.message.includes("Graphs and layouts are not written")),
-    "the graphs warning is missing from the .prism report",
+    !prism.write_report?.issues.some((i) => /graph|layout/i.test(i.message)),
+    "a graphless .prism save still warns about graphs/layouts",
   );
   ok(prism.write_report?.summary.includes("Tables written: 1 — Data 1"), "the summary misses the table");
   ok(
