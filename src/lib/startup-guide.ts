@@ -42,7 +42,7 @@ export const GUIDE_STEPS: GuideStep[] = [
   {
     id: "import",
     title: "1 · Bring your data in",
-    body: "File → Import Data File… reads CSV, Excel, or text. File → Import Prism File… opens a .prism, .pzfx, or .pzf file. Or paste straight from Excel or Numbers into a table.",
+    body: "File → Import Data File… reads CSV, Excel, or text. File → Import Prism File… opens a .prism, .pzfx or .pzf file. Or paste straight from Excel or Numbers into a table.",
   },
   {
     id: "analysis",

@@ -60,7 +60,11 @@ function splitTopLevel(s: string): string[] {
 export function formulaVariables(spec: ModelSpec): string[] | undefined {
   const startAt = spec.fit.indexOf(",start=");
   if (startAt < 0) return undefined;
-  return startVariables(spec.fit.slice(startAt + 7));
+  const rest = spec.fit.slice(startAt + 7);
+  // A bounds-clipped start wraps the list: local({v<-unlist(list(...));...}).
+  const wrapped = rest.match(/^local\(\{v<-unlist\(/);
+  if (wrapped) return startVariables(rest.slice(wrapped[0].length));
+  return startVariables(rest);
 }
 
 /** The model's data-driven start expressions (`Name=expr` over `x`/`y`,
