@@ -78283,6 +78283,50 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
   deepStrictEqual(s.nodes.g1.graphOptions!.sigAnalysisIds, ["a1", "a2"]);
 });
 
+// Settings-labels accuracy (L7): every Preferences / AI Connections /
+// Connected Storage / feedback-dialog description traced to its consumer.
+// The corrected texts below fail on the pre-audit wording (autosave saving
+// untitled projects and losing changes on close, the default font applying
+// only to new graphs, graph alerts firing only on an empty graph, Box
+// opening only .hlx/.prism, FlowJo reaching AI assistants on its own
+// toggle, feedback sharing sending only the typed text) and pass on the
+// audit wording, which matches the consumers in autosave.ts /
+// use-document.ts, plot-helpers.ts, graph-alerts.ts, remote-picker.tsx,
+// mcp/settings.rs allowlist, and tools_read.rs feedback context.
+check("settings-labels-accuracy: settings descriptions match their consumers", () => {
+  const prefs = readFileSync("src/components/preferences-dialog.tsx", "utf8");
+  ok(prefs.includes("when you switch sheets, and when you quit — only for projects"), "autosave says when it saves and for which projects");
+  ok(!prefs.includes("your changes are lost when the window closes"), "autosave off no longer claims changes are lost on close");
+  ok(!prefs.includes("with each new data table"), "info auto-create no longer claims every new table");
+  ok(!prefs.includes("can't silently make a"), "category autocomplete no longer claims typos cannot make a level");
+  ok(prefs.includes("level instead of typing a new one by mistake"), "category autocomplete describes offering the existing level");
+  ok(prefs.includes("The font graphs and figures are set in."), "default font describes graphs and figures, not only new ones");
+  ok(!prefs.includes("The font new graphs"), "default font no longer scopes itself to new graphs");
+  ok(prefs.includes("when error bars have no error values to show, when points fall"), "graph alerts names the alerts that fire");
+  ok(!prefs.includes("a graph with nothing to draw says so"), "graph alerts no longer claim an empty graph always warns");
+  ok(prefs.includes("AI assistants also need the FlowJo group on in AI Connections"), "FlowJo toggle names the MCP permission it also needs");
+  ok(!prefs.includes("and to AI assistants through MCP"), "FlowJo toggle no longer implies its own switch reaches MCP");
+  ok(prefs.includes("Share feedback with the Titer team"), "feedback toggle drops the anonymous claim its payload does not keep");
+  ok(!prefs.includes("Share anonymous feedback"), "feedback toggle no longer calls the payload anonymous");
+  ok(prefs.includes('"Printed at the top of the page"'), "print header placeholder no longer promises every page");
+  const ai = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
+  ok(ai.includes("Needs a Secure MCP Tunnel or public endpoint to reach ChatGPT's cloud."), "ChatGPT row states the reachability need instead of naming the button's method");
+  ok(!ai.includes("Connect through a Secure MCP Tunnel."), "ChatGPT row no longer implies Connect tunnels");
+  ok(ai.includes("app version and operating system, and what was open"), "error-report description lists the operating system the payload carries");
+  const cloud = readFileSync("src/components/cloud-settings.tsx", "utf8");
+  ok(cloud.includes("Open, edit and save project files in Box"), "Connected Storage no longer limits Box files to .hlx and .prism");
+  ok(!cloud.includes(".hlx and .prism files in Box"), "Connected Storage drops the stale format list");
+  const consent = readFileSync("src/components/feedback-consent-dialog.tsx", "utf8");
+  ok(consent.includes("the name of the project file it was sent from"), "feedback consent lists the project file name the AI path attaches");
+  ok(!consent.includes("only the feedback text your AI sends"), "feedback consent no longer claims only the typed text is shared");
+  const send = readFileSync("src/components/send-feedback-dialog.tsx", "utf8");
+  ok(send.includes("Only the text below, plus the app version and operating system, is ever shared"), "Send Feedback names the app version and OS the UI path attaches");
+  ok(!send.includes("Only the text below is ever shared"), "Send Feedback no longer claims only the typed text is shared");
+  const crash = readFileSync("src/components/crash-report-dialog.tsx", "utf8");
+  ok(crash.includes("system, and what was open. No file paths"), "crash dialog lists app version, operating system, and what was open");
+  ok(!crash.includes("No file names with your"), "crash dialog no longer describes the scrubbing it does not do");
+});
+
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 

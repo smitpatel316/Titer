@@ -146,8 +146,8 @@ export function CrashReportDialog() {
         {sent === null ? (
           <>
             <p className="text-regular text-primary">
-              Only the error reports are sent — error type, message, and a scrubbed stack. No file names with your
-              username, no file contents, no user data.
+              Only the error reports are sent — error type, scrubbed message and stack, app version and operating
+              system, and what was open. No file paths, no file contents, no user data.
             </p>
             <p className="text-regular text-secondary">
               These may be from a crash — or from a run where error sharing was off or a send failed. Titer can&apos;t

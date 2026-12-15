@@ -126,7 +126,7 @@ export function CloudSettingsDialog({ onClose }: { onClose: () => void }) {
       open={open}
       onClose={onClose}
       title="Connected Storage"
-      description="Open, edit and save .hlx and .prism files in Box, from inside Titer. Nothing is uploaded anywhere you didn't connect."
+      description="Open, edit and save project files in Box, from inside Titer. Nothing is uploaded anywhere you didn't connect."
     >
       <div className="flex flex-col gap-4">
         <section className="flex flex-col gap-2">

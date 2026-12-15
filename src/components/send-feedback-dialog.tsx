@@ -84,7 +84,7 @@ export function SendFeedbackDialog() {
       open={open}
       onClose={() => setOpen(false)}
       title="Send Feedback"
-      description="Tell the Titer team what's missing or broken. Only the text below is ever shared — no project data, no file contents, no personal information."
+      description="Tell the Titer team what's missing or broken. Only the text below, plus the app version and operating system, is ever shared — no project data, no file contents, no personal information."
       footer={
         result ? (
           <Button onClick={() => setOpen(false)}>Close</Button>
