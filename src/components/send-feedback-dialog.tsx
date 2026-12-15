@@ -139,7 +139,7 @@ export function SendFeedbackDialog() {
             Your report is always saved on this computer first (Settings → AI Connections lists it). With sharing on, it
             is also sent to the Titer team; with sharing off, it stays here.
           </p>
-          {error && <p className="text-regular text-red-600">{error}</p>}
+          {error && <p className="text-regular text-support-red">{error}</p>}
         </div>
       )}
     </Dialog>

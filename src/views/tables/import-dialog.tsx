@@ -424,7 +424,7 @@ export function ImportDialog({
             Import and Paste Special Choices
           </h2>
           <p className="text-regular text-secondary">File: {fileLabel}</p>
-          {parseError && <p className="text-regular text-red-600">Couldn't import this file: {parseError}</p>}
+          {parseError && <p className="text-regular text-support-red">Couldn't import this file: {parseError}</p>}
         </div>
 
         <div className="mt-4 flex gap-1 border-b border-separator" role="tablist">

@@ -136,6 +136,20 @@ export function PreferencesDialog() {
 
   const flowDescriptionId = React.useId();
   const feedbackDescriptionId = React.useId();
+  // Seq 781: the explanatory <p> under each setting is its control's
+  // description (aria-describedby), so a screen reader focused on the
+  // checkbox/switch hears why — not only when browsing past the text.
+  const autosaveDescriptionId = React.useId();
+  const autoUpdateDescriptionId = React.useId();
+  const autoInfoDescriptionId = React.useId();
+  const zoomResetDescriptionId = React.useId();
+  const zoomSwitchDescriptionId = React.useId();
+  const extendedLogDescriptionId = React.useId();
+  const flowGeneralDescriptionId = React.useId();
+  const suggestCategoriesDescriptionId = React.useId();
+  const autocompleteTitlesDescriptionId = React.useId();
+  const graphAlertsDescriptionId = React.useId();
+  const printGridDescriptionId = React.useId();
   const navigationRef = React.useRef<HTMLElement>(null);
   const bodyRef = React.useRef<HTMLDivElement>(null);
 
@@ -295,6 +309,7 @@ export function PreferencesDialog() {
             <label className="flex items-center gap-2 text-regular">
               <Checkbox
                 checked={autosave}
+                aria-describedby={autosaveDescriptionId}
                 onChange={(v) => {
                   setAutosave(v);
                   setAutosaveEnabled(v);
@@ -302,7 +317,7 @@ export function PreferencesDialog() {
               />
               Autosave
             </label>
-            <p className="text-small text-secondary">
+            <p id={autosaveDescriptionId} className="text-small text-secondary">
               {autosave
                 ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after your last edit, when you switch sheets, and when you quit — only for projects that already have a file or cloud location.`
                 : `Off — remember to save (${isMac ? "⌘S" : "Ctrl+S"}); closing with unsaved changes asks whether to save first.`}
@@ -311,13 +326,14 @@ export function PreferencesDialog() {
               Check for updates automatically
               <Checkbox
                 checked={autoUpdateCheck}
+                aria-describedby={autoUpdateDescriptionId}
                 onChange={(v) => {
                   setAutoUpdateCheck(v);
                   saveAutoUpdateCheck(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
+            <p id={autoUpdateDescriptionId} className="text-small text-secondary">
               On — Titer quietly checks whether a newer version is out, about once a day (with a small check on
               launches while an update offer is outstanding, so a newer release can still prompt the same day).
               Off — no automatic check and no network request; Check for Updates… in the Titer menu still works
@@ -327,53 +343,56 @@ export function PreferencesDialog() {
               Create an Info sheet with new data tables
               <Checkbox
                 checked={autoCreateInfo}
+                aria-describedby={autoInfoDescriptionId}
                 onChange={(v) => {
                   setAutoCreateInfo(v);
                   saveAutoCreateInfo(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
+            <p id={autoInfoDescriptionId} className="text-small text-secondary">
               Off — a new table starts bare, as before. On — it gets a linked Info sheet for its constants and notes,
               as in Prism.
             </p>
             <div className="flex items-center justify-between gap-4">
               <span className="text-regular">Zoom</span>
-              <Button onClick={() => resetAllZooms()}>Reset zoom</Button>
+              <Button aria-describedby={zoomResetDescriptionId} onClick={() => resetAllZooms()}>Reset zoom</Button>
             </div>
-            <p className="text-small text-secondary">Every graph and figure sheet back to its fit, at once.</p>
+            <p id={zoomResetDescriptionId} className="text-small text-secondary">Every graph and figure sheet back to its fit, at once.</p>
             <label className="flex items-center justify-between gap-4 text-regular">
               Reset zoom when switching graphs
               <Checkbox
                 checked={zoomResetOnSwitch}
+                aria-describedby={zoomSwitchDescriptionId}
                 onChange={(v) => {
                   setZoomResetOnSwitch(v);
                   saveZoomResetOnSwitch(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
+            <p id={zoomSwitchDescriptionId} className="text-small text-secondary">
               On — opening another graph or figure starts it at its fit. Off — each sheet keeps the zoom you left it at.
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
               Extended log file
               <Checkbox
                 checked={extendedLog}
+                aria-describedby={extendedLogDescriptionId}
                 onChange={(v) => {
                   setExtendedLog(v);
                   saveExtendedLog(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
+            <p id={extendedLogDescriptionId} className="text-small text-secondary">
               On — the local log file also records the browser and location where an error happened. That detail is
               local-only and never sent with error reports.
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
               FlowJo (flow cytometry)
-              <Checkbox checked={flowOn} onChange={(v) => setFlowEnabled(v)} />
+              <Checkbox checked={flowOn} aria-describedby={flowGeneralDescriptionId} onChange={(v) => setFlowEnabled(v)} />
             </label>
-            <p className="text-small text-secondary">
+            <p id={flowGeneralDescriptionId} className="text-small text-secondary">
               On — flow samples appear in the sidebar, and their dot, density, contour, pseudocolor and histogram
               graphs can be made. Off — the FlowJo module stays out of the way.
             </p>
@@ -405,13 +424,14 @@ export function PreferencesDialog() {
               Suggest categories while typing
               <Checkbox
                 checked={categoryAutocomplete}
+                aria-describedby={suggestCategoriesDescriptionId}
                 onChange={(v) => {
                   setCategoryAutocomplete(v);
                   saveCategoryAutocomplete(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
+            <p id={suggestCategoriesDescriptionId} className="text-small text-secondary">
               In a categorical column, typing offers the column's existing levels, so you can pick the existing
               level instead of typing a new one by mistake.
             </p>
@@ -518,26 +538,28 @@ export function PreferencesDialog() {
               Autocomplete titles
               <Checkbox
                 checked={autocompleteTitles}
+                aria-describedby={autocompleteTitlesDescriptionId}
                 onChange={(v) => {
                   setAutocompleteTitles(v);
                   saveAutocompleteTitles(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
+            <p id={autocompleteTitlesDescriptionId} className="text-small text-secondary">
               On — a new graph's title is suggested from its source table. Off — new graphs start with a blank title.
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
               Graph alerts
               <Checkbox
                 checked={graphAlerts}
+                aria-describedby={graphAlertsDescriptionId}
                 onChange={(v) => {
                   setGraphAlerts(v);
                   saveGraphAlerts(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
+            <p id={graphAlertsDescriptionId} className="text-small text-secondary">
               On — a graph warns on its canvas when error bars have no error values to show, when points fall
               outside its axes, or when a linked analysis it needs is missing.
             </p>
@@ -918,13 +940,13 @@ export function PreferencesDialog() {
             </Field>
             <label className="flex items-center justify-between gap-4 text-regular">
               Grid lines
-              <Checkbox checked={print.gridLines} onChange={(v) => changePrint({ gridLines: v })} />
+              <Checkbox checked={print.gridLines} aria-describedby={printGridDescriptionId} onChange={(v) => changePrint({ gridLines: v })} />
             </label>
             <label className="flex items-center justify-between gap-4 text-regular">
               Column titles
-              <Checkbox checked={print.columnTitles} onChange={(v) => changePrint({ columnTitles: v })} />
+              <Checkbox checked={print.columnTitles} aria-describedby={printGridDescriptionId} onChange={(v) => changePrint({ columnTitles: v })} />
             </label>
-            <p className="text-small text-secondary">
+            <p id={printGridDescriptionId} className="text-small text-secondary">
               Grid lines draw the data grid's cell borders on the printed page; column titles off hides the grid's
               header row.
             </p>

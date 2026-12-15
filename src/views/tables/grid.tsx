@@ -641,6 +641,12 @@ export function Grid({
     };
     if (steps[e.key]) move(...steps[e.key], extend);
     else if (e.key === "Backspace" || e.key === "Delete") clear(range);
+    // Seq 779: Shift+F2 renames the active column's header (the keyboard
+    // path to what double-click / the context menu do with the mouse).
+    // Enter commits, Escape cancels, and finishEdit returns focus to the
+    // grid input either way. On grouped/nested tables this opens the
+    // same header the bottom header row's double-click renames.
+    else if (e.key === "F2" && e.shiftKey) startRename(active.c);
     else if (e.key === "F2") startEdit(active.r, active.c);
     // Esc closes Paste Special even when focus is back on the grid (it
     // wins over collapsing the selection to the active cell).
@@ -1419,6 +1425,8 @@ export function Grid({
       // reveal() scrolls it into the window first). Dropped while
       // editing, so the editor's own value is what gets read.
       aria-activedescendant={cellEditing ? undefined : cellId(id, inputAt.r, inputAt.c)}
+      // Seq 779: Shift+F2 renames this column's header (F2 edits the cell).
+      aria-keyshortcuts={cellEditing ? undefined : "Shift+F2"}
       value={cellEditing?.value ?? ""}
       data-grid-idle={cellEditing ? undefined : ""}
       style={box(inputAt.c, inputAt.r * ROW_H, ROW_H)}

@@ -182,7 +182,7 @@ export function CrashReportDialog() {
                   : "There's nothing left to send — these reports are already with the Titer team."}
           </p>
         )}
-        {error && <p className="text-regular text-red-600">{error}</p>}
+        {error && <p className="text-regular text-support-red">{error}</p>}
       </div>
     </Dialog>
   );

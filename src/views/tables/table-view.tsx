@@ -357,7 +357,7 @@ function XSeriesPanel({ data, update }: { data: TableData; update: (next: TableD
           most {MAX_SERIES_VALUES.toLocaleString()} values.
         </p>
       )}
-      {problem && <p className="text-small text-red-600">{problem}</p>}
+      {problem && <p className="text-small text-support-red">{problem}</p>}
     </Section>
   );
 }
@@ -824,12 +824,12 @@ function CalculatedVariablesPanel({
                   Cancel
                 </Button>
               </div>
-              {editError && <p className="text-small text-red-600">{editError}</p>}
+              {editError && <p className="text-small text-support-red">{editError}</p>}
             </>
           ) : (
             <span className="text-small text-secondary">={v.formula}</span>
           )}
-          {v.error && <p className="text-small text-red-600">{v.error}</p>}
+          {v.error && <p className="text-small text-support-red">{v.error}</p>}
         </div>
       ))}
       <div className="flex flex-col gap-1">
@@ -848,7 +848,7 @@ function CalculatedVariablesPanel({
             Add Calculated Variable
           </Button>
         </div>
-        {addError && <p className="text-small text-red-600">{addError}</p>}
+        {addError && <p className="text-small text-support-red">{addError}</p>}
       </div>
       <p className="text-small text-secondary">
         Type `=` in an empty variable in the grid, or add one here. Values update live when a source changes, and a

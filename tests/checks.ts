@@ -2538,7 +2538,7 @@ check("ui polish: plugin surfaces use the token type scale, the shared Checkbox 
   // Shared Checkbox, not a raw input — permission logic untouched.
   ok(review.includes("<Checkbox"), "review uses the shared Checkbox");
   ok(!review.includes('<input type="checkbox"'), "review has no raw checkbox");
-  ok(review.includes('<p role="alert" className="text-regular text-red-600">'), "review error is the reference error pattern");
+  ok(review.includes('<p role="alert" className="text-regular text-support-red">'), "review error is the reference error pattern (seq 784: support-red token, AA in both themes)");
   // Scorecard: Phosphor icons, not raw glyphs.
   ok(!scorecard.includes("✓"), "scorecard has no raw ✓");
   ok(!scorecard.includes("✗"), "scorecard has no raw ✗");
@@ -2547,7 +2547,7 @@ check("ui polish: plugin surfaces use the token type scale, the shared Checkbox 
   // Isolation error: shared Button, reference error pattern, no red tint box.
   ok(!isolation.includes("red-500"), "isolation error has no red-500 opacity classes");
   ok(!isolation.includes("<button"), "isolation Retry is a shared Button, not a raw button");
-  ok(isolation.includes("text-red-600"), "isolation error uses the reference error color");
+  ok(isolation.includes("text-support-red"), "isolation error uses the reference error color (seq 784 token)");
   ok(isolation.includes("rounded-md bg-control p-3"), "isolation error keeps a card for layout");
 });
 
@@ -2570,7 +2570,7 @@ check("ui polish: marketplace dialog uses the reference Section, wide size, sele
   ok(grantRow.includes("Checkbox"), "review step uses the shared Checkbox");
   ok(!grantRow.includes("<input"), "no raw checkbox in the grant row");
   ok(!dialog.includes("<input"), "no raw inputs in the dialog");
-  ok(dialog.includes('<p role="alert" className="text-regular text-red-600">'), "error is the reference error pattern");
+  ok(dialog.includes('<p role="alert" className="text-regular text-support-red">'), "error is the reference error pattern (seq 784: support-red token)");
 });
 
 check("ui polish: drive-bys use shared primitives (What's New, feedback consent, status bar)", () => {
@@ -55472,7 +55472,7 @@ check("the method report names what was applied and what was skipped", () => {
 
 check("the gallery holds one blank template per table type, plus worked examples", () => {
   const blanks = TEMPLATES.filter((t) => t.kind === "blank");
-  strictEqual(blanks.length, 7, `want 7 blank templates, got ${blanks.length}`);
+  strictEqual(blanks.length, 8, `want 8 blank templates, got ${blanks.length}`);
   for (const type of Object.keys(TABLES) as TableType[]) {
     const b = blankTemplateFor(type);
     strictEqual(b.kind, "blank");
@@ -55484,7 +55484,7 @@ check("the gallery holds one blank template per table type, plus worked examples
   const ids = TEMPLATES.map((t) => t.id);
   strictEqual(new Set(ids).size, ids.length, "template ids are unique");
   const examples: BuiltInTemplate[] = TEMPLATES.filter((t) => t.kind === "example");
-  strictEqual(examples.length, 4, `want 4 example templates, got ${examples.length}`);
+  strictEqual(examples.length, 5, `want 5 example templates, got ${examples.length}`);
   for (const e of examples) {
     ok((e.data?.rows.length ?? 0) > 0, `${e.id} has sample data`);
     ok((e.graphs?.length ?? 0) > 0, `${e.id} opens with a graph`);
