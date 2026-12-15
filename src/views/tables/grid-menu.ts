@@ -27,8 +27,10 @@ import {
   rowsDeleted,
   rowLimit,
   rowsInserted,
+  canTransposeTable,
   setCellBackground,
   toggleExcluded,
+  transposeTable,
   type Range,
 } from "./table-data";
 
@@ -337,6 +339,19 @@ export function gridMenu({ data, type, zone, range, update, rename, renameGroup,
   if (hasCommaDecimals(data)) {
     const text = "Convert Decimal Commas to Points";
     items.push(SEPARATOR, { text, enabled: !tableFrozen, action: () => update(convertCommaDecimals(data), text) });
+  }
+  // Flip the whole table in place (parity/table-transpose): rows become
+  // columns and back, exclusions and backgrounds following their cells.
+  // Only a plain grid can flip (canTransposeTable); through update() it
+  // is one undo step and stales dependent analyses like any other edit.
+  // No move: no old column survives as a column to follow.
+  if (canTransposeTable(data, type)) {
+    const text = "Transpose Rows and Columns";
+    items.push(SEPARATOR, {
+      text,
+      enabled: !tableFrozen,
+      action: () => update(transposeTable(data, type), text),
+    });
   }
   return items;
 }
