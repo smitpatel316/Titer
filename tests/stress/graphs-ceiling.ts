@@ -205,7 +205,12 @@ const typesOf = (traces: unknown[]) => (traces as Trace[]).map((t) => `${t.type}
   const o = opts();
   const fig = bubblePlot.build(cols, o, paint(o, ["Y"]));
   const notes = ((fig.layout as { annotations?: { text: string }[] }).annotations ?? []).map((a) => a.text);
-  truthy(notes.some((t) => t.includes("Large series thinned") && t.includes("of 6000")), "bubble thinning is named on the figure");
+  // Integration (sweep-128 Lane A): the note's actual wording is "Bubble
+  // plot point cap: showing 1 in N points (X of 6000 plotted)" — identical
+  // on base bc400c17 (bubble-plot.ts untouched by either source branch);
+  // the pin's "Large series thinned" text was stale on main already (the
+  // stress suite was unwired). Same behavioral claim: cap named + counts.
+  truthy(notes.some((t) => t.includes("Bubble plot point cap") && t.includes("of 6000")), "bubble thinning is named on the figure");
   eq(pointsOf(fig.data), 3000, "bubble stride-thins 6000 points to every 2nd (3000 drawn, named above)");
 }
 
