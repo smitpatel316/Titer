@@ -427,7 +427,7 @@ async function assertRunnerFailure(label: string, data: TableData, engineError: 
   });
   equal(comparison.equivalent, false);
   ok(
-    comparison.diffs.some((d) => d.includes("$.failure.kind")),
+    comparison.diffs.some((d) => d.includes("$.value.failure.kind")),
     `${label}: diff names the envelope kind: ${comparison.diffs.join("; ")}`,
   );
   // Aftermath: identical node inventories on all three routes — the

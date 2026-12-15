@@ -20,6 +20,7 @@ import {
   deepClose,
   deepEqual,
   equal,
+  firstDiff,
   main,
   ok,
   test,
@@ -308,9 +309,64 @@ test("DIVERGENCE: MCP create-table drops the excluded mark that the UI store rou
   });
   equal(comparison.equivalent, false);
   ok(
-    comparison.diffs.some((d) => d.includes("$.data.excluded")),
+    comparison.diffs.some((d) => d.includes("$.value.data.excluded")),
     `diff names the excluded path: ${comparison.diffs.join("; ")}`,
   );
+});
+
+test("harness/normalize pins: placeholders follow structure, real fields survive, vacuous comparisons fail", async () => {
+  // Placeholder assignment is structural, not sorted by random suffix:
+  // the first table slot gets <generated-id:1> on both payloads even
+  // though the suffix order flips.
+  const a = { first: "table_zzzzzzzz", second: "table_aaaaaaaa" };
+  const b = { first: "table_bbbbbbbb", second: "table_cccccccc" };
+  deepEqual(normalizeForCompare(a), normalizeForCompare(b));
+  // Identity relationships survive: a reference to the first id must
+  // not normalize equal to a reference to the second.
+  const refFirst = { ...a, ref: "table_zzzzzzzz" };
+  const refSecond = { ...a, ref: "table_aaaaaaaa" };
+  ok(firstDiff(normalizeForCompare(refFirst), normalizeForCompare(refSecond)) !== null, "id identity still differs");
+  // Generated ids used as object keys normalize too.
+  deepEqual(
+    normalizeForCompare({ nodes: { table_zzzzzzzz: { name: "T" } } }),
+    normalizeForCompare({ nodes: { table_aaaaaaaa: { name: "T" } } }),
+  );
+  // Real fields that merely contain elapsed/duration survive; revision
+  // is compared; snake_case timestamps drop like camelCase ones.
+  const kept = normalizeForCompare({
+    xElapsedFormat: "h:mm:ss",
+    revision: 7,
+    created_at: "2026-01-01",
+    updatedAt: "2026-01-02",
+    elapsedMs: 12,
+  }) as Record<string, unknown>;
+  deepEqual(kept, { revision: 7, xElapsedFormat: "h:mm:ss" });
+  // Infinity equals only itself, never a finite value or -Infinity.
+  ok(firstDiff({ v: Infinity }, { v: 1 }) !== null, "Infinity vs finite differs");
+  ok(firstDiff({ v: Infinity }, { v: -Infinity }) !== null, "Infinity vs -Infinity differs");
+  equal(firstDiff({ v: Infinity }, { v: Infinity }), null);
+  // Comparing fewer than two routes throws instead of passing.
+  let threw = false;
+  try {
+    compareRoutes("single route", { only: await captureRoute("only", async () => 1) });
+  } catch {
+    threw = true;
+  }
+  ok(threw, "compareRoutes with one route throws");
+  // A returned error-shaped value never equals a thrown error, and
+  // error messages embedding generated ids compare after normalization.
+  const returned = await captureRoute("ui", async () => ({ status: "error", name: "Error", message: "boom" }));
+  const thrown = await captureRoute("mcp", async () => {
+    throw new Error("boom");
+  });
+  equal(compareRoutes("returned vs thrown", { ui: returned, mcp: thrown }).equivalent, false);
+  const errA = await captureRoute("ui", async () => {
+    throw new Error('No table with id "table_aaaaaaaa" in this project.');
+  });
+  const errB = await captureRoute("mcp", async () => {
+    throw new Error('No table with id "table_bbbbbbbb" in this project.');
+  });
+  equal(compareRoutes("same failure, different ids", { ui: errA, mcp: errB }).equivalent, true);
 });
 
 main();

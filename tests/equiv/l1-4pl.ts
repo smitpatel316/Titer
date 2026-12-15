@@ -490,7 +490,7 @@ test("DIVERGENCE: bare MCP create-table drops the exclusion, so its 4PL fit incl
   });
   equal(comparison.equivalent, false);
   ok(
-    comparison.diffs.some((d) => d.includes("$.excluded")),
+    comparison.diffs.some((d) => d.includes("$.value.excluded")),
     `diff names the excluded path: ${comparison.diffs.join("; ")}`,
   );
 });
