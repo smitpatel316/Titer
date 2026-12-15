@@ -78366,6 +78366,20 @@ check("transpose-table flips a titled table in place, carrying exclusions and ba
     ["X", "0", "1"],
     ["Y", "10", "12"],
   ]);
+
+  // A phantom exclusion on a row title (column 0 is never excluded; only a
+  // hand-edited or imported file can hold one, and the loader keeps it as
+  // in-bounds) drops like a row-title background instead of flipping to
+  // the invalid key "-1,…": (0,0) drops, (1,1) -> (0,2).
+  const phantomTitle: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "1"],
+      ["r2", "2"],
+    ],
+    excluded: ["0,0", "1,1"],
+  };
+  deepStrictEqual(transposeTable(phantomTitle, "column").excluded, ["0,2"]);
 });
 
 check("transpose-table refuses tables whose shape or titles cannot flip, leaving them untouched", () => {

@@ -1886,7 +1886,8 @@ export function canTransposeTable(data: TableData, type: TableType): boolean {
  *  row titles — as a new TableData, so the caller's updateTable dispatch
  *  keeps the edit undoable and stales dependent analyses like any other.
  *  Excluded cells and cell backgrounds swap their row and column with
- *  their values (a background on a row title itself drops: the title is
+ *  their values (a background — or a phantom exclusion, which column 0
+ *  never legitimately holds — on a row title itself drops: the title is
  *  a column header now, with nowhere to wear it). Everything keyed by
  *  the old column names — widths, decimal places, variable types, level
  *  orders, the row-label source, calculated variables — described the
@@ -1908,7 +1909,7 @@ export function transposeTable(data: TableData, type: TableType): TableData {
     ...data,
     columns,
     rows,
-    excluded: remapExcluded(data, (r, c) => [c - 1, r + 1]),
+    excluded: remapExcluded(data, (r, c) => (c >= 1 ? [c - 1, r + 1] : null)),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => (c >= 1 ? [c - 1, r + 1] : null)),
     rowTitleHeader: undefined,
     widths: undefined,
