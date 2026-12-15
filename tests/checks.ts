@@ -78341,6 +78341,9 @@ check("xlsx-fuzz: formula-looking, unicode and control-whitespace text round-tri
 });
 
 check("xlsx-fuzz: the writer strips XML-invalid characters instead of emitting invalid sheet XML", async () => {
+  // Decision pinned: strip, never `_xHHHH_`-encode or substitute U+FFFD —
+  // the re-imported text below is exactly the valid characters, with no
+  // literal escape text where the invalid ones were (see mcp-export.ts).
   const dirty = "a\u0001b\u000Bc\u000Cd\u001Fe\uFFFEf\uFFFFg\uD800h";
   const bytes = await tableToXlsx({ columns: ["Title", "V"], rows: [["r", dirty]] }, "T");
   const zip = await JSZip.loadAsync(bytes);
@@ -78348,28 +78351,38 @@ check("xlsx-fuzz: the writer strips XML-invalid characters instead of emitting i
   for (const bad of ["\u0001", "\u000B", "\u000C", "\u001F", "\uFFFE", "\uFFFF", "\uD800"]) {
     ok(!sheetXml.includes(bad), `sheet XML holds a raw XML-invalid character (U+${bad.charCodeAt(0).toString(16)})`);
   }
+  ok(!sheetXml.includes("_x0001_"), "invalid characters were _xHHHH_-encoded instead of stripped");
   const parsed = await parseXlsx(bytes);
   strictEqual(parsed.sheet.rows[1]?.[1], "abcdefgh");
 });
 
-check("xlsx-fuzz: sheet names decode entities and truncate by code point, never mid-surrogate", async () => {
+check("xlsx-fuzz: sheet names decode entities and truncate to 31 UTF-16 units, never mid-surrogate", async () => {
   const amp = await parseXlsx(await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "1"]] }, "A & B"));
   strictEqual(amp.sheet.name, "A & B");
   const quoted = await parseXlsx(
     await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "1"]] }, `Q "x" <y>`),
   );
   strictEqual(quoted.sheet.name, `Q "x" <y>`);
-  const emojiName = "😀".repeat(20);
-  const emoji = await parseXlsx(await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "1"]] }, emojiName));
-  strictEqual(emoji.sheet.name, emojiName);
-  strictEqual([...sheetName("😀".repeat(40))].length, 31);
-  strictEqual(sheetName("😀".repeat(40)), "😀".repeat(31));
+  // Excel's limit is 31 UTF-16 code units, not code points: 20 emoji are
+  // 40 units, so the name truncates to 15 whole emoji (30 units) — never
+  // 31 code points (62 units, Excel refuses) and never a split pair.
+  const emoji = await parseXlsx(
+    await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "1"]] }, "😀".repeat(20)),
+  );
+  strictEqual(emoji.sheet.name, "😀".repeat(15));
+  strictEqual(sheetName("😀".repeat(40)), "😀".repeat(15));
+  strictEqual(sheetName("😀".repeat(40)).length, 30);
+  // Boundary: an astral character that exactly fills unit 31 is kept;
+  // one straddling it is dropped whole, leaving 30 units.
+  strictEqual(sheetName(`${"a".repeat(29)}😀b`), `${"a".repeat(29)}😀`);
+  strictEqual(sheetName(`${"a".repeat(30)}😀`), "a".repeat(30));
+  strictEqual(sheetName("a".repeat(40)), "a".repeat(31));
   // FINDING (cosmetic, pinned): Excel's invalid sheet-name characters are
   // silently dropped from the sheet label (the Titer table keeps its name).
   strictEqual(sheetName("a/b:c*d?e[f]g\\h"), "abcdefgh");
 });
 
-check("xlsx-fuzz: formula cells without a cached value blank loudly (notes), cached values read", async () => {
+check("xlsx-fuzz: formula cells without a cached value (incl. empty <v>) blank loudly (notes), cached values read", async () => {
   const make = async (inner: string): Promise<Uint8Array> => {
     const zip = new JSZip();
     zip.file(
@@ -78383,14 +78396,19 @@ check("xlsx-fuzz: formula cells without a cached value blank loudly (notes), cac
     zip.file("xl/worksheets/sheet1.xml", `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">${inner}</row></sheetData></worksheet>`);
     return zip.generateAsync({ type: "uint8array" });
   };
+  // B1/E1: no <v> at all. F1/G1/I1: an empty or whitespace-only <v> is
+  // the same missing cache and must blank with the note too. H1: t="str"
+  // with an empty <v> is a legitimate cached empty string — blank, but
+  // not counted. D1: the error note, not the missing-cache note.
   const parsed = await parseXlsx(
     await make(
-      `<c r="A1"><f>SUM(B1:B2)</f><v>3</v></c><c r="B1"><f>NOW()</f></c><c r="C1" t="str"><f>CONCAT(A1)</f><v>hello</v></c><c r="D1" t="e"><f>1/0</f><v>#DIV/0!</v></c><c r="E1" t="str"><f>NOW()</f></c>`,
+      `<c r="A1"><f>SUM(B1:B2)</f><v>3</v></c><c r="B1"><f>NOW()</f></c><c r="C1" t="str"><f>CONCAT(A1)</f><v>hello</v></c><c r="D1" t="e"><f>1/0</f><v>#DIV/0!</v></c><c r="E1" t="str"><f>NOW()</f></c>` +
+        `<c r="F1"><f>1+1</f><v></v></c><c r="G1"><f>2+2</f><v>\n  </v></c><c r="H1" t="str"><f>CONCAT()</f><v></v></c><c r="I1" t="b"><f>TRUE()</f><v></v></c>`,
     ),
   );
-  deepStrictEqual(parsed.sheet.rows, [["3", "", "hello", "", ""]]);
+  deepStrictEqual(parsed.sheet.rows, [["3", "", "hello", "", "", "", "", "", ""]]);
   ok(
-    parsed.notes.some((n) => n.includes("2 cells held a formula with no cached value")),
+    parsed.notes.some((n) => n.includes("5 cells held a formula with no cached value")),
     `formula-without-cache note missing: ${JSON.stringify(parsed.notes)}`,
   );
   ok(parsed.notes.some((n) => n.includes("formula error")), "error-cell note missing");
@@ -78472,7 +78490,7 @@ check("xlsx-fuzz: truncated XML parts inside a valid ZIP are refused, not silent
   );
 });
 
-check("xlsx-fuzz: pretty-printed numbers trim, lowercase refs keep their column, unknown booleans stay blank", async () => {
+check("xlsx-fuzz: pretty-printed numbers and booleans trim, lowercase refs keep their column, unknown booleans stay blank", async () => {
   const zip = new JSZip();
   zip.file(
     "xl/workbook.xml",
@@ -78486,12 +78504,15 @@ check("xlsx-fuzz: pretty-printed numbers trim, lowercase refs keep their column,
     "xl/worksheets/sheet1.xml",
     `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
       `<row r="1"><c r="A1"><v>\n  3.5\n</v></c><c r="b2"><v>9</v></c><c r="d2"><v>7</v></c></row>` +
-      `<row r="2"><c r="A2" t="b"><v>yes</v></c><c r="B2" t="b"><v></v></c><c r="C2" t="b"><v>1</v></c><c r="D2" t="b"><v>0</v></c></row>` +
+      // Pretty-printed booleans (E2–G2) trim like numbers; only genuinely
+      // unknown spellings (A2) and empty values (B2) stay blank.
+      `<row r="2"><c r="A2" t="b"><v>yes</v></c><c r="B2" t="b"><v></v></c><c r="C2" t="b"><v>1</v></c><c r="D2" t="b"><v>0</v></c>` +
+      `<c r="E2" t="b"><v>\n  1\n</v></c><c r="F2" t="b"><v> true </v></c><c r="G2" t="b"><v>\n  FALSE\n</v></c></row>` +
       `</sheetData></worksheet>`,
   );
   const parsed = await parseXlsx(await zip.generateAsync({ type: "uint8array" }));
   deepStrictEqual(parsed.sheet.rows[0], ["3.5", "9", "", "7"]);
-  deepStrictEqual(parsed.sheet.rows[1], ["", "", "TRUE", "FALSE"]);
+  deepStrictEqual(parsed.sheet.rows[1], ["", "", "TRUE", "FALSE", "TRUE", "TRUE", "FALSE"]);
 });
 
 check("xlsx-fuzz FINDING: rowsToTable drops empty rows (positional loss on the shared import path)", async () => {

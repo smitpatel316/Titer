@@ -517,11 +517,21 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
       }
       while (row.length <= col) row.push("");
       const type = attrOf(cellAttrs, "t");
-      const value = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1] ?? "";
-      // A formula with no cached <v> (generators that write formulas
-      // without calculating them) has no value to import; count it so
+      const cached = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1];
+      const value = cached ?? "";
+      // A formula with no cached value (generators that write formulas
+      // without calculating them) has nothing to import; count it so
       // the blank is named in the notes instead of passing silently.
-      if (/<f[\s>]/.test(inner) && !/<v>/.test(inner) && type !== "e") formulaCells++;
+      // An empty or whitespace-only <v></v> is the same missing cache
+      // as no <v> at all — except t="str", where an empty <v> is a
+      // legitimate cached empty string, and t="e", which already gets
+      // the formula-error note.
+      if (
+        /<f[\s/>]/.test(inner) &&
+        type !== "e" &&
+        (cached === undefined || (cached.trim() === "" && type !== "str"))
+      )
+        formulaCells++;
       if (type === "s") {
         const idx = parseInt(value, 10);
         if (Number.isFinite(idx) && idx >= 0 && idx < sharedStrings.length) {
@@ -540,8 +550,10 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
       } else if (type === "b") {
         // Only the spellings OOXML writers emit (1/0, true/false) become
         // TRUE/FALSE; anything else (empty, garbage) stays blank rather
-        // than inventing a FALSE the file never stated.
-        const v = value.toLowerCase();
+        // than inventing a FALSE the file never stated. Trim first, as
+        // the numeric branch does: a pretty-printed <v>\n 1 \n</v> is
+        // still the boolean 1, not a blank.
+        const v = value.trim().toLowerCase();
         row[col] = v === "1" || v === "true" ? "TRUE" : v === "0" || v === "false" ? "FALSE" : "";
       } else if (type === "e") {
         // A formula error (#DIV/0!…) has no value to import.
@@ -552,7 +564,10 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
         const style = attrOf(cellAttrs, "s");
         const serial = Number(value);
         row[col] =
-          style !== undefined && dateStyles.has(parseInt(style, 10)) && value !== "" && Number.isFinite(serial)
+          style !== undefined &&
+          dateStyles.has(parseInt(style, 10)) &&
+          value.trim() !== "" &&
+          Number.isFinite(serial)
             ? excelSerialToIso(serial, date1904)
             : value.trim();
       }

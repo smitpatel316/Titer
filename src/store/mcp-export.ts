@@ -1772,9 +1772,15 @@ export function tableToTxt(
 
 /** Drop characters XML 1.0 cannot hold at all (C0 controls other than
  *  tab/LF/CR, U+FFFE/U+FFFF, lone surrogates): written raw they make the
- *  sheet invalid XML and Excel/LibreOffice refuse or repair the file, so
- *  the unrepresentable character is dropped and the file stays openable
- *  (fuzz/xlsx-roundtrip). Valid cell text is untouched. */
+ *  sheet invalid XML and Excel/LibreOffice refuse or repair the file.
+ *  Decision (explicit, fuzz/xlsx-roundtrip): strip them — do not
+ *  `_xHHHH_`-encode or substitute U+FFFD. The loss is deliberate and
+ *  bounded to characters no XML 1.0 reader can hold; encoding would
+ *  surface as literal `_x0001_` text in readers that don't decode the
+ *  OOXML escape (this app's own reader included), trading an invisible
+ *  control for visible junk in the data. The file stays openable and
+ *  valid cell text is
+ *  untouched. */
 const stripInvalidXmlChars = (text: string): string => {
   let out = "";
   for (let i = 0; i < text.length; i++) {
@@ -1814,12 +1820,22 @@ export function colLetter(n: number): string {
 }
 
 /** A sheet name Excel accepts: the table name without `[]:*?/\`,
- *  at most 31 characters. */
+ *  at most 31 UTF-16 code units. */
 export function sheetName(name: string): string {
   const clean = name.replace(/[[\]:*?/\\]/g, "").trim();
-  // 31 characters by code point: slicing UTF-16 units can split a
-  // surrogate pair, leaving a lone surrogate no reader can hold.
-  return clean ? [...clean].slice(0, 31).join("") : "Table";
+  if (!clean) return "Table";
+  // Excel's 31-character limit counts UTF-16 code units (its native
+  // string), not code points: 31 astral characters are 62 units and
+  // Excel refuses/repairs the workbook. Walk whole code points and stop
+  // before one that would cross the limit, so a surrogate pair is never
+  // split either — an astral character straddling unit 31 is dropped
+  // whole and the name comes out at 30 units.
+  let out = "";
+  for (const ch of clean) {
+    if (out.length + ch.length > 31) break;
+    out += ch;
+  }
+  return out;
 }
 
 /** The table as a minimal .xlsx workbook (JSZip + inline strings, the
