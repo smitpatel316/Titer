@@ -121,6 +121,42 @@ eq("rangeCellCount empty table is 0", rangeCellCount({ columns: ["Title"], rows:
   eq("fill clear nulls the cell", cleared.rows[0][1], null);
 }
 
+// ── fillRange clear scans the marks, not the range (sweep 128) ──────────────
+{
+  const marked: TableData = { ...table, excluded: ["0,1", "0,2", "5,1", "5,3"] };
+  const cleared = fillRange(marked, { r0: 0, c0: 1, r1: 0, c1: 2 }, null);
+  eq("clear drops only in-range exclusions", cleared.excluded, ["5,1", "5,3"]);
+  eq("clear nulls the in-range cells", [cleared.rows[0][1], cleared.rows[0][2]], [null, null]);
+  eq("clear leaves out-of-range cells", cleared.rows[5][1], table.rows[5][1]);
+  // No marks: nothing to scan, excluded stays omitted (an empty list
+  // normalizes to omitted, as before).
+  eq("clear with no exclusions keeps excluded omitted", fillRange(table, whole(table), null).excluded, undefined);
+  eq(
+    "clear with empty exclusions normalizes to omitted",
+    fillRange({ ...table, excluded: [] }, whole(table), null).excluded,
+    undefined,
+  );
+  // A range past the stored rows/cols (whole-column select) still drops
+  // in-range marks — including a stale mark past the stored rows — and
+  // keeps marks outside the range bounds.
+  const stale: TableData = { ...table, excluded: ["0,1", "99999,1", "0,1000"] };
+  eq(
+    "clear past stored bounds drops in-range marks only",
+    fillRange(stale, { r0: 0, c0: 1, r1: 999_999, c1: 999 }, null).excluded,
+    ["0,1000"],
+  );
+  // Duplicates collapse and non-canonical keys survive, exactly as the
+  // old per-cell delete behaved.
+  const messy: TableData = { ...table, excluded: ["5,1", "5,1", "0,1", "00,2", "junk"] };
+  eq(
+    "clear dedupes marks and keeps non-canonical keys",
+    fillRange(messy, { r0: 0, c0: 1, r1: 0, c1: 2 }, null).excluded,
+    ["5,1", "00,2", "junk"],
+  );
+  // Clearing every mark omits the field again.
+  eq("clear of all marks omits excluded", fillRange(marked, whole(table), null).excluded, undefined);
+}
+
 // ── Immutability: undo is keeping the previous TableData, so no edit op may
 //    mutate its input (byte-identical restore depends on it) ──────────────────
 {

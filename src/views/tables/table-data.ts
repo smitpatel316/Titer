@@ -240,9 +240,23 @@ export function fillRange(data: TableData, range: Range, value: Cell): TableData
     if (row) rows[r] = row;
   }
   if (value !== null) return { ...data, rows };
+  // Drop the cleared cells' exclusions by scanning the marks, not the
+  // range: formatting a "row,col" key per cell made a whole-table Delete
+  // allocate millions of strings even with nothing excluded, and a range
+  // past the stored rows/cols (whole-column select) iterated empty space.
+  // The marks are the smaller side. Bounds are the range as given (not
+  // clamped to stored rows/cols), and only a canonical in-range key
+  // drops — exactly the keys the per-cell delete could name.
+  if (!data.excluded?.length) return { ...data, rows, excluded: undefined };
   const excluded = new Set(data.excluded);
-  for (let r = range.r0; r <= range.r1; r++)
-    for (let c = range.c0; c <= range.c1; c++) excluded.delete(`${r},${c}`);
+  for (const key of excluded) {
+    const comma = key.indexOf(",");
+    if (comma < 0) continue;
+    const r = Number(key.slice(0, comma));
+    const c = Number(key.slice(comma + 1));
+    if (r >= range.r0 && r <= range.r1 && c >= range.c0 && c <= range.c1 && key === `${r},${c}`)
+      excluded.delete(key);
+  }
   return { ...data, rows, excluded: excluded.size ? [...excluded] : undefined };
 }
 

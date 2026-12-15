@@ -261,6 +261,7 @@ import {
   convertNestedImportToNested,
   convertCommaDecimals,
   copiedCellsFor,
+  COPY_CELL_LIMIT,
   defaultPasteSpecialOptions,
   defaultRowGroups,
   deleteColumns,
@@ -32778,6 +32779,31 @@ check("seq 430: MCP copies a table to the clipboard as a real HTML table (titer_
         },
       }) as never),
       /clipboard write denied/,
+    );
+    strictEqual(written.length, 3);
+
+    // Sweep 128: the grid's copy ceiling binds the MCP path too. A table
+    // one cell over COPY_CELL_LIMIT refuses with the grid's wording
+    // before serializing — clipboard untouched. (One shared row under
+    // limit+1 columns: the count is rows × columns, so the fixture is
+    // cheap and only a missing cap would build the huge strings.)
+    const bigTableNode = {
+      id: "big",
+      type: "table",
+      name: "Huge",
+      parentId: null,
+      data: { columns: Array<string>(COPY_CELL_LIMIT + 1).fill("A"), rows: [["r"]] },
+    };
+    await rejects(
+      executeCopyTable(job({ table_id: "big" }) as never, deps(null, {
+        getState: () => ({
+          nodes: { big: bigTableNode },
+          rootOrder: ["big"],
+          childOrder: { big: [] },
+          activeNodeId: "big",
+        }),
+      }) as never),
+      /over the .*copy limit\. Select a smaller range and copy again\./,
     );
     strictEqual(written.length, 3);
 

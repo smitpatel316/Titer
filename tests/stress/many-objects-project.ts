@@ -19,6 +19,9 @@
 //     bar (the fix takes ~1 s); on the pre-fix loader it fails by
 //     seconds. Timings are asserted only against that wide bar.
 //  4. Undo trimming and tab listing stay correct at scale.
+//  5. One parent with many children: filtering the saved child order
+//     against the child list must not go quadratic either (the spread
+//     2-per-table shape above never exercises it).
 //
 // Run: `node --import tsx tests/stress/many-objects-project.ts`
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
@@ -167,6 +170,55 @@ function buildProject(nTables: number, rowsPerTable = 10): ProjectFilePayload {
   strictEqual(infos[250].active, true);
   strictEqual(infos[499].title, "Proj (500)", "duplicate tab titles stay distinguishable");
   console.log("ok 4 — undo history and 500-tab listing stay correct");
+}
+
+// 5. Single parent, 20,000 children, saved child order reversed (the
+//    normal saved-file shape): the saved-order filter used to scan the
+//    child list per saved id — O(saved × children), ~200M comparisons
+//    here. Shape: the reversed saved order wins exactly, a ghost id is
+//    dropped and a duplicate collapses. Timing: same wide no-hang bar
+//    as pin 3.
+{
+  const nChildren = 20_000;
+  const nodes: Record<string, ProjectNode> = {
+    t0: {
+      id: "t0",
+      type: "table",
+      name: "Table 0",
+      parentId: null,
+      tableType: "xy",
+      data: { columns: ["Title", "X", "Y"], rows: [["row0", "0", "1"]] },
+    },
+  };
+  const childIds: string[] = [];
+  for (let i = 0; i < nChildren; i++) {
+    const id = `a${i}`;
+    childIds.push(id);
+    nodes[id] = {
+      id,
+      type: "analysis",
+      name: `Analysis ${i}`,
+      parentId: "t0",
+      analysisType: "descriptive-statistics",
+      analysisParams: {},
+    };
+  }
+  const reversed = [...childIds].reverse();
+  const payload: ProjectFilePayload = {
+    nodes,
+    rootOrder: ["t0"],
+    childOrder: { t0: ["ghost", ...reversed, reversed[0]] },
+    activeNodeId: "t0",
+  };
+  const text = serializeProjectFile(payload);
+  const t0 = performance.now();
+  const result = parseProjectFile(JSON.parse(text));
+  const ms = performance.now() - t0;
+  if ("error" in result) throw new Error(result.error);
+  strictEqual(Object.keys(result.project.nodes).length, nChildren + 1, "every child loads");
+  deepStrictEqual(result.project.childOrder["t0"], reversed, "saved child order wins, ghost dropped, duplicate collapsed");
+  ok(ms < 4000, `loading one table with 20,000 children took ${ms.toFixed(0)}ms — over the no-hang bar (quadratic saved-order filter?)`);
+  console.log(`ok 5 — single-parent 20,000-child load completes in ${ms.toFixed(0)}ms (bar 4000ms)`);
 }
 
 console.log("many-objects-project stress pins passed");
