@@ -176,7 +176,11 @@ function buildRidgeline(
   yaxis.tickmode = "array";
   yaxis.tickvals = names.map((_, i) => ready.length - 1 - i);
   yaxis.ticktext = names;
-  yaxis.range = [-0.5, ready.length - 0.5];
+  // The top ridge's peak stands at (top slot + overlap); the range top
+  // must clear it (with the same 0.5 padding as the bottom), or Plotly
+  // clips the peak flat — at the default overlap of 1.4 the old fixed
+  // top already cut the top ridge off (plane4 lane D screenshot).
+  yaxis.range = [-0.5, Math.max(ready.length - 0.5, ready.length - 1 + overlap + 0.5)];
   yaxis.autorange = false;
   if (skipped.length) addNote(fig, skipped.join(" "), options);
   return fig;
