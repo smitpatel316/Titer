@@ -287,6 +287,14 @@ const OPTIONAL_OPTIONS = {
   xNumberFormat: "numberFormat", yNumberFormat: "numberFormat", y2NumberFormat: "numberFormat",
   xBreak: "axisBreak", yBreak: "axisBreak", y2Break: "axisBreak",
   inset: "inset",
+  // Seq 401/402: hidden axes, additional ticks, scale bars.
+  xHidden: "boolean", yHidden: "boolean", y2Hidden: "boolean",
+  xTicks: "numbers", yTicks: "numbers", y2Ticks: "numbers",
+  xMinorTicks: "numbers", yMinorTicks: "numbers", y2MinorTicks: "numbers",
+  xScaleBar: "scaleBar", yScaleBar: "scaleBar", y2ScaleBar: "scaleBar",
+  // Seq 357: heatmap formatting completion.
+  heatmapGap: "number", heatmapZMin: "number", heatmapZMax: "number",
+  heatmapCellSize: "number", heatmapDecimals: "number", heatmapColorbarTitle: "text",
 } as const satisfies Record<OptionalOption, keyof typeof READ_OPTION>;
 // A graph's links to its analyses (FF-F13): the graph options that name a
 // sibling analysis node — the source of an overlay (significance brackets,
@@ -550,8 +558,31 @@ function readPointStyles(v: unknown): Record<string, PointStyle> | undefined {
   return out.length ? Object.fromEntries(out) : undefined;
 }
 
+/** A scale bar (seq 401) as a file holds it: a positive finite length in
+ *  data units, an optional label and ink colour. Without a usable length
+ *  there is no bar. */
+function readScaleBar(v: unknown) {
+  if (!isObj(v)) return undefined;
+  const bar = canonical(v, ["length", "label", "color"]);
+  if (!isFiniteNumber(bar.length) || (bar.length as number) <= 0) return undefined;
+  const label = typeof bar.label === "string" && bar.label.trim() ? bar.label.slice(0, 80) : undefined;
+  return defined({ length: bar.length, label, color: isHex(bar.color) ? bar.color : undefined });
+}
+
+/** Additional tick positions (seq 402) as a file holds them: the finite
+ *  numbers, capped — a hand-edited file listing thousands of ticks is
+ *  cut to the cap Plotly draws well, never kept whole. */
+const MAX_EXTRA_TICKS = 500;
+const readTickList = (v: unknown): number[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const kept = v.filter(isFiniteNumber).slice(0, MAX_EXTRA_TICKS);
+  return kept.length ? kept : undefined;
+};
+
 const READ_OPTION = {
   number: (v: unknown) => (isFiniteNumber(v) ? v : undefined),
+  numbers: readTickList,
+  scaleBar: readScaleBar,
   text: (v: unknown) => (typeof v === "string" ? v : undefined),
   boolean: (v: unknown) => (typeof v === "boolean" ? v : undefined),
   texts: (v: unknown) => {

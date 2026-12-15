@@ -114,6 +114,12 @@ export function captureLayoutStyle(options: GraphOptions): GraphLayoutStyle {
   if (options.legendStyle) style.legendStyle = { ...options.legendStyle };
   if (options.noteStyle) style.noteStyle = { ...options.noteStyle };
   if (options.note) style.note = { ...options.note };
+  // Seq 401/357 look fields, each only when the source graph carries it.
+  for (const k of ["xHidden", "yHidden", "y2Hidden"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  for (const k of ["heatmapGap", "heatmapCellSize", "heatmapDecimals"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  if (options.heatmapColorbarTitle !== undefined) style.heatmapColorbarTitle = options.heatmapColorbarTitle;
   return style;
 }
 
@@ -300,6 +306,12 @@ export function readLayoutStyle(raw: unknown): GraphLayoutStyle | null {
   if (noteStyle) style.noteStyle = noteStyle;
   const note = readPlace(raw.note);
   if (note) style.note = note;
+  // Seq 401/357 look fields, validated on their own like the L6 fields.
+  for (const k of ["xHidden", "yHidden", "y2Hidden"] as const)
+    if (typeof raw[k] === "boolean") style[k] = raw[k] as boolean;
+  for (const k of ["heatmapGap", "heatmapCellSize", "heatmapDecimals"] as const)
+    if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
+  if (typeof raw.heatmapColorbarTitle === "string") style.heatmapColorbarTitle = raw.heatmapColorbarTitle;
   return style;
 }
 

@@ -43,9 +43,13 @@ export const dfMethodChoice = () =>
 
 /** The wizard's DF answer as a MixedEffectsDfMethod — anything unrecognised
  *  (including an answer predating the choice) falls back to Kenward-Roger,
- *  the wizard's default. */
+ *  the wizard's default. "auto" (set by MCP or a file; the wizard's options
+ *  above don't list it yet) is preserved rather than silently rewritten
+ *  to Kenward-Roger when a saved analysis is re-run from the wizard. */
 export const dfMethodOf = (a: Answers): MixedEffectsDfMethod =>
-  a.dfMethod === "legacy" || a.dfMethod === "satterthwaite" ? a.dfMethod : "kenward-roger";
+  a.dfMethod === "legacy" || a.dfMethod === "satterthwaite" || a.dfMethod === "auto"
+    ? a.dfMethod
+    : "kenward-roger";
 
 export const names = (list: string[]) => list.map((n): [string, string] => [n, n]);
 

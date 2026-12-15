@@ -281,7 +281,18 @@ const LIMIT_FIELDS = Object.keys(GRAPH_LIMITS);
 /** Numerics with no limit: any finite number. A step (tick interval) must
  *  be positive — a 0 or negative step draws no ticks. `binWidth` 0 and
  *  under reads as R's own bins, so it stays unconstrained. */
-const PLAIN_NUMBER_FIELDS = ["yMin", "yMax", "xMin", "xMax", "y2Min", "y2Max", "binWidth"];
+const PLAIN_NUMBER_FIELDS = [
+  "yMin", "yMax", "xMin", "xMax", "y2Min", "y2Max", "binWidth",
+  // Seq 357 heatmap completion: colour limits, cell gap, cell-value size
+  // and decimals (the builders clamp gap ≥ 0, size ≥ 6, decimals 0–10).
+  "heatmapZMin", "heatmapZMax", "heatmapGap", "heatmapCellSize", "heatmapDecimals",
+];
+
+/** Additional tick positions (seq 402): lists of finite numbers. */
+const NUMBER_LIST_FIELDS = ["xTicks", "yTicks", "y2Ticks", "xMinorTicks", "yMinorTicks", "y2MinorTicks"];
+
+/** Scale bars (seq 401): { length, label?, color? } objects. */
+const SCALE_BAR_FIELDS = ["xScaleBar", "yScaleBar", "y2ScaleBar"];
 const POSITIVE_NUMBER_FIELDS = ["yStep", "xStep", "y2Step"];
 
 /** Axis number formats: `{ format, decimals? }` objects (see `AxisNumberFormat`). */
@@ -311,6 +322,10 @@ const BOOLEAN_FIELDS = [
   "volcanoShowThresholds",
   "lettersFontAuto",
   "showLegend",
+  // Seq 401: hidden axes.
+  "xHidden",
+  "yHidden",
+  "y2Hidden",
 ];
 
 /** Plain string fields. */
@@ -347,6 +362,8 @@ const STRING_FIELDS = [
   "flowXParam",
   "flowYParam",
   "flowPopulationId",
+  // Seq 357: the colour legend's title.
+  "heatmapColorbarTitle",
 ];
 
 /** The options that name a sibling analysis (see `GraphOptions`): the
@@ -408,6 +425,9 @@ const GRAPH_OPTION_KEYS = [
   "xBreak",
   "yBreak",
   "y2Break",
+  // Seq 401/402: additional ticks and scale bars.
+  ...NUMBER_LIST_FIELDS,
+  ...SCALE_BAR_FIELDS,
 ].sort();
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -503,6 +523,39 @@ function validatedPoints(job: McpJob, value: unknown): Record<string, unknown> {
     out[key] = style;
   }
   return out;
+}
+
+/** Additional tick positions as the tool spells them (seq 402): a list
+ *  of finite numbers in the axis's data units, at most 500 (the file
+ *  reader's cap, so MCP and files agree). */
+function validatedTickList(job: McpJob, key: string, value: unknown): number[] {
+  if (!Array.isArray(value) || !value.every(isFiniteNumber))
+    throw jobErr(job, `option “${key}” must be a list of tick positions (finite numbers) — got ${JSON.stringify(value)}.`);
+  if (value.length > 500)
+    throw jobErr(job, `option “${key}” lists ${value.length} tick positions — at most 500 are drawn; trim the list.`);
+  return [...new Set(value as number[])];
+}
+
+/** A scale bar as the tool spells it (seq 401): `{ length, label?, color? }`
+ *  — a positive length in the axis's data units, an optional label, an
+ *  optional #rrggbb colour. */
+function validatedScaleBar(job: McpJob, key: string, value: unknown): { length: number; label?: string; color?: string } {
+  if (!isPlainObject(value))
+    throw jobErr(job, `option “${key}” must be a scale bar object { length, label?, color? } — got ${JSON.stringify(value)}.`);
+  for (const field of Object.keys(value))
+    if (!["length", "label", "color"].includes(field))
+      throw jobErr(job, `unknown scale bar field “${field}” on “${key}” — use length, label or color.`);
+  if (!isFiniteNumber(value.length) || (value.length as number) <= 0)
+    throw jobErr(job, `option “${key}.length” must be a positive number (the bar's length in data units) — got ${JSON.stringify(value.length)}.`);
+  if (value.label !== undefined && typeof value.label !== "string")
+    throw jobErr(job, `option “${key}.label” must be a string — got ${JSON.stringify(value.label)}.`);
+  if (value.color !== undefined && (typeof value.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.color)))
+    throw jobErr(job, `option “${key}.color” must be a #rrggbb colour — got ${JSON.stringify(value.color)}.`);
+  return {
+    length: value.length as number,
+    ...(typeof value.label === "string" && value.label.trim() ? { label: value.label } : {}),
+    ...(typeof value.color === "string" ? { color: value.color } : {}),
+  };
 }
 
 function validatedPlace(job: McpJob, name: string, value: unknown): { x: number; y: number } {
@@ -695,6 +748,10 @@ function validateGraphOptions(
       options[key] = validatedRefLines(job, value);
     } else if (key === "xBreak" || key === "yBreak" || key === "y2Break") {
       options[key] = validatedAxisBreak(job, key, value);
+    } else if (NUMBER_LIST_FIELDS.includes(key)) {
+      options[key] = validatedTickList(job, key, value);
+    } else if (SCALE_BAR_FIELDS.includes(key)) {
+      options[key] = validatedScaleBar(job, key, value);
     } else if (key === "palette") {
       options[key] = validatedPalette(job, value);
     } else if (key === "series") {

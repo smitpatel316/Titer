@@ -237,8 +237,10 @@ export const PARAMS = {
   randomStructure: ["intercept", "slope"], subjectId: ["row", "replicate"], interaction: "yes/no",
   fixedFactors: "names", subjectFactor: "name-and-names",
   // Denominator DF behind the mixed-effects P values (seq 181): which of
-  // Prism's three methods — Legacy, Satterthwaite, Kenward-Roger.
-  dfMethod: ["legacy", "satterthwaite", "kenward-roger"],
+  // Prism's three methods — Legacy, Satterthwaite, Kenward-Roger — or
+  // "auto" (seq 181 remainder: Kenward-Roger when it can be computed,
+  // else Satterthwaite, else Legacy; the result notes say which ran).
+  dfMethod: ["legacy", "satterthwaite", "kenward-roger", "auto"],
   // Monte Carlo simulation (plan 22): the target analysis + statistic are
   // choices; repeats/seed are numbers; the per-column simulated means/SDs
   // are numbers-by-name (the target's own options — equalVariance,
