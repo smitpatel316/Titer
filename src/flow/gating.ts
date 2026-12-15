@@ -640,6 +640,9 @@ interface ImportContext {
   usedMatrices: Set<string>;
   /** Synthetic population ids already taken (complement / dimension). */
   synthetic: Map<string, string>;
+  /** Every real gate/quadrant id in the file, collected before any gate
+   *  is read so a synthetic id cannot collide with a later real gate. */
+  reservedIds: Set<string>;
   populations: FlowPopulationRef[];
 }
 
@@ -849,11 +852,18 @@ function gateParent(el: XmlElement, gateId: string): string | null {
 }
 
 /** A synthetic population id derived from `base`, uniquified against the
- *  populations already collected and reused for the same derivation. */
+ *  populations already collected, the synthetic ids already minted and
+ *  every real gate/quadrant id in the file (a later real gate may carry
+ *  the very id this derivation would mint), and reused for the same
+ *  derivation. */
 function syntheticId(ctx: ImportContext, derivation: string, base: string): string {
   const existing = ctx.synthetic.get(derivation);
   if (existing) return existing;
-  const taken = new Set(ctx.populations.map((p) => p.id));
+  const taken = new Set([
+    ...ctx.populations.map((p) => p.id),
+    ...ctx.synthetic.values(),
+    ...ctx.reservedIds,
+  ]);
   let id = base;
   while (taken.has(id)) id += "_";
   ctx.synthetic.set(derivation, id);
@@ -1184,6 +1194,7 @@ export function importGatingMl(xml: string): GatingMlImport {
     transformsByParam: new Map(),
     usedMatrices: new Set(),
     synthetic: new Map(),
+    reservedIds: new Set(),
     populations: [],
   };
   const gateTags = new Set([
@@ -1221,6 +1232,18 @@ export function importGatingMl(xml: string): GatingMlImport {
     }
   };
   collect(root);
+  // Reserve every real gate/quadrant id up front: synthetic operand ids
+  // minted while reading an early gate must not collide with a real
+  // gate read later (e.g. open rect "a" minting "a__dim1" ahead of a
+  // gate literally named "a__dim1").
+  for (const gate of gates) {
+    const gateId = attr(gate, "gating:id");
+    if (gateId) ctx.reservedIds.add(gateId);
+    for (const quadrant of childrenOf(gate, "gating:Quadrant")) {
+      const quadrantId = attr(quadrant, "gating:id");
+      if (quadrantId) ctx.reservedIds.add(quadrantId);
+    }
+  }
   for (const gate of gates) readGate(ctx, gate);
   const populations = ctx.populations;
 
