@@ -32,7 +32,7 @@ function build(
       : shown.map((c) => c.name);
   const idx = shown.map((_, i) => i);
   const y = centers(shown, options.center, options.series);
-  const errs = errors(shown, options.error, y, options.series);
+  const errs = errors(shown, options.error, y, options.series, summary);
   const data: unknown[] = [];
 
   if (options.shape === "line") {

@@ -8,12 +8,19 @@
 import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
+import type { SummaryFormat } from "../../lib/summary-format";
 import { centers, errors, horizontalBaseLayout, scatterOffsets, seriesPoints, type Paint } from "./plot-helpers";
 import { pointKeyOf } from "../../lib/columns";
 
-function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {
+function build(
+  columns: Column[],
+  options: GraphOptions,
+  paint: Paint,
+  _titles?: (string | null)[],
+  summary?: SummaryFormat,
+): GraphFigure {
   const center = centers(columns, options.center, options.series);
-  const errs = errors(columns, options.error, center, options.series);
+  const errs = errors(columns, options.error, center, options.series, summary);
   const data: unknown[] = [];
 
   columns.forEach((c, i) => {
