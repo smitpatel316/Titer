@@ -1818,6 +1818,14 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
     })?;
     // Values the open needs from the staging, cloned out: the crate holds
     // the file mapped while the closure below runs.
+    // $PnE/$PnG come from the selected dataset's TEXT pairs, not the
+    // crate keyword map: a space-padded $PnE (" 4.0,0.1024", coulter.lmd)
+    // does not survive the crate's typed keyword read, so the log-amp
+    // linearisation silently never applied (seq 709 corpus check).
+    let selected_pairs: Vec<(String, String)> = chain
+        .get(dataset)
+        .map(|info| info.pairs.clone())
+        .unwrap_or_default();
     let staged_version = staged.version.clone();
     let staged_normalisations = staged.normalisations.clone();
     let staged_has_nextdata = staged.has_nextdata;
@@ -1878,8 +1886,8 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
             let mut column = slice.to_vec();
             if let Some(note) = linearise_legacy_scaling(
                 &mut column,
-                keyword(&fcs, &format!("$P{n}E")).as_deref(),
-                keyword(&fcs, &format!("$P{n}G")).as_deref(),
+                lookup(&selected_pairs, &format!("$P{n}E")),
+                lookup(&selected_pairs, &format!("$P{n}G")),
                 range,
             ) {
                 legacy_notes.push(format!("Parameter {name}: {note} (seq 709)"));
