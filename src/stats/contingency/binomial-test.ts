@@ -33,6 +33,14 @@ export async function runBinomialTest(
   if (observed.some((v) => v < 0)) return { error: "Counts can't be negative." };
   const n = k + other;
   if (n === 0) return { error: `“${column}” is empty (all counts are zero).` };
+  // Counts near 1e308 overflow the trial count: it would reach R as the
+  // literal text "Infinity" and fail there with a meaningless error.
+  if (!Number.isFinite(n))
+    return {
+      error:
+        "The counts are too large: the number of trials overflows (past about 1.8×10^308). " +
+        "Check the entered counts and try again.",
+    };
 
   const p0 = params?.expectedProportion ?? 0.5;
   if (!Number.isFinite(p0) || p0 < 0 || p0 > 1)

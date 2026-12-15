@@ -37,6 +37,14 @@ export async function runChiSquareGof(
   if (observed.some((v) => v < 0)) return { error: "Counts can't be negative." };
   const total = observed.reduce((a, v) => a + v, 0);
   if (total === 0) return { error: `“${column}” is empty (all counts are zero).` };
+  // Counts near 1e308 overflow the total: the expected counts and R's
+  // statistic all go non-finite and render as unexplained nulls. Refuse here.
+  if (!Number.isFinite(total))
+    return {
+      error:
+        "The counts are too large: the total overflows (past about 1.8×10^308), so the expected counts " +
+        "can't be computed. Check the entered counts and try again.",
+    };
 
   const mode = params?.expectedMode ?? "equal";
   const given = params?.expectedValues;

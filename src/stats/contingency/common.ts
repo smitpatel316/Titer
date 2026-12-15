@@ -2,12 +2,16 @@
 // reads (each data column is a group, each row a category, built from
 // complete rows), plus the validation all of them share.
 import type { Column } from "../types";
-import { dataGroups, pairedGroups } from "../column/base";
+import { dataGroups, incompleteRows, pairedGroups } from "../column/base";
 
 export interface ContingencyMatrix {
   matrix: number[][];
   rows: number;
   cols: number;
+  /** Rows holding a count in some group column but not every one, left out
+   *  of the complete-rows matrix — disclosed in the result notes, so the
+   *  table the test ran on is never silently different from the one entered. */
+  incomplete: number;
 }
 
 export function buildContingencyMatrix(columns: Column[]): ContingencyMatrix | { error: string } {
@@ -26,7 +30,7 @@ export function buildContingencyMatrix(columns: Column[]): ContingencyMatrix | {
 
   const flat = matrix.flat();
   if (flat.every((v) => v === 0)) return { error: "The contingency table is empty (all counts are zero)." };
-  return { matrix, rows: matrix.length, cols };
+  return { matrix, rows: matrix.length, cols, incomplete: incompleteRows(columns) };
 }
 
 /** One observed distribution: a category per row holding a count, in row
