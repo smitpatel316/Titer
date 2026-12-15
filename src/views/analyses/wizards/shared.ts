@@ -28,24 +28,26 @@ export const choice = (
 });
 
 /** The denominator-DF choice for the mixed-effects wizard (seq 181):
- *  Kenward-Roger first — a choice's first option is the wizard's default,
- *  and Kenward-Roger is Prism's default. */
+ *  Automatic first — a choice's first option is the wizard's default, and
+ *  Auto (Kenward-Roger when computable, else Satterthwaite, else Legacy;
+ *  the result notes name the method used) is the safe default. Kenward-
+ *  Roger follows: still Prism's own default when named explicitly. */
 export const dfMethodChoice = () =>
   choice(
     "dfMethod",
-    "How should the denominator degrees of freedom be calculated? Kenward-Roger also adjusts standard errors for small samples. Legacy is exact only for complete, balanced data.",
+    "How should the denominator degrees of freedom be calculated? Automatic uses Kenward-Roger when it can be computed, otherwise Satterthwaite. Kenward-Roger also adjusts standard errors for small samples. Legacy is exact only for complete, balanced data.",
     [
-      ["kenward-roger", "Kenward-Roger (recommended)"],
+      ["auto", "Automatic (recommended)"],
+      ["kenward-roger", "Kenward-Roger"],
       ["satterthwaite", "Satterthwaite"],
       ["legacy", "Legacy — complete, balanced data only"],
     ],
   );
 
 /** The wizard's DF answer as a MixedEffectsDfMethod — anything unrecognised
- *  (including an answer predating the choice) falls back to Kenward-Roger,
- *  the wizard's default. "auto" (set by MCP or a file; the wizard's options
- *  above don't list it yet) is preserved rather than silently rewritten
- *  to Kenward-Roger when a saved analysis is re-run from the wizard. */
+ *  (including an answer predating the choice) falls back to Kenward-Roger.
+ *  Every listed method, "auto" included, is preserved rather than silently
+ *  rewritten when a saved analysis is re-run from the wizard. */
 export const dfMethodOf = (a: Answers): MixedEffectsDfMethod =>
   a.dfMethod === "legacy" || a.dfMethod === "satterthwaite" || a.dfMethod === "auto"
     ? a.dfMethod

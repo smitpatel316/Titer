@@ -58,6 +58,9 @@ import { pushHistory } from "../lib/sheet-navigation";
 import { repointCandidates } from "../lib/repoint-analysis";
 import { dependentAnalyses } from "../lib/dataset-manager";
 import { applyWand as planWand, type WandReport } from "../lib/wand";
+import { planBatchAnalysis, type BatchReport } from "../lib/batch-analysis";
+import { createProductionWorkflowHost, type WorkflowHostDeps } from "./workflow-host";
+import { runWorkflow as runWorkflowEngine, type Workflow, type WorkflowRunReport } from "../workflows";
 import type { CellBackgroundColor } from "../lib/cell-colors";
 import { galleryBatchDuplicate } from "../lib/gallery";
 import { cloneGraphPlan, type CloneOptions, type ClonePlan } from "../lib/clone-graph";
@@ -495,6 +498,12 @@ export type Action =
       childOrder: Record<string, string[]>;
       activeNodeId: string | null;
     }
+  | {
+      type: "batchAnalyses";
+      nodes: Record<string, ProjectNode>;
+      childOrder: Record<string, string[]>;
+      activeNodeId: string | null;
+    }
   /** `plan` comes from `cloneGraphPlan` (src/lib/clone-graph.ts): the new
    *  nodes and the orders with them in place. One undo step takes the whole
    *  clone back. */
@@ -917,6 +926,11 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
     case "applyWand": {
       // The planner (src/lib/wand.ts) already built the new content: one swap,
       // one undo step, and the first created node becomes the active one.
+      return { ...state, nodes: action.nodes, childOrder: action.childOrder, activeNodeId: action.activeNodeId, isDirty: true };
+    }
+    case "batchAnalyses": {
+      // The batch planner (src/lib/batch-analysis.ts) already built the new
+      // content: one swap, one undo step for the whole batch.
       return { ...state, nodes: action.nodes, childOrder: action.childOrder, activeNodeId: action.activeNodeId, isDirty: true };
     }
     case "setActive":
@@ -2429,6 +2443,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
 const UNDOABLE = new Set<Action["type"]>([
   "create",
   "applyWand",
+  "batchAnalyses",
   "cloneGraph",
   "mergeProject",
   "rename",
@@ -2485,6 +2500,8 @@ function changeName(action: Action): string {
       return `New ${NODE_NAMES[action.node.type]}`;
     case "applyWand":
       return "Use Wand";
+    case "batchAnalyses":
+      return "Batch Analyze";
     case "cloneGraph":
       return "Clone Graph";
     case "mergeProject":
@@ -2732,6 +2749,11 @@ interface ProjectActions {
     graphType: GraphType,
     graphOptions?: GraphOptions,
     sourceTableIds?: string[],
+    /** Create-with-name (762 remainder): the node takes this name in the
+     *  same undo step instead of a follow-up rename. A sibling node with
+     *  the same name refuses loudly (the rename reducer's silent refusal
+     *  would otherwise leave the caller's name unapplied). */
+    name?: string,
   ) => string;
   /** A graph's extra source tables (#48), in order; empty clears them. */
   setGraphSources: (id: string, sourceTableIds: string[]) => void;
@@ -2739,6 +2761,24 @@ interface ProjectActions {
    *  target tables as one undo step; returns the per-table report (created /
    *  skipped) for the dialog's summary. Throws when the example has nothing to copy. */
   applyWand: (exampleId: string, targetIds: string[], prefix: string) => WandReport;
+  /** Batch analyze (seq 94 remainder): run one analysis definition on every
+   *  matching target table as one undo step; returns the per-table report
+   *  (created / skipped with reasons). Throws on invalid params. */
+  batchRunAnalysis: (
+    analysisType: AnalysisType,
+    analysisParams: AnalysisParams,
+    targetIds: string[],
+    name?: string,
+  ) => BatchReport;
+  /** Run a saved workflow on the given inputs through the production
+   *  host (seq 94 Phase 3): each step creates real nodes via these same
+   *  actions. `exportFile` writes export steps' files; without it an
+   *  export step fails in the report instead of writing nothing silently. */
+  runWorkflow: (
+    workflow: Workflow,
+    inputs: TableData[],
+    exportFile?: WorkflowHostDeps["exportFile"],
+  ) => Promise<WorkflowRunReport>;
   /** Clones a graph with its data table and the analyses shown on it
    *  (src/lib/clone-graph.ts): one undoable step, opening on the clone.
    *  Returns the cloned graph's id; throws the plan's error when the
@@ -3028,7 +3068,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: "createTable", id, tableType, data, name });
       return id;
     };
-    return {
+    // `self` so an action can compose sibling actions (runWorkflow's host
+    // delegates to them) — every method runs after construction.
+    const self: ProjectActions = {
       get: () => activeNow(),
       createTable: (tableType, summary) =>
         dispatch({
@@ -3134,7 +3176,16 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         });
         return id;
       },
-      createGraph: (parentId, graphType, graphOptions, sourceTableIds) => {
+      createGraph: (parentId, graphType, graphOptions, sourceTableIds, name) => {
+        // Create-with-name (762): refuse a sibling-name collision BEFORE
+        // creating anything, so the caller hears about it instead of
+        // getting a silently misnamed graph.
+        if (name !== undefined) {
+          const taken = Object.values(activeNow().nodes).some(
+            (n) => (n.parentId ?? null) === (parentId ?? null) && n.name === name,
+          );
+          if (taken) throw new Error(`“${name}” is already used by another node under the same parent — pick a different name.`);
+        }
         // A new graph inherits its table's error format: an SD-formatted
         // table's graphs default to SD error bars (a table with no format
         // recorded reads as SEM, the default, as before).
@@ -3167,7 +3218,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           node: {
             id,
             type: "graph",
-            name: GRAPHS[graphType].label,
+            name: name ?? GRAPHS[graphType].label,
             parentId,
             graphType,
             graphOptions: options,
@@ -3189,6 +3240,42 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         });
         return result.report;
       },
+      batchRunAnalysis: (analysisType, analysisParams, targetIds, name) => {
+        const s = activeNow();
+        const result = planBatchAnalysis(
+          { nodes: s.nodes, childOrder: s.childOrder },
+          analysisType,
+          analysisParams,
+          targetIds,
+          name,
+          () => genId("analysis"),
+        );
+        dispatch({
+          type: "batchAnalyses",
+          nodes: result.nodes,
+          childOrder: result.childOrder,
+          activeNodeId: result.firstCreatedId ?? s.activeNodeId,
+        });
+        return result.report;
+      },
+      runWorkflow: (workflow, inputs, exportFile) =>
+        runWorkflowEngine(
+          workflow,
+          createProductionWorkflowHost({
+            createTableWithData: self.createTableWithData,
+            getNode: (id) => activeNow().nodes[id],
+            updateTable: (id, data, label) => self.updateTable(id, data, label),
+            createAnalysis: (parentId, analysisType, params) =>
+              self.createAnalysis(parentId, analysisType, params),
+            renameNode: (id, name) => self.renameNode(id, name),
+            createGraph: (parentId, graphType, graphOptions) =>
+              self.createGraph(parentId, graphType, graphOptions),
+            createFigure: (graphIds) => self.createFigure(graphIds),
+            updateFigure: (id, patch) => self.updateFigure(id, patch),
+            exportFile,
+          }),
+          { inputs },
+        ),
       duplicateGalleryGraphs: (ids) => {
         const result = galleryBatchDuplicate(activeNow(), ids);
         if ("plan" in result) dispatch({ type: "cloneGraph", plan: result.plan });
@@ -3377,6 +3464,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       markTabSaved: (tabId, filePath, savedRevision) =>
         dispatch({ type: "applyToTab", tabId, action: { type: "markSaved", filePath, savedRevision } }),
     };
+    return self;
   }, []);
 
   const value = React.useMemo<ProjectContextValue>(() => {

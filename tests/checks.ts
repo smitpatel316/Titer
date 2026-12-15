@@ -36420,7 +36420,7 @@ check("one-way-mixed-audit: wizard keeps the mixed DF method across dispatch and
   const answers = { paired: "paired", gaussian: "yes", posthoc: "none", dfMethod: "satterthwaite" };
   const question = wizard.questions(answers, table).find((q) => q && q.id === "dfMethod");
   ok(question && question.kind === "choice");
-  deepStrictEqual(question.options.map((option) => option.value), ["kenward-roger", "satterthwaite", "legacy"]);
+  deepStrictEqual(question.options.map((option) => option.value), ["auto", "kenward-roger", "satterthwaite", "legacy"]);
   const finished = wizard.finish(answers, table);
   strictEqual(finished.type, "rm-anova");
   deepStrictEqual(finished.params, { posthoc: "none", mixed: true, dfMethod: "satterthwaite" });
@@ -36476,12 +36476,11 @@ check("one-way-mixed-audit: MCP exposes and forwards the selected denominator DF
   }), /must be one of: legacy, satterthwaite, kenward-roger/);
   const schema = JSON.parse(readFileSync("src-tauri/src/analysis-params-schema.json", "utf8"));
   deepStrictEqual(schema["rm-anova"].params.find((p: { name: string }) => p.name === "dfMethod").enum,
-    ["legacy", "satterthwaite", "kenward-roger"]);
+    ["legacy", "satterthwaite", "kenward-roger", "auto"]);
 });
 
 check("seq 181: the mixed-effects wizard offers the denominator-DF choice, and the choice survives validation", () => {
-  // All three Prism methods, Kenward-Roger first — the first option is the
-  // wizard's default, and Kenward-Roger is Prism's default.
+  // Automatic first (the wizard's default), then all three Prism methods.
   const dfQ = WIZARDS["mixed-effects"]!
     .questions({ matched: "matched" }, readTable(grouped()))
     .find((q): q is Question => q !== false && q.id === "dfMethod");
@@ -36489,7 +36488,7 @@ check("seq 181: the mixed-effects wizard offers the denominator-DF choice, and t
   if (dfQ?.kind === "choice") {
     deepStrictEqual(
       dfQ.options.map((o) => o.value),
-      ["kenward-roger", "satterthwaite", "legacy"],
+      ["auto", "kenward-roger", "satterthwaite", "legacy"],
     );
   }
   // The finish maps each explicit answer, and defaults to Kenward-Roger

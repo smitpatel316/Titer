@@ -3,6 +3,7 @@ import { runAnalysis } from "../stats";
 import type { AnalysisParams, AnalysisResult, AnalysisType } from "../stats/types";
 import { fileName } from "../lib/paths";
 import type { WandReport } from "../lib/wand";
+import type { BatchReport } from "../lib/batch-analysis";
 import {
   type PluginAnalysisOutcome,
   type PluginAnalysisResult,
@@ -100,6 +101,15 @@ export interface JobDeps {
    *  undo step (default: the real store action). Returns the per-table
    *  report. */
   applyWand?: (exampleId: string, targetIds: string[], prefix: string) => WandReport;
+  /** Run one analysis definition on every matching target table, as one
+   *  undo step (default: the real store action). Returns the per-table
+   *  report (created / skipped with reasons). */
+  batchRunAnalysis?: (
+    analysisType: AnalysisType,
+    params: AnalysisParams,
+    targetIds: string[],
+    name?: string,
+  ) => BatchReport;
   /** Replace the whole project with a script run's result, as one undo
    *  step (default: the real store action). */
   applyScript?: (doc: {
