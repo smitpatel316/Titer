@@ -1707,9 +1707,8 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     "1.0.7",
   );
   check(
-    "L3W4 FINDING graphs/layouts warning fires with zero graphs in the project (false alarm)",
-    bare.report.issues.some((i) => i.message === "Graphs and layouts are not written — Prism stores them in a binary format it does not document. Re-create them in Prism from the tables.") &&
-      !bare.report.issues.some((i) => i.message.startsWith("Graphs not written")),
+    "L3W4 no graphs/layouts warning with zero graphs in the project (seq 289)",
+    !bare.report.issues.some((i) => /graph|layout/i.test(i.message)),
     bare.report.issues.map((i) => i.message).join(" | "),
   );
 }
