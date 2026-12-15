@@ -131,7 +131,7 @@ export function TestAdvisorDialog() {
                       >
                         <div className="font-medium">{opt.label}</div>
                         {opt.hint && (
-                          <div className={cn("text-caption", selected ? "text-white/85" : "text-secondary")}>
+                          <div className={cn("text-caption", selected ? "text-on-accent" : "text-secondary")}>
                             {opt.hint}
                           </div>
                         )}

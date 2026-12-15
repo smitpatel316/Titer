@@ -194,11 +194,11 @@ export function SidebarItem({
           }}
           onPointerDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-          className={cn("text-secondary", selected && "group-focus:text-white", !hasChildren && "invisible")}
+          className={cn("text-secondary", selected && "group-focus:text-on-accent", !hasChildren && "invisible")}
         >
           <CaretRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
         </button>
-        <span className={cn("text-secondary", selected && "group-focus:text-white group-focus:[&>svg]:text-white")}>
+        <span className={cn("text-secondary", selected && "group-focus:text-on-accent group-focus:[&>svg]:text-on-accent")}>
           {icon}
         </span>
         {renaming ? (
@@ -209,7 +209,7 @@ export function SidebarItem({
               {title}
             </span>
             {suffix && (
-              <span className={cn("shrink-0 text-secondary", selected && "group-focus:text-white")}>{suffix}</span>
+              <span className={cn("shrink-0 text-secondary", selected && "group-focus:text-on-accent")}>{suffix}</span>
             )}
           </>
         )}

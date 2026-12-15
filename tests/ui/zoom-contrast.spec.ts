@@ -167,6 +167,14 @@ test("fixed-width dialogs cap their width to the viewport (200% zoom)", () => {
   }
 });
 
+test("no hardcoded white text rides on an accent fill (sidebar rows, advisor hints)", () => {
+  const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
+  // White on the dark accent fill is 3.65:1; these rows/cards sit on
+  // bg-accent, so their text must come from --on-accent, not text-white.
+  expect(read("src/ui/layout.tsx")).not.toContain("group-focus:text-white");
+  expect(read("src/components/test-advisor-dialog.tsx")).not.toContain("text-white/85");
+});
+
 async function computedContrast(
   page: import("@playwright/test").Page,
   testId: string,
