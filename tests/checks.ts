@@ -75948,6 +75948,15 @@ check("flow-seq707-708: .wsp reader (samples/comp/transforms/gates, biex→logic
   strictEqual(kinds.get("Not Lymph"), "boolean");
   const both = readB.gating?.populations.find((p) => p.name === "Both");
   ok(both?.predicate?.kind === "boolean" && both.predicate.populationIds.length === 2, "boolean operands must resolve by path");
+  // Sweep 127: the writer records $TIMESTEP (seq 715), so the reader
+  // must read it back — otherwise the round trip loses the tick scale
+  // and a later FCS export double-scales Time. A malformed value is
+  // ignored with a warning, never trusted.
+  const timed = buildFlowWorkspace({ samples: [{ sample: { ...sampleA, timeStep: 0.01 } }] });
+  strictEqual(parseFlowWorkspace(timed.xml).samples[0].sample.timeStep, 0.01, "$TIMESTEP must round-trip writer → reader");
+  const badStep = parseFlowWorkspace(timed.xml.replace('value="0.01"', 'value="-1"'));
+  strictEqual(badStep.samples[0].sample.timeStep, undefined, "a non-positive $TIMESTEP is dropped, never trusted");
+  ok(badStep.warnings.some((w) => w.includes("$TIMESTEP")), "a malformed $TIMESTEP must warn, not vanish silently");
 
   // 2. Real-FlowJo shape: biex transform + Comp- dimensions + $PAR
   // bounding Comp- keyword parameters (8-color ICS workspace shape,

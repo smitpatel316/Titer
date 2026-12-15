@@ -51,7 +51,8 @@
 //!   public data1.fcs FL1-H median 252 channels is 9.647 linear, FSC-H
 //!   258/3.67). Applied to the decoded columns and recorded as a
 //!   normalisation; digital-linear files (PnE 0,0 / PnG 1 or 0) are
-//!   untouched.
+//!   untouched, and a malformed calibration (f2 ≤ 0, negative gain,
+//!   absurd decades, overflow) warns and leaves the raw column.
 //! - Integer DATA words carrying flag bits above the `$PnR` range are
 //!   masked to the range bits in the staged copy, in the integer
 //!   domain: the crate converts 32-bit words to f32 before masking, so
@@ -1746,36 +1747,109 @@ fn parse_timestep(pairs: &[(String, String)]) -> (Option<f64>, Option<String>) {
 /// for "no gain" on some instruments (the public zero_gain corpus) and
 /// 1 the identity. Both may apply (PnE first, then gain — FlowIO's
 /// preprocessing order). Returns the note to record, when anything was
-/// applied; malformed keywords are ignored (the raw column stands).
+/// applied, plus a warning per malformed keyword: a calibration that
+/// cannot be real (f2 ≤ 0, negative gain, decades past any legacy amp,
+/// a third comma part, …) or whose application would overflow/zero
+/// the column is ignored with a warning and the raw column stands,
+/// like an unusable $TIMESTEP — never silently applied.
 fn linearise_legacy_scaling(
     column: &mut [f32],
     pne: Option<&str>,
     png: Option<&str>,
     range: usize,
-) -> Option<String> {
+) -> (Option<String>, Vec<String>) {
+    // Apply `f` only if it keeps every finite event finite and does
+    // not zero a column that held nonzero events; otherwise leave the
+    // column untouched and report failure.
+    fn apply_checked(column: &mut [f32], f: impl Fn(f64) -> f64) -> bool {
+        let candidate: Vec<f32> = column.iter().map(|v| f(*v as f64) as f32).collect();
+        let destroys = column
+            .iter()
+            .zip(&candidate)
+            .any(|(v, out)| v.is_finite() && !out.is_finite())
+            || (column.iter().any(|v| v.is_finite() && *v != 0.0)
+                && candidate.iter().all(|out| *out == 0.0));
+        if destroys {
+            return false;
+        }
+        column.copy_from_slice(&candidate);
+        true
+    }
+
     let mut notes: Vec<String> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
     if let Some(pne) = pne {
-        let mut parts = pne.split(',').map(|v| v.trim().parse::<f64>());
-        if let (Some(Ok(decades)), Some(Ok(log0))) = (parts.next(), parts.next()) {
-            if decades > 0.0 && range > 0 && decades.is_finite() && log0.is_finite() {
-                for v in column.iter_mut() {
-                    *v = (log0 * 10f64.powf(decades * (*v as f64) / range as f64)) as f32;
+        let parts: Vec<&str> = pne.split(',').collect();
+        let parsed = match parts.as_slice() {
+            [f1, f2] => match (f1.trim().parse::<f64>(), f2.trim().parse::<f64>()) {
+                (Ok(decades), Ok(log0)) => Some((decades, log0)),
+                _ => None,
+            },
+            _ => None,
+        };
+        match parsed {
+            // f1 = 0 is the digital-linear spelling (0,0); f2 is moot.
+            Some((decades, _)) if decades == 0.0 => {}
+            Some((decades, log0))
+                if decades.is_finite()
+                    && decades > 0.0
+                    // Real legacy log amps span ≤ ~10 decades; 32 is a
+                    // generous bound that still refuses overflow bait.
+                    && decades <= 32.0
+                    && log0.is_finite()
+                    && log0 > 0.0
+                    && range > 0 =>
+            {
+                if apply_checked(column, |v| {
+                    log0 * 10f64.powf(decades * v / range as f64)
+                }) {
+                    notes.push(format!(
+                        "$PnE {decades},{log0} log-amp linearised over $PnR {range}"
+                    ));
+                } else {
+                    warnings.push(format!(
+                        "$PnE {:?} would overflow the column, so the raw column was kept",
+                        pne.trim()
+                    ));
                 }
-                notes.push(format!("$PnE {decades},{log0} log-amp linearised over $PnR {range}"));
             }
+            _ => warnings.push(if range == 0 {
+                format!(
+                    "$PnE {:?} cannot linearise without a usable $PnR, so the raw column was kept",
+                    pne.trim()
+                )
+            } else {
+                format!(
+                    "$PnE {:?} is not a usable log-amp calibration, so the raw column was kept",
+                    pne.trim()
+                )
+            }),
         }
     }
     if let Some(png) = png {
-        if let Ok(gain) = png.trim().parse::<f64>() {
-            if gain != 0.0 && gain != 1.0 && gain.is_finite() {
-                for v in column.iter_mut() {
-                    *v = (*v as f64 / gain) as f32;
+        match png.trim().parse::<f64>() {
+            // Gain 0 ("no gain") and 1 (identity) are no-op spellings.
+            Ok(gain) if gain == 0.0 || gain == 1.0 => {}
+            Ok(gain) if gain.is_finite() && gain > 0.0 => {
+                if apply_checked(column, |v| v / gain) {
+                    notes.push(format!("$PnG gain {gain} divided out"));
+                } else {
+                    warnings.push(format!(
+                        "$PnG {:?} would overflow the column, so the raw column was kept",
+                        png.trim()
+                    ));
                 }
-                notes.push(format!("$PnG gain {gain} divided out"));
             }
+            _ => warnings.push(format!(
+                "$PnG {:?} is not a usable amplifier gain, so the raw column was kept",
+                png.trim()
+            )),
         }
     }
-    if notes.is_empty() { None } else { Some(notes.join("; ")) }
+    (
+        if notes.is_empty() { None } else { Some(notes.join("; ")) },
+        warnings,
+    )
 }
 
 /// Open a (possibly staged) FCS file and extract one dataset's columns
@@ -1888,13 +1962,17 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
             // scaling (variable_int_example carries $P26G 78125, which
             // would turn exact tick counts into nonsense).
             if !name.eq_ignore_ascii_case("time") {
-                if let Some(note) = linearise_legacy_scaling(
+                let (note, scaling_warnings) = linearise_legacy_scaling(
                     &mut column,
                     lookup(&selected_pairs, &format!("$P{n}E")),
                     lookup(&selected_pairs, &format!("$P{n}G")),
                     range,
-                ) {
+                );
+                if let Some(note) = note {
                     legacy_notes.push(format!("Parameter {name}: {note} (seq 709)"));
+                }
+                for warning in scaling_warnings {
+                    warnings.push(format!("Parameter {name}: {warning}"));
                 }
             }
             columns.push(column);
@@ -2176,20 +2254,52 @@ mod tests {
         // FSC-H $PnG 3.67 — 258 -> 70.2997. PnG 0/1 and PnE 0,0 are
         // no-ops (zero_gain corpus spells gain 0).
         let mut col = vec![252.0f32, 768.0, 0.0];
-        let note = linearise_legacy_scaling(&mut col, Some("4.0,1.0"), Some("1.0"), 1024);
+        let (note, warnings) =
+            linearise_legacy_scaling(&mut col, Some("4.0,1.0"), Some("1.0"), 1024);
         assert!(note.is_some(), "PnE must record a note");
+        assert!(warnings.is_empty(), "valid scaling must not warn: {warnings:?}");
         assert!((col[0] as f64 - 10f64.powf(4.0 * 252.0 / 1024.0)).abs() < 1e-5, "{}", col[0]);
         assert!((col[1] - 1000.0).abs() < 1e-3, "768 channels = 3 decades: {}", col[1]);
         assert_eq!(col[2], 1.0, "channel 0 is f2");
         let mut col = vec![258.0f32];
-        assert!(linearise_legacy_scaling(&mut col, Some("0.0,0.0"), Some("3.67"), 1024).is_some());
+        assert!(linearise_legacy_scaling(&mut col, Some("0.0,0.0"), Some("3.67"), 1024).0.is_some());
         assert!((col[0] as f64 - 258.0 / 3.67).abs() < 1e-5, "{}", col[0]);
         let mut col = vec![42.0f32];
-        assert!(linearise_legacy_scaling(&mut col, Some("0,0"), Some("0"), 262144).is_none());
+        let (note, warnings) = linearise_legacy_scaling(&mut col, Some("0,0"), Some("0"), 262144);
+        assert!(note.is_none() && warnings.is_empty(), "no-op spellings stay silent");
         assert_eq!(col[0], 42.0, "PnG 0 is no gain, column untouched");
         let mut col = vec![42.0f32];
-        assert!(linearise_legacy_scaling(&mut col, None, None, 0).is_none());
+        assert!(linearise_legacy_scaling(&mut col, None, None, 0).0.is_none());
         assert_eq!(col[0], 42.0);
+        // Sweep 127: malformed calibrations are ignored with a warning,
+        // never applied — f2 ≤ 0 zeroes/sign-flips the column, a
+        // negative gain flips every sign, huge decades / f2 / a
+        // subnormal gain overflow it to inf, a third comma part is
+        // not the documented "f1,f2" shape.
+        for (pne, png) in [
+            (Some("4,0"), None),
+            (Some("4,-1"), None),
+            (Some("-4,1"), None),
+            (Some("1e308,1"), None),
+            (Some("33,1"), None),
+            (Some("4,1e308"), None),
+            (Some("4,1,999"), None),
+            (Some("4"), None),
+            (None, Some("-3.67")),
+            (None, Some("1e-320")),
+            (None, Some("not-a-gain")),
+        ] {
+            let mut col = vec![42.0f32, 252.0];
+            let (note, warnings) = linearise_legacy_scaling(&mut col, pne, png, 1024);
+            assert_eq!(col, vec![42.0, 252.0], "malformed {pne:?}/{png:?} must not apply");
+            assert!(note.is_none(), "malformed {pne:?}/{png:?} records no normalisation");
+            assert_eq!(warnings.len(), 1, "malformed {pne:?}/{png:?} must warn: {warnings:?}");
+        }
+        // A malformed PnE does not block a valid PnG (and vice versa).
+        let mut col = vec![258.0f32];
+        let (note, warnings) = linearise_legacy_scaling(&mut col, Some("4,0"), Some("3.67"), 1024);
+        assert!(note.is_some() && warnings.len() == 1, "{note:?} {warnings:?}");
+        assert!((col[0] as f64 - 258.0 / 3.67).abs() < 1e-5, "{}", col[0]);
     }
 
     #[test]
