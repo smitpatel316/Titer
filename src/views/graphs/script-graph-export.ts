@@ -23,6 +23,7 @@ import { withoutSelection } from "./selection";
 import {
   exportShapeCount,
   hasWebglPoints,
+  rasterTraces,
   VECTOR_EXPORT_SHAPE_CAP,
   vectorExportTooLarge,
   vectorTraces,
@@ -111,8 +112,10 @@ async function withDrawnGraph<T>(
     const mergedLayout = withDrawingObjects(drawnLayout, graphDrawingObjectsExport(graph), size);
     // The vector-size cap, as in the GUI exporter: past it a vector
     // export refuses loudly naming the count (a PDF over a WebGL figure
-    // goes raster — the callbacks below see the screen traces); a raster
-    // format over a WebGL figure keeps the screen traces.
+    // goes raster — the callbacks below see the hybrid traces); a raster
+    // format over a WebGL figure draws the hybrid too: WebGL points with
+    // the full error bars restored (`rasterTraces`, sweep 128 #1), and
+    // the screen's thinning note stripped like any export's.
     const screenData = withoutSelection(drawn.data);
     const exportedData = vectorTraces(screenData);
     const shapes = exportShapeCount(exportedData);
@@ -122,7 +125,7 @@ async function withDrawnGraph<T>(
     if (overCap && kind === "pdf" && !webgl) throw new Error(vectorExportTooLarge(shapes, "PDF"));
     const figure =
       overCap && webgl
-        ? { data: screenData, layout: mergedLayout }
+        ? { data: rasterTraces(screenData), layout: withoutDenseNote(mergedLayout) }
         : { data: exportedData, layout: withoutDenseNote(mergedLayout) };
     return await fn(Plotly, figure, size);
   } finally {
@@ -168,7 +171,7 @@ async function renderGraph(
     }
     if (format === "pdf" || format === "eps") {
       // A PDF past the vector-size cap over a WebGL figure arrives as the
-      // screen traces: raster PDF directly (vector:false, caller warns).
+      // hybrid traces: raster PDF directly (vector:false, caller warns).
       if (format === "pdf" && hasWebglPoints(figure.data)) {
         const capWhy = tooLarge(size, dpi);
         if (capWhy) throw new Error(capWhy);

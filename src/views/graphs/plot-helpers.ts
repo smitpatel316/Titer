@@ -362,9 +362,16 @@ export function vectorTraces(data: unknown[]): unknown[] {
       type?: string;
       meta?: { denseAux?: string; denseFullErrors?: object };
       cliponaxis?: boolean;
+      visible?: boolean | string;
     };
     if (t.meta?.denseFullErrors)
-      return { ...t.meta.denseFullErrors, ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}) };
+      return {
+        ...t.meta.denseFullErrors,
+        ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}),
+        // A legend-hidden series stays hidden: the stored full carrier
+        // predates the toggle, the screen carrier carries it.
+        ...(t.visible !== undefined ? { visible: t.visible } : {}),
+      };
     if (t.meta?.denseAux) {
       const { meta, ...rest } = trace as { meta: Record<string, unknown> } & Record<string, unknown>;
       const metaRest = { ...meta };
@@ -376,14 +383,55 @@ export function vectorTraces(data: unknown[]): unknown[] {
   });
 }
 
+/** The traces as an over-cap raster export draws them (sweep 128 #1): the
+ *  hybrid `vectorTraces` cannot be — the points stay WebGL (fast, every
+ *  one drawn) while a dense figure's error bars, stride-thinned on screen,
+ *  come back whole from `meta.denseFullErrors`, their carrier itself
+ *  WebGL so restoring tens of thousands of bars does not rebuild the SVG
+ *  shapes the cap exists to avoid. (A bar caps twin stays a bar: its caps
+ *  are bar error bars, and its bars were never thinned.) Exporting the
+ *  screen traces as they stand drew only the thinned subset under a note
+ *  claiming the export draws every error bar. The `denseAux` tag is
+ *  screen bookkeeping and does not ride into the file, as in
+ *  `vectorTraces`. */
+export function rasterTraces(data: unknown[]): unknown[] {
+  return data.map((trace) => {
+    const t = trace as {
+      type?: string;
+      meta?: { denseAux?: string; denseFullErrors?: { type?: string } };
+      cliponaxis?: boolean;
+      visible?: boolean | string;
+    };
+    if (t.meta?.denseFullErrors) {
+      const full = t.meta.denseFullErrors;
+      return {
+        ...full,
+        ...(full.type === "scatter" ? { type: "scattergl" } : {}),
+        ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}),
+        ...(t.visible !== undefined ? { visible: t.visible } : {}),
+      };
+    }
+    if (t.meta?.denseAux) {
+      const { meta, ...rest } = trace as { meta: Record<string, unknown> } & Record<string, unknown>;
+      const metaRest = { ...meta };
+      delete metaRest.denseAux;
+      delete metaRest.denseFullErrors;
+      return Object.keys(metaRest).length ? { ...rest, meta: metaRest } : rest;
+    }
+    return trace;
+  });
+}
+
 /** The most plotted shapes (points, bars, cells and error bars, weighted
  *  — see `exportShapeCount`) a vector export (SVG/PDF/EPS) will build.
  *  One SVG node per point makes a 500k-point vector export take ~90 s and
  *  ~148 MB on a fast machine (measured headlessly), with no progress —
  *  past this cap the export refuses loudly, naming the count and the
- *  raster alternative, instead of hanging. Raster exports past the cap
- *  keep the screen's WebGL traces when the figure has them (every point
- *  drawn, fast), so the cap never costs data. */
+ *  raster alternative, instead of hanging. A raster export past the cap
+ *  keeps the screen's WebGL points when the figure has them and restores
+ *  the full error bars beside them (`rasterTraces`), so every point and
+ *  every error bar is drawn and the cap costs no data; without WebGL
+ *  points it draws `vectorTraces` whole, as under the cap. */
 export const VECTOR_EXPORT_SHAPE_CAP = 50_000;
 
 /** How much a trace costs a vector export, in shapes: one per point, bar,
@@ -391,16 +439,22 @@ export const VECTOR_EXPORT_SHAPE_CAP = 50_000;
  *  SVG shapes were the slowest measured: 100k error bars took ~80 s to
  *  draw). A lines-only trace is one path however many points it holds,
  *  so its points weigh 1/20 — still counted, because its path string
- *  and the PDF/EPS conversion grow with them. Pure, so the checks pin
- *  the counting without a DOM. */
+ *  and the PDF/EPS conversion grow with them. A contour grid likewise
+ *  weighs 1/20 per cell: its SVG is contour paths, not one shape per
+ *  cell (sweep 128 #9 — a 256×256 flow contour was refused as 65,536
+ *  shapes). Pure, so the checks pin the counting without a DOM. */
 export function exportShapeCount(data: unknown[]): number {
   let shapes = 0;
   for (const trace of data as Record<string, unknown>[]) {
     if (!trace || typeof trace !== "object") continue;
     const z = trace.z;
     if (Array.isArray(z)) {
-      // A heatmap/contour grid: every cell is a shape in an SVG export.
-      for (const row of z) shapes += Array.isArray(row) ? row.length : 1;
+      // A heatmap grid: every cell is a shape in an SVG export. A contour
+      // grid is paths over the cells, weighted like a line's points; any
+      // other z trace keeps the per-cell count, conservatively.
+      let cells = 0;
+      for (const row of z) cells += Array.isArray(row) ? row.length : 1;
+      shapes += trace.type === "contour" ? Math.ceil(cells / 20) : cells;
       continue;
     }
     const x = Array.isArray(trace.x) ? trace.x.length : 0;

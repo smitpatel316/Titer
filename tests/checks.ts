@@ -24344,6 +24344,18 @@ check("sweep-121 L6: the thinning note counts every series, a spent budget shows
     "src/views/graphs/script-graph-export.ts",
   ])
     ok(readFileSync(file, "utf8").includes("withoutDenseNote"), `${file} strips the dense note on export`);
+  // Sweep 128 #1: every export path's over-cap branch draws the hybrid
+  // (WebGL points + full error bars), never the thinned screen traces.
+  for (const file of [
+    "src/views/graphs/graph-export.ts",
+    "src/views/figures/figure-export.ts",
+    "src/store/mcp-export.ts",
+    "src/views/graphs/script-graph-export.ts",
+  ]) {
+    const src = readFileSync(file, "utf8");
+    ok(src.includes("rasterTraces(screenData)"), `${file} draws the over-cap hybrid`);
+    ok(!src.includes("data: screenData"), `${file} never exports the thinned screen traces`);
+  }
   // A spent budget shows no bars for later series — not one each over
   // budget — and the note and the export stay honest about it.
   const spent = densify({ data: [series(2_500), series(3_000), series(3_000)], layout: {} }, options);

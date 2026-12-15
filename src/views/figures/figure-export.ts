@@ -16,6 +16,7 @@ import { withoutSelection } from "../graphs/selection";
 import {
   exportShapeCount,
   hasWebglPoints,
+  rasterTraces,
   VECTOR_EXPORT_SHAPE_CAP,
   vectorExportTooLarge,
   vectorTraces,
@@ -147,9 +148,10 @@ async function panelImage(
     const layout = figurePanelLayout(drawn.layout, format);
     // The vector-size cap, as in the graph exporter: an SVG panel past
     // it refuses loudly (the figure PDF path turns that refusal into
-    // its raster fallback); a raster panel over a WebGL figure keeps
-    // the screen traces — every point drawn, fast, thinning note and
-    // all. At or under the cap nothing changes.
+    // its raster fallback); a raster panel over a WebGL figure draws
+    // the hybrid — WebGL points, every point drawn fast, with the full
+    // error bars restored (`rasterTraces`, sweep 128 #1) and the
+    // screen's thinning note stripped. At or under the cap, unchanged.
     const screenData = withoutSelection(drawn.data);
     const exportedData = vectorTraces(screenData);
     const shapes = exportShapeCount(exportedData);
@@ -157,7 +159,7 @@ async function panelImage(
     if (overCap && format === "svg") throw new VectorExportError(vectorExportTooLarge(shapes, "SVG"));
     const figure =
       overCap && hasWebglPoints(screenData)
-        ? { data: screenData, layout }
+        ? { data: rasterTraces(screenData), layout: withoutDenseNote(layout) }
         : { data: exportedData, layout: withoutDenseNote(layout) };
     const scale = format === "svg" ? 1 : Number(dpi) / PX_PER_INCH;
     const url = await Plotly.toImage(figure, { format: drawnFormat, ...plotSize, scale });

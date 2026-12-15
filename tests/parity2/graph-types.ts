@@ -9,7 +9,7 @@ import { ok, strictEqual } from "node:assert/strict";
 import { gaussianKde, silvermanBandwidth } from "../../src/lib/kde";
 import { parseProjectFile, serializeProjectFile } from "../../src/lib/project-file";
 import type { ProjectNode } from "../../src/store/types";
-import { GRAPH_OPTIONS_BY_TABLE, GRAPHS, graphOptions, newGraphOptions } from "../../src/views/graphs";
+import { GRAPH_OPTIONS_BY_TABLE, GRAPHS, graphOptions, graphSeries, newGraphOptions } from "../../src/views/graphs";
 import { buildBaseFigure } from "../../src/views/graphs/graph-figure";
 
 let n = 0;
@@ -209,6 +209,127 @@ check("waterfall (Column): first column's values in row order, row titles label 
   strictEqual(nums(bars.base).join(","), "0,5,3");
   const xaxis = fig!.layout.xaxis as { ticktext?: string[] };
   strictEqual(xaxis.ticktext?.join("|"), "Start|Dip|Rise", "row titles label the steps");
+});
+
+// --- waterfall drawn-set agreement + missing steps (sweep 128 #2/#12) ---
+const notesOf = (fig: ReturnType<typeof buildBaseFigure>) =>
+  ((fig!.layout.annotations as { text?: string }[] | undefined) ?? []).map((a) => a.text ?? "");
+check("waterfall (Column): a text first column does not blank the graph; the numeric column steps", () => {
+  const table = columnTable(
+    ["Label", "Delta"],
+    [
+      ["Start", "a", "5"],
+      ["Dip", "b", "-2"],
+      ["Rise", "c", "8"],
+    ],
+  );
+  const graph = graphNode("waterfall");
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  const bars = tracesOf(fig).find((t) => t.type === "bar")!;
+  strictEqual(bars.name, "Delta", "the first column holding numbers is drawn");
+  strictEqual(nums(bars.y).join(","), "5,-2,8");
+  ok(!notesOf(fig).some((t) => t.includes("only")), "a text column is not an extra data set");
+  strictEqual(graphSeries("waterfall", table.data!, "column", graph.graphOptions!).join(","), "Delta");
+});
+check("waterfall (Column): extra shown columns are named in a note, not dropped silently", () => {
+  const table = columnTable(
+    ["Delta", "Other"],
+    [
+      ["Start", "5", "100"],
+      ["Rise", "8", "200"],
+    ],
+  );
+  const graph = graphNode("waterfall");
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  const bars = tracesOf(fig).find((t) => t.type === "bar")!;
+  strictEqual(nums(bars.y).join(","), "5,8", "the first data set steps");
+  ok(
+    notesOf(fig).some((t) => t.includes("Waterfall plots \u201cDelta\u201d only")),
+    `the extra column is named, got ${notesOf(fig).join(" | ")}`,
+  );
+});
+check("waterfall: sets picks the drawn set, and the series list agrees (Column and XY)", () => {
+  const table = columnTable(
+    ["A", "B"],
+    [
+      ["Start", "1", "10"],
+      ["Rise", "2", "20"],
+    ],
+  );
+  const graph = graphNode("waterfall", { sets: ["B"] });
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  const bars = tracesOf(fig).find((t) => t.type === "bar")!;
+  strictEqual(bars.name, "B");
+  strictEqual(nums(bars.y).join(","), "10,20", "B steps, not A");
+  strictEqual(graphSeries("waterfall", table.data!, "column", graph.graphOptions!).join(","), "B", "series == [B]");
+  ok(!notesOf(fig).some((t) => t.includes("only")), "an unshown set needs no extra-set note");
+
+  const xy: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "XY",
+    parentId: null,
+    tableType: "xy",
+    data: {
+      columns: ["Title", "X", "A", "B"],
+      rows: [
+        ["", "1", "1", "10"],
+        ["", "2", "2", "20"],
+      ],
+    },
+  };
+  const xyGraph = graphNode("waterfall", { sets: ["B"] });
+  const xyFig = buildBaseFigure(xyGraph, { t1: xy, g1: xyGraph });
+  const xyBars = tracesOf(xyFig).find((t) => t.type === "bar")!;
+  strictEqual(xyBars.name, "B");
+  strictEqual(nums(xyBars.y).join(","), "10,20");
+  strictEqual(graphSeries("waterfall", xy.data!, "xy", xyGraph.graphOptions!).join(","), "B", "XY series == [B]");
+
+  const none = graphNode("waterfall", { sets: [] });
+  strictEqual(buildBaseFigure(none, { t1: table, g1: none }), null, "no sets shown draws nothing");
+  strictEqual(graphSeries("waterfall", table.data!, "column", none.graphOptions!).length, 0);
+});
+check("waterfall: missing steps are noted; cumulative bases exclude them (Column and XY)", () => {
+  const table = columnTable(
+    ["Delta"],
+    [
+      ["Start", "5"],
+      ["Gap", null],
+      ["Rise", "8"],
+      ["", null],
+    ],
+  );
+  const graph = graphNode("waterfall");
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  const bars = tracesOf(fig).find((t) => t.type === "bar")!;
+  strictEqual(nums(bars.y).join(","), "5,8");
+  strictEqual(nums(bars.base).join(","), "0,5", "bases unchanged by the skipped step");
+  ok(
+    notesOf(fig).some((t) => t.includes("1 step with no value was skipped; cumulative totals exclude it")),
+    `the missing step is named (trailing blank row is padding, not a step), got ${notesOf(fig).join(" | ")}`,
+  );
+
+  const xy: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "XY",
+    parentId: null,
+    tableType: "xy",
+    data: {
+      columns: ["Title", "X", "Delta"],
+      rows: [
+        ["", "1", "10"],
+        ["", "2", null],
+        ["", "3", "5"],
+      ],
+    },
+  };
+  const xyGraph = graphNode("waterfall");
+  const xyFig = buildBaseFigure(xyGraph, { t1: xy, g1: xyGraph });
+  const xyBars = tracesOf(xyFig).find((t) => t.type === "bar")!;
+  strictEqual(nums(xyBars.y).join(","), "10,5");
+  strictEqual(nums(xyBars.base).join(","), "0,10");
+  ok(notesOf(xyFig).some((t) => t.includes("1 step with no value was skipped")), "XY missing step noted");
 });
 
 // --- registration: pickers and the MCP build-graph surface read these lists ---
