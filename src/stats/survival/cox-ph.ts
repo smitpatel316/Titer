@@ -7,9 +7,12 @@
 // Reports hazard ratios with 95% CIs per covariate (Wald by default — the
 // saved default — or true profile-likelihood intervals by likelihood-ratio
 // inversion; R's confint(coxph) is NOT the profile interval, it returns
-// Wald-like values), the likelihood-ratio / Wald / score tests, and
-// concordance. No centring: centring does not change a Cox slope, and the
-// model has no intercept (stated in notes).
+// Wald-like values), the likelihood-ratio / Wald / score tests,
+// concordance, and the proportional-hazards assumption test on scaled
+// Schoenfeld residuals (cox.zph — per covariate as well as global; the
+// Survival-table Cox reports the global test only). No centring:
+// centring does not change a Cox slope, and the model has no intercept
+// (stated in notes).
 import type {
   AnalysisOutcome,
   Column,
@@ -420,6 +423,17 @@ cox_prof_ci<-function(bhat,se,i,method){
     `ll1<-m$loglik[2];ll0<-m$loglik[1];` +
     `warned<-as.numeric(length(warns)>0);exactFallback<-as.numeric(${JSON.stringify(ties)}=="exact")` +
     `};` +
+    // Proportional-hazards test on scaled Schoenfeld residuals (cox.zph,
+    // KM time transform — the survival-table Cox's test, here per
+    // covariate too): the P column in table order, GLOBAL last. A fit
+    // cox.zph cannot use (an NA coefficient) or any error leaves NA —
+    // never a fabricated P — and the TS side says the test could not be
+    // computed. `m` is the coxph fit in both branches (the Efron start
+    // fit when ties="exact"), so the test is on that fit; the notes say
+    // so when Exact ties were requested.
+    `phv<-tryCatch(unname(survival::cox.zph(m)$table[,"p"]),error=function(e) NULL);` +
+    `phOk<-!is.null(phv)&&length(phv)==${p + 1};phg<-if(phOk)phv[${p + 1}] else NA_real_;` +
+    `${design.map((_, i) => `ph${i}<-if(phOk)phv[${i + 1}] else NA_real_`).join(";")};` +
     `if(all(is.finite(bh)) && any(!is.finite(seh))) stop("Cox regression could not estimate a standard error — the likelihood is flat (the data may separate the outcome)");` +
     `if(${JSON.stringify(interval)}=="wald"){lo<-exp(bh-1.959964*seh);hi<-exp(bh+1.959964*seh);pfl<-rep(0,length(bh));pfh<-rep(0,length(bh))} else {` +
     `pm<-if(useExact) "exact" else ${JSON.stringify(coxphTies)};` +
@@ -433,6 +447,7 @@ cox_prof_ci<-function(bhat,se,i,method){
     `wald=wald,walddf=walddf,waldp=waldp,` +
     `score=sc,scoredf=scdf,scorep=scp,` +
     `conc=conc,concse=concse,ll1=ll1,ll0=ll0,` +
+    `phg=phg,${design.map((_, i) => `ph${i}=ph${i}`).join(",")},` +
     `warned=warned,exactFallback=exactFallback)`;
 
   let v: Awaited<ReturnType<typeof evalNamedVector>>;
@@ -492,6 +507,12 @@ cox_prof_ci<-function(bhat,se,i,method){
     { label: "Score (log-rank) chi-square", value: v.score ?? null },
     { label: "Score (log-rank) df", value: v.scoredf ?? null },
     pRow("Score (log-rank) P value", v.scorep ?? null),
+    { label: "Proportional hazards test P (global)", value: v.phg ?? null, p: true },
+    ...design.map((d, i) => ({
+      label: `Proportional hazards test P, ${d.term}`,
+      value: v[`ph${i}`] ?? null,
+      p: true,
+    })),
     { label: "Number of events", value: events },
     { label: "Number censored", value: censored },
     { label: "N (complete cases)", value: n },
@@ -537,6 +558,25 @@ cox_prof_ci<-function(bhat,se,i,method){
         `The profile-likelihood interval for “${term}” could not be computed on the ${sides} side — the profile likelihood could not be evaluated there, so no bound is reported.`,
     )
     .join(" ");
+  // The proportional-hazards test's own verdict, in words: open when
+  // cox.zph could not be computed (its P values are null, never invented);
+  // otherwise the global P, the covariates whose own P is small, and —
+  // when Exact ties were requested — that the test ran on the Efron fit
+  // the Exact search starts from (there is no exact-ties coxph object to
+  // test; the coefficients and intervals are the Exact ones).
+  const phTerms = design
+    .map((d, i) => ({ term: d.term, ph: v[`ph${i}`] ?? null }))
+    .filter((x) => x.ph != null && x.ph < 0.05)
+    .map((x) => `“${x.term}”`);
+  const phNote =
+    v.phg == null
+      ? "The proportional-hazards assumption (scaled Schoenfeld residuals, cox.zph) could not be tested — its P values above are open."
+      : `Proportional-hazards assumption tested on scaled Schoenfeld residuals (cox.zph, KM time transform; global P = ${num(v.phg)}` +
+        (ties === "exact" ? ", on the Efron fit the Exact search starts from" : "") +
+        `): a small P warns that a hazard ratio changes over time.` +
+        (phTerms.length
+          ? ` ${phTerms.join(", ")} ${phTerms.length === 1 ? "shows" : "show"} a time-varying effect (P < 0.05) — its hazard ratio is a time average.`
+          : "");
   const notes =
     `Cox proportional-hazards regression of survival in “${timeCol.name}” (status “${statusCol.name}”: ` +
     `1 = event, 0 = censored) on ${p} covariate(s): ${covariateCols.map((c) => c.name).join(", ")}. ` +
@@ -544,7 +584,7 @@ cox_prof_ci<-function(bhat,se,i,method){
     `Hazard ratios show 95% ${interval === "profile" ? "profile-likelihood" : "Wald"} confidence intervals. ` +
     `Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). ` +
     `Log partial likelihood ${num(v.ll1)} (vs ${num(v.ll0)} at β = 0). ` +
-    `Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics).` +
+    phNote +
     categoricalPredictorsNote(expanded.categorical, expanded.singleLevel, "covariate") +
     droppedNoCompleteNote(droppedNoCompleteAll) +
     (dropped > 0 ? ` ${dropped} row${dropped === 1 ? "" : "s"} left out for missing data (${n} complete of ${total}).` : "") +

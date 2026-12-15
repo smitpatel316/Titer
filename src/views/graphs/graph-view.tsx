@@ -20,6 +20,7 @@ import {
   type SeriesStyle,
 } from "../../store/types";
 import type { BindingKineticsParams, BindingSaturationParams, DoseResponseSpecialParams, EnzymeInhibitionParams, LinearRegressionParams, SimpleLogisticRegressionParams, NonlinearRegressionParams, CoxPHParams, PoissonRegressionParams, DemingRegressionParams } from "../../stats/types";
+import { distinctTruthValues } from "../../stats/column/roc-curve";
 import { useProjectStore } from "../../store/use-project-store";
 import { useFound } from "../../store/use-search";
 import { useZoom, ZOOM_LIMITS } from "../../store/use-zoom";
@@ -1638,6 +1639,9 @@ export function GraphView({ node }: { node: ProjectNode }) {
             },
             setBehind: (k, on) => changeDrawing(k, { behind: on ? true : undefined }),
           }}
+          rocTruthValues={
+            type === "roc-curve" && columns[0] ? distinctTruthValues(columns[0]) : undefined
+          }
           volcanoGroups={volcanoGroups}
           volcanoLeftOut={volcanoLeftOut}
           volcanoBelowZero={volcanoBelowZero}

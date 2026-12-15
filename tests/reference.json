@@ -33110,6 +33110,39 @@
     "value": 0.4408242616
    },
    {
+    "label": "Proportional bias slope (difference on mean)",
+    "value": -0.01685162351
+   },
+   {
+    "label": "Proportional bias slope 95% CI lower",
+    "value": -0.2940788701
+   },
+   {
+    "label": "Proportional bias slope 95% CI upper",
+    "value": 0.2603756231
+   },
+   {
+    "label": "Proportional bias P value",
+    "value": 0.8919878715,
+    "p": true
+   },
+   {
+    "label": "Geometric mean ratio (Method A / Method B)",
+    "value": 0.9711771987
+   },
+   {
+    "label": "Bias (%)",
+    "value": -2.882280129
+   },
+   {
+    "label": "Lower limit of agreement (%)",
+    "value": -6.499666304
+   },
+   {
+    "label": "Upper limit of agreement (%)",
+    "value": 0.8750572342
+   },
+   {
     "label": "N (pairs)",
     "value": 10
    }
@@ -33132,7 +33165,7 @@
     "n": 10
    }
   ],
-  "notes": "Difference is “Method A” − “Method B”. Uses complete rows only (every subject measured in every group). Limits of agreement are bias ± 1.96 × SD of the differences. The differences are assumed to be approximately normally distributed; run a Shapiro-Wilk normality test on the differences to check this.",
+  "notes": "Difference is “Method A” − “Method B”. Uses complete rows only (every subject measured in every group). Limits of agreement are bias ± 1.96 × SD of the differences. The differences are assumed to be approximately normally distributed; run a Shapiro-Wilk normality test on the differences to check this. Proportional bias (Bland & Altman 1995): regressing the difference on the mean gives a slope of -0.01685 (95% CI -0.2941 to 0.2604; P = 0.892) — no evidence that the difference changes with magnitude. Ratio analysis (Bland & Altman 1999; every value is positive, so the pairs were log-transformed): the geometric mean ratio of “Method A” to “Method B” is 0.9712 — a bias of -2.882% — with 95% limits of agreement from -6.5% to 0.8751% (the exponentiated log-scale limits).",
   "summary": "“Method A” reads on average 0.36 lower than “Method B” over the 10 pairs (the bias), and 95% of the differences lie between -0.8507 and 0.1307 (the limits of agreement)."
  },
  "roc-curve rocTable {\"truth\":\"Truth\",\"score\":\"Score\",\"positive\":1}": {
@@ -34628,6 +34661,21 @@
     "p": true
    },
    {
+    "label": "Proportional hazards test P (global)",
+    "value": 0.8869273693,
+    "p": true
+   },
+   {
+    "label": "Proportional hazards test P, Trt",
+    "value": 0.8884830436,
+    "p": true
+   },
+   {
+    "label": "Proportional hazards test P, Age",
+    "value": 0.6417986939,
+    "p": true
+   },
+   {
     "label": "Number of events",
     "value": 12
    },
@@ -34674,7 +34722,7 @@
     "n": 16
    }
   ],
-  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 2 covariate(s): Trt, Age. Ties handled by the Efron method. Hazard ratios show 95% Wald confidence intervals. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.18 (vs -23.54 at β = 0). Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics). Only 12 events for 2 covariate(s) (6 per covariate) — fewer than 10 per covariate, so hazard ratios are imprecise.",
+  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 2 covariate(s): Trt, Age. Ties handled by the Efron method. Hazard ratios show 95% Wald confidence intervals. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.18 (vs -23.54 at β = 0). Proportional-hazards assumption tested on scaled Schoenfeld residuals (cox.zph, KM time transform; global P = 0.8869): a small P warns that a hazard ratio changes over time. Only 12 events for 2 covariate(s) (6 per covariate) — fewer than 10 per covariate, so hazard ratios are imprecise.",
   "coefficients": [
    {
     "term": "Trt",
@@ -34752,6 +34800,21 @@
     "p": true
    },
    {
+    "label": "Proportional hazards test P (global)",
+    "value": 0.8869273693,
+    "p": true
+   },
+   {
+    "label": "Proportional hazards test P, Trt",
+    "value": 0.8884830436,
+    "p": true
+   },
+   {
+    "label": "Proportional hazards test P, Age",
+    "value": 0.6417986939,
+    "p": true
+   },
+   {
     "label": "Number of events",
     "value": 12
    },
@@ -34798,7 +34861,7 @@
     "n": 16
    }
   ],
-  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 2 covariate(s): Trt, Age. Ties handled by the Efron method. Hazard ratios show 95% Wald confidence intervals. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.18 (vs -23.54 at β = 0). Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics). Only 12 events for 2 covariate(s) (6 per covariate) — fewer than 10 per covariate, so hazard ratios are imprecise.",
+  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 2 covariate(s): Trt, Age. Ties handled by the Efron method. Hazard ratios show 95% Wald confidence intervals. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.18 (vs -23.54 at β = 0). Proportional-hazards assumption tested on scaled Schoenfeld residuals (cox.zph, KM time transform; global P = 0.8869): a small P warns that a hazard ratio changes over time. Only 12 events for 2 covariate(s) (6 per covariate) — fewer than 10 per covariate, so hazard ratios are imprecise.",
   "coefficients": [
    {
     "term": "Trt",
@@ -34876,6 +34939,16 @@
     "p": true
    },
    {
+    "label": "Proportional hazards test P (global)",
+    "value": 0.8286497821,
+    "p": true
+   },
+   {
+    "label": "Proportional hazards test P, Trt",
+    "value": 0.8286497821,
+    "p": true
+   },
+   {
     "label": "Number of events",
     "value": 12
    },
@@ -34914,7 +34987,7 @@
     "n": 16
    }
   ],
-  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 1 covariate(s): Trt. Ties handled by the Efron method. Hazard ratios show 95% Wald confidence intervals. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.36 (vs -23.54 at β = 0). Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics).",
+  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 1 covariate(s): Trt. Ties handled by the Efron method. Hazard ratios show 95% Wald confidence intervals. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.36 (vs -23.54 at β = 0). Proportional-hazards assumption tested on scaled Schoenfeld residuals (cox.zph, KM time transform; global P = 0.8286): a small P warns that a hazard ratio changes over time.",
   "coefficients": [
    {
     "term": "Trt",
@@ -34982,6 +35055,21 @@
     "p": true
    },
    {
+    "label": "Proportional hazards test P (global)",
+    "value": 0.8869273693,
+    "p": true
+   },
+   {
+    "label": "Proportional hazards test P, Trt",
+    "value": 0.8884830436,
+    "p": true
+   },
+   {
+    "label": "Proportional hazards test P, Age",
+    "value": 0.6417986939,
+    "p": true
+   },
+   {
     "label": "Number of events",
     "value": 12
    },
@@ -35028,7 +35116,7 @@
     "n": 16
    }
   ],
-  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 2 covariate(s): Trt, Age. Ties handled by the Breslow method. Hazard ratios show 95% Wald confidence intervals. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.18 (vs -23.54 at β = 0). Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics). Only 12 events for 2 covariate(s) (6 per covariate) — fewer than 10 per covariate, so hazard ratios are imprecise.",
+  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 2 covariate(s): Trt, Age. Ties handled by the Breslow method. Hazard ratios show 95% Wald confidence intervals. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.18 (vs -23.54 at β = 0). Proportional-hazards assumption tested on scaled Schoenfeld residuals (cox.zph, KM time transform; global P = 0.8869): a small P warns that a hazard ratio changes over time. Only 12 events for 2 covariate(s) (6 per covariate) — fewer than 10 per covariate, so hazard ratios are imprecise.",
   "coefficients": [
    {
     "term": "Trt",
