@@ -81780,7 +81780,7 @@ check("error-bars-summary-sd pin: column graphs draw a summary column's stored S
   });
   const close = (got: number, want: number, label: string) =>
     ok(Math.abs(got - want) <= 1e-9 * Math.max(1, Math.abs(want)), `${label}: got ${got}, want ${want}`);
-  const run = (data: TableData, error: "sd" | "sem") => {
+  const run = (data: TableData, error: "sd" | "sem" | "ci") => {
     const ds = readTable(data);
     const out: Record<string, number[]> = {};
     for (const type of ["mean-error", "column-hbars", "individual"] as const) {
@@ -81838,6 +81838,36 @@ check("error-bars-summary-sd pin: column graphs draw a summary column's stored S
   got = run(semData, "sem");
   close(got["mean-error"]![0]!, 1, "SEM-stored summary SEM error A");
   close(got["mean-error"]![1]!, 2, "SEM-stored summary SEM error B");
+  // 95% CI bars: t(0.975, 2) = 4.302652729749275 times the SEM (2/sqrt(3)).
+  got = run(mk(a0, b0), "ci");
+  close(got["mean-error"]![0]!, 4.302652729749275 * (2 / Math.sqrt(3)), "mean-error CI error A");
+  close(got["column-hbars"]![1]!, 4.302652729749275 * (4 / Math.sqrt(3)), "column-hbars CI error B");
+  // A typed N of 0 cannot convert SD to SEM: the SEM bar blanks (NaN),
+  // never Infinity, while the stored SD itself still draws.
+  const zeroN: TableData = {
+    columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+    rows: [[null, "10", "2", "0", "20", "4", "0"]],
+    groups: 2,
+    replicates: 3,
+    summary: "sd",
+  };
+  got = run(zeroN, "sem");
+  for (const type of ["mean-error", "column-hbars", "individual"] as const) {
+    ok(got[type]!.every((v) => Number.isNaN(v)), `${type} SEM error with N=0 blanks, got ${got[type]}`);
+  }
+  got = run(zeroN, "sd");
+  close(got["mean-error"]![0]!, 2, "SD error with N=0 A");
+  // A significance bracket clears the drawn whisker caps it spans: B's cap
+  // is 20 + 4 = 24, so the bracket line must sit above 24, not above the
+  // bare centers (20).
+  {
+    const ds = readTable(mk(a0, b0));
+    const fig: GraphFigure = { data: [], layout: {} };
+    const options = { ...newGraphOptions("mean-error"), error: "sd" as const, sigPairs: [pairKey("A", "B")] };
+    addSignificance(fig, ds.numeric, "mean-error", options, [{ key: pairKey("A", "B"), group1: "A", group2: "B", p: 0.01 }], ds.titles, ds.summary);
+    const [bracket] = fig.layout.shapes as { y0: number }[];
+    ok(bracket.y0 > 24, `sig bracket clears B's whisker cap 24, got ${bracket.y0}`);
+  }
 });
 
 registerAiChatChecks(check, payload);

@@ -1868,7 +1868,7 @@ export function summaryErrorAt(
   if (spreadCol) {
     const sd = spreadCol.spread!.sd[r] ?? null;
     const n = spreadCol.spread!.n[r] ?? null;
-    const asSem = sd == null || n == null ? null : sd / Math.sqrt(n);
+    const asSem = sd == null || n == null || n <= 0 ? null : sd / Math.sqrt(n);
     return {
       error:
         error === "sd"
@@ -1906,7 +1906,7 @@ export function summaryErrorAt(
     stored == null
       ? null
       : def.errorKind === "sem"
-        ? n == null
+        ? n == null || n <= 0
           ? null
           : stored * Math.sqrt(n)
         : def.errorKind === "cv"
@@ -1916,7 +1916,7 @@ export function summaryErrorAt(
   // the format holds (no N needed — the value is already the SEM), else
   // the SD over √N.
   const asSem =
-    def.errorKind === "sem" ? stored : asSd == null || n == null ? null : asSd / Math.sqrt(n);
+    def.errorKind === "sem" ? stored : asSd == null || n == null || n <= 0 ? null : asSd / Math.sqrt(n);
   return {
     error:
       error === "sd" ? asSd : error === "sem" ? asSem : n == null || n < 2 || asSem == null ? null : tCrit95(n - 1) * asSem,
