@@ -72358,6 +72358,48 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   ok(
     entry2041?.items.some((item) => item.includes("row titles") && item.includes("survive export")),
     "2.0.41 What's New entry must state imported row-title headings survive export",
+  // Pin (What's New accuracy audit, docs/whats-new-accuracy): the text
+  // must match the shipped code — selection claims only the every-draw
+  // prune (drawnKeys reads keys alone; a non-empty selection ring still
+  // styles every point in selection.ts, so no ten-fold selecting claim),
+  // backup claims raw writes only (reads still cross as base64), the
+  // load-warnings list is capped at 100 in the dialog (status-bar.tsx),
+  // the OpenRouter key lives in the OS keychain (ai.rs), the 2.0.0
+  // import tabs are Source/View/Filter/Placement/Info & Notes
+  // (import-dialog.tsx), and the 2.0.13 local-only chat claim is scoped
+  // to that release (hosted providers and persisted threads now exist).
+  const entry2041Accuracy = WHAT_S_NEW.find((e) => e.version === "2.0.41");
+  ok(
+    entry2041Accuracy?.items.some(
+      (item) => item.includes("reads point keys alone") && item.includes("empty selection skips") && !item.includes("ten-fold"),
+    ),
+    "2.0.41 What's New entry must scope the selection speedup to the keys-only prune and the empty-selection ring skip, with no ten-fold claim",
+  );
+  ok(
+    entry2041Accuracy?.items.some((item) => item.includes("snapshot writes now travel as raw bytes")),
+    "2.0.41 What's New entry must scope the raw-bytes backup claim to writes",
+  );
+  const entry2039b = WHAT_S_NEW.find((e) => e.version === "2.0.39");
+  ok(
+    entry2039b?.items.some((item) => item.includes("Click the count to see them") && !item.includes("full list")),
+    "2.0.39 What's New entry must not promise the full warning list (the dialog caps it at 100)",
+  );
+  const entry2018 = WHAT_S_NEW.find((e) => e.version === "2.0.18");
+  ok(
+    entry2018?.items.some((item) => item.includes("OS keychain") && !item.includes("stays in memory")),
+    "2.0.18 What's New entry must state the OpenRouter key is kept in the OS keychain, not in memory only",
+  );
+  const entry2013 = WHAT_S_NEW.find((e) => e.version === "2.0.13");
+  ok(
+    entry2013?.items.some((item) => item.includes("in this release, runs entirely on this computer")),
+    "2.0.13 What's New entry must scope the local-only AI Chat claim to that release",
+  );
+  const entry2000 = WHAT_S_NEW.find((e) => e.version === "2.0.0");
+  ok(
+    entry2000?.items.some(
+      (item) => item.includes("Source, View, Filter, Placement, Info & Notes") && !item.includes("File, Prism, Text, Clipboard, Script"),
+    ),
+    "2.0.0 What's New entry must name the import dialog's actual five tabs",
   );
   // Pin (What's New shows only what you missed): the dialog shows only
   // the entries newer than the version whose news was last shown, most
