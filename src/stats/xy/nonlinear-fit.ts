@@ -188,17 +188,22 @@ export function profileCiStatements(
     .join(",");
   return (
     `prof<-list();profBounds<-list(${boundEntries});` +
-    `if(df>0&&is.finite(ss)&&ss>0){crit<-ss*(1+qf(0.95,1,df)/df);pars0<-cf;e0<-${e ? e[0] : 0};` +
+    // The out-of-bounds / overflow penalty must exceed any legitimate
+    // profile SS near crit: a fixed 1e100 reads as BELOW threshold once
+    // SS itself passes ~1e100 (Y ~1e60), rewarding the refit for leaving
+    // the bounds. Scale it to crit, capped finite so Nelder–Mead still
+    // sees a (huge) number when crit*100 overflows.
+    `if(df>0&&is.finite(ss)&&ss>0){crit<-ss*(1+qf(0.95,1,df)/df);pen<-min(max(1e100,crit*100),.Machine$double.xmax);pars0<-cf;e0<-${e ? e[0] : 0};` +
     `ssAt<-function(p,val){others<-setdiff(names(cf),p);` +
     `obj<-function(v){pp<-pars0;pp[[p]]<-val;if(length(others))pp[others]<-v;` +
-    `for(bn in names(profBounds)){bv<-profBounds[[bn]];if(!is.null(pp[[bn]])&&(pp[[bn]]<bv[1]||pp[[bn]]>bv[2]))return(1e100)};` +
+    `for(bn in names(profBounds)){bv<-profBounds[[bn]];if(!is.null(pp[[bn]])&&(pp[[bn]]<bv[1]||pp[[bn]]>bv[2]))return(pen)};` +
     // deviance() THROWS (not NA) when trial parameters overflow the
     // model — uncaught, that killed the whole profile search and the
     // bound collapsed to wherever the first overflow happened (the
     // demo 4PL Bottom CI came out [37.3, 47.2] for Prism's profile
     // [30.7, 47.7]). Overflow is just a very bad fit: penalise it.
     `d<-tryCatch({m$m$setPars(pp);m$m$deviance()},error=function(e)NA);` +
-    `if(is.finite(d))d+e0 else 1e100};` +
+    `if(is.finite(d+e0))d+e0 else pen};` +
     `if(!length(others))return(obj(numeric(0)));` +
     `start<-if(!is.null(profWarm[[p]]))profWarm[[p]] else pars0[others];` +
     // Nelder–Mead in SE-scaled units: BFGS's numeric gradient walks

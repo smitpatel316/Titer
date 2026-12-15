@@ -2397,7 +2397,7 @@ export async function convertPrism(
               mappedPost = { posthoc: "none" };
             }
             if (mappedPost.posthoc !== "none" && meansDesign.includes("SINGLE_FAMILY")) {
-              if (post.posthoc === "tukey" || post.posthoc === "games-howell") {
+              if (post.posthoc === "tukey" || post.posthoc === "games-howell" || post.posthoc === "dunnett") {
                 warn(
                   `the single-family ${post.posthoc} comparisons are not transferred — the ANOVA imports without comparisons.`,
                 );

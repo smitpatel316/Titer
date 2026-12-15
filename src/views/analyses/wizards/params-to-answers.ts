@@ -422,6 +422,7 @@ export function answersFromParams(
           posthoc !== "none" &&
           posthoc !== "tukey" &&
           posthoc !== "games-howell" &&
+          posthoc !== "dunnett" &&
           (out.posthocTarget === "groups" || out.posthocTarget === "rows")
         )
           out.posthocFamily = storedString(p, "posthocFamily") ?? "split";

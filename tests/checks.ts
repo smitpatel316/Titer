@@ -81529,6 +81529,12 @@ check("seq704 two-way single-family Sidak matches Prism seq701", async () => {
     design: "ordinary", posthoc: "tukey", posthocTarget: "groups", posthocFamily: "single",
   } as AnalysisParams);
   ok("error" in tukeySingle && tukeySingle.error.includes("single family"), "Tukey single-family refused plainly");
+  // Sweep 127: Dunnett single-family too — comparisons in different rows
+  // share no control mean, so Dunnett's weights/correlation don't apply.
+  const dunnettSingle = await runAnalysis("two-way-anova", data, {
+    design: "ordinary", posthoc: "dunnett", posthocTarget: "groups", posthocFamily: "single", control: "Control",
+  } as AnalysisParams);
+  ok("error" in dunnettSingle && dunnettSingle.error.includes("single family"), "Dunnett single-family refused plainly");
   // Wizard: family question, finish, and restore round-trip.
   const table = readTable(data);
   const wizard = WIZARDS["two-way-anova"]!;
@@ -81538,6 +81544,74 @@ check("seq704 two-way single-family Sidak matches Prism seq701", async () => {
   const params = { design: "ordinary", posthoc: "sidak", posthocTarget: "groups", posthocFamily: "single" } as AnalysisParams;
   const answers = answersFromParams("two-way-anova", params, table);
   deepStrictEqual(wizard.finish(answers!, table).params, params);
+});
+
+// Sweep 127: fixed-point lm branches scale the deviations — at 1e200
+// (and 1e-200) the unscaled QR over/underflowed to NA although the
+// slope is O(1). Deviations from (1,2)·10^k: dx=[0,1,2,3], dy(A)=
+// [0,2.1,3.9,6.05] → slope 28.05/14, SE 0.0230534723, Sy.x
+// 0.0862581949·10^k; dy(B)=[0,1.05,1.95,3.02] → slope 14.01/14.
+check("sweep127 linear fixed point at extreme magnitudes (single and multi-Y)", async () => {
+  for (const k of [200, -200]) {
+    const u = (v: number) => `${v}e${k}`;
+    const data: TableData = {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        [null, u(1), u(2)],
+        [null, u(2), u(4.1)],
+        [null, u(3), u(5.9)],
+        [null, u(4), u(8.05)],
+      ],
+    };
+    const out = await runAnalysis("linear-regression", data, {
+      y: "Y", forceOrigin: false, fixedPoint: { x: Number(u(1)), y: Number(u(2)) },
+    } as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    const stat = (label: string) => out.stats.find((s) => s.label === label)?.value ?? NaN;
+    ok(Math.abs(stat("Slope") - 2.0035714285714286) < 1e-9, `fixed slope 1e${k}: ${stat("Slope")}`);
+    ok(Math.abs(stat("Slope SE") - 0.023053472298853663) < 1e-9, `fixed slope SE 1e${k}: ${stat("Slope SE")}`);
+    ok(Math.abs(stat("Sy.x") / Number(`8.625819491779425e${k - 2}`) - 1) < 1e-9, `fixed Sy.x 1e${k}: ${stat("Sy.x")}`);
+  }
+  const multi: TableData = {
+    columns: ["Title", "X", "A", "B"],
+    rows: [
+      [null, "1e200", "2e200", "2e200"],
+      [null, "2e200", "4.1e200", "3.05e200"],
+      [null, "3e200", "5.9e200", "3.95e200"],
+      [null, "4e200", "8.05e200", "5.02e200"],
+    ],
+  };
+  const mout = await runAnalysis("linear-regression", multi, {
+    ys: ["A", "B"], forceOrigin: false, fixedPoint: { x: 1e200, y: 2e200 },
+  } as AnalysisParams);
+  if ("error" in mout) throw new Error(mout.error);
+  const slopes = mout.fit?.rows.find((r) => r.label === "Slope")?.values ?? [];
+  ok(Math.abs((slopes[0] ?? NaN) - 2.0035714285714286) < 1e-9, `multi fixed slope A: ${slopes[0]}`);
+  ok(Math.abs((slopes[1] ?? NaN) - 1.0007142857142857) < 1e-9, `multi fixed slope B: ${slopes[1]}`);
+});
+
+// Sweep 127: RM two-way with a flat between-subjects stratum (each
+// group's subjects alike on average) omits groups post-hoc at ordinary
+// magnitude; the scaled-mse fallback must not resurrect it at 1e200.
+check("sweep127 RM flat groups stratum omits post-hoc at extreme magnitude too", async () => {
+  const mk = (s: string): TableData => ({
+    columns: ["Title", "Control:Y1", "Control:Y2", "Treated:Y1", "Treated:Y2"],
+    rows: [
+      ["R1", `0${s}`, `2${s}`, `3${s}`, `5${s}`],
+      ["R2", `1${s}`, `1${s}`, `4${s}`, `4${s}`],
+      ["R3", `2${s}`, `0${s}`, `5${s}`, `3${s}`],
+    ],
+    groups: 2,
+    replicates: 2,
+  });
+  for (const s of ["", "e200"]) {
+    const out = await runAnalysis("two-way-anova", mk(s), {
+      design: "repeated-measures", posthoc: "bonferroni", posthocTarget: "groups",
+      sphericity: true, effectSizes: false,
+    } as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    ok(!out.comparisons?.length, `flat RM groups post-hoc omitted (${s || "ordinary"}): ${JSON.stringify(out.comparisons)}`);
+  }
 });
 
 // Wizard restore/stale-answer pins: Multiple Variables fixed/runs/interp,
@@ -81614,6 +81688,10 @@ check("seq705 profile bounds use formula variables; derived NA is safe", async (
   const stmts = profileCiStatements(spec, undefined, { HillSlope: [0, 1.05] });
   ok(stmts.includes('"h"=c((0),(1.05))'), `profile bounds keyed by h: ${stmts.slice(0, 120)}`);
   ok(!stmts.includes("HillSlope=c"), "profile bounds not keyed by display name");
+  // Sweep 127: the out-of-bounds/overflow penalty is scale-relative to
+  // crit, never the fixed 1e100 that reads as below threshold at SS>1e100.
+  ok(stmts.includes("pen<-min(max(1e100,crit*100),.Machine$double.xmax)"), "profile penalty scale-relative");
+  ok(!stmts.includes("return(1e100)") && !stmts.includes("else 1e100"), "no fixed profile penalty");
   const halfLife = modelSpec("one-phase-decay").derived?.find((d) => d.label === "Half-life");
   ok((halfLife?.low ?? "").includes("is.finite"), `overK NA-safe: ${halfLife?.low}`);
 
@@ -84651,6 +84729,14 @@ check("L8 descriptive/transform edges: zscore transform at 1e308 (no silent zero
   l8Close(z2[2], -1.1547005383792517, 1e-12, "zscore[2] overflow case");
   // A constant huge column has no spread: blank (null), never NaN.
   deepStrictEqual(zscoreValues([1e308, 1e308]), [null, null]);
+  // Sweep 127: tiny magnitudes — squared deviations underflow to SD 0
+  // although the values differ; true z-scores are -1/0/+1. A constant
+  // tiny column still blanks.
+  const z3 = zscoreValues([1e-200, 2e-200, 3e-200]);
+  l8Close(z3[0], -1, 1e-12, "zscore[0] tiny");
+  l8Close(z3[1], 0, 1e-12, "zscore[1] tiny");
+  l8Close(z3[2], 1, 1e-12, "zscore[2] tiny");
+  deepStrictEqual(zscoreValues([1e-200, 1e-200, 1e-200]), [null, null, null]);
   await bootL8R();
   const out = await runAnalysis("transform-data", l8ColTable(["1e308", "-1e308", "0"]), { function: "zscore" } as never);
   if ("error" in out) throw new Error(out.error);

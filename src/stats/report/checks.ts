@@ -242,9 +242,12 @@ export async function checksOf(
       // uncentered QR loses the residuals to rounding (ssRes off by ~20%).
       // Centered residuals equal the uncentered ones in exact arithmetic
       // (the intercept absorbs the shift), so only the numerics change.
-      // Weighted centering uses the weighted means. Through-origin (+0)
-      // is NOT centered — centering would change the model (same bound as
-      // the R origin fit in linear-regression.ts).
+      // Weighted centering uses the weighted means. Through a fixed point
+      // (the origin included, +0) the deviations from the point are NOT
+      // centered — centering would change the model — but they are scaled
+      // by their joint maximum, as in linear-regression.ts: at ~1e200 the
+      // unscaled QR overflows to NA residuals. The residuals scale by
+      // 1/sc uniformly, which the normality test is invariant to.
       const wExpr =
         weights === "1/y"
           ? "1/yv"
@@ -255,14 +258,11 @@ export async function checksOf(
               : weights === "1/x2"
                 ? "1/xv^2"
                 : undefined;
-      const fit = fixedPoint
-        ? wVec
-          ? `{w<-${wVec};resid(lm(I(${rVec(y.values)}-(${fixedPoint.y}))~I(${rVec(x.values)}-(${fixedPoint.x}))+0,weights=w))*sqrt(w)}`
-          : `resid(lm(I(${rVec(y.values)}-(${fixedPoint.y}))~I(${rVec(x.values)}-(${fixedPoint.x}))+0))`
-        : origin
-        ? wVec
-          ? `{w<-${wVec};resid(lm(${rVec(y.values)}~${rVec(x.values)}+0,weights=w))*sqrt(w)}`
-          : `resid(lm(${rVec(y.values)}~${rVec(x.values)}+0))`
+      const through = fixedPoint ?? (origin ? { x: 0, y: 0 } : undefined);
+      const fit = through
+        ? `{xv<-${rVec(x.values)};yv<-${rVec(y.values)};dx<-xv-(${through.x});dy<-yv-(${through.y});` +
+          `sc<-max(abs(dx),abs(dy));if(sc==0)sc<-1;${wVec ? `w<-${wVec};` : ""}` +
+          `resid(lm(I(dy/sc)~I(dx/sc)+0${wVec ? ",weights=w" : ""}))${wVec ? "*sqrt(w)" : ""}}`
         : wExpr
           ? `{xv<-${rVec(x.values)};yv<-${rVec(y.values)};w<-${wExpr};xw<-sum(w*xv)/sum(w);yw<-sum(w*yv)/sum(w);x0<-xv-xw;y0<-yv-yw;resid(lm(y0~x0,weights=w))*sqrt(w)}`
           : `{xv<-${rVec(x.values)};yv<-${rVec(y.values)};x0<-xv-mean(xv);y0<-yv-mean(yv);resid(lm(y0~x0))}`;
