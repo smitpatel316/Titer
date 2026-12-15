@@ -56036,6 +56036,28 @@ check("the debug binary's dev URL matches the Vite dev server port (b1-dev-url-p
   );
 });
 
+// q77 (2.2.0 gate): the cold-start fixture lives inside the checkout, and
+// opening it marks it edited, so autosave rewrites tests/testdata/bom.hlx
+// seconds after launch. Tailwind's content scan treats that .hlx as a
+// scanned source file, so Vite answered the change with a full-reload —
+// after the shell's opening had already been taken, leaving a blank
+// Untitled window and state_q77_cli_arg failing with file_paths [None]
+// (101/102, locked and unlocked). The product load itself was correct:
+// the backup and the autosaved 570-byte file proved bom.hlx had opened
+// before the reload discarded it. Project files and the disposable E2E
+// profile/out dirs are runtime state, never frontend source, so the dev
+// watcher must ignore them like it already ignores src-tauri build output.
+check("the Vite dev watcher ignores project files and E2E runtime state (q77-dev-watch-ignores-project-files)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const vite = readFileSync(join(root, "vite.config.ts"), "utf8");
+  for (const pattern of ["**/*.hlx", "**/*.pzt", "**/e2e-home-*/**", "**/e2e-out-*/**"]) {
+    ok(
+      vite.includes(`"${pattern}"`),
+      `vite.config.ts server.watch.ignored must include ${pattern} so autosave/E2E state cannot full-reload the page`,
+    );
+  }
+});
+
 // An empty project file opens blank, like a new window. The E2E cold-start
 // fixture tests/testdata/bom.hlx is a valid Titer file with no items at all
 // ({"app": "titer", "project": {"nodes": {}}}); the parser refused it

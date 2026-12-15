@@ -91,7 +91,16 @@ export default defineConfig({
   plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss(), webrRuntime(), pluginIsolationInline()],
   clearScreen: false,
   // The native side is rebuilt by Tauri; its build output must not reload the page.
-  server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
+  // Project files are runtime state, not frontend source: opening one inside
+  // the checkout (the E2E cold-start fixture) autosaves it in place, and
+  // Tailwind's content scan otherwise answers that change with a full-reload
+  // that discards the just-opened project (q77). The disposable E2E
+  // profile/out dirs are runtime state for the same reason.
+  server: {
+    port: 1420,
+    strictPort: true,
+    watch: { ignored: ["**/src-tauri/**", "**/*.hlx", "**/*.pzt", "**/e2e-home-*/**", "**/e2e-out-*/**"] },
+  },
   build: {
     // The oldest WebKit Helix meets: macOS 13.3's (`minimumSystemVersion` in tauri.conf.json).
     target: "safari16.4",
