@@ -162,6 +162,7 @@ pub async fn ai_connect_hosted(
         version: 1,
         provider,
         api_key: key.to_string(),
+        key_fingerprint: None,
         endpoint: endpoint.clone(),
         models: models.clone(),
         model: model.clone(),
@@ -255,7 +256,7 @@ pub async fn ai_restore_hosted(window: WebviewWindow) -> Result<Option<HostedRes
     let record = match read_stored_connection_state(window.app_handle()) {
         StoredConnectionRead::Absent => return Ok(None),
         StoredConnectionRead::KeyMissing(_) => {
-            return Err("Your saved AI connection needs its API key again — reconnect to continue.".into());
+            return Err("Your saved AI connection needs reconnecting — reconnect to continue.".into());
         }
         StoredConnectionRead::Present(record) => record,
     };
@@ -317,6 +318,17 @@ struct StoredHostedConnection {
     /// legacy file written before the keychain move migrates on read.
     #[serde(default, skip_serializing)]
     api_key: String,
+    /// Seq 703: fingerprint of the key this metadata was saved with
+    /// (first 16 hex chars of its SHA-256). The key and the metadata
+    /// are two writes (keychain, then file); a partial save — keychain
+    /// updated, file write failed while switching providers — used to
+    /// restore the old provider/model paired with the new key and fail
+    /// as a confusing provider auth error. On restore a fingerprint
+    /// mismatch reads as needs-reconnect instead. Absent on records
+    /// written before seq 703 (accepted as before; the next save
+    /// stamps it). A hash prefix, never key material.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key_fingerprint: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     endpoint: Option<String>,
     models: Vec<String>,
@@ -337,6 +349,10 @@ fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
     // in the OS keychain, B-44); `read_stored_connection` fills it in
     // and treats a record that stays keyless as absent.
     if record.version != 1
+        || record
+            .key_fingerprint
+            .as_deref()
+            .is_some_and(|fingerprint| !is_valid_key_fingerprint(fingerprint))
         || record.provider == AiProvider::Ollama
         || record.api_key.len() > 4096
         || record.api_key.chars().any(char::is_whitespace)
@@ -367,8 +383,42 @@ fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
     Some(record)
 }
 
+/// Seq 703: the fingerprint tying a metadata record to its key —
+/// the first 16 hex chars (64 bits) of the key's SHA-256. Enough to
+/// tell two keys apart, useless for recovering either. This is a
+/// local mismatch detector between the OS-keychain key and its
+/// metadata record, never a password verifier or authenticator:
+/// provider API keys are high-entropy bearer tokens, the key itself
+/// stays in the OS keychain, and the metadata file holds no key
+/// material — so a fast hash is the right tool and a password KDF
+/// would buy nothing.
+fn key_fingerprint(api_key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    // codeql[rust/weak-sensitive-data-hashing]
+    Sha256::digest(api_key.as_bytes())
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Whether a stored fingerprint is well-formed (16 lowercase hex).
+fn is_valid_key_fingerprint(fingerprint: &str) -> bool {
+    fingerprint.len() == 16
+        && fingerprint
+            .chars()
+            .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+}
+
 fn encode_stored_connection(record: &StoredHostedConnection) -> String {
-    serde_json::to_string(record).unwrap_or_default()
+    // Stamp the fingerprint of the key being saved (seq 703). A
+    // keyless record being re-saved keeps the fingerprint it already
+    // carries — it still names the key in the keychain.
+    let mut record = record.clone();
+    if is_valid_api_key(&record.api_key) {
+        record.key_fingerprint = Some(key_fingerprint(&record.api_key));
+    }
+    serde_json::to_string(&record).unwrap_or_default()
 }
 
 fn hosted_connection_path(app_data_dir: &Path) -> PathBuf {
@@ -436,11 +486,23 @@ fn resolve_stored_key(
     if record.api_key.is_empty() {
         record.api_key = keychain_key.filter(|key| is_valid_api_key(key))?;
     }
-    if is_valid_api_key(&record.api_key) {
-        Some(record)
-    } else {
-        None
+    if !is_valid_api_key(&record.api_key) {
+        return None;
     }
+    // Seq 703: the key must be the one this metadata was saved with.
+    // A mismatch means a partial save paired this record with another
+    // connection's key — unresolved here, so the caller classifies it
+    // as needs-reconnect rather than restoring a mismatched pair that
+    // fails as a provider auth error. Records written before the
+    // fingerprint existed carry none and resolve as before.
+    if record
+        .key_fingerprint
+        .as_deref()
+        .is_some_and(|fingerprint| fingerprint != key_fingerprint(&record.api_key))
+    {
+        return None;
+    }
+    Some(record)
 }
 
 /// Read the stored connection: the metadata file plus the API key
@@ -1742,6 +1804,7 @@ mod tests {
             version: 1,
             provider: AiProvider::OpenRouter,
             api_key: "test-only-key".into(),
+            key_fingerprint: None,
             endpoint: None,
             models: vec!["openrouter/free".into(), "vendor/model:free".into()],
             model: Some("openrouter/free".into()),
@@ -1823,6 +1886,8 @@ mod tests {
         assert!(!encode_stored_connection(&record).contains("test-only-key"));
         let mut expected = stored_openrouter();
         expected.api_key = String::new();
+        // Seq 703: the encoded record carries the key's fingerprint.
+        expected.key_fingerprint = Some(key_fingerprint("test-only-key"));
         assert!(decoded == expected);
     }
 
@@ -1853,6 +1918,43 @@ mod tests {
         })
         .to_string();
         assert_eq!(decode_stored_connection(&legacy_json).expect("legacy decodes").api_key, "test-only-key");
+    }
+
+    #[test]
+    fn stored_key_fingerprint_mismatch_is_needs_reconnect() {
+        // Seq 703: a partial save (keychain updated, metadata write
+        // failed while switching providers) pairs the old metadata
+        // with the new key. The fingerprint must catch it: classify
+        // as needs-reconnect, never restore the mismatched pair.
+        let record = stored_openrouter();
+        let decoded = decode_stored_connection(&encode_stored_connection(&record)).expect("round-trip decodes");
+        assert_eq!(decoded.key_fingerprint.as_deref(), Some(key_fingerprint("test-only-key").as_str()));
+        // The matching keychain key restores.
+        match classify_stored_connection(Some(decoded.clone()), Some("test-only-key".into())) {
+            StoredConnectionRead::Present(resolved) => assert_eq!(resolved.api_key, "test-only-key"),
+            _ => panic!("matching fingerprint must restore"),
+        }
+        // Another connection's key does not.
+        match classify_stored_connection(Some(decoded), Some("another-providers-key".into())) {
+            StoredConnectionRead::KeyMissing(carried) => {
+                assert_eq!(carried.provider, AiProvider::OpenRouter);
+                assert_eq!(carried.api_key, "");
+            }
+            _ => panic!("fingerprint mismatch must classify as KeyMissing (needs-reconnect)"),
+        }
+        // A pre-seq-703 record (no fingerprint) resolves as before,
+        // and its next save stamps the fingerprint.
+        let mut legacy = stored_openrouter();
+        legacy.api_key = String::new();
+        let resolved = resolve_stored_key(legacy, Some("any-key".into())).expect("legacy record resolves");
+        assert!(encode_stored_connection(&resolved).contains(&key_fingerprint("any-key")));
+        // A malformed fingerprint is a malformed record.
+        let raw = serde_json::json!({
+            "version": 1, "provider": "openrouter", "key_fingerprint": "not-hex!",
+            "models": ["openrouter/free"], "model": "openrouter/free", "allow_hosted": true,
+        })
+        .to_string();
+        assert!(decode_stored_connection(&raw).is_none());
     }
 
     #[test]
@@ -1944,6 +2046,8 @@ mod tests {
         let restored = read_stored_connection_from(&path).expect("read restores the record");
         let mut expected = stored_openrouter();
         expected.api_key = String::new();
+        // Seq 703: the saved metadata carries the key's fingerprint.
+        expected.key_fingerprint = Some(key_fingerprint("test-only-key"));
         assert!(restored == expected);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }

@@ -273,24 +273,34 @@ export function answersFromParams(
       return out;
     }
     case "linear-regression": {
-      if (tableType === "multiple") {
-        return {
-          x: storedString(p, "x") ?? "",
-          y: storedString(p, "y") ?? "",
-          origin: storedBool(p, "forceOrigin") ? "yes" : "no",
-        };
-      }
-      const out: Answers = { ...fittedYsAnswers(p, table) };
-      const compare = storedBool(p, "compareSlopes");
-      if (storedBool(p, "forceOrigin")) {
-        // Forcing through the origin leaves no compare question (and the
-        // finish drops forceOrigin when comparing), so the two never mix.
+      const multiple = tableType === "multiple";
+      const out: Answers = multiple
+        ? { x: storedString(p, "x") ?? "", y: storedString(p, "y") ?? "" }
+        : { ...fittedYsAnswers(p, table) };
+      const compare = !multiple && storedBool(p, "compareSlopes");
+      const fixedPoint = p.fixedPoint as { x?: unknown; y?: unknown } | undefined;
+      if (fixedPoint && typeof fixedPoint.x === "number" && typeof fixedPoint.y === "number") {
+        out.origin = "fixed";
+        out.fixedX = fixedPoint.x;
+        out.fixedY = fixedPoint.y;
+      } else if (storedBool(p, "forceOrigin")) {
         out.origin = "yes";
       } else {
         out.origin = "no";
-        out.compare = compare ? "yes" : "no";
+        if (!multiple) out.compare = compare ? "yes" : "no";
       }
-      if (!compare) out.weights = storedString(p, "weights") ?? "none";
+      if (!compare) {
+        if (!multiple) {
+          out.weights = storedString(p, "weights") ?? "none";
+          out.replicates = storedString(p, "replicates") ?? "each";
+        }
+        out.runsTest = storedBool(p, "runsTest") ? "yes" : "no";
+        const ix = storedNumber(p, "interpolateX");
+        const iy = storedNumber(p, "interpolateY");
+        out.interpolate = ix !== undefined && iy !== undefined ? "both" : ix !== undefined ? "yAtX" : iy !== undefined ? "xAtY" : "none";
+        if (ix !== undefined) out.interpolateX = ix;
+        if (iy !== undefined) out.interpolateY = iy;
+      }
       return out;
     }
     case "compare-slopes": {
@@ -408,6 +418,13 @@ export function answersFromParams(
       out.posthoc = posthoc;
       if (design !== "nonparametric") {
         out.posthocTarget = storedString(p, "posthocTarget") ?? "groups";
+        if (
+          posthoc !== "none" &&
+          posthoc !== "tukey" &&
+          posthoc !== "games-howell" &&
+          (out.posthocTarget === "groups" || out.posthocTarget === "rows")
+        )
+          out.posthocFamily = storedString(p, "posthocFamily") ?? "split";
         if (posthoc === "dunnett") {
           const control = storedString(p, "control");
           if (control) out.control = control;
@@ -572,7 +589,11 @@ export function answersFromParams(
       return out;
     }
     case "interpolate":
-      return { y: storedString(p, "y") ?? "", model: storedString(p, "model") ?? "sigmoidal-4pl-logx" };
+      return {
+        y: storedString(p, "y") ?? "",
+        model: storedString(p, "model") ?? "sigmoidal-4pl-logx",
+        ciMethod: storedString(p, "ciMethod") ?? "wald",
+      };
     case "survival": {
       const out: Answers = {
         curveTest: storedString(p, "curveTest") ?? "logrank",

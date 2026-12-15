@@ -271,7 +271,7 @@ export function conclusionOf(
         stat("Slope 95% CI upper"),
         stat("P value (slope ≠ 0)"),
       ];
-      const r2 = p?.forceOrigin ? undefined : stat("R squared");
+      const r2 = p?.forceOrigin || p?.fixedPoint ? undefined : stat("R squared");
       return sig(pv)
         ? `${q(Y)} ${(slope ?? 0) > 0 ? "rises" : "falls"} by ${num(Math.abs(slope ?? NaN))} for each unit of ${q(X)} (the slope; ${ci(lo, hi)}): significantly different from a flat line (${P(pv)}).` +
             (r2 != null ? ` ${q(X)} accounts for ${percent(r2)} of ${q(Y)}'s variation (R²).` : "")

@@ -275,7 +275,7 @@ INTERFACE_TO_TYPE = {
 }
 
 # ── project-file.ts: PARAMS kinds, key lists, defaults, choices ──────
-PF = read("src/lib/project-file.ts")
+PF = read("src/lib/project-file-params.ts")  # track 7 modularize moved PARAMS here
 
 
 def parse_params_table(src):

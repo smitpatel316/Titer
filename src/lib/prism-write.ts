@@ -979,6 +979,20 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
               constraints: {},
               initialValues: {},
             },
+            // Seq 705: the Confidence tab's CI method round-trips.
+            ...(params.ciMethod === "profile" || params.ciMethod === "wald"
+              ? {
+                  confidence: {
+                    calcCI: true,
+                    calcSE: params.ciMethod === "wald",
+                    ciMethod: params.ciMethod === "profile" ? "PROFILE_LIKELIHOOD" : "WALD",
+                    confidenceLevel: 95.0,
+                    ciOutputFormat: "RANGE",
+                    calcCIForAmbiguous: false,
+                    ambiguityTestMethod: "CONDITION_NUMBER",
+                  },
+                }
+              : {}),
           },
         });
         setJson(`analyses/${analysisUid}/constants.json`, { "@class": "AnalysisConstants", version: "0.0.0" });

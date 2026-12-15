@@ -80,59 +80,147 @@ export const XY_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
 
   "linear-regression": {
     // A Multiple Variables table has no X column: both variables are asked.
-    questions: (a, table, type) => [
-      type === "multiple" && choice("x", "Which variable is X?", names(dataNames(table))),
-      type === "multiple"
-        ? choice("y", "Which variable is Y?", names(dataNames(table).filter((n) => n !== a.x)))
-        : ysQuestion(table, "Which Y data sets should be regressed on X? Each is regressed on its own."),
-      choice("origin", "Force the line through the origin (0,0)?", [
-        ["no", "No — fit both slope and Y-intercept (recommended)"],
-        ["yes", "Yes — assume Y = 0 when X = 0"],
-      ]),
-      // Prism's "Test whether the slopes and intercepts are significantly
-      // different" (#46): only when ≥ 2 Y data sets are fitted and the line
-      // is not forced through the origin (Prism disables it then).
-      ...(type === "xy" && yNames(table).length >= 2 && a.origin !== "yes"
-        ? [
-            choice("compare", "Test whether the slopes and intercepts are significantly different?", [
-              ["no", "No — fit each line on its own"],
-              ["yes", "Yes — compare the lines (are the slopes different? are the lines identical?)"],
-            ]),
-          ]
-        : []),
-      // Plan 26: weighting (1/SD² needs the replicate columns this runner
-      // never sees, and 1/Y^K needs the exponent K this runner never fits,
-      // so neither is offered here). Only an XY table's regression
-      // on X is weighted — a Multiple Variables table regresses two named
-      // columns, and asks no weighting question. No weighting with the
-      // comparison: its F tests pool one residual variance, so the runner
-      // refuses a weighting scheme rather than ignoring it.
-      ...(type === "xy" && a.compare !== "yes"
-        ? [
-            choice("weights", "Weight the points?", [
-              ["none", "No weighting (recommended unless scatter grows with Y)"],
-              ["1/y", "Weight by 1/Y"],
-              ["1/y2", "Weight by 1/Y²"],
-              ["1/x", "Weight by 1/X"],
-              ["1/x2", "Weight by 1/X²"],
-            ]),
-          ]
-        : []),
-    ],
-    finish: (a) => ({
-      type: "linear-regression",
-      params: {
-        ...(a.x === undefined ? { ...fittedYs(a) } : { x: a.x as string, y: a.y as string }),
-        // A comparison is never forced through the origin, even when the
-        // origin answer was given before the comparison was picked.
-        forceOrigin: a.origin === "yes" && a.compare !== "yes",
-        ...(a.compare === "yes" ? { compareSlopes: true } : {}),
-        ...(a.weights !== undefined && a.weights !== "none" && a.compare !== "yes"
-          ? { weights: a.weights as LinearRegressionParams["weights"] }
-          : {}),
-      },
-    }),
-    checklist: (a) => CHECKLISTS[a.compare === "yes" ? "compare-slopes" : "linear-regression"],
+    questions: (a, table, type) => {
+      // A stale compare answer (picked, then origin changed to yes/fixed)
+      // must not win: comparing is only live for an XY table with at
+      // least two Y data sets and a free intercept.
+      const compare =
+        type !== "multiple" && a.x === undefined && yNames(table).length >= 2 && a.origin !== "yes" && a.origin !== "fixed" && a.compare === "yes";
+      const singleFit = type === "multiple" || !Array.isArray(a.ys) || a.ys.length <= 1;
+      const counts = new Map<string, number>();
+      for (const c of table.columns.slice(1)) {
+        if (c.spread) continue;
+        const key = c.set ?? c.name;
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      const hasReplicates = [...counts.values()].some((n) => n > 1);
+      return [
+        type === "multiple" && choice("x", "Which variable is X?", names(dataNames(table))),
+        type === "multiple"
+          ? choice("y", "Which variable is Y?", names(dataNames(table).filter((n) => n !== a.x)))
+          : ysQuestion(table, "Which Y data sets should be regressed on X? Each is regressed on its own."),
+        choice("origin", "Force the line through the origin (0,0)?", [
+          ["no", "No — fit both slope and Y-intercept (recommended)"],
+          ["yes", "Yes — assume Y = 0 when X = 0"],
+          ["fixed", "Constrain the line through a fixed point instead"],
+        ]),
+        ...(a.origin === "fixed"
+          ? [
+              {
+                id: "fixedX",
+                ask: "The fixed point's X value?",
+                kind: "number" as const,
+                label: "Fixed point X =",
+                initial: 0,
+              },
+              {
+                id: "fixedY",
+                ask: "The fixed point's Y value?",
+                kind: "number" as const,
+                label: "Fixed point Y =",
+                initial: 0,
+              },
+            ]
+          : []),
+        // Prism's "Test whether the slopes and intercepts are significantly
+        // different" (#46): only when ≥ 2 Y data sets are fitted and the line
+        // is not forced through the origin (Prism disables it then).
+        ...(type === "xy" && yNames(table).length >= 2 && a.origin === "no"
+          ? [
+              choice("compare", "Test whether the slopes and intercepts are significantly different?", [
+                ["no", "No — fit each line on its own"],
+                ["yes", "Yes — compare the lines (are the slopes different? are the lines identical?)"],
+              ]),
+            ]
+          : []),
+        // Seq 706: replicates pooled (each its own point) or averaged at
+        // each X (Prism's AVERAGE) — only when a Y data set actually has
+        // replicates, and never for the comparison (its F tests fit each
+        // replicate; the runner refuses the combination).
+        ...(type === "xy" && hasReplicates && !compare
+          ? [
+              choice("replicates", "How should the replicates be fitted?", [
+                ["each", "Fit each replicate as its own point"],
+                ["means", "Fit the mean of the replicates at each X"],
+              ]),
+            ]
+          : []),
+        // Plan 26: weighting (1/SD² needs the replicate columns this runner
+        // never sees, and 1/Y^K needs the exponent K this runner never fits,
+        // so neither is offered here). Only an XY table's regression
+        // on X is weighted — a Multiple Variables table regresses two named
+        // columns, and asks no weighting question. No weighting with the
+        // comparison: its F tests pool one residual variance, so the runner
+        // refuses a weighting scheme rather than ignoring it.
+        // Seq 706: Prism's departure-from-linearity runs test, and
+        // interpolation CIs — single-fit results, so not with a comparison
+        // and not when several Y data sets are fitted at once.
+        ...(!compare && singleFit
+          ? [
+              choice("runsTest", "Test for departure from linearity (runs test on the residuals)?", [
+                ["no", "No"],
+                ["yes", "Yes — points above/below the line, number of runs, exact P value"],
+              ]),
+              choice("interpolate", "Report an interpolated value with its 95% CI?", [
+                ["none", "No"],
+                ["yAtX", "Y value (with SE and CI) at a chosen X"],
+                ["xAtY", "X value (with CI) at a chosen Y"],
+                ["both", "Both"],
+              ]),
+              ...(a.interpolate === "yAtX" || a.interpolate === "both"
+                ? [{ id: "interpolateX", ask: "Report Y when X = ?", kind: "number" as const, label: "X =", initial: 0 }]
+                : []),
+              ...(a.interpolate === "xAtY" || a.interpolate === "both"
+                ? [{ id: "interpolateY", ask: "Report X when Y = ?", kind: "number" as const, label: "Y =", initial: 0 }]
+                : []),
+            ]
+          : []),
+        ...(type === "xy" && !compare
+          ? [
+              choice("weights", "Weight the points?", [
+                ["none", "No weighting (recommended unless scatter grows with Y)"],
+                ["1/y", "Weight by 1/Y"],
+                ["1/y2", "Weight by 1/Y²"],
+                ["1/x", "Weight by 1/X"],
+                ["1/x2", "Weight by 1/X²"],
+              ]),
+            ]
+          : []),
+      ];
+    },
+    finish: (a, table, type) => {
+      const compare =
+        type !== "multiple" && a.x === undefined && yNames(table).length >= 2 && a.origin !== "yes" && a.origin !== "fixed" && a.compare === "yes";
+      const singleFit = type === "multiple" || !Array.isArray(a.ys) || a.ys.length <= 1;
+      return {
+        type: "linear-regression",
+        params: {
+          ...(a.x === undefined ? { ...fittedYs(a) } : { x: a.x as string, y: a.y as string }),
+          forceOrigin: a.origin === "yes" && !compare,
+          ...(a.origin === "fixed" && !compare
+            ? { fixedPoint: { x: (a.fixedX as number) ?? 0, y: (a.fixedY as number) ?? 0 } }
+            : {}),
+          ...(a.runsTest === "yes" && !compare && singleFit ? { runsTest: true } : {}),
+          ...((a.interpolate === "yAtX" || a.interpolate === "both") && !compare && singleFit
+            ? { interpolateX: (a.interpolateX as number) ?? 0 }
+            : {}),
+          ...((a.interpolate === "xAtY" || a.interpolate === "both") && !compare && singleFit
+            ? { interpolateY: (a.interpolateY as number) ?? 0 }
+            : {}),
+          ...(compare ? { compareSlopes: true } : {}),
+          ...(a.replicates === "means" && !compare ? { replicates: "means" as const } : {}),
+          ...(a.weights !== undefined && a.weights !== "none" && !compare
+            ? { weights: a.weights as LinearRegressionParams["weights"] }
+            : {}),
+        },
+      };
+    },
+    checklist: (a, table, type) =>
+      CHECKLISTS[
+        type !== "multiple" && a.x === undefined && yNames(table).length >= 2 && a.origin !== "yes" && a.origin !== "fixed" && a.compare === "yes"
+          ? "compare-slopes"
+          : "linear-regression"
+      ],
   },
 
   "compare-slopes": {

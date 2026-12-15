@@ -93,6 +93,17 @@ export const GROUPED_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
                 ["row-means", "Row means, averaged over groups"],
               ] as [string, string][])),
         ]),
+      repl &&
+        design !== "nonparametric" &&
+        a.posthoc !== undefined &&
+        a.posthoc !== "none" &&
+        a.posthoc !== "tukey" &&
+        a.posthoc !== "games-howell" &&
+        (a.posthocTarget === "groups" || a.posthocTarget === "rows") &&
+        choice("posthocFamily", "Correct the comparisons as one family, or a family per row/group?", [
+          ["split", a.posthocTarget === "groups" ? "A family per row (each row corrected on its own)" : "A family per group (each group corrected on its own)"],
+          ["single", "One family — every comparison corrected together (Prism's single family)"],
+        ]),
       a.posthoc === "dunnett" &&
         (a.posthocTarget === "rows" || a.posthocTarget === "row-means"
           ? choice("control", "Which row is the control?", names(dataRows(table)))
@@ -108,14 +119,23 @@ export const GROUPED_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
     },
     finish: (a, table) => {
       const design = (ofSummaries(table) ? "ordinary" : a.design) ?? "ordinary";
+      const posthoc =
+        design === "nonparametric" ? "none" : ((a.posthoc as TwoWayAnovaParams["posthoc"] | undefined) ?? "none");
+      const posthocTarget = (a.posthocTarget as TwoWayAnovaParams["posthocTarget"] | undefined) ?? "groups";
+      const familyEligible =
+        posthoc !== "none" &&
+        posthoc !== "tukey" &&
+        posthoc !== "games-howell" &&
+        (posthocTarget === "groups" || posthocTarget === "rows");
       return {
         type: "two-way-anova",
         params: withSets(a, {
           design: design as TwoWayAnovaParams["design"],
-          posthoc: (a.posthoc as TwoWayAnovaParams["posthoc"] | undefined) ?? "none",
-          posthocTarget: (a.posthocTarget as TwoWayAnovaParams["posthocTarget"] | undefined) ?? "groups",
+          posthoc,
+          posthocTarget,
+          ...(familyEligible && a.posthocFamily === "single" ? { posthocFamily: "single" as const } : {}),
           ...(design === "repeated-measures" ? { sphericity: a.sphericity === "yes" } : {}),
-          ...(a.posthoc === "dunnett" ? { control: a.control as string } : {}),
+          ...(posthoc === "dunnett" ? { control: a.control as string } : {}),
           ...fdrParams(a),
         }),
       };

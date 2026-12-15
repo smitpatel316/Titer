@@ -386,7 +386,7 @@ import { buildPanelFigure, frozenFigureNodes } from "../src/views/figures/panel-
 import type { McpJob } from "../src/native";
 import { nestedMeans } from "../src/stats/nested/base";
 import { runNestedTTest } from "../src/stats/nested/nested-t-test";
-import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, builtinBounds, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, globalParamBounds, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, warmStartFit, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
+import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, builtinBounds, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, globalParamBounds, profileCiStatements, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, warmStartFit, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
 import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, declareGroupsInline, describe, describedBy, incompleteRows, missingColumn, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
 import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
@@ -16519,7 +16519,7 @@ check("linear-regression with compareSlopes runs the slope/intercept comparison 
     await runAnalysis("linear-regression", data, { ys: ["A", "B"], forceOrigin: true, compareSlopes: true }),
     {
       error:
-        "Comparing slopes and intercepts is not available when the line is forced through the origin — run it without forcing through the origin.",
+        "Comparing slopes and intercepts is not available when the line is forced through the origin or a fixed point — run it without the constraint.",
     },
   );
   deepStrictEqual(
@@ -16588,11 +16588,11 @@ check("the linear-regression wizard offers the slopes/intercepts comparison on t
     type: "linear-regression",
     params: { ys: ["A", "B"], forceOrigin: false, compareSlopes: true },
   });
-  // A comparison never carries the origin or the weights, even when those
-  // answers were given before it was picked.
+  // A stale compare answer (picked, then origin changed to yes) must not
+  // win over the origin constraint the user last chose.
   deepStrictEqual(wizard.finish({ ys: ["A", "B"], origin: "yes", compare: "yes", weights: "1/y" }, table), {
     type: "linear-regression",
-    params: { ys: ["A", "B"], forceOrigin: false, compareSlopes: true },
+    params: { ys: ["A", "B"], forceOrigin: true, weights: "1/y" },
   });
   ok(wizard.checklist!({ compare: "yes" }, table)?.title.includes("Compare slopes and intercepts"));
 });
@@ -19386,6 +19386,7 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
     "convergence",
     "maxIterations",
     "difficultFitHandling",
+    "ciMethod",
     "reportDependency",
     "dontFit",
     "fitRange",
@@ -19406,6 +19407,7 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
       "convergence",
       "maxIterations",
       "difficultFitHandling",
+      "ciMethod",
       "reportDependency",
       "dontFit",
       "fitRange",
@@ -19420,7 +19422,7 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
   );
   deepStrictEqual(
     asked({ y: "A", kind: "dose", model: "homologous-competition-logx" }).map((q) => q.id),
-    ["ys", "kind", "model", "weights", "fitMethod", "convergence", "maxIterations", "difficultFitHandling", "reportDependency", "dontFit", "fitRange", "compareWith", "compareModel", "global", "constrain", "ligandConcentration"],
+    ["ys", "kind", "model", "weights", "fitMethod", "convergence", "maxIterations", "difficultFitHandling", "ciMethod", "reportDependency", "dontFit", "fitRange", "compareWith", "compareModel", "global", "constrain", "ligandConcentration"],
   );
   ok(!asked({ y: "A", kind: "dose", model: "sigmoidal-4pl-logx" }).some((q) => q.id === "fitKi"));
   deepStrictEqual(
@@ -22829,8 +22831,8 @@ check("a linear regression takes two variables of a Multiple Variables table", a
   const wizard = WIZARDS["linear-regression"]!;
   const ids = (a: Answers, type?: TableType) =>
     wizard.questions(a, readTable(data), type).flatMap((q) => (q ? [q.id] : []));
-  deepStrictEqual(ids({}), ["ys", "origin"]);
-  deepStrictEqual(ids({ x: "Height" }, "multiple"), ["x", "y", "origin"]);
+  deepStrictEqual(ids({}), ["ys", "origin", "runsTest", "interpolate"]);
+  deepStrictEqual(ids({ x: "Height" }, "multiple"), ["x", "y", "origin", "runsTest", "interpolate"]);
   const params = wizard.finish({ x: "Height", y: "Weight", origin: "no" }, readTable(data), "multiple").params!;
   deepStrictEqual(params, { x: "Height", y: "Weight", forceOrigin: false });
   deepStrictEqual(await runAnalysis("linear-regression", data, { ...params, x: "Gone" } as AnalysisParams), {
@@ -22899,6 +22901,7 @@ check("a nonlinear regression on a Multiple Variables table names its X and Y", 
     "convergence",
     "maxIterations",
     "difficultFitHandling",
+    "ciMethod",
     "reportDependency",
     "fitRange",
     "rout",
@@ -46231,12 +46234,13 @@ check("TITER-588: .prism import restores the linked simple linear regression and
   strictEqual(node.analysisType, "linear-regression");
   strictEqual(node.name, "Simple linear regression of Data 1 (Y)");
   strictEqual(project.nodes[node.parentId ?? ""]?.name, "Data 1");
-  deepStrictEqual(node.analysisParams, { y: "Y", yColumn: 1, forceOrigin: false });
-  // Prism's xCI/yCI (interpolated X-at-Y / Y-at-X with CIs) don't transfer:
-  // the fixture enables both, so the report must disclose them.
+  deepStrictEqual(node.analysisParams, { y: "Y", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  // Seq 706: Prism's xCI/yCI (interpolated X-at-Y / Y-at-X with CIs)
+  // transfer as interpolateY/interpolateX — the fixture enables both
+  // at 0, so no not-transferred disclosure is owed for them.
   ok(
-    report.issues.some((i) => i.message.includes("not transferred") && i.message.includes("X value")),
-    `no disclosure for the untransferable options: ${report.issues.map((i) => i.message).join(" | ")}`,
+    !report.issues.some((i) => i.message.includes("not transferred")),
+    `unexpected not-transferred disclosure: ${report.issues.map((i) => i.message).join(" | ")}`,
   );
   // Round-trip through Titer's own parser: the node shape must survive
   // with zero error issues (the stale-key class of bug, P6).
@@ -46306,8 +46310,8 @@ check("TITER-588 follow-up: two same-titled Y datasets keep distinct fits throug
   // `yColumn` (X is data column 0). The node names share the title too;
   // the label is not the identity.
   deepStrictEqual(table.data!.columns, ["Title", "X", "Response", "Response"]);
-  deepStrictEqual(analyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
-  deepStrictEqual(analyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(analyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(analyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(analyses[0]!.name, "Simple linear regression of Data 1 (Response)");
   strictEqual(analyses[1]!.name, "Simple linear regression of Data 1 (Response)");
   ok(
@@ -46322,8 +46326,8 @@ check("TITER-588 follow-up: two same-titled Y datasets keep distinct fits throug
   if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
   const reloadedAnalyses = Object.values(parsed.project.nodes).filter((n) => n.type === "analysis");
   strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
-  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
-  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
     2.086,
@@ -46384,8 +46388,8 @@ check("TITER-588 follow-up 2: a Dataset Manager reorder keeps each linked fit on
   // — the params swap slots (the first fit's column moved 1 → 2, the
   // second's 2 → 1) while the slopes don't move.
   const followed = analyses.map((n) => followTable(n, { permuted: order! }, reordered.columns));
-  deepStrictEqual(followed[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
-  deepStrictEqual(followed[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(followed[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(followed[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(Number((await slopeOf(followed[0]!, reordered)).toFixed(3)), 2.086, "followed first fit slope");
   strictEqual(Number((await slopeOf(followed[1]!, reordered)).toFixed(3)), 5, "followed second fit slope");
   // Reload: the followed binding survives the saved project, so both fits
@@ -46408,8 +46412,8 @@ check("TITER-588 follow-up 2: a Dataset Manager reorder keeps each linked fit on
   if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
   const reloadedAnalyses = Object.values(reloaded.project.nodes).filter((n) => n.type === "analysis");
   strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
-  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
-  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
     2.086,
@@ -46473,7 +46477,7 @@ check("TITER-588 follow-up 3: a Grid Delete Column orphans the fit on the delete
   const unfollowedFirst = unfollowed.nodes[analyses[0]!.id];
   strictEqual(unfollowedFirst?.orphaned, undefined, "unfollowed first fit is not orphaned");
   strictEqual(unfollowedFirst?.parentId, table.id, "unfollowed first fit stays under the table");
-  deepStrictEqual(unfollowedFirst?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(unfollowedFirst?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(unfollowedFirst!, deleted)).toFixed(3)),
     5,
@@ -46507,14 +46511,14 @@ check("TITER-588 follow-up 3: a Grid Delete Column orphans the fit on the delete
   strictEqual(orphaned?.parentId, null, "deleted first fit moves to the project root");
   strictEqual(orphaned?.orphanedDataSet, "Response", "orphaned first fit names the deleted set");
   strictEqual(orphaned?.sourceTableName, table.name, "orphaned first fit names its table");
-  deepStrictEqual(orphaned?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(orphaned?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   deepStrictEqual(orphaned?.cachedResult, firstResult, "orphaned first fit keeps its frozen result");
   ok(!(after.childOrder[table.id] ?? []).includes(analyses[0]!.id), "orphaned fit leaves the table's child list");
   ok(after.rootOrder.includes(analyses[0]!.id), "orphaned fit joins the root order");
   const survivor = after.nodes[analyses[1]!.id];
   strictEqual(survivor?.orphaned, undefined, "surviving second fit is not orphaned");
   strictEqual(survivor?.parentId, table.id, "surviving second fit stays under the table");
-  deepStrictEqual(survivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(survivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(survivor?.cachedResult, undefined, "surviving second fit's result is dropped for re-run");
   strictEqual(Number((await slopeOf(survivor!, deleted)).toFixed(3)), 5, "surviving second fit slope");
   // Reload: the orphaned binding and the remapped survivor both survive
@@ -46539,7 +46543,7 @@ check("TITER-588 follow-up 3: a Grid Delete Column orphans the fit on the delete
   strictEqual(reloadedOrphaned?.orphanedDataSet, "Response", "reloaded orphaned fit names the deleted set");
   strictEqual(reloadedOrphaned?.parentId, null, "reloaded orphaned fit stays at the project root");
   const reloadedSurvivor = reloadedAnalyses.find((n) => !n.orphaned);
-  deepStrictEqual(reloadedSurvivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(reloadedSurvivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(reloadedSurvivor!, reloadedTable.data!)).toFixed(3)),
     5,
@@ -46598,7 +46602,7 @@ check("TITER-588 follow-up 4: a Grid Insert Column or an MCP insert-columns rema
     });
   const unfollowed = reducer(load(), { type: "updateTable", id: table.id, data: inserted, label: "Insert Column" });
   const unfollowedSecond = unfollowed.nodes[analyses[1]!.id];
-  deepStrictEqual(unfollowedSecond?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(unfollowedSecond?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(unfollowedSecond!, inserted)).toFixed(3)),
     2.086,
@@ -46608,10 +46612,10 @@ check("TITER-588 follow-up 4: a Grid Insert Column or an MCP insert-columns rema
   // columns and both slopes hold.
   const after = reducer(load(), { type: "updateTable", id: table.id, data: inserted, label: "Insert Column", move });
   const first = after.nodes[analyses[0]!.id];
-  deepStrictEqual(first?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(first?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(Number((await slopeOf(first!, inserted)).toFixed(3)), 2.086, "first fit slope after insertion");
   const second = after.nodes[analyses[1]!.id];
-  deepStrictEqual(second?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false });
+  deepStrictEqual(second?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(Number((await slopeOf(second!, inserted)).toFixed(3)), 5, "second fit slope after insertion");
   // The Grid entry point: Insert Column Left on the first Response column
   // passes the same move to the store — the action's update carries it.
@@ -46662,8 +46666,8 @@ check("TITER-588 follow-up 4: a Grid Insert Column or an MCP insert-columns rema
   strictEqual(mcpTable.data!.columns.length, 5, "MCP insert adds one column");
   const mcpFirst = mcpState.nodes[analyses[0]!.id];
   const mcpSecond = mcpState.nodes[analyses[1]!.id];
-  deepStrictEqual(mcpFirst?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
-  deepStrictEqual(mcpSecond?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false });
+  deepStrictEqual(mcpFirst?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(mcpSecond?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(mcpFirst!, mcpTable.data!)).toFixed(3)),
     2.086,
@@ -46692,8 +46696,8 @@ check("TITER-588 follow-up 4: a Grid Insert Column or an MCP insert-columns rema
   if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
   const reloadedAnalyses = Object.values(reloaded.project.nodes).filter((n) => n.type === "analysis");
   strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
-  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
-  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false });
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
     2.086,
@@ -65001,17 +65005,19 @@ check("seq 278 reports unmapped Prism analyses as transfer limitations", async (
   const bytes = await buildPrism({
     tables: [{ sheetTitle: "Measurements", format: "column", dataFormat: "y_replicates",
       sets: [{ title: "Control", replicates: [1] }], csv: [["1"], ["2"]] }],
-    analyses: [{ title: "One-way ANOVA", analysisClass: "ONE_WAY_ANOVA" }],
+    // Seq 704 mapped the group-comparison classes; multiple regression
+    // import is still unmapped, so it carries this pin now.
+    analyses: [{ title: "Multiple regression", analysisClass: "MULTIPLE_LINEAR_REGRESSION" }],
   });
   const { report } = await convertPrism(bytes, "analysis.prism");
   for (const message of [formatReport(report), ...importWarnings(report)]) {
-    if (!message.includes("ONE_WAY_ANOVA")) continue;
+    if (!message.includes("MULTIPLE_LINEAR_REGRESSION")) continue;
     ok(message.includes("Analyses not transferred:"));
     ok(message.includes("Prism import mapping unavailable"));
     ok(!message.includes("not yet supported in Titer"));
   }
   strictEqual(report.analysesUnsupported.length, 1);
-  ok(importWarnings(report).some((message) => message.includes("ONE_WAY_ANOVA")));
+  ok(importWarnings(report).some((message) => message.includes("MULTIPLE_LINEAR_REGRESSION")));
 });
 
 check("plugin-sdk manifest: valid passes, invalid and unknown-permission rejected", async () => {
@@ -79332,6 +79338,322 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
   ok(s.nodes.a1, "undo brings the analysis back");
   strictEqual(s.nodes.g1.graphOptions!.sigAnalysisId, "a1", "undo restores the links");
   deepStrictEqual(s.nodes.g1.graphOptions!.sigAnalysisIds, ["a1", "a2"]);
+});
+
+
+// Seq 706: simple linear regression completion — interpolation CIs (Y at X,
+// X at Y), the runs test, a fixed-point constraint, and replicate pooling vs
+// averaging. Expected values are Prism 11.2.0's own printed results on the
+// synthetic seq701 fixture (qa/prism-11/seq701/results-text/
+// linear-regression.txt), cross-checked in scipy.
+check("seq706 linear regression: interpolation CIs and runs test match Prism seq701", async () => {
+  const ys = [2.9, 5.2, 6.1, 7.8, 11.3, 12.2, 15.4, 16.1, 17.9, 20.6];
+  const data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: ys.map((y, i) => [null, String(i + 1), String(y)]),
+  };
+  const out = await runAnalysis("linear-regression", data, {
+    y: "Y", forceOrigin: false, interpolateX: 5.5, interpolateY: 0, runsTest: true,
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const stat = (label: string) => out.stats.find((s) => s.label === label)?.value;
+  const close = (label: string, want: number, tol = 5e-4) => {
+    const got = stat(label);
+    ok(got != null && Math.abs(got - want) < tol, `${label}: got ${got}, want ${want}`);
+  };
+  close("Slope", 1.951);
+  close("Y value when X = 5.5", 11.55);
+  close("Y value when X = 5.5 SE", 0.1983);
+  close("Y value when X = 5.5 95% CI lower", 11.09, 5e-3);
+  close("Y value when X = 5.5 95% CI upper", 12.01, 5e-3);
+  // X at Y = 0 is the X-intercept, with Prism's Fieller interval.
+  close("X value when Y = 0", -0.4203);
+  close("X value when Y = 0 95% CI lower", -1.0, 5e-3);
+  close("X value when Y = 0 95% CI upper", 0.08026, 5e-4);
+  strictEqual(stat("Points above line"), 5);
+  strictEqual(stat("Points below line"), 5);
+  strictEqual(stat("Number of runs"), 7);
+  close("P value (runs test)", 0.8333);
+});
+
+check("seq706 linear regression: fixed point and replicate pooling vs means", async () => {
+  const ys = [2.9, 5.2, 6.1, 7.8, 11.3, 12.2, 15.4, 16.1, 17.9, 20.6];
+  const data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: ys.map((y, i) => [null, String(i + 1), String(y)]),
+  };
+  const fixed = await runAnalysis("linear-regression", data, {
+    y: "Y", forceOrigin: false, fixedPoint: { x: 1, y: 3 },
+  } as AnalysisParams);
+  if ("error" in fixed) throw new Error(fixed.error);
+  const fstat = (label: string) => fixed.stats.find((s) => s.label === label)?.value;
+  // scipy: slope through (1,3) = 1.9147368421, SE 0.0358582071, df 9.
+  ok(Math.abs((fstat("Slope") ?? NaN) - 1.9147368421) < 1e-9, `fixed slope ${fstat("Slope")}`);
+  ok(Math.abs((fstat("Slope SE") ?? NaN) - 0.0358582071) < 1e-9, `fixed slope SE ${fstat("Slope SE")}`);
+  strictEqual(fstat("Degrees of freedom"), 9);
+  ok(Math.abs((fstat("Y-intercept") ?? NaN) - (3 - 1.9147368421)) < 1e-9, `fixed intercept ${fstat("Y-intercept")}`);
+
+  const reps: TableData = {
+    columns: ["Title", "X", "Y:Y1", "Y:Y2"],
+    rows: [[null, "1", "2", "4"], [null, "2", "4", "7"], [null, "3", "5", "9"], [null, "4", "9", "10"]],
+    groups: 1,
+    replicates: 2,
+  };
+  const pooled = await runAnalysis("linear-regression", reps, { y: "Y", forceOrigin: false } as AnalysisParams);
+  if ("error" in pooled) throw new Error(pooled.error);
+  const means = await runAnalysis("linear-regression", reps, {
+    y: "Y", forceOrigin: false, replicates: "means",
+  } as AnalysisParams);
+  if ("error" in means) throw new Error(means.error);
+  const slopeSe = (o: typeof pooled) => o.stats.find((s) => s.label === "Slope SE")?.value ?? NaN;
+  // scipy: pooled (8 points) slope SE 0.5066228051; means (4 points) 0.1414213562.
+  ok(Math.abs(slopeSe(pooled) - 0.5066228051) < 1e-9, `pooled slope SE ${slopeSe(pooled)}`);
+  ok(Math.abs(slopeSe(means) - 0.1414213562) < 1e-9, `means slope SE ${slopeSe(means)}`);
+});
+
+// Seq 705: profile-likelihood CIs for nonlinear regression. Expected values
+// are Prism 11.2.0's printed profile intervals on the synthetic seq701
+// fixtures (qa/prism-11/seq701/results-text/profile-*.txt); the Wald run on
+// the same data must keep Prism's asymptotic intervals, so the two methods
+// are told apart.
+check("seq705 nonlinear regression: profile-likelihood CIs match Prism seq701", async () => {
+  const data: TableData = {
+    columns: ["Title", "LogDose", "Response"],
+    rows: [[-3, 4.8], [-2.5, 6.1], [-2, 9.5], [-1.5, 18.2], [-1, 35.0], [-0.5, 58.5], [0, 79.0]]
+      .map(([x, y]) => [null, String(x), String(y)]),
+  };
+  const out = await runAnalysis("nonlinear-regression", data, {
+    y: "Response", model: "sigmoidal-4pl-logx", ciMethod: "profile",
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const coef = (term: string) => out.coefficients?.find((c) => c.term === term);
+  const close = (term: string, lo: number, hi: number) => {
+    const c = coef(term);
+    // Prism prints 4 significant figures (Top high 100.686 -> "100.7").
+    ok(c != null && c.low != null && Math.abs(c.low - lo) < Math.max(5e-3, Math.abs(lo) * 5e-4), `${term} profile low: got ${c?.low}, want ${lo}`);
+    ok(c != null && c.high != null && Math.abs(c.high - hi) < Math.max(5e-3, Math.abs(hi) * 5e-4), `${term} profile high: got ${c?.high}, want ${hi}`);
+  };
+  close("Bottom", 3.721, 4.239);
+  close("Top", 97.74, 100.7);
+  close("LogEC50", -0.6609, -0.6260);
+  // Derived EC50 follows the profile interval of LogEC50 (10^ends), as Prism's.
+  const ec50Row = out.fit?.rows.findIndex((r) => r.label === "EC50") ?? -1;
+  const ec50Ci = ec50Row >= 0 ? out.fit?.rows[ec50Row + 1]?.ranges?.[0] : undefined;
+  ok(ec50Ci?.[0] != null && Math.abs(ec50Ci[0] - 0.2183) < 5e-4, `EC50 profile low ${ec50Ci?.[0]}`);
+  ok(ec50Ci?.[1] != null && Math.abs(ec50Ci[1] - 0.2366) < 5e-4, `EC50 profile high ${ec50Ci?.[1]}`);
+  ok((out.notes ?? "").includes("profile"), `notes name the method: ${out.notes}`);
+
+  const decay: TableData = {
+    columns: ["Title", "Time", "Signal"],
+    rows: [[0, 100], [1, 82], [2, 68], [4, 47], [8, 26], [16, 14]].map(([x, y]) => [null, String(x), String(y)]),
+  };
+  const dout = await runAnalysis("nonlinear-regression", decay, {
+    y: "Signal", model: "one-phase-decay", ciMethod: "profile",
+  } as AnalysisParams);
+  if ("error" in dout) throw new Error(dout.error);
+  const k = dout.coefficients?.find((c) => c.term === "K");
+  ok(k?.low != null && Math.abs(k.low - 0.2218) < 5e-4, `K profile low ${k?.low}`);
+  ok(k?.high != null && Math.abs(k.high - 0.2337) < 5e-4, `K profile high ${k?.high}`);
+});
+
+
+// FIX-FIRST seq703–706: summary-table plain/fixed-origin fits, negative
+// interpolation, and multi-Y fixed (0,0) must be the origin fit, never a
+// free fit under a "through origin" subtitle.
+check("seq706 summary and multi-Y fixed-origin fits and negative interpolation", async () => {
+  const summaries: TableData = {
+    columns: ["Title", "X", "Y:Mean", "Y:SD", "Y:N", "Z:Mean", "Z:SD", "Z:N"],
+    rows: [
+      [null, "1", "3", "1", "3", "2", "1", "3"],
+      [null, "2", "5", "1", "3", "4", "1", "3"],
+      [null, "3", "7", "1", "3", "9", "1", "3"],
+      [null, "4", "10", "1", "3", "11", "1", "3"],
+    ],
+    groups: 2,
+    replicates: 3,
+    summary: "sd",
+  };
+  const stat = (o: Awaited<ReturnType<typeof runAnalysis>>, label: string) =>
+    "error" in o ? NaN : (o.stats.find((r) => r.label === label)?.value ?? NaN);
+  const plain = await runAnalysis("linear-regression", summaries, { y: "Y", forceOrigin: false } as AnalysisParams);
+  ok(!("error" in plain), `plain summary fit: ${"error" in plain ? plain.error : ""}`);
+  ok(Math.abs(stat(plain, "Slope") - 2.3) < 1e-9, `summary slope ${stat(plain, "Slope")}`);
+  ok(Math.abs(stat(plain, "Y-intercept") - 0.5) < 1e-9, `summary intercept ${stat(plain, "Y-intercept")}`);
+  const fixedSummary = await runAnalysis("linear-regression", summaries, {
+    y: "Y", forceOrigin: false, fixedPoint: { x: 0, y: 0 },
+  } as AnalysisParams);
+  ok(Math.abs(stat(fixedSummary, "Slope") - 74 / 30) < 1e-9, `summary origin slope ${stat(fixedSummary, "Slope")}`);
+  strictEqual(stat(fixedSummary, "Y-intercept"), 0);
+
+  const raw: TableData = {
+    columns: ["Title", "X", "A", "B"],
+    rows: [[null, "1", "3", "2"], [null, "2", "5", "4"], [null, "3", "7", "9"], [null, "4", "10", "11"]],
+  };
+  const multiRaw = await runAnalysis("linear-regression", raw, {
+    ys: ["A", "B"], forceOrigin: false, fixedPoint: { x: 0, y: 0 },
+  } as AnalysisParams);
+  if ("error" in multiRaw) throw new Error(multiRaw.error);
+  const slopeRow = multiRaw.fit?.rows.find((r) => r.label === "Slope");
+  const interceptRow = multiRaw.fit?.rows.find((r) => r.label === "Y-intercept");
+  ok(Math.abs((slopeRow?.values?.[0] ?? NaN) - 74 / 30) < 1e-9, `multi raw A slope ${slopeRow?.values?.[0]}`);
+  ok(Math.abs((slopeRow?.values?.[1] ?? NaN) - 2.7) < 1e-9, `multi raw B slope ${slopeRow?.values?.[1]}`);
+  deepStrictEqual(interceptRow?.values, [0, 0]);
+  const multiSummary = await runAnalysis("linear-regression", summaries, {
+    ys: ["Y", "Z"], forceOrigin: false, fixedPoint: { x: 0, y: 0 },
+  } as AnalysisParams);
+  if ("error" in multiSummary) throw new Error(multiSummary.error);
+  const summarySlopes = multiSummary.fit?.rows.find((r) => r.label === "Slope")?.values ?? [];
+  ok(Math.abs((summarySlopes[0] ?? NaN) - 74 / 30) < 1e-9, `multi summary Y slope ${summarySlopes[0]}`);
+  ok(Math.abs((summarySlopes[1] ?? NaN) - 2.7) < 1e-9, `multi summary Z slope ${summarySlopes[1]}`);
+
+  const ys = [2.9, 5.2, 6.1, 7.8, 11.3, 12.2, 15.4, 16.1, 17.9, 20.6];
+  const neg = await runAnalysis("linear-regression", {
+    columns: ["Title", "X", "Y"],
+    rows: ys.map((y, i) => [null, String(i + 1), String(y)]),
+  }, { y: "Y", forceOrigin: false, interpolateX: -5 } as AnalysisParams);
+  // scipy: Y(-5) = -8.934545, SE 0.7515868 (R parses -5^2 as -(5^2)
+  // unparenthesised, which read SE 0.5714).
+  ok(Math.abs(stat(neg, "Y value when X = -5") - -8.9345454545) < 1e-9, `neg interp ${stat(neg, "Y value when X = -5")}`);
+  ok(Math.abs(stat(neg, "Y value when X = -5 SE") - 0.7515867512) < 1e-9, `neg interp SE ${stat(neg, "Y value when X = -5 SE")}`);
+  ok(Math.abs(stat(neg, "Y value when X = -5 95% CI lower") - -10.66770761) < 1e-7, "neg interp CI lower");
+  ok(Math.abs(stat(neg, "Y value when X = -5 95% CI upper") - -7.201383299) < 1e-7, "neg interp CI upper");
+});
+
+// Seq701 two-way Šídák: Prism's single family (1 family × 3 comparisons)
+// adjusts Low P to 0.0095 with CI −5.262…−0.7381; split families read
+// 0.0032 / −4.779…−1.221. Cell means/SDs reproduce the fixture exactly.
+check("seq704 two-way single-family Sidak matches Prism seq701", async () => {
+  const data: TableData = {
+    columns: ["Title", "Control:Y1", "Control:Y2", "Control:Y3", "Treated:Y1", "Treated:Y2", "Treated:Y3"],
+    rows: [
+      ["Low", "9", "10", "11", "12", "13", "14"],
+      ["Mid", "14", "15", "16", "19", "20", "21"],
+      ["High", "17", "18", "19", "26", "27", "28"],
+    ],
+    groups: 2,
+    replicates: 3,
+  };
+  const run = (posthocFamily?: string) =>
+    runAnalysis("two-way-anova", data, {
+      design: "ordinary", posthoc: "sidak", posthocTarget: "groups", effectSizes: false,
+      ...(posthocFamily ? { posthocFamily } : {}),
+    } as AnalysisParams);
+  const single = await run("single");
+  if ("error" in single) throw new Error(single.error);
+  const low = single.comparisons?.[0];
+  ok(low != null && Math.abs((low.p ?? NaN) - 0.0095) < 5e-5, `single Low adjP ${low?.p}, want Prism 0.0095`);
+  ok(low != null && Math.abs((low.low ?? NaN) - -5.262) < 5e-4, `single Low CI low ${low?.low}`);
+  ok(low != null && Math.abs((low.high ?? NaN) - -0.7381) < 5e-4, `single Low CI high ${low?.high}`);
+  ok((single.comparisonsLabel ?? "").includes("one family"), `label ${single.comparisonsLabel}`);
+  const split = await run();
+  if ("error" in split) throw new Error(split.error);
+  ok(Math.abs((split.comparisons?.[0]?.p ?? NaN) - 0.0031822144) < 1e-9, `split Low adjP ${split.comparisons?.[0]?.p}`);
+  const tukeySingle = await runAnalysis("two-way-anova", data, {
+    design: "ordinary", posthoc: "tukey", posthocTarget: "groups", posthocFamily: "single",
+  } as AnalysisParams);
+  ok("error" in tukeySingle && tukeySingle.error.includes("single family"), "Tukey single-family refused plainly");
+  // Wizard: family question, finish, and restore round-trip.
+  const table = readTable(data);
+  const wizard = WIZARDS["two-way-anova"]!;
+  const ids = wizard.questions({ design: "ordinary", posthoc: "sidak", posthocTarget: "groups" }, table)
+    .flatMap((q) => (q ? [q.id] : []));
+  ok(ids.includes("posthocFamily"), `family question asked: ${ids.join(",")}`);
+  const params = { design: "ordinary", posthoc: "sidak", posthocTarget: "groups", posthocFamily: "single" } as AnalysisParams;
+  const answers = answersFromParams("two-way-anova", params, table);
+  deepStrictEqual(wizard.finish(answers!, table).params, params);
+});
+
+// Wizard restore/stale-answer pins: Multiple Variables fixed/runs/interp,
+// replicates means, stale compare, interpolate ciMethod, overlay means +
+// pinned duplicate Y.
+check("seq705/706 wizard restore, stale compare and overlay pins", () => {
+  const mv: TableData = {
+    columns: ["Title", "Age", "Height", "Weight"],
+    rows: [[null, "1", "2", "9"], [null, "2", "4", "7"], [null, "3", "5", "6"], [null, "4", "9", "1"]],
+  };
+  const mvTable = readTable(mv);
+  const linear = WIZARDS["linear-regression"]!;
+  const mvParams = {
+    x: "Height", y: "Weight", forceOrigin: false,
+    fixedPoint: { x: 1, y: 2 }, runsTest: true, interpolateX: 3,
+  } as AnalysisParams;
+  const mvAnswers = answersFromParams("linear-regression", mvParams, mvTable, "multiple");
+  deepStrictEqual(linear.finish(mvAnswers!, mvTable, "multiple").params, mvParams);
+
+  const reps: TableData = {
+    columns: ["Title", "X", "Y:Y1", "Y:Y2", "Z"],
+    rows: [[null, "1", "0", "10", "1"], [null, "2", "10", null, "2"], [null, "3", "15", "15", "3"], [null, "4", "20", "20", "4"]],
+    groups: 2,
+    replicates: 2,
+  };
+  const repsTable = readTable(reps);
+  const repIds = linear.questions({ origin: "no" }, repsTable, "xy").flatMap((q) => (q ? [q.id] : []));
+  ok(repIds.includes("replicates"), `replicates question asked: ${repIds.join(",")}`);
+  const repParams = { y: "Y", forceOrigin: false, replicates: "means" } as AnalysisParams;
+  const repAnswers = answersFromParams("linear-regression", repParams, repsTable, "xy");
+  deepStrictEqual(linear.finish(repAnswers!, repsTable, "xy").params, repParams);
+  // Stale compare (picked, then origin changed to fixed) must not win.
+  const stale = linear.finish(
+    { ys: ["Y"], origin: "fixed", fixedX: 0, fixedY: 0, compare: "yes", runsTest: "yes" },
+    repsTable, "xy",
+  ).params as Record<string, unknown>;
+  strictEqual(stale.compareSlopes, undefined);
+  deepStrictEqual(stale.fixedPoint, { x: 0, y: 0 });
+  strictEqual(stale.runsTest, true);
+  const staleIds = linear.questions({ origin: "fixed", compare: "yes" }, repsTable, "xy")
+    .flatMap((q) => (q ? [q.id] : []));
+  ok(staleIds.includes("runsTest") && staleIds.includes("interpolate"), `stale compare questions: ${staleIds.join(",")}`);
+
+  const interpAnswers = answersFromParams(
+    "nonlinear-regression",
+    { y: "Response", model: "sigmoidal-4pl-logx", interpolate: true, ciMethod: "profile" } as AnalysisParams,
+    repsTable, "xy",
+  );
+  strictEqual(interpAnswers?.ciMethod, "profile");
+
+  // Overlay fits replicate means (slope 5), not pooled replicates.
+  const fig: GraphFigure = { data: [], layout: {} };
+  const options = { ...DEFAULT_GRAPH_OPTIONS, regShowLine: true, regShowBand: false, regShowEquation: true };
+  addRegression(fig, repsTable.columns, options,
+    { y: "Y", forceOrigin: false, replicates: "means" } as LinearRegressionParams, paintOf(options, 2));
+  const note = (fig.layout.annotations as { text: string }[])[0].text;
+  ok(note.includes("Y = 5*X"), `overlay means equation: ${note}`);
+  // Overlay honours the pinned duplicate-title Y column (slope 2, not flat).
+  const dup = readTable({
+    columns: ["Title", "X", "Response", "Response"],
+    rows: [[null, "1", "100", "2"], [null, "2", "100", "4"], [null, "3", "100", "6"], [null, "4", "100", "8"]],
+  });
+  const dupFig: GraphFigure = { data: [], layout: {} };
+  addRegression(dupFig, dup.columns, options,
+    { y: "Response", yColumn: 2, forceOrigin: false } as LinearRegressionParams, paintOf(options, 2));
+  const dupNote = (dupFig.layout.annotations as { text: string }[])[0].text;
+  ok(dupNote.includes("Y = 2*X"), `overlay pinned equation: ${dupNote}`);
+});
+
+// Profile bounds are keyed by formula variable (HillSlope -> h) and
+// derived overK intervals survive an NA profile side.
+check("seq705 profile bounds use formula variables; derived NA is safe", async () => {
+  const spec = modelSpec("allosteric-sigmoidal");
+  const stmts = profileCiStatements(spec, undefined, { HillSlope: [0, 1.05] });
+  ok(stmts.includes('"h"=c((0),(1.05))'), `profile bounds keyed by h: ${stmts.slice(0, 120)}`);
+  ok(!stmts.includes("HillSlope=c"), "profile bounds not keyed by display name");
+  const halfLife = modelSpec("one-phase-decay").derived?.find((d) => d.label === "Half-life");
+  ok((halfLife?.low ?? "").includes("is.finite"), `overK NA-safe: ${halfLife?.low}`);
+
+  const data: TableData = {
+    columns: ["Title", "Dose", "Response"],
+    rows: [
+      ["0.001", "4.6"], ["0.00316", "5.1"], ["0.01", "8.4"], ["0.0316", "15.2"],
+      ["0.1", "34.1"], ["0.316", "59.2"], ["1", "82.8"], ["3.16", "93.1"], ["10", "98.2"],
+    ].map(([x, y]) => [null, x, y]),
+  };
+  const out = await runAnalysis("nonlinear-regression", data, {
+    y: "Response", model: "allosteric-sigmoidal", ciMethod: "profile",
+    bounds: { HillSlope: [0, 1.05] },
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const hill = out.coefficients?.find((c) => c.term === "HillSlope" || c.term === "Hill slope");
+  ok(hill != null && hill.high != null && hill.high <= 1.050001, `bounded HillSlope profile high ${hill?.high}`);
 });
 
 registerAiChatChecks(check, payload);

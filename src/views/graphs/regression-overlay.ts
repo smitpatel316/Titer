@@ -6,7 +6,7 @@
 // (checked by `npm test`).
 import type { GraphOptions } from "../../store/types";
 import type { LinearRegressionParams, NonlinearWeightScheme } from "../../stats/types";
-import { splitXY, xyPoints, type Column } from "../../lib/dataset";
+import { splitXY, xyDataSetAt, xyPoints, xyRows, type Column } from "../../lib/dataset";
 import type { GraphFigure } from ".";
 import { num, pText } from "../../lib/format";
 import { tCrit95, tTwoSidedP } from "../../lib/student-t";
@@ -27,6 +27,7 @@ export interface LinearFit {
   s: number; // residual standard error
   wSum: number; // Σw (n when unweighted)
   weighted: boolean; // a weighting scheme applied (no Pearson r is reported for a weighted fit)
+  fixedPoint?: { x: number; y: number }; // seq 706: constrained through this point (origin = {0,0})
 }
 
 /** The weight for one point under a weighting scheme, or null when the scheme
@@ -66,6 +67,7 @@ export function linearFitProblem(
   y: number[],
   forceOrigin: boolean,
   weights: Exclude<NonlinearWeightScheme, "1/sd2"> = "none",
+  fixedPoint?: { x: number; y: number },
 ): string | null {
   if (x.length < 3) return "it needs at least 3 points";
   const w: number[] = [];
@@ -76,8 +78,9 @@ export function linearFitProblem(
   }
   const wSum = w.reduce((s, wi) => s + wi, 0);
   const xbar = w.reduce((s, wi, i) => s + wi * x[i], 0) / wSum;
-  const sxx = forceOrigin
-    ? w.reduce((s, wi, i) => s + wi * x[i] * x[i], 0)
+  const fp = fixedPoint ?? (forceOrigin ? { x: 0, y: 0 } : undefined);
+  const sxx = fp
+    ? w.reduce((s, wi, i) => s + wi * (x[i] - fp.x) ** 2, 0)
     : w.reduce((s, wi, i) => s + wi * (x[i] - xbar) ** 2, 0);
   if (sxx === 0) return "all X values are the same";
   return null;
@@ -110,8 +113,10 @@ export function fitLinear(
   y: number[],
   forceOrigin: boolean,
   weights: Exclude<NonlinearWeightScheme, "1/sd2"> = "none",
+  fixedPoint?: { x: number; y: number },
 ): LinearFit | null {
-  if (linearFitProblem(x, y, forceOrigin, weights)) return null;
+  if (linearFitProblem(x, y, forceOrigin, weights, fixedPoint)) return null;
+  const fp = fixedPoint ?? (forceOrigin ? { x: 0, y: 0 } : undefined);
   const n = x.length;
   const w: number[] = [];
   for (let i = 0; i < n; i++) {
@@ -128,25 +133,25 @@ export function fitLinear(
   const cy = dy.map((dyi) => dyi - my);
   const xbar = x[0] + mx;
   const ybar = y[0] + my;
-  const dof = n - (forceOrigin ? 1 : 2);
-  if (forceOrigin) {
+  const dof = n - (fp ? 1 : 2);
+  if (fp) {
     // Scaled fit (centering would change the model): uniform scaling leaves
     // the slope, its SE, R² and P exactly unchanged, and the scaled
     // residuals are computed at O(1).
     const sc =
-      [...x, ...y].reduce((m, v) => Math.max(m, Math.abs(v)), 0) || 1;
-    const xs = x.map((xi) => xi / sc);
-    const ys = y.map((yi) => yi / sc);
-    const sxx = w.reduce((s, wi, i) => s + wi * x[i] * x[i], 0);
+      [...x, ...y, fp.x, fp.y].reduce((m, v) => Math.max(m, Math.abs(v)), 0) || 1;
+    const xs = x.map((xi) => (xi - fp.x) / sc);
+    const ys = y.map((yi) => (yi - fp.y) / sc);
+    const sxx = w.reduce((s, wi, i) => s + wi * (x[i] - fp.x) ** 2, 0);
     const sxxScaled = w.reduce((s, wi, i) => s + wi * xs[i] * xs[i], 0);
     const slope = w.reduce((s, wi, i) => s + wi * xs[i] * ys[i], 0) / sxxScaled;
     const ssRes = sc * sc * w.reduce((s, wi, i) => s + wi * (ys[i] - slope * xs[i]) ** 2, 0);
-    const ssTot = w.reduce((s, wi, i) => s + wi * y[i] * y[i], 0);
+    const ssTot = w.reduce((s, wi, i) => s + wi * (y[i] - fp.y) ** 2, 0);
     const s = Math.sqrt(ssRes / dof);
     const t = slope / (s / Math.sqrt(sxx));
     const dot = (a: number[], b: number[]) => a.reduce((sum, ai, i) => sum + ai * b[i], 0);
     const r = dot(cx, cy) / Math.sqrt(dot(cx, cx) * dot(cy, cy));
-    return { slope, intercept: 0, forceOrigin, n, dof, r, r2: 1 - ssRes / ssTot, p: tTwoSidedP(t, dof), xbar, sxx, s, wSum, weighted: weights !== "none" };
+    return { slope, intercept: fp.y - slope * fp.x, forceOrigin, n, dof, r, r2: 1 - ssRes / ssTot, p: tTwoSidedP(t, dof), xbar, sxx, s, wSum, weighted: weights !== "none", fixedPoint: fp };
   }
   const sxx = w.reduce((s, wi, i) => s + wi * cx[i] * cx[i], 0);
   const slope = w.reduce((s, wi, i) => s + wi * cx[i] * cy[i], 0) / sxx;
@@ -166,7 +171,11 @@ export function fitLinear(
  *  weighted fit's band exact; the prediction term stays +1 (upstream's, unweighted). */
 export function bandAt(fit: LinearFit, x0: number, band: GraphOptions["regBand"]): [number, number, number] {
   const yHat = fit.intercept + fit.slope * x0;
-  const line = fit.forceOrigin ? x0 ** 2 / fit.sxx : 1 / fit.wSum + (x0 - fit.xbar) ** 2 / fit.sxx;
+  const line = fit.fixedPoint
+    ? (x0 - fit.fixedPoint.x) ** 2 / fit.sxx
+    : fit.forceOrigin
+      ? x0 ** 2 / fit.sxx
+      : 1 / fit.wSum + (x0 - fit.xbar) ** 2 / fit.sxx;
   const half = tCrit95(fit.dof) * fit.s * Math.sqrt(line + (band === "prediction" ? 1 : 0));
   return [yHat, yHat - half, yHat + half];
 }
@@ -191,10 +200,11 @@ function regressionCurve(
  *  Always uses literal "Y"/"X" rather than the actual column names, for simplicity. */
 function regressionLabel(fit: LinearFit): string {
   const term = `${num(fit.slope)}*X`;
-  const eq = fit.forceOrigin
-    ? `Y = ${term}`
-    : `Y = ${term} ${fit.intercept < 0 ? "−" : "+"} ${num(Math.abs(fit.intercept))}`;
-  return `${eq}<br>${fit.forceOrigin || fit.weighted ? "" : `r = ${num(fit.r)}, `}R² = ${num(fit.r2)}, ${pText(fit.p)}`;
+  const eq =
+    fit.fixedPoint && fit.fixedPoint.x === 0 && fit.fixedPoint.y === 0
+      ? `Y = ${term}`
+      : `Y = ${term} ${fit.intercept < 0 ? "−" : "+"} ${num(Math.abs(fit.intercept))}`;
+  return `${eq}<br>${fit.fixedPoint || fit.forceOrigin || fit.weighted ? "" : `r = ${num(fit.r)}, `}R² = ${num(fit.r2)}, ${pText(fit.p)}`;
 }
 
 /** Draws a linear-regression analysis's fit on an XY scatter (`columns` = X, then
@@ -220,13 +230,26 @@ export function addRegression(
   const failed: string[] = [];
   const wantsFit = options.regShowLine || options.regShowBand || options.regShowEquation;
   for (const name of names) {
-    const y = ys.find((s) => s.name === name);
+    // A pinned Y column names the exact data set (duplicate titles);
+    // without it the first set of that name is the fit's.
+    const y =
+      !many && params?.yColumn !== undefined
+        ? xyDataSetAt(columns, params.yColumn, params.y ?? name)
+        : ys.find((s) => s.name === name);
     if (!y) continue;
-    const pairs = xyPoints(x, y);
-    const fit = fitLinear(pairs.x, pairs.y, params?.forceOrigin ?? false, params?.weights ?? "none");
+    // Replicates averaged fit the mean at each X, as the analysis does;
+    // pooling them here drew a different line than the results sheet.
+    const pairs =
+      params?.replicates === "means" && !y.columns[0]?.spread
+        ? (() => {
+            const rows = xyRows(x, y);
+            return { x: rows.x, y: rows.values.map((vs) => vs.reduce((a, b) => a + b, 0) / vs.length) };
+          })()
+        : xyPoints(x, y);
+    const fit = fitLinear(pairs.x, pairs.y, params?.forceOrigin ?? false, params?.weights ?? "none", params?.fixedPoint);
     if (!fit) {
       if (wantsFit) {
-        const reason = linearFitProblem(pairs.x, pairs.y, params?.forceOrigin ?? false, params?.weights ?? "none");
+        const reason = linearFitProblem(pairs.x, pairs.y, params?.forceOrigin ?? false, params?.weights ?? "none", params?.fixedPoint);
         if (reason) failed.push(`Linear fit for “${y.name}” not drawn: ${reason}.`);
       }
       continue;

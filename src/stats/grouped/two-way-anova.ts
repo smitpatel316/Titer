@@ -138,10 +138,10 @@ const rMethod = (method: Method) => (method === "lsd" ? "fisher" : method);
  *  inverts, of the statistic `x` (none for Holm-Šídák: `pa` is NA). */
 const pOf = (method: Method, x: string, means: number, df: string) =>
   method === "tukey" ? `ptk(abs(${x})*sqrt(2),${means},${df})` : `2*pt(-abs(${x}),${df})`;
-const ciP = (method: Method, means: number, df: string) =>
+const ciP = (method: Method, means: number, df: string, comparisons?: number) =>
   method === "tukey"
     ? pOf(method, "x", means, df)
-    : `pa(x,${df},"${rMethod(method)}",${(means * (means - 1)) / 2})`;
+    : `pa(x,${df},"${rMethod(method)}",${comparisons ?? (means * (means - 1)) / 2})`;
 
 /** R: each comparison's `c(d, P, lo, hi)` (`parts`), its P corrected with those of its family
  *  (`family`: a row, or a group) unless Tukey's, as one vector named d_k, p_k, lo_k, hi_k. */
@@ -218,6 +218,7 @@ async function runPosthoc(
   titles: (string | null)[],
   control?: string,
   fdr?: { method: FdrMethod; q: number },
+  singleFamily = false,
 ): Promise<ComparisonRow[] | { error: string } | undefined> {
   if (mse == null || dfResid == null) return undefined;
   const names = [...rows.keys()];
@@ -273,7 +274,7 @@ async function runPosthoc(
             a,
             b,
             means,
-            family: r,
+            family: singleFamily ? 0 : r,
           });
       }
     }
@@ -294,7 +295,7 @@ async function runPosthoc(
             a,
             b,
             means,
-            family: names.indexOf(name),
+            family: singleFamily ? 0 : names.indexOf(name),
           });
       }
     }
@@ -392,6 +393,8 @@ async function runPosthoc(
           .join(";") +
         ";"
       : "";
+  const familySizes = new Map<number, number>();
+  for (const c of cells) familySizes.set(c.family, (familySizes.get(c.family) ?? 0) + 1);
   const parts = cells.map((c) =>
     method === "dunnett"
       ? `${pooled(c)}h<-cv${c.family}*s;c(d,dun(t,l${c.family},${df}),d-h,d+h)}`
@@ -401,7 +404,7 @@ async function runPosthoc(
           : `{a<-${c.a.r};b<-${c.b.r};d<-a[1]-b[1];va<-a[2]/a[3];vb<-b[2]/b[3];s<-sqrt(va+vb);` +
             `w<-(va+vb)^2/(va^2/(a[3]-1)+vb^2/(b[3]-1));t<-d/s;h<-crit(function(x)ptk(x*sqrt(2),${c.means},w))*s;` +
             `c(d,ptk(abs(t)*sqrt(2),${c.means},w),d-h,d+h)}`
-        : `${pooled(c)}h<-crit(function(x)${ciP(rMethodOf(method) as Method, c.means, df)})*s;c(d,${pOf(rMethodOf(method) as Method, "t", c.means, df)},d-h,d+h)}`,
+        : `${pooled(c)}h<-crit(function(x)${ciP(rMethodOf(method) as Method, c.means, df, familySizes.get(c.family))})*s;c(d,${pOf(rMethodOf(method) as Method, "t", c.means, df)},d-h,d+h)}`,
   );
   const v = await evalNamedVector(
     `${R_CELL};${R_POOL};${R_POOL_CELL};${R_PTUKEY};${R_CRIT};${R_ADJUST};${dunnett}c(${byFamily(
@@ -449,6 +452,7 @@ function correctedPosthoc(
   groupNames: string[],
   rowNames: string[],
   rowIndex: number[],
+  singleFamily = false,
 ): {
   rCode: string;
   labels: [string, string][];
@@ -464,8 +468,12 @@ function correctedPosthoc(
   const rMethod: Method = method === "fdr" ? "lsd" : method;
   // With its t (`t`) and standard error (`s`): its difference, its P, and its 95% CI, the
   // difference ± the t at which its corrected P is 0.05.
-  const ci = (diff: string, means: number, df: string) =>
-    `{dd<-${diff};h<-crit(function(x)${ciP(rMethod, means, df)})*s;c(dd,${pOf(rMethod, "t", means, df)},dd-h,dd+h)}`;
+  const totalComparisons =
+    target === "rows"
+      ? groupNames.length * pairIndices(rowNames.length).length
+      : rowNames.length * pairIndices(groupNames.length).length;
+  const ci = (diff: string, means: number, df: string, familyComparisons: number) =>
+    `{dd<-${diff};h<-crit(function(x)${ciP(rMethod, means, df, singleFamily ? totalComparisons : familyComparisons)})*s;c(dd,${pOf(rMethod, "t", means, df)},dd-h,dd+h)}`;
   if (target === "rows") {
     for (const g of groupNames)
       for (const [i, j] of pairIndices(rowNames.length)) {
@@ -476,9 +484,9 @@ function correctedPosthoc(
         ]);
         parts.push(
           `{a<-Y[gs==${rStr(g)},${i + 1}];b<-Y[gs==${rStr(g)},${j + 1}];d<-a-b;n<-length(d);` +
-            `s<-sd(d)/sqrt(n);t<-abs(mean(d))/s;${ci("mean(a)-mean(b)", rowNames.length, "n-1")}}`,
+            `s<-sd(d)/sqrt(n);t<-abs(mean(d))/s;${ci("mean(a)-mean(b)", rowNames.length, "n-1", pairIndices(rowNames.length).length)}}`,
         );
-        family.push(groupNames.indexOf(g));
+        family.push(singleFamily ? 0 : groupNames.indexOf(g));
       }
   } else {
     rowNames.forEach((row, r) => {
@@ -492,9 +500,9 @@ function correctedPosthoc(
         parts.push(
           `{e<-Y[,${r + 1}];m<-tapply(e,gs,mean);k<-tapply(e,gs,length);dfe<-length(e)-nlevels(gs);` +
             `mse<-sum((e-m[gs])^2)/dfe;s<-sqrt(mse*(1/k[[${rStr(a)}]]+1/k[[${rStr(b)}]]));` +
-            `t<-abs(m[[${rStr(a)}]]-m[[${rStr(b)}]])/s;${ci(`m[[${rStr(a)}]]-m[[${rStr(b)}]]`, groupNames.length, "dfe")}}`,
+            `t<-abs(m[[${rStr(a)}]]-m[[${rStr(b)}]])/s;${ci(`m[[${rStr(a)}]]-m[[${rStr(b)}]]`, groupNames.length, "dfe", pairIndices(groupNames.length).length)}}`,
         );
-        family.push(r);
+        family.push(singleFamily ? 0 : r);
       }
     });
   }
@@ -637,6 +645,7 @@ async function runRepeatedMeasures(
           params.posthocTarget === "rows" ? groupNames.filter((g) => subjectsOf(g) > 1) : groupNames,
           rowNames,
           rowKeys.map((key) => Number(key.slice(1)) - 1),
+          params.posthocFamily === "single",
         )
       : undefined;
   const rCode =
@@ -702,6 +711,7 @@ async function runRepeatedMeasures(
           params.posthoc === "fdr"
             ? { method: params.fdrMethod ?? "bh", q: params.fdrQ ?? 5 }
             : undefined,
+          params.posthocFamily === "single",
         )) as ComparisonRow[] | undefined)
       : undefined;
   // The FDR approach on the Geisser-Greenhouse path: the corrected comparisons
@@ -760,9 +770,13 @@ async function runRepeatedMeasures(
     comparisons,
     comparisonsLabel: comparisons?.length
       ? `${posthocLabel(params)} multiple comparisons ` +
-        (params.posthocTarget === "groups"
-          ? "(groups within each row, each row a family)"
-          : "(rows within each group, each group a family)")
+        (params.posthocFamily === "single"
+          ? params.posthocTarget === "groups"
+            ? "(groups within each row, one family)"
+            : "(rows within each group, one family)"
+          : params.posthocTarget === "groups"
+            ? "(groups within each row, each row a family)"
+            : "(rows within each group, each group a family)")
       : undefined,
   };
 }
@@ -805,7 +819,31 @@ export async function runTwoWayAnova(
     "group-means": "group means averaged over rows (main effect of the groups), one family",
     "row-means": "row means averaged over groups (main effect of the rows), one family",
   };
-  const targetLabel = TARGET_LABELS[params.posthocTarget];
+  if (params.posthocFamily !== undefined && params.posthocFamily !== "split" && params.posthocFamily !== "single") {
+    return {
+      error: `“${params.posthocFamily}” is not a comparison family grouping — choose a family per row/group, or one family for every comparison.`,
+    };
+  }
+  if (params.posthocFamily === "single") {
+    if (params.posthoc === "none" || params.design === "nonparametric")
+      return { error: "One comparison family needs parametric multiple comparisons — choose a post-hoc test, or split families." };
+    if (params.posthocTarget !== "groups" && params.posthocTarget !== "rows")
+      return {
+        error:
+          "Cell and marginal-mean comparisons are already one family — the single-family choice applies only to groups within each row or rows within each group.",
+      };
+    if (params.posthoc === "tukey" || params.posthoc === "games-howell")
+      return {
+        error:
+          "Tukey's and Games-Howell use the studentized range for the means in one row/group, so a single family across rows/groups is not available for them — choose Bonferroni, Šídák, Holm–Šídák, Fisher's LSD, Dunnett or the FDR approach, or split families.",
+      };
+  }
+  const targetLabel =
+    params.posthocFamily === "single" && params.posthocTarget === "groups"
+      ? "groups within each row, one family"
+      : params.posthocFamily === "single" && params.posthocTarget === "rows"
+        ? "rows within each group, one family"
+        : TARGET_LABELS[params.posthocTarget];
   if (targetLabel === undefined) {
     return {
       error:
@@ -820,6 +858,8 @@ export async function runTwoWayAnova(
   // One value per cell (a group at a row): the interaction can't be told from scatter, so
   // only the ordinary ANOVA runs, without it (as Prism does).
   const replicated = summaries || [...groupRows(columns).values()].some((rows) => rows.some((cell) => cell.length > 1));
+  if (params.posthocFamily === "single" && !replicated)
+    return { error: "One comparison family needs replicates: with one value per cell there are no comparisons to correct." };
   if (!replicated && params.design !== "ordinary") {
     return { error: "With one value per cell (no replicates), only the ordinary two-way ANOVA can run." };
   }
@@ -949,6 +989,7 @@ export async function runTwoWayAnova(
           params.posthoc === "fdr"
             ? { method: params.fdrMethod ?? "bh", q: params.fdrQ ?? 5 }
             : undefined,
+          params.posthocFamily === "single",
         )
       : undefined;
   if (posthoc && "error" in posthoc) return posthoc;

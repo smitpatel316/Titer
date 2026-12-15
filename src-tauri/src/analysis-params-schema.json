@@ -875,7 +875,8 @@
         "enum": [
           "column",
           "row",
-          "grand"
+          "grand",
+          "all"
         ],
         "default": "column",
         "required": false
@@ -1168,7 +1169,42 @@
           "1/x2"
         ],
         "required": false,
-        "description": "Weighting (plan 26, same schemes as nonlinear regression except 1/SD², which needs the replicate columns this runner never sees)."
+        "description": "Weighting (plan 26, same schemes as nonlinear regression except 1/SD² and 1/Y^K: 1/SD² needs the replicate columns this runner never sees, 1/Y^K needs the exponent K this runner never fits)."
+      },
+      {
+        "name": "fixedPoint",
+        "type": "object",
+        "value_shape": "object mapping a column name to a number",
+        "required": false,
+        "description": "Seq 706: constrain the line through this fixed point (Prism's \"constrain line to go through a fixed point\") instead of fitting the intercept — one parameter (the slope), df = n − 1. The origin is the special case {x: 0, y: 0} (`forceOrigin`); when both are set the fixed point wins."
+      },
+      {
+        "name": "interpolateX",
+        "type": "number",
+        "required": false,
+        "description": "Seq 706: report the fitted Y at this X with its SE and 95% CI (Prism's \"95% CI of Y when X = …\", the mean response)."
+      },
+      {
+        "name": "interpolateY",
+        "type": "number",
+        "required": false,
+        "description": "Seq 706: report the X at which the line reaches this Y, with its Fieller 95% CI (Prism's \"95% CI of X when Y = …\")."
+      },
+      {
+        "name": "runsTest",
+        "type": "boolean",
+        "required": false,
+        "description": "Seq 706: Prism's departure-from-linearity runs test on the residuals (in X order): points above/below, number of runs, and the exact P value for so few runs."
+      },
+      {
+        "name": "replicates",
+        "type": "string",
+        "enum": [
+          "each",
+          "means"
+        ],
+        "required": false,
+        "description": "Seq 706: how replicate Y values are fitted — each as its own point (default, pooled), or the mean at each X (Prism's handleReplicatesAs=AVERAGE)."
       },
       {
         "name": "sets",
@@ -1271,6 +1307,7 @@
     "min_columns": 1,
     "offered_on": [
       "column",
+      "grouped",
       "xy"
     ],
     "params": [
@@ -1607,6 +1644,9 @@
         "required": false,
         "description": "Data sets (columns, or a grouped table's groups) the analysis runs on; omitted: all of them (the first two for a two-group test)."
       }
+    ],
+    "requires_packages": [
+      "nortest"
     ]
   },
   "multiple-t-tests": {
@@ -1943,19 +1983,21 @@
           "1/yk"
         ],
         "required": false,
-        "description": "Weighting (plan 26): \"none\" (default) or a scheme — 1/Y, 1/Y², 1/X, 1/X², 1/SD² (replicate SDs across the table's Y columns, per row), or 1/Y^K (general weighting, seq 200 — needs `weightExponent`)."
+        "description": "Weighting (plan 26): \"none\" (default) or a scheme — 1/Y, 1/Y², 1/X, 1/X², 1/SD² (replicate SDs across the table's Y columns, per row), or 1/Y^K (seq 200, Prism's general weighting — see `weightExponent`)."
       },
       {
         "name": "weightExponent",
         "type": "number",
         "required": false,
-        "description": "The exponent K for 1/Y^K weighting (seq 200): weights are 1/Y^K. Required with weights \"1/yk\" (greater than 0); refused with any other scheme."
+        "description": "The exponent K for 1/Y^K weighting (seq 200): weights are 1/Y^K. Required with weights \"1/yk\"; refused with any other scheme."
       },
       {
         "name": "maxIterations",
         "type": "number",
+        "min": 1.0,
+        "max": 100000.0,
         "required": false,
-        "description": "Maximum iterations (seq 200): the nls cap, default 200. Must be a whole number of at least 1."
+        "description": "Maximum iterations (seq 200, Prism's Method tab; Prism's default is 1000, Titer's 200 — the hardcoded nls.control value until now)."
       },
       {
         "name": "convergence",
@@ -1966,7 +2008,7 @@
           "strict"
         ],
         "required": false,
-        "description": "Convergence criteria (seq 200, Prism's Quick/Medium/Strict): quick stops when the sum of squares changes by < 0.01% twice running, medium (default) < 0.0001% five times running, strict < 0.00000001% five times running."
+        "description": "Convergence criteria (seq 200): quick, medium (default), or strict."
       },
       {
         "name": "replicates",
@@ -1976,19 +2018,19 @@
           "means"
         ],
         "required": false,
-        "description": "How replicates are fitted (seq 200): each replicate as its own point (default), or the mean of the replicates (the weighting factor is multiplied by the replicate count, as Prism does)."
+        "description": "How replicate Y values are fitted (seq 200, Prism's Method tab): each replicate as its own point (default), or the mean of the replicates at each X (Prism multiplies each weighting factor by the replicate count N when fitting means)."
       },
       {
         "name": "cleanedData",
         "type": "boolean",
         "required": false,
-        "description": "Also create a table of the cleaned data (seq 200, Prism 8+ Method tab → Outliers): the fitted data with ROUT's outliers removed. Needs ROUT."
+        "description": "Also create a table of the cleaned data (seq 200, Prism 8+ Method tab): the fitted data with ROUT's outliers removed. Needs rout."
       },
       {
         "name": "dontFit",
         "type": "boolean",
         "required": false,
-        "description": "Don't fit the curve (seq 200, Prism's Diagnostics tab): plot the curve defined by the initial values of the parameters instead. Line models have no initial values, so they refuse it."
+        "description": "Don't fit (seq 200, Prism's Diagnostics tab): plot the curve defined by the initial values instead of fitting — the coefficients are the data-derived starts, with no standard errors. nls models only."
       },
       {
         "name": "fitXMin",
@@ -2142,6 +2184,16 @@
         "type": "number",
         "required": false,
         "description": "Radioligand dissociation constant Kd, in the same units as [L]. Required when `fitKi` is set (Cheng–Prusoff divisor 1 + [L]/Kd); ignored otherwise. The homologous model fits Kd — it is not entered."
+      },
+      {
+        "name": "ciMethod",
+        "type": "string",
+        "enum": [
+          "wald",
+          "profile"
+        ],
+        "required": false,
+        "description": "Seq 705: how parameter 95% CIs are computed — \"wald\" (asymptotic, estimate ± t·SE; the historical default when absent) or \"profile\" (profile-likelihood: Prism's Confidence-tab choice and its default — the extra-sum-of-squares inversion, asymmetric where the data determine a parameter unevenly). Least-squares nls models; a linear-in-parameters (lm) model's profile interval is its Wald interval exactly."
       },
       {
         "name": "ligandConcentrationConstant",
@@ -3707,6 +3759,16 @@
         ],
         "default": "groups",
         "required": false
+      },
+      {
+        "name": "posthocFamily",
+        "type": "string",
+        "enum": [
+          "split",
+          "single"
+        ],
+        "required": false,
+        "description": "Family grouping for groups/rows targets; omitted or \"split\" is a family per row/group, \"single\" is one family for every comparison."
       },
       {
         "name": "sphericity",

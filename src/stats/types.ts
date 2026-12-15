@@ -385,6 +385,13 @@ export function fdrQError(q: number): string | undefined {
  *  averaged over rows (main effect of the groups) and the row means averaged
  *  over groups (main effect of the rows). */
 export const POSTHOC_TARGETS = ["groups", "rows", "cells", "group-means", "row-means"] as const;
+/** How a two-way ANOVA's simple-effect comparisons are grouped into
+ *  multiplicity families (seq 704): `split` (the default) corrects each
+ *  row's comparisons (groups within rows) or each group's (rows within
+ *  groups) as its own family; `single` corrects every such comparison
+ *  as one family — Prism's "single family" means design. Cell and
+ *  marginal-mean targets are already one family. */
+export const POSTHOC_FAMILIES = ["split", "single"] as const;
 /** A two-way ANOVA's comparisons: those of a repeated-measures one, and on the ordinary one
  *  each against a control (Dunnett) or every pair without equal SDs (Games-Howell); or the
  *  FDR approach instead of a family-wise correction (raw P values, Benjamini-Hochberg /
@@ -638,6 +645,26 @@ export interface LinearRegressionParams {
    *  and 1/Y^K: 1/SD² needs the replicate columns this runner never sees,
    *  1/Y^K needs the exponent K this runner never fits). */
   weights?: Exclude<NonlinearWeightScheme, "1/sd2" | "1/yk">;
+  /** Seq 706: constrain the line through this fixed point (Prism's
+   *  "constrain line to go through a fixed point") instead of fitting
+   *  the intercept — one parameter (the slope), df = n − 1. The origin
+   *  is the special case {x: 0, y: 0} (`forceOrigin`); when both are
+   *  set the fixed point wins. */
+  fixedPoint?: { x: number; y: number };
+  /** Seq 706: report the fitted Y at this X with its SE and 95% CI
+   *  (Prism's "95% CI of Y when X = …", the mean response). */
+  interpolateX?: number;
+  /** Seq 706: report the X at which the line reaches this Y, with its
+   *  Fieller 95% CI (Prism's "95% CI of X when Y = …"). */
+  interpolateY?: number;
+  /** Seq 706: Prism's departure-from-linearity runs test on the
+   *  residuals (in X order): points above/below, number of runs, and
+   *  the exact P value for so few runs. */
+  runsTest?: boolean;
+  /** Seq 706: how replicate Y values are fitted — each as its own
+   *  point (default, pooled), or the mean at each X (Prism's
+   *  handleReplicatesAs=AVERAGE). */
+  replicates?: "each" | "means";
 }
 
 /** Params for "compare-slopes" (XY table, #46): which Y data sets' lines to
@@ -945,6 +972,14 @@ export interface NonlinearRegressionParams {
    *  parameter's starting value. The fitter fits the parameters from those starts. */
   customEquation?: string;
   customParameters?: Record<string, number>;
+  /** Seq 705: how parameter 95% CIs are computed — "wald" (asymptotic,
+   *  estimate ± t·SE; the historical default when absent) or "profile"
+   *  (profile-likelihood: Prism's Confidence-tab choice and its
+   *  default — the extra-sum-of-squares inversion, asymmetric where
+   *  the data determine a parameter unevenly). Least-squares nls
+   *  models; a linear-in-parameters (lm) model's profile interval is
+   *  its Wald interval exactly. */
+  ciMethod?: "wald" | "profile";
 }
 
 /** Params for "correlation-matrix": Pearson (parametric) vs. Spearman
@@ -1233,6 +1268,9 @@ export interface TwoWayAnovaParams {
    *  / row mean. */
   control?: string;
   posthocTarget: (typeof POSTHOC_TARGETS)[number];
+  /** Family grouping for groups/rows targets; omitted or "split" is a
+   *  family per row/group, "single" is one family for every comparison. */
+  posthocFamily?: (typeof POSTHOC_FAMILIES)[number];
   /** The FDR approach's method (`posthoc: "fdr"` only): Benjamini-Hochberg,
    *  Benjamini-Krieger-Yekutieli (two-stage) or Benjamini-Yekutieli; omitted,
    *  Benjamini-Hochberg. */

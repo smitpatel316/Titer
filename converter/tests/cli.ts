@@ -35,7 +35,7 @@ try {
   const imported = run("input.prism", "--json");
   assert.equal(imported.status, 0, imported.stderr);
   assert.deepEqual(JSON.parse(imported.stdout).tables, ["Measured values"]);
-  assert.match(JSON.parse(imported.stdout).analysesUnsupported[0], /ONE_WAY_ANOVA — Prism import mapping unavailable/);
+  assert.match(JSON.parse(imported.stdout).analysesUnsupported[0], /ONE_WAY_ANOVA — no input datasets in the archive/);
   assert.deepEqual(await readFile(prism), bytes);
   const hlxBytes = await readFile(hlx);
   const project = parseProjectText(hlxBytes.toString("utf8"));
