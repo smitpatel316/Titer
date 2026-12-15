@@ -207,6 +207,12 @@ const ELEMENTWISE: Record<string, number[]> = {
   ACOS: [1],
   ATAN: [1],
   ATAN2: [2],
+  SINH: [1],
+  COSH: [1],
+  TANH: [1],
+  ASINH: [1],
+  ACOSH: [1],
+  ATANH: [1],
   FLOOR: [1],
   CEIL: [1],
   SIGN: [1],
@@ -308,6 +314,12 @@ export const CALC_FUNCTION_REFERENCE: CalcFunctionDoc[] = [
   { name: "ATAN", syntax: "ATAN(x)", description: "Arctangent of x.", group: "Trigonometry", example: "ATAN(A)" },
   { name: "ATAN2", syntax: "ATAN2(x, y)", description: "Angle whose tangent is y / x (Excel order: x first, y second).", group: "Trigonometry", example: "ATAN2(A, B)" },
   { name: "ARCTAN2", syntax: "ARCTAN2(x, y)", description: "Angle whose tangent is y / x — ATAN2 under Prism's other spelling.", group: "Trigonometry", example: "ARCTAN2(A, B)" },
+  { name: "SINH", syntax: "SINH(x)", description: "Hyperbolic sine of x, (e^x − e^−x) / 2; blank when it overflows.", group: "Trigonometry", example: "SINH(A)" },
+  { name: "COSH", syntax: "COSH(x)", description: "Hyperbolic cosine of x, (e^x + e^−x) / 2; blank when it overflows.", group: "Trigonometry", example: "COSH(A)" },
+  { name: "TANH", syntax: "TANH(x)", description: "Hyperbolic tangent of x, (e^x − e^−x) / (e^x + e^−x).", group: "Trigonometry", example: "TANH(A)" },
+  { name: "ASINH", syntax: "ASINH(x)", description: "Inverse hyperbolic sine of x, ln(x + √(x² + 1)).", group: "Trigonometry", example: "ASINH(A)" },
+  { name: "ACOSH", syntax: "ACOSH(x)", description: "Inverse hyperbolic cosine of x, ln(x + √(x² − 1)); blank for x < 1.", group: "Trigonometry", example: "ACOSH(A)" },
+  { name: "ATANH", syntax: "ATANH(x)", description: "Inverse hyperbolic tangent of x, ln((1 + x) / (1 − x)) / 2; blank outside (−1, 1).", group: "Trigonometry", example: "ATANH(A)" },
   { name: "MEAN", syntax: "MEAN(A)", description: "Mean of a whole variable, broadcast to every row.", group: "Statistics", example: "MEAN(A)" },
   { name: "AVERAGE", syntax: "AVERAGE(A)", description: "Mean of a whole variable — MEAN under its other name.", group: "Statistics", example: "AVERAGE(A)" },
   { name: "SUM", syntax: "SUM(A)", description: "Sum of a whole variable, broadcast to every row.", group: "Statistics", example: "SUM(A)" },
@@ -1304,6 +1316,22 @@ function evalExpr(e: Expr, ctx: EvalContext): number | null {
           return a < -1 || a > 1 ? null : Math.acos(a);
         case "ATAN":
           return Math.atan(a);
+        case "SINH": {
+          const v = Math.sinh(a);
+          return Number.isFinite(v) ? v : null;
+        }
+        case "COSH": {
+          const v = Math.cosh(a);
+          return Number.isFinite(v) ? v : null;
+        }
+        case "TANH":
+          return Math.tanh(a);
+        case "ASINH":
+          return Math.asinh(a);
+        case "ACOSH":
+          return a < 1 ? null : Math.acosh(a);
+        case "ATANH":
+          return Math.abs(a) >= 1 ? null : Math.atanh(a);
         case "FLOOR":
           return Math.floor(a);
         case "CEIL":

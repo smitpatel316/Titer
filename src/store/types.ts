@@ -1213,7 +1213,7 @@ export interface TableData {
 }
 
 /** How a table computed from another transforms its values (lib/transform.ts). */
-export const TRANSFORMS = ["log10", "log2", "ln", "normalize", "percent-of-control", "z-score"] as const;
+export const TRANSFORMS = ["log10", "log2", "ln", "sqrt", "reciprocal", "exp", "square", "normalize", "percent-of-control", "z-score"] as const;
 /** What a z-score is taken within: each data set, or each row. */
 export const Z_WITHIN = ["set", "row"] as const;
 
