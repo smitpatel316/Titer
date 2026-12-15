@@ -605,8 +605,47 @@
    {
     "label": "Hodges-Lehmann difference",
     "value": -2.45
+   },
+   {
+    "label": "Hodges-Lehmann difference 95% CI lower",
+    "value": -3.7
+   },
+   {
+    "label": "Hodges-Lehmann difference 95% CI upper",
+    "value": -1.1
+   },
+   {
+    "label": "Probability of superiority (AUC)",
+    "value": 0.125
+   },
+   {
+    "label": "Probability of superiority 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Probability of superiority 95% CI upper",
+    "value": 0.3173939102
+   },
+   {
+    "label": "Rank-biserial correlation",
+    "value": -0.75
+   },
+   {
+    "label": "Rank-biserial correlation 95% CI lower",
+    "value": -1
+   },
+   {
+    "label": "Rank-biserial correlation 95% CI upper",
+    "value": -0.3652121797
    }
   ],
+  "difference": {
+   "mode": "difference",
+   "estimate": -2.45,
+   "low": -3.7,
+   "high": -1.1,
+   "label": "Hodges-Lehmann difference"
+  },
   "groups": [
    {
     "name": "Control",
@@ -625,7 +664,7 @@
     "n": 7
    }
   ],
-  "notes": "Non-parametric: no normality assumption. Two-tailed P value. Compares “Control” and “Low”, the first two columns with data; not included: “High”, “Sparse”.",
+  "notes": "Non-parametric: no normality assumption. Two-tailed P value. The probability of superiority's 95% CI is Hanley–McNeil's closed-form interval (no bootstrap is run). Compares “Control” and “Low”, the first two columns with data; not included: “High”, “Sparse”.",
   "analyzed": {
    "sets": [
     {
@@ -665,6 +704,18 @@
    {
     "label": "Hodges-Lehmann difference",
     "value": -2.55
+   },
+   {
+    "label": "Hodges-Lehmann difference 95% CI lower",
+    "value": -3.7
+   },
+   {
+    "label": "Hodges-Lehmann difference 95% CI upper",
+    "value": null
+   },
+   {
+    "label": "Matched-pairs rank-biserial correlation",
+    "value": -0.5
    }
   ],
   "groups": [
@@ -685,7 +736,7 @@
     "n": 7
    }
   ],
-  "notes": "Non-parametric: no normality assumption on the paired differences. One-tailed P value. Uses complete rows only (every subject measured in every group). 1 row left out for missing data. Compares “Control” and “Low”, the first two columns with data; not included: “High”, “Sparse”.",
+  "notes": "Non-parametric: no normality assumption on the paired differences. One-tailed P value. Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution. Uses complete rows only (every subject measured in every group). 1 row left out for missing data. Compares “Control” and “Low”, the first two columns with data; not included: “High”, “Sparse”.",
   "analyzed": {
    "sets": [
     {
@@ -991,6 +1042,22 @@
     "value": 0.3
    },
    {
+    "label": "Control — Hodges-Lehmann pseudo-median vs. hypothetical",
+    "value": 0.3
+   },
+   {
+    "label": "Control — Hodges-Lehmann pseudo-median vs. hypothetical 95% CI lower",
+    "value": -0.6
+   },
+   {
+    "label": "Control — Hodges-Lehmann pseudo-median vs. hypothetical 95% CI upper",
+    "value": 9.25
+   },
+   {
+    "label": "Control — Matched-pairs rank-biserial correlation",
+    "value": 0.3333333333
+   },
+   {
     "label": "Low — Test statistic (V)",
     "value": 28
    },
@@ -1002,6 +1069,22 @@
    {
     "label": "Low — Median vs. hypothetical",
     "value": 2.9
+   },
+   {
+    "label": "Low — Hodges-Lehmann pseudo-median vs. hypothetical",
+    "value": 2.85
+   },
+   {
+    "label": "Low — Hodges-Lehmann pseudo-median vs. hypothetical 95% CI lower",
+    "value": 2.05
+   },
+   {
+    "label": "Low — Hodges-Lehmann pseudo-median vs. hypothetical 95% CI upper",
+    "value": 3.65
+   },
+   {
+    "label": "Low — Matched-pairs rank-biserial correlation",
+    "value": 1
    },
    {
     "label": "High — Test statistic (V)",
@@ -1017,6 +1100,22 @@
     "value": 7.65
    },
    {
+    "label": "High — Hodges-Lehmann pseudo-median vs. hypothetical",
+    "value": 7.65
+   },
+   {
+    "label": "High — Hodges-Lehmann pseudo-median vs. hypothetical 95% CI lower",
+    "value": 6.2
+   },
+   {
+    "label": "High — Hodges-Lehmann pseudo-median vs. hypothetical 95% CI upper",
+    "value": 9.3
+   },
+   {
+    "label": "High — Matched-pairs rank-biserial correlation",
+    "value": 1
+   },
+   {
     "label": "Sparse — Test statistic (V)",
     "value": 0
    },
@@ -1028,6 +1127,22 @@
    {
     "label": "Sparse — Median vs. hypothetical",
     "value": -1.25
+   },
+   {
+    "label": "Sparse — Hodges-Lehmann pseudo-median vs. hypothetical",
+    "value": -1.375
+   },
+   {
+    "label": "Sparse — Hodges-Lehmann pseudo-median vs. hypothetical 95% CI lower",
+    "value": -3
+   },
+   {
+    "label": "Sparse — Hodges-Lehmann pseudo-median vs. hypothetical 95% CI upper",
+    "value": null
+   },
+   {
+    "label": "Sparse — Matched-pairs rank-biserial correlation",
+    "value": -1
    }
   ],
   "groups": [
@@ -1064,7 +1179,7 @@
     "n": 4
    }
   ],
-  "notes": "Non-parametric: tests whether each column's median differs from the hypothetical value 12, with no normality assumption. Two-tailed P value.",
+  "notes": "Non-parametric: tests whether each column's median differs from the hypothetical value 12, with no normality assumption. Two-tailed P value. Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.",
   "analyzed": {
    "sets": [
     {
@@ -3003,7 +3118,7 @@
     "n": 4
    }
   ],
-  "notes": "Non-parametric alternative to one-way ANOVA; no normality assumption.",
+  "notes": "Non-parametric alternative to one-way ANOVA; no normality assumption. Epsilon-squared is H/(N − 1), reported without a confidence interval.",
   "comparisons": [
    {
     "group1": "Control",
@@ -3122,7 +3237,7 @@
     "n": 4
    }
   ],
-  "notes": "Non-parametric alternative to one-way ANOVA; no normality assumption.",
+  "notes": "Non-parametric alternative to one-way ANOVA; no normality assumption. Epsilon-squared is H/(N − 1), reported without a confidence interval.",
   "comparisons": [
    {
     "group1": "Control",
@@ -3725,7 +3840,7 @@
     "n": 2
    }
   ],
-  "notes": "Non-parametric alternative to repeated-measures ANOVA for ≥3 matched groups; no normality assumption. Uses complete rows only (every subject measured in every group). 6 rows left out for missing data.",
+  "notes": "Non-parametric alternative to repeated-measures ANOVA for ≥3 matched groups; no normality assumption. Kendall's W is the concordance of the within-block ranks (0–1), reported without a confidence interval. Uses complete rows only (every subject measured in every group). 6 rows left out for missing data.",
   "comparisons": [
    {
     "group1": "Control",
@@ -3846,7 +3961,7 @@
     "n": 2
    }
   ],
-  "notes": "Non-parametric alternative to repeated-measures ANOVA for ≥3 matched groups; no normality assumption. Uses complete rows only (every subject measured in every group). 6 rows left out for missing data.",
+  "notes": "Non-parametric alternative to repeated-measures ANOVA for ≥3 matched groups; no normality assumption. Kendall's W is the concordance of the within-block ranks (0–1), reported without a confidence interval. Uses complete rows only (every subject measured in every group). 6 rows left out for missing data.",
   "comparisons": [
    {
     "group1": "Control",
@@ -7861,7 +7976,7 @@
     "n": 4
    }
   ],
-  "notes": "Non-parametric alternative to one-way ANOVA; no normality assumption.",
+  "notes": "Non-parametric alternative to one-way ANOVA; no normality assumption. Epsilon-squared is H/(N − 1), reported without a confidence interval.",
   "comparisons": [
    {
     "group1": "Control",
@@ -8425,7 +8540,7 @@
     "n": 2
    }
   ],
-  "notes": "Non-parametric alternative to repeated-measures ANOVA for ≥3 matched groups; no normality assumption. Uses complete rows only (every subject measured in every group). 6 rows left out for missing data.",
+  "notes": "Non-parametric alternative to repeated-measures ANOVA for ≥3 matched groups; no normality assumption. Kendall's W is the concordance of the within-block ranks (0–1), reported without a confidence interval. Uses complete rows only (every subject measured in every group). 6 rows left out for missing data.",
   "comparisons": [
    {
     "group1": "Control",

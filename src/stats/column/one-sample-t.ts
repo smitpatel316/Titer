@@ -37,11 +37,20 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
     const alt = rAlt(p.tails);
     const decl = declareGroups(groups);
     if (!p.gaussian) {
+      // conf.int gives the Hodges-Lehmann pseudo-median and its CI (shifted
+      // by the hypothetical value below); rb is the matched rank-biserial
+      // correlation of the signed differences (Kerby 1958), as in the paired
+      // two-group test.
       const stmts = groups.map(
-        (_, i) => `wt${i}<-suppressWarnings(wilcox.test(g${i},mu=${p.hypotheticalValue},alternative="${alt}"))`,
+        (_, i) =>
+          `wt${i}<-suppressWarnings(wilcox.test(g${i},mu=${p.hypotheticalValue},alternative="${alt}",conf.int=TRUE));` +
+          `dz${i}<-g${i}-${p.hypotheticalValue};zz${i}<-dz${i}[dz${i}!=0];rk${i}<-rank(abs(zz${i}));` +
+          `rbv${i}<-(sum(rk${i}[zz${i}>0])-sum(rk${i}[zz${i}<0]))/sum(rk${i})`,
       );
       const vals = groups.map(
-        (_, i) => `V${i}=unname(wt${i}$statistic),p${i}=wt${i}$p.value,mh${i}=median(g${i})-${p.hypotheticalValue}`,
+        (_, i) =>
+          `V${i}=unname(wt${i}$statistic),p${i}=wt${i}$p.value,mh${i}=median(g${i})-${p.hypotheticalValue},` +
+          `hl${i}=unname(wt${i}$estimate)-${p.hypotheticalValue},hlLo${i}=wt${i}$conf.int[1]-${p.hypotheticalValue},hlHi${i}=wt${i}$conf.int[2]-${p.hypotheticalValue},rb${i}=rbv${i}`,
       );
       return `${decl};${stmts.join(";")};c(${vals.join(",")})`;
     }
@@ -99,6 +108,13 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
         { label: `${g.name} — Test statistic (V)`, value: v[`V${i}`] },
         pRow(`${g.name} — P value`, v[`p${i}`]),
         { label: `${g.name} — Median vs. hypothetical`, value: v[`mh${i}`] },
+        ...(p.effectSizes === false
+          ? []
+          : [
+              { label: `${g.name} — Hodges-Lehmann pseudo-median vs. hypothetical`, value: v[`hl${i}`] },
+              ...ciRows(p.tails, v[`hlLo${i}`] ?? null, v[`hlHi${i}`] ?? null, `${g.name} — Hodges-Lehmann pseudo-median vs. hypothetical `),
+              { label: `${g.name} — Matched-pairs rank-biserial correlation`, value: v[`rb${i}`] ?? null },
+            ]),
       ]);
     }
     if (p.lognormal)
@@ -125,11 +141,20 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
           ]),
     ]);
   },
-  notes: (params) => {
+  notes: (params, groups) => {
     const p = { ...DEFAULTS, ...params };
     const tail = p.tails === "two-sided" ? "Two-tailed P value." : "One-tailed P value.";
     if (!p.gaussian) {
-      return `Non-parametric: tests whether each column's median differs from the hypothetical value ${p.hypotheticalValue}, with no normality assumption. ${tail}`;
+      const tied = groups.some((g) => {
+        const d = g.values.map((v) => Math.abs(v - p.hypotheticalValue)).filter((v) => v !== 0);
+        return d.length !== new Set(d).size || g.values.some((v) => v === p.hypotheticalValue);
+      });
+      return (
+        `Non-parametric: tests whether each column's median differs from the hypothetical value ${p.hypotheticalValue}, with no normality assumption. ${tail}` +
+        (tied
+          ? ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
+          : "")
+      );
     }
     if (p.lognormal)
       return `Tests whether each column's geometric mean differs from the hypothetical value ${p.hypotheticalValue}: a t test of the logarithms against log(${p.hypotheticalValue}). Assumes lognormally distributed data. ${tail}`;

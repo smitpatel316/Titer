@@ -433,7 +433,8 @@
         "type": "string",
         "enum": [
           "pearson",
-          "spearman"
+          "spearman",
+          "kendall"
         ],
         "default": "pearson",
         "required": false
@@ -482,7 +483,8 @@
         "type": "string",
         "enum": [
           "pearson",
-          "spearman"
+          "spearman",
+          "kendall"
         ],
         "default": "pearson",
         "required": false
@@ -974,6 +976,13 @@
         "required": false
       },
       {
+        "name": "effectSizes",
+        "type": "boolean",
+        "default": true,
+        "required": false,
+        "description": "Include Kendall's W (concordance of the within-block ranks) with the overall test; false reports Q alone."
+      },
+      {
         "name": "sets",
         "type": "string[]",
         "required": false,
@@ -1105,6 +1114,13 @@
         ],
         "default": "none",
         "required": false
+      },
+      {
+        "name": "effectSizes",
+        "type": "boolean",
+        "default": true,
+        "required": false,
+        "description": "Include epsilon-squared (H/(N−1)) with the overall test; false reports H alone."
       },
       {
         "name": "sets",

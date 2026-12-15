@@ -596,7 +596,9 @@ export async function runMonteCarlo(
       x,
       equalVariance: params?.equalVariance,
       hypotheticalValue: params?.hypotheticalValue,
-      method,
+      // Kendall is validated out above (not in the Monte Carlo list); the
+      // narrowing only satisfies the code spec's narrower method type.
+      method: method === "kendall" ? undefined : method,
       alternative: rAlt(tails),
       simulationDistribution,
       simulationDf,

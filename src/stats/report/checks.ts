@@ -400,7 +400,8 @@ export async function checksOf(
       break;
     }
     case "correlation": {
-      if (p?.method === "spearman" || result.matrix || (result.correlations?.length ?? 2) > 1) return [];
+      if (p?.method === "spearman" || p?.method === "kendall" || result.matrix || (result.correlations?.length ?? 2) > 1)
+        return [];
       if (summaries) break;
       // Pearson's P assumes both variables normal: those correlated.
       const names = result.correlations

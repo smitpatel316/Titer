@@ -7,12 +7,13 @@ import {
   dunnPosthocStatements,
   groupsSetup,
   noScatter,
+  pooledTies,
   posthocOf,
   pRow,
   type ColumnTestSpec,
 } from "./base";
 
-const DEFAULTS: KruskalWallisParams = { posthoc: "none" };
+const DEFAULTS: KruskalWallisParams = { posthoc: "none", effectSizes: true };
 
 /** Which Dunn correction a posthoc value asks for: Bonferroni in R, the Šídák
  *  family raw in R + adjusted in TS (see adjustComparisons below). */
@@ -37,16 +38,17 @@ export const kruskalWallisSpec: ColumnTestSpec<KruskalWallisParams> = {
     );
     return `${ph.setup};c(${mainNames},${ph.assign})`;
   },
-  // Epsilon squared (Tomczak & Tomczak, 2014): H / (N − 1) — the rank-based
-  // share of variation the groups explain, on the same 0–1 reading as eta
-  // squared. Computed here from H and the groups' sizes; no extra R needed.
-  rows: (v, groups) => {
+  rows: (v, groups, params) => {
+    // Epsilon-squared (Tomczak & Tomczak 2014): ε² = H/(N − 1), the share of
+    // rank variance the grouping accounts for, clamped to [0, 1]. A point
+    // value only — no CI is reported (stated in the notes).
     const n = groups.reduce((s, g) => s + g.n, 0);
+    const eps = v.H != null && n > 1 ? Math.min(1, Math.max(0, v.H / (n - 1))) : null;
     return [
       { label: "Kruskal-Wallis H", value: v.H },
       { label: "df", value: v.df },
       pRow("P value", v.p),
-      { label: "Epsilon squared", value: v.H != null && n > 1 ? v.H / (n - 1) : null },
+      ...(params?.effectSizes === false ? [] : [{ label: "Epsilon squared", value: eps }]),
     ];
   },
   posthoc: posthocOf,
@@ -56,5 +58,9 @@ export const kruskalWallisSpec: ColumnTestSpec<KruskalWallisParams> = {
       : params?.posthoc === "dunn-holm-sidak"
         ? adjustComparisonRows(rows, "holm-sidak")
         : rows,
-  notes: "Non-parametric alternative to one-way ANOVA; no normality assumption.",
+  notes: (_params, groups) =>
+    `Non-parametric alternative to one-way ANOVA; no normality assumption. Epsilon-squared is H/(N − 1), reported without a confidence interval.` +
+    (pooledTies(groups)
+      ? ` Tied values present — H is tie-corrected and the P value uses the chi-square approximation.`
+      : ""),
 };

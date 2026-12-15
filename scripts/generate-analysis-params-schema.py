@@ -111,7 +111,9 @@ ENUM_OVERRIDES = {
     ("dose-response-special", "model"): ARRAYS["DOSE_RESPONSE_SPECIAL_MODELS"],
     ("correlation", "method"): ARRAYS["CORRELATION_METHODS"],
     ("correlation-matrix", "method"): ARRAYS["CORRELATION_METHODS"],
-    ("monte-carlo", "method"): ARRAYS["CORRELATION_METHODS"],
+    # Monte Carlo repeats only Pearson/Spearman (its wizard offers just
+    # those, PARAM_CHOICES says the same); Kendall is a correlation-only method.
+    ("monte-carlo", "method"): ["pearson", "spearman"],
     ("spline-lowess", "method"): ["spline", "lowess"],
     ("outliers", "method"): ["rout", "grubbs"],
     ("p-value-stack", "method"): ARRAYS["P_VALUE_STACK_METHODS"],
@@ -281,7 +283,7 @@ PF = read("src/lib/project-file-params.ts")
 
 
 def parse_params_table(src):
-    """The PARAMS const: key -> kind descriptor."""
+    """The PARAMS const (project-file-params.ts since the modularization): key -> kind descriptor."""
     m = re.search(r"(?:export )?const PARAMS = \{(.*?)\n\} satisfies Record<ParamKey, ParamKind>;", src, re.S)
     assert m, "PARAMS table not found"
     body = re.sub(r"//[^\n]*", "", m.group(1))

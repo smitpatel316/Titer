@@ -15,7 +15,7 @@ import {
   type ColumnTestSpec,
 } from "./base";
 
-const DEFAULTS: FriedmanParams = { posthoc: "none" };
+const DEFAULTS: FriedmanParams = { posthoc: "none", effectSizes: true };
 
 /** Which Dunn correction a posthoc value asks for (same mapping as Kruskal-Wallis). */
 const dunnAdjustment = (method: FriedmanParams["posthoc"]) =>
@@ -35,27 +35,30 @@ export const friedmanSpec: ColumnTestSpec<FriedmanParams> = {
   rCode: (groups, params) => {
     const k = groups.length;
     const n = groups[0]?.values.length ?? 0;
-    const setup = `${declareGroups(groups)};M<-cbind(${groups.map((_, i) => `g${i}`).join(",")});f<-friedman.test(M)`;
-    const mainNames = "Q=unname(f$statistic),df=unname(f$parameter),p=f$p.value";
+    // Kendall's W (concordance of the within-block ranks, 0–1) with the
+    // standard tie correction, computed here from the same rank matrix the
+    // Dunn follow-up uses: W = 12·S / (n²(k³−k) − n·Σ(t³−t)), S the squared
+    // deviations of the rank sums. Dunn's own standard error below is
+    // deliberately untouched (earlier audit decision); W is reported
+    // alongside Q, which without ties equals n(k−1)·W exactly.
+    const setup =
+      `${declareGroups(groups)};M<-cbind(${groups.map((_, i) => `g${i}`).join(",")});f<-friedman.test(M);` +
+      `Rw<-t(apply(M,1,rank));Rs<-colSums(Rw);Sb<-sum((Rs-mean(Rs))^2);` +
+      `Tw<-sum(apply(M,1,function(r)sum(table(r)^3-table(r))));` +
+      `Wd<-12*Sb/(${n}^2*(${k}^3-${k})-${n}*Tw);Wv<-if(is.finite(Wd))min(1,max(0,Wd)) else NA`;
+    const mainNames = "Q=unname(f$statistic),df=unname(f$parameter),p=f$p.value,W=Wv";
     if ((params ?? DEFAULTS).posthoc === "none") return `${setup};c(${mainNames})`;
     // Dunn's test on within-block (row) ranks — constant SE since every block has the same k groups.
     const rbarSetup = `${setup};Rm<-t(apply(M,1,rank));Rbar<-colMeans(Rm);names(Rbar)<-paste0("G",1:${k})`;
     const ph = dunnPosthocStatements(k, rbarSetup, () => `sqrt(${k}*(${k}+1)/(6*${n}))`, dunnAdjustment((params ?? DEFAULTS).posthoc));
     return `${ph.setup};c(${mainNames},${ph.assign})`;
   },
-  // Kendall's W: Q / (n(k−1)) — the agreement of the blocks' rankings on a
-  // 0–1 scale (0 = no agreement, 1 = every block ranks identically). Q is
-  // R's tie-corrected statistic, so W inherits that correction.
-  rows: (v, groups) => {
-    const k = groups.length;
-    const n = groups[0]?.n ?? 0;
-    return [
-      { label: "Friedman statistic (Q)", value: v.Q },
-      { label: "df", value: v.df },
-      pRow("P value", v.p),
-      { label: "Kendall's W", value: v.Q != null && n > 0 && k > 1 ? v.Q / (n * (k - 1)) : null },
-    ];
-  },
+  rows: (v, _groups, params) => [
+    { label: "Friedman statistic (Q)", value: v.Q },
+    { label: "df", value: v.df },
+    pRow("P value", v.p),
+    ...(params?.effectSizes === false ? [] : [{ label: "Kendall's W", value: v.W ?? null }]),
+  ],
   posthoc: posthocOf,
   adjustComparisons: (rows, params) =>
     params?.posthoc === "dunn-sidak"
@@ -63,7 +66,14 @@ export const friedmanSpec: ColumnTestSpec<FriedmanParams> = {
       : params?.posthoc === "dunn-holm-sidak"
         ? adjustComparisonRows(rows, "holm-sidak")
         : rows,
-  notes: (_params, _groups, columns) =>
-    `Non-parametric alternative to repeated-measures ANOVA for ≥3 matched groups; no normality assumption. ${matchedRowsNote(columns)}`,
+  notes: (_params, groups, columns) => {
+    const tied = groups[0]?.values.some((_, r) => new Set(groups.map((g) => g.values[r])).size < groups.length);
+    return (
+      `Non-parametric alternative to repeated-measures ANOVA for ≥3 matched groups; no normality assumption. ` +
+      `Kendall's W is the concordance of the within-block ranks (0–1), reported without a confidence interval.` +
+      (tied ? ` Tied values within a block present — Q and W are tie-corrected and the P value uses the chi-square approximation.` : "") +
+      ` ${matchedRowsNote(columns)}`
+    );
+  },
   subtitle: () => "Friedman test",
 };

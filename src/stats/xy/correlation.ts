@@ -17,13 +17,19 @@ export async function runXYCorrelation(
   columns: Column[],
   params: XYCorrelationParams | undefined,
 ): Promise<AnalysisOutcome> {
-  const method = params?.method === "spearman" ? "spearman" : "pearson";
+  const method = params?.method === "spearman" ? "spearman" : params?.method === "kendall" ? "kendall" : "pearson";
   const mode = params?.mode ?? "x-vs-every-y";
-  const methodLabel = method === "spearman" ? "Spearman" : "Pearson";
+  const methodLabel = method === "spearman" ? "Spearman" : method === "kendall" ? "Kendall's tau" : "Pearson";
+  // Kendall's tau carries no CI here: cor.test gives none, and the Fisher-z
+  // variance rci applies (1.06/(n−3)) is calibrated for Spearman's r, not
+  // tau — reporting it for tau would be a silent approximation. Stated in
+  // the notes wherever tau is reported.
+  const showCiMethod = method !== "kendall";
+  const tauNote = " Kendall's tau-b (ties rank-adjusted) is reported with its P value and no confidence interval: no closed-form CI is computed for tau.";
   const vars = dataGroups(columns);
   const { x: xCol, ys: yCols } = splitXY(columns);
   // Ranks, and data sets paired row by row, need the values themselves.
-  if (columns.some((c) => c.spread) && (method === "spearman" || mode !== "x-vs-every-y"))
+  if (columns.some((c) => c.spread) && (method !== "pearson" || mode !== "x-vs-every-y"))
     return {
       error: "This correlation needs the values themselves: a table of summaries holds each data set's mean, SD and N.",
     };
@@ -44,7 +50,10 @@ export async function runXYCorrelation(
     return {
       ...outcome,
       testType: "correlation",
-      matrix: { ...outcome.matrix!, label: `${methodLabel} correlation matrix (Y variables)` },
+      matrix: {
+        ...outcome.matrix!,
+        label: method === "kendall" ? "Kendall's tau-b matrix (Y variables)" : `${methodLabel} correlation matrix (Y variables)`,
+      },
     };
   }
 
@@ -66,10 +75,10 @@ export async function runXYCorrelation(
     );
     return {
       testType: "correlation",
-      subtitle: `${methodLabel} correlation`,
+      subtitle: method === "kendall" ? "Kendall's tau correlation" : `${methodLabel} correlation`,
       stats: [
-        { label: `${methodLabel} r`, value: v.r },
-        ...(params?.effectSizes === false
+        { label: method === "kendall" ? "Kendall's tau" : `${methodLabel} r`, value: v.r },
+        ...(params?.effectSizes === false || !showCiMethod
           ? []
           : [
               { label: "95% CI lower", value: v.lo },
@@ -82,7 +91,9 @@ export async function runXYCorrelation(
       notes:
         method === "spearman"
           ? `Spearman rank correlation between “${a.name}” and “${b.name}”; non-parametric, no linearity assumption.`
-          : `Pearson correlation between “${a.name}” and “${b.name}”; assumes a linear relationship.`,
+          : method === "kendall"
+            ? `Kendall's tau-b between “${a.name}” and “${b.name}”; non-parametric, based on concordant and discordant pairs.${tauNote}`
+            : `Pearson correlation between “${a.name}” and “${b.name}”; assumes a linear relationship.`,
     };
   }
 
@@ -124,7 +135,7 @@ export async function runXYCorrelation(
   }
   const left = yCols.filter((_, i) => !computed.has(i)).map((y) => `“${y.name}”`);
   const v = await evalNamedVector(`${R_RCI};${summaries};${stmts.join(";")};c(${assigns.join(",")})`);
-  const showCi = params?.effectSizes !== false;
+  const showCi = params?.effectSizes !== false && showCiMethod;
   const correlations: CorrelationRow[] = yCols.map((y, i) => ({
     variable: y.name,
     r: computed.has(i) ? (v[`r_${i}`] ?? null) : null,
@@ -140,7 +151,9 @@ export async function runXYCorrelation(
     notes:
       (method === "spearman"
         ? "Spearman rank correlation between X and each Y data set; non-parametric, no linearity assumption."
-        : "Pearson correlation between X and each Y data set; assumes a linear relationship.") +
+        : method === "kendall"
+          ? `Kendall's tau-b between X and each Y data set; non-parametric, based on concordant and discordant pairs.${tauNote}`
+          : "Pearson correlation between X and each Y data set; assumes a linear relationship.") +
       (left.length
         ? ` Not computed for ${left.join(", ")}: fewer than ${MIN_PAIRS} points, or values all identical.`
         : ""),
