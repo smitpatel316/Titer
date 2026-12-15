@@ -162,16 +162,20 @@ export function Select<T extends string>({
   options,
   placeholder,
   disabled,
+  ariaLabel,
 }: {
   value: T | "";
   onChange: (value: T) => void;
   options: Option<T>[];
   placeholder?: string;
   disabled?: boolean;
+  /** The select's accessible name (its row's label, for screen readers). */
+  ariaLabel?: string;
 }) {
   return (
     <div className="relative">
       <select
+        aria-label={ariaLabel}
         className={cn(FIELD, "appearance-none truncate pr-6 disabled:opacity-50")}
         value={value}
         disabled={disabled}
@@ -208,6 +212,7 @@ export function Segmented<T extends string>({
         <button
           key={o.value}
           type="button"
+          aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
             "h-6 rounded-[5px] px-2 text-small",
