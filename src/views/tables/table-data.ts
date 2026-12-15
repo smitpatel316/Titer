@@ -1651,24 +1651,63 @@ export function convertCommaDecimals(data: TableData): TableData {
  *  `pbpaste -Prefer` so menu-driven pastes see it too. */
 export const TITER_CELLS_MIME = "application/x-titer-cells";
 
-/** The copied range as the internal payload: JSON of the stored cells. */
+/** A copied block's annotations, in block-relative `[row, col]` positions:
+ *  the cells excluded from analyses and the cells' background colors. An
+ *  in-app paste carries them (fuzz/clipboard-roundtrip): without them the
+ *  pasted values landed included and unpainted, silently changing what an
+ *  analysis sees — the MCP-create excluded-loss class, through the grid. */
+export interface PastedMarks {
+  excluded: [number, number][];
+  backgrounds: Record<string, CellBackgroundColor>;
+}
+
+/** The copied range as the internal payload: JSON of the stored cells.
+ *  A range holding excluded cells or background colors rides as a v2 object
+ *  (`{ v: 2, cells, excluded, backgrounds }`, positions block-relative);
+ *  an unmarked range keeps the plain array form byte-for-byte, so a copy
+ *  with nothing to carry is unchanged. A reader that predates v2 sees a
+ *  non-array and falls back to the text form — values survive, marks don't. */
 export function toTiterCells(data: TableData, range: Range): string {
+  const r1 = Math.min(range.r1, data.rows.length - 1);
+  const c1 = Math.min(range.c1, data.columns.length - 1);
   const block: Cell[][] = [];
-  for (let r = range.r0; r <= Math.min(range.r1, data.rows.length - 1); r++) {
+  for (let r = range.r0; r <= r1; r++) {
     const row: Cell[] = [];
-    for (let c = range.c0; c <= Math.min(range.c1, data.columns.length - 1); c++) {
+    for (let c = range.c0; c <= c1; c++) {
       row.push(data.rows[r]?.[c] ?? null);
     }
     block.push(row);
   }
-  return JSON.stringify(block);
+  const excluded: [number, number][] = [];
+  for (const key of data.excluded ?? []) {
+    const [r, c] = key.split(",").map(Number);
+    if (r >= range.r0 && r <= r1 && c >= range.c0 && c <= c1) excluded.push([r - range.r0, c - range.c0]);
+  }
+  const backgrounds: Record<string, CellBackgroundColor> = {};
+  for (const [key, color] of Object.entries(data.cellBackgrounds ?? {})) {
+    const [r, c] = key.split(",").map(Number);
+    if (r >= range.r0 && r <= r1 && c >= range.c0 && c <= c1 && isCellBackgroundColor(color)) {
+      backgrounds[`${r - range.r0},${c - range.c0}`] = color;
+    }
+  }
+  if (!excluded.length && !Object.keys(backgrounds).length) return JSON.stringify(block);
+  return JSON.stringify({ v: 2, cells: block, excluded, backgrounds });
 }
 
-/** Parses an internal payload back into a cell block; null when the text
- *  is not one (foreign clipboard, truncated write) — callers fall back to
- *  the text/HTML formats. Strict about shape: a block is rows of stored
- *  cells, strings or null, nothing else. */
-export function parseTiterCells(payload: string | null): Cell[][] | null {
+/** An internal payload parsed whole: its cell block and its marks. */
+export interface TiterCellsParsed {
+  block: Cell[][];
+  marks: PastedMarks;
+}
+
+/** Parses an internal payload back into a cell block and its marks; null
+ *  when the text is not one (foreign clipboard, truncated write) — callers
+ *  fall back to the text/HTML formats. Strict about shape: a block is rows
+ *  of stored cells, strings or null, nothing else, and a v2 payload's
+ *  marks must be in-block `[row, col]` pairs with named colors — a corrupt
+ *  mark voids the payload rather than pasting values with wrong marks. The
+ *  legacy array form parses to empty marks. */
+export function parseTiterCellsFull(payload: string | null): TiterCellsParsed | null {
   if (payload === null || payload === "") return null;
   let parsed: unknown;
   try {
@@ -1676,18 +1715,118 @@ export function parseTiterCells(payload: string | null): Cell[][] | null {
   } catch {
     return null;
   }
-  if (!Array.isArray(parsed)) return null;
-  const block: Cell[][] = [];
-  for (const row of parsed) {
-    if (!Array.isArray(row)) return null;
-    const cells: Cell[] = [];
-    for (const cell of row) {
-      if (cell !== null && typeof cell !== "string") return null;
-      cells.push(cell);
+  const validateBlock = (raw: unknown): Cell[][] | null => {
+    if (!Array.isArray(raw)) return null;
+    const block: Cell[][] = [];
+    for (const row of raw) {
+      if (!Array.isArray(row)) return null;
+      const cells: Cell[] = [];
+      for (const cell of row) {
+        if (cell !== null && typeof cell !== "string") return null;
+        cells.push(cell);
+      }
+      block.push(cells);
     }
-    block.push(cells);
+    return block.length ? block : null;
+  };
+  if (Array.isArray(parsed)) {
+    const block = validateBlock(parsed);
+    return block ? { block, marks: { excluded: [], backgrounds: {} } } : null;
   }
-  return block.length ? block : null;
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const o = parsed as { v?: unknown; cells?: unknown; excluded?: unknown; backgrounds?: unknown };
+  if (o.v !== 2) return null;
+  const block = validateBlock(o.cells);
+  if (block === null) return null;
+  const inBlock = (r: number, c: number) => r >= 0 && r < block.length && c >= 0 && c < (block[r]?.length ?? 0);
+  const excluded: [number, number][] = [];
+  if (o.excluded !== undefined) {
+    if (!Array.isArray(o.excluded)) return null;
+    for (const pair of o.excluded) {
+      if (!Array.isArray(pair) || pair.length !== 2 || !Number.isInteger(pair[0]) || !Number.isInteger(pair[1]))
+        return null;
+      if (!inBlock(pair[0], pair[1])) return null;
+      excluded.push([pair[0], pair[1]]);
+    }
+  }
+  const backgrounds: Record<string, CellBackgroundColor> = {};
+  if (o.backgrounds !== undefined) {
+    if (typeof o.backgrounds !== "object" || o.backgrounds === null || Array.isArray(o.backgrounds)) return null;
+    for (const [key, color] of Object.entries(o.backgrounds)) {
+      const [r, c] = key.split(",").map(Number);
+      if (!Number.isInteger(r) || !Number.isInteger(c) || !inBlock(r, c) || !isCellBackgroundColor(color)) return null;
+      backgrounds[key] = color;
+    }
+  }
+  return { block, marks: { excluded, backgrounds } };
+}
+
+/** Parses an internal payload back into a cell block; null when the text
+ *  is not one (foreign clipboard, truncated write) — callers fall back to
+ *  the text/HTML formats. Strict about shape: a block is rows of stored
+ *  cells, strings or null, nothing else. */
+export function parseTiterCells(payload: string | null): Cell[][] | null {
+  return parseTiterCellsFull(payload)?.block ?? null;
+}
+
+/** A block's marks turned over with it (Paste Transposed): `[r, c]` becomes
+ *  `[c, r]`, so a mark stays on the cell it flagged. */
+export function transposeMarks(marks: PastedMarks): PastedMarks {
+  const backgrounds: Record<string, CellBackgroundColor> = {};
+  for (const [key, color] of Object.entries(marks.backgrounds)) {
+    const [r, c] = key.split(",").map(Number);
+    backgrounds[`${c},${r}`] = color;
+  }
+  return { excluded: marks.excluded.map(([r, c]) => [c, r] as [number, number]), backgrounds };
+}
+
+/** The marks of a single cell pasted as a fill (one value over a selection,
+ *  as in Excel): its mark replicates over the whole filled rectangle. */
+export function fillMarks(marks: PastedMarks, rows: number, cols: number): PastedMarks {
+  if (rows * cols <= 1) return marks;
+  const excluded: [number, number][] = marks.excluded.some(([r, c]) => r === 0 && c === 0)
+    ? Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => [r, c] as [number, number])).flat()
+    : marks.excluded;
+  const backgrounds: Record<string, CellBackgroundColor> = {};
+  const sole = marks.backgrounds["0,0"];
+  if (sole !== undefined) {
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) backgrounds[`${r},${c}`] = sole;
+  } else {
+    Object.assign(backgrounds, marks.backgrounds);
+  }
+  return { excluded, backgrounds };
+}
+
+/** Lands a copied block's marks on `data` at (`r0`, `c0`), after the block's
+ *  values were written there: excluded marks attach only where a value now
+ *  sits (an excluded blank is the phantom `*` writeBlock clears, #21), and
+ *  background colors paint in-bounds cells, blanks included. Marks outside
+ *  the table (a paste a grouped table had no room for) drop. */
+export function applyPastedMarks(data: TableData, r0: number, c0: number, marks: PastedMarks): TableData {
+  if (!marks.excluded.length && !Object.keys(marks.backgrounds).length) return data;
+  const excluded = new Set(data.excluded);
+  for (const [dr, dc] of marks.excluded) {
+    const r = r0 + dr;
+    const c = c0 + dc;
+    if (c >= 1 && data.rows[r]?.[c] != null) excluded.add(`${r},${c}`);
+  }
+  let cellBackgrounds = data.cellBackgrounds;
+  const painted = Object.entries(marks.backgrounds);
+  if (painted.length) {
+    cellBackgrounds = { ...data.cellBackgrounds };
+    for (const [key, color] of painted) {
+      const [dr, dc] = key.split(",").map(Number);
+      const r = r0 + dr;
+      const c = c0 + dc;
+      if (r >= 0 && r < data.rows.length && c >= 0 && c < data.columns.length) cellBackgrounds[`${r},${c}`] = color;
+    }
+    if (!Object.keys(cellBackgrounds).length) cellBackgrounds = undefined;
+  }
+  return {
+    ...data,
+    excluded: excluded.size ? [...excluded] : undefined,
+    ...(cellBackgrounds !== undefined ? { cellBackgrounds } : {}),
+  };
 }
 
 // The last copy this window wrote, keyed by the exact text and HTML that
@@ -1729,7 +1868,12 @@ export function toTSV(
   options: ClipboardOptions = loadClipboardOptions(),
 ): string {
   const lines: string[] = [];
-  const quote = (shown: string) => (/[\t\r\n"]/.test(shown) ? `"${shown.replace(/"/g, '""')}"` : shown);
+  // A cell padded with edge whitespace is quoted too: unquoted, parseTSV
+  // trims it on the way back in and the padding — or a whitespace-only
+  // cell, which trims to nothing — is silently lost
+  // (fuzz/clipboard-roundtrip).
+  const quote = (shown: string) =>
+    /[\t\r\n"]/.test(shown) || shown.trim() !== shown ? `"${shown.replace(/"/g, '""')}"` : shown;
   if (options.includeColumnTitles) {
     const head: string[] = [];
     for (let c = range.c0; c <= Math.min(range.c1, data.columns.length - 1); c++) {
@@ -1747,6 +1891,11 @@ export function toTSV(
     }
     lines.push(cells.join("\t"));
   }
+  // A final line that is one empty cell joins to "", so the text ends in a
+  // row break and a reader strips the break with the row — the trailing
+  // empty row vanishes. Quoting that one cell keeps the row
+  // (fuzz/clipboard-roundtrip).
+  if (lines.length && lines[lines.length - 1] === "") lines[lines.length - 1] = '""';
   return lines.join("\n");
 }
 
@@ -1806,7 +1955,6 @@ export function toHTMLTable(
 
 /** Parses tab-separated text, including Excel's quoted cells (with tabs or line breaks inside). */
 export function parseTSV(text: string): Cell[][] {
-  const s = text.replace(/\r\n?/g, "\n").replace(/\n$/, "");
   const rows: Cell[][] = [];
   let row: Cell[] = [];
   let cell = "";
@@ -1814,34 +1962,49 @@ export function parseTSV(text: string): Cell[][] {
   // Whether the cell being built opened quoted: a quoted cell's spaces are
   // intentional and survive, while an unquoted cell still trims.
   let cellQuoted = false;
+  // Whether the last thing consumed was an unquoted row break. Text ending
+  // at a break ends its last row there, with no extra empty row after it
+  // (the old trailing-newline strip); a break inside a quoted cell is cell
+  // content, kept verbatim — CR and CRLF included, where the old
+  // whole-text normalization rewrote both to LF inside quotes
+  // (fuzz/clipboard-roundtrip).
+  let endedAtBreak = false;
   const endCell = () => {
     const value = cellQuoted ? cell : cell.trim();
     row.push(value === "" ? null : value);
     cell = "";
     cellQuoted = false;
   };
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
     if (quoted) {
+      endedAtBreak = false;
       if (ch !== '"') cell += ch;
-      else if (s[i + 1] === '"')
-        cell += s[++i]; // "" is an escaped quote
+      else if (text[i + 1] === '"')
+        cell += text[++i]; // "" is an escaped quote
       else quoted = false;
     } else if (ch === '"' && cell === "") {
+      endedAtBreak = false;
       quoted = true;
       cellQuoted = true;
     } else if (ch === "\t") {
+      endedAtBreak = false;
       endCell();
-    } else if (ch === "\n") {
+    } else if (ch === "\r" || ch === "\n") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
       endCell();
       rows.push(row);
       row = [];
+      endedAtBreak = true;
     } else {
+      endedAtBreak = false;
       cell += ch;
     }
   }
-  endCell();
-  rows.push(row);
+  if (!endedAtBreak) {
+    endCell();
+    rows.push(row);
+  }
   return rows;
 }
 
