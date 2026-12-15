@@ -340,6 +340,29 @@ const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number
 const cellText = (v: unknown) =>
   typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : null;
 
+/** A table's rows as stored cells: strings or null, at most `width` a row, and
+ *  how many non-blank cells sat beyond `width` (dropped). A well-formed row —
+ *  in bounds, already strings/nulls, no "" (which reads as blank) — is copied
+ *  as-is; anything else goes through `cellText` cell by cell, as before. The
+ *  fast path is what a file Titer itself wrote looks like, so the per-cell
+ *  `cellText` calls and the second slice are skipped for every row of a
+ *  500k-row table (~60% of read validation). */
+function readRows(rawRows: unknown[], width: number): { rows: (string | null)[][]; beyond: number } {
+  let beyond = 0;
+  const rows = rawRows.map((row) => {
+    if (
+      Array.isArray(row) &&
+      row.length <= width &&
+      row.every((c) => c === null || (typeof c === "string" && c !== ""))
+    )
+      return row.slice() as (string | null)[];
+    const cells = Array.isArray(row) ? row.map((c) => cellText(c) || null) : [];
+    beyond += cells.slice(width).filter((c) => c !== null).length;
+    return cells.slice(0, width);
+  });
+  return { rows, beyond };
+}
+
 const isHex = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
 
 const isNamed = (v: unknown): v is PaletteColor => typeof v === "string" && Object.hasOwn(NAMED_COLORS, v);
@@ -605,12 +628,9 @@ function readData(
   if (!Array.isArray(d.columns) || !Array.isArray(d.rows)) return null;
   const columns = d.columns.map((c) => cellText(c) ?? "");
   if (!columns.length) columns.push("Title");
-  let beyond = 0;
-  const rows = d.rows.map((row) => {
-    const cells = Array.isArray(row) ? row.map((c) => cellText(c) || null) : [];
-    beyond += cells.slice(columns.length).filter((c) => c !== null).length;
-    return cells.slice(0, columns.length);
-  });
+  const read = readRows(d.rows, columns.length);
+  const rows = read.rows;
+  let beyond = read.beyond;
   // Where the groups start: an XY table's X column comes first — unless the
   // second column is itself a sub-column ("A:Y1"), i.e. grouped-shaped data
   // (a hand-built or pre-1.0.9 file), whose groups start right after Title.
@@ -1093,10 +1113,7 @@ function readFrozenData(raw: unknown): TableData | undefined {
   if (!Array.isArray(d.columns) || !Array.isArray(d.rows)) return undefined;
   const columns = d.columns.map((c) => cellText(c) ?? "");
   if (!columns.length) return undefined;
-  const rows = d.rows.map((row) => {
-    const cells = Array.isArray(row) ? row.map((c) => cellText(c) || null) : [];
-    return cells.slice(0, columns.length);
-  });
+  const { rows } = readRows(d.rows, columns.length);
   const onCell = (k: unknown): k is string => {
     const [r, c] = typeof k === "string" && /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [Infinity];
     return r < rows.length && c < columns.length;

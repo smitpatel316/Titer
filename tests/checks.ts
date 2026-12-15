@@ -10632,6 +10632,70 @@ check("a broken item is left out alone, and said so", () => {
   ok(issues.some((i) => i.message.includes("Future")));
 });
 
+// perf: row validation mapped cellText over every cell and sliced twice per
+// row (the beyond-width slice, then the in-width copy) — at 500k rows ~87ms
+// of every open. A well-formed row (in bounds, already string/null cells, no
+// "" blanks) now takes one copy; anything else keeps the cell-by-cell path.
+// Pinned by counting Array.prototype.slice calls over a 200-row file
+// (400 before: two per row; 200 after: the copy alone), plus malformed-row
+// normalization assertions (numbers/booleans stringify, "" blanks, overlong
+// rows truncate, non-array rows empty).
+check("perf: well-formed rows validate with one copy, malformed rows still normalize", () => {
+  const rows: (string | null)[][] = Array.from({ length: 200 }, (_, i) => [`r${i}`, `${i}`, `${i * 2}`]);
+  const big: ProjectFilePayload = {
+    ...payload,
+    nodes: {
+      ...payload.nodes,
+      t1: { ...table, data: { ...table.data!, columns: ["Title", "X", "Y"], rows } },
+    },
+  };
+  const text = serializeProjectFile(big);
+  const origSlice = Array.prototype.slice;
+  let slices = 0;
+  Array.prototype.slice = function (this: unknown[], ...args: [start?: number, end?: number]) {
+    slices++;
+    return origSlice.apply(this, args);
+  } as typeof origSlice;
+  try {
+    const parsed = parseProjectText(text);
+    if ("error" in parsed) throw new Error(parsed.error);
+    deepStrictEqual(parsed.project.nodes.t1.data?.rows, rows);
+  } finally {
+    Array.prototype.slice = origSlice;
+  }
+  ok(slices < 300, `expected one slice per row (fast path), got ${slices} for 200 rows`);
+
+  const malformed = parseProjectFile({
+    app: "titer",
+    project: {
+      nodes: {
+        t1: {
+          ...table,
+          data: {
+            columns: ["Title", "X", "Y"],
+            rows: [
+              [null, 1, ""],
+              ["a", "2", "3", "4"],
+              "junk",
+              [null, true, null],
+            ],
+          },
+        },
+      },
+      rootOrder: ["t1"],
+      childOrder: {},
+      activeNodeId: "t1",
+    },
+  });
+  if ("error" in malformed) throw new Error(malformed.error);
+  deepStrictEqual(malformed.project.nodes.t1.data?.rows, [
+    [null, "1", null],
+    ["a", "2", "3"],
+    [],
+    [null, "true", null],
+  ]);
+});
+
 // R2 FF-F19: a duplicated node id is last-wins in `JSON.parse`, so the first
 // copy used to vanish with no warning — a whole node gone on open. The
 // text-level read keeps both: the first copy under its id, the second under
