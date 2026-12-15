@@ -87,9 +87,15 @@ export async function runNestedAnova(
   // (translation-invariant sums of squares); `grand` stays the plain mean,
   // which is exact to 1e-16 relative at this scale. Same pattern as the
   // one-way ANOVA's aov(I(v-mean(v))~gr).
-  const setup = `${groupsSetup(asGroups)};a<-summary(aov(I(v-mean(v))~gr))[[1]]`;
+  // Extreme magnitudes only: the centered subcolumn means are divided by
+  // their max magnitude (sc=1 at ordinary magnitudes) so aov's sums of
+  // squares neither overflow nor underflow; ssb/ssw below are multiplied
+  // back, and F/P are unchanged by the scaling.
+  const setup =
+    `${groupsSetup(asGroups)};sc<-max(abs(v-mean(v)));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else NA;` +
+    `a<-summary(aov(I((v-mean(v))/sc)~gr))[[1]]`;
   const mainNames =
-    `F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[2],p=a$"Pr(>F)"[1],` + `ssb=a$"Sum Sq"[1],ssw=a$"Sum Sq"[2],grand=mean(v)`;
+    `F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[2],p=a$"Pr(>F)"[1],` + `ssb=a$"Sum Sq"[1]*sc2,ssw=a$"Sum Sq"[2]*sc2,grand=mean(v)`;
   let code: string;
   if (method === "none") {
     code = `${setup};c(${mainNames})`;
@@ -101,8 +107,8 @@ export async function runNestedAnova(
     // and the Tukey p-values come out up to 5.9e-3 off.
     const ph =
       method === "tukey"
-        ? tukeyPosthocStatements(groups.length, "aov(I(v-mean(v))~gr)")
-        : pairwisePosthocStatements(groups.length, `pairwise.t.test(I(v-mean(v)),gr,p.adjust.method="none")$p.value`);
+        ? tukeyPosthocStatements(groups.length, "aov(I((v-mean(v))/sc)~gr)")
+        : pairwisePosthocStatements(groups.length, `pairwise.t.test(I((v-mean(v))/sc),gr,p.adjust.method="none")$p.value`);
     code = `${setup};${ph.setup};c(${mainNames},${ph.assign})`;
   }
   const v = await evalNamedVector(code);

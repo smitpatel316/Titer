@@ -182,17 +182,6 @@ export const rVecInline = (values: number[]) => `c(${values.join(",")})`;
  *  old behaviour exactly (see binary-vectors.ts). */
 export const rVec = (values: number[]) => rVecBinary(values) ?? rVecInline(values);
 
-/** The power-of-two scale that brings extreme magnitudes into a safe range, or 1
- *  when they are already safe: dividing by a power of two is exact, and sums of
- *  squares overflow above ~1e154 (underflow below ~1e-154), so 1e140 leaves a
- *  wide margin both ways. Correlation and regression runners scale by it before
- *  handing values to R — at 1e308/1e-308 the unscaled sums are Inf/0 and R
- *  returns NA (or errors), while the scaled fit is the same fit. */
-export const extremeScale = (values: number[]): number => {
-  const m = maxOf(values.map(Math.abs));
-  return m > 1e140 || (m > 0 && m < 1e-140) ? 2 ** Math.floor(Math.log2(m)) : 1;
-};
-
 /** `values` divided by their `extremeScale` (themselves when already safe). */
 export const scaledForR = (values: number[]): number[] => {
   const k = extremeScale(values);
@@ -808,14 +797,17 @@ export function effectSizeRow(
   hi: number | null | undefined,
 ): EffectSizeRow {
   const finite = (x: number | null | undefined): x is number => typeof x === "number" && Number.isFinite(x);
-  const eta2 = finite(ssEffect) && finite(ssTotal) && ssTotal > 0 ? ssEffect / ssTotal : null;
-  const partial =
-    finite(ssEffect) && finite(ssError) && ssEffect + ssError > 0 ? ssEffect / (ssEffect + ssError) : null;
+  // A sum of squares is never negative; a tiny negative here is rounding
+  // dust from an RSS-difference SS (drop1-style runners) — clamp it at 0
+  // or eta² reads negative and Cohen's f sqrt()s a negative into NaN.
+  const eff = finite(ssEffect) && ssEffect < 0 ? 0 : ssEffect;
+  const eta2 = finite(eff) && finite(ssTotal) && ssTotal > 0 ? eff / ssTotal : null;
+  const partial = finite(eff) && finite(ssError) && eff + ssError > 0 ? eff / (eff + ssError) : null;
   return {
     effect,
     eta2,
     partialEta2: partial,
-    cohensF: partial == null || partial >= 1 ? null : Math.sqrt(partial / (1 - partial)),
+    cohensF: partial == null || partial >= 1 ? null : partial <= 0 ? 0 : Math.sqrt(partial / (1 - partial)),
     partialEta2Lo: finite(lo) ? lo : null,
     partialEta2Hi: finite(hi) ? hi : null,
   };
