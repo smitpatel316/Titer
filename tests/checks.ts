@@ -22,6 +22,7 @@ import { registerCliChecks } from "./checks/cli";
 import { registerTrackChecks } from "./checks/tracks";
 import { registerLaunchDialogChecks } from "./checks/launch-dialog";
 import { registerTerminalChecks } from "./checks/terminal";
+import { registerPluginPermissionIntersectionChecks } from "./checks/plugin-permission-intersection";
 import * as vm from "node:vm";
 import { BUNDLED_REPO_URL, cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, evalNamedVectorWithVectors, evalPluginNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageRepoSource, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
 import { base64Decode, base64Encode, binaryPayloadsFor, expandBinaryInline, poisonBinaryVectorForError, resetBinaryVectorsForTests, setBinaryVectorsEnabled, setBinaryVectorThreshold, verifyBinaryPayload } from "../src/stats/binary-vectors";
@@ -80897,6 +80898,7 @@ check("seq 725 fix: invalid linked image contents fail loudly", () => {
 
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
+registerPluginPermissionIntersectionChecks(check);
 
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand

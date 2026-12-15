@@ -27,28 +27,73 @@
 // into `executeJob` — that would check plugin grants against the
 // user's own jobs.
 
-import { CapabilityDeniedError, checkCapability, requireCapability, type CapabilityCheck } from "./capabilities";
+import {
+  CapabilityDeniedError,
+  checkCapability,
+  COMMAND_DESCRIPTIONS,
+  COMMAND_PERMISSIONS,
+  KNOWN_COMMANDS,
+  type CapabilityCheck,
+  type TiterCommand,
+} from "./capabilities";
 import type { PluginPermission } from "./manifest";
 
 export { CapabilityDeniedError } from "./capabilities";
 export type { CapabilityCheck } from "./capabilities";
 
 /** Who is calling, and what the user granted them at the enable review
- *  step. Grants are always a subset of the manifest's declared
- *  permissions (enforced by review.ts / loader.ts). */
+ *  step. Grants are a subset of the manifest's declared permissions at
+ *  confirm time (enforced by review.ts / loader.ts) — and the guard
+ *  re-intersects them at call time when the declared set is supplied
+ *  (see `declaredPermissions`): a persisted grant that outlived the
+ *  manifest it was granted against (a narrower upgrade, a downgrade,
+ *  tampered storage) grants nothing the current manifest does not
+ *  declare. Effective permission = declared ∩ granted, recomputed on
+ *  every call, never trusted from the stored grant alone. */
 export interface PluginCommandContext {
   pluginId: string;
   grantedPermissions: readonly PluginPermission[];
+  /** The permissions the plugin's CURRENT manifest declares. Optional
+   *  for callers that cannot supply it (older tests, hand-built
+   *  contexts): without it the guard checks the granted set alone,
+   *  exactly as before. The Isolation interceptor always supplies it. */
+  declaredPermissions?: readonly PluginPermission[];
+}
+
+/** The permissions actually in force for one call: the granted set
+ *  intersected with the declared set when one is supplied. */
+function effectivePermissions(ctx: PluginCommandContext): readonly PluginPermission[] {
+  if (ctx.declaredPermissions === undefined) return ctx.grantedPermissions;
+  const declared = ctx.declaredPermissions;
+  return ctx.grantedPermissions.filter((p) => declared.includes(p));
 }
 
 /** The fail-closed check for one command, in this plugin's context. */
 export function checkPluginCommand(ctx: PluginCommandContext, command: string): CapabilityCheck {
-  return checkCapability(ctx.grantedPermissions, command);
+  const check = checkCapability(effectivePermissions(ctx), command);
+  if (check.allowed || ctx.declaredPermissions === undefined) return check;
+  // Denied — but was the permission granted and merely undeclared?
+  // Say so plainly instead of the generic "not granted" wording: the
+  // user ticking a box cannot fix a capability the manifest never
+  // declared, and the stored grant must not be read as covering it.
+  if ((KNOWN_COMMANDS as readonly string[]).includes(command)) {
+    const needed = COMMAND_PERMISSIONS[command as TiterCommand];
+    if (ctx.grantedPermissions.includes(needed) && !ctx.declaredPermissions.includes(needed)) {
+      return {
+        allowed: false,
+        reason:
+          `This plugin cannot ${COMMAND_DESCRIPTIONS[command as TiterCommand]} — its manifest does not declare ` +
+          `the “${needed}” permission, so that capability is not available no matter what was granted.`,
+      };
+    }
+  }
+  return check;
 }
 
 /** The throwing form of `checkPluginCommand`. */
 export function requirePluginCommand(ctx: PluginCommandContext, command: string): void {
-  requireCapability(ctx.grantedPermissions, command);
+  const check = checkPluginCommand(ctx, command);
+  if (!check.allowed) throw new CapabilityDeniedError(command, check.reason);
 }
 
 /**
