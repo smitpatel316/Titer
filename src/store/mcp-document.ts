@@ -175,6 +175,10 @@ export interface SaveWriteReport {
   tables_written: string[];
   analyses_written: string[];
   analyses_not_written: string[];
+  /** Graphs/figures present but not written, each named — present only
+   *  when the project holds any, so a graph-free save keeps the exact
+   *  shape it had before this field existed. */
+  graphs_not_written?: string[];
   info_sheets_written: string[];
   issues: PrismWriteIssue[];
   /** The UI's verbatim report text (`formatWriteReport` / `formatPzfxWriteReport`). */
@@ -189,6 +193,7 @@ export function toSaveWriteReport(report: PrismWriteReport, format: "prism" | "p
     tables_written: report.tables,
     analyses_written: report.analyses,
     analyses_not_written: report.analysesNotWritten,
+    ...(report.graphsNotWritten?.length ? { graphs_not_written: report.graphsNotWritten } : {}),
     info_sheets_written: report.infoSheets,
     issues: report.issues,
     summary: format === "prism" ? formatWriteReport(report) : formatPzfxWriteReport(report),
@@ -273,11 +278,13 @@ export function importWarnings(report: ConvertReport): string[] {
   }
   if (report.graphsNotTransferred) {
     warnings.push(
-      `Graphs not transferred: ${report.graphsNotTransferred} — re-create in Titer (graph data is stored in a binary format Prism does not document).`,
+      `Graphs not transferred: ${report.graphsNotTransferred}${report.graphNamesNotTransferred?.length ? ` — ${report.graphNamesNotTransferred.join(", ")}` : ""} — re-create in Titer (graph data is stored in a binary format Prism does not document).`,
     );
   }
   if (report.layoutsNotTransferred) {
-    warnings.push(`Layouts not transferred: ${report.layoutsNotTransferred} — re-create with the figure builder.`);
+    warnings.push(
+      `Layouts not transferred: ${report.layoutsNotTransferred}${report.layoutNamesNotTransferred?.length ? ` — ${report.layoutNamesNotTransferred.join(", ")}` : ""} — re-create with the figure builder.`,
+    );
   }
   if (report.orphanSheetsIgnored || report.unreferencedTablesIgnored) {
     warnings.push(

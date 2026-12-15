@@ -75,6 +75,7 @@ import { isoDateOf, prismUnits, xZeroMs, type XConversion } from "./date-time";
 import { summaryFormatDef } from "./summary-format";
 import {
   formatWriteReport,
+  unwrittenGraphNames,
   type PrismWriteIssue,
   type PrismWriteReport,
   type PrismWriteResult,
@@ -1165,10 +1166,16 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       message: `Multiple t tests with FDR correction (${bkyWritten.length} written) use Prism's two-stage Benjamini-Krieger-Yekutieli method instead of Titer's Benjamini-Hochberg — the q-values Prism computes on open will differ from Titer's.`,
     });
   }
+  // Graphs and figures are never written (their binary store is
+  // undocumented) — name every one of them, not just the class, so the
+  // loss is inventoried in the report the same way analyses are.
+  const graphNames = unwrittenGraphNames(project);
+  if (graphNames.length) report.graphsNotWritten = graphNames;
   issues.push({
     severity: "warning",
     message:
-      "Graphs and layouts are not written — Prism stores them in a binary format it does not document. Re-create them in Prism from the tables.",
+      "Graphs and layouts are not written — Prism stores them in a binary format it does not document. Re-create them in Prism from the tables." +
+      (graphNames.length ? ` Not written: ${graphNames.join("; ")}.` : ""),
   });
 
   // Info sheets: one `info/<uid>/sheet.json` each, listed in document.json's

@@ -54,6 +54,7 @@
 
 import type { ProjectFilePayload } from "./project-file";
 import type { PrismWriteReport } from "./prism-write";
+import { unwrittenGraphNames } from "./prism-write-report";
 import { groupRuns } from "./columns";
 import {
   convertXCell,
@@ -639,10 +640,16 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
       }
     }
   }
+  // Graphs and figures are never written (the <Template> stays empty) —
+  // name every one of them, not just the class, so the loss is
+  // inventoried in the report the same way analyses are.
+  const graphNames = unwrittenGraphNames(project);
+  if (graphNames.length) report.graphsNotWritten = graphNames;
   issues.push({
     severity: "warning",
     message:
-      "Graphs and layouts are not written — the .pzfx <Template> is empty (Titer writes no analyses, graphs or layouts). Re-create them in Prism from the tables.",
+      "Graphs and layouts are not written — the .pzfx <Template> is empty (Titer writes no analyses, graphs or layouts). Re-create them in Prism from the tables." +
+      (graphNames.length ? ` Not written: ${graphNames.join("; ")}.` : ""),
   });
 
   // Info sheets: one <Info> per info node (title, notes, name/value
@@ -712,6 +719,9 @@ export function formatPzfxWriteReport(report: PrismWriteReport): string {
   ];
   if (report.analysesNotWritten.length) {
     lines.push(`Analyses not written (.pzfx never contains analyses): ${report.analysesNotWritten.join("; ")}`);
+  }
+  if (report.graphsNotWritten?.length) {
+    lines.push(`Graphs not written: ${report.graphsNotWritten.join("; ")}`);
   }
   for (const issue of report.issues)
     lines.push(`${issue.severity === "error" ? "Error" : "Warning"}: ${issue.message}`);
