@@ -573,7 +573,7 @@ export function AiConnectionsDialog() {
               <div className="flex min-h-9 items-center justify-between gap-3 border-t border-separator pt-2">
                 <div>
                   <p className="text-regular">ChatGPT</p>
-                  <p className="text-small text-secondary">Connect through a Secure MCP Tunnel.</p>
+                  <p className="text-small text-secondary">Needs a Secure MCP Tunnel or public endpoint to reach ChatGPT's cloud.</p>
                 </div>
                 <div className="flex shrink-0 gap-2">
                   <Button onClick={() => openLink("chatgpt-mcp-guide")}>
@@ -793,7 +793,7 @@ export function AiConnectionsDialog() {
                     label="Share error reports with the Titer team"
                     description={errorLogSharing === undefined
                       ? "Loading sharing preference…"
-                      : "Share the error type, scrubbed message and stack, app version, and what was open."}
+                      : "Share the error type, scrubbed message and stack, app version and operating system, and what was open."}
                     checked={errorLogSharing ?? false}
                     disabled={busy || errorLogSharing === undefined}
                     onChange={(sharing) => void toggleErrorLogSharing(sharing)}

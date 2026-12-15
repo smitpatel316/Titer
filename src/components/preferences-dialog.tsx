@@ -304,6 +304,8 @@ export function PreferencesDialog() {
               {autosave
                 ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after you stop editing.`
                 : `Off — remember to save (${isMac ? "⌘S" : "Ctrl+S"}), or Titer will ask you about unsaved changes when the window closes.`}
+                ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after your last edit, when you switch sheets, and when you quit — only for projects that already have a file or cloud location.`
+                : "Off — closing with unsaved changes asks whether to save first."}
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
               Check for updates automatically
@@ -320,7 +322,7 @@ export function PreferencesDialog() {
               network request; Check for Updates… in the Titer menu still works whenever you ask.
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
-              Create an Info sheet with each new data table
+              Create an Info sheet with new data tables
               <Checkbox
                 checked={autoCreateInfo}
                 onChange={(v) => {
@@ -404,8 +406,8 @@ export function PreferencesDialog() {
               />
             </label>
             <p className="text-small text-secondary">
-              In a categorical column, typing offers the column's existing levels, so a typo can't silently make a
-              second level.
+              In a categorical column, typing offers the column's existing levels, so you can pick the existing
+              level instead of typing a new one by mistake.
             </p>
             <p className="text-regular font-medium">Clipboard</p>
             <label className="flex items-center justify-between gap-4 text-regular">
@@ -467,7 +469,7 @@ export function PreferencesDialog() {
                 ]}
               />
             </Field>
-            <p className="text-small text-secondary">The font new graphs and figures are set in.</p>
+            <p className="text-small text-secondary">The font graphs and figures are set in.</p>
             <Field label="Note Font">
               <Select<NoteFont>
                 value={noteFont}
@@ -525,7 +527,8 @@ export function PreferencesDialog() {
               />
             </label>
             <p className="text-small text-secondary">
-              On — a graph with nothing to draw says so on its canvas, instead of leaving bare axes.
+              On — a graph warns on its canvas when error bars have no error values to show, when points fall
+              outside its axes, or when a linked analysis it needs is missing.
             </p>
             <p className="text-regular font-medium">New graphs</p>
             <label className="flex items-center justify-between gap-4 text-regular">
@@ -819,14 +822,14 @@ export function PreferencesDialog() {
             </label>
             <p className="text-small text-secondary">
               {flowEnabled
-                ? "On — FCS import, compensation, gating and population statistics are available, in the app and to AI assistants through MCP."
+                ? "On — FCS import, compensation, gating and population statistics are available in the app. AI assistants also need the FlowJo group on in AI Connections → Permissions."
                 : "Off — FlowJo stays hidden and its jobs refuse. Turn it on to import FCS files."}
             </p>
           </Section>
 
           <Section id="feedback" activeSection={section}>
             <label className="flex items-center justify-between gap-4 text-regular">
-              Share anonymous feedback with the Titer team
+              Share feedback with the Titer team
               <Switch checked={feedbackSharing ?? false} disabled={feedbackBusy || !isNative} onChange={(v) => void toggleFeedback(v)} />
             </label>
             <p className="text-small text-secondary">
@@ -901,7 +904,7 @@ export function PreferencesDialog() {
             <Field label="Header text">
               <Input
                 value={print.headerText}
-                placeholder="Printed at the top of every page"
+                placeholder="Printed at the top of the page"
                 onChange={(e) => changePrint({ headerText: e.target.value })}
               />
             </Field>
