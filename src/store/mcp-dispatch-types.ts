@@ -34,6 +34,7 @@ import { seriesKeyOf } from "../lib/columns";
 import { refreshLevelOrder, variableTypesOf } from "../lib/variable-types";
 import { SUMMARY_FORMATS, summarySubcolumns, type SummaryFormat } from "../lib/summary-format";
 import { CELL_BACKGROUND_COLORS, isCellBackgroundColor, type CellBackgroundColor } from "../lib/cell-colors";
+import { missingNodeJobMessage } from "../lib/missing-node";
 import { growRowGroups, shiftRowGroupsForDelete, type ConvertToNestedSpec } from "../views/tables/table-data";
 
 /** What one job's execution reports: the outcome, and what it created. */
@@ -459,7 +460,7 @@ export function argOptTableType(job: McpJob, args: unknown): TableType | undefin
 /** A table node, by id — a missing node, or a node of another kind, is a plain error. */
 export function tableNode(job: McpJob, state: ReturnType<JobDeps["getState"]>, tableId: string): ProjectNode {
   const node = state.nodes[tableId];
-  if (!node) throw jobErr(job, `has no table with id “${tableId}” in this project. Ask titer_list_tables for the ids.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("table", tableId)} Ask titer_list_tables for the ids.`);
   if (node.type !== "table") {
     throw jobErr(job, `“${tableId}” is not a table (it is a ${node.type}).`);
   }
@@ -488,7 +489,7 @@ export async function readLinkedSource(
 /** A node of any kind, by id. */
 export function anyNode(job: McpJob, state: ReturnType<JobDeps["getState"]>, nodeId: string): ProjectNode {
   const node = state.nodes[nodeId];
-  if (!node) throw jobErr(job, `has no node with id “${nodeId}” in this project. Ask titer_list_projects for the ids.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("node", nodeId)} Ask titer_list_projects for the ids.`);
   return node;
 }
 
