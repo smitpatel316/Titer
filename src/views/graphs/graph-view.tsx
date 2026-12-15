@@ -1938,7 +1938,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
             </div>
           ) : (
             <div className="flex h-full items-center justify-center">
-              <p role="status" className="text-regular text-secondary">
+              <p className="text-regular text-secondary">
                 {lack ?? "Enter numeric data in the source table to draw this graph."}
               </p>
               <div role="status" aria-live="polite" className="sr-only">

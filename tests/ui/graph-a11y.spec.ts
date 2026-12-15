@@ -89,9 +89,16 @@ test("section buttons expose aria-expanded and segmented choices expose aria-pre
   await expect(statistics).toHaveAttribute("aria-expanded", "true"); // open by default
   const dataSection = page.getByRole("button", { name: "Data", exact: true });
   await expect(dataSection).toHaveAttribute("aria-expanded", "false");
+  // Collapsed: the content div is not rendered, so aria-controls must not
+  // dangle at a missing id (review fix: it pointed at a nonexistent node).
+  await expect(dataSection).not.toHaveAttribute("aria-controls", /.+/);
   await dataSection.focus();
   await page.keyboard.press("Enter");
   await expect(dataSection).toHaveAttribute("aria-expanded", "true");
+  // Expanded: aria-controls resolves to the rendered content element.
+  const controlsId = await dataSection.getAttribute("aria-controls");
+  expect(controlsId).toBeTruthy();
+  await expect(page.locator(`[id="${controlsId}"]`)).toBeAttached();
 
   // Export ▸ Background segmented control: White starts pressed; Space on
   // Transparent (reached by Tab) moves the pressed state.
@@ -142,8 +149,11 @@ test("empty graph state is announced and carries status semantics", async ({ pag
 
   const empty = page.getByText("Enter numeric data in the source table to draw this graph.");
   await expect(empty).toBeVisible();
+  // Single announcer (review fix): the visible message is plain text and the
+  // sr-only polite live region below carries the announcement — two
+  // role=status regions announced the empty state twice.
   const role = await empty.evaluate((el) => el.getAttribute("role"));
-  expect(role).toBe("status");
+  expect(role).not.toBe("status");
   await expect(
     page
       .getByRole("status")

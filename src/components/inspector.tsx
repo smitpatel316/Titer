@@ -280,7 +280,7 @@ export function Section({
           onClick={(e) => onToggle?.(e.altKey)}
           disabled={!onToggle}
           aria-expanded={onToggle ? !collapsed : undefined}
-          aria-controls={onToggle ? contentId : undefined}
+          aria-controls={onToggle && !collapsed ? contentId : undefined}
           className="flex items-center gap-1.5 text-small-strong uppercase tracking-wide text-primary"
         >
           {onToggle && (
