@@ -187,6 +187,38 @@ check("gap1: applying an extended layout overwrites those fields and keeps the t
   assert.equal(applied.yScale, "log10");
 });
 
+// ── Sweep 128: materialized defaults are not captured ───────────────────
+check("sweep128: capture omits the seven defaulted fields; apply keeps the target's own", () => {
+  const seven = [
+    "xDateFormat",
+    "xElapsedFormat",
+    "lettersLocation",
+    "lettersDirection",
+    "lettersIdentifier",
+    "fitWidth",
+    "bandFill",
+  ] as const;
+  const plain = layoutsNs.captureLayoutStyle(opts()) as any;
+  for (const k of seven) assert.equal(plain[k], undefined, `${k} omitted at its default`);
+  // Applying that plain layout leaves a customized target's seven intact.
+  const target = opts({
+    xDateFormat: "2024-01-16",
+    xElapsedFormat: "h:mm",
+    lettersLocation: "outside",
+    lettersDirection: "stacked",
+    lettersIdentifier: "upper",
+    fitWidth: 2.5,
+    bandFill: 0.25,
+  }) as any;
+  const applied = layoutsNs.applyLayoutStyle(target, plain) as any;
+  for (const k of seven) assert.equal(applied[k], target[k], `${k} survives a plain layout`);
+  // Built-ins inherit the omission: Publication resets none of the seven.
+  const pub = (L.BUILT_IN_LAYOUTS as any[]).find((b) => b.id === "builtin:publication");
+  for (const k of seven) assert.equal(pub.style[k], undefined, `built-in omits ${k}`);
+  const themed = L.applyBuiltInLayout(target, pub) as any;
+  for (const k of seven) assert.equal(themed[k], target[k], `${k} survives Publication`);
+});
+
 // ── Gap 2: built-in (factory) named layouts ─────────────────────────────
 check("gap2: built-in layouts exist, are unique, valid through the file reader, and use catalog palettes", () => {
   const builtins = L.BUILT_IN_LAYOUTS as any[];

@@ -1007,7 +1007,10 @@ export interface GraphLayoutStyle {
   heatmapColorbarTitle?: string;
   // ── Parity2 L6: the rest of the formatting bundle ─────────────────────
   // Everything below is optional: captureLayoutStyle sets a field only
-  // when the source graph carries it, readLayoutStyle drops a malformed
+  // when the source graph carries it (for the required-but-defaulted
+  // fields — date/elapsed formats, CLD placement, fitWidth, bandFill —
+  // only when it differs from DEFAULT_GRAPH_OPTIONS, sweep 128),
+  // readLayoutStyle drops a malformed
   // one field-by-field, and applying a layout that lacks a field leaves
   // the target's own value alone. Scales and ranges stay out on purpose
   // (they are the data's, not the look's — graph unify copies scales

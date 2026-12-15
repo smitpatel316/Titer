@@ -101,8 +101,11 @@ export const drawnKeys = (data: unknown[]) => {
     if (!Array.isArray(cd)) continue;
     // Index loop with a hole guard: `drawnPoints` reads keys through `map`,
     // which skips holes in a sparse array — a hole is not a key. (`for..of`
-    // would yield `undefined` for holes and invent one.)
-    for (let i = 0; i < cd.length; i++) if (i in cd) keys.add(cd[i] as string);
+    // would yield `undefined` for holes and invent one.) A null entry is
+    // the merged before-after trace's subject separator, not a key either
+    // (sweep 128); only null is skipped, so an explicit undefined keeps
+    // its existing reading.
+    for (let i = 0; i < cd.length; i++) if (i in cd && cd[i] !== null) keys.add(cd[i] as string);
   }
   return keys;
 };
@@ -221,7 +224,11 @@ function keyedExtent(data: unknown[]): { x: [number, number] | null; y: [number,
   // points drawnPoints reads, holes skipped — with no arrays or style
   // objects built. Math.min/max over the raw values reproduces extent()
   // exactly, NaN poisoning included (a customdata longer than x/y reads
-  // undefined there, and Math.min with undefined is NaN).
+  // undefined there, and Math.min with undefined is NaN). A null
+  // customdata entry is the merged before-after trace's subject
+  // separator (its x/y are null too, and Math.min would coerce them to
+  // 0, dragging the extent to zero — sweep 128), so separators are
+  // skipped; genuine keyed points keep the NaN poisoning above.
   let xLo = Infinity;
   let xHi = -Infinity;
   let yLo = Infinity;
@@ -231,7 +238,7 @@ function keyedExtent(data: unknown[]): { x: [number, number] | null; y: [number,
     const cd = t.customdata;
     if (!Array.isArray(cd)) continue;
     for (let i = 0; i < cd.length; i++) {
-      if (!(i in cd)) continue;
+      if (!(i in cd) || cd[i] === null) continue;
       xLo = Math.min(xLo, t.x[i]);
       xHi = Math.max(xHi, t.x[i]);
       yLo = Math.min(yLo, t.y[i]);
