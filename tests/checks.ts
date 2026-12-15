@@ -85543,16 +85543,19 @@ check("hlx-roundtrip fuzz: structurally malformed files refuse with a clear erro
   }
 });
 
-check("hlx-roundtrip fuzz FINDING (pinned-only): malformed JSON text throws instead of returning an error", () => {
-  // Severity: crash at the parseProjectText API. Every production caller
-  // wraps it in try/catch (use-document, document-import, mcp dispatch)
-  // and shows "damaged or isn't a valid Titer project"; an existing pin
-  // (seq 746) requires the throw for empty/BOM-only text, so returning
-  // {error} here would change pinned behaviour — pinned, not fixed.
+check("hlx-roundtrip fuzz: malformed JSON text returns a loud error, never a partial project", () => {
+  // Stress open/save ceiling (#115): unparseable text reads as the same
+  // {error} every other unreadable file gets, instead of throwing past
+  // parseProjectText's contract. Empty/BOM-only text without allowEmpty
+  // keeps the seq 746 throw (pinned in the backup-restore check below).
   const good = serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) }));
-  throws(() => parseProjectText(good.slice(0, Math.floor(good.length / 2))));
-  throws(() => parseProjectText("\uFEFF" + good));
-  throws(() => parseProjectText(good + "xyz"));
+  for (const bad of [good.slice(0, Math.floor(good.length / 2)), "\uFEFF" + good, good + "xyz"]) {
+    const back = parseProjectText(bad);
+    ok(
+      "error" in back && back.error === "This file is damaged or isn't a valid Titer project.",
+      "malformed JSON text must return the damaged-file error",
+    );
+  }
 });
 
 check("hlx-roundtrip fuzz FINDING (pinned-only): non-string cells in a hand-edited file are coerced", () => {
@@ -85807,8 +85810,16 @@ check("fuzz/backup-restore: valid edge content round-trips exactly through the b
 
 check("fuzz/backup-restore: truncated, non-project and invalid-UTF-8 backups error clearly", () => {
   const text = backupEdgeText();
-  throws(() => parseProjectText(text.slice(0, Math.floor(text.length / 2)), {}), "a truncated backup must throw, not partially load");
-  throws(() => parseProjectText("not a project", {}), "garbage backup text must throw");
+  const truncated = parseProjectText(text.slice(0, Math.floor(text.length / 2)), {});
+  ok(
+    "error" in truncated && truncated.error === "This file is damaged or isn't a valid Titer project.",
+    "a truncated backup must error loudly, not partially load",
+  );
+  const garbage = parseProjectText("not a project", {});
+  ok(
+    "error" in garbage && garbage.error === "This file is damaged or isn't a valid Titer project.",
+    "garbage backup text must error loudly",
+  );
   const foreign = parseProjectText('{"hello":1}', {});
   ok(
     "error" in foreign && foreign.error === "This file was not created by Titer.",
@@ -86918,17 +86929,18 @@ check("xlsx-fuzz FINDING: time-only, negative and leap-bug-edge serials import a
   strictEqual(excelSerialToIso(-1), "1899-12-30");
 });
 
-check("xlsx-fuzz FINDING: over-long cells and excluded marks have no .xlsx representation", async () => {
-  // Pinned-only: a 40,000-character cell exceeds Excel's 32,767-char cell
-  // limit; Titer's writer emits it verbatim and Titer's reader returns it
-  // exactly, but Excel may truncate or refuse it. Excluded cells export
-  // blank by default (the export option can keep values), and .xlsx has
-  // nowhere to store the exclusion mark itself on re-import.
+check("xlsx-fuzz: over-long cells refuse loudly; excluded marks have no .xlsx representation", async () => {
+  // Stress import/export ceiling (#112): a 40,000-character cell exceeds
+  // Excel's 32,767-char cell limit, so the writer refuses by name
+  // instead of emitting a file Excel would truncate. Excluded cells
+  // export blank by default (the export option can keep values), and
+  // .xlsx has nowhere to store the exclusion mark itself on re-import.
   const long = "x".repeat(40_000);
-  const longRt = await parseXlsx(
-    await tableToXlsx({ columns: ["Title", "V"], rows: [["r", long]] }, "T"),
+  await rejects(
+    tableToXlsx({ columns: ["Title", "V"], rows: [["r", long]] }, "T"),
+    /32,767/,
+    "an over-long cell must refuse the .xlsx export loudly",
   );
-  strictEqual(longRt.sheet.rows[1]?.[1], long);
   const excluded = { columns: ["Title", "V"], rows: [["r1", "9"]], excluded: ["0,1"] };
   const blankRt = await parseXlsx(await tableToXlsx(excluded as never, "T"));
   deepStrictEqual(blankRt.sheet.rows[1], ["r1"]);
