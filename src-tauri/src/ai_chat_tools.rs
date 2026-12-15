@@ -70,18 +70,98 @@ const CHAT_CLOUD_WRITE_TOOLS: &[&str] =
 
 /// The persisted chat-tool record: which allowlist groups the user
 /// enabled for the chat (Tier 3/4 tools). Lives next to the MCP
-/// allowlist, same `{"groups": [...], "ts": ...}` shape.
+/// allowlist, `{"groups": [...], "ts": ..., "version": ...}` shape.
+/// Records written before the Dec 14 2026 migration carry no
+/// `version` (or version 1); every write now stamps
+/// `CHAT_TOOLS_VERSION`, which is what makes the migration one-time:
+/// a version-2 record is honoured exactly as written, so an opt-out
+/// after the migration is never re-merged away.
 const CHAT_TOOLS_FILE: &str = "chat-tools.json";
+const CHAT_TOOLS_VERSION: u64 = 2;
+
+/// The fresh-install defaults before Dec 14 2026. A saved record
+/// holding exactly these groups is an old-default record — the user
+/// never chose anything beyond what a fresh install started with —
+/// so the one-time migration merges the new in-app groups into it.
+/// Any other saved set is an explicit custom choice and is preserved
+/// as written (only the version marker is added).
+const CHAT_OLD_DEFAULT_GROUPS: &[&str] = &["read", "read_more", "discovery", "analyses"];
+
+/// The groups the one-time migration adds to an old-default record:
+/// the in-app creation/editing groups, flow gating included. The
+/// external-effect groups (destructive, export, cloud, feedback,
+/// project open/save, flow files) are never merged in.
+const CHAT_MIGRATION_GROUPS: &[&str] = &["tables", "graphs", "tabs", "flow"];
+
+/// The chat-only split of the shared `flow` allowlist group. The
+/// allowlist group bundles `titer_import_fcs` (reads a file from
+/// disk) and `titer_export_flow_workspace` / `titer_export_flow_fcs`
+/// (write files to disk) with the in-app gating tools, so offering
+/// `flow` by default leaked export tools past the export opt-in.
+/// In the chat, `flow` therefore means the gating/read tools only,
+/// and the file tools are their own opt-in group, `flow_files`.
+/// The external-MCP allowlist keeps the single `flow` group as
+/// before — this split is chat-only.
+const CHAT_FLOW_FILES_GROUP: &str = "flow_files";
+const CHAT_FLOW_FILE_TOOLS: &[&str] = &[
+    "titer_import_fcs",
+    "titer_export_flow_workspace",
+    "titer_export_flow_fcs",
+];
 
 /// The chat tool groups a fresh install starts with (seq 719: tools
-/// available to the AI chat by default, always). Read + analyses on —
-/// on top of the always-offered read/analysis default set, this
-/// offers the analyses group's Tier 3 tools (freeze, clone, simulate,
-/// apply method/wand, …), still confirmed per call. Destructive,
-/// export, cloud, feedback and every other mutating group stay
-/// opt-in: only an explicit Settings choice enables them, and Tier 4
-/// calls are confirmed per call even then.
-pub const CHAT_DEFAULT_GROUPS: &[&str] = &["read", "read_more", "discovery", "analyses"];
+/// available to the AI chat by default, always). Read, analyses and
+/// the in-app creation/editing groups (tables, graphs/figures, tabs,
+/// flow gating) on — every Tier 3/4 call is still confirmed per
+/// call, so offering a tool never auto-runs it. Without
+/// graphs/tables here the chat could read a project but not build a
+/// graph or figure in it (Smit, Dec 14 2026). The eight Tier 4
+/// tools inside those groups (write/edit table, refresh linked
+/// data, delete/arrange drawing objects, delete floating
+/// note/layout, close tab) are offered fresh as a recorded
+/// decision: in-app effects only, each call confirmed per call —
+/// the exact list is pinned in the test below, so a ninth Tier 4
+/// tool cannot join silently. Groups with effects outside the app
+/// stay opt-in: destructive (delete node, run script), export to
+/// disk, cloud, feedback, project open/save/close, and flow files
+/// (FCS import and the flow exports — see the `flow` split above).
+/// Only an explicit Settings choice enables any of them.
+pub const CHAT_DEFAULT_GROUPS: &[&str] = &[
+    "read",
+    "read_more",
+    "discovery",
+    "analyses",
+    "tables",
+    "graphs",
+    "tabs",
+    "flow",
+];
+
+/// Whether `id` is a group the chat record may hold: a shared
+/// allowlist group, or the chat-only `flow_files` split.
+fn is_chat_tool_group(id: &str) -> bool {
+    id == CHAT_FLOW_FILES_GROUP || ALLOWLIST_GROUPS.iter().any(|g| g.id == id)
+}
+
+/// The tools a chat group offers. Identical to the allowlist group
+/// except for the `flow` split: `flow` offers the gating/read tools
+/// only, `flow_files` the import/export tools. Unknown ids offer
+/// nothing.
+fn chat_group_tools(id: &str) -> Vec<&'static str> {
+    if id == CHAT_FLOW_FILES_GROUP {
+        return CHAT_FLOW_FILE_TOOLS.to_vec();
+    }
+    match ALLOWLIST_GROUPS.iter().find(|g| g.id == id) {
+        Some(group) if id == "flow" => group
+            .tools
+            .iter()
+            .copied()
+            .filter(|tool| !CHAT_FLOW_FILE_TOOLS.contains(tool))
+            .collect(),
+        Some(group) => group.tools.to_vec(),
+        None => Vec::new(),
+    }
+}
 
 /// The safety tier of one tool call (design §4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,8 +241,8 @@ pub fn chat_offered_tool_names(
     enabled_groups: &HashSet<String>,
 ) -> Vec<String> {
     let mut offered: HashSet<String> = chat_default_tool_names(server).into_iter().collect();
-    for group in ALLOWLIST_GROUPS.iter().filter(|g| enabled_groups.contains(g.id)) {
-        for tool in group.tools {
+    for id in enabled_groups {
+        for tool in chat_group_tools(id) {
             offered.insert(tool.to_string());
         }
     }
@@ -592,16 +672,53 @@ fn pending_confirmations() -> usize {
 
 // ── Chat tool settings (Tier 3/4 enablement) ───────────────────────────
 
+/// The one-time migration of a pre-version-2 record (Dec 14 2026,
+/// Smit-approved). An old-default record — exactly the groups a
+/// fresh install used to start with — gains the in-app
+/// creation/editing groups (`CHAT_MIGRATION_GROUPS`, flow gating
+/// only: the flow file tools stay opt-in under `flow_files`), so an
+/// existing user who once visited Settings gets the same tools a
+/// fresh install now starts with. An explicit custom record is
+/// preserved as written — empty included, and no group is merged
+/// into it — with one exception that preserves rather than widens:
+/// a custom record with `flow` on meant the whole shared flow
+/// group, file tools included, so it gains `flow_files` to keep
+/// exactly the tools it already offered under the chat split.
+fn migrate_chat_tool_groups(groups: HashSet<String>) -> HashSet<String> {
+    let old_default: HashSet<String> =
+        CHAT_OLD_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
+    if groups == old_default {
+        let mut migrated = groups;
+        migrated.extend(CHAT_MIGRATION_GROUPS.iter().map(|g| g.to_string()));
+        migrated
+    } else if groups.contains("flow") && !groups.contains(CHAT_FLOW_FILES_GROUP) {
+        let mut migrated = groups;
+        migrated.insert(CHAT_FLOW_FILES_GROUP.to_string());
+        migrated
+    } else {
+        groups
+    }
+}
+
 /// The enabled groups from the persisted record: the `groups` array,
 /// with unknown ids dropped. No record yet (fresh install, or no
-/// Settings visit) reads as `CHAT_DEFAULT_GROUPS` (seq 719); an
-/// explicit record is honoured as written, empty included — a user
-/// who turned every group off stays off. A malformed record reads as
-/// empty rather than silently widening what the chat may do, and so
-/// does a record that exists but cannot be read (sweep 117): only a
-/// genuinely missing record is a fresh install, so only `NotFound`
-/// earns the defaults — a permission error or invalid UTF-8 over an
-/// explicit opt-out must not re-enable the analyses group.
+/// Settings visit) reads as `CHAT_DEFAULT_GROUPS` (seq 719). A
+/// pre-version-2 record goes through the one-time migration above
+/// and is rewritten stamped with `CHAT_TOOLS_VERSION` (best effort:
+/// if the rewrite fails, the migrated groups still apply this turn
+/// and the next read migrates again — the merge is a set union, and
+/// any Settings write stamps the version, so an opt-out is still
+/// respected). A version-2-or-later record is honoured exactly as
+/// written, empty included — a user who turned a migrated group
+/// back off stays off, and a user who turned every group off stays
+/// off. A record whose `version` is present but not a number is
+/// honoured as written and never widened or rewritten. A malformed
+/// record reads as empty rather than silently widening what the
+/// chat may do, and so does a record that exists but cannot be read
+/// (sweep 117): only a genuinely missing record is a fresh install,
+/// so only `NotFound` earns the defaults — a permission error or
+/// invalid UTF-8 over an explicit opt-out must not re-enable the
+/// analyses group.
 fn read_chat_tool_groups(dir: &Path) -> HashSet<String> {
     let text = match std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)) {
         Ok(text) => text,
@@ -616,12 +733,31 @@ fn read_chat_tool_groups(dir: &Path) -> HashSet<String> {
     let Some(groups) = value.get("groups").and_then(|v| v.as_array()) else {
         return HashSet::new();
     };
-    groups
+    let groups: HashSet<String> = groups
         .iter()
         .filter_map(|v| v.as_str())
-        .filter(|id| ALLOWLIST_GROUPS.iter().any(|g| g.id == *id))
+        .filter(|id| is_chat_tool_group(id))
         .map(str::to_string)
-        .collect()
+        .collect();
+    match value.get("version") {
+        // Pre-migration record: migrate once and stamp the version
+        // so the merge never runs again over a later opt-out.
+        None => {
+            let migrated = migrate_chat_tool_groups(groups);
+            let _ = write_chat_tool_groups(dir, &migrated);
+            migrated
+        }
+        Some(version) => match version.as_u64() {
+            Some(v) if v < CHAT_TOOLS_VERSION => {
+                let migrated = migrate_chat_tool_groups(groups);
+                let _ = write_chat_tool_groups(dir, &migrated);
+                migrated
+            }
+            // Current (or future) version, or an unrecognised
+            // version shape: honoured exactly as written.
+            _ => groups,
+        },
+    }
 }
 
 fn write_chat_tool_groups(dir: &Path, groups: &HashSet<String>) -> Result<(), String> {
@@ -631,7 +767,7 @@ fn write_chat_tool_groups(dir: &Path, groups: &HashSet<String>) -> Result<(), St
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let record = serde_json::json!({ "groups": sorted, "ts": ts });
+    let record = serde_json::json!({ "groups": sorted, "ts": ts, "version": CHAT_TOOLS_VERSION });
     let text = serde_json::to_string(&record).map_err(|e| e.to_string())?;
     std::fs::write(dir.join(CHAT_TOOLS_FILE), text).map_err(|e| e.to_string())?;
     #[cfg(unix)]
@@ -676,6 +812,41 @@ pub struct ChatToolSettings {
     pub default_tools: Vec<String>,
 }
 
+/// The chat groups as Settings shows them: the shared allowlist
+/// groups, with `flow` split into the in-app gating group and the
+/// opt-in `flow_files` group (import/export), each listing exactly
+/// the tools its toggle offers the chat.
+fn chat_tool_groups_for_settings(enabled: &HashSet<String>) -> Vec<ChatToolGroup> {
+    let mut groups = Vec::new();
+    for g in ALLOWLIST_GROUPS {
+        if g.id == "flow" {
+            groups.push(ChatToolGroup {
+                id: "flow".to_string(),
+                label: "Flow cytometry gating (FlowJo)".to_string(),
+                description: "Compensate spillover, transform and gate populations, and compute statistics.".to_string(),
+                tools: chat_group_tools("flow").iter().map(|t| t.to_string()).collect(),
+                enabled: enabled.contains("flow"),
+            });
+            groups.push(ChatToolGroup {
+                id: CHAT_FLOW_FILES_GROUP.to_string(),
+                label: "Flow files (import and export)".to_string(),
+                description: "Import FCS files as flow samples, and export FlowJo workspaces and FCS files to disk.".to_string(),
+                tools: chat_group_tools(CHAT_FLOW_FILES_GROUP).iter().map(|t| t.to_string()).collect(),
+                enabled: enabled.contains(CHAT_FLOW_FILES_GROUP),
+            });
+        } else {
+            groups.push(ChatToolGroup {
+                id: g.id.to_string(),
+                label: g.label.to_string(),
+                description: g.description.to_string(),
+                tools: chat_group_tools(g.id).iter().map(|t| t.to_string()).collect(),
+                enabled: enabled.contains(g.id),
+            });
+        }
+    }
+    groups
+}
+
 /// Read the chat tool settings (Settings → AI Connections).
 #[tauri::command]
 pub fn ai_chat_tools_settings(
@@ -684,16 +855,7 @@ pub fn ai_chat_tools_settings(
 ) -> Result<ChatToolSettings, String> {
     let dir = state.ensure_dir(&app)?;
     let enabled = read_chat_tool_groups(&dir);
-    let groups = ALLOWLIST_GROUPS
-        .iter()
-        .map(|g| ChatToolGroup {
-            id: g.id.to_string(),
-            label: g.label.to_string(),
-            description: g.description.to_string(),
-            tools: g.tools.iter().map(|t| t.to_string()).collect(),
-            enabled: enabled.contains(g.id),
-        })
-        .collect();
+    let groups = chat_tool_groups_for_settings(&enabled);
     let default_tools = chat_default_tool_names(&TiterMcpServer::new((*state).clone()));
     Ok(ChatToolSettings { groups, default_tools })
 }
@@ -711,7 +873,7 @@ pub fn ai_chat_tools_set_groups(
     let dir = state.ensure_dir(&app)?;
     let enabled: HashSet<String> = groups
         .into_iter()
-        .filter(|id| ALLOWLIST_GROUPS.iter().any(|g| g.id == *id))
+        .filter(|id| is_chat_tool_group(id))
         .collect();
     write_chat_tool_groups(&dir, &enabled)?;
     ai_chat_tools_settings(app, state)
@@ -867,7 +1029,11 @@ mod tests {
                 _ => {}
             }
         }
-        let all_groups: HashSet<String> = ALLOWLIST_GROUPS.iter().map(|g| g.id.to_string()).collect();
+        let all_groups: HashSet<String> = ALLOWLIST_GROUPS
+            .iter()
+            .map(|g| g.id.to_string())
+            .chain([CHAT_FLOW_FILES_GROUP.to_string()])
+            .collect();
         let tools = chat_tools_for_request(&server(), &all_groups, AiProvider::Gemini);
         assert_eq!(tools.len(), 106, "every offered tool converts for Gemini");
         for tool in &tools {
@@ -892,7 +1058,11 @@ mod tests {
 
     #[test]
     fn run_script_is_never_offered_even_with_every_group_enabled() {
-        let all_groups: HashSet<String> = ALLOWLIST_GROUPS.iter().map(|g| g.id.to_string()).collect();
+        let all_groups: HashSet<String> = ALLOWLIST_GROUPS
+            .iter()
+            .map(|g| g.id.to_string())
+            .chain([CHAT_FLOW_FILES_GROUP.to_string()])
+            .collect();
         let offered = chat_offered_tool_names(&server(), &all_groups);
         assert!(!offered.contains(&"titer_run_script".to_string()), "run_script must never be offered");
         assert_eq!(offered.len(), 106, "every other tool is offered with all groups on");
@@ -901,34 +1071,142 @@ mod tests {
     }
 
     #[test]
-    fn fresh_install_chat_groups_default_read_and_analyses_on_destructive_opt_in() {
-        // Seq 719: no chat-tools record yet (fresh install) defaults
-        // the read + analyses groups on; destructive/export/cloud and
-        // the other mutating groups stay opt-in. An explicit record —
-        // empty included — is honoured as written.
+    fn fresh_install_chat_groups_default_in_app_tools_on_external_opt_in() {
+        // Seq 719 + Dec 14 2026: no chat-tools record yet (fresh
+        // install) defaults read, analyses and the in-app
+        // creation/editing groups on, so the chat can build graphs
+        // and figures, not just read them. Destructive/export/cloud/
+        // feedback/project/flow-files stay opt-in — in the chat the
+        // flow group is split, so `flow` offers the gating tools
+        // only and import_fcs plus the flow exports (disk read/write)
+        // sit in the opt-in `flow_files` group. An explicit
+        // version-2 record — empty included — is honoured as
+        // written; pre-version records migrate (pinned below).
         let dir = std::env::temp_dir().join(format!("titer-chat-tools-719-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         let fresh = read_chat_tool_groups(&dir);
         assert_eq!(
             fresh,
-            ["read", "read_more", "discovery", "analyses"].iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
-            "fresh install defaults read/analyses groups on"
+            ["read", "read_more", "discovery", "analyses", "tables", "graphs", "tabs", "flow"].iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
+            "fresh install defaults in-app tool groups on"
         );
-        for opt_in in ["destructive", "export", "cloud", "feedback", "project", "tables", "graphs", "tabs", "flow"] {
+        for opt_in in ["destructive", "export", "cloud", "feedback", "project", "flow_files"] {
             assert!(!fresh.contains(opt_in), "{opt_in} must stay opt-in");
         }
-        // The fresh-install offered set: the default read/analysis set
-        // plus the analyses group's tools — and no Tier 4 tool at all,
-        // so nothing destructive is offered without an explicit opt-in.
+        // The fresh-install offered set includes graph/figure/table
+        // creation (the Dec 14 2026 gap: chat could read graphs but
+        // not build them). The external-effect tools stay unoffered
+        // without an explicit opt-in (exhaustive pin below).
         let offered = chat_offered_tool_names(&server(), &fresh);
-        let tiers = chat_tool_tiers(&server());
-        for name in &offered {
-            assert_ne!(tiers[name], ChatToolTier::Destructive, "{name} must not be offered by default");
+        for name in [
+            "titer_build_graph",
+            "titer_create_figure",
+            "titer_clone_graph",
+            "titer_clone_figure",
+            "titer_update_graph",
+            "titer_update_figure",
+            "titer_create_table",
+            // Flow gating is in-app work, offered fresh; its file
+            // tools stay opt-in below.
+            "titer_create_flow_gate",
+            "titer_apply_flow_compensation",
+            "titer_transform_flow_parameter",
+            "titer_flow_population_stats",
+            "titer_list_flow_gates",
+            "titer_apply_flow_gates",
+        ] {
+            assert!(offered.contains(&name.to_string()), "{name} must be offered fresh");
         }
-        assert!(!offered.contains(&"titer_run_script".to_string()));
-        assert!(!offered.contains(&"titer_send_feedback".to_string()));
-        assert!(!offered.contains(&"titer_delete_node".to_string()));
+        // Opt-in means unoffered, exhaustively — every export/copy
+        // tool (including the flow exports that leaked in when the
+        // unsplit "flow" group defaulted on), every cloud
+        // download/write, every project open/save tool, feedback,
+        // delete-node and run-script. The four cloud reads and
+        // list/apply flow gates are Tier 1 read-only in the pinned
+        // default set, not opt-in writes, so they are not listed.
+        for name in [
+            "titer_export_graph",
+            "titer_export_figure",
+            "titer_export_office",
+            "titer_export_table_data",
+            "titer_export_all_graphs",
+            "titer_export_flow_workspace",
+            "titer_export_flow_fcs",
+            "titer_copy_graph_image",
+            "titer_copy_table",
+            "titer_cloud_download",
+            "titer_cloud_upload",
+            "titer_cloud_upload_new",
+            "titer_cloud_create_folder",
+            "titer_cloud_move",
+            "titer_create_project",
+            "titer_open_project",
+            "titer_save_project",
+            "titer_close_project",
+            "titer_import_prism",
+            "titer_import_data_file",
+            "titer_merge_project",
+            "titer_import_fcs",
+            "titer_send_feedback",
+            "titer_delete_node",
+            "titer_run_script",
+        ] {
+            assert!(!offered.contains(&name.to_string()), "{name} must stay opt-in");
+        }
+        // And dynamically, so a future tool cannot leak past the list
+        // above: nothing in an opt-in group is offered fresh (beyond
+        // the Tier 1 default reads), and no export/copy tool is
+        // offered fresh whatever group it lands in.
+        let default_set: HashSet<String> = chat_default_tool_names(&server()).into_iter().collect();
+        for group in ALLOWLIST_GROUPS
+            .iter()
+            .filter(|g| ["destructive", "export", "cloud", "feedback", "project"].contains(&g.id))
+        {
+            for name in group.tools {
+                if !default_set.contains(*name) {
+                    assert!(
+                        !offered.contains(&name.to_string()),
+                        "{name} ({}) must stay opt-in",
+                        group.id
+                    );
+                }
+            }
+        }
+        let tiers = chat_tool_tiers(&server());
+        for name in tiers.keys() {
+            if name.starts_with("titer_export_") || name.starts_with("titer_copy_") {
+                assert!(!offered.contains(name), "{name} must stay opt-in");
+            }
+        }
+        // Recorded decision (Dec 14 2026): exactly these eight Tier 4
+        // tools are offered on a fresh install — in-app effects only,
+        // each call confirmed per call, so offering never auto-runs
+        // one. A ninth Tier 4 tool offered fresh fails this pin and
+        // needs its own recorded decision, not a silent widening.
+        let mut tier4_offered: Vec<&str> = offered
+            .iter()
+            .map(String::as_str)
+            .filter(|name| tiers[*name] == ChatToolTier::Destructive)
+            .collect();
+        tier4_offered.sort_unstable();
+        assert_eq!(
+            tier4_offered,
+            vec![
+                "titer_arrange_drawing_objects",
+                "titer_close_tab",
+                "titer_delete_drawing_object",
+                "titer_delete_floating_note",
+                "titer_delete_layout",
+                "titer_edit_table",
+                "titer_refresh_linked_data",
+                "titer_write_table",
+            ],
+            "the fresh-install Tier 4 offered set is exactly the recorded eight"
+        );
+        for name in &tier4_offered {
+            assert!(tiers[*name].needs_confirmation(), "{name} must be confirmed per call");
+        }
         for name in chat_default_tool_names(&server()) {
             assert!(offered.contains(&name), "default tool {name} must be offered fresh");
         }
@@ -950,6 +1228,146 @@ mod tests {
         std::fs::remove_file(dir.join(CHAT_TOOLS_FILE)).expect("remove record");
         std::fs::create_dir(dir.join(CHAT_TOOLS_FILE)).expect("record as directory");
         assert!(read_chat_tool_groups(&dir).is_empty(), "unreadable record reads empty, never wider");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_default_chat_record_migrates_once_custom_records_preserved() {
+        // Dec 14 2026 one-time migration: a saved record holding
+        // exactly the old fresh-install defaults gains tables,
+        // graphs, tabs and flow gating once, stamped version 2;
+        // destructive/export/cloud/feedback/project/flow-files stay
+        // opt-in, confirmations untouched. An opt-out after the
+        // migration is respected (the version marker prevents any
+        // re-merge), and an explicit custom record is preserved as
+        // written rather than merged into.
+        let dir = std::env::temp_dir().join(format!("titer-chat-tools-migration-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let record_path = dir.join(CHAT_TOOLS_FILE);
+        let read_record = |dir: &Path| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)).expect("record"))
+                .expect("record json")
+        };
+
+        // Old-default record (no version): merged once, stamped.
+        std::fs::write(
+            &record_path,
+            r#"{"groups":["read","read_more","discovery","analyses"],"ts":1}"#,
+        )
+        .expect("old record");
+        let migrated = read_chat_tool_groups(&dir);
+        assert_eq!(
+            migrated,
+            CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
+            "old-default record migrates to the new fresh-install groups"
+        );
+        for opt_in in ["destructive", "export", "cloud", "feedback", "project", "flow_files"] {
+            assert!(!migrated.contains(opt_in), "{opt_in} must stay opt-in after migration");
+        }
+        assert_eq!(
+            read_record(&dir).get("version").and_then(|v| v.as_u64()),
+            Some(CHAT_TOOLS_VERSION),
+            "migration stamps the version marker"
+        );
+        // Offered set: in-app creation + flow gating on, every
+        // external-effect tool still unoffered, and the newly
+        // offered mutating tools still confirmed per call.
+        let offered = chat_offered_tool_names(&server(), &migrated);
+        for name in [
+            "titer_build_graph",
+            "titer_create_figure",
+            "titer_create_table",
+            "titer_create_flow_gate",
+            "titer_apply_flow_compensation",
+        ] {
+            assert!(offered.contains(&name.to_string()), "{name} offered after migration");
+        }
+        for name in [
+            "titer_export_flow_workspace",
+            "titer_export_flow_fcs",
+            "titer_import_fcs",
+            "titer_export_graph",
+            "titer_cloud_upload",
+            "titer_open_project",
+            "titer_save_project",
+            "titer_delete_node",
+            "titer_send_feedback",
+        ] {
+            assert!(!offered.contains(&name.to_string()), "{name} stays opt-in after migration");
+        }
+        let tiers = chat_tool_tiers(&server());
+        for name in ["titer_build_graph", "titer_create_table", "titer_create_flow_gate"] {
+            assert!(tiers[name].needs_confirmation(), "{name} still confirmed per call");
+        }
+        // Reading again changes nothing (added once, not per read).
+        assert_eq!(read_chat_tool_groups(&dir), migrated);
+
+        // Explicit opt-out after migration: respected, never
+        // re-merged, because the record now carries the version.
+        let mut opted_out = migrated.clone();
+        opted_out.remove("graphs");
+        opted_out.remove("flow");
+        write_chat_tool_groups(&dir, &opted_out).expect("opt-out record");
+        assert_eq!(read_chat_tool_groups(&dir), opted_out, "post-migration opt-out respected");
+        assert_eq!(read_chat_tool_groups(&dir), opted_out, "and stays respected on re-read");
+        let offered = chat_offered_tool_names(&server(), &opted_out);
+        assert!(!offered.contains(&"titer_build_graph".to_string()));
+        assert!(!offered.contains(&"titer_create_flow_gate".to_string()));
+
+        // Explicit custom record: preserved as written, nothing
+        // merged in — only the version marker is added.
+        std::fs::write(&record_path, r#"{"groups":["tables"],"ts":1}"#).expect("custom record");
+        assert_eq!(
+            read_chat_tool_groups(&dir),
+            ["tables".to_string()].into_iter().collect::<HashSet<_>>(),
+            "custom record is not merged into"
+        );
+        assert_eq!(read_record(&dir).get("version").and_then(|v| v.as_u64()), Some(CHAT_TOOLS_VERSION));
+        // Explicit empty custom record stays empty.
+        std::fs::write(&record_path, r#"{"groups":[],"ts":1}"#).expect("empty record");
+        assert!(read_chat_tool_groups(&dir).is_empty(), "explicit empty stays off through migration");
+
+        // Custom record with the old unsplit `flow` on: that opt-in
+        // covered the file tools too, so migration preserves it as
+        // flow + flow_files — and merges nothing else in. Turning
+        // flow_files back off afterwards is respected.
+        std::fs::write(&record_path, r#"{"groups":["export","flow"],"ts":1}"#).expect("flow record");
+        let preserved = read_chat_tool_groups(&dir);
+        assert_eq!(
+            preserved,
+            ["export".to_string(), "flow".to_string(), "flow_files".to_string()]
+                .into_iter()
+                .collect::<HashSet<_>>(),
+            "explicit flow opt-in keeps its file tools, nothing else merged"
+        );
+        let offered = chat_offered_tool_names(&server(), &preserved);
+        assert!(offered.contains(&"titer_export_flow_fcs".to_string()));
+        assert!(offered.contains(&"titer_import_fcs".to_string()));
+        let gating_only: HashSet<String> =
+            ["export".to_string(), "flow".to_string()].into_iter().collect();
+        write_chat_tool_groups(&dir, &gating_only).expect("flow-files opt-out");
+        assert_eq!(read_chat_tool_groups(&dir), gating_only);
+        let offered = chat_offered_tool_names(&server(), &gating_only);
+        assert!(offered.contains(&"titer_create_flow_gate".to_string()), "gating stays on");
+        assert!(!offered.contains(&"titer_export_flow_fcs".to_string()), "flow export opted out");
+        assert!(!offered.contains(&"titer_import_fcs".to_string()), "flow import opted out");
+
+        // Settings shows the split honestly: flow lists gating tools
+        // only, flow_files lists exactly the file tools.
+        let settings = chat_tool_groups_for_settings(&gating_only);
+        let flow = settings.iter().find(|g| g.id == "flow").expect("flow group");
+        assert!(flow.enabled);
+        assert!(flow.tools.contains(&"titer_create_flow_gate".to_string()));
+        for name in CHAT_FLOW_FILE_TOOLS {
+            assert!(!flow.tools.contains(&name.to_string()), "{name} not in the gating toggle");
+        }
+        let flow_files = settings.iter().find(|g| g.id == "flow_files").expect("flow_files group");
+        assert!(!flow_files.enabled);
+        assert_eq!(
+            flow_files.tools,
+            CHAT_FLOW_FILE_TOOLS.iter().map(|t| t.to_string()).collect::<Vec<_>>()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -559,9 +559,11 @@ export const mcpSetAllowlist = (groups: string[]) =>
   invoke<McpAllowlistGroup[]>("mcp_set_allowlist", { groups });
 
 /** One chat-tool group as Settings shows it, with its current on/off
- *  state for the in-app AI chat (seq 683). Same groups as the
- *  external-MCP allowlist above, but a separate record: the chat's
- *  Tier 3/4 enablement lives in `chat-tools.json`, not the allowlist. */
+ *  state for the in-app AI chat (seq 683). The external-MCP allowlist
+ *  groups above, with `flow` split for the chat into gating (`flow`)
+ *  and the opt-in import/export group (`flow_files`), and a separate
+ *  record: the chat's Tier 3/4 enablement lives in `chat-tools.json`,
+ *  not the allowlist. */
 export interface AiChatToolGroup {
   id: string;
   label: string;
