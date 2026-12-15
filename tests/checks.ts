@@ -667,6 +667,7 @@ import {
   validateFigureSize,
 } from "../src/lib/figure";
 import { buildBaseFigure, buildGraphFigure, type AnalysisRunner } from "../src/views/graphs/graph-figure";
+import { withInset } from "../src/views/graphs/graph-inset";
 import {
   beginFigureDrag,
   endFigureDrag,
@@ -78285,7 +78286,7 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
 
 // ── Graph inset/zoom panel (parity/graph-inset-zoom) ────────────────────
 // The inset option duplicates the main panel's scatter traces into a small
-// second axes pair (Plotly xaxis2/yaxis2 domains), restricted to the zoom
+// second axes pair (layout keys xaxis2/yaxis2, trace refs "x2"/"y2"), restricted to the zoom
 // window, rebuilt from the same table data on every draw — a linked view,
 // not a snapshot. Reference values below are hand-listed from the fixture:
 // X = 0..9, Y1 = X, Y2 = 10·X; window x∈[2,5], y∈[2,25] keeps Y1 points
@@ -78321,11 +78322,11 @@ check("graph inset: second axis pair with exact domains/ranges, in-window traces
   deepStrictEqual(layout.xaxis2?.domain, [0.6, 0.95], "inset x domain");
   deepStrictEqual(layout.xaxis2?.range, [2, 5], "inset x range");
   strictEqual(layout.xaxis2?.autorange, false, "inset x range is fixed");
-  strictEqual(layout.xaxis2?.anchor, "yaxis2", "inset x anchored to inset y");
+  strictEqual(layout.xaxis2?.anchor, "y2", "inset x anchored to inset y by Plotly axis id");
   deepStrictEqual(layout.yaxis2?.domain, [0.65, 0.95], "inset y domain");
   deepStrictEqual(layout.yaxis2?.range, [2, 25], "inset y range");
   strictEqual(layout.yaxis2?.autorange, false, "inset y range is fixed");
-  strictEqual(layout.yaxis2?.anchor, "xaxis2", "inset y anchored to inset x");
+  strictEqual(layout.yaxis2?.anchor, "x2", "inset y anchored to inset x by Plotly axis id");
   // Main panel unchanged: both series, every point, no axis override.
   const traces = figure!.data as Record<string, unknown>[];
   strictEqual(traces.length, 4, `two main traces plus two inset traces, got ${traces.length}`);
@@ -78333,15 +78334,20 @@ check("graph inset: second axis pair with exact domains/ranges, in-window traces
   deepStrictEqual(traces[1].y, [0, 10, 20, 30, 40, 50, 60, 70, 80, 90], "main Y2 keeps all points");
   strictEqual(traces[0].xaxis, undefined, "main trace stays on the main axes");
   strictEqual(traces[1].yaxis, undefined, "main trace stays on the main axes");
-  // Inset traces: exactly the in-window points (bounds inclusive), on xaxis2/yaxis2.
+  // Inset traces: exactly the in-window points (bounds inclusive), on the
+  // inset axes by Plotly trace ref ("x2"/"y2" — "xaxis2" is only the layout key).
   deepStrictEqual(traces[2].x, [2, 3, 4, 5], "inset Y1 x subset");
   deepStrictEqual(traces[2].y, [2, 3, 4, 5], "inset Y1 y subset");
-  strictEqual(traces[2].xaxis, "xaxis2");
-  strictEqual(traces[2].yaxis, "yaxis2");
+  strictEqual(traces[2].xaxis, "x2", "inset trace x ref is the Plotly axis id, not the layout key");
+  strictEqual(traces[2].yaxis, "y2", "inset trace y ref is the Plotly axis id, not the layout key");
   strictEqual(traces[2].showlegend, false, "inset copies stay out of the legend");
   strictEqual(traces[2].name, traces[0].name, "inset copy keeps its series name");
   deepStrictEqual(traces[3].x, [2], "inset Y2 x subset");
   deepStrictEqual(traces[3].y, [20], "inset Y2 y subset");
+  strictEqual(traces[3].xaxis, "x2");
+  strictEqual(traces[3].yaxis, "y2");
+  strictEqual(layout.xaxis2?.bgcolor, "#ffffff", "inset background matches the white figure");
+  strictEqual(layout.yaxis2?.bgcolor, "#ffffff", "inset background matches the white figure");
   // Linked, not a snapshot: editing the source table moves the inset on rebuild.
   const edited: ProjectNode = {
     ...xyTable,
@@ -78371,6 +78377,50 @@ check("graph inset: second axis pair with exact domains/ranges, in-window traces
   const text = serializeProjectFile({ nodes, rootOrder: ["t1"], childOrder: { t1: ["g1"] }, activeNodeId: "g1" });
   const reread = read(text);
   deepStrictEqual(reread.project.nodes.g1.graphOptions?.inset, inset, "the inset option survives a file round-trip");
+});
+
+
+check("graph inset: explicit main-axis refs duplicate, right-axis traces stay out, taken axes are skipped", () => {
+  const inset = { xMin: 0, xMax: 2, yMin: 0, yMax: 2, xDomain: [0.6, 0.95] as [number, number], yDomain: [0.65, 0.95] as [number, number] };
+  const options = { ...newGraphOptions("xy-scatter"), inset };
+  // Plotly trace refs for the main axes are "x"/"y" (layout keys xaxis/yaxis);
+  // a right-hand series carries yaxis: "y2" and layout.yaxis2 already exists,
+  // so the inset y pair must land on yaxis3 / ref "y3", never steal y2.
+  const fig = {
+    data: [
+      { type: "scatter", name: "main", x: [0, 1, 3], y: [0, 1, 3], xaxis: "x", yaxis: "y" },
+      { type: "scatter", name: "right", x: [0, 1], y: [0, 1], yaxis: "y2" },
+      { type: "scatter", name: "plain", x: [1], y: [1] },
+    ] as unknown[],
+    layout: {
+      xaxis: { type: "linear" },
+      yaxis: { type: "linear" },
+      yaxis2: { type: "linear", overlaying: "y", side: "right" },
+      plot_bgcolor: "rgba(0,0,0,0)",
+    } as Record<string, unknown>,
+  };
+  withInset(fig, options);
+  const layout = fig.layout as Record<string, Record<string, unknown>>;
+  const traces = fig.data as Record<string, unknown>[];
+  strictEqual(traces.length, 5, "main + plain duplicate; the right-axis trace does not");
+  deepStrictEqual(traces.slice(3).map((t) => t.name), ["main", "plain"], "only main-axis traces join the inset");
+  strictEqual(traces[3].xaxis, "x2");
+  strictEqual(traces[3].yaxis, "y3", "inset y ref skips the taken right axis");
+  strictEqual(layout.xaxis2?.anchor, "y3");
+  strictEqual(layout.yaxis3?.anchor, "x2");
+  strictEqual(layout.yaxis2?.overlaying, "y", "the right axis is untouched");
+  // A transparent figure (dark app chrome behind it) gets no white inset patch.
+  strictEqual(layout.xaxis2?.bgcolor, "rgba(0,0,0,0)", "inset background follows the figure background");
+  strictEqual(layout.yaxis3?.bgcolor, "rgba(0,0,0,0)", "inset background follows the figure background");
+  // A configured right-axis break reserves "y2" even with no right axis drawn:
+  // applyAxisBreaks would otherwise remap the inset copies as right-axis traces.
+  const reserved = {
+    data: [{ type: "scatter", name: "main", x: [1], y: [1] }] as unknown[],
+    layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" } } as Record<string, unknown>,
+  };
+  withInset(reserved, { ...options, y2Break: { segments: 2, style: "/", gapPercent: 5, ranges: [{}, {}] } });
+  strictEqual((reserved.data[1] as Record<string, unknown>).yaxis, "y3", "inset y skips the break-reserved right axis");
+  strictEqual((reserved.layout.yaxis3 as Record<string, unknown>)?.anchor, "x2");
 });
 
 registerAiChatChecks(check, payload);

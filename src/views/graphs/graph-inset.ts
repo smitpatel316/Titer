@@ -45,13 +45,17 @@ interface InsetTrace {
 
 const SCATTER_TYPES = new Set(["scatter", "scattergl"]);
 
-/** The next free Plotly axis name for `prefix` ("xaxis"/"yaxis"): "xaxis2"
- *  on a plain graph, "xaxis3" once a right-hand Y axis ("yaxis2") is taken,
- *  and so on — an inset never steals an axis another trace already uses. */
-function freeAxisName(layout: Record<string, unknown>, prefix: "xaxis" | "yaxis"): string {
-  let n = 2;
+/** The next free Plotly axis for `prefix` ("xaxis"/"yaxis"), as its layout
+ *  key and its axis id: { key: "xaxis2", id: "x2" } on a plain graph,
+ *  "yaxis3"/"y3" once a right-hand Y axis ("yaxis2") is taken, and so on —
+ *  an inset never steals an axis another trace already uses. The two forms
+ *  are not interchangeable: layout objects live under the key, while trace
+ *  `xaxis`/`yaxis` refs and axis `anchor`s carry the id ("x"/"y"/"y2", as
+ *  `traceUsesAxis` in axis-breaks.ts reads them). */
+function freeAxis(layout: Record<string, unknown>, prefix: "xaxis" | "yaxis", first = 2): { key: string; id: string } {
+  let n = first;
   while (layout[`${prefix}${n}`] !== undefined) n++;
-  return `${prefix}${n}`;
+  return { key: `${prefix}${n}`, id: `${prefix[0]}${n}` };
 }
 
 /** Whether a main-panel trace joins the inset: a scatter trace (the dense
@@ -60,8 +64,8 @@ function freeAxisName(layout: Record<string, unknown>, prefix: "xaxis" | "yaxis"
  *  one length. */
 function duplicable(trace: InsetTrace): trace is InsetTrace & { x: unknown[]; y: unknown[] } {
   if (!SCATTER_TYPES.has(trace.type ?? "")) return false;
-  if (trace.xaxis !== undefined && trace.xaxis !== "xaxis") return false;
-  if (trace.yaxis !== undefined && trace.yaxis !== "yaxis") return false;
+  if (trace.xaxis !== undefined && trace.xaxis !== "x") return false;
+  if (trace.yaxis !== undefined && trace.yaxis !== "y") return false;
   return Array.isArray(trace.x) && Array.isArray(trace.y) && trace.x.length === trace.y.length;
 }
 
@@ -76,8 +80,8 @@ function filtered<T>(arr: T, keep: number[]): T {
  *  screen bookkeeping (`denseAux`/`denseFullErrors`) does not ride along:
  *  `vectorTraces` would restore the copy's full-length errors over the
  *  in-window subset at export. */
-function insetCopy(trace: InsetTrace, keep: number[], xName: string, yName: string): Record<string, unknown> {
-  const copy: Record<string, unknown> = { ...trace, xaxis: xName, yaxis: yName, showlegend: false };
+function insetCopy(trace: InsetTrace, keep: number[], xId: string, yId: string): Record<string, unknown> {
+  const copy: Record<string, unknown> = { ...trace, xaxis: xId, yaxis: yId, showlegend: false };
   copy.x = keep.map((i) => (trace.x as unknown[])[i]);
   copy.y = keep.map((i) => (trace.y as unknown[])[i]);
   for (const key of ["customdata", "text", "ids"] as const) {
@@ -147,8 +151,11 @@ export function withInset(fig: GraphFigure, options: GraphOptions): GraphFigure 
   const traces = fig.data as InsetTrace[];
   const sources = traces.filter(duplicable);
   if (!sources.length) return fig;
-  const xName = freeAxisName(fig.layout, "xaxis");
-  const yName = freeAxisName(fig.layout, "yaxis");
+  const xAxis = freeAxis(fig.layout, "xaxis");
+  // "y2" is the right-hand axis's id: with a right-axis break configured,
+  // `applyAxisBreaks` (which runs after this) would remap inset copies on
+  // "y2" as right-axis traces, so the inset y pair starts past it.
+  const yAxis = freeAxis(fig.layout, "yaxis", options.y2Break ? 3 : 2);
   const copies: Record<string, unknown>[] = [];
   for (const trace of sources) {
     const xs = trace.x as unknown[];
@@ -169,25 +176,28 @@ export function withInset(fig: GraphFigure, options: GraphOptions): GraphFigure 
       )
         keep.push(i);
     }
-    copies.push(insetCopy(trace, keep, xName, yName));
+    copies.push(insetCopy(trace, keep, xAxis.id, yAxis.id));
   }
-  fig.layout[xName] = {
+  // The figure's own background behind the inset points: on a white figure
+  // the inset occludes the main panel under it; on a transparent one it
+  // stays transparent instead of painting a white patch over dark chrome.
+  const bgcolor = typeof fig.layout.plot_bgcolor === "string" ? fig.layout.plot_bgcolor : "#ffffff";
+  fig.layout[xAxis.key] = {
     ...axisChrome(options),
     domain: inset.xDomain,
-    anchor: yName,
+    anchor: yAxis.id,
     range: [inset.xMin, inset.xMax],
     autorange: false,
-    // White behind the points, so the inset occludes the main panel under it.
-    bgcolor: "#ffffff",
+    bgcolor,
     zeroline: false,
   };
-  fig.layout[yName] = {
+  fig.layout[yAxis.key] = {
     ...axisChrome(options),
     domain: inset.yDomain,
-    anchor: xName,
+    anchor: xAxis.id,
     range: [inset.yMin, inset.yMax],
     autorange: false,
-    bgcolor: "#ffffff",
+    bgcolor,
     zeroline: false,
   };
   fig.data = [...fig.data, ...copies];
