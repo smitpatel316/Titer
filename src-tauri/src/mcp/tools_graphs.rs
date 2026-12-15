@@ -246,7 +246,7 @@ impl TiterMcpServer {
     /// else (data sets, scales, ranges, fits, title) stays as it was.
     #[tool(
         name = "titer_apply_layout",
-        description = "Apply a saved layout to a graph: the graph takes the layout's style (colours, fonts, axis labels, legend position, symbol/line styles). Everything else — data sets, scales, ranges, fits, title — stays as it was. Ask titer_list_layouts for the layout's id first.",
+        description = "Apply a saved layout to a graph: the graph takes the layout's style (colours, fonts, axis labels, legend position, symbol/line styles). Everything else — data sets, scales, ranges, fits, title — stays as it was. Ask titer_list_layouts for the layout's id first. Built-in layouts are also accepted by id (builtin:publication, builtin:grayscale-print, builtin:presentation); applying one keeps the graph's axis labels, and built-ins cannot be renamed, re-captured or deleted.",
         annotations(
             title = "Apply layout",
             read_only_hint = false,

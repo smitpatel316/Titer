@@ -61,7 +61,7 @@ import {
   type RegenDecision,
 } from "../lib/prism-graph-regen";
 import { MAX_INFO_CONSTANTS, MAX_INFO_SHEETS, allConstantNames, newConstantId } from "../lib/info-sheets";
-import { uniqueLayoutName } from "../lib/saved-layouts";
+import { BUILT_IN_LAYOUTS, builtinLayoutById, uniqueLayoutName } from "../lib/saved-layouts";
 import type { McpJob } from "../native";
 import {
   DEFAULT_GRAPH_OPTIONS,
@@ -1725,10 +1725,33 @@ export function executeListLayouts(job: McpJob, deps: GraphJobDeps): GraphJobOut
   };
 }
 
-/** The layout a layout job names, or a plain error pointing at the list. */
+/** The layout a layout job names, or a plain error pointing at the list.
+ *  A project's own layout wins; a built-in id (parity2 L6) resolves to
+ *  the factory layout, which `titer_apply_layout` accepts — the unknown-id
+ *  error names the built-in ids so an agent can discover them here (the
+ *  list tool's pinned shape carries project layouts only). */
 function reqLayout(job: McpJob, state: GraphJobState, layoutId: string) {
   const layout = (state.savedLayouts ?? []).find((l) => l.id === layoutId);
-  if (!layout) throw jobErr(job, `no saved layout with id “${layoutId}” — run titer_list_layouts to see the saved layouts.`);
+  if (layout) return layout;
+  const builtIn = builtinLayoutById(layoutId);
+  if (builtIn) return builtIn;
+  throw jobErr(
+    job,
+    `no saved layout with id “${layoutId}” — run titer_list_layouts to see the saved layouts. Built-in layouts (apply only): ${BUILT_IN_LAYOUTS.map((l) => l.id).join(", ")}.`,
+  );
+}
+
+/** Refuse a rename/re-capture/delete aimed at a built-in layout: factory
+ *  layouts ship with the app, so the way to change one is to apply it and
+ *  save the result as a project layout. */
+function reqProjectLayout(job: McpJob, state: GraphJobState, layoutId: string) {
+  const layout = reqLayout(job, state, layoutId);
+  if (builtinLayoutById(layoutId) && !(state.savedLayouts ?? []).some((l) => l.id === layoutId)) {
+    throw jobErr(
+      job,
+      `“${layout.name}” (${layoutId}) is a built-in layout and cannot be changed in this project — apply it to a graph, adjust the graph, then save that style as a project layout with titer_save_layout.`,
+    );
+  }
   return layout;
 }
 
@@ -1788,7 +1811,7 @@ export function executeRenameLayout(job: McpJob, deps: GraphJobDeps): GraphJobOu
   const name = reqStr(job, args, "name");
   if (!name.trim()) throw jobErr(job, `“name” must not be blank.`);
   const state = deps.getState();
-  const layout = reqLayout(job, state, layoutId);
+  const layout = reqProjectLayout(job, state, layoutId);
   need(job, deps.renameLayout, "rename a layout")(layoutId, name.trim());
   return { result: { project_id: job.project_id, layout_id: layoutId, name: name.trim(), previous_name: layout.name } };
 }
@@ -1801,7 +1824,7 @@ export function executeUpdateLayout(job: McpJob, deps: GraphJobDeps): GraphJobOu
   const layoutId = reqStr(job, args, "layout_id");
   const graphId = reqStr(job, args, "graph_id");
   const state = deps.getState();
-  const layout = reqLayout(job, state, layoutId);
+  const layout = reqProjectLayout(job, state, layoutId);
   const node = reqLayoutGraph(job, state, graphId);
   need(job, deps.updateLayout, "re-capture a layout")(layoutId, graphId);
   return { result: { project_id: job.project_id, layout_id: layoutId, graph_id: graphId, layout_name: layout.name, graph_name: node.name } };
@@ -1813,7 +1836,7 @@ export function executeDeleteLayout(job: McpJob, deps: GraphJobDeps): GraphJobOu
   const args = argsOf(job);
   const layoutId = reqStr(job, args, "layout_id");
   const state = deps.getState();
-  const layout = reqLayout(job, state, layoutId);
+  const layout = reqProjectLayout(job, state, layoutId);
   need(job, deps.deleteLayout, "delete a layout")(layoutId);
   return { result: { project_id: job.project_id, layout_id: layoutId, name: layout.name, deleted: true } };
 }

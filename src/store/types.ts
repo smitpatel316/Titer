@@ -836,9 +836,16 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
  *  a graph; the graph keeps everything else it had. */
 export interface GraphLayoutStyle {
   /** The axis labels, as the source graph had them: a layout carries them
-   *  (the issue names them), so applying one overwrites the target's. */
+   *  (the issue names them), so applying one overwriting the target's.
+   *  A built-in layout (lib/saved-layouts BUILT_IN_LAYOUTS) carries empty
+   *  labels as a sentinel — applying one keeps the target's own labels
+   *  (see applyBuiltInLayout). */
   xLabel: string;
   yLabel: string;
+  /** The right Y axis's label, when the source graph had one (parity2 L6).
+   *  Optional like the other post-seq-459 fields below: a layout saved
+   *  before they existed applies without touching the target's own. */
+  y2Label?: string;
   palette?: GraphPalette;
   series?: Record<string, SeriesStyle>;
   points?: Record<string, PointStyle>;
@@ -906,6 +913,39 @@ export interface GraphLayoutStyle {
   background: Choice<"background">;
   width: number;
   height: number;
+  // ── Parity2 L6: the rest of the formatting bundle ─────────────────────
+  // Everything below is optional: captureLayoutStyle sets a field only
+  // when the source graph carries it, readLayoutStyle drops a malformed
+  // one field-by-field, and applying a layout that lacks a field leaves
+  // the target's own value alone. Scales and ranges stay out on purpose
+  // (they are the data's, not the look's — graph unify copies scales
+  // separately, with axis-kind guards).
+  /** Each axis's number format, when the source graph set one. */
+  xNumberFormat?: AxisNumberFormat;
+  yNumberFormat?: AxisNumberFormat;
+  y2NumberFormat?: AxisNumberFormat;
+  /** A date/elapsed X axis's tick-label formats, when set. */
+  xDateFormat?: Choice<"xDateFormat">;
+  xElapsedFormat?: Choice<"xElapsedFormat">;
+  /** The Compact Letter Display's placement, when set beyond the size/font above. */
+  lettersLocation?: Choice<"lettersLocation">;
+  lettersDirection?: Choice<"lettersDirection">;
+  lettersIdentifier?: Choice<"lettersIdentifier">;
+  /** A fit line's and its band's style (Style ▸ Fit), when set. */
+  fitWidth?: number;
+  fitDash?: LineDash;
+  fitColor?: string;
+  bandFill?: number;
+  bandColor?: string;
+  /** One text element's own style (Change ▸ Selected Text), per element. */
+  titleStyle?: TextStyle;
+  xLabelStyle?: TextStyle;
+  yLabelStyle?: TextStyle;
+  y2LabelStyle?: TextStyle;
+  legendStyle?: TextStyle;
+  noteStyle?: TextStyle;
+  /** The fit note's hand-moved place, like the legend's. */
+  note?: Place;
 }
 
 /** A named style preset saved to a project (seq 459): per-project, never
