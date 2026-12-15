@@ -100,6 +100,7 @@ import { FLOW_GRAPH_OPTIONS, graphOptions as graphOptionsForTable } from "../vie
 import { isFlowEnabled } from "../flow/feature-flag";
 import { goToSheetEntries, linkedSheetIds } from "../lib/sheet-navigation";
 import { installPaneFocusCycling } from "../lib/pane-focus";
+import { shouldToggleTerminal } from "../lib/terminal-shortcut";
 import { StatusBar } from "./status-bar";
 const TerminalPanel = React.lazy(() => import("./terminal-panel").then((m) => ({ default: m.TerminalPanel })));
 
@@ -170,10 +171,12 @@ export function AppShell() {
   // 2.0.22: Ctrl+` (or Cmd+` on macOS) toggles the terminal dock, VS
   // Code style. The View menu carries the same toggle without an
   // accelerator — a backtick accelerator is not a safe native-menu
-  // string on every platform, so the shell owns the shortcut.
+  // string on every platform, so the shell owns the shortcut. While
+  // typing in a text field the keystroke stays with the field
+  // (terminal-shortcut.ts); inside the terminal it still toggles.
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "`") {
+      if (shouldToggleTerminal(e)) {
         e.preventDefault();
         setLayout({ terminal: !terminal });
       }

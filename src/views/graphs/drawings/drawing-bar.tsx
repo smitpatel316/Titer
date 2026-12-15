@@ -29,21 +29,34 @@ export const TOOLS: { tool: DrawTool; label: string; icon: React.ReactNode }[] =
   { tool: "text", label: "Text", icon: <TextTIcon /> },
 ];
 
-/** The tools, the one in hand shown pressed (gray, as the panels' buttons). */
+/** The tools, the one in hand shown pressed (gray, as the panels' buttons).
+ *  A toolbar: one Tab stop (the tool in hand), ←/→ move between tools and take
+ *  the one landed on, Home/End jump to the ends. */
 export function DrawingBar({ tool, onTool }: { tool: DrawTool; onTool: (tool: DrawTool) => void }) {
+  const onKeyDown = (index: number) => (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    const next = e.key === "Home" ? 0 : e.key === "End" ? TOOLS.length - 1 : step ? index + step : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    const wrapped = (next + TOOLS.length) % TOOLS.length;
+    [...(e.currentTarget.parentElement?.querySelectorAll("button") ?? [])][wrapped]?.focus();
+    onTool(TOOLS[wrapped]!.tool);
+  };
   return (
     <div
       role="toolbar"
       aria-label="Draw"
       className="flex gap-0.5 rounded-lg border border-separator bg-surface p-1 shadow-sheet"
     >
-      {TOOLS.map((t) => (
+      {TOOLS.map((t, i) => (
         <IconButton
           key={t.tool}
+          tabIndex={tool === t.tool ? 0 : -1}
           aria-label={t.label}
           aria-pressed={tool === t.tool}
           className={cn(tool === t.tool && "bg-control text-primary")}
           onClick={() => onTool(t.tool)}
+          onKeyDown={onKeyDown(i)}
         >
           {t.icon}
         </IconButton>
@@ -111,10 +124,32 @@ export function DrawingStyle({
   React.useEffect(() => {
     if (typing) field.current?.select();
   }, [typing]);
+  // ←/→ move between the bar's buttons (the text field keeps its caret keys);
+  // Enter/Space still press the button focused.
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!(e.target instanceof HTMLButtonElement)) return;
+    const buttons = [...e.currentTarget.querySelectorAll("button")];
+    const index = buttons.indexOf(e.target);
+    if (index < 0) return;
+    const next =
+      e.key === "Home"
+        ? 0
+        : e.key === "End"
+          ? buttons.length - 1
+          : e.key === "ArrowRight"
+            ? index + 1
+            : e.key === "ArrowLeft"
+              ? index - 1
+              : -1;
+    if (next < 0 || next >= buttons.length) return;
+    e.preventDefault();
+    buttons[next]?.focus();
+  };
   return (
     <div
       role="toolbar"
       aria-label="Drawing style"
+      onKeyDown={onKeyDown}
       className="flex items-center gap-0.5 rounded-lg border border-separator bg-surface p-1 shadow-sheet"
     >
       <Setting

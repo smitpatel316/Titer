@@ -116,6 +116,7 @@ import {
   syncPaneRingFromFocus,
   type PaneId,
 } from "../src/lib/pane-focus";
+import { isTextEditingTarget, shouldToggleTerminal } from "../src/lib/terminal-shortcut";
 import {
   applyGalleryPalette,
   applyGalleryResize,
@@ -2477,8 +2478,9 @@ check("ui polish: tab bar uses Phosphor icons, a 20px close target, the accent i
   ok(tabBar.includes("opacity-50"), "dragged tab fades");
   ok(tabBar.includes("shadow-[inset_2px_0_0_0_var(--color-accent)]"), "drop-before shows the insertion line");
   ok(tabBar.includes("shadow-[inset_-2px_0_0_0_var(--color-accent)]"), "drop-after shows the insertion line");
-  // Keyboard: tabs are reachable rows, Enter/Space activates.
-  ok(tabBar.includes("tabIndex={0}"), "tabs are keyboard-reachable");
+  // Keyboard: the active tab is the tablist's one stop (roving tabindex,
+  // a11y L3), arrows move between tabs, Enter/Space activates.
+  ok(tabBar.includes("tabIndex={active ? 0 : -1}"), "the active tab is the one keyboard stop in the tablist");
   ok(tabBar.includes('e.key === "Enter"'), "Enter activates a tab");
   // The drop lands on the side the insertion line promised
   // (sweep-baseline F2): "after" inserts past the target, "before" just
@@ -6650,6 +6652,30 @@ check("seq 300: the shell installs the F6 handler and the panes carry data-pane 
   ok(/data-pane="notes"/.test(notes), "floating notes layer doesn't mark the notes pane");
   const css = readFileSync("src/styles.css", "utf8");
   ok(/f6-pane-active/.test(css), "styles.css has no rule for the F6 pane ring");
+});
+
+// a11y L3: Ctrl/Cmd+` toggles the terminal dock everywhere except while
+// typing in a text field — and still toggles from inside the terminal,
+// whose helper textarea is a text field itself.
+check("a11y L3: the terminal toggle ignores text fields but fires in the terminal and on buttons", () => {
+  const field = (tagName: string) => ({ tagName, isContentEditable: false, closest: () => null });
+  const button = field("BUTTON");
+  const inTerminal = {
+    tagName: "TEXTAREA",
+    isContentEditable: false,
+    closest: (sel: string) => (sel === '[data-testid="terminal-view"]' ? {} : null),
+  };
+  const editable = { tagName: "DIV", isContentEditable: true, closest: () => null };
+  strictEqual(shouldToggleTerminal({ key: "`", ctrlKey: true, target: field("INPUT") }), false);
+  strictEqual(shouldToggleTerminal({ key: "`", metaKey: true, target: field("TEXTAREA") }), false);
+  strictEqual(shouldToggleTerminal({ key: "`", ctrlKey: true, target: field("SELECT") }), false);
+  strictEqual(shouldToggleTerminal({ key: "`", ctrlKey: true, target: editable }), false);
+  strictEqual(shouldToggleTerminal({ key: "`", ctrlKey: true, target: inTerminal }), true);
+  strictEqual(shouldToggleTerminal({ key: "`", metaKey: true, target: button }), true);
+  strictEqual(shouldToggleTerminal({ key: "`", target: button }), false);
+  strictEqual(shouldToggleTerminal({ key: "x", ctrlKey: true, target: button }), false);
+  strictEqual(isTextEditingTarget(null), false);
+  strictEqual(isTextEditingTarget(editable), true);
 });
 
 // seq 241 (Help → User Guide): the Help menu opens the guide, and the

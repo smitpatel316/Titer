@@ -54,6 +54,8 @@ const showTips = () =>
     "Titer Tips",
     [
       "F1 opens the User Guide.",
+      "F6 cycles keyboard focus between the Navigator, the sheet, floating notes and the Inspector (Shift+F6 goes back).",
+      "Ctrl+` (Cmd+` on macOS) toggles the terminal dock.",
       "Titer autosaves 10 seconds after you stop editing, and when you switch sheets or quit.",
       "Change a value and every analysis and graph on it updates at once.",
       "Paste straight from Excel or Numbers into a table.",

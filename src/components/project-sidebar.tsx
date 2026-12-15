@@ -243,6 +243,17 @@ export function ProjectSidebar() {
     if (parent && curCollapsed.has(parent.id)) curSetOpen(parent.id, true);
   }, [activeNodeId]);
 
+  // The DOM id of a row, for the tree's aria-activedescendant: tables, samples
+  // and their children carry it from rowDnd; info sheets, figures and orphans
+  // carry `sidebar-row:<type>::<id>` (a kind the drag parser never matches).
+  const rowDomIdFor = (node: { id: string; parentId?: string | null; type: string }) =>
+    node.parentId
+      ? `sidebar-row:child:${node.parentId}:${node.id}`
+      : node.type === "table" || node.type === "sample"
+        ? `sidebar-row:table::${node.id}`
+        : `sidebar-row:${node.type}::${node.id}`;
+  const activeRowDomId = activeNodeId && nodes[activeNodeId] ? rowDomIdFor(nodes[activeNodeId]) : undefined;
+
   // The keyboard, as in the Finder: ↑↓ move, ←→ fold and unfold (← from an analysis
   // or graph goes to its table), Return renames. ⌘⌫ deletes, from the Table menu.
   // The sidebar keeps the keyboard once used, as in the Finder: a table's grid, which
@@ -520,9 +531,23 @@ export function ProjectSidebar() {
         ref={listRef}
         role="tree"
         aria-label="Project"
+        aria-activedescendant={activeRowDomId}
         tabIndex={0}
         className="group px-2 pb-2 outline-none"
         onKeyDown={onKeyDown}
+        onContextMenu={(e) => {
+          // The Menu key / Shift+F10 from the tree itself (focus stays on the
+          // list, never on a row): open the active row's menu, as a right-click
+          // on its row does. A press inside a row is that row's own menu.
+          if ((e.target as HTMLElement).closest('[role="treeitem"]')) return;
+          e.preventDefault();
+          const table = tables.find((t) => t.id === activeNodeId);
+          if (table) return tableMenu(table);
+          const sample = samples.find((s) => s.id === activeNodeId);
+          if (sample) return sampleMenu(sample);
+          const node = [...infos, ...figures, ...orphaned].find((n) => n.id === activeNodeId);
+          if (node) childMenu(node);
+        }}
       >
         <SectionTitle>Tables</SectionTitle>
         {tables.map((table) => (
@@ -630,6 +655,7 @@ export function ProjectSidebar() {
         {infos.map((info) => (
           <SidebarItem
             key={info.id}
+            id={`sidebar-row:info::${info.id}`}
             icon={<NodeIcon type="info" />}
             tags={info.tags?.map((c) => TAG_COLORS[c])}
             title={info.name}
@@ -650,6 +676,7 @@ export function ProjectSidebar() {
         {figures.map((figure) => (
           <SidebarItem
             key={figure.id}
+            id={`sidebar-row:figure::${figure.id}`}
             icon={<NodeIcon type="figure" />}
             tags={figure.tags?.map((c) => TAG_COLORS[c])}
             title={figure.name}
@@ -670,6 +697,7 @@ export function ProjectSidebar() {
         {orphaned.map((orphan) => (
           <SidebarItem
             key={orphan.id}
+            id={`sidebar-row:${orphan.type}::${orphan.id}`}
             icon={<NodeIcon type={orphan.type} />}
             tags={orphan.tags?.map((c) => TAG_COLORS[c])}
             title={orphan.name}

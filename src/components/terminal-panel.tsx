@@ -258,15 +258,24 @@ export function TerminalPanel({
       style={{ height, display: open ? "flex" : "none" }}
     >
       {/* The drag handle: resize the dock between 120 and 480 px. */}
+      {/* eslint-disable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex -- APG window splitter: a focusable separator resized with the arrow keys */}
       <div
         role="separator"
         aria-orientation="horizontal"
         aria-label="Resize terminal"
-        className="h-1 shrink-0 cursor-ns-resize"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          const step = e.key === "ArrowUp" ? 8 : e.key === "ArrowDown" ? -8 : 0;
+          if (!step) return;
+          e.preventDefault();
+          onHeightChange(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, height + step)));
+        }}
+        className="h-1 shrink-0 cursor-ns-resize focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
         onPointerDown={onDragStart}
         onPointerMove={onDragMove}
         onPointerUp={onDragEnd}
       />
+      {/* eslint-enable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
       <div className="flex h-8 shrink-0 items-center gap-2 px-3">
         <TerminalIcon className="size-4 text-secondary" aria-hidden />
         <span className="text-strong">Terminal</span>

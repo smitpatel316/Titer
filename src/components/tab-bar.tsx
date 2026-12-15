@@ -76,7 +76,7 @@ export function TabBar({
               }}
               role="tab"
               aria-selected={active}
-              tabIndex={0}
+              tabIndex={active ? 0 : -1}
               onKeyDown={(e) => {
                 // The close button handles its own keys; a key pressed on
                 // it must not also activate the tab.
