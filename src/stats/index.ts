@@ -582,6 +582,9 @@ export function packageGate(type: AnalysisType, params?: AnalysisParams): {
 // misses there. Outcomes are small; the cache is capped oldest-first.
 const resultCache = new Map<string, Promise<AnalysisOutcome>>();
 const RESULT_CACHE_CAP = 256;
+// Which cache keys each table version asked for, so evictAnalysisResults
+// can drop exactly that version's runs (L8) from the identity-keyed cache.
+const resultKeysByData = new WeakMap<TableData, Set<string>>();
 const objectIds = new WeakMap<object, number>();
 let nextObjectId = 1;
 const objectId = (o: object): number => {
@@ -616,7 +619,10 @@ function firstValueRows(columns: Column[]): [number, number] {
  *  for as long as undo history retains the version. Eviction only drops
  *  the memoized promise; the next ask recomputes identically. */
 export function evictAnalysisResults(data: TableData): void {
-  results.delete(data);
+  const keys = resultKeysByData.get(data);
+  if (!keys) return;
+  for (const key of keys) resultCache.delete(key);
+  resultKeysByData.delete(data);
 }
 
 // A P value that came back empty, on data no check foresaw, is said, never left a bare "—".
@@ -692,6 +698,9 @@ export function runAnalysis(
   // by identity, plus the whole-table fingerprint the report reads.
   const fingerprint = `${table.sets.map((s) => `${s.name}${s.columns.some((c) => c.values.length > 0) ? 1 : 0}`).join(",")}#${firstValueRows(table.columns).join(",")}`;
   const key = `${testType} ${JSON.stringify(params ?? null)} #${columns.map((c) => objectId(c)).join(",")} #${objectId(table.titles)} #${JSON.stringify(data.rowGroups ?? null)} #${fingerprint}`;
+  let keys = resultKeysByData.get(data);
+  if (!keys) resultKeysByData.set(data, (keys = new Set()));
+  keys.add(key);
   let result = resultCache.get(key);
   if (!result) {
     const drop = () => {
