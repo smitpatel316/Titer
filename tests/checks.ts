@@ -22,6 +22,7 @@ import { registerAiMcpDescriptionChecks } from "./checks/ai-mcp-descriptions";
 import { registerCliChecks } from "./checks/cli";
 import { registerTrackChecks } from "./checks/tracks";
 import { registerLaunchDialogChecks } from "./checks/launch-dialog";
+import { registerSweep127UiChecks } from "./checks/sweep-127-ui";
 import { registerTerminalChecks } from "./checks/terminal";
 import { registerPluginPermissionIntersectionChecks } from "./checks/plugin-permission-intersection";
 import * as vm from "node:vm";
@@ -10958,6 +10959,59 @@ check("perf: streamed worker parse agrees with the synchronous parse, threshold 
   await agrees("truncated", small.slice(0, Math.floor(small.length / 2)));
   await agrees("empty allowEmpty", "", { allowEmpty: true });
   await agrees("empty refused", "");
+});
+
+// Sweep 127: an abort landing after the worker already queued every
+// chunk (done included) must still reject with AbortError, not drain
+// the queue into a success. The fake Worker posts the whole stream
+// synchronously, so the abort below lands with `done` already queued —
+// pre-fix this resolved as if never aborted. (The worker-side yield +
+// cancelled-id leak have no node harness; the Playwright spec owns the
+// real Worker hop.)
+check("sweep 127: aborting a worker parse rejects even with done already queued", async () => {
+  const pp = await import("../src/lib/project-parse");
+  const payload = JSON.parse(
+    serializeProjectFile({
+      nodes: {
+        t1: {
+          id: "t1",
+          type: "table",
+          name: "T",
+          parentId: null,
+          tableType: "xy",
+          data: { columns: ["", "X"], rows: [[null, "1"]] },
+        },
+      },
+      rootOrder: ["t1"],
+      childOrder: {},
+      activeNodeId: "t1",
+    } as never),
+  ) as { project: Record<string, unknown> };
+  payload.project.futureKey = "x".repeat(pp.PARSE_WORKER_MIN_CHARS);
+  const text = JSON.stringify(payload);
+  ok(pp.parseWorthWorker(text), "the text is worker-sized");
+  class FakeWorker {
+    onmessage: ((e: { data: unknown }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    postMessage(data: { kind: string; id: number; text?: string; opts?: { allowEmpty?: boolean } }) {
+      if (data.kind !== "parse") return;
+      for (const m of pp.parseProjectTextMessages(data.text!, data.opts)) {
+        this.onmessage?.({ data: { id: data.id, ...structuredClone(m) } });
+      }
+    }
+  }
+  const hadWorker = "Worker" in globalThis;
+  const realWorker = (globalThis as { Worker?: unknown }).Worker;
+  Object.assign(globalThis, { Worker: FakeWorker });
+  try {
+    const controller = new AbortController();
+    const pending = pp.parseProjectTextAsync(text, undefined, { signal: controller.signal });
+    controller.abort();
+    await rejects(pending, (err: unknown) => err instanceof DOMException && err.name === "AbortError");
+  } finally {
+    if (hadWorker) Object.assign(globalThis, { Worker: realWorker });
+    else delete (globalThis as { Worker?: unknown }).Worker;
+  }
 });
 
 check("perf: the duplicate-id text scan finds node keys through escapes and literals, and bails softly", () => {
@@ -31523,16 +31577,21 @@ check("updater-2.0.32: the swap helper waits out a slow quit instead of deleting
     "the cancelled-quit cleanup runs before any bundle is moved",
   );
   ok(helperBody.includes("marker = sh_quote(&armed_marker_path(stage))"), "the marker checked is the armed still-wanted marker");
-  // The stage is removed exactly twice: the cancelled-quit cleanup
-  // above, and once after the swap + relaunch. Any third removal —
-  // e.g. a timeout branch deleting the stage mid-wait — fails here.
-  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 2, "the stage is removed only on cancelled quit and after the swap");
+  // The stage is removed exactly five times: the cancelled-quit
+  // cleanup above, once on each of the three failure exits (sweep
+  // 127 — a failed swap must not leak the extracted stage or the
+  // download dir, and a restore-gated cleanup runs only after its
+  // restore `mv` succeeds), and once after the swap + relaunch. Any
+  // further removal — e.g. a timeout branch deleting the stage
+  // mid-wait — fails here.
+  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 5, "the stage is removed on cancelled quit, on each failure exit, and after the swap");
+  strictEqual((helperBody.match(/rm -rf \{download_dir\}/g) ?? []).length, 4, "the download dir is removed on each failure exit and after the swap");
   // The backup lifecycle is unchanged: the old bundle is kept aside
   // until the new one is in place, and restored if the new bundle
   // cannot be moved in. (The helper script is a Rust string literal,
   // so the shell quotes appear backslash-escaped in this source.)
-  ok(helperBody.includes('mv \\"$OLD\\" \\"$BACKUP\\" || exit 1'), "the old bundle is moved aside before the swap");
-  ok(helperBody.includes('mv \\"$BACKUP\\" \\"$OLD\\"; exit 1'), "a failed move-in restores the old bundle");
+  ok(helperBody.includes('if ! mv \\"$OLD\\" \\"$BACKUP\\"; then rm -rf {stage}; rm -rf {download_dir}; exit 1; fi'), "the old bundle is moved aside before the swap, cleaning up on failure");
+  ok(helperBody.includes('if mv \\"$BACKUP\\" \\"$OLD\\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1'), "a failed move-in restores the old bundle, cleaning up only once the restore lands");
   ok(helperBody.includes('open \\"$OLD\\"'), "the new app is opened after the swap");
   // The apply path still builds the helper through the extracted
   // function — no second inline copy of the wait to drift.
@@ -43525,6 +43584,41 @@ check("telemetry: the update check carries version and platform", () => {
   ok(updater.includes("fetch_channel_manifest_sync(update_check_url())"), "the download path fetches the parameterized URL");
 });
 
+// Sweep 127: isManifest validated the mac/linux platform blocks but
+// not windows, so a malformed windows block passed the fetch parser,
+// got cached, and only threw later in decideUpdate.
+check("sweep 127: a malformed windows platform block is not a manifest", async () => {
+  const stored: Record<string, string> = {};
+  const storage = {
+    getItem: (k: string) => stored[k] ?? null,
+    setItem: (k: string, v: string) => void (stored[k] = v),
+  };
+  Object.assign(globalThis, { localStorage: storage });
+  const realError = console.error;
+  console.error = () => {};
+  try {
+    const malformed = JSON.stringify({
+      version: "2.1.0",
+      startup: { platforms: { windows: { latestVersion: "banana", minVersion: "2.0.0" } } },
+    });
+    strictEqual(await fetchChannelManifest(async () => malformed), null, "malformed windows latestVersion refused");
+    ok(lastChannelFetchError()?.includes("not with a manifest"), "the refusal is named, not a silent quiet");
+    const malformedMin = JSON.stringify({
+      version: "2.1.0",
+      startup: { platforms: { windows: { latestVersion: "2.1.0", minVersion: 210 } } },
+    });
+    strictEqual(await fetchChannelManifest(async () => malformedMin), null, "malformed windows minVersion refused");
+    const valid = JSON.stringify({
+      version: "2.1.0",
+      startup: { platforms: { windows: { latestVersion: "2.1.0", minVersion: "2.0.0" } } },
+    });
+    strictEqual((await fetchChannelManifest(async () => valid))?.version, "2.1.0", "a valid windows block passes");
+  } finally {
+    console.error = realError;
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
 check("an equal or older channel manifest stays quiet", () => {
   deepStrictEqual(decideUpdate("1.1.0", { version: "1.1.0" }), { kind: "quiet" });
   deepStrictEqual(decideUpdate("1.1.0", { version: "1.0.7" }), { kind: "quiet" });
@@ -44125,6 +44219,18 @@ check("bugfix-br-105: a release outranks its own pre-release, and the seen recor
     [WHAT_S_NEW[0]?.version],
     "one-step upgrade on the real entries: only the current entry shows",
   );
+});
+
+// Sweep 127: prerelease numeric identifiers compared through Number(),
+// so distinct large identifiers collapsed (the float64 bug the BigInt
+// core fix removed) and alphanumeric identifiers like "1e3" read as
+// numbers instead of sorting above numeric ones, as semver requires.
+check("sweep 127: prerelease identifiers compare exactly, digits only are numeric", () => {
+  ok(isNewer("2.1.0-rc.9007199254740993", "2.1.0-rc.9007199254740992"));
+  ok(!isNewer("2.1.0-rc.9007199254740992", "2.1.0-rc.9007199254740993"));
+  ok(isNewer("2.1.0-1e3", "2.1.0-2000"), "1e3 is alphanumeric: above any numeric identifier");
+  ok(!isNewer("2.1.0-2000", "2.1.0-1e3"));
+  ok(isNewer("2.1.0-0x10", "2.1.0-999"), "0x10 is alphanumeric too");
 });
 
 // BR-108: closing the What's New dialog overwrote titer.whats-new-seen
@@ -74154,8 +74260,8 @@ check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhe
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("28 of the 108 are read-only and 80 change the open project"),
-    "server instructions must say 28 of the 108 are read-only and 80 change the project",
+    mcp.includes("28 of the 108 are read-only and 80 are not"),
+    "server instructions must say 28 of the 108 are read-only and 80 are not",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -81157,6 +81263,7 @@ check("seq188 battery: APPLICABLE matches the analyses the app offers per table"
 });
 
 registerLaunchDialogChecks(check);
+registerSweep127UiChecks(check);
 // Sweep 113: the drawing-object resize handle claimed role="slider"
 // with a 1–1000 range but only answered the pointer, and a pointer
 // resize (8 px floor, no ceiling) could take the width past the stated
@@ -82180,6 +82287,51 @@ check("seq 725 fix: TIFF metadata is bounded before it expands", () => {
   );
 });
 
+// Sweep 127: a 16-bit palette TIFF's index lost its low byte — the
+// palette branch scaled the high-byte sample() by 256, so index
+// 0x0101 read entry 256 instead of 257.
+check("sweep 127: a 16-bit palette TIFF keeps the full palette index", () => {
+  type Entry = [tag: number, type: number, count: number, value: number];
+  const entries = 65536;
+  const palette = new Uint8Array(entries * 3 * 2);
+  const paletteView = new DataView(palette.buffer);
+  // Entry 257 is red, entry 256 is green: the wrong entry is visible.
+  paletteView.setUint16(257 * 2, 65535, true);
+  paletteView.setUint16((entries + 256) * 2, 65535, true);
+  const extra = new Uint8Array(2 + palette.length);
+  new DataView(extra.buffer).setUint16(0, 0x0101, true);
+  extra.set(palette, 2);
+  const makeEntries = (dataStart: number): Entry[] => [
+    [256, 4, 1, 1],
+    [257, 4, 1, 1],
+    [258, 3, 1, 16],
+    [259, 3, 1, 1],
+    [262, 3, 1, 3],
+    [273, 4, 1, dataStart],
+    [277, 3, 1, 1],
+    [278, 4, 1, 1],
+    [279, 4, 1, 2],
+    [320, 3, entries * 3, dataStart + 2],
+  ];
+  const count = makeEntries(0).length;
+  const dataStart = 8 + 2 + count * 12 + 4;
+  const bytes = new Uint8Array(dataStart + extra.length);
+  const view = new DataView(bytes.buffer);
+  bytes.set([0x49, 0x49, 42, 0], 0);
+  view.setUint32(4, 8, true);
+  view.setUint16(8, count, true);
+  makeEntries(dataStart).forEach(([tag, type, n, value], i) => {
+    const at = 10 + i * 12;
+    view.setUint16(at, tag, true);
+    view.setUint16(at + 2, type, true);
+    view.setUint32(at + 4, n, true);
+    if (type === 3 && n === 1) view.setUint16(at + 8, value, true);
+    else view.setUint32(at + 8, value, true);
+  });
+  bytes.set(extra, dataStart);
+  deepStrictEqual([...decodeTiff(bytes).rgba], [255, 0, 0, 255], "index 0x0101 reads entry 257 (red), not 256 (green)");
+});
+
 // PR #49 fix-first (seq 725): Save As / Move broke relative links — the
 // stored path resolved against the new folder. Refs are rebased to keep
 // naming the same file; a same-folder rename leaves them byte-identical.
@@ -82697,7 +82849,7 @@ check("L5: error and tip wording matches the behavior it describes", () => {
 check("L2 help texts: autosave, frozen updates, guide paths and platform wording match the code", () => {
   const read = (p: string) => readFileSync(p, "utf8");
   const menus = read("src/menus.ts");
-  ok(menus.includes("With Autosave on in Settings → Preferences, Titer saves 10 seconds after you stop editing"), "Tips names the Autosave toggle and the file/cloud-location condition");
+  ok(menus.includes("a saved project autosaves 10 seconds after you stop editing, and when you switch sheets or quit"), "Tips names the Autosave toggle and the file/cloud-location condition (sweep-127 ui: the truncated duplicate sentence is deleted; the delay is stated once)");
   ok(!menus.includes("Titer autosaves 10 seconds after you stop editing, and when you switch sheets or quit."), "Tips no longer states autosave unconditionally");
   ok(menus.includes("frozen sheets keep their snapshot"), "Tips scopes the updates-at-once claim to unfrozen sheets");
   const step = (id: string) => GUIDE_STEPS.find((s) => s.id === id)?.body ?? "";

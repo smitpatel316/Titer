@@ -666,8 +666,12 @@ fn macho_architectures(head: &[u8]) -> Vec<u32> {
         Some([0xca, 0xfe, 0xba, 0xbe]) | Some([0xca, 0xfe, 0xba, 0xbf]) => {
             let entry = if head[3] == 0xbf { 32 } else { 20 };
             let Some(n) = u32_at(head, 4, true) else { return Vec::new() };
+            // `n` is untrusted header data: stop at the first entry
+            // whose cputype falls outside `head` instead of walking
+            // all `n` (a corrupt header claiming billions of archs
+            // must fail closed at once, not spin on the apply thread).
             (0..n)
-                .filter_map(|i| u32_at(head, 8 + i as usize * entry, true))
+                .map_while(|i| u32_at(head, 8 + i as usize * entry, true))
                 .collect()
         }
         // Thin little-endian (the shipped form on modern Macs).
@@ -811,7 +815,11 @@ pub async fn apply_update(path: String, version: String) -> Result<String, Strin
 /// The success exit also removes the download staging dir (~137 MB
 /// zip) as a backstop; the normal cleanup is apply-side (the zip is
 /// removed once staging settles, before the quit is even asked for),
-/// which nothing did before — a successful download leaked it.
+/// which nothing did before — a successful download leaked it. The
+/// failure exits remove the stage and download dirs too, so a failed
+/// swap leaks neither — except when a restore `mv` itself fails:
+/// then nothing further is deleted, leaving the backup (and the
+/// staged new bundle) in place for manual recovery.
 ///
 /// Compiled on every platform (dead off macOS) so the script's tests
 /// run on every gate, not just the Mac's.
@@ -825,10 +833,10 @@ fn swap_helper_script(pid: u32, stage: &Path, download_dir: &Path, bundle: &Path
          if [ ! -f {marker} ]; then rm -rf {stage}; exit 0; fi\n\
          OLD={bundle}\n\
          BACKUP=\"$OLD.titer-update-backup\"\n\
-         if [ ! -d \"$OLD\" ] && [ -d \"$BACKUP\" ]; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi\n\
+         if [ ! -d \"$OLD\" ] && [ -d \"$BACKUP\" ]; then if mv \"$BACKUP\" \"$OLD\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1; fi\n\
          rm -rf \"$BACKUP\"\n\
-         mv \"$OLD\" \"$BACKUP\" || exit 1\n\
-         if ! mv {new_bundle} \"$OLD\"; then rm -rf \"$OLD\"; mv \"$BACKUP\" \"$OLD\"; exit 1; fi\n\
+         if ! mv \"$OLD\" \"$BACKUP\"; then rm -rf {stage}; rm -rf {download_dir}; exit 1; fi\n\
+         if ! mv {new_bundle} \"$OLD\"; then rm -rf \"$OLD\"; if mv \"$BACKUP\" \"$OLD\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1; fi\n\
          rm -rf \"$BACKUP\"\n\
          xattr -dr com.apple.quarantine \"$OLD\" 2>/dev/null || true\n\
          open \"$OLD\"\n\
@@ -1351,16 +1359,18 @@ mod tests {
         );
         assert!(!script.contains("-lt"), "{script}");
         // No timeout branch: the only early exit is the seq-692
-        // cancelled-quit marker check (pinned in detail below), and
-        // the stage is removed on exactly two paths — that disarm
-        // branch, and after the swap and the relaunch. A slow quit
-        // reaches neither early: it waits, marker in place.
+        // cancelled-quit marker check (pinned in detail below). The
+        // stage is removed on the disarm branch, on each failure exit
+        // below (sweep 127: a failed swap must not leak the extracted
+        // stage), and after the swap and the relaunch — five removals,
+        // none reachable while the app is still running. A slow quit
+        // reaches none of them early: it waits, marker in place.
         assert_eq!(script.matches("exit 0").count(), 1, "{script}");
         assert_eq!(
             script
                 .matches("rm -rf \"/tmp/titer-update-2.0.32-abcdefghijklmnop\"")
                 .count(),
-            2,
+            5,
             "{script}"
         );
         // Backup lifecycle: the old bundle is moved aside, restored if
@@ -1369,23 +1379,34 @@ mod tests {
         // removes any partial copy at OLD (a plain `mv` onto an
         // existing dir would nest the backup inside it), and a missing
         // OLD with a backup present restores the backup — the only
-        // good copy — instead of deleting it. The success exit removes
-        // the download staging dir (apply-side cleanup is the normal
+        // good copy — instead of deleting it. Sweep 127: each failure
+        // exit also removes the stage and download staging dirs, but
+        // only once its restore `mv` has succeeded — a failed restore
+        // deletes nothing further, leaving the backup and the staged
+        // bundle for manual recovery. The success exit removes the
+        // download staging dir (apply-side cleanup is the normal
         // path; this covers a crash between arming and that cleanup).
-        assert!(script.contains("mv \"$OLD\" \"$BACKUP\" || exit 1"), "{script}");
         assert!(
             script.contains(
-                "if ! mv \"/tmp/titer-update-2.0.32-abcdefghijklmnop/Titer.app\" \"$OLD\"; then rm -rf \"$OLD\"; mv \"$BACKUP\" \"$OLD\"; exit 1; fi"
+                "if ! mv \"$OLD\" \"$BACKUP\"; then rm -rf \"/tmp/titer-update-2.0.32-abcdefghijklmnop\"; rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"; exit 1; fi"
             ),
             "{script}"
         );
         assert!(
-            script.contains("if [ ! -d \"$OLD\" ] && [ -d \"$BACKUP\" ]; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi"),
+            script.contains(
+                "if ! mv \"/tmp/titer-update-2.0.32-abcdefghijklmnop/Titer.app\" \"$OLD\"; then rm -rf \"$OLD\"; if mv \"$BACKUP\" \"$OLD\"; then rm -rf \"/tmp/titer-update-2.0.32-abcdefghijklmnop\"; rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"; fi; exit 1; fi"
+            ),
+            "{script}"
+        );
+        assert!(
+            script.contains(
+                "if [ ! -d \"$OLD\" ] && [ -d \"$BACKUP\" ]; then if mv \"$BACKUP\" \"$OLD\"; then rm -rf \"/tmp/titer-update-2.0.32-abcdefghijklmnop\"; rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"; fi; exit 1; fi"
+            ),
             "{script}"
         );
         assert_eq!(
             script.matches("rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"").count(),
-            1,
+            4,
             "{script}"
         );
         assert!(script.contains("open \"$OLD\""), "{script}");
@@ -1669,6 +1690,12 @@ mod tests {
         fat[28..32].copy_from_slice(&ARM64.to_be_bytes());
         assert!(staged_bundle_arch_error(&fat, INTEL).is_none());
         assert!(staged_bundle_arch_error(&fat, ARM64).is_none());
+        // Sweep 127: a corrupt fat header claiming billions of archs
+        // stops at the entries the head actually holds instead of
+        // walking all `n` (pre-fix this spun for minutes).
+        let mut corrupt = fat.clone();
+        corrupt[4..8].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert_eq!(macho_architectures(&corrupt), vec![INTEL, ARM64]);
         // Unparseable head: fail closed — never swap a binary whose
         // processor cannot be verified. An unknown HOST arch (0)
         // skips the guard instead (off-Mac builds never reach apply).
@@ -1868,6 +1895,10 @@ mod tests {
         );
         assert!(!fx.bundle.join("PARTIAL").exists(), "partial new bundle left at OLD");
         assert!(!backup_path(&fx.bundle).exists(), "backup consumed by the restore");
+        // Sweep 127: the failure exit cleans the stage and download
+        // dirs once the restore has landed (pre-fix both leaked).
+        assert!(!fx.stage.exists(), "failed swap leaked its stage");
+        assert!(!fx.download_dir.exists(), "failed swap leaked its download staging dir");
         assert!(!fx.open_log.exists(), "a failed swap must not relaunch");
         let _ = std::fs::remove_dir_all(&fx.root);
     }
@@ -1886,6 +1917,10 @@ mod tests {
         assert!(!status.success(), "a half-completed prior swap must exit nonzero: {status}");
         assert!(fx.bundle.join("OLD").is_file(), "the only good copy restored instead of deleted");
         assert!(!backup_path(&fx.bundle).exists(), "backup consumed by the restore");
+        // Sweep 127: this failure exit cleans the stage and download
+        // dirs once the restore has landed (pre-fix both leaked).
+        assert!(!fx.stage.exists(), "missing-old restore leaked its stage");
+        assert!(!fx.download_dir.exists(), "missing-old restore leaked its download staging dir");
         assert!(!fx.open_log.exists(), "a restored old bundle is not relaunched by the helper");
         let _ = std::fs::remove_dir_all(&fx.root);
     }

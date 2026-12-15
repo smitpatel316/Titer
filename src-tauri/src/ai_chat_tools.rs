@@ -908,25 +908,38 @@ fn read_chat_tool_groups(dir: &Path) -> HashSet<String> {
         }
         // Pre-migration record: migrate once and stamp the version
         // so the merge never runs again over a later opt-out — but
-        // only if the record is still the one we read.
+        // only if the record is still the one we read. A failed
+        // re-read must not stamp either (sweep 127): a record deleted
+        // between the reads stays deleted (fresh-install defaults,
+        // as on the first read), and any other read error applies
+        // the migrated groups in memory only, leaving the unverified
+        // record untouched for the next read to retry.
         let migrated = migrate_chat_tool_groups(groups);
         match std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)) {
-            Ok(current) if current != text => continue,
-            _ => {
+            Ok(current) if current == text => {
                 let _ = write_chat_tool_groups(dir, &migrated);
                 return migrated;
             }
+            Ok(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
+            }
+            Err(_) => return migrated,
         }
     }
     // The record kept changing under us: honour the latest read
     // (migrating in memory only if it is still pre-version) without
-    // stamping it, and let the next read retry the write.
+    // stamping it, and let the next read retry the write. A record
+    // deleted in the meantime is a fresh install, as above.
     match std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)) {
         Ok(text) => match parse_chat_tool_record(&text) {
             Some((groups, true)) => migrate_chat_tool_groups(groups),
             Some((groups, false)) => groups,
             None => HashSet::new(),
         },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect()
+        }
         Err(_) => HashSet::new(),
     }
 }
