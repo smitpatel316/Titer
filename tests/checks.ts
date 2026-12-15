@@ -37812,10 +37812,11 @@ check("the Cox wizard asks time, status, covariates, stratifier, ties and interv
   // QQ plot, the forest plot, the observed-vs-fitted graph, the covariance
   // heatmap (seq 198 remainder), the scree plot, the scores
   // biplot, the cluster scatter, the dendrogram, the Elbow, Silhouette and Gap plots,
-  // the bubble plot, and survival curves.
+  // the bubble plot, survival curves, and the cumulative-incidence
+  // (competing risks) stacked-step graph (plane3 lane H).
   deepStrictEqual(
     GRAPH_OPTIONS_BY_TABLE["multiple"].map((o) => o.value),
-    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival"],
+    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif"],
   );
   // Renaming a column follows the Cox analysis's params.
   const renamed = followTable(
@@ -82095,6 +82096,7 @@ check("seq 724: figure context menu descriptors", () => {
     "Add Graph",
     "Add Image…",
     "Link Image…",
+    "Add Results Panel",
     "Add Blank Panel",
     "Duplicate Panel",
     "Panel Title…",
@@ -82108,7 +82110,7 @@ check("seq 724: figure context menu descriptors", () => {
     "Add Graph lists the graphs not in the figure",
   );
   const cell = figureCellMenu([]);
-  deepStrictEqual(cell.map((i) => i.label), ["Add Graph", "Add Image…", "Link Image…", "Add Blank Panel"]);
+  deepStrictEqual(cell.map((i) => i.label), ["Add Graph", "Add Image…", "Link Image…", "Add Results Panel", "Add Blank Panel"]);
   const linked = { ...panel, graphId: "", kind: "image" as const, image: { path: "gel.tif" } };
   ok(figurePanelMenu(linked, []).some((i) => i.id === "locate-image"), "a linked panel offers Locate Image…");
   ok(!figurePanelMenu(panel, []).some((i) => i.id === "open-graph"), "no Open Graph without its graph");
@@ -82907,15 +82909,15 @@ check("L2 help texts: autosave, frozen updates, guide paths and platform wording
 });
 
 // README/docs audit (lane L3): the counts and licence badge in the public
-// docs must match the code — 59 registered graph types (54 picker + 5 FlowJo),
+// docs must match the code — 60 registered graph types (55 picker + 5 FlowJo),
 // the full export format/DPI lists, the GPL-3.0-or-later grant, the Intel
 // DMG release, the main-suite check count, and the vendored webR package table.
 check("README and repo docs state counts, formats and licence that match the code", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const readme = readFileSync(join(root, "README.md"), "utf8");
   ok(
-    readme.includes("**59 graph types** (54 in the standard pickers, plus 5 opt-in FlowJo types)"),
-    "README graph-type count must match GRAPHS in src/views/graphs/index.ts (59)",
+    readme.includes("**60 graph types** (55 in the standard pickers, plus 5 opt-in FlowJo types)"),
+    "README graph-type count must match GRAPHS in src/views/graphs/index.ts (60)",
   );
   ok(
     readme.includes("EPS or BMP at 100, 150, 300, 600, 900 or 1200 DPI"),

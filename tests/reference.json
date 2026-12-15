@@ -35384,6 +35384,30 @@
     "value": 43.6558373
    },
    {
+    "label": "Marginal R² (Nakagawa)",
+    "value": 0.7531052011
+   },
+   {
+    "label": "Conditional R² (Nakagawa)",
+    "value": 0.9892377298
+   },
+   {
+    "label": "Residuals Shapiro-Wilk W",
+    "value": 0.9653776353
+   },
+   {
+    "label": "Residuals Shapiro-Wilk P",
+    "value": 0.5554398481
+   },
+   {
+    "label": "Residual SD",
+    "value": 0.3147817679
+   },
+   {
+    "label": "Fitted-residual correlation",
+    "value": 0.02165678283
+   },
+   {
     "label": "Observations used",
     "value": 24
    },
@@ -35502,6 +35526,30 @@
     "value": 41.80808196
    },
    {
+    "label": "Marginal R² (Nakagawa)",
+    "value": 0.7687742589
+   },
+   {
+    "label": "Conditional R² (Nakagawa)",
+    "value": 0.9897739054
+   },
+   {
+    "label": "Residuals Shapiro-Wilk W",
+    "value": 0.9614714476
+   },
+   {
+    "label": "Residuals Shapiro-Wilk P",
+    "value": 0.4937195072
+   },
+   {
+    "label": "Residual SD",
+    "value": 0.307147728
+   },
+   {
+    "label": "Fitted-residual correlation",
+    "value": 0.02194690997
+   },
+   {
     "label": "Observations used",
     "value": 23
    },
@@ -35618,6 +35666,30 @@
    {
     "label": "REML criterion",
     "value": 41.42566508
+   },
+   {
+    "label": "Marginal R² (Nakagawa)",
+    "value": 0.7226017058
+   },
+   {
+    "label": "Conditional R² (Nakagawa)",
+    "value": 0.9872558432
+   },
+   {
+    "label": "Residuals Shapiro-Wilk W",
+    "value": 0.9675858201
+   },
+   {
+    "label": "Residuals Shapiro-Wilk P",
+    "value": 0.6792318022
+   },
+   {
+    "label": "Residual SD",
+    "value": 0.324314397
+   },
+   {
+    "label": "Fitted-residual correlation",
+    "value": 0.02601647874
    },
    {
     "label": "Observations used",
@@ -35739,6 +35811,30 @@
    {
     "label": "REML criterion",
     "value": 123.1382803
+   },
+   {
+    "label": "Marginal R² (Nakagawa)",
+    "value": 0.9726495002
+   },
+   {
+    "label": "Conditional R² (Nakagawa)",
+    "value": 0.9779248615
+   },
+   {
+    "label": "Residuals Shapiro-Wilk W",
+    "value": 0.9644662896
+   },
+   {
+    "label": "Residuals Shapiro-Wilk P",
+    "value": 0.1907559032
+   },
+   {
+    "label": "Residual SD",
+    "value": 0.8515329833
+   },
+   {
+    "label": "Fitted-residual correlation",
+    "value": 0.00590707681
    },
    {
     "label": "Observations used",

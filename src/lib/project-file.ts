@@ -162,7 +162,8 @@ export function serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeI
       } else if (next.type === "graph") {
         if (next.frozen !== true || !("frozenData" in next)) delete next.frozen;
       } else if (next.type === "figure") {
-        if (next.frozen !== true || !("frozenDataByGraph" in next)) delete next.frozen;
+        if (next.frozen !== true || (!("frozenDataByGraph" in next) && !("frozenResultsByAnalysis" in next)))
+          delete next.frozen;
       } else {
         delete next.frozen;
       }
@@ -245,7 +246,7 @@ const NODE_KEYS = Object.keys({
   id: 1, type: 1, name: 1, parentId: 1, floatingNotes: 1, highlight: 1, tableType: 1, data: 1, transform: 1, notes: 1, tags: 1,
   analysisType: 1, analysisParams: 1, pluginAnalysisId: 1, pluginAnalysisParams: 1, cachedResult: 1, resultCellBackgrounds: 1, frozen: 1, orphaned: 1, sourceTableName: 1, orphanedDataSet: 1, graphType: 1, graphOptions: 1, unifyGroup: 1,
   sourceTableIds: 1,
-  frozenData: 1, frozenDataByGraph: 1, frozenDataByTable: 1, drawingObjects: 1,
+  frozenData: 1, frozenDataByGraph: 1, frozenDataByTable: 1, frozenResultsByAnalysis: 1, drawingObjects: 1,
   panels: 1, grid: 1, figureSize: 1, labelStyle: 1, figureTitle: 1, figureTitleStyle: 1, sharedLegend: 1, figureBackground: 1, dpi: 1,
   info: 1, flowSample: 1, flowSourceSampleIds: 1,
 } satisfies Record<keyof ProjectNode, 1>);
@@ -268,7 +269,7 @@ type OptionalOption = Exclude<
 const OPTIONAL_OPTIONS = {
   yMin: "number", yMax: "number", yStep: "number", xMin: "number", xMax: "number", xStep: "number", y2Min: "number", y2Max: "number", y2Step: "number", binWidth: "number",
   yMinConstant: "text", yMaxConstant: "text", xMinConstant: "text", xMaxConstant: "text",
-  sigAnalysisId: "text", sigAnalysisIds: "texts", sigPairs: "texts", sigSize: "number", sigGap: "number", regAnalysisId: "text", demingAnalysisId: "text", coxAnalysisId: "text", ttestAnalysisId: "text", poissonAnalysisId: "text", mlrAnalysisId: "text", smoothAnalysisId: "text", pcaAnalysisId: "text", kmeansAnalysisId: "text", hclustAnalysisId: "text", monteCarloAnalysisId: "text", xVariable: "text", yVariable: "text", bubbleSizeVariable: "text", bubbleColorVariable: "text",
+  sigAnalysisId: "text", sigAnalysisIds: "texts", sigPairs: "texts", sigSize: "number", sigGap: "number", regAnalysisId: "text", demingAnalysisId: "text", coxAnalysisId: "text", ttestAnalysisId: "text", poissonAnalysisId: "text", mlrAnalysisId: "text", smoothAnalysisId: "text", pcaAnalysisId: "text", kmeansAnalysisId: "text", hclustAnalysisId: "text", monteCarloAnalysisId: "text", xVariable: "text", yVariable: "text", crTimeVariable: "text", crStatusVariable: "text", crGroupVariable: "text", bubbleSizeVariable: "text", bubbleColorVariable: "text",
   volcanoX: "text", volcanoY: "text", volcanoLabel: "text", volcanoGroupA: "text", volcanoGroupB: "text", rightYDataset: "text", y2Label: "text", rocPositive: "text",
   flowSampleId: "text", flowXParam: "text", flowYParam: "text", flowBins: "number", flowDownsampleCap: "number", densityBandwidth: "number", ridgelineOverlap: "number",
   flowPopulationId: "text", flowPopulationIds: "texts",
@@ -1451,7 +1452,7 @@ function readFigure(
       isObj(p.image) && typeof p.image.path === "string" && p.image.path !== "" ? p.image : undefined;
     const freeGraph = typeof p.graph === "string" && p.graph !== "" ? p.graph : undefined;
     const graphId = typeof p.graphId === "string" && p.graphId !== "" ? p.graphId : (freeGraph ?? "");
-    let kind = oneOf(["graph", "blank", "image"] as const, p.kind);
+    let kind = oneOf(["graph", "blank", "image", "results"] as const, p.kind);
     let unknownKind =
       typeof p.unknownKind === "string" && p.unknownKind !== "" ? p.unknownKind : undefined;
     if (kind === undefined && typeof p.kind === "string" && p.kind !== "") {
@@ -1499,6 +1500,10 @@ function readFigure(
         imageData: kind === "image" ? validFigureImageData(p.imageData) : undefined,
         imageName,
         graphName: typeof p.graphName === "string" ? (p.graphName as string) : undefined,
+        analysisId:
+          kind === "results" && typeof p.analysisId === "string" && p.analysisId !== "" ? p.analysisId : undefined,
+        analysisName:
+          kind === "results" && typeof p.analysisName === "string" ? (p.analysisName as string) : undefined,
         label: typeof p.label === "string" ? (p.label as string) : "",
         labelManual: p.labelManual === true || undefined,
         title: typeof p.title === "string" ? (p.title as string) : "",
@@ -1801,6 +1806,19 @@ function readNode(
     // frozen, flag or no flag — the figure is re-frozen on load. Frozen
     // with no snapshot to draw from is a corrupt file, not a frozen figure.
     const frozenStats = { badRows: 0, dropped: 0 };
+    // A frozen figure's results panels (seq 324): each bound analysis's
+    // result as it was at freeze time, keyed by analysis id. An entry
+    // counts only when it looks like a result (an object holding a
+    // stats array); anything else is a hand edit, dropped. A figure
+    // frozen for its results panels alone is still frozen.
+    const frozenResults = (() => {
+      if (!isObj(n.frozenResultsByAnalysis)) return undefined;
+      const out: Record<string, AnalysisResult> = {};
+      for (const [analysisId, raw] of Object.entries(n.frozenResultsByAnalysis)) {
+        if (isObj(raw) && Array.isArray(raw.stats)) out[analysisId] = raw as unknown as AnalysisResult;
+      }
+      return Object.keys(out).length ? out : undefined;
+    })();
     const frozenByGraph = readFrozenDataByGraph(n.frozenDataByGraph, frozenStats);
     const droppedPrimary = frozenStats.dropped;
     if (frozenByGraph) {
@@ -1809,10 +1827,15 @@ function readNode(
     } else {
       delete node.frozen;
       delete node.frozenDataByGraph;
-      if (n.frozenDataByGraph !== undefined)
+      if (n.frozenDataByGraph !== undefined && !frozenResults)
         issues.push({
           severity: "warning",
           message: `Figure “${node.name}” had a frozen snapshot that couldn't be read; it was left out and the figure is not frozen.`,
+        });
+      else if (n.frozenDataByGraph !== undefined)
+        issues.push({
+          severity: "warning",
+          message: `Figure “${node.name}” had a frozen snapshot that couldn't be read; it was left out.`,
         });
     }
     // A frozen figure's extra tables (Issue #73): their snapshots ride
@@ -1833,6 +1856,17 @@ function readNode(
         severity: "warning",
         message: `Figure “${node.name}” had ${frozenStats.badRows === 1 ? "a row" : `${frozenStats.badRows} rows`} in a frozen snapshot that couldn't be read as saved; ${frozenStats.badRows === 1 ? "it was" : "they were"} left empty.`,
       });
+    if (frozenResults) {
+      node.frozenResultsByAnalysis = frozenResults;
+      node.frozen = true;
+    } else {
+      delete node.frozenResultsByAnalysis;
+      if (n.frozenResultsByAnalysis !== undefined)
+        issues.push({
+          severity: "warning",
+          message: `Figure “${node.name}” had frozen results snapshots that couldn't be kept; they were left out.`,
+        });
+    }
     if (frozenByGraph && droppedPrimary)
       issues.push({
         severity: "warning",
@@ -1922,6 +1956,7 @@ function readNode(
         message: `Graph “${node.name}” had ${frozenStats.dropped === 1 ? "a frozen snapshot of an extra table" : `${frozenStats.dropped} frozen snapshots of extra tables`} that couldn't be read; ${frozenStats.dropped === 1 ? "it was" : "they were"} left out.`,
       });
     delete node.frozenDataByGraph;
+    delete node.frozenResultsByAnalysis;
     const graphObjects = readDrawingObjects(n.drawingObjects, node.name, issues);
     if (graphObjects) node.drawingObjects = graphObjects;
     else delete node.drawingObjects;
@@ -1948,6 +1983,7 @@ function readNode(
       delete node.frozenData;
       delete node.frozenDataByGraph;
       delete node.frozenDataByTable;
+      delete node.frozenResultsByAnalysis;
       delete node.drawingObjects;
     }
     delete node.orphaned;
@@ -2471,12 +2507,28 @@ export function parseProjectFile(
       // image panels need no graph (their `graphId` is empty), so they never
       // count as missing — only a graph panel naming a gone graph warns.
       const missing = (node.panels ?? []).filter(
-        (p) => p.kind !== "blank" && p.kind !== "image" && (!nodeOf(p.graphId) || nodeOf(p.graphId)?.type !== "graph"),
+        (p) =>
+          p.kind !== "blank" &&
+          p.kind !== "image" &&
+          p.kind !== "results" &&
+          (!nodeOf(p.graphId) || nodeOf(p.graphId)?.type !== "graph"),
       );
       if (missing.length)
         issues.push({
           severity: "warning",
           message: `Figure “${node.name}” refers to ${missing.length === 1 ? "a graph" : `${missing.length} graphs`} that no longer exist.`,
+        });
+      // A results panel (seq 324) whose analysis is gone stays as a
+      // placeholder naming it, like a lost graph panel.
+      const missingResults = (node.panels ?? []).filter(
+        (p) =>
+          p.kind === "results" &&
+          (!p.analysisId || !nodeOf(p.analysisId) || nodeOf(p.analysisId)?.type !== "analysis"),
+      );
+      if (missingResults.length)
+        issues.push({
+          severity: "warning",
+          message: `Figure “${node.name}” refers to ${missingResults.length === 1 ? "an analysis" : `${missingResults.length} analyses`} that no longer ${missingResults.length === 1 ? "exists" : "exist"}.`,
         });
       continue;
     }

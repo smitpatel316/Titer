@@ -147,6 +147,8 @@ fn read_figure_returns_panels_grid_and_title() {
     assert_eq!(out["grid"]["cols"], 1);
     assert_eq!(out["panels"].as_array().map(|a| a.len()), Some(1));
     assert_eq!(out["panels"][0]["graph_id"], "g1");
+    assert_eq!(out["panels"][0]["kind"], "graph");
+    assert_eq!(out["panels"][0]["analysis_id"], serde_json::Value::Null);
     assert_eq!(out["panels"][0]["rect"]["row"], 0);
     assert_eq!(out["panels"][0]["rect"]["col"], 0);
     assert_eq!(out["panels"][0]["rect"]["row_span"], 1);

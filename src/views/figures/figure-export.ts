@@ -37,6 +37,8 @@ import {
 } from "../../lib/figure";
 import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "../graphs/graph-figure";
 import { frozenFigureNodes } from "./panel-figure";
+import { resultsPanelFigure, resultsPanelResult, resultsPanelTable } from "./results-panel";
+import type { GraphFigure } from "../graphs";
 import { withLinkedImagesEmbedded } from "./linked-panel-image";
 import type { ExportFormat, Resolution } from "../graphs/graph-export";
 import { clipboardSupportsPdf, vectorClipboardItem, writeVectorToClipboard } from "../graphs/graph-export";
@@ -122,6 +124,21 @@ async function panelImage(
     rootOrder: opts.rootOrder,
   });
   if (!rawFig) return { image: null, overlays };
+  return drawFigureImage(rawFig, size, format, dpi, colorMode, overlays);
+}
+
+/** One already-built Plotly figure drawn to an image blob at `size`:
+ *  the shared tail of `panelImage` (graphs) and the results-panel path
+ *  (seq 324), so both draw through the one colour-mode walk, size cap
+ *  and stamp. */
+async function drawFigureImage(
+  rawFig: GraphFigure,
+  size: Size,
+  format: "svg" | "png" | "jpeg" | "pdf" | "tiff" | "bmp",
+  dpi: Resolution,
+  colorMode: ColorMode,
+  overlays: GraphOverlayStatus[],
+): Promise<{ image: Blob | null; overlays: GraphOverlayStatus[] }> {
   const fig = recolorFigure(rawFig, colorMode);
   const el = document.createElement("div");
   el.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;";
@@ -245,6 +262,11 @@ export async function renderFigureRaster(
   ctx.fillStyle = figure.figureBackground ?? "#ffffff";
   ctx.fillRect(0, 0, width, height);
   const missing = missingPanels(g.panels, exportNodes);
+  // Results panels (seq 324) with no result to draw count as missing
+  // too — their cell stays blank, counted not failed, like a lost graph.
+  const missingResults = g.panels.filter(
+    (p) => p.kind === "results" && !resultsPanelResult(p, figure, exportNodes),
+  ).length;
   const panelOverlays: GraphOverlayStatus[][] = [];
   const scale = Number(dpi) / PT_PER_INCH; // points → pixels at this DPI
   const fontPx = (pt: number) => pt * scale;
@@ -293,6 +315,26 @@ export async function renderFigureRaster(
             { cause: err },
           );
         // A broken embedded picture leaves its cell blank.
+      }
+    } else if (rect.panel.kind === "results") {
+      // A live-results panel (seq 324): the same table the editor draws,
+      // through the shared Plotly tail. No result (analysis gone or not
+      // computed) leaves the cell blank — counted in `missingResults`.
+      const result = resultsPanelResult(rect.panel, figure, exportNodes);
+      if (result && resultsPanelTable(result).rows.length) {
+        const { image } = await drawFigureImage(
+          resultsPanelFigure(result, { width: rect.width, height: rect.height }),
+          { width: rect.width, height: rect.height },
+          format,
+          dpi,
+          colorMode,
+          [],
+        );
+        if (image) {
+          const bitmap = await createImageBitmap(image);
+          ctx.drawImage(bitmap, rect.x, y, rect.width, rect.height);
+          bitmap.close();
+        }
       }
     }
     // The label, in the cell's margin (top-left by default), over the panel.
@@ -363,7 +405,7 @@ export async function renderFigureRaster(
           : stamped(png, rasterFormat, Number(dpi));
   return {
     blob: encoded,
-    missing: missing.length,
+    missing: missing.length + missingResults,
     capped: g.exported.capped,
     reason: g.exported.reason,
     width,
@@ -394,7 +436,23 @@ export async function renderFigureSvg(
   const panelOverlays: GraphOverlayStatus[][] = [];
   for (const [i, rect] of g.rects.entries()) {
     const graph = exportNodes[rect.panel.graphId];
-    if (!graph) continue;
+    if (!graph && rect.panel.kind !== "results") continue;
+    if (!graph) {
+      // A live-results panel (seq 324): its table figure as SVG, composed
+      // like a graph panel's; no result counts missing in the compose.
+      const result = resultsPanelResult(rect.panel, figure, exportNodes);
+      if (!result || !resultsPanelTable(result).rows.length) continue;
+      const { image } = await drawFigureImage(
+        resultsPanelFigure(result, { width: rect.width, height: rect.height }),
+        { width: rect.width, height: rect.height },
+        "svg",
+        dpi,
+        colorMode,
+        [],
+      );
+      if (image) composed.push({ panel: rect.panel, svg: normalizePlotlySvg(await image.text(), `p${i}`) });
+      continue;
+    }
     const { image, overlays } = await panelImage(graph, exportNodes, { width: rect.width, height: rect.height }, "svg", dpi, legend.ok, colorMode, opts);
     panelOverlays.push(overlays);
     // Each panel gets its own id scope (`p0`, `p1`, …): the panels are

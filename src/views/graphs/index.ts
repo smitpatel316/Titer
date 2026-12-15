@@ -45,6 +45,7 @@ import { smoothCurve } from "./smooth-curve";
 import { logisticCurveGraph } from "./logistic-curve";
 import { heatmap } from "./heatmap";
 import { survival } from "./survival";
+import { competingRisksCif, competingRisksColumns, competingRisksPicks, competingRisksSeries } from "./competing-risks-cif";
 import { forestPlot } from "./forest-plot";
 import { estimationPlot } from "./estimation-plot";
 import { volcano, VOLCANO_SERIES } from "./volcano";
@@ -212,6 +213,7 @@ export const GRAPHS: Record<GraphType, GraphModule> = {
   "logistic-curve": logisticCurveGraph,
   heatmap,
   survival,
+  "competing-risks-cif": competingRisksCif,
   "forest-plot": forestPlot,
   "estimation-plot": estimationPlot,
   volcano,
@@ -317,6 +319,11 @@ export function plotColumns(
         // Mean/SD/N (what centerColumn would do) is meaningless.
         summary !== "replicates" ? (summaryMeanColumn(s) ?? centerColumn(s, options.center)) : centerColumn(s, options.center),
       );
+  // A cumulative-incidence graph on a Multiple Variables table picks its
+  // own columns (time, status, optional group) — the deriver builds the
+  // XY shape (time + one status column per group) its builder draws.
+  if (type === "competing-risks-cif" && tableType === "multiple")
+    return competingRisksColumns(table, competingRisksPicks(options)) ?? [];
   // A bubble plot of a Multiple Variables table: X then Y, the size variable, the
   // color variable — each chosen, else the next holding numbers (the size's default
   // is the third numeric; no color variable colors it the series' color). The color
@@ -362,6 +369,7 @@ export function choosableSets(type: GraphType, table: Dataset, tableType: TableT
   const { family } = GRAPHS[type];
   if (
     family === "volcano" ||
+    type === "competing-risks-cif" ||
     type === "roc-curve" ||
     type === "bland-altman" ||
     type === "bubble-plot" ||
@@ -414,6 +422,11 @@ export function graphSeriesDataset(
   // no fixed list to offer; the traces take the palette's colours in order
   // (see graph-view.tsx, which sizes the paint by the result's clusters).
   if (type === "kmeans-scatter") return [];
+  // The cumulative-incidence graph's series are its cause bands (per
+  // group when grouped) — derived from its own time/status picks, like
+  // the traces in its builder.
+  if (type === "competing-risks-cif")
+    return tableType === "multiple" ? competingRisksSeries(dataset, competingRisksPicks(options)) : [];
   if (family === "volcano") return Object.keys(VOLCANO_SERIES);
   if (family === "heatmap") return [];
   // A Parts-of-Whole graph's series are its categories (rows), not its data
@@ -585,7 +598,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
   // columns of a nested summary table; see mean-error.ts).
   // Seq 212: floating bars — one bar per row × group × subgroup cell.
   nested: optionsFor(["grouped-bars", "grouped-bars-scatter", "grouped-scatter", "grouped-lines", "mean-error", "floating-bars"]),
-  multiple: optionsFor(["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival"]),
+  multiple: optionsFor(["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif"]),
   // Outcomes as series across the row categories, as Prism graphs contingency tables.
   // Seq 210: scatter and box-and-violin too (one value per cell: a box from a
   // single value is degenerate, a line — but that is what Prism offers).
@@ -628,6 +641,7 @@ export function graphGlyph(type: GraphType, options: Partial<GraphOptions> = {})
       return "points";
     case "density-plot":
     case "ridgeline-plot":
+    case "competing-risks-cif":
       return "lines";
     case "grouped-lines":
     case "xy-area":

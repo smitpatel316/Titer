@@ -50,6 +50,7 @@ export type GraphType =
   | "logistic-curve"
   | "heatmap"
   | "survival"
+  | "competing-risks-cif"
   | "pow-stacked"
   | "forest-plot"
   | "volcano"
@@ -583,6 +584,14 @@ export interface GraphOptions {
   // the first two holding numbers.
   xVariable?: string;
   yVariable?: string;
+  // Cumulative-incidence graph (Multiple Variables only): its time and
+  // status variables (column names; status 0 = censored, 1, 2, … =
+  // event causes) and the optional grouping variable. Omitted, the
+  // first numeric column is time, the next is status, and there is no
+  // grouping.
+  crTimeVariable?: string;
+  crStatusVariable?: string;
+  crGroupVariable?: string;
   // A Multiple Variables table's bubble plot (Prism 9): X and Y set the location; a
   // third variable sets each symbol's size (area ∝ value) and a fourth, optionally,
   // its color — a gradient for numbers, one palette color per value for text.
@@ -1572,6 +1581,10 @@ export interface ProjectNode {
   /** Figure nodes only: each panel graph's parent table data as it was when
    *  the figure was frozen, by graph id. Omitted when unfrozen. */
   frozenDataByGraph?: Record<string, TableData>;
+  /** Figure nodes only: each results panel's bound analysis result as it
+   *  was when the figure was frozen, by analysis id (seq 324). Omitted
+   *  when unfrozen. */
+  frozenResultsByAnalysis?: Record<string, AnalysisResult>;
   /** Graph and figure nodes only: the text/drawing/picture objects on the
    *  sheet (seq 238), in stacking order. Omitted when the sheet has none. */
   drawingObjects?: DrawingObject[];
@@ -1632,13 +1645,23 @@ export interface ProjectNode {
 /** One panel of a multi-panel figure: a reference to an existing graph node,
  *  never a copy of it — editing the graph updates the panel automatically.
  *  Or a panel with no graph: `kind` "blank" (an empty cell, for layout — a
- *  spacer, or room for a caption) or "image" (an embedded picture, for a gel,
- *  blot or photo beside the graphs). A blank/image panel's `graphId` is "". */
+ *  spacer, or room for a caption), "image" (an embedded picture, for a gel,
+ *  blot or photo beside the graphs), or "results" (seq 324: the live
+ *  results table of a bound analysis node, re-rendered whenever that
+ *  analysis recomputes). A blank/image/results panel's `graphId` is "". */
 export interface FigurePanel {
   graphId: string;
   /** Which kind of panel this is (absent reads as "graph", as every panel was
    *  before this landed — old files need no migration). */
-  kind?: "graph" | "blank" | "image";
+  kind?: "graph" | "blank" | "image" | "results";
+  /** A results panel's bound analysis node id (seq 324): the panel draws
+   *  that analysis's cached result live, or the figure's frozen snapshot
+   *  of it while the figure is frozen. */
+  analysisId?: string;
+  /** The bound analysis's name when the panel was saved: a hint for the
+   *  placeholder shown when the analysis is gone. Never trusted for
+   *  lookup — the id is the reference. */
+  analysisName?: string;
   /** An image panel's picture, as a data URL (embedded in the file, so the
    *  project stays self-contained; capped — see FIGURE_IMAGE_MAX_DATA_URL).
    *  A panel with no image yet draws blank until one is picked. */

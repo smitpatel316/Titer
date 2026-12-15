@@ -426,6 +426,34 @@ function dataOptions(c: SectionContext): React.ReactNode {
           />
         )
       );
+    case "competing-risks-cif": {
+      // Time, status (0 censored, 1/2/… causes) and an optional grouping
+      // variable — the picks the deriver builds the curves from.
+      const time = options.crTimeVariable ?? c.numericNames[0];
+      return (
+        <>
+          <ColumnSelectRow
+            label="Time variable"
+            value={time}
+            names={c.numericNames}
+            onChange={(crTimeVariable) => set({ crTimeVariable })}
+          />
+          <ColumnSelectRow
+            label="Status variable"
+            value={options.crStatusVariable ?? c.numericNames.find((n) => n !== time)}
+            names={c.numericNames}
+            onChange={(crStatusVariable) => set({ crStatusVariable })}
+          />
+          <ColumnSelectRow
+            label="Group variable"
+            value={options.crGroupVariable}
+            names={c.allNames}
+            allowNone
+            onChange={(crGroupVariable) => set({ crGroupVariable: crGroupVariable || undefined })}
+          />
+        </>
+      );
+    }
     case "xy-scatter":
     case "xy-spikes":
     case "xy-bar-scatter":
