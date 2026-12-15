@@ -38,6 +38,19 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.2.0",
+    title: "Titer 2.2.0 — stress ceilings with loud refusals, new graph types, deeper analyses",
+    items: [
+      "Very large projects hit clear ceilings instead of hanging or silently truncating: imports, exports, grids, graphs, analyses, AI/MCP reads and project open/save now refuse loudly — naming what was cut and why — when a limit is reached, and undo retention is bounded by size with the shortening announced.",
+      "New graph types: density plots, ridgeline plots and waterfall charts join the graph menu.",
+      "Analyses: Kendall's tau-b correlation and nonparametric effect sizes (AUC / rank-biserial, epsilon-squared, Kendall's W, Hodges-Lehmann confidence intervals), omega-squared effect sizes across the ANOVA family with nested effect tables and diagnostics, and a multi-model AICc comparison table (compareModels) for curve fitting.",
+      "Graph formatting now travels with saved layouts — the full formatting bundle is stored in saved layouts, and built-in layouts carry it too.",
+      "Data operations: live sqrt, reciprocal, exp and square transforms, plus hyperbolic functions in calculated variables.",
+      "Prism export/import now names every graph, figure and layout it drops, so nothing disappears silently.",
+      "Also in 2.2.0: survival/clinical checks (Bland-Altman proportional and ratio checks, Cox proportional-hazards assumption test, ROC positive-class choice) and faster large-project loading.",
+    ],
+  },
+  {
     version: "2.1.0",
     title: "Titer 2.1.0 — large-project speed, AI chat tool calling, graph and FlowJo depth, plugin hardening",
     items: [
