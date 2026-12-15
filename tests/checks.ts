@@ -71436,6 +71436,21 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
     ),
     "2.0.40 What's New entry must state incremental edit recalc and disclose that trimmed undo history may reach back fewer steps",
   );
+  // Pin (2.0.41 claims, sweep 122): the roll to 2.0.41 added no claim
+  // pin, so deleting/softening these items passed every check.
+  const entry2041 = WHAT_S_NEW.find((e) => e.version === "2.0.41");
+  ok(
+    entry2041?.items.some((item) => item.includes("compact JSON") && item.includes("older Titer versions still open them")),
+    "2.0.41 What's New entry must state compact JSON with older-version compatibility",
+  );
+  ok(
+    entry2041?.items.some((item) => item.includes("256 rows or more") && item.includes("never drops your most recent step")),
+    "2.0.41 What's New entry must state the plugin-group fix and the undo newest-step guarantee",
+  );
+  ok(
+    entry2041?.items.some((item) => item.includes("row titles") && item.includes("survive export")),
+    "2.0.41 What's New entry must state imported row-title headings survive export",
+  );
   // Pin (What's New shows only what you missed): the dialog shows only
   // the entries newer than the version whose news was last shown, most
   // recent first, max 3 — an every-release updater sees one entry, a
@@ -71476,6 +71491,15 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.10 sees the three newer entries");
   deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.11 sees the three newer entries");
   deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.12 sees the three newer entries");
+  // Sweep 122: the every-release updater and one-skip cases on real
+  // data — the 2.0.41 roll replaced the prev-release case instead of
+  // adding these.
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.40")), ["2.0.41"], "prev 2.0.40 sees only the new entry");
+  deepStrictEqual(
+    shownVersions(visibleWhatsNewEntries("2.0.39")),
+    ["2.0.41", "2.0.40"],
+    "prev 2.0.39 sees the two newer entries",
+  );
   deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.41")), [], "already on the current version sees nothing");
   deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.41"], "no record sees only the current entry");
   deepStrictEqual(
