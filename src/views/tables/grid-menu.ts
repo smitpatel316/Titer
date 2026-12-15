@@ -4,7 +4,7 @@
 // right-click on a cell can't lose data.
 import { hasXColumn, type TableData, type TableType } from "../../store/types";
 import type { TableMove } from "../../store/references";
-import type { MenuItems } from "../../native";
+import { alert, type MenuItems } from "../../native";
 import { isGrouped, isNested, leadOf } from "../../lib/dataset";
 import { pointKeyOf } from "../../lib/columns";
 import { decimalsSupported, setDecimalPlaces } from "../../lib/decimal-format";
@@ -19,6 +19,9 @@ import {
   columnsInserted,
   deleteColumns,
   deleteRows,
+  EXCLUDE_CELL_LIMIT,
+  excludeOverLimitMessage,
+  filledCellCount,
   hasCommaDecimals,
   insertColumns,
   insertRows,
@@ -132,7 +135,12 @@ export function gridMenu({ data, type, zone, range, update, rename, renameGroup,
       text: exclude,
       accelerator: "CmdOrCtrl+E",
       enabled: !tableFrozen,
-      action: () => update(toggleExcluded(data, range), exclude),
+      // Grid ceiling: same loud refusal as the Edit-menu ⌘E path.
+      action: () => {
+        if (filledCellCount(data, range, EXCLUDE_CELL_LIMIT) > EXCLUDE_CELL_LIMIT)
+          void alert("Too Many Cells to Exclude", excludeOverLimitMessage, "error");
+        else update(toggleExcluded(data, range), exclude);
+      },
     },
     // Prism's paint-bucket (seq 325): Titer has no Change menu, so the
     // grid's right-click menu carries it — beside Exclude, the other

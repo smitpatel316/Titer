@@ -80,11 +80,16 @@ import {
   columnsBeyond,
   convertCommaDecimals,
   copiedCellsFor,
+  COPY_CELL_LIMIT,
   dataEdge,
   defaultPasteSpecialOptions,
+  EXCLUDE_CELL_LIMIT,
+  excludeOverLimitMessage,
   fillMarks,
   fillRange,
+  filledCellCount,
   findCells,
+  findNextCell,
   freshColumnNames,
   loadSavedPasteSpecialOptions,
   parseTiterCellsFull,
@@ -94,6 +99,7 @@ import {
   pasteSpecialBlock,
   pasteNames,
   plainPasteBlock,
+  rangeCellCount,
   rememberCopiedCells,
   renameColumn,
   renameGroup,
@@ -463,6 +469,14 @@ export function Grid({
       Array.from({ length: g.r1 - from }, () => source),
       "Fill Down",
     );
+    // Same silent-drop as the paste fill: a grouped/nested selection ending
+    // past the stored columns loses the excess without a word.
+    const beyondDown = columnsBeyond(data, g.c0, [source]);
+    if (beyondDown)
+      void alert(
+        "Some Values Weren't Filled",
+        `${beyondDown === 1 ? "1 column" : `${beyondDown} columns`} didn't fit in the table. ${pasteOverflowAdvice(type)}`,
+      );
   };
 
   const startEdit = (r: number, c: number, value?: string, typed = false) => {
@@ -641,6 +655,21 @@ export function Grid({
   const onCopy = (e: React.ClipboardEvent, cut = false) => {
     if (editing) return;
     e.preventDefault();
+    // Grid ceiling: the three clipboard formats are built synchronously for
+    // the whole range — past COPY_CELL_LIMIT cells that build freezes the UI
+    // for seconds and pins hundreds of MB of strings. Refuse loudly instead
+    // (a cut refuses too: clearing after a copy that never happened would
+    // lose the values).
+    const copyCells = rangeCellCount(data, range);
+    if (copyCells > COPY_CELL_LIMIT) {
+      void alert(
+        "Copy Too Large",
+        `That selection holds ${copyCells.toLocaleString()} cells — over the ${COPY_CELL_LIMIT.toLocaleString()}-cell ` +
+          "copy limit. Select a smaller range and copy again.",
+        "error",
+      );
+      return;
+    }
     const tsv = toTSV(data, range, separator);
     // A real table alongside the text (seq 430): Word and Excel paste the
     // HTML form as a table instead of unformatted text. The TSV stays — other
@@ -755,6 +784,15 @@ export function Grid({
       if (opts.manyDigits) next = clearDecimalsForRange(next, g.c0, filled[0].length);
       if (marks) next = applyPastedMarks(next, g.r0, g.c0, fillMarks(marks, filled.length, filled[0].length));
       update(next, "Paste");
+      // The fill path writes directly (pasteBlock's warning is bypassed):
+      // on a grouped/nested table a selection ending in the empty columns
+      // past the stored ones would drop the excess cells silently.
+      const beyondFill = columnsBeyond(data, g.c0, filled);
+      if (beyondFill)
+        void alert(
+          "Some Values Weren't Pasted",
+          `${beyondFill === 1 ? "1 column" : `${beyondFill} columns`} didn't fit in the table. ${pasteOverflowAdvice(type)}`,
+        );
     } else {
       pasteBlock(block, "Paste", { manyDigits: opts.manyDigits }, marks);
     }
@@ -801,7 +839,13 @@ export function Grid({
       else if (cmd === "fill-down") fillDown();
       else if (cmd === "paste-transposed") void pasteTransposed();
       else if (cmd === "delete") clear(range);
-      else if (cmd === "exclude") update(toggleExcluded(data, range), "Exclude / Include");
+      else if (cmd === "exclude") {
+        // Grid ceiling: refuse a whole-huge-table toggle loudly instead of
+        // formatting and retaining a "row,col" string per filled cell.
+        if (filledCellCount(data, range, EXCLUDE_CELL_LIMIT) > EXCLUDE_CELL_LIMIT)
+          void alert("Too Many Cells to Exclude", excludeOverLimitMessage, "error");
+        else update(toggleExcluded(data, range), "Exclude / Include");
+      }
       else if (cmd === "paste-link") void pasteLink(range);
       else if (cmd === "refresh-link") void refreshLink();
       else if (cmd === "break-link") breakLink();
@@ -818,7 +862,13 @@ export function Grid({
   // ── Find ─────────────────────────────────────────────────────────────
 
   const [query, setQuery] = React.useState<string | null>(null); // null: the find bar is closed
-  const matches = React.useMemo(() => (query ? findCells(data, query) : []), [data, query]);
+  // Capped (grid ceiling): a common query over a huge table matches millions
+  // of cells; findCells stops at FIND_MATCH_LIMIT and says so, instead of
+  // retaining every match object per keystroke in the find bar.
+  const { matches, truncated: matchesTruncated } = React.useMemo(
+    () => (query ? findCells(data, query) : { matches: [], truncated: false }),
+    [data, query],
+  );
   const current = matches.findIndex((m) => m.r === active.r && m.c === active.c);
   const findRef = React.useRef<HTMLInputElement>(null);
 
@@ -836,8 +886,12 @@ export function Grid({
     if (!matches.length) return;
     const after = (m: Point) => m.r > active.r || (m.r === active.r && m.c > active.c);
     const before = (m: Point) => m.r < active.r || (m.r === active.r && m.c < active.c);
+    // Past the capped prefix a direct scan takes the step (the prefix alone
+    // would wrap to the first match and skip everything beyond the cap).
+    const stepped = matchesTruncated ? findNextCell(data, query, active, dir) : null;
     const m =
-      dir === 1 ? (matches.find(after) ?? matches[0]) : (matches.findLast(before) ?? matches[matches.length - 1]);
+      stepped ??
+      (dir === 1 ? (matches.find(after) ?? matches[0]) : (matches.findLast(before) ?? matches[matches.length - 1]));
     setSel({ anchor: m, focus: m });
     reveal(m);
   };
@@ -1637,7 +1691,10 @@ export function Grid({
             className="h-6 w-44 rounded-md bg-control px-2 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent"
           />
           <span role="status" className="w-16 text-small text-secondary tabular-nums">
-            {query && (matches.length ? `${current + 1 || "–"} of ${matches.length}` : "No results")}
+            {query &&
+              (matches.length
+                ? `${current + 1 || "–"} of ${matches.length}${matchesTruncated ? "+" : ""}`
+                : "No results")}
           </span>
           <IconButton aria-label="Close Find" onClick={closeFind}>
             <XIcon />
