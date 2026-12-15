@@ -376,7 +376,14 @@ export function dunnPosthocStatements(
  *  both are the identity. Pure arithmetic — no R, no package. */
 export type PAdjustment = "sidak" | "holm-sidak";
 
+/** Raw P values with NaN read as null: R's `p.adjust` drops NA (NaN is NA
+ *  in R), so a NaN must neither count toward the family size nor poison
+ *  the step adjustments' running extrema (or its siblings' values). */
+const nullNaNs = (ps: (number | null)[]): (number | null)[] =>
+  ps.map((p) => (p != null && Number.isNaN(p) ? null : p));
+
 export function adjustPValues(ps: (number | null)[], method: PAdjustment): (number | null)[] {
+  ps = nullNaNs(ps);
   // m is the count of non-null P values (R's p.adjust drops NAs).
   const m = ps.filter((p) => p != null).length;
   if (method === "sidak") {
@@ -425,6 +432,7 @@ export type FdrMethod = "bh" | "bky" | "by";
  *  count of non-null P values (R's `p.adjust` drops NAs). Pure arithmetic
  *  — no R, no package. */
 export function adjustBkyQValues(ps: (number | null)[]): (number | null)[] {
+  ps = nullNaNs(ps);
   const m = ps.filter((p) => p != null).length;
   const indexed = ps.map((p, i) => [p, i] as const).filter(([p]) => p != null);
   const sorted = [...indexed].sort((a, b) => a[0]! - b[0]!);
@@ -473,6 +481,7 @@ export function adjustFdrPValues(
   // above) — kept in the signature for the callers that pass the analysis Q.
   _qPercent = 5,
 ): (number | null)[] {
+  ps = nullNaNs(ps);
   // BKY q-values are the inversion of the two-stage procedure — they do not
   // depend on the level they are compared against, so _qPercent is ignored
   // (kept in the signature for the callers that pass the analysis Q).
@@ -807,7 +816,10 @@ export function effectSizeRow(
     effect,
     eta2,
     partialEta2: partial,
-    cohensF: partial == null || partial >= 1 ? null : partial <= 0 ? 0 : Math.sqrt(partial / (1 - partial)),
+    // partial = 1 (no error scatter) sends f to Infinity, shown as ∞ —
+    // a blank would read as "not computed" where the value diverges.
+    cohensF:
+      partial == null ? null : partial >= 1 ? Infinity : partial <= 0 ? 0 : Math.sqrt(partial / (1 - partial)),
     partialEta2Lo: finite(lo) ? lo : null,
     partialEta2Hi: finite(hi) ? hi : null,
   };

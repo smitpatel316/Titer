@@ -392,7 +392,7 @@ import type { McpJob } from "../src/native";
 import { nestedMeans } from "../src/stats/nested/base";
 import { runNestedTTest } from "../src/stats/nested/nested-t-test";
 import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, builtinBounds, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, globalParamBounds, profileCiStatements, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, warmStartFit, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
-import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, declareGroupsInline, describe, describedBy, incompleteRows, missingColumn, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
+import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, declareGroupsInline, describe, describedBy, effectSizeRow, incompleteRows, missingColumn, R_ADJUST, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
 import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
 import { hclustAvgSilhouette, hclustClusterWithinSs, hclustDistanceMatrix, hclustSuggestedK, hclustWithinSs } from "../src/stats/multiple/hierarchical-clustering";
@@ -84834,6 +84834,515 @@ check("L8 descriptive/transform edges: -0 cells blank under log/reciprocal, neve
   strictEqual(transformValue("sqrt", -4), null);
   strictEqual(transformValue("reciprocal", 5e-324), null);
   strictEqual(transformValue("log10", 0), null);
+});
+
+// ── L7: multiple comparisons and CIs at the edges ──────────────────────
+// Edge families (ties, 0, 1, nulls), adjusted-P agreement with R's
+// p.adjust, Stouffer/Fisher at p = 1 and tiny p, phi/Cramér's V bounds,
+// the Fisher odds-ratio CI on [[200,1],[1,200]] (R fisher.test returns
+// exactly 2^52 there; the hand inversion of the same definition gives
+// ~1.59e6), Tukey/Dunnett with unequal n, proportion CIs at extremes,
+// correlation CIs at n = 3 and near-perfect r, and Cohen's f at
+// partial eta squared = 1. References are computed in-test (R p.adjust /
+// qbeta / cor.test / seeded Monte Carlo) or are hand literals whose
+// derivation is stated. The zero-cell blank-bounds pin is labelled
+// FINDING: it asserts current behaviour, not correctness.
+
+check("L7: adjustments match R p.adjust at edge sets (ties, 0, 1, nulls)", async () => {
+  const sets: (number | null)[][] = [
+    [0.05, 0.05, 0.01],
+    [0, 0, 0.5],
+    [1, 1, 0.9],
+    [0.01, null, 0.04, 0.5],
+    [0.5, 0.5, 0.5, 0.5],
+  ];
+  const closeArr = (got: (number | null)[], want: (number | null)[], label: string) => {
+    strictEqual(got.length, want.length, label);
+    got.forEach((g, i) => {
+      const w = want[i];
+      ok(
+        (g == null && w == null) || (g != null && w != null && Math.abs(g - w) < 1e-9),
+        `${label} #${i}: ${g}, R says ${w}`,
+      );
+    });
+  };
+  for (const ps of sets) {
+    const rPs = `c(${ps.map((p) => (p == null ? "NA" : String(p))).join(",")})`;
+    const ref = await evalNamedVector(
+      `p<-${rPs};c(` +
+        ["holm", "bonferroni", "BH", "BY"]
+          .map((m, mi) => ps.map((_, i) => `m${mi}_${i}=p.adjust(p,"${m}")[${i + 1}]`).join(","))
+          .join(",") +
+        ")",
+    );
+    const pick = (mi: number) => ps.map((_, i) => ref[`m${mi}_${i}`] ?? null);
+    closeArr(adjustMultipleTTestPValues(ps, "holm"), pick(0), `mt holm ${JSON.stringify(ps)}`);
+    closeArr(adjustMultipleTTestPValues(ps, "bonferroni"), pick(1), `mt bonf ${JSON.stringify(ps)}`);
+    closeArr(adjustMultipleTTestPValues(ps, "fdr"), pick(2), `mt BH ${JSON.stringify(ps)}`);
+    closeArr(adjustMultipleTTestPValues(ps, "fdr-by"), pick(3), `mt BY ${JSON.stringify(ps)}`);
+    closeArr(adjustFdrPValues(ps, "bh"), pick(2), `fdr bh ${JSON.stringify(ps)}`);
+    closeArr(adjustFdrPValues(ps, "by"), pick(3), `fdr by ${JSON.stringify(ps)}`);
+    closeArr(adjustStackPValues(ps, "holm"), pick(0), `stack holm ${JSON.stringify(ps)}`);
+    closeArr(adjustStackPValues(ps, "bonferroni"), pick(1), `stack bonf ${JSON.stringify(ps)}`);
+    closeArr(adjustStackPValues(ps, "bh"), pick(2), `stack bh ${JSON.stringify(ps)}`);
+    closeArr(adjustStackPValues(ps, "by"), pick(3), `stack by ${JSON.stringify(ps)}`);
+    // The R-side `adj` (R_ADJUST) steps the same families inside analyses.
+    for (const [how, mi] of [["bonferroni", 1], ["fdr", 2]] as const) {
+      const a = await evalNamedVector(
+        `${R_ADJUST};a<-adj(${rPs},"${how}");c(${ps.map((_, i) => `a${i}=a[${i + 1}]`).join(",")})`,
+      );
+      closeArr(ps.map((_, i) => a[`a${i}`] ?? null), pick(mi), `R adj ${how} ${JSON.stringify(ps)}`);
+    }
+  }
+  // Šídák / Holm–Šídák hand literals (R has neither): ties [0.05,0.05,0.01]
+  // sidak 1-(1-p)^3; holm-sidak sorted 0.01 -> 1-0.99^3, then max with 1-0.95^2.
+  const at12 = (xs: (number | null)[]) => xs.map((p) => (p == null ? null : Number(p.toFixed(6))));
+  deepStrictEqual(at12(adjustPValues([0.05, 0.05, 0.01], "sidak")), [0.142625, 0.142625, 0.029701]);
+  deepStrictEqual(at12(adjustPValues([0.05, 0.05, 0.01], "holm-sidak")), [0.0975, 0.0975, 0.029701]);
+  // Zeros and ones: sidak 1-(1-p)^3; holm-sidak last step uses exponent 1.
+  deepStrictEqual(at12(adjustPValues([0, 0, 0.5], "sidak")), [0, 0, 0.875]);
+  deepStrictEqual(at12(adjustPValues([0, 0, 0.5], "holm-sidak")), [0, 0, 0.5]);
+  deepStrictEqual(at12(adjustPValues([1, 1, 0.9], "sidak")), [1, 1, 0.999]);
+  deepStrictEqual(at12(adjustPValues([1, 1, 0.9], "holm-sidak")), [1, 1, 0.999]);
+  // The R-side holm-sidak agrees on the tie set.
+  const hs = await evalNamedVector(`${R_ADJUST};a<-adj(c(0.05,0.05,0.01),"holm-sidak");c(a0=a[1],a1=a[2],a2=a[3])`);
+  ok(
+    Math.abs((hs.a0 ?? NaN) - 0.0975) < 1e-9 && Math.abs((hs.a2 ?? NaN) - 0.029701) < 1e-9,
+    `R adj holm-sidak ties: ${JSON.stringify(hs)}`,
+  );
+});
+
+check("L7: adjusted P values stay monotone, tied and in [0,1] on crafted families", () => {
+  const fns: [string, (ps: (number | null)[]) => (number | null)[]][] = [
+    ["sidak", (ps) => adjustPValues(ps, "sidak")],
+    ["holm-sidak", (ps) => adjustPValues(ps, "holm-sidak")],
+    ["bh", (ps) => adjustFdrPValues(ps, "bh")],
+    ["by", (ps) => adjustFdrPValues(ps, "by")],
+    ["bky", (ps) => adjustFdrPValues(ps, "bky")],
+    ["mt-bonferroni", (ps) => adjustMultipleTTestPValues(ps, "bonferroni")],
+    ["mt-holm", (ps) => adjustMultipleTTestPValues(ps, "holm")],
+    ["mt-fdr", (ps) => adjustMultipleTTestPValues(ps, "fdr")],
+    ["mt-fdr-by", (ps) => adjustMultipleTTestPValues(ps, "fdr-by")],
+    ["mt-fdr-bky", (ps) => adjustMultipleTTestPValues(ps, "fdr-bky", 5)],
+    ["stack-bonferroni", (ps) => adjustStackPValues(ps, "bonferroni")],
+    ["stack-sidak", (ps) => adjustStackPValues(ps, "sidak")],
+    ["stack-holm", (ps) => adjustStackPValues(ps, "holm")],
+    ["stack-holm-sidak", (ps) => adjustStackPValues(ps, "holm-sidak")],
+    ["stack-bh", (ps) => adjustStackPValues(ps, "bh")],
+    ["stack-bky", (ps) => adjustStackPValues(ps, "bky")],
+    ["stack-by", (ps) => adjustStackPValues(ps, "by")],
+  ];
+  const sets: (number | null)[][] = [
+    [0, 0, 0],
+    [1, 1, 1],
+    [0, 1],
+    [0.5, 0.5, 0.5, 0.5],
+    [0.05, 0.05],
+    [0.01, 0.01, 0.01, 0.5, 0.5],
+    [0.9, 0.9, 0.9],
+    [null, 0.01, null, 0.99],
+    [1e-12, 0.5, 1 - 1e-12],
+    [0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25],
+    [0.04],
+    [0],
+    [1],
+  ];
+  for (const ps of sets) {
+    for (const [name, fn] of fns) {
+      const out = fn(ps);
+      out.forEach((v, i) => {
+        if (ps[i] == null) strictEqual(v, null, `${name} ${JSON.stringify(ps)} #${i} null passthrough`);
+        else ok(v != null && v >= 0 && v <= 1, `${name} ${JSON.stringify(ps)} #${i}: ${v} in [0,1]`);
+      });
+      const pairs = ps
+        .map((p, i) => [p, out[i]] as const)
+        .filter(([p]) => p != null)
+        .sort((a, b) => (a[0] as number) - (b[0] as number));
+      for (let k = 1; k < pairs.length; k++) {
+        const prev = pairs[k - 1][1]!;
+        const cur = pairs[k][1]!;
+        ok(cur >= prev, `${name} ${JSON.stringify(ps)}: monotone at rank ${k} (${prev} -> ${cur})`);
+        if (pairs[k][0] === pairs[k - 1][0])
+          strictEqual(cur, prev, `${name} ${JSON.stringify(ps)}: tied raw p tied adjusted`);
+      }
+    }
+  }
+});
+
+check("L7: NaN raw P values pass through like nulls, as R p.adjust drops NA", () => {
+  // Reference: R p.adjust(c(0.01, NA, 0.04), "BH") drops the NA (m = 2).
+  // Number.isNaN input must behave exactly like the null entry.
+  const sid = adjustPValues([Number.NaN, 0.01, 0.5], "sidak");
+  strictEqual(sid[0], null);
+  ok(sid[1] != null && Math.abs(sid[1] - 0.0199) < 1e-15, `sidak NaN-family 0.01: ${sid[1]}`);
+  strictEqual(sid[2], 0.75);
+  deepStrictEqual(adjustFdrPValues([Number.NaN, 0.01, 0.04], "bh"), [null, 0.02, 0.04]);
+  deepStrictEqual(adjustMultipleTTestPValues([Number.NaN, 0.01], "bonferroni"), [null, 0.01]);
+  deepStrictEqual(adjustMultipleTTestPValues([0.01, Number.NaN], "fdr"), [0.01, null]);
+  deepStrictEqual(
+    adjustStackPValues([Number.NaN, 0.5, 0.01], "holm"),
+    adjustStackPValues([null, 0.5, 0.01], "holm"),
+  );
+  deepStrictEqual(
+    adjustStackPValues([Number.NaN, 0.5, 0.01], "bky"),
+    adjustStackPValues([null, 0.5, 0.01], "bky"),
+  );
+  deepStrictEqual(adjustFdrPValues([Number.NaN], "bky"), [null]);
+});
+
+check("L7: Stouffer and Fisher combined P at p = 1 and tiny p are numbers, not NaN", async () => {
+  // Hand values: one p = 1 sends Stouffer's Z to -Infinity, i.e. combined
+  // P = 1; a single-P Stouffer is the P itself (Z = Phi^-1(1-p), tail = p).
+  strictEqual(stoufferCombinedP([1]), 1);
+  strictEqual(stoufferCombinedP([1, 1]), 1);
+  strictEqual(stoufferCombinedP([0.5, 1]), 1);
+  strictEqual(stoufferCombinedP([0]), 0);
+  strictEqual(stoufferCombinedP([0, 1]), 0);
+  ok(
+    Math.abs(stoufferCombinedP([1e-20]) - 1e-20) <= 1e-24,
+    `stouffer [1e-20]: ${stoufferCombinedP([1e-20])}`,
+  );
+  ok(Math.abs(fisherCombinedP([1, 1, 1]) - 1) < 1e-12, `fisher ones: ${fisherCombinedP([1, 1, 1])}`);
+  ok(
+    Math.abs(fisherCombinedP([1e-300]) - 1e-300) <= 1e-312,
+    `fisher [1e-300]: ${fisherCombinedP([1e-300])}`,
+  );
+  const table: TableData = {
+    columns: ["Title", "P"],
+    rows: [
+      ["R1", "1"],
+      ["R2", "0.5"],
+    ],
+  };
+  const out = await runAnalysis("p-value-stack", table, { method: "holm", alpha: 0.05 } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const stouffer = out.stats.find((s) => s.label.includes("Stouffer"))?.value;
+  strictEqual(stouffer, 1, `stack [1, 0.5] Stouffer stat: ${stouffer}`);
+});
+
+check("L7: phi and Cramér's V CIs stay inside their parameter bounds on perfect tables", async () => {
+  // Phi lives in [-1, 1] and Cramér's V in [0, 1] by definition, so a CI
+  // bound outside is a wrong number however it was derived. The unclipped
+  // bounds are sqrt(ncp/N) from the noncentrality inversion (R_EFFECT_CI):
+  // [[50,0],[0,50]] chi2 = 100 gives hi sqrt(143.04/100) = 1.196 — the
+  // inversion is right, the bound must still be clipped to the space.
+  const stat = async (rows: string[][], label: string) => {
+    const table: TableData = {
+      columns: ["Title", "C1", "C2"],
+      rows: rows.map((r, i) => [`R${i + 1}`, r[0], r[1]]),
+    };
+    const out = await runAnalysis("chi-square", table, {} as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    return out.stats.find((s) => s.label === label)?.value ?? null;
+  };
+  strictEqual(await stat([["50", "0"], ["0", "50"]], "Phi 95% CI upper"), 1);
+  ok(
+    Math.abs((await stat([["50", "0"], ["0", "50"]], "Phi 95% CI lower"))! - 0.8040036015427718) < 1e-9,
+    "phi lower perfect 50",
+  );
+  strictEqual(await stat([["1", "0"], ["0", "1"]], "Phi 95% CI upper"), 1);
+  strictEqual(await stat([["1", "0"], ["0", "1"]], "Phi 95% CI lower"), 0);
+  strictEqual(await stat([["0", "50"], ["50", "0"]], "Phi 95% CI lower"), -1);
+  ok(
+    Math.abs((await stat([["0", "50"], ["50", "0"]], "Phi 95% CI upper"))! - -0.8040036015427718) < 1e-9,
+    "phi upper perfect-neg 50",
+  );
+  strictEqual(await stat([["50", "0"], ["0", "50"], ["50", "0"]], "Cramér's V 95% CI upper"), 1);
+  ok(
+    Math.abs((await stat([["50", "0"], ["0", "50"], ["50", "0"]], "Cramér's V 95% CI lower"))! - 0.8363247674943934) <
+      1e-9,
+    "V lower perfect 3x2",
+  );
+});
+
+check("L7: Fisher odds-ratio CI on [[200,1],[1,200]] matches hand inversion, not R's 2^52", async () => {
+  // Hand reference, computed here from the definition: with margins fixed,
+  // X ~ noncentral hypergeometric with weights C(n1,x)C(n2,m1-x) theta^x;
+  // the upper limit solves P_theta(X <= a) = 0.025 (R fisher.test's own
+  // convention, verified against its output on ordinary tables). Bisection
+  // on log theta. R's fisher.test returns exactly 4503599627370496 (2^52)
+  // for this table, where P(X<=a) is 9e-12, not 0.025.
+  const hand = await evalNamedVector(`
+    m<-matrix(c(200,1,1,200),nrow=2,byrow=TRUE);
+    n1<-sum(m[1,]); n2<-sum(m[2,]); m1<-sum(m[,1]); a<-m[1,1];
+    xs<-max(0,m1-n2):min(n1,m1); lw0<-lchoose(n1,xs)+lchoose(n2,m1-xs);
+    ple<-function(lth){lw<-lw0+xs*lth; lw<-lw-max(lw); p<-exp(lw); p<-p/sum(p); sum(p[xs<=a])};
+    lo<-0; hi<-50;
+    for(i in 1:400){mid<-(lo+hi)/2; if(ple(mid)>0.025) lo<-mid else hi<-mid};
+    c(handHi=exp((lo+hi)/2))`);
+  const handHi = hand.handHi!;
+  ok(handHi > 1e6 && handHi < 2e6, `hand Hi sanity: ${handHi}`);
+  const stat = async (rows: string[][], label: string) => {
+    const table: TableData = {
+      columns: ["Title", "C1", "C2"],
+      rows: rows.map((r, i) => [`R${i + 1}`, r[0], r[1]]),
+    };
+    const out = await runAnalysis("chi-square", table, {} as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    return out.stats.find((s) => s.label === label)?.value ?? null;
+  };
+  const hi = await stat([["200", "1"], ["1", "200"]], "Odds ratio 95% CI upper");
+  ok(hi != null && Math.abs(hi - handHi) <= 1e-6 * handHi, `OR hi: Titer ${hi}, hand ${handHi}`);
+  strictEqual(await stat([["200", "1"], ["1", "200"]], "Odds ratio 95% CI upper") === 4503599627370496, false);
+  // Well-behaved tables keep R fisher.test's values bit-for-bit (the fix
+  // only replaces a bound whose tail probability misses 0.025): the
+  // ordinary [[10,30],[30,20]] interval from R fisher.test.
+  ok(
+    Math.abs((await stat([["10", "30"], ["30", "20"]], "Odds ratio 95% CI lower"))! - 0.07966281048671048) < 1e-9,
+    "OR lo ordinary unchanged",
+  );
+  ok(
+    Math.abs((await stat([["10", "30"], ["30", "20"]], "Odds ratio 95% CI upper"))! - 0.6015518445465167) < 1e-9,
+    "OR hi ordinary unchanged",
+  );
+});
+
+check("L7 FINDING: zero-cell and perfect 2x2 tables leave unbounded RR/OR bounds blank", async () => {
+  // FINDING (pinned current behaviour, not endorsed): an infinite bound
+  // crosses the R->JS marshalling as null and renders blank, and the Katz
+  // log RR interval is undefined at a zero cell. [[0,5],[3,10]]: RR = 0
+  // with no upper bound; [[50,0],[0,50]]: no OR estimate, lower bound only.
+  // A future fix (Infinity-aware marshalling) must update this pin.
+  const run = async (rows: string[][]) => {
+    const table: TableData = {
+      columns: ["Title", "C1", "C2"],
+      rows: rows.map((r, i) => [`R${i + 1}`, r[0], r[1]]),
+    };
+    const out = await runAnalysis("chi-square", table, {} as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    return Object.fromEntries(out.stats.map((s) => [s.label, s.value]));
+  };
+  const z = await run([["0", "5"], ["3", "10"]]);
+  strictEqual(z["Relative risk (C1)"], 0);
+  strictEqual(z["Relative risk 95% CI lower"], 0);
+  strictEqual(z["Relative risk 95% CI upper"], null);
+  strictEqual(z["Odds ratio 95% CI lower"], 0);
+  ok(Math.abs((z["Odds ratio 95% CI upper"] as number) - 6.612560245555608) < 1e-9, "OR hi zero cell");
+  const p = await run([["50", "0"], ["0", "50"]]);
+  strictEqual(p["Odds ratio (conditional estimate)"], null);
+  strictEqual(p["Odds ratio 95% CI upper"], null);
+  ok(Math.abs((p["Odds ratio 95% CI lower"] as number) - 326.3772279855469) < 1e-6, "OR lo perfect 50");
+});
+
+check("L7: Tukey with unequal n agrees across values, summaries and R, and CI matches P", async () => {
+  const A = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const B = [3, 4, 5, 6];
+  const C = [8, 9, 10, 11, 12, 13];
+  const maxN = 10;
+  const table: TableData = {
+    columns: ["Title", "A", "B", "C"],
+    rows: Array.from({ length: maxN }, (_, i) => [
+      `S${i + 1}`,
+      A[i] !== undefined ? String(A[i]) : "",
+      B[i] !== undefined ? String(B[i]) : "",
+      C[i] !== undefined ? String(C[i]) : "",
+    ]),
+  };
+  const out = await runAnalysis("anova", table, { posthoc: "tukey" } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  // In-test R reference: TukeyHSD on the same data (centered, as Titer runs it).
+  const ref = await evalNamedVector(
+    `g<-factor(rep(1:3,c(10,4,6)));v0<-c(${[...A, ...B, ...C].join(",")});v0<-v0-mean(v0);` +
+      `hs<-TukeyHSD(aov(v0~g))$g;c(p12=hs[1,4],p13=hs[2,4],p23=hs[3,4])`,
+  );
+  const byPair = Object.fromEntries((out.comparisons ?? []).map((c) => [`${c.group1}-${c.group2}`, c]));
+  ok(Math.abs(byPair["A-B"].p! - ref.p12!) < 1e-9, `tukey AB p ${byPair["A-B"].p} vs R ${ref.p12}`);
+  ok(Math.abs(byPair["A-C"].p! - ref.p13!) < 1e-9, `tukey AC p ${byPair["A-C"].p} vs R ${ref.p13}`);
+  ok(Math.abs(byPair["B-C"].p! - ref.p23!) < 1e-9, `tukey BC p ${byPair["B-C"].p} vs R ${ref.p23}`);
+  for (const c of out.comparisons ?? []) {
+    const sigByP = c.p != null && c.p < 0.05;
+    const sigByCi = c.low != null && c.high != null && (c.low > 0 || c.high < 0);
+    strictEqual(sigByCi, sigByP, `tukey ${c.group1}-${c.group2} CI/P agreement`);
+  }
+  // The summaries path (studentized range on per-pair SEs) must give the
+  // same P values and CIs as the values path (TukeyHSD) on the same data.
+  const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+  const sd = (xs: number[]) =>
+    Math.sqrt(xs.reduce((s, x) => s + (x - mean(xs)) ** 2, 0) / (xs.length - 1));
+  const G = [["A", A], ["B", B], ["C", C]] as const;
+  const summaryTable: TableData = {
+    columns: ["Title", ...G.flatMap(([nm]) => [`${nm}:Mean`, `${nm}:SD`, `${nm}:N`])],
+    groups: 3,
+    replicates: 3,
+    summary: "sd",
+    rows: [[null, ...G.flatMap(([, xs]) => [String(mean(xs)), String(sd(xs)), String(xs.length)])]],
+  } as TableData;
+  const sout = await runAnalysis("anova", summaryTable, { posthoc: "tukey" } as AnalysisParams);
+  if ("error" in sout) throw new Error(sout.error);
+  for (const c of sout.comparisons ?? []) {
+    const v = byPair[`${c.group1}-${c.group2}`];
+    ok(c.p != null && v.p != null && Math.abs(c.p - v.p) < 1e-9, `summary tukey ${c.group1}-${c.group2} p ${c.p} vs ${v.p}`);
+    ok(
+      c.low != null && v.low != null && Math.abs(c.low - v.low) < 1e-9 &&
+        c.high != null && v.high != null && Math.abs(c.high - v.high) < 1e-9,
+      `summary tukey ${c.group1}-${c.group2} CI [${c.low},${c.high}] vs [${v.low},${v.high}]`,
+    );
+  }
+});
+
+check("L7: Dunnett with unequal n matches seeded Monte Carlo critical value", async () => {
+  const A = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const B = [3, 4, 5, 6];
+  const C = [8, 9, 10, 11, 12, 13];
+  const table: TableData = {
+    columns: ["Title", "A", "B", "C"],
+    rows: Array.from({ length: 10 }, (_, i) => [
+      `S${i + 1}`,
+      String(A[i]),
+      B[i] !== undefined ? String(B[i]) : "",
+      C[i] !== undefined ? String(C[i]) : "",
+    ]),
+  };
+  const out = await runAnalysis("anova", table, { posthoc: "dunnett", control: "A" } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  for (const c of out.comparisons ?? []) {
+    const sigByP = c.p != null && c.p < 0.05;
+    const sigByCi = c.low != null && c.high != null && (c.low > 0 || c.high < 0);
+    strictEqual(sigByCi, sigByP, `dunnett ${c.group1}-${c.group2} CI/P agreement`);
+  }
+  // Implied critical value from the B-A interval: half-width / SE, with SE
+  // from the pooled MSE computed here from the data (nB = 4, nA = 10).
+  const ba = (out.comparisons ?? []).find((c) => c.group1 === "B")!;
+  const ssWithin = [A, B, C].reduce((s, xs) => {
+    const m = xs.reduce((a, x) => a + x, 0) / xs.length;
+    return s + xs.reduce((a, x) => a + (x - m) ** 2, 0);
+  }, 0);
+  const mse = ssWithin / (10 + 4 + 6 - 3);
+  const seBA = Math.sqrt(mse * (1 / 4 + 1 / 10));
+  const critTiter = (ba.high! - ba.low!) / 2 / seBA;
+  // Independent reference: Monte Carlo of Dunnett's multivariate t with
+  // unequal-n correlations l_i = sqrt(n_i/(n_i+n_A)), df = 17, seeded.
+  const mc = await evalNamedVector(`
+    set.seed(20261214);
+    l<-c(sqrt(4/14),sqrt(6/16)); df<-17; N<-200000;
+    s<-sqrt(rchisq(N,df)/df); z0<-rnorm(N); z1<-rnorm(N); z2<-rnorm(N);
+    t1<-(l[1]*z0+sqrt(1-l[1]^2)*z1)/s; t2<-(l[2]*z0+sqrt(1-l[2]^2)*z2)/s;
+    c(critMC=quantile(pmax(abs(t1),abs(t2)),0.95,names=FALSE))`);
+  ok(
+    Math.abs(critTiter - mc.critMC!) < 0.01,
+    `dunnett crit: Titer ${critTiter}, Monte Carlo ${mc.critMC}`,
+  );
+});
+
+check("L7: adjusted CIs agree with adjusted P on unequal-n one-way post-hocs", async () => {
+  const table: TableData = {
+    columns: ["Title", "A", "B", "C"],
+    rows: Array.from({ length: 10 }, (_, i) => [
+      `S${i + 1}`,
+      String([1, 2, 3, 4, 5, 6, 7, 8, 9, 10][i]),
+      i < 4 ? String([3, 4, 5, 6][i]) : "",
+      i < 6 ? String([8, 9, 10, 11, 12, 13][i]) : "",
+    ]),
+  };
+  for (const params of [
+    { posthoc: "bonferroni" },
+    { posthoc: "sidak" },
+    { posthoc: "lsd" },
+    { posthoc: "dunnett", control: "A" },
+  ] as AnalysisParams[]) {
+    const out = await runAnalysis("anova", table, params);
+    if ("error" in out) throw new Error(out.error);
+    for (const c of out.comparisons ?? []) {
+      if (c.low == null || c.high == null) continue;
+      strictEqual(
+        c.low > 0 || c.high < 0,
+        c.p != null && c.p < 0.05,
+        `${JSON.stringify(params)} ${c.group1}-${c.group2} CI/P agreement (p=${c.p}, CI=[${c.low},${c.high}])`,
+      );
+    }
+  }
+  const welchTable: TableData = {
+    columns: ["Title", "A", "B", "C"],
+    rows: Array.from({ length: 12 }, (_, i) => [
+      `S${i + 1}`,
+      String(i + 1),
+      i < 5 ? String([4, 5, 6, 7, 20][i]) : "",
+      i < 8 ? String([9, 10, 11, 12, 13, 14, 15, 16][i]) : "",
+    ]),
+  };
+  for (const posthoc of ["games-howell", "t3"] as const) {
+    const out = await runAnalysis("anova", welchTable, { equalSd: false, posthoc } as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    for (const c of out.comparisons ?? []) {
+      if (c.low == null || c.high == null) continue;
+      strictEqual(
+        c.low > 0 || c.high < 0,
+        c.p != null && c.p < 0.05,
+        `${posthoc} ${c.group1}-${c.group2} CI/P agreement (p=${c.p}, CI=[${c.low},${c.high}])`,
+      );
+    }
+  }
+});
+
+check("L7: proportion CIs at extremes match qbeta and stay in [0,1]", async () => {
+  const cases: [number, number][] = [
+    [0, 1e6],
+    [1, 1e6],
+    [5, 1e6],
+    [500000, 1000000],
+    [1, 1],
+    [0, 1],
+    [0.5, 1],
+    [999999, 1000000],
+  ];
+  for (const [x, n] of cases) {
+    const cp = clopperPearsonCI(x, n)!;
+    const ref = await evalNamedVector(
+      `c(lo=${x === 0 ? 0 : `qbeta(0.025,${x},${n - x + 1})`},hi=${x === n ? 1 : `qbeta(0.975,${x + 1},${n - x})`})`,
+    );
+    ok(Math.abs(cp[0] - ref.lo!) < 1e-12, `CP(${x},${n}) lo ${cp[0]} vs qbeta ${ref.lo}`);
+    ok(Math.abs(cp[1] - ref.hi!) < 1e-12, `CP(${x},${n}) hi ${cp[1]} vs qbeta ${ref.hi}`);
+    const w = wilsonCI(x, n)!;
+    ok(w[0] >= 0 && w[1] <= 1 && w[0] <= w[1], `Wilson(${x},${n}) in [0,1]: ${w}`);
+    ok(cp[0] >= 0 && cp[1] <= 1 && cp[0] <= cp[1], `CP(${x},${n}) in [0,1]: ${cp}`);
+  }
+  strictEqual(clopperPearsonCI(0, 0), null);
+  strictEqual(wilsonCI(Number.NaN, 10), null);
+});
+
+check("L7: correlation CIs stay in [-1,1]; n = 3 has no CI, as in R", async () => {
+  const nearPerfect: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [["", "1", "2"], ["", "2", "4.1"], ["", "3", "5.9"], ["", "4", "8.2"]],
+  };
+  const out = await runAnalysis("correlation", nearPerfect, {
+    method: "pearson",
+    mode: "two-datasets",
+    datasets: ["X", "Y"],
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const ref = await evalNamedVector(
+    `ct<-cor.test(c(1,2,3,4),c(2,4.1,5.9,8.2));c(lo=ct$conf.int[1],hi=ct$conf.int[2])`,
+  );
+  const lo = out.stats.find((s) => s.label === "95% CI lower")?.value;
+  const hi = out.stats.find((s) => s.label === "95% CI upper")?.value;
+  ok(lo != null && Math.abs(lo - ref.lo!) < 1e-9, `corr lo ${lo} vs R ${ref.lo}`);
+  ok(hi != null && Math.abs(hi - ref.hi!) < 1e-9, `corr hi ${hi} vs R ${ref.hi}`);
+  ok(lo! >= -1 && hi! <= 1, `corr CI in [-1,1]: [${lo},${hi}]`);
+  const three: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [["", "1", "2"], ["", "2", "4"], ["", "3", "5"]],
+  };
+  const out3 = await runAnalysis("correlation", three, {
+    method: "pearson",
+    mode: "two-datasets",
+    datasets: ["X", "Y"],
+  } as AnalysisParams);
+  if ("error" in out3) throw new Error(out3.error);
+  strictEqual(out3.stats.find((s) => s.label === "95% CI lower")?.value, null);
+  strictEqual(out3.stats.find((s) => s.label === "95% CI upper")?.value, null);
+  ok(out3.stats.find((s) => s.label === "P value")?.value != null, "n=3 still reports P");
+  const ref3 = await evalNamedVector(`ct<-cor.test(c(1,2,3),c(2,4,5));c(isNull=as.numeric(is.null(ct$conf.int)))`);
+  strictEqual(ref3.isNull, 1, "R cor.test conf.int is NULL at n=3 (reference for the nulls above)");
+});
+
+check("L7: partial eta squared of 1 gives an infinite Cohen's f, not a blank", () => {
+  // f = sqrt(partial/(1-partial)) tends to Infinity as partial -> 1
+  // (zero error sum of squares); the display renders Infinity as ∞.
+  const row = effectSizeRow("X", 100, 0, 100, 0.5, 1);
+  strictEqual(row.eta2, 1);
+  strictEqual(row.partialEta2, 1);
+  strictEqual(row.cohensF, Infinity);
 });
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
