@@ -31,7 +31,13 @@ import {
   rowLimit,
   rowsInserted,
   canTransposeTable,
+  checkTableCompatibility,
+  isIntegerColumn,
+  rowOrderForSort,
+  rowsSortedMove,
   setCellBackground,
+  setIntegerColumn,
+  sortRowsByColumn,
   toggleExcluded,
   transposeMove,
   transposeTable,
@@ -94,6 +100,8 @@ interface MenuContext {
   rename: (column: number) => void;
   /** Renames the top-level group of the column's group (Nested tables only). */
   renameGroup: (column: number) => void;
+  /** Renames one subcolumn's title of a grouped/nested table (seq 335). */
+  renameSubcolumn?: (column: number) => void;
   /** Opens Create Series for the selection (Prism: Insert → Create Series…). */
   createSeries: (range: Range) => void;
   /** Pastes the clipboard's values turned over (rows ↔ columns) from the cell clicked;
@@ -119,7 +127,7 @@ interface MenuContext {
   pointStyle?: Item;
 }
 
-export function gridMenu({ data, type, zone, range, update, rename, renameGroup, pasteNames, pasteTransposed, showGroups, showDataSets, tableFrozen, pasteLink, refreshLink, breakLink, createSeries, locked, pointStyle }: MenuContext): MenuItems {
+export function gridMenu({ data, type, zone, range, update, rename, renameGroup, renameSubcolumn, pasteNames, pasteTransposed, showGroups, showDataSets, tableFrozen, pasteLink, refreshLink, breakLink, createSeries, locked, pointStyle }: MenuContext): MenuItems {
   if (locked) return [{ item: "Copy" }];
   const nested = isNested(data);
   const grouped = isGrouped(data) || nested;
@@ -249,6 +257,15 @@ export function gridMenu({ data, type, zone, range, update, rename, renameGroup,
       enabled: !tableFrozen,
       action: () => rename(range.c0),
     });
+    // One subcolumn's own title (seq 335): grouped/nested tables only,
+    // under its group/subgroup.
+    if (grouped && renameSubcolumn && range.c0 >= leadOf(data)) {
+      items.push({
+        text: "Rename Subcolumn…",
+        enabled: !tableFrozen,
+        action: () => renameSubcolumn(range.c0),
+      });
+    }
     // A Nested table has two renameable levels: the subgroup above, and the
     // top-level group it belongs to.
     if (nested && range.c0 > 0) {
@@ -303,12 +320,73 @@ export function gridMenu({ data, type, zone, range, update, rename, renameGroup,
     }
   }
 
+  // Sort the rows by this column (seq 334) and integer-only entry
+  // (seq 337): column-header items on a stored data column. A sort with
+  // row bands is refused loudly — it would tear the bands apart.
+  if (zone === "column" && range.c0 >= 1 && range.c0 < data.columns.length) {
+    const sortBy = (direction: "asc" | "desc") => () => {
+      if (rowOrderForSort(data, range.c0, direction) === null) {
+        void alert(
+          "Can't Sort Rows",
+          "This table's rows are in bands (a third factor) that must stay together. Remove the bands, then sort.",
+          "error",
+        );
+        return;
+      }
+      update(
+        sortRowsByColumn(data, range.c0, direction),
+        `Sort Rows ${direction === "asc" ? "Ascending" : "Descending"}`,
+        rowsSortedMove(data, range.c0, direction),
+      );
+    };
+    items.push(
+      SEPARATOR,
+      { text: "Sort Rows Ascending", enabled: !tableFrozen, action: sortBy("asc") },
+      { text: "Sort Rows Descending", enabled: !tableFrozen, action: sortBy("desc") },
+      {
+        text: "Integer Entries Only",
+        checked: isIntegerColumn(data, range.c0),
+        enabled: !tableFrozen,
+        action: () =>
+          update(
+            setIntegerColumn(data, data.columns[range.c0]!, !isIntegerColumn(data, range.c0)),
+            isIntegerColumn(data, range.c0) ? "Allow Non-Integer Entries" : "Integer Entries Only",
+          ),
+      },
+    );
+  }
+
   if (zone === "column" && range.c0 === 0) {
     items.push(SEPARATOR, {
       text: "Keep Visible When Scrolling",
       checked: Boolean(data.freezeTitle),
       enabled: !tableFrozen,
       action: () => update({ ...data, freezeTitle: data.freezeTitle ? undefined : true }, "Keep Visible"),
+    });
+    // Row titles show/hide (seq 338): display-only, the data is untouched.
+    items.push({
+      text: "Show Row Titles",
+      checked: !data.hideRowTitles,
+      enabled: !tableFrozen,
+      action: () =>
+        update(
+          { ...data, hideRowTitles: data.hideRowTitles ? undefined : true },
+          data.hideRowTitles ? "Show Row Titles" : "Hide Row Titles",
+        ),
+    });
+    // The Prism-compatibility preflight for this table (seq 328).
+    items.push({
+      text: "Check Prism Compatibility…",
+      action: () => {
+        const findings = checkTableCompatibility(data, type);
+        void alert(
+          "Prism Compatibility",
+          findings.length
+            ? findings.map((f) => `${f.severity === "error" ? "✕" : f.severity === "warn" ? "!" : "•"} ${f.message}`).join("\n\n")
+            : "No compatibility risks found in this table.",
+          findings.some((f) => f.severity === "error") ? "error" : undefined,
+        );
+      },
     });
   }
 

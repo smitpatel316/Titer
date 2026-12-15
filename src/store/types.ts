@@ -1373,6 +1373,15 @@ export interface TableData {
   decimals?: Record<string, number>;
   /** Keep column 0 (the row titles) visible while scrolling right. */
   freezeTitle?: boolean;
+  /** Hide column 0 (the row titles) in the grid (seq 338): display-only —
+   *  the values stay, analyses and exports are unchanged, and copy still
+   *  carries the titles. Omitted = shown. */
+  hideRowTitles?: boolean;
+  /** Columns that take integer entries only (seq 337), keyed by column name
+   *  like `decimals`: typing or pasting a non-integer into one is refused
+   *  loudly (the editor stays open / the paste is refused naming the
+   *  cells) — never silently rounded. Omitted = no column is restricted. */
+  integerColumns?: Record<string, boolean>;
   /** Provenance note (e.g. a simulated table's distribution + seed) — kept
    *  with the table in the .hlx file so the data's origin stays auditable. */
   notes?: string;
