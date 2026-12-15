@@ -474,7 +474,9 @@ fn list_tables_many_tables_follow_root_order_at_scale() {
     // L6 stress: 400 tables whose rootOrder reverses name/insertion
     // order, plus one table missing from rootOrder. The listing must
     // follow rootOrder exactly (missing last, by name) — the order the
-    // quadratic rank scan computed, now in linear time.
+    // quadratic rank scan computed, now in linear time. At this scale
+    // the #117 payload cap keeps only the head of that order and says
+    // so (truncated + total_tables), never silently.
     let n = 400usize;
     let mut nodes = serde_json::Map::new();
     for i in 0..n {
@@ -491,10 +493,11 @@ fn list_tables_many_tables_follow_root_order_at_scale() {
     let snap = json!({"nodes": nodes, "rootOrder": root, "childOrder": {}, "activeNodeId": "t0"});
     let out = list_tables("project-1", &snap);
     let ids: Vec<&str> = out["tables"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
-    assert_eq!(ids.len(), n + 1, "{out}");
+    assert_eq!(out["total_tables"], n + 1, "{out}");
+    assert_eq!(out["truncated"], true, "the cap must announce itself: {out}");
+    assert_eq!(ids.len(), 100, "{out}");
     assert_eq!(ids[0], "t399");
-    assert_eq!(ids[n - 1], "t0");
-    assert_eq!(ids[n], "late", "a table missing from rootOrder appends last: {out}");
+    assert_eq!(ids[99], "t300", "the kept head follows rootOrder exactly: {out}");
 }
 
 #[test]
