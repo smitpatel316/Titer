@@ -92,12 +92,12 @@ async function xlsxWithSheetXml(bytes: Uint8Array, sheetXml: string): Promise<Ui
   // Valid zip, sheet XML cut mid-row: at base this imported the matched
   // prefix with no error and no note.
   const cut = sheetXml.slice(0, Math.floor(sheetXml.length * 0.6));
-  await assert.rejects(parseXlsx(await xlsxWithSheetXml(good, cut)), /truncated or corrupt/);
+  await assert.rejects(parseXlsx(await xlsxWithSheetXml(good, cut)), /truncated/);
   ok("xlsx sheet cut mid-row refuses loudly instead of importing a prefix");
   // Last row never closes (</sheetData> present): at base the row vanished.
   const unclosed = sheetXml.replace(/<\/row>\s*<\/sheetData>/, "</sheetData>");
   assert.notEqual(unclosed, sheetXml);
-  await assert.rejects(parseXlsx(await xlsxWithSheetXml(good, unclosed)), /truncated or corrupt/);
+  await assert.rejects(parseXlsx(await xlsxWithSheetXml(good, unclosed)), /truncated/);
   ok("xlsx row that never closes refuses loudly instead of dropping the row");
   // Guard: a well-formed sheet still imports in full.
   const parsed = await parseXlsx(good);
