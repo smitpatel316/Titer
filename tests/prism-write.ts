@@ -1412,5 +1412,200 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   );
 }
 
+// L3 (fuzz/prism-warning-accuracy): every dropped category/item in a rich
+// project is NAMED in the write report — graphs, figures, saved layouts,
+// scripts, flow samples, frozen sheets, cell backgrounds, display decimals,
+// factor-C row bands, orphaned/skipped-table analyses and info-sheet links.
+// FAILS on base (orphaned analysis, figure, layout, script, sample, frozen
+// state, cell colors, decimals, row bands and info link were all silent;
+// plugin analyses were named "undefined"). Pins below marked FINDING assert
+// exact current lossy behaviour and stay green by design.
+{
+  const rich = await writePrism(
+    {
+      nodes: {
+        t1: {
+          id: "t1", type: "table", name: "Main", parentId: null, tableType: "column", frozen: true,
+          notes: "NODE-NOTE-MARKER", tags: ["red"],
+          data: {
+            columns: ["Title", "A"],
+            rows: [["r1", "1"], ["r2", "2"]],
+            cellBackgrounds: { "0,1": "yellow" },
+            decimals: { A: 2 },
+            notes: "DATA-NOTE-MARKER",
+          },
+        },
+        tg: {
+          id: "tg", type: "table", name: "Grouped", parentId: null, tableType: "grouped",
+          data: {
+            columns: ["Title", "WT:Y1", "KO:Y1"],
+            rows: [["a", "1", "3"]],
+            groups: 2, replicates: 1,
+            rowGroups: [{ name: "Batch1", count: 1 }],
+          },
+        },
+        ts: {
+          id: "ts", type: "table", name: "Surv", parentId: null, tableType: "survival",
+          data: { columns: ["Title", "X", "G"], rows: [[null, "10", "1"]] },
+        },
+        tskip: {
+          id: "tskip", type: "table", name: "Title only", parentId: null, tableType: "column",
+          data: { columns: ["Title"], rows: [["x"]] },
+        },
+        a_surv: {
+          id: "a_surv", type: "analysis", name: "Frozen log-rank", parentId: "ts",
+          analysisType: "survival", analysisParams: { curveTest: "logrank", correction: "holm" }, frozen: true,
+        },
+        a_plugin: {
+          id: "a_plugin", type: "analysis", name: "Plugin thing", parentId: "t1",
+          pluginAnalysisId: "plugin:acme:thing", pluginAnalysisParams: {},
+        },
+        a_orphan: {
+          id: "a_orphan", type: "analysis", name: "Orphaned t", parentId: null,
+          analysisType: "ttest", analysisParams: {}, orphaned: true, sourceTableName: "Gone",
+        },
+        a_skipped: {
+          id: "a_skipped", type: "analysis", name: "Under skipped", parentId: "tskip",
+          analysisType: "ttest", analysisParams: {},
+        },
+        g1: { id: "g1", type: "graph", name: "My Graph", parentId: "t1", graphType: "column-scatter", graphOptions: {} },
+        f1: {
+          id: "f1", type: "figure", name: "My Figure", parentId: null,
+          panels: [
+            { graphId: "g1", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 },
+            { graphId: "", kind: "image", imageData: "data:image/png;base64,iVBORw0KGgo=", imageName: "gel.png", label: "B", title: "", row: 0, col: 1, rowSpan: 1, colSpan: 1 },
+          ],
+        },
+        i1: {
+          id: "i1", type: "info", name: "Info sheet", parentId: null,
+          info: { constants: [{ id: "c1", name: "Dose", value: "5 mg", notes: "CONST-NOTES-MARKER" }], notes: "n", linkedTableId: "t1" },
+        },
+        s1: { id: "s1", type: "sample", name: "SampleNode", parentId: null },
+      },
+      rootOrder: ["t1", "tg", "ts", "tskip", "a_orphan", "f1", "i1", "s1"],
+      childOrder: { t1: ["a_plugin", "g1"], tg: [], ts: ["a_surv"], tskip: ["a_skipped"] },
+      activeNodeId: "t1",
+      savedLayouts: [{ id: "lay1", name: "JournalStyle", style: {} }],
+      scripts: [{ id: "sc1", name: "MyScript", text: "// hi", runOnOpen: false, runOnClose: false }],
+    } as never,
+    "1.0.7",
+  );
+  const msgs = rich.report.issues.map((i) => i.message).join("\n");
+  const notWritten = rich.report.analysesNotWritten.join("\n");
+  check(
+    "L3W1 every dropped category/item is named (graphs, figures, layouts, scripts, samples, frozen, colors, decimals, row bands, info link)",
+    msgs.includes("Graphs not written (1): My Graph") &&
+      msgs.includes("Figures not written (1): My Figure") &&
+      msgs.includes("Flow samples not written (1): SampleNode") &&
+      msgs.includes("Saved layouts not written (1): JournalStyle") &&
+      msgs.includes("Project scripts not written (1): MyScript") &&
+      msgs.includes("Frozen sheets were written without their freeze state (2): Main; Frozen log-rank") &&
+      msgs.includes("“Main” has 1 cell background color") &&
+      msgs.includes("“Main” has per-column decimal places (A)") &&
+      msgs.includes("“Grouped” has factor-C row bands (Batch1)") &&
+      msgs.includes("“Info sheet” is linked to one table"),
+    msgs.replace(/\n/g, " | "),
+  );
+  check(
+    "L3W1b orphaned + skipped-table analyses registered; plugin named by id, never undefined",
+    notWritten.includes("Orphaned t (ttest — orphaned") &&
+      notWritten.includes("Under skipped (ttest — its table “Title only” was left out") &&
+      notWritten.includes("Plugin thing (plugin:acme:thing — not yet supported in Prism)") &&
+      !notWritten.includes("undefined"),
+    notWritten.replace(/\n/g, " | "),
+  );
+  const richBack = await convertPrism(rich.bytes, "l3-rich.prism");
+  const richInfo = Object.values(richBack.project.nodes).find((n) => n.type === "info");
+  check(
+    "L3W2 info constant notes survive the .prism round-trip",
+    richInfo?.info?.constants?.[0]?.notes === "CONST-NOTES-MARKER" &&
+      richInfo?.info?.constants?.[0]?.value === "5 mg" &&
+      richInfo?.info?.linkedTableId === null,
+    `constants ${JSON.stringify(richInfo?.info?.constants)} linked=${JSON.stringify(richInfo?.info?.linkedTableId)}`,
+  );
+}
+// FINDING (coercion, pinned-only): a typed cell "1,5" / "1,234" is written
+// verbatim by the writer, then the reader's file-level comma rule (m6: a
+// single comma is a decimal separator absent thousands-mode) coerces it to
+// "1.5" / "1.234" with no warning on either side. Other spellings round-trip
+// byte-exact. .prism has no text-typed numeric cells in Titer's verified
+// shape, so this asserts the exact current lossy behaviour.
+{
+  const comma = await writePrism(
+    {
+      nodes: {
+        t: {
+          id: "t", type: "table", name: "Comma", parentId: null, tableType: "column",
+          data: {
+            columns: ["Title", "A"],
+            rows: [["r", "1,5"], ["r", "1,234"], ["r", "hello, world"], ["r", "-0"], ["r", "NaN"], ["r", "Infinity"], ["r", "1e3"], ["r", " 42 "]],
+          },
+        },
+      },
+      rootOrder: ["t"], childOrder: { t: [] }, activeNodeId: "t",
+    } as never,
+    "1.0.7",
+  );
+  const commaBack = await convertPrism(comma.bytes, "l3-comma.prism");
+  const commaTable = Object.values(commaBack.project.nodes).find((n) => n.type === "table");
+  const got = (commaTable?.data?.rows ?? []).map((r) => r[1]);
+  check(
+    "L3W3 FINDING comma-decimal cells coerce silently on round-trip; other spellings exact",
+    JSON.stringify(got) === JSON.stringify(["1.5", "1.234", "hello, world", "-0", "NaN", "Infinity", "1e3", " 42 "]) &&
+      !commaBack.report.issues.some((i) => i.message.toLowerCase().includes("comma")),
+    `got ${JSON.stringify(got)}; issues: ${commaBack.report.issues.map((i) => i.message).join(" | ") || "none"}`,
+  );
+}
+// FINDING (cosmetic false alarm, pinned-only): the generic graphs/layouts
+// warning fires unconditionally — even for a project holding no graphs or
+// layouts at all. checks.ts (Mansi P0 #6) pins its presence on a graph-less
+// project, so the warning text/condition cannot change without breaking that
+// pin; the itemised warnings above carry the accurate per-item accounting.
+{
+  const bare = await writePrism(
+    {
+      nodes: {
+        t: {
+          id: "t", type: "table", name: "Bare", parentId: null, tableType: "column",
+          data: { columns: ["Title", "A"], rows: [[null, "1"]] },
+        },
+      },
+      rootOrder: ["t"], childOrder: { t: [] }, activeNodeId: "t",
+    } as never,
+    "1.0.7",
+  );
+  check(
+    "L3W4 FINDING graphs/layouts warning fires with zero graphs in the project (false alarm)",
+    bare.report.issues.some((i) => i.message === "Graphs and layouts are not written — Prism stores them in a binary format it does not document. Re-create them in Prism from the tables.") &&
+      !bare.report.issues.some((i) => i.message.startsWith("Graphs not written")),
+    bare.report.issues.map((i) => i.message).join(" | "),
+  );
+}
+// FINDING (cosmetic/presentation, pinned-only): table node notes, data
+// notes and tags are Titer-local and are not written or named. Asserted by
+// marker absence so a future fix that names them updates this pin.
+{
+  const noted = await writePrism(
+    {
+      nodes: {
+        t: {
+          id: "t", type: "table", name: "Noted", parentId: null, tableType: "column",
+          notes: "NODE-NOTE-MARKER", tags: ["red"], highlight: "yellow",
+          floatingNotes: [{ id: "fn1", text: "FLOAT-MARKER", color: "pink", x: 1, y: 2 }],
+          data: { columns: ["Title", "A"], rows: [[null, "1"]], notes: "DATA-NOTE-MARKER" },
+        },
+      },
+      rootOrder: ["t"], childOrder: { t: [] }, activeNodeId: "t",
+    } as never,
+    "1.0.7",
+  );
+  const allText = [...noted.report.issues.map((i) => i.message), ...noted.report.analysesNotWritten].join("\n");
+  check(
+    "L3W5 FINDING table notes/tags/highlight/floating notes dropped unnamed (presentation only)",
+    !allText.includes("NODE-NOTE-MARKER") && !allText.includes("DATA-NOTE-MARKER") && !allText.includes("FLOAT-MARKER"),
+    allText.replace(/\n/g, " | ") || "(no issues)",
+  );
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);
