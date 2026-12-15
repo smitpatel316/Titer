@@ -565,11 +565,19 @@ for f in (ROOT / "src/stats").rglob("*.ts"):
 #  rm-anova.ts: posthocIn() returns "none" when posthoc is omitted
 #  effectSizes (seq 161): every runner reports them unless
 #    `params?.effectSizes === false` (column specs via the raw params;
-#    anova / compare-two-groups / one-sample-t also carry it in DEFAULTS).
+#    anova / compare-two-groups / one-sample-t also carry it in DEFAULTS;
+#    multifactor-anova.ts and nested-anova.ts check `=== false` inline —
+#    sweep 128, their defaults were missing from the schema).
+#  multifactor-anova.ts: `params?.fdrMethod ?? "bh"`, `params?.fdrQ ?? 5`
+#    (the FDR posthoc's method and Q when omitted).
 RUNNER_FALLBACKS = {
     ("rm-anova", "effectSizes"): True,
     ("two-way-anova", "effectSizes"): True,
     ("three-way-anova", "effectSizes"): True,
+    ("multifactor-anova", "effectSizes"): True,
+    ("nested-anova", "effectSizes"): True,
+    ("multifactor-anova", "fdrMethod"): "bh",
+    ("multifactor-anova", "fdrQ"): 5,
     ("chi-square", "effectSizes"): True,
     ("chi-square", "oddsRatio"): "fisher",
     ("correlation-matrix", "effectSizes"): True,
