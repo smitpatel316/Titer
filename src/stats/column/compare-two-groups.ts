@@ -9,6 +9,7 @@ import {
   ciRows,
   dataGroups,
   declareGroups,
+  extremeScale,
   identical,
   missingColumn,
   noDifference,
@@ -23,6 +24,7 @@ import {
   rBool,
   type ColumnTestSpec,
   type Group,
+  type Summarized,
 } from "./base";
 
 const DEFAULTS: CompareTwoGroupsParams = {
@@ -88,22 +90,36 @@ function rCode(groups: Group[], p: CompareTwoGroupsParams): string {
     );
   }
   if (p.paired && p.ratio) {
+    // log(g0/g1) overflows when a ratio leaves double range (1e308/1e-308);
+    // log(g0)−log(g1) stays finite. Only the overflowing pairs switch form.
+    const ratioOverflows = groups[0].values.some((v, i) => {
+      const r = v / groups[1].values[i]!;
+      return !Number.isFinite(r) || r === 0;
+    });
+    const lrExpr = ratioOverflows ? "log(g0)-log(g1)" : "log(g0/g1)";
     return (
-      `${decl};lr<-log(g0/g1);tt<-t.test(lr,${alt});` +
+      `${decl};lr<-${lrExpr};tt<-t.test(lr,${alt});` +
       `c(t=unname(tt$statistic),df=unname(tt$parameter),p=tt$p.value,` +
       `gmr=exp(unname(tt$estimate)),ci_lo=exp(tt$conf.int[1]),ci_hi=exp(tt$conf.int[2]))`
     );
   }
+  // Extreme magnitudes: run t.test on values scaled by a power of two (exact;
+  // t, df and effect sizes are scale-invariant) and multiply the difference
+  // estimates back — raw sums of squares overflow to Inf (t collapses to 0)
+  // or underflow to 0 ("essentially constant") in R (L2).
+  const scale = extremeScale(groups.slice(0, 2).flatMap((g) => g.values));
+  const scaleStmt = scale === 1 ? "" : `g0<-g0/${scale};g1<-g1/${scale};`;
+  const back = scale === 1 ? "" : `*${scale}`;
   if (p.paired) {
     return (
       // Effect size: the mean difference in SDs of the differences. Its 95%
       // CI (and Hedges' g's) by noncentral-t inversion: t = d·√n, so the
       // ncp's CI scales by 1/√n; one-tailed, the one-sided bound instead.
-      `${decl};tt<-t.test(g0,g1,paired=TRUE,${alt});${R_HEDGES};${R_EFFECT_CI};d<-mean(g0-g1)/sd(g0-g1);` +
+      `${decl};${scaleStmt}tt<-t.test(g0,g1,paired=TRUE,${alt});${R_HEDGES};${R_EFFECT_CI};d<-mean(g0-g1)/sd(g0-g1);` +
       `tc<-if("${rAlt(p.tails)}"=="two.sided")tci(tt$statistic,tt$parameter)else tci1(tt$statistic,tt$parameter,"${rAlt(p.tails)}");` +
       `s<-1/sqrt(length(g0));dLo=tc[1]*s;dHi=tc[2]*s;` +
       `c(t=unname(tt$statistic),df=unname(tt$parameter),p=tt$p.value,` +
-      `md=unname(tt$estimate),ci_lo=tt$conf.int[1],ci_hi=tt$conf.int[2],` +
+      `md=unname(tt$estimate)${back},ci_lo=tt$conf.int[1]${back},ci_hi=tt$conf.int[2]${back},` +
       `r2=unname(tt$statistic^2/(tt$statistic^2+tt$parameter)),d=d,g=d*J(length(g0)-1),` +
       `dLo=dLo,dHi=dHi,gLo=dLo*J(length(g0)-1),gHi=dHi*J(length(g0)-1))`
     );
@@ -124,17 +140,17 @@ function rCode(groups: Group[], p: CompareTwoGroupsParams): string {
   // ratio (the ratio held fixed, as in R's `effectsize`); one-tailed, the one-sided
   // bound instead (`tci1`). Welch's t uses its own (fractional) df.
   return (
-    `${decl};tt<-t.test(g0,g1,var.equal=${rBool(p.equalVariance)},${alt});vt<-if(var(g0)>=var(g1))var.test(g0,g1) else var.test(g1,g0);${R_HEDGES};${R_EFFECT_CI};` +
+    `${decl};${scaleStmt}tt<-t.test(g0,g1,var.equal=${rBool(p.equalVariance)},${alt});vt<-if(var(g0)>=var(g1))var.test(g0,g1) else var.test(g1,g0);${R_HEDGES};${R_EFFECT_CI};` +
     `n0<-length(g0);n1<-length(g1);d<-(mean(g0)-mean(g1))/sqrt(((n0-1)*var(g0)+(n1-1)*var(g1))/(n0+n1-2));` +
     `sp<-sqrt(((n0-1)*var(g0)+(n1-1)*var(g1))/(n0+n1-2));sc<-sd(g1);gl<-if(sc>0)(mean(g0)-mean(g1))/sc else NA;` +
     `tc<-if("${rAlt(p.tails)}"=="two.sided")tci(tt$statistic,tt$parameter)else tci1(tt$statistic,tt$parameter,"${rAlt(p.tails)}");` +
     `s<-sqrt(1/n0+1/n1);dLo=tc[1]*s;dHi=tc[2]*s;rs<-if(sc>0)sp/sc else NA;` +
     `c(t=unname(tt$statistic),df=unname(tt$parameter),p=tt$p.value,` +
-    `md=unname(tt$estimate[1]-tt$estimate[2]),ci_lo=tt$conf.int[1],ci_hi=tt$conf.int[2],` +
+    `md=unname(tt$estimate[1]-tt$estimate[2])${back},ci_lo=tt$conf.int[1]${back},ci_hi=tt$conf.int[2]${back},` +
     `r2=unname(tt$statistic^2/(tt$statistic^2+tt$parameter)),` +
     `d=d,g=d*J(n0+n1-2),gl=gl,` +
     `dLo=dLo,dHi=dHi,gLo=dLo*J(n0+n1-2),gHi=dHi*J(n0+n1-2),glLo=dLo*rs,glHi=dHi*rs,` +
-    `F=unname(vt$statistic),Fdfn=unname(vt$parameter[1]),Fdfd=unname(vt$parameter[2]),Fp=vt$p.value)`
+    `F=unname(vt$statistic),Fdfn=unname(vt$parameter[1]),Fdfd=unname(vt$parameter[2]),Fp=vt$p.value,Finf=if(isTRUE(is.infinite(vt$statistic)))1 else 0)`
   );
 }
 
@@ -192,7 +208,9 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
   testType: "compare-two-groups",
   minGroups: 2,
   maxGroups: 2,
-  minValues: 2,
+  // 1, not 2: the rank tests compute exact p-values at n=1 in R (MWU 1v1 p=1);
+  // checkGroups keeps the at-least-2 refusal for the Gaussian paths alone (L2).
+  minValues: 1,
   matched: (params) => withDefaults(params).paired,
   // A ratio, or a logarithm, is of values above 0.
   check: (columns, params) => {
@@ -229,6 +247,15 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
     const p = withDefaults(params);
     const [a, b] = groups;
     const both = `“${a.name}” and “${b.name}”`;
+    // Gaussian paths need 2+ values (the runColumnTest refusal, kept verbatim);
+    // the rank tests run at n=1 (L2).
+    if (p.gaussian) {
+      const few = groups.find((g) => g.values.length < 2);
+      if (few)
+        return p.paired
+          ? `This test needs at least 2 rows holding a value in every group; the table has ${few.values.length}.`
+          : `“${few.name}” holds ${few.values.length} value${few.values.length === 1 ? "" : "s"}; this test needs at least 2 in each group.`;
+    }
     if (p.paired) {
       const [x, y] = p.gaussian && p.ratio ? [a.values.map(Math.log), b.values.map(Math.log)] : [a.values, b.values];
       if (p.gaussian && sameDifferences(x, y))
@@ -246,21 +273,34 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
   // keys as the value path (Cohen's d, Hedges' g, Glass's Δ, each with its
   // noncentrality CI): from the means, SDs and Ns alone (`n`, `m`, `s`, as
   // `runOnSummaries` declares them).
-  summaryCode: (_, params) => {
+  summaryCode: (groups, params) => {
     const p = params ?? DEFAULTS;
     if (p.paired || !p.gaussian || p.lognormal) return undefined;
+    // Same extreme-magnitude scaling as the value path (L2): tsum squares the
+    // typed SDs, so a 1e308-scale summary otherwise collapses t to 0. The
+    // scale follows the SDs (the squared quantities): a huge mean with
+    // ordinary SDs needs none — scaling by the mean crushes the SDs until
+    // s² underflows to 0 and t blanks. Only when a scaled mean would
+    // overflow does the combined (max) scale stand.
+    const sdScale = extremeScale((groups as Summarized[]).flatMap((g) => [g.sd]));
+    const scale =
+      sdScale === 1 || (groups as Summarized[]).every((g) => Number.isFinite(g.mean / sdScale))
+        ? sdScale
+        : extremeScale((groups as Summarized[]).flatMap((g) => [g.mean, g.sd]));
+    const scaleStmt = scale === 1 ? "" : `m<-m/${scale};s<-s/${scale};`;
+    const back = scale === 1 ? "" : `*${scale}`;
     return (
-      `tt<-tsum(${rBool(p.equalVariance)},"${rAlt(p.tails)}");vt<-vsum();${R_HEDGES};${R_EFFECT_CI};` +
+      `${scaleStmt}tt<-tsum(${rBool(p.equalVariance)},"${rAlt(p.tails)}");vt<-vsum();${R_HEDGES};${R_EFFECT_CI};` +
       `n0<-n[1];n1<-n[2];d<-(m[1]-m[2])/sqrt(sum((n-1)*s^2)/(sum(n)-2));` +
       `sp<-sqrt(sum((n-1)*s^2)/(sum(n)-2));sc<-s[2];gl<-if(sc>0)(m[1]-m[2])/sc else NA;` +
       `tc<-if("${rAlt(p.tails)}"=="two.sided")tci(tt$statistic,tt$parameter)else tci1(tt$statistic,tt$parameter,"${rAlt(p.tails)}");` +
       `s<-sqrt(1/n0+1/n1);dLo=tc[1]*s;dHi=tc[2]*s;rs<-if(sc>0)sp/sc else NA;` +
       `c(t=unname(tt$statistic),df=unname(tt$parameter),p=tt$p.value,` +
-      `md=unname(tt$estimate[1]-tt$estimate[2]),ci_lo=tt$conf.int[1],ci_hi=tt$conf.int[2],` +
+      `md=unname(tt$estimate[1]-tt$estimate[2])${back},ci_lo=tt$conf.int[1]${back},ci_hi=tt$conf.int[2]${back},` +
       `r2=unname(tt$statistic^2/(tt$statistic^2+tt$parameter)),` +
       `d=d,g=d*J(sum(n)-2),gl=gl,` +
       `dLo=dLo,dHi=dHi,gLo=dLo*J(sum(n)-2),gHi=dHi*J(sum(n)-2),glLo=dLo*rs,glHi=dHi*rs,` +
-      `F=unname(vt$statistic),Fdfn=unname(vt$parameter[1]),Fdfd=unname(vt$parameter[2]),Fp=vt$p.value)`
+      `F=unname(vt$statistic),Fdfn=unname(vt$parameter[1]),Fdfd=unname(vt$parameter[2]),Fp=vt$p.value,Finf=if(isTRUE(is.infinite(vt$statistic)))1 else 0)`
     );
   },
   rows: (v, groups, params) => {
@@ -321,7 +361,9 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
     ];
     if (!p.paired) {
       rows.push(
-        { label: "F (variance ratio)", value: v.F },
+        // F=Inf (one group zero variance, larger-on-top 1/0) marshals to null;
+        // Finf restores the ∞ the results table shows (L2).
+        { label: "F (variance ratio)", value: v.F ?? (v.Finf === 1 ? Infinity : null) },
         { label: "F DFn", value: v.Fdfn },
         { label: "F DFd", value: v.Fdfd },
         pRow("F test P value", v.Fp),
