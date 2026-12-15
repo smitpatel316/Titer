@@ -6,7 +6,12 @@
 // its numbers agree exactly with the analysis result by construction, rather
 // than by a second computation. The truth column may be text
 // ("Diseased"/"Healthy"): `plotColumns` hands this graph the first two data
-// columns whatever they hold (see graphs/index.ts).
+// columns whatever they hold (see graphs/index.ts). Which truth value counts
+// as positive is the graph's `rocPositive` option (Data section / MCP),
+// falling back to the largest distinct value — the analysis's default — when
+// it is unset or no longer a label of the truth column, so choosing the
+// smaller class in the analysis wizard and in the graph can never silently
+// disagree (the graph used to always take the largest value).
 import type { GraphOptions } from "../../store/types";
 import type { Column } from "../../lib/dataset";
 import { computeRocCurve, defaultPositive, rocPairs } from "../../stats/column/roc-curve";
@@ -44,7 +49,11 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
   const { pairs } = rocPairs(truthCol, scoreCol);
   const distinct = [...new Set(pairs.map((p) => p.label))];
   if (distinct.length !== 2) return { data: [], layout: { ...layout, ...axes } };
-  const r = computeRocCurve(pairs, defaultPositive(distinct));
+  const positive =
+    options.rocPositive !== undefined && distinct.includes(options.rocPositive)
+      ? options.rocPositive
+      : defaultPositive(distinct);
+  const r = computeRocCurve(pairs, positive);
   const color = paint.color(scoreCol.name, 0);
   // The empirical ROC curve: the runner's points already include the (0,0)
   // and (1,1) endpoints (plan 05), so they are drawn as-is — no endpoint

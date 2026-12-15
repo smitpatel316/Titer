@@ -5,6 +5,7 @@ import { Row, Stepper } from "../../components/inspector";
 import { toggled } from "../analyses/wizards";
 import { clamp, GRAPH_LIMITS, type GraphOptions } from "../../store/types";
 import { volcanoAxes, volcanoPair } from "./volcano";
+import { defaultPositive } from "../../stats/column/roc-curve";
 import { MAX_BINS } from "../../lib/histogram";
 import { Choice, ColumnSelectRow, NumRow, type SetOptions } from "./panel-controls";
 import {
@@ -351,6 +352,28 @@ function dataOptions(c: SectionContext): React.ReactNode {
           ]}
         />
       );
+    case "roc-curve": {
+      // Which truth value counts as positive — the graph's own choice, so
+      // it can match the ROC analysis's wizard answer instead of always
+      // taking the largest value. The choices are the truth column's two
+      // distinct values (the graph view supplies them); with anything
+      // else the curve has no positive class to draw.
+      const values = c.rocTruthValues ?? [];
+      if (values.length !== 2) return null;
+      const effective =
+        options.rocPositive !== undefined && values.includes(options.rocPositive)
+          ? options.rocPositive
+          : defaultPositive(values);
+      return (
+        <Choice
+          label="Positive class"
+          value={effective}
+          onChange={(rocPositive) => set({ rocPositive })}
+          items={values.map((v) => ({ value: v, label: v }))}
+          help="The outcome value counted as positive (diseased). The largest value is the default, as in the ROC analysis."
+        />
+      );
+    }
     case "survival":
       // A Survival table holds event codes; survivor counts are an XY table's.
       // On a Multiple Variables table the curves come from a Cox analysis

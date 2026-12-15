@@ -545,6 +545,12 @@ export interface GraphOptions {
   survivalShowCensors: boolean;
   survivalShowBand: boolean; // each Kaplan-Meier curve's 95% confidence band (event codes)
   survivalShowAtRisk: boolean; // the Number at Risk table under the curve, at each X-axis major tick
+  // ROC curve: which truth value counts as positive ("1", "Diseased", …) —
+  // the graph's own choice, set in the Data section or by MCP. Omitted: the
+  // largest distinct truth value (the ROC analysis's default). A value that
+  // is not one of the truth column's labels falls back to that default, so
+  // a renamed outcome never draws an empty or inverted curve silently.
+  rocPositive?: string;
   // Volcano plot of a Multiple Variables or XY table: it plots columns the user already
   // has. `volcanoX`/`volcanoY`/`volcanoLabel` are column names:
   // X = effect size (e.g. log2 fold change; an XY table's X column), Y = a significance

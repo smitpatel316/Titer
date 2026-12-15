@@ -7553,8 +7553,11 @@ async function disagreements(): Promise<string[]> {
       if (!coxA.notes.includes("Log partial likelihood -22.18 (vs -23.54 at β = 0)"))
         out.push(`Cox A notes: log partial likelihood line missing — ${coxA.notes}`);
       if (!coxA.notes.includes("Ties handled by the Breslow method")) out.push(`Cox A notes: tie method missing`);
-      if (!coxA.notes.includes("Proportional-hazards assumption not tested"))
-        out.push(`Cox A notes: PH-assumption notice missing`);
+      if (!coxA.notes.includes("Proportional-hazards assumption tested on scaled Schoenfeld residuals (cox.zph"))
+        out.push(`Cox A notes: PH-assumption test missing`);
+      rel(coxStat(coxA, "Proportional hazards test P (global)"), 0.8869, 1e-3, "A PH global p");
+      rel(coxStat(coxA, "Proportional hazards test P, Trt"), 0.8885, 1e-3, "A PH p Trt");
+      rel(coxStat(coxA, "Proportional hazards test P, Age"), 0.6418, 1e-3, "A PH p Age");
       if (!coxA.notes.includes("fewer than 10 per covariate"))
         out.push(`Cox A notes: events-per-covariate warning missing`);
       if (coxA.statisticLabel !== "z") out.push(`Cox A statistic label: ${coxA.statisticLabel}, expected "z"`);

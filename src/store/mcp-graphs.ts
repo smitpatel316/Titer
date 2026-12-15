@@ -324,6 +324,9 @@ const STRING_FIELDS = [
   "volcanoLabel",
   "volcanoGroupA",
   "volcanoGroupB",
+  // ROC curve: the truth value counted as positive (must be one of the
+  // truth column's labels, or the graph falls back to the largest value).
+  "rocPositive",
   "outlineColor",
   "pointOutlineColor",
   "errorColor",
