@@ -1988,10 +1988,13 @@ export function nodeKeySpans(text: string): NodeKeySpan[] | null {
   let found: NodeKeySpan[] | null = null;
   ws();
   const ok = scanObject((key) => {
-    if (key !== "project") return skipValue();
+    // Sweep 122: the reader canonicalizes key case, so the scan must
+    // too — {"Project":{"Nodes":{...}}} opened fine but its duplicate
+    // ids were silently dropped by JSON.parse last-wins.
+    if (key.toLowerCase() !== "project") return skipValue();
     let nodes: NodeKeySpan[] | null = null;
     const pok = scanObject((pkey) => {
-      if (pkey !== "nodes") return skipValue();
+      if (pkey.toLowerCase() !== "nodes") return skipValue();
       const spans: NodeKeySpan[] = [];
       const nok = scanObject((id, start, end) => {
         spans.push({ id, start, end });
