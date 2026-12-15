@@ -1884,13 +1884,18 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
                 ));
             }
             let mut column = slice.to_vec();
-            if let Some(note) = linearise_legacy_scaling(
-                &mut column,
-                lookup(&selected_pairs, &format!("$P{n}E")),
-                lookup(&selected_pairs, &format!("$P{n}G")),
-                range,
-            ) {
-                legacy_notes.push(format!("Parameter {name}: {note} (seq 709)"));
+            // Time is never gain/log scaled: $TIMESTEP below owns its
+            // scaling (variable_int_example carries $P26G 78125, which
+            // would turn exact tick counts into nonsense).
+            if !name.eq_ignore_ascii_case("time") {
+                if let Some(note) = linearise_legacy_scaling(
+                    &mut column,
+                    lookup(&selected_pairs, &format!("$P{n}E")),
+                    lookup(&selected_pairs, &format!("$P{n}G")),
+                    range,
+                ) {
+                    legacy_notes.push(format!("Parameter {name}: {note} (seq 709)"));
+                }
             }
             columns.push(column);
         }
