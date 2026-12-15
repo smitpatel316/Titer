@@ -31,7 +31,7 @@ import {
   openLink,
   quitApp,
 } from "./native";
-import { decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, latestManifestVersion, type ChannelManifest } from "./lib/channel";
+import { currentPlatform, decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, latestManifestVersion, type ChannelManifest } from "./lib/channel";
 import { isNewer, latestVersion } from "./lib/version";
 import { readStored, writeStored } from "./lib/stored";
 import { loadAutoUpdateCheck } from "./lib/preferences";
@@ -54,6 +54,11 @@ const DAY = 24 * 60 * 60 * 1000;
 export interface UpdateDeps {
   isNative: boolean;
   isMacOs: () => boolean;
+  /** The exact platform for the manifest block decision (lane L5):
+   *  "windows" must read the windows block, not linux. Optional so
+   *  older fakes keep compiling; absent means the legacy boolean
+   *  behaviour (mac/linux). */
+  currentPlatform?: () => "macos" | "windows" | "linux";
   appVersion: () => Promise<string>;
   fetchChannelManifest: () => Promise<ChannelManifest | null>;
   lastChannelFetchError: () => string | null;
@@ -92,6 +97,7 @@ export interface UpdateDeps {
 const defaultDeps: UpdateDeps = {
   isNative,
   isMacOs,
+  currentPlatform,
   appVersion,
   fetchChannelManifest,
   lastChannelFetchError,
@@ -197,12 +203,13 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
 }
 
 async function checkAgainstManifest(current: string, manifest: ChannelManifest, quiet: boolean, deps: UpdateDeps) {
-  const state = decideUpdate(current, manifest, deps.isMacOs());
+  const platform = deps.currentPlatform?.();
+  const state = decideUpdate(current, manifest, deps.isMacOs(), platform);
   if (state.kind === "quiet") {
     // Up to date: the manifest's latest is the version this install
     // already has. Record it, so a newer release inside the 24 h window
     // still prompts instead of being throttled away unnoticed.
-    deps.noteOfferedVersion?.(latestManifestVersion(manifest, deps.isMacOs()));
+    deps.noteOfferedVersion?.(latestManifestVersion(manifest, deps.isMacOs(), platform));
     if (!quiet) await deps.alert("Titer is up to date", `Version ${current} is the latest.`, "info");
     return;
   }
@@ -215,7 +222,7 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
     // whenever the channel names a newer version, and this branch
     // alerted unconditionally without ever advancing OFFERED_KEY,
     // so the alert fired on EVERY launch for the whole pause.)
-    deps.noteOfferedVersion?.(latestManifestVersion(manifest, deps.isMacOs()));
+    deps.noteOfferedVersion?.(latestManifestVersion(manifest, deps.isMacOs(), platform));
     if (!quiet) await deps.alert("Titer Updates Paused", state.message, "info");
     return;
   }
@@ -366,7 +373,7 @@ export async function checkForUpdatesDaily(
         return false;
       }
       if (!manifest) return false;
-      if (!isNewer(latestManifestVersion(manifest, isMacOs()), offered)) return false;
+      if (!isNewer(latestManifestVersion(manifest, isMacOs(), currentPlatform()), offered)) return false;
       // A newer version than the one already offered: fall through and run
       // the check, which offers it.
     }

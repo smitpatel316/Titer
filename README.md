@@ -75,7 +75,10 @@ the third-party notices (`THIRD-PARTY-NOTICES.md`).
 
 Requires macOS 13.3 (Ventura) or later, Ubuntu 22.04 or later for the Linux
 AppImage (which needs `libfuse2` — `libfuse.so.2` — or run it with
-`--appimage-extract-and-run`), or Windows 10 or later (64-bit). On a Mac, open the DMG and drag **Titer** into the
+`--appimage-extract-and-run`; make the downloaded file executable with
+`chmod +x` before first run), or Windows 10 or later (64-bit) — the installer
+is unsigned, so if SmartScreen blocks it, choose **More info → Run anyway**.
+On a Mac, open the DMG and drag **Titer** into the
 **Applications** folder. Titer is signed ad hoc (not notarized by Apple), so macOS may ask you to confirm the first time you open it.
 
 ### Opening Titer the first time (macOS)

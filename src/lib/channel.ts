@@ -44,7 +44,7 @@ export interface ChannelManifest {
     enabled?: boolean;
     disabledMessage?: string;
     message?: string;
-    platforms?: { mac?: ChannelPlatform; linux?: ChannelPlatform };
+    platforms?: { mac?: ChannelPlatform; linux?: ChannelPlatform; windows?: ChannelPlatform };
   };
 }
 
@@ -177,22 +177,51 @@ export async function fetchChannelManifest(
  *  sniff is only the default for callers with no platform of their own —
  *  `checkForUpdates` passes `deps.isMacOs()`, so a Mac build offers the
  *  Mac platform block even where the webview UA says otherwise. */
+/** The manifest's platform block for a caller. With an explicit
+ *  `platform` (lane L5: `update/platform-install-paths`) the block is
+ *  that platform's own — Windows no longer falls into the Linux block,
+ *  whose latestVersion/minVersion judged every non-Mac install. Without
+ *  one, the legacy boolean decides (mac block on a Mac, linux block
+ *  otherwise), which is what existing callers and pins rely on. A
+ *  platform with no block (Windows in today's live manifest) gets no
+ *  block: the top-level version and the 0.0.0 floor apply, never
+ *  another platform's floor. */
+function platformBlock(
+  manifest: ChannelManifest,
+  isMac: boolean,
+  platform?: "macos" | "windows" | "linux",
+): ChannelPlatform | undefined {
+  const blocks = manifest.startup?.platforms;
+  if (platform === "windows") return blocks?.windows;
+  if (platform === "macos") return blocks?.mac;
+  if (platform === "linux") return blocks?.linux;
+  return isMac ? blocks?.mac : blocks?.linux;
+}
+
 /** The newest version the manifest names for this platform: the platform
  *  block's latestVersion, else the manifest's top-level version. Shared
  *  by decideUpdate and the version-aware daily throttle (updates.ts). */
-export function latestManifestVersion(manifest: ChannelManifest, isMac: boolean): string {
-  const platform = isMac ? manifest.startup?.platforms?.mac : manifest.startup?.platforms?.linux;
-  return platform?.latestVersion ?? manifest.version;
+export function latestManifestVersion(
+  manifest: ChannelManifest,
+  isMac: boolean,
+  platform?: "macos" | "windows" | "linux",
+): string {
+  return platformBlock(manifest, isMac, platform)?.latestVersion ?? manifest.version;
 }
 
-export function decideUpdate(current: string, manifest: ChannelManifest, isMac: boolean = isMacOs()): UpdateState {
+export function decideUpdate(
+  current: string,
+  manifest: ChannelManifest,
+  isMac: boolean = isMacOs(),
+  platform?: "macos" | "windows" | "linux",
+): UpdateState {
   if (manifest.startup?.enabled === false) {
     return { kind: "disabled", message: manifest.startup.disabledMessage ?? "Titer updates are paused right now." };
   }
-  const platform = isMac ? manifest.startup?.platforms?.mac : manifest.startup?.platforms?.linux;
-  const latest = latestManifestVersion(manifest, isMac);
+  const block = platformBlock(manifest, isMac, platform);
+  const latest = latestManifestVersion(manifest, isMac, platform);
   if (!isNewer(latest, current)) return { kind: "quiet" };
-  const min = platform?.minVersion ?? "0.0.0";
+  const min = block?.minVersion ?? "0.0.0";
   if (isNewer(min, current)) return { kind: "forced", version: latest };
   return { kind: "optional", version: latest };
 }

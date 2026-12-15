@@ -15,7 +15,7 @@ import type { RVector } from "./stats/webr";
 import type { BinVectorPayload } from "./stats/binary-vectors";
 import { cancelActiveEvals, interruptR, resetR, type EngineBootStatus } from "./stats/webr";
 import { keynoteSizePoints } from "./lib/office-export";
-import { isMacOs } from "./lib/channel";
+import { currentPlatform, isMacOs } from "./lib/channel";
 import {
   createEvalQueue,
   setRQueueSnapshot,
@@ -124,6 +124,24 @@ export async function askTccRecourse(
   return "cancel";
 }
 
+/** How a manual update is installed on one platform (lane L5: the
+ *  update dialogs). There is no in-place install off macOS, so these
+ *  sentences are the whole instruction a Windows or Linux user gets —
+ *  they must name that platform's own artifact and its first-run
+ *  steps: the unsigned NSIS exe trips SmartScreen, a fresh AppImage
+ *  is not executable until chmod +x. The pre-fix single text ("replace
+ *  Titer in your Applications folder") was macOS advice served to
+ *  every platform. Pure, so the lane pins drive it without a dialog. */
+export function manualUpdateInstructions(platform: "macos" | "windows" | "linux"): string {
+  if (platform === "windows") {
+    return "Download the Windows installer (.exe) from GitHub and run it to update. If Windows SmartScreen blocks it, choose More info, then Run anyway — the installer is unsigned.";
+  }
+  if (platform === "linux") {
+    return "Download the Linux AppImage from GitHub, make it executable (chmod +x the file), and replace your current AppImage with the new file.";
+  }
+  return "Download it from GitHub, then replace Titer in your Applications folder.";
+}
+
 /** An Update Now / Later prompt for a newer version of Titer. `forced`:
  *  no Later — the channel says this version must not run, so the dialog
  *  has only Update Now. `installable`: false on a platform with no
@@ -140,8 +158,8 @@ export async function askToUpdate(
 ): Promise<boolean> {
   const detail = !installable
     ? manualReason
-      ? `${manualReason} Download it from GitHub, then replace Titer in your Applications folder.`
-      : "Download it from GitHub, then replace Titer in your Applications folder."
+      ? `${manualReason} ${manualUpdateInstructions(currentPlatform())}`
+      : manualUpdateInstructions(currentPlatform())
     : forced
       ? "This version can no longer run — update to keep using Titer."
       : "Download it now, and Titer will restart to install it.";
@@ -159,7 +177,7 @@ export async function askToUpdate(
  *  releases page after every failed install without asking. */
 export async function askToDownloadManually(version: string, detail: string): Promise<boolean> {
   const answer = await message(
-    `Titer ${version} could not be installed automatically: ${detail}\n\nYou can download it from GitHub and replace Titer in your Applications folder instead.`,
+    `Titer ${version} could not be installed automatically: ${detail}\n\n${manualUpdateInstructions(currentPlatform())}`,
     {
       title: "Download Manually Instead?",
       kind: "warning",
