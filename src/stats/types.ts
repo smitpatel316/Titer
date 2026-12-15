@@ -2677,11 +2677,13 @@ export interface TransformedColumn {
   excluded: number;
 }
 /** One converted value ("transform-concentrations"): the original value and
- *  its conversion, with the 1-based table row it came from. */
+ *  its conversion, with the 1-based table row it came from. `converted` is
+ *  null when the conversion overflowed the double range — a blank, never
+ *  Infinity (the notes count these). */
 export interface ConvertedValueRow {
   row: number;
   original: number;
-  converted: number;
+  converted: number | null;
 }
 
 /** One column's converted concentrations ("transform-concentrations"). */
