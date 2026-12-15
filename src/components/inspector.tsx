@@ -180,8 +180,9 @@ function AutosaveSection() {
         <span className="text-regular text-primary">Auto-save {enabled ? "on" : "off"}</span>
       </label>
       <p className="text-small text-secondary">
-        Saves {AUTOSAVE_DEBOUNCE_MS / 1000} seconds after your last edit, when you switch sheets, and when you quit —
-        only for projects that already have a file or cloud location.
+        {enabled
+          ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after your last edit, when you switch sheets, and when you quit — only for projects that already have a file or cloud location.`
+          : "Off — nothing is saved until you save it yourself (File → Save). Titer will still ask about unsaved changes when you close the window."}
       </p>
     </Section>
   );

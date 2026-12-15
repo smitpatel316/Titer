@@ -191,7 +191,7 @@ export function MatchSection({
           </Button>
           <Button
             disabled={!example}
-            title="Take the example graph's style and stay linked: later style changes to either graph apply to the other."
+            title="Take the example graph's style and stay linked: later style changes to either graph apply to the other (data, title and axis ranges stay its own)."
             onClick={() => {
               if (!example || !exampleId) return;
               unifyGraphs(exampleId, [graphId]);

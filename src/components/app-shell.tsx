@@ -9,7 +9,7 @@ import { useAppMenu } from "../app-menu";
 import { useDocument } from "../store/use-document";
 import { useProjectStore } from "../store/use-project-store";
 import { useLayout } from "../store/use-layout";
-import { alert, onFullscreenChange } from "../native";
+import { alert, isMac, onFullscreenChange } from "../native";
 import { SearchProvider } from "../store/use-search";
 import { UniversalModal } from "./universal-modal";
 import { Dialog } from "../ui/dialog";
@@ -319,7 +319,7 @@ export function AppShell() {
           <Button
             disabled={!isDirty}
             onClick={() => void documentActions.save()}
-            title="Save (CmdOrCtrl+S)"
+            title={isMac ? "Save (⌘S)" : "Save (Ctrl+S)"}
             aria-label="Save"
             className="[&_svg]:size-4"
           >

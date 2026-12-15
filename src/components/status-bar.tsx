@@ -132,7 +132,7 @@ export function StatusBar() {
         aria-label="Toggle terminal"
         aria-pressed={terminal}
         onClick={() => setLayout({ terminal: !terminal })}
-        title="Terminal (Ctrl+`)"
+        title="Terminal (Ctrl+` or Cmd+`)"
       >
         <TerminalIcon className="size-4" />
         Terminal

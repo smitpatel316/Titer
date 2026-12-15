@@ -81919,6 +81919,44 @@ check("L5: error and tip wording matches the behavior it describes", () => {
   ok(updates.split("is the latest.").length === 3, "PINNED code-wrong: both up-to-date fallbacks say 'is the latest' without a valid latest version (fix deferred)");
   const datasets = readFileSync("src/components/dataset-manager-dialog.tsx", "utf8");
   ok(datasets.includes(`if ("error" in removed) return;`), "PINNED code-wrong: data-set manager drops the remove reason silently (fix deferred)");
+// ── L2 help/tooltip accuracy (docs/help-tooltips-accuracy) ─────────────
+// Source-text pins for the corrected user-facing strings: each assertion
+// fails on the base wording and passes on the fixed wording. Behavior is
+// unchanged — the claims were wrong, the code was right.
+check("L2 help texts: autosave, frozen updates, guide paths and platform wording match the code", () => {
+  const read = (p: string) => readFileSync(p, "utf8");
+  const menus = read("src/menus.ts");
+  ok(menus.includes("With Autosave on in Settings → Preferences, Titer saves 10 seconds after you stop editing"), "Tips names the Autosave toggle and the file/cloud-location condition");
+  ok(!menus.includes("Titer autosaves 10 seconds after you stop editing, and when you switch sheets or quit."), "Tips no longer states autosave unconditionally");
+  ok(menus.includes("frozen sheets keep their snapshot"), "Tips scopes the updates-at-once claim to unfrozen sheets");
+  const step = (id: string) => GUIDE_STEPS.find((s) => s.id === id)?.body ?? "";
+  ok(!step("welcome").includes("running entirely on your computer"), "guide welcome no longer claims the app runs entirely on the computer");
+  ok(step("import").includes(".prism, .pzfx or .pzf file"), "guide import step names .pzf alongside .prism and .pzfx");
+  ok(step("analysis").includes("frozen sheets keep their snapshot until unfrozen"), "guide analysis step scopes updates-at-once past frozen sheets");
+  ok(step("graph").includes("View → Gallery shows the graphs from your tables on one sheet"), "guide gallery claim matches galleryItems (table graphs only)");
+  ok(!step("graph").includes("shows every graph on one sheet"), "guide no longer claims the Gallery shows every graph");
+  const inspector = read("src/components/inspector.tsx");
+  ok(inspector.includes("nothing is saved until you save it yourself"), "inspector Auto-save section has an honest off branch");
+  const prefs = read("src/components/preferences-dialog.tsx");
+  ok(prefs.includes('isMac ? "⌘S" : "Ctrl+S"'), "Preferences autosave-off shortcut follows the platform");
+  ok(!prefs.includes("your changes are lost when the window closes"), "Preferences no longer says unsaved changes are simply lost on close (the prompt asks)");
+  ok(!prefs.includes("feedback stays on this Mac"), "Preferences feedback wording is platform-neutral (unset state)");
+  ok(!prefs.includes("feedback is saved on this Mac"), "Preferences feedback wording is platform-neutral (off state)");
+  const shell = read("src/components/app-shell.tsx");
+  ok(!shell.includes('title="Save (CmdOrCtrl+S)"'), "toolbar Save tooltip no longer shows the raw accelerator token");
+  ok(shell.includes('isMac ? "Save (⌘S)" : "Save (Ctrl+S)"'), "toolbar Save tooltip is platform-aware");
+  const statusBar = read("src/components/status-bar.tsx");
+  ok(statusBar.includes("Terminal (Ctrl+` or Cmd+`)"), "status-bar Terminal tooltip names both keys the handler accepts");
+  const match = read("src/views/graphs/match-graph.tsx");
+  ok(match.includes("data, title and axis ranges stay its own"), "Unify tooltip scopes propagation to style fields");
+  const feedback = read("src/components/send-feedback-dialog.tsx");
+  ok(!feedback.includes("Saved on this Mac"), "Send Feedback results are platform-neutral");
+  ok(feedback.includes("Saved on this computer"), "Send Feedback results say this computer");
+  const crash = read("src/components/crash-report-dialog.tsx");
+  ok(!crash.includes("saved on this Mac"), "crash-report wording is platform-neutral");
+  ok(crash.includes("saved on this computer"), "crash-report wording says this computer");
+  const aiConn = read("src/components/ai-connections-dialog.tsx");
+  ok(aiConn.includes("the report stays on this computer"), "AI Connections feedback fallback is platform-neutral");
 });
 
 registerAiChatChecks(check, payload);

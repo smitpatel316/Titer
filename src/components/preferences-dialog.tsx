@@ -68,7 +68,7 @@ import {
 } from "../lib/preferences";
 import { PALETTES } from "../lib/palettes";
 import { resetAllZooms } from "../store/use-zoom";
-import { isNative, mcpFeedbackConsent, mcpSetFeedbackConsent, pickFolder } from "../native";
+import { isMac, isNative, mcpFeedbackConsent, mcpSetFeedbackConsent, pickFolder } from "../native";
 
 const preferenceSections = {
   general: "General",
@@ -303,7 +303,7 @@ export function PreferencesDialog() {
             <p className="text-small text-secondary">
               {autosave
                 ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after you stop editing.`
-                : "Off — remember to save (⌘S) or your changes are lost when the window closes."}
+                : `Off — remember to save (${isMac ? "⌘S" : "Ctrl+S"}), or Titer will ask you about unsaved changes when the window closes.`}
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
               Check for updates automatically
@@ -831,10 +831,10 @@ export function PreferencesDialog() {
             </label>
             <p className="text-small text-secondary">
               {feedbackSharing === null
-                ? "Not set yet — feedback stays on this Mac until you choose."
+                ? "Not set yet — feedback stays on this computer until you choose."
                 : feedbackSharing
                   ? "On — feedback you send also goes to the Titer team."
-                  : "Off — feedback is saved on this Mac for you to review."}
+                  : "Off — feedback is saved on this computer for you to review."}
             </p>
           </Section>
 
