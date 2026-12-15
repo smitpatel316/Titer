@@ -78563,6 +78563,25 @@ check("anova-edges: RM, nested, three-way, multifactor and mixed at 1e-308 give 
   ok(!("error" in nOut), `nested tiny errored: ${"error" in nOut ? nOut.error : ""}`);
   anovaEdgeClose(anovaEdgeStat(nOut, "F"), nRef.F!, 1e-9, "nested tiny F");
   strictEqual(anovaEdgeStat(nOut, "SS between groups"), null, "nested tiny SS between must be blank, not 0");
+  // Nested huge (x1e307 twin, same subgroup means): the JS subgroup means
+  // themselves overflowed to Infinity (same-sign sums past DBL_MAX), which
+  // serialized into R as the literal `Infinity` and killed the run with a
+  // raw R error — the scaled fallback in nestedMeans keeps them finite.
+  // F matches the unit reference; SS blank again (sc² overflows here).
+  const nestedHuge = {
+    columns: ["Title", "A:S1:R1", "A:S1:R2", "A:S2:R1", "A:S2:R2", "B:S1:R1", "B:S1:R2", "B:S2:R1", "B:S2:R2", "C:S1:R1", "C:S1:R2", "C:S2:R1", "C:S2:R2"],
+    rows: [
+      [null, "1e307", "2e307", "3e307", "4e307", "5e307", "6e307", "7e307", "9e307", "9e307", "11e307", "12e307", "15e307"],
+      [null, "2e307", "3e307", "4e307", "5e307", "6e307", "8e307", "8e307", "10e307", "10e307", "12e307", "13e307", "16e307"],
+    ],
+    groups: 3,
+    subgroups: 2,
+    replicates: 2,
+  } as unknown as TableData;
+  const nHugeOut = await runAnalysis("nested-anova", nestedHuge, { posthoc: "none" });
+  ok(!("error" in nHugeOut), `nested huge errored: ${"error" in nHugeOut ? nHugeOut.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(nHugeOut, "F"), nRef.F!, 1e-9, "nested huge F");
+  strictEqual(anovaEdgeStat(nHugeOut, "SS between groups"), null, "nested huge SS between must be blank, not scaled");
   // Three-way tiny: reference R drop1 (contr.sum) on x1e308 values, term A.
   const tw3tiny = {
     columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
