@@ -267,6 +267,37 @@ export interface AxisBreak {
   ranges: AxisSegmentRange[];
 }
 
+/** An inset/zoom panel (parity/graph-inset-zoom): a small second axes pair
+ *  duplicating the main panel's traces inside the zoom window, drawn over
+ *  the main plot at `xDomain`/`yDomain` (fractions of the figure). It is a
+ *  linked view, not a snapshot: every draw rebuilds it from the same source
+ *  data through the same pipeline (`withInset` in graph-inset.ts), so source
+ *  edits flow through on the next regeneration. Omitted on `GraphOptions`:
+ *  no inset, as before. Numeric linear axes only — a log or category axis
+ *  keeps the inset undrawn. */
+export interface GraphInset {
+  /** The zoom window on the X axis (data units, both ends inclusive). */
+  xMin: number;
+  xMax: number;
+  /** The zoom window on the Y axis (data units, both ends inclusive). */
+  yMin: number;
+  yMax: number;
+  /** The inset's box across the figure, as Plotly axis domains ([lo, hi]). */
+  xDomain: [number, number];
+  yDomain: [number, number];
+}
+
+/** The inset a graph starts from when one is requested with no window of its
+ *  own (e.g. a future Format-panel toggle): the top-right of the plot. */
+export const DEFAULT_GRAPH_INSET: GraphInset = {
+  xMin: 0,
+  xMax: 1,
+  yMin: 0,
+  yMax: 1,
+  xDomain: [0.55, 0.95],
+  yDomain: [0.55, 0.95],
+};
+
 /**
  * Display options for a graph node. A superset across the families — each graph
  * module reads only the fields it needs (keeps the store flat + easy to extend).
@@ -373,6 +404,9 @@ export interface GraphOptions {
   xBreak?: AxisBreak;
   yBreak?: AxisBreak;
   y2Break?: AxisBreak;
+  // An inset/zoom panel (see GraphInset): a second axes pair duplicating the
+  // main panel's scatter traces inside the zoom window. Omitted: no inset.
+  inset?: GraphInset;
   // Right (second) Y axis (XY family only): one Y data set plotted against a
   // right-hand axis, with its own title, scale and range; the rest stay on the
   // left. `rightYDataset` names the set (max one by construction); blank = off.

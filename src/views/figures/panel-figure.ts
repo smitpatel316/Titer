@@ -19,6 +19,7 @@ import { GRAPHS, graphSeriesDataset, plotColumns, type GraphFigure } from "../gr
 import { isFlowGraphType, withFlowPopulations } from "../graphs/flow-plots";
 import { applyNumberFormats, paintOf } from "../graphs/plot-helpers";
 import { applyAxisBreaks } from "../graphs/axis-breaks";
+import { withInset } from "../graphs/graph-inset";
 import { formatFigureLabels } from "../../lib/label-format";
 
 /** A frozen figure's nodes for drawing: each panel graph's parent table
@@ -113,6 +114,8 @@ export function buildPanelFigure(
   const paint = paintOf(options, seriesOrder.length, seriesOrder);
   const fig = GRAPHS[graph.graphType].build(columns, options, paint, dataset.titles);
   applyNumberFormats(fig, options, GRAPHS[graph.graphType].horizontal);
+  // The inset panel (parity/graph-inset-zoom), before the breaks' remap.
+  withInset(fig, options);
   applyAxisBreaks(fig, options, GRAPHS[graph.graphType].horizontal);
   // Labels render with super/subscripts (seq 548).
   const formatted = formatFigureLabels(fig);
