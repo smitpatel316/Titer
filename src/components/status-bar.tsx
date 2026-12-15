@@ -3,7 +3,8 @@
 // jump is one click from anywhere. The bar itself shows the active sheet,
 // while the active tab's saves are failing, that failure (seq 694), and
 // while the tab's project carries load warnings, their count (seq 728 —
-// click for the full list, dismissible there);
+// click for the full list, dismissible there), and while undo history
+// was shortened by a memory budget, that notice (L8);
 // the button is disabled when the sheet has no links (a figure, or a table
 // with nothing under it yet), and the dropdown lists the linked sheets by
 // name — the same order Go to Linked Sheet (Cmd+L) cycles them.
@@ -26,7 +27,7 @@ import {
 } from "../lib/load-warnings";
 
 export function StatusBar() {
-  const { activeNode, activeTabId, nodes, childOrder, setActiveNode } = useProjectStore();
+  const { activeNode, activeTabId, nodes, childOrder, setActiveNode, undoNotice } = useProjectStore();
   // Seq 694: the active tab's save failure, shown persistently (not as a
   // repeating modal) until a save succeeds.
   const saveFailure = React.useSyncExternalStore(
@@ -110,6 +111,20 @@ export function StatusBar() {
       {updateStatus && (
         <span role="status" className="truncate">
           {updateStatus}
+        </span>
+      )}
+      {/* L8: undo history was shortened by a memory budget — said here,
+          persistently, because the Edit menu only shows how far Undo
+          reaches now, not that it used to reach further. */}
+      {undoNotice && (
+        <span
+          role="status"
+          data-testid="undo-notice"
+          title={undoNotice}
+          className="flex min-w-0 items-center gap-1 text-amber-700 dark:text-amber-400"
+        >
+          <WarningIcon className="size-4 shrink-0" />
+          <span className="truncate">{undoNotice}</span>
         </span>
       )}
       <span className="flex-1" />

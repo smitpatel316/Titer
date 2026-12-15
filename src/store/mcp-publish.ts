@@ -15,7 +15,7 @@ import { useProjectStore } from "./use-project-store";
 function snapshotPayload(
   s: Pick<
     DocumentState,
-    "filePath" | "revision" | "isDirty" | "nodes" | "rootOrder" | "childOrder" | "activeNodeId" | "openError" | "scripts"
+    "filePath" | "revision" | "isDirty" | "nodes" | "rootOrder" | "childOrder" | "activeNodeId" | "openError" | "scripts" | "undoNotice"
   >,
 ) {
   return {
@@ -35,6 +35,9 @@ function snapshotPayload(
     // message the GUI shows, so the server errors instead of reporting the
     // blank project it falls back to as a successful open.
     openError: s.openError ?? null,
+    // Why undo history was shortened (L8), so a model client sees the
+    // memory cap was hit instead of Undo silently stopping short.
+    undoNotice: s.undoNotice ?? null,
   };
 }
 
@@ -46,7 +49,7 @@ function snapshotPayload(
 export function publishMcpSnapshotNow(
   s: Pick<
     DocumentState,
-    "filePath" | "revision" | "isDirty" | "nodes" | "rootOrder" | "childOrder" | "activeNodeId" | "openError" | "scripts"
+    "filePath" | "revision" | "isDirty" | "nodes" | "rootOrder" | "childOrder" | "activeNodeId" | "openError" | "scripts" | "undoNotice"
   >,
 ) {
   return mcpPublishSnapshot(snapshotPayload(s)).catch((err) => {

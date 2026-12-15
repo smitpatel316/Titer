@@ -50,7 +50,7 @@ import type { TableDataFormat } from "../views/tables/table-data-export";
 import { convertColumnToNested, convertNestedImportToNested, type ConvertToNestedSpec } from "../views/tables/table-data";
 import { GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphGlyph, newGraphOptions, type GraphGlyph } from "../views/graphs";
 import { GRAPH_ANALYSIS_ID_KEYS, type TemplateKind } from "../lib/template";
-import { analysisTitle } from "../stats";
+import { analysisTitle, evictAnalysisResults } from "../stats";
 import { growPoints, stylePoints } from "../views/graphs/selection";
 
 import { followTable, type TableMove } from "./references";
@@ -174,6 +174,12 @@ export interface ProjectState extends Content {
    *  so the MCP server can tell a failed open from a slow one. Not content:
    *  never undoable, never dirtying, never saved. */
   openError: string | null;
+  /** Why undo history is shorter than the edits made (L8): set when the
+   *  reducer's memory budgets (MAX_UNDO, retained cells, retained bytes)
+   *  drop steps, so the shortening is said — in the status bar and the MCP
+   *  snapshot — instead of silently changing how far Undo reaches. Sticky
+   *  until the next load; not content, never saved. */
+  undoNotice?: string | null;
   /** Undo and Redo: the content before each change (newest last), and after each undo,
    *  each with the change's name for the Edit menu ("Undo Paste"). */
   past: Step[];
@@ -203,6 +209,20 @@ export const UNDO_RETAINED_CELLS_MAX = 32_000_000;
  *  this only stops 100 analysed versions of a large table from pinning
  *  hundreds of MB of parsed arrays through the WeakMap caches. */
 export const UNDO_CACHED_STEPS = 3;
+/** Retained-history budget in estimated bytes (L8): the cells budget
+ *  above cannot tell a one-cell edit (shares every row array, retains
+ *  only a new outer rows array) from a wholesale rewrite (every row
+ *  array and string fresh) — at 500k rows the same 21 steps the cells
+ *  cap allows retained ~90 MB in the first case and ~1.4 GB in the
+ *  second, past process death under a heap cap. This budget counts
+ *  what history actually retains: each distinct retained version's
+ *  outer rows array, plus the row arrays no newer version holds
+ *  (successor-diffed positionally, memoized per version pair). 128 MiB
+ *  of estimated retained data (the estimate runs ~20% over actual row
+ *  bytes, and cached datasets for the newest few steps sit beside it)
+ *  keeps one to two wholesale 500k-row versions — survivable beside
+ *  the live table — while ordinary edits never reach it. */
+export const UNDO_RETAINED_BYTES_MAX = 128 * 1024 * 1024;
 // Changes to one graph closer together than this undo as one.
 const MERGE_MS = 1000;
 
@@ -299,6 +319,128 @@ export function trimUndoPast(
   return trimmed;
 }
 
+// ── Retained-bytes budget (L8) ──────────────────────────────────────────
+// Row arrays are immutable and edits keep untouched rows by reference
+// at the same index (writeBlock), so the rows only history retains are
+// exactly the rows whose array identity differs from the next newer
+// version of the same table slot, chained up to the live version (or
+// the end of the redo chain). Per-pair diffs and per-row costs are
+// memoized in WeakMaps — a typing burst diffs each new pair once, and
+// undo/redo revisits hit the cache.
+
+const rowBytesCache = new WeakMap<readonly unknown[], number>();
+function rowBytes(row: readonly unknown[]): number {
+  let out = rowBytesCache.get(row);
+  if (out !== undefined) return out;
+  out = 40 + row.length * 8;
+  for (const cell of row) {
+    if (typeof cell === "string") out += 24 + cell.length * 2;
+    else if (cell != null) out += 16;
+  }
+  rowBytesCache.set(row, out);
+  return out;
+}
+
+const fullRowsBytesCache = new WeakMap<TableData, number>();
+function fullRowsBytes(data: TableData): number {
+  let out = fullRowsBytesCache.get(data);
+  if (out === undefined) {
+    out = 0;
+    for (const row of data.rows) out += rowBytes(row);
+    fullRowsBytesCache.set(data, out);
+  }
+  return out;
+}
+
+const diffRowsBytesCache = new WeakMap<TableData, WeakMap<TableData, number>>();
+/** Bytes of `from`'s row arrays that `to` does not hold at the same index
+ *  (every row when there is no successor). */
+function diffRowsBytes(from: TableData, to: TableData | null): number {
+  if (to === null) return fullRowsBytes(from);
+  let byTo = diffRowsBytesCache.get(from);
+  if (!byTo) diffRowsBytesCache.set(from, (byTo = new WeakMap()));
+  let out = byTo.get(to);
+  if (out !== undefined) return out;
+  out = 0;
+  for (let r = 0; r < from.rows.length; r++)
+    if (from.rows[r] !== to.rows[r]) out += rowBytes(from.rows[r]);
+  byTo.set(to, out);
+  return out;
+}
+
+/** Slot → version for one content: a node's data and each frozen
+ *  snapshot, keyed so a slot's versions chain across steps. Memoized
+ *  on the nodes record, like `tableVersionsOf`. */
+const slotsByNodes = new WeakMap<Record<string, ProjectNode>, Map<string, TableData>>();
+function slotVersionsOf(content: Content): Map<string, TableData> {
+  let out = slotsByNodes.get(content.nodes);
+  if (!out) {
+    out = new Map();
+    for (const node of Object.values(content.nodes)) {
+      if (node.data) out.set(`${node.id}\0data`, node.data);
+      if (node.frozenData) out.set(`${node.id}\0frozenData`, node.frozenData);
+      if (node.frozenDataByTable) for (const [k, v] of Object.entries(node.frozenDataByTable)) out.set(`${node.id}\0frozenDataByTable\0${k}`, v);
+      if (node.frozenDataByGraph) for (const [k, v] of Object.entries(node.frozenDataByGraph)) out.set(`${node.id}\0frozenDataByGraph\0${k}`, v);
+    }
+    slotsByNodes.set(content.nodes, out);
+  }
+  return out;
+}
+
+/** Estimated bytes held only by the undo/redo stacks (L8): each distinct
+ *  retained version's outer rows array (rows × 8) plus its rows no newer
+ *  version of the slot holds. Versions still live never count. When a
+ *  version object appears in two separate chain segments (undo, then a
+ *  diverging edit), its successor is the one from its first segment —
+ *  the estimate can drift by that edit's diff, never by a whole table
+ *  more than the cells budget already tolerates. */
+export function undoRetainedBytes(past: Step[], future: Step[], current: Content): number {
+  const live = new Set(slotVersionsOf(current).values());
+  const successor = new Map<TableData, TableData | null>();
+  const lastInSlot = new Map<string, TableData>();
+  for (const content of [...past.map((s) => s.content), current, ...future.map((s) => s.content)]) {
+    for (const [slot, data] of slotVersionsOf(content)) {
+      const prev = lastInSlot.get(slot);
+      if (prev && prev !== data && !successor.has(prev)) successor.set(prev, data);
+      if (prev !== data) lastInSlot.set(slot, data);
+    }
+  }
+  for (const data of lastInSlot.values()) if (!successor.has(data)) successor.set(data, null);
+  const retained = new Set<TableData>();
+  for (const step of [...past, ...future])
+    for (const data of slotVersionsOf(step.content).values()) if (!live.has(data)) retained.add(data);
+  let bytes = 0;
+  for (const data of retained) {
+    bytes += data.rows.length * 8;
+    bytes += diffRowsBytes(data, successor.get(data) ?? null);
+  }
+  return bytes;
+}
+
+/** `past` trimmed to the retained-bytes budget: oldest steps drop first
+ *  (only steps whose removal frees bytes, until the last resort drops
+ *  oldest regardless), and the newest step never drops while another
+ *  remains — the same guarantees as `trimUndoPast`, which keeps
+ *  applying first. Pure; diff costs ride the WeakMap caches above. */
+export function trimUndoPastBytes(
+  past: Step[],
+  future: Step[],
+  current: Content,
+  budget: number = UNDO_RETAINED_BYTES_MAX,
+): Step[] {
+  if (past.length <= 1) return past;
+  if (undoRetainedBytes(past, future, current) <= budget) return past;
+  let result = [...past];
+  let i = 0;
+  while (result.length > 1 && i < result.length - 1) {
+    const candidate = [...result.slice(0, i), ...result.slice(i + 1)];
+    if (undoRetainedBytes(candidate, future, current) < undoRetainedBytes(result, future, current)) result = candidate;
+    else i++;
+  }
+  while (result.length > 1 && undoRetainedBytes(result, future, current) > budget) result = result.slice(1);
+  return result;
+}
+
 /** Evict the derived readings (dataset, comma detection, type
  *  readings) of every table version the transition `before` → `after`
  *  leaves outside the keep window: the current content plus the newest
@@ -322,6 +464,25 @@ function evictStaleTableCaches(before: ProjectState, after: ProjectState): void 
     evictTableDataset(data);
     evictCommaDecimalCache(data);
     evictVariableTypeCaches(data);
+    evictAnalysisResults(data);
+  }
+}
+
+/** Evict every derived cache of every version a whole state holds —
+ *  closing a tab drops its state without a load dispatch, so nothing
+ *  else would forget its versions: the diff registry's strong
+ *  references alone pinned a closed 500k-row tab's tables (~200 MB)
+ *  until newer reads pushed them out (L8). Memo invalidation only,
+ *  as above: a version another tab still shows re-reads identically. */
+export function evictStateTableCaches(state: ProjectState): void {
+  const versions = new Set<TableData>(tableVersionsOf(state));
+  for (const step of [...state.past, ...state.future])
+    for (const data of tableVersionsOf(step.content)) versions.add(data);
+  for (const data of versions) {
+    evictTableDataset(data);
+    evictCommaDecimalCache(data);
+    evictVariableTypeCaches(data);
+    evictAnalysisResults(data);
   }
 }
 
@@ -640,6 +801,7 @@ export function makeInitialState(): ProjectState {
     isDirty: false,
     revision: 0,
     openError: null,
+    undoNotice: null,
     past: [],
     future: [],
     lastChange: null,
@@ -2216,6 +2378,8 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         lastChange: null,
         // A file that loads clears the last opening's failure, if any.
         openError: null,
+        // A fresh history carries no shortening notice either (L8).
+        undoNotice: null,
       };
     case "markSaved":
       // Clear the dirty flag only if nothing changed while the write was in
@@ -2445,17 +2609,23 @@ export function reducer(state: ProjectState, action: Action): ProjectState {
       savedLayouts: state.savedLayouts,
     },
   };
-  const past = trimUndoPast(
-    merged ? state.past : [...state.past, before].slice(-MAX_UNDO),
-    [],
-    next,
-  );
+  const sliced = merged ? state.past : [...state.past, before].slice(-MAX_UNDO);
+  const past = trimUndoPastBytes(trimUndoPast(sliced, [], next), [], next);
+  // Say it when a budget shortened history (L8): silent dropping made
+  // Undo quietly stop short of edits the user had made. Sticky until
+  // the next load, which clears it with the stacks.
+  const dropped = (merged ? state.past.length : state.past.length + 1) - past.length;
+  const undoNotice =
+    dropped > 0
+      ? `Undo history shortened to ${past.length} step${past.length === 1 ? "" : "s"}: older steps were dropped to limit memory on large data, so Undo won't reach edits before that.`
+      : (state.undoNotice ?? null);
   const result = {
     ...next,
     revision,
     past,
     future: [],
     lastChange: change,
+    undoNotice,
   };
   evictStaleTableCaches(state, result);
   return result;
@@ -2479,6 +2649,7 @@ export const { makeInitialTabsState, duplicateProjectTab, tabsReducer } = create
   makeInitialState,
   reducer,
   uniqueNodeId,
+  evictStateCaches: evictStateTableCaches,
 });
 
 /** What changes the project. These functions never change, so what only acts on the
@@ -2761,6 +2932,8 @@ interface ProjectContextValue extends ProjectActions {
   /** What Undo and Redo would take back or replay ("Paste"), if anything. */
   undoName?: string;
   redoName?: string;
+  /** Why undo history is shorter than the edits made (L8), or null. */
+  undoNotice?: string | null;
   /** TITER-468: the window's tabs, in tab-bar order (title, path, dirty). */
   tabs: ProjectTabInfo[];
   /** TITER-468: the active tab's id. */
@@ -3208,6 +3381,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       revision: state.revision,
       undoName: state.past.at(-1)?.label,
       redoName: state.future.at(-1)?.label,
+      undoNotice: state.undoNotice ?? null,
       // TITER-468: the window's tabs (the active tab's project is the
       // `state` above). The tab list is recomputed from `tabs` on every
       // dispatch — a tab change is a re-render anyway.

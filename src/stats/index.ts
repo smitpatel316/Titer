@@ -554,6 +554,14 @@ export function packageGate(type: AnalysisType, params?: AnalysisParams): {
 // An edit makes a new TableData, which starts a fresh set of results.
 const results = new WeakMap<TableData, Map<string, Promise<AnalysisOutcome>>>();
 
+/** Drop a version's cached runs (undo-window / tab-close eviction, L8):
+ *  a WeakMap alone still pins every run's outcome — residuals and all —
+ *  for as long as undo history retains the version. Eviction only drops
+ *  the memoized promise; the next ask recomputes identically. */
+export function evictAnalysisResults(data: TableData): void {
+  results.delete(data);
+}
+
 // A P value that came back empty, on data no check foresaw, is said, never left a bare "—".
 function sayBlanks(outcome: AnalysisOutcome): AnalysisOutcome {
   if ("error" in outcome) return outcome;

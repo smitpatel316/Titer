@@ -49,6 +49,10 @@ export interface DocumentState {
    *  same message the GUI shows. Null once a file loads. The test harness's
    *  hand-built states omit it, so it stays optional here. */
   openError?: string | null;
+  /** Why undo history is shorter than the edits made (L8 memory budgets),
+   *  or null. Published so a model client sees the cap was hit, not just
+   *  that Undo stopped short. Optional like `openError`. */
+  undoNotice?: string | null;
 }
 
 /** The native IO a document job needs, injectable so the node test harness
