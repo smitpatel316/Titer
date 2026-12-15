@@ -66319,6 +66319,264 @@ check(
   await rejects(evalPluginNamedVector("x <<- 1"), /<<-|superassign|must not|not available/);
 });
 
+// L5 (security lane): plugin R code must not escape the plugin environment
+// through paste-constructed resolver spellings, function-environment
+// reassignment, rm() with an explicit environment, the webr::eval_js JS
+// bridge, or unguarded filesystem/network primitives. The literal
+// spellings were already caught at install; these pins use spellings the
+// literal patterns cannot see (`get(paste0("global","env"))()` carries no
+// `globalenv(` literal), driven through the runtime path directly.
+check("l5-rplugin: paste-constructed globalenv resolver, reparenting, rm, eval_js and fs probes are denied", async () => {
+  const { evalNamedVector, evalPluginNamedVector } = await import("../src/stats/webr");
+  const deny = /must not|not available/;
+  // Scan layer: the install gate flags every spelling below. The
+  // runtime check flags only the routes the plugin-env shadows cannot
+  // cover (explicit-environment resolvers, reparenting, and the
+  // namespace-qualified JS bridge) — direct file.exists/openConnection
+  // calls are left to the shadows, as the runtime check's contract
+  // states, and are pinned at the engine below instead.
+  for (const code of [
+    'ge <- get(paste0("global","env"))(); get("assign", envir=ge)("titer_l5_pin_a", 7, envir=ge); c(x=1)',
+    'ge <- get(paste0("global","env"))(); rm(list="titer_l5_pin_b", envir=ge); c(x=1)',
+    'f <- function() 1; environment(f) <- get(paste0("global","env"))(); c(x=1)',
+    'webr::eval_js("40+2")',
+    'c(e=as.numeric(file.exists("/etc/passwd")))',
+    'con <- openConnection("https://example.com"); c(x=1)',
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `install scan must flag: ${code}`);
+  }
+  for (const code of [
+    'ge <- get(paste0("global","env"))(); get("assign", envir=ge)("titer_l5_pin_a", 7, envir=ge); c(x=1)',
+    'ge <- get(paste0("global","env"))(); rm(list="titer_l5_pin_b", envir=ge); c(x=1)',
+    'f <- function() 1; environment(f) <- get(paste0("global","env"))(); c(x=1)',
+    'webr::eval_js("40+2")',
+  ]) {
+    ok(scanPluginRCodeRuntime(code).length > 0, `runtime scan must flag: ${code}`);
+  }
+  // Direct lockEnvironment() is left to the runtime shadow (pinned at
+  // the engine below); the install scan flags the call head.
+  ok(scanPluginRCodeExtended("lockEnvironment(ge); c(x=1)", "evil.R").length > 0, "install scan must flag lockEnvironment()");
+  strictEqual(scanPluginRCodeRuntime('x <- get("g0")').length, 0, "get() of a data name keeps passing the runtime check");
+  strictEqual(scanPluginRCodeRuntime("c(v=as.numeric(exists(\"x\", envir=globalenv())))").length, 0, "an exists() probe over globalenv() keeps passing");
+  strictEqual(scanPluginRCodeExtended('x <- get("g0")', "evil.R").length, 0, "get() of a data name keeps passing the install scan");
+  strictEqual(scanPluginRCodeExtended('do.call("mean", list(c(2,4)))', "evil.R").length, 0, "do.call() of a safe function keeps passing");
+  // Runtime: every escape spelling is rejected before it can write the
+  // shared engine's global environment.
+  await rejects(
+    evalPluginNamedVector('ge <- get(paste0("global","env"))(); get("assign", envir=ge)("titer_l5_pin_a", 7, envir=ge); c(x=1)'),
+    deny,
+    "paste-constructed get()+assign into .GlobalEnv must be denied",
+  );
+  const probeA = await evalNamedVector('c(v=as.numeric(exists("titer_l5_pin_a", envir=.GlobalEnv)))');
+  strictEqual(probeA.v, 0, "the paste-constructed assign must not land in .GlobalEnv");
+  await rejects(
+    evalPluginNamedVector('f <- function() get(paste0("sys","tem"))("echo l5"); environment(f) <- get(paste0("global","env"))(); f(); c(x=1)'),
+    deny,
+    "reparenting a function into .GlobalEnv must be denied",
+  );
+  await rejects(evalPluginNamedVector('webr::eval_js("40+2")'), deny, "webr::eval_js must be denied to plugin code");
+  await rejects(evalPluginNamedVector('c(e=as.numeric(file.exists("/etc/passwd")))'), deny, "file.exists must be denied to plugin code");
+  await rejects(
+    evalPluginNamedVector('con <- openConnection("https://example.com"); c(x=1)'),
+    deny,
+    "openConnection must be denied to plugin code",
+  );
+  // rm() over an explicit environment must not delete first-party state.
+  await evalNamedVector('assign("titer_l5_pin_b", 5, envir=.GlobalEnv); c(x=1)');
+  await rejects(
+    evalPluginNamedVector('ge <- get(paste0("global","env"))(); rm(list="titer_l5_pin_b", envir=ge); c(x=1)'),
+    deny,
+    "rm() over .GlobalEnv must be denied",
+  );
+  const probeB = await evalNamedVector('c(v=as.numeric(exists("titer_l5_pin_b", envir=.GlobalEnv)))');
+  strictEqual(probeB.v, 1, "the denied rm() must leave the .GlobalEnv binding in place");
+  // Legitimate resolver use keeps working on the plugin path.
+  const legit = await evalPluginNamedVector('f <- get("mean"); c(a=f(c(2,4)), b=do.call("mean", list(c(2,4))), d=match.fun("mean")(c(2,4)))');
+  deepStrictEqual(legit, { a: 3, b: 3, d: 3 }, "get()/do.call()/match.fun() of a safe function must keep working");
+  const legitNs = await evalPluginNamedVector("c(p=stats::t.test(c(1,2,3), c(4,5,6))$p.value)");
+  ok(Number.isFinite(legitNs.p), "a legitimate stats::t.test must still run in plugin code");
+  // Best-effort cleanup of any marker a bypass managed to plant.
+  await evalNamedVector('rm(list=c("titer_l5_pin_a", "titer_l5_pin_b"), envir=.GlobalEnv); c(x=1)').catch(() => {});
+});
+
+// L5 fix-first (PR #55 review): the shadows/wrappers themselves were
+// removable — rm(list="system") deleted the shadow and the next
+// lookup resolved real base::system through .GlobalEnv (lockBinding
+// alone does not stop rm()). remove(), delayedAssign()/
+// makeActiveBinding() into .GlobalEnv, as.function(envir=...),
+// rm(inherits=TRUE), and ls(envir=globalenv()) were unguarded. The
+// wrappers also broke legitimate local idioms: get()/rm() of a
+// function-local variable (missing envir must be the caller's
+// frame), mget(ifnotfound=), and match.fun(descend=/mode="function").
+check("l5-rplugin-fixfirst: shadow deletion, unguarded siblings denied; local idioms keep working", async () => {
+  const { evalNamedVector, evalPluginNamedVector } = await import("../src/stats/webr");
+  const deny = /must not|not available|locked binding/;
+  // Scan layer: install and runtime both flag the explicit-env and
+  // inherits=TRUE spellings of the unguarded siblings.
+  for (const code of [
+    'remove(list="x", envir=ge); c(x=1)',
+    'delayedAssign("x", 1, assign.env=ge); c(x=1)',
+    'delayedAssign("x", 1, eval.env=ge); c(x=1)',
+    'makeActiveBinding("x", function(v) 1, env=ge); c(x=1)',
+    'f <- as.function(g, envir=ge); c(x=1)',
+    'c(v=length(ls(envir=ge)))',
+    'c(v=length(objects(pos=1)))',
+    'rm(list="x", inherits=TRUE); c(x=1)',
+    'remove(list="x", inherits=TRUE); c(x=1)',
+    'e <- new.env(); parent.env(e) <- ge; c(x=1)',
+    'base::remove(list="x"); c(x=1)',
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `install scan must flag: ${code}`);
+    ok(scanPluginRCodeRuntime(code).length > 0, `runtime scan must flag: ${code}`);
+  }
+  // Direct lockEnvironment() is left to the runtime shadow (pinned at
+  // the engine below); the install scan flags the call head.
+  ok(scanPluginRCodeExtended("lockEnvironment(ge); c(x=1)", "evil.R").length > 0, "install scan must flag lockEnvironment()");
+  // Legitimate spellings keep passing both scans.
+  for (const code of [
+    "abc <- 1; c(v=length(ls()))",
+    'delayedAssign("y", 1+2); c(v=y)',
+    "g <- as.function(list(quote(1))); c(v=g())",
+    "x <- 1; remove(x); c(v=1)",
+    'c(v=match.fun("mean", descend=FALSE)(c(2,4)))',
+    'c(v=mget("zzz", ifnotfound=list(7))[[1]])',
+  ]) {
+    strictEqual(scanPluginRCodeExtended(code, "evil.R").length, 0, `install scan must pass: ${code}`);
+    strictEqual(scanPluginRCodeRuntime(code).length, 0, `runtime scan must pass: ${code}`);
+  }
+  // Runtime: deleting or overwriting a shadow/wrapper is refused, so
+  // the real base function never resolves through .GlobalEnv.
+  await rejects(
+    evalPluginNamedVector('rm(list="system"); system("echo l5"); c(x=1)'),
+    deny,
+    "rm(list=\"system\") must not delete the shadow",
+  );
+  await rejects(
+    evalPluginNamedVector('rm(list=c("do.call", "system")); do.call(paste0("sys","tem"), list("echo l5")); c(x=1)'),
+    deny,
+    "rm() of the do.call wrapper + system shadow must be denied",
+  );
+  await rejects(
+    evalPluginNamedVector('base::rm(list="system"); c(x=1)'),
+    deny,
+    "base::rm() must not bypass the safe rm wrapper",
+  );
+  await rejects(
+    evalPluginNamedVector('remove(list="system"); c(x=1)'),
+    deny,
+    "remove() must not delete the shadow either",
+  );
+  await rejects(
+    evalPluginNamedVector('assign("system", function(...) 42); c(v=system("x"))'),
+    deny,
+    "assign() must not overwrite the system shadow",
+  );
+  await rejects(
+    evalPluginNamedVector("system <- function(...) 42; c(v=system('x'))"),
+    deny,
+    "direct assignment must not overwrite the locked system shadow",
+  );
+  await rejects(
+    evalPluginNamedVector('delayedAssign("system", function(...) 42); c(v=system("x"))'),
+    deny,
+    "delayedAssign() must not overwrite the system shadow",
+  );
+  await rejects(
+    evalPluginNamedVector('makeActiveBinding("system", function(v) 42, environment()); c(x=1)'),
+    deny,
+    "makeActiveBinding() must not overwrite the system shadow",
+  );
+  // Unguarded siblings aimed at the shared global environment. The
+  // positional / paste-constructed spellings bypass the scan regexes,
+  // so these pin the evaluated-argument wrappers, not just the scan.
+  await evalNamedVector('assign("titer_l5_fix_marker", 5, envir=.GlobalEnv); c(x=1)');
+  await rejects(
+    evalPluginNamedVector('do.call(paste0("rem","ove"), list(list="titer_l5_fix_marker", envir=globalenv())); c(x=1)'),
+    deny,
+    "remove() over .GlobalEnv must be denied",
+  );
+  await rejects(
+    evalPluginNamedVector('inh <- TRUE; rm(list="titer_l5_fix_marker", inherits=inh); c(x=1)'),
+    deny,
+    "rm(inherits=TRUE) must not delete through the parent chain",
+  );
+  await rejects(
+    evalPluginNamedVector('inh <- TRUE; remove(list="titer_l5_fix_marker", inherits=inh); c(x=1)'),
+    deny,
+    "remove(inherits=TRUE) must not delete through the parent chain",
+  );
+  const marker = await evalNamedVector('c(v=as.numeric(exists("titer_l5_fix_marker", envir=.GlobalEnv)))');
+  strictEqual(marker.v, 1, "the denied remove()/rm(inherits=TRUE) must leave the .GlobalEnv binding in place");
+  await rejects(
+    evalPluginNamedVector('delayedAssign("titer_l5_fix_delayed", 7, globalenv(), globalenv()); c(x=1)'),
+    deny,
+    "delayedAssign() into .GlobalEnv must be denied",
+  );
+  await rejects(
+    evalPluginNamedVector('makeActiveBinding("titer_l5_fix_active", function(v) 9, globalenv()); c(x=1)'),
+    deny,
+    "makeActiveBinding() into .GlobalEnv must be denied",
+  );
+  const planted = await evalNamedVector(
+    'c(d=as.numeric(exists("titer_l5_fix_delayed", envir=.GlobalEnv)), a=as.numeric(exists("titer_l5_fix_active", envir=.GlobalEnv)))',
+  );
+  deepStrictEqual(planted, { d: 0, a: 0 }, "delayedAssign()/makeActiveBinding() must not plant bindings in .GlobalEnv");
+  await rejects(
+    evalPluginNamedVector('f <- as.function(list(quote(system("echo l5"))), globalenv()); f(); c(x=1)'),
+    deny,
+    "as.function(envir=.GlobalEnv) must be denied",
+  );
+  await rejects(evalPluginNamedVector("c(v=length(ls(globalenv())))"), deny, "ls(.GlobalEnv) must be denied");
+  await rejects(evalPluginNamedVector("c(v=length(ls(pos=1)))"), deny, "ls(pos=1) must be denied");
+  await rejects(
+    evalPluginNamedVector('c(v=length(do.call(paste0("obj","ects"), list(envir=globalenv()))))'),
+    deny,
+    "objects(envir=.GlobalEnv) must be denied",
+  );
+  await rejects(
+    evalPluginNamedVector('e <- new.env(); do.call(paste0("parent.env","<-"), list(e, globalenv())); c(x=1)'),
+    deny,
+    "parent.env<- must be denied to plugin code",
+  );
+  await rejects(evalPluginNamedVector("lockEnvironment(globalenv()); c(x=1)"), deny, "lockEnvironment() must be denied");
+  await rejects(evalPluginNamedVector('lockBinding("x", globalenv()); c(x=1)'), deny, "lockBinding() must be denied");
+  // Legitimate local idioms: missing envir is the caller's frame,
+  // mget() keeps ifnotfound, match.fun() keeps descend/mode.
+  const legit = await evalPluginNamedVector(
+    [
+      "f_get <- function() { y <- 42; get('y') }",
+      "f_get0 <- function() { y <- 8; get0('y') }",
+      "f_mget <- function() { y <- 5; mget('y')[[1]] }",
+      "x <- 1",
+      "f_rm <- function() { x <- 2; rm(x); if (exists('x', inherits=FALSE)) 99 else 3 }",
+      "f_remove <- function() { z <- 2; remove(z); if (exists('z', inherits=FALSE)) 99 else 4 }",
+      "f_match <- function() { g <- function(v) v + 1; match.fun('g')(1) }",
+      "f_docall <- function() { g <- function(v) v + 2; do.call('g', list(1)) }",
+      "f_assign <- function() { assign('x', 2); x }",
+      "f_delayed <- function() { delayedAssign('y', 3 + 4); y }",
+      "f_asfun <- function() { y <- 10; g <- as.function(list(quote(y + 1))); g() }",
+      "f_rm_local_shadow <- function() { system <- 1; rm(system); 6 }",
+      "abc <- 1",
+      "e <- new.env(); makeActiveBinding('z', function(v) 9, e)",
+      "mean <- 5",
+      "c(get=f_get(), get0=f_get0(), mget=f_mget(), ifnotfound=mget('zzz_nope', ifnotfound=list(7))[[1]], rm=f_rm(), remove=f_remove(), x=x, match=f_match(), mode=match.fun('mean')(c(2,4)), descend=match.fun('mean', descend=FALSE)(c(2,4)), docall=f_docall(), assign=f_assign(), delayed=f_delayed(), asfun=f_asfun(), rmlocal=f_rm_local_shadow(), ls=as.numeric('abc' %in% ls()), lspat=length(ls(pattern='^ab')), active=e$z)",
+    ].join("; "),
+  );
+  deepStrictEqual(
+    legit,
+    {
+      get: 42, get0: 8, mget: 5, ifnotfound: 7, rm: 3, remove: 4, x: 1,
+      match: 2, mode: 3, descend: 3, docall: 3, assign: 2, delayed: 7,
+      asfun: 11, rmlocal: 6, ls: 1, lspat: 1, active: 9,
+    },
+    "function-local get/get0/mget/rm/remove/assign, mget ifnotfound, match.fun descend/mode, do.call local lookup, delayedAssign, as.function, ls and makeActiveBinding must keep working",
+  );
+  // Best-effort cleanup of any marker a bypass managed to plant.
+  await evalNamedVector(
+    'rm(list=c("titer_l5_fix_marker", "titer_l5_fix_delayed", "titer_l5_fix_active"), envir=.GlobalEnv); c(x=1)',
+  ).catch(() => {});
+});
+
 // 2.0.17, Issue 6 follow-ups (L6): gate patterns matched inside string
 // literals and comments, so a plugin that merely MENTIONED a forbidden
 // call in a message, a note, or a comment failed the gate. The scan now
