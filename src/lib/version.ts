@@ -11,20 +11,36 @@
  * metadata ("+build") never affects precedence. The old split on "."
  * turned "2.0.2-rc.1" into [2, 0, 2, 1] and called it newer than
  * "2.0.2" (BR-105). */
+/** Whether `v` is a usable version string: an optional "v", a numeric
+ *  dotted core (each segment 1–20 digits, so float64 cannot collapse
+ *  distinct components), an optional -prerelease and +build of
+ *  dot-separated alphanumeric identifiers, nothing else (no spaces, no
+ *  empty segments), at most 100 characters. The channel and fallback
+ *  parsers gate on this — a garbage string must fail loud, never parse
+ *  to 0.0.0 and read as "up to date". */
+const VERSION_SHAPE = /^v?\d{1,20}(\.\d{1,20})*(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/i;
+
+export function isValidVersion(v: unknown): v is string {
+  return typeof v === "string" && v.length <= 100 && VERSION_SHAPE.test(v);
+}
+
 export function isNewer(a: string, b: string): boolean {
-  const parse = (v: string): { core: number[]; pre: string[] | null } => {
+  const parse = (v: string): { core: bigint[]; pre: string[] | null } => {
+    if (typeof v !== "string") throw new Error(`invalid version: expected a string, got ${typeof v}`);
     const withoutBuild = v.replace(/^v/i, "").split("+")[0] ?? "";
     const dash = withoutBuild.indexOf("-");
     const corePart = dash === -1 ? withoutBuild : withoutBuild.slice(0, dash);
     const prePart = dash === -1 ? null : withoutBuild.slice(dash + 1);
     return {
-      core: corePart.split(".").map((n) => parseInt(n, 10) || 0),
+      // BigInt cores: parseInt collapsed 9007199254740993 and ...92 to
+      // the same float, so a genuinely newer patch read as up to date.
+      core: corePart.split(".").map((n) => (/^\d+$/.test(n) ? BigInt(n) : 0n)),
       pre: prePart === null || prePart === "" ? null : prePart.split("."),
     };
   };
   const [x, y] = [parse(a), parse(b)];
   for (let i = 0; i < Math.max(x.core.length, y.core.length); i++) {
-    if ((x.core[i] ?? 0) !== (y.core[i] ?? 0)) return (x.core[i] ?? 0) > (y.core[i] ?? 0);
+    if ((x.core[i] ?? 0n) !== (y.core[i] ?? 0n)) return (x.core[i] ?? 0n) > (y.core[i] ?? 0n);
   }
   // Same core: a release outranks any pre-release of it.
   if (x.pre === null && y.pre === null) return false;
