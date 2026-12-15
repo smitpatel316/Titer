@@ -49,7 +49,7 @@ function Row({ label, description, onPick }: { label: string; description: strin
     <li>
       <button
         type="button"
-        className="w-full rounded-md px-2 py-1.5 text-left outline-none focus:bg-accent focus:text-white"
+        className="w-full rounded-md px-2 py-1.5 text-left outline-none focus:bg-accent focus:text-on-accent"
         onClick={onPick}
       >
         <span className="block text-regular">{label}</span>
@@ -86,7 +86,7 @@ function PickRow({
       <button
         type="button"
         aria-pressed={selected}
-        className={`w-full rounded-md px-2 py-1.5 text-left outline-none focus:bg-accent focus:text-white ${
+        className={`w-full rounded-md px-2 py-1.5 text-left outline-none focus:bg-accent focus:text-on-accent ${
           selected ? "bg-separator" : ""
         }`}
         onClick={onPick}
@@ -542,7 +542,7 @@ export function WelcomeDialog({
           <li>
             <button
               type="button"
-              className="w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-white"
+              className="w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-on-accent"
               onClick={addFolder}
             >
               Add template folder…

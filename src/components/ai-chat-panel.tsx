@@ -250,7 +250,7 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
             {!preview && (
               <ThreadPrimitive.Empty>
                 <div className="m-auto flex max-w-56 flex-col items-center gap-2 py-3 text-center">
-                  <span className="grid size-9 place-items-center rounded-xl bg-control text-accent">
+                  <span className="grid size-9 place-items-center rounded-xl bg-control text-accent-text">
                     <Sparkle className="size-5" aria-hidden="true" />
                   </span>
                   <p className="text-strong">Ask about your analysis</p>
@@ -533,7 +533,7 @@ function ChatMessage({
             title={copied ? "Copied" : "Copy reply"}
           >
             {copied ? (
-              <CheckIcon className="size-3.5 text-accent" aria-hidden="true" />
+              <CheckIcon className="size-3.5 text-accent-text" aria-hidden="true" />
             ) : (
               <CopyIcon className="size-3.5" aria-hidden="true" />
             )}
@@ -854,7 +854,7 @@ function AssistantMarkdown({ text }: { text: string }) {
           // with the URL on hover instead of letting a click navigate
           // the webview away.
           a: ({ children, href }) => (
-            <span className="text-accent underline underline-offset-2" title={href}>
+            <span className="text-accent-text underline underline-offset-2" title={href}>
               {children}
             </span>
           ),
@@ -890,7 +890,7 @@ const localFailure = {
 };
 
 const pickerRow = "grid grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-2 text-small";
-const helpLink = "self-start text-small text-accent underline underline-offset-2";
+const helpLink = "self-start text-small text-accent-text underline underline-offset-2";
 
 function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; connected: boolean }) {
   const [apiKey, setApiKey] = React.useState("");

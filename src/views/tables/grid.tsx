@@ -1613,7 +1613,7 @@ export function Grid({
               else return;
               e.preventDefault();
             }}
-            className="h-6 w-44 rounded-md bg-control px-2 text-regular outline-none"
+            className="h-6 w-44 rounded-md bg-control px-2 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent"
           />
           <span role="status" className="w-16 text-small text-secondary tabular-nums">
             {query && (matches.length ? `${current + 1 || "–"} of ${matches.length}` : "No results")}

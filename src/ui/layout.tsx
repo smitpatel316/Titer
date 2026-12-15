@@ -187,7 +187,7 @@ export function SidebarItem({
         style={!selected && highlight ? { backgroundColor: highlight.tint } : undefined}
         className={cn(
           "flex h-7 items-center gap-1.5 rounded-md pr-2 pl-1 text-regular",
-          selected && "bg-separator group-focus:bg-accent group-focus:text-white",
+          selected && "bg-separator group-focus:bg-accent group-focus:text-on-accent",
           className,
         )}
         {...props}
@@ -214,11 +214,11 @@ export function SidebarItem({
           }}
           onPointerDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-          className={cn("text-secondary", selected && "group-focus:text-white", !hasChildren && "invisible")}
+          className={cn("text-secondary", selected && "group-focus:text-on-accent", !hasChildren && "invisible")}
         >
           <CaretRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
         </button>
-        <span className={cn("text-secondary", selected && "group-focus:text-white group-focus:[&>svg]:text-white")}>
+        <span className={cn("text-secondary", selected && "group-focus:text-on-accent group-focus:[&>svg]:text-on-accent")}>
           {icon}
         </span>
         {renaming ? (
@@ -229,7 +229,7 @@ export function SidebarItem({
               {title}
             </span>
             {suffix && (
-              <span className={cn("shrink-0 text-secondary", selected && "group-focus:text-white")}>{suffix}</span>
+              <span className={cn("shrink-0 text-secondary", selected && "group-focus:text-on-accent")}>{suffix}</span>
             )}
           </>
         )}

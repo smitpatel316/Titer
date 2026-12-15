@@ -17,8 +17,10 @@
   --bg: rgb(255 255 255 / 0.85); /* over the window's native vibrancy */
   --surface: #fcfcfc; /* dialogs, menus */
   --chosen: #fff; /* a segmented control's chosen segment, over its track */
-  --accent: #0a84ff; /* until macOS's own accent color is read (main.tsx) */
-  --green: #248a3d;
+  --accent: #0066cc; /* until macOS's own accent color is read (main.tsx); dark enough for white text (AA) */
+  --accent-text: #0057b8; /* accent-colored text/links on light surfaces (AA); the fill stays --accent */
+  --on-accent: #fff; /* text on an --accent fill: --accent is dark in light theme */
+  --green: #1a7431; /* AA as text on light surfaces and on its own 15% tint */
   --orange: #c93400; /* a condition that may not hold (macOS's orange, dark enough for text) */
   --red: #d70015; /* a result tab that is not graphable/analyzable (seq 344), dark enough for text */
   --excluded: #0d74ce; /* excluded cells */
@@ -26,9 +28,9 @@
   --edge: rgb(0 0 0 / 0.25); /* around a color mark, so a white one shows (a black one in dark) */
   --sheet-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.06), 0 12px 32px rgb(0 0 0 / 0.08);
   /* The sidebar's icons: a table, an analysis, a graph, a figure (macOS's green, purple, a softer orange, blue) */
-  --table: #28a745;
+  --table: #238636;
   --analysis: #a550d9;
-  --graph: #e8912a;
+  --graph: #b8620a;
   --figure: #1d7ae6;
 }
 
@@ -41,7 +43,10 @@
     --chosen: rgb(255 255 255 / 0.2);
     --green: #30d158;
     --orange: #ff9f0a;
-    --red: #ff453a;
+    --red: #ff7a6e; /* AA as text on the dark surface */
+    --accent: #0a84ff; /* the dark-theme fill: light enough for black text and the focus ring */
+    --accent-text: #5eb1ff; /* accent-colored text/links on dark surfaces (AA) */
+    --on-accent: #000; /* black text on the (light) dark-theme accent fill carries AA */
     --excluded: #70b8ff;
     --desk: rgb(0 0 0 / 0.3);
     --edge: rgb(255 255 255 / 0.55);
@@ -79,6 +84,8 @@
   --color-surface: var(--surface);
   --color-chosen: var(--chosen);
   --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-on-accent: var(--on-accent);
   --color-support-green: var(--green);
   --color-support-orange: var(--orange);
   --color-support-red: var(--red);

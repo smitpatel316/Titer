@@ -70,7 +70,7 @@ export function BatchMagicDialog({
       <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-regular hover:bg-control">
         <input
           type="checkbox"
-          className="size-3.5 accent-accent focus-visible:outline-none"
+          className="size-3.5 accent-accent focus-visible:ring-2 focus-visible:ring-accent"
           checked={unify}
           onChange={(e) => setUnify(e.target.checked)}
         />
@@ -97,7 +97,7 @@ export function BatchMagicDialog({
               >
                 <input
                   type="checkbox"
-                  className="size-3.5 accent-accent focus-visible:outline-none disabled:cursor-default"
+                  className="size-3.5 accent-accent focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default"
                   checked={checked.includes(g.id)}
                   disabled={!g.wouldChange}
                   onChange={(e) => tick(g.id, e.target.checked)}

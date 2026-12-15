@@ -416,7 +416,7 @@ export function AppShell() {
                     <li key={entry.type}>
                       <button
                         type="button"
-                        className="w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-white"
+                        className="w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-on-accent"
                         onClick={() => onRecentAnalysis(entry)}
                       >
                         {entry.label}
