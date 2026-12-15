@@ -128,6 +128,7 @@ export {
   onPluginUninstalled,
   pluginListingSafetyLine,
   pluginWebviewFrameKey,
+  resolvePluginCallTimeoutMs,
   setLiveGrantedPermissions,
   clearLiveGrantedPermissions,
   teardownAllPluginWebviews,
