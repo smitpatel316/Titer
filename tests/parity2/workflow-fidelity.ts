@@ -96,8 +96,9 @@ async function main(): Promise<void> {
       JSON.stringify(prismWritten.report.layoutsNotWritten) === JSON.stringify(["Main figure"]) &&
       JSON.stringify(prismWritten.report.savedLayoutsNotWritten) === JSON.stringify(["Journal"]) &&
       prismWritten.report.issues.some(
-        (i) => i.message.includes("Scatter plot") && i.message.includes("Data 1") && i.message.includes("saved layout"),
-      ),
+        (i) => i.message.includes("Scatter plot") && i.message.includes("Data 1") && !i.message.includes("Journal"),
+      ) &&
+      prismWritten.report.issues.filter((i) => i.message.includes("Journal")).length === 1,
     JSON.stringify(prismNames),
   );
   check(
@@ -122,8 +123,9 @@ async function main(): Promise<void> {
       JSON.stringify(pzfxWritten.report.layoutsNotWritten) === JSON.stringify(["Main figure"]) &&
       JSON.stringify(pzfxWritten.report.savedLayoutsNotWritten) === JSON.stringify(["Journal"]) &&
       pzfxWritten.report.issues.some(
-        (i) => i.message.includes("Scatter plot") && i.message.includes("Data 1") && i.message.includes("saved layout"),
-      ),
+        (i) => i.message.includes("Scatter plot") && i.message.includes("Data 1") && !i.message.includes("Journal"),
+      ) &&
+      pzfxWritten.report.issues.filter((i) => i.message.includes("Journal")).length === 1,
     JSON.stringify(pzfxNames),
   );
   check(
