@@ -176,19 +176,39 @@ export function profileCiStatements(
     `ssAt<-function(p,val){others<-setdiff(names(cf),p);` +
     `obj<-function(v){pp<-pars0;pp[[p]]<-val;if(length(others))pp[others]<-v;` +
     `for(bn in names(profBounds)){bv<-profBounds[[bn]];if(!is.null(pp[[bn]])&&(pp[[bn]]<bv[1]||pp[[bn]]>bv[2]))return(1e100)};` +
-    `m$m$setPars(pp);d<-m$m$deviance();if(is.finite(d))d+e0 else 1e100};` +
+    // deviance() THROWS (not NA) when trial parameters overflow the
+    // model — uncaught, that killed the whole profile search and the
+    // bound collapsed to wherever the first overflow happened (the
+    // demo 4PL Bottom CI came out [37.3, 47.2] for Prism's profile
+    // [30.7, 47.7]). Overflow is just a very bad fit: penalise it.
+    `d<-tryCatch({m$m$setPars(pp);m$m$deviance()},error=function(e)NA);` +
+    `if(is.finite(d))d+e0 else 1e100};` +
     `if(!length(others))return(obj(numeric(0)));` +
     `start<-if(!is.null(profWarm[[p]]))profWarm[[p]] else pars0[others];` +
-    `o<-tryCatch(optim(start,obj,method="BFGS",control=list(maxit=300,reltol=1e-11)),error=function(e)NULL);` +
-    `if(is.null(o)||!is.finite(o$value))return(Inf);profWarm[[p]]<<-o$par;o$value};` +
+    // Nelder–Mead in SE-scaled units: BFGS's numeric gradient walks
+    // into the overflow region above on badly scaled parameters
+    // (Top ~122 beside HillSlope ~1) and its error path returned
+    // Inf, faking an early threshold crossing. The simplex in
+    // scaled units refits the demo profile to Prism's bounds.
+    `sc<-sqrt(diag(V))[others];sc[!is.finite(sc)|sc<=0]<-1;` +
+    `o<-tryCatch(optim(start/sc,function(u)obj(u*sc),method="Nelder-Mead",` +
+    `control=list(maxit=400,reltol=1e-10)),error=function(e)NULL);` +
+    `if(is.null(o)||!is.finite(o$value))return(Inf);profWarm[[p]]<<-o$par*sc;o$value};` +
     `profWarm<-list();` +
     `for(p in names(cf)){est<-cf[[p]];se<-sqrt(V[p,p]);` +
     `if(!is.finite(se)||se<=0){prof[[p]]<-c(est,est);next};` +
+    // A side whose profile SS never reaches crit (the demo Top: the
+    // asymptote is unidentified, Prism reports INCOMPLETE_CI) must
+    // terminate as NA quickly — doubling to 1e7·SE with a full refit
+    // per step took minutes in webR. 64·SE is far beyond any real
+    // 95% profile bound; past it the interval is unbounded in every
+    // practical sense. Bisection 18 rounds pins the bound to
+    // step/262144, well under printed precision.
     `bound<-function(dir){step<-se;prev<-est;` +
     `for(k in 1:80){cand<-est+dir*step;val<-ssAt(p,cand);` +
     `if(!is.finite(val)||val>=crit){lo<-prev;hi<-cand;` +
-    `for(it in 1:26){mid<-(lo+hi)/2;if(ssAt(p,mid)>=crit)hi<-mid else lo<-mid};return((lo+hi)/2)};` +
-    `prev<-cand;step<-step*2;if(step>1e7*se)break};NA};` +
+    `for(it in 1:18){mid<-(lo+hi)/2;if(ssAt(p,mid)>=crit)hi<-mid else lo<-mid};return((lo+hi)/2)};` +
+    `prev<-cand;step<-step*2;if(step>64*se)break};NA};` +
     `prof[[p]]<-c(bound(-1),bound(1))};` +
     `m$m$setPars(pars0)};` +
     `pci<-function(p)if(!is.null(prof[[p]]))prof[[p]] else cf[[p]]+c(-1,1)*q*sqrt(V[p,p]);`
