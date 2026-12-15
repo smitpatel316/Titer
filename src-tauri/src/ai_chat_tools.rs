@@ -74,14 +74,25 @@ const CHAT_CLOUD_WRITE_TOOLS: &[&str] =
 const CHAT_TOOLS_FILE: &str = "chat-tools.json";
 
 /// The chat tool groups a fresh install starts with (seq 719: tools
-/// available to the AI chat by default, always). Read + analyses on —
-/// on top of the always-offered read/analysis default set, this
-/// offers the analyses group's Tier 3 tools (freeze, clone, simulate,
-/// apply method/wand, …), still confirmed per call. Destructive,
-/// export, cloud, feedback and every other mutating group stay
-/// opt-in: only an explicit Settings choice enables them, and Tier 4
-/// calls are confirmed per call even then.
-pub const CHAT_DEFAULT_GROUPS: &[&str] = &["read", "read_more", "discovery", "analyses"];
+/// available to the AI chat by default, always). Read, analyses and
+/// the in-app creation/editing groups (tables, graphs/figures, tabs,
+/// flow) on — every Tier 3/4 call is still confirmed per call, so
+/// offering a tool never auto-runs it. Without graphs/tables here the
+/// chat could read a project but not build a graph or figure in it
+/// (Smit, Dec 14 2026). Groups with effects outside the app —
+/// destructive (delete node, run script), export to disk, cloud,
+/// feedback — and project open/save/close stay opt-in: only an
+/// explicit Settings choice enables them.
+pub const CHAT_DEFAULT_GROUPS: &[&str] = &[
+    "read",
+    "read_more",
+    "discovery",
+    "analyses",
+    "tables",
+    "graphs",
+    "tabs",
+    "flow",
+];
 
 /// The safety tier of one tool call (design §4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -901,30 +912,44 @@ mod tests {
     }
 
     #[test]
-    fn fresh_install_chat_groups_default_read_and_analyses_on_destructive_opt_in() {
-        // Seq 719: no chat-tools record yet (fresh install) defaults
-        // the read + analyses groups on; destructive/export/cloud and
-        // the other mutating groups stay opt-in. An explicit record —
-        // empty included — is honoured as written.
+    fn fresh_install_chat_groups_default_in_app_tools_on_external_opt_in() {
+        // Seq 719 + Dec 14 2026: no chat-tools record yet (fresh
+        // install) defaults read, analyses and the in-app
+        // creation/editing groups on, so the chat can build graphs
+        // and figures, not just read them. Destructive/export/cloud/
+        // feedback/project stay opt-in. An explicit record — empty
+        // included — is honoured as written.
         let dir = std::env::temp_dir().join(format!("titer-chat-tools-719-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         let fresh = read_chat_tool_groups(&dir);
         assert_eq!(
             fresh,
-            ["read", "read_more", "discovery", "analyses"].iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
-            "fresh install defaults read/analyses groups on"
+            ["read", "read_more", "discovery", "analyses", "tables", "graphs", "tabs", "flow"].iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
+            "fresh install defaults in-app tool groups on"
         );
-        for opt_in in ["destructive", "export", "cloud", "feedback", "project", "tables", "graphs", "tabs", "flow"] {
+        for opt_in in ["destructive", "export", "cloud", "feedback", "project"] {
             assert!(!fresh.contains(opt_in), "{opt_in} must stay opt-in");
         }
-        // The fresh-install offered set: the default read/analysis set
-        // plus the analyses group's tools — and no Tier 4 tool at all,
-        // so nothing destructive is offered without an explicit opt-in.
+        // The fresh-install offered set includes graph/figure/table
+        // creation (the Dec 14 2026 gap: chat could read graphs but
+        // not build them). Tier 4 tools inside default groups are
+        // offered but still confirmed per call; the external-effect
+        // tools stay unoffered without an explicit opt-in.
         let offered = chat_offered_tool_names(&server(), &fresh);
-        let tiers = chat_tool_tiers(&server());
-        for name in &offered {
-            assert_ne!(tiers[name], ChatToolTier::Destructive, "{name} must not be offered by default");
+        for name in [
+            "titer_build_graph",
+            "titer_create_figure",
+            "titer_clone_graph",
+            "titer_clone_figure",
+            "titer_update_graph",
+            "titer_update_figure",
+            "titer_create_table",
+        ] {
+            assert!(offered.contains(&name.to_string()), "{name} must be offered fresh");
+        }
+        for name in ["titer_export_graph", "titer_cloud_upload", "titer_open_project", "titer_save_project"] {
+            assert!(!offered.contains(&name.to_string()), "{name} must stay opt-in");
         }
         assert!(!offered.contains(&"titer_run_script".to_string()));
         assert!(!offered.contains(&"titer_send_feedback".to_string()));
