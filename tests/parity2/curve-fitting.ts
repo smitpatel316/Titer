@@ -66,6 +66,40 @@ strictEqual(thin[0].aicc, null, "thin-sample AICc must be null");
 strictEqual(thin[0].weight, null, "thin-sample weight must be null");
 relClose(thin[1].weight, 1, "sole defined model takes all weight");
 
+// Sweep 128: a perfect fit (SS = 0) has AICc = −∞ and wins the table —
+// it was mapped to null (no AICc, no Δ, no weight), so an exactly-fitting
+// candidate lost to an imperfect one.
+const perfect = aiccComparisonTable([
+  { ss: 0, n: 20, p: 2 },
+  { ss: 40, n: 20, p: 4 },
+]);
+strictEqual(perfect[0].aicc, -Infinity, "perfect fit AICc is −∞");
+strictEqual(perfect[0].delta, 0, "perfect fit Δ = 0");
+strictEqual(perfect[0].weight, 1, "perfect fit takes all the weight");
+strictEqual(perfect[1].delta, Infinity, "imperfect model is infinitely behind a perfect fit");
+strictEqual(perfect[1].weight, 0, "imperfect model weight 0 behind a perfect fit");
+// Two perfect fits tie and split the weight; a log-Y adjustment cannot
+// move −∞.
+const perfectPair = aiccComparisonTable([
+  { ss: 0, n: 20, p: 2 },
+  { ss: 0, n: 20, p: 4, aiccAdjust: 12.5 },
+  { ss: 40, n: 20, p: 4 },
+]);
+strictEqual(perfectPair[0].delta, 0, "tied perfect fit Δ = 0 (first)");
+strictEqual(perfectPair[1].aicc, -Infinity, "log-Y perfect fit AICc stays −∞");
+strictEqual(perfectPair[1].delta, 0, "tied perfect fit Δ = 0 (second)");
+relClose(perfectPair[0].weight, 0.5, "tied perfect fits split the weight (first)");
+relClose(perfectPair[1].weight, 0.5, "tied perfect fits split the weight (second)");
+strictEqual(perfectPair[2].weight, 0, "imperfect model weight 0 behind tied perfect fits");
+// …but the undefined-correction null behaviour is kept even at SS = 0.
+const perfectThin = aiccComparisonTable([
+  { ss: 0, n: 4, p: 3 },
+  { ss: 40, n: 20, p: 4 },
+]);
+strictEqual(perfectThin[0].aicc, null, "perfect fit with n − K − 1 ≤ 0 keeps null AICc");
+strictEqual(perfectThin[0].weight, null, "perfect fit with n − K − 1 ≤ 0 keeps null weight");
+relClose(perfectThin[1].weight, 1, "sole defined model takes all weight (perfect-thin)");
+
 // ── Persistence surface: the param survives file/MCP validation ──────────
 ok(
   PARAM_KEYS_BY_ANALYSIS["nonlinear-regression"].includes("compareModels"),
@@ -112,6 +146,13 @@ await expectError(
   { y: "Y", model: "quadratic", compareModels: ["user-defined"] },
   "can't be a comparison model",
   "user-defined candidate refused",
+);
+// Sweep 128: profile CIs + the several-model comparison refused loudly,
+// like the pairwise compareModel path — not silently downgraded to Wald.
+await expectError(
+  { y: "Y", model: "quadratic", compareModels: ["line"], ciMethod: "profile" },
+  "Profile-likelihood",
+  "profile CI + compareModels refused",
 );
 
 // ── R-backed fit: seeded quadratic truth, three candidate models ─────────

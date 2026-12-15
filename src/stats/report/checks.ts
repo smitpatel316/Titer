@@ -89,11 +89,35 @@ export async function checksOf(
   let normality: Normality | undefined;
   let extra = ""; // more R, its names its own
   let after: (v: Record<string, number | null>) => void = () => {};
+  // Brown-Forsythe is degenerate below 3 values per cell/group (sweep
+  // 128): with exactly 2, both deviations from the cell median are the
+  // same number (|a−b|/2), so the deviations' within-cell SS is 0 and
+  // F = ∞ / P = 0 whenever any two cells' spreads differ at all — a
+  // near-certain false "SDs may differ" on the commonest replicated
+  // design. Singleton cells (deviation 0) distort it likewise. The test
+  // therefore runs only when every cell/group holds ≥3 values (and at
+  // least two cells/groups exist to compare); otherwise the check says
+  // "not tested" instead of inventing a verdict.
+  const bfTestable = (sizes: number[]) => sizes.length >= 2 && sizes.every((n) => n >= 3);
+  const bfNotTested = (sizes: number[], per: string) =>
+    sizes.length < 2
+      ? "Brown-Forsythe needs at least two of them to compare."
+      : `Brown-Forsythe needs at least 3 ${per} — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.`;
+  const cellSizes = (cell: string[]) => {
+    const counts = new Map<string, number>();
+    for (const c of cell) counts.set(c, (counts.get(c) ?? 0) + 1);
+    return [...counts.values()];
+  };
   // The Brown-Forsythe equal-SDs verdict (`bfx` from `extra`): `where` sits
-  // in "Equal SDs <where>", `differ` completes the failure sentence.
+  // in "Equal SDs <where>", `differ` completes the failure sentence,
+  // `sizes`/`per` guard the degeneracy above ("3 values in every cell").
   const equalSdAcross =
-    (where: string, differ: string) =>
+    (where: string, differ: string, sizes: number[], per: string) =>
     (v: Record<string, number | null>) => {
+      if (!bfTestable(sizes)) {
+        checks.push({ ok: true, text: `Equal SDs ${where}: not tested (${bfNotTested(sizes, per)})` });
+        return;
+      }
       if (v.bfx == null) return;
       checks.push(
         v.bfx < 0.05
@@ -157,6 +181,11 @@ export async function checksOf(
       const gs = groups();
       const log = p?.lognormal === true;
       const sums = summarizedGroups(gs);
+      // The pre-existing one-way Brown-Forsythe has the same n=2
+      // degeneracy as the cell-wise sites (sweep 128): omit it (Bartlett's
+      // still runs — it is not degenerate at n=2) and say so.
+      const bfSizes = gs.map((g) => g.values.length);
+      const bfOmitted = !(summaries && typeof sums !== "string") && !bfTestable(bfSizes);
       if (summaries && typeof sums !== "string")
         // Bartlett's statistic from each group's N and SD, as bartlett.test computes it.
         extra =
@@ -170,24 +199,30 @@ export async function checksOf(
         // of the logarithms for a lognormal ANOVA.
         extra =
           `,{G<-${log ? "lapply(" : ""}list(${gs.map((g) => rVec(g.values)).join(",")})${log ? ",log)" : ""};v<-unlist(G);gr<-factor(rep(seq_along(G),lengths(G)));` +
-          "d<-abs(v-ave(v,gr,FUN=median));c(bf=tryCatch(oneway.test(d~gr,var.equal=TRUE)$p.value,error=function(e)NA)," +
-          "bt=tryCatch(bartlett.test(v,gr)$p.value,error=function(e)NA))}";
+          (bfOmitted
+            ? ""
+            : "d<-abs(v-ave(v,gr,FUN=median));") +
+          `c(${bfOmitted ? "" : "bf=tryCatch(oneway.test(d~gr,var.equal=TRUE)$p.value,error=function(e)NA),"}bt=tryCatch(bartlett.test(v,gr)$p.value,error=function(e)NA))}`;
       }
       after = (v) => {
-        if (v.bf == null && v.bt == null) return;
+        const bfNote = bfOmitted ? ` (${bfNotTested(bfSizes, "values in every group")})` : "";
+        if (v.bf == null && v.bt == null) {
+          if (bfOmitted) checks.push({ ok: true, text: `Equal SDs: not tested.${bfNote}` });
+          return;
+        }
         const tests = [v.bf != null && `Brown-Forsythe ${pText(v.bf)}`, v.bt != null && `Bartlett's ${pText(v.bt)}`]
           .filter(Boolean)
           .join(", ");
         const differ = (v.bf ?? 1) < 0.05 || (v.bt ?? 1) < 0.05;
         checks.push(
           p?.equalSd === false
-            ? { ok: true, text: `Equal SDs (${tests}): not needed, Welch's ANOVA doesn't assume them.` }
+            ? { ok: true, text: `Equal SDs (${tests}): not needed, Welch's ANOVA doesn't assume them.${bfNote}` }
             : differ
               ? {
                   ok: false,
-                  text: `Equal SDs (${tests}): the SDs may differ. Welch's ANOVA doesn't assume they are equal.`,
+                  text: `Equal SDs (${tests}): the SDs may differ. Welch's ANOVA doesn't assume they are equal.${bfNote}`,
                 }
-              : { ok: true, text: `Equal SDs (${tests}): consistent with equal SDs.` },
+              : { ok: true, text: `Equal SDs (${tests}): consistent with equal SDs.${bfNote}` },
         );
       };
       break;
@@ -249,11 +284,13 @@ export async function checksOf(
       };
       // Brown-Forsythe across the cells: an ANOVA of each value's distance
       // to its cell's median — the equal-SDs condition the pooled error
-      // term assumes.
-      extra =
-        `,{v<-${rVec(values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
-        "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}";
-      after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.");
+      // term assumes. Guarded at ≥3 values/cell (see bfTestable).
+      const sizes = cellSizes(cell);
+      extra = bfTestable(sizes)
+        ? `,{v<-${rVec(values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
+          "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}"
+        : "";
+      after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.", sizes, "values in every cell");
       break;
     }
     case "three-way-anova": {
@@ -274,10 +311,12 @@ export async function checksOf(
         ],
         what: "of the residuals",
       };
-      extra =
-        `,{v<-${rVec(flat.values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
-        "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}";
-      after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.");
+      const sizes = cellSizes(cell);
+      extra = bfTestable(sizes)
+        ? `,{v<-${rVec(flat.values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
+          "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}"
+        : "";
+      after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.", sizes, "values in every cell");
       break;
     }
     case "nested-anova": {
@@ -290,12 +329,16 @@ export async function checksOf(
         what: "of each group's subcolumn means",
         instead: "A rank-based test on the subcolumn means",
       };
-      extra =
-        `,{G<-list(${gs.map((g) => rVec(g.means)).join(",")});v<-unlist(G);gr<-factor(rep(seq_along(G),lengths(G)));` +
-        "d<-abs(v-ave(v,gr,FUN=median));c(bfx=tryCatch(oneway.test(d~gr,var.equal=TRUE)$p.value,error=function(e)NA))}";
+      const sizes = gs.map((g) => g.means.length);
+      extra = bfTestable(sizes)
+        ? `,{G<-list(${gs.map((g) => rVec(g.means)).join(",")});v<-unlist(G);gr<-factor(rep(seq_along(G),lengths(G)));` +
+          "d<-abs(v-ave(v,gr,FUN=median));c(bfx=tryCatch(oneway.test(d~gr,var.equal=TRUE)$p.value,error=function(e)NA))}"
+        : "";
       after = equalSdAcross(
         "of the subcolumn means across groups",
         "the SDs of the subcolumn means may differ from group to group.",
+        sizes,
+        "subcolumn means in every group",
       );
       break;
     }
@@ -336,10 +379,12 @@ export async function checksOf(
         ],
         what: "of the residuals",
       };
-      extra =
-        `,{v<-${rVec(values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
-        "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}";
-      after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.");
+      const sizes = cellSizes(cell);
+      extra = bfTestable(sizes)
+        ? `,{v<-${rVec(values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
+          "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}"
+        : "";
+      after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.", sizes, "values in every cell");
       break;
     }
     case "linear-regression": {

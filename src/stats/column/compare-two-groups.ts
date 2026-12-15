@@ -334,15 +334,17 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
         // W/(n0·n1): P(first > second) with ties counting half) and the
         // rank-biserial correlation 2·AUC − 1 (Cureton 1956). The 95% CI is
         // Hanley & McNeil's (1982) closed-form standard error for the AUC,
-        // clamped to [0, 1] (degenerate at AUC 0 or 1, where the formula's
-        // variance collapses); the rank-biserial CI is the same interval
-        // rescaled. Stated in the notes — no bootstrap is run.
+        // clamped to [0, 1]; the rank-biserial CI is the same interval
+        // rescaled. At AUC 0 or 1 (complete separation) the formula's
+        // variance collapses to 0 — reporting [1, 1] / [0, 0] would claim
+        // a certainty the data cannot support (sweep 128), so the CI rows
+        // are null there and the notes say why. No bootstrap is run.
         if (p.effectSizes !== false && v.W != null) {
           const n0 = groups[0].n;
           const n1 = groups[1].n;
           const auc = v.W / (n0 * n1);
-          let lo = auc;
-          let hi = auc;
+          let lo: number | null = null;
+          let hi: number | null = null;
           if (auc > 0 && auc < 1) {
             const q1 = auc / (2 - auc);
             const q2 = (2 * auc * auc) / (1 + auc);
@@ -357,7 +359,12 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
             { label: "Probability of superiority (AUC)", value: auc },
             ...ciRows("two-sided", lo, hi, "Probability of superiority "),
             { label: "Rank-biserial correlation", value: 2 * auc - 1 },
-            ...ciRows("two-sided", 2 * lo - 1, 2 * hi - 1, "Rank-biserial correlation "),
+            ...ciRows(
+              "two-sided",
+              lo == null ? null : 2 * lo - 1,
+              hi == null ? null : 2 * hi - 1,
+              "Rank-biserial correlation ",
+            ),
           );
         }
       } else if (p.effectSizes !== false) {
@@ -469,8 +476,20 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
           ? ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
           : "";
       }
+      // Complete separation (AUC 0 or 1): Hanley–McNeil's standard error
+      // collapses to 0 there, so no CI is reported rather than a
+      // point interval claiming certainty (sweep 128).
+      const separated =
+        p.effectSizes !== false &&
+        groups.length >= 2 &&
+        groups[0].values.length > 0 &&
+        groups[1].values.length > 0 &&
+        (groups[0].values.every((a) => groups[1].values.every((b) => a > b)) ||
+          groups[0].values.every((a) => groups[1].values.every((b) => a < b)));
       return (
-        ` The probability of superiority's 95% CI is Hanley–McNeil's closed-form interval (no bootstrap is run).` +
+        (separated
+          ? ` The samples are completely separated, so the probability of superiority is ${groups[0].values[0] > groups[1].values[0] ? "1" : "0"} and no 95% CI is reported for it (or for the rank-biserial correlation): Hanley–McNeil's standard error collapses to 0 at complete separation, and a point interval would overstate the certainty the data support.`
+          : ` The probability of superiority's 95% CI is Hanley–McNeil's closed-form interval (no bootstrap is run).`) +
         (pooledTies(groups)
           ? ` Tied values present — the P value uses the normal approximation with tie correction, not the exact distribution.`
           : "")
