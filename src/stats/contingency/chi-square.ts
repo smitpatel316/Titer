@@ -69,11 +69,21 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
   // never reaches here — the subject cap above refuses it first.)
   const rowSums = matrix.map((r) => r.reduce((s, v) => s + v, 0));
   const colSums = matrix[0].map((_, c) => matrix.reduce((s, r) => s + r[c], 0));
-  if (!Number.isFinite(total) || rowSums.some((s) => !Number.isFinite(s)) || colSums.some((s) => !Number.isFinite(s)))
+  // R's expected counts are outer(rowSums, colSums) / total, computed as a
+  // product first: that overflows long before the sums do (cells near 1e160
+  // already), leaving every expected count Inf and the statistic NaN.
+  const productOverflow = rowSums.some((r) => colSums.some((c) => !Number.isFinite(r * c)));
+  if (
+    !Number.isFinite(total) ||
+    rowSums.some((s) => !Number.isFinite(s)) ||
+    colSums.some((s) => !Number.isFinite(s)) ||
+    productOverflow
+  )
     return {
       error:
-        "The counts are too large: a row, column or grand total overflows (past about 1.8×10^308), " +
-        "so the expected counts can't be computed. Check the entered counts and try again.",
+        "The counts are too large: a row, column or grand total overflows, or a row-by-column product " +
+        "overflows (each past about 1.8×10^308), so the expected counts can't be computed. " +
+        "Check the entered counts and try again.",
     };
 
   // The trend test has one direction: 2 columns × ≥3 rows trends across rows

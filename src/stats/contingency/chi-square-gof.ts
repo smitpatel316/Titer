@@ -98,17 +98,33 @@ export async function runChiSquareGof(
     }
   }
 
+  const expected = proportions.map((p) => total * p);
+  const contributions = observed.map((o, i) => (o - expected[i]) ** 2 / expected[i]);
+  // A finite total can still overflow here: a skewed huge count's squared
+  // deviation overflows (e.g. [1e308, 1]), leaving R's statistic Inf and the
+  // contributions null. Mirror the computation and refuse before calling R.
+  if (
+    expected.some((e) => !Number.isFinite(e)) ||
+    contributions.some((c) => !Number.isFinite(c)) ||
+    !Number.isFinite(contributions.reduce((a, c) => a + c, 0))
+  )
+    return {
+      error:
+        "The counts are too large: a squared deviation from the expected counts overflows " +
+        "(past about 1.8×10^308), so the chi-square statistic can't be computed. " +
+        "Check the entered counts and try again.",
+    };
+
   const rCode =
     `x<-${rVec(observed)};ct<-suppressWarnings(chisq.test(x,p=${rVec(proportions)}));` +
     `c(chisq=as.numeric(ct$statistic),df=as.numeric(ct$parameter),p=ct$p.value)`;
   const v = await evalNamedVector(rCode);
 
-  const expected = proportions.map((p) => total * p);
   const gofCategories: GoodnessOfFitCategoryRow[] = categories.map((category, i) => ({
     category,
     observed: observed[i],
     expected: expected[i],
-    contribution: (observed[i] - expected[i]) ** 2 / expected[i],
+    contribution: contributions[i],
   }));
   const lowExpected = expected.filter((e) => e < 5).length;
   const stats: StatRow[] = [

@@ -36434,6 +36434,33 @@ check("contingency edges FIX: overflowing counts are a clear error, never nulls 
   await contEdgeError(
     runAnalysis("mcnemar", contEdgeTable([["10", "1e308"], ["1e308", "10"]])),
     "too large", "mcnemar discordant overflow");
+  // Finite totals can still overflow downstream (reviewer probes, 2026-12):
+  // R's expected counts are outer(rowSums, colSums)/total — the product
+  // overflows at cells near 1e160 while every sum stays finite; a skewed
+  // GOF count's squared deviation overflows the same way; and R's
+  // binom.test fails raw past ~1e9 trials on a skewed split (and garbles
+  // its interval on huge symmetric ones), which McNemar's exact P shares.
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["1e160", "1e160"], ["1e160", "1e160"], ["1e160", "1e160"]])),
+    "too large", "3x2 all-1e160 (row-by-column product overflow)");
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["1e308", "1"], ["1", "1"], ["1", "1"]])),
+    "too large", "3x2 one 1e308 cell (finite total, overflowing product)");
+  await contEdgeError(
+    runAnalysis("chi-square-gof", contEdgeTable([["1e308"], ["1"]], ["Title", "C"])),
+    "too large", "gof [1e308, 1] squared-deviation overflow");
+  await contEdgeError(
+    runAnalysis("binomial-test", contEdgeTable([["1e308"], ["1"]], ["Title", "C"])),
+    "too large", "binomial [1e308, 1] finite-n breakdown");
+  await contEdgeError(
+    runAnalysis("binomial-test", contEdgeTable([["1000000000"], ["1"]], ["Title", "C"])),
+    "too large", "binomial skewed past 1e9 trials");
+  await contEdgeError(
+    runAnalysis("mcnemar", contEdgeTable([["10", "1e308"], ["1", "10"]])),
+    "too large", "mcnemar b=1e308 c=1 finite-discordant breakdown");
+  await contEdgeError(
+    runAnalysis("mcnemar", contEdgeTable([["1e308", "5"], ["3", "1e308"]])),
+    "too large", "mcnemar concordant total overflow");
 });
 
 check("contingency edges FIX: a row with a missing count is disclosed, not silently dropped", async () => {
