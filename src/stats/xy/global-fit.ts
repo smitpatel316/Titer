@@ -107,11 +107,13 @@ export interface GlobalFitResult {
 
 /** R² of `ys` against their fitted values (null when Y is constant, or
  *  when the fitted values are non-finite — an evaluator that returns NaN
- *  makes the R² unknowable, not NaN). */
+ *  makes the R² unknowable, not NaN). Constant means exact-identical Y:
+ *  the TS mean of six 0.1s is not exactly 0.1, so sst alone can be dust
+ *  (≈1.2e-33), not 0 (L1). */
 function rSquared(ys: number[], fitted: number[]): number | null {
   const mean = ys.reduce((s, v) => s + v, 0) / ys.length;
   const sst = ys.reduce((s, v) => s + (v - mean) ** 2, 0);
-  if (sst === 0) return null;
+  if (sst === 0 || ys.every((v) => v === ys[0])) return null;
   const ssr = ys.reduce((s, v, i) => s + (v - fitted[i]) ** 2, 0);
   const r2 = 1 - ssr / sst;
   return Number.isFinite(r2) ? r2 : null;

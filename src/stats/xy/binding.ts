@@ -370,11 +370,13 @@ export function evaluateBindingModel(
   }
 }
 
-/** R² of `ys` against their fitted values (null when Y is constant). */
+/** R² of `ys` against their fitted values (null when Y is constant —
+ *  exact-identical Y, since the TS mean of six 0.1s leaves SST ≈ 1.2e-33
+ *  of dust rather than 0; L1). */
 function rSquared(ys: number[], fitted: number[]): number | null {
   const mean = ys.reduce((s, v) => s + v, 0) / ys.length;
   const sst = ys.reduce((s, v) => s + (v - mean) ** 2, 0);
-  if (sst === 0) return null;
+  if (sst === 0 || ys.every((v) => v === ys[0])) return null;
   const ssr = ys.reduce((s, v, i) => s + (v - fitted[i]) ** 2, 0);
   return 1 - ssr / sst;
 }

@@ -1715,7 +1715,9 @@ export async function dontFitParsed(
   const sst = scaled.reduce((s, y) => s + (y - mean) ** 2, 0);
   const df = n - k;
   const stats: StatRow[] = [
-    { label: "R squared", value: sst === 0 ? null : 1 - ss / sst },
+    // Exact-identical Y, not sst === 0 alone: the TS mean of six 0.1s is not
+    // exactly 0.1, so constant Y leaves SST ≈ 1.2e-33 of dust (L1).
+    { label: "R squared", value: sst === 0 || ys.every((y) => y === ys[0]) ? null : 1 - ss / sst },
     { label: "Sy.x", value: df > 0 ? Math.sqrt(ss / df) : null },
     { label: "Sum of squares", value: ss },
     { label: "Degrees of freedom", value: df },

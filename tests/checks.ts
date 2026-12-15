@@ -78301,6 +78301,61 @@ check("L1 nonlinear edges: constant Y line reports no R squared (SST = 0)", asyn
   const intercept = out.coefficients?.find((c) => c.term === "Intercept")?.estimate;
   ok(intercept != null && Math.abs(intercept - 5) < 1e-9, `intercept should stay 5, got ${intercept}`);
 });
+check("L1 nonlinear edges: constant Y = 0.1 reports no R squared (SST is rounding dust)", async () => {
+  // Every Y is the same double, so R² is undefined — but SST is a floating
+  // sum around a computed mean: the TS mean of six 0.1s is not exactly 0.1,
+  // so SST comes out as ~1.2e-33 of rounding dust, not 0, and an sst==0
+  // guard alone misses it (don't-fit reported R² ≈ −1.5e31). R's mean
+  // happens to land exact here, but a weighted/log-scale mean need not.
+  // The guard must ask whether Y is exactly identical, not whether the
+  // computed SST survived rounding.
+  const ys = Array.from({ length: 6 }, () => 0.1);
+  const mean = ys.reduce((s, y) => s + y, 0) / ys.length;
+  const dust = ys.reduce((s, y) => s + (y - mean) ** 2, 0);
+  ok(dust > 0 && dust < 1e-30, `TS SST should be nonzero dust, got ${dust}`);
+  const ref = await evalNamedVector(`y<-rep(0.1,6);c(same=as.numeric(all(y==y[1])))`);
+  strictEqual(ref.same, 1);
+  const t: TableData = { columns: ["Title", "X", "Y"], rows: [0, 1, 2, 3, 4, 5].map((x) => [null, String(x), "0.1"]) };
+  const r2Of = (out: Awaited<ReturnType<typeof runAnalysis>>) => {
+    if ("error" in out) return `error: ${out.error}`;
+    const row = out.fit?.rows.find((r) => r.label === "R squared");
+    return row ? (row.values?.[0] ?? null) : "missing";
+  };
+  // lm unweighted (summary(lm)$r.squared), lm weighted, nls, and the robust
+  // IRLS path (which recomputes R² on the raw residuals) all report null.
+  strictEqual(r2Of(await runAnalysis("nonlinear-regression", t, { model: "line" })), null, "line R squared");
+  strictEqual(r2Of(await runAnalysis("nonlinear-regression", t, { model: "line", weights: "1/y" })), null, "weighted line R squared");
+  strictEqual(r2Of(await runAnalysis("nonlinear-regression", t, { model: "horizontal-line" })), null, "horizontal-line R squared");
+  strictEqual(r2Of(await runAnalysis("nonlinear-regression", t, { model: "line", fitMethod: "robust" })), null, "robust line R squared");
+  // "Don't fit" computes R² in TS from the initial-values curve — same guard.
+  const hyp: TableData = { columns: ["Title", "X", "Y"], rows: [0.5, 1, 2, 4, 8, 16].map((x) => [null, String(x), "0.1"]) };
+  strictEqual(r2Of(await runAnalysis("nonlinear-regression", hyp, { model: "hyperbola", dontFit: true })), null, "don't-fit R squared");
+});
+check("L1 nonlinear edges: near-constant Y still reports a finite R squared", async () => {
+  // Exact-identical is the test, not an epsilon: Y that merely varies by
+  // 1e-7 is real (tiny) variation, so R² stays a finite number.
+  const t: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [0, 1, 2, 3, 4, 5].map((x) => [null, String(x), x === 5 ? "0.1000001" : "0.1"]),
+  };
+  const out = await runAnalysis("nonlinear-regression", t, { model: "line" });
+  if ("error" in out) throw new Error(out.error);
+  const r2 = out.fit?.rows.find((r) => r.label === "R squared")?.values?.[0];
+  ok(r2 != null && Number.isFinite(r2), `near-constant R squared should be finite, got ${r2}`);
+  // Identical means on a table of summaries are not constant Y either: the
+  // within-group scatter (SD > 0) is real total variation, so R² ≈ 0.
+  const summaries: TableData = {
+    columns: ["Title", "X", "Drug:Mean", "Drug:SD", "Drug:N"],
+    rows: [0, 1, 2, 3, 4, 5].map((x) => [null, String(x), "0.1", "0.05", "3"]),
+    groups: 1,
+    replicates: 3,
+    summary: "sd",
+  };
+  const sOut = await runAnalysis("nonlinear-regression", summaries, { model: "line" });
+  if ("error" in sOut) throw new Error(sOut.error);
+  const sR2 = sOut.fit?.rows.find((r) => r.label === "R squared")?.values?.[0];
+  ok(sR2 != null && Math.abs(sR2) < 1e-9, `identical-means summaries R squared should be ~0, got ${sR2}`);
+});
 check("L1 nonlinear edges: huge-Y line refuses instead of reporting null coefficients", async () => {
   // Reference (in R): lm() at Y ~ 1e308 returns NA coefficients and Inf SS.
   const ref = await evalNamedVector(`x<-0:5;y<-1e308+x*1e307;m<-lm(y~x);c(bad=as.numeric(any(!is.finite(coef(m)))))`);
