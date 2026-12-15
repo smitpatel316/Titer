@@ -178,6 +178,13 @@ const DYNAMIC_R_NAMES = [
   // manifest permission model), connection/file primitives the base
   // patterns missed (file.exists/file.info are not `file(`), and rm()
   // (the detach() twin for the shared global environment).
+  // L5 fix-first: rm()'s alias remove(), the binding writers
+  // delayedAssign()/makeActiveBinding(), as.function() (mints a
+  // function in an explicit environment), ls()/objects()
+  // (enumerates an explicit environment), the reparenting
+  // assignment operators, and lockBinding()/lockEnvironment() join
+  // them — resolving any by name or through a namespace must trip
+  // the same way; their direct forms get safe wrappers in webr.ts.
   "eval_js",
   "ffi_eval_js",
   "openConnection",
@@ -196,6 +203,16 @@ const DYNAMIC_R_NAMES = [
   "sink",
   "sys.source",
   "rm",
+  "remove",
+  "delayedAssign",
+  "makeActiveBinding",
+  "as.function",
+  "ls",
+  "objects",
+  "environment<-",
+  "parent.env<-",
+  "lockBinding",
+  "lockEnvironment",
 ];
 const dynamicNameAlt = DYNAMIC_R_NAMES.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
 
@@ -304,8 +321,8 @@ const EXTENDED_R_PATTERNS: RPattern[] = [
     message: "must not walk out of the plugin environment (sys.frame())",
   },
   {
-    pattern: /\bunlockBinding\s*\(/,
-    message: "must not unlock bindings (unlockBinding())",
+    pattern: /\b(unlockBinding|lockBinding|lockEnvironment)\s*\(/,
+    message: "must not lock or unlock bindings (lockBinding()/unlockBinding()/lockEnvironment())",
   },
   {
     pattern: /\battach\s*\(/,
@@ -340,7 +357,9 @@ const EXTENDED_R_PATTERNS: RPattern[] = [
     // once. The same names feed the runtime check below, so the gate
     // and the runtime check can never drift apart.
     pattern: new RegExp(
-      `:{2,3}\\s*(${dynamicNameAlt}|assign|detach|getExportedValue)\\b(?!\\s*\\()`,
+      // (?![A-Za-z0-9_.]) instead of \b: environment<-/parent.env<-
+      // end in `-`, where \b can never match before `(`/space.
+      `:{2,3}\\s*(${dynamicNameAlt}|assign|detach|getExportedValue|get0?|mget|match\\.fun|do\\.call)(?![A-Za-z0-9_.])(?!\\s*\\()`,
     ),
     message: "must not resolve a forbidden function through a namespace (pkg::name) — namespace-qualified access does not exempt it",
   },
@@ -367,10 +386,15 @@ const EXTENDED_R_PATTERNS: RPattern[] = [
     // A namespace-qualified `pkg::assign()` bypasses the runtime assign
     // wrapper (webr.ts shadows `assign` in the plugin environment, but
     // `::` resolves straight into the namespace), and plain `assign()`
-    // defaults to pos 1 — the shared global environment. Any
-    // namespace-qualified assign is therefore unsafe, whatever its args.
-    pattern: /::+\s*assign\s*\(/,
-    message: "must not call assign() through a namespace (pkg::assign()) — plugin code assigns through the plugin environment only",
+    // defaults to pos 1 — the shared global environment. The same
+    // holds for every safe-wrapper name (L5 fix-first: base::rm()
+    // deletes shadows, base::get()/do.call() resolve denied names,
+    // base::ls() enumerates): any namespace-qualified wrapper call is
+    // unsafe, whatever its args — the unqualified form is the wrapper.
+    pattern:
+      /::+\s*(assign|get0?|mget|match\.fun|do\.call|rm|remove|delayedAssign|makeActiveBinding|as\.function|ls|objects)\s*\(/,
+    message:
+      "must not call a guarded function through a namespace (pkg::assign()/pkg::get()/pkg::rm()/...) — plugin code resolves through the plugin environment only",
   },
   {
     // `pos.to.env(1)` IS the shared global environment as a value.
@@ -383,19 +407,34 @@ const EXTENDED_R_PATTERNS: RPattern[] = [
   // shadows — the runtime counterparts are the safe wrappers in
   // webr.ts. One parenthesis level is tolerated inside the arguments
   // (`get(paste0("sys","tem"), envir=ge)`); deeper nesting is left to
-  // the wrappers, which see the evaluated arguments.
+  // the wrappers, which see the evaluated arguments. L5 fix-first
+  // adds the unguarded siblings: remove() (rm's alias),
+  // delayedAssign()/makeActiveBinding() (write a binding into an
+  // explicit environment), as.function() (mints a function there),
+  // and ls()/objects() (enumerates it).
   {
-    pattern: /\b(get0?|mget|match\.fun|do\.call|rm)\s*\((?:[^()]|\([^()]*\))*?\b(envir|pos)\s*=/,
+    pattern:
+      /\b(get0?|mget|match\.fun|do\.call|rm|remove|ls|objects|as\.function|delayedAssign|makeActiveBinding)\s*\((?:[^()]|\([^()]*\))*?\b(envir|pos|eval\.env|assign\.env|env)\s*=/,
     message:
-      "must not resolve or delete through an explicit environment or search-path position (get()/get0()/mget()/match.fun()/do.call()/rm() with envir=/pos=) — plugin code resolves through the plugin environment only",
+      "must not resolve, write, delete, or enumerate through an explicit environment or search-path position (get()/get0()/mget()/match.fun()/do.call()/rm()/remove()/ls()/objects()/as.function()/delayedAssign()/makeActiveBinding() with envir=/pos=/env=) — plugin code resolves through the plugin environment only",
+  },
+  {
+    // rm/remove/assign with inherits=TRUE walk the parent chain into
+    // the shared global environment (delete/modify first-party
+    // state); the wrappers refuse the evaluated value, this flags
+    // the literal spelling.
+    pattern: /\b(rm|remove|assign)\s*\((?:[^()]|\([^()]*\))*?\binherits\s*=\s*(TRUE|T)\b/,
+    message:
+      "must not delete or assign through enclosing environments (rm()/remove()/assign() with inherits=TRUE) — plugin code works in its own environment",
   },
   {
     // Reparenting a function (`environment(f) <- globalenv()`) moves the
     // function's lookup chain out of the plugin environment, so every
-    // shadow stops applying to its body.
-    pattern: /\benvironment\s*(?:\([^()]*\))?\s*<-\s*/,
+    // shadow stops applying to its body. parent.env(e) <- ... is the
+    // same move for an environment itself.
+    pattern: /\b(environment|parent\.env)\s*(?:\([^()]*\))?\s*<-\s*/,
     message:
-      "must not reassign a function's environment (environment(f) <- ...) — plugin functions stay in the plugin environment",
+      "must not reassign a function's or environment's parent (environment(f) <- ... / parent.env(e) <- ...) — plugin functions stay in the plugin environment",
   },
   {
     // The webR JS bridge: `webr::eval_js("...")` runs arbitrary
@@ -580,7 +619,10 @@ function normalizeRCode(code: string): string {
  *  pin proves that path by running such code through the engine.
  *  L5 adds the resolver/rm envir= spellings and function-environment
  *  reassignment (environment(f) <- ...), which likewise bypass the
- *  shadows; the safe wrappers in webr.ts are their backstop. */
+ *  shadows; the safe wrappers in webr.ts are their backstop. L5
+ *  fix-first extends both to the unguarded siblings (remove(),
+ *  delayedAssign(), makeActiveBinding(), as.function(), ls()/
+ *  objects(), parent.env<- , rm(inherits=TRUE)). */
 export function scanPluginRCodeRuntime(code: string): GateFinding[] {
   const normalized = normalizeRCode(code);
   const findings: GateFinding[] = [];
@@ -595,7 +637,9 @@ export function scanPluginRCodeRuntime(code: string): GateFinding[] {
     });
   }
   const nsMatch = new RegExp(
-    `:{2,3}\\s*(${dynamicNameAlt}|assign|detach|getExportedValue)\\b`,
+    // (?![A-Za-z0-9_.]) instead of \b: environment<-/parent.env<-
+    // end in `-`, where \b can never match before `(`/space.
+    `:{2,3}\\s*(${dynamicNameAlt}|assign|detach|getExportedValue|get0?|mget|match\\.fun|do\\.call)(?![A-Za-z0-9_.])`,
   ).exec(normalized);
   if (nsMatch) {
     findings.push({
@@ -609,26 +653,42 @@ export function scanPluginRCodeRuntime(code: string): GateFinding[] {
   // envir=ge)`) resolve straight past the plugin-env shadows, and
   // reparenting a function (`environment(f) <- ...`) moves its lookup
   // chain out of the plugin environment entirely. Same spellings as the
-  // EXTENDED install patterns; the webr.ts wrappers are the backstop
-  // for nestings these regexes cannot see.
-  const resolverEnvMatch = /\b(get0?|mget|match\.fun|do\.call|rm)\s*\((?:[^()]|\([^()]*\))*?\b(envir|pos)\s*=/.exec(normalized);
+  // EXTENDED install patterns (L5 fix-first adds remove(),
+  // delayedAssign(), makeActiveBinding(), as.function(), ls()/
+  // objects(), parent.env<- , and rm/remove/assign inherits=TRUE);
+  // the webr.ts wrappers are the backstop for nestings these regexes
+  // cannot see.
+  const resolverEnvMatch =
+    /\b(get0?|mget|match\.fun|do\.call|rm|remove|ls|objects|as\.function|delayedAssign|makeActiveBinding)\s*\((?:[^()]|\([^()]*\))*?\b(envir|pos|eval\.env|assign\.env|env)\s*=/.exec(
+      normalized,
+    );
   if (resolverEnvMatch) {
     findings.push({
       severity: "error",
       line: lineOf(code, resolverEnvMatch.index),
       pattern: resolverEnvMatch[0],
       message:
-        "Plugin R code must not resolve or delete through an explicit environment or search-path position (get()/get0()/mget()/match.fun()/do.call()/rm() with envir=/pos=) — plugin code resolves through the plugin environment only.",
+        "Plugin R code must not resolve, write, delete, or enumerate through an explicit environment or search-path position (get()/get0()/mget()/match.fun()/do.call()/rm()/remove()/ls()/objects()/as.function()/delayedAssign()/makeActiveBinding() with envir=/pos=/env=) — plugin code resolves through the plugin environment only.",
     });
   }
-  const envAssignMatch = /\benvironment\s*(?:\([^()]*\))?\s*<-\s*/.exec(normalized);
+  const inheritsMatch = /\b(rm|remove|assign)\s*\((?:[^()]|\([^()]*\))*?\binherits\s*=\s*(TRUE|T)\b/.exec(normalized);
+  if (inheritsMatch) {
+    findings.push({
+      severity: "error",
+      line: lineOf(code, inheritsMatch.index),
+      pattern: inheritsMatch[0],
+      message:
+        "Plugin R code must not delete or assign through enclosing environments (rm()/remove()/assign() with inherits=TRUE) — plugin code works in its own environment.",
+    });
+  }
+  const envAssignMatch = /\b(environment|parent\.env)\s*(?:\([^()]*\))?\s*<-\s*/.exec(normalized);
   if (envAssignMatch) {
     findings.push({
       severity: "error",
       line: lineOf(code, envAssignMatch.index),
       pattern: envAssignMatch[0],
       message:
-        "Plugin R code must not reassign a function's environment (environment(f) <- ...) — plugin functions stay in the plugin environment.",
+        "Plugin R code must not reassign a function's or environment's parent (environment(f) <- ... / parent.env(e) <- ...) — plugin functions stay in the plugin environment.",
     });
   }
   return findings;
