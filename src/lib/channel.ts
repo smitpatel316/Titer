@@ -258,7 +258,11 @@ export function latestManifestVersion(
   isMac: boolean,
   platform?: "macos" | "windows" | "linux",
 ): string {
-  return platformBlock(manifest, isMac, platform)?.latestVersion ?? manifest.version;
+  const candidate: unknown = platformBlock(manifest, isMac, platform)?.latestVersion ?? manifest.version;
+  if (!isValidVersion(candidate)) {
+    throw new Error(`invalid channel manifest: latest version ${JSON.stringify(candidate) ?? String(candidate)} is not a version string`);
+  }
+  return candidate.replace(/^v/i, "");
 }
 
 export function decideUpdate(
@@ -267,23 +271,6 @@ export function decideUpdate(
   isMac: boolean = isMacOs(),
   platform?: "macos" | "windows" | "linux",
 ): UpdateState {
-  if (manifest.startup?.enabled === false) {
-    return { kind: "disabled", message: manifest.startup.disabledMessage ?? "Titer updates are paused right now." };
-  }
-  const block = platformBlock(manifest, isMac, platform);
-  const latest = latestManifestVersion(manifest, isMac, platform);
-export function latestManifestVersion(manifest: ChannelManifest, isMac: boolean): string {
-  const platform = isMac ? manifest.startup?.platforms?.mac : manifest.startup?.platforms?.linux;
-  const candidate: unknown = platform?.latestVersion ?? manifest.version;
-  if (!isValidVersion(candidate)) {
-    throw new Error(`invalid channel manifest: latest version ${JSON.stringify(candidate) ?? String(candidate)} is not a version string`);
-  }
-  // Normalised without the "v": the shell compares the manifest version
-  // with the offered version and with the bundle stamp, both bare.
-  return candidate.replace(/^v/i, "");
-}
-
-export function decideUpdate(current: string, manifest: ChannelManifest, isMac: boolean = isMacOs()): UpdateState {
   // Callers that bypass the fetch parser (release-verify, tests) get
   // the same strictness: a malformed verdict input throws here, and
   // the update check's catch turns it into a loud couldn't-check —
@@ -296,13 +283,12 @@ export function decideUpdate(current: string, manifest: ChannelManifest, isMac: 
   }
   const platforms = startup?.platforms;
   if (platforms !== undefined && !isRecord(platforms)) throw new Error("invalid channel manifest: startup.platforms is not an object");
-  const platformRaw = isRecord(platforms) ? (isMac ? platforms.mac : platforms.linux) : undefined;
-  if (platformRaw !== undefined && !isRecord(platformRaw)) throw new Error("invalid channel manifest: platform entry is not an object");
-  const platform = platformRaw as ChannelPlatform | undefined;
-  if (platform?.minVersion !== undefined && !isValidVersion(platform.minVersion)) {
-    throw new Error(`invalid channel manifest: minVersion ${JSON.stringify(platform.minVersion) ?? String(platform.minVersion)} is not a version string`);
+  const block = platformBlock(manifest, isMac, platform);
+  if (block !== undefined && !isRecord(block)) throw new Error("invalid channel manifest: platform entry is not an object");
+  if (block?.minVersion !== undefined && !isValidVersion(block.minVersion)) {
+    throw new Error(`invalid channel manifest: minVersion ${JSON.stringify(block.minVersion) ?? String(block.minVersion)} is not a version string`);
   }
-  const latest = latestManifestVersion(manifest, isMac);
+  const latest = latestManifestVersion(manifest, isMac, platform);
   if (startup?.enabled === false) {
     const message = startup.disabledMessage;
     return { kind: "disabled", message: typeof message === "string" ? message : "Titer updates are paused right now." };

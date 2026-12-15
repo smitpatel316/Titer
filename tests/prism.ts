@@ -838,6 +838,8 @@ if (corpusDir) {
       pra.some((n) => JSON.stringify(n.analysisParams).includes('"ciMethod":"wald"')),
     pra.map((n) => `${n.name}:${JSON.stringify(n.analysisParams)}`).join(" | "),
   );
+}
+
 // L3 (fuzz/prism-warning-accuracy): hand-built synthetic .prism edge cases —
 // empty/graphs-only workbooks, duplicate + unicode sheet names, malformed
 // document.json shapes, a huge declared row count, and a listed sheet whose
@@ -1034,6 +1036,7 @@ if (corpusDir) {
       refused.slice(0, 160) || "converted without error",
     );
   }
+
 }
 
 console.log(

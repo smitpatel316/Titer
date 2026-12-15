@@ -191,7 +191,6 @@ export async function askToUpdate(
 export async function askToDownloadManually(version: string, detail: string): Promise<boolean> {
   const answer = await message(
     `Titer ${version} could not be installed automatically: ${detail}\n\n${manualUpdateInstructions(currentPlatform())}`,
-    `Titer ${version} could not be installed automatically: ${detail}\n\nYou can download it from GitHub and ${isMac ? "replace Titer in your Applications folder" : "install it, replacing the current Titer"} instead.`,
     {
       title: "Download Manually Instead?",
       kind: "warning",

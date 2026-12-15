@@ -2841,7 +2841,7 @@ export function useDocument() {
       else if (shouldParseInWorker(text)) {
         setOpeningStatus(`Opening ${target.displayName}…`);
         try {
-          parsed = await parseProjectTextAsync(text, { allowEmpty: true }, {
+          parsed = await parseProjectTextAsync(text, { allowEmpty: target.allowEmpty ?? true }, {
             onProgress: (f) => setOpeningStatus(`Opening ${target.displayName}… ${Math.round(f * 100)}%`),
           });
         } finally {
@@ -2849,11 +2849,10 @@ export function useDocument() {
           // late must not erase the newer open's "Opening…" line.
           if (gen === parseGen.current) setOpeningStatus(null);
         }
-      } else parsed = await parseProjectTextAsync(text, { allowEmpty: true });
+      } else parsed = await parseProjectTextAsync(text, { allowEmpty: target.allowEmpty ?? true });
       // A newer open superseded this one while it parsed: discard the
       // stale result (no load, no error surface) — the later open wins.
       if (gen !== parseGen.current) return false;
-      const parsed = foreign ? { error: foreign } : parseProjectText(text, { allowEmpty: target.allowEmpty ?? true });
       if ("error" in parsed) {
         // The MCP server reads this from the snapshot: the same message the
         // GUI shows, so `titer_open_project` errors instead of reporting

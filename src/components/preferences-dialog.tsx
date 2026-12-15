@@ -68,7 +68,7 @@ import {
 } from "../lib/preferences";
 import { PALETTES } from "../lib/palettes";
 import { resetAllZooms } from "../store/use-zoom";
-import { isMac, isNative, mcpFeedbackConsent, mcpSetFeedbackConsent, pickFolder } from "../native";
+import { isNative, mcpFeedbackConsent, mcpSetFeedbackConsent, pickFolder } from "../native";
 
 const preferenceSections = {
   general: "General",
@@ -304,8 +304,6 @@ export function PreferencesDialog() {
             </label>
             <p className="text-small text-secondary">
               {autosave
-                ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after you stop editing.`
-                : `Off — remember to save (${isMac ? "⌘S" : "Ctrl+S"}), or Titer will ask you about unsaved changes when the window closes.`}
                 ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after your last edit, when you switch sheets, and when you quit — only for projects that already have a file or cloud location.`
                 : "Off — closing with unsaved changes asks whether to save first."}
             </p>

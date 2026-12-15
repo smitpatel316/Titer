@@ -1255,8 +1255,6 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         report.analyses.push(node.name);
         writtenAnalysisIds.add(node.id);
       } else {
-        report.analysesNotWritten.push(
-          `${node.name} (${node.pluginAnalysisId ?? node.analysisType} — not yet supported in Prism)`,
         // Plugin analyses carry no analysisType — name the plugin id, not
         // "undefined", so the registry entry says what was dropped.
         report.analysesNotWritten.push(
@@ -1266,13 +1264,6 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     }
   }
 
-  // An analysis under no root table (orphaned, or under a sample) is named,
-  // never silently dropped (seq 289).
-  for (const node of Object.values(project.nodes)) {
-    if (node?.type !== "analysis" || seenAnalysisIds.has(node.id)) continue;
-    report.analysesNotWritten.push(
-      `${node.name} (${node.pluginAnalysisId ?? node.analysisType} — not under a written table)`,
-    );
   // Every analysis must be accounted for: nodes the loop never reached —
   // orphaned analyses at the project root, and analyses under a table that
   // was left out (no data columns) — are registered here, never dropped

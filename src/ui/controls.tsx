@@ -101,7 +101,6 @@ export function Checkbox({
       id={id}
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
-      className="size-3.5 accent-accent focus-visible:outline-none disabled:opacity-40"
       className="size-3.5 accent-accent focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
       checked={checked}
       disabled={disabled}
@@ -169,7 +168,6 @@ export function RadioList<T extends string>({
           <input
             type="radio"
             name={groupName}
-            className="accent-accent focus-visible:outline-none"
             className="accent-accent focus-visible:ring-2 focus-visible:ring-accent"
             checked={value === o.value}
             onChange={() => onChange(o.value)}

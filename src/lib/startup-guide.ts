@@ -37,26 +37,21 @@ export const GUIDE_STEPS: GuideStep[] = [
   {
     id: "welcome",
     title: "Welcome to Titer",
-    body: "Titer is a free, open-source alternative to GraphPad Prism, and your analyses run on your computer. This quick tour shows the path from data to a finished graph — about a minute.",
     body: "Titer is a free, open-source alternative to GraphPad Prism that runs on your computer. This quick tour shows the path from data to a finished graph — about a minute.",
   },
   {
     id: "import",
     title: "1 · Bring your data in",
-    body: "File → Import Data File… reads CSV, Excel, or text. File → Import Prism File… opens a .prism, .pzfx or .pzf file. Or paste straight from Excel or Numbers into a table.",
     body: "File → Import Data File… reads CSV, Excel, or text. File → Import Prism File… opens a .prism, .pzfx, or .pzf file. Or paste straight from Excel or Numbers into a table.",
   },
   {
     id: "analysis",
     title: "2 · Run an analysis",
-    body: "With a table active, pick an analysis from the Analysis menu — a t-test, ANOVA, regression, and more. Change a value and every unfrozen analysis and graph on it updates at once.",
-    body: "With a table active, pick an analysis from the Analysis menu — a t-test, ANOVA, regression, and more. Change a value and the analyses and graphs on it update at once (frozen sheets keep their snapshot until unfrozen).",
     body: "With a table active, pick an analysis from the Analysis menu — a t-test, ANOVA, regression, and more. Change a value and its analyses and graphs update at once, unless you froze one.",
   },
   {
     id: "graph",
     title: "3 · Make a graph",
-    body: "Graph → New Graph… draws the active table. The Inspector's Format panel styles it, and View → Gallery shows the graphs from your tables on one sheet.",
     body: "Graph → New Graph… draws the active table. The Inspector's Format panel styles it, and View → Gallery shows every table graph on one sheet.",
   },
   {

@@ -86,7 +86,7 @@ export function linearExtraRows(
  *  vector also carries the spec's richer results (TITER-601): the slope and intercept SEs,
  *  the residual SD, the F test for slope ≠ 0, and the X-intercept with its Fieller 95% CI
  *  (b and the slope are correlated, Cov = −mx·Var(slope)). */
-export const R_LINE = `line<-function(x,y,origin,w=rep(1,length(y)),e=c(0,0),fx=0,fy=0,ix=NA,iy=NA,runs=FALSE){
+export const R_LINE_RAW = `lineRaw<-function(x,y,origin,w=rep(1,length(y)),e=c(0,0),fx=0,fy=0,ix=NA,iy=NA,runs=FALSE){
 fixed<-origin||fx!=0||fy!=0
 if(fixed){m<-lm(I(y-fy)~I(x-fx)+0,weights=w);ty<-sum(w*(y-fy)^2)+e[1]}else{mx<-sum(w*x)/sum(w);my<-sum(w*y)/sum(w);m<-lm(I(y-my)~I(x-mx),weights=w);ty<-sum(w*(y-my)^2)+e[1]}
 ss<-deviance(m)+e[1];df<-df.residual(m)+e[2];V<-summary(m)$cov.unscaled*ss/df;q<-qt(0.975,df);cf<-coef(m);k<-length(cf)
@@ -103,16 +103,12 @@ if(runs){o<-order(x);sg<-sign((y-(b+a*x))[o]);sg<-sg[sg!=0];n1<-sum(sg>0);n2<-su
 pmf<-function(R){if(R%%2==0){k<-R/2;exp(log(2)+lchoose(n1-1,k-1)+lchoose(n2-1,k-1)-lchoose(n1+n2,n1))}else{k<-(R-1)/2;exp(lchoose(n1-1,k)+lchoose(n2-1,k-1)-lchoose(n1+n2,n1))+exp(lchoose(n1-1,k-1)+lchoose(n2-1,k)-lchoose(n1+n2,n1))}}
 v[c("runsAbove","runsBelow","runsCount","runsP")]<-c(n1,n2,nr,if(n1>0&&n2>0)sum(sapply(2:nr,pmf)) else NA)}
 v}`;
-export const R_LINE = `line<-function(x,y,origin,w=rep(1,length(y)),e=c(0,0)){
-cm<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140)){k<-2^floor(log2(s));sum(w*(v/k))/sum(w)*k}else sum(w*v)/sum(w)}
-scl<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140))2^floor(log2(s))else 1}
-if(origin){sc<-scl(c(x,y));m<-lm(I(y/sc)~I(x/sc)+0,weights=w);ty<-sum(w*(y/sc)^2)+e[1]/sc/sc;ss<-deviance(m)+e[1]/sc/sc;sx<-sc;sy<-sc}else{mx<-cm(x);my<-cm(y);xc<-x-mx;yc<-y-my;sx<-scl(xc);sy<-scl(yc);m<-lm(I(yc/sy)~I(xc/sx),weights=w);ty<-sum(w*(yc/sy)^2)+e[1]/sy/sy;ss<-deviance(m)+e[1]/sy/sy}
-df<-df.residual(m)+e[2];V<-summary(m)$cov.unscaled*ss/df;q<-qt(0.975,df);cf<-coef(m);k<-length(cf)
-a<-cf[[k]]*sy/sx;sa<-sqrt(V[k,k])*sy/sx;v<-c(slope=a,slopeSe=sa,slo=a-q*sa,shi=a+q*sa,b=0,blo=NA,bhi=NA,r=NA,r2=1-ss/ty,p=2*pt(-abs(a/sa),df),n=sum(w),residSd=sqrt(ss/df)*sy,fStat=(a/sa)^2,fDf=df,fP=2*pt(-abs(a/sa),df),xIntercept=0)
-if(!origin){b<-cf[[1]]*sy+my-a*mx;t1<-sqrt(V[1,1]);t2<-(mx/sx)*sqrt(V[2,2]);mm<-max(abs(t1),abs(t2));sb<-if(mm==0)0 else sy*mm*sqrt((t1/mm)^2+(t2/mm)^2);v[c("b","blo","bhi","interceptSe")]<-c(b,b-q*sb,b+q*sb,sb)
-bs<-cf[[1]]+my/sy;xi<-if(cf[[2]]==0)NA else mx+sx*(-bs/cf[[2]]);fA<-cf[[2]]^2-q^2*V[2,2];fB<-2*cf[[2]]*bs;fC<-bs^2-q^2*V[1,1];fD<-fB^2-4*fA*fC
-v[c("xIntercept","xInterceptCiLo","xInterceptCiHi")]<-c(xi,if(fA>0&&fD>=0)mx+sx*(-fB-sqrt(fD))/(2*fA) else NA,if(fA>0&&fD>=0)mx+sx*(-fB+sqrt(fD))/(2*fA) else NA)
-v[["r"]]<-sum(w*(xc/sx)*(yc/sy))/sqrt(sum(w*(xc/sx)^2)*ty)};v}`;
+export const R_LINE = R_LINE_RAW + `;line<-function(x,y,origin,w=rep(1,length(y)),e=c(0,0),fx=0,fy=0,ix=NA,iy=NA,runs=FALSE){
+s<-max(abs(c(x,y,fx,fy)));sc<-if(s>1e140||(s>0&&s<1e-140))2^floor(log2(s))else 1
+if(sc==1)return(lineRaw(x,y,origin,w,e,fx,fy,ix,iy,runs))
+v<-lineRaw(x/sc,y/sc,origin,w,c(e[1]/sc/sc,e[2]),fx/sc,fy/sc,if(is.na(ix))NA else ix/sc,if(is.na(iy))NA else iy/sc,runs)
+for(nm in c("b","blo","bhi","interceptSe","residSd","yAtX","yAtXSe","yAtXCiLo","yAtXCiHi","xIntercept","xInterceptCiLo","xInterceptCiHi","xAtY","xAtYCiLo","xAtYCiHi"))if(nm%in%names(v))v[[nm]]<-v[[nm]]*sc
+v}`;
 
 /** What X and Y lack for a line, or nothing (`weights`: Y's means'; their values may vary
  *  around equal means). Exported for "compare-slopes", whose every set must make a line
@@ -384,16 +380,6 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       `interceptCiLo=unname(b-q*sb),interceptCiHi=unname(b+q*sb),` +
       `xIntercept=unname(xi),xInterceptCiLo=unname(xilo),xInterceptCiHi=unname(xihi),` +
       `${extraEntries}residSd=unname(s$sigma),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
-      `bs<-co[1,1]+my/sy;xi<-if(co[2,1]==0)NA else mx+sx*(-bs/co[2,1]);` +
-      `fA<-co[2,1]^2-q^2*co[2,2]^2;fB<-2*co[2,1]*bs;fC<-bs^2-q^2*co[1,2]^2;fD<-fB^2-4*fA*fC;` +
-      `xilo<-if(fA>0&&fD>=0)mx+sx*(-fB-sqrt(fD))/(2*fA) else NA;` +
-      `xihi<-if(fA>0&&fD>=0)mx+sx*(-fB+sqrt(fD))/(2*fA) else NA;` +
-      `c(slope=unname(sl),slopeSe=unname(slse),intercept=unname(b),interceptSe=unname(sb),` +
-      `r=cor((x-mux)/sx,(y-muy)/sy),r2=s$r.squared,p=unname(co[2,4]),` +
-      `slopeCiLo=unname(sl-q*slse),slopeCiHi=unname(sl+q*slse),` +
-      `interceptCiLo=unname(b-q*sb),interceptCiHi=unname(b+q*sb),` +
-      `xIntercept=unname(xi),xInterceptCiLo=unname(xilo),xInterceptCiHi=unname(xihi),` +
-      `residSd=unname(s$sigma*sy),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
     );
   },
   rows: (v, _groups, params) => {
@@ -594,7 +580,6 @@ export async function runLinearRegressions(
   // weighted by their N with the scatter around them added (`R_LINE`).
   const wAssign = weights === "none" ? "" : `w<-${WEIGHT_R[weights]};`;
   const wArg = weights === "none" ? "" : ",weights=w";
-  const meanOf = (v: string) => (weights === "none" ? `mean(${v})` : `weighted.mean(${v},w)`);
   const fp = fixedPointOf(params);
   const cmOf = (v: string) => (weights === "none" ? `cm(${v})` : `cw(${v})`);
   const cmDefs =

@@ -1920,7 +1920,6 @@ export function GraphView({ node }: { node: ProjectNode }) {
                     aria-valuenow={Math.round(box.width)}
                     aria-valuetext={`${Math.round(box.width)} pixels`}
                     title="Drag the X axis to resize, or use the arrow keys"
-                    className="absolute z-10 cursor-ew-resize rounded-full hover:bg-accent/10 focus-visible:bg-accent/20 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
                     className="absolute z-10 cursor-ew-resize rounded-full hover:bg-accent/10 focus-visible:bg-accent/20 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
                     style={{ left: m.l, right: m.r, bottom: m.b - 7, height: 14 }}
                   />
@@ -1936,7 +1935,6 @@ export function GraphView({ node }: { node: ProjectNode }) {
                     aria-valuenow={Math.round(box.height)}
                     aria-valuetext={`${Math.round(box.height)} pixels`}
                     title="Drag the Y axis to resize, or use the arrow keys"
-                    className="absolute z-10 cursor-ns-resize rounded-full hover:bg-accent/10 focus-visible:bg-accent/20 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
                     className="absolute z-10 cursor-ns-resize rounded-full hover:bg-accent/10 focus-visible:bg-accent/20 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
                     style={{ left: m.l - 7, width: 14, top: m.t, bottom: m.b }}
                   />

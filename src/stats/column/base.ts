@@ -150,26 +150,6 @@ export async function describe(
     );
     for (const k of Object.keys(dv)) v[k] = dv[k] == null || scale === 1 ? dv[k]! : dv[k]! * scale;
   }
-  const scale = extremeScale(groups.flatMap((g) => g.values));
-  const scaled =
-    scale === 1 ? groups : groups.map((g) => ({ name: g.name, values: g.values.map((x) => x / scale) }));
-  const v = await evalNamedVector(
-    `G<-list(${scaled.map((g) => rVec(g.values)).join(",")});` +
-      // An empty group is NULL in R and mean(NULL) warns; coerce once here
-      // so both R_DESCRIBE and the difference below see numeric(0).
-      `G<-lapply(G,function(x)if(is.null(x))numeric(0) else x);` +
-      // The difference of two group means is taken on the values shifted by
-      // the grand mean: at 1e13 scale the raw means differ from each other
-      // only past the 13th digit, so mean(A)−mean(B) loses the difference
-      // (ANOVA post-hoc diffs up to 0.22% off); the shift cancels in the
-      // difference, so it is unchanged — only precise. The descriptives
-      // above stay on the raw values: a group's own mean is what is shown.
-      `gm<-mean(unlist(G));` +
-      `c(${R_DESCRIBE}${pairs.map(([i, j]) => `,d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join("")})`,
-  );
-  if (scale !== 1)
-    for (const k of Object.keys(v))
-      if (!k.startsWith("n_") && v[k] != null) v[k] = v[k]! * scale;
   return { groups: describedBy(v, groups), diff: (i, j) => num(v[`d_${i}_${j}`]) };
 }
 
@@ -201,17 +181,6 @@ export const rVecInline = (values: number[]) => `c(${values.join(",")})`;
  *  (webr.ts). Vectors holding ±Infinity stay inline, preserving the
  *  old behaviour exactly (see binary-vectors.ts). */
 export const rVec = (values: number[]) => rVecBinary(values) ?? rVecInline(values);
-
-/** The power-of-two scale that brings extreme magnitudes into a safe range, or 1
- *  when they are already safe: dividing by a power of two is exact, and sums of
- *  squares overflow above ~1e154 (underflow below ~1e-154), so 1e140 leaves a
- *  wide margin both ways. Correlation and regression runners scale by it before
- *  handing values to R — at 1e308/1e-308 the unscaled sums are Inf/0 and R
- *  returns NA (or errors), while the scaled fit is the same fit. */
-export const extremeScale = (values: number[]): number => {
-  const m = maxOf(values.map(Math.abs));
-  return m > 1e140 || (m > 0 && m < 1e-140) ? 2 ** Math.floor(Math.log2(m)) : 1;
-};
 
 /** `values` divided by their `extremeScale` (themselves when already safe). */
 export const scaledForR = (values: number[]): number[] => {
@@ -847,7 +816,6 @@ export function effectSizeRow(
     effect,
     eta2,
     partialEta2: partial,
-    cohensF: partial == null || partial >= 1 ? null : partial <= 0 ? 0 : Math.sqrt(partial / (1 - partial)),
     // partial = 1 (no error scatter) sends f to Infinity, shown as ∞ —
     // a blank would read as "not computed" where the value diverges.
     cohensF: partial == null ? null : partial >= 1 ? Infinity : Math.sqrt(partial / (1 - partial)),

@@ -32,8 +32,6 @@ import {
   quitApp,
 } from "./native";
 import { currentPlatform, decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, latestManifestVersion, type ChannelManifest } from "./lib/channel";
-import { isNewer, latestVersion } from "./lib/version";
-import { decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, latestManifestVersion, type ChannelManifest } from "./lib/channel";
 import { isNewer, isValidVersion, latestVersion } from "./lib/version";
 import { readStored, writeStored } from "./lib/stored";
 import { loadAutoUpdateCheck } from "./lib/preferences";

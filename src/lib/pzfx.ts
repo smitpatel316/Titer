@@ -135,7 +135,6 @@ function parseXml(text: string): XmlNode {
   const skipWs = () => {
     while (i < n && isWs(text.charCodeAt(i))) i++;
   };
-  const skipMisc = () => {
   const skipMisc = (allowDoctype = true) => {
     for (;;) {
       skipWs();

@@ -357,20 +357,25 @@ const cellText = (v: unknown) =>
  *  fast path is what a file Titer itself wrote looks like, so the per-cell
  *  `cellText` calls and the second slice are skipped for every row of a
  *  500k-row table (~60% of read validation). */
-function readRows(rawRows: unknown[], width: number): { rows: (string | null)[][]; beyond: number } {
+function readRows(
+  rawRows: unknown[],
+  width: number,
+): { rows: (string | null)[][]; beyond: number; badRows: number } {
   let beyond = 0;
+  let badRows = 0;
   const rows = rawRows.map((row) => {
+    if (!Array.isArray(row)) badRows++;
     if (
       Array.isArray(row) &&
       row.length <= width &&
-      row.every((c) => c === null || (typeof c === "string" && c !== ""))
+      row.every((c) => c === null || typeof c === "string")
     )
       return row.slice() as (string | null)[];
-    const cells = Array.isArray(row) ? row.map((c) => cellText(c) || null) : [];
-    beyond += cells.slice(width).filter((c) => c !== null).length;
+    const cells = Array.isArray(row) ? row.map((c) => cellText(c)) : [];
+    beyond += cells.slice(width).filter((c) => c !== null && c !== "").length;
     return cells.slice(0, width);
   });
-  return { rows, beyond };
+  return { rows, beyond, badRows };
 }
 
 const isHex = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
@@ -644,21 +649,11 @@ function readData(
   if (!Array.isArray(d.columns) || !Array.isArray(d.rows)) return null;
   const columns = d.columns.map((c) => cellText(c) ?? "");
   if (!columns.length) columns.push("Title");
+  // An empty-string cell stays an empty string (readRows preserves it):
+  // coercing it to null would silently rewrite a saved cell.
   const read = readRows(d.rows, columns.length);
-  const rows = read.rows;
+  const { rows, badRows } = read;
   let beyond = read.beyond;
-  let beyond = 0;
-  let badRows = 0;
-  const rows = d.rows.map((row) => {
-    if (!Array.isArray(row)) badRows++;
-    // An empty-string cell stays an empty string: `cellText("")` is `""`, and
-    // coercing it to null would silently rewrite a saved cell (and reopen
-    // the file as updated) — `""` and null both read as blank, but a
-    // round-trip keeps the spelling the file held.
-    const cells = Array.isArray(row) ? row.map((c) => cellText(c)) : [];
-    beyond += cells.slice(columns.length).filter((c) => c !== null && c !== "").length;
-    return cells.slice(0, columns.length);
-  });
   // Where the groups start: an XY table's X column comes first — unless the
   // second column is itself a sub-column ("A:Y1"), i.e. grouped-shaped data
   // (a hand-built or pre-1.0.9 file), whose groups start right after Title.
@@ -1146,12 +1141,9 @@ function readFrozenData(raw: unknown, stats?: { badRows: number; dropped: number
   if (!Array.isArray(d.columns) || !Array.isArray(d.rows)) return undefined;
   const columns = d.columns.map((c) => cellText(c) ?? "");
   if (!columns.length) return undefined;
-  const { rows } = readRows(d.rows, columns.length);
-  const rows = d.rows.map((row) => {
-    if (!Array.isArray(row) && stats) stats.badRows++;
-    const cells = Array.isArray(row) ? row.map((c) => cellText(c)) : [];
-    return cells.slice(0, columns.length);
-  });
+  const read = readRows(d.rows, columns.length);
+  const rows = read.rows;
+  if (stats) stats.badRows += read.badRows;
   const onCell = (k: unknown): k is string => {
     const [r, c] = typeof k === "string" && /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [Infinity];
     return r < rows.length && c < columns.length;

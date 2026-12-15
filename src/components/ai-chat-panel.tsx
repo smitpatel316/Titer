@@ -287,6 +287,7 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
               <p role="alert" className="text-regular text-red-700 dark:text-red-400">
                 {bannerError}
               </p>
+            )}
             {connected && chat.error && (
               <div className="flex flex-wrap items-center gap-2">
                 <p role="alert" className="min-w-0 flex-1 text-regular text-red-700 dark:text-red-400">
@@ -715,9 +716,18 @@ function ToolCallRow({
   // The error outcome is part of the visible label, so it is part of
   // the expand control's accessible name too (PR #95 review).
   const outcome = call.status === "error" && call.resultSummary ? ` — ${call.resultSummary}` : "";
+  const statusText =
+    call.status === "done"
+      ? "Completed: "
+      : call.status === "error"
+        ? "Failed: "
+        : call.status === "awaiting-confirmation"
+          ? "Waiting for confirmation: "
+          : "Running: ";
   const label = (
     <>
       <span aria-hidden="true">{mark} </span>
+      <span className="sr-only">{statusText}</span>
       {call.summary}
       {outcome}
     </>
@@ -752,26 +762,6 @@ function ToolCallRow({
           </pre>
         </>
       )}
-  // The mark is aria-hidden, so a screen reader needs the status as
-  // words — done, failed, running, and waiting all read alike without it.
-  const statusText =
-    call.status === "done"
-      ? "Completed: "
-      : call.status === "error"
-        ? "Failed: "
-        : call.status === "awaiting-confirmation"
-          ? "Waiting for confirmation: "
-          : "Running: ";
-  return (
-    <div ref={rowRef} className="flex min-w-0 flex-col gap-1 rounded-md bg-control px-2 py-1.5">
-      <p className="min-w-0 text-small text-secondary [overflow-wrap:anywhere]">
-        <span aria-hidden="true">{mark} </span>
-        <span className="sr-only">{statusText}</span>
-        {call.summary}
-        {(call.status === "done" || call.status === "error") && call.resultSummary
-          ? ` — ${call.resultSummary}`
-          : ""}
-      </p>
       {awaiting && (
         <div className="flex flex-wrap items-center gap-2">
           <span role="alert" className="sr-only">

@@ -395,8 +395,6 @@ import type { McpJob } from "../src/native";
 import { nestedMeans } from "../src/stats/nested/base";
 import { runNestedTTest } from "../src/stats/nested/nested-t-test";
 import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, builtinBounds, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, globalParamBounds, profileCiStatements, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, warmStartFit, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
-import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, declareGroupsInline, describe, describedBy, incompleteRows, missingColumn, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
-import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, builtinBounds, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, globalParamBounds, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, warmStartFit, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
 import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, declareGroupsInline, describe, describedBy, effectSizeRow, incompleteRows, missingColumn, R_ADJUST, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
 import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
@@ -72944,6 +72942,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   ok(
     entry2041?.items.some((item) => item.includes("row titles") && item.includes("survive export")),
     "2.0.41 What's New entry must state imported row-title headings survive export",
+  );
   // Pin (What's New accuracy audit, docs/whats-new-accuracy): the text
   // must match the shipped code — selection claims only the every-draw
   // prune (drawnKeys reads keys alone; a non-empty selection ring still
@@ -74095,8 +74094,6 @@ check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhe
   ok(
     mcp.includes("28 of the 108 are read-only and 80 change the open project"),
     "server instructions must say 28 of the 108 are read-only and 80 change the project",
-    mcp.includes("28 of the 107 are read-only and 79 are not"),
-    "server instructions must say 28 of the 107 are read-only and 79 are not",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -82498,6 +82495,8 @@ check("error-bars-summary-sd pin: column graphs draw a summary column's stored S
     const [bracket] = fig.layout.shapes as { y0: number }[];
     ok(bracket.y0 > 24, `sig bracket clears B's whisker cap 24, got ${bracket.y0}`);
   }
+});
+
 // L5 error-message accuracy (docs/error-message-accuracy): the fixed
 // literals below were wrong on base — the autosave tip claimed autosave
 // for untitled projects and with Autosave off (attemptAutosave refuses
@@ -82549,6 +82548,8 @@ check("L5: error and tip wording matches the behavior it describes", () => {
   ok(updates.split("is the latest.").length === 3, "PINNED code-wrong: both up-to-date fallbacks say 'is the latest' without a valid latest version (fix deferred)");
   const datasets = readFileSync("src/components/dataset-manager-dialog.tsx", "utf8");
   ok(datasets.includes(`if ("error" in removed) return;`), "PINNED code-wrong: data-set manager drops the remove reason silently (fix deferred)");
+});
+
 // ── L2 help/tooltip accuracy (docs/help-tooltips-accuracy) ─────────────
 // Source-text pins for the corrected user-facing strings: each assertion
 // fails on the base wording and passes on the fixed wording. Behavior is
@@ -82587,6 +82588,8 @@ check("L2 help texts: autosave, frozen updates, guide paths and platform wording
   ok(crash.includes("saved on this computer"), "crash-report wording says this computer");
   const aiConn = read("src/components/ai-connections-dialog.tsx");
   ok(aiConn.includes("the report stays on this computer"), "AI Connections feedback fallback is platform-neutral");
+});
+
 // README/docs audit (lane L3): the counts and licence badge in the public
 // docs must match the code — 59 registered graph types (54 picker + 5 FlowJo),
 // the full export format/DPI lists, the GPL-3.0-or-later grant, the current
@@ -82617,6 +82620,8 @@ check("README and repo docs state counts, formats and licence that match the cod
   const notices = readFileSync(join(root, "THIRD-PARTY-NOTICES.md"), "utf8");
   ok(notices.includes("72 R packages"), "THIRD-PARTY-NOTICES.md vendored count must match webr-repo/MANIFEST.json");
   ok(notices.includes("| Deriv | 4.3.5 | GPL (>= 3) |"), "THIRD-PARTY-NOTICES.md must list every vendored package");
+});
+
 // Settings-labels accuracy (L7): every Preferences / AI Connections /
 // Connected Storage / feedback-dialog description traced to its consumer.
 // The corrected texts below fail on the pre-audit wording (autosave saving
@@ -82659,6 +82664,8 @@ check("settings-labels-accuracy: settings descriptions match their consumers", (
   const crash = readFileSync("src/components/crash-report-dialog.tsx", "utf8");
   ok(crash.includes("system, and what was open. No file paths"), "crash dialog lists app version, operating system, and what was open");
   ok(!crash.includes("No file names with your"), "crash dialog no longer describes the scrubbing it does not do");
+});
+
 // ── L6 survival edges ────────────────────────────────────────────────────
 // Edge inputs for the survival runners (log-rank/Gehan/trend, group Cox,
 // Cox PH) and the Kaplan-Meier medians behind them. Expected values are
@@ -83231,6 +83238,8 @@ check("L6 conclusions: an open comparison reads as not computed, and pair counts
   const coxConclusion = conclusionOf("cox", {}, cox as unknown as AnalysisResult, undefined, dataset);
   ok(/could not be computed/.test(coxConclusion ?? ""), `cox no-fit conclusion, got: ${coxConclusion}`);
   ok(!/don't show/.test(coxConclusion ?? ""), `cox conclusion must not read as a negative result, got: ${coxConclusion}`);
+});
+
 // ── L5 corr-regression-edges: extreme magnitudes never leak a raw R error or
 // blank inference. Reference values are R (cor.test/lm/summary) computed on
 // the same data divided by a power of ten (slope/R²/P invariant; intercepts
@@ -83521,6 +83530,8 @@ check("FINDING corr-regression-edges: perfect n=3 correlation has r=1, P=0 and n
   strictEqual(c?.p, 0);
   strictEqual(c?.low, null);
   strictEqual(c?.high, null);
+});
+
 // ── L1 nonlinear-regression edges (stats/nonlinear-edges) ────────────────
 // Edge inputs probed against independent R (evalNamedVector, same starts) or
 // hand calculation. FIX pins fail on the base and pass after the stats-layer
@@ -84560,6 +84571,8 @@ check("anova-edges FINDING: a cell typed past DBL_MAX (\"2e308\") silently blank
   const out = await runAnalysis("anova", data, { posthoc: "none", equalSd: true });
   ok(!("error" in out), `overflow-cell errored: ${"error" in out ? out.error : ""}`);
   strictEqual(out.groups?.find((g) => g.name === "A")?.n, 2, "the 2e308 cell must currently blank (n=2 FINDING)");
+});
+
 // ── L8: descriptive statistics + transforms edge inputs ─────────────────
 // Edge magnitudes (1e308), n=1/2, constant columns, -0, zero references.
 // Reference values are R's (webR, same engine the runners use) or hand
@@ -84843,6 +84856,8 @@ check("L8 descriptive/transform edges: -0 cells blank under log/reciprocal, neve
 // qbeta / cor.test / seeded Monte Carlo) or are hand literals whose
 // derivation is stated. The zero-cell blank-bounds pin is labelled
 // FINDING: it asserts current behaviour, not correctness.
+
+});
 
 check("L7: adjustments match R p.adjust at edge sets (ties, 0, 1, nulls)", async () => {
   const sets: (number | null)[][] = [
@@ -85339,6 +85354,8 @@ check("L7: partial eta squared of 1 gives an infinite Cohen's f, not a blank", (
   strictEqual(row.eta2, 1);
   strictEqual(row.partialEta2, 1);
   strictEqual(row.cohensF, Infinity);
+});
+
 // ── .hlx round-trip fuzz (lane L1, fuzz/hlx-roundtrip) ───────────────────
 // Silent-loss hunt over serializeProjectFile -> parseProjectFile: edge
 // tables and cells must come back exactly (numbers/strings compared
@@ -85662,6 +85679,8 @@ check("hlx-roundtrip fuzz FINDING (pinned-only): a second serialize is semantica
   const round2 = read(second);
   strictEqual(round2.updated, false);
   deepStrictEqual(round2.project.nodes, round1.project.nodes);
+});
+
 // ── fuzz/backup-restore: backup write -> restore round-trip ─────────────
 // Lane L7. A backup is the raw `.hlx` bytes (src/lib/backup.ts identity ->
 // src-tauri/src/backup.rs store -> restore through applyProjectText in
@@ -85869,6 +85888,8 @@ check("fuzz/backup-restore: newer-version backups are refused at restore (kept, 
   const migrated = parseProjectText(JSON.stringify(older), {});
   if ("error" in migrated) throw new Error(migrated.error);
   ok(migrated.project.nodes.t1, "an older (helix-era, versionless) backup still migrates");
+});
+
 // ── Transpose table in place (parity/table-transpose) ────────────────────
 // The Analyse ▸ Transpose analysis copies a table to a results sheet and
 // leaves the source alone (pinned above). This lane is the in-place edit:
@@ -86202,6 +86223,8 @@ check("transpose-table orphans a yColumn/name-pinned fit instead of rebinding it
 // not a snapshot. Reference values below are hand-listed from the fixture:
 // X = 0..9, Y1 = X, Y2 = 10·X; window x∈[2,5], y∈[2,25] keeps Y1 points
 // (2,2) (3,3) (4,4) (5,5) (bounds inclusive) and Y2 point (2,20) only.
+
+});
 
 check("graph inset: second axis pair with exact domains/ranges, in-window traces only, main panel unchanged", async () => {
   const xyRows = Array.from({ length: 10 }, (_, i) => [null, String(i), String(i), String(10 * i)]);
@@ -87172,6 +87195,7 @@ check("fuzz L8: export size math is exact at the requested DPI (capping stays lo
 });
 
 let failed = 0;
+
 // L8 (docs/sample-onboarding-text): the onboarding, template, and sample
 // texts match the behaviour they describe — the guide names every file
 // type the pickers accept, does not promise a .prism save the Save As
