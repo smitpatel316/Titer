@@ -3,6 +3,7 @@
 // (local files only — the Dock menu can't open a remote file).
 import { setRecentDocuments } from "../native";
 import type { ProviderId } from "../lib/cloud";
+import { preserveCorruptStoredValue } from "../lib/stored";
 
 const KEY = "titer.recent";
 export const MAX_RECENTS = 10;
@@ -55,11 +56,27 @@ export function parseRecents(raw: unknown): RecentEntry[] {
   return entries.slice(0, MAX_RECENTS);
 }
 
-/** The list kept. */
+/** The list kept. An unreadable list — or one holding entries this
+ *  version drops (a kind a newer Titer wrote, garbage) — keeps its raw
+ *  text under the corrupt-backup key before any save can overwrite it:
+ *  use-document saves the loaded list on mount, so without the backup a
+ *  corrupt first launch after an update would destroy the old list at
+ *  once. The returned list is unchanged either way. */
 export function loadRecents(): RecentEntry[] {
+  let raw: string | null = null;
   try {
-    return parseRecents(JSON.parse(localStorage.getItem(KEY) ?? "[]"));
+    raw = localStorage.getItem(KEY);
+    if (raw === null) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      preserveCorruptStoredValue(KEY, raw);
+      return [];
+    }
+    const entries = parseRecents(parsed);
+    if (entries.length !== parsed.length) preserveCorruptStoredValue(KEY, raw);
+    return entries;
   } catch {
+    if (raw !== null) preserveCorruptStoredValue(KEY, raw);
     return [];
   }
 }
