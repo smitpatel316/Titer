@@ -102,8 +102,20 @@ export async function describe(
       // (ANOVA post-hoc diffs up to 0.22% off); the shift cancels in the
       // difference, so it is unchanged — only precise. The descriptives
       // above stay on the raw values: a group's own mean is what is shown.
-      `gm<-mean(unlist(G));` +
-      `c(${R_DESCRIBE}${pairs.map(([i, j]) => `,d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join("")})`,
+      `u<-unlist(G);gm<-mean(u);` +
+      // At extreme magnitudes R's sd() squares the deviations: at 1e308 it
+      // overflows to Inf (shown blank) and at 1e-308 it underflows to 0
+      // (shown as an exact 0) — both wrong where the scaled SD is perfectly
+      // representable. The SD is shift- and scale-equivariant, so at
+      // extremes only it is taken on (x-gm)/sc and multiplied back by sc;
+      // at ordinary magnitudes the plain sd(x) runs exactly as R_DESCRIBE
+      // had it (the shifted form differs in the last digits at 1e13-scale
+      // offsets, which the reference fixtures pin). The mean and median
+      // stay on the raw values, as R_DESCRIBE names them.
+      `sc<-if(length(u))max(abs(u-gm))else 1;if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;` +
+      `c(unlist(lapply(seq_along(G),function(i){x<-G[[i]];n<-length(x);s<-if(n>1)if(sc!=1)sd((x-gm)/sc)*sc else sd(x) else NA;` +
+      'setNames(c(n,mean(x),s,s/sqrt(n),median(x)),paste0(c("n_","m_","s_","e_","md_"),i-1))}))' +
+      `${pairs.map(([i, j]) => `,d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join("")})`,
   );
   return { groups: describedBy(v, groups), diff: (i, j) => num(v[`d_${i}_${j}`]) };
 }
@@ -746,14 +758,17 @@ export function effectSizeRow(
   hi: number | null | undefined,
 ): EffectSizeRow {
   const finite = (x: number | null | undefined): x is number => typeof x === "number" && Number.isFinite(x);
-  const eta2 = finite(ssEffect) && finite(ssTotal) && ssTotal > 0 ? ssEffect / ssTotal : null;
-  const partial =
-    finite(ssEffect) && finite(ssError) && ssEffect + ssError > 0 ? ssEffect / (ssEffect + ssError) : null;
+  // A sum of squares is never negative; a tiny negative here is rounding
+  // dust from an RSS-difference SS (drop1-style runners) — clamp it at 0
+  // or eta² reads negative and Cohen's f sqrt()s a negative into NaN.
+  const eff = finite(ssEffect) && ssEffect < 0 ? 0 : ssEffect;
+  const eta2 = finite(eff) && finite(ssTotal) && ssTotal > 0 ? eff / ssTotal : null;
+  const partial = finite(eff) && finite(ssError) && eff + ssError > 0 ? eff / (eff + ssError) : null;
   return {
     effect,
     eta2,
     partialEta2: partial,
-    cohensF: partial == null || partial >= 1 ? null : Math.sqrt(partial / (1 - partial)),
+    cohensF: partial == null || partial >= 1 ? null : partial <= 0 ? 0 : Math.sqrt(partial / (1 - partial)),
     partialEta2Lo: finite(lo) ? lo : null,
     partialEta2Hi: finite(hi) ? hi : null,
   };

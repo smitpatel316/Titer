@@ -160,22 +160,37 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
   const how = method === "lsd" ? "fisher" : method;
   const pairs: [number, number][] =
     method === "none" ? [] : method === "tukey" ? pairIndices(k) : comparedPairs(groups, params?.compared);
+  // Extreme magnitudes only: mx squares the responses (yty), so at 1e308
+  // it overflows and at 1e-308 it underflows to a spurious no-scatter
+  // refusal. There — and only there — the fit runs on the centered
+  // responses divided by their max magnitude (yScale=1 at ordinary
+  // magnitudes); the means, SDs and comparison SEs are multiplied back
+  // below, and F/df/P/lr are scale-invariant.
+  const yOffset = y[0] ?? 0;
+  const yDevs = y.map((v) => v - yOffset);
+  // Divide before summing: at 1e308 the raw sum overflows to Inf (and the
+  // non-finite guard below would then leave the fit unscaled).
+  const yShift = yOffset + yDevs.reduce((a, v) => a + v / yDevs.length, 0);
+  let yScale = Math.max(...yDevs.map((d) => Math.abs(d - (yShift - yOffset))));
+  if (!Number.isFinite(yScale) || !(yScale > 1e100 || (yScale > 0 && yScale < 1e-100)) || !Number.isFinite(yShift)) yScale = 1;
+  const yRan = yScale === 1 ? y : yDevs.map((d) => (d - (yShift - yOffset)) / yScale);
+  const yBack = yScale === 1 ? 0 : yShift;
   // Each comparison: its difference of the model's means, its t and df, its P (Tukey's, or
   // the raw ones corrected together) and its 95% CI (the t at which its P is 0.05, scaled).
   const comparisons = pairs
     .map(([i, j], q) => {
       const l = `replace(numeric(${k}),c(${i + 1},${j + 1}),c(1,-1))`;
       return (
-        `{l<-${l};z<-m$test(l);d<-sum(l*m$beta);se<-z[["se"]];t<-d/se;` +
+        `{l<-${l};z<-m$test(l);d<-sum(l*m$beta);se<-z[["se"]]*${yScale};t<-d/se;` +
         `c(d_${q}=d,t_${q}=t,df_${q}=z[["df"]],se_${q}=se)}`
       );
     })
     .join(",");
   const v = await evalNamedVector(
     `${R_PTUKEY};${R_CRIT};${R_ADJUST};${R_MIXED}\n` +
-      `tryCatch({m<-mx(${rVec(y)},${rVec(g)},${rVec(s)},"${dfMethod}");o<-m$test(cbind(-1,diag(${k - 1})));` +
+      `tryCatch({m<-mx(${rVec(yRan)},${rVec(g)},${rVec(s)},"${dfMethod}");m$beta<-m$beta*${yScale}+(${yBack});o<-m$test(cbind(-1,diag(${k - 1})));` +
       `x<-c(F=o[["F"]],dfn=${k - 1},dfd=o[["df"]],p=pf(o[["F"]],${k - 1},o[["df"]],lower.tail=FALSE),` +
-      `sb=sqrt(m$sb2),se=sqrt(m$s2),lr=m$lr,lrp=pchisq(m$lr,1,lower.tail=FALSE),legacy=as.numeric(m$legacy),` +
+      `sb=sqrt(m$sb2)*${yScale},se=sqrt(m$s2)*${yScale},lr=m$lr,lrp=pchisq(m$lr,1,lower.tail=FALSE),legacy=as.numeric(m$legacy),` +
       `setNames(m$beta,paste0("mean_",0:${k - 1}))${comparisons ? "," + comparisons : ""})\n` +
       (pairs.length
         ? // The P values and CIs of the comparisons, from their t and df.

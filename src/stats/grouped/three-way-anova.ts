@@ -342,7 +342,10 @@ export async function runThreeWayAnova(
   // "essentially perfect fit"). v-mean(v) is exact by Sterbenz (values
   // within a factor of 2 of their mean), and the mean's own rounding is a
   // common shift that cancels in every difference of means.
-  const setup = `${R_EFFECT_CI};v<-${rVec(flat.values)};v<-v-mean(v);A<-${rFactor(flat.a)};B<-${rFactor(flat.b)};C<-${rFactor(flat.c)}`;
+  // Extreme magnitudes only: divide the centered response by its max
+  // magnitude (sc=1 at ordinary magnitudes) so drop1's sums of squares
+  // neither overflow nor underflow; mse below is multiplied back by sc².
+  const setup = `${R_EFFECT_CI};v<-${rVec(flat.values)};v<-v-mean(v);sc<-max(abs(v));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;v<-v/sc;sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else 1;A<-${rFactor(flat.a)};B<-${rFactor(flat.b)};C<-${rFactor(flat.c)}`;
   // Type III sums of squares (matches GraphPad Prism on unbalanced designs; on
   // balanced designs Type I = II = III, so nothing changes there). Base-R recipe:
   // sum-to-zero contrasts on the factors + drop1 over the full scope. Contrasts are
@@ -361,7 +364,7 @@ export async function runThreeWayAnova(
     `c(${TERMS.map(
       (t) =>
         `${keyOf(t)}F=${pick(t, '"F value"')},${keyOf(t)}Df=${pick(t, "Df")},${keyOf(t)}P=${pick(t, '"Pr(>F)"')}`,
-    ).join(",")},dfResid=dfr,mse=mse,` +
+    ).join(",")},dfResid=dfr,mse=if(sc2==sc^2)mse*sc2 else NA,mseS=mse,vscale=sc,` +
     `${TERMS.map((t, k) => `${keyOf(t)}Lo=ec[${k + 1},1],${keyOf(t)}Hi=ec[${k + 1},2]`).join(",")})`;
 
   const v = await evalNamedVector(rCode);
@@ -372,8 +375,10 @@ export async function runThreeWayAnova(
   ];
   const stats = [...TERMS.flatMap(effect), { label: "DFd (residual)", value: v.dfResid ?? null }];
   // Each term's sum of squares is F·Df·MSE; the error's is MSE·DFd.
-  const ssError = (v.mse ?? NaN) * (v.dfResid ?? NaN);
-  const ssTerms = TERMS.map((t) => (v[`${keyOf(t)}F`] ?? NaN) * (v[`${keyOf(t)}Df`] ?? NaN) * (v.mse ?? NaN));
+  // SS ratios from the scaled mse when the raw one is unrepresentable (mseS).
+  const mseForSs = v.mseS ?? v.mse ?? NaN;
+  const ssError = mseForSs * (v.dfResid ?? NaN);
+  const ssTerms = TERMS.map((t) => (v[`${keyOf(t)}F`] ?? NaN) * (v[`${keyOf(t)}Df`] ?? NaN) * mseForSs);
   const ssTotal = ssTerms.reduce((s, x) => s + x, 0) + ssError;
   const TERM_LABELS: Record<ThreeWayTerm, string> = {
     A: "A — Group",
@@ -425,18 +430,33 @@ export async function runThreeWayAnova(
     if (qError) return { error: qError };
   }
   const cells = posthoc === "none" ? [] : threeWayTermCells(posthocTerm, flat, titles);
-  const comparisons =
+  // At extremes where the raw mse is unrepresentable, run on scaled cells
+  // with the scaled mse (t/P unchanged) and multiply differences back.
+  const threeVscale = v.vscale ?? 1;
+  const threeScaled = v.mse == null && v.mseS != null && threeVscale !== 1;
+  const comparisonsRaw =
     posthoc === "none"
       ? undefined
       : await runPosthoc(
-          cells,
+          threeScaled
+            ? cells.map((c) => ({ ...c, values: c.values.map((x) => x / threeVscale) }))
+            : cells,
           posthoc,
-          v.mse ?? NaN,
+          threeScaled ? v.mseS! : (v.mse ?? NaN),
           v.dfResid ?? NaN,
           posthocScope,
           params?.control,
           posthoc === "fdr" ? { method: params?.fdrMethod ?? "bh", q: params?.fdrQ ?? 5 } : undefined,
         );
+  const comparisons =
+    comparisonsRaw && !("error" in comparisonsRaw) && threeScaled
+      ? comparisonsRaw.map((c) => ({
+          ...c,
+          diff: c.diff == null ? c.diff : c.diff * threeVscale,
+          low: c.low == null ? c.low : c.low * threeVscale,
+          high: c.high == null ? c.high : c.high * threeVscale,
+        }))
+      : comparisonsRaw;
   if (comparisons && "error" in comparisons) return comparisons;
   const bLabels = bLevels.map((b) => rowName(titles, Number(b.slice(1)) - 1));
   const methodLabel =

@@ -603,7 +603,12 @@ async function runRepeatedMeasures(
   // 2.5e-3 off the mpmath exact values). v-mean(v) is exact by Sterbenz
   // (values within a factor of 2 of their mean), and the mean's own rounding
   // is a common shift that cancels in every difference of means.
-  const setup = `${R_EFFECT_CI};${R_PTUKEY};${R_CRIT};${R_ADJUST};v<-${rVec(values)};v<-v-mean(v);g<-${rFactor(group)};r<-${rFactor(row)};id<-${rFactor(subject)}`;
+  // Extreme magnitudes only: sp's sums of squares overflow/underflow
+  // there, so the centered values are divided by their max magnitude
+  // (sc=1 at ordinary magnitudes); F, P, eta² and epsilon are invariant,
+  // the mse returned below is multiplied back, and the Geisser-Greenhouse
+  // comparisons' differences are rescaled in TypeScript via `vscale`.
+  const setup = `${R_EFFECT_CI};${R_PTUKEY};${R_CRIT};${R_ADJUST};v<-${rVec(values)};v<-v-mean(v);sc<-max(abs(v));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;v<-v/sc;g<-${rFactor(group)};r<-${rFactor(row)};id<-${rFactor(subject)}`;
   // Y: a subject per row (values come subject by subject, rows in order); gs its group.
   // Geisser-Greenhouse: epsilon of the rows' covariance pooled over the groups, double-centered.
   // A zero denominator means the differences have no variance at all (sphericity holds
@@ -645,12 +650,12 @@ async function runRepeatedMeasures(
     // No scatter within subjects: nothing is testable. Between subjects only (each group's
     // subjects alike on average): the groups' effect alone isn't.
     `if(${R_FLAT('e2$"Sum Sq"[3]')})c(flat=1) else{gf<-${R_FLAT('e1$"Sum Sq"[2]')};` +
-    `${gg};${ecG};${ecR};${ecI};c(gflat=gf,gS=if(gf)NA else e1$"F value"[1],gDf=e1$Df[1],gP=if(gf)NA else e1$"Pr(>F)"[1],gDfResid=e1$Df[2],gMse=if(gf)NA else e1$"Sum Sq"[2]/e1$Df[2],` +
+    `${gg};${ecG};${ecR};${ecI};c(gflat=gf,gS=if(gf)NA else e1$"F value"[1],gDf=e1$Df[1],gP=if(gf)NA else e1$"Pr(>F)"[1],gDfResid=e1$Df[2],gMse=if(gf)NA else if(is.finite(sc^2)&&sc^2>0)e1$"Sum Sq"[2]/e1$Df[2]*sc^2 else NA,` +
     `${within("r", 'e2$"F value"[1]', "e2$Df[1]", "e2$Df[3]", 'e2$"Pr(>F)"[1]')},` +
     `${within("i", 'e2$"F value"[2]', "e2$Df[2]", "e2$Df[3]", 'e2$"Pr(>F)"[2]')},` +
     `gSS=e1$"Sum Sq"[1],e1SS=e1$"Sum Sq"[2],rSS=e2$"Sum Sq"[1],iSS=e2$"Sum Sq"[2],e2SS=e2$"Sum Sq"[3],` +
     `gLo=ecG[1],gHi=ecG[2],rLo=ecR[1],rHi=ecR[2],iLo=ecI[1],iHi=ecI[2],` +
-    `rMse=e2$"Sum Sq"[3]/e2$Df[3],eps=e${posthoc ? "," + posthoc.rCode : ""})}`;
+    `rMse=if(is.finite(sc^2)&&sc^2>0)e2$"Sum Sq"[3]/e2$Df[3]*sc^2 else NA,eps=e,vscale=sc${posthoc ? "," + posthoc.rCode : ""})}`;
 
   const v = await evalNamedVector(rCode);
   if (v.flat != null) return { error: NO_SCATTER };
@@ -675,27 +680,50 @@ async function runRepeatedMeasures(
   // own pooled error term.
   const mse = params.posthocTarget === "groups" ? v.gMse : v.rMse;
   const dfResid = params.posthocTarget === "groups" ? v.gDfResid : v.rDfResid;
+  // The Geisser-Greenhouse comparisons ran on the scaled values: their
+  // differences and intervals are multiplied back by vscale (1 normally).
+  const vscale = v.vscale ?? 1;
+  const rescaled = (x: number | null | undefined) => (x == null ? null : x * vscale);
+  // Uncorrected post-hoc at extremes where the raw mse is unrepresentable:
+  // the scaled stratum SS (returned on the scaled values) over its df is
+  // the scaled mse; runPosthoc then runs on scaled cell values below.
+  const mseScaled =
+    mse == null && vscale !== 1
+      ? params.posthocTarget === "groups"
+        ? v.e1SS != null && v.gDfResid ? v.e1SS / v.gDfResid : null
+        : v.e2SS != null && dfResid ? v.e2SS / dfResid : null
+      : null;
   const comparisons = posthoc
     ? posthoc.labels.map(([group1, group2], k): ComparisonRow => ({
         group1,
         group2,
         cells: posthoc.cells[k],
-        diff: v[`d_${k}`] ?? null,
+        diff: rescaled(v[`d_${k}`]),
         // No multiplicity-adjusted interval exists for the FDR approach —
         // the comparison carries no CI rather than the unadjusted LSD
         // interval its P values no longer match (same as runPosthoc).
-        low: params.posthoc === "fdr" ? null : (v[`lo_${k}`] ?? null),
-        high: params.posthoc === "fdr" ? null : (v[`hi_${k}`] ?? null),
+        low: params.posthoc === "fdr" ? null : rescaled(v[`lo_${k}`]),
+        high: params.posthoc === "fdr" ? null : rescaled(v[`hi_${k}`]),
         p: v[`p_${k}`] ?? null,
       }))
     : params.posthoc !== "none"
       ? ((await runPosthoc(
           // The subjects the ANOVA kept: comparisons are of the same means.
           // Dunnett / Games-Howell are refused for repeated measures before dispatch.
-          cellRows(completeSubjects(columns).subjects) as Map<string, (Cell | null)[]>,
+          // Scaled by vscale when the scaled mse above is the one in use.
+          (mseScaled != null
+            ? new Map(
+                [...(cellRows(completeSubjects(columns).subjects) as Map<string, (Cell | null)[]>)].map(
+                  ([name, row]) => [
+                    name,
+                    row.map((c) => (c?.values ? { ...c, values: c.values.map((x) => x / vscale) } : c)),
+                  ],
+                ),
+              )
+            : (cellRows(completeSubjects(columns).subjects) as Map<string, (Cell | null)[]>)),
           params.posthoc as OrdinaryMethod,
           params.posthocTarget as "groups" | "rows",
-          mse ?? null,
+          mseScaled ?? mse ?? null,
           dfResid ?? null,
           titles,
           params.control,
@@ -704,6 +732,16 @@ async function runRepeatedMeasures(
             : undefined,
         )) as ComparisonRow[] | undefined)
       : undefined;
+  // The uncorrected scaled-mse comparisons: differences/intervals back ×vscale.
+  if (!posthoc && mseScaled != null && comparisons) {
+    for (let k = 0; k < comparisons.length; k++)
+      comparisons[k] = {
+        ...comparisons[k],
+        diff: rescaled(comparisons[k].diff),
+        low: rescaled(comparisons[k].low),
+        high: rescaled(comparisons[k].high),
+      };
+  }
   // The FDR approach on the Geisser-Greenhouse path: the corrected comparisons
   // came back with Fisher's LSD's raw P values — adjust each family here.
   if (posthoc && params.posthoc === "fdr" && comparisons) {
@@ -841,17 +879,17 @@ export async function runTwoWayAnova(
     return { error: "Two-way ANOVA needs at least 2 column groups and 2 rows of numeric data." };
   }
   // With the interaction, each group's mean at each row is a parameter: a group without a
-  // value at a row leaves the effects undefined (Type III).
-  if (replicated) {
-    for (const g of groupNames)
-      for (const r of rowIndex)
-        if (!cells.get(g)![r])
-          return {
-            error:
-              `“${g}” has no value at row “${rowName(titles, r)}”: two-way ANOVA needs ` +
-              "each group to hold a value in each row.",
-          };
-  }
+  // value at a row leaves the effects undefined (Type III). Without replicates the
+  // additive fit below has the same hole — and dereferencing the empty cell when
+  // building the design crashed with a raw TypeError instead of this error.
+  for (const g of groupNames)
+    for (const r of rowIndex)
+      if (!cells.get(g)![r])
+        return {
+          error:
+            `“${g}” has no value at row “${rowName(titles, r)}”: two-way ANOVA needs ` +
+            "each group to hold a value in each row.",
+        };
   const parameters = replicated ? groupNames.length * rowIndex.length : groupNames.length + rowIndex.length - 1;
   if (!summaries && values.length <= parameters) {
     return {
@@ -865,8 +903,16 @@ export async function runTwoWayAnova(
   const setup = summaries
     ? `${R_EFFECT_CI};C<-list(${designCells.join(",")});x<-matrix(unlist(C),3);G<-${groupNames.length};R<-${rowIndex.length};` +
       "n<-matrix(x[3,],G,byrow=TRUE);mu<-matrix(x[1,],G,byrow=TRUE);N<-sum(n);e<-sum((n-1)*matrix(x[2,],G,byrow=TRUE));" +
+      // Extreme magnitudes only: scale the mean deviations and residual SS
+      // so tws's squares neither overflow nor underflow (sc=1 otherwise);
+      // the SS are multiplied back below, before mse is taken from them.
+      // wm via deviations from mu[1]: sum(n*mu) overflows at 1e308.
+      "wm<-mu[1]+sum((n/N)*(mu-mu[1]));sc<-max(c(abs(mu-wm),sqrt(pmax(matrix(x[2,],G,byrow=TRUE),0))));" +
+      "if(!is.finite(sc)||!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;mu<-(mu-wm)/sc;e<-e/sc^2;" +
       "tot<-e+sum(n*(mu-sum(n*mu)/N)^2)"
-    : `${R_EFFECT_CI};v<-${rVec(values)};v<-v-mean(v);g<-${rFactor(group)};r<-${rFactor(row)};G<-nlevels(g);R<-nlevels(r);N<-length(v);tot<-sum((v-mean(v))^2)`;
+    : // Same extreme-magnitude scaling on the centered values (sc=1 at
+      // ordinary magnitudes, where nothing changes).
+      `${R_EFFECT_CI};v<-${rVec(values)};v<-v-mean(v);sc<-max(abs(v));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;v<-v/sc;g<-${rFactor(group)};r<-${rFactor(row)};G<-nlevels(g);R<-nlevels(r);N<-length(v);tot<-sum((v-mean(v))^2)`;
   const nonparametric = params.design === "nonparametric";
   // Centered first (cf. commit 2db68ed1 for the one-way ANOVA): the Type III
   // sums of squares are differences of cell means, and on values alike in
@@ -895,9 +941,17 @@ export async function runTwoWayAnova(
       `dfr<-s[["dfe"]];mse<-s[["e"]]/dfr;d<-c(G-1,R-1);d[3]<-d[1]*d[2];` +
       `f<-s[c("g","r"${replicated ? ',"i"' : ""})]/d[1:${replicated ? 3 : 2}]/mse;p<-pf(f,d[seq_along(f)],dfr,lower.tail=FALSE);` +
       `ec<-t(sapply(seq_along(f),function(k)etaCI(f[k],d[k],dfr,N)));` +
+      // Undo the setup's extreme-magnitude scaling for the reported SS and
+      // mse (the flat check above stays on the scaled-consistent pair
+      // e/tot, and F/P/eta² are computed scaled, so they never move). When
+      // sc² itself overflows/underflows the true SS/mse are not
+      // representable either: the SS stay scaled (their ratios — eta² —
+      // still read correctly) and mse comes back NA so no post-hoc runs
+      // on a wrong scale.
+      `sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else 1;for(nm in intersect(names(s),c("g","r","i","e")))s[nm]<-s[[nm]]*sc2;` +
       `c(gS=f[[1]],gDf=d[1],gP=p[[1]],rS=f[[2]],rDf=d[2],rP=p[[2]],` +
       (replicated ? `iS=f[[3]],iDf=d[3],iP=p[[3]],` : "") +
-      `dfResid=dfr,mse=mse,gSS=s[["g"]],rSS=s[["r"]],eSS=s[["e"]],` +
+      `dfResid=dfr,mse=if(sc2==sc^2)mse*sc2 else NA,mseS=mse,vscale=sc,gSS=s[["g"]],rSS=s[["r"]],eSS=s[["e"]],` +
       (replicated ? `iSS=s[["i"]],` : "") +
       `gLo=ec[1,1],gHi=ec[1,2],rLo=ec[2,1],rHi=ec[2,2]` +
       (replicated ? `,iLo=ec[3,1],iHi=ec[3,2]` : "") +
@@ -936,13 +990,31 @@ export async function runTwoWayAnova(
   const groups = summaries
     ? await pooledGroups(groupNames.map((name) => ({ name, cells: rowIndex.map((r) => cells.get(name)![r]!.r) })))
     : (await describe(byGroup(values, group))).groups;
+  // When the raw mse is unrepresentable (extreme magnitudes), the post-hoc
+  // runs on the scaled mse and scaled cell values instead — t and P are
+  // unchanged, and the differences/intervals are multiplied back below.
+  // Summary cells carry R strings, not values, so they cannot scale.
+  const vscale = v.vscale ?? 1;
+  const useScaled =
+    v.mse == null &&
+    v.mseS != null &&
+    vscale !== 1 &&
+    [...cells.values()].flat().every((c) => c == null || c.values);
+  const posthocCells = useScaled
+    ? new Map(
+        [...cells].map(([name, row]) => [
+          name,
+          row.map((c) => (c?.values ? { ...c, values: c.values.map((x) => x / vscale) } : c)),
+        ]),
+      )
+    : cells;
   const posthoc =
     replicated && !nonparametric && params.posthoc !== "none"
       ? await runPosthoc(
-          cells,
+          posthocCells,
           params.posthoc as OrdinaryMethod,
           params.posthocTarget,
-          v.mse,
+          useScaled ? v.mseS : v.mse,
           v.dfResid,
           titles,
           params.control,
@@ -952,7 +1024,15 @@ export async function runTwoWayAnova(
         )
       : undefined;
   if (posthoc && "error" in posthoc) return posthoc;
-  const comparisons = posthoc;
+  const comparisons =
+    posthoc && useScaled
+      ? posthoc.map((c) => ({
+          ...c,
+          diff: c.diff == null ? c.diff : c.diff * vscale,
+          low: c.low == null ? c.low : c.low * vscale,
+          high: c.high == null ? c.high : c.high * vscale,
+        }))
+      : posthoc;
   return {
     testType: "two-way-anova",
     subtitle: nonparametric ? "Scheirer-Ray-Hare test" : "Ordinary two-way ANOVA",

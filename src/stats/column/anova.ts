@@ -227,9 +227,19 @@ function anovaFrom(setup: string, groups: Group[], params: AnovaParams | undefin
       ? `;r<-c(r,setNames(exp(m+mean(v)),paste0("gm",0:${groups.length - 1})))`
       : `;r<-c(r,setNames(exp(m),paste0("gm",0:${groups.length - 1})))`
     : "";
-  if (p.posthoc === "none") return `${setup}${bf};${main}${tr}${geometric};${trend(p) ? "c(r,tr)" : "r"}`;
+  // At extreme magnitudes the setups run the fits on the centered response
+  // divided by `sc` (see rCode), so sums of squares come back divided by
+  // sc² and comparison intervals by sc (F, P and eta² are scale-invariant).
+  // `rs` puts the reported quantities back on the raw scale; the lognormal
+  // path never scales (its logs are O(100) at any magnitude), so sc is 1
+  // there and no wrap is needed.
+  const rsDef = lognormal(p)
+    ? ""
+    : `;rs<-function(o){if(sc!=1){q<-if(is.finite(sc^2)&&sc^2>0)sc^2 else 1;k<-names(o);i<-k%in%c("ssB","ssE");o[i]<-o[i]*q;j<-grepl("^(lo|hi)_",k);o[j]<-o[j]*sc;if("trSlope"%in%k)o["trSlope"]<-o["trSlope"]*sc};o}`;
+  const wrap = (expr: string) => (lognormal(p) ? expr : `rs(${expr})`);
+  if (p.posthoc === "none") return `${setup}${rsDef}${bf};${main}${tr}${geometric};${wrap(trend(p) ? "c(r,tr)" : "r")}`;
   const ph = comparisons(groups, p, centered);
-  if (!lognormal(p)) return `${setup}${bf};${main}${tr}\n${ph.setup}\nc(r,${ph.values}${trend(p) ? ",tr" : ""})`;
+  if (!lognormal(p)) return `${setup}${rsDef}${bf};${main}${tr}\n${ph.setup}\n${wrap(`c(r,${ph.values}${trend(p) ? ",tr" : ""})`)}`;
   const ratios = anovaSpec.pairs!(groups, p).map(([i, j]) => `r_${i}_${j}=exp(m[${i + 1}]-m[${j + 1}])`);
   return (
     `${setup}${bf};${main}${tr}${geometric}\n${ph.setup}\nout<-c(r,${ph.values},${ratios.join(",")}${trend(p) ? ",tr" : ""});` +
@@ -309,16 +319,35 @@ export const anovaSpec: ColumnTestSpec<AnovaParams> = {
       // geometric means below add the shift back (m + mean(v)). v0 is the
       // centered response itself, for TukeyHSD below: its QR on the raw
       // values loses the group differences exactly as aov's did.
-      `gm<-mean(v);v0<-v-gm;G<-lapply(G,function(x)x-gm);` +
-      `n<-lengths(G);m<-sapply(G,mean);s2<-sapply(G,var);a<-summary(aov(I(v-mean(v))~gr))[[1]]` +
-      (welch(p) ? ";w<-oneway.test(I(v-mean(v))~gr,var.equal=FALSE)" : "");
+      // At extreme magnitudes (centered values past 1e100, or below
+      // 1e-100) aov's sums of squares overflow to Inf / underflow to 0 and
+      // F comes back blank where the scaled fit is exact — so the centered
+      // response is divided by its own max magnitude there (sc=1, the
+      // ordinary path, everywhere else; the lognormal logs never overflow,
+      // so that path keeps sc=1). F, P and eta² are unchanged by the
+      // scaling; `rs` in anovaFrom rescales the reported SS and intervals.
+      (lognormal(p)
+        ? `gm<-mean(v);sc<-1;v0<-v-gm;G<-lapply(G,function(x)x-gm);`
+        : `gm<-mean(v);sc<-max(abs(v-gm));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;v0<-(v-gm)/sc;G<-lapply(G,function(x)(x-gm)/sc);`) +
+      `n<-lengths(G);m<-sapply(G,mean);s2<-sapply(G,var);a<-summary(aov(v0~gr))[[1]]` +
+      (welch(p) ? ";w<-oneway.test(v0~gr,var.equal=FALSE)" : "");
     return anovaFrom(setup, groups, p, true);
   },
   // From summaries: every ANOVA but the lognormal one, which needs each value's logarithm.
   summaryCode: (groups, params) =>
     lognormal(params)
       ? undefined
-      : anovaFrom(`${R_EFFECT_CI};s2<-s^2;a<-sa()${welch(params) ? ";w<-wsum()" : ""}`, groups, params, false),
+      : // The same extreme-magnitude scaling as the values path: a typed SD
+        // or mean past 1e100 (or below 1e-100) squares to Inf/0 in `sa`, so
+        // at extremes the mean deviations and SDs are divided by sc first
+        // (`rs` in anovaFrom rescales the reported SS and intervals back).
+        anovaFrom(
+          // wm via deviations from m[1]: sum(n*m) overflows at 1e308.
+          `${R_EFFECT_CI};wm<-m[1]+sum((n/sum(n))*(m-m[1]));sc<-max(c(abs(m-wm),s));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;m<-(m-wm)/sc;s<-s/sc;s2<-s^2;a<-sa()${welch(params) ? ";w<-wsum()" : ""}`,
+          groups,
+          params,
+          false,
+        ),
   summaryCheck: (groups, params) => {
     const p = { ...DEFAULTS, ...params };
     if (p.posthoc === "dunnett" && !groups.some((g) => g.name === p.control)) return noControl(p);

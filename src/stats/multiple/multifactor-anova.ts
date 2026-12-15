@@ -16,7 +16,7 @@ import { orderLevels, type Column } from "../../lib/dataset";
 import { ciRows, dataGroups, describe, missingColumn, pairIndices, pRow, R_EFFECT_CI, R_PTUKEY, rStr, rVec } from "../column/base";
 import { labelPredictorError } from "./predictors";
 import { evalNamedVector } from "../webr";
-import { mean, sd } from "../../lib/summary";
+import { mean } from "../../lib/summary";
 
 /** The cell's text, trimmed — undefined when blank (or excluded). */
 const textOf = (cell: string | null | undefined): string | undefined => {
@@ -114,7 +114,11 @@ async function runPosthoc(
   for (const [i, j] of pairIndices(cells.length)) {
     const vi = cells[i].values;
     const vj = cells[j].values;
-    const diff = mean(vi) - mean(vj);
+    // Centered on vi[0] (as in the three-way ANOVA): the raw mean difference
+    // loses the difference at large offsets and overflows to Inf between
+    // opposite-sign extremes.
+    const m0 = vi[0];
+    const diff = mean(vi.map((v) => v - m0)) - mean(vj.map((v) => v - m0));
     const t = diff / Math.sqrt(mse * (1 / vi.length + 1 / vj.length));
     pairs.push({ label1: cells[i].label, label2: cells[j].label, diff, t });
   }
@@ -218,7 +222,9 @@ export async function runMultifactorAnova(
         "No row has both a response value and a level for every factor — enter values, or pick factors the rows have levels for.",
     };
   }
-  if (sd(values) === 0) {
+  // Scale-invariant constancy: sd() underflows to 0 at 1e-308 magnitudes,
+  // which refused perfectly varying tiny responses as "constant".
+  if (values.every((v) => v === values[0])) {
     return {
       error:
         `“${response.name}” is constant on the complete rows — Multifactor ANOVA cannot fit a model when the response ` +
@@ -277,7 +283,12 @@ export async function runMultifactorAnova(
   }
 
   const rFactor = (i: number) => `factor(c(${at.map((row) => rStr(row[i]!)).join(",")}))`;
-  const setup = `v<-${rVec(values)};${factors.map((_, i) => `F${i + 1}<-${rFactor(i)}`).join(";")}`;
+  // Extreme magnitudes only: center and divide the response by its max
+  // magnitude so drop1's sums of squares neither overflow nor underflow;
+  // SS, mse and sstot below are ×sc² back. At ordinary magnitudes the
+  // response runs raw, exactly as before (centering shifts last-digit
+  // rounding in drop1's RSS differences, which the reference fixtures pin).
+  const setup = `v<-${rVec(values)};vc<-v-mean(v);sc<-max(abs(vc));if(sc>1e100||(sc>0&&sc<1e-100))v<-vc/sc else sc<-1;sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else 1;${factors.map((_, i) => `F${i + 1}<-${rFactor(i)}`).join(";")}`;
   const formula = factors.length === 1 ? "v~F1" : `v~(${factors.map((_, i) => `F${i + 1}`).join("+")})^3`;
   // Type III sums of squares (matches GraphPad Prism on unbalanced designs; on
   // balanced designs Type I = II = III, so nothing changes there). Base-R recipe:
@@ -307,15 +318,23 @@ export async function runMultifactorAnova(
       .map(
         (t) =>
           `${keyOf(t.rTerm)}F=${pick(t.rTerm, '"F value"')},${keyOf(t.rTerm)}Df=${pick(t.rTerm, "Df")},` +
-          `${keyOf(t.rTerm)}P=${pick(t.rTerm, '"Pr(>F)"')},${keyOf(t.rTerm)}SS=${pick(t.rTerm, '"Sum of Sq"')},` +
+          `${keyOf(t.rTerm)}P=${pick(t.rTerm, '"Pr(>F)"')},${keyOf(t.rTerm)}SS=${pick(t.rTerm, '"Sum of Sq"')}*sc2,` +
           `${keyOf(t.rTerm)}Lo=ec${keyOf(t.rTerm)}[1],${keyOf(t.rTerm)}Hi=ec${keyOf(t.rTerm)}[2]`,
       )
-      .join(",")},dfResid=dfr,mse=mse,sstot=sstot)`;
+      .join(",")},dfResid=dfr,mse=if(sc2==sc^2)mse*sc2 else NA,mseS=mse,vscale=sc,sstot=sstot*sc2)`;
 
   const v = await evalNamedVector(rCode);
-  const ssResid = v.mse != null && v.dfResid != null ? v.mse * v.dfResid : null;
+  // Raw-scale mse when representable; the scaled mseS otherwise (the term
+  // SS above stay on that same scale then, so the ratios still read).
+  const ssResid =
+    v.mse != null && v.dfResid != null ? v.mse * v.dfResid : v.mseS != null && v.dfResid != null ? v.mseS * v.dfResid : null;
   const effect = (term: Term) => {
-    const ss = v[`${keyOf(term.rTerm)}SS`] ?? null;
+    // drop1's Sum of Sq is an RSS difference: mathematically >= 0, so a
+    // negative value is rounding dust (centering the response shifts
+    // which terms land on -1e-16 rather than exact 0) — clamp it, or
+    // eta/partial go tiny-negative and Cohen's f sqrt()s a negative.
+    const ssRaw = v[`${keyOf(term.rTerm)}SS`] ?? null;
+    const ss = ssRaw != null && ssRaw < 0 ? 0 : ssRaw;
     const partial = ss != null && ssResid != null ? ss / (ss + ssResid) : null;
     const eta = ss != null && v.sstot != null && v.sstot !== 0 ? ss / v.sstot : null;
     // Prism's Source of Variation Summary, per term (seq 389): % of total
@@ -364,8 +383,23 @@ export async function runMultifactorAnova(
   );
 
   const cells = posthocTerm ? termCells(posthocTerm, { values, at }) : [];
+  // At extremes where the raw mse is unrepresentable, run on scaled cells
+  // with the scaled mse (t/P unchanged) and multiply differences back.
+  const mfVscale = v.vscale ?? 1;
+  const mfScaled = v.mse == null && v.mseS != null && mfVscale !== 1;
+  const comparisonsRaw =
+    posthoc === "none" || !posthocTerm
+      ? undefined
+      : await runPosthoc(
+          mfScaled ? cells.map((c) => ({ ...c, values: c.values.map((x) => x / mfVscale) })) : cells,
+          posthoc,
+          mfScaled ? v.mseS! : (v.mse ?? NaN),
+          v.dfResid ?? NaN,
+        );
   const comparisons =
-    posthoc === "none" || !posthocTerm ? undefined : await runPosthoc(cells, posthoc, v.mse ?? NaN, v.dfResid ?? NaN);
+    comparisonsRaw && mfScaled
+      ? comparisonsRaw.map((c) => ({ ...c, diff: c.diff == null ? c.diff : c.diff * mfVscale }))
+      : comparisonsRaw;
   const cellCount = cellOrder.length;
   const tested =
     factors.length === 1

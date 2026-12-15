@@ -54,7 +54,15 @@ export const rmAnovaSpec: ColumnTestSpec<RmAnovaParams> = {
   rCode: (groups, params) => {
     const k = groups.length;
     const n = groups[0]?.values.length ?? 0;
-    const setup = `${groupsSetup(groups)};M<-cbind(${groups.map((_, i) => `g${i}`).join(",")})`;
+    // At extreme magnitudes the sums of squares below overflow to Inf /
+    // underflow to 0 (F blank where the scaled fit is exact), so there —
+    // and only there — the matrix is centered and divided by its own max
+    // deviation (`sc`, 1 at ordinary magnitudes); every SS here is a
+    // difference of means, so the shift cancels, and `rs` below rescales
+    // the reported SS and intervals back.
+    const setup =
+      `${groupsSetup(groups)};M<-cbind(${groups.map((_, i) => `g${i}`).join(",")});` +
+      `mm0<-mean(M);sc<-max(abs(M-mm0));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;M<-(M-mm0)/sc`;
     // The table of aov(v ~ group + subject), from the subjects × groups matrix M (a model
     // matrix of one column per subject took 15 s for 2,000): rows group, subject, residual.
     const a =
@@ -82,9 +90,12 @@ export const rmAnovaSpec: ColumnTestSpec<RmAnovaParams> = {
     const ec = corrected(params)
       ? `ec<-etaCI(a$"F value"[1],e*a$Df[1],e*a$Df[3],${n * k})`
       : `ec<-etaCI(a$"F value"[1],a$Df[1],a$Df[3],${n * k})`;
-    const head = `${R_EFFECT_CI};${setup};${a};${corrected(params) ? gg : ""};${ec}`;
+    // `rs`: undo the extreme-magnitude scaling for the reported SS (÷sc²)
+    // and comparison intervals (÷sc); F, P, eta² and epsilon are invariant.
+    const rsDef = `;rs<-function(o){if(sc!=1){q<-if(is.finite(sc^2)&&sc^2>0)sc^2 else 1;k<-names(o);i<-k%in%c("ssT","ssS","ssE");o[i]<-o[i]*q;j<-grepl("^(lo|hi)_",k);o[j]<-o[j]*sc};o}`;
+    const head = `${R_EFFECT_CI};${setup};${a};${corrected(params) ? gg : ""};${ec}${rsDef}`;
     const posthoc = posthocIn(params);
-    if (posthoc === "none") return `${head};c(${main})`;
+    if (posthoc === "none") return `${head};rs(c(${main}))`;
     // The pairs compared: every pair for Tukey's, else all or those chosen. Each pair's |t|,
     // df and standard error: on the ANOVA's mean square, or on the pair's own differences
     // (a paired t test, n − 1 df); its P (Tukey's, or the raw ones corrected together,
@@ -110,7 +121,7 @@ export const rmAnovaSpec: ColumnTestSpec<RmAnovaParams> = {
       posthoc === "tukey"
         ? ""
         : `${R_ADJUST};ps<-adj(c(${pairs.map(([i, j]) => `{w<-${t(i, j)};2*pt(-w[1],w[2])}`).join(",")}),"${how}");`;
-    return `${R_PTUKEY};${R_CRIT};${head};${raw}c(${main},${[...ps, ...pairs.flatMap(([i, j]) => ci(i, j))].join(",")})`;
+    return `${R_PTUKEY};${R_CRIT};${head};${raw}rs(c(${main},${[...ps, ...pairs.flatMap(([i, j]) => ci(i, j))].join(",")}))`;
   },
   rows: (v, _groups, params) => [
     { label: "F", value: v.F },
