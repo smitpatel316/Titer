@@ -116,6 +116,9 @@ import { formatFigureLabels } from "../../lib/label-format";
 import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
 import {
   addNote,
+  applyAdditionalTicks,
+  applyAxisVisibility,
+  applyScaleBars,
   applyShowLegend,
   applyDateAxis,
   applyNumberFormats,
@@ -307,6 +310,9 @@ export function buildBaseFigure(
     const options = withFlowPopulations({ ...DEFAULT_GRAPH_OPTIONS, ...graph.graphOptions }, nodes);
     const fig = GRAPHS[type].build([], options, opts.paint ?? paintOf(options, 1));
     applyNumberFormats(fig, options, GRAPHS[type].horizontal);
+    applyAxisVisibility(fig, options, GRAPHS[type].horizontal);
+    applyAdditionalTicks(fig, options, GRAPHS[type].horizontal);
+    applyScaleBars(fig, options, GRAPHS[type].horizontal);
     const formatted = formatFigureLabels(fig);
     return opts.hideLegend ? { ...formatted, layout: { ...formatted.layout, showlegend: false } } : formatted;
   }
@@ -338,6 +344,14 @@ export function buildBaseFigure(
       zeroMs: primaryData.xFormat === "date" ? xZeroMs(dataset.columns[0]?.cells ?? [], conversion) : null,
     });
   }
+  // Hidden axes, user-added ticks and scale bars (seq 401/402), as the
+  // graph view draws them, so an export shows what the screen shows.
+  applyAxisVisibility(fig, buildOptions, GRAPHS[type].horizontal);
+  applyAdditionalTicks(fig, buildOptions, GRAPHS[type].horizontal, {
+    dateX:
+      hasTableXAxis(type, buildOptions) && (primaryData.xFormat === "date" || primaryData.xFormat === "elapsed"),
+  });
+  applyScaleBars(fig, buildOptions, GRAPHS[type].horizontal);
   fig.data = withCaps(fig.data, buildOptions);
   // Labels render with super/subscripts (seq 548): the base chart is
   // formatted here, and the full figure again after its overlays (the

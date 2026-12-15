@@ -710,6 +710,46 @@ export function levelsOf(column: Column): string[] {
   return orderLevels(levels, column.levelOrder);
 }
 
+/** One Multiple Variables column as a variable object (seq 358): the
+ *  single reading of a table's variables the pickers and graph defaults
+ *  share — its resolved type (seq 331; absent on untyped tables, whose
+ *  consumers fall back to the cells as before), whether the user set
+ *  that type by hand, and, for a categorical variable, its levels in
+ *  display order (seq 340; empty otherwise). Analyses already refuse
+ *  label variables (wizards/shared isLabel, predictors.ts); graph
+ *  variable pickers and defaults read the same rule from here, so a
+ *  label column is never offered as a graph's X, Y or size variable
+ *  either. Calculated variables are ordinary columns in this reading —
+ *  their formulas live on TableData, not on the Dataset. */
+export interface VariableObject {
+  name: string;
+  type?: VariableType;
+  manual: boolean;
+  levels: string[];
+  column: Column;
+}
+
+/** A column excluded from variable pickers and graph defaults by its
+ *  resolved type: a label variable (seq 331 half B). Untyped columns
+ *  (no variableType) are never excluded — they read exactly as before. */
+export const isLabelVariable = (column: { variableType?: VariableType }): boolean =>
+  column.variableType === "label";
+
+/** Every data column of a reading as variable objects, in table order
+ *  (seq 358). Pure over the cached Dataset — the levels scan runs only
+ *  for categorical columns, and only when asked (`withLevels: false`
+ *  on hot paths like the graph view's picker names, which need types
+ *  and values only). */
+export function variableObjectsOf(table: Dataset, opts: { withLevels?: boolean } = {}): VariableObject[] {
+  return table.columns.map((column) => ({
+    name: column.name,
+    type: column.variableType,
+    manual: table.variableTypes?.[column.name]?.manual ?? false,
+    levels: opts.withLevels === false || column.variableType !== "categorical" ? [] : levelsOf(column),
+    column,
+  }));
+}
+
 /** The columns of one Y data set: the column itself, its replicate columns —
  *  "Control" → "Control_1", "Control_2", … (Prism's import) or "Control:Y1",
  *  "Control:Y2", … (a Titer table's sub-columns, grouped under the set) —

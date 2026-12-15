@@ -6,7 +6,14 @@
 // With every subject complete, the same F, df and P as repeated-measures ANOVA
 // (sphericity assumed). All in base R, subject by subject (each subject's block of
 // the covariance has a closed-form inverse), so a large table takes no N × N matrix.
-import type { AnalysisOutcome, Column, ComparisonRow, RmAnovaParams, StatRow } from "../types";
+import type {
+  AnalysisOutcome,
+  Column,
+  ComparisonRow,
+  MixedEffectsDfMethod,
+  RmAnovaParams,
+  StatRow,
+} from "../types";
 import {
   comparedPairs,
   dataGroups,
@@ -97,7 +104,13 @@ list(beta=beta,s2=s2,sb2=sb2,test=test,lr=lr,legacy=method=="legacy")}`;
 
 type Method = "tukey" | "bonferroni" | "sidak" | "holm-sidak" | "lsd";
 
-const dfLabels = { "kenward-roger": "Kenward-Roger", satterthwaite: "Satterthwaite", legacy: "Legacy" } as const;
+const dfLabels: Record<MixedEffectsDfMethod, string> = {
+  "kenward-roger": "Kenward-Roger",
+  satterthwaite: "Satterthwaite",
+  legacy: "Legacy",
+  // Never displayed: Auto runs an explicit method and reports that one.
+  auto: "Auto",
+};
 
 /** The matched one-way ANOVA's mixed-effects variant. */
 export async function runMixedModel(columns: Column[], params: RmAnovaParams | undefined): Promise<AnalysisOutcome> {
@@ -118,7 +131,8 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
     });
   const k = groups.length;
   const dfMethod = params?.dfMethod ?? "kenward-roger";
-  if (!Object.hasOwn(dfLabels, dfMethod)) return { error: "Choose Kenward-Roger, Satterthwaite, or Legacy degrees of freedom." };
+  if (!Object.hasOwn(dfLabels, dfMethod))
+    return { error: "Choose Kenward-Roger, Satterthwaite, Legacy, or Auto degrees of freedom." };
   const repeated = rows.filter((r) => groups.filter((c) => c.byRow[r] != null).length > 1).length;
   if (repeated === 0)
     return { error: "No subject holds values in two groups: there is nothing matched. Use one-way ANOVA." };
@@ -189,9 +203,13 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
       );
     })
     .join(",");
-  const v = await evalNamedVector(
-    `${R_PTUKEY};${R_CRIT};${R_ADJUST};${R_MIXED}\n` +
-      `tryCatch({m<-mx(${rVec(yRan)},${rVec(g)},${rVec(s)},"${dfMethod}");o<-m$test(cbind(-1,diag(${k - 1})));` +
+  // The DF method is `dfm`, never `method`: the template below also reads
+  // the posthoc `method` (Tukey vs the adjusted-P paths), and a param of
+  // that name would shadow it.
+  const runMx = (dfm: string) =>
+    evalNamedVector(
+      `${R_PTUKEY};${R_CRIT};${R_ADJUST};${R_MIXED}\n` +
+        `tryCatch({m<-mx(${rVec(yRan)},${rVec(g)},${rVec(s)},"${dfm}");o<-m$test(cbind(-1,diag(${k - 1})));` +
       `x<-c(F=o[["F"]],dfn=${k - 1},dfd=o[["df"]],p=pf(o[["F"]],${k - 1},o[["df"]],lower.tail=FALSE),` +
       `sb=sqrt(m$sb2)*${yScale},se=sqrt(m$s2)*${yScale},lr=m$lr,lrp=pchisq(m$lr,1,lower.tail=FALSE),legacy=as.numeric(m$legacy),` +
       // Only the reported means are back-scaled (m$beta stays scaled, so
@@ -204,9 +222,19 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
             ? `ps<-mapply(function(t,df)ptk(abs(t)*sqrt(2),${k},df),T,DF);h<-mapply(function(df)crit(function(x)ptk(x*sqrt(2),${k},df)),DF)*SE`
             : `ps<-adj(2*pt(-abs(T),DF),"${how}");h<-${method === "holm-sidak" ? "NA*SE" : `mapply(function(df)crit(function(x)pa(x,df,"${how}",sum(!is.na(ps)))),DF)*SE`}`) +
           `;D<-x[paste0("d_",0:${pairs.length - 1})];c(x,setNames(ps,paste0("p_",0:${pairs.length - 1})),setNames(D-h,paste0("lo_",0:${pairs.length - 1})),setNames(D+h,paste0("hi_",0:${pairs.length - 1})))`
-        : "x") +
-      "},error=function(e)c(F=NA))",
-  );
+          : "x") +
+        "},error=function(e)c(F=NA))",
+    );
+  // "auto" (seq 181): Kenward-Roger first, then Satterthwaite, then
+  // Legacy — the next method runs only when the last fit produced no
+  // F/DF to report, and the notes below name the method that served.
+  const attempts: MixedEffectsDfMethod[] = dfMethod === "auto" ? ["kenward-roger", "satterthwaite", "legacy"] : [dfMethod];
+  let v = await runMx(attempts[0]);
+  let attempted: MixedEffectsDfMethod = attempts[0];
+  for (let i = 1; i < attempts.length && (v.F == null || v.dfd == null); i++) {
+    v = await runMx(attempts[i]);
+    attempted = attempts[i];
+  }
 
   // Subjects' levels and groups' means that leave no scatter at all: nothing to test on.
   if (v.legacy === 1 && (v.dfd ?? 0) < 1) {
@@ -219,7 +247,7 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
     };
   const { groups: described } = await describe(groups);
   const subjects = rows.length;
-  const usedMethod = v.legacy === 1 ? "legacy" : dfMethod;
+  const usedMethod = v.legacy === 1 ? "legacy" : attempted;
   const stats: StatRow[] = [
     { label: "F", value: v.F ?? null },
     { label: "DFn", value: v.dfn ?? null },
@@ -242,6 +270,16 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
     ...(method === "holm-sidak" ? {} : { low: v[`lo_${q}`] ?? null, high: v[`hi_${q}`] ?? null }),
   }));
   const missing = subjects * k - y.length;
+  const fallbackNote =
+    dfMethod === "auto"
+      ? usedMethod === "kenward-roger"
+        ? " Auto used Kenward-Roger degrees of freedom."
+        : usedMethod === "satterthwaite"
+          ? " Auto fell back to Satterthwaite degrees of freedom — Kenward-Roger could not be computed for this fit."
+          : " Auto fell back to Legacy degrees of freedom — Kenward-Roger and Satterthwaite could not be computed for this fit."
+      : usedMethod !== dfMethod
+        ? " Satterthwaite degrees of freedom could not be estimated. The Legacy method was used."
+        : "";
   return {
     testType: "rm-anova",
     subtitle: "Mixed-effects model (REML)",
@@ -252,7 +290,7 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
       `effect, fitted by REML, so every value counts (${y.length} values of ${subjects} subjects, ${missing} missing). ` +
       `Assumes normal distributions and compound symmetry. The F test and comparisons use ${dfLabels[usedMethod]} ` +
       `degrees of freedom. The matching test compares the REML fits with and without a subject random intercept.` +
-      (usedMethod !== dfMethod ? " Satterthwaite degrees of freedom could not be estimated. The Legacy method was used." : "") +
+      fallbackNote +
       (usedMethod === "legacy" && missing > 0 ? " Legacy degrees of freedom are exact only for complete, balanced data." : ""),
     ...(pairs.length ? { comparisons: comparisonRows, comparisonsLabel: posthocOf({ posthoc: method }) } : {}),
   };

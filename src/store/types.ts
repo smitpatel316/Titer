@@ -274,6 +274,17 @@ export interface AxisBreak {
   ranges: AxisSegmentRange[];
 }
 
+/** A scale bar on an axis (seq 401): a bar of `length` in the axis's data
+ *  units (microscopy's "10 µm" bar, a timeline's "5 min" bar), drawn inside
+ *  the plot along that axis. `label` is drawn over the bar; omitted, the
+ *  length itself is written out like the axis's tick labels. `color`
+ *  omitted: the axis ink. Omitted on `GraphOptions`: no bar, as before. */
+export interface ScaleBar {
+  length: number;
+  label?: string;
+  color?: string;
+}
+
 /** An inset/zoom panel (parity/graph-inset-zoom): a small second axes pair
  *  duplicating the main panel's traces inside the zoom window, drawn over
  *  the main plot at `xDomain`/`yDomain` (fractions of the figure). It is a
@@ -595,6 +606,21 @@ export interface GraphOptions {
   // table's cells, each group's center on its row).
   heatmapShowValues: boolean;
   heatmapShowScale: boolean;
+  // Heatmap formatting completion (seq 357): the cell gap in px between
+  // cells, the colour scale's limits (blank: the data's own range; the
+  // covariance heatmap's symmetric auto limits stand unless set), the
+  // shown values' font size (blank: the axis font less 3, as before)
+  // and decimal places (blank: the shared 4-significant-figure num()),
+  // and the colour legend's title. All omitted: the heatmap draws
+  // exactly as it did before. The covariance heatmap always shows its
+  // values (it has no Show-values toggle of its own) but honours the
+  // rest.
+  heatmapGap?: number;
+  heatmapZMin?: number;
+  heatmapZMax?: number;
+  heatmapCellSize?: number;
+  heatmapDecimals?: number;
+  heatmapColorbarTitle?: string;
   // Survival curve (Survival and XY tables) — see survival.ts. Two data entry modes:
   // "codes" = one row per subject, cell is an event code (1 = event, 0 = censored)
   // at the paired X (time); computed via Kaplan-Meier. "counts" = cell is the
@@ -753,6 +779,36 @@ export interface GraphOptions {
   // Tick marks: which side of the spine they sit on, and how long they are (px).
   tickDirection: Choice<"tickDirection">;
   tickLength: number;
+  // Hidden axes (seq 401): true hides the axis spine, tick marks, tick
+  // labels, gridlines and title — the data keep their place, only the
+  // axis furniture goes (Prism's Format Axes "Hide axis"). Omitted
+  // (or false): the axis draws as before. The right axis's is `y2Hidden`.
+  xHidden?: boolean;
+  yHidden?: boolean;
+  y2Hidden?: boolean;
+  // Additional ticks (seq 402): tick positions in the axis's data units
+  // that the user adds by hand. Major ticks (`xTicks`…) are added to an
+  // axis that already lists its ticks (categories' powers, a log axis);
+  // on an automatic axis they become the tick set, replacing the
+  // automatic spacing — the Format panel says so. Minor ticks
+  // (`xMinorTicks`…) always add to the axis's own minor ticks. Neither
+  // set applies to a category or date axis, and neither is drawn on a
+  // broken axis (the break owns that axis's ticks) — all stated in the
+  // panel. Omitted: no added ticks, as before.
+  xTicks?: number[];
+  yTicks?: number[];
+  y2Ticks?: number[];
+  xMinorTicks?: number[];
+  yMinorTicks?: number[];
+  y2MinorTicks?: number[];
+  // Scale bars (seq 401): a bar of a stated length in data units along
+  // the axis, inside the plot (see ScaleBar). On a log axis the length
+  // is in data units from the bar's start, so the bar shortens toward
+  // the right/top; a bar longer than the axis span is not drawn.
+  // Omitted: no bar, as before.
+  xScaleBar?: ScaleBar;
+  yScaleBar?: ScaleBar;
+  y2ScaleBar?: ScaleBar;
   // The sheet behind the graph: white, or none (a PNG or SVG with a transparent background;
   // JPEG has no transparency and stays on white).
   background: Choice<"background">;
@@ -934,6 +990,21 @@ export interface GraphLayoutStyle {
   background: Choice<"background">;
   width: number;
   height: number;
+  // Hidden axes (seq 401): part of the look, so a layout carries them
+  // when the source graph set them. Additional ticks and scale bars
+  // stay out on purpose (they are in the source graph's data units and
+  // span — the data's, not the look's, like scales and ranges above).
+  xHidden?: boolean;
+  yHidden?: boolean;
+  y2Hidden?: boolean;
+  // Heatmap cell look (seq 357), when the source graph set it: the cell
+  // gap, the shown values' size and decimals, and the colour legend's
+  // title. The colour limits (`heatmapZMin`/`heatmapZMax`) stay out —
+  // they are ranges, the data's, like the axis ranges above.
+  heatmapGap?: number;
+  heatmapCellSize?: number;
+  heatmapDecimals?: number;
+  heatmapColorbarTitle?: string;
   // ── Parity2 L6: the rest of the formatting bundle ─────────────────────
   // Everything below is optional: captureLayoutStyle sets a field only
   // when the source graph carries it, readLayoutStyle drops a malformed
