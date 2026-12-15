@@ -15,6 +15,10 @@ export interface SvgNode {
   parts?: (string | SvgNode)[];
 }
 
+/** A plain SVG decimal number. `Number()` alone also accepts "" (as 0)
+ *  and "0x10" (as 16) — both silent coercions of malformed lengths. */
+const DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
 const decodeEntities = (s: string): string =>
   s
     .replace(/&lt;/g, "<")
@@ -64,6 +68,7 @@ export function parseSvg(svg: string): SvgNode {
     const tag = tagMatch[0];
     at += tag.length;
     const attrs: Record<string, string> = {};
+    const seenAttrs = new Set<string>();
     for (;;) {
       skipWs();
       if (at >= n) throw new VectorExportError("Unterminated element in SVG.");
@@ -78,7 +83,8 @@ export function parseSvg(svg: string): SvgNode {
       const nameMatch = /^[A-Za-z_:][A-Za-z0-9_.:-]*/.exec(svg.slice(at));
       if (!nameMatch) throw new VectorExportError(`Malformed attribute in <${tag}>.`);
       const name = nameMatch[0];
-      if (Object.hasOwn(attrs, name)) throw new VectorExportError(`Duplicate attribute ${name} in <${tag}>.`);
+      if (seenAttrs.has(name)) throw new VectorExportError(`Duplicate attribute ${name} in <${tag}>.`);
+      seenAttrs.add(name);
       at += name.length;
       skipWs();
       let value = "";
@@ -321,8 +327,9 @@ function parseTransform(value: string | undefined): Matrix {
   const re = /(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^)]*)\)/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(value)) !== null) {
-    const nums = match[2]!.split(/[\s,]+/).filter(Boolean).map(Number);
-    if (nums.some((x) => !Number.isFinite(x)))
+    const tokens = match[2]!.split(/[\s,]+/).filter(Boolean);
+    const nums = tokens.map(Number);
+    if (tokens.some((t) => !DECIMAL_RE.test(t)) || nums.some((x) => !Number.isFinite(x)))
       throw new VectorExportError(`Bad transform “${value}” in SVG.`);
     let t: Matrix = IDENTITY;
     if (match[1] === "translate") t = [1, 0, 0, 1, nums[0] ?? 0, nums[1] ?? 0];
@@ -824,8 +831,10 @@ function shapeSegs(node: SvgNode): PathSeg[] | null {
   // error here, not a silent 0 that moves the shape.
   const num = (v: string | undefined, d = 0) => {
     if (v === undefined) return d;
-    const n = Number(v);
-    if (!Number.isFinite(n)) throw new VectorExportError(`Bad length “${v}” on <${node.tag}> in SVG.`);
+    const t = v.trim();
+    const n = Number(t);
+    if (!DECIMAL_RE.test(t) || !Number.isFinite(n))
+      throw new VectorExportError(`Bad length “${v}” on <${node.tag}> in SVG.`);
     return n;
   };
   switch (node.tag) {
@@ -869,11 +878,12 @@ function shapeSegs(node: SvgNode): PathSeg[] | null {
     }
     case "polyline":
     case "polygon": {
-      const pts = (a.points ?? "").trim().split(/[\s,]+/).filter(Boolean).map(Number);
+      const tokens = (a.points ?? "").trim().split(/[\s,]+/).filter(Boolean);
+      const pts = tokens.map(Number);
       // A dangling half-point or a non-finite coordinate is malformed
       // input, not a shorter shape: error rather than draw part of it.
       // One whole point paints nothing, in SVG as here, so it stays null.
-      if (pts.some((n) => !Number.isFinite(n)) || pts.length % 2 !== 0)
+      if (tokens.some((t) => !DECIMAL_RE.test(t)) || pts.some((n) => !Number.isFinite(n)) || pts.length % 2 !== 0)
         throw new VectorExportError(`Bad points on <${node.tag}> in SVG.`);
       if (pts.length < 4) return null;
       const segs: PathSeg[] = [{ kind: "M", x: pts[0]!, y: pts[1]! }];

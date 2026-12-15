@@ -116,7 +116,9 @@ function jpegStamped(jpeg: Bytes, dpi: number): Bytes[] {
   let at = 2;
   while (jpeg[at] === 0xff && jpeg[at + 1] >= 0xe0 && jpeg[at + 1] <= 0xef) {
     if (at + 4 > jpeg.length) throw new Error("The graph image is a truncated JPEG — nothing was exported.");
-    const end = at + 2 + ((jpeg[at + 2] << 8) | jpeg[at + 3]);
+    const segLen = (jpeg[at + 2] << 8) | jpeg[at + 3];
+    if (segLen < 2) throw new Error("The graph image is a truncated JPEG — nothing was exported.");
+    const end = at + 2 + segLen;
     if (end > jpeg.length) throw new Error("The graph image is a truncated JPEG — nothing was exported.");
     if (!["JFIF", "Exif", "Phot"].includes(nameAt(jpeg, at + 4))) parts.push(jpeg.subarray(at, end));
     at = end;

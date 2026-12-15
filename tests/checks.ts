@@ -78479,6 +78479,20 @@ check("fuzz L8: malformed SVG/PNG/JPEG inputs error loudly — never coerced, tr
   // corrupt file that looks like a successful export.
   throws(() => stamped(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]), "png", 300), /not a readable PNG/);
   throws(() => stamped(new Uint8Array([1, 2, 3, 4]), "jpeg", 300), /not a readable JPEG/);
+  // Number() coercions the first pass missed: "" reads as 0 and "0x10" as
+  // 16, in lengths, points and transforms alike — all malformed here.
+  throws(() => svgToPdf(wrap(`<rect x="0" y="0" width="" height="10" fill="#ff0000"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<rect x="0" y="0" width="0x10" height="10" fill="#ff0000"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<polyline points="0x10,0 20,20" stroke="#000000" fill="none"/>`)), VectorExportError);
+  throws(
+    () => svgToPdf(wrap(`<g transform="translate(0x10 5)"><path d="M0 0L10 10" stroke="#000000" fill="none"/></g>`)),
+    VectorExportError,
+  );
+  // A "__proto__" attribute never becomes an own property, so the
+  // duplicate check needs the seen-name set, not the attrs object.
+  throws(() => parseSvg(wrap(`<rect __proto__="a" __proto__="b" width="10" height="10"/>`)), VectorExportError);
+  // A JPEG APP segment shorter than its own length field is malformed.
+  throws(() => stamped(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0xff, 0xd9]), "jpeg", 300), /truncated JPEG/);
 });
 
 check("fuzz L8: export size math is exact at the requested DPI (capping stays loud)", () => {
