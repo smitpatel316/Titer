@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/macOS-13.3%2B-555?logo=apple" alt="macOS 13.3 or later">
   <img src="https://img.shields.io/badge/Ubuntu-22.04%2B-555?logo=ubuntu" alt="Ubuntu 22.04 or later">
   <img src="https://img.shields.io/badge/Windows-10%2B-555?logo=windows" alt="Windows 10 or later">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-555" alt="License: GPL-3.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-555" alt="License: GPL-3.0-or-later"></a>
 </p>
 
 [![DOI](https://zenodo.org/badge/doi/10.5281/zenodo.24569160.svg)](https://doi.org/10.5281/zenodo.24569160)
@@ -133,9 +133,9 @@ And a spreadsheet that feels like one:
 **61 analyses**, together covering all 56 analyses in GraphPad Prism 10's catalogue —
 every test, fit, and model Prism lists has an equivalent here — and Titer adds a few of
 its own, like K-means clustering. The numbers themselves are checked against
-Prism's own saved results and against reference values: the test suite runs 2565 checks
-(1726 checks, 30 Prism-format, 31 Prism-write, 553 reference results — all matching —
-5 parity, 220 package), and is green.
+Prism's own saved results and against reference values: the test suite runs 2826 checks
+(1986 checks, 30 Prism-format, 31 Prism-write, 553 reference results — all matching —
+6 parity, 220 package), and is green.
 
 - **Guided:** an assistant asks which data sets to analyze, whether they are paired and whether they follow a
   normal distribution (or checks it for you), then runs the right test
@@ -196,7 +196,7 @@ Prism's own saved results and against reference values: the test suite runs 2565
 
 ### Graphs
 
-**58 graph types**, all drawn from your tables and analyses:
+**59 graph types** (54 in the standard pickers, plus 5 opt-in FlowJo types), all drawn from your tables and analyses:
 
 - **Column and grouped data:** dot plots, before-and-after plots, box and violin plots,
   mean-with-error plots, grouped bars, grouped scatter, grouped before-and-after,
@@ -245,7 +245,7 @@ Prism's own saved results and against reference values: the test suite runs 2565
   axis), draw reference lines (a control's level, a threshold) with
   their text, gridlines (none, major, or major + minor, per axis) and tick
   direction, length and interval, white or transparent background
-- **Export** as PNG, JPG, SVG, PDF or TIFF at 150, 300, 600, 900 or 1200 DPI, at their true
+- **Export** as PNG, JPG, SVG, PDF, TIFF, EPS or BMP at 100, 150, 300, 600, 900 or 1200 DPI (vector formats have no DPI), at their true
   printed size; or copy and paste into Keynote, PowerPoint or Word; or send a graph
   straight to Word or PowerPoint in one click
 

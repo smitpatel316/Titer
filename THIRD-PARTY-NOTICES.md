@@ -17,56 +17,82 @@ license; the full texts come with each package's source.
 
 ## Vendored R packages (webR repo)
 
-The app ships the following 45 R packages inside `dist/webr-repo` (webR 0.6.0, R 4.6.0; manifest built 2026-11-10, 59,808,134 bytes total). Source: `dist/webr-repo/MANIFEST.json`; license strings copied verbatim from the manifest. License counts: 24 GPL family, 16 MIT, 3 LGPL, 1 Apache-2.0, 1 Unlimited.
+The app ships the following 72 R packages inside `dist/webr-repo` (webR 0.6.0, R 4.6.0; manifest built 2026-12-15, 93,199,657 bytes total). Source: `dist/webr-repo/MANIFEST.json`; license strings copied verbatim from the manifest. License counts: 37 GPL family, 27 MIT, 3 LGPL, 2 Apache-2.0, 1 BSD-3-Clause, 1 Unlimited, 1 file LICENSE only.
 
 | Package | Version | License |
 | --- | --- | --- |
-| MASS | 7.3-66 | GPL-2 | GPL-3 |
-| Matrix | 1.7-6 | GPL (>= 2) | file LICENCE |
-| MethComp | 1.30.2 | GPL (>= 2) |
-| R6 | 2.6.1 | MIT + file LICENSE |
-| RColorBrewer | 1.1-3 | Apache License 2.0 |
-| Rcpp | 1.1.2 | GPL (>= 2) |
-| RcppEigen | 0.3.4.0.2 | GPL (>= 2) | file LICENSE |
-| Rdpack | 2.6.6 | GPL (>= 2) |
-| S7 | 0.2.2 | MIT + file LICENSE |
-| TH.data | 1.1-5 | GPL-3 |
+| backports | 1.5.1 | GPL-2 \| GPL-3 |
 | boot | 1.3-32 | Unlimited |
+| broom | 1.0.13 | MIT + file LICENSE |
 | cli | 3.6.6 | MIT + file LICENSE |
 | coda | 0.19-4.1 | GPL (>= 2) |
 | codetools | 0.2-20 | GPL |
+| colorspace | 2.1-4 | BSD_3_clause + file LICENSE |
+| cowplot | 1.2.0 | GPL-2 |
 | cpp11 | 0.5.5 | MIT + file LICENSE |
 | deming | 1.4-1 | LGPL (>= 2) |
+| Deriv | 4.3.5 | GPL (>= 3) |
+| doBy | 4.7.2 | GPL (>= 2) |
+| dplyr | 1.2.1 | MIT + file LICENSE |
 | farver | 2.1.2 | MIT + file LICENSE |
+| forecast | 9.0.2 | GPL-3 |
+| fracdiff | 1.5-4 | GPL (>= 2) |
+| generics | 0.1.4 | MIT + file LICENSE |
 | ggplot2 | 4.0.3 | MIT + file LICENSE |
 | glue | 1.8.1 | MIT + file LICENSE |
 | gtable | 0.3.6 | MIT + file LICENSE |
 | isoband | 0.3.0 | MIT + file LICENSE |
-| labeling | 0.4.3 | MIT + file LICENSE | Unlimited |
+| labeling | 0.4.3 | MIT + file LICENSE \| Unlimited |
 | lattice | 0.23-1 | GPL (>= 2) |
 | lifecycle | 1.0.5 | MIT + file LICENSE |
 | lme4 | 2.0-6 | GPL (>= 2) |
 | lmerTest | 3.2-1 | GPL (>= 2) |
+| lmtest | 0.9-40 | GPL-2 \| GPL-3 |
+| magrittr | 2.0.5 | MIT + file LICENSE |
+| MASS | 7.3-66 | GPL-2 \| GPL-3 |
+| Matrix | 1.7-6 | GPL (>= 2) \| file LICENCE |
+| MethComp | 1.30.2 | GPL (>= 2) |
 | minqa | 1.2.8 | GPL-2 |
+| modelr | 0.1.11 | GPL-3 |
 | multcomp | 1.4-32 | GPL-2 |
 | mvtnorm | 1.2-4 | GPL-2 |
 | nlme | 3.1-171 | GPL (>= 2) |
 | nloptr | 2.2.1.9000 | LGPL (>= 3) |
+| nnet | 7.3-21 | GPL-2 \| GPL-3 |
 | nortest | 1.0-4 | GPL (>= 2) |
 | numDeriv | 2016.8-1.1 | GPL-2 |
 | outliers | 0.15 | GPL (>= 2) |
-| pROC | 1.19.1 | GPL (>= 3) |
 | pbkrtest | 0.5.5 | GPL (>= 2) |
+| pillar | 1.11.1 | MIT + file LICENSE |
+| pkgconfig | 2.0.3 | MIT + file LICENSE |
+| pROC | 1.19.1 | GPL (>= 3) |
+| purrr | 1.2.2 | MIT + file LICENSE |
+| R6 | 2.6.1 | MIT + file LICENSE |
 | rbibutils | 2.4.1 | GPL-2 |
+| RColorBrewer | 1.1-3 | Apache License 2.0 |
+| Rcpp | 1.1.2 | GPL (>= 2) |
+| RcppArmadillo | 15.6.0-1 | GPL (>= 2) |
+| RcppEigen | 0.3.4.0.2 | GPL (>= 2) \| file LICENSE |
+| Rdpack | 2.6.6 | GPL (>= 2) |
 | reformulas | 0.4.4 | GPL-3 |
 | rlang | 1.3.0 | MIT + file LICENSE |
-| sandwich | 3.1-3 | GPL-2 | GPL-3 |
+| S7 | 0.2.2 | MIT + file LICENSE |
+| sandwich | 3.1-3 | GPL-2 \| GPL-3 |
 | scales | 1.4.0 | MIT + file LICENSE |
+| stringi | 1.8.9 | file LICENSE |
+| stringr | 1.6.0 | MIT + file LICENSE |
 | survival | 3.8-12 | LGPL (>= 2) |
+| TH.data | 1.1-5 | GPL-3 |
+| tibble | 3.3.1 | MIT + file LICENSE |
+| tidyr | 1.3.2 | MIT + file LICENSE |
+| tidyselect | 1.2.1 | MIT + file LICENSE |
+| timeDate | 4052.112 | GPL (>= 2) |
+| urca | 1.3-4 | GPL (>= 2) |
+| utf8 | 1.2.6 | Apache License (== 2.0) \| file LICENSE |
 | vctrs | 0.7.3 | MIT + file LICENSE |
 | viridisLite | 0.4.3 | MIT + file LICENSE |
 | withr | 3.0.3 | MIT + file LICENSE |
-| zoo | 1.9-1 | GPL-2 | GPL-3 |
+| zoo | 1.9-1 | GPL-2 \| GPL-3 |
 | [Plotly.js](https://github.com/plotly/plotly.js) | 4.1.2 | MIT | Drawing the graphs |
 | [React](https://react.dev) and React DOM | 19.3.0 | MIT | The interface |
 | [Tauri](https://tauri.app) (with its dialog, window-state and updater plugins) | 2.12 | MIT or Apache-2.0 | The native macOS app around the interface |
