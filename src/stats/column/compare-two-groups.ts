@@ -3,7 +3,7 @@
 // based on `paired` / `gaussian` / `equalVariance` / `ratio` / `lognormal` / `tails`. Mirrors GraphPad Prism's
 // cascade of questions instead of listing every variant as its own test.
 import type { Column, CompareTwoGroupsParams, StatRow } from "../types";
-import { levelsOf } from "../../lib/dataset";
+import { canonicalLevelOf, levelsOf } from "../../lib/dataset";
 import { labelPredictorError } from "../multiple/predictors";
 import {
   ciRows,
@@ -201,7 +201,7 @@ function splitByGroup(columns: Column[], p: CompareTwoGroupsParams): Group[] | {
   const at = (r: number) => groupBy.cells[r]?.trim();
   const groups = levels.map((level) => ({
     name: level,
-    values: response.rows.filter((r) => at(r) === level).map((r) => response.byRow[r]!),
+    values: response.rows.filter((r) => canonicalLevelOf(levels, at(r)) === level).map((r) => response.byRow[r]!),
   }));
   const empty = groups.find((g) => !g.values.length);
   if (empty)

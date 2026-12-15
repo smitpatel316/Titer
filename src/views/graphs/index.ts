@@ -18,7 +18,7 @@ import type { SummaryFormat } from "../../lib/summary-format";
 import { paletteNamed, savedPalette } from "../../lib/palettes";
 import { loadNewGraphDefaults } from "../../lib/preferences";
 import { titleCase } from "../../lib/format";
-import { centerColumn, summaryMeanColumn, type Paint } from "./plot-helpers";
+import { centerColumn, rowLabels, summaryMeanColumn, type Paint } from "./plot-helpers";
 import { individual } from "./individual";
 import { beforeAfter, groupedBeforeAfter } from "./before-after";
 import { boxViolin } from "./box-violin";
@@ -309,14 +309,20 @@ export function plotColumns(
   const keep = (c: Column) => !shown || shown.includes(c.set ?? c.name);
   const columns = allColumns.filter((c, i) => keep(c) || (hasXColumn(tableType) && i === 0));
   const sets = allSets.filter((s) => !shown || shown.includes(s.name));
-  if (family === "heatmap")
-    return sets
+  if (family === "heatmap") {
+    // A label variable never becomes a heatmap column (seq 357 remainder,
+    // PR #137 carried the format completion): on an MV table each set is
+    // one column, so its label set drops out. Untyped tables carry no
+    // variableType and read exactly as before.
+    const usable = sets.map((s) => ({ name: s.name, columns: s.columns.filter((c) => c.variableType !== "label") }));
+    return usable
       .filter((s) => s.columns.some((c) => c.values.length))
       .map((s) =>
         // A summary table's heatmap plots the Mean column — averaging
         // Mean/SD/N (what centerColumn would do) is meaningless.
         summary !== "replicates" ? (summaryMeanColumn(s) ?? centerColumn(s, options.center)) : centerColumn(s, options.center),
       );
+  }
   // A bubble plot of a Multiple Variables table: X then Y, the size variable, the
   // color variable — each chosen, else the next holding numbers (the size's default
   // is the third numeric; no color variable colors it the series' color). The color
@@ -345,7 +351,14 @@ export function plotColumns(
     const { x } = splitXY(allColumns);
     return numeric.filter((c) => c !== x && keep(c));
   }
-  if (family !== "xy") return numeric.filter(keep);
+  if (family !== "xy") {
+    // The MV graph kinds plot variables, and a label variable is never one
+    // (seq 357 remainder): a hand-labelled numeric column drops out here,
+    // as it does from the heatmap above. Untyped tables are untouched.
+    const pool =
+      tableType === "multiple" && type.startsWith("mv-") ? numeric.filter((c) => c.variableType !== "label") : numeric;
+    return pool.filter(keep);
+  }
   if (tableType === "multiple") {
     const [x, y] = variablePair(numeric, options);
     return x && y ? [x, y] : [];
@@ -369,7 +382,14 @@ export function choosableSets(type: GraphType, table: Dataset, tableType: TableT
   )
     return [];
   return table.sets
-    .filter((s, i) => !(hasXColumn(tableType) && i === 0) && s.columns.some((c) => c.values.length > 0))
+    .filter(
+      (s, i) =>
+        !(hasXColumn(tableType) && i === 0) &&
+        s.columns.some((c) => c.values.length > 0) &&
+        // An MV graph kind never plots its label variable (seq 357
+        // remainder), so its set is not offered either.
+        !(tableType === "multiple" && type.startsWith("mv-") && s.columns.every((c) => c.variableType === "label")),
+    )
     .map((s) => s.name);
 }
 
@@ -418,9 +438,13 @@ export function graphSeriesDataset(
   if (family === "heatmap") return [];
   // A Parts-of-Whole graph's series are its categories (rows), not its data
   // sets: a pie's slices and a stacked bar's segments are the rows, so the
-  // Series section styles — and the paint keys — the categories.
+  // Series section styles — and the paint keys — the categories. The keys
+  // are the builders' rowLabels (seq 361): a blank title paints under its
+  // row number and a repeated title under a suffixed key, so every slice
+  // and segment is the series the panel lists (and styling one never
+  // styles its namesake).
   if (tableType === "parts-of-whole" && (type === "pie" || type === "donut" || type === "pow-stacked")) {
-    return dataset.titles.filter((t): t is string => t !== null && t.trim() !== "");
+    return rowLabels(dataset.titles.length, dataset.titles);
   }
   if (family === "xy" && tableType === "multiple") {
     const y = variablePair(dataset.numeric, options)[1];

@@ -14,7 +14,7 @@
 // No TukeyHSD call.
 import type { AnalysisOutcome, ComparisonRow, MultifactorAnovaParams } from "../types";
 import { FDR_METHODS, MULTIFACTOR_MAX_FACTORS, MULTIFACTOR_POSTHOCS, fdrQError } from "../types";
-import { orderLevels, type Column } from "../../lib/dataset";
+import { canonicalLevelOf, levelsOf, type Column } from "../../lib/dataset";
 import {
   adjustFdrPValues,
   adjustPValues,
@@ -41,20 +41,6 @@ const textOf = (cell: string | null | undefined): string | undefined => {
   return t ? t : undefined;
 };
 
-/** Distinct non-blank cell texts, in first-appearance order — or in the
- *  column's stored level order (seq 340) when it has one. */
-function levelsOf(column: Column): string[] {
-  const seen = new Set<string>();
-  const levels: string[] = [];
-  for (const cell of column.cells) {
-    const t = textOf(cell);
-    if (t !== undefined && !seen.has(t)) {
-      seen.add(t);
-      levels.push(t);
-    }
-  }
-  return orderLevels(levels, column.levelOrder);
-}
 
 /** One tested term: its factors (by index into the factor list), its display
  *  label ("Treatment:Time") and its R term ("F1:F2"). */
@@ -281,7 +267,10 @@ export async function runMultifactorAnova(
   let dropped = 0;
   for (let r = 0; r < rowCount; r++) {
     const v = response.byRow[r];
-    const rowLevels = factors.map((f) => textOf(f.cells[r]));
+    // Canonical level names (seq 359): a case-variant spelling pools into
+    // the level `levels` shows, so the combination check and the R factor
+    // see one level per group, not one per spelling.
+    const rowLevels = factors.map((f, i) => canonicalLevelOf(levels[i], textOf(f.cells[r])));
     if (v == null || rowLevels.some((l) => l === undefined)) {
       dropped++;
       continue;

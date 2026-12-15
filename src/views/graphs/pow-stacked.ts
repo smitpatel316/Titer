@@ -11,7 +11,7 @@
 import type { GraphModule } from ".";
 import type { GraphOptions } from "../../store/types";
 import type { Column } from "../../lib/dataset";
-import { groupedBarLayout, rowCountOf, rowLabels, type Paint } from "./plot-helpers";
+import { addNote, groupedBarLayout, rowCountOf, rowLabels, type Paint } from "./plot-helpers";
 import type { GraphFigure } from ".";
 
 export const powStacked: GraphModule = {
@@ -47,7 +47,7 @@ export const powStacked: GraphModule = {
         hoverinfo: "x+y",
       };
     });
-    return {
+    const fig: GraphFigure = {
       data,
       layout: {
         ...groupedBarLayout(
@@ -59,5 +59,23 @@ export const powStacked: GraphModule = {
         barmode: "stack",
       },
     };
+    // A negative part stacks downward where a pie would drop it (seq 361):
+    // name it, so the drawn-below-axis segment is read as data, not a
+    // rendering error — and in percent mode, as a share of a total that
+    // includes it.
+    const negatives = labels.flatMap((label, r) =>
+      columns.flatMap((c) => {
+        const v = c.byRow[r];
+        return v != null && v < 0 ? [`“${label}” in “${c.name}”`] : [];
+      }),
+    );
+    if (negatives.length)
+      addNote(
+        fig,
+        `Negative part${negatives.length === 1 ? "" : "s"} drawn below the axis: ${negatives.join(", ")}.` +
+          (percent ? " Percentages are shares of each data set's total including the negative part." : ""),
+        options,
+      );
+    return fig;
   },
 };
