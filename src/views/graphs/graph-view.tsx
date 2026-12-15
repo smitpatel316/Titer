@@ -567,6 +567,38 @@ export function GraphView({ node }: { node: ProjectNode }) {
       // named yet the builder draws its axes only, never crashes.
       isFlowGraph);
 
+  // The canvas's text for keyboard and screen-reader users (L5 a11y): its
+  // accessible name carries the graph's name, type, series names (the
+  // legend's text) and row count; the description it points to adds each
+  // series' value count, the axis titles as drawn, and where the values
+  // live. Derived each render, so a regeneration after a data edit is
+  // legible without the pointer; the polite live region below announces it
+  // once per changed summary, never per redraw (a selection redraw with
+  // the same summary announces nothing).
+  const rowCount = Math.max(0, ...drawColumns.map((c) => c.values.length));
+  const summaryNames = seriesNames.length ? seriesNames : drawColumns.map((c) => c.name).filter(Boolean);
+  const graphTitle = buildOptions.title?.trim();
+  const graphSummary = `${node.name}, ${GRAPHS[type].label} graph${graphTitle ? ` titled ${graphTitle}` : ""}. Series: ${summaryNames.join(", ") || "none"}. ${rowCount} data rows from ${parent?.name ?? "the source table"}.`;
+  const graphDescId = React.useId();
+  const seriesCounts = summaryNames
+    .map((n) => {
+      const c = drawColumns.find((col) => col.name === n);
+      return c ? `${n} (${c.values.length} values)` : n;
+    })
+    .join(", ");
+  const graphDescription = `Graph “${node.name}” (${GRAPHS[type].label}). Series: ${seriesCounts || "none"}. ${rowCount} data rows. X axis title: ${drawnTitles[titleKey("x")] || "none"}. Y axis title: ${drawnTitles[titleKey("y")] || "none"}. The values are in the source table “${parent?.name ?? "source table"}” — open that table to inspect or edit each value.`;
+  const [liveText, setLiveText] = React.useState("");
+  const liveKeyRef = React.useRef<string | null>(null);
+  const liveKey = hasData ? `data:${graphSummary}` : `empty:${node.name}:${lack ?? ""}`;
+  React.useEffect(() => {
+    if (liveKeyRef.current === liveKey) return;
+    if (hasData && !plotEl) return; // announce once this state has actually drawn
+    liveKeyRef.current = liveKey;
+    setLiveText(
+      hasData ? `Graph updated: ${graphSummary}` : `${node.name} has no data to draw${lack ? `: ${lack}` : "."}`,
+    );
+  }, [liveKey, hasData, plotEl, graphSummary, lack, node.name]);
+
   // The figure's traces as last drawn, without the selection ring.
   const [drawn, setDrawn] = React.useState<unknown[]>([]);
   // Each point made bigger or smaller from the size it is drawn at.
@@ -1689,7 +1721,19 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       right press (or Control-click) never reaches Plotly: it would start a drag
                       and cover the window, a cover macOS never lifts after a context menu.
                       No className: Plotly keeps its own on this element (js-plotly-plot), which
-                      React would wipe; hidden by its style. */}
+                      React would wipe; hidden by its style. The wrapper around it carries the
+                      canvas's semantics (L5 a11y): a focusable image named for the graph, its
+                      type, series and rows, pointing at the description below — Plotly's own
+                      element stays untouched for the pointer handlers. */}
+                  {/* eslint-disable jsx-a11y/no-noninteractive-tabindex -- a chart's summary image is deliberately focusable so keyboard users land on it and hear its name */}
+                  <div
+                    role="img"
+                    tabIndex={0}
+                    aria-label={graphSummary}
+                    aria-describedby={graphDescId}
+                    className="focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+                    style={{ width: size.width, height: size.height }}
+                  >
                   <div
                     ref={containerRef}
                     role="presentation"
@@ -1803,6 +1847,17 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       openSelectionMenu(hovered.current);
                     }}
                   />
+                  </div>
+                  {/* The canvas's text alternative (L5 a11y): the description its
+                      accessible name points to, and the polite live region that
+                      announces each regenerated or emptied graph once. */}
+                  {/* eslint-enable jsx-a11y/no-noninteractive-tabindex */}
+                  <p id={graphDescId} className="sr-only">
+                    {graphDescription}
+                  </p>
+                  <div role="status" aria-live="polite" className="sr-only">
+                    {liveText}
+                  </div>
                   {/* The title clicked, typed in place. */}
                   {titleTyping && (
                     <TitleField
@@ -1819,6 +1874,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
                   {/* Selected Text (2.0.20 F13): the picked text's outline, over the plot area. */}
                   {textSelection && textSelBox && (
                     <div
+                      role="img"
                       aria-label={`Selected text: ${GRAPH_TEXT_ELEMENT_LABELS[textSelection.element]}`}
                       className="pointer-events-none absolute z-10 rounded-sm border-2 border-dashed border-accent"
                       style={{
@@ -1858,7 +1914,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
                     aria-valuenow={Math.round(box.width)}
                     aria-valuetext={`${Math.round(box.width)} pixels`}
                     title="Drag the X axis to resize, or use the arrow keys"
-                    className="absolute z-10 cursor-ew-resize rounded-full hover:bg-accent/10 focus-visible:bg-accent/20 focus-visible:outline-none"
+                    className="absolute z-10 cursor-ew-resize rounded-full hover:bg-accent/10 focus-visible:bg-accent/20 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
                     style={{ left: m.l, right: m.r, bottom: m.b - 7, height: 14 }}
                   />
                   <div
@@ -1873,7 +1929,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
                     aria-valuenow={Math.round(box.height)}
                     aria-valuetext={`${Math.round(box.height)} pixels`}
                     title="Drag the Y axis to resize, or use the arrow keys"
-                    className="absolute z-10 cursor-ns-resize rounded-full hover:bg-accent/10 focus-visible:bg-accent/20 focus-visible:outline-none"
+                    className="absolute z-10 cursor-ns-resize rounded-full hover:bg-accent/10 focus-visible:bg-accent/20 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
                     style={{ left: m.l - 7, width: 14, top: m.t, bottom: m.b }}
                   />
                   {/* Its size, under it and unscaled, live while an axis is dragged. */}
@@ -1898,6 +1954,9 @@ export function GraphView({ node }: { node: ProjectNode }) {
               <p className="text-regular text-secondary">
                 {lack ?? "Enter numeric data in the source table to draw this graph."}
               </p>
+              <div role="status" aria-live="polite" className="sr-only">
+                {liveText}
+              </div>
             </div>
           )}
         </div>
@@ -1931,6 +1990,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
               }
             }}
             title="Reset zoom to fit"
+            aria-label={`Reset zoom to fit, current zoom ${Math.round(zoom * 100)} percent`}
             className="absolute right-3 bottom-3 z-20 rounded-full bg-black/70 px-2.5 py-1 text-small text-white hover:bg-black/80"
           >
             {Math.round(zoom * 100)}%

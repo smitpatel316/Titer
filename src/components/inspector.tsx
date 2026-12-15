@@ -272,6 +272,7 @@ export function Section({
   onToggle?: (all: boolean) => void;
   children: React.ReactNode;
 }) {
+  const contentId = React.useId();
   return (
     <div className="flex flex-col gap-2 border-b border-separator px-3 py-3 last:border-b-0">
       <div className="flex items-center justify-between">
@@ -279,6 +280,8 @@ export function Section({
           type="button"
           onClick={(e) => onToggle?.(e.altKey)}
           disabled={!onToggle}
+          aria-expanded={onToggle ? !collapsed : undefined}
+          aria-controls={onToggle && !collapsed ? contentId : undefined}
           className="flex items-center gap-1.5 text-small-strong uppercase tracking-wide text-primary"
         >
           {onToggle && (
@@ -289,7 +292,11 @@ export function Section({
         </button>
         {action}
       </div>
-      {!collapsed && <div className="flex flex-col gap-2">{children}</div>}
+      {!collapsed && (
+        <div id={contentId} className="flex flex-col gap-2">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -349,7 +356,9 @@ export function Stepper({
         >
           <MinusIcon className="size-3.5" />
         </Button>
-        <span className="text-center text-small tabular-nums">{value}</span>
+        <span role="status" className="text-center text-small tabular-nums">
+          {value}
+        </span>
         <Button
           size="icon"
           disabled={value >= max}

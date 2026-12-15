@@ -41,7 +41,7 @@ export type SetOptions = (patch: Partial<GraphOptions>) => void;
 export function TextRow({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
     <Row label={label}>
-      <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder="None" />
+      <Input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} placeholder="None" />
     </Row>
   );
 }
@@ -79,6 +79,7 @@ export function PaletteRow({
     <Row label="Palette">
       <button
         type="button"
+        aria-haspopup="menu"
         className="flex h-7 w-full items-center gap-2 rounded-md bg-control px-2 text-regular"
         onClick={() => void choose()}
       >
@@ -213,7 +214,7 @@ export function SeriesHeader({ offer }: { offer: SeriesOffer }) {
 
 /** A button drawn as what it picks (`icon`), opening a native menu of pictures. */
 const PictureButton = ({ label, icon, onClick }: { label: string; icon: React.ReactNode; onClick: () => void }) => (
-  <button type="button" aria-label={label} title={label} onClick={onClick}>
+  <button type="button" aria-haspopup="menu" aria-label={label} title={label} onClick={onClick}>
     {icon}
   </button>
 );
@@ -332,8 +333,9 @@ export function ColorRow({
       <span className="text-small text-secondary">{label}</span>
       <button
         type="button"
+        aria-haspopup="menu"
         title={chosen && colorName(palette, chosen)}
-        aria-label={label}
+        aria-label={`${label}: ${chosen ? colorName(palette, chosen) : same}`}
         className="text-small text-secondary"
         onClick={() => void chooseColor(palette, color, same, onChange)}
       >
@@ -483,6 +485,7 @@ export function NumRow({
   return (
     <Row label={label} help={help}>
       <Input
+        aria-label={label}
         // A new key when the value changes elsewhere (Reset, Undo) shows it.
         key={shown}
         type="number"
@@ -566,6 +569,7 @@ export function ColumnSelectRow({
   return (
     <Row label={label} help={help}>
       <Select
+        ariaLabel={label}
         value={value ?? ""}
         onChange={(v) => onChange(v || undefined)}
         placeholder={allowNone ? "None" : "Choose…"}
