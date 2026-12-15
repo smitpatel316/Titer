@@ -99,6 +99,7 @@ export const GROUPED_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         a.posthoc !== "none" &&
         a.posthoc !== "tukey" &&
         a.posthoc !== "games-howell" &&
+        a.posthoc !== "dunnett" &&
         (a.posthocTarget === "groups" || a.posthocTarget === "rows") &&
         choice("posthocFamily", "Correct the comparisons as one family, or a family per row/group?", [
           ["split", a.posthocTarget === "groups" ? "A family per row (each row corrected on its own)" : "A family per group (each group corrected on its own)"],
@@ -126,6 +127,7 @@ export const GROUPED_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         posthoc !== "none" &&
         posthoc !== "tukey" &&
         posthoc !== "games-howell" &&
+        posthoc !== "dunnett" &&
         (posthocTarget === "groups" || posthocTarget === "rows");
       return {
         type: "two-way-anova",

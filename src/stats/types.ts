@@ -390,7 +390,9 @@ export const POSTHOC_TARGETS = ["groups", "rows", "cells", "group-means", "row-m
  *  row's comparisons (groups within rows) or each group's (rows within
  *  groups) as its own family; `single` corrects every such comparison
  *  as one family — Prism's "single family" means design. Cell and
- *  marginal-mean targets are already one family. */
+ *  marginal-mean targets are already one family. Single is refused for
+ *  Tukey/Games-Howell (studentized range is per row/group) and Dunnett
+ *  (comparisons in different rows/groups share no control mean). */
 export const POSTHOC_FAMILIES = ["split", "single"] as const;
 /** A two-way ANOVA's comparisons: those of a repeated-measures one, and on the ordinary one
  *  each against a control (Dunnett) or every pair without equal SDs (Games-Howell); or the
