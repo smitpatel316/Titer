@@ -309,15 +309,28 @@ export interface GatingMlImport extends FlowGatingRef {
 
 const xmlEscape = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const xmlUnescape = (s: string): string =>
-  s
+const xmlUnescape = (s: string): string => {
+  // A numeric reference past U+10FFFF (or a lone surrogate) is refused
+  // with the module's own error — String.fromCodePoint would throw a
+  // raw RangeError that reads as an unhandled crash, not a bad file.
+  const codePoint = (digits: string, radix: number): string => {
+    const cp = parseInt(digits, radix);
+    if (!Number.isInteger(cp) || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+      throw new Error(
+        `Invalid numeric character reference "&#${radix === 16 ? "x" : ""}${digits};" in Gating-ML — not a valid Unicode code point.`,
+      );
+    }
+    return String.fromCodePoint(cp);
+  };
+  return s
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&gt;/g, ">")
     .replace(/&lt;/g, "<")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => codePoint(h, 16))
+    .replace(/&#(\d+);/g, (_, d) => codePoint(d, 10))
     .replace(/&amp;/g, "&");
+};
 const num = (v: number): string => {
   if (!Number.isFinite(v)) throw new Error("A gate coordinate must be a finite number.");
   return String(v);
@@ -345,12 +358,23 @@ function exportSetup(sample: FlowSampleRef): ExportSetup {
   const definitions: string[] = [];
   const transformIdByParam = new Map<string, string>();
   const idByKey = new Map<string, string>();
+  // Every id emitted so far (plus the spectrumMatrix id below): the
+  // generated id carries base/floor — two log transforms differing
+  // only there must not share an id — and sanitisation can still
+  // collide (1.5 vs 1_5), so uniquify against this set.
+  const usedIds = new Set<string>(["TiterCompensation"]);
   for (const ref of sample.transforms ?? []) {
     const t = resolveTransform(ref.kind, ref.params ?? {});
     const key = [t.kind, t.T, t.W, t.M, t.A, t.base, t.floor].join("|");
     let id = idByKey.get(key);
     if (!id) {
-      id = `Titer_${t.kind}_${t.T}_${t.W}_${t.M}_${t.A}`.replace(/[^A-Za-z0-9_.-]/g, "_");
+      const baseId = `Titer_${t.kind}_${t.T}_${t.W}_${t.M}_${t.A}_${t.base}_${t.floor}`.replace(
+        /[^A-Za-z0-9_.-]/g,
+        "_",
+      );
+      id = baseId;
+      for (let n = 2; usedIds.has(id); n++) id = `${baseId}_${n}`;
+      usedIds.add(id);
       idByKey.set(key, id);
       const inner =
         t.kind === "logicle"
@@ -542,7 +566,19 @@ function parseXml(xml: string): XmlElement {
   const stack: XmlElement[] = [root];
   const tokenRe = /<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([A-Za-z][\w:.-]*)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
   let m: RegExpExecArray | null;
+  // Tokenisation is anchored: every match must start exactly where
+  // the previous one ended. Without this the regex advances past
+  // malformed markup (an unquoted attribute, a valueless attribute, a
+  // stray "<") and the import succeeds with that gate silently
+  // missing — half-read, against this module's contract.
+  let expectedAt = 0;
   while ((m = tokenRe.exec(cleaned)) !== null) {
+    if (m.index !== expectedAt) {
+      throw new Error(
+        `Malformed XML in Gating-ML at offset ${expectedAt}: ${JSON.stringify(cleaned.slice(expectedAt, expectedAt + 40))} — refused, never half-read.`,
+      );
+    }
+    expectedAt = tokenRe.lastIndex;
     if (m[5] !== undefined) {
       stack[stack.length - 1].text += xmlUnescape(m[5]);
       continue;
@@ -557,10 +593,20 @@ function parseXml(xml: string): XmlElement {
     const attrs: Record<string, string> = {};
     const attrRe = /([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
     let a: RegExpExecArray | null;
-    while ((a = attrRe.exec(attrText)) !== null) attrs[a[1]] = xmlUnescape(a[2] ?? a[3] ?? "");
+    while ((a = attrRe.exec(attrText)) !== null) {
+      if (Object.hasOwn(attrs, a[1])) {
+        throw new Error(`Duplicate attribute "${a[1]}" on <${tag}> in Gating-ML — refused, never half-read.`);
+      }
+      attrs[a[1]] = xmlUnescape(a[2] ?? a[3] ?? "");
+    }
     const el: XmlElement = { tag, attrs, children: [], text: "" };
     stack[stack.length - 1].children.push(el);
     if (!selfClosing) stack.push(el);
+  }
+  if (expectedAt !== cleaned.length) {
+    throw new Error(
+      `Malformed XML in Gating-ML at offset ${expectedAt}: ${JSON.stringify(cleaned.slice(expectedAt, expectedAt + 40))} — refused, never half-read.`,
+    );
   }
   if (stack.length !== 1) throw new Error("Unclosed element in Gating-ML.");
   if (root.text.trim()) throw new Error("Unexpected text outside the Gating-ML root element.");
@@ -888,6 +934,14 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
         if (d.min === undefined && d.max === undefined) {
           throw new Error(`Gate "${id}" has a dimension on "${d.param}" with neither gating:min nor gating:max.`);
         }
+        // Inverted bounds match nothing in memory but the persistence
+        // reader drops such predicates on reload, widening the
+        // population to all parent events — refuse at import.
+        if (d.min !== undefined && d.max !== undefined && d.min > d.max) {
+          throw new Error(
+            `Gate "${id}" has inverted bounds on "${d.param}" (gating:min ${d.min} > gating:max ${d.max}) — refused, never half-read.`,
+          );
+        }
       }
       if (dimensions.length === 1) {
         const d = dimensions[0];
@@ -1061,9 +1115,10 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
         // Each position selects a band on its divider: below the first
         // value, between two values, or above the last.
         const bands = positions.map((position) => {
-          const axis = axes.find((a) => a.dividerId === attr(position, "gating:divider_ref"));
+          const dividerRef = attr(position, "gating:divider_ref");
+          const axis = dividerRef === undefined ? undefined : axes.find((a) => a.dividerId === dividerRef);
           if (!axis) {
-            throw new Error(`Quadrant "${quadrantId}" positions on unknown divider "${attr(position, "gating:divider_ref")}".`);
+            throw new Error(`Quadrant "${quadrantId}" positions on unknown divider "${dividerRef}".`);
           }
           const location = finiteNumber(attr(position, "gating:location"), `Quadrant "${quadrantId}" gating:location`);
           if (axis.thresholds.includes(location)) {
@@ -1076,6 +1131,14 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
             max: band < axis.thresholds.length ? axis.thresholds[band] : undefined,
           };
         });
+        // Exactly one position per divider: a missing axis would
+        // otherwise import unbounded on that axis (a partial AND / 1-D
+        // range), and a duplicated axis has no single band.
+        if (axes.some((axis) => bands.filter((b) => b.axis === axis).length !== 1)) {
+          throw new Error(
+            `Quadrant "${quadrantId}" needs exactly one position on each of its ${axes.length} dividers (got ${positions.length}) — refused, never half-read.`,
+          );
+        }
         if (bands.length === 2 && axes.length === 2 && axes.every((a) => a.thresholds.length === 1)) {
           // The common case keeps the quadrant predicate (and its plot
           // overlay): x band then y band, in divider order.

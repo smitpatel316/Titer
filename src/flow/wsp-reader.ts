@@ -25,8 +25,9 @@
 // transform/dimension names (Comp-CD4, Comp1-CD4, …) resolve to the
 // bare parameter when the sample's matrix prefix matches.
 //
-// Gates: RectangleGate (1-D → range, 2-D → rect; a missing bound is
-// unbounded), PolygonGate, EllipsoidGate (→ ellipse via the covariance
+// Gates: RectangleGate (1-D → range, 2-D closed → rect, 2-D open →
+// boolean AND of ranges, since ±Infinity bounds cannot persist),
+// PolygonGate, EllipsoidGate (→ ellipse via the covariance
 // eigen-decomposition), QuadrantGate (divider + Quadrant position →
 // quadrant), And/Or/NotNode booleans (Dependents are slash paths from
 // the sample root). Anything unrecognised is skipped with a warning —
@@ -72,22 +73,27 @@ interface XmlNode {
 const localName = (name: string): string => name.split(":").pop() ?? name;
 
 function unescapeXml(s: string): string {
-  // A numeric character reference past U+10FFFF (or naming a lone
-  // surrogate) makes String.fromCodePoint throw a raw RangeError;
-  // refuse it with the parser's own error instead.
-  const charRef = (entity: string, code: number): string => {
-    if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
-      throw new Error(`Cannot read .wsp workspace: invalid numeric character reference "${entity}".`);
+  // A numeric reference past U+10FFFF (or a lone surrogate) is refused
+  // with the parser's own error — String.fromCodePoint would throw a
+  // raw RangeError that reads as an unhandled crash, not a bad file.
+  // (Sweep-127 integration: flow-wsp-parser and flow-gate-import both
+  // fixed this identically; the gate-import form is kept.)
+  const codePoint = (digits: string, radix: number): string => {
+    const cp = parseInt(digits, radix);
+    if (!Number.isInteger(cp) || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+      throw new Error(
+        `Cannot read .wsp workspace: numeric character reference "&#${radix === 16 ? "x" : ""}${digits};" is not a valid Unicode code point.`,
+      );
     }
-    return String.fromCodePoint(code);
+    return String.fromCodePoint(cp);
   };
   return s
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-fA-F]+);/g, (m, h) => charRef(m, parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (m, d) => charRef(m, parseInt(d, 10)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => codePoint(h, 16))
+    .replace(/&#(\d+);/g, (_, d) => codePoint(d, 10))
     .replace(/&amp;/g, "&");
 }
 
@@ -250,15 +256,60 @@ function readCompensation(node: XmlNode | undefined, warnings: string[], sampleN
     warnings.push(`Sample "${sampleName}": spillover matrix declares no parameters — compensation skipped.`);
     return undefined;
   }
+  // The matrix must be complete and unambiguous: zero-filling a
+  // missing coefficient (or collapsing a duplicate name via indexOf)
+  // imports a plausible-looking matrix that compensates wrongly, so
+  // any gap/duplicate/unknown entry skips compensation with a warning
+  // — the Gating-ML matrix parser refuses the same defects.
+  const problems: string[] = [];
+  if (new Set(fluorochromes).size !== fluorochromes.length) {
+    problems.push("duplicate parameter names");
+  }
   const spillover: number[][] = fluorochromes.map(() => fluorochromes.map(() => 0));
+  const filled: boolean[][] = fluorochromes.map(() => fluorochromes.map(() => false));
+  const seenRows = new Set<string>();
   for (const row of childrenOf(node, "spillover")) {
-    const r = fluorochromes.indexOf(row.attrs.parameter ?? "");
-    if (r < 0) continue;
-    for (const coeff of childrenOf(row, "coefficient")) {
-      const c = fluorochromes.indexOf(coeff.attrs.parameter ?? "");
-      const value = num(coeff.attrs.value);
-      if (c >= 0 && value !== undefined) spillover[r][c] = value;
+    const rowName = row.attrs.parameter ?? "";
+    const r = fluorochromes.indexOf(rowName);
+    if (r < 0) {
+      problems.push(`spillover row for unknown parameter "${rowName}"`);
+      continue;
     }
+    if (seenRows.has(rowName)) problems.push(`duplicate spillover row for "${rowName}"`);
+    seenRows.add(rowName);
+    for (const coeff of childrenOf(row, "coefficient")) {
+      const colName = coeff.attrs.parameter ?? "";
+      const c = fluorochromes.indexOf(colName);
+      if (c < 0) {
+        problems.push(`coefficient for unknown parameter "${colName}" in row "${rowName}"`);
+        continue;
+      }
+      const value = num(coeff.attrs.value);
+      if (value === undefined) {
+        problems.push(`missing or non-numeric coefficient "${rowName}" → "${colName}"`);
+        continue;
+      }
+      if (filled[r][c]) problems.push(`duplicate coefficient "${rowName}" → "${colName}"`);
+      filled[r][c] = true;
+      spillover[r][c] = value;
+    }
+  }
+  let missing = 0;
+  let firstMissing = "";
+  filled.forEach((rowFilled, r) =>
+    rowFilled.forEach((cellFilled, c) => {
+      if (!cellFilled) {
+        missing++;
+        if (!firstMissing) firstMissing = `"${fluorochromes[r]}" → "${fluorochromes[c]}"`;
+      }
+    }),
+  );
+  if (missing) problems.push(`${missing} coefficient(s) missing (e.g. ${firstMissing})`);
+  if (problems.length) {
+    warnings.push(
+      `Sample "${sampleName}": spillover matrix is incomplete or inconsistent (${problems.join("; ")}) — compensation skipped rather than zero-filled.`,
+    );
+    return undefined;
   }
   return { fluorochromes, spillover, source: "file", applied: false };
 }
@@ -379,41 +430,90 @@ function readGatePredicate(
   state: SampleReadState,
   gateEl: XmlNode,
   popName: string,
+  // Registers a synthetic operand population (open-rectangle expansion)
+  // and returns its id. Absent only if a caller has no tree to hold it.
+  registerSynthetic?: (name: string, predicate: FlowPopulationPredicate) => string,
 ): FlowPopulationPredicate | undefined {
   const dims = childrenOf(gateEl, "dimension");
+  // A gate whose bounds cannot persist (inverted, or non-finite after
+  // the display transform) is dropped with its reason: the persistence
+  // reader drops such predicates on reload, which would silently widen
+  // the population to all parent events.
+  const dropGate = (reason: string): undefined => {
+    state.warnings.push(
+      `Sample "${state.sampleName}": gate "${popName}" (${gateEl.tag}) ${reason} — population kept without a predicate.`,
+    );
+    return undefined;
+  };
   switch (gateEl.tag) {
     case "RectangleGate": {
-      if (dims.length === 1) {
-        const param = dimensionParam(state, dims[0]);
-        const min = num(dims[0].attrs.min);
-        const max = num(dims[0].attrs.max);
+      // Bounds in display space; undefined = the file leaves that side
+      // open. A present bound that transforms non-finite cannot persist.
+      const readDim = (dim: XmlNode): { param: string; min?: number; max?: number } => {
+        const param = dimensionParam(state, dim);
+        const min = num(dim.attrs.min);
+        const max = num(dim.attrs.max);
         return {
-          kind: "range",
           param,
           ...(min !== undefined ? { min: displayValue(state, param, min) } : {}),
           ...(max !== undefined ? { max: displayValue(state, param, max) } : {}),
         };
+      };
+      const badBounds = (d: { param: string; min?: number; max?: number }): string | undefined => {
+        if ((d.min !== undefined && !Number.isFinite(d.min)) || (d.max !== undefined && !Number.isFinite(d.max))) {
+          return `has a non-finite bound on "${d.param}"`;
+        }
+        if (d.min !== undefined && d.max !== undefined && d.min > d.max) {
+          return `has inverted bounds on "${d.param}" (min ${d.min} > max ${d.max})`;
+        }
+        return undefined;
+      };
+      if (dims.length === 1) {
+        const d = readDim(dims[0]);
+        const bad = badBounds(d);
+        if (bad) return dropGate(bad);
+        return {
+          kind: "range",
+          param: d.param,
+          ...(d.min !== undefined ? { min: d.min } : {}),
+          ...(d.max !== undefined ? { max: d.max } : {}),
+        };
       }
       if (dims.length === 2) {
-        const xParam = dimensionParam(state, dims[0]);
-        const yParam = dimensionParam(state, dims[1]);
-        const bound = (dim: XmlNode, param: string, key: "min" | "max"): number => {
-          const v = num(dim.attrs[key]);
-          return v === undefined
-            ? key === "min"
-              ? Number.NEGATIVE_INFINITY
-              : Number.POSITIVE_INFINITY
-            : displayValue(state, param, v);
-        };
-        return {
-          kind: "rect",
-          xParam,
-          yParam,
-          xMin: bound(dims[0], xParam, "min"),
-          xMax: bound(dims[0], xParam, "max"),
-          yMin: bound(dims[1], yParam, "min"),
-          yMax: bound(dims[1], yParam, "max"),
-        };
+        const [x, y] = [readDim(dims[0]), readDim(dims[1])];
+        const bad = badBounds(x) ?? badBounds(y);
+        if (bad) return dropGate(bad);
+        if (x.min !== undefined && x.max !== undefined && y.min !== undefined && y.max !== undefined) {
+          return {
+            kind: "rect",
+            xParam: x.param,
+            yParam: y.param,
+            xMin: x.min,
+            xMax: x.max,
+            yMin: y.min,
+            yMax: y.max,
+          };
+        }
+        // Open rectangle: ±Infinity rect bounds would JSON-persist as
+        // null and the predicate would drop on reload, widening the
+        // population to everything. Expand into a boolean AND of range
+        // populations instead, as the Gating-ML importer does (the one
+        // boundary difference: a range max is half-open, a rect max
+        // inclusive, so events exactly on a finite max drop out).
+        const bounded = [x, y].filter((d) => d.min !== undefined || d.max !== undefined);
+        if (!bounded.length) return dropGate("has no bounds on either dimension");
+        const ranges = bounded.map(
+          (d): FlowPopulationPredicate => ({
+            kind: "range",
+            param: d.param,
+            ...(d.min !== undefined ? { min: d.min } : {}),
+            ...(d.max !== undefined ? { max: d.max } : {}),
+          }),
+        );
+        if (ranges.length === 1) return ranges[0];
+        if (!registerSynthetic) return dropGate("is an open rectangle with nowhere to hold its expansion");
+        const populationIds = bounded.map((d, i) => registerSynthetic(`${popName} (${d.param})`, ranges[i]));
+        return { kind: "boolean", op: "and", populationIds };
       }
       break;
     }
@@ -522,6 +622,7 @@ function readGatePredicate(
 
 interface TreeReadState {
   state: SampleReadState;
+  rootId: string;
   populations: FlowPopulationRef[];
   counts: Record<string, number>;
   /** Slash path from the root (excluding root) → population id. */
@@ -555,7 +656,15 @@ function readPopulationNode(
     const gate = childOf(node, "Gate");
     const gateEl = gate?.children.find((c) => c.tag.endsWith("Gate"));
     if (gateEl) {
-      const predicate = readGatePredicate(tree.state, gateEl, name);
+      // Synthetic operands (open-rectangle expansion) hang off the root
+      // — never off the boolean population itself, which would cycle —
+      // and stay out of idByPath so Dependent paths cannot name them.
+      const registerSynthetic = (syntheticName: string, predicate: FlowPopulationPredicate): string => {
+        const syntheticId = `wsp-pop-${++tree.counter}`;
+        tree.populations.push({ id: syntheticId, name: syntheticName, parentId: tree.rootId, predicate });
+        return syntheticId;
+      };
+      const predicate = readGatePredicate(tree.state, gateEl, name, registerSynthetic);
       if (predicate) pop.predicate = predicate;
     }
   }
@@ -646,6 +755,7 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
     const rootId = `wsp-pop-root-${index + 1}`;
     const tree: TreeReadState = {
       state,
+      rootId,
       populations: [{ id: rootId, name: "root", parentId: null }],
       counts: {},
       idByPath: new Map(),
@@ -668,13 +778,68 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
         .filter((id): id is string => !!id);
       const pop = tree.populations.find((p) => p.id === pending.id);
       if (!pop) continue;
-      if (populationIds.length !== pending.paths.length || !populationIds.length) {
+      // Arity/duplicates are enforced here, matching the persistence
+      // reader and validateGatingTree: an unchecked NOT-with-two would
+      // silently ignore an operand, and arity/duplicate violations
+      // would drop on reload, widening the population to its parent.
+      const refuse = (reason: string) =>
         warnings.push(
-          `Sample "${name}": boolean gate "${pending.name}" references unknown populations (${pending.paths.join(", ")}) — kept without a predicate.`,
+          `Sample "${name}": boolean gate "${pending.name}" ${reason} — kept without a predicate.`,
+        );
+      if (populationIds.length !== pending.paths.length || !populationIds.length) {
+        refuse(`references unknown populations (${pending.paths.join(", ")})`);
+        continue;
+      }
+      if (new Set(populationIds).size !== populationIds.length) {
+        refuse(`lists a Dependent more than once (${pending.paths.join(", ")})`);
+        continue;
+      }
+      if (pending.op === "not" && populationIds.length !== 1) {
+        refuse(`is a NOT over ${populationIds.length} populations — NOT takes exactly one`);
+        continue;
+      }
+      if (pending.op !== "not" && populationIds.length < 2) {
+        refuse(
+          `is an ${pending.op.toUpperCase()} over ${populationIds.length} population(s) — AND / OR need at least two`,
         );
         continue;
       }
       pop.predicate = { kind: "boolean", op: pending.op, populationIds };
+    }
+    // A Dependent naming the node itself, a descendant, or (through
+    // other booleans) back to itself is a gating cycle that throws at
+    // evaluation. Parent edges alone form a tree, so any cycle runs
+    // through a boolean predicate — drop those predicates, with a
+    // warning, rather than importing a tree that cannot evaluate.
+    {
+      const byId = new Map(tree.populations.map((p) => [p.id, p]));
+      const inCycle = new Set<string>();
+      const visiting: string[] = [];
+      const done = new Set<string>();
+      const visit = (id: string): void => {
+        if (done.has(id)) return;
+        const at = visiting.indexOf(id);
+        if (at >= 0) {
+          visiting.slice(at).forEach((cycleId) => inCycle.add(cycleId));
+          return;
+        }
+        const pop = byId.get(id);
+        if (!pop) return;
+        visiting.push(id);
+        if (pop.parentId !== null) visit(pop.parentId);
+        if (pop.predicate?.kind === "boolean") pop.predicate.populationIds.forEach(visit);
+        visiting.pop();
+        done.add(id);
+      };
+      tree.populations.forEach((p) => visit(p.id));
+      for (const pop of tree.populations) {
+        if (inCycle.has(pop.id) && pop.predicate?.kind === "boolean") {
+          warnings.push(
+            `Sample "${name}": boolean gate "${pop.name}" references itself or a descendant — kept without a predicate.`,
+          );
+          delete pop.predicate;
+        }
+      }
     }
     const eventCount = num(keywords.get("$TOT")) ?? rootCount ?? 0;
     const sample: FlowSampleRef = {
