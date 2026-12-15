@@ -43780,10 +43780,10 @@ check("bugfix-br-108: closing the dialog never moves the seen marker down after 
   Object.assign(globalThis, { localStorage: storage });
   const current = whatsNewVersion();
   try {
-    // Running the package.json version with 2.1.0 already seen: the marker stays.
-    stored[WHATS_NEW_SEEN_KEY] = "2.1.0";
+    // Running the package.json version with a newer version already seen: the marker stays.
+    stored[WHATS_NEW_SEEN_KEY] = "99.0.0";
     markWhatsNewSeen();
-    strictEqual(readWhatsNewSeen(), "2.1.0", "a downgrade close leaves the newer marker alone");
+    strictEqual(readWhatsNewSeen(), "99.0.0", "a downgrade close leaves the newer marker alone");
     // Same version: already seen, no rewrite needed (value unchanged).
     stored[WHATS_NEW_SEEN_KEY] = current;
     markWhatsNewSeen();
@@ -43801,9 +43801,9 @@ check("bugfix-br-108: closing the dialog never moves the seen marker down after 
     markWhatsNewSeen();
     strictEqual(readWhatsNewSeen(), current);
     // A stored pre-release newer than the running version is left alone.
-    stored[WHATS_NEW_SEEN_KEY] = "2.1.0-rc.1";
+    stored[WHATS_NEW_SEEN_KEY] = "99.0.0-rc.1";
     markWhatsNewSeen();
-    strictEqual(readWhatsNewSeen(), "2.1.0-rc.1", "a newer pre-release marker is not overwritten");
+    strictEqual(readWhatsNewSeen(), "99.0.0-rc.1", "a newer pre-release marker is not overwritten");
   } finally {
     delete (globalThis as { localStorage?: unknown }).localStorage;
   }
@@ -69461,6 +69461,7 @@ check("l6 lifecycle: mid-flight disable revokes in-flight calls, hung calls time
     launchPluginWebview,
     registerHelloPlugin,
     resolvePluginCallTimeoutMs,
+    setLiveDeclaredPermissions,
     setLiveGrantedPermissions,
     teardownAllPluginWebviews,
     teardownPluginWebview,
@@ -69746,6 +69747,8 @@ check("l6 lifecycle: mid-flight disable revokes in-flight calls, hung calls time
     strictEqual(resolvePluginCallTimeoutMs("titer.readTable"), PLUGIN_CALL_TIMEOUT_MS, "other commands keep the default timeout");
     strictEqual(resolvePluginCallTimeoutMs("titer.saveFile", 1234), 1234, "an explicit timeout override still applies to saveFile");
     setLiveGrantedPermissions(session.pluginId, ["read-table", "save-file"]);
+    // Manifest ∩ grant (L7): save-file must be declared as well as granted.
+    setLiveDeclaredPermissions(session.pluginId, ["read-table", "save-file"]);
     strictEqual(
       await interceptPluginCall(session, "titer.saveFile", { filename: "out.bin", dataBase64: "AA==" }, async () => {
         await new Promise((resolve) => setTimeout(resolve, 200));
