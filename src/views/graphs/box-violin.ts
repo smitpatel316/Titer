@@ -22,6 +22,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
       fillcolor: paint.fill(c.name, i),
       line: paint.edge(c.name, i),
       hoverinfo: "y",
+      ...(options.showLegend ? { name: c.name } : {}),
     };
     data.push(
       options.kind === "violin"
@@ -33,9 +34,10 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
             spanmode: options.violinVariant === "full" ? "soft" : "hard",
             ...(options.violinVariant === "half" ? { side: "positive" } : {}),
           }
-        : { type: "box", ...shape, ...boxTrace([i], [c.values], options.whisker), y: undefined, boxpoints: false, whiskerwidth: 0.5 },
+        : { type: "box", ...shape, ...boxTrace([i], [c.values], options.whisker), y: undefined, boxpoints: false, whiskerwidth: options.whiskerWidth ?? 0.5 },
     );
-    if (showPoints) data.push(columnPoints(paint, c, i, options.scatterStyle));
+    if (showPoints)
+      data.push({ ...columnPoints(paint, c, i, options.scatterStyle), ...(options.showLegend ? { showlegend: false } : {}) });
     if (options.kind === "box" && !showPoints) {
       const { outliers } = whiskerBounds(c.values, options.whisker);
       if (outliers.length) {

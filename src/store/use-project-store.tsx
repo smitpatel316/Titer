@@ -65,6 +65,7 @@ import { propagateUnifyStyle, unifyGraphsPlan } from "../lib/graph-unify";
 import { createSampleNode, readFlowSample, type FlowCompensationRef, type FlowGatingRef, type FlowSampleRef, type FlowTransformRef } from "../flow/sample";
 import { createSummaryTableNode } from "../flow/summary";
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, newFigurePanels } from "../lib/figure";
+import { rebaseLinkedImageNodes } from "../lib/linked-image";
 import { clearRegenPlans } from "../lib/prism-graph-regen";
 import { clearLoadWarnings } from "../lib/load-warnings";
 import { applyLayoutStyle, captureLayoutStyle, newLayoutId, uniqueLayoutName } from "../lib/saved-layouts";
@@ -541,8 +542,11 @@ export type Action =
     }
   | { type: "markSaved"; filePath: string | null; savedRevision: number }
   /** The file moved on disk (File ▸ Rename… / Move To…, seq 297): the path
-   *  changes, nothing else — not in MUTATING, so the revision doesn't move
-   *  and the dirty flag stays exactly as it was. */
+   *  changes — not in MUTATING, so the revision doesn't move. Relative
+   *  linked-image refs rebase to keep naming the same files (seq 725
+   *  fix); when that changes a ref, the project is dirty until the
+   *  rebased refs are written, since the moved file still holds the
+   *  old spellings. A same-folder rename changes no ref and stays clean. */
   | { type: "relocate"; filePath: string };
 
 const ROOT_NODE_ORDER: readonly NodeType[] = ["table", "info", "figure", "sample", "analysis"];
@@ -2217,19 +2221,37 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         // A file that loads clears the last opening's failure, if any.
         openError: null,
       };
-    case "markSaved":
+    case "markSaved": {
       // Clear the dirty flag only if nothing changed while the write was in
       // flight; otherwise the mid-save edit stays unsaved (and prompts on close).
+      // A Save As rebases relative linked-image refs against the new
+      // folder (seq 725 fix) — the written file carries the rebased
+      // spellings (the save paths serialize them), so the live refs
+      // follow; a mid-save edit's new ref, made against the old
+      // folder, rebases with the rest and stays dirty by revision.
+      const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, action.filePath);
       return {
         ...state,
+        nodes,
         filePath: action.filePath,
         isDirty: state.revision !== action.savedRevision,
       };
-    case "relocate":
-      // The file moved on disk (seq 297): only the path changes. The
-      // content, the dirty flag and the revision are untouched — a rename
-      // is not an edit, and never clears unsaved changes.
-      return { ...state, filePath: action.filePath };
+    }
+    case "relocate": {
+      // The file moved on disk (seq 297): the path changes and relative
+      // linked-image refs rebase to keep naming the same files. The
+      // revision is untouched — a move is not an edit — and unsaved
+      // changes stay unsaved; a rebase that changed a ref marks the
+      // project dirty, because the moved file still holds the old
+      // spellings until the next save rewrites them.
+      const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, action.filePath);
+      return {
+        ...state,
+        nodes,
+        filePath: action.filePath,
+        isDirty: state.isDirty || nodes !== state.nodes,
+      };
+    }
   }
 }
 
@@ -2589,7 +2611,7 @@ interface ProjectActions {
   setActiveNode: (id: string | null) => void;
   renameNode: (id: string, name: string) => void;
   /** A copy of an item, right after it; a table's with its analyses and graphs if `withChildren`. */
-  duplicateNode: (id: string, withChildren?: boolean) => void;
+  duplicateNode: (id: string, withChildren?: boolean) => string;
   removeNode: (id: string) => void;
   /** Keeps a successful live run on its analysis node, so a frozen or
    *  orphaned sheet can show it. */
@@ -3061,7 +3083,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       duplicateNode: (id, withChildren) => {
         const { nodes, childOrder } = activeNow();
         const copied = [id, ...(withChildren ? (childOrder[id] ?? []) : [])].filter((c) => nodes[c]);
-        dispatch({ type: "duplicate", id, copies: Object.fromEntries(copied.map((c) => [c, genId(nodes[c].type)])) });
+        const copies = Object.fromEntries(copied.map((c) => [c, genId(nodes[c].type)]));
+        dispatch({ type: "duplicate", id, copies });
+        return copies[id] ?? id;
       },
       setGraphFrozen: (id, kind, frozen) => dispatch({ type: "setGraphFrozen", id, kind, frozen }),
       addDrawingObject: (nodeId, object) => dispatch({ type: "addDrawingObject", nodeId, object }),

@@ -754,6 +754,7 @@ fn main() {
             read_prism_bytes,
             read_data_text,
             read_data_bytes,
+            read_image_bytes,
             write_file,
             move_file,
             list_template_files,

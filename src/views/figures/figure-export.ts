@@ -30,6 +30,7 @@ import {
 } from "../../lib/figure";
 import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "../graphs/graph-figure";
 import { frozenFigureNodes } from "./panel-figure";
+import { withLinkedImagesEmbedded } from "./linked-panel-image";
 import type { ExportFormat, Resolution } from "../graphs/graph-export";
 import { clipboardSupportsPdf, vectorClipboardItem, writeVectorToClipboard } from "../graphs/graph-export";
 import { buildOfficeDocument, officeDialogTitle, officeDisplayToColorMode, officeExtension, officeLinkName, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
@@ -56,6 +57,9 @@ type Size = { width: number; height: number };
 export interface FigureRenderOptions {
   run?: AnalysisRunner;
   rootOrder?: string[];
+  /** The project file's path, to resolve linked image panels (seq 725)
+   *  against its folder; they are embedded into the export. */
+  projectPath?: string | null;
 }
 
 /** One overlay list per panel, merged: an overlay counts as applied when
@@ -202,6 +206,7 @@ export async function renderFigureRaster(
   height: number;
   overlays: GraphOverlayStatus[];
 }> {
+  figure = await withLinkedImagesEmbedded(figure, opts.projectPath);
   const g = geometry(figure, dpi);
   // A frozen figure renders from its snapshots, not the live tables —
   // the same nodes its view draws from (Issues #50 / #73). The legend
@@ -248,8 +253,11 @@ export async function renderFigureRaster(
     } else if (rect.panel.kind === "image" && rect.panel.imageData) {
       // An image panel's picture, fitted to the cell without distortion
       // (contain, centred — the same fit the SVG export's preserveAspectRatio
-      // gives). A picture that can't be read leaves its cell blank, like a
-      // graph that couldn't be drawn.
+      // gives). An embedded picture that can't be read leaves its cell
+      // blank, like a graph that couldn't be drawn; a LINKED picture
+      // (seq 725 fix) fails the export loudly instead — its file was
+      // validated on load, so a decode failure here is still the
+      // linked file's fault, never a silently blank cell.
       try {
         const blob = await (await fetch(rect.panel.imageData)).blob();
         const bitmap = await createImageBitmap(blob);
@@ -258,8 +266,13 @@ export async function renderFigureRaster(
         const h = Math.round(bitmap.height * scale);
         ctx.drawImage(bitmap, rect.x + Math.round((rect.width - w) / 2), y + Math.round((rect.height - h) / 2), w, h);
         bitmap.close();
-      } catch {
-        // A broken picture leaves its cell blank.
+      } catch (err) {
+        if (rect.panel.image)
+          throw new Error(
+            `“${rect.panel.imageName ?? rect.panel.image.path}” couldn't be drawn — the linked image file is unreadable or damaged. Locate the image again, or replace the file.`,
+            { cause: err },
+          );
+        // A broken embedded picture leaves its cell blank.
       }
     }
     // The label, in the cell's margin (top-left by default), over the panel.
@@ -350,6 +363,7 @@ export async function renderFigureSvg(
   colorMode: ColorMode = "color",
   opts: FigureRenderOptions = {},
 ): Promise<{ svg: string; missing: number; width: number; height: number; overlays: GraphOverlayStatus[] }> {
+  figure = await withLinkedImagesEmbedded(figure, opts.projectPath);
   const g = geometry(figure, dpi);
   // A frozen figure renders from its snapshots, not the live tables —
   // the same nodes its view draws from (Issues #50 / #73).

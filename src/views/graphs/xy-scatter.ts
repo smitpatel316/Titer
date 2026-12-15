@@ -6,7 +6,7 @@ import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import { splitXY, type Column } from "../../lib/dataset";
 import type { SummaryFormat } from "../../lib/summary-format";
-import { rightYDataset, seriesMarker, seriesPoints, xErrorColumn, XY_AXES, xyDrawn, xyLayout, type Paint } from "./plot-helpers";
+import { errorBandTraces, rightYDataset, seriesMarker, seriesPoints, xErrorColumn, XY_AXES, xyDrawn, xyLayout, type Paint } from "./plot-helpers";
 import { densify, DENSE_POINTS } from "./dense-points";
 
 /** The bubble plot's cap, which shares this number: its per-point sizes
@@ -26,7 +26,8 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
   // Replicates as their center (or each value) per `xyReplicates`.
   const drawn = ys.map((set) => xyDrawn(xCol, set, options, summary, xErr));
   const right = rightYDataset(options, ys.map((y) => y.name));
-  const data = ys.map((set, i) => {
+  const band = options.errorStyle === "band";
+  const data = ys.flatMap((set, i) => {
     const d = drawn[i];
     // Sort by X only when the mode draws a line: the line must follow the
     // trend, not the table's row order. Markers-only has no connecting line,
@@ -41,7 +42,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
     const perr = pick(d.errors);
     const perrm = pick(d.errorMinus);
     const pxerr = pick(d.xErrors);
-    return {
+    const trace = {
       type: "scatter",
       mode,
       name: set.name,
@@ -54,10 +55,20 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
           : { marker: seriesMarker(paint, set.name, i) }
         : {}),
       ...(mode !== "markers" ? { line: paint.line(set.name, i) } : {}),
-      ...(perr ? { error_y: paint.errorBars(set.name, i, perr, perrm) } : {}),
+      ...(perr && !band ? { error_y: paint.errorBars(set.name, i, perr, perrm) } : {}),
       ...(pxerr ? { error_x: paint.errorBars(set.name, i, pxerr) } : {}),
       hoverinfo: "x+y",
     };
+    // The band under its line/points (seq 721); X errors stay whiskers.
+    return band && perr
+      ? [
+          ...errorBandTraces(paint, options, set.name, i, px, py, perr, perrm, {
+            ...(set.name === right ? { yaxis: "y2" } : {}),
+            legendgroup: set.name,
+          }),
+          trace,
+        ]
+      : [trace];
   });
 
   const fig: GraphFigure = {

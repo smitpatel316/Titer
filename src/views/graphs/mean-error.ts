@@ -13,7 +13,7 @@ import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
 import type { SummaryFormat } from "../../lib/summary-format";
-import { baseLayout, CATEGORY_AXES, centers, COLUMN_BAR, errors, GUIDE, seriesMarker, type Paint } from "./plot-helpers";
+import { baseLayout, CATEGORY_AXES, centers, COLUMN_BAR, errorBandTraces, errorsForColumns, GUIDE, seriesMarker, type Paint } from "./plot-helpers";
 
 function build(
   columns: Column[],
@@ -32,28 +32,55 @@ function build(
       : shown.map((c) => c.name);
   const idx = shown.map((_, i) => i);
   const y = centers(shown, options.center, options.series);
-  const errs = errors(shown, options.error, y, options.series);
+  const errs = errorsForColumns(shown, options.error, y, options.series, summary);
+  const band = options.shape === "line" && options.errorStyle === "band" && errs !== null;
   const data: unknown[] = [];
 
+  if (band && errs) {
+    // One band across the columns, in the connector's color unless a
+    // fill color was picked (seq 721).
+    data.push(
+      ...errorBandTraces(
+        paint,
+        { ...options, errorFill: options.errorFill ?? options.lineColor ?? GUIDE },
+        labels[0] ?? "",
+        0,
+        idx,
+        y,
+        errs.error,
+        errs.errorMinus ?? undefined,
+      ),
+    );
+  }
   if (options.shape === "line") {
     data.push({
       type: "scatter",
       mode: "lines",
       x: idx,
       y,
-      line: { color: GUIDE, width: options.lineWidth, dash: options.lineDash },
+      line: { color: options.lineColor ?? GUIDE, width: options.lineWidth, dash: options.lineDash },
       hoverinfo: "skip",
+      ...(options.showLegend ? { showlegend: false } : {}),
     });
   }
 
   shown.forEach((c, i) => {
-    const error_y = errs
-      ? paint.errorBars(c.name, i, [errs.error[i]], errs.errorMinus ? [errs.errorMinus[i]] : undefined)
-      : { visible: false };
+    const error_y =
+      errs && !band
+        ? paint.errorBars(c.name, i, [errs.error[i]], errs.errorMinus ? [errs.errorMinus[i]] : undefined)
+        : { visible: false };
 
     data.push(
       options.shape === "bar"
-        ? { ...COLUMN_BAR, x: [i], y: [y[i]], marker: paint.bars(c.name, i), error_y, hoverinfo: "y" }
+        ? {
+            ...COLUMN_BAR,
+            x: [i],
+            y: [y[i]],
+            marker: paint.bars(c.name, i),
+            error_y,
+            hoverinfo: "y",
+            ...(options.showLegend ? { name: labels[i] } : {}),
+          }
         : {
             type: "scatter",
             mode: "markers",
@@ -62,6 +89,7 @@ function build(
             marker: seriesMarker(paint, c.name, i),
             error_y,
             hoverinfo: "y",
+            ...(options.showLegend ? { name: labels[i] } : {}),
           },
     );
   });

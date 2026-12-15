@@ -25,7 +25,7 @@ function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?:
         y,
         z,
         colorscale: colorscaleOf(paletteOf(options)),
-        showscale: options.heatmapShowScale,
+        showscale: options.showLegend ?? options.heatmapShowScale,
         // Its color legend: right of the cells, or where it was moved; its numbers written
         // out, as the axes' (never "10µ").
         colorbar: { exponentformat: "none", ...options.legend },

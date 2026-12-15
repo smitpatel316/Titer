@@ -8,12 +8,21 @@
 import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
-import { centers, errors, horizontalBaseLayout, scatterOffsets, seriesPoints, type Paint } from "./plot-helpers";
+import { centers, errorsForColumns, horizontalBaseLayout, scatterOffsets, seriesPoints, type Paint } from "./plot-helpers";
+import type { SummaryFormat } from "../../lib/summary-format";
 import { pointKeyOf } from "../../lib/columns";
 
-function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {
+function build(
+  columns: Column[],
+  options: GraphOptions,
+  paint: Paint,
+  _titles?: (string | null)[],
+  summary?: SummaryFormat,
+): GraphFigure {
   const center = centers(columns, options.center, options.series);
-  const errs = errors(columns, options.error, center, options.series);
+  const errs = errorsForColumns(columns, options.error, center, options.series, summary);
+  // A summary table holds no individual values to overlay (seq 722).
+  const showPoints = options.showPoints && (summary === undefined || summary === "replicates");
   const data: unknown[] = [];
 
   columns.forEach((c, i) => {
@@ -29,8 +38,9 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
         ? paint.errorBars(c.name, i, [errs.error[i]], errs.errorMinus ? [errs.errorMinus[i]] : undefined)
         : { visible: false },
       hoverinfo: "x",
+      ...(options.showLegend ? { name: c.name } : {}),
     });
-    if (options.showPoints) {
+    if (showPoints) {
       const offs = scatterOffsets(c.values, options.scatterStyle, i);
       data.push({
         type: "scatter",

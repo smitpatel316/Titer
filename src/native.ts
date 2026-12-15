@@ -260,6 +260,23 @@ export const appTempDir = () => invoke<string>("get_app_temp_dir");
 
 export const readText = (path: string) => invoke<string>("read_text", { path });
 
+/** An image picker for a linked figure panel (seq 725): the native
+ *  dialog, so the panel gets a path to store, not just bytes. Null when
+ *  the user cancels (or on the web, where there is no path to link). */
+export async function pickImageFile(title: string) {
+  if (!isNative) return null;
+  const path = await open({
+    title,
+    multiple: false,
+    filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff"] }],
+  });
+  return typeof path === "string" ? path : null;
+}
+
+/** A linked figure image's bytes, base64 (`read_image_bytes` in the
+ *  shell: image extensions only, capped like every other read). */
+export const readImageBytes = (path: string) => invoke<string>("read_image_bytes", { path });
+
 /** Atomic write (temp file + rename). Bytes go as a raw body, not JSON. */
 export function writeFile(path: string, data: string | Uint8Array) {
   const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;

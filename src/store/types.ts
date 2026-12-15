@@ -166,6 +166,10 @@ export const GRAPH_CHOICES = {
     "circle-open-dot", "square-open-dot", "diamond-open-dot", "triangle-up-open-dot", "triangle-down-open-dot"],
   lineDash: ["solid", "dash", "dot", "dashdot"],
   errorDirection: ["both", "above"],
+  // How error is drawn on a line-shaped graph (seq 721): whiskers with
+  // caps ("bars", and "caps" — the name a Helix 1.1.5 file may carry for
+  // the same look), or a shaded band around the line of centers.
+  errorStyle: ["bars", "caps", "band"],
   background: ["white", "transparent"],
   gridX: ["none", "major", "major-minor"],
   gridY: ["none", "major", "major-minor"],
@@ -200,6 +204,13 @@ export const GRAPH_LIMITS = {
   bandFill: { min: 0, max: 1 },
   axisWidth: { min: 0.5, max: 6 },
   errorCaps: { min: 0, max: 20 },
+  errorBandOpacity: { min: 0, max: 1 },
+  sigWidth: { min: 0.5, max: 6 },
+  whiskerWidth: { min: 0, max: 1 },
+  guideWidth: { min: 0.5, max: 6 },
+  survivalBandFill: { min: 0, max: 1 },
+  censorSize: { min: 2, max: 24 },
+  censorWidth: { min: 0.5, max: 6 },
   tickLength: { min: 0, max: 20 },
   xTitleGap: { min: 0, max: 40 },
   yTitleGap: { min: 0, max: 40 },
@@ -624,6 +635,38 @@ export interface GraphOptions {
   errorCaps: number;
   errorColor?: string;
   errorDirection: Choice<"errorDirection">;
+  // Error as a shaded band instead of whiskers (seq 721, line-shaped
+  // graphs: XY scatter, grouped connected lines, mean-and-error line).
+  // Absent reads as "bars" — today's whiskers, so old files draw
+  // identically. `errorFill` colors the band (none: the error/series
+  // color); `errorBandOpacity` its strength (none: 0.25). A bar shape
+  // keeps its whiskers whatever this says.
+  errorStyle?: Choice<"errorStyle">;
+  errorFill?: string;
+  errorBandOpacity?: number;
+  // The legend (seq 723): absent is the automatic rule (shown once a
+  // graph has more than one series; a heatmap's color legend follows
+  // `heatmapShowScale`); false hides it, true shows it even for one
+  // series. A figure's shared legend still hides per-panel legends.
+  showLegend?: boolean;
+  // The mean-or-median connector line's color (seq 721/726): none is
+  // the guide gray it has always drawn in.
+  lineColor?: string;
+  // Fixed-look lines, styleable (seq 726); every one absent draws
+  // exactly as before: significance brackets (`sigWidth` 1.2px,
+  // `sigColor` the ink), volcano cutoff / residual zero / QQ identity
+  // guides (`guideColor`, `guideWidth`, `guideDash`), a survival
+  // curve's CI band fill (0.2) and censor ticks (9px, 1.5px), and a
+  // box's whisker cap width as a fraction of the box (0.5).
+  sigWidth?: number;
+  sigColor?: string;
+  guideColor?: string;
+  guideWidth?: number;
+  guideDash?: LineDash;
+  survivalBandFill?: number;
+  censorSize?: number;
+  censorWidth?: number;
+  whiskerWidth?: number;
   // A regression's line or a fitted curve (Style ▸ Fit): thickness, dashes (none: a
   // linear regression's dashed, a curve solid) and color (none: its data set's); its 95%
   // band's fill and color (none: the line's).
@@ -784,6 +827,38 @@ export interface GraphLayoutStyle {
   errorCaps: number;
   errorColor?: string;
   errorDirection: Choice<"errorDirection">;
+  // Error as a shaded band instead of whiskers (seq 721, line-shaped
+  // graphs: XY scatter, grouped connected lines, mean-and-error line).
+  // Absent reads as "bars" — today's whiskers, so old files draw
+  // identically. `errorFill` colors the band (none: the error/series
+  // color); `errorBandOpacity` its strength (none: 0.25). A bar shape
+  // keeps its whiskers whatever this says.
+  errorStyle?: Choice<"errorStyle">;
+  errorFill?: string;
+  errorBandOpacity?: number;
+  // The legend (seq 723): absent is the automatic rule (shown once a
+  // graph has more than one series; a heatmap's color legend follows
+  // `heatmapShowScale`); false hides it, true shows it even for one
+  // series. A figure's shared legend still hides per-panel legends.
+  showLegend?: boolean;
+  // The mean-or-median connector line's color (seq 721/726): none is
+  // the guide gray it has always drawn in.
+  lineColor?: string;
+  // Fixed-look lines, styleable (seq 726); every one absent draws
+  // exactly as before: significance brackets (`sigWidth` 1.2px,
+  // `sigColor` the ink), volcano cutoff / residual zero / QQ identity
+  // guides (`guideColor`, `guideWidth`, `guideDash`), a survival
+  // curve's CI band fill (0.2) and censor ticks (9px, 1.5px), and a
+  // box's whisker cap width as a fraction of the box (0.5).
+  sigWidth?: number;
+  sigColor?: string;
+  guideColor?: string;
+  guideWidth?: number;
+  guideDash?: LineDash;
+  survivalBandFill?: number;
+  censorSize?: number;
+  censorWidth?: number;
+  whiskerWidth?: number;
   axisWidth: number;
   fontSize: number;
   lettersFont: Choice<"lettersFont">;

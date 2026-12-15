@@ -116,6 +116,7 @@ import { formatFigureLabels } from "../../lib/label-format";
 import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
 import {
   addNote,
+  applyShowLegend,
   applyDateAxis,
   applyNumberFormats,
   hasTableXAxis,
@@ -929,5 +930,6 @@ export async function buildGraphFigure(
   // B17: the breaks draw last, over the base chart and every overlay, so
   // the traces, brackets, curves and reference lines all remap together.
   applyAxisBreaks(fig, buildOptions, horizontal);
+  applyShowLegend(fig, buildOptions);
   return { figure: formatFigureLabels(fig), overlays };
 }

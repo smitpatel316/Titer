@@ -24,6 +24,7 @@ import { formatWriteReport, type PrismWriteIssue, type PrismWriteReport } from "
 import { version as packageVersion } from "../../package.json";
 import { formatPzfxWriteReport, writePzfx } from "../lib/pzfx-write";
 import { parseProjectText, serializeProjectFile } from "../lib/project-file";
+import { rebaseLinkedImageNodes } from "../lib/linked-image";
 import { formatMergeReport, mergeProjects } from "../lib/project-merge";
 import { foreignTemplateMessage, prismTemplateReadMessage } from "../lib/template";
 import { fileName, fileTitle, sameFilePath } from "../lib/paths";
@@ -212,9 +213,16 @@ export async function buildSaveBytes(
   state: DocumentState,
   format: SaveFormat,
   version: string,
+  /** Where the bytes will land: a Save As rebases relative
+   *  linked-image refs to the target folder (seq 725 fix), exactly as
+   *  the GUI save does. Omitted, refs ride as they stand. */
+  targetPath?: string,
 ): Promise<{ bytes: Uint8Array; writeReport: SaveWriteReport | null }> {
   const payload = {
-    nodes: state.nodes,
+    nodes:
+      format === "hlx" && targetPath
+        ? rebaseLinkedImageNodes(state.nodes, state.filePath, targetPath)
+        : state.nodes,
     rootOrder: state.rootOrder,
     childOrder: state.childOrder,
     activeNodeId: state.activeNodeId,
@@ -254,7 +262,7 @@ export async function executeSaveProject(
   const revision = state.revision;
   // Read the project only now, after the format is settled: bytes are
   // built from the state as it is at write time, as the UI save does.
-  const { bytes, writeReport } = await buildSaveBytes(deps.getState(), format, version);
+  const { bytes, writeReport } = await buildSaveBytes(deps.getState(), format, version, target);
   try {
     await deps.io.writeFile(target, bytes);
   } catch (err) {

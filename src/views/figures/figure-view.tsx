@@ -23,12 +23,14 @@ import {
   assignLabels,
   clampPanel,
   duplicateLabels,
-  firstFreeCell,
+  figureCellMenu,
+  figurePanelMenu,
   hasEmptyCell,
   isGraphPanel,
   missingPanels,
   panelsOverlap,
   parseFigurePreset,
+  placeFigurePanel,
   planFigureDrop,
   presetLabel,
   sharedLegendCheck,
@@ -57,7 +59,10 @@ import {
   useFigureDrag,
   type FigureDropTargetRef,
 } from "../../lib/figure-drag";
-import { confirmReplace } from "../../native";
+import type { FigureMenuItem } from "../../lib/figure";
+import { linkedRefFor, pathBasename } from "../../lib/linked-image";
+import { loadLinkedImageDataUrl } from "./linked-panel-image";
+import { confirmReplace, pickImageFile, popupMenu } from "../../native";
 import { useProjectStore } from "../../store/use-project-store";
 import {
   clearSelectedText,
@@ -116,7 +121,7 @@ const readAsDataUrl = (file: File): Promise<string> =>
   });
 
 export function FigureView({ node }: { node: ProjectNode }) {
-  const { nodes, rootOrder, childOrder, updateFigure, setActiveNode } = useProjectStore();
+  const { nodes, rootOrder, childOrder, updateFigure, setActiveNode, duplicateNode, filePath } = useProjectStore();
   const panels = React.useMemo(() => node.panels ?? [], [node.panels]);
   const grid = React.useMemo(() => node.grid ?? { rows: 1, cols: 1 }, [node.grid]);
   const figureSize = node.figureSize ?? { ...DEFAULT_FIGURE_SIZE };
@@ -367,43 +372,43 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const legend = sharedLegendCheck(panels, figureNodes);
   const dupes = duplicateLabels(panels);
 
-  // Places a panel in the first free cell, growing a row when the grid is
-  // full rather than stacking a panel on top of another.
-  const insertPanel = (panel: FigurePanel) => {
-    const cell = firstFreeCell(panels, grid);
-    const nextGrid = cell ? grid : { rows: grid.rows + 1, cols: grid.cols };
-    const placed: FigurePanel = {
-      ...panel,
-      row: cell ? cell.row : grid.rows,
-      col: cell ? cell.col : 0,
-    };
+  // Places a panel where its whole span fits (seq 724 fix): the
+  // requested cell, else the first free rectangle, else a grid grown
+  // by the span — never stacked on top of another panel. A duplicated
+  // 2×1 panel in a nearly full 2×2 used to take the first free cell
+  // and overlap its neighbour.
+  const insertPanel = (panel: FigurePanel, at?: { row: number; col: number }) => {
+    const { panel: placed, grid: nextGrid } = placeFigurePanel(panels, grid, panel, at);
     const next = assignLabels([...panels, placed]);
     set({ panels: next, grid: nextGrid });
     setSelectedKey(panelKey(placed));
   };
 
-  const addPanel = (graphId: string) => {
+  const addPanel = (graphId: string, at?: { row: number; col: number }) => {
     const graph = nodes[graphId];
     if (!graph) return;
-    insertPanel({
-      graphId,
-      graphName: graph.name,
-      label: "",
-      title: "",
-      row: 0,
-      col: 0,
-      rowSpan: 1,
-      colSpan: 1,
-    });
+    insertPanel(
+      {
+        graphId,
+        graphName: graph.name,
+        label: "",
+        title: "",
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+      },
+      at,
+    );
     setAddGraphId("");
   };
 
-  const addBlankPanel = () => {
+  const addBlankPanel = (at?: { row: number; col: number }) => {
     setError(null);
-    insertPanel({ graphId: "", kind: "blank", label: "", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 });
+    insertPanel({ graphId: "", kind: "blank", label: "", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 }, at);
   };
 
-  const addImagePanel = async (file: File) => {
+  const addImagePanel = async (file: File, at?: { row: number; col: number }) => {
     setError(null);
     let dataUrl: string;
     try {
@@ -415,23 +420,186 @@ export function FigureView({ node }: { node: ProjectNode }) {
     if (!validFigureImageData(dataUrl)) {
       setError(
         dataUrl.length > FIGURE_IMAGE_MAX_DATA_URL
-          ? `That image is too large to embed (at most ${FIGURE_IMAGE_MAX_DATA_URL.toLocaleString()} characters as a data URL). Use a smaller image.`
+          ? `That image is too large to embed (at most ${FIGURE_IMAGE_MAX_DATA_URL.toLocaleString()} characters as a data URL). Use Link Image… to reference the file instead, or a smaller image.`
           : "That file isn't an image Titer can embed.",
       );
       return;
     }
-    insertPanel({
-      graphId: "",
-      kind: "image",
-      imageData: dataUrl,
-      imageName: file.name,
-      label: "",
-      title: "",
-      row: 0,
-      col: 0,
-      rowSpan: 1,
-      colSpan: 1,
-    });
+    insertPanel(
+      {
+        graphId: "",
+        kind: "image",
+        imageData: dataUrl,
+        imageName: file.name,
+        label: "",
+        title: "",
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+      },
+      at,
+    );
+  };
+
+  // A linked image panel (seq 725): the file stays where it is and the
+  // panel stores its path — relative to the project when it can be, so
+  // the two move together. An absolute path is flagged: it names a
+  // place on this disk, and anyone opening the project elsewhere will
+  // be asked to locate the image.
+  const linkImage = async (at?: { row: number; col: number }) => {
+    const path = await pickImageFile("Link an image");
+    if (!path) return;
+    const { ref, absolute } = linkedRefFor(filePath, path);
+    setError(
+      absolute
+        ? `Linked by its full path (${path}) — that path is stored in the project and names this disk. Save the project near the image to link it relatively instead.`
+        : null,
+    );
+    insertPanel(
+      {
+        graphId: "",
+        kind: "image",
+        image: ref,
+        imageName: pathBasename(path),
+        label: "",
+        title: "",
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+      },
+      at,
+    );
+  };
+
+  const locateImage = async (panel: FigurePanel) => {
+    const path = await pickImageFile("Locate the linked image");
+    if (!path) return;
+    const { ref, absolute } = linkedRefFor(filePath, path);
+    setError(
+      absolute
+        ? `Linked by its full path (${path}) — that path is stored in the project and names this disk.`
+        : null,
+    );
+    setPanels(
+      panels.map((p) =>
+        p === panel ? { ...p, image: ref, imageName: pathBasename(path), imageData: undefined } : p,
+      ),
+    );
+  };
+
+  // Duplicate Panel (seq 724): a graph panel's copy duplicates the graph
+  // first (a graph appears in a figure only once); blank and image
+  // panels copy as they are. The copy takes the first free cell and a
+  // fresh label.
+  const duplicatePanel = (panel: FigurePanel) => {
+    setError(null);
+    if (isGraphPanel(panel)) {
+      const graph = nodes[panel.graphId];
+      if (!graph) return;
+      const copyId = duplicateNode(panel.graphId);
+      insertPanel({ ...panel, graphId: copyId, graphName: graph.name, label: "", labelManual: false });
+    } else {
+      insertPanel({ ...panel, label: "", labelManual: false });
+    }
+  };
+
+  // Linked panels' pictures, loaded for display (seq 725): by panel key,
+  // a data URL or the sentence saying why it couldn't be read. The
+  // export loads its own and embeds them.
+  const [linkedImages, setLinkedImages] = React.useState<Record<string, { url?: string; error?: string }>>({});
+  const linkedKey = panels
+    .filter((panel) => panel.kind === "image" && panel.image && !panel.imageData)
+    .map((panel) => `${panelKey(panel)}:${panel.image!.path}`)
+    .join("|");
+  React.useEffect(() => {
+    let live = true;
+    for (const panel of panels) {
+      if (panel.kind !== "image" || !panel.image || panel.imageData) continue;
+      const key = panelKey(panel);
+      void loadLinkedImageDataUrl(panel, filePath)
+        .then((url) => live && setLinkedImages((prev) => ({ ...prev, [key]: { url } })))
+        .catch(
+          (err: unknown) =>
+            live &&
+            setLinkedImages((prev) => ({
+              ...prev,
+              [key]: { error: err instanceof Error ? err.message : String(err) },
+            })),
+        );
+    }
+    return () => {
+      live = false;
+    };
+    // Reload when the set of linked panels or the project's place changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedKey, filePath]);
+
+  // The context menus (seq 724): native, like every other right-click in
+  // the app. A panel's menu acts on that panel; an empty cell's adds
+  // land in that cell. Keyboard: ContextMenu / Shift+F10 on a focused
+  // panel or cell opens the same menu.
+  const imageInputRef = React.useRef<HTMLInputElement>(null);
+  const imageTargetRef = React.useRef<{ row: number; col: number } | undefined>(undefined);
+  const runMenuItem = (id: string, panel?: FigurePanel, at?: { row: number; col: number }) => {
+    if (id.startsWith("add-graph:")) {
+      const graphId = id.slice("add-graph:".length);
+      if (graphId !== "none") addPanel(graphId, at);
+    } else if (id === "open-graph" && panel) setActiveNode(panel.graphId);
+    else if (id === "locate-image" && panel) void locateImage(panel);
+    else if (id === "add-image") {
+      imageTargetRef.current = at;
+      imageInputRef.current?.click();
+    } else if (id === "add-linked-image") void linkImage(at);
+    else if (id === "add-blank") addBlankPanel(at);
+    else if (id === "duplicate-panel" && panel) duplicatePanel(panel);
+    else if (id === "delete-panel" && panel) removePanel(panel);
+    else if ((id === "panel-title" || id === "panel-label") && panel) {
+      setSelectedKey(panelKey(panel));
+      setSelectedText({
+        nodeId: node.id,
+        kind: "figure",
+        element: id === "panel-title" ? "panelTitle" : "labels",
+        ...(id === "panel-title" ? { panelKey: panelKey(panel) } : {}),
+      });
+    }
+  };
+  const showMenu = (
+    items: FigureMenuItem[],
+    panel: FigurePanel | undefined,
+    at: { row: number; col: number } | undefined,
+    event: { clientX: number; clientY: number },
+  ) => {
+    const toPopup = (list: FigureMenuItem[]): Parameters<typeof popupMenu>[0] =>
+      list.map((item) =>
+        "items" in item
+          ? { text: item.label, items: toPopup(item.items) }
+          : {
+              text: item.label,
+              ...(item.enabled === false ? { enabled: false } : {}),
+              action: () => runMenuItem(item.id, panel, at),
+            },
+      );
+    void popupMenu(toPopup(items), event);
+  };
+  const panelMenu = (panel: FigurePanel, event: { clientX: number; clientY: number }) => {
+    setSelectedKey(panelKey(panel));
+    showMenu(
+      figurePanelMenu(panel, available, nodes[panel.graphId]?.name),
+      panel,
+      undefined,
+      event,
+    );
+  };
+  const cellMenu = (row: number, col: number, event: { clientX: number; clientY: number }) =>
+    showMenu(figureCellMenu(available), undefined, { row, col }, event);
+  const menuKey = (open: (event: { clientX: number; clientY: number }) => void) => (e: React.KeyboardEvent) => {
+    if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      e.preventDefault();
+      const rect = e.currentTarget.getBoundingClientRect();
+      open({ clientX: rect.left + 24, clientY: rect.top + 24 });
+    }
   };
 
   const removePanel = (panel: FigurePanel) => {
@@ -528,7 +696,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const onExport = async () => {
     setExporting(true);
     try {
-      await saveFigureImage(node, nodes, exportFormat, dpi, node.name, colorMode, { rootOrder }, exportDepth);
+      await saveFigureImage(node, nodes, exportFormat, dpi, node.name, colorMode, { rootOrder, projectPath: filePath }, exportDepth);
     } finally {
       setExporting(false);
     }
@@ -538,7 +706,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const onSendToOffice = async (target: OfficeTarget) => {
     setExporting(true);
     try {
-      await sendFigureToOffice(node, nodes, target, dpi, node.name, { rootOrder }, {
+      await sendFigureToOffice(node, nodes, target, dpi, node.name, { rootOrder, projectPath: filePath }, {
         insert: officeInsert,
         display: officeDisplay,
         // An embedded object carries the panels' source tables with it
@@ -585,7 +753,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
             Add Panel
           </Button>
           <div className="flex gap-2">
-            <Button variant="ghost" className="flex-1" onClick={addBlankPanel}>
+            <Button variant="ghost" className="flex-1" onClick={() => addBlankPanel()}>
               Add Blank Panel
             </Button>
             <label className="flex-1">
@@ -593,22 +761,29 @@ export function FigureView({ node }: { node: ProjectNode }) {
                 Add Image Panel…
               </span>
               <input
+                ref={imageInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/*,.tif,.tiff"
                 className="hidden"
                 aria-label="Add an image panel"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
-                  if (file) void addImagePanel(file);
+                  if (file) void addImagePanel(file, imageTargetRef.current);
+                  imageTargetRef.current = undefined;
                 }}
               />
             </label>
           </div>
+          <Button variant="ghost" onClick={() => void linkImage()}>
+            Link Image Panel…
+          </Button>
           <p className="text-small text-secondary">
-            A graph can appear in a figure only once — to use it twice, duplicate the graph first. A blank panel
-            is an empty cell for layout; an image panel embeds a picture (a gel, blot or photo) beside the graphs.
-            Or drag a graph from the sidebar onto a panel — or drag a panel onto another — to arrange the figure.
+            A graph can appear in a figure only once — to use it twice, duplicate the graph first (or right-click
+            its panel and Duplicate Panel). A blank panel is an empty cell for layout; an image panel embeds a
+            picture (a gel, blot or photo) beside the graphs, or links the file by path when it is too large to
+            embed — the export embeds it either way. Or drag a graph from the sidebar onto a panel — or drag a
+            panel onto another — to arrange the figure. Right-click a panel or an empty cell for its menu.
           </p>
           {error && <p className="text-small text-red-600">{error}</p>}
           {selected && (
@@ -866,7 +1041,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
           <Button
             variant="ghost"
             disabled={!panels.length || exporting}
-            onClick={() => copyFigureImage(node, nodes, dpi, colorMode, { rootOrder })}
+            onClick={() => copyFigureImage(node, nodes, dpi, colorMode, { rootOrder, projectPath: filePath })}
           >
             Copy Figure (PDF)
           </Button>
@@ -1037,7 +1212,13 @@ export function FigureView({ node }: { node: ProjectNode }) {
                             e.preventDefault();
                             setSelectedKey(panelKey(panel));
                             clearSelectedText();
+                          } else if (e.target === e.currentTarget) {
+                            menuKey((event) => panelMenu(panel, event))(e);
                           }
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          panelMenu(panel, e);
                         }}
                         onClick={(e) => {
                           setSelectedKey(panelKey(panel));
@@ -1079,15 +1260,32 @@ export function FigureView({ node }: { node: ProjectNode }) {
                           </>
                         ) : !isGraph && panel.kind === "image" ? (
                           <>
-                            {panel.imageData ? (
+                            {panel.imageData || linkedImages[panelKey(panel)]?.url ? (
                               <img
-                                src={panel.imageData}
+                                src={panel.imageData ?? linkedImages[panelKey(panel)]!.url}
                                 alt={panel.imageName ?? "Image panel"}
                                 className="h-full w-full object-contain"
                               />
+                            ) : panel.image ? (
+                              <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center">
+                                <p className="text-small text-secondary">
+                                  {linkedImages[panelKey(panel)]?.error ??
+                                    `Loading linked image “${panel.imageName ?? panel.image.path}”…`}
+                                </p>
+                                <Button
+                                  variant="ghost"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void locateImage(panel);
+                                  }}
+                                >
+                                  Locate…
+                                </Button>
+                              </div>
                             ) : (
                               <div className="flex h-full w-full items-center justify-center">
-                                <p className="text-small text-secondary">{panel.image?.path ? `Linked image “${panel.imageName ?? panel.image.path}” — kept, not shown` : "No image yet"}</p>
+                                <p className="text-small text-secondary">No image yet</p>
                               </div>
                             )}
                             <span
@@ -1185,7 +1383,14 @@ export function FigureView({ node }: { node: ProjectNode }) {
                         data-figure-id={node.id}
                         data-drop-row={row}
                         data-drop-col={col}
+                        role="button"
+                        tabIndex={0}
                         aria-label={`Empty cell, row ${row + 1}, column ${col + 1}`}
+                        onKeyDown={menuKey((event) => cellMenu(row, col, event))}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          cellMenu(row, col, e);
+                        }}
                         className={cn(
                           "relative flex items-center justify-center border border-dashed",
                           drag.source ? "border-separator" : "border-transparent",

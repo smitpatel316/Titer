@@ -201,6 +201,7 @@ function significanceOverlay(
   ends: boolean,
   label: Label,
   shifts: GraphOptions["sigShifts"] = {},
+  bracket: { color: string; width: number } = { color: INK, width: 1.2 },
 ): { shapes: unknown[]; annotations: unknown[]; top: number; topMargin?: number } {
   const log = scale !== "linear";
   const lift = (t: number) => (log ? (t > 0 ? Math.log10(t) : -Infinity) : t);
@@ -252,7 +253,7 @@ function significanceOverlay(
     // crowd each other (a bigger star label needs the headroom); then where it was moved,
     // in these units, so it keeps its place on any scale and as the data change.
     const yL = baseOf(c.lo, c.hi) + unit * (1 + level * 1.7 + (shifts[c.key] ?? 0));
-    const line = { color: INK, width: 1.2 };
+    const line = bracket;
     const name = bracketName(c.key);
     shapes.push(
       { name, type: "line", xref: "x", yref: "y", x0: c.lo, x1: c.hi, y0: value(yL), y1: value(yL), line, layer: "above" },
@@ -596,6 +597,7 @@ export function addSignificance(
         options.sigEnds ?? true,
         label,
         options.sigShifts ?? {},
+        { color: options.sigColor ?? INK, width: options.sigWidth ?? 1.2 },
       );
   fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...overlay.shapes];
   fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...overlay.annotations];

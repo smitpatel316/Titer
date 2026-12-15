@@ -259,7 +259,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
       traces.push(steps(km.t, percent(km.lower), { width: 0 }), {
         ...steps(km.t, percent(km.upper), { width: 0 }),
         fill: "tonexty",
-        fillcolor: withOpacity(color, 0.2), // light: the curves' bands overlap
+        fillcolor: withOpacity(color, options.survivalBandFill ?? 0.2), // light: the curves' bands overlap
       });
     }
     traces.push({
@@ -276,7 +276,12 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
         legendgroup: y.name,
         x: km.censorT,
         y: percent(km.censorS),
-        marker: { color, size: 9, symbol: "line-ns-open", line: { width: 1.5 } },
+        marker: {
+          color,
+          size: options.censorSize ?? 9,
+          symbol: "line-ns-open",
+          line: { width: options.censorWidth ?? 1.5 },
+        },
         showlegend: false,
         hoverinfo: "skip",
       });

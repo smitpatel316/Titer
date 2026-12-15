@@ -651,6 +651,8 @@ import {
   composeFigureSvg,
   DEFAULT_LABEL_STYLE,
   duplicateLabels,
+  figureCellMenu,
+  figurePanelMenu,
   FIGURE_ARRANGEMENT_PRESETS,
   FIGURE_IMAGE_MAX_DATA_URL,
   FIGURE_RESOLUTIONS,
@@ -662,13 +664,23 @@ import {
   newFigurePanels,
   panelPlotSize,
   panelRects,
+  panelsOverlap,
   parseFigurePreset,
+  placeFigurePanel,
   planFigureDrop,
   presetLabel,
   sharedLegendCheck,
   validateFigureSize,
 } from "../src/lib/figure";
 import { buildBaseFigure, buildGraphFigure, type AnalysisRunner } from "../src/views/graphs/graph-figure";
+import {
+  decodeTiff,
+  linkedImageMimeForBytes,
+  linkedRefFor,
+  rebaseLinkedImageNodes,
+  rebaseLinkedRef,
+  resolveLinkedPath,
+} from "../src/lib/linked-image";
 import {
   beginFigureDrag,
   endFigureDrag,
@@ -29336,7 +29348,7 @@ check("Round 2 Issue 50: the export-all batch and the figure export forward run 
   );
   ok(
     exporter.includes(
-      "renderFigureSvg(sized, state.nodes, dpi, colorMode, {\n      run: deps.run,\n      rootOrder: state.rootOrder,\n    })",
+      "renderFigureSvg(sized, state.nodes, dpi, colorMode, {\n      run: deps.run,\n      rootOrder: state.rootOrder,\n      projectPath: state.filePath,\n    })",
     ),
     "export-figure must forward run + rootOrder to the figure renderers",
   );
@@ -29349,7 +29361,7 @@ check("Round 2 Issue 50: the export-all batch and the figure export forward run 
   ok(figureExporter.includes("rootOrder: opts.rootOrder,"), "figure panels must forward the root order");
   const view = readFileSync("src/views/figures/figure-view.tsx", "utf8");
   ok(
-    view.includes("saveFigureImage(node, nodes, exportFormat, dpi, node.name, colorMode, { rootOrder }, exportDepth)"),
+    view.includes("saveFigureImage(node, nodes, exportFormat, dpi, node.name, colorMode, { rootOrder, projectPath: filePath }, exportDepth)"),
     "the figure view must pass rootOrder to its save export",
   );
 });
@@ -79145,7 +79157,7 @@ check("drawing-object resize slider answers the keyboard, with a truthful range 
 // the loss permanent and silent. Both now open as placeholders/grid panels
 // with their original fields kept verbatim, the open warns by name, and a
 // load→save→load round-trip keeps them and then opens unedited.
-check("seq 720: linked-image and free-placement figure panels survive a round-trip, warned by name", () => {
+check("seq 720/725: linked-image and free-placement figure panels survive a round-trip", () => {
   const fixture = {
     app: "helix",
     schemaVersion: 1,
@@ -79192,7 +79204,7 @@ check("seq 720: linked-image and free-placement figure panels survive a round-tr
   strictEqual(panels[2].kind, "blank", "an unknown panel kind opens as a placeholder, not a deletion");
   deepStrictEqual((panels[2] as unknown as Record<string, unknown>).futureField, { nested: [1, 2] }, "unknown panel fields are kept");
   const messages = opened.issues.map((i) => i.message).join("\n");
-  ok(messages.includes("gel.png"), `the open warns about the linked image by name: ${messages}`);
+  ok(!messages.includes("gel.png"), `the linked image displays now (seq 725), no open warning: ${messages}`);
   ok(/free|position/i.test(messages), `the open warns about free placement: ${messages}`);
   ok(messages.includes("caption-box"), `the open warns about the unknown panel kind by name: ${messages}`);
   // Save and reopen: everything is still there, and the second open is clean.
@@ -79262,12 +79274,14 @@ check("seq 720: column-hbars draws horizontal bars with error whiskers and round
 });
 
 // Seq 720: the newer graph option keys (errorStyle, errorFill, lineColor,
-// showLegend, sigWidth, whiskerWidth) survive verbatim but are not drawn —
-// the open must now say so by name instead of staying silent. The survival
+// showLegend, sigWidth, whiskerWidth) survived verbatim but were not drawn.
+// Seq 721/723/726 draw them now, so the open stays silent and the values
+// read as the options they are (whiskerWidth is the box cap fraction,
+// clamped to 1). The survival
 // number-at-risk alias (survivalAtRisk) maps onto survivalShowAtRisk, a
 // pointSize of 1 is kept (not clamped to 2), and a volcano's ns series
 // style colors the not-significant genes.
-check("seq 720: unrendered option keys are kept and warned by name; survivalAtRisk aliases; pointSize 1 kept; volcano ns drawn", () => {
+check("seq 720/721/723/726: option keys are kept and drawn; survivalAtRisk aliases; pointSize 1 kept; volcano ns drawn", () => {
   const fixture = {
     app: "helix",
     project: {
@@ -79296,12 +79310,12 @@ check("seq 720: unrendered option keys are kept and warned by name; survivalAtRi
   delete (fixture.project.nodes.g2.graphOptions as Record<string, unknown>).survivalShowAtRisk;
   const opened = read(JSON.stringify(fixture));
   const o = opened.project.nodes.g1.graphOptions as unknown as Record<string, unknown>;
-  for (const [key, value] of [["errorStyle", "caps"], ["errorFill", "#FF0000"], ["lineColor", "#00FF00"], ["showLegend", true], ["sigWidth", 2], ["whiskerWidth", 3]] as const)
+  for (const [key, value] of [["errorStyle", "caps"], ["errorFill", "#FF0000"], ["lineColor", "#00FF00"], ["showLegend", true], ["sigWidth", 2], ["whiskerWidth", 1]] as const)
     strictEqual(o[key], value, `${key} is kept verbatim`);
   strictEqual(o.pointSize, 1, "pointSize 1 is not clamped away");
   const messages = opened.issues.map((i) => i.message).join("\n");
   for (const key of ["errorStyle", "errorFill", "lineColor", "showLegend", "sigWidth", "whiskerWidth"])
-    ok(messages.includes(key), `the open warns about ${key} by name: ${messages}`);
+    ok(!messages.includes(key), `the open no longer warns about drawn ${key}: ${messages}`);
   strictEqual(opened.project.nodes.g2.graphOptions!.survivalShowAtRisk, false, "survivalAtRisk maps onto survivalShowAtRisk");
   const reopened = read(serializeProjectFile(opened.project));
   strictEqual(reopened.updated, false, "kept keys and the alias round-trip unedited");
@@ -79654,6 +79668,565 @@ check("seq705 profile bounds use formula variables; derived NA is safe", async (
   if ("error" in out) throw new Error(out.error);
   const hill = out.coefficients?.find((c) => c.term === "HillSlope" || c.term === "Hill slope");
   ok(hill != null && hill.high != null && hill.high <= 1.050001, `bounded HillSlope profile high ${hill?.high}`);
+});
+
+// Seq 721: error bars as a shaded band (clean-room from the Plane
+// description; no Helix >=1.1.5 code). errorStyle "band" replaces the
+// whiskers with a filled polygon around the line of centers on the
+// line-shaped graphs (XY scatter, grouped connected lines, mean-and-error
+// line); errorFill colors it, errorBandOpacity sets its strength. Absent
+// (or "bars"/"caps") keeps today's whiskers byte-for-byte, and a bar shape
+// keeps its whiskers — a band around bars would hide the error.
+check("seq 721: error band replaces whiskers on line-shaped graphs", () => {
+  type Trace = { type?: string; mode?: string; name?: string; x?: unknown[]; y?: unknown[]; fill?: string; fillcolor?: string; error_y?: unknown; showlegend?: boolean };
+  const xy = readTable({
+    columns: ["Title", "X", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    rows: [[null, "1", "2", "4", "5", "7"], [null, "2", "3", "5", "6", "8"], [null, "3", "4", "6", "7", "9"]],
+    groups: 2, replicates: 2,
+  });
+  // XY table with replicates: dataset shape mirrors grouped sub-columns.
+  const xyOpts = { ...newGraphOptions("xy-scatter"), xyStyle: "points+line" as const, error: "sd" as const, errorStyle: "band" as const, errorFill: "#FF0000", errorBandOpacity: 0.3 };
+  const xyFig = GRAPHS["xy-scatter"].build(xy.numeric, xyOpts, paintOf(xyOpts, 2));
+  const xyTraces = xyFig.data as Trace[];
+  const bands = xyTraces.filter((t) => t.fill === "toself");
+  ok(bands.length >= 1, `XY scatter draws an error band: ${JSON.stringify(xyTraces.map((t) => t.fill))}`);
+  ok(bands.every((t) => t.fillcolor === "rgba(255,0,0,0.3)"), `band takes errorFill at errorBandOpacity: ${JSON.stringify(bands.map((t) => t.fillcolor))}`);
+  ok(xyTraces.every((t) => t.error_y === undefined), "whiskers are gone in band mode");
+  ok(vectorTraces(xyFig.data).some((t) => (t as Trace).fill === "toself"), "the band rides into the vector export traces");
+  const barsOpts = { ...xyOpts, errorStyle: undefined };
+  const barsFig = GRAPHS["xy-scatter"].build(xy.numeric, barsOpts, paintOf(barsOpts, 2));
+  ok((barsFig.data as Trace[]).some((t) => t.error_y !== undefined), "absent errorStyle keeps whiskers");
+  ok(!(barsFig.data as Trace[]).some((t) => t.fill === "toself"), "absent errorStyle draws no band");
+
+  const grouped = readTable({
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    rows: [["d1", "1", "3", "4", "6"], ["d2", "2", "4", "5", "7"], ["d3", "3", "5", "6", "8"]],
+  });
+  const glOpts = { ...newGraphOptions("grouped-lines"), error: "sd" as const, errorStyle: "band" as const };
+  const glFig = GRAPHS["grouped-lines"].build(grouped.numeric, glOpts, paintOf(glOpts, 2), grouped.titles);
+  const glTraces = glFig.data as Trace[];
+  strictEqual(glTraces.filter((t) => t.fill === "toself").length, 2, "one band per group");
+  ok(glTraces.every((t) => t.error_y === undefined), "grouped lines: no whiskers in band mode");
+
+  const cols = readTable({ columns: ["Title", "A", "B", "C"], rows: [[null, "1", "4", "7"], [null, "3", "6", "9"]] });
+  const meOpts = { ...newGraphOptions("mean-error"), shape: "line" as const, error: "sd" as const, errorStyle: "band" as const, lineColor: "#00FF00" };
+  const meFig = GRAPHS["mean-error"].build(cols.numeric, meOpts, paintOf(meOpts, 3));
+  const meTraces = meFig.data as (Trace & { line?: { color?: string } })[];
+  ok(meTraces.some((t) => t.fill === "toself"), "mean-and-error line draws the band");
+  ok(meTraces.every((t) => t.error_y === undefined || (t.error_y as { visible?: boolean }).visible === false), "mean-and-error line: no whiskers in band mode");
+  ok(meTraces.some((t) => t.line?.color === "#00FF00"), "lineColor colors the connector");
+  const barOpts = { ...meOpts, shape: "bar" as const };
+  const barFig = GRAPHS["mean-error"].build(cols.numeric, barOpts, paintOf(barOpts, 3));
+  ok(!(barFig.data as Trace[]).some((t) => t.fill === "toself"), "bar shape draws no band");
+  ok((barFig.data as Trace[]).some((t) => t.error_y !== undefined && (t.error_y as { visible?: boolean }).visible !== false), "bar shape keeps its whiskers");
+});
+
+// Seq 722: column-hbars landed with seq 720; the remaining gap is a
+// summary (Mean/SD/N) Column table — the bars must read the stored Means
+// like mean-error does, not average Mean/SD/N together, and showPoints
+// must not plot the SD/N columns as individual values.
+check("seq 722: column-hbars reads a summary table's stored means", () => {
+  const summaryCols = readTable({
+    columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+    rows: [[null, "10", "2", "4", "20", "3", "4"]],
+    summary: "sd", groups: 2, replicates: 3,
+  }).numeric;
+  const options = { ...newGraphOptions("column-hbars"), showPoints: true, error: "sd" as const };
+  const fig = GRAPHS["column-hbars"].build(summaryCols, options, paintOf(options, 2), undefined, "mean-sd-n");
+  const traces = fig.data as { type?: string; x?: unknown[]; y?: unknown[]; name?: string; error_x?: { array?: number[] } }[];
+  const bars = traces.filter((t) => t.type === "bar");
+  deepStrictEqual(bars.map((t) => t.x), [[10], [20]], "bars are the stored means");
+  deepStrictEqual(bars.map((t) => t.error_x?.array), [[2], [3]], "whiskers are the stored SDs");
+  ok(!traces.some((t) => t.type === "scatter"), "no individual points from a summary table");
+});
+
+// Seq 723: showLegend absent = today's automatic rule; false hides a
+// multi-series legend, true shows a single-series one (with trace names
+// to list), and the heatmap color legend follows the same toggle.
+check("seq 723: showLegend toggle on every graph", () => {
+  const xy = readTable({ columns: ["Title", "X", "Y1", "Y2"], rows: [[null, "1", "2", "5"], [null, "2", "3", "6"]] });
+  const two = { ...newGraphOptions("xy-scatter") };
+  strictEqual(GRAPHS["xy-scatter"].build(xy.numeric, two, paintOf(two, 2)).layout.showlegend, true, "auto: two series show");
+  const hidden = { ...two, showLegend: false };
+  strictEqual(GRAPHS["xy-scatter"].build(xy.numeric, hidden, paintOf(hidden, 2)).layout.showlegend, false, "false hides a multi-series legend");
+  const one = readTable({ columns: ["Title", "X", "Y1"], rows: [[null, "1", "2"], [null, "2", "3"]] });
+  strictEqual(GRAPHS["xy-scatter"].build(one.numeric, two, paintOf(two, 1)).layout.showlegend, false, "auto: one series hides");
+  const shown = { ...two, showLegend: true };
+  const shownFig = GRAPHS["xy-scatter"].build(one.numeric, shown, paintOf(shown, 1));
+  strictEqual(shownFig.layout.showlegend, true, "true shows a single-series legend");
+  ok((shownFig.data as { name?: string }[]).some((t) => t.name === "Y1"), "the single series is named for the legend");
+
+  const cols = readTable({ columns: ["Title", "A", "B"], rows: [[null, "1", "4"], [null, "3", "6"]] });
+  const meShown = { ...newGraphOptions("mean-error"), showLegend: true };
+  const meFig = GRAPHS["mean-error"].build(cols.numeric, meShown, paintOf(meShown, 2));
+  strictEqual(meFig.layout.showlegend, true, "column graph legend can be shown");
+  deepStrictEqual((meFig.data as { name?: string }[]).map((t) => t.name), ["A", "B"], "column traces carry their names");
+  const meAuto = { ...newGraphOptions("mean-error") };
+  strictEqual(GRAPHS["mean-error"].build(cols.numeric, meAuto, paintOf(meAuto, 2)).layout.showlegend, false, "column auto stays hidden");
+
+  const grouped = readTable({
+    columns: ["Title", "A:Y1", "B:Y1"],
+    rows: [["d1", "1", "4"], ["d2", "2", "5"]],
+  });
+  const glHidden = { ...newGraphOptions("grouped-lines"), showLegend: false };
+  strictEqual(
+    GRAPHS["grouped-lines"].build(grouped.numeric, glHidden, paintOf(glHidden, 2), grouped.titles).layout.showlegend,
+    false,
+    "grouped legend hides on false",
+  );
+
+  const heat = readTable({ columns: ["Title", "A", "B"], rows: [["r1", "1", "2"], ["r2", "3", "4"]] });
+  const heatOpts = { ...newGraphOptions("heatmap"), showLegend: false };
+  const heatFig = GRAPHS.heatmap.build(heat.numeric, heatOpts, paintOf(heatOpts, 2), heat.titles);
+  const heatTrace = (heatFig.data as { showscale?: boolean }[])[0];
+  strictEqual(heatTrace?.showscale, false, "showLegend false hides the heatmap color legend");
+  const heatShown = { ...newGraphOptions("heatmap"), heatmapShowScale: false, showLegend: true };
+  const heatShownFig = GRAPHS.heatmap.build(heat.numeric, heatShown, paintOf(heatShown, 2), heat.titles);
+  strictEqual((heatShownFig.data as { showscale?: boolean }[])[0]?.showscale, true, "showLegend true shows the color legend");
+});
+
+// Seq 727: a drawn text's newline breaks its line — the Plotly annotation
+// (and a shape's label) carries <br>, so canvas and the Plotly-driven
+// export draw the same two lines; the editing field is a textarea where
+// Enter breaks the line instead of blurring.
+check("seq 727: multi-line drawn texts break lines on canvas and export", () => {
+  const parts = drawingParts(
+    [
+      { kind: "text", x0: 1, y0: 2, width: 1.5, dash: "solid", text: "first\nsecond" },
+      { kind: "rect", x0: 0, y0: 0, x1: 3, y1: 3, width: 1.5, dash: "solid", text: "in\r\nside" },
+    ],
+    { x: false, y: false },
+    13,
+  );
+  const ann = parts.annotations as { text?: string }[];
+  strictEqual(ann[0]?.text, "first<br>second", "annotation newline becomes a line break");
+  const shape = (parts.shapes as { label?: { text?: string } }[])[0];
+  strictEqual(shape?.label?.text, "in<br>side", "shape label newline becomes a line break");
+  const bar = readFileSync("src/views/graphs/drawings/drawing-bar.tsx", "utf8");
+  ok(bar.includes("<textarea"), "the drawing text field is a textarea");
+  ok(!bar.includes('e.key === "Enter" || e.key === "Escape"'), "Enter no longer blurs the text field");
+});
+
+// Seq 726: the fixed-look lines take options, defaults byte-identical to
+// today: bracket sigWidth/sigColor, volcano/residual guide lines,
+// survival band fill + censor ticks, box whisker cap width; 1px points
+// already ride GRAPH_LIMITS.
+check("seq 726: fixed-look lines are styleable, defaults unchanged", () => {
+  strictEqual(GRAPH_LIMITS.pointSize.min, 1, "1px points allowed");
+  const cols = readTable({ columns: ["Title", "A", "B"], rows: [[null, "1", "4"], [null, "3", "6"], [null, "2", "5"]] });
+  const boxOpts = { ...newGraphOptions("box-violin"), whiskerWidth: 0.25 };
+  const boxFig = GRAPHS["box-violin"].build(cols.numeric, boxOpts, paintOf(boxOpts, 2));
+  ok((boxFig.data as { whiskerwidth?: number }[]).every((t) => t.whiskerwidth === undefined || t.whiskerwidth === 0.25), "whiskerWidth sets the box cap width");
+  ok((boxFig.data as { whiskerwidth?: number }[]).some((t) => t.whiskerwidth === 0.25), "a box trace carries it");
+  const boxAuto = { ...newGraphOptions("box-violin") };
+  const boxAutoFig = GRAPHS["box-violin"].build(cols.numeric, boxAuto, paintOf(boxAuto, 2));
+  ok((boxAutoFig.data as { whiskerwidth?: number }[]).some((t) => t.whiskerwidth === 0.5), "absent whiskerWidth keeps 0.5");
+
+  const vOpts = { ...volcanoOptions, guideColor: "#123456", guideWidth: 2.5, guideDash: "dot" as const };
+  const vFig = GRAPHS.volcano.build(readTable(genes).columns, vOpts, paintOf(vOpts, 3), readTable(genes).titles);
+  const guides = (vFig.layout.shapes as { line?: { color?: string; width?: number; dash?: string } }[]).filter(
+    (t) => t.line?.color === "#123456",
+  );
+  ok(guides.length >= 1 && guides.every((t) => t.line?.width === 2.5 && t.line?.dash === "dot"), "volcano cutoffs take guide style");
+
+  const surv = readTable({
+    columns: ["Title", "Time", "A", "B"],
+    rows: [[null, "1", "1", "0"], [null, "2", "0", "1"], [null, "3", "1", "1"], [null, "4", "0", "0"], [null, "5", "1", "1"]],
+  });
+  const sOpts = { ...newGraphOptions("survival"), survivalShowBand: true, survivalBandFill: 0.45, censorSize: 14, censorWidth: 3 };
+  const sFig = GRAPHS.survival.build(surv.numeric, sOpts, paintOf(sOpts, 2));
+  const sTraces = sFig.data as { fill?: string; fillcolor?: string; marker?: { size?: number; line?: { width?: number } } }[];
+  ok(sTraces.some((t) => t.fillcolor?.endsWith(",0.45)")), `survival band fill: ${JSON.stringify(sTraces.map((t) => t.fillcolor))}`);
+  ok(sTraces.some((t) => t.marker?.size === 14 && t.marker?.line?.width === 3), "censor ticks take size/width");
+
+  // Bracket style rides addSignificance through buildGraphFigure's
+  // overlay path; here the overlay directly via a mean-error figure.
+  const sigOpts = { ...newGraphOptions("mean-error"), sigWidth: 3.5, sigColor: "#654321", sigPairs: [pairKey("A", "B")] };
+  const sigFig = GRAPHS["mean-error"].build(cols.numeric, sigOpts, paintOf(sigOpts, 2));
+  addSignificance(sigFig, cols.numeric, "mean-error", sigOpts, [
+    { key: pairKey("A", "B"), group1: "A", group2: "B", p: 0.001 },
+  ]);
+  const bracket = (sigFig.layout.shapes as { line?: { color?: string; width?: number } }[]).filter(
+    (sh) => sh.line?.color === "#654321",
+  );
+  ok(bracket.length >= 1 && bracket.every((sh) => sh.line?.width === 3.5), "brackets take sigWidth/sigColor");
+});
+
+// Seq 724: a panel's right-click menu (descriptors; the view maps ids
+// to actions and shows them natively) and an empty cell's. No z-order
+// items — panels are grid cells.
+check("seq 724: figure context menu descriptors", () => {
+  const panel = { graphId: "g1", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 };
+  const menu = figurePanelMenu(panel, [{ id: "g2", name: "Growth" }], "Dose");
+  const labels = menu.map((i) => i.label);
+  deepStrictEqual(labels, [
+    "Open Graph",
+    "Add Graph",
+    "Add Image…",
+    "Link Image…",
+    "Add Blank Panel",
+    "Duplicate Panel",
+    "Panel Title…",
+    "Panel Label…",
+    "Delete Panel",
+  ]);
+  const addGraph = menu.find((i) => i.id === "add-graph");
+  deepStrictEqual(
+    addGraph && "items" in addGraph ? addGraph.items.map((i) => [i.id, i.label]) : null,
+    [["add-graph:g2", "Growth"]],
+    "Add Graph lists the graphs not in the figure",
+  );
+  const cell = figureCellMenu([]);
+  deepStrictEqual(cell.map((i) => i.label), ["Add Graph", "Add Image…", "Link Image…", "Add Blank Panel"]);
+  const linked = { ...panel, graphId: "", kind: "image" as const, image: { path: "gel.tif" } };
+  ok(figurePanelMenu(linked, []).some((i) => i.id === "locate-image"), "a linked panel offers Locate Image…");
+  ok(!figurePanelMenu(panel, []).some((i) => i.id === "open-graph"), "no Open Graph without its graph");
+  const view = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(view.includes("onContextMenu") && view.includes("popupMenu"), "the view shows the menus on right-click");
+  ok(view.includes('"ContextMenu"') && view.includes('"F10"'), "keyboard opens the same menu");
+});
+
+// Seq 725: linked paths resolve against the project folder and are
+// stored relative when they can be; a baseline TIFF decodes to RGBA.
+check("seq 725: linked image paths and TIFF decoding", () => {
+  strictEqual(
+    resolveLinkedPath("/home/lab/project.hlx", { path: "images/gel.png", relative: true }),
+    "/home/lab/images/gel.png",
+  );
+  strictEqual(resolveLinkedPath("/home/lab/project.hlx", { path: "../gel.png" }), "/home/gel.png");
+  strictEqual(resolveLinkedPath(null, { path: "images/gel.png" }), null, "relative + unsaved project: unresolved");
+  strictEqual(resolveLinkedPath(null, { path: "/data/gel.png" }), "/data/gel.png");
+  deepStrictEqual(linkedRefFor("/home/lab/project.hlx", "/home/lab/images/gel.png"), {
+    ref: { path: "images/gel.png", relative: true },
+    absolute: false,
+  });
+  deepStrictEqual(linkedRefFor("/home/lab/project.hlx", "/home/other/gel.png").ref, {
+    path: "../other/gel.png",
+    relative: true,
+  });
+  strictEqual(linkedRefFor(null, "/data/gel.png").absolute, true, "no project place: absolute, flagged");
+  strictEqual(linkedRefFor("C:\\lab\\project.hlx", "D:\\gel.png").absolute, true, "another drive: absolute");
+  // PR #49 fix-first: the root rides exactly once — a Windows drive, a
+  // UNC share, and a project directly under the POSIX root.
+  strictEqual(resolveLinkedPath("C:\\work\\a.hlx", { path: "a.png" }), "C:\\work\\a.png", "Windows drive root once");
+  strictEqual(resolveLinkedPath("C:\\a.hlx", { path: "a.png" }), "C:\\a.png", "project at a drive root");
+  strictEqual(resolveLinkedPath("C:/work/a.hlx", { path: "../a.png" }), "C:/a.png", "forward-slash drive path");
+  strictEqual(
+    resolveLinkedPath("\\\\server\\share\\proj\\a.hlx", { path: "a.png" }),
+    "\\\\server\\share\\proj\\a.png",
+    "UNC root kept",
+  );
+  strictEqual(
+    resolveLinkedPath("\\\\server\\share\\a.hlx", { path: "..\\a.png" }),
+    "\\\\server\\share\\a.png",
+    ".. stops at the UNC share root",
+  );
+  strictEqual(resolveLinkedPath("/a.hlx", { path: "a.png" }), "/a.png", "project at the POSIX root");
+  strictEqual(resolveLinkedPath("/lab/a.hlx", { path: "../../a.png" }), "/a.png", ".. stops at the POSIX root");
+  strictEqual(resolveLinkedPath("/lab/a.hlx", { path: "C:gel.png" }), "C:gel.png", "a drive-relative ref rides as stored");
+  deepStrictEqual(linkedRefFor("C:\\a.hlx", "C:\\gel.png").ref, { path: "gel.png", relative: true });
+  deepStrictEqual(linkedRefFor("\\\\server\\share\\proj\\a.hlx", "\\\\server\\share\\proj\\gel.png").ref, {
+    path: "gel.png",
+    relative: true,
+  });
+  strictEqual(
+    linkedRefFor("\\\\server\\share1\\proj\\a.hlx", "\\\\server\\share2\\gel.png").absolute,
+    true,
+    "another UNC share: absolute, never a .. across shares",
+  );
+
+  // A 2x1 RGB TIFF built by the app's own encoder decodes back.
+  const rgba = new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255]);
+  const tiff = encodeTiff(new Uint8Array(rgba), 2, 1, { mode: "rgbhi", dpi: 300 });
+  const decoded = decodeTiff(tiff);
+  strictEqual(decoded.width, 2);
+  strictEqual(decoded.height, 1);
+  deepStrictEqual([...decoded.rgba], [...rgba], "TIFF round-trips through the decoder");
+  let refused = "";
+  try {
+    decodeTiff(new Uint8Array([1, 2, 3]));
+  } catch (err) {
+    refused = err instanceof Error ? err.message : String(err);
+  }
+  ok(refused.includes("TIFF"), `a non-TIFF is a named error: ${refused}`);
+});
+
+
+// PR #49 fix-first (seq 724): Duplicate Panel kept its span but took the
+// first free CELL — a 2×1 copy in a nearly-full 2×2 landed on its
+// neighbour. Placement now finds a free rectangle for the whole span,
+// growing the grid when none fits, and never overlaps or leaves the grid.
+check("seq 724 fix: panel placement fits the whole span, never overlaps", () => {
+  const mk = (row: number, col: number, rowSpan: number, colSpan: number, label: string): FigurePanel => ({
+    graphId: "",
+    kind: "blank",
+    label,
+    title: "",
+    row,
+    col,
+    rowSpan,
+    colSpan,
+  });
+  const valid = (panels: FigurePanel[], placed: FigurePanel, grid: { rows: number; cols: number }) => {
+    ok(placed.row >= 0 && placed.col >= 0, "placed inside the grid (origin)");
+    ok(placed.row + placed.rowSpan <= grid.rows, "placed inside the grid (rows)");
+    ok(placed.col + placed.colSpan <= grid.cols, "placed inside the grid (cols)");
+    ok(!panels.some((p) => panelsOverlap(p, placed)), "placed panel overlaps nothing");
+  };
+  // The reported case: 2×2 with one free cell, duplicating a 2×1 panel.
+  const occupied = [mk(0, 0, 2, 1, "A"), mk(0, 1, 1, 1, "B")];
+  const grown = placeFigurePanel(occupied, { rows: 2, cols: 2 }, mk(0, 0, 2, 1, ""));
+  valid(occupied, grown.panel, grown.grid);
+  strictEqual(grown.panel.rowSpan, 2, "the copy keeps its span");
+  ok(grown.grid.rows >= 4, `the grid grew enough for the span: ${JSON.stringify(grown.grid)}`);
+  // A free rectangle is used before growing.
+  const fits = placeFigurePanel(occupied, { rows: 2, cols: 3 }, mk(0, 0, 2, 1, ""));
+  deepStrictEqual([fits.panel.row, fits.panel.col, fits.grid], [0, 2, { rows: 2, cols: 3 }]);
+  // An explicit empty-cell target is honoured when the span fits there,
+  // and falls back to a valid placement when it does not.
+  const at = placeFigurePanel(occupied, { rows: 2, cols: 3 }, mk(0, 0, 1, 1, ""), { row: 1, col: 2 });
+  deepStrictEqual([at.panel.row, at.panel.col], [1, 2]);
+  const atBad = placeFigurePanel(occupied, { rows: 2, cols: 2 }, mk(0, 0, 2, 1, ""), { row: 1, col: 1 });
+  valid(occupied, atBad.panel, atBad.grid);
+  const view = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(view.includes("placeFigurePanel(panels, grid, panel, at)"), "insertPanel places by rectangle, not first free cell");
+});
+
+// PR #49 fix-first (seq 725): TIFF metadata expansion. The decoder read
+// every tag's values before the dimension guard, so a crafted directory
+// (many entries, huge counts, repeated offsets) expanded unboundedly in
+// the webview. Entries, per-tag counts and the aggregate are bounded,
+// scalars + dimensions are checked before array tags expand, and a
+// truncated strip is a named error instead of invented black pixels.
+check("seq 725 fix: TIFF metadata is bounded before it expands", () => {
+  type Entry = [tag: number, type: number, count: number, value: number];
+  const build = (makeEntries: (dataStart: number) => Entry[], extra: Uint8Array) => {
+    const count = makeEntries(0).length;
+    const dataStart = 8 + 2 + count * 12 + 4;
+    const bytes = new Uint8Array(dataStart + extra.length);
+    const view = new DataView(bytes.buffer);
+    bytes.set([0x49, 0x49, 42, 0], 0);
+    view.setUint32(4, 8, true);
+    view.setUint16(8, count, true);
+    makeEntries(dataStart).forEach(([tag, type, n, value], i) => {
+      const at = 10 + i * 12;
+      view.setUint16(at, tag, true);
+      view.setUint16(at + 2, type, true);
+      view.setUint32(at + 4, n, true);
+      if (type === 3 && n === 1) view.setUint16(at + 8, value, true);
+      else view.setUint32(at + 8, value, true);
+    });
+    bytes.set(extra, dataStart);
+    return bytes;
+  };
+  const gray = (over: Partial<Record<number, Entry>> = {}, extra = new Uint8Array([128])) =>
+    build((dataStart) => {
+      const base: Entry[] = [
+        [256, 4, 1, 1],
+        [257, 4, 1, 1],
+        [258, 3, 1, 8],
+        [259, 3, 1, 1],
+        [262, 3, 1, 1],
+        [273, 4, 1, dataStart],
+        [277, 3, 1, 1],
+        [278, 4, 1, 1],
+        [279, 4, 1, 1],
+      ];
+      return base.map((e) => over[e[0]] ?? e).concat(over[0] ? [over[0]] : []);
+    }, extra);
+  deepStrictEqual([...decodeTiff(gray()).rgba], [128, 128, 128, 255], "a minimal gray TIFF still decodes");
+  // A directory claiming thousands of entries is refused by count.
+  const many = new Uint8Array(10);
+  many.set([0x49, 0x49, 42, 0, 8, 0, 0, 0], 0);
+  new DataView(many.buffer).setUint16(8, 2000, true);
+  throws(() => decodeTiff(many), /entries|metadata/, "entry count is bounded");
+  // A strip table claiming millions of offsets into a tiny file.
+  throws(
+    () => decodeTiff(gray({ 273: [273, 4, 5_000_000, 0] })),
+    /metadata|strip/,
+    "strip count is bounded before expansion",
+  );
+  // A duplicated palette tag: metadata is not expanded twice.
+  const paletteExtra = new Uint8Array(1 + 1536);
+  paletteExtra[0] = 0;
+  const duplicatedPalette = build(
+    (dataStart) => [
+      [256, 4, 1, 1],
+      [257, 4, 1, 1],
+      [258, 3, 1, 8],
+      [259, 3, 1, 1],
+      [262, 3, 1, 3],
+      [273, 4, 1, dataStart],
+      [277, 3, 1, 1],
+      [278, 4, 1, 1],
+      [279, 4, 1, 1],
+      [320, 3, 768, dataStart + 1],
+      [320, 3, 768, dataStart + 1],
+    ],
+    paletteExtra,
+  );
+  throws(() => decodeTiff(duplicatedPalette), /metadata|duplicate/, "a repeated tag is refused, not re-expanded");
+  // An unbounded sample count sizes the decode buffer: refused first.
+  throws(
+    () => decodeTiff(gray({ 262: [262, 3, 1, 2], 277: [277, 3, 1, 1000] })),
+    /samples|color shape/,
+    "sample count is bounded",
+  );
+  // A strip pointing past the file is truncated data, not black pixels.
+  throws(
+    () => decodeTiff(gray({ 273: [273, 4, 1, 999_999] })),
+    /truncated|image data/,
+    "a strip past the file is a named error",
+  );
+});
+
+// PR #49 fix-first (seq 725): Save As / Move broke relative links — the
+// stored path resolved against the new folder. Refs are rebased to keep
+// naming the same file; a same-folder rename leaves them byte-identical.
+check("seq 725 fix: Save As rebases relative linked-image refs", () => {
+  deepStrictEqual(rebaseLinkedRef("/lab/a.hlx", "/lab/sub/b.hlx", { path: "gel.png", relative: true, width: 10 }), {
+    path: "../gel.png",
+    relative: true,
+    width: 10,
+  });
+  deepStrictEqual(rebaseLinkedRef("/lab/sub/a.hlx", "/lab/b.hlx", { path: "../gel.png", relative: true }), {
+    path: "gel.png",
+    relative: true,
+  });
+  const same = { path: "./gel.png", relative: true };
+  strictEqual(rebaseLinkedRef("/lab/a.hlx", "/lab/b.hlx", same), same, "same folder: unchanged, byte for byte");
+  const absolute = { path: "/data/gel.png" };
+  strictEqual(rebaseLinkedRef("/lab/a.hlx", "/elsewhere/b.hlx", absolute), absolute, "absolute refs never move");
+  strictEqual(
+    rebaseLinkedRef(null, "/lab/b.hlx", same),
+    same,
+    "first save of an unsaved project: the relative ref now resolves beside it",
+  );
+  deepStrictEqual(rebaseLinkedRef("C:\\lab\\a.hlx", "D:\\work\\b.hlx", { path: "gel.png", relative: true }), {
+    path: "C:\\lab\\gel.png",
+  }, "cross-drive: absolute, still naming the same file");
+  deepStrictEqual(
+    rebaseLinkedRef("\\\\server\\share\\lab\\a.hlx", "/lab/b.hlx", { path: "gel.png", relative: true }),
+    { path: "\\\\server\\share\\lab\\gel.png" },
+    "UNC to local: absolute UNC target preserved",
+  );
+
+  const figure: ProjectNode = {
+    id: "f1",
+    type: "figure",
+    name: "Figure",
+    parentId: null,
+    panels: [
+      {
+        graphId: "",
+        kind: "image",
+        image: { path: "gel.png", relative: true },
+        imageName: "gel.png",
+        label: "A",
+        title: "",
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+      },
+    ],
+    grid: { rows: 1, cols: 1 },
+    figureSize: { widthIn: 10, heightIn: 7.5 },
+    labelStyle: { position: "top-left", fontSizePt: 12, bold: true },
+    figureTitle: "",
+    sharedLegend: "none",
+    dpi: "600",
+  } as ProjectNode;
+  const nodes = { f1: figure };
+  strictEqual(rebaseLinkedImageNodes(nodes, "/lab/a.hlx", "/lab/b.hlx"), nodes, "no change, same nodes object");
+  const rebased = rebaseLinkedImageNodes(nodes, "/lab/a.hlx", "/lab/sub/b.hlx");
+  strictEqual(rebased.f1.panels![0].image!.path, "../gel.png");
+  strictEqual(nodes.f1.panels![0].image!.path, "gel.png", "the input is untouched");
+
+  const initial = makeInitialState();
+  const loaded = reducer(initial, {
+    type: "load",
+    nodes,
+    rootOrder: ["f1"],
+    childOrder: {},
+    activeNodeId: "f1",
+    filePath: "/lab/a.hlx",
+  });
+  const saved = reducer(loaded, { type: "markSaved", filePath: "/lab/sub/b.hlx", savedRevision: loaded.revision });
+  strictEqual(saved.nodes.f1.panels![0].image!.path, "../gel.png", "Save As rebases the live refs");
+  strictEqual(saved.isDirty, false, "the rebased refs are what was written");
+  const moved = reducer(loaded, { type: "relocate", filePath: "/archive/a.hlx" });
+  strictEqual(moved.nodes.f1.panels![0].image!.path, "../lab/gel.png", "Move To rebases the live refs");
+  strictEqual(moved.isDirty, true, "a move that rebases refs is unsaved until the file is rewritten");
+  strictEqual(moved.revision, loaded.revision);
+  const renamed = reducer(loaded, { type: "relocate", filePath: "/lab/b.hlx" });
+  strictEqual(renamed.nodes, loaded.nodes, "a same-folder rename touches no refs");
+  strictEqual(renamed.isDirty, false);
+
+  const doc = readUseDocumentSource();
+  ok(doc.includes("rebaseLinkedImageNodes"), "the document save paths serialize rebased refs");
+  const mcp = readFileSync("src/store/mcp-document.ts", "utf8");
+  ok(mcp.includes("rebaseLinkedImageNodes"), "the MCP save path serializes rebased refs");
+});
+
+// PR #49 fix-first (seq 725): an invalid linked image exported as a blank
+// cell — the loader trusted the extension and the raster compositor
+// swallowed the decode failure. Contents are validated in the shared
+// loader (so raster, SVG, office and MCP exports all fail loudly), and
+// the compositor rethrows for a linked panel instead of blanking it.
+check("seq 725 fix: invalid linked image contents fail loudly", () => {
+  const png = new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  );
+  strictEqual(linkedImageMimeForBytes("gel.png", png), "image/png");
+  strictEqual(linkedImageMimeForBytes("gel.jpg", png), "image/png", "the contents name the kind, not the extension");
+  throws(
+    () => linkedImageMimeForBytes("gel.png", new TextEncoder().encode("not an image at all")),
+    /readable/,
+    "text renamed .png is refused",
+  );
+  throws(() => linkedImageMimeForBytes("gel.png", png.subarray(0, png.length - 10)), /readable/, "a truncated PNG is refused");
+  const jpeg = new Uint8Array([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
+    0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x01, 0x00, 0x01, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11,
+    0x01, 0xff, 0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3f, 0x00, 0x00, 0x11, 0x22,
+    0xff, 0xd9,
+  ]);
+  strictEqual(linkedImageMimeForBytes("gel.jpg", jpeg), "image/jpeg");
+  throws(() => linkedImageMimeForBytes("gel.jpg", jpeg.subarray(0, jpeg.length - 2)), /readable/, "a JPEG with no end marker is refused");
+  const progressive = new Uint8Array([
+    ...jpeg.subarray(0, jpeg.length - 2),
+    0xff, 0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3f, 0x00, 0x44, 0xff, 0xd9,
+  ]);
+  strictEqual(linkedImageMimeForBytes("gel.jpg", progressive), "image/jpeg", "a progressive JPEG's second scan is not damage");
+  strictEqual(
+    linkedImageMimeForBytes("gel.gif", new Uint8Array([...new TextEncoder().encode("GIF89a"), 1, 0, 1, 0, 0, 0, 0, 0x3b])),
+    "image/gif",
+  );
+  strictEqual(
+    linkedImageMimeForBytes("gel.bmp", encodeBmp(new Uint8Array([255, 0, 0, 255]), 1, 1, { dpi: 72 })),
+    "image/bmp",
+  );
+  strictEqual(
+    linkedImageMimeForBytes("gel.svg", new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>')),
+    "image/svg+xml",
+  );
+  throws(
+    () => linkedImageMimeForBytes("gel.svg", new TextEncoder().encode("<html><body>nope</body></html>")),
+    /readable/,
+    "HTML renamed .svg is refused",
+  );
+  const loader = readFileSync("src/views/figures/linked-panel-image.ts", "utf8");
+  ok(loader.includes("linkedImageMimeForBytes"), "the shared loader validates contents");
+  ok(loader.includes(".decode()"), "the shared loader proves the picture decodes before export embeds it");
+  const exporter = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(
+    exporter.includes("linked image file is unreadable"),
+    "the raster compositor fails loudly for a linked panel, never a blank cell",
+  );
 });
 
 registerAiChatChecks(check, payload);

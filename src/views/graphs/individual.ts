@@ -22,6 +22,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
         y: [center[i]],
         marker: paint.bars(c.name, i),
         hoverinfo: "skip",
+        ...(options.showLegend ? { showlegend: false } : {}),
       });
     }
 
@@ -33,6 +34,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
       y: [center[i], center[i]],
       line: paint.centerLine(c.name, i),
       hoverinfo: "skip",
+      ...(options.showLegend ? { showlegend: false } : {}),
     });
 
     // Error whiskers on an invisible marker at the center.
@@ -45,6 +47,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
         marker: { opacity: 0 },
         error_y: paint.errorBars(c.name, i, [errs.error[i]], errs.errorMinus ? [errs.errorMinus[i]] : undefined),
         hoverinfo: "skip",
+        ...(options.showLegend ? { showlegend: false } : {}),
       });
     }
 
@@ -62,6 +65,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
         c.rows.map((r) => pointKeyOf(c.name, r)),
       ),
       hoverinfo: "y",
+      ...(options.showLegend ? { name: c.name } : {}),
     });
   });
 

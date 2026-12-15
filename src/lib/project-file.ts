@@ -274,6 +274,11 @@ const OPTIONAL_OPTIONS = {
   fitColor: "color", bandColor: "color", fitDash: "dash", noTitles: "texts",
   legend: "place", note: "place", refLines: "refLines", drawings: "drawings", sets: "texts", sigShifts: "shifts",
   sigEnds: "boolean",
+  // Seq 721/723/726: error band, legend toggle, fixed-look lines.
+  errorStyle: "errorStyle", errorFill: "color", errorBandOpacity: "number",
+  showLegend: "boolean", lineColor: "color",
+  sigWidth: "number", sigColor: "color", guideColor: "color", guideWidth: "number", guideDash: "dash",
+  survivalBandFill: "number", censorSize: "number", censorWidth: "number", whiskerWidth: "number",
   // One text element's own style (2.0.19 F13): the graph title's, each axis
   // title's, the legend's, the fit note's.
   titleStyle: "textStyle", xLabelStyle: "textStyle", yLabelStyle: "textStyle", y2LabelStyle: "textStyle", legendStyle: "textStyle", noteStyle: "textStyle",
@@ -308,7 +313,9 @@ const LEGACY_DOSE_OPTIONS = ["doseY", "doseModel", "doseShowCurve", "doseShowEqu
 // verbatim (readOptions spreads unknown keys, the serializer writes them
 // back) but does not draw (seq 720). Keeping them silently would hide that
 // the graph on screen isn't the graph in the file, so the open names them.
-const UNRENDERED_OPTIONS = ["errorStyle", "errorFill", "lineColor", "showLegend", "sigWidth", "whiskerWidth"];
+// Seq 721/723/726 drew every one of those keys, so none is unrendered
+// now; the list stays for the next newer-file key that needs the warning.
+const UNRENDERED_OPTIONS: string[] = [];
 // Options whose text is the user's (titles, column names), not a choice from a list.
 const FREE_TEXT_OPTIONS = new Set(["title", "xLabel", "yLabel", "y2Label"]);
 
@@ -541,6 +548,7 @@ const READ_OPTION = {
   drawings: readDrawings,
   color: (v: unknown) => (isHex(v) ? v : undefined),
   dash: (v: unknown) => (isIn(DASHES, v) ? v : undefined),
+  errorStyle: (v: unknown) => oneOf(GRAPH_CHOICES.errorStyle, lower(v)),
 };
 const DASHES = Object.fromEntries(GRAPH_CHOICES.lineDash.map((d) => [d, 1]));
 
@@ -1427,11 +1435,9 @@ function readFigure(
   }
   const grid = { rows, cols };
   const clamped = assignLabels(panels.map((p) => clampPanel(p, grid)));
-  if (linkedImages.length)
-    issues.push({
-      severity: "warning",
-      message: `Figure “${label}” has ${linkedImages.length === 1 ? "a linked image panel" : `${linkedImages.length} linked image panels`} (${linkedImages.map((name) => `“${name}”`).join(", ")}) that Titer can't display yet; the link is kept, so saving loses nothing.`,
-    });
+  // Linked image panels display from their file (seq 725) — no warning;
+  // a missing file says so in the panel itself, with Locate.
+  void linkedImages;
   if (freePlaced)
     issues.push({
       severity: "warning",

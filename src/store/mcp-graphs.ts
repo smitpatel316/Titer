@@ -264,6 +264,8 @@ const CHOICE_FIELDS: Record<string, keyof typeof GRAPH_CHOICES> = {
   gridX: "gridX",
   gridY: "gridY",
   tickDirection: "tickDirection",
+  errorStyle: "errorStyle",
+  guideDash: "lineDash",
   xScale: "xScale",
   yScale: "yScale",
   y2Scale: "y2Scale",
@@ -306,6 +308,7 @@ const BOOLEAN_FIELDS = [
   "volcanoYIsPValue",
   "volcanoShowThresholds",
   "lettersFontAuto",
+  "showLegend",
 ];
 
 /** Plain string fields. */
@@ -327,6 +330,10 @@ const STRING_FIELDS = [
   "outlineColor",
   "pointOutlineColor",
   "errorColor",
+  "errorFill",
+  "lineColor",
+  "sigColor",
+  "guideColor",
   "lettersColor",
   // FlowJo (seq 450): the sample + parameters + single-population pick of
   // a flow graph. `flowPopulationIds` (the histogram overlays) is a list,
