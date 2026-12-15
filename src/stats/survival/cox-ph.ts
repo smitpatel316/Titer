@@ -188,10 +188,10 @@ export async function runCoxPH(
   // exact-comparison likelihood helpers below. At ordinary scales the
   // scale is 1 and both are the same vector.
   const timeMax = times.reduce((m, t) => Math.max(m, t), 0);
-  const timeScale = timeMax > 0 && timeMax < 1e-4 ? 1 / timeMax : 1;
+  const timeScale = timeMax > 0 && timeMax < 1e-4 ? timeMax : 1;
   const decls = [
     `time<-${rVec(times)}`,
-    `timeS<-${rVec(times.map((t) => t * timeScale))}`,
+    `timeS<-${rVec(times.map((t) => t / timeScale))}`,
     `status<-${rVec(status)}`,
     ...design.map((d, i) => `x${i}<-${rVec(d.values)}`),
   ];

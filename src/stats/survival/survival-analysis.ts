@@ -42,7 +42,7 @@ for(x in u){n<-tabulate(g[t>=x],k);d<-tabulate(g[t==x&s==1],k);N<-sum(n);D<-sum(
 Z<-Z+N*(d-n*D/N);if(N>1)V<-V+N^2*D*(N-D)/(N-1)*(diag(n/N,k)-outer(n/N,n/N))}
 list(Z=Z,V=V)}
 quad<-function(Z,V){m<-length(Z)-1;tryCatch(drop(Z[1:m]%*%solve(V[1:m,1:m,drop=FALSE],Z[1:m])),error=function(e) NA_real_)}
-sdiff<-function(tt,ss,gg,kk){m<-max(tt);cf<-if(m<1e-4&&m>0)1/m else 1;d<-tryCatch(survival::survdiff(survival::Surv(tt*cf,ss)~factor(gg,levels=1:kk)),error=function(e)NULL);if(is.null(d)&&cf==1)d<-tryCatch(survival::survdiff(survival::Surv(tt/m,ss)~factor(gg,levels=1:kk)),error=function(e)NULL);d}
+sdiff<-function(tt,ss,gg,kk){m<-max(tt);ts<-if(m<1e-4&&m>0)tt/m else tt;d<-tryCatch(survival::survdiff(survival::Surv(ts,ss)~factor(gg,levels=1:kk)),error=function(e)NULL);if(is.null(d)&&identical(ts,tt))d<-tryCatch(survival::survdiff(survival::Surv(tt/m,ss)~factor(gg,levels=1:kk)),error=function(e)NULL);d}
 chi<-function(t,s,g,k,test){if(test=="gehan"){w<-gehan(t,s,g,k);return(quad(w$Z,w$V))}
 d<-sdiff(t,s,g,k);if(is.null(d))return(NA_real_)
 if(test=="trend"){x<-1:k;v<-drop(x%*%d$var%*%x);return(if(v>0)sum(x*(d$obs-d$exp))^2/v else NA_real_)}
@@ -77,15 +77,16 @@ export async function runSurvival(columns: Column[], params: SurvivalParams | un
 t<-${rVec(groups.flatMap((g) => g.x))};s<-${rVec(groups.flatMap((g) => g.y))}
 g<-${rVec(groups.flatMap((g, i) => g.x.map(() => i + 1)))};k<-${k}
 x<-tryCatch(chi(t,s,g,k,"${test}"),error=function(e) NA_real_);df<-${test === "trend" ? 1 : k - 1}
-cf<-if(max(t)<1e-4)1/max(t) else 1
-q<-quantile(survival::survfit(survival::Surv(t*cf,s)~factor(g,levels=1:k),conf.type="log-log"),0.5)
+# Divide by max(t) — never multiply by its reciprocal, which overflows to Inf at subnormal scales.
+sc<-if(max(t)<1e-4||max(t)>1e4)max(t) else 1
+q<-quantile(survival::survfit(survival::Surv(t/sc,s)~factor(g,levels=1:k),conf.type="log-log"),0.5)
 d<-sdiff(t,s,g,k);derr<-is.null(d);v<-if(derr)NA_real_ else d$var[1,1];vall0<-if(derr)0 else as.numeric(sum(abs(d$var))==0)
 # BUG-REPORT Round 2 #66: mh/lr are 2-group ratios only (k==2), and
 # undefined when the risk sets never overlap (v==0) — NA, never Inf/NaN.
 hrOk<-k==2&&is.finite(v)&&v>0;L<-if(hrOk)(d$obs[1]-d$exp[1])/v else NA_real_
 lr0<-if(derr)NA_real_ else d$obs[1]/d$exp[1]/(d$obs[2]/d$exp[2]);lr0<-if(k==2&&is.finite(lr0)&&lr0>0)lr0 else NA_real_
 c(chi=x,df=df,p=pchisq(x,df,lower.tail=FALSE),
-${groups.map((_, i) => `m_${i}=unname(q$quantile[${i + 1}])/cf,lo_${i}=unname(q$lower[${i + 1}])/cf,hi_${i}=unname(q$upper[${i + 1}])/cf`).join(",")},
+${groups.map((_, i) => `m_${i}=unname(q$quantile[${i + 1}])*sc,lo_${i}=unname(q$lower[${i + 1}])*sc,hi_${i}=unname(q$upper[${i + 1}])*sc`).join(",")},
 v=v,derr=as.numeric(derr),vall0=vall0,
 mh=if(hrOk)exp(L) else NA_real_,mhlo=if(hrOk)exp(L-qnorm(0.975)/sqrt(v)) else NA_real_,mhhi=if(hrOk)exp(L+qnorm(0.975)/sqrt(v)) else NA_real_,
 lr=lr0,

@@ -78361,15 +78361,17 @@ check("L6 survival: three disjoint groups show no vacuous chi-square 0 / P = 1",
       ["", "11", "", "", "1"],
     ],
   );
-  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
-  if ("error" in out) throw new Error(out.error);
-  strictEqual(l6Stat(out, "Chi-square"), null, "no overall chi-square");
-  strictEqual(l6Stat(out, "P value"), null, "no overall P value");
-  ok(
-    out.comparisons!.every((c) => c.p === null && c.diff === null),
-    `every pair open, got ${JSON.stringify(out.comparisons)}`,
-  );
-  ok(/risk sets do not overlap/.test(out.notes), `notes explain, got: ${out.notes}`);
+  for (const curveTest of ["logrank", "gehan", "trend"] as const) {
+    const out = await runAnalysis("survival", data, { curveTest, correction: "holm" });
+    if ("error" in out) throw new Error(out.error);
+    strictEqual(l6Stat(out, "Chi-square"), null, `${curveTest}: no overall chi-square`);
+    strictEqual(l6Stat(out, "P value"), null, `${curveTest}: no overall P value`);
+    ok(
+      out.comparisons!.every((c) => c.p === null && c.diff === null),
+      `${curveTest}: every pair open, got ${JSON.stringify(out.comparisons)}`,
+    );
+    ok(/risk sets do not overlap/.test(out.notes), `${curveTest}: notes explain, got: ${out.notes}`);
+  }
 });
 
 check("L6 survival: a disjoint pair is open and an event-less pair has no HR of 0", async () => {
@@ -78691,6 +78693,168 @@ check("L6 survival: a censored subject at time 0 is rejected like an event at 0"
   );
   const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
   ok("error" in out && out.error.includes("must be positive"), `zero time refused, got ${JSON.stringify(out).slice(0, 160)}`);
+});
+
+check("L6 survival/cox/CoxPH: subnormal tiny times (1e-320) rescale by division, not by an overflowing reciprocal", async () => {
+  // 1/max(t) overflows to Inf below ~5.6e-309, so multiplying by the
+  // reciprocal breaks where dividing by max(t) works: every scaled time
+  // must still land in (0, 1]. Hand values are the unit-scale ones:
+  // 1v1 chi-square 1, MH e^2, log-rank HR 3 (Gehan chi-square 1 too);
+  // the Cox score chi-square is the log-rank 2.882353; Cox PH matches
+  // its unit-scale fit (HR 0.7603717524570791, LR chi-square
+  // 0.07326291732657886, as in the 1e-308 pin above).
+  const tiny = ["1e-320", "2e-320", "3e-320", "4e-320"];
+  const surv = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", tiny[0], "1", ""],
+      ["", tiny[1], "", "1"],
+    ],
+  );
+  for (const curveTest of ["logrank", "gehan"] as const) {
+    const out = await runAnalysis("survival", surv, { curveTest, correction: "holm" });
+    if ("error" in out) throw new Error(`survival/${curveTest}: ${out.error}`);
+    close(l6Stat(out, "Chi-square"), 1, 1e-9, `subnormal ${curveTest} chi-square`);
+    const medians = out.survivalGroups!.map((g) => g.median);
+    ok(medians[0] != null && Math.abs(medians[0]! / 1e-320 - 1) < 1e-9, `subnormal A median, got ${medians[0]}`);
+    ok(medians[1] != null && Math.abs(medians[1]! / 2e-320 - 1) < 1e-9, `subnormal B median, got ${medians[1]}`);
+    if (curveTest === "logrank") {
+      close(l6Stat(out, "Hazard ratio (Mantel-Haenszel), A / B"), Math.exp(2), 1e-9, "subnormal MH hazard ratio");
+      close(l6Stat(out, "Hazard ratio (log-rank), A / B"), 3, 1e-9, "subnormal log-rank hazard ratio");
+    }
+  }
+  const cox = await runAnalysis(
+    "cox",
+    logRankTable(
+      ["Title", "Days", "A", "B"],
+      [
+        ["", tiny[0], "1", ""],
+        ["", tiny[1], "1", ""],
+        ["", tiny[2], "", "1"],
+        ["", tiny[3], "", "1"],
+      ],
+    ),
+    {},
+  );
+  if ("error" in cox) throw new Error(cox.error);
+  close(l6Stat(cox, "Score (log-rank) chi-square"), 2.8823529411764697, 1e-9, "subnormal cox score chi-square");
+  const rows = (scale: string[]): TableData["rows"] => [
+    [null, scale[0], "1", "0"],
+    [null, scale[1], "1", "0"],
+    [null, scale[2], "0", "0"],
+    [null, scale[3], "1", "1"],
+    [null, scale[4], "1", "1"],
+    [null, scale[5], "0", "1"],
+  ];
+  const ph = await runAnalysis(
+    "cox-proportional-hazards",
+    { columns: ["Title", "Time", "Status", "X"], rows: rows(["1e-320", "3e-320", "6e-320", "2e-320", "5e-320", "7e-320"]) },
+    { time: "Time", status: "Status", covariates: ["X"] },
+  );
+  if ("error" in ph) throw new Error(ph.error);
+  close(ph.coefficients?.[0]?.hazardRatio, 0.7603717524570791, 1e-9, "subnormal Cox PH hazard ratio");
+  close(l6Stat(ph, "Likelihood ratio chi-square"), 0.07326291732657886, 1e-9, "subnormal Cox PH LR chi-square");
+});
+
+check("L6 survival: huge times (1e308) analyse like unit-scale times", async () => {
+  // The same hand case at 1e308 scale: chi-square 1, MH e^2, log-rank
+  // HR 3, medians at the event times. survdiff's solve is singular at
+  // this scale too, so the retry must rescale by dividing by max(t).
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1e308", "1", ""],
+      ["", "1.5e308", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  close(l6Stat(out, "Chi-square"), 1, 1e-9, "huge chi-square");
+  close(l6Stat(out, "Hazard ratio (Mantel-Haenszel), A / B"), Math.exp(2), 1e-9, "huge MH hazard ratio");
+  close(l6Stat(out, "Hazard ratio (log-rank), A / B"), 3, 1e-9, "huge log-rank hazard ratio");
+  const medians = out.survivalGroups!.map((g) => g.median);
+  ok(medians[0] != null && Math.abs(medians[0]! / 1e308 - 1) < 1e-9, `huge A median, got ${medians[0]}`);
+  ok(medians[1] != null && Math.abs(medians[1]! / 1.5e308 - 1) < 1e-9, `huge B median, got ${medians[1]}`);
+});
+
+check("L6 conclusions: an open comparison reads as not computed, and pair counts only tested pairs", async () => {
+  // The runners blank an undefined comparison (P open); the plain-words
+  // conclusion must not then say the data don't show a difference, and
+  // "X of Y pairs" must count only pairs that were actually tested.
+  const dataset = { titles: [], columns: [], sets: [] } as unknown as Dataset;
+  const tied = await runAnalysis(
+    "survival",
+    logRankTable(
+      ["Title", "Days", "A", "B"],
+      [
+        ["", "5", "1", ""],
+        ["", "5", "1", ""],
+        ["", "5", "", "1"],
+        ["", "5", "", "1"],
+      ],
+    ),
+    { curveTest: "logrank", correction: "holm" },
+  );
+  if ("error" in tied) throw new Error(tied.error);
+  const tiedConclusion = conclusionOf(
+    "survival",
+    { curveTest: "logrank", correction: "holm" },
+    tied as unknown as AnalysisResult,
+    undefined,
+    dataset,
+  );
+  ok(/could not be computed/.test(tiedConclusion ?? ""), `tied-all conclusion, got: ${tiedConclusion}`);
+  ok(!/don't show a difference/.test(tiedConclusion ?? ""), `tied-all conclusion must not read as a negative result, got: ${tiedConclusion}`);
+  ok(/Median survival/.test(tiedConclusion ?? ""), `medians still reported, got: ${tiedConclusion}`);
+  // A–B disjoint (open), A–C and B–C tested: only the two tested pairs
+  // belong in the denominator.
+  const mixed = await runAnalysis(
+    "survival",
+    logRankTable(
+      ["Title", "Days", "A", "B", "C"],
+      [
+        ["", "10", "1", "", ""],
+        ["", "11", "1", "", ""],
+        ["", "1", "", "0", ""],
+        ["", "2", "", "0", ""],
+        ["", "1", "", "", "1"],
+        ["", "2", "", "", "1"],
+        ["", "3", "", "", "1"],
+      ],
+    ),
+    { curveTest: "logrank", correction: "holm" },
+  );
+  if ("error" in mixed) throw new Error(mixed.error);
+  const mixedConclusion = conclusionOf(
+    "survival",
+    { curveTest: "logrank", correction: "holm" },
+    mixed as unknown as AnalysisResult,
+    undefined,
+    dataset,
+  );
+  ok(/of 2 pairs/.test(mixedConclusion ?? ""), `pair denominator counts tested pairs only, got: ${mixedConclusion}`);
+  ok(!/of 3 pairs/.test(mixedConclusion ?? ""), `untested pair left the denominator, got: ${mixedConclusion}`);
+  // Cox with no estimable coefficient: the hazard comparison is open,
+  // not a negative result.
+  const cox = await runAnalysis(
+    "cox",
+    logRankTable(
+      ["Title", "Days", "A", "B"],
+      [
+        ["", "10", "1", ""],
+        ["", "12", "1", ""],
+        ["", "15", "0", ""],
+        ["", "1", "", "0"],
+        ["", "2", "", "0"],
+        ["", "2", "", "0"],
+      ],
+    ),
+    {},
+  );
+  if ("error" in cox) throw new Error(cox.error);
+  const coxConclusion = conclusionOf("cox", {}, cox as unknown as AnalysisResult, undefined, dataset);
+  ok(/could not be computed/.test(coxConclusion ?? ""), `cox no-fit conclusion, got: ${coxConclusion}`);
+  ok(!/don't show/.test(coxConclusion ?? ""), `cox conclusion must not read as a negative result, got: ${coxConclusion}`);
 });
 
 registerAiChatChecks(check, payload);

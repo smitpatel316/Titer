@@ -39,19 +39,23 @@ export function conclusionOf(
   const mean = (i: number) => num(result.groups[i]?.mean);
   const comparisons = (result.comparisons ?? []).filter((c) => c.group2);
   const differing = comparisons.filter((c) => sig(c.p));
+  // Pairs whose P is open were never tested (an undefined survival
+  // comparison, say): they belong in neither count, or "X of Y pairs"
+  // would claim every pair was tested.
+  const tested = comparisons.filter((c) => c.p != null);
   const pairsText = () => {
-    if (!comparisons.length) return "";
+    if (!tested.length) return "";
     if (p?.posthoc === "dunnett" && typeof p.control === "string") {
       const others = differing.map((c) => (c.group1 === p.control ? c.group2 : c.group1));
       if (others.length > 4)
-        return ` ${others.length} of ${comparisons.length} comparisons with ${q(p.control)} differ significantly.`;
+        return ` ${others.length} of ${tested.length} comparisons with ${q(p.control)} differ significantly.`;
       return others.length
         ? ` Compared with ${q(p.control)}, ${list(others)} ${others.length > 1 ? "differ" : "differs"} significantly.`
         : ` In the comparisons, no group differs significantly from ${q(p.control)}.`;
     }
     const named =
       differing.length <= 4 ? `: ${differing.map((c) => `${q(c.group1)} vs. ${q(c.group2)}`).join(", ")}` : "";
-    return ` ${differing.length} of ${comparisons.length} pairs differ significantly in the comparisons${differing.length ? named : ""}.`;
+    return ` ${differing.length} of ${tested.length} pairs differ significantly in the comparisons${differing.length ? named : ""}.`;
   };
 
   switch (type) {
@@ -391,9 +395,11 @@ export function conclusionOf(
       const trend = result.subtitle?.includes("trend");
       if (trend)
         return (
-          (sig(pv)
-            ? `Survival changes with the groups' order, as in the table (test for trend, ${P(pv)}).`
-            : `The data don't show a trend in survival across the groups, in their order (test for trend, ${P(pv)}).`) +
+          (pv == null
+            ? `The test for trend could not be computed — the comparison is undefined for these data, so there is no P value.`
+            : sig(pv)
+              ? `Survival changes with the groups' order, as in the table (test for trend, ${P(pv)}).`
+              : `The data don't show a trend in survival across the groups, in their order (test for trend, ${P(pv)}).`) +
           medians
         );
       const hr = statStarting("Hazard ratio (log-rank)");
@@ -402,9 +408,11 @@ export function conclusionOf(
           ? ` At any time, the event happens ${num(hr.value)} times as often in ${q(groups[0].group)} as in ${q(groups[1].group)} (log-rank hazard ratio, ${ci(result.stats[result.stats.indexOf(hr) + 1]?.value, result.stats[result.stats.indexOf(hr) + 2]?.value)}).`
           : "";
       return (
-        (sig(pv)
-          ? `The survival curves differ (${P(pv)}).${hrText}`
-          : `The data don't show a difference between the survival curves (${P(pv)}). That doesn't prove they are alike.`) +
+        (pv == null
+          ? `The survival curves could not be compared — the comparison could not be computed from these data, so there is no P value.`
+          : sig(pv)
+            ? `The survival curves differ (${P(pv)}).${hrText}`
+            : `The data don't show a difference between the survival curves (${P(pv)}). That doesn't prove they are alike.`) +
         medians +
         (comparisons.length ? pairsText() : "")
       );
@@ -417,7 +425,9 @@ export function conclusionOf(
           const [g, ref] = h.comparison.split(" vs. ");
           return sig(h.p)
             ? `At any time, the event happens ${num(h.ratio)} times as often in ${q(g)} as in ${q(ref)} (hazard ratio, ${ci(h.low, h.high)}, ${P(h.p)}).`
-            : `The data don't show that ${q(g)}'s hazard differs from ${q(ref)}'s (${P(h.p)}).`;
+            : h.p == null
+              ? `${q(g)}'s hazard compared with ${q(ref)}'s could not be computed — there is no hazard ratio for it.`
+              : `The data don't show that ${q(g)}'s hazard differs from ${q(ref)}'s (${P(h.p)}).`;
         })
         .join(" ");
     }
