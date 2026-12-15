@@ -50,6 +50,8 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
       "Saving to Prism format now names any graphs or layouts it could not write, so nothing is dropped silently — the graphs themselves still are not written to .prism yet.",
       "Plugins are held to tighter bounds: network redirects are re-checked against declared origins, package entries are screened, a plugin can only use permissions it both declared and was granted, and disabling a plugin revokes its in-flight calls.",
       "Fixes: a backup/save race, imported row titles surviving export, and duplicate-name checks that no longer depend on letter case.",
+      "Also in 2.1.0: table transpose and graph inset zoom; statistics edge cases across survival, correlation, nonlinear, contingency, t-test, ANOVA, descriptive and multiple-comparison analyses; accessibility passes over the grid, AI chat, graphs, dialogs, forms, toasts, menus and zoom; file-format fuzz hardening for CSV, Prism, spreadsheet, .pzfx, .hlx, clipboard, backup and graph export; and updater hardening (offline/proxy handling, download integrity, slow-quit swap, channel validation).",
+      "AI chat tool rows now collapse to a one-line summary you can expand, and creating a graph through the assistant/MCP no longer drops excluded points silently.",
     ],
   },
   {
