@@ -978,7 +978,7 @@ pub async fn mcp_send_saved_feedback(
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
         .find(|v| v.get("feedback_id").and_then(|v| v.as_str()) == Some(feedback_id.as_str()));
     let Some(entry) = entry else {
-        return Err("That feedback report is no longer saved on this Mac.".into());
+        return Err("That feedback report is no longer saved on this machine.".into());
     };
     Ok(feedback_share_result(&dir, &feedback_server_url(), &entry).await)
 }
@@ -1092,7 +1092,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "read",
         label: "Read project data",
-        description: "List projects, tables and automatic backups; read summaries, results and graphs.",
+        description: "List projects, tables, plugin analyses and automatic backups; read summaries, results and graphs.",
         tools: &[
             "titer_list_projects",
             "titer_list_tables",
@@ -1106,13 +1106,13 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "read_more",
         label: "Read more",
-        description: "Figures, info sheets, the activity and error logs, and job status.",
+        description: "Figures, info sheets, and the activity and error logs.",
         tools: &["titer_read_figure", "titer_read_info_sheet", "titer_read_activity", "titer_read_error_log"],
     },
     AllowlistGroup {
         id: "feedback",
         label: "Send feedback",
-        description: "Report a missing feature or a bug to the Titer team. Not a read: the report is always saved on this Mac, and sent to the feedback server only when feedback sharing is on.",
+        description: "Report a missing feature or a bug to the Titer team. Not a read: the report is always saved on this machine, and sent to the feedback server only when feedback sharing is on.",
         tools: &["titer_send_feedback"],
     },
     AllowlistGroup {
@@ -1225,7 +1225,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "export",
         label: "Export",
-        description: "Export graphs, figures and tables to files.",
+        description: "Export graphs, figures and tables to files, and copy graphs and tables to the clipboard.",
         tools: &[
             "titer_export_graph",
             "titer_export_figure",

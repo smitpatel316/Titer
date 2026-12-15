@@ -984,7 +984,7 @@ impl TiterMcpServer {
     /// checks compatibility against an open table's type and data.
     #[tool(
         name = "titer_recommend_tests",
-        description = "Guided statistical test advisor ('Which test should I run?'): recommends ranked statistical tests for a research goal (compare, associate, predict, survival, distribution, curve, reduce) with plain-language rationales, caveats, normality pre-checks, and optional table_id compatibility checks against an open table.",
+        description = "Guided statistical test advisor ('Which test should I run?'): recommends ranked statistical tests for a research goal (goal: compare, associate, predict, survival, distribution, curve, reduce), shaped by the design inputs you pass (outcome, groups, design, factors, predictors, binary_outcome, categories, curve_kind, method_comparison, distribution), with plain-language rationales, caveats, normality pre-checks, and optional table_id compatibility checks against an open table.",
         annotations(
             title = "Recommend statistical tests",
             read_only_hint = true,

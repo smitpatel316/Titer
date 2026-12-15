@@ -1,0 +1,85 @@
+/// <reference types="node" />
+import { ok } from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import type { CheckRegistrar } from "./types";
+
+// L6 (docs/ai-mcp-descriptions): pins for the MCP tool descriptions, the
+// server instructions, the allowlist group copy and the AI starter prompt
+// after the description audit. Each pin names the verified wording; the
+// stale wording it replaced is asserted absent so a revert reads as a
+// failure, not a silent pass.
+export function registerAiMcpDescriptionChecks(check: CheckRegistrar): void {
+  check("L6 mcp descriptions: titer_build_graph names the real flow graph types (flow-*-plot)", () => {
+    const src = readFileSync("src-tauri/src/mcp/tools_graphs.rs", "utf8");
+    ok(src.includes("flow-dot-plot, flow-density-plot, flow-contour-plot, flow-pseudocolor-plot, flow-histogram"), "build_graph description must name flow-dot-plot etc. — the GraphType ids");
+    ok(!src.includes("(flow-dot, flow-density"), "the bare flow-dot names do not exist as graph types");
+  });
+
+  check("L6 mcp descriptions: titer_send_feedback says what is posted (context included) and saved on this machine", () => {
+    const src = readFileSync("src-tauri/src/mcp/tools_read.rs", "utf8");
+    ok(src.includes("saved on this machine for the user to review"), "feedback saves locally on any platform");
+    ok(src.includes("recent Activity lines reduced to tool name, time and ok flag"), "the posted context is described honestly");
+    ok(!src.includes("the report text only"), "the POST body is the entry plus context, not the report text only");
+    ok(!src.includes("saved on this Mac"), "Titer ships Mac, Linux and Windows — never 'this Mac'");
+    ok(!src.includes("stays on this Mac"), "Titer ships Mac, Linux and Windows — never 'this Mac'");
+  });
+
+  check("L6 mcp descriptions: feedback error strings and the sharing-off note say this machine", () => {
+    const clients = readFileSync("src-tauri/src/mcp/clients.rs", "utf8");
+    ok(!clients.includes("The report is saved on this Mac"), "feedback server errors must not claim a Mac");
+    ok(clients.includes("The report is saved on this machine"), "feedback server errors point at the local copy on this machine");
+    const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+    ok(mcp.includes("saved on this machine only"), "the sharing-off note must not claim a Mac");
+    ok(!mcp.includes("saved on this Mac"), "Titer ships Mac, Linux and Windows — never 'this Mac'");
+  });
+
+  check("L6 mcp descriptions: titer_write_table documents cell_backgrounds and the zero-rows refusal", () => {
+    const src = readFileSync("src-tauri/src/mcp/tools_tables.rs", "utf8");
+    ok(src.includes("cell_backgrounds, as"), "write_table must document cell_backgrounds (replace vs preserve)");
+    ok(src.includes("A write with zero rows is refused"), "write_table must warn that zero rows is refused, not a silent erase");
+  });
+
+  check("L6 mcp descriptions: search matches tables by table type; summaries claim no recorded units", () => {
+    const src = readFileSync("src-tauri/src/mcp/tools_read.rs", "utf8");
+    ok(src.includes("and a table on its table type"), "search also matches a table's tableType discriminator");
+    ok(src.includes("tables record no units field"), "the summary description must not imply recorded units");
+    ok(!src.includes("units where recorded. Returns"), "no recorded units exist to report");
+  });
+
+  check("L6 mcp descriptions: titer_recommend_tests names its design inputs", () => {
+    const src = readFileSync("src-tauri/src/mcp/tools_analyses.rs", "utf8");
+    ok(src.includes("binary_outcome, categories, curve_kind, method_comparison, distribution"), "the advisor description must name the shaping inputs");
+  });
+
+  check("L6 mcp instructions: 79 not-read-only, all eight table types, no 'this Mac'", () => {
+    const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+    ok(mcp.includes("79 are not (they change the project, write files, use the clipboard, or reach the network)"), "the 79 include exports/clipboard/cloud/feedback, not only project edits");
+    ok(!mcp.includes("79 change the open project"), "79 non-read-only tools do not all change the open project");
+    ok(mcp.includes("Survival, Nested and Parts of whole"), "the instructions must list all eight table types");
+    ok(mcp.includes("unit hint parsed from header brackets"), "summaries parse a hint; tables record no units");
+    ok(mcp.includes("the graphs a Prism import can rebuild"), "regenerable graphs are the import-time proposals");
+    ok(!mcp.includes("on this Mac for the user to review"), "instructions must not claim a Mac");
+  });
+
+  check("L6 allowlist copy: read group names plugin analyses, read_more drops job status, export names the clipboard", () => {
+    const src = readFileSync("src-tauri/src/mcp/settings.rs", "utf8");
+    ok(src.includes("List projects, tables, plugin analyses and automatic backups"), "the default read group also lists plugin analyses");
+    ok(src.includes("Figures, info sheets, and the activity and error logs."), "read_more holds no job-status tool (those live in analyses)");
+    ok(!src.includes("the activity and error logs, and job status"), "job status is not in read_more");
+    ok(src.includes("copy graphs and tables to the clipboard"), "the export group also copies to the clipboard");
+    ok(!src.includes("saved on this Mac"), "allowlist copy must not claim a Mac");
+  });
+
+  check("L6 ai starter prompt: 61 analysis types, 54 graph types plus flow, merge formats without .pzf, this machine", () => {
+    const src = readFileSync("src/lib/ai-prompt.ts", "utf8");
+    ok(src.includes("61 analysis types"), "the AnalysisType union and the params schema both hold 61");
+    ok(!src.includes("53 analysis types"), "53 is stale");
+    ok(src.includes("54 graph types, plus five flow graphs with the FlowJo module"), "54 table-offered graph types plus the five flow graphs");
+    ok(!src.includes("33 graph types"), "33 is stale");
+    ok(src.includes("`.hlx`, `.pzt`, `.prism` or `.pzfx`"), "merge accepts these four; .pzf is refused by the merge executor");
+    ok(!src.includes("same formats, local paths only"), "merge does not take every open format (.pzf refused)");
+    ok(!src.includes("running on this Mac"), "Titer ships Mac, Linux and Windows");
+    ok(!src.includes("leaves this Mac"), "Titer ships Mac, Linux and Windows");
+    ok(!src.includes("saved on this Mac"), "Titer ships Mac, Linux and Windows");
+  });
+}

@@ -18,6 +18,7 @@ import {
   readUseDocumentSource,
 } from "./ts-source";
 import { registerAiChatChecks } from "./checks/ai-chat";
+import { registerAiMcpDescriptionChecks } from "./checks/ai-mcp-descriptions";
 import { registerCliChecks } from "./checks/cli";
 import { registerTrackChecks } from "./checks/tracks";
 import { registerLaunchDialogChecks } from "./checks/launch-dialog";
@@ -70677,7 +70678,7 @@ check("flow-f3-plots: gated density/contour/dot/pseudocolor + overlaid per-popul
   ok(readFileSync("src/components/app-shell.tsx", "utf8").includes("FLOW_GRAPH_OPTIONS"), "the New Graph picker must offer flow graphs on a sample");
   ok(readFileSync("src/views/graphs/graph-figure.ts", "utf8").includes("isFlowGraphType"), "the export builder must branch for flow graphs");
   const mcpRs = readRustMcpSource();
-  ok(mcpRs.includes("A flow graph (flow-dot, flow-density, flow-contour, flow-pseudocolor, flow-histogram)"), "mcp.rs must describe flow graphs on titer_build_graph");
+  ok(mcpRs.includes("A flow graph (flow-dot-plot, flow-density-plot, flow-contour-plot, flow-pseudocolor-plot, flow-histogram)"), "mcp.rs must describe flow graphs on titer_build_graph");
 });
 
 
@@ -73509,6 +73510,8 @@ check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhe
   ok(
     mcp.includes("28 of the 108 are read-only and 80 change the open project"),
     "server instructions must say 28 of the 108 are read-only and 80 change the project",
+    mcp.includes("28 of the 107 are read-only and 79 are not"),
+    "server instructions must say 28 of the 107 are read-only and 79 are not",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -82032,6 +82035,7 @@ check("README and repo docs state counts, formats and licence that match the cod
 });
 
 registerAiChatChecks(check, payload);
+registerAiMcpDescriptionChecks(check);
 registerTrackChecks(check);
 registerPluginPermissionIntersectionChecks(check);
 

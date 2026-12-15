@@ -75,7 +75,7 @@ impl TiterMcpServer {
     /// passes `excluded`.
     #[tool(
         name = "titer_write_table",
-        description = "Replace a table's whole data (columns and rows), validated against the table type. Excluded-cell marks are preserved unless the call passes excluded. Grouped tables only: row_groups sets the row bands (factor-C levels) as {\"name\", \"count\"} pairs tiling the rows exactly; an empty list clears them, omitting preserves them. Column 0 is the row-title column.",
+        description = "Replace a table's whole data (columns and rows), validated against the table type. Excluded-cell marks are preserved unless the call passes excluded. Cell background colors (cell_backgrounds, as \"row,col\" -> color-name pairs) replace the table's colors when given (an empty map clears them) and are preserved when omitted. Grouped tables only: row_groups sets the row bands (factor-C levels) as {\"name\", \"count\"} pairs tiling the rows exactly; an empty list clears them, omitting preserves them. Column 0 is the row-title column. A write with zero rows is refused — to empty a table use titer_edit_table delete-rows.",
         annotations(
             title = "Write table",
             read_only_hint = false,

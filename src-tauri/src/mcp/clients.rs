@@ -556,7 +556,7 @@ pub(super) async fn post_feedback_entry(url: &str, entry: &serde_json::Value) ->
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(FEEDBACK_POST_TIMEOUT_SECS))
         .build()
-        .map_err(|e| format!("Couldn't reach the feedback server ({e}). The report is saved on this Mac."))?;
+        .map_err(|e| format!("Couldn't reach the feedback server ({e}). The report is saved on this machine."))?;
     let response = client
         .post(url)
         .json(entry)
@@ -564,9 +564,9 @@ pub(super) async fn post_feedback_entry(url: &str, entry: &serde_json::Value) ->
         .await
         .map_err(|e| {
             if e.is_timeout() {
-                "The feedback server took too long to answer (10 seconds). The report is saved on this Mac and can be sent later from Settings → AI Connections.".to_string()
+                "The feedback server took too long to answer (10 seconds). The report is saved on this machine and can be sent later from Settings → AI Connections.".to_string()
             } else {
-                format!("Couldn't reach the feedback server ({e}). The report is saved on this Mac and can be sent later from Settings → AI Connections.")
+                format!("Couldn't reach the feedback server ({e}). The report is saved on this machine and can be sent later from Settings → AI Connections.")
             }
         })?;
     let status = response.status();
@@ -574,24 +574,24 @@ pub(super) async fn post_feedback_entry(url: &str, entry: &serde_json::Value) ->
         let body: serde_json::Value = response
             .json()
             .await
-            .map_err(|_| "The feedback server answered but its reply couldn't be read. The report is saved on this Mac.".to_string())?;
+            .map_err(|_| "The feedback server answered but its reply couldn't be read. The report is saved on this machine.".to_string())?;
         return body
             .get("issue_url")
             .and_then(|u| u.as_str())
             .filter(|u| !u.is_empty())
             .map(str::to_string)
             .ok_or_else(|| {
-                "The feedback server answered but didn't return an issue link. The report is saved on this Mac.".to_string()
+                "The feedback server answered but didn't return an issue link. The report is saved on this machine.".to_string()
             });
     }
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
         return Err(
-            "The feedback server is busy right now (rate limit). The report is saved on this Mac and can be sent later from Settings → AI Connections."
+            "The feedback server is busy right now (rate limit). The report is saved on this machine and can be sent later from Settings → AI Connections."
                 .to_string(),
         );
     }
     Err(format!(
-        "The feedback server refused the report (HTTP {status}). The report is saved on this Mac and can be sent later from Settings → AI Connections."
+        "The feedback server refused the report (HTTP {status}). The report is saved on this machine and can be sent later from Settings → AI Connections."
     ))
 }
 
