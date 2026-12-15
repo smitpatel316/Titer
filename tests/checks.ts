@@ -27780,6 +27780,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     "workflows",
     "equiv",
     "converter",
+    "updates",
     "cargo-check",
     "cargo-test",
   ])
@@ -27812,6 +27813,23 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
   ok(pkg.scripts?.test?.includes("npm run test:equiv"), "npm test must run the equivalence lanes");
   for (const lane of ["l0-smoke", "l1-4pl", "l2-mutation", "l3-graph", "l4-failures", "l5-stale", "l6-export"])
     ok(pkg.scripts?.["test:equiv"]?.includes(`tests/equiv/${lane}.ts`), `test:equiv must run ${lane}`);
+  // Updater regression pins (tests/updates/*.ts) must stay wired: every
+  // file chained in test:updates, and test:updates part of npm test, so
+  // the suite cannot go inert again (sweep 127).
+  ok(pkg.scripts?.test?.includes("npm run test:updates"), "npm test must run the updater pins via test:updates");
+  for (const file of [
+    "channel-manifest",
+    "concurrent-update-guards",
+    "first-launch-migration",
+    "offline-proxy-handling",
+    "platform-install-paths",
+    "swap-apply-slow-quit",
+    "update-ux-text",
+  ])
+    ok(
+      pkg.scripts?.["test:updates"]?.includes(`node --import tsx tests/updates/${file}.ts`),
+      `test:updates must run tests/updates/${file}.ts`,
+    );
 });
 
 check("a multi-graph Word export holds every graph under its own title (Office)", async () => {
@@ -82628,8 +82646,8 @@ check("L2 help texts: autosave, frozen updates, guide paths and platform wording
 
 // README/docs audit (lane L3): the counts and licence badge in the public
 // docs must match the code — 59 registered graph types (54 picker + 5 FlowJo),
-// the full export format/DPI lists, the GPL-3.0-or-later grant, the current
-// test-leg totals, and the vendored webR package table from the built manifest.
+// the full export format/DPI lists, the GPL-3.0-or-later grant, the Intel
+// DMG release, the main-suite check count, and the vendored webR package table.
 check("README and repo docs state counts, formats and licence that match the code", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const readme = readFileSync(join(root, "README.md"), "utf8");
@@ -82642,15 +82660,25 @@ check("README and repo docs state counts, formats and licence that match the cod
     "README export formats/DPI must match EXPORT_FORMATS and RESOLUTIONS in graph-export.ts",
   );
   ok(readme.includes("license-GPL--3.0--or--later"), "README licence badge must say GPL-3.0-or-later");
+  const pkgVersion = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string }).version;
   ok(
-    readme.includes("releases/download/v2.0.41/Titer-2.0.41-x64.dmg) is v2.0.41"),
-    "README Intel Mac DMG line must name the last published Intel build (v2.0.41, per the release assets)",
+    readme.includes(`releases/download/v${pkgVersion}/Titer-${pkgVersion}-x64.dmg) is v${pkgVersion}`),
+    "README Intel Mac DMG line must name the current release's Intel build (the x64 DMG ships with every release)",
   );
+  // The README's check-count claim is a lower bound verified by counting
+  // registrations, not by string-matching a stale exact total: count
+  // top-level check(...) registrations in checks.ts and its modules.
+  const countRegistrations = (source: string) => source.match(/^\s*check\(/gm)?.length ?? 0;
+  const registeredChecks =
+    countRegistrations(readFileSync(join(root, "tests/checks.ts"), "utf8")) +
+    readdirSync(join(root, "tests/checks"))
+      .filter((name) => name.endsWith(".ts"))
+      .reduce((sum, name) => sum + countRegistrations(readFileSync(join(root, "tests/checks", name), "utf8")), 0);
+  ok(readme.includes("over 2,100 checks"), "README must state the main suite's check count as the verified lower bound");
   ok(
-    readme.includes("2826 checks") && readme.includes("(1986 checks, 30 Prism-format, 31 Prism-write, 553 reference results"),
-    "README test totals must match the current suite legs (1986 + 30 + 31 + 553 + 6 + 220)",
+    registeredChecks > 2100,
+    `README claims over 2,100 checks in the main suite; counted ${registeredChecks} registrations`,
   );
-  ok(readme.includes("6 parity, 220 package"), "README parity/package leg counts must match the suite");
   const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
   ok(agents.includes("(GPL-3.0-or-later)"), "AGENTS.md must state the GPL-3.0-or-later grant");
   const notices = readFileSync(join(root, "THIRD-PARTY-NOTICES.md"), "utf8");

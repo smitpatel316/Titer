@@ -1,8 +1,14 @@
 # Opening `.hlx` files: where the time goes, and what could actually move it
 
-Status: design note from the Round-4 perf swarm. No code change proposed
-here — this records measurements and options so the choice (and its cost)
-is made deliberately, not by drift.
+Status: **Option C shipped in 2.1.0.** Large `.hlx` texts (at or above
+`PARSE_WORKER_MIN_CHARS` = 2,000,000 chars) parse in a Web Worker via
+`parseProjectTextAsync` (`src/lib/project-parse.ts` +
+`src/lib/project-parse.worker.ts`), streaming the validated payload back
+in row chunks; smaller files keep the synchronous path, and any worker
+failure falls back to it. Options A and B remain deferred as written
+below. The measurements in this note are the pre-worker baseline that
+motivated C — they describe the synchronous path, not current open
+behaviour for large files.
 
 ## Where the time goes today
 
@@ -104,6 +110,9 @@ leg is already profiled to its floor in JS.
    belongs with a release-planning conversation, not a perf PR.
 
 ## Decisions needed from Smit/Atlas
+
+(The Option C question below was resolved by shipping it in 2.1.0; the
+format-break and Rust-port questions remain open.)
 
 - Is the ~280ms open freeze at 500k rows a user-visible problem worth
   C, or is wall-clock the metric that matters (→ spike A)?

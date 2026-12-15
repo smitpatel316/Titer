@@ -21,6 +21,7 @@ const legs = new Map([
   ["workflows", [npm, "run", "test:workflows"]],
   ["equiv", [npm, "run", "test:equiv"]],
   ["converter", [npm, "run", "test:converter"]],
+  ["updates", [npm, "run", "test:updates"]],
   ["browser", [npm, "run", "test:ui"]],
   ["cargo-check", ["cargo", "check", "--locked", "--tests", "--manifest-path", "src-tauri/Cargo.toml"]],
   ["cargo-test", ["cargo", "test", "--locked", "--manifest-path", "src-tauri/Cargo.toml"]],

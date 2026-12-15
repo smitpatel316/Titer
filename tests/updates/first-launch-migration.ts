@@ -280,7 +280,7 @@ case_("rust: undecodable hosted-connection file is Malformed (loud reconnect), n
   ok(ai.includes("Malformed"), "ai.rs has a Malformed stored-connection classification");
   const restore = ai.slice(ai.indexOf("pub async fn ai_restore_hosted"), ai.indexOf("ai_set_hosted_consent"));
   ok(restore.includes("Malformed"), "ai_restore_hosted handles the Malformed case");
-  ok(/Malformed[^}]*Err\(/.test(restore.replace(/\n/g, " ")) || restore.includes("Err("), "Malformed restore returns Err (the frontend shows a loud reconnect message)");
+  ok(/StoredConnectionRead::Malformed => \{\s*return Err\(/.test(restore), "Malformed restore returns Err (the frontend shows a loud reconnect message)");
 });
 
 // ── Crash-on-open loop: no rollback/clean-launch detection exists [pinned-only] ──
