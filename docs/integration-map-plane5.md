@@ -12,7 +12,7 @@ destroyed; a fresh-key ceremony with Smit is pending. Nothing in this map
 depends on #132, and no lane should generate a replacement key.
 
 This round adds two PRs from lane D: **#164** (CIF dedupe deletion, stacked
-on #145) and this document's PR (`plane4/integration-prep`, base `main`).
+on #145) and **#165** (this document, `plane4/integration-prep`, base `main`).
 Other Plane 5 lanes' PRs are added to §1 as they appear; re-verify before
 using the map at staging time.
 
@@ -48,7 +48,7 @@ found in the repo, so this map lives in `docs/` per the lane brief.
 | #159 | `plane4/cancel-candidates` | `47e74bc8f` | 0 |
 | #161 | `plane4/visual-proof` | `d531374c3` | 0 |
 | #164 (R5-D) | `plane5/cif-dedupe-deletion` | stacked, see §1b | — |
-| this doc (R5-D) | `plane4/integration-prep` | `bc400c17` + doc | 0 by construction |
+| #165 (R5-D, this doc) | `plane4/integration-prep` | `bc400c17` + doc | 0 by construction |
 
 ### 1b. Stacked PRs (base = another PR's branch)
 
