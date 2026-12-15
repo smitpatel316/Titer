@@ -137,6 +137,23 @@ export const rVecInline = (values: number[]) => `c(${values.join(",")})`;
  *  old behaviour exactly (see binary-vectors.ts). */
 export const rVec = (values: number[]) => rVecBinary(values) ?? rVecInline(values);
 
+/** The power-of-two scale that brings extreme magnitudes into a safe range, or 1
+ *  when they are already safe: dividing by a power of two is exact, and sums of
+ *  squares overflow above ~1e154 (underflow below ~1e-154), so 1e140 leaves a
+ *  wide margin both ways. Correlation and regression runners scale by it before
+ *  handing values to R — at 1e308/1e-308 the unscaled sums are Inf/0 and R
+ *  returns NA (or errors), while the scaled fit is the same fit. */
+export const extremeScale = (values: number[]): number => {
+  const m = maxOf(values.map(Math.abs));
+  return m > 1e140 || (m > 0 && m < 1e-140) ? 2 ** Math.floor(Math.log2(m)) : 1;
+};
+
+/** `values` divided by their `extremeScale` (themselves when already safe). */
+export const scaledForR = (values: number[]): number[] => {
+  const k = extremeScale(values);
+  return k === 1 ? values : values.map((v) => v / k);
+};
+
 /** Escape a string for safe embedding in an R double-quoted literal, so a group
  *  or column name containing `"` or `\` can't break (or inject into) the R code. */
 export const rStr = (s: string) =>
@@ -790,4 +807,4 @@ etaCI<-function(F,d1,d2,N){e<-fci(F,d1,d2);e/(e+N)}`;
  *  1.06 / (n − 3) (1957); none under 4 pairs, nor for a perfect r (±1),
  *  where Fisher's z is infinite. */
 export const R_RCI =
-  "rci<-function(ct,n){r<-unname(ct$estimate);if(abs(r)>=1)return(c(NA,NA));if(!is.null(ct$conf.int))return(as.vector(ct$conf.int));if(n<4)return(c(NA,NA));tanh(atanh(r)+c(-1,1)*qnorm(0.975)*sqrt(1.06/(n-3)))}";
+  "rci<-function(ct,n){r<-unname(ct$estimate);if(is.na(r)||abs(r)>=1)return(c(NA,NA));if(!is.null(ct$conf.int))return(as.vector(ct$conf.int));if(n<4)return(c(NA,NA));tanh(atanh(r)+c(-1,1)*qnorm(0.975)*sqrt(1.06/(n-3)))}";
