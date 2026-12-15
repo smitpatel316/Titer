@@ -82739,7 +82739,7 @@ check("L5: error and tip wording matches the behavior it describes", () => {
 check("L2 help texts: autosave, frozen updates, guide paths and platform wording match the code", () => {
   const read = (p: string) => readFileSync(p, "utf8");
   const menus = read("src/menus.ts");
-  ok(menus.includes("With Autosave on in Settings → Preferences, Titer saves 10 seconds after you stop editing"), "Tips names the Autosave toggle and the file/cloud-location condition");
+  ok(menus.includes("a saved project autosaves 10 seconds after you stop editing, and when you switch sheets or quit"), "Tips names the Autosave toggle and the file/cloud-location condition (sweep-127 ui: the truncated duplicate sentence is deleted; the delay is stated once)");
   ok(!menus.includes("Titer autosaves 10 seconds after you stop editing, and when you switch sheets or quit."), "Tips no longer states autosave unconditionally");
   ok(menus.includes("frozen sheets keep their snapshot"), "Tips scopes the updates-at-once claim to unfrozen sheets");
   const step = (id: string) => GUIDE_STEPS.find((s) => s.id === id)?.body ?? "";
