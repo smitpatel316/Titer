@@ -33,7 +33,7 @@ export {
   formatFlowValue,
 } from "./summary";
 // FlowJo track, seq 450 (F3): the gating engine + Gating-ML 2.0.
-export type { FlowGateEvaluation } from "./gating";
+export type { FlowGateEvaluation, GatingMlCompensation, GatingMlImport } from "./gating";
 export {
   createPopulation,
   deletePopulation,
