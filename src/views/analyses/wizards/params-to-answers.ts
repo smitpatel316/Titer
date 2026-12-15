@@ -490,6 +490,11 @@ export function answersFromParams(
         posthoc,
       };
       if (posthoc !== "none") out.posthocTerm = storedString(p, "posthocTerm") ?? factors[0] ?? "";
+      if (posthoc === "dunnett") out.control = storedString(p, "control") ?? "";
+      if (posthoc === "fdr") {
+        out.fdrMethod = storedString(p, "fdrMethod") ?? "bh";
+        out.fdrQ = storedNumber(p, "fdrQ") ?? 5;
+      }
       return out;
     }
     case "multiple-logistic-regression":

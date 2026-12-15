@@ -37,7 +37,18 @@ export const kruskalWallisSpec: ColumnTestSpec<KruskalWallisParams> = {
     );
     return `${ph.setup};c(${mainNames},${ph.assign})`;
   },
-  rows: (v) => [{ label: "Kruskal-Wallis H", value: v.H }, { label: "df", value: v.df }, pRow("P value", v.p)],
+  // Epsilon squared (Tomczak & Tomczak, 2014): H / (N − 1) — the rank-based
+  // share of variation the groups explain, on the same 0–1 reading as eta
+  // squared. Computed here from H and the groups' sizes; no extra R needed.
+  rows: (v, groups) => {
+    const n = groups.reduce((s, g) => s + g.n, 0);
+    return [
+      { label: "Kruskal-Wallis H", value: v.H },
+      { label: "df", value: v.df },
+      pRow("P value", v.p),
+      { label: "Epsilon squared", value: v.H != null && n > 1 ? v.H / (n - 1) : null },
+    ];
+  },
   posthoc: posthocOf,
   adjustComparisons: (rows, params) =>
     params?.posthoc === "dunn-sidak"

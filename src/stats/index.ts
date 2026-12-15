@@ -588,13 +588,16 @@ export function runAnalysis(
   // prettier-ignore
   const named = params as
     { x?: string; y?: string | string[]; ys?: string[]; y2?: string; column?: string; controls?: string[]; dependent?: string; reference?: string; control?: string; compareWith?: string; predictors?: string[]; datasets?: string[]; time?: string; status?: string; covariates?: string[]; stratifyBy?: string } | undefined;
-  // `control` is a column name only for the one-way ANOVA — the two/three-way
-  // ANOVAs' control is a group, row or cell label ("A (Day 1)"), never a
-  // column, and their runners validate it themselves with a clear error
-  // (runPosthoc: "The control cell … holds no data"). Gating it here would
-  // refuse every Dunnett run with a control.
+  // `control` is a column name only where a runner reads it as one — the
+  // two/three-way and multifactor ANOVAs' control is a group, row, cell or
+  // term-level label ("A (Day 1)"), never a column, and their runners
+  // validate it themselves with a clear error (runPosthoc: "The control
+  // cell … holds no data"). Gating it here would refuse every Dunnett run
+  // with a control.
   const control =
-    testType === "two-way-anova" || testType === "three-way-anova" ? undefined : named?.control;
+    testType === "two-way-anova" || testType === "three-way-anova" || testType === "multifactor-anova"
+      ? undefined
+      : named?.control;
   // prettier-ignore
   const chosen = [
     ...(Array.isArray(named?.y) ? named.y : named?.y !== undefined ? [named.y] : []),

@@ -126,7 +126,7 @@ ENUM_OVERRIDES = {
     ("three-way-anova", "posthoc"): ARRAYS["THREE_WAY_POSTHOCS"],
     ("nested-anova", "posthoc"): POSTHOCS + ["fdr"],
     ("nested-anova", "comparisonScope"): ["all", "control", "selected"],
-    ("multifactor-anova", "posthoc"): ["none", "tukey", "bonferroni"],
+    ("multifactor-anova", "posthoc"): ARRAYS["MULTIFACTOR_POSTHOCS"],
     # The merged `correction` PARAMS list admits every family's values (seq
     # 193 widened it for multiple-t-tests), so each family's enum is narrowed
     # here: survival only offers holm/fdr/none, multiple-t-tests the full
@@ -274,8 +274,10 @@ INTERFACE_TO_TYPE = {
     "Cox": "cox",
 }
 
-# ── project-file.ts: PARAMS kinds, key lists, defaults, choices ──────
-PF = read("src/lib/project-file.ts")
+# ── project-file-params.ts: PARAMS kinds, key lists, defaults ────────
+# (PARAMS / PARAM_KEYS_BY_ANALYSIS / PARAM_DEFAULTS moved out of
+# project-file.ts into this leaf module when it was modularized.)
+PF = read("src/lib/project-file-params.ts")
 
 
 def parse_params_table(src):

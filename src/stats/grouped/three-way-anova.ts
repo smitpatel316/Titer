@@ -388,7 +388,10 @@ export async function runThreeWayAnova(
     params?.effectSizes === false
       ? undefined
       : TERMS.map((t, k) =>
-          effectSizeRow(TERM_LABELS[t], ssTerms[k], ssError, ssTotal, v[`${keyOf(t)}Lo`], v[`${keyOf(t)}Hi`]),
+          effectSizeRow(TERM_LABELS[t], ssTerms[k], ssError, ssTotal, v[`${keyOf(t)}Lo`], v[`${keyOf(t)}Hi`], {
+            dfEffect: v[`${keyOf(t)}Df`],
+            dfError: v.dfResid,
+          }),
         );
   const groups = (
     await describe(aLevels.map((name) => ({ name, values: flat.values.filter((_, i) => flat.a[i] === name) })))

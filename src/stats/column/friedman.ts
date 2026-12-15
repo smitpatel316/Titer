@@ -43,7 +43,19 @@ export const friedmanSpec: ColumnTestSpec<FriedmanParams> = {
     const ph = dunnPosthocStatements(k, rbarSetup, () => `sqrt(${k}*(${k}+1)/(6*${n}))`, dunnAdjustment((params ?? DEFAULTS).posthoc));
     return `${ph.setup};c(${mainNames},${ph.assign})`;
   },
-  rows: (v) => [{ label: "Friedman statistic (Q)", value: v.Q }, { label: "df", value: v.df }, pRow("P value", v.p)],
+  // Kendall's W: Q / (n(k−1)) — the agreement of the blocks' rankings on a
+  // 0–1 scale (0 = no agreement, 1 = every block ranks identically). Q is
+  // R's tie-corrected statistic, so W inherits that correction.
+  rows: (v, groups) => {
+    const k = groups.length;
+    const n = groups[0]?.n ?? 0;
+    return [
+      { label: "Friedman statistic (Q)", value: v.Q },
+      { label: "df", value: v.df },
+      pRow("P value", v.p),
+      { label: "Kendall's W", value: v.Q != null && n > 0 && k > 1 ? v.Q / (n * (k - 1)) : null },
+    ];
+  },
   posthoc: posthocOf,
   adjustComparisons: (rows, params) =>
     params?.posthoc === "dunn-sidak"

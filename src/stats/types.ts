@@ -1278,22 +1278,38 @@ export interface ThreeWayAnovaParams {
   fdrQ?: number;
 }
 
+/** A multifactor ANOVA's comparisons: the full pooled-MSE suite — Tukey,
+ *  Bonferroni, Šídák, Holm–Šídák, Fisher's LSD, Dunnett (each term mean
+ *  against `control`), or the FDR approach (`fdrMethod` / `fdrQ`) — on the
+ *  means of one term. Games-Howell is not offered: term cells are often
+ *  tiny, and its per-cell variances would be noise. */
+export const MULTIFACTOR_POSTHOCS = [...POSTHOCS, "dunnett", "fdr"] as const;
+
 /** Params for "multifactor-anova" on a Multiple Variables table: one numeric
  *  response column and 1–5 categorical factor columns (text levels, or numeric
  *  codes read as categories), fit on the complete rows. Prism's multifactor
  *  ANOVA tests the main effects and every two- and three-way interaction —
  *  never a four-way or higher one — ordinary (non-repeated measures) only.
  *  `posthoc` pairwise-compares the means of one term (`posthocTerm`, e.g.
- *  "Treatment" or "Treatment:Time"), Tukey- or Bonferroni-corrected — the
- *  Šídák / Holm–Šídák / LSD options in POSTHOCS are not offered here, and the
- *  runner refuses them rather than silently running Bonferroni. */
+ *  "Treatment" or "Treatment:Time") on the pooled residual mean square. */
 export interface MultifactorAnovaParams {
   /** Omitted defaults to the first numeric column. */
   response?: string;
   /** Omitted defaults to every other column with at least two levels. */
   factors?: string[];
-  posthoc: (typeof POSTHOCS)[number];
+  posthoc: (typeof MULTIFACTOR_POSTHOCS)[number];
   posthocTerm?: string;
+  /** Dunnett's control: a level (or level combination) of the followed-up
+   *  term, by its comparison-table label. */
+  control?: string;
+  /** The FDR approach's method (`posthoc: "fdr"` only); omitted, Benjamini-Hochberg. */
+  fdrMethod?: (typeof FDR_METHODS)[number];
+  /** The FDR approach's Q (%), the maximum false-discovery rate (`posthoc:
+   *  "fdr"` only); omitted, 5. */
+  fdrQ?: number;
+  /** Include each term's eta squared, partial eta squared (with its 95% CI)
+   *  and Cohen's f rows; false omits them (the F table stays). */
+  effectSizes?: boolean;
 }
 
 export const NESTED_ANOVA_POSTHOCS = [...POSTHOCS, "fdr"] as const;
@@ -1306,6 +1322,10 @@ export interface NestedAnovaParams {
   compared?: string[];
   fdrMethod?: (typeof FDR_METHODS)[number];
   fdrQ?: number;
+  /** Include the effect-size table — eta squared (= partial eta squared,
+   *  omega squared (= partial omega squared), Cohen's f, with the partial
+   *  eta squared's 95% CI, computed on the subcolumn means; false omits it. */
+  effectSizes?: boolean;
 }
 
 /** Params for "multiple-t-tests": a per-row t test (or Wilcoxon/Mann-Whitney)
@@ -2316,6 +2336,14 @@ export interface EffectSizeRow {
   cohensF: number | null;
   partialEta2Lo: number | null;
   partialEta2Hi: number | null;
+  /** Omega squared (Hays, 1994): (SS_effect − df_effect·MS_error) /
+   *  (SS_total + MS_error) — eta squared with the chance-expected share
+   *  removed, so it can read slightly negative when F < 1 (reported as
+   *  computed, never clipped). Point estimate only: no CI is reported. */
+  omega2: number | null;
+  /** Partial omega squared (Lakens, 2013): (SS_effect − df_effect·MS_error) /
+   *  (SS_effect + SS_error + MS_error). Point estimate only. */
+  partialOmega2: number | null;
 }
 
 /** One group of a survival analysis: its subjects, its events, and its median survival with
