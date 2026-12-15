@@ -108,6 +108,8 @@ test("tool confirmation is announced and Run is reachable by keyboard from the c
   expect(await tabUntil(page, run, "Shift+Tab", 8)).toBe(true);
   await page.keyboard.press("Enter");
 
+  // #95: the raw result hides behind the row's expand control.
+  await panel.getByRole("button", { name: /Show details: List sheets/ }).click();
   await expect(panel.getByText("Listed 2 sheets")).toBeVisible();
   await expect.poll(() => row.evaluate((el) => el.textContent)).toContain("Completed");
   await expect(panel.getByRole("alert")).toHaveCount(0);
