@@ -333,6 +333,16 @@ function importTable(block: PzfBlock, columns: PzfColumn[], issues: PzfxIssue[])
     ),
   };
   if (data.excluded!.length === 0) delete data.excluded;
+  // Columns align positionally, so a shorter column pads with blanks at
+  // the end — never a silent misalignment of the values that are there,
+  // but the padding changes the table's shape, so it is named (fuzz/787).
+  const short = columns.filter((c) => c.values.length < rowCount);
+  if (short.length > 0) {
+    issues.push({
+      severity: "warning",
+      message: `“${name}”: ${short.length === 1 ? "column" : "columns"} ${short.map((c) => `“${cleanTitle(c.title) === "" ? "Y" : cleanTitle(c.title)}”`).join(", ")} ${short.length === 1 ? "has" : "have"} fewer values than the table's ${rowCount} rows; the missing cells were left blank.`,
+    });
+  }
   // The legacy format records no table type Titer can read — every table
   // imports as Column, and the report says so on each one.
   issues.push({

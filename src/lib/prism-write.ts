@@ -538,6 +538,22 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         message: `${displayName} has factor-C row bands (${data.rowGroups.map((g) => g.name).join(", ")}) — Titer's writer does not write row bands to .prism, so the table was written without them; re-create the bands in Prism.`,
       });
     }
+    // Line breaks in a value or title are written verbatim (CSV-quoted /
+    // JSON string), but Prism labels are single-line: reading the file
+    // back collapses each break (and its surrounding whitespace) to one
+    // space (prism.ts cleanText — Prism's own model). Name it at write
+    // time so the coming-back-different value is never a surprise
+    // (fuzz/770).
+    const breakCount =
+      (/[\r\n]/.test(name) ? 1 : 0) +
+      data.columns.filter((c) => /[\r\n]/.test(c)).length +
+      data.rows.reduce((n, row) => n + row.filter((c) => typeof c === "string" && /[\r\n]/.test(c)).length, 0);
+    if (breakCount > 0) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} has ${breakCount} value${breakCount === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back. The breaks were written as-is.`,
+      });
+    }
     // Remaining Titer-only table state with no .prism home: a linked
     // paste's live link (values written static), a simulation spec and
     // provenance note, custom column widths, a frozen title column, an
