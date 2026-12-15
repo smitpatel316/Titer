@@ -1,7 +1,8 @@
 // Project & data import, merge, method application, template apply, and graph cloning helpers for useDocument.
 import * as React from "react";
 import { useProjectStore, type ProjectNode } from "./use-project-store";
-import { parseProjectFile, parseProjectText, type ProjectFilePayload } from "../lib/project-file";
+import { parseProjectFile, type ProjectFilePayload } from "../lib/project-file";
+import { parseProjectTextAsync } from "../lib/project-parse";
 import {
   extractMethod,
   foreignTemplateMessage,
@@ -414,7 +415,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     }
     let parsed;
     try {
-      parsed = parseProjectText(text);
+      parsed = await parseProjectTextAsync(text);
     } catch {
       report();
       return native.alert("Couldn't Merge File", "This file is damaged or isn't a valid Titer project.", "error");
@@ -488,7 +489,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     if (foreign) return native.alert("Couldn't Merge File", foreign, "error");
     let parsed;
     try {
-      parsed = parseProjectText(picked.data);
+      parsed = await parseProjectTextAsync(picked.data);
     } catch {
       return native.alert("Couldn't Merge File", "This file is damaged or isn't a valid Titer project.", "error");
     }
@@ -780,7 +781,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     }
     let parsed;
     try {
-      parsed = parseProjectText(text);
+      parsed = await parseProjectTextAsync(text);
     } catch (err) {
       logDiagnostic("apply-method", err);
       await native.alert("Couldn't Apply Method", `“${name}” couldn't be read as a method file.`, "error");

@@ -10723,6 +10723,183 @@ check("a duplicated node id keeps both copies, and says so", () => {
   ok(result.issues.some((i) => i.message.includes("Item id “t1” appears twice") && i.message.includes("t1__2")));
 });
 
+// perf: large .hlx texts parse in a worker and stream back in row chunks
+// (lib/project-parse), so opening never freezes the window for the whole
+// parse; small texts stay synchronous, and any worker failure falls back
+// to the same synchronous parse. The streamed core the worker runs is
+// pinned here against the synchronous path over streamed-holder shapes
+// (joined and cloned row modes, frozen snapshots), duplicate-id rescue,
+// and malformed inputs (throws must throw identically — JSON.parse
+// errors propagate out of parseProjectText). The real Worker hop and
+// the no-long-task property are pinned in tests/ui/hlx-parse.spec.ts.
+check("perf: streamed worker parse agrees with the synchronous parse, threshold included", async () => {
+  const pp = await import("../src/lib/project-parse");
+  const normalizeIds = (v: unknown): unknown => {
+    const ids = new Map<string, string>();
+    const walk = (x: unknown): unknown => {
+      if (typeof x === "string") {
+        if (/^[a-z]+_[a-z0-9]{8}$/.test(x)) {
+          let m = ids.get(x);
+          if (!m) {
+            m = `ID${ids.size}`;
+            ids.set(x, m);
+          }
+          return m;
+        }
+        return x;
+      }
+      if (Array.isArray(x)) return x.map(walk);
+      if (x && typeof x === "object") {
+        const out: Record<string, unknown> = {};
+        for (const [k, val] of Object.entries(x)) out[String(walk(k))] = walk(val);
+        return out;
+      }
+      return x;
+    };
+    return walk(v);
+  };
+  const outcome = async (fn: () => unknown) => {
+    try {
+      return { ok: await fn() };
+    } catch (e) {
+      return { threw: (e as Error).message };
+    }
+  };
+  const viaStream = async (text: string, opts?: { allowEmpty?: boolean }) =>
+    pp.assembleParseStream(
+      (async function* () {
+        for (const m of pp.parseProjectTextMessages(text, opts)) yield structuredClone(m);
+      })(),
+    );
+  const agrees = async (label: string, text: string, opts?: { allowEmpty?: boolean }) => {
+    const want = await outcome(() => parseProjectText(text, opts));
+    const got = await outcome(() => viaStream(text, opts));
+    deepStrictEqual(normalizeIds(got), normalizeIds(want), label);
+  };
+  const payloadWith = (rows: (string | null)[][], frozenRows?: (string | null)[][]) =>
+    serializeProjectFile({
+      nodes: {
+        t1: {
+          id: "t1",
+          type: "table",
+          name: "T",
+          parentId: null,
+          tableType: "xy",
+          data: { columns: ["", "X", "Y"], rows },
+        },
+        ...(frozenRows
+          ? {
+              g1: {
+                id: "g1",
+                type: "graph" as const,
+                name: "G",
+                parentId: "t1",
+                graphType: "xy-scatter" as const,
+                graphOptions: {},
+                frozenData: { columns: ["", "X", "Y"], rows: frozenRows },
+                frozenDataByTable: { t1: { columns: ["", "X", "Y"], rows: frozenRows } },
+              },
+            }
+          : {}),
+      },
+      rootOrder: ["t1"],
+      childOrder: {},
+      activeNodeId: "t1",
+    } as never);
+
+  // Threshold: worth-worker is a pure size gate; shouldParseInWorker is
+  // that gate AND Worker availability (in this harness the async API's
+  // small-text path below is synchronous either way; the browser worker
+  // hop is the Playwright spec's job).
+  strictEqual(pp.parseWorthWorker("x".repeat(pp.PARSE_WORKER_MIN_CHARS - 1)), false);
+  strictEqual(pp.parseWorthWorker("x".repeat(pp.PARSE_WORKER_MIN_CHARS)), true);
+  strictEqual(pp.shouldParseInWorker("x".repeat(pp.PARSE_WORKER_MIN_CHARS - 1)), false);
+  strictEqual(
+    pp.shouldParseInWorker("x".repeat(pp.PARSE_WORKER_MIN_CHARS)),
+    typeof Worker !== "undefined",
+  );
+
+  const small = payloadWith([
+    [null, "1", "2"],
+    ["a", "3", null],
+  ]);
+  await agrees("small", small);
+  deepStrictEqual(normalizeIds(await pp.parseProjectTextAsync(small)), normalizeIds(parseProjectText(small)));
+
+  // Above the stream chunk: joined mode, plus frozen holders.
+  const bigRows: (string | null)[][] = Array.from({ length: 9000 }, (_, i) => [
+    `r${i}`,
+    `${i}`,
+    i % 3 === 0 ? null : `${i * 2}`,
+  ]);
+  await agrees("streamed joined + frozen", payloadWith(bigRows, bigRows.slice(0, 9000)));
+
+  // Separator/NUL/empty-string cells force the cloned-rows mode.
+  const nastyRows: (string | null)[][] = Array.from({ length: 9000 }, (_, i) => [`r${i}`, "a\u001fb", `${i}`]);
+  nastyRows[5] = ["x", "has\u0000nul", ""];
+  nastyRows[6] = ["y", "", "1"];
+  await agrees("streamed cloned mode", payloadWith(nastyRows));
+
+  // A holder whose final chunk is a single empty row (row count
+  // ≡ 1 mod the chunk size, last row []): that chunk joins to "",
+  // which must decode back as one empty row, not zero — dropping it
+  // silently loses a row that a later save would persist.
+  const tailEmptyRows: (string | null)[][] = [...bigRows.slice(0, pp.PARSE_STREAM_CHUNK_ROWS), []];
+  strictEqual(tailEmptyRows.length, 8193);
+  const tailText = payloadWith(tailEmptyRows);
+  const tailSync = parseProjectText(tailText);
+  if ("error" in tailSync) throw new Error(tailSync.error);
+  strictEqual(tailSync.project.nodes.t1.data!.rows.length, 8193);
+  deepStrictEqual(tailSync.project.nodes.t1.data!.rows[8192], []);
+  const tailStreamed = await viaStream(tailText);
+  if ("error" in tailStreamed) throw new Error(tailStreamed.error);
+  strictEqual(tailStreamed.project.nodes.t1.data!.rows.length, 8193);
+  deepStrictEqual(tailStreamed.project.nodes.t1.data!.rows[8192], []);
+  await agrees("streamed final empty row", tailText);
+
+  // Assembly refuses a stream whose received rows do not match the
+  // announced holder counts / rowsTotal (the caller then falls back
+  // to the synchronous parse instead of opening a short table).
+  const collect = (text: string) => [...pp.parseProjectTextMessages(text)].map((m) => structuredClone(m));
+  const feed = (msgs: ReturnType<typeof collect>) =>
+    pp.assembleParseStream(
+      (async function* () {
+        yield* msgs;
+      })(),
+    );
+  const bigText = payloadWith(bigRows);
+  const dropped = collect(bigText);
+  dropped.splice(
+    dropped.findIndex((m) => m.kind === "rows"),
+    1,
+  );
+  await rejects(feed(dropped), /parse stream: .*rows/);
+  const duplicated = collect(bigText);
+  const firstRows = duplicated.findIndex((m) => m.kind === "rows");
+  duplicated.splice(firstRows, 0, structuredClone(duplicated[firstRows]));
+  await rejects(feed(duplicated), /parse stream: .*rows/);
+  const miscounted = collect(bigText);
+  for (const m of miscounted) if (m.kind === "meta") m.rowsTotal += 1;
+  await rejects(feed(miscounted), /parse stream: .*rows/);
+
+  // Duplicate-id rescue and unknown-key carry-through survive streaming.
+  const dup = JSON.parse(small) as { project: { nodes: Record<string, unknown> } };
+  const second = { ...(dup.project.nodes.t1 as object), name: "Second" };
+  await agrees(
+    "duplicate rescue",
+    JSON.stringify(dup).replace('"t1":', `"t1x":${JSON.stringify(second)},"t1":`),
+  );
+  const future = JSON.parse(small) as Record<string, unknown>;
+  (future.project as Record<string, unknown>).futureKey = { note: "keep me" };
+  await agrees("unknown keys", JSON.stringify(future));
+
+  // Malformed inputs: soft errors and hard throws both agree.
+  await agrees("garbage", "not json at all");
+  await agrees("truncated", small.slice(0, Math.floor(small.length / 2)));
+  await agrees("empty allowEmpty", "", { allowEmpty: true });
+  await agrees("empty refused", "");
+});
+
 check("perf: the duplicate-id text scan finds node keys through escapes and literals, and bails softly", () => {
   const text =
     '{"app":"titer","project":{"nodes":{' +
