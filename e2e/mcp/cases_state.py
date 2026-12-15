@@ -658,16 +658,17 @@ def _c_m11_closed_window_jobs(suite):
 
 def _c_d02_import_notice(suite):
     """D-02: import-notice report for survival.pzfx. Pin: imported_tables is
-    exactly ["Three groups"], warnings is EXACTLY the survival notice the
-    importer reports for this file (the "Prism File Imported" dialog's
-    content — it is the import report, not a spurious warning), and the
-    file's info sheet ("Project info 1") comes across. Pre-fix FAIL: a
-    dropped table, a spurious warning, or a lost info sheet.
+    exactly ["Three groups"], warnings is EXACTLY the survival notice plus
+    the <Template> not-transferred notice (#124 workflow fidelity — this
+    file's compressed Template blob carries analyses/graphs/layouts Titer
+    does not read, and that loss is named, never silent), and the file's
+    info sheet ("Project info 1") comes across. Pre-fix FAIL: a dropped
+    table, a spurious/missing warning, or a lost info sheet.
     NOTE (live-run fix): the case previously asserted warnings == [].
     Both importers deliberately report the survival notice in `warnings`
     (pzfx.ts / prism.ts — the import-report channel the MCP tool doc
     describes), so a survival import is never warning-free; pinning the
-    exact notice keeps the discrimination (any extra/missing warning
+    exact notices keeps the discrimination (any extra/missing warning
     still fails) without contradicting the app's contract.
     GUI remainder (wdio lane): the dialog itself — exact lines
     'Imported 1 table from "survival":' / '• Three groups' /
@@ -688,15 +689,22 @@ def _c_d02_import_notice(suite):
             "“Three groups”: imported as a Survival table (time in X, event "
             "codes 1 = event, 0 = censored in each group) — the survival "
             "analysis and graph apply to it.")
-        assert isinstance(warnings, list) and warnings == [expected_notice], \
-            f"import warnings should be exactly the survival notice, got: {warnings}"
+        expected_template_notice = (
+            "This file carries Prism analyses, graphs or layouts in its "
+            "compressed <Template> (10139 characters), which Titer does "
+            "not read — they were not transferred; only its tables and "
+            "info sheets were imported. Re-create them from the tables.")
+        assert isinstance(warnings, list) and warnings == [
+            expected_notice, expected_template_notice], \
+            ("import warnings should be exactly the survival notice + "
+             f"Template notice, got: {warnings}")
         projects = suite.mcp.tool("titer_list_projects", {})["projects"]
         proj = [p for p in projects if p.get("project_id") == pid][0]
         infos = [s.get("name") for s in proj.get("info_sheets", [])]
         assert infos == ["Project info 1"], \
             f"info sheets after import: {infos}"
         return ("import report exact: 1 table 'Three groups', warnings "
-                "exactly the survival notice, "
+                "exactly the survival + Template notices, "
                 "info sheet 'Project info 1' transferred. GUI remainder: the "
                 "dialog lines + OK dismiss — wdio-only.")
     finally:
@@ -844,7 +852,10 @@ def _c_q77_cli_arg(suite):
         project for project in projects
         if project.get("file_path") and os.path.realpath(project["file_path"]) == expected
     ]
-    assert len(matches) == 1, "the cold-start .hlx path must already be open"
+    assert len(matches) == 1, (
+        "the cold-start .hlx path must already be open: "
+        f"expected {expected}, open file_paths "
+        f"{[p.get('file_path') for p in projects]}")
     tables = suite.mcp.tool("titer_list_tables", {"project_id": matches[0]["project_id"]})["tables"]
     assert tables, "the cold-start project must have loaded its tables"
     return "the .hlx passed on the command line is already open and has tables"
