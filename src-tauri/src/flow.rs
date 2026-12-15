@@ -1789,7 +1789,7 @@ fn linearise_legacy_scaling(
         };
         match parsed {
             // f1 = 0 is the digital-linear spelling (0,0); f2 is moot.
-            Some((decades, _)) if decades == 0.0 => {}
+            Some((0.0, _)) => {}
             Some((decades, log0))
                 if decades.is_finite()
                     && decades > 0.0
