@@ -6,7 +6,8 @@
 // bw.nrd0: h = 0.9 * min(SD, IQRtype7/1.34) * n^-0.2; Gaussian kernel; grid min-3h..max+3h,
 // 128 points) — hardcoded below, relative tolerance 1e-9.
 import { ok, strictEqual } from "node:assert/strict";
-import { gaussianKde, silvermanBandwidth } from "../../src/lib/kde";
+import { readFileSync } from "node:fs";
+import { gaussianKde, kdeOnGrid, silvermanBandwidth } from "../../src/lib/kde";
 import { parseProjectFile, serializeProjectFile } from "../../src/lib/project-file";
 import type { ProjectNode } from "../../src/store/types";
 import { GRAPH_OPTIONS_BY_TABLE, GRAPHS, graphOptions, newGraphOptions } from "../../src/views/graphs";
@@ -48,6 +49,47 @@ check("Gaussian KDE on the 128-point cut=3 grid matches the Python reference", (
   near(kb.y[64], 0.24875131998962124, "f B(mid)");
 });
 
+// --- sweep 128: KDE at extreme magnitudes stays finite ---
+check("sweep128: KDE grid and curve are finite at 1e308 magnitudes", () => {
+  for (const values of [
+    [1e308, 1e308],
+    [-1e308, 1e308],
+  ]) {
+    const h = silvermanBandwidth(values);
+    ok(Number.isFinite(h) && h > 0, `finite bandwidth, got ${h}`);
+    const { x, y } = gaussianKde(values, h, 128);
+    ok(x.every(Number.isFinite), "grid finite (clamped past the finite range)");
+    ok(y.every(Number.isFinite), "curve finite");
+    ok(Math.max(...y) > 0, "curve has a peak");
+  }
+});
+
+// --- sweep 128: large-n KDE is binned/truncated, within tolerance of exact ---
+check("sweep128: large-n KDE matches the exact sum within 0.2% of peak", () => {
+  const exact = (values: number[], h: number, grid: number[]) => {
+    const norm = 1 / (values.length * h * Math.SQRT2 * Math.sqrt(Math.PI));
+    return grid.map((at) => norm * values.reduce((s, v) => s + Math.exp(-0.5 * ((at - v) / h) ** 2), 0));
+  };
+  // Binned path: A repeated (n=7000) on its cut=3 grid.
+  const many = Array.from({ length: 1000 }, () => A).flat();
+  const h = silvermanBandwidth(many);
+  const lo = Math.min(...A) - 3 * h;
+  const hi = Math.max(...A) + 3 * h;
+  const grid = Array.from({ length: 128 }, (_, i) => lo + (i * (hi - lo)) / 127);
+  const got = kdeOnGrid(many, h, grid);
+  const want = exact(many, h, grid);
+  const peak = Math.max(...want);
+  ok(got.every((y, i) => Math.abs(y - want[i]) <= 0.002 * peak), `binned within tolerance (peak ${peak})`);
+  strictEqual(got.indexOf(Math.max(...got)), want.indexOf(peak), "peak grid point unchanged");
+  // Truncated path: grid sparse against h (span/h > 1024), clusters on grid points.
+  const sparse = Array.from({ length: 16 }, (_, i) => -200 + i * (400 / 15));
+  const clustered = sparse.flatMap((at) => Array.from({ length: 500 }, () => at));
+  const gotSparse = kdeOnGrid(clustered, 0.5, sparse);
+  const wantSparse = exact(clustered, 0.5, sparse);
+  const sparsePeak = Math.max(...wantSparse);
+  ok(gotSparse.every((y, i) => Math.abs(y - wantSparse[i]) <= 0.002 * sparsePeak), "truncated within tolerance");
+});
+
 // --- helpers to build figures the way the app does ---
 // TableData's column 0 is the row-title column: data columns follow it.
 const columnTable = (columns: string[], rows: (string | null)[][]): ProjectNode => ({
@@ -66,7 +108,16 @@ const graphNode = (graphType: ProjectNode["graphType"], extra: Record<string, un
   graphType,
   graphOptions: { ...newGraphOptions(graphType!), ...extra },
 });
-type Trace = { type?: string; name?: string; x?: unknown[]; y?: unknown[]; base?: unknown[]; text?: string[] };
+type Trace = {
+  type?: string;
+  name?: string;
+  x?: unknown[];
+  y?: unknown[];
+  base?: unknown[];
+  text?: string[];
+  fillpattern?: { shape: string };
+  showlegend?: boolean;
+};
 const tracesOf = (fig: ReturnType<typeof buildBaseFigure>): Trace[] => (fig!.data ?? []) as Trace[];
 const nums = (v: unknown[] | undefined) => v as number[];
 
@@ -209,6 +260,55 @@ check("waterfall (Column): first column's values in row order, row titles label 
   strictEqual(nums(bars.base).join(","), "0,5,3");
   const xaxis = fig!.layout.xaxis as { ticktext?: string[] };
   strictEqual(xaxis.ticktext?.join("|"), "Start|Dip|Rise", "row titles label the steps");
+});
+
+// --- sweep 128: density/ridgeline fill patterns draw; ridgeline has no phantom legend ---
+check("sweep128: series pattern reaches density and ridgeline traces as fillpattern", () => {
+  const table = columnTable(
+    ["ColA", "ColB"],
+    [
+      ["r1", "1", "0.5"],
+      ["r2", "2", "1.5"],
+      ["r3", "2", "2.5"],
+      ["r4", "3", "3.5"],
+    ],
+  );
+  const series = { ColA: { pattern: "diagonal" } };
+  const density = graphNode("density-plot", { series });
+  const dTraces = tracesOf(buildBaseFigure(density, { t1: table, g1: density }));
+  strictEqual(dTraces[0].fillpattern?.shape, "/", "density fillpattern drawn");
+  strictEqual(dTraces[1].fillpattern, undefined, "unpatterned series stays plain");
+  const ridge = graphNode("ridgeline-plot", { series });
+  const rTraces = tracesOf(buildBaseFigure(ridge, { t1: table, g1: ridge }));
+  strictEqual(rTraces.find((t) => t.name === "ColA")?.fillpattern?.shape, "/", "ridgeline fillpattern drawn");
+});
+
+check("sweep128: multi-series ridgeline reserves no legend margin", () => {
+  const rows: (string | null)[][] = [
+    ["r1", "1", "0.5", "10"],
+    ["r2", "2", "1.5", "11"],
+    ["r3", "2", "2.5", "12"],
+    ["r4", "3", "3.5", "13"],
+  ];
+  const layoutOf = (cols: string[]) => {
+    const table = columnTable(cols, rows.map((r) => r.slice(0, cols.length + 1)));
+    const graph = graphNode("ridgeline-plot");
+    return buildBaseFigure(graph, { t1: table, g1: graph })!.layout as {
+      showlegend?: boolean;
+      margin?: { r?: number };
+    };
+  };
+  const one = layoutOf(["ColA"]);
+  const three = layoutOf(["ColA", "ColB", "ColC"]);
+  strictEqual(three.showlegend, false, "no legend shown");
+  strictEqual(three.margin?.r, one.margin?.r, "right margin matches single-series (no phantom legend)");
+});
+
+// --- sweep 128: density panel fields clamp to GRAPH_LIMITS like the file reader ---
+check("sweep128: bandwidth/ridge-height panel handlers clamp (source pin)", () => {
+  const src = readFileSync("src/views/graphs/format-sections-data.tsx", "utf8");
+  ok(src.includes("clamp(v, GRAPH_LIMITS.densityBandwidth)"), "bandwidth clamped on set");
+  ok(src.includes("clamp(v, GRAPH_LIMITS.ridgelineOverlap)"), "ridge height clamped on set");
 });
 
 // --- registration: pickers and the MCP build-graph surface read these lists ---
