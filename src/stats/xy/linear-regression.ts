@@ -349,13 +349,17 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       // branch scales x/y: at ~1e200 (or ~1e-200) the unscaled QR sums
       // overflow/underflow and lm returns NA although the slope is O(1).
       // Common scaling leaves slope/SE/t/R²/F unchanged; the residual
-      // SD comes back to Y units by ×sc below.
+      // SD comes back to Y units by ×sc below. The Fieller discriminant
+      // below is unscaled (vb squares fx), so at ~1e200 it overflows to
+      // NaN and the bounds must read NA instead of erroring the whole
+      // fit ("missing value where TRUE/FALSE needed") — sweep-int guard;
+      // finite cases evaluate exactly as before.
       return (
         `${head}dx<-x-(${fp.x});dy<-y-(${fp.y});sc<-max(abs(dx),abs(dy));if(sc==0)sc<-1;m<-lm(I(dy/sc)~I(dx/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
         `a<-co[1,1];b<-(${fp.y})-a*(${fp.x});sb<-abs((${fp.x}))*co[1,2];va<-co[1,2]^2;vb<-sb^2;cv<- -(${fp.x})*va;` +
         `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
         `xi<-if(a==0)NA else -b/a;fA<-a^2-q^2*va;fB<-2*(a*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC;` +
-        `xilo<-if(fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA;xihi<-if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA;${extras}` +
+        `xilo<-if(is.finite(fA)&&is.finite(fD)&&fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA;xihi<-if(is.finite(fA)&&is.finite(fD)&&fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA;${extras}` +
         `c(slope=unname(a),slopeSe=unname(co[1,2]),intercept=unname(b),interceptSe=unname(sb),` +
         `r=cor(dx/sc,dy/sc),r2=s$r.squared,p=unname(co[1,4]),` +
         `slopeCiLo=unname(a-q*co[1,2]),slopeCiHi=unname(a+q*co[1,2]),` +
