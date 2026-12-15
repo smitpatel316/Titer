@@ -5,7 +5,7 @@
 //   computed in plain JS (closed-form, no WebR round-trip needed).
 // - "counts": cells are the number of survivors remaining in that group at that
 //   time; plotted directly as percent-of-initial, no event/censor concept.
-import type { GraphOptions, TableData } from "../../store/types";
+import { clamp, GRAPH_LIMITS, type GraphOptions, type TableData } from "../../store/types";
 import type { CoxPHParams } from "../../stats/types";
 import type { GraphModule, GraphFigure } from ".";
 import { pairUp, readTable, type Column } from "../../lib/dataset";
@@ -13,6 +13,14 @@ import { num } from "../../lib/format";
 import { addNote, INK, marginsFor, textWidth, XY_AXES, xyLayout, type Paint } from "./plot-helpers";
 import { withOpacity } from "../../lib/palettes";
 import { kaplanMeier, type KaplanMeier } from "../../lib/kaplan-meier";
+
+/** A censor mark's Plotly symbol by its `censorSymbol` choice (seq 398):
+ *  the vertical tick it has always drawn, a plus, or an x. */
+const CENSOR_SYMBOLS: Record<NonNullable<GraphOptions["censorSymbol"]>, string> = {
+  tick: "line-ns-open",
+  plus: "cross",
+  x: "x",
+};
 
 // Re-exported for existing importers (tests/reference.ts): the lib
 // version returns the same steps plus the 95% band (lower/upper).
@@ -62,6 +70,28 @@ export function atRiskTicks(lo: number, hi: number, step?: number): number[] {
   const ticks: number[] = [];
   for (let v = Math.ceil(lo / s - 1e-9) * s; v <= hi + 1e-9; v += s) ticks.push(clean(v));
   return ticks.length ? ticks : [clean(lo)];
+}
+
+/** The ticks the Number at Risk table tabulates at on a log time axis
+ *  (seq 423): 1/2/5 ×10ᵏ on a log10 axis, powers of two on a log2 axis,
+ *  within [lo, hi] — every nth tick when the range is wide, so the table
+ *  keeps at most eight columns. Empty when the range holds no tick. */
+function atRiskLogTicks(lo: number, hi: number, scale: string): number[] {
+  if (!(lo > 0) || !(hi >= lo) || !Number.isFinite(hi)) return [];
+  const base = scale === "log2" ? 2 : 10;
+  const mantissas = base === 2 ? [1] : [1, 2, 5];
+  const full: number[] = [];
+  for (let k = Math.floor(Math.log(lo) / Math.log(base)) - 1; k <= 400; k++) {
+    const p = base ** k;
+    if (p > hi * base) break;
+    for (const m of mantissas) {
+      const v = m * p;
+      if (v >= lo && v <= hi) full.push(Number(v.toPrecision(12)));
+    }
+  }
+  let stride = 1;
+  while (Math.ceil(full.length / stride) > 8) stride++;
+  return full.filter((_, i) => i % stride === 0);
 }
 
 /** Subjects at risk at time `t` from a Kaplan-Meier run: the at-risk count at
@@ -122,10 +152,15 @@ function addAtRiskTable(
   ]);
   if (!rows.length) return;
   const fs = options.fontSize;
+  // The table's own text size (seq 398/423): the axis furniture (tick
+  // labels, axis title) keeps the graph's size; only the table's rows
+  // and labels take `survivalAtRiskSize` when one is set.
+  const tableFs =
+    options.survivalAtRiskSize === undefined ? fs : clamp(options.survivalAtRiskSize, GRAPH_LIMITS.survivalAtRiskSize);
   const width = options.width || 640;
   const height = options.height || 460;
   const labels = ["Number at risk", ...rows.map((r) => r.label)];
-  const rowH = fs + 6;
+  const rowH = tableFs + 6;
   const nRows = 1 + rows.length;
   const tablePx = nRows * rowH;
   const bottomPad = 8;
@@ -133,7 +168,7 @@ function addAtRiskTable(
   const tickArea = fs + 8; // the X tick labels
   const titleArea = fs + options.xTitleGap; // the X-axis title (always present: label or column name)
   const margin = (fig.layout.margin as Record<string, number> | undefined) ?? marginsFor(options);
-  const labelW = Math.max(...labels.map((l) => textWidth(l, fs)));
+  const labelW = Math.max(...labels.map((l) => textWidth(l, tableFs)));
   const marginL = Math.max(margin.l ?? 16, 16 + labelW + 8);
   const marginB = bottomPad + tablePx + gap + titleArea + tickArea;
   fig.layout.margin = { ...margin, l: marginL, b: Math.max(margin.b ?? 16, marginB) };
@@ -150,7 +185,7 @@ function addAtRiskTable(
   const plotH = height - (finalMargin.t ?? 16) - (finalMargin.b ?? 16);
   const labelX = -8 / plotW; // labels' right edge 8px left of the axis line
   const rowY = (i: number) => -(tickArea + titleArea + gap + (i + 0.5) * rowH) / plotH;
-  const font = { color: INK, size: fs };
+  const font = { color: INK, size: tableFs };
   const annotations: unknown[] = [
     {
       xref: "paper",
@@ -187,7 +222,7 @@ function addAtRiskTable(
         yanchor: "middle",
         text: String(row.values[j]),
         showarrow: false,
-        font: { color: row.color, size: fs },
+        font: { color: row.color, size: tableFs },
       });
     });
   });
@@ -214,6 +249,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
     censored?: (t: number) => number;
   }[] = [];
   let maxTime = 0;
+  let minPositiveTime = Infinity;
   const data = ySeries.flatMap((y, i) => {
     const { x, y: values } = pairUp(xCol, y);
     const color = paint.color(y.name, i);
@@ -236,7 +272,10 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
       }
       if (step.clamped) clampedGroups.push(y.name);
       const { t, s } = step;
-      for (const v of t) if (v > maxTime) maxTime = v;
+      for (const v of t) {
+        if (v > maxTime) maxTime = v;
+        if (v > 0 && v < minPositiveTime) minPositiveTime = v;
+      }
       tableGroups.push({ name: y.name, color, atRisk: (at) => countsAt(step.t, step.counts, at) });
       return [{ ...steps(t, s, paint.line(y.name, i)), name: y.name, hoverinfo: "x+y", showlegend: true }];
     }
@@ -245,7 +284,10 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
     // fabricated point for a group with no subjects at all.
     if (x.length === 0) return [];
     const km = kaplanMeier(x, values);
-    for (const v of x) if (v > maxTime) maxTime = v;
+    for (const v of x) {
+      if (v > maxTime) maxTime = v;
+      if (v > 0 && v < minPositiveTime) minPositiveTime = v;
+    }
     tableGroups.push({
       name: y.name,
       color,
@@ -279,7 +321,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
         marker: {
           color,
           size: options.censorSize ?? 9,
-          symbol: "line-ns-open",
+          symbol: CENSOR_SYMBOLS[options.censorSymbol ?? "tick"],
           line: { width: options.censorWidth ?? 1.5 },
         },
         showlegend: false,
@@ -291,12 +333,20 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
 
   // The groups in table order: Plotly would list them backwards once a band fills.
   const fig: GraphFigure = { data, layout: { ...layout, legend: { ...(layout.legend as object), traceorder: "normal" } } };
-  // The Number at Risk table under the curve, at the X-axis major ticks. A log
-  // time axis has no linear nice ticks, so the table stays off there.
-  if (options.survivalShowAtRisk && tableGroups.length && options.xScale === "linear") {
-    const lo = options.xMin ?? 0;
-    const hi = options.xMax ?? maxTime;
-    if (hi >= lo) addAtRiskTable(fig, tableGroups, atRiskTicks(lo, hi, options.xStep), options);
+  // The Number at Risk table under the curve, at the X-axis major ticks:
+  // nice linear steps on a linear axis (the user's step when set), and
+  // 1/2/5 (×10ᵏ, or 2ᵏ on log2) ticks on a log axis (seq 423) — from the
+  // axis limit when set, else the smallest positive time followed.
+  if (options.survivalShowAtRisk && tableGroups.length) {
+    const tickList =
+      options.xScale === "linear"
+        ? (() => {
+            const lo = options.xMin ?? 0;
+            const hi = options.xMax ?? maxTime;
+            return hi >= lo ? atRiskTicks(lo, hi, options.xStep) : [];
+          })()
+        : atRiskLogTicks(options.xMin ?? minPositiveTime, options.xMax ?? maxTime, options.xScale);
+    if (tickList.length) addAtRiskTable(fig, tableGroups, tickList, options);
   }
   const notes: string[] = [];
   if (omitted.length)

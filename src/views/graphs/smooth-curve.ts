@@ -44,7 +44,7 @@ export function addSmoothCurve(
       mode: "lines",
       x: pts.map((p) => p.x),
       y: pts.map((p) => p.y),
-      line: { color: paint.color(y.name, ys.indexOf(y)), width: 1.5 },
+      line: { color: options.fitColor ?? paint.color(y.name, ys.indexOf(y)), width: options.fitWidth ?? 1.5, ...(options.fitDash ? { dash: options.fitDash } : {}) },
       hoverinfo: "skip",
       showlegend: false,
     },

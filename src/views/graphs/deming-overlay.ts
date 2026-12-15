@@ -93,17 +93,18 @@ export function addDeming(
   if (options.demingShowOls && ols) {
     traces.push(
       line([ols.intercept + ols.slope * xMin, ols.intercept + ols.slope * xMax], {
-        color: paint.color(y.name, i),
-        width: 1.5,
-        dash: "dash",
+        color: options.fitColor ?? paint.color(y.name, i),
+        width: options.fitWidth ?? 1.5,
+        dash: options.fitDash ?? "dash",
       }),
     );
   }
   if (options.demingShowLine) {
     traces.push(
       line([fit.intercept + fit.slope * xMin, fit.intercept + fit.slope * xMax], {
-        color: paint.color(y.name, i),
-        width: 1.5,
+        color: options.fitColor ?? paint.color(y.name, i),
+        width: options.fitWidth ?? 1.5,
+        ...(options.fitDash ? { dash: options.fitDash } : {}),
       }),
     );
   }
