@@ -125,6 +125,25 @@ strictEqual(await inFlight, "blob:late", "awaited load still resolves");
 deepStrictEqual(revokedPending, ["blob:late"], "late-landing url revoked, not cached");
 strictEqual(pendingCache.size, 0);
 
+// ── 1g: evict during a pending load: the late URL lands revoked ─────
+const revokedEvict: string[] = [];
+let landEvictLoad: ((url: string) => void) | null = null;
+const evictCache = createThumbnailCache(
+  () =>
+    new Promise<string>((resolve) => {
+      landEvictLoad = resolve;
+    }),
+  (url) => {
+    revokedEvict.push(url);
+  },
+);
+const evictInFlight = evictCache.get("g", [f1]);
+ok(!evictCache.evict("g"), "evict with nothing cached reports false");
+landEvictLoad!("blob:evicted-late");
+strictEqual(await evictInFlight, "blob:evicted-late", "awaited load still resolves after evict");
+deepStrictEqual(revokedEvict, ["blob:evicted-late"], "evicted key's late URL revoked, not cached");
+strictEqual(evictCache.size, 0);
+
 // ── 2: Add-as-Source candidates (seq 316 decision layer) ─────────────
 function node(partial: Partial<ProjectNode> & { id: string }): ProjectNode {
   return { type: "table", name: partial.id, parentId: null, ...partial } as ProjectNode;

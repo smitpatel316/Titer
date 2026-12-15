@@ -129,8 +129,8 @@ export function ProjectSidebar() {
   const [listHot, setListHot] = React.useState(false);
   const [previewThumb, setPreviewThumb] = React.useState<string | null>(null);
   const previewTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const thumbCache = React.useRef(
-    createThumbnailCache(async (key: string) => {
+  const thumbCache = React.useRef<ReturnType<typeof createThumbnailCache> | null>(null);
+  if (thumbCache.current === null) thumbCache.current = createThumbnailCache(async (key: string) => {
       const { nodes: ns, rootOrder: ro } = get();
       const graph = ns[key];
       if (!graph || graph.type !== "graph") throw new Error("no graph");
@@ -147,16 +147,21 @@ export function ProjectSidebar() {
         ro,
       );
       return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
-    }, (url) => URL.revokeObjectURL(url)),
-  );
+    }, (url) => URL.revokeObjectURL(url));
   // The thumbnail object URLs are freed as versions supersede them,
   // when their graph leaves the project, and at unmount (seq 327
   // remainder) — otherwise every edit's render leaks for the
-  // sidebar's lifetime.
-  React.useEffect(() => () => thumbCache.current.dispose(), []);
+  // sidebar's lifetime. Unmount also drops the ref so a remount
+  // (StrictMode's simulated one included) builds a fresh cache.
+  React.useEffect(() => () => {
+    thumbCache.current?.dispose();
+    thumbCache.current = null;
+  }, []);
   React.useEffect(() => {
-    for (const key of thumbCache.current.keys()) {
-      if (!nodes[key]) thumbCache.current.evict(key);
+    const cache = thumbCache.current;
+    if (!cache) return;
+    for (const key of cache.keys()) {
+      if (!nodes[key]) cache.evict(key);
     }
   }, [nodes]);
   const hidePreview = React.useCallback(() => {
@@ -200,7 +205,7 @@ export function ProjectSidebar() {
     ].filter(Boolean);
     let cancelled = false;
     void thumbCache.current
-      .get(graph.id, refs)
+      ?.get(graph.id, refs)
       .then((url) => {
         if (!cancelled) setPreviewThumb(url);
       })
