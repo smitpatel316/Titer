@@ -80,25 +80,41 @@ export function StatusBar() {
       { clientX: e.clientX, clientY: e.clientY },
     );
   };
+  // Live regions stay mounted (sr-only while empty): a region created
+  // together with its content is not announced by several screen
+  // readers. The save failure is role="alert" (assertive, and it never
+  // auto-dismisses — clearing happens on the next successful save);
+  // sheet, warnings count, and update progress are polite role="status".
   return (
     <footer
       data-testid="status-bar"
-      className="flex h-7 shrink-0 items-center gap-3 border-t border-separator bg-surface px-3 text-small text-secondary print:hidden"
+      className="flex min-h-7 shrink-0 flex-wrap items-center gap-3 border-t border-separator bg-surface px-3 text-small text-secondary print:hidden"
     >
-      <span className="truncate">
+      <span role="status" data-testid="active-sheet" className="truncate">
         {activeNode ? `${NODE_NAMES[activeNode.type]} — ${activeNode.name}` : "No sheet open"}
       </span>
-      {saveFailure && (
-        <span
-          role="status"
-          data-testid="save-failure"
-          title={saveFailure}
-          className="flex min-w-0 items-center gap-1 text-red-700 dark:text-red-400"
-        >
-          <WarningIcon className="size-4 shrink-0" />
-          <span className="truncate">{"Couldn't save — "}{saveFailure}</span>
-        </span>
-      )}
+      <span
+        role="alert"
+        data-testid="save-failure"
+        title={saveFailure ?? undefined}
+        className={
+          saveFailure
+            ? "flex min-w-0 items-center gap-1 text-red-700 dark:text-red-400"
+            : "sr-only"
+        }
+      >
+        {saveFailure && (
+          <>
+            <WarningIcon aria-hidden="true" className="size-4 shrink-0" />
+            <span className="min-w-0 break-words">{"Couldn't save — "}{saveFailure}</span>
+          </>
+        )}
+      </span>
+      <span role="status" data-testid="warnings-announcement" className="sr-only">
+        {loadWarnings.length > 0
+          ? `${loadWarnings.length} load warning${loadWarnings.length === 1 ? "" : "s"} — details in the status bar.`
+          : ""}
+      </span>
       {loadWarnings.length > 0 && (
         <Button
           variant="ghost"
@@ -109,7 +125,7 @@ export function StatusBar() {
           aria-label={`${loadWarnings.length} load warning${loadWarnings.length === 1 ? "" : "s"} — show them`}
           className="shrink-0 text-amber-700 dark:text-amber-400"
         >
-          <WarningIcon className="size-4" />
+          <WarningIcon aria-hidden="true" className="size-4" />
           {loadWarnings.length} warning{loadWarnings.length === 1 ? "" : "s"}
         </Button>
       )}
@@ -123,6 +139,13 @@ export function StatusBar() {
           {openingStatus}
         </span>
       )}
+      <span
+        role="status"
+        data-testid="update-status"
+        className={updateStatus ? "min-w-0 break-words" : "sr-only"}
+      >
+        {updateStatus ?? ""}
+      </span>
       <span className="flex-1" />
       {/* 2.0.22: the in-app terminal dock — the computer's CLI inside
           Titer. Closing it only hides the panel; the shell keeps running. */}
@@ -134,7 +157,7 @@ export function StatusBar() {
         onClick={() => setLayout({ terminal: !terminal })}
         title="Terminal (Ctrl+` or Cmd+`)"
       >
-        <TerminalIcon className="size-4" />
+        <TerminalIcon aria-hidden="true" className="size-4" />
         Terminal
       </Button>
       <Button
@@ -149,7 +172,7 @@ export function StatusBar() {
         }
         aria-label="Go to a linked sheet"
       >
-        <LinkIcon className="size-4" />
+        <LinkIcon aria-hidden="true" className="size-4" />
         Linked sheets ({linked.length})
       </Button>
       {/* Seq 728: the full load-warning list behind the status-bar count.
