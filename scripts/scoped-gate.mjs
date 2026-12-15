@@ -18,6 +18,7 @@ const legs = new Map([
   ["packages", [node, "--import", "tsx", "tests/packages.ts"]],
   ["mcp-coverage", [node, "--import", "tsx", "tests/mcp-coverage-180.ts"]],
   ["sample-size", [node, "--import", "tsx", "tests/sample-size-power.ts"]],
+  ["sweep-128-lib-import", [node, "--import", "tsx", "tests/sweep-128-lib-import.ts"]],
   ["workflows", [npm, "run", "test:workflows"]],
   ["converter", [npm, "run", "test:converter"]],
   ["browser", [npm, "run", "test:ui"]],

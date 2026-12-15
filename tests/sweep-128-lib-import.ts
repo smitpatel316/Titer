@@ -1,4 +1,5 @@
-// Sweep 128 lane LIB/PRISM/DATA-OPS pins (standalone:
+// Sweep 128 lane LIB/PRISM/DATA-OPS pins (wired into `npm test` and
+// the scoped-gate `sweep-128-lib-import` leg; also runnable standalone:
 // `node --import tsx tests/sweep-128-lib-import.ts`).
 //
 // NEW behaviour (FAIL on base f9a5c271, PASS on head):
