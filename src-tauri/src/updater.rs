@@ -632,6 +632,103 @@ fn current_bundle() -> Result<PathBuf, String> {
     Ok(bundle)
 }
 
+/// The Mach-O architectures in a binary head: thin (one cputype at
+/// offset 4) or fat (the slice table's cputypes). Empty when the head
+/// is not a recognised Mach-O. Pure over the header bytes, so the
+/// tests drive it without a bundle. Compiled everywhere (dead off
+/// macOS) like the swap-script builder, so its tests run on every
+/// gate, not just the Mac's.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn macho_architectures(head: &[u8]) -> Vec<u32> {
+    fn u32_at(head: &[u8], at: usize, be: bool) -> Option<u32> {
+        let s = head.get(at..at + 4)?;
+        Some(if be {
+            u32::from_be_bytes([s[0], s[1], s[2], s[3]])
+        } else {
+            u32::from_le_bytes([s[0], s[1], s[2], s[3]])
+        })
+    }
+    match head.get(0..4) {
+        // Fat: magic (BE), narch, then 20-byte (fat32) or 32-byte
+        // (fat64) arch entries, each starting with the cputype.
+        Some([0xca, 0xfe, 0xba, 0xbe]) | Some([0xca, 0xfe, 0xba, 0xbf]) => {
+            let entry = if head[3] == 0xbf { 32 } else { 20 };
+            let Some(n) = u32_at(head, 4, true) else { return Vec::new() };
+            (0..n)
+                .filter_map(|i| u32_at(head, 8 + i as usize * entry, true))
+                .collect()
+        }
+        // Thin little-endian (the shipped form on modern Macs).
+        Some([0xcf, 0xfa, 0xed, 0xfe]) | Some([0xce, 0xfa, 0xed, 0xfe]) => {
+            u32_at(head, 4, false).into_iter().collect()
+        }
+        // Thin big-endian.
+        Some([0xfe, 0xed, 0xfa, 0xcf]) | Some([0xfe, 0xed, 0xfa, 0xce]) => {
+            u32_at(head, 4, true).into_iter().collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// This Mac's CPU type for Mach-O comparison, or 0 when the build's
+/// architecture is neither of the two the updater ships. The apply
+/// path is macOS-only, whose builds are always one of the two.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn host_cpu_type() -> u32 {
+    match std::env::consts::ARCH {
+        "aarch64" => 0x0100_000c,
+        "x86_64" => 0x0100_0007,
+        _ => 0,
+    }
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn macho_arch_name(cpu: u32) -> String {
+    match cpu {
+        0x0100_0007 => "Intel".to_string(),
+        0x0100_000c => "Apple Silicon".to_string(),
+        other => format!("cpu {other:#x}"),
+    }
+}
+
+/// The arch guard's verdict on a staged binary head (lane L5): the
+/// channel names one zip for every Mac and the shipped zip is
+/// arm64-only, so without this check an Intel Mac swapped in a bundle
+/// that cannot launch — the helper then deleted the only good copy
+/// and `open` failed silently. Refuses (with the recovery in the
+/// message) when the head's architectures are known and exclude this
+/// Mac's, and fails closed when the head cannot be parsed at all —
+/// never swap a binary whose processor is unverified. An unknown
+/// host arch (0) skips the guard: off-Mac builds never reach apply.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn staged_bundle_arch_error(head: &[u8], host: u32) -> Option<String> {
+    if host == 0 {
+        return None;
+    }
+    let archs = macho_architectures(head);
+    if archs.contains(&host) {
+        return None;
+    }
+    if archs.is_empty() {
+        return Some(
+            "the staged update's app binary couldn't be verified as a Mac app for this processor — nothing was changed; check for updates again, or download the release from GitHub instead"
+                .to_string(),
+        );
+    }
+    let mut names: Vec<String> = Vec::new();
+    for cpu in &archs {
+        let name = macho_arch_name(*cpu);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Some(format!(
+        "this update is built for {} but this Mac is {} — nothing was changed; your current Titer is untouched. Download the build for this Mac from GitHub if one is published for this version.",
+        names.join(" / "),
+        macho_arch_name(host)
+    ))
+}
+
 /// Verifies the downloaded asset against the channel manifest and
 /// stages the bundle swap. Returns once the swap is staged; the caller
 /// then quits through the normal flow, and a helper swaps the bundle
@@ -684,7 +781,13 @@ pub async fn apply_update(path: String, version: String) -> Result<String, Strin
 /// unrelated quit neither swaps the bundle nor relaunches Titer
 /// unprompted. The backup lifecycle is unchanged: the old bundle is
 /// kept aside until the new one is in place, and restored if the new
-/// bundle cannot be moved in.
+/// bundle cannot be moved in. Before opening the swapped-in bundle
+/// the helper strips any com.apple.quarantine flag (ditto preserves
+/// the xattr through the release zip; the bundle is sha256-verified
+/// against the channel manifest by then, so a quarantined copy must
+/// not stay shut behind Gatekeeper with its backup already gone —
+/// lane L5). The manual DMG path is untouched and keeps its
+/// documented first-open flow.
 ///
 /// Compiled on every platform (dead off macOS) so the script's tests
 /// run on every gate, not just the Mac's.
@@ -702,6 +805,7 @@ fn swap_helper_script(pid: u32, stage: &Path, bundle: &Path, new_bundle: &Path) 
          mv \"$OLD\" \"$BACKUP\" || exit 1\n\
          if ! mv {new_bundle} \"$OLD\"; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi\n\
          rm -rf \"$BACKUP\"\n\
+         xattr -dr com.apple.quarantine \"$OLD\" 2>/dev/null || true\n\
          open \"$OLD\"\n\
          rm -rf {stage}\n",
         pid = pid,
@@ -789,6 +893,30 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         let stamp = run("/usr/libexec/PlistBuddy", &["-c", "Print :CFBundleShortVersionString", plist_str])?;
         if stamp.trim() != version {
             return Err(format!("update is stamped {}, not {version}", stamp.trim()));
+        }
+        // The arch guard (lane L5): the stamp says nothing about the
+        // processor, and the channel's single zip is arm64-only — an
+        // Intel Mac must refuse here, before the helper is armed,
+        // rather than swap in a bundle it cannot launch (the helper
+        // would then delete the only good copy). The refusal rides
+        // the normal apply-error path: stage cleaned up, claim
+        // released, current app untouched, manual download offered.
+        {
+            use std::io::Read;
+            let bin = new_bundle
+                .join("Contents")
+                .join("MacOS")
+                .join("titer");
+            let mut file = std::fs::File::open(&bin)
+                .map_err(|e| format!("couldn't read the staged app binary to verify it: {e}"))?;
+            let mut head = vec![0u8; 8192];
+            let n = file
+                .read(&mut head)
+                .map_err(|e| format!("couldn't read the staged app binary to verify it: {e}"))?;
+            head.truncate(n);
+            if let Some(err) = staged_bundle_arch_error(&head, host_cpu_type()) {
+                return Err(err);
+            }
         }
         // The swap runs in a helper after this process exits: a running app
         // cannot move its own bundle. The helper waits for our PID with no
@@ -1419,5 +1547,75 @@ mod tests {
         release_update_download();
         claim_update_download().expect("the slot frees after the first download settles");
         release_update_download();
+    // L5 (update/platform-install-paths): the shipped update zip is
+    // arm64-only (verified on the 2.0.41 asset with `lipo -info`), and
+    // the manifest names that single zip for every Mac. Before this
+    // guard the swap installed the arm64 bundle on Intel Macs: the
+    // stamp check passes regardless of arch, the helper deleted the
+    // only good (Intel) copy, and `open` failed silently — app broken.
+    // The guard refuses a staged binary whose Mach-O slices do not
+    // include this Mac's architecture, before anything is moved, so
+    // the failure surfaces as a loud dialog with the current app
+    // untouched. Pre-fix FAIL: no arch check existed at all.
+    #[test]
+    fn staged_bundle_arch_guard_refuses_a_foreign_arch() {
+        const INTEL: u32 = 0x0100_0007;
+        const ARM64: u32 = 0x0100_000c;
+        // Thin Mach-O 64 LE head: magic then cputype at offset 4.
+        let thin = |cpu: u32| {
+            let mut head = vec![0u8; 32];
+            head[0..4].copy_from_slice(&[0xcf, 0xfa, 0xed, 0xfe]);
+            head[4..8].copy_from_slice(&cpu.to_le_bytes());
+            head
+        };
+        // Same arch: installs.
+        assert!(staged_bundle_arch_error(&thin(INTEL), INTEL).is_none());
+        assert!(staged_bundle_arch_error(&thin(ARM64), ARM64).is_none());
+        // Foreign arch: refused, naming the built-for arch, with the
+        // recovery (nothing changed; the manual download is the way).
+        let err = staged_bundle_arch_error(&thin(ARM64), INTEL)
+            .expect("an arm64 bundle must not swap onto an Intel Mac");
+        assert!(err.contains("Apple Silicon"), "{err}");
+        assert!(err.contains("nothing was changed"), "{err}");
+        let err = staged_bundle_arch_error(&thin(INTEL), ARM64)
+            .expect("an Intel bundle must not swap onto an Apple Silicon Mac");
+        assert!(err.contains("Intel"), "{err}");
+        // Fat binary carrying both slices runs on either host.
+        let mut fat = vec![0u8; 8 + 2 * 20];
+        fat[0..4].copy_from_slice(&[0xca, 0xfe, 0xba, 0xbe]);
+        fat[4..8].copy_from_slice(&2u32.to_be_bytes());
+        fat[8..12].copy_from_slice(&INTEL.to_be_bytes());
+        fat[28..32].copy_from_slice(&ARM64.to_be_bytes());
+        assert!(staged_bundle_arch_error(&fat, INTEL).is_none());
+        assert!(staged_bundle_arch_error(&fat, ARM64).is_none());
+        // Unparseable head: fail closed — never swap a binary whose
+        // processor cannot be verified. An unknown HOST arch (0)
+        // skips the guard instead (off-Mac builds never reach apply).
+        assert!(staged_bundle_arch_error(b"not a mach-o", INTEL).is_some());
+        assert!(staged_bundle_arch_error(&[], INTEL).is_some());
+        assert!(staged_bundle_arch_error(&thin(ARM64), 0).is_none());
+    }
+
+    // L5: ditto preserves the com.apple.quarantine xattr through a
+    // zip round trip (verified by execution on macOS), and the helper
+    // opened the swapped-in bundle with no quarantine handling — a
+    // quarantined bundle (repackaged zip) would stay closed with the
+    // backup already deleted. The bundle is sha256-verified against
+    // the channel manifest before the swap, so stripping quarantine
+    // from the installed copy is safe; the manual DMG path keeps its
+    // documented Gatekeeper flow untouched. Pre-fix FAIL: the script
+    // had no xattr step.
+    #[test]
+    fn swap_helper_strips_quarantine_from_the_verified_bundle_before_open() {
+        let stage = Path::new("/tmp/titer-update-2.0.41-abcdefghijklmnop");
+        let bundle = Path::new("/Applications/Titer.app");
+        let new_bundle = stage.join("Titer.app");
+        let script = swap_helper_script(12345, stage, bundle, &new_bundle);
+        let strip = "xattr -dr com.apple.quarantine \"$OLD\" 2>/dev/null || true";
+        assert!(script.contains(strip), "{script}");
+        let strip_at = script.find(strip).unwrap();
+        let open_at = script.find("open \"$OLD\"").unwrap();
+        let mv_at = script.find("mv \"/tmp/titer-update-2.0.41-abcdefghijklmnop/Titer.app\" \"$OLD\"").unwrap();
+        assert!(mv_at < strip_at && strip_at < open_at, "{script}");
     }
 }
