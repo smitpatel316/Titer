@@ -103,7 +103,19 @@ export function fitSummaryStatements(spec: ModelSpec, weighted = false, e?: [num
   // A log-Y model fits log(y), so its residuals are on the log scale — its
   // total SS must be too (Round 2 Issue 38): dividing log-scale SS by a
   // raw-Y SST gives an absurd negative R² on small-Y data.
-  const r2 = spec.kind === "lm" && !weighted ? "s$r.squared" : e ? `1-ss/(sst+${e[0]})` : "1-ss/sst";
+  // L1: a zero total sum of squares (constant fitted Y) makes R² undefined —
+  // R's summary(lm)$r.squared returns rounding garbage there (0.4667 on
+  // constant Y = 5, verified in R), so report NA instead. Exact-identical Y
+  // is the test, not sst==0 alone: SST is a floating sum around a computed
+  // mean, so constant Y can leave rounding dust instead of 0 (the TS mean of
+  // six 0.1s gives SST ≈ 1.2e-33; a weighted or log-scale mean can dust the
+  // same way), and garbage divided by dust is a wrong number. Identical
+  // means on a table of summaries still carry real variation when the
+  // within-group scatter e[0] > 0, so that case stays defined.
+  const r2Base = spec.kind === "lm" && !weighted ? "s$r.squared" : e ? `1-ss/(sst+${e[0]})` : "1-ss/sst";
+  const r2Denom = e ? `sst+${e[0]}` : "sst";
+  const constantY = e ? `(all(y==y[1])&&${e[0]}==0)` : "all(y==y[1])";
+  const r2 = `if((${r2Denom})==0||${constantY})NA_real_ else (${r2Base})`;
   const ss = weighted ? `sum(w*residuals(m)^2)${e ? `+${e[0]}` : ""}` : "sum(residuals(m)^2)";
   const dfExpr = e ? `df.residual(m)+${e[1]}` : "df.residual(m)";
   const sst = spec.logY
@@ -122,7 +134,11 @@ export function fitSummaryStatements(spec: ModelSpec, weighted = false, e?: [num
   const hessian =
     spec.kind === "nls" ? `HG<-m$m$gradient();HH<-t(HG)%*%HG;` : "";
   return (
-    `s<-summary(m);co<-s$coefficients;cf<-coef(m);` +
+    // L1: a fit whose coefficients came back non-finite (NA/Inf — e.g. lm()
+    // at Y ~ 1e308, where R returns NA coefficients) is not a result: fail
+    // the attempt so the retry ladder or the plain fit error takes over,
+    // instead of reporting null estimates as a successful fit.
+    `s<-summary(m);co<-s$coefficients;cf<-coef(m);if(any(!is.finite(cf)))stop("the fit produced a non-finite coefficient");` +
     `df<-${dfExpr};ss<-${ss};sst<-${sst};r2<-${r2};syx<-sqrt(ss/df);` +
     `V<-${e ? `summary(m)$cov.unscaled*ss/df` : "vcov(m)"};q<-qt(0.975,df);pci<-function(p)cf[[p]]+c(-1,1)*q*sqrt(V[p,p]);` +
     hessian +
@@ -560,7 +576,9 @@ export async function fitModelSpec(
         `x<-${rVec(xs)};y<-${rVec(ys)};${extra}${initialFit};` +
         irlsLoop(weightedFit, initialFit, method, options?.weights ? "wb<-w" : "wb<-rep(1,length(x))", eff.logY) +
         fitSummaryStatements(eff, false) +
-        `ss<-sum(residuals(m)^2);sst<-${sstR};r2<-1-ss/sst;syx<-sqrt(ss/df);` +
+        // Same constant-Y guard as fitSummaryStatements (exact-identical Y,
+        // not sst==0 alone) — this recomputation must not undo it.
+        `ss<-sum(residuals(m)^2);sst<-${sstR};r2<-if(sst==0||all(y==y[1]))NA_real_ else 1-ss/sst;syx<-sqrt(ss/df);` +
         `c(${fitEntries(eff)})`;
     }
     try {

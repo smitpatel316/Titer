@@ -28180,7 +28180,7 @@
     {
      "label": "R squared",
      "values": [
-      0
+      null
      ]
     },
     {
@@ -28263,7 +28263,7 @@
     "C6"
    ]
   },
-  "summary": "“HL” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 0% of the variation in “HL” (R²)."
+  "summary": "“HL” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for — of the variation in “HL” (R²)."
  },
  "nonlinear-regression linesX {\"y\":\"SL\",\"model\":\"semilog-y-log\"}": {
   "testType": "nonlinear-regression",
