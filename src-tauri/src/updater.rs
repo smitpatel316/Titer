@@ -298,7 +298,19 @@ fn parse_channel_manifest(text: &str) -> Result<(String, String, String, u64), S
     if asset.size == 0 {
         return Err("channel manifest's update size is zero".to_string());
     }
-    Ok((doc.version, asset.url, asset.sha256, asset.size))
+    // The promised version must be a version: normalise a leading "v"
+    // to the bare stamp the bundle carries, and refuse anything else —
+    // a garbage promise must never reach the version comparisons.
+    let version = doc
+        .version
+        .strip_prefix('v')
+        .or_else(|| doc.version.strip_prefix('V'))
+        .unwrap_or(&doc.version)
+        .to_string();
+    if !is_semver_shape(&version) {
+        return Err("channel manifest's version is malformed".to_string());
+    }
+    Ok((version, asset.url, asset.sha256, asset.size))
 }
 
 /// Fetches the channel manifest and returns its promised version +
@@ -928,6 +940,23 @@ mod tests {
             "b04cbff806def5a34b2304ff2a5b6c5a76228366f7582be9959721d0e3af7875"
         );
         assert_eq!(size, 137190059);
+    }
+
+    // A v-prefixed manifest version normalises to the bare stamp the
+    // bundle carries, and a non-version string is refused — the shell
+    // must never compare a garbage promise against the offered version.
+    #[test]
+    fn parse_channel_manifest_normalises_v_prefix_and_rejects_garbage_version() {
+        let sha = "a".repeat(64);
+        let text = format!(
+            r#"{{"version":"v2.0.41","update":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.0.41.zip","sha256":"{sha}","size":1}}}}"#
+        );
+        let (version, ..) = parse_channel_manifest(&text).unwrap();
+        assert_eq!(version, "2.0.41");
+        let text = format!(
+            r#"{{"version":"abc","update":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.0.41.zip","sha256":"{sha}","size":1}}}}"#
+        );
+        assert!(parse_channel_manifest(&text).is_err());
     }
 
     // A manifest that names no asset, points off the channel host, or

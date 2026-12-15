@@ -3,7 +3,7 @@
 // Shape is Cricket 07's channel manifest (see UPDATE-LOOP-105.md): the
 // release script uploads the asset, then writes version.json LAST, so a
 // manifest that answers always names an asset that is already there.
-import { isNewer } from "./version";
+import { isNewer, isValidVersion } from "./version";
 import { appVersion, fetchChannelManifestText } from "../native";
 
 /** The channel manifest. The release pipeline publishes it before v2 ships. */
@@ -84,8 +84,60 @@ export function updateCheckUrl(version: string, platform: string): string {
   return `${CHANNEL_MANIFEST_URL}?v=${version}&p=${platform}`;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The installable asset, shape-checked as strictly as the shell checks
+ *  it (`parse_channel_manifest` in updater.rs): an https URL is the
+ *  shell's call, but a missing/mistyped url, sha256, or size here must
+ *  not become an installable offer that fails minutes later. */
+function isValidAsset(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.url === "string" &&
+    value.url.length > 0 &&
+    typeof value.sha256 === "string" &&
+    /^[0-9a-fA-F]{64}$/.test(value.sha256) &&
+    typeof value.size === "number" &&
+    Number.isSafeInteger(value.size) &&
+    value.size > 0
+  );
+}
+
+/** A platform block: fields the updater reads must be version strings
+ *  when present. Absent latestVersion/minVersion keep their existing
+ *  fallbacks (top-level version, 0.0.0 floor); present-but-malformed
+ *  rejects the whole manifest — decideUpdate reads it as a verdict. */
+function isValidPlatform(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    (value.latestVersion === undefined || isValidVersion(value.latestVersion)) &&
+    (value.minVersion === undefined || isValidVersion(value.minVersion))
+  );
+}
+
+/** Strict enough to take a verdict from: a usable version string, a
+ *  well-typed startup block, and a well-formed installable asset when
+ *  one is named. Unknown fields are tolerated for forward
+ *  compatibility. Anything else is "not a manifest" — the fetch fails
+ *  loud and falls back to cache/none, never to a false up-to-date. */
 function isManifest(value: unknown): value is ChannelManifest {
-  return typeof value === "object" && value !== null && typeof (value as ChannelManifest).version === "string";
+  if (!isRecord(value) || !isValidVersion(value.version)) return false;
+  if (value.update !== undefined && !isValidAsset(value.update)) return false;
+  const startup = value.startup;
+  if (startup !== undefined) {
+    if (!isRecord(startup)) return false;
+    if (startup.enabled !== undefined && typeof startup.enabled !== "boolean") return false;
+    if (startup.disabledMessage !== undefined && typeof startup.disabledMessage !== "string") return false;
+    const platforms = startup.platforms;
+    if (platforms !== undefined) {
+      if (!isRecord(platforms)) return false;
+      if (platforms.mac !== undefined && !isValidPlatform(platforms.mac)) return false;
+      if (platforms.linux !== undefined && !isValidPlatform(platforms.linux)) return false;
+    }
+  }
+  return true;
 }
 
 /** Why the last live manifest fetch failed, if it did: the reason the
@@ -182,15 +234,39 @@ export async function fetchChannelManifest(
  *  by decideUpdate and the version-aware daily throttle (updates.ts). */
 export function latestManifestVersion(manifest: ChannelManifest, isMac: boolean): string {
   const platform = isMac ? manifest.startup?.platforms?.mac : manifest.startup?.platforms?.linux;
-  return platform?.latestVersion ?? manifest.version;
+  const candidate: unknown = platform?.latestVersion ?? manifest.version;
+  if (!isValidVersion(candidate)) {
+    throw new Error(`invalid channel manifest: latest version ${JSON.stringify(candidate) ?? String(candidate)} is not a version string`);
+  }
+  // Normalised without the "v": the shell compares the manifest version
+  // with the offered version and with the bundle stamp, both bare.
+  return candidate.replace(/^v/i, "");
 }
 
 export function decideUpdate(current: string, manifest: ChannelManifest, isMac: boolean = isMacOs()): UpdateState {
-  if (manifest.startup?.enabled === false) {
-    return { kind: "disabled", message: manifest.startup.disabledMessage ?? "Titer updates are paused right now." };
+  // Callers that bypass the fetch parser (release-verify, tests) get
+  // the same strictness: a malformed verdict input throws here, and
+  // the update check's catch turns it into a loud couldn't-check —
+  // never a silent quiet, offer, or confused TypeError.
+  if (!isValidVersion(current)) throw new Error(`invalid current version ${JSON.stringify(current) ?? String(current)}`);
+  const startup = manifest.startup as unknown as Record<string, unknown> | undefined;
+  if (startup !== undefined && !isRecord(startup)) throw new Error("invalid channel manifest: startup is not an object");
+  if (startup?.enabled !== undefined && typeof startup.enabled !== "boolean") {
+    throw new Error("invalid channel manifest: startup.enabled is not a boolean");
   }
-  const platform = isMac ? manifest.startup?.platforms?.mac : manifest.startup?.platforms?.linux;
+  const platforms = startup?.platforms;
+  if (platforms !== undefined && !isRecord(platforms)) throw new Error("invalid channel manifest: startup.platforms is not an object");
+  const platformRaw = isRecord(platforms) ? (isMac ? platforms.mac : platforms.linux) : undefined;
+  if (platformRaw !== undefined && !isRecord(platformRaw)) throw new Error("invalid channel manifest: platform entry is not an object");
+  const platform = platformRaw as ChannelPlatform | undefined;
+  if (platform?.minVersion !== undefined && !isValidVersion(platform.minVersion)) {
+    throw new Error(`invalid channel manifest: minVersion ${JSON.stringify(platform.minVersion) ?? String(platform.minVersion)} is not a version string`);
+  }
   const latest = latestManifestVersion(manifest, isMac);
+  if (startup?.enabled === false) {
+    const message = startup.disabledMessage;
+    return { kind: "disabled", message: typeof message === "string" ? message : "Titer updates are paused right now." };
+  }
   if (!isNewer(latest, current)) return { kind: "quiet" };
   const min = platform?.minVersion ?? "0.0.0";
   if (isNewer(min, current)) return { kind: "forced", version: latest };

@@ -32,7 +32,7 @@ import {
   quitApp,
 } from "./native";
 import { decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, latestManifestVersion, type ChannelManifest } from "./lib/channel";
-import { isNewer, latestVersion } from "./lib/version";
+import { isNewer, isValidVersion, latestVersion } from "./lib/version";
 import { readStored, writeStored } from "./lib/stored";
 import { loadAutoUpdateCheck } from "./lib/preferences";
 import { setUpdateStatus } from "./lib/update-status";
@@ -181,6 +181,18 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
       } finally {
         releaseTurn();
       }
+    } else if (typeof latest !== "string" || !isValidVersion(latest)) {
+      // A malformed fallback version is not a verdict: saying "up to
+      // date" here hid a broken read behind a false all-clear. Fail
+      // loud and record no decision, so the next launch retries.
+      if (!quiet) {
+        const shown = typeof latest === "string" ? latest.slice(0, 60) : typeof latest;
+        await deps.alert(
+          "Couldn't Check for Updates",
+          `The latest version read was malformed (${shown}), so Titer can't tell whether an update is out. Check your internet connection and try again.`,
+        );
+      }
+      return false;
     } else if (!quiet) {
       await deps.alert("Titer is up to date", `Version ${current} is the latest.`, "info");
     }
@@ -366,7 +378,13 @@ export async function checkForUpdatesDaily(
         return false;
       }
       if (!manifest) return false;
-      if (!isNewer(latestManifestVersion(manifest, isMacOs()), offered)) return false;
+      let namesNewer = false;
+      try {
+        namesNewer = isNewer(latestManifestVersion(manifest, isMacOs()), offered);
+      } catch {
+        return false;
+      }
+      if (!namesNewer) return false;
       // A newer version than the one already offered: fall through and run
       // the check, which offers it.
     }
