@@ -159,9 +159,26 @@ export function withInset(fig: GraphFigure, options: GraphOptions): GraphFigure 
   // "y2" as right-axis traces, so the inset y pair starts past it.
   const yAxis = freeAxis(fig.layout, "yaxis", options.y2Break ? 3 : 2);
   const copies: Record<string, unknown>[] = [];
+  const seenFull = new Set<unknown>();
   for (const trace of sources) {
-    const xs = trace.x as unknown[];
-    const ys = trace.y as unknown[];
+    // Seq 371 screen decimation: the dense layer split or thinned this
+    // trace for the screen and kept the full trace in its meta. The
+    // inset copies that full trace (once, however the layer split it),
+    // so its window holds every in-window point — copying the screen
+    // trace would show only the stride-sampled subset, on screen and
+    // in exports alike (hardening #153).
+    const fullRaw = trace.meta?.denseFullPoints;
+    const full =
+      fullRaw !== null && typeof fullRaw === "object" && Array.isArray((fullRaw as InsetTrace).x)
+        ? (fullRaw as InsetTrace)
+        : undefined;
+    if (full !== undefined) {
+      if (seenFull.has(full)) continue;
+      seenFull.add(full);
+    }
+    const src = full ?? trace;
+    const xs = src.x as unknown[];
+    const ys = src.y as unknown[];
     const keep: number[] = [];
     for (let i = 0; i < xs.length; i++) {
       const x = xs[i];
@@ -178,7 +195,7 @@ export function withInset(fig: GraphFigure, options: GraphOptions): GraphFigure 
       )
         keep.push(i);
     }
-    copies.push(insetCopy(trace, keep, xAxis.id, yAxis.id));
+    copies.push(insetCopy(src, keep, xAxis.id, yAxis.id));
   }
   // The figure's own background behind the inset points: on a white figure
   // the inset occludes the main panel under it; on a transparent one it
