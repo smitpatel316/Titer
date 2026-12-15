@@ -1140,6 +1140,41 @@ check("F10 a 1-row all-null column round-trips (no phantom drop)", () => {
   strictEqual(JSON.stringify(fuzzBack(fuzzProject([[null, null]])).data!.rows), JSON.stringify([[null, null]]));
 });
 
+check("F11 reader rejects a trailing DOCTYPE after the root element", () => {
+  const imported = parsePzfx(fuzzXml(`<YColumn><Title>Y</Title><Subcolumn><d>5</d></Subcolumn></YColumn>`) + `<!DOCTYPE x>`);
+  strictEqual(imported.tables.length, 0, "no table imports when a DOCTYPE trails the root");
+  ok(
+    imported.issues.some((i) => i.severity === "error" && i.message.includes("content after the root element")),
+    `error names the trailing content: ${imported.issues.map((i) => i.message).join(" | ")}`,
+  );
+});
+
+check("F12 reader warns when a RowTitlesColumn's second subcolumn is left out", () => {
+  const imported = parsePzfx(
+    fuzzXml(
+      `<RowTitlesColumn><Subcolumn><d>R1</d></Subcolumn><Subcolumn><d>RX</d></Subcolumn></RowTitlesColumn><YColumn><Title>Y</Title><Subcolumn><d>5</d></Subcolumn></YColumn>`,
+    ),
+  );
+  strictEqual(JSON.stringify(tablesOf(imported.project)[0].data!.rows), JSON.stringify([["R1", "5"]]), "first subcolumn kept");
+  ok(
+    imported.issues.some((i) => i.severity === "warning" && i.message.includes("RowTitlesColumn") && i.message.includes("left out")),
+    `warns the second subcolumn was left out: ${imported.issues.map((i) => i.message).join(" | ")}`,
+  );
+});
+
+check("F13 reader warns when an XAdvancedColumn's second subcolumn is left out", () => {
+  const imported = parsePzfx(
+    fuzzXml(
+      `<XColumn><Title>X</Title><Subcolumn><d>1</d></Subcolumn></XColumn><XAdvancedColumn><Title>X</Title><Subcolumn><d>d1</d></Subcolumn><Subcolumn><d>dX</d></Subcolumn></XAdvancedColumn><YColumn><Title>Y</Title><Subcolumn><d>5</d></Subcolumn></YColumn>`,
+      'TableType="XY" XFormat="date"',
+    ),
+  );
+  ok(
+    imported.issues.some((i) => i.severity === "warning" && i.message.includes("XAdvancedColumn") && i.message.includes("left out")),
+    `warns the second subcolumn was left out: ${imported.issues.map((i) => i.message).join(" | ")}`,
+  );
+});
+
 // ── Pinned-only findings (exact current behaviour, suite stays green) ──
 
 check("P1 FINDING (coercion, pinned): data cells are trimmed on import — “ 42 ”→“42”, “ ”/“”→null", () => {

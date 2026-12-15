@@ -126,7 +126,7 @@ function parseXml(text: string): XmlNode {
   const fail = (why: string): never => {
     throw new Error(`Not a valid .pzfx file (${why}).`);
   };
-  const skipMisc = () => {
+  const skipMisc = (allowDoctype = true) => {
     for (;;) {
       while (i < n && /\s/.test(text[i])) i++;
       if (text.startsWith("<?", i)) {
@@ -137,7 +137,7 @@ function parseXml(text: string): XmlNode {
         const end = text.indexOf("-->", i + 4);
         if (end < 0) fail("unclosed comment");
         i = end + 3;
-      } else if (text.startsWith("<!DOCTYPE", i)) {
+      } else if (allowDoctype && text.startsWith("<!DOCTYPE", i)) {
         const end = text.indexOf(">", i);
         if (end < 0) fail("unclosed doctype");
         i = end + 1;
@@ -229,7 +229,9 @@ function parseXml(text: string): XmlNode {
   };
   skipMisc();
   const root = parseElement();
-  skipMisc();
+  // After the root only whitespace, comments and PIs are misc — a DOCTYPE
+  // there (or anything else) is not XML.
+  skipMisc(false);
   // Anything left after the root (a second root element, stray text) is
   // not XML and was previously ignored without a word — a file glued
   // together from two documents imported only its first half, silently.
@@ -461,6 +463,11 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
       `${displayName}: the file holds more than one RowTitlesColumn; only the first was imported — the rest were left out.`,
     );
   }
+  if (rowTitles && childrenNamed(rowTitles, "Subcolumn").length > 1) {
+    warnings.push(
+      `${displayName}: the RowTitlesColumn holds more than one subcolumn; only the first was imported — the rest were left out.`,
+    );
+  }
   const xColumns = childrenNamed(table, "XColumn").map((c) => readColumn(c));
   if (xColumns.length > 1) {
     const dropped = xColumns
@@ -513,7 +520,13 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
   let dateColumn: { name: string; values: (string | null)[]; excluded: Set<number> } | null = null;
   if (xFormat === "date") {
     if (xAdvanced) {
-      const dateSub = readColumn(xAdvanced).subcolumns[0];
+      const xAdvancedColumn = readColumn(xAdvanced);
+      const dateSub = xAdvancedColumn.subcolumns[0];
+      if (xAdvancedColumn.subcolumns.length > 1) {
+        warnings.push(
+          `${displayName}: the XAdvancedColumn holds more than one subcolumn; only the first was imported — the rest were left out.`,
+        );
+      }
       const dates = dateSub?.values ?? [];
       const dateExcluded = dateSub?.excluded ?? new Set<number>();
       const hasAnyDate = dates.some((v) => v !== null && v !== "");
