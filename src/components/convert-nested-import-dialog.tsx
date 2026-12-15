@@ -35,21 +35,49 @@ export function ConvertNestedImportDialog() {
   const keyActionRef = React.useRef({ closeSelector, convert: () => {} });
 
   // Focus the panel when the sheet opens, so Escape/Return work at once.
+  // Tab is trapped inside the sheet and focus returns to the invoker on
+  // close (the backup-recovery sheet's contract): without the trap, Tab
+  // walks into the page behind and a keyboard user is stranded there
+  // while the sheet still stands.
   React.useEffect(() => {
     if (!tableId) return;
+    const previous = document.activeElement;
     const panel = panelRef.current;
     panel?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         keyActionRef.current.closeSelector();
-      } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+        return;
+      }
+      if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
         keyActionRef.current.convert();
+        return;
+      }
+      if (e.key !== "Tab" || !panel) return;
+      const focusable = Array.from(
+        panel.querySelectorAll("button, input, select, textarea, a[href], [tabindex]:not([tabindex='-1'])"),
+      ).filter((el) => !(el as HTMLButtonElement).disabled) as HTMLElement[];
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!focusable.includes(document.activeElement as HTMLElement) && document.activeElement !== panel) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
-    panel?.addEventListener("keydown", onKeyDown);
-    return () => panel?.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
   }, [tableId]);
 
   if (!tableId || !table || table.type !== "table" || table.tableType !== "column" || !table.data) return null;

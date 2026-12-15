@@ -352,8 +352,14 @@ export function ImportDialog({
   confirmRef.current = confirm;
   onCancelRef.current = onCancel;
 
+  // Focus the panel on open; return focus to the invoker on close
+  // (the dialog unmounts on close, so the restore rides the cleanup).
   React.useEffect(() => {
+    const previous = document.activeElement;
     panelRef.current?.focus();
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
   }, []);
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

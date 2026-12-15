@@ -37,6 +37,29 @@ export function shouldRunDialogDefault(event: {
     !event.target.closest("button, select, textarea, summary, a[href], [contenteditable]");
 }
 
+// The last element focused outside any <dialog>: the invoker a dialog
+// must return focus to. Tracked module-wide because many dialogs mount
+// already open (their owner renders null while closed), so by the time
+// a Dialog instance exists the invoker's focusin has already happened —
+// and an autofocused field inside may hold focus before showModal.
+let lastOutsideFocus: Element | null = null;
+let trackerInstalled = false;
+function installFocusTracker() {
+  if (trackerInstalled || typeof document === "undefined") return;
+  trackerInstalled = true;
+  document.addEventListener(
+    "focusin",
+    (e) => {
+      const t = e.target;
+      if (t instanceof Element && !t.closest("dialog")) lastOutsideFocus = t;
+    },
+    true,
+  );
+}
+// Installed at import: a dialog that mounts already open must already
+// know where focus came from.
+installFocusTracker();
+
 export function Dialog({
   open,
   onClose,
@@ -51,14 +74,38 @@ export function Dialog({
   children,
 }: DialogProps) {
   const ref = React.useRef<HTMLDialogElement>(null);
+  const invokerRef = React.useRef<Element | null>(null);
+  // Mirrors dialog.open: at unmount cleanup ref.current is already
+  // detached, so the cleanup cannot ask the element itself.
+  const isOpenRef = React.useRef(false);
   const titleId = React.useId();
   const descriptionId = React.useId();
 
   React.useLayoutEffect(() => {
     const dialog = ref.current!;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
+    if (open && !dialog.open) {
+      invokerRef.current = lastOutsideFocus;
+      dialog.showModal();
+      isOpenRef.current = true;
+    }
+    if (!open && dialog.open) {
+      dialog.close(); // restores focus to the invoker natively
+      isOpenRef.current = false;
+    }
   }, [open]);
+
+  // A dialog unmounted while still open (its owner renders null on
+  // close, as RenameDialog does) never gets dialog.close(): the element
+  // leaves the DOM modal-open and focus falls to <body>. Restore here.
+  React.useEffect(
+    () => () => {
+      const invoker = invokerRef.current;
+      if (isOpenRef.current && invoker instanceof HTMLElement && invoker.isConnected) invoker.focus();
+      invokerRef.current = null;
+      isOpenRef.current = false;
+    },
+    [],
+  );
 
   // The mouse/key handlers below are React synthetic props, deliberately
   // not native listeners on the element: a native bubble-phase listener
@@ -70,6 +117,7 @@ export function Dialog({
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- native modal <dialog>: backdrop press + Return default, see above
     <dialog
       ref={ref}
+      aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={(e) => {
