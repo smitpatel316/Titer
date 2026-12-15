@@ -74,6 +74,7 @@ import {
   refreshLinkedFromFile,
 } from "./linked-data";
 import {
+  applyPastedMarks,
   clearDecimalsForRange,
   clearSavedPasteSpecialOptions,
   columnsBeyond,
@@ -81,10 +82,12 @@ import {
   copiedCellsFor,
   dataEdge,
   defaultPasteSpecialOptions,
+  fillMarks,
   fillRange,
   findCells,
   freshColumnNames,
   loadSavedPasteSpecialOptions,
+  parseTiterCellsFull,
   parseTSV,
   parseTiterCells,
   pasteOverflowAdvice,
@@ -104,7 +107,9 @@ import {
   toTSV,
   toggleExcluded,
   transposeBlock,
+  transposeMarks,
   writeBlock,
+  type PastedMarks,
   type Range,
 } from "./table-data";
 import {
@@ -731,12 +736,16 @@ export function Grid({
     if (editing) return;
     e.preventDefault();
     const opts = loadSavedPasteSpecialOptions() ?? defaultPasteSpecialOptions();
+    const payload = e.clipboardData.getData(TITER_CELLS_MIME) || null;
     const block = plainPasteBlock(
       e.clipboardData.getData("text/html") || null,
       e.clipboardData.getData("text/plain"),
       opts,
-      e.clipboardData.getData(TITER_CELLS_MIME) || null,
+      payload,
     );
+    // The payload's marks ride with its block (plainPasteBlock prefers the
+    // payload when it parses), so an excluded cell pastes excluded.
+    const marks = parseTiterCellsFull(payload)?.marks ?? null;
     const single = block.length === 1 && block[0].length === 1;
     // One value pasted over a selection fills it, as in Excel.
     if (single && (range.r0 !== range.r1 || range.c0 !== range.c1)) {
@@ -744,9 +753,10 @@ export function Grid({
       const filled = Array.from({ length: g.r1 - g.r0 + 1 }, () => Array(g.c1 - g.c0 + 1).fill(block[0][0]));
       let next = writeBlock(data, g.r0, g.c0, filled, type, separator);
       if (opts.manyDigits) next = clearDecimalsForRange(next, g.c0, filled[0].length);
+      if (marks) next = applyPastedMarks(next, g.r0, g.c0, fillMarks(marks, filled.length, filled[0].length));
       update(next, "Paste");
     } else {
-      pasteBlock(block, "Paste", { manyDigits: opts.manyDigits });
+      pasteBlock(block, "Paste", { manyDigits: opts.manyDigits }, marks);
     }
   };
 
@@ -941,10 +951,16 @@ export function Grid({
    *  table, warning about columns that don't fit), and selects what landed.
    *  With `manyDigits` (seq 428) the pasted columns also lose their
    *  decimal-places display setting, so the extra digits show. */
-  const pasteBlock = (block: (string | null)[][], label: string, opts?: { manyDigits?: boolean }) => {
+  const pasteBlock = (
+    block: (string | null)[][],
+    label: string,
+    opts?: { manyDigits?: boolean },
+    marks?: PastedMarks | null,
+  ) => {
     if (!block.length || !block[0].length) return;
     let next = writeBlock(data, range.r0, range.c0, block, type, separator);
     if (opts?.manyDigits) next = clearDecimalsForRange(next, range.c0, block[0].length);
+    if (marks) next = applyPastedMarks(next, range.r0, range.c0, marks);
     update(next, label);
     const beyond = columnsBeyond(data, range.c0, block);
     // A table of summaries holds one row: rows past its limit don't fit,
@@ -976,7 +992,8 @@ export function Grid({
     // The internal payload wins when it is there (bug 129): the titled text
     // would transpose the header into the block.
     const block = parseTiterCells(clip.cells) ?? parseTSV(clip.text);
-    pasteBlock(transposeBlock(block), "Paste Transposed");
+    const full = parseTiterCellsFull(clip.cells);
+    pasteBlock(transposeBlock(block), "Paste Transposed", undefined, full ? transposeMarks(full.marks) : null);
   };
 
   /** Edit ▸ Paste Special…: offers the clipboard with Values / Transpose,
@@ -1008,10 +1025,14 @@ export function Grid({
       },
       pasteOffer.cells,
     );
+    // The payload's marks align with its block unless the older text
+    // format was chosen over it (pasteSpecialBlock then parses the text).
+    const full = pasteOffer.olderTextFormat ? null : parseTiterCellsFull(pasteOffer.cells);
     pasteBlock(
       pasteOffer.transpose ? transposeBlock(block) : block,
       pasteOffer.transpose ? "Paste Transposed" : "Paste",
       { manyDigits: pasteOffer.manyDigits },
+      full ? (pasteOffer.transpose ? transposeMarks(full.marks) : full.marks) : null,
     );
     setPasteOffer(null);
     focusGrid();
