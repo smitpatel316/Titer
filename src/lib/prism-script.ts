@@ -288,11 +288,15 @@ function parseBlock(lines: string[], start: number, inLoop: number | null): { st
       // own example writes `InsertData, <Data>, 1, 2, …`.
       dataText = dataText.replace(/^\s*,/, "");
       if (!dataText.includes("\n")) dataText = dataText.replace(/,\s*$/, "");
-      statement.data = dataText
-        .split("\n")
-        .map((l) => l.trim())
-        .filter((l) => l !== "")
-        .map((l) => (parseCsv(l)[0] ?? []).map((c) => c.trim()));
+      try {
+        statement.data = dataText
+          .split("\n")
+          .map((l) => l.trim())
+          .filter((l) => l !== "")
+          .map((l) => (parseCsv(l)[0] ?? []).map((c) => c.trim()));
+      } catch (e) {
+        throw new ScriptError(lineNo, e instanceof Error ? e.message : String(e));
+      }
     }
     statements.push(statement);
   }
@@ -1036,7 +1040,12 @@ function execCommand(st: Extract<Statement, { kind: "command" }>, ctx: Ctx) {
       const col = optInt(line, args[2], "Import's column", 0);
       const subcol = optInt(line, args[3], "Import's subcolumn", 1);
       const pos = cellPos(table.data!, table.tableType, row, col, subcol, line);
-      const block = parseCsv(text).map((r) => r.map((c) => (c === "" ? null : c)));
+      let block: (string | null)[][];
+      try {
+        block = parseCsv(text).map((r) => r.map((c) => (c === "" ? null : c)));
+      } catch (e) {
+        err(line, e instanceof Error ? e.message : String(e));
+      }
       if (pos.r === -1) {
         // Row 0 is the title row, as in InsertData: the first line renames
         // columns, the rest go to the data rows — passing -1 to writeBlock

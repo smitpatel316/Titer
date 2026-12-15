@@ -78286,6 +78286,235 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 
+// ── L4 csv/tsv fuzz round-trip (fuzz/csv-tsv-roundtrip) ──────────────────
+// Export (tableToCsv/tableToTxt) → import (importTabularFile) fidelity.
+// The "fix" checks fail on the pre-fix base and pass with the fix; the
+// FINDING checks pin the exact current lossy behaviour for shapes the
+// format cannot represent or the importer's header heuristic cannot
+// recover — they pass before and after, and say so in their names.
+check("csv-fuzz L4 fix: ambiguous decimal-comma export reimports as a number", async () => {
+  const data = {
+    columns: ["Title", "A"],
+    rows: [
+      ["anchor", "9"],
+      ["a", "1.234"],
+      ["b", "12.345"],
+      ["c", "-1.234"],
+      ["d", "0.001"],
+      ["e", "5."],
+      ["f", "123.4567"],
+    ],
+  };
+  for (const [name, text] of [
+    ["x.csv", tableToCsv(data, ",")],
+    ["x.txt", tableToTxt(data, ",")],
+  ] as const) {
+    ok(text.includes("1,234e0"), `${name}: ambiguous decimal comma must export in the exponent spelling`);
+    const back = await importTabularFile(name, text);
+    const got = back.data.rows.map((r) => r[1]);
+    strictEqual(Number(got[1]), 1.234, name);
+    strictEqual(Number(got[2]), 12.345, name);
+    strictEqual(Number(got[3]), -1.234, name);
+    strictEqual(Number(got[4]), 0.001, name);
+    strictEqual(Number(got[5]), 5, name);
+    strictEqual(got[6], "123.4567", name);
+    ok(back.notes.some((n) => n.includes("decimal comma")), `${name}: decimal-comma note missing`);
+  }
+  // A stored text thousands group is not numeric, so it exports verbatim
+  // and stays text — only numeric cells take the exponent spelling.
+  strictEqual(
+    tableToCsv({ columns: ["Title", "A"], rows: [["r", "1,234"]] }, ","),
+    'Title,A\nr,"1,234"',
+  );
+});
+
+check("csv-fuzz L4 fix: adjusted column names and skipped empty rows are noted", async () => {
+  const dup = await importTabularFile("x.csv", "Title,A,A,Group: B\nr,1,2,3\n");
+  deepStrictEqual(dup.data.columns, ["Title", "A", "A 2", "Group- B"]);
+  ok(
+    dup.notes.some((n) => n.includes("column names were adjusted")),
+    `name-adjustment note missing: ${JSON.stringify(dup.notes)}`,
+  );
+  const blank = await importTabularFile("x.csv", "Title,A\nr1,1\n\nr3,3\n");
+  deepStrictEqual(blank.data.rows, [
+    ["r1", "1"],
+    ["r3", "3"],
+  ]);
+  ok(blank.notes.some((n) => n.includes("empty row")), `empty-row note missing: ${JSON.stringify(blank.notes)}`);
+});
+
+check("csv-fuzz L4 fix: prism-csv unterminated quote throws instead of merging rows", () => {
+  throws(() => parseCsv('A,B\n"1,2\n3,4'), /unterminated quoted field/);
+  deepStrictEqual(parseCsv('A,B\n"1,2",3'), [["A", "B"], ["1,2", "3"]]);
+});
+
+check("csv-fuzz L4 fidelity: anchored CSV/TXT round-trip is string-exact", async () => {
+  const data = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["anchor", "9", "9"],
+      ["a,b", 'x"y', "line1\nline2"],
+      ["c\rd", "tab\there", "semi;colon"],
+      [" lead", "trail ", " "],
+      ["héllo 🌍", "עברית RTL", "日本語"],
+      ["x", "a\0b", "z".repeat(2000)],
+      ["n1", "-0", "1.2345678901234567e17"],
+      ["n2", "NaN", "Infinity"],
+      ["n3", "1e999", "-1.5e-3"],
+      ['"q"', '"abc', "é"],
+    ],
+  };
+  for (const [name, text] of [
+    ["x.csv", tableToCsv(data)],
+    ["x.txt", tableToTxt(data)],
+  ] as const) {
+    const back = await importTabularFile(name, text);
+    deepStrictEqual(back.data.columns, data.columns, name);
+    deepStrictEqual(back.data.rows, data.rows, name);
+  }
+});
+
+check("csv-fuzz L4 FINDING: formula apostrophe survives reimport as data", async () => {
+  // FINDING (coercion, pinned): export neutralizes formula-leading cells
+  // with a leading apostrophe (B-32, Excel safety); CSV/TXT cannot tell
+  // that marker from a genuine leading apostrophe, so reimport stores
+  // "'=2+5" where "=2+5" was written. Unfixable without either reopening
+  // formula injection or eating genuine apostrophes on import.
+  const data = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["anchor", "9", "9"],
+      ["x", "=2+5", "-1.5"],
+      ["y", "@SUM(A1)", "+cmd"],
+      ["u", "-2+5", "'=already"],
+      ["w", " =cmd", "="],
+    ],
+  };
+  const back = await importTabularFile("x.csv", tableToCsv(data));
+  deepStrictEqual(back.data.rows, [
+    ["anchor", "9", "9"],
+    ["x", "'=2+5", "-1.5"],
+    ["y", "'@SUM(A1)", "'+cmd"],
+    ["u", "'-2+5", "'=already"],
+    ["w", "' =cmd", "'="],
+  ]);
+});
+
+check("csv-fuzz L4 FINDING: header heuristic turns text-only exports into data", async () => {
+  // FINDING (coercion, pinned): rowsToTable reads a header row only when
+  // numbers follow it, so a Titer export with no numeric cell — or with
+  // numeric column names, or no data rows at all — reimports with its
+  // header as a phantom data row and fallback column names. Fixing the
+  // heuristic would change valid external-file imports; pinned instead.
+  const textOnly = await importTabularFile("x.csv", tableToCsv({ columns: ["Title", "A"], rows: [["hello", "world"]] }));
+  deepStrictEqual(textOnly.data.columns, ["Title", "A", "B"]);
+  deepStrictEqual(textOnly.data.rows, [
+    [null, "Title", "A"],
+    [null, "hello", "world"],
+  ]);
+  const numericNames = await importTabularFile(
+    "x.csv",
+    tableToCsv({ columns: ["Title", "2024", "2025"], rows: [["r1", "1", "2"]] }),
+  );
+  deepStrictEqual(numericNames.data.columns, ["Title", "A", "B"]);
+  deepStrictEqual(numericNames.data.rows, [
+    ["Title", "2024", "2025"],
+    ["r1", "1", "2"],
+  ]);
+  const empty = await importTabularFile("x.csv", tableToCsv({ columns: ["Title", "A", "B"], rows: [] }));
+  deepStrictEqual(empty.data.columns, ["Title", "A", "B", "C"]);
+  deepStrictEqual(empty.data.rows, [[null, "Title", "A", "B"]]);
+  const single = await importTabularFile("x.csv", tableToCsv({ columns: ["Title"], rows: [["hello"], ["world"]] }));
+  deepStrictEqual(single.data.columns, ["Title", "A"]);
+  deepStrictEqual(single.data.rows, [
+    [null, "Title"],
+    [null, "hello"],
+    [null, "world"],
+  ]);
+});
+
+check("csv-fuzz L4 FINDING: excluded marks and empty rows are not representable", async () => {
+  // FINDING (data loss, pinned): CSV/TXT has nowhere to store excluded
+  // marks; the value mode keeps the value and drops the mark, asterisk
+  // mode stores "5*" as text, and all-empty rows (interior or trailing)
+  // are dropped so later rows shift up. Prism XML keeps the marks.
+  const excluded = {
+    columns: ["Title", "A"],
+    rows: [
+      ["anchor", "9"],
+      ["r", "5"],
+    ],
+    excluded: ["1,1"],
+  };
+  const valued = await importTabularFile("x.csv", tableToCsv(excluded, ".", { excludedValues: "value" }));
+  deepStrictEqual(valued.data.rows, [
+    ["anchor", "9"],
+    ["r", "5"],
+  ]);
+  strictEqual(valued.data.excluded, undefined);
+  const starred = await importTabularFile("x.csv", tableToCsv(excluded, ".", { excludedValues: "asterisk" }));
+  strictEqual(starred.data.rows[1]?.[1], "5*");
+  const empties = await importTabularFile(
+    "x.csv",
+    tableToCsv({
+      columns: ["Title", "A", "B"],
+      rows: [
+        ["r1", "1", null],
+        [null, null, null],
+        ["r3", null, "4"],
+        [null, null, null],
+      ],
+    }),
+  );
+  deepStrictEqual(empties.data.rows, [
+    ["r1", "1", null],
+    ["r3", null, "4"],
+  ]);
+});
+
+check("csv-fuzz L4 FINDING: X-headed column type and tab-title decimal comma", async () => {
+  // FINDING (coercion, pinned): a Column table whose first data column
+  // is named "X" reimports as an XY table (the importer reads "X" as
+  // the X axis; its note says so), and a decimal-comma row title in a
+  // tab file is converted before the title reading, so the column
+  // becomes data. Both are the importer's documented heuristics.
+  const xy = await importTabularFile(
+    "x.csv",
+    tableToCsv({ columns: ["Title", "X", "Y"], rows: [["r1", "0", "1.1"], ["r2", "1", "2.2"]] }),
+  );
+  strictEqual(xy.tableType, "xy");
+  const titled = await importTabularFile("t.tsv", "Name\tV\n1,5\t10\nx\t20\n");
+  deepStrictEqual(titled.data.columns, ["Title", "Name", "V"]);
+  deepStrictEqual(titled.data.rows, [
+    [null, "1.5", "10"],
+    [null, "x", "20"],
+  ]);
+});
+
+check("csv-fuzz L4 malformed inputs fail loudly, BOM and CRLF handled", async () => {
+  await importTabularFile("e.csv", "").then(
+    () => {
+      throw new Error("empty file imported without error");
+    },
+    (e: Error) => ok(/no data to import/.test(e.message), `empty file: ${e.message}`),
+  );
+  const bom = await importTabularFile("b.csv", "\uFEFFTitle,A\r\nr1,1\r\nr2,2\r\n");
+  deepStrictEqual(bom.data.columns, ["Title", "A"]);
+  deepStrictEqual(bom.data.rows, [
+    ["r1", "1"],
+    ["r2", "2"],
+  ]);
+  // Export writes no BOM (LF endings): a UTF-8 BOM would change the
+  // pinned export bytes; Excel-side mojibake without one is cosmetic.
+  ok(!tableToCsv({ columns: ["Title", "A"], rows: [["r", "1"]] }).startsWith("\uFEFF"), "export wrote a BOM");
+  const ragged = await importTabularFile("r.csv", "Title,A,B\nr1,1\nr2,2,3,4\n");
+  deepStrictEqual(ragged.data.rows, [
+    ["r1", "1", null, null],
+    ["r2", "2", "3", "4"],
+  ]);
+  ok(ragged.notes.some((n) => n.includes("padded with blanks")), `ragged note missing: ${JSON.stringify(ragged.notes)}`);
+});
+
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
 // for the rebrand regression check alone, without the full suite).

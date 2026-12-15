@@ -627,7 +627,11 @@ const TABLE_TYPE_LABELS: Record<TableType, string> = {
  *  regression, and the one-shot MCP import must not force the XY shape. */
 export function rowsToTable(rows: string[][], source: string, header?: boolean, forcedTableType?: TableType, sniffTimeColumn = true): TabularTable {
   // Trailing empty rows and columns are the file's padding, not data.
+  // Empty rows anywhere are dropped (a blank line in the file is not a
+  // data row) — counted so the drop is reported in the notes below,
+  // never silent: an interior empty row's position is lost either way.
   let grid = rows.filter((row) => row.some((c) => c !== ""));
+  const droppedEmptyRows = rows.length - grid.length;
   while (grid.length && grid[grid.length - 1].every((c) => c === "")) grid.pop();
   if (grid.length === 0) throw new Error(`“${source}” has no data to import.`);
   // A plain loop, not Math.max(...lengths): spreading 200k rows onto the
@@ -641,6 +645,10 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
   if (width === 0) throw new Error(`“${source}” has no data to import.`);
   grid = grid.map((r) => r.slice(0, width));
   const notes: string[] = [];
+  if (droppedEmptyRows > 0)
+    notes.push(
+      `${droppedEmptyRows} empty row${droppedEmptyRows === 1 ? "" : "s"} ${droppedEmptyRows === 1 ? "was" : "were"} skipped.`,
+    );
   if (grid.length > MAX_IMPORT_ROWS) {
     notes.push(
       `Only the first ${MAX_IMPORT_ROWS.toLocaleString()} rows were imported — the file has ${grid.length.toLocaleString()}.`,
@@ -720,6 +728,7 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
   };
   const taken = new Set<string>();
   const names: string[] = [];
+  let namesAdjusted = false;
   for (let c = 0; c < dataColumns; c++) {
     const base = cleanColumnName(headerNames[c] ?? "") || fallbackName(c);
     let candidate = base;
@@ -727,7 +736,15 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
     while (taken.has(candidate)) candidate = `${base} ${n++}`;
     names.push(candidate);
     taken.add(candidate);
+    // A fallback name for a blank header cell is not an adjustment;
+    // any other difference from the file's own heading is, and the
+    // notes say so (the module reports every judgement call).
+    if (headerRow && (headerNames[c] ?? "") !== "" && candidate !== (headerNames[c] ?? "")) namesAdjusted = true;
   }
+  if (namesAdjusted)
+    notes.push(
+      "Some column names were adjusted to fit — duplicates numbered, and names trimmed, shortened, or rewritten without colons.",
+    );
 
   // An XY table: the first data column is the X values — headed "X" (the
   // Prism shape), or a time column (a kinetic read's time axis, when the
