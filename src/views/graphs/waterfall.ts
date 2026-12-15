@@ -2,13 +2,15 @@
 // starts at the running total before its step and spans its own value, so
 // the eye follows the cumulative in the bar tops, joined by dashed
 // connectors. Steps are one data set's values in order: an XY table's
-// first Y data set (its replicates at each X as their center, as on XY
-// column/bar; the X values label the steps), or a Column table's first
-// column (its row titles label the steps). Other data sets are not drawn —
-// the figure says so when an XY table holds more than one.
+// first shown Y data set holding numbers (its replicates at each X as
+// their center, as on XY column/bar; the X values label the steps), or a
+// Column table's first shown column holding numbers (its row titles
+// label the steps). Other shown data sets are not drawn, and steps with
+// no value are skipped — the figure says both, so the cumulative never
+// reads as more complete than it is (sweep 128 #2/#12).
 import type { GraphOptions, TableType } from "../../store/types";
 import type { GraphFigure, GraphModule } from ".";
-import { splitXY, type Column } from "../../lib/dataset";
+import { splitXY, type Column, type DataSet } from "../../lib/dataset";
 import type { SummaryFormat } from "../../lib/summary-format";
 import { num } from "../../lib/format";
 import { addNote, baseLayout, CATEGORY_AXES, GUIDE, xyDrawn, type Paint } from "./plot-helpers";
@@ -16,6 +18,58 @@ import { addNote, baseLayout, CATEGORY_AXES, GUIDE, xyDrawn, type Paint } from "
 interface Step {
   label: string;
   value: number;
+}
+
+/** The one data set a waterfall draws, as every reader of it must agree
+ *  (sweep 128 #2): the first shown set holding numbers — shown as
+ *  `options.sets` chooses (absent: all; empty: none, as every other
+ *  graph reads it), in table order. `plotColumns` hands the builder
+ *  `columns` (the drawn set plus the other shown sets, so the builder
+ *  can count `extraSets` for its note), `graphSeriesDataset` lists
+ *  `name` as the graph's one series, and the builder draws from
+ *  `x`/`set` (XY) or `column` (Column). Before this, the Column branch
+ *  sliced the first column whatever it held (text drew blank), extra
+ *  columns vanished without the XY branch's note, and the series list
+ *  ignored `sets`, so the drawn series could not be styled. */
+export interface WaterfallDrawn {
+  /** The drawn set's series name; absent when nothing is drawn. */
+  name?: string;
+  /** The columns `plotColumns` hands the builder. */
+  columns: Column[];
+  /** Shown numeric sets past the drawn one, for the on-figure note. */
+  extraSets: number;
+  x?: Column;
+  set?: DataSet;
+  column?: Column;
+}
+
+export function waterfallDrawn(
+  columns: Column[],
+  options: GraphOptions,
+  tableType?: TableType,
+): WaterfallDrawn {
+  if (tableType === "xy") {
+    const { x, ys } = splitXY(columns);
+    const shown = options.sets ? ys.filter((s) => options.sets!.includes(s.name)) : ys;
+    const set = shown[0];
+    return {
+      ...(x && set ? { name: set.name } : {}),
+      columns: x ? [x, ...shown.flatMap((s) => s.columns)] : [],
+      extraSets: Math.max(shown.length - 1, 0),
+      ...(x ? { x } : {}),
+      ...(set ? { set } : {}),
+    };
+  }
+  const shown = columns.filter(
+    (c) => c.values.length > 0 && (!options.sets || options.sets.includes(c.set ?? c.name)),
+  );
+  const column = shown[0];
+  return {
+    ...(column ? { name: column.name } : {}),
+    columns: shown,
+    extraSets: Math.max(shown.length - 1, 0),
+    ...(column ? { column } : {}),
+  };
 }
 
 function build(
@@ -26,26 +80,42 @@ function build(
   summary?: SummaryFormat,
   tableType?: TableType,
 ): GraphFigure {
+  const drawnSet = waterfallDrawn(columns, options, tableType);
   let steps: Step[] = [];
-  let seriesName = "";
-  let extraSets = 0;
+  const seriesName = drawnSet.name ?? "";
+  const extraSets = drawnSet.extraSets;
+  // Steps with no value, skipped below: counted so the figure can say
+  // the cumulative excludes them (sweep 128 #12). A blank row past the
+  // last step is table padding, not a step, and does not count; a
+  // trailing row that evidences a step (a title, or an X without its Y)
+  // does.
+  let missingSteps = 0;
   if (tableType === "xy") {
-    const { x: xCol, ys } = splitXY(columns);
-    const set = ys[0];
+    const { x: xCol, set } = drawnSet;
     if (xCol && set) {
-      seriesName = set.name;
-      extraSets = ys.length - 1;
       const drawn = xyDrawn(xCol, set, { ...options, xyReplicates: "mean" }, summary);
       steps = drawn.x.map((xv, i) => ({ label: String(xv), value: drawn.y[i] })).filter((s) => Number.isFinite(s.value));
+      const yPresent = (r: number) => set.columns.some((c) => c.byRow[r] != null);
+      const totalRows = Math.max(xCol.byRow.length, ...set.columns.map((c) => c.byRow.length));
+      let lastPresent = -1;
+      for (let r = 0; r < totalRows; r++) if (xCol.byRow[r] != null && yPresent(r)) lastPresent = r;
+      missingSteps = Math.max(lastPresent + 1 - steps.length, 0);
+      for (let r = lastPresent + 1; r < totalRows; r++)
+        if ((xCol.byRow[r] != null) !== yPresent(r)) missingSteps++;
     }
   } else {
-    const c = columns[0];
+    const c = drawnSet.column;
     if (c) {
-      seriesName = c.name;
-      steps = c.values.map((v, i) => {
-        const row = c.rows[i];
-        return { label: titles?.[row]?.trim() || String(row + 1), value: v };
-      });
+      steps = c.values
+        .map((v, i) => {
+          const row = c.rows[i];
+          return { label: titles?.[row]?.trim() || String(row + 1), value: v };
+        })
+        .filter((s) => Number.isFinite(s.value));
+      const lastRow = c.rows[c.rows.length - 1] ?? -1;
+      missingSteps = Math.max(lastRow + 1 - steps.length, 0);
+      for (let r = lastRow + 1; r < (titles?.length ?? 0); r++)
+        if (titles![r]?.trim() && c.byRow[r] == null) missingSteps++;
     }
   }
 
@@ -101,8 +171,17 @@ function build(
     ],
     layout,
   };
-  if (extraSets > 0)
-    addNote(fig, `Waterfall plots “${seriesName}” only — the first data set.`, options);
+  // One note, however many lines: two `addNote` calls would land in the
+  // same emptiest corner and overprint.
+  const notes: string[] = [];
+  if (extraSets > 0) notes.push(`Waterfall plots “${seriesName}” only — the first data set.`);
+  if (missingSteps > 0)
+    notes.push(
+      missingSteps === 1
+        ? "1 step with no value was skipped; cumulative totals exclude it."
+        : `${missingSteps} steps with no value were skipped; cumulative totals exclude them.`,
+    );
+  if (notes.length) addNote(fig, notes.join("<br>"), options);
   return fig;
 }
 
