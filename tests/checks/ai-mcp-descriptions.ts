@@ -51,12 +51,13 @@ export function registerAiMcpDescriptionChecks(check: CheckRegistrar): void {
     ok(src.includes("binary_outcome, categories, curve_kind, method_comparison, distribution"), "the advisor description must name the shaping inputs");
   });
 
-  check("L6 mcp instructions: 80 not-read-only, all eight table types, no 'this Mac'", () => {
+  check("L6 mcp instructions: 82 not-read-only, all eight table types, no 'this Mac'", () => {
     const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
-    ok(mcp.includes("28 of the 108 are read-only and 80 are not (they change the project, write files, use the clipboard, or reach the network)"), "the 80 include exports/clipboard/cloud/feedback, not only project edits");
-    ok(!mcp.includes("80 change the open project"), "80 non-read-only tools do not all change the open project");
+    ok(mcp.includes("29 of the 111 are read-only and 82 are not (they change the project, write files, use the clipboard, or reach the network)"), "the 82 include exports/clipboard/cloud/feedback, not only project edits");
+    ok(!mcp.includes("82 change the open project"), "82 non-read-only tools do not all change the open project");
     ok(!mcp.includes("28 of the 107"), "the stale 107-tool inventory must not return (sweep 127)");
     ok(!mcp.includes("79 are not"), "the stale 79 not-read-only count must not return (sweep 127)");
+    ok(!mcp.includes("80 are not"), "the stale 80 not-read-only count must not return (plane4 lane B)");
     ok(mcp.includes("Survival, Nested and Parts of whole"), "the instructions must list all eight table types");
     ok(mcp.includes("unit hint parsed from header brackets"), "summaries parse a hint; tables record no units");
     ok(mcp.includes("the graphs a Prism import can rebuild"), "regenerable graphs are the import-time proposals");
