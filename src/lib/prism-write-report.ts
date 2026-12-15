@@ -95,6 +95,8 @@ export function graphsLayoutsWarning(
     severity: "warning",
     message: `${subject} — ${reason}${detail?.length ? ` Not written: ${detail.join("; ")}.` : ""} Re-create them in Prism from the tables.`,
   };
+}
+
 /** Every graph and figure in the project, named with where it lives —
  *  the list a `.prism`/`.pzfx` export cannot write. Sidebar order first
  *  (figures at the root, graphs under their table), then any graph whose
