@@ -74854,6 +74854,175 @@ check(
   },
 );
 
+// L1 (network escape): the allowlist was checked only on the FIRST URL.
+// The broker called fetch with no redirect mode, so the platform followed
+// a declared host's 3xx to any origin unchecked — the declared server
+// could bounce the scientist's request (and return the bounce target's
+// body to the plugin) to a host the plugin never declared. Every redirect
+// hop must be re-checked against the same allowlist, and URL parsing
+// tricks must not widen it. The stub below models platform fetch
+// redirect semantics faithfully: no redirect option (or "follow") follows
+// like a browser/undici, "manual" returns the 3xx for the broker to
+// judge, "error" throws. It records every URL actually requested, so a
+// denied hop is proven by the absence of a request, not just by an error.
+check(
+  "l1 network escape: host fetch re-checks every redirect hop; URL tricks cannot widen the declared origins",
+  async () => {
+    const { createHostFetchHandler } = await import("../src/plugins/host-fetch");
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    const redirectTo = (location: string, status = 302) => new Response(null, { status, headers: { location } });
+    const requested: { url: string; init: RequestInit }[] = [];
+    const route = (url: string): Response => {
+      const path = new URL(url).pathname;
+      if (path === "/redir-evil") return redirectTo("https://evil.example/secret");
+      if (path === "/redir-protocol-relative") return redirectTo("//evil.example/secret");
+      if (path === "/redir-http") return redirectTo("http://labforge.smitpatel.net/final");
+      if (path === "/redir-second") return redirectTo("https://second.example/final");
+      if (path === "/redir-same") return redirectTo("/final");
+      if (path === "/redir-303") return redirectTo("/echo-method", 303);
+      if (path === "/loop") return redirectTo("/loop");
+      if (path === "/secret") return json({ secret: "undeclared-host-body" });
+      if (path === "/final") return json({ ok: "final" });
+      if (path === "/echo-method") return json({ ok: "echo" });
+      if (path === "/loopback") return json({ ok: "loopback" });
+      return json({ ok: "root" });
+    };
+    const stubFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      let current = String(url);
+      let currentInit: RequestInit = init ?? {};
+      for (let hop = 0; hop <= 25; hop++) {
+        requested.push({ url: current, init: currentInit });
+        const res = route(current);
+        const location = res.headers.get("location");
+        if (![301, 302, 303, 307, 308].includes(res.status) || !location) return res;
+        if (currentInit.redirect === "manual") return res;
+        if (currentInit.redirect === "error") throw new TypeError("unexpected redirect");
+        // Platform default ("follow"): follow like a browser would.
+        const next = new URL(location, current).href;
+        const method = currentInit.method ?? "GET";
+        const rewriteToGet = res.status === 303 || ((res.status === 301 || res.status === 302) && method === "POST");
+        current = next;
+        currentInit = rewriteToGet ? { ...currentInit, method: "GET", body: undefined } : currentInit;
+      }
+      throw new TypeError("too many redirects (stub follow limit)");
+    }) as typeof fetch;
+    const fetchLabforge = createHostFetchHandler({
+      allowedOrigins: ["https://labforge.smitpatel.net"],
+      fetchImpl: stubFetch,
+    });
+
+    // A declared host redirecting to an undeclared host must deny, and the
+    // undeclared URL must never be requested at all.
+    let before = requested.length;
+    await rejects(
+      fetchLabforge("titer.fetch", { url: "https://labforge.smitpatel.net/redir-evil" }),
+      /is not one of them/,
+    );
+    strictEqual(requested.length, before + 1, "redirect to an undeclared host must not be fetched");
+    await rejects(
+      fetchLabforge("titer.fetch", { url: "https://labforge.smitpatel.net/redir-protocol-relative" }),
+      /is not one of them/,
+    );
+    await rejects(
+      fetchLabforge("titer.fetch", { url: "https://labforge.smitpatel.net/redir-http" }),
+      /is not one of them/,
+    );
+    ok(
+      requested.every((r) => !r.url.includes("evil.example")),
+      "no undeclared host was ever requested via a redirect",
+    );
+
+    // A same-origin redirect still completes (legitimate plugins keep working).
+    deepStrictEqual(await fetchLabforge("titer.fetch", { url: "https://labforge.smitpatel.net/redir-same" }), {
+      status: 200,
+      body: { ok: "final" },
+    });
+    // 303 rewrites POST to GET with no body, as fetch requires.
+    await fetchLabforge("titer.fetch", {
+      url: "https://labforge.smitpatel.net/redir-303",
+      method: "POST",
+      body: { a: 1 },
+    });
+    const echoReq = requested[requested.length - 1];
+    strictEqual(echoReq.init.method, "GET", "a 303 redirect rewrites POST to GET");
+    strictEqual(echoReq.init.body, undefined, "a 303 redirect drops the body");
+    // A redirect loop is bounded, not followed forever.
+    before = requested.length;
+    await rejects(
+      fetchLabforge("titer.fetch", { url: "https://labforge.smitpatel.net/loop" }),
+      /too many redirects/,
+    );
+    ok(requested.length - before <= 21, "redirect loops stop at a bounded hop count");
+
+    // A hop to a SECOND declared origin completes, but the plugin's
+    // Authorization header is not carried across origins.
+    const fetchTwo = createHostFetchHandler({
+      allowedOrigins: ["https://labforge.smitpatel.net", "https://second.example"],
+      fetchImpl: stubFetch,
+    });
+    before = requested.length;
+    deepStrictEqual(
+      await fetchTwo("titer.fetch", {
+        url: "https://labforge.smitpatel.net/redir-second",
+        headers: { Authorization: "Bearer pairing-token" },
+      }),
+      { status: 200, body: { ok: "final" } },
+    );
+    const secondHop = requested[before + 1];
+    ok(secondHop && secondHop.url.startsWith("https://second.example/"), "second declared hop was fetched");
+    ok(
+      !Object.keys((secondHop.init.headers as Record<string, string>) ?? {}).some(
+        (h) => h.toLowerCase() === "authorization",
+      ),
+      "Authorization is stripped on a cross-origin redirect hop",
+    );
+
+    // URL parsing tricks: none may widen the allowlist, and none may reach
+    // fetch. Origin comparison goes through WHATWG URL canonicalisation on
+    // both sides, so case/default-port fold to the declared origin while
+    // userinfo, trailing-dot, non-default-port and IP-form variants that
+    // canonicalise elsewhere deny.
+    const denied: [string, RegExp][] = [
+      ["https://labforge.smitpatel.net@evil.example/x", /never sends credentials/],
+      ["https://evil.example@labforge.smitpatel.net/x", /never sends credentials/],
+      ["https://evil.example/x", /is not one of them/],
+      ["http://labforge.smitpatel.net/x", /only fetches https/],
+      ["http://labforge.smitpatel.net./x", /only fetches https/],
+      ["https://labforge.smitpatel.net./x", /is not one of them/],
+      ["https://labforge.smitpatel.net:4443/x", /is not one of them/],
+      ["http://0x7f000001/x", /is not one of them/],
+      ["http://2130706433/x", /is not one of them/],
+      ["https://0x7f000001/x", /is not one of them/],
+      ["//evil.example/x", /is not a URL/],
+      ["ftp://labforge.smitpatel.net/x", /cannot fetch/],
+      ["https://xn--labforge-9ya.example/x", /is not one of them/],
+    ];
+    for (const [url, pattern] of denied) {
+      before = requested.length;
+      await rejects(fetchLabforge("titer.fetch", { url }), pattern);
+      strictEqual(requested.length, before, `denied URL must never reach fetch: ${url}`);
+    }
+    // Case and the default https port canonicalise to the declared origin.
+    deepStrictEqual(await fetchLabforge("titer.fetch", { url: "HTTPS://LABFORGE.SMITPATEL.NET:443/final" }), {
+      status: 200,
+      body: { ok: "final" },
+    });
+    // Hex/decimal loopback forms canonicalise to the declared loopback
+    // origin itself — the same endpoint the declaration already allows,
+    // never a wider one.
+    const fetchLoopback = createHostFetchHandler({
+      allowedOrigins: ["http://127.0.0.1:8765"],
+      fetchImpl: stubFetch,
+    });
+    deepStrictEqual(await fetchLoopback("titer.fetch", { url: "http://0x7f000001:8765/loopback" }), {
+      status: 200,
+      body: { ok: "loopback" },
+    });
+    await rejects(fetchLoopback("titer.fetch", { url: "http://0x7f000001:9999/loopback" }), /is not one of them/);
+  },
+);
+
 // Sweep baseline: the 25 MB cap was enforced AFTER `res.arrayBuffer()`
 // buffered the whole response, so the memory the cap exists to protect
 // was already spent. The cap is now enforced while streaming: the
