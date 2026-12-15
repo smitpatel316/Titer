@@ -250,6 +250,12 @@ export function useAppMenu(doc: DocumentActions) {
   const canArrange = selectedObjects.length > 0;
   const canGroup = selectedObjects.length >= 2;
   const canUngroup = selectedObjects.some((o) => o.groupId);
+  // Align/distribute/lock (seq 419): locked objects never move, so the
+  // gates count the movable selection align/distribute would act on.
+  const movableSelected = selectedObjects.filter((o) => !o.locked);
+  const canAlign = movableSelected.length >= 2;
+  const canDistribute = movableSelected.length >= 3;
+  const canUnlock = selectedObjects.some((o) => o.locked);
 
   /** Insert Text / Picture / Drawing (seq 238) on a graph or figure sheet. */
   const insertDrawingMenu = (kind: "graph" | "figure") => ({
@@ -1006,6 +1012,77 @@ export function useAppMenu(doc: DocumentActions) {
           },
           sep,
           {
+            text: "Align Left",
+            enabled: canAlign,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "align-left", drawingSelection.ids),
+          },
+          {
+            text: "Align Center",
+            enabled: canAlign,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "align-center", drawingSelection.ids),
+          },
+          {
+            text: "Align Right",
+            enabled: canAlign,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "align-right", drawingSelection.ids),
+          },
+          {
+            text: "Align Top",
+            enabled: canAlign,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "align-top", drawingSelection.ids),
+          },
+          {
+            text: "Align Middle",
+            enabled: canAlign,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "align-middle", drawingSelection.ids),
+          },
+          {
+            text: "Align Bottom",
+            enabled: canAlign,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "align-bottom", drawingSelection.ids),
+          },
+          {
+            text: "Distribute Horizontally",
+            enabled: canDistribute,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "distribute-horizontal", drawingSelection.ids),
+          },
+          {
+            text: "Distribute Vertically",
+            enabled: canDistribute,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "distribute-vertical", drawingSelection.ids),
+          },
+          {
+            text: "Lock",
+            enabled: canArrange,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "lock", drawingSelection.ids),
+          },
+          {
+            text: "Unlock",
+            enabled: canUnlock,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "unlock", drawingSelection.ids),
+          },
+          sep,
+          {
             text: "Bring to Front",
             enabled: canArrange,
             action: () =>
@@ -1266,6 +1343,9 @@ export function useAppMenu(doc: DocumentActions) {
     canArrange,
     canGroup,
     canUngroup,
+    canAlign,
+    canDistribute,
+    canUnlock,
     terminal,
     selectedTextKind,
     selectedTextNodeId,
