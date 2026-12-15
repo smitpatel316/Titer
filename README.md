@@ -314,7 +314,7 @@ without retyping data.
 
 > [!TIP]
 > **Try it:** Help › Sample Project opens a made-up study told as a paper's figures, from cells
-> to mice to patients, with every kind of table ([also here](samples/Titer%20Sample.hlx)).
+> to mice to patients, with seven of the eight kinds of table ([also here](samples/Titer%20Sample.hlx)).
 
 ### Cloud storage — Box
 
