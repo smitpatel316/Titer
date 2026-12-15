@@ -1257,7 +1257,7 @@ check("P6 FINDING (coercion, pinned): out-of-model JS number cells coerce via St
   );
 });
 
-check("P7 FINDING (cosmetic disclosure, pinned): graphs are not enumerated on write — only the generic warning names them", () => {
+check("P7 graphs are enumerated by name on write (seq 289; was a pinned FINDING)", () => {
   const project = {
     nodes: {
       t1: { id: "t1", type: "table", name: "T", parentId: null, tableType: "column", data: { columns: ["Title", "A"], rows: [[null, "1"]] } },
@@ -1274,8 +1274,8 @@ check("P7 FINDING (cosmetic disclosure, pinned): graphs are not enumerated on wr
     JSON.stringify(["My ANOVA (anova — .pzfx never contains analyses)"]),
     "analyses enumerated by name",
   );
-  ok(written.report.issues.some((i) => i.message.includes("Graphs and layouts are not written")), "generic graph warning present");
-  ok(!written.report.issues.some((i) => i.message.includes("My Graph")), "pinned: the graph itself is never named");
+  ok(written.report.issues.some((i) => i.message.includes("Graphs are not written")), "graph warning present");
+  ok(written.report.issues.some((i) => i.message.includes("My Graph")), "the graph itself is named");
 });
 
 // ── Malformed inputs: clear errors, no hang, no silent success ─────────
