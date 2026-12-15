@@ -70,15 +70,23 @@ export function StatusBar() {
     getOpeningStatus,
   );
   const linked = activeNode ? linkedSheetIds(activeNode, nodes, childOrder) : [];
-  const openLinked = (e: React.MouseEvent) => {
+  // The popup resolves when its menu closes, so the button can honestly
+  // carry aria-expanded while the menu is up.
+  const [linkedOpen, setLinkedOpen] = React.useState(false);
+  const openLinked = async (e: React.MouseEvent) => {
     if (!activeNode || linked.length === 0) return;
-    void popupMenu(
-      linked.map((id) => ({
-        text: nodes[id]?.name ?? id,
-        action: () => setActiveNode(id),
-      })),
-      { clientX: e.clientX, clientY: e.clientY },
-    );
+    setLinkedOpen(true);
+    try {
+      await popupMenu(
+        linked.map((id) => ({
+          text: nodes[id]?.name ?? id,
+          action: () => setActiveNode(id),
+        })),
+        { clientX: e.clientX, clientY: e.clientY },
+      );
+    } finally {
+      setLinkedOpen(false);
+    }
   };
   // Live regions stay mounted (sr-only while empty): a region created
   // together with its content is not announced by several screen
@@ -164,6 +172,8 @@ export function StatusBar() {
         variant="ghost"
         size="small"
         disabled={linked.length === 0}
+        aria-haspopup="menu"
+        aria-expanded={linkedOpen}
         onClick={openLinked}
         title={
           linked.length === 0

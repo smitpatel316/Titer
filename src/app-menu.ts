@@ -620,8 +620,11 @@ export function useAppMenu(doc: DocumentActions) {
           { item: "Copy" },
           { item: "Paste" },
           {
+            // No accelerator: Cmd+T is Change Parameters (below), and the two
+            // overlapped whenever a table with a change target was active —
+            // the menu bar fires one key equivalent only. The grid's context
+            // menu keeps its own Cmd+T for this command.
             text: "Paste Transposed",
-            accelerator: "CmdOrCtrl+T",
             enabled: hasTable,
             action: () => edit("paste-transposed"),
           },

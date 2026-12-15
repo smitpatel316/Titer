@@ -4,7 +4,7 @@
 // compact table per part of the result, the descriptive statistics, and the
 // notes. Numbers keep same-width digits so columns line up; everything is selectable.
 import type * as React from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import type { Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
 import { KMEANS_CONSENSUS_LABELS } from "../../stats/multiple/kmeans-consensus";
@@ -472,10 +472,26 @@ export function AnalysisResultsView({
     const index = visibleTabs.findIndex((t) => t.id === activeTab?.id);
     setActiveTabId(visibleTabs[cycleTabIndex(index < 0 ? 0 : index, visibleTabs.length, direction)]!.id);
   };
-  /** Ctrl+Tab / Ctrl+Shift+Tab cycles the tabs on any platform; Cmd+[
+  const tabsChecklistId = useId().replace(/:/g, "");
+  const tabStripRef = useRef<HTMLDivElement>(null);
+  /** ←/→ move between tabs and show the one landed on (Home/End: the ends);
+   *  Ctrl+Tab / Ctrl+Shift+Tab cycles the tabs on any platform; Cmd+[
    *  / Cmd+] does the same on macOS (Prism's Go to Results Tab). */
   const onTabStripKeyDown = (e: React.KeyboardEvent) => {
-    if (e.ctrlKey && e.key === "Tab") {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Home" || e.key === "End") {
+      if (visibleTabs.length === 0) return;
+      e.preventDefault();
+      const index = visibleTabs.findIndex((t) => t.id === activeTab?.id);
+      const next =
+        e.key === "Home"
+          ? 0
+          : e.key === "End"
+            ? visibleTabs.length - 1
+            : cycleTabIndex(index < 0 ? 0 : index, visibleTabs.length, e.key === "ArrowRight" ? 1 : -1);
+      const id = visibleTabs[next]!.id;
+      setActiveTabId(id);
+      tabStripRef.current?.querySelector<HTMLElement>(`[data-result-tab="${id}"]`)?.focus();
+    } else if (e.ctrlKey && e.key === "Tab") {
       e.preventDefault();
       cycleVisibleTab(e.shiftKey ? -1 : 1);
     } else if (e.metaKey && e.key === "[") {
@@ -530,10 +546,9 @@ export function AnalysisResultsView({
       )}
       {multiTab && (
         <div
+          ref={tabStripRef}
           role="tablist"
-          tabIndex={0}
           aria-label="Result tables"
-          onKeyDown={onTabStripKeyDown}
           className="flex flex-wrap items-center gap-1.5"
         >
           {visibleTabs.map((t) => (
@@ -541,7 +556,9 @@ export function AnalysisResultsView({
               <button
                 role="tab"
                 data-result-tab={t.id}
+                tabIndex={activeTab?.id === t.id ? 0 : -1}
                 aria-selected={activeTab?.id === t.id}
+                onKeyDown={onTabStripKeyDown}
                 onClick={() => setActiveTabId(t.id)}
                 className={cn(
                   "rounded-md border px-2.5 py-1 text-small-strong",
@@ -567,6 +584,7 @@ export function AnalysisResultsView({
           <button
             data-tabs-menu
             aria-expanded={tabsMenuOpen}
+            aria-controls={tabsChecklistId}
             onClick={() => setTabsMenuOpen((open) => !open)}
             className="rounded-md border border-separator px-2.5 py-1 text-small-strong text-secondary"
           >
@@ -575,7 +593,7 @@ export function AnalysisResultsView({
         </div>
       )}
       {multiTab && (
-        <div hidden={!tabsMenuOpen} className="flex flex-col gap-1">
+        <div id={tabsChecklistId} hidden={!tabsMenuOpen} className="flex flex-col gap-1">
           {tabs.map((t) => (
             <label key={t.id} className="flex w-fit items-center gap-2 text-small">
               <input

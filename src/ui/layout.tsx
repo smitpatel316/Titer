@@ -103,8 +103,23 @@ export function SidePanel({
         <div className={cn("min-h-0 flex-1", scrolls ? "overflow-y-auto" : "flex flex-col")}>{children}</div>
         {footer && <div className="shrink-0 px-2 py-2">{footer}</div>}
       </div>
+      {/* eslint-disable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex -- APG window splitter: a focusable separator resized with the arrow keys */}
       <div
-        className={cn("absolute inset-y-0 w-1.5 cursor-col-resize", side === "left" ? "right-0" : "left-0")}
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={side === "left" ? "Resize sidebar" : "Resize inspector"}
+        tabIndex={0}
+        onKeyDown={(e) => {
+          const step = e.key === "ArrowRight" ? 8 : e.key === "ArrowLeft" ? -8 : 0;
+          if (!step) return;
+          e.preventDefault();
+          // → widens a left panel and narrows a right one, toward the sheet.
+          onResize(width + (side === "left" ? step : -step), true);
+        }}
+        className={cn(
+          "absolute inset-y-0 w-1.5 cursor-col-resize focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none",
+          side === "left" ? "right-0" : "left-0",
+        )}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -116,6 +131,7 @@ export function SidePanel({
         onPointerCancel={() => setResizingTo(false)}
         onDoubleClick={fit}
       />
+      {/* eslint-enable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
     </aside>
   );
 }
@@ -175,6 +191,9 @@ export function SidebarItem({
           className,
         )}
         {...props}
+        role="treeitem"
+        aria-selected={selected}
+        aria-expanded={hasChildren ? open : undefined}
       >
         {highlight && (
           <span
@@ -187,6 +206,7 @@ export function SidebarItem({
         <button
           type="button"
           tabIndex={-1}
+          aria-expanded={hasChildren ? open : undefined}
           aria-label={open ? "Collapse" : "Expand"}
           onClick={(e) => {
             e.stopPropagation();

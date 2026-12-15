@@ -7,13 +7,23 @@ export interface SelectorOption<T extends string = string> {
   label: string;
 }
 
-/** ↑↓ move the focus between the list's rows. */
+/** ↑↓ move the focus between the list's rows; Home/End jump to its ends. */
 function moveFocus(e: React.KeyboardEvent<HTMLButtonElement>) {
-  const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
-  if (!step) return;
-  e.preventDefault();
   const rows = [...(e.currentTarget.closest("ul")?.querySelectorAll("button") ?? [])];
-  rows[rows.indexOf(e.currentTarget) + step]?.focus();
+  const index = rows.indexOf(e.currentTarget);
+  const next =
+    e.key === "Home"
+      ? 0
+      : e.key === "End"
+        ? rows.length - 1
+        : e.key === "ArrowDown"
+          ? index + 1
+          : e.key === "ArrowUp"
+            ? index - 1
+            : -1;
+  if (next < 0 || next >= rows.length) return;
+  e.preventDefault();
+  rows[next]?.focus();
 }
 
 /** The one pick-from-a-list dialog, reused for every table/analysis/graph choice.
