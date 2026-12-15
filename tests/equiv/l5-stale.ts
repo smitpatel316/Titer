@@ -332,11 +332,16 @@ class UiSession {
     this.onCache(outcome);
   }
 
-  /** Effect re-run after the data object changed: cleanup + fresh run. */
+  /** Effect re-run after the data object changed: the same session
+   *  (component) now points at the new data object and starts a fresh
+   *  run, so the identity guard in settle() is what discards the
+   *  in-flight outcome — as in the hook, where one `done` state is
+   *  guarded by `done.data === data`. */
   restart(data: TableData): UiSession {
-    this.alive = false;
+    this.data = data;
     this.shownFp = null;
-    return new UiSession(this.startRun, this.onCache, data);
+    void this.startRun(data).then((outcome) => this.settle(data, outcome));
+    return this;
   }
 
   /** Unmount (tab switch away / sheet closed). */
@@ -383,7 +388,7 @@ async function runUiScenario(opts: { mutate: boolean; switchTab?: boolean }): Pr
   runner.resolveCall(0);
   await flush();
   const classification: RouteClassification = {
-    visibleFp: opts.switchTab ? null : live.shownFp,
+    visibleFp: live.shownFp,
     cachedFp: cachedFpOf(h.tabState("tabA"), analysisId),
     tableFp: fingerprint(tableDataOf(h.tabState("tabA"), tableId)!),
   };
@@ -578,9 +583,15 @@ async function runWorkflowScenario(opts: {
 
 test("source pins: UI identity guard, MCP cancel-only guards, workflow snapshot, tab routing", () => {
   const hook = readFileSync("src/views/analyses/use-analysis.ts", "utf8");
-  ok(hook.includes("done.data === data"), "useAnalysis returns only the outcome for the current data object");
-  ok(hook.includes("current && setDone"), "useAnalysis drops outcomes after effect cleanup");
-  ok(hook.includes("current = false"), "useAnalysis cleanup flips current");
+  // Scope to useAnalysis itself: the same strings appear in
+  // usePluginAnalysis/useAnalyses, so whole-file pins would stay
+  // green if the guard were deleted from useAnalysis alone.
+  const hookStart = hook.indexOf("export function useAnalysis(");
+  const hookSlice = hook.slice(hookStart, hook.indexOf("export function usePluginAnalysis", hookStart));
+  ok(hookStart >= 0 && hookSlice.length > 0, "useAnalysis slice found");
+  ok(hookSlice.includes("done.data === data"), "useAnalysis returns only the outcome for the current data object");
+  ok(hookSlice.includes("current && setDone"), "useAnalysis drops outcomes after effect cleanup");
+  ok(hookSlice.includes("current = false"), "useAnalysis cleanup flips current");
 
   const analyses = readFileSync("src/store/mcp-dispatch-analyses.ts", "utf8");
   const runStart = analyses.indexOf("export async function executeRunAnalysis");
@@ -659,6 +670,15 @@ test("DIVERGENCE: cross-route mutation classifications differ only at the stale 
   const mcp = await captureRoute("mcp-dispatch", async () => (await runMcpScenario({ mutate: true })).classification);
   const wf = await captureRoute("workflow", async () => (await runWorkflowScenario({ mutate: true })).classification);
   const ui = await captureRoute("ui-store", async () => (await runUiScenario({ mutate: true })).classification);
+  // Every route must actually have run: an error record's first diff
+  // against the MCP classification is also $.cachedFp, so without
+  // these pins a crashing UI scenario would pass as "divergence".
+  for (const [route, result] of [["mcp-dispatch", mcp], ["workflow", wf], ["ui-store", ui]] as const) {
+    if (result.status !== "ok") throw new Error(`${route} scenario failed: ${result.message}`);
+  }
+  deepEqual((mcp as { value: unknown }).value, { visibleFp: FP_BEFORE, cachedFp: FP_BEFORE, tableFp: FP_AFTER });
+  deepEqual((wf as { value: unknown }).value, { visibleFp: FP_BEFORE, cachedFp: FP_BEFORE, tableFp: FP_AFTER });
+  deepEqual((ui as { value: unknown }).value, { visibleFp: null, cachedFp: null, tableFp: FP_AFTER });
   const comparison = compareRoutes("mutation mid-run classification", {
     "mcp-dispatch": mcp,
     workflow: wf,

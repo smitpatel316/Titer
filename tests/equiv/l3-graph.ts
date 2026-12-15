@@ -127,8 +127,8 @@ function headlessStore() {
     const options =
       graphOptions ??
       (loadAutocompleteTitles() && parent
-        ? { ...newGraphOptions(graphType, parent.data?.errorFormat), title: parent.name }
-        : newGraphOptions(graphType, parent.data?.errorFormat));
+        ? { ...newGraphOptions(graphType, parent?.data?.errorFormat), title: parent.name }
+        : newGraphOptions(graphType, parent?.data?.errorFormat));
     const id = gen("graph");
     dispatch({
       type: "create",
@@ -233,9 +233,12 @@ function graphSpecOf(store: ReturnType<typeof headlessStore>, graphId: string): 
   };
 }
 
-/** XY plotted points per Y series: rows with a numeric X and a numeric,
- *  non-excluded Y cell. (The fixture's unknown rows carry no X, so on
- *  an XY scatter they plot nothing — identically on every route.) */
+/** Numeric-X table rows per Y series (rows with a numeric X and a
+ *  numeric, non-excluded Y cell). This counts stored table rows, NOT
+ *  plotted points: it never calls the xy-scatter builder, and it
+ *  includes the X=0 standard a log10 axis cannot plot. It proves no
+ *  route dropped table rows; series visibility/replicate pooling in
+ *  the builder are out of scope. */
 function plottedPointCounts(data: TableData): RouteOutcome["points"] {
   const excluded = new Set(data.excluded ?? []);
   const perSeries: Record<string, number> = {};
@@ -281,7 +284,7 @@ async function routeUiStore(fx: ElisaFixture): Promise<RouteOutcome> {
   const analysisId = store.createAnalysisNode(tableId, ANALYSIS_PARAMS);
   const options: GraphOptions = {
     ...newGraphOptions(GRAPH_TYPE, fx.tableData.errorFormat),
-    ...BASE_PATCH,
+    ...structuredClone(BASE_PATCH),
     regAnalysisId: analysisId,
   };
   const graphId = store.createGraph(tableId, GRAPH_TYPE, options);
@@ -304,7 +307,7 @@ async function routeMcpDispatch(fx: ElisaFixture): Promise<RouteOutcome> {
       job_id: "l3-build-graph",
       project_id: "project-1",
       action: "build-graph",
-      args: { table_id: tableId, graph_type: GRAPH_TYPE, options: { ...BASE_PATCH, regAnalysisId: analysisId } },
+      args: { table_id: tableId, graph_type: GRAPH_TYPE, options: { ...structuredClone(BASE_PATCH), regAnalysisId: analysisId } },
       status: "queued",
     },
     store.deps,
@@ -361,7 +364,7 @@ async function routeWorkflow(fx: ElisaFixture): Promise<RouteOutcome> {
         id: "s3",
         table: { source: "import-step", stepId: "s1" },
         graphType: GRAPH_TYPE,
-        options: { ...newGraphOptions(GRAPH_TYPE, fx.tableData.errorFormat), ...BASE_PATCH },
+        options: { ...newGraphOptions(GRAPH_TYPE, fx.tableData.errorFormat), ...structuredClone(BASE_PATCH) },
         links: { regAnalysisId: "s2" },
       },
     ],
@@ -410,8 +413,8 @@ test("explicit patch: ui-store = mcp-dispatch = workflow-host (xy-scatter from t
     equal(opts.regShowBand, false, `${route}: regShowBand`);
     equal(opts.regShowEquation, false, `${route}: regShowEquation`);
     deepEqual(opts.series, BASE_PATCH.series, `${route}: per-series styles`);
-    // No route silently drops plotted points: 10 standards × 2 series
-    // (unknown rows have no X and plot nothing on an XY scatter).
+    // No route silently drops table rows: 10 standards × 2 series
+    // (unknown rows have no X; see plottedPointCounts' scope note).
     deepEqual(out.points, { perSeries: { Y1: 10, Y2: 10 }, total: 20 }, `${route}: plotted point counts`);
     // Normalization really washed the generated ids out.
     deepEqual(collectGeneratedIds(normalizeForCompare(out.spec)), [], `${route}: no raw generated ids survive`);
@@ -470,10 +473,48 @@ test("DIVERGENCE: defaults-only creation — UI autocomplete title vs MCP empty 
     return graphSpecOf(store, (done.result as { graph_id: string }).graph_id);
   });
   const wf = await captureRoute("workflow-host", async () => {
+    // Through the real workflow engine: a recorded graph step carrying
+    // the defaults options verbatim (autocomplete title included).
+    // run.ts must pass them to the host untouched — hardcoding the
+    // title into a direct createGraph call would assert nothing.
     const store = headlessStore();
-    const tableId = store.createTableWithData("xy", fx.tableData, fx.name);
-    const options: GraphOptions = { ...newGraphOptions(GRAPH_TYPE, fx.tableData.errorFormat), title: recordedTitle };
-    const graphId = store.createGraph(tableId, GRAPH_TYPE, options);
+    const host: WorkflowHost = {
+      createTable: async (tableType, data, name) => {
+        const nodeId = store.createTableWithData(tableType, data, name ?? fx.name);
+        return { nodeId, name: store.state().nodes[nodeId]!.name };
+      },
+      updateTable: async (nodeId, data) => {
+        store.dispatch({ type: "updateTable", id: nodeId, data, label: "Clean" });
+      },
+      createAnalysis: async () => {
+        throw new Error("unused in this check");
+      },
+      createGraph: async (tableNodeId, graphType, options) => {
+        const nodeId = store.createGraph(tableNodeId, graphType, options);
+        return { nodeId, name: store.state().nodes[nodeId]!.name };
+      },
+      createFigure: async () => {
+        throw new Error("unused in this check");
+      },
+      exportFile: async (req) => ({ path: `/tmp/${req.fileName}` }),
+    };
+    const workflow: Workflow = {
+      id: "l3-defaults-graph",
+      name: "L3 defaults graph",
+      steps: [
+        { kind: "import", id: "s1", tableType: "xy" },
+        {
+          kind: "graph",
+          id: "s2",
+          table: { source: "import-step", stepId: "s1" },
+          graphType: GRAPH_TYPE,
+          options: { ...newGraphOptions(GRAPH_TYPE, fx.tableData.errorFormat), title: recordedTitle },
+        },
+      ],
+    };
+    const report = await runWorkflow(workflow, host, { inputs: [fx.tableData] });
+    equal(report.status, "succeeded", `workflow run flags: ${report.flags.join("; ")}`);
+    const graphId = report.steps.find((s) => s.stepId === "s2")!.nodeId!;
     return graphSpecOf(store, graphId);
   });
 
