@@ -387,6 +387,9 @@ async function parseViaWorker(
       // The worker is already gone; the rejection below is what matters.
     }
     failure = new DOMException("parse aborted", "AbortError") as unknown as Error;
+    // Queued chunks (even `done`) must not outrun the abort: an abort
+    // that lands after the worker finished still rejects.
+    queue.length = 0;
     poke();
   };
   signal?.addEventListener("abort", onAbort, { once: true });
@@ -402,6 +405,9 @@ async function parseViaWorker(
       return {
         async next(): Promise<IteratorResult<ParseStreamMessage>> {
           for (;;) {
+            // Abort wins over anything already queued; other failures
+            // (timeout, worker crash) still drain queued heads first.
+            if (failure?.name === "AbortError") throw failure;
             const head = queue.shift();
             if (head) {
               if (head.kind === "done" || head.kind === "error") finished = true;

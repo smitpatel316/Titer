@@ -603,6 +603,48 @@ check("W4 BUG-21: empty <Template> is the last child, carrying no blob", () => {
   ok(!/<Template[^>]*>[^<]+<\/Template>/.test(xml), "Template carries no blob content");
 });
 
+// Sweep 127: the .pzfx report named only analyses under root-order
+// tables; an orphaned analysis at the project root (parentId null)
+// was dropped from the report silently, against the writer's own
+// "name every analysis node present" rule.
+check("sweep 127: an orphaned analysis is named in the .pzfx write report", () => {
+  const project = syntheticProject(
+    {
+      table_1: {
+        id: "table_1",
+        type: "table",
+        name: "Minimal",
+        parentId: null,
+        tableType: "column",
+        data: { columns: ["Title", "A"], rows: [[null, "1"]] },
+      },
+      child_analysis: {
+        id: "child_analysis",
+        type: "analysis",
+        name: "Child t test",
+        parentId: "table_1",
+        analysisType: "one-sample-t",
+        analysisParams: {},
+      },
+      orphan_analysis: {
+        id: "orphan_analysis",
+        type: "analysis",
+        name: "Orphaned t test",
+        parentId: null,
+        analysisType: "one-sample-t",
+        analysisParams: {},
+        orphaned: true,
+      },
+    },
+    ["table_1", "orphan_analysis"],
+  );
+  project.childOrder.table_1 = ["child_analysis"];
+  const written = writePzfx(project, APP_VERSION);
+  const named = written.report.analysesNotWritten;
+  strictEqual(named.filter((a) => a.includes("Child t test")).length, 1, `child named once: ${named.join("; ")}`);
+  strictEqual(named.filter((a) => a.includes("Orphaned t test")).length, 1, `orphan named once: ${named.join("; ")}`);
+});
+
 // W15f builds its mixed-format column fixture with this helper, so the
 // definition must precede the W15 block (a `const` used before its
 // declaration is a TDZ error at module load — W15f failed that way).
