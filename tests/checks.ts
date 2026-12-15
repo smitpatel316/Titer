@@ -31576,16 +31576,21 @@ check("updater-2.0.32: the swap helper waits out a slow quit instead of deleting
     "the cancelled-quit cleanup runs before any bundle is moved",
   );
   ok(helperBody.includes("marker = sh_quote(&armed_marker_path(stage))"), "the marker checked is the armed still-wanted marker");
-  // The stage is removed exactly twice: the cancelled-quit cleanup
-  // above, and once after the swap + relaunch. Any third removal —
-  // e.g. a timeout branch deleting the stage mid-wait — fails here.
-  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 2, "the stage is removed only on cancelled quit and after the swap");
+  // The stage is removed exactly five times: the cancelled-quit
+  // cleanup above, once on each of the three failure exits (sweep
+  // 127 — a failed swap must not leak the extracted stage or the
+  // download dir, and a restore-gated cleanup runs only after its
+  // restore `mv` succeeds), and once after the swap + relaunch. Any
+  // further removal — e.g. a timeout branch deleting the stage
+  // mid-wait — fails here.
+  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 5, "the stage is removed on cancelled quit, on each failure exit, and after the swap");
+  strictEqual((helperBody.match(/rm -rf \{download_dir\}/g) ?? []).length, 4, "the download dir is removed on each failure exit and after the swap");
   // The backup lifecycle is unchanged: the old bundle is kept aside
   // until the new one is in place, and restored if the new bundle
   // cannot be moved in. (The helper script is a Rust string literal,
   // so the shell quotes appear backslash-escaped in this source.)
-  ok(helperBody.includes('mv \\"$OLD\\" \\"$BACKUP\\" || exit 1'), "the old bundle is moved aside before the swap");
-  ok(helperBody.includes('mv \\"$BACKUP\\" \\"$OLD\\"; exit 1'), "a failed move-in restores the old bundle");
+  ok(helperBody.includes('if ! mv \\"$OLD\\" \\"$BACKUP\\"; then rm -rf {stage}; rm -rf {download_dir}; exit 1; fi'), "the old bundle is moved aside before the swap, cleaning up on failure");
+  ok(helperBody.includes('if mv \\"$BACKUP\\" \\"$OLD\\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1'), "a failed move-in restores the old bundle, cleaning up only once the restore lands");
   ok(helperBody.includes('open \\"$OLD\\"'), "the new app is opened after the swap");
   // The apply path still builds the helper through the extracted
   // function — no second inline copy of the wait to drift.
@@ -74222,8 +74227,8 @@ check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhe
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("28 of the 108 are read-only and 80 change the open project"),
-    "server instructions must say 28 of the 108 are read-only and 80 change the project",
+    mcp.includes("28 of the 108 are read-only and 80 are not"),
+    "server instructions must say 28 of the 108 are read-only and 80 are not",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
