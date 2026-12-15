@@ -2214,16 +2214,45 @@ export function useDocument() {
     }
     let text: string;
     try {
-      text = new TextDecoder().decode(base64ToBytes(await native.backupRead(found.entry.key)));
+      // Fatal UTF-8 (fuzz/backup-restore): the default decoder replaces
+      // invalid bytes with U+FFFD, so a corrupted backup could restore
+      // with silently altered text. Valid backups are TextEncoder UTF-8
+      // and decode identically either way.
+      text = new TextDecoder("utf-8", { fatal: true }).decode(base64ToBytes(await native.backupRead(found.entry.key)));
     } catch (err) {
       logDiagnostic("backup-corrupt", err);
-      // Unreadable: the backup is useless — drop it rather than offering
-      // a broken file on every launch.
+      // Unreadable: say so (the current project is untouched), then drop
+      // the backup rather than offering a broken file on every launch.
+      await native.alert(
+        "Couldn't Restore Backup",
+        "That backup is damaged and can't be restored. Your current project is unchanged.",
+        "error",
+      );
       try {
         await native.backupDelete(found.entry.key);
       } catch {
         // Ignore: the 4-day prune cleans it up.
       }
+      return;
+    }
+    // Version skew (fuzz/backup-restore): the .hlx reader ignores
+    // schemaVersion by design (forward-compatible opens), but a backup
+    // is Titer-internal state — misreading a newer backup could lose
+    // data the newer writer meant. Refuse loudly and KEEP the backup
+    // (a future Titer can still restore it); the current project is
+    // untouched. Older backups keep migrating through the reader below.
+    let backupSchemaVersion: unknown;
+    try {
+      backupSchemaVersion = (JSON.parse(text) as { schemaVersion?: unknown }).schemaVersion;
+    } catch {
+      backupSchemaVersion = undefined;
+    }
+    if (typeof backupSchemaVersion === "number" && backupSchemaVersion > 1) {
+      await native.alert(
+        "Couldn't Restore Backup",
+        "That backup was made by a newer version of Titer. Update Titer to restore it — your current project is unchanged, and the backup is kept.",
+        "error",
+      );
       return;
     }
     const restored = await applyProjectText(
@@ -2233,6 +2262,10 @@ export function useDocument() {
         untitled: !found.entry.source_path,
         displayName: found.entry.display_name,
         forceEdited: true,
+        // F1 (fuzz/backup-restore): never the file-open empty seed — an
+        // empty/corrupt backup must fail (project untouched) instead of
+        // restoring as a blank project over the live one.
+        allowEmpty: false,
       },
       () => {
         if (found.entry.source_path) addRecent({ kind: "local", path: found.entry.source_path });
@@ -2736,7 +2769,17 @@ export function useDocument() {
    *  one (a file opened while another tab is active). */
   const applyProjectText = async (
     text: string,
-    target: { filePath: string | null; untitled: boolean; displayName: string; forceEdited?: boolean; tabId?: string },
+    target: {
+      filePath: string | null;
+      untitled: boolean;
+      displayName: string;
+      forceEdited?: boolean;
+      tabId?: string;
+      /** Opening a file opts into the empty-project seed (seq 746); a
+       *  backup restore opts out — a backup is only ever written from a
+       *  live project, so an empty backup is corruption, not a blank. */
+      allowEmpty?: boolean;
+    },
     afterLoad: () => void,
   ): Promise<boolean> => {
     try {
@@ -2755,7 +2798,7 @@ export function useDocument() {
       const foreign = isTemplatePath(target.displayName)
         ? foreignTemplateMessage(fileName(target.displayName), text)
         : null;
-      const parsed = foreign ? { error: foreign } : parseProjectText(text, { allowEmpty: true });
+      const parsed = foreign ? { error: foreign } : parseProjectText(text, { allowEmpty: target.allowEmpty ?? true });
       if ("error" in parsed) {
         // The MCP server reads this from the snapshot: the same message the
         // GUI shows, so `titer_open_project` errors instead of reporting
