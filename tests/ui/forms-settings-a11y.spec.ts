@@ -215,3 +215,21 @@ test("AI Connections toggles: switch semantics, Space toggles, labelled by tool 
   await expect(writeSwitch).toBeChecked();
   await expect(dialog.locator("summary", { hasText: "Permissions" })).toContainText("3 tools enabled");
 });
+
+// FINDING (pinned, not fixed in this lane): the explanatory <p> under a
+// Preferences checkbox (Autosave, Graph alerts, …) is readable in browse
+// order but is not programmatically associated with the checkbox, so a
+// screen-reader user focused on the checkbox hears its name and state
+// without the description. Fixing it means id+aria-describedby wiring at
+// ~8 sites in preferences-dialog.tsx; the switches in the same dialog
+// (FlowJo, Feedback) and every AI Connections ToggleRow got the wiring
+// in this lane, these checkbox rows did not. Un-fixme when wired.
+test.fixme("FINDING: Preferences checkbox descriptions are associated via aria-describedby", async ({ page }: { page: Page }) => {
+  await page.goto("/tests/ui/forms-settings.html");
+  const preferences = page.getByRole("dialog", { name: "Preferences" });
+  await page.getByRole("button", { name: "Open Preferences" }).click();
+  const autosave = preferences.getByRole("checkbox", { name: "Autosave" });
+  const describedBy = await autosave.getAttribute("aria-describedby");
+  expect(describedBy).toBeTruthy();
+  await expect(page.locator(`#${describedBy}`)).toContainText("seconds after you stop editing");
+});
