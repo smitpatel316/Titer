@@ -27,6 +27,7 @@ export function styleControls(context: SectionContext): React.ReactNode {
   return (
     <>
       {own}
+      {fitGroup(context)}
       {lines}
       {errors}
       {plotOrderGroup(context)}
@@ -51,6 +52,46 @@ function plotOrderGroup({ options, set }: SectionContext) {
           { value: "lines-on-top", label: "Lines" },
         ]}
       />
+/** A fit line's and its band's style (seq 399): the thickness, dashes and
+ *  color every fit overlay on an XY scatter draws with (a linear
+ *  regression, a nonlinear or logistic fitted curve, a smoother, a Deming
+ *  fit), and the regression band's fill and color. Each unset piece keeps
+ *  its own default — a regression dashed, other fits solid, the band the
+ *  series color — so the group changes nothing until touched. */
+function fitGroup({ graphType, options, set }: SectionContext) {
+  if (graphType !== "xy-scatter") return null;
+  return (
+    <Group title="Fit line">
+      <ThicknessRow
+        label="Thickness"
+        value={options.fitWidth}
+        limits={GRAPH_LIMITS.fitWidth}
+        onChange={(fitWidth) => set({ fitWidth })}
+      />
+      <DashRow value={options.fitDash ?? "solid"} onChange={(fitDash) => set({ fitDash })} />
+      <ColorRow
+        label="Color"
+        palette={paletteOf(options)}
+        color={options.fitColor}
+        same="Same as Series"
+        onChange={(color) => set({ fitColor: color === SAME_AS_FILL ? undefined : color })}
+      />
+      <PercentRow
+        label="Band fill"
+        value={options.bandFill}
+        limits={GRAPH_LIMITS.bandFill}
+        onChange={(bandFill) => set({ bandFill })}
+      />
+      <ColorRow
+        label="Band color"
+        palette={paletteOf(options)}
+        color={options.bandColor}
+        same="Same as Series"
+        onChange={(color) => set({ bandColor: color === SAME_AS_FILL ? undefined : color })}
+      />
+      <p className="text-small text-secondary">
+        The dash applies to every fit line; until chosen, a linear regression draws dashed and other fits solid.
+      </p>
     </Group>
   );
 }
@@ -177,11 +218,23 @@ function linesGroup({ graphType, options, set }: SectionContext) {
         />
       )}
       {graphType === "survival" && (
-        <Toggle
-          label="Show number at risk table"
-          checked={options.survivalShowAtRisk}
-          onChange={(survivalShowAtRisk) => set({ survivalShowAtRisk })}
-        />
+        <>
+          <Toggle
+            label="Show number at risk table"
+            checked={options.survivalShowAtRisk}
+            onChange={(survivalShowAtRisk) => set({ survivalShowAtRisk })}
+          />
+          {options.survivalShowAtRisk && (
+            <Stepper
+              label="Number at risk text size (px)"
+              help="The size of the Number at Risk table's text; the axis keeps the graph's text size."
+              value={options.survivalAtRiskSize ?? options.fontSize}
+              {...GRAPH_LIMITS.survivalAtRiskSize}
+              step={1}
+              onChange={(survivalAtRiskSize) => set({ survivalAtRiskSize })}
+            />
+          )}
+        </>
       )}
       {graphType === "survival" && options.survivalMode === "codes" && (
         <>
@@ -217,6 +270,16 @@ function linesGroup({ graphType, options, set }: SectionContext) {
                 value={options.censorWidth ?? 1.5}
                 limits={GRAPH_LIMITS.censorWidth}
                 onChange={(censorWidth) => set({ censorWidth })}
+              />
+              <Choice
+                label="Censor mark"
+                value={options.censorSymbol ?? "tick"}
+                onChange={(censorSymbol) => set({ censorSymbol })}
+                items={[
+                  { value: "tick", label: "Tick" },
+                  { value: "plus", label: "Plus (+)" },
+                  { value: "x", label: "X (×)" },
+                ]}
               />
             </>
           )}

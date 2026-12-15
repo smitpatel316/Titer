@@ -86,7 +86,7 @@ export function captureLayoutStyle(options: GraphOptions): GraphLayoutStyle {
   if (options.legend) style.legend = options.legend;
   if (options.errorColor) style.errorColor = options.errorColor;
   // Seq 721/723/726 style keys ride along when set.
-  for (const k of ["errorStyle", "errorFill", "errorBandOpacity", "showLegend", "lineColor", "sigWidth", "sigColor", "guideColor", "guideWidth", "guideDash", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth", "barLabels", "plotOrder"] as const)
+  for (const k of ["errorStyle", "errorFill", "errorBandOpacity", "showLegend", "lineColor", "sigWidth", "sigColor", "guideColor", "guideWidth", "guideDash", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth", "barLabels", "plotOrder", "sigEndLength", "sigLabelPosition", "sigLabelColor", "censorSymbol", "survivalAtRiskSize"] as const)
     if (options[k] !== undefined) (style as unknown as Record<string, unknown>)[k] = options[k];
   // Parity2 L6: the rest of the formatting bundle, each only when the
   // source graph carries it — a layout captured from a plain graph reads
@@ -266,10 +266,14 @@ export function readLayoutStyle(raw: unknown): GraphLayoutStyle | null {
   const guideDash = oneOf(GRAPH_CHOICES.lineDash, raw.guideDash);
   if (guideDash) style.guideDash = guideDash;
   if (typeof raw.showLegend === "boolean") style.showLegend = raw.showLegend;
-  for (const k of ["errorFill", "lineColor", "sigColor", "guideColor"] as const)
+  for (const k of ["errorFill", "lineColor", "sigColor", "sigLabelColor", "guideColor"] as const)
     if (isHex(raw[k])) style[k] = raw[k] as string;
-  for (const k of ["errorBandOpacity", "sigWidth", "guideWidth", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth"] as const)
+  for (const k of ["errorBandOpacity", "sigWidth", "guideWidth", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth", "sigEndLength", "survivalAtRiskSize"] as const)
     if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
+  const sigLabelPosition = oneOf(GRAPH_CHOICES.sigLabelPosition, raw.sigLabelPosition);
+  if (sigLabelPosition) style.sigLabelPosition = sigLabelPosition;
+  const censorSymbol = oneOf(GRAPH_CHOICES.censorSymbol, raw.censorSymbol);
+  if (censorSymbol) style.censorSymbol = censorSymbol;
   // Parity2 L6 fields: each validated on its own — a bogus one is dropped
   // (the target keeps its own on apply), never the whole layout. Absent
   // stays absent, so a pre-L6 file reads exactly as it did before.

@@ -281,6 +281,9 @@ const OPTIONAL_OPTIONS = {
   showLegend: "boolean", lineColor: "color",
   sigWidth: "number", sigColor: "color", guideColor: "color", guideWidth: "number", guideDash: "dash",
   survivalBandFill: "number", censorSize: "number", censorWidth: "number", whiskerWidth: "number",
+  // Bracket / survival formatting completion (seq 398/422/423).
+  sigEndLength: "number", sigLabelPosition: "sigLabelPosition", sigLabelColor: "color",
+  censorSymbol: "censorSymbol", survivalAtRiskSize: "number",
   // One text element's own style (2.0.19 F13): the graph title's, each axis
   // title's, the legend's, the fit note's.
   titleStyle: "textStyle", xLabelStyle: "textStyle", yLabelStyle: "textStyle", y2LabelStyle: "textStyle", legendStyle: "textStyle", noteStyle: "textStyle",
@@ -627,6 +630,10 @@ const READ_OPTION = {
     );
     return Object.keys(out).length ? out : undefined;
   },
+  // Bracket / survival formatting completion (seq 398/422): a choice
+  // outside its list is no option at all, like errorStyle above.
+  sigLabelPosition: (v: unknown) => oneOf(GRAPH_CHOICES.sigLabelPosition, lower(v)),
+  censorSymbol: (v: unknown) => oneOf(GRAPH_CHOICES.censorSymbol, lower(v)),
 };
 const DASHES = Object.fromEntries(GRAPH_CHOICES.lineDash.map((d) => [d, 1]));
 
