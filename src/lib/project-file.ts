@@ -2188,6 +2188,16 @@ export function parseProjectFile(
     ]),
   ];
   const savedChildren = isObj(project.childOrder) ? project.childOrder : {};
+  // Children by parent, built once: scanning every node per table below
+  // made loading quadratic in the object count (a 9,000-object project
+  // took seconds; see tests/stress/many-objects-project.ts).
+  const childrenByParent = new Map<string, string[]>();
+  for (const n of Object.values(nodes)) {
+    if (n.parentId == null) continue;
+    const siblings = childrenByParent.get(n.parentId);
+    if (siblings) siblings.push(n.id);
+    else childrenByParent.set(n.parentId, [n.id]);
+  }
   const childOrder = Object.fromEntries(
     rootOrder
       // Orphaned analyses live at the root but hold no children, so they get no
@@ -2195,9 +2205,7 @@ export function parseProjectFile(
       // hold their flow graphs (seq 450), like tables hold theirs.
       .filter((id) => nodeOf(id)?.type === "table" || nodeOf(id)?.type === "figure" || nodeOf(id)?.type === "sample")
       .map((tableId) => {
-      const children = Object.values(nodes)
-        .filter((n) => n.parentId === tableId)
-        .map((n) => n.id);
+      const children = childrenByParent.get(tableId) ?? [];
       // A dose-response graph's fit, now an analysis, comes just before it.
       const saved = ids(savedChildren[tableId])
         .flatMap((id) => (fits[id] ? [fits[id], id] : [id]))

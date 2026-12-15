@@ -468,3 +468,54 @@ fn project_listing_follows_root_and_child_order() {
     assert_eq!(ids(&proj["analyses"]), vec!["a1"], "{out}");
 }
 
+
+#[test]
+fn list_tables_many_tables_follow_root_order_at_scale() {
+    // L6 stress: 400 tables whose rootOrder reverses name/insertion
+    // order, plus one table missing from rootOrder. The listing must
+    // follow rootOrder exactly (missing last, by name) — the order the
+    // quadratic rank scan computed, now in linear time.
+    let n = 400usize;
+    let mut nodes = serde_json::Map::new();
+    for i in 0..n {
+        nodes.insert(
+            format!("t{i}"),
+            json!({"id": format!("t{i}"), "type": "table", "name": format!("Table {i:04}"), "parentId": null, "tableType": "column", "data": {"columns": ["", "A"], "rows": []}}),
+        );
+    }
+    nodes.insert(
+        "late".to_string(),
+        json!({"id": "late", "type": "table", "name": "Aardvark", "parentId": null, "tableType": "column", "data": {"columns": ["", "A"], "rows": []}}),
+    );
+    let root: Vec<serde_json::Value> = (0..n).rev().map(|i| json!(format!("t{i}"))).collect();
+    let snap = json!({"nodes": nodes, "rootOrder": root, "childOrder": {}, "activeNodeId": "t0"});
+    let out = list_tables("project-1", &snap);
+    let ids: Vec<&str> = out["tables"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
+    assert_eq!(ids.len(), n + 1, "{out}");
+    assert_eq!(ids[0], "t399");
+    assert_eq!(ids[n - 1], "t0");
+    assert_eq!(ids[n], "late", "a table missing from rootOrder appends last: {out}");
+}
+
+#[test]
+fn search_nodes_counts_past_the_cap_at_scale() {
+    // L6 stress: 250 matching analyses. search_nodes returns at most
+    // SEARCH_MAX_RESULTS entries but the total counts every match, so
+    // a capped call is visible to the caller, never silent.
+    let mut nodes = serde_json::Map::new();
+    for i in 0..250 {
+        nodes.insert(
+            format!("a{i}"),
+            json!({"id": format!("a{i}"), "type": "analysis", "name": format!("Fit {i}"), "parentId": "t0", "analysisType": "linear-regression"}),
+        );
+    }
+    nodes.insert(
+        "t0".to_string(),
+        json!({"id": "t0", "type": "table", "name": "Data", "parentId": null, "tableType": "column", "data": {"columns": ["", "A"], "rows": []}}),
+    );
+    let snap = json!({"nodes": nodes, "rootOrder": ["t0"], "childOrder": {"t0": []}, "activeNodeId": "t0"});
+    let (matches, total) = search_nodes(&snap, "fit", Some("analysis"));
+    assert_eq!(total, 250);
+    assert_eq!(matches.len(), SEARCH_MAX_RESULTS);
+}
+
