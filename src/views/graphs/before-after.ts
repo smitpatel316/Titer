@@ -35,6 +35,7 @@ import {
   separatedPositions,
   seriesMarker,
 } from "./plot-helpers";
+import { densify } from "./dense-points";
 
 /** One subject's line: its points in column/group order, each with its own style. */
 function subjectTrace(
@@ -155,6 +156,67 @@ function arrowAnnotations(
   });
 }
 
+/** Past this many subjects a trace per subject costs seconds per redraw
+ *  (measured: 10k two-point traces ~3.3 s, 30k ~8.8 s, straight-line
+ *  growth — 100k subjects is a ~30 s freeze on every redraw), so the
+ *  subjects merge into one null-separated trace instead: the same
+ *  lines and points, one trace. At or under it the figure is exactly
+ *  the per-subject traces it always was. */
+const SUBJECT_TRACE_LIMIT = 1000;
+
+interface SubjectLine {
+  name: string;
+  xs: number[];
+  ys: number[];
+  styles: ReturnType<Paint["point"]>[];
+  keys: string[];
+}
+
+/** The traces for collected subject lines: one trace per subject at or
+ *  under `SUBJECT_TRACE_LIMIT`, else one merged null-separated trace
+ *  carrying every point's style and key in subject order (the nulls
+ *  break the line between subjects, as separate traces did). */
+function emitSubjectTraces(subjects: SubjectLine[], options: GraphOptions): unknown[] {
+  if (subjects.length <= SUBJECT_TRACE_LIMIT)
+    return subjects.map((s) => subjectTrace(s.name, s.xs, s.ys, s.styles, s.keys, options));
+  const xs: (number | null)[] = [];
+  const ys: (number | null)[] = [];
+  const keys: (string | null)[] = [];
+  const colors: (string | null)[] = [];
+  const sizes: (number | null)[] = [];
+  const symbols: (string | null)[] = [];
+  const lineColors: (string | null)[] = [];
+  const lineWidths: (number | null)[] = [];
+  for (const s of subjects) {
+    xs.push(...s.xs, null);
+    ys.push(...s.ys, null);
+    // Every per-point array carries the separator slot too, so styles
+    // and keys stay aligned with x/y after the nulls (Plotly aligns by
+    // index; a shorter array would shift every later point's style).
+    keys.push(...s.keys, null);
+    colors.push(...s.styles.map((st) => withOpacity(st.color, st.fill)), null);
+    sizes.push(...s.styles.map((st) => st.size), null);
+    symbols.push(...s.styles.map((st) => st.shape), null);
+    lineColors.push(...s.styles.map((st) => st.outlineColor), null);
+    lineWidths.push(...s.styles.map((st) => st.outline), null);
+  }
+  return [
+    {
+      type: "scatter",
+      mode: "lines+markers",
+      name: "",
+      x: xs,
+      y: ys,
+      connectgaps: false,
+      line: { color: INK, width: options.lineWidth, dash: options.lineDash },
+      marker: { color: colors, size: sizes, symbol: symbols, line: { color: lineColors, width: lineWidths } },
+      customdata: keys,
+      hoverinfo: "x+y",
+      showlegend: false,
+    },
+  ];
+}
+
 /** One subject's line per row through its present values, in column order:
  *  the traces, the segments between consecutive points (for arrowheads),
  *  and every plotted value (for the arrows' axis range). Shared by the
@@ -166,7 +228,7 @@ function subjectTraces(
   titles?: (string | null)[],
 ): { data: unknown[]; segments: Segment[]; yAll: number[] } {
   const rows = rowCountOf(columns);
-  const data: unknown[] = [];
+  const subjects: SubjectLine[] = [];
   const segments: Segment[] = [];
   const yAll: number[] = [];
 
@@ -178,23 +240,19 @@ function subjectTraces(
     // One value only is nothing to connect; a missing middle value just
     // spans the gap (only the present values are plotted, in column order).
     if (pts.length < 2) continue;
-    const styles = pts.map((p) => paint.point(pointKeyOf(columns[p.i].name, r), columns[p.i].name, p.i));
-    data.push(
-      subjectTrace(
-        titles?.[r]?.trim() || `Subject ${r + 1}`,
-        pts.map((p) => p.i),
-        pts.map((p) => p.v),
-        styles,
-        pts.map((p) => pointKeyOf(columns[p.i].name, r)),
-        options,
-      ),
-    );
+    subjects.push({
+      name: titles?.[r]?.trim() || `Subject ${r + 1}`,
+      xs: pts.map((p) => p.i),
+      ys: pts.map((p) => p.v),
+      styles: pts.map((p) => paint.point(pointKeyOf(columns[p.i].name, r), columns[p.i].name, p.i)),
+      keys: pts.map((p) => pointKeyOf(columns[p.i].name, r)),
+    });
     for (let k = 1; k < pts.length; k++) {
       segments.push({ x1: pts[k - 1].i, y1: pts[k - 1].v, x2: pts[k].i, y2: pts[k].v });
     }
     for (const point of pts) yAll.push(point.v);
   }
-  return { data, segments, yAll };
+  return { data: emitSubjectTraces(subjects, options), segments, yAll };
 }
 
 function buildBeforeAfter(
@@ -208,11 +266,12 @@ function buildBeforeAfter(
 
   names.forEach((name, i) => data.push(legendTrace(paint, name, i)));
 
-  return {
-    data,
-    layout: {
-      ...baseLayout(options, names),
-      showlegend: legendShown(options, names.length > 1),
+  return densify(
+    {
+      data,
+      layout: {
+        ...baseLayout(options, names),
+        showlegend: legendShown(options, names.length > 1),
       legend: { x: 1.02, y: 1, xanchor: "left", ...options.legend },
       margin: {
         ...marginsFor(options),
@@ -221,8 +280,10 @@ function buildBeforeAfter(
       ...(options.beforeAfterArrows && segments.length
         ? { annotations: arrowAnnotations(segments, options, [-0.5, names.length - 0.5], yAll, names) }
         : {}),
+      },
     },
-  };
+    options,
+  );
 }
 
 function buildGroupedBeforeAfter(
@@ -237,7 +298,7 @@ function buildGroupedBeforeAfter(
   const total = groups.length;
   const separated = options.groupLayout === "separated" ? separatedPositions(total, labels) : undefined;
   const basePos = (g: number, r: number) => (separated ? separated.posOf(g, r) : r + groupOffset(g, total));
-  const data: unknown[] = [];
+  const subjects: SubjectLine[] = [];
   const segments: Segment[] = [];
   const yAll: number[] = [];
 
@@ -252,17 +313,13 @@ function buildGroupedBeforeAfter(
         return v == null || c == null ? [] : [{ gi, c, v }];
       });
       if (pts.length < 2) continue;
-      const styles = pts.map((p) => paint.point(pointKeyOf(p.c.name, r), groups[p.gi].name, p.gi));
-      data.push(
-        subjectTrace(
-          `${labels[r]} — rep ${j + 1}`,
-          pts.map((p) => basePos(p.gi, r)),
-          pts.map((p) => p.v),
-          styles,
-          pts.map((p) => pointKeyOf(p.c.name, r)),
-          options,
-        ),
-      );
+      subjects.push({
+        name: `${labels[r]} — rep ${j + 1}`,
+        xs: pts.map((p) => basePos(p.gi, r)),
+        ys: pts.map((p) => p.v),
+        styles: pts.map((p) => paint.point(pointKeyOf(p.c.name, r), groups[p.gi].name, p.gi)),
+        keys: pts.map((p) => pointKeyOf(p.c.name, r)),
+      });
       for (let k = 1; k < pts.length; k++) {
         segments.push({
           x1: basePos(pts[k - 1].gi, r),
@@ -275,12 +332,14 @@ function buildGroupedBeforeAfter(
     }
   }
 
+  const data: unknown[] = emitSubjectTraces(subjects, options);
   groups.forEach((g, i) => data.push(legendTrace(paint, g.name, i)));
 
-  return {
-    data,
-    layout: {
-      ...groupedScatterLayout(options, labels, total, separated, groups.map((g) => g.name)),
+  return densify(
+    {
+      data,
+      layout: {
+        ...groupedScatterLayout(options, labels, total, separated, groups.map((g) => g.name)),
       ...(options.beforeAfterArrows && segments.length
         ? {
             annotations: arrowAnnotations(
@@ -292,8 +351,10 @@ function buildGroupedBeforeAfter(
             ),
           }
         : {}),
+      },
     },
-  };
+    options,
+  );
 }
 
 export const beforeAfter: GraphModule = {
@@ -347,11 +408,12 @@ function buildMvBeforeAfterBarStrip(
   for (const subject of subjects) data.push(subject);
   names.forEach((name, i) => data.push(legendTrace(paint, name, i)));
 
-  return {
-    data,
-    layout: {
-      ...baseLayout(options, names, { zeroBase: true }),
-      showlegend: legendShown(options, names.length > 1),
+  return densify(
+    {
+      data,
+      layout: {
+        ...baseLayout(options, names, { zeroBase: true }),
+        showlegend: legendShown(options, names.length > 1),
       legend: { x: 1.02, y: 1, xanchor: "left", ...options.legend },
       margin: {
         ...marginsFor(options),
@@ -360,8 +422,10 @@ function buildMvBeforeAfterBarStrip(
       ...(options.beforeAfterArrows && segments.length
         ? { annotations: arrowAnnotations(segments, options, [-0.5, names.length - 0.5], yAll, names) }
         : {}),
+      },
     },
-  };
+    options,
+  );
 }
 
 export const mvBeforeAfterBarStrip: GraphModule = {

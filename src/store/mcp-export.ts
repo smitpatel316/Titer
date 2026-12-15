@@ -33,7 +33,14 @@ import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "
 import { renderFigureRaster, renderFigureSvg } from "../views/figures/figure-export";
 import { loadPlotly, normalizePlotlySvg } from "../views/graphs/plotly";
 import { withoutSelection } from "../views/graphs/selection";
-import { vectorTraces, withoutDenseNote } from "../views/graphs/plot-helpers";
+import {
+  exportShapeCount,
+  hasWebglPoints,
+  VECTOR_EXPORT_SHAPE_CAP,
+  vectorExportTooLarge,
+  vectorTraces,
+  withoutDenseNote,
+} from "../views/graphs/plot-helpers";
 import {
   EXPORT_FORMATS,
   EXPORT_PRESETS,
@@ -432,8 +439,23 @@ async function withDrawnGraphImage<T>(
     // The sheet's drawing objects (seq 418) merge into the export layout,
     // as in the GUI export, so headless exports carry them too.
     const layout = withDrawingObjects(bgLayout, graphDrawingObjectsExport(graph), draw96);
+    // The vector-size cap, as in the GUI exporter: past it a vector
+    // export refuses loudly naming the count (a PDF over a WebGL figure
+    // goes raster instead — the callbacks below see the screen traces
+    // and draw PNG); a raster format over a WebGL figure keeps the
+    // screen traces, every point drawn. At or under it, unchanged.
+    const screenData = withoutSelection(drawn.data);
+    const exportedData = vectorTraces(screenData);
+    const shapes = exportShapeCount(exportedData);
+    const overCap = shapes > VECTOR_EXPORT_SHAPE_CAP;
+    const webgl = hasWebglPoints(screenData);
+    if (overCap && (format === "svg" || format === "eps"))
+      throw new Error(vectorExportTooLarge(shapes, format.toUpperCase()));
+    if (overCap && format === "pdf" && !webgl) throw new Error(vectorExportTooLarge(shapes, "PDF"));
     const figure = recolorFigure(
-      { data: vectorTraces(withoutSelection(drawn.data)), layout: withoutDenseNote(layout) },
+      overCap && webgl
+        ? { data: screenData, layout }
+        : { data: exportedData, layout: withoutDenseNote(layout) },
       colorMode,
     );
     return { value: await fn(Plotly, figure, draw96, dims), overlays };
@@ -467,6 +489,13 @@ async function renderGraphPage(
     true,
     false,
     async (Plotly, figure, draw96, dims) => {
+      // Past the vector-size cap over a WebGL figure the screen traces
+      // arrive here: raster page directly, as in the single-PDF path.
+      if (hasWebglPoints(figure.data)) {
+        const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
+        const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
+        return { fragment: renderRasterPdfPage(decodePng(pngBytes), Number(dpi), colorMode), vector: false, ...dims };
+      }
       const url = await Plotly.toImage(figure, { format: "svg", ...draw96, scale: 1 });
       const svg = new TextDecoder().decode(new Uint8Array(await (await fetch(url)).arrayBuffer()));
       try {
@@ -541,6 +570,14 @@ export async function renderGraphImage(
     whiteBg,
     transparentBackground,
     async (Plotly, figure, draw96, dims) => {
+      // A PDF past the vector-size cap over a WebGL figure arrives as the
+      // screen traces: draw it raster directly (vector:false says so),
+      // never through the minutes-long SVG build.
+      if (format === "pdf" && hasWebglPoints(figure.data)) {
+        const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
+        const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
+        return { bytes: pdfEncode(decodePng(pngBytes), Number(dpi), colorMode, transparentBackground), ...dims, vector: false };
+      }
       const drawnFormat = format === "eps" || format === "pdf" ? "svg" : format === "tiff" || format === "bmp" ? "png" : format;
       const vector = format === "svg" || format === "eps" || format === "pdf";
       const scale = vector ? 1 : Number(dpi) / PX_PER_INCH;

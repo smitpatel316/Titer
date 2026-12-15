@@ -374,6 +374,68 @@ export function vectorTraces(data: unknown[]): unknown[] {
   });
 }
 
+/** The most plotted shapes (points, bars, cells and error bars, weighted
+ *  — see `exportShapeCount`) a vector export (SVG/PDF/EPS) will build.
+ *  One SVG node per point makes a 500k-point vector export take ~90 s and
+ *  ~148 MB on a fast machine (measured headlessly), with no progress —
+ *  past this cap the export refuses loudly, naming the count and the
+ *  raster alternative, instead of hanging. Raster exports past the cap
+ *  keep the screen's WebGL traces when the figure has them (every point
+ *  drawn, fast), so the cap never costs data. */
+export const VECTOR_EXPORT_SHAPE_CAP = 50_000;
+
+/** How much a trace costs a vector export, in shapes: one per point, bar,
+ *  box/violin body and heatmap cell; error bars count one each (their
+ *  SVG shapes were the slowest measured: 100k error bars took ~80 s to
+ *  draw). A lines-only trace is one path however many points it holds,
+ *  so its points weigh 1/20 — still counted, because its path string
+ *  and the PDF/EPS conversion grow with them. Pure, so the checks pin
+ *  the counting without a DOM. */
+export function exportShapeCount(data: unknown[]): number {
+  let shapes = 0;
+  for (const trace of data as Record<string, unknown>[]) {
+    if (!trace || typeof trace !== "object") continue;
+    const z = trace.z;
+    if (Array.isArray(z)) {
+      // A heatmap/contour grid: every cell is a shape in an SVG export.
+      for (const row of z) shapes += Array.isArray(row) ? row.length : 1;
+      continue;
+    }
+    const x = Array.isArray(trace.x) ? trace.x.length : 0;
+    const y = Array.isArray(trace.y) ? trace.y.length : 0;
+    const labels = Array.isArray(trace.labels) ? trace.labels.length : 0;
+    const n = Math.max(x, y, trace.type === "pie" || trace.type === "donut" ? labels : 0);
+    if (!n && !trace.error_x && !trace.error_y) continue;
+    const mode = typeof trace.mode === "string" ? trace.mode : "";
+    const linesOnly = mode.includes("lines") && !mode.includes("markers") && !mode.includes("text");
+    shapes += n === 0 ? 0 : linesOnly ? Math.ceil(n / 20) : n;
+    for (const err of [trace.error_x, trace.error_y] as Record<string, unknown>[]) {
+      if (err && Array.isArray(err.array)) shapes += err.array.length;
+      if (err && Array.isArray(err.arrayminus)) shapes += err.arrayminus.length;
+    }
+  }
+  return shapes;
+}
+
+/** Whether the (screen) traces hold WebGL points a raster export can draw
+ *  whole and fast, keeping `scattergl` instead of building SVG shapes. */
+export function hasWebglPoints(data: unknown[]): boolean {
+  return (data as Record<string, unknown>[]).some(
+    (t) => t?.type === "scattergl" && Array.isArray(t.x) && (t.x as unknown[]).length > 0,
+  );
+}
+
+/** What a refused vector export says: the count, the cap, and the way out
+ *  that still draws every point. Shared by every export path (GUI,
+ *  figure, script, MCP) so the refusal reads the same everywhere. */
+export function vectorExportTooLarge(shapes: number, formatLabel: string): string {
+  return (
+    `This graph has ${shapes.toLocaleString("en-US")} plotted shapes (points, bars and error bars), ` +
+    `over the ${VECTOR_EXPORT_SHAPE_CAP.toLocaleString("en-US")} limit for a vector ${formatLabel} export — ` +
+    `a file that size would take minutes to build. Export as PNG or TIFF instead: every point is still drawn.`
+  );
+}
+
 /** The dense layer's error-thinning note, by annotation name: a screen
  *  note (an export draws every error bar), so export layouts strip it
  *  while every other note — a fit's equation, an alert — stays. */

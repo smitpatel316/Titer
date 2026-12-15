@@ -6,7 +6,14 @@ import { isMacOs } from "../../lib/channel";
 import { buildOfficeDocument, officeDialogTitle, officeDisplayToColorMode, officeExtension, officeLinkName, pngSize, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
 import { loadPlotly, normalizePlotlySvg } from "./plotly";
 import { withoutSelection } from "./selection";
-import { vectorTraces, withoutDenseNote } from "./plot-helpers";
+import {
+  exportShapeCount,
+  hasWebglPoints,
+  VECTOR_EXPORT_SHAPE_CAP,
+  vectorExportTooLarge,
+  vectorTraces,
+  withoutDenseNote,
+} from "./plot-helpers";
 import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
 import { withDrawingObjects, type DrawingObjectsExport } from "../../lib/drawing-object-export";
@@ -173,10 +180,42 @@ async function toImage(
     format === "eps" || format === "pdf" ? "svg" : format === "tiff" || format === "bmp" ? "png" : format;
   const baseLayout = exportLayout(drawn.layout, format, transparentBackground);
   const layout = withDrawingObjects(backgrounds ? { ...baseLayout, ...backgrounds } : baseLayout, objects, size);
+  // The vector-size cap (sweep L4 graphs ceiling): past it, building one
+  // SVG shape per point takes minutes (500k points measured ~87 s and
+  // 148 MB) with no progress to show. Vector formats refuse loudly,
+  // naming the count; a raster format (and a PDF over a WebGL figure)
+  // keeps the screen's WebGL traces instead — every point drawn, fast —
+  // with the screen's thinning note left in the image so a thinned
+  // error-bar set stays loud. At or under the cap nothing changes.
+  const screenData = withoutSelection(drawn.data);
+  const exportedData = vectorTraces(screenData);
+  const shapes = exportShapeCount(exportedData);
+  const overCap = shapes > VECTOR_EXPORT_SHAPE_CAP;
+  const webgl = hasWebglPoints(screenData);
+  const isVector = format === "svg" || format === "eps" || format === "pdf";
+  if (overCap && isVector && format !== "pdf")
+    throw new VectorExportError(vectorExportTooLarge(shapes, format.toUpperCase()));
+  if (overCap && isVector && format === "pdf" && !webgl)
+    throw new VectorExportError(vectorExportTooLarge(shapes, "PDF"));
   const figure = recolorFigure(
-    { data: vectorTraces(withoutSelection(drawn.data)), layout: withoutDenseNote(layout) },
+    overCap && webgl
+      ? { data: screenData, layout }
+      : { data: exportedData, layout: withoutDenseNote(layout) },
     colorMode,
   );
+  if (overCap && isVector && format === "pdf") {
+    // Vector PDF over the cap on a WebGL figure: the raster PDF from the
+    // screen traces (the caller warns it came out raster).
+    const Plotly = await loadPlotly();
+    const pngUrl = await Plotly.toImage(figure, { format: "png", ...size, scale: Number(dpi) / PX_PER_INCH });
+    const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
+    return {
+      blob: new Blob([pdfEncode(decodePng(pngBytes), Number(dpi), colorMode, transparentBackground) as BlobPart], {
+        type: "application/pdf",
+      }),
+      vector: false,
+    };
+  }
   const vector = format === "svg" || format === "eps" || format === "pdf";
   const scale = vector ? 1 : Number(dpi) / PX_PER_INCH;
   const Plotly = await loadPlotly();

@@ -4,7 +4,7 @@
 import { clamp, GRAPH_LIMITS, type GraphOptions, type PointShape, type PointStyle } from "../../store/types";
 import { parsePointKey } from "../../lib/columns";
 import { colorscaleColor, hexOf, opacityOf } from "../../lib/palettes";
-import { extent, INK, maxOf, minOf, plotAreaPx, pointName, textWidth } from "./plot-helpers";
+import { INK, maxOf, minOf, plotAreaPx, pointName, textWidth } from "./plot-helpers";
 
 /** A trace of individual points, as `seriesPoints` (or the volcano) makes it: a style
  *  field is one value for all, or one per point. */
@@ -58,17 +58,37 @@ function tracePointStyle(t: PointsTrace) {
   });
 }
 
-/** Every keyed point the figure draws: where, and how (its color, and apart its fill's opacity). */
-function drawnPoints(data: unknown[]) {
+/** Every keyed point the figure draws: where, and how (its color, and apart its fill's opacity).
+ *  With `only`, only those keys are styled — callers that need a handful
+ *  of points (the selection ring, one point's style, the labelled
+ *  points) must not pay a full styled pass over every drawn point on
+ *  every redraw (measured ~0.4 s at 500k points). A trace holding none
+ *  of `only` never builds its style reader at all. */
+function drawnPoints(data: unknown[], only?: ReadonlySet<string>) {
   return (data as PointsTrace[]).flatMap((t) => {
     if (!Array.isArray(t.customdata)) return [];
+    const cd = t.customdata as string[];
+    if (only && !cd.some((key) => only.has(key))) return [];
     const styleAt = tracePointStyle(t);
-    return (t.customdata as string[]).map((key, i) => ({ key, x: t.x[i], y: t.y[i], style: styleAt(i) }));
+    const out: {
+      key: string;
+      x: number;
+      y: number;
+      style: { color: string; size: number; shape: PointShape; fill: number; outline: number };
+    }[] = [];
+    for (let i = 0; i < cd.length; i++) {
+      if (!(i in cd)) continue; // a hole is not a point
+      const key = cd[i];
+      if (only && !only.has(key)) continue;
+      out.push({ key, x: t.x[i], y: t.y[i], style: styleAt(i) });
+    }
+    return out;
   });
 }
 
 /** How the figure draws the point `key`, if it does. */
-export const drawnStyle = (data: unknown[], key: string) => drawnPoints(data).find((p) => p.key === key)?.style;
+export const drawnStyle = (data: unknown[], key: string) =>
+  drawnPoints(data, new Set([key])).find((p) => p.key === key)?.style;
 
 /** The keys of every point the figure draws. Keys only: a trace's `customdata`
  *  carries them, so no point's style is computed for a caller that needs keys
@@ -158,7 +178,8 @@ export function resizePoints(
   keys: Iterable<string>,
   by: number,
 ) {
-  const sizes = new Map(drawnPoints(data).map((p) => [p.key, p.style.size]));
+  const keySet = keys instanceof Set ? keys : new Set(keys);
+  const sizes = new Map(drawnPoints(data, keySet).map((p) => [p.key, p.style.size]));
   const next = { ...points };
   for (const key of keys) {
     const size = sizes.get(key);
@@ -190,25 +211,14 @@ export interface LabelPlot {
   height: number;
 }
 
-/** The plot geometry for a figure's labels: the layout's explicit ranges
- *  where set, else the drawn points' extent padded the way Plotly's
- *  autorange pads it; the plot area's px size from the figure's options.
- *  (On a log axis the ranges are in the plotted units and the labels are
- *  placed in linear ones, so the flip is by relative position — the right
- *  answer in direction, approximate in px.) */
-export function labelPlotGeometry(
-  data: unknown[],
-  layout: Record<string, unknown>,
-  options: Pick<GraphOptions, "width" | "height">,
-): LabelPlot {
-  const axisRange = (axis: unknown): [number, number] | undefined => {
-    const range = (axis as { range?: unknown } | undefined)?.range;
-    return Array.isArray(range) && range.length === 2 && range.every((v) => typeof v === "number")
-      ? (range as [number, number])
-      : undefined;
-  };
-  // The extent straight from the traces' x/y at their customdata indices —
-  // the same points drawnPoints reads, holes skipped — with no style
+/** The extent of every keyed point the figure draws, read straight off
+ *  the traces' arrays (no styled point objects). Shared by the label
+ *  geometry and the no-geometry label fallback, whose ranges must span
+ *  ALL drawn points — a labelled subset's own extent would put every
+ *  label mid-plot and never flip it at the edge (G-F4). */
+function keyedExtent(data: unknown[]): { x: [number, number] | null; y: [number, number] | null } {
+  // Straight from the traces' x/y at their customdata indices — the same
+  // points drawnPoints reads, holes skipped — with no arrays or style
   // objects built. Math.min/max over the raw values reproduces extent()
   // exactly, NaN poisoning included (a customdata longer than x/y reads
   // undefined there, and Math.min with undefined is NaN).
@@ -229,16 +239,37 @@ export function labelPlotGeometry(
       n++;
     }
   }
-  const range = (lo: number, hi: number, set?: [number, number]): [number, number] => {
+  return n ? { x: [xLo, xHi], y: [yLo, yHi] } : { x: null, y: null };
+}
+
+/** The plot geometry for a figure's labels: the layout's explicit ranges
+ *  where set, else the drawn points' extent padded the way Plotly's
+ *  autorange pads it; the plot area's px size from the figure's options.
+ *  (On a log axis the ranges are in the plotted units and the labels are
+ *  placed in linear ones, so the flip is by relative position — the right
+ *  answer in direction, approximate in px.) */
+export function labelPlotGeometry(
+  data: unknown[],
+  layout: Record<string, unknown>,
+  options: Pick<GraphOptions, "width" | "height">,
+): LabelPlot {
+  const axisRange = (axis: unknown): [number, number] | undefined => {
+    const range = (axis as { range?: unknown } | undefined)?.range;
+    return Array.isArray(range) && range.length === 2 && range.every((v) => typeof v === "number")
+      ? (range as [number, number])
+      : undefined;
+  };
+  const { x: xs, y: ys } = keyedExtent(data);
+  const rangeOf = (ext: [number, number] | null, set?: [number, number]): [number, number] => {
     if (set) return set;
-    if (!n) return [0, 1];
-    const pad = (hi - lo) * 0.05 || 1;
-    return [lo - pad, hi + pad];
+    if (!ext) return [0, 1];
+    const pad = (ext[1] - ext[0]) * 0.05 || 1;
+    return [ext[0] - pad, ext[1] + pad];
   };
   const { width, height } = plotAreaPx(options as GraphOptions);
   return {
-    x: range(xLo, xHi, axisRange((layout as { xaxis?: unknown }).xaxis)),
-    y: range(yLo, yHi, axisRange((layout as { yaxis?: unknown }).yaxis)),
+    x: rangeOf(xs, axisRange((layout as { xaxis?: unknown }).xaxis)),
+    y: rangeOf(ys, axisRange((layout as { yaxis?: unknown }).yaxis)),
     width,
     height,
   };
@@ -263,9 +294,18 @@ export function pointLabels(
   // every draw of a large graph).
   if (!points || !Object.values(points).some((p) => p?.label)) return [];
   const textSize = Math.max(fontSize - 2, 8);
-  const pts = drawnPoints(data);
-  const [x0, x1] = plot?.x ?? extent(pts.map((p) => p.x));
-  const [y0, y1] = plot?.y ?? extent(pts.map((p) => p.y));
+  // No point shows its name: no labels, and no styled pass over every
+  // drawn point to learn that (this runs on every redraw; measured
+  // ~1 s at 500k points with the geometry included).
+  const labelled = new Set(Object.keys(points ?? {}).filter((k) => points?.[k]?.label));
+  if (!labelled.size) return [];
+  const pts = drawnPoints(data, labelled);
+  // Without geometry the ranges span every drawn point (not just the
+  // labelled subset above), as before the only-filter: an edge point's
+  // label flips because the full extent puts it at the edge (G-F4).
+  const fallback = plot ? null : keyedExtent(data);
+  const [x0, x1] = plot?.x ?? fallback?.x ?? [0, 0];
+  const [y0, y1] = plot?.y ?? fallback?.y ?? [0, 0];
   const plotW = plot?.width ?? 564;
   const plotH = plot?.height ?? 392;
   const labelH = textSize + 4;

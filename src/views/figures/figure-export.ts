@@ -13,7 +13,14 @@ import {
 } from "../../lib/preferences";
 import { loadPlotly, normalizePlotlySvg } from "../graphs/plotly";
 import { withoutSelection } from "../graphs/selection";
-import { vectorTraces, withoutDenseNote } from "../graphs/plot-helpers";
+import {
+  exportShapeCount,
+  hasWebglPoints,
+  VECTOR_EXPORT_SHAPE_CAP,
+  vectorExportTooLarge,
+  vectorTraces,
+  withoutDenseNote,
+} from "../graphs/plot-helpers";
 import { PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
 import { drawDrawingObjects, drawingObjectsSvg } from "../../lib/drawing-object-export";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
@@ -138,7 +145,20 @@ async function panelImage(
     // figure's raster path encodes the composited canvas, not the panel.
     const drawnFormat = format === "pdf" || format === "tiff" || format === "bmp" ? "png" : format;
     const layout = figurePanelLayout(drawn.layout, format);
-    const figure = { data: vectorTraces(withoutSelection(drawn.data)), layout: withoutDenseNote(layout) };
+    // The vector-size cap, as in the graph exporter: an SVG panel past
+    // it refuses loudly (the figure PDF path turns that refusal into
+    // its raster fallback); a raster panel over a WebGL figure keeps
+    // the screen traces — every point drawn, fast, thinning note and
+    // all. At or under the cap nothing changes.
+    const screenData = withoutSelection(drawn.data);
+    const exportedData = vectorTraces(screenData);
+    const shapes = exportShapeCount(exportedData);
+    const overCap = shapes > VECTOR_EXPORT_SHAPE_CAP;
+    if (overCap && format === "svg") throw new VectorExportError(vectorExportTooLarge(shapes, "SVG"));
+    const figure =
+      overCap && hasWebglPoints(screenData)
+        ? { data: screenData, layout }
+        : { data: exportedData, layout: withoutDenseNote(layout) };
     const scale = format === "svg" ? 1 : Number(dpi) / PX_PER_INCH;
     const url = await Plotly.toImage(figure, { format: drawnFormat, ...plotSize, scale });
     const image = await (await fetch(url)).blob();
@@ -425,8 +445,11 @@ export async function renderFigurePdf(
   colorMode: ColorMode = "color",
   opts: FigureRenderOptions = {},
 ): Promise<{ blob: Blob; vector: boolean; missing: number; capped: boolean; reason?: string }> {
-  const svgOut = await renderFigureSvg(figure, nodes, dpi, colorMode, opts);
   try {
+    // The SVG build sits inside the try: a panel past the vector-size
+    // cap refuses there (VectorExportError), and the figure falls back
+    // to its raster PDF below instead of failing outright.
+    const svgOut = await renderFigureSvg(figure, nodes, dpi, colorMode, opts);
     return {
       blob: new Blob([svgToPdf(svgOut.svg, { colorMode }) as BlobPart], { type: "application/pdf" }),
       vector: true,

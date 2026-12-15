@@ -20,6 +20,7 @@ import type { GraphModule, GraphFigure } from ".";
 import { splitXY, xyPoints, type Column } from "../../lib/dataset";
 import { fitLinear, linearFitProblem, weightAt } from "./regression-overlay";
 import { addNote, guideLine, INK, seriesMarker, xyLayout, type Paint } from "./plot-helpers";
+import { densify } from "./dense-points";
 import { qqTraces } from "./qq-plot";
 
 /** Each Y data set's points (its replicates each): their X, their fitted
@@ -146,7 +147,9 @@ function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigur
   const fig: GraphFigure = { data, layout };
   const failed = residualProblems(columns, options.residualsWeights ?? "none");
   if (failed.length) addNote(fig, failed.join("<br>"), options);
-  return fig;
+  // Past the dense threshold the points draw on WebGL, all of them
+  // (the QQ mode's identity lines are 2-point traces left alone).
+  return densify(fig, options);
 }
 
 export const residuals: GraphModule = {
