@@ -1,5 +1,7 @@
 /** Lightweight write-report types & formatter shared by save/convert UI and MCP without pulling JSZip into the startup bundle. */
 
+import type { ProjectFilePayload } from "./project-file";
+
 export interface PrismWriteIssue {
   severity: "error" | "warning";
   message: string;
@@ -18,6 +20,9 @@ export interface PrismWriteReport {
   graphsNotWritten?: string[];
   /** Figure nodes (Prism layouts) present that weren't written, named. */
   layoutsNotWritten?: string[];
+  /** Saved layout style presets present that weren't written, named —
+   *  neither format carries Titer's presets (parity2 workflow-fidelity). */
+  savedLayoutsNotWritten?: string[];
   /** Info sheets written, in project order. */
   infoSheets: string[];
   issues: PrismWriteIssue[];
@@ -37,7 +42,8 @@ export function collectGraphsLayoutsNotWritten(project: {
   nodes: Record<string, { id: string; type: string; name: string } | undefined>;
   rootOrder: string[];
   childOrder: Record<string, string[] | undefined>;
-}): { graphsNotWritten: string[]; layoutsNotWritten: string[] } {
+  savedLayouts?: { id: string; name: string }[];
+}): { graphsNotWritten: string[]; layoutsNotWritten: string[]; savedLayoutsNotWritten: string[] } {
   const graphsNotWritten: string[] = [];
   const layoutsNotWritten: string[] = [];
   const seen = new Set<string>();
@@ -59,7 +65,11 @@ export function collectGraphsLayoutsNotWritten(project: {
   for (const node of Object.values(project.nodes)) {
     if (node) take(node.id);
   }
-  return { graphsNotWritten, layoutsNotWritten };
+  return {
+    graphsNotWritten,
+    layoutsNotWritten,
+    savedLayoutsNotWritten: (project.savedLayouts ?? []).map((l) => l.name),
+  };
 }
 
 /** The one graphs/layouts warning, naming every graph and layout not
@@ -69,6 +79,7 @@ export function collectGraphsLayoutsNotWritten(project: {
 export function graphsLayoutsWarning(
   report: Pick<PrismWriteReport, "graphsNotWritten" | "layoutsNotWritten">,
   reason: string,
+  detail?: string[],
 ): PrismWriteIssue | null {
   const graphs = report.graphsNotWritten ?? [];
   const layouts = report.layoutsNotWritten ?? [];
@@ -82,8 +93,45 @@ export function graphsLayoutsWarning(
         : `Layouts are not written (${quoted(layouts)})`;
   return {
     severity: "warning",
-    message: `${subject} — ${reason} Re-create them in Prism from the tables.`,
+    message: `${subject} — ${reason}${detail?.length ? ` Not written: ${detail.join("; ")}.` : ""} Re-create them in Prism from the tables.`,
   };
+/** Every graph and figure in the project, named with where it lives —
+ *  the list a `.prism`/`.pzfx` export cannot write. Sidebar order first
+ *  (figures at the root, graphs under their table), then any graph whose
+ *  parent table is gone, so nothing is missed silently. */
+export function unwrittenGraphNames(project: ProjectFilePayload): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const push = (id: string, label: string): void => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    names.push(label);
+  };
+  for (const id of project.rootOrder) {
+    const node = project.nodes[id];
+    if (!node) continue;
+    if (node.type === "figure") push(node.id, `“${node.name}” (figure/layout)`);
+    if (node.type === "table") {
+      for (const childId of project.childOrder[id] ?? []) {
+        const child = project.nodes[childId];
+        if (child?.type === "graph") push(child.id, `“${child.name}” (graph on “${node.name}”)`);
+      }
+    }
+  }
+  for (const node of Object.values(project.nodes)) {
+    if (seen.has(node.id)) continue;
+    if (node.type === "figure") push(node.id, `“${node.name}” (figure/layout)`);
+    else if (node.type === "graph") {
+      const parent = node.parentId ? project.nodes[node.parentId] : undefined;
+      push(node.id, parent ? `“${node.name}” (graph on “${parent.name}”)` : `“${node.name}” (graph)`);
+    }
+  }
+  // Saved layout presets live outside the node tree and are just as
+  // unwritable — name them too, under their own label.
+  for (const layout of project.savedLayouts ?? []) {
+    push(`saved-layout:${layout.id}`, `“${layout.name}” (saved layout)`);
+  }
+  return names;
 }
 
 /** The transfer report as plain text, for the save dialog and the log. */
@@ -103,6 +151,11 @@ export function formatWriteReport(report: PrismWriteReport): string {
   }
   if (report.layoutsNotWritten?.length) {
     lines.push(`Layouts not written: ${report.layoutsNotWritten.length} — ${report.layoutsNotWritten.join(", ")}`);
+  }
+  if (report.savedLayoutsNotWritten?.length) {
+    lines.push(
+      `Saved layout style presets not written: ${report.savedLayoutsNotWritten.length} — ${report.savedLayoutsNotWritten.join(", ")}`,
+    );
   }
   for (const issue of report.issues)
     lines.push(`${issue.severity === "error" ? "Error" : "Warning"}: ${issue.message}`);

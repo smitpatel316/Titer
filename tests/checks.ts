@@ -44659,7 +44659,12 @@ const close = (value: number | null | undefined, expected: number, tol: number, 
 
 check(".pzfx import reads a Column table", () => {
   const { imported, table } = importedTable("column");
-  strictEqual(imported.issues.length, 0);
+  // Real Prism file: its analyses/graphs live in the compressed
+  // <Template> blob Titer does not read — named as not transferred
+  // (parity2/workflow-fidelity), and the only issue on an otherwise
+  // clean import.
+  strictEqual(imported.issues.length, 1, "the <Template> loss is the only issue");
+  ok(imported.issues[0].severity === "warning" && imported.issues[0].message.includes("<Template>"));
   strictEqual(table.name, "Data 1");
   strictEqual(table.tableType, "column");
   deepStrictEqual(table.data!.columns, ["Title", "Aa", "Bb"]);

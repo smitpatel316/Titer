@@ -64,7 +64,11 @@ import {
   type XConversion,
 } from "./date-time";
 import { summaryFormatDef, type SummaryFormat } from "./summary-format";
-import { collectGraphsLayoutsNotWritten, graphsLayoutsWarning } from "./prism-write-report";
+import {
+  collectGraphsLayoutsNotWritten,
+  graphsLayoutsWarning,
+  unwrittenGraphNames,
+} from "./prism-write-report";
 
 export interface PzfxWriteResult {
   bytes: Uint8Array;
@@ -681,8 +685,17 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
   const graphsWarning = graphsLayoutsWarning(
     report,
     "the .pzfx <Template> is empty (Titer writes no analyses, graphs or layouts).",
+    unwrittenGraphNames(project),
   );
   if (graphsWarning) issues.push(graphsWarning);
+  // Saved layout style presets are Titer's own — a .pzfx carries none of
+  // them, so each is named (the .prism writer names them the same way).
+  if (project.savedLayouts?.length) {
+    issues.push({
+      severity: "warning",
+      message: `Saved layout style presets not written (${project.savedLayouts.length}): ${project.savedLayouts.map((l) => l.name).join("; ")} — a .pzfx file carries no Titer style presets.`,
+    });
+  }
 
   // Info sheets: one <Info> per info node (title, notes, name/value
   // constants) + InfoSequence refs — the exact reverse of pzfx.ts:641–667.
@@ -757,6 +770,11 @@ export function formatPzfxWriteReport(report: PrismWriteReport): string {
   }
   if (report.layoutsNotWritten?.length) {
     lines.push(`Layouts not written: ${report.layoutsNotWritten.length} — ${report.layoutsNotWritten.join(", ")}`);
+  }
+  if (report.savedLayoutsNotWritten?.length) {
+    lines.push(
+      `Saved layout style presets not written: ${report.savedLayoutsNotWritten.length} — ${report.savedLayoutsNotWritten.join(", ")}`,
+    );
   }
   for (const issue of report.issues)
     lines.push(`${issue.severity === "error" ? "Error" : "Warning"}: ${issue.message}`);

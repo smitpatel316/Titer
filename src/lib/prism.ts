@@ -57,6 +57,13 @@ export interface ConvertReport {
   analysesUnsupported: string[];
   graphsNotTransferred: number;
   layoutsNotTransferred: number;
+  /** Graph sheets not transferred, by their sheetAttributesMap titles
+   *  (an untitled sheet is labelled by uid) — named, not just counted.
+   *  Optional so reports built by hand before this field existed stay
+   *  valid; the converter always sets it. */
+  graphNamesNotTransferred?: string[];
+  /** Layout sheets not transferred, named the same way. */
+  layoutNamesNotTransferred?: string[];
   infoSheets: number;
   /** Info sheets transferred, in file order. */
   infoSheetNames: string[];
@@ -1166,6 +1173,17 @@ export async function convertPrism(
     analysesUnsupported: [],
     graphsNotTransferred: graphSheets.length,
     layoutsNotTransferred: layoutSheets.length,
+    // Name each untransferred sheet by its map title (real Prism files
+    // carry every sheet's title in sheetAttributesMap), falling back to
+    // a uid label when a sheet has no recorded title.
+    graphNamesNotTransferred: graphSheets.map((uid) => {
+      const t = titleOf(uid, "");
+      return t !== "" ? t : `graph sheet ${uid}`;
+    }),
+    layoutNamesNotTransferred: layoutSheets.map((uid) => {
+      const t = titleOf(uid, "");
+      return t !== "" ? t : `layout sheet ${uid}`;
+    }),
     infoSheets: infoSheets.length,
     infoSheetNames: [],
     orphanSheetsIgnored: 0,
@@ -2508,14 +2526,16 @@ export function formatReport(report: ConvertReport): string {
   }
   if (report.graphsNotTransferred) {
     lines.push(
-      `Graphs not transferred: ${report.graphsNotTransferred} — re-create in Titer (graph data is stored in a binary format Prism does not document).` +
+      `Graphs not transferred: ${report.graphsNotTransferred}${report.graphNamesNotTransferred?.length ? ` — ${report.graphNamesNotTransferred.join(", ")}` : ""} — re-create in Titer (graph data is stored in a binary format Prism does not document).` +
         (report.regenerableGraphs
           ? ` Regenerate graphs… can rebuild ${report.regenerableGraphs === 1 ? "the auto-created one" : `the ${report.regenerableGraphs} auto-created ones`}.`
           : ""),
     );
   }
   if (report.layoutsNotTransferred) {
-    lines.push(`Layouts not transferred: ${report.layoutsNotTransferred} — re-create with the figure builder.`);
+    lines.push(
+      `Layouts not transferred: ${report.layoutsNotTransferred}${report.layoutNamesNotTransferred?.length ? ` — ${report.layoutNamesNotTransferred.join(", ")}` : ""} — re-create with the figure builder.`,
+    );
   }
   if (report.infoSheets)
     lines.push(

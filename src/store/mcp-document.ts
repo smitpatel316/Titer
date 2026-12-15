@@ -183,6 +183,9 @@ export interface SaveWriteReport {
   /** Graphs/layouts present but not written, named (seq 289). */
   graphs_not_written: string[];
   layouts_not_written: string[];
+  /** Saved layout style presets not written — present only when the
+   *  project holds any (parity2 workflow-fidelity). */
+  saved_layouts_not_written?: string[];
   info_sheets_written: string[];
   issues: PrismWriteIssue[];
   /** The UI's verbatim report text (`formatWriteReport` / `formatPzfxWriteReport`). */
@@ -199,6 +202,9 @@ export function toSaveWriteReport(report: PrismWriteReport, format: "prism" | "p
     analyses_not_written: report.analysesNotWritten,
     graphs_not_written: report.graphsNotWritten ?? [],
     layouts_not_written: report.layoutsNotWritten ?? [],
+    ...(report.savedLayoutsNotWritten?.length
+      ? { saved_layouts_not_written: report.savedLayoutsNotWritten }
+      : {}),
     info_sheets_written: report.infoSheets,
     issues: report.issues,
     summary: format === "prism" ? formatWriteReport(report) : formatPzfxWriteReport(report),
@@ -290,11 +296,13 @@ export function importWarnings(report: ConvertReport): string[] {
   }
   if (report.graphsNotTransferred) {
     warnings.push(
-      `Graphs not transferred: ${report.graphsNotTransferred} — re-create in Titer (graph data is stored in a binary format Prism does not document).`,
+      `Graphs not transferred: ${report.graphsNotTransferred}${report.graphNamesNotTransferred?.length ? ` — ${report.graphNamesNotTransferred.join(", ")}` : ""} — re-create in Titer (graph data is stored in a binary format Prism does not document).`,
     );
   }
   if (report.layoutsNotTransferred) {
-    warnings.push(`Layouts not transferred: ${report.layoutsNotTransferred} — re-create with the figure builder.`);
+    warnings.push(
+      `Layouts not transferred: ${report.layoutsNotTransferred}${report.layoutNamesNotTransferred?.length ? ` — ${report.layoutNamesNotTransferred.join(", ")}` : ""} — re-create with the figure builder.`,
+    );
   }
   if (report.orphanSheetsIgnored || report.unreferencedTablesIgnored) {
     warnings.push(

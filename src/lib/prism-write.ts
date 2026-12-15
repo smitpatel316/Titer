@@ -80,6 +80,7 @@ import {
   collectGraphsLayoutsNotWritten,
   formatWriteReport,
   graphsLayoutsWarning,
+  unwrittenGraphNames,
   type PrismWriteIssue,
   type PrismWriteReport,
   type PrismWriteResult,
@@ -1373,6 +1374,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
   const graphsWarning = graphsLayoutsWarning(
     report,
     "Prism stores them in a binary format it does not document.",
+    unwrittenGraphNames(project),
   );
   if (graphsWarning) issues.push(graphsWarning);
   // Name what the generic warning covers, item by item, when the project

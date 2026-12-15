@@ -981,6 +981,19 @@ export function parsePzfx(text: string): PzfxImport {
     rootOrder.push(node.id);
     infoSheets.push(node.name);
   }
+  // A real Prism .pzfx keeps its analyses, graphs and layouts in the
+  // compressed <Template> blob, which Titer does not read. A non-empty
+  // one therefore means constructs were dropped — name the loss instead
+  // of importing the tables silently. Titer's own writer emits an empty
+  // <Template>, so its files (and files with no <Template> at all, which
+  // carry nothing known to drop) stay warning-free here.
+  const templateText = (root.children.find((c) => c.tag === "Template")?.text ?? "").trim();
+  if (templateText !== "") {
+    issues.push({
+      severity: "warning",
+      message: `This file carries Prism analyses, graphs or layouts in its compressed <Template> (${templateText.length} characters), which Titer does not read — they were not transferred; only its tables and info sheets were imported. Re-create them from the tables.`,
+    });
+  }
   return {
     project: { nodes, rootOrder, childOrder, activeNodeId: rootOrder[0] ?? null },
     tables,
