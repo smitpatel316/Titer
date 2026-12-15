@@ -64,7 +64,10 @@ export const UPDATE_CHECK_TIMEOUT_MS = 10_000;
 
 /** `fetch` that gives up after `timeoutMs` instead of hanging forever:
  *  the abort rejects (an `AbortError`), which the callers treat like any
- *  other failed read. */
+ *  other failed read. The budget covers the wait for response headers;
+ *  a caller that then reads the body must bound that read itself (a
+ *  slow drip after a 200 otherwise hangs past this timeout) —
+ *  `latestVersion` below does. */
 export async function fetchWithTimeout(
   url: string,
   init?: RequestInit,
@@ -83,5 +86,28 @@ export async function fetchWithTimeout(
 export async function latestVersion(): Promise<unknown> {
   const main = await fetchWithTimeout(MAIN_PACKAGE);
   if (!main.ok) throw new Error(`GitHub answered ${main.status}`);
-  return (await main.json()).version;
+  // fetchWithTimeout bounds the wait for response headers; the body read
+  // needs its own bound, or a slow drip after a 200 (a captive portal or
+  // a sick proxy trickling bytes forever) hangs this promise — and with
+  // it every later update check, which joins the hung one. Race the read
+  // against the same budget and cancel the body when it loses, so the
+  // check settles as a failed read instead of never settling.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const parsed: unknown = await Promise.race([
+      main.json(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`timed out after ${UPDATE_CHECK_TIMEOUT_MS}ms waiting for GitHub`)),
+          UPDATE_CHECK_TIMEOUT_MS,
+        );
+      }),
+    ]);
+    return (parsed as { version?: unknown }).version;
+  } catch (err) {
+    void main.body?.cancel().catch(() => {});
+    throw err;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
