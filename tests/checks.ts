@@ -440,7 +440,7 @@ import {
 } from "../src/views/graphs/axis-breaks";
 import { runWorkflow, validateWorkflow, type Workflow, type WorkflowHost } from "../src/workflows";
 import { checkNormality } from "../src/views/analyses/normality-check";
-import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, DENSE_NOTE_NAME, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, pointsOverAxes, refLineParts, rowValues, scatterOffsets, sideBySide, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, titleOf, vectorTraces, visibleOutline, whiskerBounds, withCaps, withoutDenseNote, withTitle, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
+import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, DENSE_NOTE_NAME, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, pointsOverAxes, refLineParts, rowValues, scatterOffsets, seriesPoints, sideBySide, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, titleOf, vectorTraces, visibleOutline, whiskerBounds, withCaps, withoutDenseNote, withTitle, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
 import {
   drawnKeys,
   drawnStyle,
@@ -11719,8 +11719,10 @@ check("grouped bars overlay the individual points when showPoints is set (Mansi 
   deepStrictEqual(xaxis.ticktext, ["1", "2"]);
   deepStrictEqual(xaxis.range, [-0.5, 1.5]);
   // pointSize is honoured, and each point keeps its key for picking/styling.
-  ok((ptsA.marker?.size as number[]).every((s) => s === 5));
-  ok((ptsB.marker?.size as number[]).every((s) => s === 5));
+  const allFive = (v: number | number[] | undefined) =>
+    (Array.isArray(v) ? v : v === undefined ? [] : [v]).every((s) => s === 5);
+  ok(allFive(ptsA.marker?.size));
+  ok(allFive(ptsB.marker?.size));
   deepStrictEqual(ptsA.customdata, ["A:Y1#0", "A:Y2#0", "A:Y1#1", "A:Y2#1"]);
   // Separated bars put the points in their own blocks too.
   const sep: GraphOptions = { ...options, groupLayout: "separated" };
@@ -23359,13 +23361,61 @@ check("bars and points have their own fill; new bars under points start half-opa
     }[];
     return [
       (bar.marker.color as string).match(/,([\d.]+)\)$/)![1],
-      (points.marker.color as string[])[0].match(/,([\d.]+)\)$/)![1],
+      // Uniform points now build a scalar marker (seriesPoints fast path):
+      // one color for all, so read it scalar-or-array.
+      ((Array.isArray(points.marker.color) ? points.marker.color[0] : points.marker.color) as string).match(
+        /,([\d.]+)\)$/,
+      )![1],
     ];
   };
   const fresh = { ...newGraphOptions("individual"), bars: true };
   deepStrictEqual(fills(fresh), ["0.5", "1"]);
   deepStrictEqual(fills({ ...fresh, fill: 0.2, pointFill: 0.7 }), ["0.2", "0.7"]);
   strictEqual(newGraphOptions("grouped-bars").fill, 1);
+});
+
+// perf (C3): seriesPoints built a style object and five same-length arrays
+// per point even when every point took the series style (~18ms at 100k
+// points per trace, per draw). With no per-point marker overrides it now
+// emits the series' scalar marker (Plotly scalar ≡ constant array; the
+// view's readers already handle both). Pins: scalar shape + expanded
+// equivalence with the per-point build, array build kept when any point
+// is overridden, and a label-only entry (no marker field) still scalar.
+check("perf: uniform points build a scalar marker, overridden points keep arrays", () => {
+  const keys = ["A:0", "A:1", "A:2"];
+  const base = newGraphOptions("xy-scatter");
+  const expanded = <T,>(v: T | T[]): T[] => (Array.isArray(v) ? v : keys.map(() => v));
+
+  const paint = paintOf(base, 2);
+  const uniform = seriesPoints(paint, "A", 0, keys);
+  strictEqual(typeof uniform.marker.color, "string", "uniform build is scalar");
+  strictEqual(uniform.marker.color, paint.dot("A", 0));
+  strictEqual(uniform.marker.size, paint.size);
+  strictEqual(uniform.marker.symbol, paint.shape("A"));
+  strictEqual(uniform.marker.line.color, paint.outlineColor(paint.color("A", 0)));
+  strictEqual(uniform.marker.line.width, paint.outline);
+  deepStrictEqual(uniform.customdata, keys);
+  // Expanded, the scalar build is exactly the old per-point build.
+  const styles = keys.map((k) => paint.point(k, "A", 0));
+  deepStrictEqual(expanded(uniform.marker.color), styles.map((s) => withOpacity(s.color, s.fill)));
+  deepStrictEqual(expanded(uniform.marker.size), styles.map((s) => s.size));
+  deepStrictEqual(expanded(uniform.marker.symbol), styles.map((s) => s.shape));
+  deepStrictEqual(expanded(uniform.marker.line.color), styles.map((s) => s.outlineColor));
+  deepStrictEqual(expanded(uniform.marker.line.width), styles.map((s) => s.outline));
+
+  // One overridden point: the array build, with the override in place.
+  const overridden = { ...base, points: { "A:1": { color: "#ff0000", size: 20 } } };
+  const paint2 = paintOf(overridden, 2);
+  const mixed = seriesPoints(paint2, "A", 0, keys);
+  ok(Array.isArray(mixed.marker.color), "any override keeps the array build");
+  const styles2 = keys.map((k) => paint2.point(k, "A", 0));
+  deepStrictEqual(mixed.marker.color, styles2.map((s) => withOpacity(s.color, s.fill)));
+  deepStrictEqual(mixed.marker.size, styles2.map((s) => s.size));
+
+  // A label-only entry is not a marker override: still scalar.
+  const labelled = { ...base, points: { "A:0": { label: true } } };
+  const paint3 = paintOf(labelled, 2);
+  strictEqual(typeof seriesPoints(paint3, "A", 0, keys).marker.color, "string", "label-only stays scalar");
 });
 
 check("outlines take the color of what they outline, or the one chosen", () => {
@@ -26017,7 +26067,9 @@ check("Match preview draws the target graph with the matched options", () => {
   const nodes: Record<string, ProjectNode> = { t: table, g1: target, g2: example };
   const targetMatched = asMatched(target, nodes);
   const exampleMatched = asMatched(example, nodes);
-  type Trace = { mode?: string; name?: string; marker?: { size?: number[] } };
+  type Trace = { mode?: string; name?: string; marker?: { size?: number | number[] } };
+  const everySize = (t: Trace | undefined, want: number) =>
+    t !== undefined && (Array.isArray(t.marker?.size) ? t.marker.size : t.marker?.size === undefined ? [] : [t.marker.size]).every((s) => s === want);
   const pointsTrace = (fig: { data: unknown[] }) =>
     (fig.data as Trace[]).find((tr) => tr.mode === "markers" && tr.name === "WT");
   const titleOf = (fig: { layout: Record<string, unknown> }) =>
@@ -26027,14 +26079,14 @@ check("Match preview draws the target graph with the matched options", () => {
   const plain = previewFigure(target, nodes, matched(targetMatched, exampleMatched, []));
   ok(plain, "the target graph has data to preview");
   strictEqual(titleOf(plain), undefined);
-  ok(pointsTrace(plain)?.marker?.size?.every((s) => s === newGraphOptions("grouped-scatter").pointSize));
+  ok(everySize(pointsTrace(plain), newGraphOptions("grouped-scatter").pointSize));
 
   // Points + titles ticked: the preview takes the example's point size and title.
   const previewOptions = matched(targetMatched, exampleMatched, ["points", "titles"]);
   const previewed = previewFigure(target, nodes, previewOptions);
   ok(previewed, "the matched graph has data to preview");
   strictEqual(titleOf(previewed), "Example");
-  ok(pointsTrace(previewed)?.marker?.size?.every((s) => s === 12));
+  ok(everySize(pointsTrace(previewed), 12));
   // The preview is exactly the figure the matched options build — same traces, same layout.
   const dataset = readTable(data);
   const expected = GRAPHS["grouped-scatter"].build(
@@ -26200,9 +26252,13 @@ check("a series' shape wins over the graph's, on every point it draws", () => {
     ],
   };
   const traces = GRAPHS.individual.build(readTable(data).numeric, options, paint).data as {
-    marker?: { symbol?: string[] };
+    marker?: { symbol?: string | string[] };
   }[];
-  deepStrictEqual(traces.map((t) => t.marker?.symbol?.[0]).filter(Boolean), ["diamond", "square"]);
+  // Scalar symbols (uniform points) or arrays: the first point's shape per trace.
+  deepStrictEqual(
+    traces.map((t) => (Array.isArray(t.marker?.symbol) ? t.marker.symbol[0] : t.marker?.symbol)).filter(Boolean),
+    ["diamond", "square"],
+  );
 });
 
 check("a box's points are drawn over it, each with its own color", () => {

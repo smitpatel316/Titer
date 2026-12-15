@@ -60,6 +60,11 @@ export interface Paint {
   shape: (key: string) => PointShape;
   /** One point's style (`pointKey`, see `pointKeyOf`): its own, else its series'. */
   point: (pointKey: string, key: string, index: number) => Required<Omit<PointStyle, "label" | "labelOffset">>;
+  /** Whether `pointKey` carries its own marker style (any of color/size/shape/
+   *  fill/outline/outlineColor — a label-only entry draws no marker of its own).
+   *  Optional so a hand-built `Paint` keeps the per-point path (see
+   *  `seriesPoints`). */
+  hasOwnStyle?: (pointKey: string) => boolean;
   /** Every point's size and outline thickness (px). */
   size: number;
   outline: number;
@@ -165,6 +170,18 @@ export function paintOf(options: GraphOptions, count: number, order?: string[]):
         outlineColor: outlineColor(c, own?.outlineColor),
       };
     },
+    hasOwnStyle: (pointKey) => {
+      const own = options.points?.[pointKey];
+      return (
+        own !== undefined &&
+        (own.color !== undefined ||
+          own.size !== undefined ||
+          own.shape !== undefined ||
+          own.fill !== undefined ||
+          own.outline !== undefined ||
+          own.outlineColor !== undefined)
+      );
+    },
     size: options.pointSize,
     outline: options.pointOutline,
     outlineColor,
@@ -183,6 +200,14 @@ export const seriesMarker = (paint: Paint, key: string, index: number) => ({
  *  marker color, size, symbol and outline accept a same-length array — and its key, so
  *  a click tells which point it was (`customdata`). */
 export function seriesPoints(paint: Paint, key: string, index: number, pointKeys: string[]) {
+  // No point carries its own marker style: the series' scalar marker draws
+  // every point identically (Plotly's scalar ≡ a constant array, and the
+  // view's readers already handle both), so skip building one style object
+  // and five same-length arrays per point — at 100k points that was ~18ms
+  // of every graph draw spent on arrays of a single repeated value.
+  const hasOwnStyle = paint.hasOwnStyle;
+  if (hasOwnStyle && !pointKeys.some((k) => hasOwnStyle(k)))
+    return { customdata: pointKeys, marker: seriesMarker(paint, key, index) };
   const styles = pointKeys.map((k) => paint.point(k, key, index));
   return {
     customdata: pointKeys,
