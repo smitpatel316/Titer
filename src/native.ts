@@ -138,19 +138,30 @@ export async function askToUpdate(
   installable: boolean,
   manualReason?: string,
 ): Promise<boolean> {
+  // The manual instructions name the Applications folder only on
+  // macOS (L8): off macOS there is no such folder, and the click only
+  // opens the releases page in the browser — so the button says
+  // "Download from GitHub", not "Update Now". The installable text
+  // carries the quit's truth: the restart runs through quit_app,
+  // which asks about unsaved changes per window, and cancelling
+  // that quit keeps this version (the helper is disarmed).
+  const manualDetail = isMac
+    ? "Download it from GitHub, then replace Titer in your Applications folder."
+    : "Download it from GitHub, then install it, replacing the current Titer.";
   const detail = !installable
     ? manualReason
-      ? `${manualReason} Download it from GitHub, then replace Titer in your Applications folder.`
-      : "Download it from GitHub, then replace Titer in your Applications folder."
+      ? `${manualReason} ${manualDetail}`
+      : manualDetail
     : forced
       ? "This version can no longer run — update to keep using Titer."
-      : "Download it now, and Titer will restart to install it.";
+      : "Download it now, and Titer will quit and reopen on the new version to install it. If Titer asks you to save changes before it quits, cancelling that quit keeps this version running instead.";
+  const okLabel = installable ? "Update Now" : "Download from GitHub";
   const answer = await message(detail, {
     title: `Titer ${version} is available`,
     kind: "info",
-    buttons: forced ? { ok: "Update Now" } : { ok: "Update Now", cancel: "Later" },
+    buttons: forced ? { ok: okLabel } : { ok: okLabel, cancel: "Later" },
   });
-  return answer === "Update Now" || answer === "Ok";
+  return answer === okLabel || answer === "Ok";
 }
 
 /** A Download from GitHub / Not Now prompt after an in-place install
@@ -159,7 +170,7 @@ export async function askToUpdate(
  *  releases page after every failed install without asking. */
 export async function askToDownloadManually(version: string, detail: string): Promise<boolean> {
   const answer = await message(
-    `Titer ${version} could not be installed automatically: ${detail}\n\nYou can download it from GitHub and replace Titer in your Applications folder instead.`,
+    `Titer ${version} could not be installed automatically: ${detail}\n\nYou can download it from GitHub and ${isMac ? "replace Titer in your Applications folder" : "install it, replacing the current Titer"} instead.`,
     {
       title: "Download Manually Instead?",
       kind: "warning",

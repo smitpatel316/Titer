@@ -152,7 +152,7 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
       if (!quiet) {
         await deps.alert(
           "Couldn't Check for Updates",
-          `Could not reach the update channel (${channelError}). Check your internet connection and try again.`,
+          `Could not reach the update channel (${channelError}). If your internet connection is fine, the update service may be down — try again later.`,
         );
       }
       return false;
@@ -188,8 +188,8 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
   } catch (err) {
     if (!quiet) {
       const detail = channelError
-        ? `Could not reach the update channel (${channelError}) or GitHub (${String(err)}). Check your internet connection and try again.`
-        : `${String(err)} Check your internet connection and try again.`;
+        ? `Could not reach the update channel (${channelError}) or GitHub (${String(err)}). If your internet connection is fine, the update service may be down — try again later.`
+        : `${String(err)} Try again later. If this keeps failing, the update service or your connection may be down.`;
       await deps.alert("Couldn't Check for Updates", detail);
     }
     return false;
@@ -216,7 +216,8 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
     // alerted unconditionally without ever advancing OFFERED_KEY,
     // so the alert fired on EVERY launch for the whole pause.)
     deps.noteOfferedVersion?.(latestManifestVersion(manifest, deps.isMacOs()));
-    if (!quiet) await deps.alert("Titer Updates Paused", state.message, "info");
+    if (!quiet)
+      await deps.alert("Titer Updates Paused", `${state.message} You can run Check for Updates… again later to re-check.`, "info");
     return;
   }
   // The offer is made now, accepted or dismissed: record the version
@@ -285,8 +286,19 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     } finally {
       deps.setUpdateStatus?.(null);
     }
-    await deps.alert("Update Downloaded", `Titer ${version} is ready. Titer will restart to install it.`, "info");
     await deps.applyUpdate(path, version);
+    // The staged alert comes only after apply_update succeeds (the
+    // stamp/hash guards may still refuse the bundle): promising
+    // "ready, will restart" before staging tells the user the update
+    // installed itself when it was refused. The text also carries the
+    // quit's truth (L8): quitApp asks per window about unsaved work,
+    // and cancelling that quit disarms the helper (cancel_quit), so
+    // this version keeps running and the update is not installed.
+    await deps.alert(
+      "Update Downloaded",
+      `Titer ${version} is downloaded, checked, and staged to install. Titer will now quit and reopen on the new version. If Titer asks you to save changes before it quits, choose Save or Don't Save to let the install finish — cancelling keeps this version running and the update will not install. Run Check for Updates… again to retry.`,
+      "info",
+    );
     // The helper swaps the bundle once this process exits; quit through
     // the normal flow, so unsaved work still gets its save prompt. The
     // helper waits unbounded, so a slow save dialog still installs
