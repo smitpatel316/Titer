@@ -907,10 +907,7 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     std::fs::write(&probe, b"").map_err(|e| { clean_download(); format!("can't write beside Titer ({parent:?}): {e}") })?;
     let _ = std::fs::remove_file(&probe);
 
-    let stage = create_staging_dir(&version)?;
-    let stage = staging_dir(&version);
-    let _ = std::fs::remove_dir_all(&stage);
-    std::fs::create_dir_all(&stage).map_err(|e| { clean_download(); format!("couldn't make {stage:?}: {e}") })?;
+    let stage = create_staging_dir(&version).map_err(|e| { clean_download(); e })?;
     // Claim the armed slot before the helper exists (seq 692): a
     // racing apply that lost the claim stages nothing and spawns no
     // second helper. Released below if this apply fails; kept on
@@ -1694,7 +1691,7 @@ mod tests {
         let stage = Path::new("/tmp/titer-update-2.0.41-abcdefghijklmnop");
         let bundle = Path::new("/Applications/Titer.app");
         let new_bundle = stage.join("Titer.app");
-        let script = swap_helper_script(12345, stage, bundle, &new_bundle);
+        let script = swap_helper_script(12345, stage, stage, bundle, &new_bundle);
         let strip = "xattr -dr com.apple.quarantine \"$OLD\" 2>/dev/null || true";
         assert!(script.contains(strip), "{script}");
         let strip_at = script.find(strip).unwrap();
