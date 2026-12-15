@@ -814,6 +814,10 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     });
     events.onToolCall({ id: "call-2", name: "titer_read_graph", summary: "Read g-missing graph" });
     events.onToolResult({ id: "call-2", ok: false, summary: "Failed: no such graph", detail: "no such graph" });
+    // Empty raw result: still a resolved row whose outcome ("Done")
+    // must stay reachable — the panel falls back to resultSummary.
+    events.onToolCall({ id: "call-3", name: "titer_freeze_graph", summary: "Freeze graph g1" });
+    events.onToolResult({ id: "call-3", ok: true, summary: "Done", detail: "" });
     events.onChunk("The viability graph is an XY scatter.");
     events.onDone();
     const snap = session.getSnapshot();
@@ -824,6 +828,8 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     ok(stored, "the turn must persist its thread");
     strictEqual(stored.messages[1].toolCalls?.[0].detail, undefined, "raw detail must not persist");
     strictEqual(stored.messages[1].toolCalls?.[1].detail, undefined, "raw error detail must not persist");
+    strictEqual(stored.messages[1].toolCalls?.[2].detail, undefined, "empty raw detail must not persist");
+    strictEqual(stored.messages[1].toolCalls?.[2].resultSummary, "Done");
     strictEqual(stored.messages[1].toolCalls?.[0].summary, "Read g-viab graph");
     strictEqual(stored.messages[1].toolCalls?.[0].resultSummary, "Done");
     strictEqual(stored.messages[1].toolCalls?.[1].resultSummary, "Failed: no such graph");
@@ -834,7 +840,7 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
     ok(panel.includes("aria-expanded={expanded}"), "tool rows must expose an expand control");
     ok(panel.includes('call.status === "error" && call.resultSummary'), "error outcomes stay visible collapsed");
-    ok(panel.includes("const detail = call.detail ?? call.resultSummary;"), "restored rows expand to the stored summary");
+    ok(panel.includes("const detail = call.detail ? call.detail : call.resultSummary;"), "restored and empty-detail rows expand to the stored summary");
   });
 
   // Sweep-74 ai-chat-history: a reply that only called tools has no

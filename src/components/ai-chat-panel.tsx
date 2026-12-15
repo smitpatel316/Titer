@@ -522,8 +522,10 @@ function ToolCallRow({
     call.status === "done" ? "✓" : call.status === "error" ? "✗" : call.status === "awaiting-confirmation" ? "?" : "…";
   const [expanded, setExpanded] = React.useState(false);
   // What the expand control reveals: the raw result when this session
-  // has it, else the stored one-line outcome (restored threads).
-  const detail = call.detail ?? call.resultSummary;
+  // has it, else the stored one-line outcome (restored threads). An
+  // empty raw result falls back too, so a done row still expands to
+  // its outcome instead of losing the toggle entirely.
+  const detail = call.detail ? call.detail : call.resultSummary;
   const resolved = call.status === "done" || call.status === "error";
   // An error's outcome is part of the collapsed row; expanding then
   // only adds the raw detail, so no toggle when there is none.
