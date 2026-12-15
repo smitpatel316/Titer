@@ -2438,10 +2438,14 @@ export function parseProjectFile(
       .filter((id) => nodeOf(id)?.type === "table" || nodeOf(id)?.type === "figure" || nodeOf(id)?.type === "sample")
       .map((tableId) => {
       const children = childrenByParent.get(tableId) ?? [];
+      // Set lookup, not `children.includes`: one table can hold tens of
+      // thousands of graphs/analyses, and filtering the saved order
+      // against the child list linearly is O(saved × children) on open.
+      const childSet = new Set(children);
       // A dose-response graph's fit, now an analysis, comes just before it.
       const saved = ids(savedChildren[tableId])
         .flatMap((id) => (fits[id] ? [fits[id], id] : [id]))
-        .filter((id) => children.includes(id));
+        .filter((id) => childSet.has(id));
       return [tableId, [...new Set([...saved, ...children])]];
     }),
   );
