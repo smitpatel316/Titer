@@ -1796,11 +1796,25 @@ export function sheetName(name: string): string {
   return clean ? clean.slice(0, 31) : "Table";
 }
 
+/** Excel's hard sheet limits (ECMA-376): rows on a worksheet, columns
+ *  on a worksheet, and characters in one cell's text. A workbook past
+ *  any of them is invalid — Excel refuses it or silently drops/repairs
+ *  the excess on open, so the loss would happen downstream with no word
+ *  from Titer. `tableToXlsx` refuses loudly instead (L5: at base it
+ *  wrote 1,048,577-row, 20,000-column and 40,000-character-cell files
+ *  without a murmur). */
+export const XLSX_MAX_ROWS = 1_048_576;
+export const XLSX_MAX_COLUMNS = 16_384;
+export const XLSX_MAX_CELL_CHARS = 32_767;
+
 /** The table as a minimal .xlsx workbook (JSZip + inline strings, the
  *  same hand-built pattern as `office-export.ts`): one sheet, numeric
  *  cells written as numbers (`<v>`, so Excel SUM/charts/statistics see
  *  them) and the rest as inline strings, empty cells omitted (sparse).
- *  Opens in Excel, LibreOffice and Sheets. */
+ *  Opens in Excel, LibreOffice and Sheets. Refuses (throws) a table
+ *  Excel cannot hold — more than XLSX_MAX_ROWS sheet rows (titles row
+ *  included), more than XLSX_MAX_COLUMNS columns, or a cell longer
+ *  than XLSX_MAX_CELL_CHARS — instead of writing an invalid workbook. */
 export async function tableToXlsx(
   data: TableData,
   name: string,
@@ -1808,8 +1822,29 @@ export async function tableToXlsx(
   options: TableDataExportOptions = {},
 ): Promise<Uint8Array> {
   const header = exportColumnTitles(data);
+  // Excel's limits, checked before the text rows are built (the row and
+  // column counts need nothing else): a refusal here throws in
+  // milliseconds instead of after minutes of string building — and
+  // never writes a workbook Excel would drop or repair silently.
+  const sheetRowCount = data.rows.length + (options.includeColumnTitles === false ? 0 : 1);
+  if (sheetRowCount > XLSX_MAX_ROWS)
+    throw new Error(
+      `This table has ${sheetRowCount.toLocaleString()} rows — an Excel sheet holds at most ${XLSX_MAX_ROWS.toLocaleString()} (column titles included), so it can't be saved as .xlsx without losing rows. Export CSV or TXT instead, or split the table.`,
+    );
+  if (header.length > XLSX_MAX_COLUMNS)
+    throw new Error(
+      `This table has ${header.length.toLocaleString()} columns — an Excel sheet holds at most ${XLSX_MAX_COLUMNS.toLocaleString()}, so it can't be saved as .xlsx without losing columns. Export CSV or TXT instead, or split the table.`,
+    );
   const rows = tableTextRows(data, separator, options.excludedValues ?? "blank");
   const out = options.includeColumnTitles === false ? rows : [header, ...rows];
+  // One cell past Excel's text limit invalidates the whole workbook;
+  // name the limit instead of writing the file.
+  for (const row of out)
+    for (const cell of row)
+      if (cell.length > XLSX_MAX_CELL_CHARS)
+        throw new Error(
+          `One cell has ${cell.length.toLocaleString()} characters — an Excel cell holds at most ${XLSX_MAX_CELL_CHARS.toLocaleString()}, so the table can't be saved as .xlsx without truncating that cell. Shorten the cell, or export CSV or TXT instead.`,
+        );
   // A numeric cell is written as a number, not text, so spreadsheets can
   // sum and chart it. The text rows carry the requested decimal separator;
   // OOXML numbers always use a point, so a comma-decimal row ("1,5") is
