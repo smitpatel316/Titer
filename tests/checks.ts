@@ -53736,6 +53736,100 @@ check("2.0.40 perf: incremental dataset/comma/type reads match full reads over e
   strictEqual(summaryDs.columns[0].spread?.sd[0], 4, "SEM × √N spread follows");
 });
 
+// perf: a summary table used to re-read every triple on any edit (the
+// incremental path bailed on summaries). Now an untouched Mean/SD/N
+// triple carries its summarized column over by reference, a changed
+// triple re-reads only its three raw columns, and lead columns patch as
+// raw columns do. Pinned by identity (fails on the old full read, which
+// rebuilt every column) plus the usual evict-and-reread parity oracle
+// over an edit sequence, including exclusion toggles and format
+// switches that must bail to the full reading. Identity compares
+// against the previous step's full re-read — the dataset the diff
+// actually diffs against.
+check("perf: summary tables read incrementally by triple (unchanged triples keep identity)", async () => {
+  const { evictCommaDecimalCache } = await import("../src/lib/decimal-format");
+  const { forgetAllTableVersions } = await import("../src/lib/table-diff");
+  const parity = (data: TableData, label: string) => {
+    const incremental = readTable(data);
+    forgetAllTableVersions();
+    evictTableDataset(data);
+    evictCommaDecimalCache(data);
+    const full = readTable(data);
+    deepStrictEqual(full, incremental, `${label}: dataset differs from the full read`);
+    return { incremental, full };
+  };
+  const editCell = (data: TableData, row: number, col: number, value: string | null): TableData => {
+    const rows = data.rows.map((r) => r.slice());
+    rows[row]![col] = value;
+    return { ...data, rows };
+  };
+  // X lead column, then groups A and B as Mean/SD/N triples (sem).
+  const base: TableData = {
+    columns: ["Title", "X", "A:Mean", "A:SEM", "A:N", "B:Mean", "B:SEM", "B:N"],
+    groups: 2,
+    replicates: 3,
+    summary: "sem",
+    rows: Array.from({ length: 8 }, (_, r) => [
+      `s${r}`,
+      String(r + 1),
+      String(10 + r),
+      "2",
+      "4",
+      String(20 + r),
+      "3",
+      "9",
+    ]),
+  };
+  let prev = parity(base, "summary open").full;
+  strictEqual(prev.columns.length, 3, "X lead + two summarized triples");
+  strictEqual(prev.columns[1].spread?.sd[0], 4, "A: SEM 2 x sqrt(4) = SD 4");
+
+  // One-cell edit in A's Mean: A rebuilds, B and the lead column carry over.
+  const v1 = editCell(base, 3, 2, "99");
+  let step = parity(v1, "mean edit");
+  strictEqual(step.incremental.columns[0], prev.columns[0], "lead column identity");
+  ok(step.incremental.columns[1] !== prev.columns[1], "edited triple rebuilt");
+  strictEqual(step.incremental.columns[2], prev.columns[2], "untouched triple identity");
+  strictEqual(step.incremental.columns[1].byRow[3], 99);
+  prev = step.full;
+
+  // Edit in B's SEM: B rebuilds (spread follows), A carries over.
+  const v2 = editCell(v1, 0, 6, "5");
+  step = parity(v2, "sem edit");
+  strictEqual(step.incremental.columns[1], prev.columns[1], "A identity after B edit");
+  ok(step.incremental.columns[2] !== prev.columns[2], "B rebuilt");
+  strictEqual(step.incremental.columns[2].spread?.sd[0], 15, "B: SEM 5 x sqrt(9) = SD 15");
+  prev = step.full;
+
+  // Lead-column edit patches the lead only; triples carry over.
+  const v3 = editCell(v2, 2, 1, "42");
+  step = parity(v3, "lead edit");
+  strictEqual(step.incremental.columns[0].byRow[2], 42);
+  strictEqual(step.incremental.columns[1], prev.columns[1], "A identity after lead edit");
+  strictEqual(step.incremental.columns[2], prev.columns[2], "B identity after lead edit");
+  prev = step.full;
+
+  // Blanking a mean cell rebuilds that triple with the hole in place.
+  const v4 = editCell(v3, 1, 5, null);
+  step = parity(v4, "blank mean");
+  strictEqual(step.incremental.columns[2].byRow[1], null);
+  strictEqual(step.incremental.columns[1], prev.columns[1], "A identity after B blank");
+  prev = step.full;
+
+  // Excluding a cell (no stored-value change) still rebuilds its triple:
+  // the excluded SEM reads blank, so the derived SD is null there.
+  const v5: TableData = { ...v4, excluded: ["4,3"] };
+  step = parity(v5, "excluded toggle");
+  strictEqual(step.incremental.columns[1].spread?.sd[4], null, "excluded A:SEM nulls the SD");
+  ok(step.incremental.columns[1] !== prev.columns[1], "A rebuilt on exclusion toggle");
+  prev = step.full;
+
+  // Switching sd<->sem (and summary->replicates) bails to the full reading;
+  // parity must still hold.
+  parity({ ...v5, summary: "sd" }, "sd switch");
+  parity({ ...v5, summary: undefined }, "summary cleared");
+});
+
 check("2.0.40 perf: undo cap + dataset eviction never break the undo/redo chain", async () => {
   const { commaDecimalCells } = await import("../src/lib/decimal-format");
   // The retained-cells budget, as a pure function: distinct versions
