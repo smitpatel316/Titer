@@ -114,6 +114,8 @@ export function adjustMultipleTTestPValues(
   // above) — kept in the signature for the callers that pass the analysis Q.
   _q?: number,
 ): (number | null)[] {
+  // NaN reads as null (R's p.adjust drops NA; NaN is NA in R).
+  ps = ps.map((p) => (p != null && Number.isNaN(p) ? null : p));
   // m is the count of non-null P values (R's p.adjust drops NAs).
   const m = ps.filter((p) => p != null).length;
   if (correction === "none") return [...ps];

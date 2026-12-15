@@ -95,14 +95,37 @@ export function fisherCombinedP(ps: number[]): number {
   return chiSquareSurvival(x2, 2 * ps.length);
 }
 
+/** The upper tail Φ̄(z), for z ≥ 0 evaluated as the A&S series's correction
+ *  term directly (the same series as `normalCdf`) so a tiny combined P does
+ *  not cancel to 0; for z < 0 it is 1 − Φ̄(−z). Past |z| = 6 the A&S series
+ *  loses relative accuracy in the tail (1.6% at z ≈ 9.3, where a Stouffer
+ *  single P of 1e-20 must come back as itself), so there the tail is
+ *  ½·Q(½, z²/2) through `gammq`'s continued fraction instead. */
+function normalUpperTail(z: number): number {
+  if (z === Infinity) return 0;
+  if (z === -Infinity) return 1;
+  if (Math.abs(z) > 6) {
+    const tail = 0.5 * gammq(0.5, (z * z) / 2);
+    return z >= 0 ? tail : 1 - tail;
+  }
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const poly = t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  const tail = (Math.exp(-(z * z) / 2) / Math.sqrt(2 * Math.PI)) * poly;
+  return z >= 0 ? tail : 1 - tail;
+}
+
 /** Stouffer's method (unweighted): Z = Σ Φ⁻¹(1 − pᵢ) / √m, the combined P the
  *  upper normal tail at Z. A P value of exactly 0 is overwhelming evidence
  *  against the global null on its own, so it short-circuits to 0 (rather
- *  than the NaN a 0 next to a 1 would sum to). */
+ *  than the NaN a 0 next to a 1 would sum to); a P value of exactly 1 sends
+ *  Z to −∞ (Φ⁻¹(0)), so it short-circuits to 1. Small P values go through
+ *  the symmetry Φ⁻¹(1 − p) = −Φ⁻¹(p): `qnorm(1 − p)` is NaN once 1 − p
+ *  rounds to 1 (p below ~1e-16), where the symmetric form stays finite. */
 export function stoufferCombinedP(ps: number[]): number {
   if (ps.some((p) => p === 0)) return 0;
-  const z = ps.reduce((a, p) => a + qnorm(1 - p), 0) / Math.sqrt(ps.length);
-  return 1 - normalCdf(z);
+  if (ps.some((p) => p === 1)) return 1;
+  const z = ps.reduce((a, p) => a + (p <= 0.5 ? -qnorm(p) : qnorm(1 - p)), 0) / Math.sqrt(ps.length);
+  return normalUpperTail(z);
 }
 
 /** Benjamini–Hochberg q values, in the order given (nulls pass through):
@@ -145,6 +168,8 @@ function holmAdjusted(ps: (number | null)[]): (number | null)[] {
  *  as a fraction. `m` is the count of non-null P values (R's `p.adjust`
  *  drops NAs). */
 export function bkyTrueNullEstimate(ps: (number | null)[], q: number): number {
+  // NaN reads as null here too (R's p.adjust drops NA; NaN is NA in R).
+  ps = ps.map((p) => (p != null && Number.isNaN(p) ? null : p));
   const qPrime = q / (1 + q);
   const m = ps.filter((p) => p != null).length;
   return m - bhAdjusted(ps).filter((v) => v != null && v <= qPrime).length;
@@ -172,6 +197,9 @@ export function adjustStackPValues(
   // Unused: see the docstring above.
   _q = 0.05,
 ): (number | null)[] {
+  // NaN reads as null (R's p.adjust drops NA; NaN is NA in R): it must not
+  // count toward m or poison the step adjustments' running extrema.
+  ps = ps.map((p) => (p != null && Number.isNaN(p) ? null : p));
   // m is the count of non-null P values (R's p.adjust drops NAs).
   const m = ps.filter((p) => p != null).length;
   switch (method) {
