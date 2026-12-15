@@ -1029,7 +1029,7 @@ export async function convertPrism(
   // mid-import (R2-60).
   if (doc === null || typeof doc !== "object" || Array.isArray(doc)) {
     throw new Error(
-      `“${sourceName}” has a document.json that isn't a Prism document — it holds ${Array.isArray(doc) ? "a list" : typeof doc}, not an object. The file may be corrupt.`,
+      `“${sourceName}” has a document.json that isn't a Prism document — it holds ${Array.isArray(doc) ? "a list" : doc === null ? "null" : typeof doc}, not an object. The file may be corrupt.`,
     );
   }
   const sheets = doc.sheets ?? {};
@@ -1745,7 +1745,11 @@ export async function convertPrism(
     // say so here so the lie can't reach the writer again.
     title?: string | { string?: string };
     notesText?: string | { string?: string };
-    constants?: { name?: string | { string?: string }; value?: string | number | { string?: string } }[];
+    constants?: {
+      name?: string | { string?: string };
+      value?: string | number | { string?: string };
+      notes?: string;
+    }[];
   }
   for (const infoUid of infoSheets) {
     const sheet = await readJson<PrismInfoSheet>(`info/${infoUid}/sheet.json`);
@@ -1766,6 +1770,12 @@ export async function convertPrism(
             : typeof c.value === "object" && c.value !== null
               ? plainTitle(c.value)
               : String(c.value),
+        // A `notes` string on a constant is not part of the verified
+        // Prism shape and Titer's writer never emits one (it warns and
+        // leaves constant notes in Titer instead) — but if a file carries
+        // one anyway, keep it through readInfoConstants rather than
+        // stripping it silently.
+        ...(typeof c.notes === "string" && c.notes !== "" ? { notes: c.notes } : {}),
       })),
     );
     const node: ProjectNode = {
