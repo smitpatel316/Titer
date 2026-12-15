@@ -171,7 +171,7 @@ export function SidebarItem({
         style={!selected && highlight ? { backgroundColor: highlight.tint } : undefined}
         className={cn(
           "flex h-7 items-center gap-1.5 rounded-md pr-2 pl-1 text-regular",
-          selected && "bg-separator group-focus:bg-accent group-focus:text-white",
+          selected && "bg-separator group-focus:bg-accent group-focus:text-on-accent",
           className,
         )}
         {...props}

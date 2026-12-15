@@ -257,7 +257,7 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
                   autoFocus
                   value={editText}
                   aria-label="Object text"
-                  className="h-full w-full resize-none overflow-hidden bg-white/90 p-1 outline-none"
+                  className="h-full w-full resize-none overflow-hidden bg-white/90 p-1 outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   style={{ fontSize: object.fontSize ?? 14, color: object.color ?? "#000000" }}
                   onChange={(e) => setEditText(e.target.value)}
                   onBlur={() => commitText(object)}

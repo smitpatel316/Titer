@@ -7,7 +7,7 @@ export const cn = (...classes: (string | false | null | undefined)[]) => classes
 
 const BUTTON = {
   default: "bg-control hover:bg-separator",
-  accent: "bg-accent text-white hover:brightness-110",
+  accent: "bg-accent text-on-accent hover:brightness-110",
   ghost: "hover:bg-control active:bg-separator",
 };
 
@@ -92,7 +92,7 @@ export function Checkbox({
   return (
     <input
       type="checkbox"
-      className="size-3.5 accent-accent focus-visible:outline-none disabled:opacity-40"
+      className="size-3.5 accent-accent focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
       checked={checked}
       disabled={disabled}
       onChange={(e) => onChange(e.target.checked)}
@@ -143,7 +143,7 @@ export function RadioList<T extends string>({
         <label key={o.value} className="flex items-center gap-2 text-regular">
           <input
             type="radio"
-            className="accent-accent focus-visible:outline-none"
+            className="accent-accent focus-visible:ring-2 focus-visible:ring-accent"
             checked={value === o.value}
             onChange={() => onChange(o.value)}
           />

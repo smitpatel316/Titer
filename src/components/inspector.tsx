@@ -157,7 +157,7 @@ function Notes({ node }: { node: ProjectNode }) {
       value={node.notes ?? ""}
       onChange={(e) => setNotes(node.id, e.target.value)}
       placeholder="Write a note…"
-      className="block h-full w-full resize-none bg-transparent px-3 py-2 text-regular outline-none placeholder:text-secondary"
+      className="block h-full w-full resize-none bg-transparent px-3 py-2 text-regular outline-none placeholder:text-secondary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
     />
   );
 }
@@ -381,7 +381,7 @@ export function ItemRow({
       type="button"
       className={cn(
         "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-regular [&>svg]:size-4 [&>svg]:shrink-0",
-        picked ? "bg-accent text-white" : "hover:bg-control [&>svg]:text-secondary",
+        picked ? "bg-accent text-on-accent" : "hover:bg-control [&>svg]:text-secondary",
       )}
       {...props}
     >

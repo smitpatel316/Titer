@@ -125,7 +125,7 @@ export function TestAdvisorDialog() {
                         className={cn(
                           "rounded-md border px-2.5 py-1.5 text-left text-small transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent",
                           selected
-                            ? "border-accent bg-accent text-white"
+                            ? "border-accent bg-accent text-on-accent"
                             : "border-separator bg-background text-primary hover:bg-selected",
                         )}
                       >
@@ -146,7 +146,7 @@ export function TestAdvisorDialog() {
 
         <section aria-label="Recommended tests" className="flex flex-col gap-3">
           <div className="flex items-center gap-1.5 text-small-strong text-primary">
-            <SparkleIcon className="size-4 text-accent" aria-hidden="true" />
+            <SparkleIcon className="size-4 text-accent-text" aria-hidden="true" />
             <span>Recommended tests</span>
           </div>
           {!answers.goal ? (
@@ -178,7 +178,7 @@ export function TestAdvisorDialog() {
                         <div className="flex items-center gap-2">
                           <span className="text-regular font-semibold text-primary">{label}</span>
                           {index === 0 && (
-                            <span className="rounded bg-accent/15 px-1.5 py-0.5 text-caption font-medium text-accent">
+                            <span className="rounded bg-accent/15 px-1.5 py-0.5 text-caption font-medium text-accent-text">
                               Best match
                             </span>
                           )}

@@ -52,7 +52,7 @@ export function UniversalModal<T extends string>({
             // Its detail's row stays gray while a control beside it has the focus, as macOS
             // grays a list's selection.
             className={cn(
-              "w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-white",
+              "w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-on-accent",
               detail && opt.value === current && "bg-control",
             )}
             onMouseMove={(e) => e.currentTarget.focus()}

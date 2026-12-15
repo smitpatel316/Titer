@@ -179,7 +179,7 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
   return (
     <>
       <div className="shrink-0 px-2 pb-2">
-        <div className="flex h-7 items-center gap-1.5 rounded-md bg-control px-2 text-secondary">
+        <div className="flex h-7 items-center gap-1.5 rounded-md bg-control px-2 text-secondary focus-within:ring-2 focus-within:ring-accent">
           <MagnifyingGlassIcon className="size-4 shrink-0" />
           <input
             ref={field}
@@ -208,7 +208,7 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
             aria-label="Filters"
             title="Filters"
             onClick={filterMenu}
-            className={cn(filters.length > 0 && "text-accent")}
+            className={cn(filters.length > 0 && "text-accent-text")}
           >
             <FunnelSimpleIcon className="size-4" />
           </button>
@@ -293,7 +293,7 @@ function Results({
       style={{ paddingLeft: 4 + depth * 16 }}
       className={cn(
         "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pr-2 text-left text-regular",
-        i !== undefined && i === current ? "bg-accent text-white [&>svg]:text-white" : "hover:bg-control",
+        i !== undefined && i === current ? "bg-accent text-on-accent [&>svg]:text-on-accent" : "hover:bg-control",
       )}
     >
       {body}

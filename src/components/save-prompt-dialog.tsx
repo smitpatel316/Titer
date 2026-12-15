@@ -43,7 +43,7 @@ export function SavePromptDialog({ onChoose }: { onChoose: (choice: SavePromptCh
       <label className="flex items-center gap-2 text-regular">
         <input
           type="checkbox"
-          className="accent-accent focus-visible:outline-none"
+          className="accent-accent focus-visible:ring-2 focus-visible:ring-accent"
           checked={remember}
           onChange={(e) => setRemember(e.target.checked)}
         />
