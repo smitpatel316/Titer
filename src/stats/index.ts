@@ -549,10 +549,52 @@ export function packageGate(type: AnalysisType, params?: AnalysisParams): {
   };
 }
 
-// One result per table version, test and params, shared by everyone who asks:
-// the analysis view and the graphs' overlays read the same run, so R works once.
-// An edit makes a new TableData, which starts a fresh set of results.
-const results = new WeakMap<TableData, Map<string, Promise<AnalysisOutcome>>>();
+// One result per test, params and the exact column readings it ran on, shared
+// by everyone who asks: the analysis view and the graphs' overlays read the
+// same run, so R works once. The key is built from the identities of the
+// Column objects the runner received, the row titles and the row groups,
+// plus a fingerprint of everything the report (`withReport`) reads from the
+// whole table — its data-set names and which hold numbers, and the first
+// two rows holding any value (the chi-square conclusion names them). The
+// dataset reader shares unchanged Column objects across table versions and
+// gives a changed reading a new object (dataset.ts incremental path), so an
+// edit to a column this analysis does not read reuses the earlier result
+// instead of re-running R on identical inputs — at 500k rows that re-run
+// (marshal + compute, serially queued behind every other linked analysis)
+// is seconds per keystroke. An edit to a read column, a title, the row
+// groups, or anything the fingerprint covers still re-runs, and a full
+// (non-incremental) read rebuilds every column object, so reuse simply
+// misses there. Outcomes are small; the cache is capped oldest-first.
+const resultCache = new Map<string, Promise<AnalysisOutcome>>();
+const RESULT_CACHE_CAP = 256;
+const objectIds = new WeakMap<object, number>();
+let nextObjectId = 1;
+const objectId = (o: object): number => {
+  const found = objectIds.get(o);
+  if (found !== undefined) return found;
+  const id = nextObjectId++;
+  objectIds.set(o, id);
+  return id;
+};
+
+/** The first two rows (ascending) holding a value in any of `columns` —
+ *  what the chi-square conclusion names. `Infinity` where fewer than two
+ *  rows hold values. Each column's `rows` is ascending, so the scan stops
+ *  at the second candidate. */
+function firstValueRows(columns: Column[]): [number, number] {
+  let first = Infinity;
+  let second = Infinity;
+  for (const c of columns) {
+    for (const r of c.rows) {
+      if (r >= second) break;
+      if (r < first) {
+        second = first;
+        first = r;
+      } else if (r > first && r < second) second = r;
+    }
+  }
+  return [first, second];
+}
 
 // A P value that came back empty, on data no check foresaw, is said, never left a bare "—".
 function sayBlanks(outcome: AnalysisOutcome): AnalysisOutcome {
@@ -619,12 +661,16 @@ export function runAnalysis(
         datasetColumns(table.columns, name).length === 0,
     );
   if (gone) return Promise.resolve({ error: missingColumn(gone) });
-  const byTest = results.get(data) ?? new Map<string, Promise<AnalysisOutcome>>();
-  results.set(data, byTest);
-  const key = `${testType} ${JSON.stringify(params ?? null)}`;
-  let result = byTest.get(key);
+  const columns = params?.sets ? setColumns(table, params.sets) : table.columns;
+  // The cache key (see the cache comment above): the runner's exact inputs
+  // by identity, plus the whole-table fingerprint the report reads.
+  const fingerprint = `${table.sets.map((s) => `${s.name}${s.columns.some((c) => c.values.length > 0) ? 1 : 0}`).join(",")}#${firstValueRows(table.columns).join(",")}`;
+  const key = `${testType} ${JSON.stringify(params ?? null)} #${columns.map((c) => objectId(c)).join(",")} #${objectId(table.titles)} #${JSON.stringify(data.rowGroups ?? null)} #${fingerprint}`;
+  let result = resultCache.get(key);
   if (!result) {
-    const columns = params?.sets ? setColumns(table, params.sets) : table.columns;
+    const drop = () => {
+      if (resultCache.get(key) === result) resultCache.delete(key);
+    };
     result = (async () => {
       // A package-dependent test installs its packages first; a failure is a
       // user-facing error, never a raw R error — and the run is not cached,
@@ -634,7 +680,7 @@ export function runAnalysis(
         try {
           await ensurePackages(required);
         } catch (err) {
-          byTest.delete(key);
+          drop();
           return { error: packageErrorMessage(err) };
         }
       }
@@ -645,7 +691,7 @@ export function runAnalysis(
         // again runs it for real instead of replaying the stale error.
         // Without this, the Retry button after a timeout/cancel was a no-op.
         if ("error" in outcome) {
-          byTest.delete(key);
+          drop();
           return outcome;
         }
         // Every result opens with a report (data analyzed, plain-words
@@ -656,11 +702,16 @@ export function runAnalysis(
         return sayBlanks(reported);
       } catch (err: unknown) {
         // A failure (an R error, R not starting) is shown, not kept: asking again retries.
-        byTest.delete(key);
+        drop();
         return { error: `Could not run the test: ${err instanceof Error ? err.message : String(err)}` };
       }
     })();
-    byTest.set(key, result);
+    resultCache.set(key, result);
+    while (resultCache.size > RESULT_CACHE_CAP) {
+      const oldest = resultCache.keys().next().value;
+      if (oldest === undefined) break;
+      resultCache.delete(oldest);
+    }
   }
   return result;
 }
