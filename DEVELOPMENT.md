@@ -245,6 +245,12 @@ from a different checkout after review.
 
 ## 6. Release handoff
 
+Versioning follows semver tiers (adopted Dec 14, 2026): minor for
+user-visible capability or headline performance, patch for sweep /
+stability / small performance, major only for breaking changes. The
+channel build number increments monotonically; the updater compares
+the version string.
+
 The release coordinator cuts the tag from the verified `main` commit. For a version bump,
 update [`package.json`](package.json), [`src-tauri/Cargo.toml`](src-tauri/Cargo.toml),
 [`src-tauri/Cargo.lock`](src-tauri/Cargo.lock), [`CITATION.cff`](CITATION.cff), and

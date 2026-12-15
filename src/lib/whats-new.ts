@@ -38,6 +38,20 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.1.0",
+    title: "Titer 2.1.0 — large-project speed, AI chat tool calling, graph and FlowJo depth, plugin hardening",
+    items: [
+      "Large projects are much faster: calculated-variable aggregates are computed once per recompute (MEAN over 100,000 rows measured 4.5 s to under 0.1 s), one-cell edits recompute only what changed, summary tables update incrementally, and spreadsheet/PZFX opening parses faster. Opening a large .hlx no longer blocks the window while it parses, and the statistics engine now starts on first use instead of at launch.",
+      "AI chat: tool calling with Muse (Meta) models is verified working — the assistant can list, search and read your tables and graphs — and a chat that fails mid-reply now says so in the transcript with your partial reply kept, instead of stopping silently.",
+      "Graphs and figures: error bars can draw as a shaded band, legends toggle from the graph, figure panels get their own menus, linked images stay linked to their files, and multi-line text and fixed-look styling round out the new options.",
+      "Analyses: profile confidence intervals for curve fits, a more complete linear regression (interpolation intervals, runs test, constraints), and group-comparison results import from .prism files.",
+      "FlowJo / FCS: the Gating-ML importer now reads the standard dialect (36 of 47 public fixtures, up from 3), .wsp workspaces open, compensation controls are honoured, $TIMESTEP scales Time to seconds, and legacy $PnE/$PnG scaling is linearised.",
+      "Saving to Prism format now names any graphs or layouts it could not write, so nothing is dropped silently — the graphs themselves still are not written to .prism yet.",
+      "Plugins are held to tighter bounds: network redirects are re-checked against declared origins, package entries are screened, a plugin can only use permissions it both declared and was granted, and disabling a plugin revokes its in-flight calls.",
+      "Fixes: a backup/save race, imported row titles surviving export, and duplicate-name checks that no longer depend on letter case.",
+    ],
+  },
+  {
     version: "2.0.41",
     title: "Titer 2.0.41 — faster opening, saving, selection and backups, plus sweep fixes",
     items: [
