@@ -10,6 +10,7 @@
 import { ok, strictEqual } from "node:assert/strict";
 import { importGatingMl } from "../../src/flow/gating";
 import { parseFlowWorkspace } from "../../src/flow/wsp-reader";
+import { buildFlowWorkspace } from "../../src/flow/workspace";
 
 let passed = 0;
 function pin(name: string, fn: () => void): void {
@@ -229,6 +230,31 @@ pin("gating-ml invalid numeric character reference refuses descriptively", () =>
     "numeric reference",
   );
   ok(!(err instanceof RangeError), "not a raw RangeError");
+});
+
+// ── Scaling commit: $TIMESTEP round-trips writer → reader (relocated
+// from the sweep branch's tests/checks.ts insertion; shared checks.ts
+// stays untouched by this lane)
+pin("wsp $TIMESTEP round-trips and malformed values warn", () => {
+  const timed = buildFlowWorkspace({
+    samples: [
+      {
+        sample: {
+          sampleId: "timed",
+          sourcePath: "a.fcs",
+          sourceKind: "fcs",
+          name: "Timed",
+          eventCount: 10,
+          parameters: [{ name: "CD4" }],
+          timeStep: 0.01,
+        },
+      },
+    ],
+  });
+  strictEqual(parseFlowWorkspace(timed.xml).samples[0].sample.timeStep, 0.01, "$TIMESTEP must round-trip writer → reader");
+  const badStep = parseFlowWorkspace(timed.xml.replace('value="0.01"', 'value="-1"'));
+  strictEqual(badStep.samples[0].sample.timeStep, undefined, "a non-positive $TIMESTEP is dropped, never trusted");
+  ok(badStep.warnings.some((w) => w.includes("$TIMESTEP")), "a malformed $TIMESTEP must warn, not vanish silently");
 });
 
 console.log(`flow-gate-import pins: ${passed} passed`);
