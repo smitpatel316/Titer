@@ -761,6 +761,8 @@ export function AnalysisResultsView({
             { label: "Effect" },
             { label: "Eta squared", numeric: true },
             { label: "Partial eta squared", numeric: true },
+            { label: "Omega squared", numeric: true },
+            { label: "Partial omega squared", numeric: true },
             { label: "Cohen's f", numeric: true },
             { label: "Partial eta squared 95% CI", numeric: true },
           ]}
@@ -768,6 +770,8 @@ export function AnalysisResultsView({
             e.effect,
             num(e.eta2),
             num(e.partialEta2),
+            num(e.omega2),
+            num(e.partialOmega2),
             num(e.cohensF),
             e.partialEta2Lo == null && e.partialEta2Hi == null
               ? "—"

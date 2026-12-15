@@ -20,7 +20,7 @@ import type {
   HclustParams,
   PrincipalComponentAnalysisParams,
 } from "../../../stats/types";
-import { multifactorTerms } from "../../../stats/multiple/multifactor-anova";
+import { multifactorCellLabel, multifactorTerms } from "../../../stats/multiple/multifactor-anova";
 import { levelsOf, splitXY } from "../../../lib/dataset";
 import {
   parseSelectTransformEquation,
@@ -33,6 +33,8 @@ import {
   binaryNames,
   choice,
   dataNames,
+  fdrParams,
+  fdrQuestions,
   groupingNames,
   isLabel,
   levelsOfName,
@@ -89,6 +91,17 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       );
       const factorOptions = factorable.length > 0 ? factorable : all.filter((n) => n !== response);
       const terms = multifactorTerms((a.factors as string[] | undefined) ?? []);
+      // Dunnett's control choices: the followed-up term's level combinations,
+      // labelled as the comparisons table labels them.
+      const termName = (a.posthocTerm as string | undefined) ?? (a.factors as string[] | undefined)?.[0];
+      const termFactors = termName ? termName.split(":") : [];
+      const controlOptions =
+        a.posthoc === "dunnett" && termFactors.length > 0 && termFactors.every((f) => byName.has(f))
+          ? termFactors.map((f) => levelsOf(byName.get(f)!)).reduce<string[][]>(
+              (acc, ls) => acc.flatMap((combo) => ls.map((l) => [...combo, l])),
+              [[]],
+            )
+          : undefined;
       return [
         choice("response", "Which variable is the response (the outcome you measured)?", names(dataNames(table))),
         {
@@ -102,6 +115,11 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ["none", "No — just the ANOVA table"],
           ["tukey", "Yes — Tukey's"],
           ["bonferroni", "Yes — Bonferroni-corrected"],
+          ["sidak", "Yes — Šídák-corrected"],
+          ["holm-sidak", "Yes — Holm–Šídák"],
+          ["lsd", "Yes — Fisher's LSD (uncorrected)"],
+          ["dunnett", "Yes, each against a control — Dunnett's test"],
+          ["fdr", "Yes — False discovery rate (Benjamini-Hochberg)"],
         ]),
         a.posthoc !== "none" &&
           terms.length > 0 &&
@@ -110,6 +128,17 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             "Which term should the comparisons follow up? The wizard cannot know yet which terms will be significant — pick the one you most want to follow up.",
             terms.map((t): [string, string] => [t, t.includes(":") ? `Interaction ${t}` : t]),
           ),
+        a.posthoc === "dunnett" &&
+          controlOptions !== undefined &&
+          choice(
+            "control",
+            "Which level (or combination) is the control?",
+            controlOptions.map((combo): [string, string] => {
+              const label = multifactorCellLabel(combo);
+              return [label, label];
+            }),
+          ),
+        ...fdrQuestions(a),
       ];
     },
     finish: (a) => ({
@@ -121,6 +150,8 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         ...(a.posthoc !== undefined && a.posthoc !== "none"
           ? { posthocTerm: (a.posthocTerm as string | undefined) ?? (a.factors as string[])[0] }
           : {}),
+        ...(a.posthoc === "dunnett" && a.control !== undefined ? { control: a.control as string } : {}),
+        ...fdrParams(a),
       },
     }),
     checklist: () => CHECKLISTS["multifactor-anova"],

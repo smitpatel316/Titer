@@ -811,13 +811,24 @@ async function runRepeatedMeasures(
   const iSS = v.iSSSc ?? v.iSS;
   const e2SS = v.e2SSSc ?? v.e2SS;
   const ssTotal = (gSS ?? 0) + (e1SS ?? 0) + (rSS ?? 0) + (iSS ?? 0) + (e2SS ?? 0);
+  // Omega squared uses the raw (uncorrected) dfs of each stratum: e1's error
+  // df is subjects − groups, e2's is (subjects − groups) × (rows − 1).
+  const nSubjects = new Set(subject).size;
+  const dfE1 = nSubjects - groupNames.length;
+  const dfE2 = dfE1 * (q - 1);
   const effectSizes =
     params.effectSizes === false
       ? undefined
       : [
-          effectSizeRow("Group", gSS, e1SS, ssTotal, v.gLo, v.gHi),
-          effectSizeRow("Row", rSS, e2SS, ssTotal, v.rLo, v.rHi),
-          effectSizeRow("Interaction", iSS, e2SS, ssTotal, v.iLo, v.iHi),
+          effectSizeRow("Group", gSS, e1SS, ssTotal, v.gLo, v.gHi, {
+            dfEffect: groupNames.length - 1,
+            dfError: dfE1,
+          }),
+          effectSizeRow("Row", rSS, e2SS, ssTotal, v.rLo, v.rHi, { dfEffect: q - 1, dfError: dfE2 }),
+          effectSizeRow("Interaction", iSS, e2SS, ssTotal, v.iLo, v.iHi, {
+            dfEffect: (groupNames.length - 1) * (q - 1),
+            dfError: dfE2,
+          }),
         ];
   return {
     testType: "two-way-anova",
@@ -1073,9 +1084,11 @@ export async function runTwoWayAnova(
     nonparametric || params.effectSizes === false
       ? undefined
       : [
-          effectSizeRow("Group", gSS, eSS, ssTotal, v.gLo, v.gHi),
-          effectSizeRow("Row", rSS, eSS, ssTotal, v.rLo, v.rHi),
-          ...(replicated ? [effectSizeRow("Interaction", iSS, eSS, ssTotal, v.iLo, v.iHi)] : []),
+          effectSizeRow("Group", gSS, eSS, ssTotal, v.gLo, v.gHi, { dfEffect: v.gDf, dfError: v.dfResid }),
+          effectSizeRow("Row", rSS, eSS, ssTotal, v.rLo, v.rHi, { dfEffect: v.rDf, dfError: v.dfResid }),
+          ...(replicated
+            ? [effectSizeRow("Interaction", iSS, eSS, ssTotal, v.iLo, v.iHi, { dfEffect: v.iDf, dfError: v.dfResid })]
+            : []),
         ];
   const groups = summaries
     ? await pooledGroups(groupNames.map((name) => ({ name, cells: rowIndex.map((r) => cells.get(name)![r]!.r) })))

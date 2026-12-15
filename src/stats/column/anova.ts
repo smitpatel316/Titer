@@ -406,6 +406,7 @@ export const anovaSpec: ColumnTestSpec<AnovaParams> = {
             (v.ssBSc ?? v.ssB ?? 0) + (v.ssESc ?? v.ssE ?? 0),
             v.pLo,
             v.pHi,
+            { dfEffect: v.dfn, dfError: v.dfd },
           ),
         ],
   ratios: lognormal,

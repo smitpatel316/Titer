@@ -12,6 +12,7 @@ import {
   CORRELATION_METHODS,
   DOSE_RESPONSE_SPECIAL_MODELS,
   ENZYME_INHIBITION_MODELS,
+  MULTIFACTOR_POSTHOCS,
   MULTIPLE_T_TEST_CORRECTIONS,
   NONLINEAR_MODELS,
   NORMALITY_TESTS,
@@ -103,5 +104,5 @@ export const PARAM_CHOICES: Record<string, Record<string, readonly string[]>> = 
   "two-way-anova": { posthoc: THREE_WAY_POSTHOCS }, // same nine as three-way (POSTHOCS + dunnett + games-howell + fdr)
   "three-way-anova": { posthoc: THREE_WAY_POSTHOCS },
   "nested-anova": { posthoc: [...POSTHOCS, "fdr"], comparisonScope: ["all", "control", "selected"] },
-  "multifactor-anova": { posthoc: ["none", "tukey", "bonferroni"] },
+  "multifactor-anova": { posthoc: MULTIFACTOR_POSTHOCS },
 };

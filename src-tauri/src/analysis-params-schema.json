@@ -1576,7 +1576,12 @@
         "enum": [
           "none",
           "tukey",
-          "bonferroni"
+          "bonferroni",
+          "sidak",
+          "holm-sidak",
+          "lsd",
+          "dunnett",
+          "fdr"
         ],
         "default": "none",
         "required": false
@@ -1585,6 +1590,37 @@
         "name": "posthocTerm",
         "type": "string",
         "required": false
+      },
+      {
+        "name": "control",
+        "type": "string",
+        "required": false,
+        "description": "Dunnett's control: a level (or level combination) of the followed-up term, by its comparison-table label."
+      },
+      {
+        "name": "fdrMethod",
+        "type": "string",
+        "enum": [
+          "bh",
+          "bky",
+          "by"
+        ],
+        "required": false,
+        "description": "The FDR approach's method (`posthoc: \"fdr\"` only); omitted, Benjamini-Hochberg."
+      },
+      {
+        "name": "fdrQ",
+        "type": "number",
+        "min": 0.01,
+        "max": 50.0,
+        "required": false,
+        "description": "The FDR approach's Q (%), the maximum false-discovery rate (`posthoc: \"fdr\"` only); omitted, 5."
+      },
+      {
+        "name": "effectSizes",
+        "type": "boolean",
+        "required": false,
+        "description": "Include each term's eta squared, partial eta squared (with its 95% CI) and Cohen's f rows; false omits them (the F table stays)."
       },
       {
         "name": "sets",
@@ -1770,6 +1806,12 @@
         "min": 0.01,
         "max": 50.0,
         "required": false
+      },
+      {
+        "name": "effectSizes",
+        "type": "boolean",
+        "required": false,
+        "description": "Include the effect-size table — eta squared (= partial eta squared, omega squared (= partial omega squared), Cohen's f, with the partial eta squared's 95% CI, computed on the subcolumn means; false omits it."
       }
     ],
     "gates": [

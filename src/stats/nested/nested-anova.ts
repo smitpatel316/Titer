@@ -9,11 +9,13 @@ import {
   adjustFdrComparisonRows,
   comparedPairs,
   describe,
+  effectSizeRow,
   groupsSetup,
   pairIndices,
   pairwisePosthocStatements,
   posthocOf,
   pRow,
+  R_EFFECT_CI,
   tukeyPosthocStatements,
 } from "../column/base";
 import { evalNamedVector } from "../webr";
@@ -91,11 +93,15 @@ export async function runNestedAnova(
   // their max magnitude (sc=1 at ordinary magnitudes) so aov's sums of
   // squares neither overflow nor underflow; ssb/ssw below are multiplied
   // back, and F/P are unchanged by the scaling.
+  // The effect-size CI (etaCI, N = total subcolumn means) rides along with
+  // the table, as in the sibling ANOVAs; the scaled SS copies keep the
+  // effect-size ratios finite where sc² itself is unrepresentable.
   const setup =
-    `${groupsSetup(asGroups)};sc<-max(abs(v-mean(v)));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else NA;` +
-    `a<-summary(aov(I((v-mean(v))/sc)~gr))[[1]]`;
+    `${R_EFFECT_CI};${groupsSetup(asGroups)};sc<-max(abs(v-mean(v)));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else NA;` +
+    `a<-summary(aov(I((v-mean(v))/sc)~gr))[[1]];ec<-etaCI(a$"F value"[1],a$Df[1],a$Df[2],length(v))`;
   const mainNames =
-    `F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[2],p=a$"Pr(>F)"[1],` + `ssb=a$"Sum Sq"[1]*sc2,ssw=a$"Sum Sq"[2]*sc2,grand=mean(v)`;
+    `F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[2],p=a$"Pr(>F)"[1],` +
+    `ssb=a$"Sum Sq"[1]*sc2,ssw=a$"Sum Sq"[2]*sc2,ssbSc=a$"Sum Sq"[1],sswSc=a$"Sum Sq"[2],grand=mean(v),pLo=ec[1],pHi=ec[2]`;
   let code: string;
   if (method === "none") {
     code = `${setup};c(${mainNames})`;
@@ -148,8 +154,26 @@ export async function runNestedAnova(
       comparisons = comparisons.map((row) => ({ ...row, p: row.p === null ? null : Math.min(1, count * row.p) }));
     }
   }
+  // One factor (on the subcolumn means), so eta squared = partial eta
+  // squared and omega squared = partial omega squared, as in the one-way
+  // ANOVA. `effectSizes` false omits the table.
+  const effectSizes =
+    params?.effectSizes === false
+      ? undefined
+      : [
+          effectSizeRow(
+            "Between groups",
+            v.ssbSc ?? v.ssb,
+            v.sswSc ?? v.ssw,
+            (v.ssbSc ?? v.ssb ?? 0) + (v.sswSc ?? v.ssw ?? 0),
+            v.pLo,
+            v.pHi,
+            { dfEffect: v.dfn, dfError: v.dfd },
+          ),
+        ];
   return {
     testType: "nested-anova",
+    effectSizes,
     stats: [
       { label: "F", value: v.F },
       { label: "DFn", value: v.dfn },

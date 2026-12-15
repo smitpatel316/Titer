@@ -9244,7 +9244,14 @@ async function disagreements(): Promise<string[]> {
       "too many factors",
       "at most 5 factors",
     ],
-    [mv3, { ...multiParams, posthoc: "sidak" }, "sidak posthoc", "not available for multifactor ANOVA"],
+    // Šídák is offered now (parity2/anova-family); an unknown Dunnett
+    // control is the refusal that stays loud.
+    [
+      mv3,
+      { ...multiParams, posthoc: "dunnett", control: "Nowhere" },
+      "dunnett unknown control",
+      "is not one of the term's means",
+    ],
     [
       mv3,
       { ...multiParams, posthoc: "tukey", posthocTerm: "Treatment:Sex" },

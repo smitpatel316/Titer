@@ -6,14 +6,31 @@
 // higher one — ordinary (non-repeated measures) only. Type III sums of
 // squares, like the two/three-way ANOVAs: sum-to-zero contrasts + drop1 over
 // the full scope, with each term's F/Df/P/SS pulled out by matching drop1's row
-// names (never by assumed row index). Post-hoc Tukey/Bonferroni on one chosen
-// term reuses the pooled-MSE + ptk technique from the three-way ANOVA's
-// runPosthoc (q = sqrt(2)*|t|, t from the pooled-MSE two-sample statistic).
+// names (never by assumed row index). Post-hoc on one chosen term reuses the
+// pooled-MSE technique from the three-way ANOVA's runPosthoc: Tukey against
+// the studentized range, Dunnett against the largest t (its weights from the
+// term cells' sizes), the rest from the raw pooled t's P — Bonferroni,
+// Šídák and Holm–Šídák adjusted in TypeScript, the FDR approach likewise.
 // No TukeyHSD call.
 import type { AnalysisOutcome, ComparisonRow, MultifactorAnovaParams } from "../types";
-import { MULTIFACTOR_MAX_FACTORS } from "../types";
+import { FDR_METHODS, MULTIFACTOR_MAX_FACTORS, MULTIFACTOR_POSTHOCS, fdrQError } from "../types";
 import { orderLevels, type Column } from "../../lib/dataset";
-import { ciRows, dataGroups, describe, missingColumn, pairIndices, pRow, R_EFFECT_CI, R_PTUKEY, rStr, rVec } from "../column/base";
+import {
+  adjustFdrPValues,
+  adjustPValues,
+  ciRows,
+  dataGroups,
+  describe,
+  missingColumn,
+  pairIndices,
+  pRow,
+  R_EFFECT_CI,
+  R_PTUKEY,
+  rStr,
+  rVec,
+  type FdrMethod,
+} from "../column/base";
+import { R_MAXIMUM_T } from "../column/anova";
 import { labelPredictorError } from "./predictors";
 import { evalNamedVector } from "../webr";
 import { mean } from "../../lib/summary";
@@ -81,18 +98,20 @@ interface TermCell {
   values: number[];
 }
 
+/** A term cell's comparison-table label: the level for a main effect,
+ *  "level (level)" for a two-way term, "level (level, level)" beyond. The
+ *  wizard's Dunnett control choices use the same words. */
+export function multifactorCellLabel(combo: string[]): string {
+  return combo.length === 1
+    ? combo[0]
+    : combo.length === 2
+      ? `${combo[0]} (${combo[1]})`
+      : `${combo[0]} (${combo.slice(1).join(", ")})`;
+}
+
 function termCells(term: Term, rows: { values: number[]; at: (string | undefined)[][] }): TermCell[] {
   const byKey = new Map<string, TermCell>();
-  const keyAndLabel = (combo: string[]): [string, string] => {
-    const key = combo.join("\n");
-    const label =
-      combo.length === 1
-        ? combo[0]
-        : combo.length === 2
-          ? `${combo[0]} (${combo[1]})`
-          : `${combo[0]} (${combo.slice(1).join(", ")})`;
-    return [key, label];
-  };
+  const keyAndLabel = (combo: string[]): [string, string] => [combo.join("\n"), multifactorCellLabel(combo)];
   rows.values.forEach((v, k) => {
     const combo = term.indices.map((i) => rows.at[k][i]!);
     const [key, label] = keyAndLabel(combo);
@@ -104,14 +123,38 @@ function termCells(term: Term, rows: { values: number[]; at: (string | undefined
   return [...byKey.values()];
 }
 
+/** The FDR approach's heading (shared wording with the other ANOVAs). */
+const FDR_LABEL: Record<FdrMethod, string> = {
+  bh: "Benjamini-Hochberg",
+  bky: "Benjamini-Krieger-Yekutieli (two-stage)",
+  by: "Benjamini-Yekutieli",
+};
+const fdrLabel = (method: FdrMethod, q: number) => `FDR approach (${FDR_LABEL[method]}, Q = ${q}%)`;
+
 async function runPosthoc(
   cells: TermCell[],
-  method: "tukey" | "bonferroni",
+  method: MultifactorAnovaParams["posthoc"],
   mse: number,
   dfResid: number,
-): Promise<ComparisonRow[] | undefined> {
-  const pairs: { label1: string; label2: string; diff: number; t: number }[] = [];
-  for (const [i, j] of pairIndices(cells.length)) {
+  controlLabel?: string,
+  fdr?: { method: FdrMethod; q: number },
+): Promise<ComparisonRow[] | { error: string } | undefined> {
+  let control = -1;
+  if (method === "dunnett") {
+    control = cells.findIndex((c) => c.label === controlLabel);
+    if (control < 0) {
+      return {
+        error:
+          `“${controlLabel ?? ""}” is not one of the term's means — choose one of: ` +
+          `${cells.map((c) => c.label).join(", ")}.`,
+      };
+    }
+  }
+  const pairIdx: [number, number][] =
+    method === "dunnett"
+      ? cells.map((_, i): [number, number] => [i, control]).filter(([i]) => i !== control)
+      : pairIndices(cells.length);
+  const pairs = pairIdx.map(([i, j]) => {
     const vi = cells[i].values;
     const vj = cells[j].values;
     // Centered on vi[0] (as in the three-way ANOVA): the raw mean difference
@@ -120,17 +163,47 @@ async function runPosthoc(
     const m0 = vi[0];
     const diff = mean(vi.map((v) => v - m0)) - mean(vj.map((v) => v - m0));
     const t = diff / Math.sqrt(mse * (1 / vi.length + 1 / vj.length));
-    pairs.push({ label1: cells[i].label, label2: cells[j].label, diff, t });
-  }
+    return { label1: cells[i].label, label2: cells[j].label, diff, t, i, j };
+  });
   if (pairs.length === 0) return undefined;
-  const nmeans = cells.length;
   const m = pairs.length;
+  // Dunnett's weights (Dunnett, 1955): l_i = √(n_i / (n_i + n_control)) for
+  // each compared cell, in pair order.
+  const dunnettL = () =>
+    pairs.map((c) => {
+      const ni = cells[c.i].values.length;
+      const nc = cells[control].values.length;
+      return Math.sqrt(ni / (ni + nc));
+    });
   const rCode =
     method === "tukey"
-      ? `${R_PTUKEY};c(${pairs.map((c, k) => `p${k}=ptk(${Math.abs(c.t) * Math.SQRT2},${nmeans},${dfResid})`).join(",")})`
-      : `c(${pairs.map((c, k) => `p${k}=pmin(1,${m}*2*pt(${-Math.abs(c.t)},${dfResid}))`).join(",")})`;
+      ? `${R_PTUKEY};c(${pairs.map((c, k) => `p${k}=ptk(${Math.abs(c.t) * Math.SQRT2},${cells.length},${dfResid})`).join(",")})`
+      : method === "dunnett"
+        ? `${R_MAXIMUM_T};l<-c(${dunnettL().join(",")});c(${pairs.map((c, k) => `p${k}=dun(${c.t},l,${dfResid})`).join(",")})`
+        : `c(${pairs.map((c, k) => `p${k}=2*pt(${-Math.abs(c.t)},${dfResid})`).join(",")})`;
   const v = await evalNamedVector(rCode);
-  return pairs.map((c, k) => ({ group1: c.label1, group2: c.label2, diff: c.diff, p: v[`p${k}`] ?? null }));
+  const raw = pairs.map((_, k) => v[`p${k}`] ?? null);
+  let rows: ComparisonRow[] = pairs.map((c, k) => ({
+    group1: c.label1,
+    group2: c.label2,
+    diff: c.diff,
+    p: raw[k],
+  }));
+  if (method === "bonferroni") {
+    rows = rows.map((r) => ({ ...r, p: r.p === null ? null : Math.min(1, m * r.p) }));
+  } else if (method === "sidak" || method === "holm-sidak") {
+    const adjusted = adjustPValues(raw, method);
+    rows = rows.map((r, k) => ({ ...r, p: adjusted[k] }));
+  } else if (method === "fdr" && fdr) {
+    const adjusted = adjustFdrPValues(raw, fdr.method, fdr.q);
+    rows = rows.map((r, k) => ({
+      ...r,
+      p: adjusted[k],
+      rawP: raw[k],
+      significant: adjusted[k] !== null && adjusted[k] < fdr.q / 100,
+    }));
+  }
+  return rows;
 }
 
 /** The terms Prism tests for these factors, as labels ("Treatment",
@@ -259,14 +332,24 @@ export async function runMultifactorAnova(
   }
 
   const posthoc = params?.posthoc ?? "none";
-  // POSTHOCS also carries the Šídák / Holm–Šídák / LSD options other ANOVAs
-  // offer — this runner only does Tukey and Bonferroni, so refuse those here
-  // rather than silently running Bonferroni under a Šídák label.
-  if (posthoc !== "none" && posthoc !== "tukey" && posthoc !== "bonferroni") {
+  // The runner offers the pooled-MSE suite in MULTIFACTOR_POSTHOCS — refuse
+  // anything else (a saved file naming another family's posthoc) rather than
+  // silently running it under a wrong label.
+  if (!(MULTIFACTOR_POSTHOCS as readonly string[]).includes(posthoc)) {
     return {
       error:
-        `“${posthoc}” multiple comparisons are not available for multifactor ANOVA — ` + `choose Tukey or Bonferroni.`,
+        `“${posthoc}” multiple comparisons are not available for multifactor ANOVA — ` +
+        `choose Tukey, Bonferroni, Šídák, Holm–Šídák, Fisher's LSD, Dunnett or the FDR approach.`,
     };
+  }
+  if (posthoc === "fdr") {
+    if (params?.fdrMethod !== undefined && !(FDR_METHODS as readonly string[]).includes(params.fdrMethod)) {
+      return {
+        error: `“${params.fdrMethod}” is not an FDR method — choose Benjamini-Hochberg, Benjamini-Krieger-Yekutieli or Benjamini-Yekutieli.`,
+      };
+    }
+    const qError = params?.fdrQ === undefined ? undefined : fdrQError(params.fdrQ);
+    if (qError) return { error: qError };
   }
   const posthocTerm: Term | undefined =
     posthoc === "none"
@@ -347,22 +430,41 @@ export async function runMultifactorAnova(
     const pctTotal = eta != null ? 100 * eta : null;
     const cohensF =
       partial == null || !Number.isFinite(partial) || partial >= 1 ? null : Math.sqrt(partial / (1 - partial));
+    // Omega squared / partial omega squared (Hays, 1994; Lakens, 2013): the
+    // Type III SS with the chance-expected share (df·MSE) removed — as
+    // computed, never clipped. Point estimates only, like the table's.
+    const dfTerm = v[`${keyOf(term.rTerm)}Df`] ?? null;
+    const adjSS = ss != null && dfTerm != null && v.mse != null ? ss - dfTerm * v.mse : null;
+    const omega =
+      adjSS != null && v.sstot != null && v.mse != null && v.sstot + v.mse > 0
+        ? adjSS / (v.sstot + v.mse)
+        : null;
+    const partialOmega =
+      adjSS != null && ssResid != null && ss != null && v.mse != null && ss + ssResid + v.mse > 0
+        ? adjSS / (ss + ssResid + v.mse)
+        : null;
     return [
       { label: `${term.label} F`, value: v[`${keyOf(term.rTerm)}F`] ?? null },
       { label: `${term.label} DFn`, value: v[`${keyOf(term.rTerm)}Df`] ?? null },
       pRow(`${term.label} P value`, v[`${keyOf(term.rTerm)}P`] ?? null),
-      { label: `${term.label} % of total variation`, value: pctTotal },
-      { label: `${term.label} eta squared`, value: eta },
-      { label: `${term.label} partial eta squared`, value: partial },
-      // Partial eta squared's 95% CI (seq 392), flat rows in the same stats
-      // table — the same label style the sibling ANOVAs' ciRows use.
-      ...ciRows(
-        "two-sided",
-        v[`${keyOf(term.rTerm)}Lo`] ?? null,
-        v[`${keyOf(term.rTerm)}Hi`] ?? null,
-        `${term.label} partial eta squared `,
-      ),
-      { label: `${term.label} Cohen's f`, value: cohensF },
+      ...(params?.effectSizes === false
+        ? []
+        : [
+            { label: `${term.label} % of total variation`, value: pctTotal },
+            { label: `${term.label} eta squared`, value: eta },
+            { label: `${term.label} partial eta squared`, value: partial },
+            { label: `${term.label} omega squared`, value: omega },
+            { label: `${term.label} partial omega squared`, value: partialOmega },
+            // Partial eta squared's 95% CI (seq 392), flat rows in the same stats
+            // table — the same label style the sibling ANOVAs' ciRows use.
+            ...ciRows(
+              "two-sided",
+              v[`${keyOf(term.rTerm)}Lo`] ?? null,
+              v[`${keyOf(term.rTerm)}Hi`] ?? null,
+              `${term.label} partial eta squared `,
+            ),
+            { label: `${term.label} Cohen's f`, value: cohensF },
+          ]),
     ];
   };
   const stats = [...terms.flatMap(effect), { label: "DFd (residual)", value: v.dfResid ?? null }];
@@ -398,11 +500,28 @@ export async function runMultifactorAnova(
           posthoc,
           mfScaled ? v.mseS! : (v.mse ?? NaN),
           v.dfResid ?? NaN,
+          params?.control,
+          posthoc === "fdr" ? { method: params?.fdrMethod ?? "bh", q: params?.fdrQ ?? 5 } : undefined,
         );
+  if (comparisonsRaw && "error" in comparisonsRaw) return comparisonsRaw;
   const comparisons =
     comparisonsRaw && mfScaled
       ? comparisonsRaw.map((c) => ({ ...c, diff: c.diff == null ? c.diff : c.diff * mfVscale }))
       : comparisonsRaw;
+  const methodLabel =
+    posthoc === "tukey"
+      ? "Tukey's"
+      : posthoc === "bonferroni"
+        ? "Bonferroni-corrected"
+        : posthoc === "sidak"
+          ? "Šídák-corrected"
+          : posthoc === "holm-sidak"
+            ? "Holm–Šídák"
+            : posthoc === "lsd"
+              ? "Fisher's LSD (uncorrected)"
+              : posthoc === "dunnett"
+                ? `Dunnett's (vs. ${params?.control})`
+                : fdrLabel(params?.fdrMethod ?? "bh", params?.fdrQ ?? 5);
   const cellCount = cellOrder.length;
   const tested =
     factors.length === 1
@@ -418,7 +537,18 @@ export async function runMultifactorAnova(
     `${values.length} complete rows in ${cellCount} cells` +
     (dropped > 0 ? `; ${dropped} row${dropped === 1 ? "" : "s"} left out (missing response or factor)` : "") +
     "." +
-    (posthoc === "none" || !posthocTerm ? "" : ` Multiple comparisons follow the ${posthocTerm.label} term.`);
+    (posthoc === "none" || !posthocTerm ? "" : ` Multiple comparisons follow the ${posthocTerm.label} term.`) +
+    (posthoc === "fdr" && comparisons
+      ? (() => {
+          const q = (params?.fdrQ ?? 5) / 100;
+          const discoveries = comparisons.filter((c) => c.p != null && c.p < q).length;
+          return (
+            ` ${fdrLabel(params?.fdrMethod ?? "bh", params?.fdrQ ?? 5)}: ${discoveries} of ${comparisons.length} ` +
+            `comparison${comparisons.length === 1 ? " is" : "s are"} discoveries (adjusted P < ${q}). ` +
+            "The P values are FDR-adjusted."
+          );
+        })()
+      : "");
   return {
     testType: "multifactor-anova",
     subtitle: "Multifactor ANOVA",
@@ -427,9 +557,10 @@ export async function runMultifactorAnova(
     notes,
     comparisons,
     comparisonsLabel: comparisons?.length
-      ? `${posthoc === "tukey" ? "Tukey's" : "Bonferroni-corrected"} multiple comparisons test ` +
+      ? `${methodLabel} multiple comparisons test ` +
         `(${posthocTerm!.label} ${posthocTerm!.label.includes(":") ? "cell means" : "means"})`
       : undefined,
+    ...(posthoc === "fdr" && comparisons ? { comparisonsQValues: true } : {}),
   };
 }
 

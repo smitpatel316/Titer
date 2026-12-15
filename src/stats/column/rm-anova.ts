@@ -77,11 +77,14 @@ export const rmAnovaSpec: ColumnTestSpec<RmAnovaParams> = {
     const gg =
       `H<-diag(${k})-1/${k};C<-H%*%cov(M)%*%H;` +
       `ggd<-(${k - 1})*sum(C*C);e<-if(ggd>0)min(1,sum(diag(C))^2/ggd)else 1`;
+    // dfT/dfE ride along uncorrected (k−1 and (n−1)(k−1)): the SS-based
+    // omega squared needs the raw dfs even when the GG correction shrinks
+    // the reported ones.
     const main = corrected(params)
       ? `F=a$"F value"[1],dfn=e*a$Df[1],dfd=e*a$Df[3],p=pf(a$"F value"[1],e*a$Df[1],e*a$Df[3],lower.tail=FALSE),` +
-        `eta2=a$"Sum Sq"[1]/sum(a$"Sum Sq"),eps=e,ssT=S[1],ssS=S[2],ssE=S[3],pLo=ec[1],pHi=ec[2]`
+        `eta2=a$"Sum Sq"[1]/sum(a$"Sum Sq"),eps=e,ssT=S[1],ssS=S[2],ssE=S[3],pLo=ec[1],pHi=ec[2],dfT=${k - 1},dfE=${(n - 1) * (k - 1)}`
       : `F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[3],p=a$"Pr(>F)"[1],eta2=a$"Sum Sq"[1]/sum(a$"Sum Sq"),` +
-        `ssT=S[1],ssS=S[2],ssE=S[3],pLo=ec[1],pHi=ec[2]`;
+        `ssT=S[1],ssS=S[2],ssE=S[3],pLo=ec[1],pHi=ec[2],dfT=${k - 1},dfE=${(n - 1) * (k - 1)}`;
     // The treatment effect's partial eta squared (seq 161) — SS_treatment /
     // (SS_treatment + SS_residual) — with its 95% CI from the F statistic's
     // noncentrality (`etaCI`, N = subjects × groups); the Geisser-Greenhouse
@@ -146,7 +149,7 @@ export const rmAnovaSpec: ColumnTestSpec<RmAnovaParams> = {
     const ssE = v.ssESc ?? v.ssE;
     const ssTotal = (ssT ?? 0) + (ssS ?? 0) + (ssE ?? 0);
     return [
-      effectSizeRow("Treatment", ssT, ssE, ssTotal, v.pLo, v.pHi),
+      effectSizeRow("Treatment", ssT, ssE, ssTotal, v.pLo, v.pHi, { dfEffect: v.dfT, dfError: v.dfE }),
       effectSizeRow("Matching (subjects)", ssS, null, ssTotal, null, null),
     ];
   },

@@ -4,8 +4,10 @@
 // test: it says whether a condition holds and, when it doesn't, what to consider instead.
 import { num, pText } from "../../lib/format";
 import { dataGroups, pairedGroups, rVec, type Group } from "../column/base";
-import { flattenGrouped } from "../grouped/base";
-import { pairUp, splitXY, xyPoints } from "../../lib/dataset";
+import { flattenGrouped, flattenThreeWay, rowGroupBands } from "../grouped/base";
+import { nestedMeans } from "../nested/base";
+import { levelsOf, pairUp, splitXY, xyPoints } from "../../lib/dataset";
+import type { RowGroup } from "../../store/types";
 import { evalNamedVector } from "../webr";
 import { summarizedGroups } from "../column/summaries";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Check, Column, LinearRegressionParams } from "../types";
@@ -75,6 +77,7 @@ export async function checksOf(
   params: AnalysisParams | undefined,
   columns: Column[],
   result: AnalysisResult,
+  rowGroups?: RowGroup[],
 ): Promise<Check[]> {
   const p = params as Params;
   const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
@@ -86,6 +89,21 @@ export async function checksOf(
   let normality: Normality | undefined;
   let extra = ""; // more R, its names its own
   let after: (v: Record<string, number | null>) => void = () => {};
+  // The Brown-Forsythe equal-SDs verdict (`bfx` from `extra`): `where` sits
+  // in "Equal SDs <where>", `differ` completes the failure sentence.
+  const equalSdAcross =
+    (where: string, differ: string) =>
+    (v: Record<string, number | null>) => {
+      if (v.bfx == null) return;
+      checks.push(
+        v.bfx < 0.05
+          ? {
+              ok: false,
+              text: `Equal SDs ${where} (Brown-Forsythe, ${pText(v.bfx)}): ${differ}`,
+            }
+          : { ok: true, text: `Equal SDs ${where} (Brown-Forsythe, ${pText(v.bfx)}): consistent with equal SDs.` },
+      );
+    };
 
   switch (type) {
     case "compare-two-groups": {
@@ -198,21 +216,130 @@ export async function checksOf(
       break;
     }
     case "two-way-anova": {
-      if (p?.design !== "ordinary" && p?.design !== undefined) return [];
+      if (p?.design === "nonparametric") return [];
+      if (p?.design === "repeated-measures") {
+        // The within-subjects residuals need the subject structure the
+        // flattened columns don't carry here; the epsilon is the check
+        // this design can state (as in rm-anova above).
+        if (summaries) return [];
+        const eps = stat("Geisser-Greenhouse epsilon");
+        if (eps != null)
+          checks.push({
+            ok: true,
+            text:
+              `Sphericity: not assumed. The Geisser-Greenhouse epsilon (${num(eps)}) corrects the degrees ` +
+              `of freedom of the row and interaction effects${eps < 0.75 ? ": the rows' differences vary in scatter from pair to pair" : ""}.`,
+          });
+        break;
+      }
       if (summaries) break;
       const { values, group, row } = flattenGrouped(columns);
       const cell = group.map((g, i) => `${g}\u0000${row[i]}`);
       const codes = [...new Set(cell)];
+      const kVec = rVec(cell.map((c) => codes.indexOf(c)));
       normality = {
         parts: [
           {
             name: "the residuals",
-            r: `{v<-${rVec(values)};k<-${rVec(cell.map((c) => codes.indexOf(c)))};v-ave(v,k)}`,
+            r: `{v<-${rVec(values)};k<-${kVec};v-ave(v,k)}`,
           },
         ],
         what: "of the residuals",
         instead: "The Scheirer-Ray-Hare test",
       };
+      // Brown-Forsythe across the cells: an ANOVA of each value's distance
+      // to its cell's median — the equal-SDs condition the pooled error
+      // term assumes.
+      extra =
+        `,{v<-${rVec(values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
+        "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}";
+      after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.");
+      break;
+    }
+    case "three-way-anova": {
+      if (summaries) break;
+      const bands = rowGroupBands(rowGroups);
+      if (!bands) break;
+      const flat = flattenThreeWay(columns, bands);
+      if (!flat.values.length) break;
+      const cell = flat.values.map((_, i) => `${flat.a[i]}\u0000${flat.b[i]}\u0000${flat.c[i]}`);
+      const codes = [...new Set(cell)];
+      const kVec = rVec(cell.map((c) => codes.indexOf(c)));
+      normality = {
+        parts: [
+          {
+            name: "the residuals",
+            r: `{v<-${rVec(flat.values)};k<-${kVec};v-ave(v,k)}`,
+          },
+        ],
+        what: "of the residuals",
+      };
+      extra =
+        `,{v<-${rVec(flat.values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
+        "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}";
+      after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.");
+      break;
+    }
+    case "nested-anova": {
+      // The assumption sits on the subcolumn means (one per subgroup): their
+      // normality within each group, and their SDs across groups.
+      const gs = nestedMeans(columns).groups.filter((g) => analyzedNames.has(g.name) && g.means.length > 0);
+      if (!gs.length) break;
+      normality = {
+        parts: gs.map((g) => ({ name: `“${g.name}”`, r: rVec(g.means) })),
+        what: "of each group's subcolumn means",
+        instead: "A rank-based test on the subcolumn means",
+      };
+      extra =
+        `,{G<-list(${gs.map((g) => rVec(g.means)).join(",")});v<-unlist(G);gr<-factor(rep(seq_along(G),lengths(G)));` +
+        "d<-abs(v-ave(v,gr,FUN=median));c(bfx=tryCatch(oneway.test(d~gr,var.equal=TRUE)$p.value,error=function(e)NA))}";
+      after = equalSdAcross(
+        "of the subcolumn means across groups",
+        "the SDs of the subcolumn means may differ from group to group.",
+      );
+      break;
+    }
+    case "multifactor-anova": {
+      // The complete rows the runner fit (response + every factor level),
+      // their residuals from the full-factor cell means.
+      const byName = new Map(columns.map((c) => [c.name, c]));
+      const response =
+        typeof p?.response === "string" ? byName.get(p.response) : dataGroups(columns)[0];
+      if (!response) break;
+      const factorNames =
+        Array.isArray(p?.factors) && (p.factors as string[]).length > 0
+          ? (p.factors as string[])
+          : columns
+              .filter((c) => c !== response && c.variableType !== "label" && levelsOf(c).length >= 2)
+              .map((c) => c.name);
+      const factors = factorNames.map((n) => byName.get(n));
+      if (!factors.length || factors.some((f) => f === undefined)) break;
+      const values: number[] = [];
+      const cell: string[] = [];
+      for (let r = 0; r < response.byRow.length; r++) {
+        const v = response.byRow[r];
+        if (v == null) continue;
+        const lv = factors.map((f) => f!.cells[r]?.trim());
+        if (lv.some((l) => !l)) continue;
+        values.push(v);
+        cell.push(lv.join("\u0000"));
+      }
+      if (values.length < 3) break;
+      const codes = [...new Set(cell)];
+      const kVec = rVec(cell.map((c) => codes.indexOf(c)));
+      normality = {
+        parts: [
+          {
+            name: "the residuals",
+            r: `{v<-${rVec(values)};k<-${kVec};v-ave(v,k)}`,
+          },
+        ],
+        what: "of the residuals",
+      };
+      extra =
+        `,{v<-${rVec(values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
+        "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}";
+      after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.");
       break;
     }
     case "linear-regression": {

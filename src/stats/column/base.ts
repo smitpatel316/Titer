@@ -804,6 +804,7 @@ export function effectSizeRow(
   ssTotal: number | null | undefined,
   lo: number | null | undefined,
   hi: number | null | undefined,
+  dfs?: { dfEffect?: number | null; dfError?: number | null },
 ): EffectSizeRow {
   const finite = (x: number | null | undefined): x is number => typeof x === "number" && Number.isFinite(x);
   // A sum of squares is never negative; a tiny negative here is rounding
@@ -812,6 +813,19 @@ export function effectSizeRow(
   const eff = finite(ssEffect) && ssEffect < 0 ? 0 : ssEffect;
   const eta2 = finite(eff) && finite(ssTotal) && ssTotal > 0 ? eff / ssTotal : null;
   const partial = finite(eff) && finite(ssError) && eff + ssError > 0 ? eff / (eff + ssError) : null;
+  // Omega squared (Hays, 1994) and partial omega squared (Lakens, 2013): the
+  // SS-based measures with the chance-expected share (df·MS_error) removed.
+  // Reported as computed — negative when F < 1, never clipped — and only
+  // when the effect's own error term and both dfs are known.
+  const mse =
+    finite(ssError) && finite(dfs?.dfError) && dfs.dfError > 0 ? ssError / dfs.dfError : null;
+  const adj =
+    finite(eff) && mse != null && finite(dfs?.dfEffect) ? eff - dfs.dfEffect! * mse : null;
+  const omega2 = adj != null && finite(ssTotal) && ssTotal + mse! > 0 ? adj / (ssTotal + mse!) : null;
+  const partialOmega2 =
+    adj != null && finite(ssError) && finite(eff) && eff + ssError + mse! > 0
+      ? adj / (eff + ssError + mse!)
+      : null;
   return {
     effect,
     eta2,
@@ -821,6 +835,8 @@ export function effectSizeRow(
     cohensF: partial == null ? null : partial >= 1 ? Infinity : Math.sqrt(partial / (1 - partial)),
     partialEta2Lo: finite(lo) ? lo : null,
     partialEta2Hi: finite(hi) ? hi : null,
+    omega2,
+    partialOmega2,
   };
 }
 
