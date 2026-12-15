@@ -215,8 +215,8 @@ async function buildViaUi(): Promise<{ store: ReturnType<typeof headlessStore>; 
   return { store, tableId };
 }
 
-/** MCP route to the SAME state: create-table (which drops `excluded`,
- *  the L0 divergence) followed by write-table carrying the mark. */
+/** MCP route to the SAME state: create-table carrying the mark
+ *  (seq 757 — no follow-up write-table needed). */
 async function buildViaMcpIdentical(): Promise<{ store: ReturnType<typeof headlessStore>; tableId: string }> {
   const fx = buildElisaFixture();
   const store = headlessStore();
@@ -225,21 +225,6 @@ async function buildViaMcpIdentical(): Promise<{ store: ReturnType<typeof headle
     store.deps,
   );
   const tableId = (created.result as { table_id: string }).table_id;
-  await executeJob(
-    {
-      job_id: "l6-write-excluded",
-      project_id: "project-1",
-      action: "write-table",
-      args: {
-        table_id: tableId,
-        columns: fx.tableData.columns,
-        rows: fx.tableData.rows,
-        excluded: fx.tableData.excluded,
-      },
-      status: "queued",
-    },
-    store.deps,
-  );
   return { store, tableId };
 }
 
@@ -339,8 +324,8 @@ test("export csv/txt: MCP dispatch = UI serializer = workflow-built state (ident
   const ui = await buildViaUi();
   const mcp = await buildViaMcpIdentical();
   const wf = await buildViaWorkflow();
-  // The UI and MCP(+write) states really are identical before export.
-  compareRoutes("table state ui vs mcp(+write)", {
+  // The UI and MCP-create states really are identical before export.
+  compareRoutes("table state ui vs mcp", {
     ui: await captureRoute("ui", async () => ui.store.tableNodeOf(ui.tableId).data),
     mcp: await captureRoute("mcp", async () => mcp.store.tableNodeOf(mcp.tableId).data),
   });
@@ -401,66 +386,45 @@ test("export xlsx: worksheet entry identical MCP = UI (zip container bytes exclu
   assertArtifactEqual("xlsx sheet mcp vs ui", mcpSheet, uiSheet);
 });
 
-test("DIVERGENCE: MCP-create-only state exports differ at the Std 3 row (blank csv, asterisk csv, xml)", async () => {
-  // Exact current values, pinned (not fixed here — tests only). The
-  // cause is the L0 divergence: MCP create-table drops the excluded
-  // mark (ui-store data.excluded === ["4,2"] vs mcp-dispatch
-  // data.excluded === undefined), so an export of the MCP-created
-  // table writes the Std-3 Y1 value where the UI export blanks it,
-  // asterisks it, or carries Excluded="1".
+test("MCP-create-only state exports match UI at the Std 3 row (blank csv, asterisk csv, xml; seq 757)", async () => {
+  // Was the L6 DIVERGENCE: MCP create-table dropped the excluded mark,
+  // so its exports wrote the Std-3 Y1 value where the UI blanked it,
+  // asterisked it, or carried Excluded="1". Create now carries the
+  // mark, so create-only state exports identically.
   const fx = buildElisaFixture();
   const ui = await buildViaUi();
   const mcpOnly = await buildViaMcpCreateOnly();
   const std3Row = fx.tableData.rows[EXCLUDED_POINT.row]!;
   const y1 = String(std3Row[EXCLUDED_POINT.col]);
 
-  // Default (blank): the divergence is NOT masked — the UI blanks the
-  // excluded cell, the MCP-create-only export writes its value. Exact
-  // lines (line 5 = Std 3 row): ui "Std 3,3,,1.2513" vs
-  // mcp-create-only "Std 3,3,1.2683,1.2513" (Y1 = 1.2683 in the fixture).
+  // Default (blank): both blank the excluded cell — line 5 (Std 3) is
+  // "Std 3,3,,1.2513" on both routes, artifacts identical.
   const uiBlank = asText(await exportViaUi(ui.store, ui.tableId, "csv"));
   const mcpBlank = asText(await exportViaMcp(mcpOnly.store, mcpOnly.tableId, "csv"));
-  const blankDiff = firstDiffLine(normalizeArtifactText(mcpBlank), normalizeArtifactText(uiBlank));
-  equal(blankDiff?.line, 5);
-  equal(blankDiff?.a, `Std 3,3,${y1},${String(std3Row[3])}`);
-  equal(blankDiff?.b, `Std 3,3,,${String(std3Row[3])}`);
+  equal(mcpBlank.split("\n")[5], `Std 3,3,,${String(std3Row[3])}`);
+  equal(uiBlank.split("\n")[5], `Std 3,3,,${String(std3Row[3])}`);
+  assertArtifactEqual("csv blank mcp-create-only vs ui", mcpBlank, uiBlank);
 
-  // Asterisk: first differing line is the Std 3 row (line 5 with header).
+  // Asterisk: both carry the mark on the Std 3 row.
   const uiAst = asText(await exportViaUi(ui.store, ui.tableId, "csv", { excludedValues: "asterisk" }));
   const mcpAst = asText(await exportViaMcp(mcpOnly.store, mcpOnly.tableId, "csv", { excludedValues: "asterisk" }));
-  const uiLine = uiAst.split("\n")[5]!;
-  const mcpLine = mcpAst.split("\n")[5]!;
-  equal(uiLine, `Std 3,3,${y1}*,${String(std3Row[3])}`);
-  equal(mcpLine, `Std 3,3,${y1},${String(std3Row[3])}`);
-  const diff = firstDiffLine(normalizeArtifactText(mcpAst), normalizeArtifactText(uiAst));
-  equal(diff?.line, 5);
-  equal(diff?.a, mcpLine);
-  equal(diff?.b, uiLine);
+  equal(mcpAst.split("\n")[5], `Std 3,3,${y1}*,${String(std3Row[3])}`);
+  equal(uiAst.split("\n")[5], `Std 3,3,${y1}*,${String(std3Row[3])}`);
+  assertArtifactEqual("csv asterisk mcp-create-only vs ui", mcpAst, uiAst);
 
-  // Prism XML always keeps the marker: UI carries Excluded="1" once,
-  // the MCP-create-only export carries it zero times; the normalized
-  // hashes therefore differ, at exactly that cell's line.
+  // Prism XML: both carry Excluded="1" exactly once; hashes equal.
   const uiXml = asText(await exportViaUi(ui.store, ui.tableId, "xml"));
   const mcpXml = asText(await exportViaMcp(mcpOnly.store, mcpOnly.tableId, "xml"));
-  const count = (s: string, needle: string) => s.split(needle).length - 1;
+  const count = (t: string, needle: string) => t.split(needle).length - 1;
   equal(count(uiXml, 'Excluded="1"'), 1);
-  equal(count(mcpXml, 'Excluded="1"'), 0);
-  const xmlDiff = firstDiffLine(normalizeArtifactText(mcpXml), normalizeArtifactText(uiXml));
-  ok(xmlDiff !== null, "normalized xml artifacts differ");
-  console.log(`  xml first differing line ${xmlDiff!.line}:`);
-  console.log(`    mcp-create-only: ${xmlDiff!.a.trim()}`);
-  console.log(`    ui:              ${xmlDiff!.b.trim()}`);
-  ok(
-    `${xmlDiff!.a} ${xmlDiff!.b}`.includes("Excluded"),
-    "xml first diff is the Excluded marker line",
-  );
-  ok(sha256(normalizeArtifactText(mcpXml)) !== sha256(normalizeArtifactText(uiXml)), "xml hashes differ");
+  equal(count(mcpXml, 'Excluded="1"'), 1);
+  assertArtifactEqual("xml mcp-create-only vs ui (normalized)", mcpXml, uiXml);
 
   const comparison = compareRoutes("export csv asterisk: mcp-create-only vs ui", {
     ui: await captureRoute("ui", async () => uiAst),
     mcp: await captureRoute("mcp", async () => mcpAst),
   });
-  equal(comparison.equivalent, false);
+  equal(comparison.equivalent, true);
 });
 
 test("workflow host: export step emits the exact ExportRequest; reruns normalize equal", async () => {

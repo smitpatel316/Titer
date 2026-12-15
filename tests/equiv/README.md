@@ -54,9 +54,9 @@ expected-divergence test instead:
 - the lane reports `equivalent: false` with each divergence and its
   exact values.
 
-Known divergence (L0 smoke, pinned as a test): MCP `create-table`
-with data drops the `TableData.excluded` marks — UI store keeps
-`["4,2"]`, MCP create yields `undefined` — because the create branch
-builds fresh data with no place for carried marks. The workflow host
-route carries the full `TableData`; a follow-up MCP `write-table`
-can set the marks.
+Fixed divergence (seq 757): MCP `create-table` used to drop the
+`TableData.excluded` marks — UI store kept `["4,2"]`, MCP create
+yielded `undefined`, and the 4PL fit silently included the excluded
+point (N=10, EC50 3.121 vs UI N=9, EC50 3.164). Create now carries
+`excluded` (and `cell_backgrounds`) end to end; L0/L1/L6 pin the
+parity instead.
