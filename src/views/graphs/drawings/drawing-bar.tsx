@@ -36,9 +36,9 @@ export function DrawingBar({ tool, onTool }: { tool: DrawTool; onTool: (tool: Dr
   const onKeyDown = (index: number) => (e: React.KeyboardEvent<HTMLButtonElement>) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     const next = e.key === "Home" ? 0 : e.key === "End" ? TOOLS.length - 1 : step ? index + step : -1;
-    if (next < 0) return;
+    if (next < 0 && !step) return;
     e.preventDefault();
-    const wrapped = (next + TOOLS.length) % TOOLS.length;
+    const wrapped = ((next % TOOLS.length) + TOOLS.length) % TOOLS.length;
     [...(e.currentTarget.parentElement?.querySelectorAll("button") ?? [])][wrapped]?.focus();
     onTool(TOOLS[wrapped]!.tool);
   };

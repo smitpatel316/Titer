@@ -24,6 +24,17 @@ test("DrawingBar toolbar: one tab stop, arrows move and select, Home returns", a
   await page.keyboard.press("Home");
   await expect(select).toBeFocused();
   await expect(select).toHaveAttribute("aria-pressed", "true");
+
+  // Arrows wrap at both ends (APG toolbar): ← from the first tool takes the
+  // last, → from the last takes the first.
+  const text = bar.getByRole("button", { name: "Text" });
+  await page.keyboard.press("ArrowLeft");
+  await expect(text).toBeFocused();
+  await expect(text).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("drawing-tool")).toHaveText("text");
+  await page.keyboard.press("ArrowRight");
+  await expect(select).toBeFocused();
+  await expect(select).toHaveAttribute("aria-pressed", "true");
 });
 
 test("DrawingStyle toolbar: arrow keys move between its buttons", async ({ page }) => {
