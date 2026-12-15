@@ -2826,8 +2826,8 @@ mod tests {
         assert_eq!(sample.columns[1][0], 64.0, "ds1 SS Lin[0] raw 128 / $P2G 2");
         assert!(
             (sample.columns[7][0] as f64 - 0.1024 * 10f64.powf(4.0 * 510.0 / 1024.0)).abs() < 1e-5,
-            "ds1 FL3 Log[0] linearised: {}",
-            sample.columns[7][0]
+            "ds1 FL3 Log[0] linearised: {} params={:?} norms={:?}",
+            sample.columns[7][0], sample.parameters.iter().map(|p| p.name.clone()).collect::<Vec<_>>(), sample.normalisations
         );
         assert!(
             sample.normalisations.iter().any(|n| n.contains("$BYTEORD")),
