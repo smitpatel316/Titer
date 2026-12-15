@@ -490,7 +490,7 @@ test("DIVERGENCE: defaults-only creation — UI autocomplete title vs MCP empty 
   });
   equal(comparison.equivalent, false);
   ok(
-    comparison.diffs.some((d) => d.includes("$.graphOptions.title")),
+    comparison.diffs.some((d) => d.includes("$.value.graphOptions.title")),
     `diff names the title path: ${comparison.diffs.join("; ")}`,
   );
 

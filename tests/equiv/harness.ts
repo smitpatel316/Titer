@@ -9,9 +9,9 @@
 // message, code? } — so failure shapes compare across routes instead
 // of throwing out of the comparison. `compareRoutes` normalizes each
 // ok-value (tests/equiv/normalize.ts) and deep-compares with a
-// relative tolerance (default 1e-9 for fitted values; ids, structure
-// and params always compare exactly), printing the first differing
-// path per route pair.
+// relative tolerance (default 1e-9, applied to every number in the
+// compared payload — lanes that need exact params/counts assert them
+// separately), printing the first differing path per route pair.
 
 import { normalizeForCompare } from "./normalize";
 
@@ -46,6 +46,9 @@ export function equal<T>(actual: T, expected: T, message?: string): void {
 function kindOf(value: unknown): string {
   if (value === null) return "null";
   if (Array.isArray(value)) return "array";
+  if (value instanceof Date) return "date";
+  if (value instanceof Map) return "map";
+  if (value instanceof Set) return "set";
   return typeof value;
 }
 
@@ -60,10 +63,23 @@ export function firstDiff(
 ): string | null {
   if (typeof actual === "number" && typeof expected === "number") {
     if (Object.is(actual, expected)) return null;
+    // Non-finite values are equal only to themselves (handled above):
+    // a relTol scaled by Infinity would otherwise forgive any value.
+    if (!Number.isFinite(actual) || !Number.isFinite(expected)) {
+      return `${path}: ${actual} !== ${expected} (relTol ${relTol})`;
+    }
     const tolerance = absTol + relTol * Math.max(Math.abs(actual), Math.abs(expected));
     return Math.abs(actual - expected) <= tolerance
       ? null
       : `${path}: ${actual} !== ${expected} (relTol ${relTol})`;
+  }
+  if (actual instanceof Date && expected instanceof Date) {
+    return actual.getTime() === expected.getTime()
+      ? null
+      : `${path}: ${actual.toISOString()} !== ${expected.toISOString()}`;
+  }
+  if (actual instanceof Map || expected instanceof Map || actual instanceof Set || expected instanceof Set) {
+    return `${path}: Map/Set values are not comparable payloads — convert to plain data first`;
   }
   if (kindOf(actual) !== kindOf(expected)) {
     return `${path}: type ${kindOf(actual)} !== ${kindOf(expected)} (${JSON.stringify(actual)} vs ${JSON.stringify(expected)})`;
@@ -124,15 +140,25 @@ export async function captureRoute<T>(route: string, fn: () => T | Promise<T>): 
 }
 
 function comparableOf(result: RouteResult): unknown {
-  if (result.status === "ok") return normalizeForCompare(result.value);
-  return { status: "error", name: result.name, message: result.message, ...(result.code ? { code: result.code } : {}) };
+  // Both shapes are wrapped so an ok-value that happens to look like
+  // an error record can never compare equal to a thrown error. Error
+  // messages are normalized too: production messages embed generated
+  // ids ("No table with id ..."), which differ per route by design.
+  if (result.status === "ok") return { status: "ok", value: normalizeForCompare(result.value) };
+  return {
+    status: "error",
+    name: result.name,
+    message: normalizeForCompare(result.message),
+    ...(result.code ? { code: result.code } : {}),
+  };
 }
 
 /**
  * Compare every route's captured result against the first route's,
  * after normalization. Prints exact diffs. Returns equivalence plus
- * the diff lines; never throws — a lane pinning a DIVERGENCE asserts
- * on the returned diffs instead of going red.
+ * the diff lines; throws only when fewer than two routes are given
+ * (comparing nothing must never report equivalence) — a lane pinning
+ * a DIVERGENCE asserts on the returned diffs instead of going red.
  */
 export function compareRoutes(
   label: string,
@@ -142,7 +168,7 @@ export function compareRoutes(
   const relTol = options.relTol ?? 1e-9;
   const entries = Object.entries(resultsByRoute);
   const diffs: string[] = [];
-  if (entries.length < 2) return { label, equivalent: true, diffs };
+  if (entries.length < 2) throw new Error(`compareRoutes (${label}): need at least two routes, got ${entries.length}`);
   const [baseRoute, base] = entries[0]!;
   const baseValue = comparableOf(base);
   for (const [route, result] of entries.slice(1)) {
@@ -172,6 +198,10 @@ export function assertRoutesEquivalent(
 }
 
 export async function runAll(): Promise<number> {
+  if (registry.length === 0) {
+    console.log("FAIL equiv harness: no tests registered");
+    return 1;
+  }
   let failures = 0;
   for (const { name, fn } of registry) {
     try {
@@ -188,11 +218,13 @@ export async function runAll(): Promise<number> {
 }
 
 /**
- * Lane entry point: every lane file ends with `main()` so running it
- * directly (`node --import tsx tests/equiv/<lane>.ts`) executes its
- * registered tests and sets the exit code. (Auto-detection against
- * the harness module URL cannot work: the lane file, not this module,
- * is argv[1].)
+ * Lane entry point for lanes that start nothing keeping the event
+ * loop alive: running the file directly
+ * (`node --import tsx tests/equiv/<lane>.ts`) executes its registered
+ * tests and sets the exit code. Lanes that boot webR or a server must
+ * force-exit instead (see l1-4pl.ts), or the process hangs after the
+ * last test. (Auto-detection against the harness module URL cannot
+ * work: the lane file, not this module, is argv[1].)
  */
 export function main(): void {
   runAll().then((failures) => {

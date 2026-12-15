@@ -666,7 +666,7 @@ test("DIVERGENCE: cross-route mutation classifications differ only at the stale 
   });
   equal(comparison.equivalent, false);
   equal(comparison.diffs.length, 1);
-  ok(comparison.diffs[0]!.includes("$.cachedFp"), `the one diff is the cached fingerprint: ${comparison.diffs[0]}`);
+  ok(comparison.diffs[0]!.includes("$.value.cachedFp"), `the one diff is the cached fingerprint: ${comparison.diffs[0]}`);
   ok(!comparison.diffs[0]!.includes("workflow"), "workflow agrees with MCP on the stale-kept outcome");
 });
 
@@ -728,7 +728,7 @@ test("DIVERGENCE: cross-route project-switch classifications — MCP and workflo
   });
   equal(comparison.equivalent, false);
   equal(comparison.diffs.length, 1);
-  ok(comparison.diffs[0]!.includes("$.visibleFp"), `the one diff is the caller-visible outcome: ${comparison.diffs[0]}`);
+  ok(comparison.diffs[0]!.includes("$.value.visibleFp"), `the one diff is the caller-visible outcome: ${comparison.diffs[0]}`);
 });
 
 main();

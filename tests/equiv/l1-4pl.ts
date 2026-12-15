@@ -464,6 +464,9 @@ test("bare MCP create-table carries the exclusion, so its 4PL fit matches the UI
     "ui-store": stripRoute(ui),
     "mcp-dispatch": stripRoute(mcp),
   });
+  // Sweep-int resolution: seq 757 (on main) fixed the bare-create
+  // divergence sweep-125 pinned — routes now agree, as this test's
+  // title states; the sweep's equivalent=false pin is obsolete here.
   equal(comparison.equivalent, true);
 });
 

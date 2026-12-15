@@ -13,10 +13,13 @@
 //     traversal order so equal structures get equal placeholders.
 //     Caller-supplied stable ids (e.g. project_id "project-1") are
 //     left alone — only id-shaped strings are replaced.
-//   - Timestamps/durations/presentation counters, by key name:
-//     createdAt/updatedAt/modifiedAt/...At, *elapsed*, *duration*,
-//     and a numeric `at` (the store's Date.now() stamp on graph
-//     updates). Fitted values never live under these keys.
+//   - Timestamps/durations, by exact key name only:
+//     createdAt/updatedAt/modifiedAt/...At (camelCase and snake_case),
+//     elapsedMs/durationMs-style counters, and a numeric `at` (the
+//     store's Date.now() stamp on graph updates). Substring matches
+//     are deliberately NOT used: real option fields such as
+//     `xElapsedFormat` must survive normalization, and meaningful
+//     state such as `revision` is compared, not dropped.
 //   - Object key order: keys are sorted recursively. Array order is
 //     significant and preserved.
 
@@ -26,12 +29,10 @@ const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
 const GENERATED_ID_RE = /\b[a-zA-Z][a-zA-Z0-9]*_[0-9a-z]{8}\b/g;
 
 const DROP_KEY_RES: readonly RegExp[] = [
-  /(^|_)(created|updated|modified|deleted|started|finished|completed)At$/,
-  /elapsed/i,
-  /duration/i,
+  /(^|_)(created|updated|modified|deleted|started|finished|completed)(At|_at)$/,
+  /^(elapsed|duration)(Ms|Seconds|_ms|_seconds)?$/i,
   /^timestamp(s)?$/i,
   /^runtime(Ms|Seconds)?$/i,
-  /^revision$/,
 ];
 
 function isGeneratedIdString(value: string): boolean {
@@ -45,15 +46,25 @@ function isDroppedKey(key: string, value: unknown): boolean {
 
 /**
  * Collect the generated-id strings appearing anywhere in `value`
- * (whole values and substrings), sorted for stable placeholder
- * assignment. Exported so lanes can assert normalization removed them.
+ * (whole values, substrings, and object keys), in sorted-key
+ * traversal order — the order placeholders are assigned in, so equal
+ * structures get equal placeholders regardless of the random id
+ * suffixes. Exported so lanes can assert normalization removed them.
  */
 export function collectGeneratedIds(value: unknown): string[] {
-  const found = new Set<string>();
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const addFrom = (text: string): void => {
+    for (const m of text.matchAll(UUID_RE)) {
+      if (!seen.has(m[0])) { seen.add(m[0]); found.push(m[0]); }
+    }
+    for (const m of text.matchAll(GENERATED_ID_RE)) {
+      if (!seen.has(m[0])) { seen.add(m[0]); found.push(m[0]); }
+    }
+  };
   const visit = (v: unknown): void => {
     if (typeof v === "string") {
-      for (const m of v.matchAll(UUID_RE)) found.add(m[0]);
-      for (const m of v.matchAll(GENERATED_ID_RE)) found.add(m[0]);
+      addFrom(v);
       return;
     }
     if (Array.isArray(v)) {
@@ -62,12 +73,15 @@ export function collectGeneratedIds(value: unknown): string[] {
     }
     if (v !== null && typeof v === "object") {
       for (const key of Object.keys(v).sort()) {
-        if (!isDroppedKey(key, (v as Record<string, unknown>)[key])) visit((v as Record<string, unknown>)[key]);
+        const child = (v as Record<string, unknown>)[key];
+        if (isDroppedKey(key, child)) continue;
+        addFrom(key);
+        visit(child);
       }
     }
   };
   visit(value);
-  return [...found].sort();
+  return found;
 }
 
 /** Deeply normalize a payload for cross-route comparison. Numbers are
@@ -89,7 +103,7 @@ export function normalizeForCompare(value: unknown): unknown {
       for (const key of Object.keys(v).sort()) {
         const child = (v as Record<string, unknown>)[key];
         if (isDroppedKey(key, child)) continue;
-        out[key] = visit(child);
+        out[isGeneratedIdString(key) ? replaceInString(key) : key] = visit(child);
       }
       return out;
     }
@@ -98,29 +112,3 @@ export function normalizeForCompare(value: unknown): unknown {
   return visit(value);
 }
 
-/**
- * The project id a result payload names, if it carries one
- * (`project_id` in MCP results). Useful when a lane compares result
- * envelopes whose project ids differ by window but whose payloads
- * should still match after normalization.
- */
-export function projectIdOf(value: unknown): string | undefined {
-  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-    const pid = (value as Record<string, unknown>).project_id;
-    if (typeof pid === "string") return pid;
-  }
-  return undefined;
-}
-
-/** The created node id a result payload names (`table_id`,
- *  `analysis_id`, `graph_id`, `figure_id`), if any. */
-export function resultIdOf(value: unknown): string | undefined {
-  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-    const rec = value as Record<string, unknown>;
-    for (const key of ["table_id", "analysis_id", "graph_id", "figure_id", "id"]) {
-      const found = rec[key];
-      if (typeof found === "string") return found;
-    }
-  }
-  return undefined;
-}
