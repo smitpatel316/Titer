@@ -295,6 +295,9 @@ const OPTIONAL_OPTIONS = {
   // Seq 357: heatmap formatting completion.
   heatmapGap: "number", heatmapZMin: "number", heatmapZMax: "number",
   heatmapCellSize: "number", heatmapDecimals: "number", heatmapColorbarTitle: "text",
+  // Plane 3 lane B: bar labels/baseline, plotting order, grand lines, nudges.
+  barLabels: "barLabels", barBaseline: "number", plotOrder: "plotOrder",
+  grandMean: "boolean", grandMedian: "boolean", pointOffsets: "places",
 } as const satisfies Record<OptionalOption, keyof typeof READ_OPTION>;
 // A graph's links to its analyses (FF-F13): the graph options that name a
 // sibling analysis node — the source of an overlay (significance brackets,
@@ -610,6 +613,20 @@ const READ_OPTION = {
   color: (v: unknown) => (isHex(v) ? v : undefined),
   dash: (v: unknown) => (isIn(DASHES, v) ? v : undefined),
   errorStyle: (v: unknown) => oneOf(GRAPH_CHOICES.errorStyle, lower(v)),
+  barLabels: (v: unknown) => oneOf(GRAPH_CHOICES.barLabels, lower(v)),
+  plotOrder: (v: unknown) => oneOf(GRAPH_CHOICES.plotOrder, lower(v)),
+  // Hand-nudged points (seq 365) by point key: only finite {x, y} offsets
+  // under a point key survive; anything else is left out entry by entry.
+  places: (v: unknown) => {
+    if (!isObj(v)) return undefined;
+    const out = Object.fromEntries(
+      Object.entries(v)
+        .filter(([key]) => /#\d+$/.test(key))
+        .map(([key, p]) => [key, readPlace(p)] as const)
+        .filter(([, p]) => p !== undefined),
+    );
+    return Object.keys(out).length ? out : undefined;
+  },
 };
 const DASHES = Object.fromEntries(GRAPH_CHOICES.lineDash.map((d) => [d, 1]));
 

@@ -86,7 +86,7 @@ export function captureLayoutStyle(options: GraphOptions): GraphLayoutStyle {
   if (options.legend) style.legend = options.legend;
   if (options.errorColor) style.errorColor = options.errorColor;
   // Seq 721/723/726 style keys ride along when set.
-  for (const k of ["errorStyle", "errorFill", "errorBandOpacity", "showLegend", "lineColor", "sigWidth", "sigColor", "guideColor", "guideWidth", "guideDash", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth"] as const)
+  for (const k of ["errorStyle", "errorFill", "errorBandOpacity", "showLegend", "lineColor", "sigWidth", "sigColor", "guideColor", "guideWidth", "guideDash", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth", "barLabels", "plotOrder"] as const)
     if (options[k] !== undefined) (style as unknown as Record<string, unknown>)[k] = options[k];
   // Parity2 L6: the rest of the formatting bundle, each only when the
   // source graph carries it — a layout captured from a plain graph reads
@@ -259,6 +259,10 @@ export function readLayoutStyle(raw: unknown): GraphLayoutStyle | null {
   if (isHex(raw.errorColor)) style.errorColor = raw.errorColor;
   const errorStyle = oneOf(GRAPH_CHOICES.errorStyle, raw.errorStyle);
   if (errorStyle) style.errorStyle = errorStyle;
+  const barLabels = oneOf(GRAPH_CHOICES.barLabels, raw.barLabels);
+  if (barLabels) style.barLabels = barLabels;
+  const plotOrder = oneOf(GRAPH_CHOICES.plotOrder, raw.plotOrder);
+  if (plotOrder) style.plotOrder = plotOrder;
   const guideDash = oneOf(GRAPH_CHOICES.lineDash, raw.guideDash);
   if (guideDash) style.guideDash = guideDash;
   if (typeof raw.showLegend === "boolean") style.showLegend = raw.showLegend;

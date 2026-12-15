@@ -267,6 +267,8 @@ const CHOICE_FIELDS: Record<string, keyof typeof GRAPH_CHOICES> = {
   gridY: "gridY",
   tickDirection: "tickDirection",
   errorStyle: "errorStyle",
+  barLabels: "barLabels",
+  plotOrder: "plotOrder",
   guideDash: "lineDash",
   xScale: "xScale",
   yScale: "yScale",
@@ -282,7 +284,7 @@ const LIMIT_FIELDS = Object.keys(GRAPH_LIMITS);
  *  be positive — a 0 or negative step draws no ticks. `binWidth` 0 and
  *  under reads as R's own bins, so it stays unconstrained. */
 const PLAIN_NUMBER_FIELDS = [
-  "yMin", "yMax", "xMin", "xMax", "y2Min", "y2Max", "binWidth",
+  "yMin", "yMax", "xMin", "xMax", "y2Min", "y2Max", "binWidth", "barBaseline",
   // Seq 357 heatmap completion: colour limits, cell gap, cell-value size
   // and decimals (the builders clamp gap ≥ 0, size ≥ 6, decimals 0–10).
   "heatmapZMin", "heatmapZMax", "heatmapGap", "heatmapCellSize", "heatmapDecimals",
@@ -319,6 +321,8 @@ const BOOLEAN_FIELDS = [
   "survivalShowBand",
   "survivalShowAtRisk",
   "volcanoYIsPValue",
+  "grandMean",
+  "grandMedian",
   "volcanoShowThresholds",
   "lettersFontAuto",
   "showLegend",
@@ -420,6 +424,8 @@ const GRAPH_OPTION_KEYS = [
   "points",
   "legend",
   "note",
+  // Hand-nudged points (seq 365): offsets by point key, validated below.
+  "pointOffsets",
   // B17: an axis break, as the tool spells it — { segments, style?,
   // gapPercent?, ranges? } (see validatedAxisBreak).
   "xBreak",
@@ -760,6 +766,16 @@ function validateGraphOptions(
       options[key] = validatedPoints(job, value);
     } else if (key === "legend" || key === "note") {
       options[key] = validatedPlace(job, key, value);
+    } else if (key === "pointOffsets") {
+      if (!isPlainObject(value))
+        throw jobErr(job, `option “pointOffsets” must be an object keyed by point key ("<column>#<row>") with { x, y } offsets.`);
+      const out: Record<string, { x: number; y: number }> = {};
+      for (const [pkey, p] of Object.entries(value)) {
+        if (!/#\d+$/.test(pkey))
+          throw jobErr(job, `“pointOffsets.${pkey}” is not a point key ("<column>#<row>").`);
+        out[pkey] = validatedPlace(job, `pointOffsets.${pkey}`, p);
+      }
+      options[key] = out;
     } else if (TEXT_STYLE_FIELDS.includes(key)) {
       // One text element's own style (2.0.20 F13): a style object with at
       // least one usable field; an empty object clears the element's style.

@@ -27,6 +27,8 @@ import {
   superimposedPositions,
   scatterOffsets,
   sideBySide,
+  barBaseOf,
+  barLabelParts,
   type Paint,
 } from "./plot-helpers";
 import { pointKeyOf } from "../../lib/columns";
@@ -151,6 +153,10 @@ export function buildGroupedBars(
             [horizontal ? "error_x" : "error_y"]: paint.errorBars(g.name, i, errArr, errMinusArr),
           }
         : {}),
+      // Value labels and a moved baseline (seq 360/364) are the grouped-bar
+      // chart's; a stack's segments are cumulative, so neither applies there.
+      ...(mode === "group" ? barBaseOf(options) : {}),
+      ...(mode === "group" ? barLabelParts(options, center) : {}),
       hoverinfo: horizontal ? "y+x" : "x+y",
     };
   });

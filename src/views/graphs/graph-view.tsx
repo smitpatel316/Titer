@@ -48,7 +48,7 @@ import { coxSurvivalColumns } from "./survival";
 import { FormatPanel } from "./format-panel";
 import { copyGraphImage, copyGraphPng, copyGraphSvg, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
 import { officeEmbedData } from "../../store/mcp-export";
-import { addNote, applyAdditionalTicks, applyAxisVisibility, applyScaleBars, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
+import { addNote, applyAdditionalTicks, applyAxisVisibility, applyPlotOrder, applyScaleBars, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, grandStatParts, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
 import { applyAxisBreaks, type AxisBreakDisplays } from "./axis-breaks";
 import { withInset } from "./graph-inset";
 import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
@@ -254,6 +254,22 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const clearSelection = () => setSelected((s) => (s.size ? new Set() : s));
   const styleSelected = (keys: ReadonlySet<string>, style: PointStyle | null) =>
     set({ points: stylePoints(options.points, keys, style) });
+  // Hand nudges (seq 365): every selected point takes the same offset, in data
+  // units; a zero offset clears the point's entry (and the record when empty).
+  const nudgeSelected = (keys: ReadonlySet<string>, dx: number, dy: number) => {
+    const next = { ...options.pointOffsets };
+    for (const k of keys) {
+      if (dx === 0 && dy === 0) delete next[k];
+      else next[k] = { x: dx, y: dy };
+    }
+    set({ pointOffsets: Object.keys(next).length ? next : undefined });
+  };
+  const clearNudges = (keys: ReadonlySet<string>) => {
+    if (!options.pointOffsets) return;
+    const next = { ...options.pointOffsets };
+    for (const k of keys) delete next[k];
+    set({ pointOffsets: Object.keys(next).length ? next : undefined });
+  };
 
   const containerRef = React.useRef<HTMLDivElement>(null);
   const plottedRef = React.useRef<HTMLDivElement | null>(null);
@@ -1157,6 +1173,9 @@ export function GraphView({ node }: { node: ProjectNode }) {
       });
       applyScaleBars(fig, curBuildOptions, GRAPHS[type].horizontal);
       fig.data = withCaps(fig.data, curOptions);
+      // Plotting order (seq 363) over the base chart's traces, as the export
+      // builder applies it; overlays appended below stay on top.
+      applyPlotOrder(fig, curOptions);
       // The graph alerts (seq 225 remainder L6): error bars asked for with
       // no error values to draw, and points outside the axes the user set —
       // as notes on the canvas, unless alerts are off in Preferences.
@@ -1298,6 +1317,15 @@ export function GraphView({ node }: { node: ProjectNode }) {
       addToLayout(fig, { annotations: labels });
       if (graphHasValueAxis(type, curOptions, curAtValues) && curOptions.refLines?.length)
         addToLayout(fig, refLineParts(curOptions, !!curHorizontal, type));
+      // Grand mean/median lines (seq 369) over every drawn value, as the
+      // export builder draws them.
+      if (graphHasValueAxis(type, curOptions, curAtValues) && (curOptions.grandMean || curOptions.grandMedian)) {
+        const valueCols = curFamily === "xy" ? curColumns.slice(1) : curColumns;
+        addToLayout(
+          fig,
+          grandStatParts(curOptions, valueCols.flatMap((c) => c.values), !!curHorizontal, type),
+        );
+      }
       // What was drawn by hand, over everything else, on a graph with axes.
       if (curAxesX || curAxesY) addDrawings(fig, curOptions, curLogDrawn);
       // The inset panel (parity/graph-inset-zoom): copies of the built
@@ -1625,7 +1653,21 @@ export function GraphView({ node }: { node: ProjectNode }) {
               styled: [...selected].some((key) => options.points?.[key]),
               set: (style) => styleSelected(selected, style),
               resize: (by) => resizeSelected(selected, by),
-              reset: () => styleSelected(selected, null),
+              reset: () => {
+                styleSelected(selected, null);
+                clearNudges(selected);
+              },
+              // Nudging (seq 365) is offered where points carry keys on a
+              // numeric axis (the XY scatter family); the first selected
+              // point's offset is shown, editing writes it to all selected.
+              nudge:
+                type === "xy-scatter" || type === "xy-bar-scatter"
+                  ? {
+                      dx: options.pointOffsets?.[[...selected][0]]?.x ?? 0,
+                      dy: options.pointOffsets?.[[...selected][0]]?.y ?? 0,
+                      set: (dx, dy) => nudgeSelected(selected, dx, dy),
+                    }
+                  : undefined,
             }
           }
           drawings={{

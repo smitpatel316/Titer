@@ -31,6 +31,7 @@ export type GraphType =
   | "mean-error"
   | "column-hbars"
   | "xy-scatter"
+  | "xy-box"
   | "xy-bar"
   | "xy-area"
   | "xy-spikes"
@@ -128,7 +129,13 @@ export const GRAPH_CHOICES = {
   // exactly), Expanded (a low-discrepancy spread that breaks visual patterns),
   // Aligned (no spread: dots stacked in a column — Prism's aligned dot plot).
   scatterStyle: ["standard", "classic", "expanded", "aligned"],
-  xyStyle: ["points", "line", "points+line"],
+  // "spaghetti" (seq 362): one connecting line per replicate across X, points shown.
+  xyStyle: ["points", "line", "points+line", "spaghetti"],
+  // Bar value annotations (seq 360): each bar's value written outside or inside it.
+  barLabels: ["none", "outside", "inside"],
+  // Plotting order (seq 363): which trace kind draws last (on top). "default"
+  // keeps the builder's order, as every graph drew before.
+  plotOrder: ["default", "points-on-top", "bars-on-top", "lines-on-top"],
   xyReplicates: ["mean", "each"],
   pieValue: ["sum", "mean"],
   groupLayout: ["interleaved", "separated", "superimposed"],
@@ -366,8 +373,33 @@ export interface GraphOptions {
   scatterStyle: Choice<"scatterStyle">;
   // Estimation plot: draw violins behind the raw points (else a scatterplot).
   estimationViolin: boolean;
-  // XY scatter: markers only, connecting line only, or both
+  // XY scatter: markers only, connecting line only, both, or spaghetti
+  // (one line per replicate across X, seq 362).
   xyStyle: Choice<"xyStyle">;
+  // Bar value annotations (seq 360): each bar labelled with its value, outside
+  // or inside the bar. Absent (or "none"): no labels, as every bar graph drew
+  // before. Only the bar-chart builders read it (stacked/floating bars and
+  // histograms do not label).
+  barLabels?: Choice<"barLabels">;
+  // Bars' baseline (seq 364) in value units: bars run from here to their
+  // value instead of from 0. Absent (or 0): from 0, as before. Plotly's
+  // `base`, so exports draw it identically.
+  barBaseline?: number;
+  // Plotting order (seq 363): the trace kind drawn last (on top). Absent (or
+  // "default"): the builder's own order. Applied to the base chart's traces
+  // in buildBaseFigure / the graph view; analysis overlays stay on top.
+  plotOrder?: Choice<"plotOrder">;
+  // Grand mean / median reference lines (seq 369): a dashed line across the
+  // plot at the mean (or median) of every drawn value, labelled with its
+  // value. Absent: no line. On a right-Y graph the pooled values include the
+  // right-axis set's, as drawn.
+  grandMean?: boolean;
+  grandMedian?: boolean;
+  // Points nudged by hand (seq 365): by point key (`"<column>#<row>"`), how far
+  // (in data units) the point stands from its value. XY scatter family only
+  // (xy-scatter incl. spaghetti, xy-bar-scatter's scatter half), where points
+  // carry keys on a numeric axis. Absent: every point at its value.
+  pointOffsets?: Record<string, Place>;
   // An XY table's replicates: each X's center and error (`center`, `error`), or each value.
   xyReplicates: Choice<"xyReplicates">;
   // X error bars on XY graphs (Prism's X-error subcolumn, imported as the
@@ -977,6 +1009,11 @@ export interface GraphLayoutStyle {
   censorSize?: number;
   censorWidth?: number;
   whiskerWidth?: number;
+  // Bar value labels and plotting order (seq 360/363), when the source graph
+  // set them: part of the look, so a layout carries them. The bar baseline
+  // stays out with the ranges (it is in the source graph's value units).
+  barLabels?: Choice<"barLabels">;
+  plotOrder?: Choice<"plotOrder">;
   axisWidth: number;
   fontSize: number;
   lettersFont: Choice<"lettersFont">;

@@ -1,7 +1,7 @@
 // Style section controls for the Format panel.
 import * as React from "react";
 import { Stepper } from "../../components/inspector";
-import { GRAPH_LIMITS, SAME_AS_FILL } from "../../store/types";
+import { GRAPH_LIMITS, SAME_AS_FILL, type GraphType } from "../../store/types";
 import { GRAPHS } from ".";
 import { paletteOf } from "../../lib/palettes";
 import {
@@ -29,8 +29,29 @@ export function styleControls(context: SectionContext): React.ReactNode {
       {own}
       {lines}
       {errors}
+      {plotOrderGroup(context)}
       {legendGroup(context)}
     </>
+  );
+}
+
+/** Plotting order (seq 363): which trace kind draws last, on top. Default
+ *  keeps the order the graph builds its traces in. */
+function plotOrderGroup({ options, set }: SectionContext) {
+  return (
+    <Group title="Plotting order">
+      <Choice
+        label="Draw last (on top)"
+        value={options.plotOrder ?? "default"}
+        onChange={(plotOrder) => set({ plotOrder: plotOrder === "default" ? undefined : plotOrder })}
+        items={[
+          { value: "default", label: "As drawn" },
+          { value: "points-on-top", label: "Points" },
+          { value: "bars-on-top", label: "Bars and boxes" },
+          { value: "lines-on-top", label: "Lines" },
+        ]}
+      />
+    </Group>
   );
 }
 
@@ -310,6 +331,40 @@ function errorsGroup({ graphType, options, set, replicates, allNames }: SectionC
   );
 }
 
+/** The bar-chart graphs whose bars take value labels and a moved baseline
+ *  (seq 360/364): the builders that draw them (`barLabelParts`/`barBaseOf`).
+ *  Stacked and floating bars, histograms and the faint mean bars behind
+ *  individual points are not bar charts in this sense and take neither. */
+const BAR_LABEL_TYPES: ReadonlySet<GraphType> = new Set([
+  "xy-bar",
+  "xy-bar-scatter",
+  "grouped-bars",
+  "grouped-bars-scatter",
+  "grouped-hbars",
+  "column-hbars",
+  "mean-error",
+]);
+
+/** A bar chart's value labels (outside/inside/none) and baseline, in the
+ *  value axis's units (blank/0: from zero, as before). */
+function barControls({ options, set }: SectionContext) {
+  return (
+    <>
+      <Choice
+        label="Bar labels"
+        value={options.barLabels ?? "none"}
+        onChange={(barLabels) => set({ barLabels: barLabels === "none" ? undefined : barLabels })}
+        items={[
+          { value: "none", label: "None" },
+          { value: "outside", label: "Outside" },
+          { value: "inside", label: "Inside" },
+        ]}
+      />
+      <NumRow label="Baseline" value={options.barBaseline} onChange={(barBaseline) => set({ barBaseline })} />
+    </>
+  );
+}
+
 /** What this graph alone draws. */
 function ownStyle(context: SectionContext): React.ReactNode {
   const { graphType, options, set } = context;
@@ -317,6 +372,7 @@ function ownStyle(context: SectionContext): React.ReactNode {
     <Group title={title}>
       {first}
       {shapeRows(context)}
+      {BAR_LABEL_TYPES.has(graphType) && barControls(context)}
     </Group>
   );
   // A row's bars apart, while several stand side by side.
@@ -497,9 +553,41 @@ function ownStyle(context: SectionContext): React.ReactNode {
               { value: "points", label: "Points" },
               { value: "line", label: "Line" },
               { value: "points+line", label: "Both" },
+              { value: "spaghetti", label: "Spaghetti (line per replicate)" },
             ]}
           />
           {points}
+        </>
+      );
+    case "xy-box":
+      return (
+        <>
+          <Choice
+            label="Whiskers"
+            value={options.whisker}
+            onChange={(whisker) => set({ whisker })}
+            items={[
+              { value: "min-max", label: "Min to max" },
+              { value: "tukey", label: "Tukey (1.5× IQR)" },
+              { value: "p10-90", label: "10–90 percentiles" },
+              { value: "p5-95", label: "5–95 percentiles" },
+              { value: "p2.5-97.5", label: "2.5–97.5 percentiles" },
+              { value: "p1-99", label: "1–99 percentiles" },
+              { value: "min-max-all", label: "Min to max, all points" },
+            ]}
+          />
+          <PercentRow
+            label="Whisker cap width"
+            value={options.whiskerWidth ?? 0.5}
+            limits={GRAPH_LIMITS.whiskerWidth}
+            onChange={(whiskerWidth) => set({ whiskerWidth })}
+          />
+          {shapes("Box")}
+          {pointsGroup(
+            context,
+            <Toggle label="Show points" checked={options.showPoints} onChange={(showPoints) => set({ showPoints })} />,
+          )}
+          {(options.showPoints || options.whisker === "min-max-all") && scatterStyle}
         </>
       );
     case "xy-spikes":

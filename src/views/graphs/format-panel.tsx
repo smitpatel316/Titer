@@ -102,6 +102,10 @@ interface Selection {
   set: (style: PointStyle) => void;
   resize: (by: number) => void;
   reset: () => void;
+  /** Hand nudge (seq 365): the first selected point's offset in data units and
+   *  how to write one to every selected point. Absent where nudging isn't
+   *  offered (non-XY-scatter graphs). */
+  nudge?: { dx: number; dy: number; set: (dx: number, dy: number) => void };
 }
 
 interface Props extends SectionContext {
@@ -139,6 +143,9 @@ const STYLE_OPTIONS: (keyof GraphOptions)[] = [
   "groupLayout",
   "bars",
   "showPoints",
+  "barLabels",
+  "barBaseline",
+  "plotOrder",
   "fill",
   "pointShape",
   "pointSize",
@@ -449,6 +456,20 @@ export function FormatPanel(props: Props) {
             checked={selection.style.label}
             onChange={(label) => selection.set({ label: label || undefined })}
           />
+          {selection.nudge && (
+            <>
+              <NumRow
+                label="Nudge X"
+                value={selection.nudge.dx}
+                onChange={(dx) => selection.nudge!.set(dx ?? 0, selection.nudge!.dy)}
+              />
+              <NumRow
+                label="Nudge Y"
+                value={selection.nudge.dy}
+                onChange={(dy) => selection.nudge!.set(selection.nudge!.dx, dy ?? 0)}
+              />
+            </>
+          )}
         </Section>
       )}
 
@@ -531,6 +552,8 @@ export function FormatPanel(props: Props) {
             "y2NumberFormat",
             "axisWidth",
             "refLines",
+            "grandMean",
+            "grandMedian",
             "rightYDataset",
             "y2Label",
             "y2Scale",
@@ -737,6 +760,20 @@ export function FormatPanel(props: Props) {
               palette={paletteOf(options)}
               onChange={(lines) => set({ refLines: lines.length ? lines : undefined })}
             />
+          )}
+          {graphHasValueAxis(graphType, options, props.atValues) && (
+            <>
+              <Toggle
+                label="Grand mean line"
+                checked={!!options.grandMean}
+                onChange={(grandMean) => set({ grandMean: grandMean || undefined })}
+              />
+              <Toggle
+                label="Grand median line"
+                checked={!!options.grandMedian}
+                onChange={(grandMedian) => set({ grandMedian: grandMedian || undefined })}
+              />
+            </>
           )}
           <Choice
             label="X gridlines"
