@@ -19,6 +19,7 @@ const legs = new Map([
   ["mcp-coverage", [node, "--import", "tsx", "tests/mcp-coverage-180.ts"]],
   ["sample-size", [node, "--import", "tsx", "tests/sample-size-power.ts"]],
   ["workflows", [npm, "run", "test:workflows"]],
+  ["equiv", [npm, "run", "test:equiv"]],
   ["converter", [npm, "run", "test:converter"]],
   ["browser", [npm, "run", "test:ui"]],
   ["cargo-check", ["cargo", "check", "--locked", "--tests", "--manifest-path", "src-tauri/Cargo.toml"]],
