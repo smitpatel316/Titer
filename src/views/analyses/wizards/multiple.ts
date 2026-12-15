@@ -123,6 +123,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ["holm-sidak", "Yes — Holm–Šídák"],
           ["lsd", "Yes — Fisher's LSD (uncorrected)"],
           ["dunnett", "Yes, each against a control — Dunnett's test"],
+          ["games-howell", "Yes — Games-Howell test (without assuming equal SDs)"],
           ["fdr", "Yes — False discovery rate (Benjamini-Hochberg)"],
         ]),
         a.posthoc !== "none" &&

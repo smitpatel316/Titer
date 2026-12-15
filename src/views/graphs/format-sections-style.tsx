@@ -52,6 +52,10 @@ function plotOrderGroup({ options, set }: SectionContext) {
           { value: "lines-on-top", label: "Lines" },
         ]}
       />
+    </Group>
+  );
+}
+
 /** A fit line's and its band's style (seq 399): the thickness, dashes and
  *  color every fit overlay on an XY scatter draws with (a linear
  *  regression, a nonlinear or logistic fitted curve, a smoother, a Deming
@@ -249,12 +253,21 @@ function linesGroup({ graphType, options, set }: SectionContext) {
             onChange={(survivalShowBand) => set({ survivalShowBand })}
           />
           {options.survivalShowBand && (
-            <PercentRow
-              label="Band fill"
-              value={options.survivalBandFill ?? 0.2}
-              limits={GRAPH_LIMITS.survivalBandFill}
-              onChange={(survivalBandFill) => set({ survivalBandFill })}
-            />
+            <>
+              <PercentRow
+                label="Band fill"
+                value={options.survivalBandFill ?? 0.2}
+                limits={GRAPH_LIMITS.survivalBandFill}
+                onChange={(survivalBandFill) => set({ survivalBandFill })}
+              />
+              <ColorRow
+                label="Band color"
+                palette={paletteOf(options)}
+                color={options.survivalBandColor}
+                same="Same as Series"
+                onChange={(color) => set({ survivalBandColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            </>
           )}
           {options.survivalShowCensors && (
             <>

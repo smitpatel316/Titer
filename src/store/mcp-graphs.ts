@@ -367,6 +367,7 @@ const STRING_FIELDS = [
   "sigLabelColor",
   "fitColor",
   "bandColor",
+  "survivalBandColor",
   "guideColor",
   "lettersColor",
   // FlowJo (seq 450): the sample + parameters + single-population pick of
@@ -693,6 +694,7 @@ function validateGraphOptions(
   raw: unknown,
   state: GraphJobState,
   tableId: string | undefined,
+  graphType?: string,
 ): { options: Partial<GraphOptions>; warnings: string[]; clears: string[] } {
   if (raw === undefined || raw === null) return { options: {}, warnings: [], clears: [] };
   if (!isPlainObject(raw)) throw jobErr(job, `“options” must be an object of graph options.`);
@@ -791,6 +793,23 @@ function validateGraphOptions(
         if (!/#\d+$/.test(pkey))
           throw jobErr(job, `“pointOffsets.${pkey}” is not a point key ("<column>#<row>").`);
         out[pkey] = validatedPlace(job, `pointOffsets.${pkey}`, p);
+      }
+      // Seq 365 loud refusal: a nudge moves only points that carry keys.
+      // On a graph type whose points carry none (or this same call summing
+      // XY replicates to their mean, whose points are keyless centers),
+      // storing the offsets would silently move nothing — refuse by name.
+      if (Object.keys(out).length) {
+        const keyed = ["xy-scatter", "xy-bar-scatter", "grouped-scatter", "grouped-bars-scatter", "grouped-bars"];
+        if (graphType !== undefined && !keyed.includes(graphType))
+          throw jobErr(
+            job,
+            `option “pointOffsets” (seq 365 hand nudges) applies only where points carry keys — xy-scatter, xy-bar-scatter, grouped-scatter, grouped-bars-scatter and grouped-bars with points shown; a “${graphType}” graph's points carry no keys to nudge.`,
+          );
+        if (graphType === "xy-scatter" && raw.xyReplicates === "mean" && raw.xyStyle !== "spaghetti")
+          throw jobErr(
+            job,
+            `option “pointOffsets” needs individual points — xyReplicates “mean” draws keyless summarized points nothing would move.`,
+          );
       }
       options[key] = out;
     } else if (TEXT_STYLE_FIELDS.includes(key)) {
@@ -1316,7 +1335,7 @@ export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
     if (!ref) throw jobErr(job, `sample “${table.name}” has no flow data recorded.`);
     if (args.source_table_ids !== undefined && args.source_table_ids !== null)
       throw jobErr(job, `a flow graph plots one sample — “source_table_ids” does not apply.`);
-    const { options, warnings } = validateGraphOptions(job, args.options, state, undefined);
+    const { options, warnings } = validateGraphOptions(job, args.options, state, undefined, graphType);
     const flow = validateFlowGraphOptions(job, graphType as GraphType, tableId, ref, options);
     const clash = name !== undefined && Object.values(state.nodes).some((n) => n.parentId === tableId && n.name === name);
     const merged: GraphOptions = buildGraphTitle(
@@ -1352,7 +1371,7 @@ export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
     if (errors.length) throw jobErr(job, errors.join(" "));
     sourceTableIds = [...(args.source_table_ids as string[])];
   }
-  const { options, warnings } = validateGraphOptions(job, args.options, state, tableId);
+  const { options, warnings } = validateGraphOptions(job, args.options, state, tableId, graphType);
   const clash = name !== undefined && Object.values(state.nodes).some((n) => n.parentId === tableId && n.name === name);
   const merged: GraphOptions = buildGraphTitle(
     job,
@@ -1398,7 +1417,7 @@ export function executeUpdateGraph(job: McpJob, deps: GraphJobDeps): GraphJobOut
   if (!node) throw jobErr(job, `${missingNodeJobMessage("graph", graphId)} Run titer_list_projects to see the graphs.`);
   if (node.type !== "graph") throw jobErr(job, `“${node.name}” is a ${node.type}, not a graph.`);
   const tableId = node.parentId && state.nodes[node.parentId]?.type === "table" ? node.parentId : undefined;
-  const { options, warnings, clears } = validateGraphOptions(job, args.options, state, tableId);
+  const { options, warnings, clears } = validateGraphOptions(job, args.options, state, tableId, graphType ?? node.graphType);
   // FlowJo (seq 450): a flow graph's options name its sample's parameters
   // and populations — validate the merged picks (current + this patch,
   // for the target type) before anything lands, and keep the effective

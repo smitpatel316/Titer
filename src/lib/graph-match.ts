@@ -34,7 +34,7 @@ export const PROPERTIES: Property[] = [
   { id: "points", label: "Points", keys: ["pointSize", "pointShape", "pointFill", "pointOutline", "pointOutlineColor"] },
   { id: "shapes", label: "Fill and outline", keys: ["fill", "outline", "outlineColor", "barGap"] },
   { id: "lines", label: "Lines", keys: ["lineWidth", "lineDash"] },
-  { id: "errors", label: "Error bars", keys: ["errorWidth", "errorCaps", "errorColor", "errorDirection", "errorStyle", "errorFill", "errorBandOpacity", "showLegend", "lineColor", "sigWidth", "sigColor", "guideColor", "guideWidth", "guideDash", "survivalBandFill", "censorSize", "censorWidth", "censorSymbol", "survivalAtRiskSize", "whiskerWidth"] },
+  { id: "errors", label: "Error bars", keys: ["errorWidth", "errorCaps", "errorColor", "errorDirection", "errorStyle", "errorFill", "errorBandOpacity", "showLegend", "lineColor", "sigWidth", "sigColor", "guideColor", "guideWidth", "guideDash", "survivalBandFill", "survivalBandColor", "censorSize", "censorWidth", "censorSymbol", "survivalAtRiskSize", "whiskerWidth"] },
   { id: "colors", label: "Colors", keys: ["palette"], series: ["color"] },
   { id: "marks", label: "Series marks", series: ["shape", "dash", "pattern"] },
   { id: "styled", label: "Points styled one by one", keys: ["points"], off: true },

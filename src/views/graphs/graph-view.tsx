@@ -1222,7 +1222,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       if (specialFit && specialParams && type === "xy-scatter")
         addDoseResponseSpecialCurve(fig, curColumns, curOptions, specialFit, specialParams, paint);
       if (type === "xy-scatter" && plotFunctionResult?.generatedCurves)
-        addGeneratedCurves(fig, plotFunctionResult, paint, curSeriesNamesCount);
+        addGeneratedCurves(fig, plotFunctionResult, paint, curSeriesNamesCount, curOptions);
       else if (
         type === "xy-scatter" &&
         curPlotFunctionAnalysis &&
@@ -1674,17 +1674,32 @@ export function GraphView({ node }: { node: ProjectNode }) {
                 styleSelected(selected, null);
                 clearNudges(selected);
               },
-              // Nudging (seq 365) is offered where points carry keys on a
-              // numeric axis (the XY scatter family); the first selected
+              // Nudging (seq 365) is offered where the drawn points carry
+              // keys: the XY scatter family on a numeric axis, and the
+              // grouped points (interleaved scatter, bars with points on).
+              // Summarized points carry no keys, so the rows are refused
+              // there (XY replicates shown as their mean; a summary grouped
+              // table, which draws no individual points at all) instead of
+              // accepting an entry nothing would move. The first selected
               // point's offset is shown, editing writes it to all selected.
               nudge:
-                type === "xy-scatter" || type === "xy-bar-scatter"
-                  ? {
-                      dx: options.pointOffsets?.[[...selected][0]]?.x ?? 0,
-                      dy: options.pointOffsets?.[[...selected][0]]?.y ?? 0,
-                      set: (dx, dy) => nudgeSelected(selected, dx, dy),
-                    }
-                  : undefined,
+                type === "xy-scatter" && options.xyReplicates === "mean" && options.xyStyle !== "spaghetti"
+                  ? undefined
+                  : type === "grouped-scatter" && dataset?.summary !== "replicates"
+                    ? undefined
+                    : type === "grouped-bars" && !(options.showPoints && dataset?.summary === "replicates")
+                      ? undefined
+                      : type === "xy-scatter" ||
+                          type === "xy-bar-scatter" ||
+                          type === "grouped-scatter" ||
+                          type === "grouped-bars-scatter" ||
+                          type === "grouped-bars"
+                        ? {
+                            dx: options.pointOffsets?.[[...selected][0]]?.x ?? 0,
+                            dy: options.pointOffsets?.[[...selected][0]]?.y ?? 0,
+                            set: (dx, dy) => nudgeSelected(selected, dx, dy),
+                          }
+                        : undefined,
             }
           }
           drawings={{

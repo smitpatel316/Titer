@@ -107,6 +107,7 @@ export function captureLayoutStyle(options: GraphOptions): GraphLayoutStyle {
   if (options.fitColor) style.fitColor = options.fitColor;
   if (options.bandFill !== undefined) style.bandFill = options.bandFill;
   if (options.bandColor) style.bandColor = options.bandColor;
+  if (options.survivalBandColor) style.survivalBandColor = options.survivalBandColor;
   if (options.titleStyle) style.titleStyle = { ...options.titleStyle };
   if (options.xLabelStyle) style.xLabelStyle = { ...options.xLabelStyle };
   if (options.yLabelStyle) style.yLabelStyle = { ...options.yLabelStyle };
@@ -310,6 +311,7 @@ export function readLayoutStyle(raw: unknown): GraphLayoutStyle | null {
   if (isHex(raw.fitColor)) style.fitColor = raw.fitColor;
   if (typeof raw.bandFill === "number" && Number.isFinite(raw.bandFill)) style.bandFill = raw.bandFill;
   if (isHex(raw.bandColor)) style.bandColor = raw.bandColor;
+  if (isHex(raw.survivalBandColor)) style.survivalBandColor = raw.survivalBandColor;
   const titleStyle = readTextStyle(raw.titleStyle);
   if (titleStyle) style.titleStyle = titleStyle;
   const xLabelStyle = readTextStyle(raw.xLabelStyle);
