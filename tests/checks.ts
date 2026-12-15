@@ -37780,7 +37780,8 @@ check("the Cox wizard asks time, status, covariates, stratifier, ties and interv
   // clustering after that, Hierarchical clustering after that, Outliers
   // after that, Multiple logistic regression after that,
   // Poisson regression after that, Cox after that, Survival after that (1.8:
-  // time, event-code and grouping variables), Extract and rearrange after
+  // time, event-code and grouping variables), Competing risks after that
+  // (plane2 lane G: time/status[/group] cumulative incidences), Extract and rearrange after
   // that, Select and transform after that (seq 177: a new Multiple Variables
   // table from a subset of one), Transform after that, and Plot a function last.
   deepStrictEqual(
@@ -37802,6 +37803,7 @@ check("the Cox wizard asks time, status, covariates, stratifier, ties and interv
       "poisson-regression",
       "cox-proportional-hazards",
       "survival",
+      "competing-risks",
       "extract-rearrange",
       "select-transform",
       "transform",

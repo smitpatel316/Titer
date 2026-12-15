@@ -176,15 +176,17 @@ await check("767: .pzfx round-trip preserves XML chars, unicode, NaN/Inf/-0 text
   const res = writePzfx(mkProject({ ...edgeData, excluded: ["1,2"] }), "2.2.0");
   const parsed = parsePzfx(new TextDecoder().decode(res.bytes));
   const node = Object.values(parsed.project.nodes).find((n) => n.type === "table") as { data: TableData };
-  // FINDING (documented, pzfx reader model): an empty-string cell reads
-  // back null and a text cell's edge whitespace trims (childText in
-  // pzfx.ts — pretty-printed real files need it; TITLES keep padding via
-  // the raw path, BUG-4/BUG-7). Numeric meaning is unaffected.
+  // Seq 767 DECISION (plane2 lane G, supersedes this FINDING): an
+  // empty-string cell still reads back null, but a text cell's edge
+  // whitespace now SURVIVES (pzfxCellValue in pzfx.ts — real Prism files
+  // write <d> values inline, so only line-break edge whitespace and
+  // numeric-shaped padding trim). TITLES keep padding via the raw path
+  // (BUG-4/BUG-7), as before. Numeric meaning is unaffected.
   deepStrictEqual(node.data.rows, [
     ["r\\1", "1.5", "NaN"],
     ["r2", "-0", "Infinity"],
     ["uni\u{1F600}\u202Ertl", "1e300", null],
-    ["a<b>&\"c", "x\ny", "pad"],
+    ["a<b>&\"c", "x\ny", "  pad  "],
   ]);
   deepStrictEqual(node.data.excluded, ["1,2"]);
 });

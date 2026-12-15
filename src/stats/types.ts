@@ -47,6 +47,7 @@ export type AnalysisType =
   | "chi-square-gof"
   | "binomial-test"
   | "survival"
+  | "competing-risks"
   | "cox"
   | "mcnemar"
   | "cox-proportional-hazards"
@@ -2196,6 +2197,7 @@ export type AnalysisParams = DataSetsParam &
     | ShapiroWilkParams
     | OneSampleKsParams
     | SurvivalParams
+    | CompetingRisksParams
     | CoxParams
     | FrequencyDistributionParams
     | RocParams
@@ -2220,6 +2222,14 @@ export interface SurvivalParams {
   status?: string;
   groupBy?: string;
 }
+
+/** Params for "competing-risks" (Multiple Variables table): the follow-up-time
+ *  variable, the status variable (0 = censored, a positive whole number = the
+ *  cause), and optionally the grouping variable whose levels each get their
+ *  own cumulative-incidence curves. Defined in survival/competing-risks.ts
+ *  and re-exported here so the params union stays with the other params. */
+import type { CompetingRisksParams } from "./survival/competing-risks";
+export type { CompetingRisksParams };
 
 /** Params for "cox" (Survival table): the group the others' hazards are compared to;
  *  omitted, the first holding subjects. */

@@ -555,7 +555,7 @@ fn choose_method_file(app: AppHandle, window: WebviewWindow) {
 }
 
 /// File ▸ Merge…: the Open panel for a project file (`.hlx`, `.pzt`,
-/// `.prism` or `.pzfx`) to merge into this project.
+/// `.prism`, `.pzfx` or `.pzf`) to merge into this project.
 /// Non-blocking, like choose_prism_file (a blocking picker deadlocked the
 /// app Nov 9): the event carries the path, or null on Cancel, so the page
 /// can unsubscribe either way.
@@ -566,7 +566,7 @@ fn choose_merge_file(app: AppHandle, window: WebviewWindow) {
         .file()
         .set_title("Merge Project")
         .add_filter("Titer Project", &["hlx", "pzt"])
-        .add_filter("GraphPad Prism File", &["pzfx", "prism"])
+        .add_filter("GraphPad Prism File", &["pzfx", "prism", "pzf"])
         .pick_file(move |file| {
             let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
             let _ = app.emit_to(label.as_str(), "merge-file-picked", picked);

@@ -72,14 +72,19 @@ export function registerAiMcpDescriptionChecks(check: CheckRegistrar): void {
     ok(!src.includes("saved on this Mac"), "allowlist copy must not claim a Mac");
   });
 
-  check("L6 ai starter prompt: 61 analysis types, 54 graph types plus flow, merge formats without .pzf, this machine", () => {
+  check("L6 ai starter prompt: 62 analysis types, 54 graph types plus flow, merge formats incl. .pzf (seq 787 decision), this machine", () => {
     const src = readFileSync("src/lib/ai-prompt.ts", "utf8");
-    ok(src.includes("61 analysis types"), "the AnalysisType union and the params schema both hold 61");
+    // 62 since competing-risks joined the union, the runner registry and
+    // the Rust params schema together (plane2 lane G).
+    ok(src.includes("62 analysis types"), "the AnalysisType union and the params schema both hold 62");
+    ok(!src.includes("61 analysis types"), "61 is stale (pre competing-risks)");
     ok(!src.includes("53 analysis types"), "53 is stale");
     ok(src.includes("54 graph types, plus five flow graphs with the FlowJo module"), "54 table-offered graph types plus the five flow graphs");
     ok(!src.includes("33 graph types"), "33 is stale");
-    ok(src.includes("`.hlx`, `.pzt`, `.prism` or `.pzfx`"), "merge accepts these four; .pzf is refused by the merge executor");
-    ok(!src.includes("same formats, local paths only"), "merge does not take every open format (.pzf refused)");
+    // Plane2 lane G disclosed exception (seq 787 decision implemented):
+    // merge now accepts .pzf like .pzfx, so the prompt lists five formats.
+    ok(src.includes("`.hlx`, `.pzt`, `.prism`, `.pzfx` or `.pzf`"), "merge accepts .pzf too (seq 787 decision)");
+    ok(!src.includes("`.hlx`, `.pzt`, `.prism` or `.pzfx`, local paths only"), "the four-format list without .pzf is stale");
     ok(!src.includes("running on this Mac"), "Titer ships Mac, Linux and Windows");
     ok(!src.includes("leaves this Mac"), "Titer ships Mac, Linux and Windows");
     ok(!src.includes("saved on this Mac"), "Titer ships Mac, Linux and Windows");

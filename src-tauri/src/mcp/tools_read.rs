@@ -1685,7 +1685,7 @@ impl TiterMcpServer {
     /// local — never a URL — and the file must exist.
     #[tool(
         name = "titer_merge_project",
-        description = "Merge another project file into this project (File > Merge): .hlx / .pzt appends its sheets, each renamed with an asterisk in front (Prism-style); .prism / .pzfx is converted first, then merged. Links inside the merged sheets are remapped to the new copies; links to sheets missing from the file are dropped and named in dropped. The current project's sheets are untouched; one undo step. The path must be a local file, never a URL.",
+        description = "Merge another project file into this project (File > Merge): .hlx / .pzt appends its sheets, each renamed with an asterisk in front (Prism-style); .prism / .pzfx / .pzf is converted first, then merged. Links inside the merged sheets are remapped to the new copies; links to sheets missing from the file are dropped and named in dropped. The current project's sheets are untouched; one undo step. The path must be a local file, never a URL.",
         annotations(
             title = "Merge project",
             read_only_hint = false,

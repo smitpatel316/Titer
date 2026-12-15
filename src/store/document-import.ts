@@ -328,10 +328,10 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
   };
 
   /** Merges the project file at `path` into this one. A `.hlx` / `.pzt`
-   *  file merges as a project; a `.prism` / `.pzfx` file is converted
-   *  first, then merged — the same converters File ▸ Import Prism File
-   *  uses. A file that can't be read or parsed says why, and nothing
-   *  merges. */
+   *  file merges as a project; a `.prism` / `.pzfx` / `.pzf` file is
+   *  converted first, then merged — the same converters File ▸ Import
+   *  Prism File uses. A file that can't be read or parsed says why, and
+   *  nothing merges. */
   const mergeProjectFile = async (path: string): Promise<void> => {
     // Prism's rule: the file to merge "must not be open" — merging this
     // window's own file would duplicate every sheet under an asterisk.
@@ -389,6 +389,30 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       }
       return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message));
     }
+    if (path.toLowerCase().endsWith(".pzf")) {
+      // Seq 787 (decision implemented): a legacy .pzf merges like a
+      // .pzfx — bytes through the .pzf reader (short columns named in
+      // its issues), then appended. Binary, so the bytes read, not text.
+      let bytes: Uint8Array;
+      try {
+        bytes = await withGuiReadTimeout(() => native.readPrismBytes(path), path);
+      } catch (err) {
+        report();
+        return alertImportReadFailure("Couldn't Merge File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          mergeProjectFile(path),
+        );
+      }
+      const imported = parsePzf(bytes);
+      if (imported.tables.length === 0) {
+        report();
+        return native.alert(
+          "Couldn't Merge File",
+          imported.issues.map((i) => i.message).join("\n") || "No tables in this file could be imported.",
+          "error",
+        );
+      }
+      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message));
+    }
     let text: string;
     try {
       text = await withGuiReadTimeout(() => native.readText(path), path);
@@ -427,9 +451,9 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     return mergeProjectContent(parsed.project, name, parsed.issues.map((i) => i.message), path);
   };
 
-  /** File ▸ Merge…: pick a project file (`.hlx`, `.pzt`, `.prism` or
-   *  `.pzfx`) and merge it into this project. In the web build (no native
-   *  shell) the pick is a file input instead. */
+  /** File ▸ Merge…: pick a project file (`.hlx`, `.pzt`, `.prism`,
+   *  `.pzfx` or `.pzf`) and merge it into this project. In the web build
+   *  (no native shell) the pick is a file input instead. */
   const mergeProject = async (): Promise<void> => {
     if (native.isNative) {
       // Listen first, then open the panel: the shell emits
@@ -446,20 +470,31 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     const picked = await new Promise<{ name: string; data: ArrayBuffer | string } | null>((resolve) => {
       const input = document.createElement("input");
       input.type = "file";
-      input.accept = ".hlx,.pzt,.prism,.pzfx";
+      input.accept = ".hlx,.pzt,.prism,.pzfx,.pzf";
       input.onchange = () => {
         const file = input.files?.[0];
         if (!file) return resolve(null);
         const reader = new FileReader();
         reader.onload = () => resolve({ name: file.name, data: reader.result as ArrayBuffer | string });
         reader.onerror = () => resolve(null);
-        if (file.name.toLowerCase().endsWith(".prism")) reader.readAsArrayBuffer(file);
+        if (file.name.toLowerCase().endsWith(".prism") || file.name.toLowerCase().endsWith(".pzf")) reader.readAsArrayBuffer(file);
         else reader.readAsText(file);
       };
       input.click();
     });
     if (!picked) return;
-    const name = picked.name.replace(/\.(hlx|pzt|prism|pzfx)$/i, "");
+    const name = picked.name.replace(/\.(hlx|pzt|prism|pzfx|pzf)$/i, "");
+    if (picked.name.toLowerCase().endsWith(".pzf") && typeof picked.data !== "string") {
+      const imported = parsePzf(new Uint8Array(picked.data));
+      if (imported.tables.length === 0) {
+        return native.alert(
+          "Couldn't Merge File",
+          imported.issues.map((i) => i.message).join("\n") || "No tables in this file could be imported.",
+          "error",
+        );
+      }
+      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message));
+    }
     if (typeof picked.data !== "string") {
       let converted;
       try {
