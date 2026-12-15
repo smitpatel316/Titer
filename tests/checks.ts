@@ -176,6 +176,7 @@ import {
   CALC_FUNCTION_NAMES,
   CALC_FUNCTION_REFERENCE,
   addCalculatedVariable,
+  createBroadcastMemo,
   parseFormula,
   recomputeCalculated,
   removeCalculatedVariable,
@@ -49496,6 +49497,42 @@ check("calcvars: functions, comparisons and IF run row by row; aggregates broadc
   const byName = addCalculatedVariable(spaced, "Total", "[Drug dose] + Effect");
   if ("error" in byName) throw new Error(byName.error);
   deepStrictEqual(calcValues(byName.data, "Total"), ["7", "10"]);
+});
+
+check("perf: broadcast aggregates are computed once per recompute, keeping their per-row edges", () => {
+  strictEqual(typeof createBroadcastMemo, "function"); // the hoist memo the evaluator shares across rows
+  const base = mvTable(["Title", "A", "B"], [
+    [null, "2", "25"],
+    [null, "4", "50"],
+    [null, "9", "75"],
+    [null, null, "100"],
+    [null, "text", "0"],
+  ]);
+  const add = (data: TableData, name: string, formula: string): (string | null)[] => {
+    const res = addCalculatedVariable(data, name, formula);
+    if ("error" in res) throw new Error(res.error);
+    return calcValues(res.data, name);
+  };
+  // Broadcasts read the numeric values [2, 4, 9] on every row — blank and
+  // text rows included — except COUNT, which blanks blank rows (Prism).
+  deepStrictEqual(add(base, "M", "MEAN(A)"), ["5", "5", "5", "5", "5"]);
+  deepStrictEqual(add(base, "S", "SUM(A)"), ["15", "15", "15", "15", "15"]);
+  deepStrictEqual(add(base, "Cnt", "COUNT(A)"), ["3", "3", "3", null, null]);
+  deepStrictEqual(add(base, "CntA", "COUNTA(A)"), ["4", "4", "4", "4", "4"]); // text counts, blank does not
+  deepStrictEqual(add(base, "Md", "MEDIAN(A)"), ["4", "4", "4", "4", "4"]);
+  deepStrictEqual(add(base, "Ctr", "A - MEAN(A)"), ["-3", "-1", "4", null, null]);
+  // PERCENTILE's k may itself be row-wise: each row's k keeps its own value.
+  deepStrictEqual(add(base, "P", "PERCENTILE(A, B)"), ["3", "4", "6.5", "9", "2"]);
+  deepStrictEqual(add(base, "P50", "PERCENTILE(A, 50)"), ["4", "4", "4", "4", "4"]);
+  // Conditional aggregates broadcast their matched rows [4, 9] (B >= 50).
+  deepStrictEqual(add(base, "SumIf", "SUMIF(A, B >= 50)"), ["13", "13", "13", "13", "13"]);
+  deepStrictEqual(add(base, "MeanIf", "MEAN(A) WHERE B >= 50"), ["6.5", "6.5", "6.5", "6.5", "6.5"]);
+  deepStrictEqual(add(base, "CntIf", "COUNTIF(A, B >= 50)"), ["2", "2", "2", "2", "2"]);
+  // An aggregate over another calculated variable hoists over its computed values.
+  const doubled = addCalculatedVariable(base, "Dbl", "A * 2");
+  if ("error" in doubled) throw new Error(doubled.error);
+  deepStrictEqual(add(doubled.data, "MeanDbl", "MEAN(Dbl)"), ["10", "10", "10", "10", "10"]);
+  deepStrictEqual(add(doubled.data, "SumDblIf", "SUMIF(Dbl, B >= 50)"), ["26", "26", "26", "26", "26"]);
 });
 
 check("calcvars: a missing source blanks its row, and domain errors blank theirs — never the variable", () => {
