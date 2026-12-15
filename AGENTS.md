@@ -45,3 +45,16 @@ channel build number keeps incrementing monotonically regardless of
 the version label; the updater compares the version string. No
 retroactive renumbering. The minor-vs-patch call is made at batch
 freeze.
+
+## Mac gate etiquette (Smit, Dec 14, 2026)
+
+The Mac is Smit's machine first, a gate runner second:
+
+- Heavy suites (npm checks, Playwright, cargo) run backgrounded and
+  niced (`nice -n 10`), never at full priority against his session.
+- GUI proof (E2E/MCP, updater, screenshots) runs in a separate Space
+  with a disposable HOME, window minimized/hidden (`open -g -j`),
+  batched into short windows, and closed immediately when done.
+- Prune disk before gate runs: delete finished lane worktrees/targets
+  first (verify HEAD ancestor of origin/main + clean tree; never the
+  protected dirs above), so builds don't fill the disk mid-gate.
