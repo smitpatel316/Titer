@@ -78287,6 +78287,41 @@ registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 
 let failed = 0;
+// L8 (docs/sample-onboarding-text): the onboarding, template, and sample
+// texts match the behaviour they describe — the guide names every file
+// type the pickers accept, does not promise a .prism save the Save As
+// picker never offers, and keeps its frozen-sheet caveat; the dose–response
+// example does not claim a log-dose axis its scatter never sets; the
+// Save As Template dialog does not promise the name alone shows on open
+// (the notice needs a description or instructions); and the README's
+// sample tip counts the kinds of table the sample actually holds.
+check("L8: onboarding, template, and sample texts match behaviour", () => {
+  const guide = readFileSync("src/lib/startup-guide.ts", "utf8");
+  ok(!guide.includes("running entirely on your computer"), "guide still claims Titer runs entirely on the computer");
+  ok(guide.includes("opens a .prism, .pzfx, or .pzf file"), "guide import step omits the .pzf files the picker accepts");
+  ok(guide.includes("unless you froze one"), "guide analysis step omits the frozen-sheet caveat");
+  ok(guide.includes("every table graph on one sheet"), "guide graph step claims flow graphs appear in the Gallery");
+  ok(guide.includes("Prism XML"), "guide export step omits the Prism XML table export");
+  ok(!guide.includes("Save As… can write a .prism file"), "guide still attributes .prism writing to Save As…");
+  ok(guide.includes("can save back as .prism or .pzfx"), "guide export step omits the Prism-origin save-back");
+  ok(guide.includes("Press F1 for the Titer User Guide"), "guide help step does not name the Titer User Guide menu item");
+  const templates = readFileSync("src/lib/templates.ts", "utf8");
+  ok(!templates.includes("log dose against response"), "dose–response example still claims a log-dose axis");
+  ok(templates.includes("response against X, rising to a plateau"), "dose–response description does not match its data");
+  const templateDialog = readFileSync("src/components/template-dialog.tsx", "utf8");
+  ok(
+    templateDialog.includes("Add a description or instructions and they show"),
+    "Save As Template dialog still promises the name alone shows on open",
+  );
+  ok(
+    templateDialog.includes("label.toLowerCase()} first?"),
+    "Save As Template instructions placeholder hardcodes 'template' for every kind",
+  );
+  const readme = readFileSync("README.md", "utf8");
+  ok(readme.includes("seven of the eight kinds of table"), "README sample tip does not count the sample's table kinds");
+  ok(!readme.includes("with every kind of table"), "README sample tip still claims every kind of table");
+});
+
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
 // for the rebrand regression check alone, without the full suite).
 // B-72: a filtered run must not read as a full-suite pass. `npm test`

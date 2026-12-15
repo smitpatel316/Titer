@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // The sample project: HLX-101, a made-up compound against pancreatic cancer, told as a
 // paper's figures are, in the sidebar's order: cells, then mice, then omics, then
-// patients. Every table type, each with the test its data call for and graphs drawn as
+// patients. Seven of the eight table types, each with the test its data call for and graphs drawn as
 // they would be published (one color per treatment arm throughout), on realistic data
 // drawn from a fixed seed. Every variant of every test is checked by the reference tests,
 // not here. `npm run sample` writes it to `samples/Titer Sample.hlx`; `npm test` checks

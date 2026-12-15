@@ -43,7 +43,7 @@ const blank = (tableType: TableType, description: string): BuiltInTemplate => ({
   kind: "blank",
 });
 
-/** The gallery: seven blanks (one per table type) + four worked examples. */
+/** The gallery: seven blanks (one per table type except Parts of Whole, which has none yet) + four worked examples. */
 export const TEMPLATES: BuiltInTemplate[] = [
   blank("column", "An empty Column table — one group per column, one row per replicate."),
   blank("xy", "An empty XY table — X values in the first column, Y series after it."),
@@ -55,7 +55,7 @@ export const TEMPLATES: BuiltInTemplate[] = [
   {
     id: "example-dose-response",
     name: "Dose–response",
-    description: "An XY table with a dose–response curve — log dose against response — and its scatter graph.",
+    description: "An XY table with a dose–response curve — response against X, rising to a plateau — and its scatter graph.",
     tableType: "xy",
     kind: "example",
     data: {
