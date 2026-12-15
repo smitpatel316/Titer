@@ -362,6 +362,8 @@ test("AI Chat auto-scroll respects a user who scrolled up to read (seq 752)", as
   await expect(panel.getByRole("button", { name: "Send" })).toBeVisible();
   const scrollTop = await viewport.evaluate((element) => element.scrollTop);
   expect(scrollTop).toBeLessThan(40);
+});
+
 test("AI Chat collapses tool rows to plain labels; raw JSON expands, errors stay visible", async ({ page }) => {
   await page.goto("/tests/ui/ai-chat.html?reply=tools");
   const panel = page.getByLabel("AI Chat");
