@@ -18,6 +18,7 @@ import {
   readUseDocumentSource,
 } from "./ts-source";
 import { registerAiChatChecks } from "./checks/ai-chat";
+import { registerAiMcpDescriptionChecks } from "./checks/ai-mcp-descriptions";
 import { registerCliChecks } from "./checks/cli";
 import { registerTrackChecks } from "./checks/tracks";
 import { registerLaunchDialogChecks } from "./checks/launch-dialog";
@@ -69116,7 +69117,7 @@ check("flow-f3-plots: gated density/contour/dot/pseudocolor + overlaid per-popul
   ok(readFileSync("src/components/app-shell.tsx", "utf8").includes("FLOW_GRAPH_OPTIONS"), "the New Graph picker must offer flow graphs on a sample");
   ok(readFileSync("src/views/graphs/graph-figure.ts", "utf8").includes("isFlowGraphType"), "the export builder must branch for flow graphs");
   const mcpRs = readRustMcpSource();
-  ok(mcpRs.includes("A flow graph (flow-dot, flow-density, flow-contour, flow-pseudocolor, flow-histogram)"), "mcp.rs must describe flow graphs on titer_build_graph");
+  ok(mcpRs.includes("A flow graph (flow-dot-plot, flow-density-plot, flow-contour-plot, flow-pseudocolor-plot, flow-histogram)"), "mcp.rs must describe flow graphs on titer_build_graph");
 });
 
 
@@ -71868,8 +71869,8 @@ check("mcp-readonly-split: 28 read-only / 79 mutating / 107 tools agree everywhe
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("28 of the 107 are read-only and 79 change the open project"),
-    "server instructions must say 28 of the 107 are read-only and 79 change the project",
+    mcp.includes("28 of the 107 are read-only and 79 are not"),
+    "server instructions must say 28 of the 107 are read-only and 79 are not",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -78284,6 +78285,7 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
 });
 
 registerAiChatChecks(check, payload);
+registerAiMcpDescriptionChecks(check);
 registerTrackChecks(check);
 
 let failed = 0;

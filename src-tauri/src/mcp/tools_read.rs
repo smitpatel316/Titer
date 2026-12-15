@@ -46,7 +46,7 @@ impl TiterMcpServer {
     /// sheets, without pulling the whole project listing.
     #[tool(
         name = "titer_search",
-        description = "Search the open projects for nodes by name (case-insensitive substring; an analysis or graph also matches on its type, so \"anova\" finds a One-way ANOVA node whatever it is named). Figures are not searched — find them through their graphs. Returns id, name, kind and parent per match, at most 100 (the answer says how many matched in total). Omit project_id to search every open project; kind narrows to table, analysis, graph or info.",
+        description = "Search the open projects for nodes by name (case-insensitive substring; an analysis or graph also matches on its type and a table on its table type, so \"anova\" finds a One-way ANOVA node whatever it is named). Figures are not searched — find them through their graphs. Returns id, name, kind and parent per match, at most 100 (the answer says how many matched in total). Omit project_id to search every open project; kind narrows to table, analysis, graph or info.",
         annotations(
             title = "Search nodes",
             read_only_hint = true,
@@ -230,7 +230,7 @@ impl TiterMcpServer {
     /// include_values asks for the cells (capped at max_rows).
     #[tool(
         name = "titer_read_table_summary",
-        description = "Read a table's summary: columns with roles, row count, value ranges and units where recorded. Returns cell values only when include_values is true (capped at max_rows, default 100).",
+        description = "Read a table's summary: columns with roles, row count, value ranges and a unit hint parsed from header brackets where present (tables record no units field). Returns cell values only when include_values is true (capped at max_rows, default 100).",
         annotations(
             title = "Read table summary",
             read_only_hint = true,
@@ -692,7 +692,7 @@ impl TiterMcpServer {
     /// what `read_only_hint` means, so it is annotated `false`.
     #[tool(
         name = "titer_send_feedback",
-        description = "Report a missing feature or a bug to the Titer team (kind: \"bug\" | \"missing-feature\" | \"other\"; summary: one short line; details: what was tried, what happened, what was expected — no table data values). The report is always saved on this Mac for the user to review in Settings → AI Connections. If the user has turned on feedback sharing there, it is also POSTed over the network to the Titer team's feedback server (the report text only — no project data, no file contents, no personal info); if sharing is off, it stays on this Mac and nothing leaves the machine. Returns { feedback_id, received: true, sent: true/false, ... }.",
+        description = "Report a missing feature or a bug to the Titer team (kind: \"bug\" | \"missing-feature\" | \"other\"; summary: one short line; details: what was tried, what happened, what was expected — no table data values). The report is always saved on this machine for the user to review in Settings → AI Connections. If the user has turned on feedback sharing there, it is also POSTed over the network to the Titer team's feedback server with its context (app and OS version, the failed tool if named, the current project file name if any, and recent Activity lines reduced to tool name, time and ok flag) — no table data values and no file contents; if sharing is off, it stays on this machine and nothing leaves the machine. Returns { feedback_id, received: true, sent: true/false, ... }.",
         annotations(
             title = "Send feedback",
             read_only_hint = false,
