@@ -298,6 +298,35 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     await deps.quitApp();
   } catch (err) {
     const detail = String(err);
+    // Another window is already on this update (lane L7): the shell
+    // refuses a second download (`download_update`'s claim) and a
+    // second apply while a swap helper is armed (`ARMED_UPDATE`).
+    // Neither refusal is a failed install — the first window's flow
+    // owns the download, the staging, and the quit. Say so and stop:
+    // offering a manual download here would open the releases page
+    // while the helper is about to swap the bundle, and a forced
+    // Retry would re-download only to be refused again. The
+    // downloading case must not quit either (forced included):
+    // quitting now kills the other window's download with the
+    // process. The staged case quits when forced, because the quit
+    // is what installs it.
+    if (detail.includes("already downloading")) {
+      await deps.alert(
+        "Update Already Downloading",
+        `Titer ${version} is already downloading in another window. It will restart to install when the download finishes.`,
+        "info",
+      );
+      return;
+    }
+    if (detail.includes("already staged")) {
+      await deps.alert(
+        "Update Already Staged",
+        `Titer ${version} is already staged in another window. Titer will restart to install it when it quits.`,
+        "info",
+      );
+      if (forced) await deps.quitApp();
+      return;
+    }
     if (forced) {
       if (await deps.askToRetryUpdate(version, detail)) {
         await installUpdate(version, manifest, true, deps);
