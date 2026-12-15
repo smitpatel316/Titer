@@ -285,6 +285,18 @@ export function conclusionOf(
       // holds that one set, so the two-data-set sentence below would read
       // "Y" and "undefined". Compare the models instead: the F test when
       // the pair is nested, else the AICc both models always report.
+      // Parity2 curve-fitting: several candidate models compared by AICc —
+      // name the best (lowest AICc) and its Akaike weight.
+      if (Array.isArray(p?.compareModels) && (p.compareModels as unknown[]).length) {
+        const setName = fit.sets[0] ?? (p?.y as string | undefined) ?? "the data";
+        const rows = result.stats.filter((s) => s.label.startsWith("AICc (") && s.value != null);
+        if (!rows.length)
+          return `On ${q(setName)}, the models were compared, but AICc could not be computed for any of them (too few points for the correction).`;
+        const best = rows.reduce((a, b) => (b.value! < a.value! ? b : a));
+        const bestLabel = best.label.slice("AICc (".length, -1);
+        const w = stat(`Akaike weight (${bestLabel})`);
+        return `On ${q(setName)}, of the ${rows.length} models compared, the ${q(bestLabel)} fits best by AICc (AICc = ${num(best.value)}${w != null ? `; Akaike weight ${num(w)}` : ""}). Models within ΔAICc = 2 of it have substantial support.`;
+      }
       if (p?.compareModel) {
         const setName = fit.sets[0] ?? (p?.y as string | undefined) ?? "the data";
         const [mA, mB] = [modelLabel(p?.model), modelLabel(p?.compareModel)];

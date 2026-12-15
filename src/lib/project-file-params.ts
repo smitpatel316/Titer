@@ -96,6 +96,8 @@ export const PARAMS = {
   // `model` is shared by nonlinear-regression and the binding runners:
   // the reader only sanitizes, each runner validates its own.
   model: [...NONLINEAR_MODELS, ...BINDING_SATURATION_MODELS, ...BINDING_KINETICS_MODELS, ...ENZYME_INHIBITION_MODELS, ...DOSE_RESPONSE_SPECIAL_MODELS],
+  // Parity2 curve-fitting: candidate models for the multi-model AICc comparison (each entry validated by the runner).
+  compareModels: "names",
   // `method` is shared by correlation ("pearson"/"spearman") and Spline/Lowess
   // ("spline"/"lowess") — and now outliers ("rout"/"grubbs") and the stack of
   // P values (the seven corrections): the reader only sanitizes, each runner
@@ -545,7 +547,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "row-means-totals": ["ys", "x", "rowScope", "sets"],
   "nonlinear-regression": [
     "x", "y", "yColumn", "ys", "model", "centered", "fitMethod", "difficultFitHandling", "reportDependency", "compareWith", "compare", "interpolate", "weights", "weightExponent", "maxIterations", "convergence", "replicates", "cleanedData", "dontFit", "fitXMin", "fitXMax", "fixed", "bounds", "fixedConstants",
-    "boundsConstants", "compareModel", "globalY", "sharedParams", "ligandConcentration", "ligandKd",
+    "boundsConstants", "compareModel", "compareModels", "globalY", "sharedParams", "ligandConcentration", "ligandKd",
     "ligandConcentrationConstant", "ligandKdConstant", "fitKi", "rout", "q", "ecx", "customEquation", "customParameters",
     "sets",
   ],

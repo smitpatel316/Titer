@@ -894,6 +894,13 @@ export interface NonlinearRegressionParams {
    *  name is already taken (the other Y data set's column), so the model
    *  comparison uses this field instead. */
   compareModel?: NonlinearModel;
+  /** Several candidate MODELs fitted to the same data and compared in one
+   *  AICc table (parity2 curve-fitting): each candidate gets its AICc,
+   *  ΔAICc from the best model and Akaike weight — AICc = n·ln(SS/n) + 2K +
+   *  2K(K+1)/(n−K−1) with K = p + 1 (Burnham & Anderson 2002; Hurvich &
+   *  Tsai 1989), Δᵢ = AICcᵢ − min AICc, wᵢ = exp(−Δᵢ/2) / Σⱼ exp(−Δⱼ/2).
+   *  Mutually exclusive with `compareModel`. */
+  compareModels?: NonlinearModel[];
   /** Center the polynomial (seq 201): fit powers of (X − mean X) instead of
    *  powers of X. The fitted values and R² are unchanged — only the
    *  coefficients move (B0 becomes the fitted Y at the mean X, and the

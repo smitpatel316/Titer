@@ -274,13 +274,15 @@ INTERFACE_TO_TYPE = {
     "Cox": "cox",
 }
 
-# ── project-file.ts: PARAMS kinds, key lists, defaults, choices ──────
-PF = read("src/lib/project-file.ts")
+# ── project-file-params.ts: PARAMS kinds, key lists, defaults, choices ──────
+# (the tables moved out of project-file.ts in the track-20 modularization;
+# the generator still read the old file and failed on origin/main.)
+PF = read("src/lib/project-file-params.ts")
 
 
 def parse_params_table(src):
     """The PARAMS const: key -> kind descriptor."""
-    m = re.search(r"const PARAMS = \{(.*?)\n\} satisfies Record<ParamKey, ParamKind>;", src, re.S)
+    m = re.search(r"(?:export )?const PARAMS = \{(.*?)\n\} satisfies Record<ParamKey, ParamKind>;", src, re.S)
     assert m, "PARAMS table not found"
     body = re.sub(r"//[^\n]*", "", m.group(1))
     out = {}
@@ -319,7 +321,7 @@ PARAMS = parse_params_table(PF)
 def parse_record_of_strings(src, name):
     """`const NAME: Record<string, Record<string, ...>> = { "type": {...}, ... }`
     with flat scalar values only."""
-    m = re.search(r"const " + name + r"[^=]*= \{(.*?)\n\};", src, re.S)
+    m = re.search(r"(?:export )?const " + name + r"[^=]*= \{(.*?)\n\};", src, re.S)
     assert m, f"{name} not found"
     body = m.group(1)
     out = {}
@@ -454,7 +456,7 @@ PARAM_CHOICES = parse_param_choices(read("src/lib/param-choices.ts"))
 
 
 def parse_keys_by_analysis(src):
-    m = re.search(r"const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey\[\]> = \{(.*?)\n\};", src, re.S)
+    m = re.search(r"(?:export )?const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey\[\]> = \{(.*?)\n\};", src, re.S)
     assert m, "PARAM_KEYS_BY_ANALYSIS not found"
     body = m.group(1)
     out = {}

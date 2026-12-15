@@ -875,7 +875,8 @@
         "enum": [
           "column",
           "row",
-          "grand"
+          "grand",
+          "all"
         ],
         "default": "column",
         "required": false
@@ -1168,7 +1169,7 @@
           "1/x2"
         ],
         "required": false,
-        "description": "Weighting (plan 26, same schemes as nonlinear regression except 1/SD², which needs the replicate columns this runner never sees)."
+        "description": "Weighting (plan 26, same schemes as nonlinear regression except 1/SD² and 1/Y^K: 1/SD² needs the replicate columns this runner never sees, 1/Y^K needs the exponent K this runner never fits)."
       },
       {
         "name": "sets",
@@ -1271,6 +1272,7 @@
     "min_columns": 1,
     "offered_on": [
       "column",
+      "grouped",
       "xy"
     ],
     "params": [
@@ -1607,6 +1609,9 @@
         "required": false,
         "description": "Data sets (columns, or a grouped table's groups) the analysis runs on; omitted: all of them (the first two for a two-group test)."
       }
+    ],
+    "requires_packages": [
+      "nortest"
     ]
   },
   "multiple-t-tests": {
@@ -1943,19 +1948,21 @@
           "1/yk"
         ],
         "required": false,
-        "description": "Weighting (plan 26): \"none\" (default) or a scheme — 1/Y, 1/Y², 1/X, 1/X², 1/SD² (replicate SDs across the table's Y columns, per row), or 1/Y^K (general weighting, seq 200 — needs `weightExponent`)."
+        "description": "Weighting (plan 26): \"none\" (default) or a scheme — 1/Y, 1/Y², 1/X, 1/X², 1/SD² (replicate SDs across the table's Y columns, per row), or 1/Y^K (seq 200, Prism's general weighting — see `weightExponent`)."
       },
       {
         "name": "weightExponent",
         "type": "number",
         "required": false,
-        "description": "The exponent K for 1/Y^K weighting (seq 200): weights are 1/Y^K. Required with weights \"1/yk\" (greater than 0); refused with any other scheme."
+        "description": "The exponent K for 1/Y^K weighting (seq 200): weights are 1/Y^K. Required with weights \"1/yk\"; refused with any other scheme."
       },
       {
         "name": "maxIterations",
         "type": "number",
+        "min": 1.0,
+        "max": 100000.0,
         "required": false,
-        "description": "Maximum iterations (seq 200): the nls cap, default 200. Must be a whole number of at least 1."
+        "description": "Maximum iterations (seq 200, Prism's Method tab; Prism's default is 1000, Titer's 200 — the hardcoded nls.control value until now)."
       },
       {
         "name": "convergence",
@@ -1966,7 +1973,7 @@
           "strict"
         ],
         "required": false,
-        "description": "Convergence criteria (seq 200, Prism's Quick/Medium/Strict): quick stops when the sum of squares changes by < 0.01% twice running, medium (default) < 0.0001% five times running, strict < 0.00000001% five times running."
+        "description": "Convergence criteria (seq 200): quick, medium (default), or strict."
       },
       {
         "name": "replicates",
@@ -1976,19 +1983,19 @@
           "means"
         ],
         "required": false,
-        "description": "How replicates are fitted (seq 200): each replicate as its own point (default), or the mean of the replicates (the weighting factor is multiplied by the replicate count, as Prism does)."
+        "description": "How replicate Y values are fitted (seq 200, Prism's Method tab): each replicate as its own point (default), or the mean of the replicates at each X (Prism multiplies each weighting factor by the replicate count N when fitting means)."
       },
       {
         "name": "cleanedData",
         "type": "boolean",
         "required": false,
-        "description": "Also create a table of the cleaned data (seq 200, Prism 8+ Method tab → Outliers): the fitted data with ROUT's outliers removed. Needs ROUT."
+        "description": "Also create a table of the cleaned data (seq 200, Prism 8+ Method tab): the fitted data with ROUT's outliers removed. Needs rout."
       },
       {
         "name": "dontFit",
         "type": "boolean",
         "required": false,
-        "description": "Don't fit the curve (seq 200, Prism's Diagnostics tab): plot the curve defined by the initial values of the parameters instead. Line models have no initial values, so they refuse it."
+        "description": "Don't fit (seq 200, Prism's Diagnostics tab): plot the curve defined by the initial values instead of fitting — the coefficients are the data-derived starts, with no standard errors. nls models only."
       },
       {
         "name": "fitXMin",
@@ -2118,6 +2125,12 @@
         ],
         "required": false,
         "description": "A second MODEL fitted to the same data and compared (extra-sum-of-squares F test when the pair is nested, AICc always). NOTE: the plan's `compareWith` name is already taken (the other Y data set's column), so the model comparison uses this field instead."
+      },
+      {
+        "name": "compareModels",
+        "type": "string[]",
+        "required": false,
+        "description": "Several candidate MODELs fitted to the same data and compared in one AICc table (parity2 curve-fitting): each candidate gets its AICc, ΔAICc from the best model and Akaike weight — AICc = n·ln(SS/n) + 2K + 2K(K+1)/(n−K−1) with K = p + 1 (Burnham & Anderson 2002; Hurvich & Tsai 1989), Δᵢ = AICcᵢ − min AICc, wᵢ = exp(−Δᵢ/2) / Σⱼ exp(−Δⱼ/2). Mutually exclusive with `compareModel`."
       },
       {
         "name": "globalY",
