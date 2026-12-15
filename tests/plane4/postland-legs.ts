@@ -143,7 +143,7 @@ function fakeRunDeps() {
     actions,
     run: async () => ({ stats: [] }),
   } as never;
-  return { deps, nodes };
+  return { deps, nodes, actions };
 }
 {
   const { deps, nodes } = fakeRunDeps();
@@ -161,10 +161,10 @@ function fakeRunDeps() {
   check("run: the clean step wrote back (empty row dropped)", created.length === 1 && (created[0].data?.rows.length ?? 99) === 2);
 
   // On-import hookup logic: matching trigger runs, non-matching doesn't.
-  const { deps: deps2, nodes: nodes2 } = fakeRunDeps();
+  const { nodes: nodes2, actions: actions2 } = fakeRunDeps();
   const hostDeps = {
     createTableWithData: (t: never, d: TableData, n: string) =>
-      (deps2 as never as { actions: typeof actions }).actions.createTableWithData(t as string, d, n),
+      actions2.createTableWithData(t as string, d, n),
     getNode: (id: string) => Object.values(nodes2).find((n) => n.id === id) as never,
     updateTable: () => undefined,
     createAnalysis: () => "a-1",
