@@ -69,10 +69,15 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
   // Screen-reader completion announcement. Streaming chunks never
   // write here (token-by-token would spam), and the streaming text
   // itself is aria-live="off"; this updates once, when a run ends.
+  // It clears when a run starts: writing the identical "finished"
+  // text over itself would leave the live region unchanged, and a
+  // screen reader would not re-announce the second reply.
   const [announcement, setAnnouncement] = React.useState("");
   const wasPending = React.useRef(false);
   React.useEffect(() => {
-    if (wasPending.current && !chat.pending && !chat.error) {
+    if (chat.pending) {
+      setAnnouncement("");
+    } else if (wasPending.current && !chat.error) {
       const last = [...chat.messages].reverse().find((message) => message.role === "assistant");
       if (last) setAnnouncement(last.stopped ? "Assistant reply stopped." : "Assistant reply finished.");
     }

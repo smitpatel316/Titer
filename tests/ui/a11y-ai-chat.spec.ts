@@ -64,6 +64,17 @@ test("transcript is a polite log: streaming stays silent, completion announced o
   // Done (~3s in the mock): exactly one completion announcement.
   await expect(announcer).toContainText("Assistant reply finished.");
   await expect(announcer).toHaveText("Assistant reply finished.");
+
+  // A second reply ends with the identical announcement text. The
+  // announcer must clear while it streams, or writing the same text
+  // over itself leaves the live region unchanged and a screen reader
+  // never re-announces the completion.
+  await composer.focus();
+  await page.keyboard.type("What does this result mean?");
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("button", { name: "Stop" })).toBeVisible();
+  await expect(announcer).toHaveText("");
+  await expect(announcer).toHaveText("Assistant reply finished.");
 });
 
 test("tool confirmation is announced and Run is reachable by keyboard from the composer", async ({ page }) => {
@@ -74,7 +85,6 @@ test("tool confirmation is announced and Run is reachable by keyboard from the c
   await page.keyboard.press("Enter");
 
   const row = panel.locator("div", { hasText: "List sheets in the project" }).last();
-  await expect(panel.getByText("List sheets in the project")).toBeVisible();
   // Status word for assistive tech (the ✓/✗/? mark is aria-hidden).
   // The row reads "running" until the mock's confirm lands (~400ms).
   await expect.poll(() => row.evaluate((el) => el.textContent)).toContain("Waiting for confirmation");
@@ -83,6 +93,11 @@ test("tool confirmation is announced and Run is reachable by keyboard from the c
   const alert = panel.getByRole("alert");
   await expect(alert).toContainText("Waiting for confirmation");
   await expect(alert).toContainText("List sheets in the project");
+  // The visible summary line, asserted only once the alert exists:
+  // the sr-only alert repeats the summary, so a bare getByText for it
+  // matches both and trips strict mode. The summary renders in a <p>;
+  // the alert is a <span>.
+  await expect(panel.locator("p", { hasText: "List sheets in the project" })).toBeVisible();
   const alertText = await alert.textContent();
   await page.waitForTimeout(1300);
   expect(await panel.getByRole("alert").textContent()).toBe(alertText);
