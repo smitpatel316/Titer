@@ -78283,6 +78283,416 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
   deepStrictEqual(s.nodes.g1.graphOptions!.sigAnalysisIds, ["a1", "a2"]);
 });
 
+// ── L6 survival edges ────────────────────────────────────────────────────
+// Edge inputs for the survival runners (log-rank/Gehan/trend, group Cox,
+// Cox PH) and the Kaplan-Meier medians behind them. Expected values are
+// hand computations (hypergeometric O−E/V per event time) or R at unit
+// scale (survdiff depends only on orderings and ties, so a rescale must
+// not change it) — never the code under test at the same scale. FINDING
+// pins assert deliberate current behaviour that a fix would change only
+// as a method change (see the Cox separation pin).
+const l6Stat = (out: Awaited<ReturnType<typeof runAnalysis>>, label: string) =>
+  "error" in out ? undefined : out.stats.find((s) => s.label === label)?.value;
+
+check("L6 survival: every event tied at one time reports medians, no comparison, no crash", async () => {
+  // Both groups: two events at t=5 and nobody else. At the only event time
+  // D=N, so the log-rank variance is 0 and R's survdiff stops with a
+  // Lapack singular-matrix error — which used to abort the whole analysis
+  // ("Could not run the test: Lapack routine dgesv..."). The medians are
+  // still meaningful (5 and 5); the comparison is open, with its reason.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "5", "1", ""],
+      ["", "5", "1", ""],
+      ["", "5", "", "1"],
+      ["", "5", "", "1"],
+    ],
+  );
+  for (const curveTest of ["logrank", "gehan"] as const) {
+    const out = await runAnalysis("survival", data, { curveTest, correction: "holm" });
+    if ("error" in out) throw new Error(`survival/${curveTest}: ${out.error}`);
+    strictEqual(l6Stat(out, "Chi-square"), null, `${curveTest}: no chi-square`);
+    strictEqual(l6Stat(out, "P value"), null, `${curveTest}: no P value`);
+    strictEqual(out.survivalGroups?.[0]?.median, 5, `${curveTest}: A median`);
+    strictEqual(out.survivalGroups?.[1]?.median, 5, `${curveTest}: B median`);
+    ok(/could not be computed/.test(out.notes), `${curveTest}: notes say why, got: ${out.notes}`);
+  }
+});
+
+check("L6 survival: tiny times (1e-308) analyse instead of crashing survdiff", async () => {
+  // One event per group at 1e-308 and 1e-307: survdiff's chi-square solve
+  // is exactly singular at this scale in R (Lapack dgesv) and used to abort
+  // the run. Rescaled to (0.1, 1) it is the hand case: at t=1e-308,
+  // O−E = 1−0.5 = 0.5 with variance 0.25, so chi-square = 1, the
+  // Mantel-Haenszel HR is exp(0.5/0.25) = e^2, and the log-rank HR is
+  // (1/0.5)/(1/1.5) = 3. Medians are the event times themselves.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1e-308", "1", ""],
+      ["", "1e-307", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  close(l6Stat(out, "Chi-square"), 1, 1e-9, "tiny chi-square");
+  close(l6Stat(out, "P value"), 0.31731050786291415, 1e-9, "tiny P value");
+  close(l6Stat(out, "Hazard ratio (Mantel-Haenszel), A / B"), Math.exp(2), 1e-9, "tiny MH hazard ratio");
+  close(l6Stat(out, "Hazard ratio (log-rank), A / B"), 3, 1e-9, "tiny log-rank hazard ratio");
+  const medians = out.survivalGroups!.map((g) => g.median);
+  ok(medians[0] != null && Math.abs(medians[0]! / 1e-308 - 1) < 1e-9, `A median at its event time, got ${medians[0]}`);
+  ok(medians[1] != null && Math.abs(medians[1]! / 1e-307 - 1) < 1e-9, `B median at its event time, got ${medians[1]}`);
+});
+
+check("L6 survival: three disjoint groups show no vacuous chi-square 0 / P = 1", async () => {
+  // A and B are censored at 1–4; only C has events (10, 11), when C alone
+  // is at risk. R's survdiff returns chi-square 0 (P = 1) from its
+  // generalized inverse — the same artefact the 2-group runner already
+  // blanks. The overall test and every pair must be open, not P = 1.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B", "C"],
+    [
+      ["", "1", "0", "", ""],
+      ["", "2", "0", "", ""],
+      ["", "3", "", "0", ""],
+      ["", "4", "", "0", ""],
+      ["", "10", "", "", "1"],
+      ["", "11", "", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(l6Stat(out, "Chi-square"), null, "no overall chi-square");
+  strictEqual(l6Stat(out, "P value"), null, "no overall P value");
+  ok(
+    out.comparisons!.every((c) => c.p === null && c.diff === null),
+    `every pair open, got ${JSON.stringify(out.comparisons)}`,
+  );
+  ok(/risk sets do not overlap/.test(out.notes), `notes explain, got: ${out.notes}`);
+});
+
+check("L6 survival: a disjoint pair is open and an event-less pair has no HR of 0", async () => {
+  // A events at 10,11; B censored at 1,2 (never at risk at A's events, so
+  // the A–B pair is disjoint: its survdiff chi-square 0 / P = 1 is the
+  // generalized-inverse artefact). C events at 1,2,3 overlap both. In the
+  // B–C pair B was at risk at C's early events (the pair P is real) but B
+  // has no event, so its log-rank HR (O/E ratio) is 0/E = 0 — displayed
+  // before as the number 0. Both must be open now.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B", "C"],
+    [
+      ["", "10", "1", "", ""],
+      ["", "11", "1", "", ""],
+      ["", "1", "", "0", ""],
+      ["", "2", "", "0", ""],
+      ["", "1", "", "", "1"],
+      ["", "2", "", "", "1"],
+      ["", "3", "", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.comparisons![0].p, null, "A–B pair P open, not 1");
+  strictEqual(out.comparisons![0].diff, null, "A–B pair HR open");
+  strictEqual(out.comparisons![2].diff, null, "B–C pair HR open, not 0");
+  ok(out.comparisons![1].p !== null && out.comparisons![2].p !== null, "pairs with overlap keep their P values");
+});
+
+check("L6 survival: an event-less first group gives an open log-rank HR, not 0 with CI [0, 0]", async () => {
+  // B (first) all censored at 10–13, A all events at 1–4. Hand O−E for A:
+  // 0.5 + 4/7 + 2/3 + 0.8 = 2.538095, V = 0.87712 (per-time hypergeometric
+  // terms), so chi-square = 7.3444 and MH HR(A/B) = exp(2.538095/0.87712)
+  // = 18.0594; B/A is its reciprocal. The log-rank HR (O_B/E_B)/(O_A/E_A)
+  // has O_B = 0, so it is 0 with a [0, 0] interval from the exp formula —
+  // the mirror of the Inf case the runner already blanks. Open, not 0.
+  const data = logRankTable(
+    ["Title", "Days", "B", "A"],
+    [
+      ["", "10", "0", ""],
+      ["", "11", "0", ""],
+      ["", "12", "0", ""],
+      ["", "13", "0", ""],
+      ["", "1", "", "1"],
+      ["", "2", "", "1"],
+      ["", "3", "", "1"],
+      ["", "4", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  close(l6Stat(out, "Chi-square"), 7.344406814715233, 1e-9, "chi-square");
+  close(l6Stat(out, "Hazard ratio (Mantel-Haenszel), B / A"), 0.055372692260011395, 1e-9, "MH hazard ratio (reciprocal)");
+  strictEqual(l6Stat(out, "Hazard ratio (log-rank), B / A"), null, "log-rank HR open, not 0");
+  // The CI rows after the (log-rank) HR label (the MH interval above them
+  // is finite and shared-label, so locate by position).
+  const labels = out.stats.map((s) => s.label);
+  const lrAt = labels.findIndex((l) => l.startsWith("Hazard ratio (log-rank)"));
+  strictEqual(out.stats[lrAt + 1]?.value, null, "log-rank HR CI lower open");
+  strictEqual(out.stats[lrAt + 2]?.value, null, "log-rank HR CI upper open");
+});
+
+check("L6 survival: heavy event-time ties match hand log-rank and Gehan-Breslow values", async () => {
+  // A: events 5,5,10, censored 10. B: events 5,10,10,15.
+  // Log-rank by hand (hypergeometric per event time): t=5 (N=8,D=3):
+  // O_A−E_A = 2−1.5 = 0.5, var 0.535714; t=10 (N=5,D=3): 1−1.2 = −0.2,
+  // var 0.36; t=15 adds nothing. Chi-square = 0.3²/0.895714 = 0.100478,
+  // MH HR = exp(0.3/0.895714) = 1.39784, log-rank HR = (3/2.7)/(4/4.3) =
+  // 1.194444. Gehan-Breslow weights each time by N: Z = 8(0.5)+5(−0.2) = 3,
+  // V = 34.2857+9 = 43.2857, chi-square = 9/43.2857 = 0.207921.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "5", "1", ""],
+      ["", "5", "1", ""],
+      ["", "10", "1", ""],
+      ["", "10", "0", ""],
+      ["", "5", "", "1"],
+      ["", "10", "", "1"],
+      ["", "10", "", "1"],
+      ["", "15", "", "1"],
+    ],
+  );
+  const lr = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in lr) throw new Error(lr.error);
+  close(l6Stat(lr, "Chi-square"), 0.1004784688995214, 1e-9, "tied log-rank chi-square");
+  close(l6Stat(lr, "Hazard ratio (Mantel-Haenszel), A / B"), 1.3978400581731056, 1e-9, "tied MH hazard ratio");
+  close(l6Stat(lr, "Hazard ratio (log-rank), A / B"), 1.1944444444444442, 1e-9, "tied log-rank hazard ratio");
+  const gh = await runAnalysis("survival", data, { curveTest: "gehan", correction: "holm" });
+  if ("error" in gh) throw new Error(gh.error);
+  close(l6Stat(gh, "Chi-square"), 0.20792079207920794, 1e-9, "tied Gehan chi-square");
+});
+
+check("L6 survival: one subject per group matches hand values", async () => {
+  // A event at 1, B event at 2: O−E = 0.5, V = 0.25 at t=1 (var 0 at t=2),
+  // so chi-square = 1, MH HR = e^2, log-rank HR = (1/0.5)/(1/1.5) = 3.
+  // With B censored at 2 instead, the log-rank HR's denominator O_B = 0
+  // makes it infinite — open — while chi-square and MH are unchanged.
+  const bothEvents = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1", "1", ""],
+      ["", "2", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", bothEvents, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  close(l6Stat(out, "Chi-square"), 1, 1e-9, "1v1 chi-square");
+  close(l6Stat(out, "Hazard ratio (Mantel-Haenszel), A / B"), Math.exp(2), 1e-9, "1v1 MH hazard ratio");
+  close(l6Stat(out, "Hazard ratio (log-rank), A / B"), 3, 1e-9, "1v1 log-rank hazard ratio");
+  const oneCensored = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1", "1", ""],
+      ["", "2", "", "0"],
+    ],
+  );
+  const out2 = await runAnalysis("survival", oneCensored, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out2) throw new Error(out2.error);
+  close(l6Stat(out2, "Chi-square"), 1, 1e-9, "1v1-censored chi-square");
+  strictEqual(l6Stat(out2, "Hazard ratio (log-rank), A / B"), null, "log-rank HR open when a group has no event");
+});
+
+check("L6 cox: disjoint follow-up opens the model tests instead of 0 on 0 df", async () => {
+  // B censored at 1,2,2 — never at risk at A's events (10, 12) — so coxph
+  // cannot estimate B's coefficient (NA) and its summary tests degrade to
+  // artefacts (LR chi-square 0 on df 0, P = 1, concordance 0.5). Open them
+  // all and say why; the HR row stays, open.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "10", "1", ""],
+      ["", "12", "1", ""],
+      ["", "15", "0", ""],
+      ["", "1", "", "0"],
+      ["", "2", "", "0"],
+      ["", "2", "", "0"],
+    ],
+  );
+  const out = await runAnalysis("cox", data, {});
+  if ("error" in out) throw new Error(out.error);
+  for (const label of [
+    "Likelihood ratio chi-square",
+    "df",
+    "P value (likelihood ratio test)",
+    "Wald chi-square",
+    "Score (log-rank) chi-square",
+    "Concordance",
+  ]) {
+    strictEqual(l6Stat(out, label), null, `${label} open`);
+  }
+  strictEqual(out.hazardRatios?.[0]?.ratio, null, "HR open");
+  ok(/cannot be computed/.test(out.notes), `notes explain, got: ${out.notes}`);
+});
+
+check("L6 cox and Cox PH: tiny times fit like unit-scale times, not the null fit", async () => {
+  // coxph ties times within an absolute tolerance: at 1e-308 scale it read
+  // every event time as tied and returned HR 1 with all tests 0 (the null
+  // fit) — silently wrong numbers. Times rescaled by a positive constant
+  // give the identical partial likelihood. Group Cox (A events at 1,2;
+  // B at 3,4, ×1e-308): score chi-square is the log-rank value by hand,
+  // (0.5 + 2/3)²/(0.25 + 2/9) = 2.882353; the HR itself is a separation
+  // stop (see the pinned FINDING below), so assert it is tiny, not 1.
+  const tinyCox = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1e-308", "1", ""],
+      ["", "2e-308", "1", ""],
+      ["", "3e-308", "", "1"],
+      ["", "4e-308", "", "1"],
+    ],
+  );
+  const cox = await runAnalysis("cox", tinyCox, {});
+  if ("error" in cox) throw new Error(cox.error);
+  close(l6Stat(cox, "Score (log-rank) chi-square"), 2.8823529411764697, 1e-9, "tiny cox score chi-square");
+  const ratio = cox.hazardRatios?.[0]?.ratio;
+  ok(ratio != null && ratio < 1e-6, `tiny cox HR is the separation stop, not 1, got ${ratio}`);
+  // Cox PH on the same shape at 1e-308 must equal its unit-scale fit
+  // (R coxph at unit scale: HR 0.7603717524570791, LR chi-square
+  // 0.07326291732657886 — measured in R, independent of this path).
+  const rows = (scale: string[]): TableData["rows"] => [
+    [null, scale[0], "1", "0"],
+    [null, scale[1], "1", "0"],
+    [null, scale[2], "0", "0"],
+    [null, scale[3], "1", "1"],
+    [null, scale[4], "1", "1"],
+    [null, scale[5], "0", "1"],
+  ];
+  const tiny = await runAnalysis(
+    "cox-proportional-hazards",
+    { columns: ["Title", "Time", "Status", "X"], rows: rows(["1e-308", "3e-308", "6e-308", "2e-308", "5e-308", "7e-308"]) },
+    { time: "Time", status: "Status", covariates: ["X"] },
+  );
+  if ("error" in tiny) throw new Error(tiny.error);
+  close(tiny.coefficients?.[0]?.hazardRatio, 0.7603717524570791, 1e-9, "tiny Cox PH hazard ratio");
+  close(l6Stat(tiny, "Likelihood ratio chi-square"), 0.07326291732657886, 1e-9, "tiny Cox PH LR chi-square");
+});
+
+check("L6 pinned FINDING: a median landing exactly on 50% is R's midpoint, not the smallest such time", async () => {
+  // A: events at 1,2,3,4 (n=4) — S hits exactly 0.5 at t=2, so the
+  // textbook "smallest t with S ≤ 0.5" median is 2. R's survfit print and
+  // quantile() both report 2.5 (the midpoint to the next event), and the
+  // runner reports R's number. FINDING (documented divergence, R wins per
+  // lane method): changing this to 2 is a method change, not a bug fix.
+  // B (all censored) has no median and no bounds.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1", "1", ""],
+      ["", "2", "1", ""],
+      ["", "3", "1", ""],
+      ["", "4", "1", ""],
+      ["", "10", "", "0"],
+      ["", "11", "", "0"],
+      ["", "12", "", "0"],
+      ["", "13", "", "0"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.survivalGroups?.[0]?.median, 2.5, "R midpoint median at an exact 50% step");
+  strictEqual(out.survivalGroups?.[0]?.low, 1, "R lower bound");
+  strictEqual(out.survivalGroups?.[0]?.high, null, "upper bound open");
+  strictEqual(out.survivalGroups?.[1]?.median, null, "all-censored group median open");
+});
+
+check("L6 pinned FINDING: a median never reached still reports R's lone lower bound", async () => {
+  // A: events at 1,2 then censored 3,4,5 — S ends at 0.6, never 0.5, so
+  // the median is open; R's quantile still returns a lower bound (1, where
+  // the upper band of S crosses 50%) with no upper bound. The runner
+  // reports R's triple (—, 1, —). FINDING (documented): the lone bound is
+  // R-faithful, not a fabricated interval.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1", "1", ""],
+      ["", "2", "1", ""],
+      ["", "3", "0", ""],
+      ["", "4", "0", ""],
+      ["", "5", "0", ""],
+      ["", "1", "", "1"],
+      ["", "2", "", "1"],
+      ["", "3", "", "1"],
+      ["", "4", "", "1"],
+      ["", "5", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.survivalGroups?.[0]?.median, null, "median open (never reaches 50%)");
+  strictEqual(out.survivalGroups?.[0]?.low, 1, "R lower bound still reported");
+  strictEqual(out.survivalGroups?.[0]?.high, null, "upper bound open");
+});
+
+check("L6 pinned FINDING: Cox separation prints coxph's stopped HR under its non-convergence warning", async () => {
+  // B has no events (all censored after A's events): the Cox coefficient
+  // diverges (monotone likelihood) and R's coxph stops at an iteration
+  // limit with a huge SE — HR ≈ 2.5e-10, CI lower underflows to 0, Wald
+  // P ≈ 1 while the LR and score tests are significant (Hauck–Donner).
+  // The runner prints R's stopped values and warns they cannot be relied
+  // on. FINDING (documented): blanking or penalizing these is a method
+  // change (cf. Cox PH, which errors on an unestimable coefficient only
+  // when it is NA, not when coxph stops finite). Cox PH shows the same
+  // stopped shape with its own warning.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1", "1", ""],
+      ["", "2", "1", ""],
+      ["", "3", "1", ""],
+      ["", "4", "1", ""],
+      ["", "10", "", "0"],
+      ["", "11", "", "0"],
+      ["", "12", "", "0"],
+      ["", "13", "", "0"],
+    ],
+  );
+  const cox = await runAnalysis("cox", data, {});
+  if ("error" in cox) throw new Error(cox.error);
+  const hr = cox.hazardRatios?.[0];
+  ok(hr != null && hr.ratio != null && hr.ratio < 1e-6 && hr.ratio > 0, `stopped HR printed, got ${hr?.ratio}`);
+  strictEqual(hr?.low, 0, "CI lower underflows to 0 in R");
+  strictEqual(hr?.high, null, "CI upper open (exp overflow)");
+  ok((l6Stat(cox, "Wald test P") ?? 0) > 0.99, "Wald P near 1 (Hauck–Donner)");
+  close(l6Stat(cox, "P value (likelihood ratio test)"), 0.003557343917216867, 1e-9, "LR P still significant");
+  ok(/did not converge/.test(cox.notes), `warning present, got: ${cox.notes}`);
+  const sep: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      [null, "1", "1", "0"],
+      [null, "2", "1", "0"],
+      [null, "3", "1", "0"],
+      [null, "10", "0", "1"],
+      [null, "11", "0", "1"],
+      [null, "12", "0", "1"],
+    ],
+  };
+  const ph = await runAnalysis("cox-proportional-hazards", sep, { time: "Time", status: "Status", covariates: ["X"] });
+  if ("error" in ph) throw new Error(ph.error);
+  const coef = ph.coefficients?.[0];
+  ok(coef != null && coef.hazardRatio != null && coef.hazardRatio < 1e-6, `Cox PH stopped HR, got ${coef?.hazardRatio}`);
+  strictEqual(coef?.low, 0, "Cox PH CI lower underflows to 0 in R");
+  strictEqual(coef?.high, null, "Cox PH CI upper open");
+  ok(/warning/.test(ph.notes), `Cox PH warning present, got: ${ph.notes}`);
+});
+
+check("L6 survival: a censored subject at time 0 is rejected like an event at 0", async () => {
+  // Times must be positive whatever the code (plan 27, shared with Cox):
+  // the existing pin covers an event at 0; a censoring at 0 errors the
+  // same way, in words, naming the group.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "0", "0", ""],
+      ["", "5", "1", ""],
+      ["", "3", "", "1"],
+      ["", "7", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  ok("error" in out && out.error.includes("must be positive"), `zero time refused, got ${JSON.stringify(out).slice(0, 160)}`);
+});
+
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 
