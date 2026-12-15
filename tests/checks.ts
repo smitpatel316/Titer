@@ -50364,6 +50364,16 @@ check("perf: incremental recompute matches full recompute on every edit shape", 
   // CONCATENATE variables carry their untouched rows' text verbatim.
   const prevText = withCalc("T", "CONCATENATE(A, B)");
   eqFull(editCell(prevText, 1, 1, "40"), prevText, "T");
+  // …but a CONCATENATE embedding a whole-column aggregate re-evaluates
+  // every row: one A edit changes the sum text on untouched rows too
+  // (sweep 127: the text exemption left stale aggregate text behind).
+  const prevTextAgg = withCalc("T", 'CONCATENATE("sum=", SUM(A))');
+  eqFull(editCell(prevTextAgg, 0, 1, "20"), prevTextAgg, "T");
+  deepStrictEqual(calcValues(recomputeCalculatedFrom(editCell(prevTextAgg, 0, 1, "20"), prevTextAgg), "T"), [
+    "sum=34",
+    "sum=34",
+    "sum=34",
+  ]);
   // Shape changes fall back to a full recompute: excluded toggle, inserted row.
   eqFull({ ...editCell(prev, 0, 1, "2"), excluded: ["0,1"] }, prev, "V");
   eqFull({ ...prev, rows: [...prev.rows, [null, "1", "1", "9", null]] }, prev, "V");
@@ -50371,6 +50381,28 @@ check("perf: incremental recompute matches full recompute on every edit shape", 
   const reset = setCalculatedFormula(prevChain, "V", "A + B");
   if ("error" in reset) throw new Error(reset.error);
   deepStrictEqual(calcValues(reset.data, "W"), calcValues(recomputeCalculated(reset.data), "W"));
+  // Error recovery (sweep 127): X errored (blank everywhere) and Y read
+  // it, so Y's blanks are error blanks, not values. Fixing X leaves rows
+  // 0–1 blank in X (SQRT of a negative) — unchanged text — but Y must
+  // still evaluate there (IS_DEFINED of a blank is 0), not carry over.
+  const prevErrored = recomputeCalculated({
+    ...base,
+    columns: ["Title", "A", "X", "Y"],
+    rows: [
+      [null, "2", null, null],
+      [null, "4", null, null],
+      [null, "10", null, null],
+    ],
+    calculated: [
+      { name: "X", formula: "Nope + 1" },
+      { name: "Y", formula: "IS_DEFINED(X)" },
+    ],
+  });
+  ok(prevErrored.calculated?.every((v) => v.error !== undefined), JSON.stringify(prevErrored.calculated));
+  const recovered = setCalculatedFormula(prevErrored, "X", "SQRT(A - 5)");
+  if ("error" in recovered) throw new Error(recovered.error);
+  deepStrictEqual(calcValues(recovered.data, "Y"), ["0", "0", "1"]);
+  deepStrictEqual(calcValues(recovered.data, "Y"), calcValues(recomputeCalculated(recovered.data), "Y"));
 });
 
 check("calcvars: a missing source blanks its row, and domain errors blank theirs — never the variable", () => {

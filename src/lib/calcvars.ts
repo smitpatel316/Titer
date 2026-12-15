@@ -1800,7 +1800,17 @@ export function recomputeCalculated(data: TableData, prev?: TableData): TableDat
           if ((incPrev.rows[r][ci] ?? null) !== (data.rows[r][ci] ?? null)) dirty.add(r);
         }
       }
-      if (dirty && !isTextVar && !isRowLocal(ast) && dirty.size > 0) dirty = null;
+      // Previous blanks from an error are not computed values: if this
+      // variable or a calculated dependency errored in prev, rows whose
+      // inputs read unchanged (blank before, blank now) may still owe a
+      // fresh value (IS_DEFINED of a recovered blank is 0, not blank),
+      // so carry-over is unsafe — run whole.
+      if (dirty && (prevVars.get(name)?.error || deps.some((d) => prevVars.get(d)?.error))) dirty = null;
+      // Text variables are not exempt from the whole-column rule: a
+      // CONCATENATE can embed an aggregate/window (CONCATENATE("sum=",
+      // SUM(A))), whose value changes on every row when one input cell
+      // changes — carrying untouched rows would leave stale text.
+      if (dirty && !isRowLocal(ast) && dirty.size > 0) dirty = null;
     }
     // A CONCATENATE formula evaluates as text, not numbers — its values
     // go in the text map, and a join that comes to nothing stays blank.

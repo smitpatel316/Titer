@@ -1886,6 +1886,18 @@ export async function convertPrism(
           severity: "warning",
           message: `Analysis “${name}”: the ${ciMethod} confidence intervals are not transferred — Titer reports Wald intervals.`,
         });
+      // Titer's intervals are 95% (the writer emits confidenceLevel:
+      // 95.0); a Prism fit at another level must not silently become 95%.
+      const confidenceLevel = params?.content?.confidence?.confidenceLevel;
+      if (
+        typeof confidenceLevel === "number" &&
+        Number.isFinite(confidenceLevel) &&
+        Math.abs(confidenceLevel - 95) > 1e-9
+      )
+        issues.push({
+          severity: "warning",
+          message: `Analysis “${name}”: Prism's ${confidenceLevel}% confidence level is not transferred — Titer reports 95% confidence intervals.`,
+        });
       if (dataSettings?.handleReplicatesAs === "AVERAGE") inputSettings.replicates = "means";
       const min = dataSettings?.range?.minX;
       const max = dataSettings?.range?.maxX;
@@ -2362,8 +2374,17 @@ export async function convertPrism(
           // F*=32.92 (2,13.87), W=27.80 (2,9.82)).
           [nodeType, nodeParams] = ["anova", { ...post, equalSd: false, effectSizes, sets: setNames }];
         } else if (design === "KRUSKAL_WALLIS_TEST") {
-          const rankPosthoc = post.posthoc === "dunn" ? "dunn" : "none";
-          if (post.posthoc !== "none" && post.posthoc !== "dunn")
+          // Kruskal–Wallis params carry no compared/control design, so a
+          // vs-control or selected-pairs design must never widen to Dunn
+          // on every pair (a different correction family): warn and
+          // import without comparisons, as other inexpressible designs do.
+          const hasDesign = (post.compared?.length ?? 0) > 0 || post.control !== undefined;
+          const rankPosthoc = !hasDesign && post.posthoc === "dunn" ? "dunn" : "none";
+          if (hasDesign)
+            warn(
+              `the ${post.posthoc} comparisons ${post.control !== undefined ? "against a control" : "on selected pairs"} are not transferred — Kruskal–Wallis imports without comparisons (comparing every pair would change the correction).`,
+            );
+          else if (post.posthoc !== "none" && post.posthoc !== "dunn")
             warn(`the ${post.posthoc} post-hoc test is not transferred — Kruskal–Wallis imports with Dunn's test or none.`);
           [nodeType, nodeParams] = ["kruskal-wallis", { posthoc: rankPosthoc, sets: setNames }];
         }
