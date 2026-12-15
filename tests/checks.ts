@@ -309,6 +309,7 @@ import {
   toTiterCells,
   toTSV,
   transposeBlock,
+  transposeTable,
   writeBlock,
   xFormatOf,
 } from "../src/views/tables/table-data";
@@ -85563,6 +85564,332 @@ check("fuzz/backup-restore: newer-version backups are refused at restore (kept, 
   const migrated = parseProjectText(JSON.stringify(older), {});
   if ("error" in migrated) throw new Error(migrated.error);
   ok(migrated.project.nodes.t1, "an older (helix-era, versionless) backup still migrates");
+// ── Transpose table in place (parity/table-transpose) ────────────────────
+// The Analyse ▸ Transpose analysis copies a table to a results sheet and
+// leaves the source alone (pinned above). This lane is the in-place edit:
+// the table itself flips, exclusions and backgrounds follow their cells,
+// and the edit goes through updateTable — the one funnel every edit uses —
+// so dependent analyses stale exactly like any other edit, and Undo
+// restores the original. Hand-computed fixture: a 3-row × 3-data-column
+// Column table, excluded cells at (0,1)="1" and (1,3)="6", a background on
+// the row title (0,0) and on (1,1)="4", a column width on "A".
+check("transpose-table flips a titled table in place, carrying exclusions and backgrounds with their cells", () => {
+  const fixture: TableData = {
+    columns: ["Title", "A", "B", "C"],
+    rows: [
+      ["r1", "1", "2", "3"],
+      ["r2", "4", null, "6"],
+      ["r3", "7", "8", null],
+    ],
+    excluded: ["0,1", "1,3"],
+    cellBackgrounds: { "0,0": "yellow", "1,1": "red" },
+    widths: { A: 120 },
+  };
+  const flipped = transposeTable(fixture, "column");
+  // Row titles become column titles; column names become row titles.
+  deepStrictEqual(flipped.columns, ["Title", "r1", "r2", "r3"]);
+  deepStrictEqual(flipped.rows, [
+    ["A", "1", "4", "7"],
+    ["B", "2", null, "8"],
+    ["C", "3", "6", null],
+  ]);
+  // Exclusions swap row/col: (0,1) -> (0,1), (1,3) -> (2,2) — still on "1" and "6".
+  deepStrictEqual(flipped.excluded, ["0,1", "2,2"]);
+  strictEqual(flipped.rows[0][1], "1");
+  strictEqual(flipped.rows[2][2], "6");
+  // Backgrounds swap the same way; the row-title cell's tint died with the
+  // title it sat on (now a column header), the (1,1) tint lands at (0,2).
+  deepStrictEqual(flipped.cellBackgrounds, { "0,2": "red" });
+  // Column-keyed presentation described the old columns: dropped, not
+  // carried onto same-named new columns.
+  strictEqual(flipped.widths, undefined);
+  strictEqual(flipped.rowTitleHeader, undefined);
+  // The source is untouched (pure TableData in, pure TableData out).
+  deepStrictEqual(fixture.columns, ["Title", "A", "B", "C"]);
+  deepStrictEqual(fixture.excluded, ["0,1", "1,3"]);
+
+  // Blank row titles name their new column "Row N", as the analysis does.
+  const untitled: TableData = {
+    columns: ["Title", "Y"],
+    rows: [
+      ["", "10"],
+      [null, "20"],
+    ],
+  };
+  deepStrictEqual(transposeTable(untitled, "column").columns, ["Title", "Row 1", "Row 2"]);
+
+  // Transposing twice is the identity on the grid and its flags.
+  const plain: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["r1", "1", "2"],
+      ["r2", "3", null],
+    ],
+    excluded: ["1,1"],
+  };
+  const twice = transposeTable(transposeTable(plain, "column"), "column");
+  deepStrictEqual(twice.columns, plain.columns);
+  deepStrictEqual(twice.rows, plain.rows);
+  deepStrictEqual(twice.excluded, plain.excluded);
+
+  // A plain XY table flips the same way (its X column becomes a row).
+  const xy: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [
+      ["p1", "0", "10"],
+      ["p2", "1", "12"],
+    ],
+  };
+  const xyFlipped = transposeTable(xy, "xy");
+  deepStrictEqual(xyFlipped.columns, ["Title", "p1", "p2"]);
+  deepStrictEqual(xyFlipped.rows, [
+    ["X", "0", "1"],
+    ["Y", "10", "12"],
+  ]);
+
+  // A phantom exclusion on a row title (column 0 is never excluded; only a
+  // hand-edited or imported file can hold one, and the loader keeps it as
+  // in-bounds) drops like a row-title background instead of flipping to
+  // the invalid key "-1,…": (0,0) drops, (1,1) -> (0,2).
+  const phantomTitle: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "1"],
+      ["r2", "2"],
+    ],
+    excluded: ["0,0", "1,1"],
+  };
+  deepStrictEqual(transposeTable(phantomTitle, "column").excluded, ["0,2"]);
+});
+
+check("transpose-table refuses tables whose shape or titles cannot flip, leaving them untouched", () => {
+  const plain: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["r1", "1", "2"],
+      ["r2", "3", "4"],
+    ],
+  };
+  // Types with structural sub-columns or column semantics out of scope.
+  for (const type of ["grouped", "nested", "multiple", "contingency", "survival", "parts-of-whole"] as const) {
+    strictEqual(transposeTable(plain, type), plain, `${type} tables are refused`);
+  }
+  // Grouped-shaped / summary / banded / dated-X Column and XY tables.
+  const groupedShaped: TableData = { ...plain, groups: 2, replicates: 2 };
+  strictEqual(transposeTable(groupedShaped, "column"), groupedShaped);
+  const summed: TableData = { ...plain, summary: "sd" };
+  strictEqual(transposeTable(summed, "column"), summed);
+  const banded: TableData = { ...plain, rowGroups: [{ name: "WT", count: 2 }] };
+  strictEqual(transposeTable(banded, "column"), banded);
+  const dated: TableData = { ...plain, xFormat: "date" };
+  strictEqual(transposeTable(dated, "xy"), dated);
+  // Nothing to flip: no rows, or no data column.
+  const noRows: TableData = { columns: ["Title", "A"], rows: [] };
+  strictEqual(transposeTable(noRows, "column"), noRows);
+  const noData: TableData = { columns: ["Title"], rows: [["r1"]] };
+  strictEqual(transposeTable(noData, "column"), noData);
+  // Duplicate row titles would duplicate the new column titles.
+  const dupTitles: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["same", "1"],
+      ["same", "2"],
+    ],
+  };
+  strictEqual(transposeTable(dupTitles, "column"), dupTitles);
+  // A row title matching column 0's own header would duplicate it too:
+  // column 0 stays put, so ["Title", "A"] with a "Title" row would flip
+  // to columns ["Title", "Title"].
+  const headerTitle: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["Title", "1"],
+      ["r2", "2"],
+    ],
+  };
+  strictEqual(transposeTable(headerTitle, "column"), headerTitle);
+  // Same through the untitled fallback: a "Row 1" header and a blank
+  // first row title would both name a column "Row 1".
+  const fallbackTitle: TableData = {
+    columns: ["Row 1", "A"],
+    rows: [
+      [null, "1"],
+      ["r2", "2"],
+    ],
+  };
+  strictEqual(transposeTable(fallbackTitle, "column"), fallbackTitle);
+  // Prism's cap, mirrored from the analysis transpose: >256 rows would
+  // need >256 columns.
+  const tooMany: TableData = {
+    columns: ["Title", "Y"],
+    rows: Array.from({ length: 257 }, (_, r) => [`r${r}`, String(r)]),
+  };
+  strictEqual(transposeTable(tooMany, "column"), tooMany);
+});
+
+check("transpose-table through updateTable stales dependent analyses and undoes to the original", () => {
+  const fixture: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["r1", "1", "2"],
+      ["r2", "3", "4"],
+    ],
+    excluded: ["0,2"],
+  };
+  let s = makeInitialState();
+  const tableId = s.rootOrder[0];
+  s = reducer(s, { type: "updateTable", id: tableId, data: fixture, label: "Setup" });
+  s = reducer(s, { type: "create", node: { ...analysis, parentId: tableId, cachedResult: frozenResult } });
+  const flipped = transposeTable(fixture, "column");
+  s = reducer(s, { type: "updateTable", id: tableId, data: flipped, label: "Transpose Rows and Columns" });
+  deepStrictEqual(s.nodes[tableId].data!.columns, ["Title", "r1", "r2"]);
+  deepStrictEqual(s.nodes[tableId].data!.rows, [
+    ["A", "1", "3"],
+    ["B", "2", "4"],
+  ]);
+  deepStrictEqual(s.nodes[tableId].data!.excluded, ["1,1"]);
+  strictEqual(s.nodes[analysis.id].cachedResult, undefined, "the dependent analysis stales like any edit");
+  s = reducer(s, { type: "undo" });
+  deepStrictEqual(s.nodes[tableId].data!.columns, fixture.columns);
+  deepStrictEqual(s.nodes[tableId].data!.rows, fixture.rows);
+  deepStrictEqual(s.nodes[tableId].data!.excluded, fixture.excluded);
+
+  // The grid menu offers the flip on a plain table; running it builds the
+  // same transposed data through the menu's update.
+  let menuNext: TableData | undefined;
+  let menuLabel = "";
+  const items = gridMenu({
+    data: fixture,
+    type: "column",
+    zone: "cell",
+    range: { r0: 0, r1: 0, c0: 1, c1: 1 },
+    update: (next, label) => {
+      menuNext = next;
+      menuLabel = label;
+    },
+    rename: () => {},
+    renameGroup: () => {},
+    createSeries: () => {},
+    pasteNames: () => {},
+    showGroups: () => {},
+    showDataSets: () => {},
+    pasteLink: () => {},
+    refreshLink: () => {},
+    breakLink: () => {},
+  });
+  const item = items.find((i) => "text" in i && i.text === "Transpose Rows and Columns");
+  const action = item && "action" in item ? item.action : undefined;
+  ok(action, "the grid menu offers Transpose Rows and Columns");
+  action?.("Transpose Rows and Columns");
+  strictEqual(menuLabel, "Transpose Rows and Columns");
+  deepStrictEqual(menuNext?.columns, ["Title", "r1", "r2"]);
+  deepStrictEqual(menuNext?.rows, flipped.rows);
+});
+
+check("transpose-table orphans a yColumn/name-pinned fit instead of rebinding it to the transposed series in its slot", () => {
+  // Adversarial titles: the second row is titled "Y", the old Y column's
+  // name. A fit pinned to Y (y: "Y", yColumn: 1 — readTable index, X is
+  // 0) sits at table column 2; after the flip that slot holds the new
+  // "Y" column, whose values are the old second row [1, 20], not the old
+  // Y series [10, 20]. Title and slot both still match, so without a
+  // column-move the fit silently recomputes on the wrong series. No old
+  // data column survives the flip as a column, so the menu must carry
+  // TableMove { permuted: [0], deleted: [every old data column] } and
+  // the store funnel orphans the fit — frozen result kept, re-pointable
+  // — like a fit on a deleted column (TITER-588 follow-up 3).
+  const fixture: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [
+      ["r1", "0", "10"],
+      ["Y", "1", "20"],
+    ],
+  };
+  const flipped = transposeTable(fixture, "column");
+  deepStrictEqual(flipped.columns, ["Title", "r1", "Y"]);
+  deepStrictEqual(flipped.rows, [
+    ["X", "0", "1"],
+    ["Y", "10", "20"],
+  ]);
+  const fit: ProjectNode = {
+    ...analysis,
+    analysisParams: { y: "Y", yColumn: 1, forceOrigin: false },
+    cachedResult: frozenResult,
+  };
+  const setup = () => {
+    let s = makeInitialState();
+    const tableId = s.rootOrder[0];
+    s = reducer(s, { type: "updateTable", id: tableId, data: fixture, label: "Setup" });
+    s = reducer(s, { type: "create", node: { ...fit, parentId: tableId } });
+    return { s, tableId };
+  };
+  // The bug, demonstrated: no move, the fit stays bound at its slot,
+  // where the transposed "Y" column now sits.
+  const unfollowed = setup();
+  const unfollowedAfter = reducer(unfollowed.s, {
+    type: "updateTable",
+    id: unfollowed.tableId,
+    data: flipped,
+    label: "Transpose Rows and Columns",
+  });
+  strictEqual(unfollowedAfter.nodes[fit.id].orphaned, undefined, "unfollowed fit is not orphaned");
+  strictEqual(unfollowedAfter.nodes[fit.id].parentId, unfollowed.tableId);
+  deepStrictEqual(unfollowedAfter.nodes[fit.id].analysisParams, fit.analysisParams);
+  // The fix, through the grid menu: the action carries the move, and
+  // dispatching it orphans the fit with its frozen result.
+  let menuNext: TableData | undefined;
+  let menuMove: TableMove | undefined;
+  const items = gridMenu({
+    data: fixture,
+    type: "xy",
+    zone: "cell",
+    range: { r0: 0, r1: 0, c0: 1, c1: 1 },
+    update: (next, _label, move) => {
+      menuNext = next;
+      menuMove = move;
+    },
+    rename: () => {},
+    renameGroup: () => {},
+    createSeries: () => {},
+    pasteNames: () => {},
+    showGroups: () => {},
+    showDataSets: () => {},
+    pasteLink: () => {},
+    refreshLink: () => {},
+    breakLink: () => {},
+  });
+  const item = items.find((i) => "text" in i && i.text === "Transpose Rows and Columns");
+  const action = item && "action" in item ? item.action : undefined;
+  ok(action, "the grid menu offers Transpose Rows and Columns");
+  action?.("Transpose Rows and Columns");
+  deepStrictEqual(menuNext?.columns, flipped.columns);
+  deepStrictEqual(menuMove, {
+    permuted: [0],
+    deleted: [
+      { index: 1, name: "X" },
+      { index: 2, name: "Y" },
+    ],
+  });
+  const { s, tableId } = setup();
+  const after = reducer(s, {
+    type: "updateTable",
+    id: tableId,
+    data: menuNext!,
+    label: "Transpose Rows and Columns",
+    move: menuMove,
+  });
+  const orphaned = after.nodes[fit.id];
+  strictEqual(orphaned.orphaned, true, "the pinned fit is orphaned, not rebound");
+  strictEqual(orphaned.parentId, null, "the orphaned fit moves to the project root");
+  strictEqual(orphaned.orphanedDataSet, "Y", "the orphan names the old Y column");
+  deepStrictEqual(orphaned.analysisParams, fit.analysisParams);
+  deepStrictEqual(orphaned.cachedResult, frozenResult, "the orphan keeps its frozen result");
+  ok(!(after.childOrder[tableId] ?? []).includes(fit.id), "the orphan leaves the table's child list");
+  ok(after.rootOrder.includes(fit.id), "the orphan joins the root order");
+  // One undo step restores table and fit together.
+  const undone = reducer(after, { type: "undo" });
+  deepStrictEqual(undone.nodes[tableId].data!.columns, fixture.columns);
+  strictEqual(undone.nodes[fit.id].orphaned, undefined);
+  strictEqual(undone.nodes[fit.id].parentId, tableId);
 });
 
 registerAiChatChecks(check, payload);

@@ -2016,6 +2016,109 @@ export function transposeBlock(block: Cell[][]): Cell[][] {
   return Array.from({ length: width }, (_, c) => block.map((row) => row[c] ?? null));
 }
 
+/** Prism's cap on a transposed table's columns (Prism 8/9 User Guide,
+ *  "Transpose rows and columns"; the same cap the Transpose analysis
+ *  enforces in stats/column/transpose.ts): a table with more rows than
+ *  this would need more than 256 columns after the flip. */
+const MAX_TRANSPOSE_ROWS = 256;
+
+/** The new column title a row title becomes: itself, trimmed — or "Row N"
+ *  when the row is untitled, as the Transpose analysis names it. */
+const transposedTitle = (row: Cell[], r: number): string => {
+  const title = row[0]?.trim();
+  return title ? title : `Row ${r + 1}`;
+};
+
+/** Whether `data` (of table `type`) can flip in place: a plain uniform
+ *  grid — a Column or XY table with no group structure, summary format,
+ *  row bands, calculated variables or linked paste, and (for XY) a numeric
+ *  X — holding at least one row and one data column, with row titles that
+ *  would not duplicate the new column titles. Grouped and nested tables
+ *  (replicate sub-columns), Multiple Variables tables (column-keyed
+ *  variable types), and contingency, survival and parts-of-whole tables
+ *  (column semantics the flip would silently rebind) are refused; the
+ *  Transpose analysis still copies any of them to a results sheet except
+ *  the grouped shapes it declines. */
+export function canTransposeTable(data: TableData, type: TableType): boolean {
+  if (type !== "column" && type !== "xy") return false;
+  if (data.columns.length < 2 || data.rows.length === 0 || data.rows.length > MAX_TRANSPOSE_ROWS) return false;
+  if (data.groups || data.replicates || data.subgroups || data.summaryFormat || data.summary) return false;
+  if (data.rowGroups?.length || data.calculated?.length || data.linkedPaste) return false;
+  if (type === "xy" && data.xFormat && data.xFormat !== "numbers") return false;
+  // Column 0's header stays put, so it is part of the duplicate check: a
+  // row titled like it (or an untitled row whose "Row N" fallback matches
+  // it) would flip to two columns sharing that title.
+  const titles = [data.columns[0], ...data.rows.map((row, r) => transposedTitle(row, r))];
+  return new Set(titles).size === titles.length;
+}
+
+/** Transposes a table in place (the grid menu's Transpose Rows and
+ *  Columns): each row becomes a column and each data column a row — the
+ *  row titles become the column titles and the column names become the
+ *  row titles — as a new TableData, so the caller's updateTable dispatch
+ *  keeps the edit undoable and stales dependent analyses like any other.
+ *  Excluded cells and cell backgrounds swap their row and column with
+ *  their values (a background — or a phantom exclusion, which column 0
+ *  never legitimately holds — on a row title itself drops: the title is
+ *  a column header now, with nowhere to wear it). Everything keyed by
+ *  the old column names — widths, decimal places, variable types, level
+ *  orders, the row-label source, calculated variables — described the
+ *  old columns and is dropped rather than carried onto a same-named new
+ *  column; structural fields (groups, summary, X format, the linked
+ *  paste, the simulation spec) go with them, as the flip leaves none of
+ *  them meaningful. Column 0's own header stays put. A table
+ *  `canTransposeTable` refuses comes back unchanged — the same object,
+ *  so a caller can tell a refusal from an edit. Transposing twice
+ *  restores the grid and its flags. */
+export function transposeTable(data: TableData, type: TableType): TableData {
+  if (!canTransposeTable(data, type)) return data;
+  const columns = [data.columns[0], ...data.rows.map((row, r) => transposedTitle(row, r))];
+  const rows = data.columns.slice(1).map((name, c) => [
+    name,
+    ...data.rows.map((row) => row[c + 1] ?? null),
+  ]);
+  return {
+    ...data,
+    columns,
+    rows,
+    excluded: remapExcluded(data, (r, c) => (c >= 1 ? [c - 1, r + 1] : null)),
+    cellBackgrounds: remapCellBackgrounds(data, (r, c) => (c >= 1 ? [c - 1, r + 1] : null)),
+    rowTitleHeader: undefined,
+    widths: undefined,
+    decimals: undefined,
+    variableTypes: undefined,
+    levelOrder: undefined,
+    labelVariable: undefined,
+    calculated: undefined,
+    linkedPaste: undefined,
+    rowGroups: undefined,
+    groups: undefined,
+    replicates: undefined,
+    subgroups: undefined,
+    summary: undefined,
+    summaryFormat: undefined,
+    xFormat: undefined,
+    xConversion: undefined,
+    errorFormat: undefined,
+    simulation: undefined,
+  };
+}
+
+/** The column-move a transpose carries: only column 0 survives as a
+ *  column (`permuted: [0]`); every old data column is `deleted` — it
+ *  becomes a row, so no new column is the old series, even one that
+ *  lands in the same slot under the same title (a row titled like the
+ *  old column). Without the move, a fit pinned by `yColumn` and name
+ *  keeps its slot and silently recomputes on that transposed series;
+ *  with it, the store funnel orphans the fit — frozen results,
+ *  re-pointable — as for a deleted column (TITER-588 follow-up 3). */
+export function transposeMove(data: TableData): TableMove {
+  return {
+    permuted: [0],
+    deleted: data.columns.slice(1).map((name, c) => ({ index: c + 1, name })),
+  };
+}
+
 // ── Paste Special options (seq 428) ─────────────────────────────────────
 // Prism's Import and Paste Special Choices dialog, Source tab (walk2/07),
 // offers two checkboxes Titer's Paste Special (seq 230: Values / Transpose
