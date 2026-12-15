@@ -270,10 +270,13 @@ const columnIndex = (letters: string): number => {
   return n - 1;
 };
 
-/** "B3" → { col: 1, row: 2 } (0-based). */
+/** "B3" → { col: 1, row: 2 } (0-based). Cell refs are uppercase in
+ *  Excel-written files; lowercase ones (some generators) name the same
+ *  column, so they are read at their column too instead of falling back
+ *  to sequential placement. */
 const cellRef = (ref: string): { col: number; row: number } | null => {
-  const m = /^([A-Z]+)(\d+)$/.exec(ref);
-  return m ? { col: columnIndex(m[1]), row: parseInt(m[2], 10) - 1 } : null;
+  const m = /^([A-Za-z]+)(\d+)$/.exec(ref);
+  return m ? { col: columnIndex(m[1].toUpperCase()), row: parseInt(m[2], 10) - 1 } : null;
 };
 
 /** Excel's built-in date/time number-format ids (14–22, 27–36, 45–47). */
@@ -331,6 +334,12 @@ export function excelSerialToIso(serial: number, date1904 = false): string {
   return d.getUTCSeconds() === 0 ? `${date} ${time}` : `${date} ${time}:${pad(d.getUTCSeconds())}`;
 }
 
+/** Whether `xml` holds a complete `<tag>…</tag>` (or a self-closing
+ *  `<tag/>`): a part truncated inside an otherwise valid ZIP would
+ *  otherwise import as a silently shorter sheet (fuzz/xlsx-roundtrip). */
+const xmlPartComplete = (xml: string, tag: string): boolean =>
+  new RegExp(`</${tag}\\s*>`).test(xml) || new RegExp(`<${tag}\\b[^>]*\\/>`).test(xml);
+
 /** The largest decompressed size one ZIP entry may reach on import. A
  *  crafted .xlsx/.prism entry can decompress to gigabytes from a few KB
  *  compressed; reading it whole would OOM the webview mid-import. The cap
@@ -385,6 +394,8 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   const readPart = (path: string): Promise<string | null> => readZipPartText(zip, path);
   const workbook = await readPart("xl/workbook.xml");
   if (workbook === null) throw new Error("This file isn't a valid .xlsx workbook — it has no workbook.");
+  if (/<workbook[\s>]/.test(workbook) && !xmlPartComplete(workbook, "workbook"))
+    throw new Error("This file isn't a valid .xlsx workbook — its workbook part is truncated.");
   const properties = /<workbookPr\b([^>]*?)\/?>/.exec(workbook)?.[1] ?? "";
   const dateSystem = attrOf(properties, "date1904");
   const date1904 = dateSystem === "1" || dateSystem === "true";
@@ -392,7 +403,10 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   const sheets: { name: string; rid: string | undefined }[] = [];
   for (const m of workbook.matchAll(/<sheet\b([^>]*?)\/?>/g)) {
     const name = attrOf(m[1], "name");
-    if (name !== undefined) sheets.push({ name, rid: attrOf(m[1], "r:id") });
+    // Sheet names arrive entity-escaped (`A &amp; B`); decode them like
+    // every other string this reader returns, or the name comes back
+    // with its escapes still in it.
+    if (name !== undefined) sheets.push({ name: decodeEntities(name), rid: attrOf(m[1], "r:id") });
   }
   if (sheets.length === 0) throw new Error("This .xlsx file has no sheets to import.");
   // Relationship id → part, from xl/workbook.xml.rels.
@@ -422,6 +436,8 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   if (firstPath === null) throw new Error("This .xlsx file's first sheet couldn't be found.");
   const sheetXml = await readPart(firstPath);
   if (sheetXml === null) throw new Error("This .xlsx file's first sheet couldn't be read.");
+  if (/<sheetData[\s>]/.test(sheetXml) && !xmlPartComplete(sheetXml, "sheetData"))
+    throw new Error("This file isn't a valid .xlsx workbook — its first sheet is truncated.");
 
   // Shared strings: each <si>'s text is all its <t> runs joined. A
   // self-closing <t/> is an empty run — the pattern must not match it
@@ -435,6 +451,8 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   // first: their <t> text is pronunciation, not the visible cell string.
   const sharedStrings: string[] = [];
   const shared = await readPart("xl/sharedStrings.xml");
+  if (shared !== null && /<sst[\s>]/.test(shared) && !xmlPartComplete(shared, "sst"))
+    throw new Error("This file isn't a valid .xlsx workbook — its shared strings part is truncated.");
   if (shared !== null) {
     for (const m of shared.matchAll(/<si(?:\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/si>)/g)) {
       const body = (m[1] ?? "").replace(/<rPh\b[\s\S]*?<\/rPh>/g, "");
@@ -448,6 +466,8 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   // together they say which style indexes are date formats.
   const dateStyles = new Set<number>();
   const styles = await readPart("xl/styles.xml");
+  if (styles !== null && /<styleSheet[\s>]/.test(styles) && !xmlPartComplete(styles, "styleSheet"))
+    throw new Error("This file isn't a valid .xlsx workbook — its styles part is truncated.");
   if (styles !== null) {
     const custom = new Map<number, string>();
     for (const m of styles.matchAll(/<numFmt\b([^>]*?)\/?>/g)) {
@@ -476,6 +496,8 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   let errorCells = 0;
   let skippedRows = 0;
   let skippedCells = 0;
+  let formulaCells = 0;
+  let unresolvedStrings = 0;
   for (const rowMatch of sheetXml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
     const rowAttrs = rowMatch[1];
     const rowInner = rowMatch[2] ?? "";
@@ -513,10 +535,38 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
       }
       while (row.length <= col) row.push("");
       const type = attrOf(cellAttrs, "t");
-      const value = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1] ?? "";
+      const cached = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1];
+      const value = cached ?? "";
+      // A formula with no cached value (generators that write formulas
+      // without calculating them) has nothing to import; count it so
+      // the blank is named in the notes instead of passing silently.
+      // An empty or whitespace-only <v></v> is the same missing cache
+      // as no <v> at all — except t="str", where an empty <v> is a
+      // legitimate cached empty string, and t="e", which already gets
+      // the formula-error note.
+      let formulaCounted = false;
+      if (
+        /<f[\s/>]/.test(inner) &&
+        type !== "e" &&
+        (cached === undefined || (cached.trim() === "" && type !== "str"))
+      ) {
+        formulaCells++;
+        formulaCounted = true;
+      }
       if (type === "s") {
-        const idx = parseInt(value, 10);
-        row[col] = Number.isFinite(idx) ? (sharedStrings[idx] ?? "") : "";
+        // The ref must be a plain decimal index (pretty-print padding
+        // aside): parseInt alone would silently truncate spellings like
+        // "2.9" or "2abc" to index 2 and import the wrong string.
+        const ref = value.trim();
+        const idx = /^\d+$/.test(ref) ? parseInt(ref, 10) : NaN;
+        if (Number.isFinite(idx) && idx < sharedStrings.length) {
+          row[col] = sharedStrings[idx];
+        } else {
+          row[col] = "";
+          // A formula cell already counted above ("no cached value")
+          // must not be named a second time as a bad string reference.
+          if (!formulaCounted) unresolvedStrings++;
+        }
       } else if (type === "inlineStr" || type === "str") {
         // <rPh> phonetic-guide runs are pronunciation, not the visible
         // string — strip them first, as the shared-strings parser does.
@@ -525,7 +575,13 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
         for (const t of clean.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeEntities(t[1] ?? "");
         row[col] = text === "" ? decodeEntities(value) : text;
       } else if (type === "b") {
-        row[col] = value === "1" || value.toLowerCase() === "true" ? "TRUE" : "FALSE";
+        // Only the spellings OOXML writers emit (1/0, true/false) become
+        // TRUE/FALSE; anything else (empty, garbage) stays blank rather
+        // than inventing a FALSE the file never stated. Trim first, as
+        // the numeric branch does: a pretty-printed <v>\n 1 \n</v> is
+        // still the boolean 1, not a blank.
+        const v = value.trim().toLowerCase();
+        row[col] = v === "1" || v === "true" ? "TRUE" : v === "0" || v === "false" ? "FALSE" : "";
       } else if (type === "e") {
         // A formula error (#DIV/0!…) has no value to import.
         row[col] = "";
@@ -535,9 +591,12 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
         const style = attrOf(cellAttrs, "s");
         const serial = Number(value);
         row[col] =
-          style !== undefined && dateStyles.has(parseInt(style, 10)) && value !== "" && Number.isFinite(serial)
+          style !== undefined &&
+          dateStyles.has(parseInt(style, 10)) &&
+          value.trim() !== "" &&
+          Number.isFinite(serial)
             ? excelSerialToIso(serial, date1904)
-            : value;
+            : value.trim();
       }
     }
   }
@@ -553,6 +612,14 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   if (errorCells > 0)
     notes.push(
       `${errorCells} cell${errorCells === 1 ? "" : "s"} held a formula error and ${errorCells === 1 ? "was" : "were"} left blank.`,
+    );
+  if (formulaCells > 0)
+    notes.push(
+      `${formulaCells} cell${formulaCells === 1 ? "" : "s"} held a formula with no cached value and ${formulaCells === 1 ? "was" : "were"} left blank — the file was saved without calculated results (open and re-save it in a spreadsheet to embed them).`,
+    );
+  if (unresolvedStrings > 0)
+    notes.push(
+      `${unresolvedStrings} cell${unresolvedStrings === 1 ? "" : "s"} referenced a shared string that isn't in the file and ${unresolvedStrings === 1 ? "was" : "were"} left blank.`,
     );
   return { sheet: { name: sheets[0].name, rows }, otherSheets: sheets.slice(1).map((s) => s.name), notes };
 }
