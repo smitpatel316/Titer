@@ -75,14 +75,24 @@ const CHAT_TOOLS_FILE: &str = "chat-tools.json";
 
 /// The chat tool groups a fresh install starts with (seq 719: tools
 /// available to the AI chat by default, always). Read, analyses and
-/// the in-app creation/editing groups (tables, graphs/figures, tabs,
-/// flow) on — every Tier 3/4 call is still confirmed per call, so
-/// offering a tool never auto-runs it. Without graphs/tables here the
-/// chat could read a project but not build a graph or figure in it
-/// (Smit, Dec 14 2026). Groups with effects outside the app —
-/// destructive (delete node, run script), export to disk, cloud,
-/// feedback — and project open/save/close stay opt-in: only an
-/// explicit Settings choice enables them.
+/// the in-app creation/editing groups (tables, graphs/figures, tabs)
+/// on — every Tier 3/4 call is still confirmed per call, so offering
+/// a tool never auto-runs it. Without graphs/tables here the chat
+/// could read a project but not build a graph or figure in it (Smit,
+/// Dec 14 2026). The eight Tier 4 tools inside those groups
+/// (write/edit table, refresh linked data, delete/arrange drawing
+/// objects, delete floating note/layout, close tab) are offered
+/// fresh as a recorded decision: in-app effects only, each call
+/// confirmed per call — the exact list is pinned in the test below,
+/// so a ninth Tier 4 tool cannot join silently. Groups with effects
+/// outside the app stay opt-in: destructive (delete node, run
+/// script), export to disk, cloud, feedback, project
+/// open/save/close, and flow — the flow group bundles
+/// `titer_import_fcs` (reads a file from disk) and
+/// `titer_export_flow_workspace` / `titer_export_flow_fcs` (write
+/// files to disk) with its in-app gating tools, so the whole group
+/// stays opt-in until it is split. Only an explicit Settings choice
+/// enables any of them.
 pub const CHAT_DEFAULT_GROUPS: &[&str] = &[
     "read",
     "read_more",
@@ -91,7 +101,6 @@ pub const CHAT_DEFAULT_GROUPS: &[&str] = &[
     "tables",
     "graphs",
     "tabs",
-    "flow",
 ];
 
 /// The safety tier of one tool call (design §4).
@@ -917,25 +926,26 @@ mod tests {
         // install) defaults read, analyses and the in-app
         // creation/editing groups on, so the chat can build graphs
         // and figures, not just read them. Destructive/export/cloud/
-        // feedback/project stay opt-in. An explicit record — empty
-        // included — is honoured as written.
+        // feedback/project/flow stay opt-in — flow bundles
+        // import_fcs and the flow exports (disk read/write) with its
+        // gating tools. An explicit record — empty included — is
+        // honoured as written.
         let dir = std::env::temp_dir().join(format!("titer-chat-tools-719-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         let fresh = read_chat_tool_groups(&dir);
         assert_eq!(
             fresh,
-            ["read", "read_more", "discovery", "analyses", "tables", "graphs", "tabs", "flow"].iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
+            ["read", "read_more", "discovery", "analyses", "tables", "graphs", "tabs"].iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
             "fresh install defaults in-app tool groups on"
         );
-        for opt_in in ["destructive", "export", "cloud", "feedback", "project"] {
+        for opt_in in ["destructive", "export", "cloud", "feedback", "project", "flow"] {
             assert!(!fresh.contains(opt_in), "{opt_in} must stay opt-in");
         }
         // The fresh-install offered set includes graph/figure/table
         // creation (the Dec 14 2026 gap: chat could read graphs but
-        // not build them). Tier 4 tools inside default groups are
-        // offered but still confirmed per call; the external-effect
-        // tools stay unoffered without an explicit opt-in.
+        // not build them). The external-effect tools stay unoffered
+        // without an explicit opt-in (exhaustive pin below).
         let offered = chat_offered_tool_names(&server(), &fresh);
         for name in [
             "titer_build_graph",
@@ -948,12 +958,99 @@ mod tests {
         ] {
             assert!(offered.contains(&name.to_string()), "{name} must be offered fresh");
         }
-        for name in ["titer_export_graph", "titer_cloud_upload", "titer_open_project", "titer_save_project"] {
+        // Opt-in means unoffered, exhaustively — every export/copy
+        // tool (including the flow exports that leaked in when "flow"
+        // defaulted on), every cloud download/write, every project
+        // open/save tool, the remaining flow mutating tools, feedback,
+        // delete-node and run-script. The four cloud reads and
+        // list/apply flow gates are Tier 1 read-only in the pinned
+        // default set, not opt-in writes, so they are not listed.
+        for name in [
+            "titer_export_graph",
+            "titer_export_figure",
+            "titer_export_office",
+            "titer_export_table_data",
+            "titer_export_all_graphs",
+            "titer_export_flow_workspace",
+            "titer_export_flow_fcs",
+            "titer_copy_graph_image",
+            "titer_copy_table",
+            "titer_cloud_download",
+            "titer_cloud_upload",
+            "titer_cloud_upload_new",
+            "titer_cloud_create_folder",
+            "titer_cloud_move",
+            "titer_create_project",
+            "titer_open_project",
+            "titer_save_project",
+            "titer_close_project",
+            "titer_import_prism",
+            "titer_import_data_file",
+            "titer_merge_project",
+            "titer_import_fcs",
+            "titer_apply_flow_compensation",
+            "titer_transform_flow_parameter",
+            "titer_flow_population_stats",
+            "titer_create_flow_gate",
+            "titer_send_feedback",
+            "titer_delete_node",
+            "titer_run_script",
+        ] {
             assert!(!offered.contains(&name.to_string()), "{name} must stay opt-in");
         }
-        assert!(!offered.contains(&"titer_run_script".to_string()));
-        assert!(!offered.contains(&"titer_send_feedback".to_string()));
-        assert!(!offered.contains(&"titer_delete_node".to_string()));
+        // And dynamically, so a future tool cannot leak past the list
+        // above: nothing in an opt-in group is offered fresh (beyond
+        // the Tier 1 default reads), and no export/copy tool is
+        // offered fresh whatever group it lands in.
+        let default_set: HashSet<String> = chat_default_tool_names(&server()).into_iter().collect();
+        for group in ALLOWLIST_GROUPS
+            .iter()
+            .filter(|g| ["destructive", "export", "cloud", "feedback", "project", "flow"].contains(&g.id))
+        {
+            for name in group.tools {
+                if !default_set.contains(*name) {
+                    assert!(
+                        !offered.contains(&name.to_string()),
+                        "{name} ({}) must stay opt-in",
+                        group.id
+                    );
+                }
+            }
+        }
+        let tiers = chat_tool_tiers(&server());
+        for name in tiers.keys() {
+            if name.starts_with("titer_export_") || name.starts_with("titer_copy_") {
+                assert!(!offered.contains(name), "{name} must stay opt-in");
+            }
+        }
+        // Recorded decision (Dec 14 2026): exactly these eight Tier 4
+        // tools are offered on a fresh install — in-app effects only,
+        // each call confirmed per call, so offering never auto-runs
+        // one. A ninth Tier 4 tool offered fresh fails this pin and
+        // needs its own recorded decision, not a silent widening.
+        let mut tier4_offered: Vec<&str> = offered
+            .iter()
+            .map(String::as_str)
+            .filter(|name| tiers[*name] == ChatToolTier::Destructive)
+            .collect();
+        tier4_offered.sort_unstable();
+        assert_eq!(
+            tier4_offered,
+            vec![
+                "titer_arrange_drawing_objects",
+                "titer_close_tab",
+                "titer_delete_drawing_object",
+                "titer_delete_floating_note",
+                "titer_delete_layout",
+                "titer_edit_table",
+                "titer_refresh_linked_data",
+                "titer_write_table",
+            ],
+            "the fresh-install Tier 4 offered set is exactly the recorded eight"
+        );
+        for name in &tier4_offered {
+            assert!(tiers[*name].needs_confirmation(), "{name} must be confirmed per call");
+        }
         for name in chat_default_tool_names(&server()) {
             assert!(offered.contains(&name), "default tool {name} must be offered fresh");
         }

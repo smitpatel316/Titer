@@ -1724,22 +1724,44 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
   // Seq 719 + Dec 14 2026: Smit's direction — Titer tools available
   // to the AI chat by default, always; destructive stays opt-in.
   // Fresh install (no chat-tools record) defaults read, analyses and
-  // the in-app creation/editing groups (tables, graphs/figures, tabs,
-  // flow) on — without graphs the chat could read a graph but not
-  // build one. Destructive, export, cloud, feedback and project
-  // open/save stay opt-in, and an explicit record (even empty) is
-  // honoured. The behaviour pin is the Rust test in
-  // ai_chat_tools.rs; this keeps the wiring honest.
+  // the in-app creation/editing groups (tables, graphs/figures, tabs)
+  // on — without graphs the chat could read a graph but not build
+  // one. Destructive, export, cloud, feedback, project open/save and
+  // flow stay opt-in: flow bundles import_fcs and the flow exports
+  // (disk read/write) with its gating tools, so defaulting it on
+  // leaked export tools past the opt-in. The eight Tier 4 tools
+  // offered fresh inside the default groups are a recorded decision,
+  // each confirmed per call; the exact list is pinned in the Rust
+  // test in ai_chat_tools.rs, which is the behaviour pin — this
+  // keeps the wiring honest.
   check("seq-719 ai-chat: fresh-install chat tool groups default in-app tools on, external opt-in", () => {
     const tools = readFileSync("src-tauri/src/ai_chat_tools.rs", "utf8");
     ok(tools.includes("CHAT_DEFAULT_GROUPS"), "the fresh-install chat groups must be a named default");
     const start = tools.indexOf("pub const CHAT_DEFAULT_GROUPS");
     const decl = tools.slice(start, tools.indexOf("];", start));
-    for (const group of ["read", "analyses", "tables", "graphs", "tabs", "flow"]) {
+    for (const group of ["read", "analyses", "tables", "graphs", "tabs"]) {
       ok(decl.includes(`"${group}"`), `${group} group defaults on`);
     }
-    for (const group of ["destructive", "export", "cloud", "feedback", "project"]) {
+    for (const group of ["destructive", "export", "cloud", "feedback", "project", "flow"]) {
       ok(!decl.includes(`"${group}"`), `the ${group} group must stay opt-in`);
+    }
+    // The recorded eight Tier 4 fresh-offered tools stay named in the
+    // Rust pin; the exhaustive export/copy/cloud/project/flow opt-in
+    // pin lives there too.
+    for (const name of [
+      "titer_write_table",
+      "titer_edit_table",
+      "titer_refresh_linked_data",
+      "titer_delete_drawing_object",
+      "titer_arrange_drawing_objects",
+      "titer_delete_floating_note",
+      "titer_delete_layout",
+      "titer_close_tab",
+      "titer_export_flow_workspace",
+      "titer_export_flow_fcs",
+      "titer_import_fcs",
+    ]) {
+      ok(tools.includes(`"${name}"`), `${name} stays in the Rust fresh-install pin`);
     }
   });
 }
