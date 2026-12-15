@@ -58,7 +58,16 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
     }
     // Extreme magnitudes: scale values (and mu) by a power of two (exact; t
     // and effect sizes are scale-invariant) and multiply estimates back (L2).
-    const scales = groups.map((g) => extremeScale([...g.values, p.hypotheticalValue]));
+    // The scale follows the values (the squares R computes): a huge mu with
+    // ordinary values needs none — scaling ordinary values by mu's scale
+    // underflows their variance to 0 ("essentially constant"). Only when
+    // mu/scale itself would overflow does the combined scale stand.
+    const scales = groups.map((g) => {
+      const fromValues = extremeScale(g.values);
+      return fromValues === 1 || Number.isFinite(p.hypotheticalValue / fromValues)
+        ? fromValues
+        : extremeScale([...g.values, p.hypotheticalValue]);
+    });
     const mus = groups.map((_, i) => p.hypotheticalValue / scales[i]!);
     const stmts = groups.map(
       (_, i) =>

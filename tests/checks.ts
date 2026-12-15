@@ -78367,6 +78367,18 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
     if ("error" in out) throw new Error(out.error);
     l2Close(l2Stat(out, "A — t"), 19.000000000000007);
     l2Close(l2Stat(out, "A — P value"), 0.033475416713148194);
+    // Ordinary values vs a huge mu need no scaling (mu is never squared):
+    // [1,2] vs 1e308 runs unscaled — t overflows double (null), p=0, md=-1e308.
+    // Scaling by mu's scale underflowed the variance to 0 (R error instead).
+    const hugeMu = await runAnalysis(
+      "one-sample-t",
+      { columns: ["Title", "A"], rows: [["", "1"], ["", "2"]] },
+      { hypotheticalValue: 1e308, tails: "two-sided", gaussian: true } as AnalysisParams,
+    );
+    if ("error" in hugeMu) throw new Error(hugeMu.error);
+    strictEqual(l2Stat(hugeMu, "A — t"), null, "t=-(1e308/0.5) overflows double");
+    strictEqual(l2Stat(hugeMu, "A — P value"), 0);
+    l2Close(l2Stat(hugeMu, "A — Mean vs. hypothetical"), -1e308);
   });
 
   check("L2 edges: Student t at 1e-308 scale (underflow) matches rescaled exact", async () => {
@@ -78397,6 +78409,20 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
     strictEqual(l2Stat(out, "df"), 2);
     l2Close(l2Stat(out, "P value"), 0.009852457023325692);
     l2Close(l2Stat(out, "Mean difference"), 1e308);
+    // Huge mean with ordinary SDs: the SDs are the squared quantities, so no
+    // scaling — t=1e308/1=1e308. Scaling by the mean crushed s² to 0 (t blank).
+    const mixed: TableData = {
+      columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+      rows: [["r1", "1e308", "1", "2", "0", "1", "2"]],
+      summary: "sd",
+      groups: 2,
+      replicates: 3,
+    };
+    const mixedOut = await runAnalysis("compare-two-groups", mixed, l2Student);
+    if ("error" in mixedOut) throw new Error(mixedOut.error);
+    l2Close(l2Stat(mixedOut, "t"), 1e308);
+    strictEqual(l2Stat(mixedOut, "P value"), 0);
+    l2Close(l2Stat(mixedOut, "Mean difference"), 1e308);
   });
 
   check("L2 edges: ratio paired t with overflowing ratios uses log-differences", async () => {
@@ -78418,6 +78444,18 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
     if ("error" in out) throw new Error(out.error);
     const sd = out.groups?.[0]?.sd;
     l2Close(sd, 7.0710678118654755e306, 1e-9);
+    // The ordinary sibling keeps its own descriptives: one common scale
+    // square-underflowed B=[1,2] to SD 0 (was 0.7071… before rescaling).
+    l2Close(out.groups?.[1]?.sd, 0.7071067811865476, 1e-12);
+    l2Close(out.groups?.[1]?.mean, 1.5);
+    // A tiny sibling keeps its mean at its own scale (was 0 under the common scale).
+    const tinySibling = await runAnalysis(
+      "compare-two-groups",
+      l2Two(["1e308", "9e307"], ["1e-300", "2e-300"]),
+      l2Student,
+    );
+    if ("error" in tinySibling) throw new Error(tinySibling.error);
+    l2Close(tinySibling.groups?.[1]?.mean, 1.5e-300, 1e-9);
   });
 
   check("L2 edges: F variance ratio is Infinity (not blank) when one group has zero variance", async () => {

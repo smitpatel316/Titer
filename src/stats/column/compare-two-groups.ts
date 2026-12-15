@@ -277,8 +277,16 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
     const p = params ?? DEFAULTS;
     if (p.paired || !p.gaussian || p.lognormal) return undefined;
     // Same extreme-magnitude scaling as the value path (L2): tsum squares the
-    // typed SDs, so a 1e308-scale summary otherwise collapses t to 0.
-    const scale = extremeScale((groups as Summarized[]).flatMap((g) => [g.mean, g.sd]));
+    // typed SDs, so a 1e308-scale summary otherwise collapses t to 0. The
+    // scale follows the SDs (the squared quantities): a huge mean with
+    // ordinary SDs needs none — scaling by the mean crushes the SDs until
+    // s² underflows to 0 and t blanks. Only when a scaled mean would
+    // overflow does the combined (max) scale stand.
+    const sdScale = extremeScale((groups as Summarized[]).flatMap((g) => [g.sd]));
+    const scale =
+      sdScale === 1 || (groups as Summarized[]).every((g) => Number.isFinite(g.mean / sdScale))
+        ? sdScale
+        : extremeScale((groups as Summarized[]).flatMap((g) => [g.mean, g.sd]));
     const scaleStmt = scale === 1 ? "" : `m<-m/${scale};s<-s/${scale};`;
     const back = scale === 1 ? "" : `*${scale}`;
     return (
