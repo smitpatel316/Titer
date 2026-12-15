@@ -838,6 +838,202 @@ if (corpusDir) {
       pra.some((n) => JSON.stringify(n.analysisParams).includes('"ciMethod":"wald"')),
     pra.map((n) => `${n.name}:${JSON.stringify(n.analysisParams)}`).join(" | "),
   );
+// L3 (fuzz/prism-warning-accuracy): hand-built synthetic .prism edge cases —
+// empty/graphs-only workbooks, duplicate + unicode sheet names, malformed
+// document.json shapes, a huge declared row count, and a listed sheet whose
+// files are missing. All must convert cleanly or refuse plainly — never
+// hang, crash, or silently succeed with wrong data. Generated fixtures only.
+{
+  const docHead = {
+    "@class": "Document",
+    createdBy: { name: "Prism", version: "10.3.0" },
+    formatVersion: "1-4-1",
+  };
+  async function zipOf(files: Record<string, string>): Promise<Uint8Array> {
+    const z = new JSZip();
+    for (const [p, c] of Object.entries(files)) z.file(p, c);
+    return new Uint8Array(await z.generateAsync({ type: "uint8array" }));
+  }
+  const rep = (lastRow: number) => ({
+    "@class": "DriverReplicate",
+    valueType: "real",
+    commonAttributes: ["NUMERIC"],
+    decimalsLength: 1,
+    significantDigitsCount: 7,
+    lastRow,
+    firstRow: 0,
+  });
+  // One minimal Column table per entry: sheets[i] = {title, csv (one data column)}.
+  async function columnPrism(sheets: { title: string; csv: string }[]): Promise<Uint8Array> {
+    const z = new JSZip();
+    const dataUids: string[] = [];
+    const titles: Record<string, { title: string }> = {};
+    sheets.forEach((s, i) => {
+      const sheetUid = `c000000${i}-0000-4000-8000-00000000000${i}`;
+      const tableUid = `d000000${i}-0000-4000-8000-00000000000${i}`;
+      const setUid = `e000000${i}-0000-4000-8000-00000000000${i}`;
+      dataUids.push(sheetUid);
+      titles[sheetUid] = { title: s.title };
+      const rowCount = s.csv.trim() === "" ? 0 : s.csv.trim().split("\n").length;
+      z.file(
+        `data/sheets/${sheetUid}/sheet.json`,
+        JSON.stringify({
+          "@class": "DataSheet",
+          title: s.title,
+          table: { uid: tableUid, format: "column", dataFormat: "y_single", dataSets: [setUid] },
+        }),
+      );
+      z.file(
+        `data/tables/${tableUid}/content.json`,
+        JSON.stringify({ numberOfColumns: 1, numberOfRows: rowCount, version: 1 }),
+      );
+      z.file(`data/tables/${tableUid}/data.csv`, s.csv);
+      z.file(
+        `data/sets/${setUid}.json`,
+        JSON.stringify({
+          "@class": "DataSet",
+          uid: setUid,
+          format: "y_single",
+          title: "A",
+          attributes: ["DS_ATTR_Y"],
+          replicates: [rep(Math.max(0, rowCount - 1))],
+        }),
+      );
+    });
+    z.file(
+      "document.json",
+      JSON.stringify({
+        ...docHead,
+        sheets: { graphs: [], layouts: [], analyses: [], info: [], data: dataUids },
+        sheetAttributesMap: titles,
+      }),
+    );
+    return new Uint8Array(await z.generateAsync({ type: "uint8array" }));
+  }
+  // L3P1: duplicate unicode sheet names — both tables import, cells distinct.
+  {
+    const bytes = await columnPrism([
+      { title: "データ ☕ مرحبا", csv: "1\n" },
+      { title: "データ ☕ مرحبا", csv: "2\n" },
+    ]);
+    const r = await convertPrism(bytes, "l3-dup.prism");
+    const dupTables = r.project.rootOrder
+      .map((id) => r.project.nodes[id])
+      .filter((n) => n?.type === "table");
+    check(
+      "L3P1 duplicate unicode sheet names import both, cells distinct",
+      dupTables.length === 2 &&
+        dupTables.every((t) => t.name === "データ ☕ مرحبا") &&
+        dupTables[0].data?.rows?.[0]?.[1] === "1" &&
+        dupTables[1].data?.rows?.[0]?.[1] === "2",
+      dupTables.map((t) => `${t.name}=${JSON.stringify(t.data?.rows)}`).join(" | "),
+    );
+  }
+  // L3P2: empty workbook and graphs-only workbook refuse plainly (no silent
+  // empty project, no hang).
+  for (const [name, sheets] of [
+    ["l3-empty.prism", { graphs: [], layouts: [], analyses: [], info: [], data: [] }],
+    ["l3-graphsonly.prism", { graphs: ["GA", "GB"], layouts: ["LA"], analyses: [], info: [], data: [] }],
+  ] as const) {
+    let refused = "";
+    try {
+      await convertPrism(
+        await zipOf({ "document.json": JSON.stringify({ ...docHead, sheets, sheetAttributesMap: {} }) }),
+        name,
+      );
+    } catch (err) {
+      refused = err instanceof Error ? err.message : String(err);
+    }
+    check(
+      `L3P2 ${name} refuses plainly`,
+      refused.includes("has no data tables") && !refused.includes("\n    at ") && !refused.includes("node:"),
+      refused.slice(0, 160) || "converted without error",
+    );
+  }
+  // L3P3: malformed document.json shapes refuse with plain language. The
+  // null case pins the wording fix ("holds null", not "holds object").
+  for (const [label, docText, want] of [
+    ["invalid JSON", "{", "isn't valid JSON"],
+    ["null", "null", "holds null"],
+    ["list", "[]", "a list"],
+    ["number", "42", "holds number"],
+  ] as const) {
+    let refused = "";
+    try {
+      await convertPrism(await zipOf({ "document.json": docText }), "l3-bad.prism");
+    } catch (err) {
+      refused = err instanceof Error ? err.message : String(err);
+    }
+    check(
+      `L3P3 document.json ${label} refuses plainly`,
+      refused.includes(want),
+      refused.slice(0, 160) || "converted without error",
+    );
+  }
+  // L3P4: huge declared row count clamps at the 50,000 ceiling with warnings
+  // (bounded work — the suite completing at all is the no-hang evidence).
+  {
+    const sheetUid = "f0000000-0000-4000-8000-000000000000";
+    const tableUid = "f0000001-0000-4000-8000-000000000001";
+    const setUid = "f0000002-0000-4000-8000-000000000002";
+    const z = new JSZip();
+    z.file(
+      "document.json",
+      JSON.stringify({
+        ...docHead,
+        sheets: { graphs: [], layouts: [], analyses: [], info: [], data: [sheetUid] },
+        sheetAttributesMap: { [sheetUid]: { title: "Huge" } },
+      }),
+    );
+    z.file(
+      `data/sheets/${sheetUid}/sheet.json`,
+      JSON.stringify({
+        "@class": "DataSheet",
+        title: "Huge",
+        table: { uid: tableUid, format: "column", dataFormat: "y_single", dataSets: [setUid] },
+      }),
+    );
+    z.file(`data/tables/${tableUid}/content.json`, JSON.stringify({ numberOfColumns: 1, numberOfRows: 999999999, version: 1 }));
+    z.file(`data/tables/${tableUid}/data.csv`, "1\n2\n");
+    z.file(
+      `data/sets/${setUid}.json`,
+      JSON.stringify({
+        "@class": "DataSet", uid: setUid, format: "y_single", title: "A",
+        attributes: ["DS_ATTR_Y"], replicates: [rep(1)],
+      }),
+    );
+    const bytes = new Uint8Array(await z.generateAsync({ type: "uint8array" }));
+    const r = await convertPrism(bytes, "l3-huge.prism");
+    const huge = Object.values(r.project.nodes).find((n) => n.type === "table");
+    check(
+      "L3P4 huge numberOfRows clamps to 50,000 with warnings, no hang",
+      huge?.data?.rows.length === 50000 &&
+        r.report.issues.some((i) => i.message.includes("50,000 import ceiling")),
+      `rows=${huge?.data?.rows.length}; issues: ${r.report.issues.map((i) => i.message).join(" | ")}`,
+    );
+  }
+  // L3P5: listed data sheet with no sheet.json at all — the table is left
+  // out and, with nothing usable left, the import refuses plainly.
+  {
+    const bytes = await zipOf({
+      "document.json": JSON.stringify({
+        ...docHead,
+        sheets: { graphs: [], layouts: [], analyses: [], info: [], data: ["deadbeef-0000-4000-8000-000000000000"] },
+        sheetAttributesMap: { "deadbeef-0000-4000-8000-000000000000": { title: "Ghost" } },
+      }),
+    });
+    let refused = "";
+    try {
+      await convertPrism(bytes, "l3-ghost.prism");
+    } catch (err) {
+      refused = err instanceof Error ? err.message : String(err);
+    }
+    check(
+      "L3P5 missing sheet files refuse plainly (no silent empty project)",
+      refused.includes("has no data tables"),
+      refused.slice(0, 160) || "converted without error",
+    );
+  }
 }
 
 console.log(
