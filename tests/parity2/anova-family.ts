@@ -38,7 +38,7 @@ import { checksOf } from "../../src/stats/report/checks";
 import { readTable } from "../../src/lib/dataset";
 import { validateAnalysisParams } from "../../src/lib/project-file";
 import type { TableData } from "../../src/store/types";
-import type { AnalysisOutcome, AnalysisResult } from "../../src/stats/types";
+import type { AnalysisOutcome, AnalysisParams, AnalysisResult, AnalysisType } from "../../src/stats/types";
 
 /** 1e-9 relative (with an absolute floor of 1e-9 near zero). */
 const close = (actual: number | null | undefined, expected: number, what: string) =>
@@ -233,7 +233,11 @@ const nestedData: TableData = {
   close(row.omega2, 0.7272727272727273, "nested omega2");
   close(row.partialOmega2, 0.7272727272727273, "nested partial omega2");
   ok(
-    row.partialEta2Lo != null && row.partialEta2Hi != null && row.partialEta2Lo <= row.eta2 && row.eta2 <= row.partialEta2Hi,
+    row.partialEta2Lo != null &&
+      row.partialEta2Hi != null &&
+      row.eta2 != null &&
+      row.partialEta2Lo <= row.eta2 &&
+      row.eta2 <= row.partialEta2Hi,
     `nested partial eta2 CI brackets the estimate (got ${row.partialEta2Lo}..${row.partialEta2Hi})`,
   );
   const off = succeed(
@@ -423,7 +427,12 @@ const mfP = (out: AnalysisResult, g1: string, g2: string) => {
 
 // ── 9. Assumption diagnostics (checks.ts) ─────────────────────────────
 {
-  const runChecks = async (type: never, data: TableData, params: never, rowGroups?: TableData["rowGroups"]) => {
+  const runChecks = async (
+    type: AnalysisType,
+    data: TableData,
+    params: AnalysisParams,
+    rowGroups?: TableData["rowGroups"],
+  ) => {
     const out = succeed(await runAnalysis(type, data, params), `${type} (diagnostics)`);
     return checksOf(type, params, readTable(data).columns, out, rowGroups);
   };
