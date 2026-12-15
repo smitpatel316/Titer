@@ -11,10 +11,12 @@ test("ln axis labels are short and both alerts read on their own line", async ({
   await expect(plot).toBeVisible();
 
   // Tick labels: the rounded figures render, the full-precision decimals do not.
+  // (2980-class ticks sit beyond this fixture's typed yMax, so they are
+  // pinned structurally in tests/plane5/ln-ticks.ts, not rendered here.)
   await expect(page.getByText("2.72", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("2980", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("7.39", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("2.71828", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("2980.96", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("7.38906", { exact: true })).toHaveCount(0);
 
   // Both alerts are on the canvas, at different heights (stacked, not overprinted).
   const alertA = page.getByText("Error bars are on, but this graph has no error values to show.").first();
