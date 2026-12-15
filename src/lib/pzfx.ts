@@ -99,6 +99,8 @@ interface XmlNode {
 }
 
 function decodeEntities(s: string): string {
+  // Most text chunks (every <d> value) hold no entity: skip the regex scan.
+  if (!s.includes("&")) return s;
   return s.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_m, body: string) => {
     if (body === "amp") return "&";
     if (body === "lt") return "<";
@@ -126,9 +128,16 @@ function parseXml(text: string): XmlNode {
   const fail = (why: string): never => {
     throw new Error(`Not a valid .pzfx file (${why}).`);
   };
+  // Sticky, so a name matches in place at `i` instead of slicing the rest of
+  // the file per element (a 500k-row .pzfx holds ~1.5M elements).
+  const NAME_RE = /[A-Za-z_][\w:.-]*/y;
+  const isWs = (c: number) => c === 32 || c === 9 || c === 10 || c === 11 || c === 12 || c === 13 || (c > 127 && /\s/.test(text[i]));
+  const skipWs = () => {
+    while (i < n && isWs(text.charCodeAt(i))) i++;
+  };
   const skipMisc = () => {
     for (;;) {
-      while (i < n && /\s/.test(text[i])) i++;
+      skipWs();
       if (text.startsWith("<?", i)) {
         const end = text.indexOf("?>", i + 2);
         if (end < 0) fail("unclosed processing instruction");
@@ -149,12 +158,13 @@ function parseXml(text: string): XmlNode {
     // At `<`.
     if (text[i] !== "<") fail("expected an element");
     i++;
-    const tag = /^[A-Za-z_][\w:.-]*/.exec(text.slice(i))?.[0];
+    NAME_RE.lastIndex = i;
+    const tag = NAME_RE.exec(text)?.[0];
     if (tag === undefined) throw new Error("Not a valid .pzfx file (bad element name).");
     i += tag.length;
     const attrs: Record<string, string> = {};
     for (;;) {
-      while (i < n && /\s/.test(text[i])) i++;
+      skipWs();
       if (text.startsWith("/>", i)) {
         i += 2;
         return { tag, attrs, children: [], text: "", segments: [] };
@@ -164,14 +174,15 @@ function parseXml(text: string): XmlNode {
         break;
       }
       if (i >= n) fail("unclosed tag");
-      const name = /^[A-Za-z_][\w:.-]*/.exec(text.slice(i))?.[0];
+      NAME_RE.lastIndex = i;
+      const name = NAME_RE.exec(text)?.[0];
       if (name === undefined) throw new Error("Not a valid .pzfx file (bad attribute name).");
       i += name.length;
-      while (i < n && /\s/.test(text[i])) i++;
+      skipWs();
       let value = "";
       if (text[i] === "=") {
         i++;
-        while (i < n && /\s/.test(text[i])) i++;
+        skipWs();
         const quote = text[i];
         if (quote !== '"' && quote !== "'") fail("bad attribute value");
         i++;
@@ -185,9 +196,18 @@ function parseXml(text: string): XmlNode {
     const children: XmlNode[] = [];
     const segments: (string | XmlNode)[] = [];
     let textParts = "";
+    const closeTag = `</${tag}`;
     for (;;) {
       if (i >= n) fail(`unclosed <${tag}>`);
-      if (text.startsWith(`</${tag}`, i)) {
+      if (text[i] !== "<") {
+        const next = text.indexOf("<", i);
+        const chunk = decodeEntities(text.slice(i, next < 0 ? n : next));
+        textParts += chunk;
+        segments.push(chunk);
+        i = next < 0 ? n : next;
+        continue;
+      }
+      if (text.startsWith(closeTag, i)) {
         // The close must be exactly `</tag>` (or `</tag ...>`): a longer
         // tag sharing the prefix (`</TableSequence>` inside a `<Table>`)
         // is not this element's close, and silently treating it as one
@@ -214,16 +234,10 @@ function parseXml(text: string): XmlNode {
         textParts += cdata;
         segments.push(cdata);
         i = end + 3;
-      } else if (text[i] === "<") {
+      } else {
         const child = parseElement(depth + 1);
         children.push(child);
         segments.push(child);
-      } else {
-        const next = text.indexOf("<", i);
-        const chunk = decodeEntities(text.slice(i, next < 0 ? n : next));
-        textParts += chunk;
-        segments.push(chunk);
-        i = next < 0 ? n : next;
       }
     }
   };

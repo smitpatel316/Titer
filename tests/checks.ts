@@ -44218,6 +44218,38 @@ import { parsePzfx } from "../src/lib/pzfx";
 
 const pzfxFile = (name: string) =>
   parsePzfx(readFileSync(new URL(`./testdata/${name}.pzfx`, import.meta.url), "utf8"));
+
+// perf: parseXml matched every tag/attribute name by slicing the rest of the
+// file (`text.slice(i)` + regex) and entity-decoded every text chunk — at
+// 1.5M <d> elements that was ~895ms of a 500k-row import. Names now match
+// with a sticky regex in place, whitespace skips by char code, entity
+// decoding skips chunks without '&', and the content loop dispatches on the
+// leading char first. Pinned by counting String.prototype.slice calls over
+// a 200-cell file (425 before: one per element name plus one per text chunk;
+// 210 after: chunks only), plus the fixture corpus above for behavior.
+check("perf: pzfx scanner matches names in place, no per-element file slices", () => {
+  const cells = Array.from({ length: 200 }, (_, i) => `<d>${i}</d>`).join("");
+  const text =
+    `<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile PrismXMLVersion="5.00">` +
+    `<Table ID="Table0" XFormat="none" TableType="OneWay"><Title>T</Title>` +
+    `<YColumn Subcolumns="1"><Title>Y</Title><Subcolumn>${cells}</Subcolumn></YColumn></Table></GraphPadPrismFile>`;
+  const origSlice = String.prototype.slice;
+  let slices = 0;
+  String.prototype.slice = function (this: string, ...args: [start?: number, end?: number]) {
+    slices++;
+    return origSlice.apply(this, args);
+  } as typeof origSlice;
+  try {
+    const imported = parsePzfx(text);
+    strictEqual(imported.tables.length, 1);
+    const node = imported.project.nodes[imported.project.rootOrder[0]];
+    if (!node || node.type !== "table") throw new Error("no table node");
+    strictEqual(node.data?.rows.length, 200);
+  } finally {
+    String.prototype.slice = origSlice;
+  }
+  ok(slices < 320, `expected name matches without file slices, got ${slices} slices for 200 cells`);
+});
 const importedTable = (name: string) => {
   const imported = pzfxFile(name);
   strictEqual(imported.tables.length, 1, `${name}: one table`);
