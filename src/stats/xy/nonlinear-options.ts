@@ -414,7 +414,7 @@ function transformNlsCall(
     // outside them made port fail with "initial par violates constraints"
     // even when a feasible optimum exists (MM with Km bound [0, 1] and
     // start Km = median(X)). Clipping is a no-op for a feasible start.
-    start = `local({v<-unlist(${start});as.list(pmin(pmax(v,c(${lower.join(",")})),c(${upper.join(",")})))})`;
+    start = `local({v<-unlist(${start});as.list(setNames(pmin(pmax(v,c(${lower.join(",")})),c(${upper.join(",")})),names(v)))})`;
   }
   if (control) args += `,${control.trim()}`;
   return `${head}${expr},start=${start}${args})`;

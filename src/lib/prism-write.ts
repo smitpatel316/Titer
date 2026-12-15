@@ -1375,11 +1375,6 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     "Prism stores them in a binary format it does not document.",
   );
   if (graphsWarning) issues.push(graphsWarning);
-  issues.push({
-    severity: "warning",
-    message:
-      "Graphs and layouts are not written — Prism stores them in a binary format it does not document. Re-create them in Prism from the tables.",
-  });
   // Name what the generic warning covers, item by item, when the project
   // holds it: graphs, layouts, flow samples, saved layout style presets
   // and project scripts are none of them written, and none of them may

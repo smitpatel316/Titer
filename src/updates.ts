@@ -208,8 +208,7 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
       }
       return false;
     }
-    if (!quiet) {
-    } else if (typeof latest !== "string" || !isValidVersion(latest)) {
+    if (typeof latest !== "string" || !isValidVersion(latest)) {
       // A malformed fallback version is not a verdict: saying "up to
       // date" here hid a broken read behind a false all-clear. Fail
       // loud and record no decision, so the next launch retries.
@@ -257,8 +256,6 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
     // alerted unconditionally without ever advancing OFFERED_KEY,
     // so the alert fired on EVERY launch for the whole pause.)
     deps.noteOfferedVersion?.(latestManifestVersion(manifest, deps.isMacOs(), platform));
-    if (!quiet) await deps.alert("Titer Updates Paused", state.message, "info");
-    deps.noteOfferedVersion?.(latestManifestVersion(manifest, deps.isMacOs()));
     if (!quiet)
       await deps.alert("Titer Updates Paused", `${state.message} You can run Check for Updates… again later to re-check.`, "info");
     return;

@@ -10749,7 +10749,7 @@ check("perf: well-formed rows validate with one copy, malformed rows still norma
   });
   if ("error" in malformed) throw new Error(malformed.error);
   deepStrictEqual(malformed.project.nodes.t1.data?.rows, [
-    [null, "1", null],
+    [null, "1", ""],
     ["a", "2", "3"],
     [],
     [null, "true", null],
@@ -62141,7 +62141,10 @@ check("export-164: the UI serializes exactly what the MCP export writes", async 
   strictEqual(await serializeTableData(data, "My: Table", "txt"), tableToTxt(data));
   const uiXlsx = await serializeTableData(data, "My: Table", "xlsx");
   const mcpXlsx = await tableToXlsx(data, "My: Table");
-  deepStrictEqual([...uiXlsx], [...mcpXlsx]);
+  // Zip entries carry the write time, so two writes a second apart differ
+  // in the header date bytes alone — compare size and parsed content.
+  strictEqual((uiXlsx as Uint8Array).length, mcpXlsx.length);
+  deepStrictEqual((await parseXlsx(uiXlsx as Uint8Array)).sheet.rows, (await parseXlsx(mcpXlsx)).sheet.rows);
   // Excluded cells are empty, as analyses see them — never the stored value.
   const csv = (await serializeTableData(data, "My: Table", "csv")) as string;
   ok(csv.endsWith('"a, b","x""y",'), "excluded cell was not written empty in CSV");

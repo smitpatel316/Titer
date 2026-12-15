@@ -853,8 +853,6 @@ export function PreferencesDialog() {
           <Section id="feedback" activeSection={section}>
             <label className="flex items-center justify-between gap-4 text-regular">
               Share feedback with the Titer team
-              <Switch checked={feedbackSharing ?? false} disabled={feedbackBusy || !isNative} onChange={(v) => void toggleFeedback(v)} />
-              Share anonymous feedback with the Titer team
               <Switch checked={feedbackSharing ?? false} disabled={feedbackBusy || !isNative} aria-describedby={feedbackDescriptionId} onChange={(v) => void toggleFeedback(v)} />
             </label>
             <p id={feedbackDescriptionId} className="text-small text-secondary">

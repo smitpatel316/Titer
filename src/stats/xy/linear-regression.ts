@@ -369,17 +369,17 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       // magnitudes. A ≤ 0 (slope not significant) or a negative discriminant
       // leaves the interval unbounded: NA.
       `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
-      `a<-co[2,1];xi<-if(co[2,1]==0)NA else -b/co[2,1];` +
-      `va<-co[2,2]^2;vb<-sb^2;cv<--mx*va;` +
-      `fA<-co[2,1]^2-q^2*va;fB<-2*(co[2,1]*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC;` +
-      `xilo<-if(fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA;` +
-      `xihi<-if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA;${extras}` +
-      `c(slope=unname(co[2,1]),slopeSe=unname(co[2,2]),intercept=unname(b),interceptSe=unname(sb),` +
-      `r=cor(x-mean(x),y-mean(y)),r2=s$r.squared,p=unname(co[2,4]),` +
-      `slopeCiLo=unname(co[2,1]-q*co[2,2]),slopeCiHi=unname(co[2,1]+q*co[2,2]),` +
+      `a<-sl;bs<-co[1,1]+my/sy;xi<-if(co[2,1]==0)NA else mx+sx*(-bs/co[2,1]);` +
+      `va<-slse^2;vb<-sb^2;cv<--mx*va;` +
+      `fA<-co[2,1]^2-q^2*co[2,2]^2;fB<-2*co[2,1]*bs;fC<-bs^2-q^2*co[1,2]^2;fD<-fB^2-4*fA*fC;` +
+      `xilo<-if(fA>0&&fD>=0)mx+sx*(-fB-sqrt(fD))/(2*fA) else NA;` +
+      `xihi<-if(fA>0&&fD>=0)mx+sx*(-fB+sqrt(fD))/(2*fA) else NA;${extras}` +
+      `c(slope=unname(sl),slopeSe=unname(slse),intercept=unname(b),interceptSe=unname(sb),` +
+      `r=cor((x-mux)/sx,(y-muy)/sy),r2=s$r.squared,p=unname(co[2,4]),` +
+      `slopeCiLo=unname(sl-q*slse),slopeCiHi=unname(sl+q*slse),` +
       `interceptCiLo=unname(b-q*sb),interceptCiHi=unname(b+q*sb),` +
       `xIntercept=unname(xi),xInterceptCiLo=unname(xilo),xInterceptCiHi=unname(xihi),` +
-      `${extraEntries}residSd=unname(s$sigma),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
+      `${extraEntries}residSd=unname(s$sigma*sy),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
     );
   },
   rows: (v, _groups, params) => {

@@ -1611,6 +1611,8 @@ mod tests {
         assert_ne!(first, second, "a retry must not reuse the failed dir");
         cleanup_staging_dir(&second);
         assert!(!second.exists());
+    }
+
     // Lane L7: one download at a time, process-wide. The frontend
     // in-flight join is per-window, so a second window's download
     // previously ran the full ~137 MB fetch only to be refused at
@@ -1627,6 +1629,8 @@ mod tests {
         release_update_download();
         claim_update_download().expect("the slot frees after the first download settles");
         release_update_download();
+    }
+
     // L5 (update/platform-install-paths): the shipped update zip is
     // arm64-only (verified on the 2.0.41 asset with `lipo -info`), and
     // the manifest names that single zip for every Mac. Before this
@@ -1697,6 +1701,8 @@ mod tests {
         let open_at = script.find("open \"$OLD\"").unwrap();
         let mv_at = script.find("mv \"/tmp/titer-update-2.0.41-abcdefghijklmnop/Titer.app\" \"$OLD\"").unwrap();
         assert!(mv_at < strip_at && strip_at < open_at, "{script}");
+    }
+
     // Lane L2 (update/swap-apply-slow-quit): behavioral pins that run the
     // real helper script against fake bundles in a temp dir — a fake
     // `open` records relaunches, a fake long-lived process stands in for
