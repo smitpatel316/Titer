@@ -59,7 +59,9 @@ const xyFig = (patch: Partial<GraphOptions>) => {
   const texts = y.ticktext as string[];
   const at = (v: number) => texts[vals.findIndex((t) => close(t, v))];
   strictEqual(at(1), "1");
-  strictEqual(at(Math.E), "2.71828");
+  // Plane5 lane B (stacked fix-forward): ln plain labels round to 3
+  // significant figures (2.72, not 2.71828) — the visual proof's finding.
+  strictEqual(at(Math.E), "2.72");
   strictEqual(at(Math.E ** 14), "e<sup>14</sup>");
   const range = y.range as number[];
   ok(close(range[0], 0));

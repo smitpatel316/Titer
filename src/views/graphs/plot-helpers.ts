@@ -604,6 +604,17 @@ export function addNote(fig: GraphFigure, text: string, options: GraphOptions, n
     for (let i = 1; i < 4; i++) if (counts[i] < counts[best]) best = i;
     corner = corners[best];
   }
+  // Stacking (plane5 lane B, from the axis-scales visual proof): the corner
+  // is chosen from the data alone, so a second note on the same figure —
+  // the two graph alerts, say — landed exactly on the first and printed
+  // over it into illegibility. Notes already standing in this corner step
+  // aside by one line each (down from a top corner, up from a bottom one);
+  // a lone note keeps its exact old position.
+  const standing = ((fig.layout.annotations as { name?: string; xref?: string; x?: number; y?: number }[] | undefined) ?? []).filter(
+    (a) => a.name === name && a.xref === "paper" && a.x === corner.x && typeof a.y === "number" && (a.y < 0.5) === (corner.y < 0.5),
+  ).length;
+  const NOTE_LINE = 0.045;
+  const noteY = corner.y + (corner.yanchor === "top" ? -standing : standing) * NOTE_LINE;
   fig.layout.annotations = [
     ...((fig.layout.annotations as unknown[]) ?? []),
     {
@@ -611,7 +622,7 @@ export function addNote(fig: GraphFigure, text: string, options: GraphOptions, n
       xref: "paper",
       yref: "paper",
       x: corner.x,
-      y: corner.y,
+      y: noteY,
       xanchor: corner.xanchor,
       yanchor: corner.yanchor,
       align: "left",
@@ -1222,10 +1233,16 @@ const valueXAxis = (options: GraphOptions, xName = "") => ({
 });
 
 /** A power's tick label: written out from 0.000001 to 1000000 while short (8 characters
- *  at most), so an axis is all figures or, beyond, all powers, never a mix in practice. */
+ *  at most), so an axis is all figures or, beyond, all powers, never a mix in practice.
+ *  Powers of e are the exception (plane5 lane B, from the axis-scales visual
+ *  proof): their plain decimals are never short — e^1 at full precision reads
+ *  2.71828, e^8 reads 2980.96 — so inside the window they round to 3
+ *  significant figures (2.72, 2980), the same figures-not-powers reading
+ *  log10's exact integers get, without the noise. Beyond the window they
+ *  read as e^k, as before. */
 function powerLabel(v: number, base: number): string {
   const k = Math.round(Math.log(v) / Math.log(base));
-  const plain = String(Number(v.toPrecision(6)));
+  const plain = String(Number(v.toPrecision(base === Math.E ? 3 : 6)));
   if (v >= 1e-6 && v <= 1e6 && plain.length <= 8) return plain;
   // Powers of e read as e^k, not the long decimal base.
   return base === Math.E ? `e<sup>${k}</sup>` : `${base}<sup>${k}</sup>`;
