@@ -506,13 +506,15 @@ export function insertColumns(data: TableData, at: number, count: number, type: 
 
 /** The widths of `columns` alone: a column gone takes its width with it. */
 function widthsOf(widths: TableData["widths"], columns: string[]): TableData["widths"] {
-  const kept = widths && Object.entries(widths).filter(([name]) => columns.includes(name));
+  const columnSet = new Set(columns);
+  const kept = widths && Object.entries(widths).filter(([name]) => columnSet.has(name));
   return kept?.length ? Object.fromEntries(kept) : undefined;
 }
 
 /** The decimal settings of `columns` alone: a column gone takes its setting with it. */
 function decimalsOf(decimals: TableData["decimals"], columns: string[]): TableData["decimals"] {
-  const kept = decimals && Object.entries(decimals).filter(([name]) => columns.includes(name));
+  const columnSet = new Set(columns);
+  const kept = decimals && Object.entries(decimals).filter(([name]) => columnSet.has(name));
   return kept?.length ? Object.fromEntries(kept) : undefined;
 }
 
@@ -901,19 +903,26 @@ export function regroupTable(
   // Occurrence-aware mapping: the n-th column of a name maps to the n-th
   // column of that name in the old table (and back), so duplicate-named
   // groups keep their own values instead of both reading the first group's.
-  const from = columns.map((name, c) => {
-    if (c < lead) return c;
-    const occurrence = columns.slice(0, c).filter((n) => n === name).length;
-    let seen = -1;
-    return data.columns.findIndex((n) => n === name && ++seen === occurrence);
-  });
-  const to = (c: number): number => {
-    if (c < lead) return c;
-    const name = data.columns[c];
-    const occurrence = data.columns.slice(0, c).filter((n) => n === name).length;
-    let seen = -1;
-    return columns.findIndex((n) => n === name && ++seen === occurrence);
+  // Positions are indexed once per name: counting occurrences and searching
+  // per column made a wide table's rebuild quadratic in its column count.
+  const byOccurrence = (fromNames: string[], toNames: string[]): number[] => {
+    const positions = new Map<string, number[]>();
+    toNames.forEach((n, i) => {
+      const list = positions.get(n);
+      if (list) list.push(i);
+      else positions.set(n, [i]);
+    });
+    const counted = new Map<string, number>();
+    return fromNames.map((n) => {
+      const occurrence = counted.get(n) ?? 0;
+      counted.set(n, occurrence + 1);
+      return positions.get(n)?.[occurrence] ?? -1;
+    });
   };
+  const fromMapped = byOccurrence(columns, data.columns);
+  const from = columns.map((_, c) => (c < lead ? c : fromMapped[c]));
+  const toMapped = byOccurrence(data.columns, columns);
+  const to = (c: number): number => (c < lead ? c : toMapped[c]);
   return {
     ...data,
     columns,
@@ -1230,18 +1239,22 @@ export function renestTable(data: TableData, groups: number, subgroups: number, 
   // Subgroups keep their names — per group, since a subgroup can be renamed in
   // one group only ("A:Mouse 1" while B keeps "S1"); sharing one global list
   // would look for "B:Mouse 1" and overwrite B's S1 values with null. A new
-  // subgroup takes the next free "S<n>" in its group.
+  // subgroup takes the next free "S<n>" in its group. The per-group lists are
+  // built in one pass: filtering every column once per group made a wide
+  // nested table's rebuild quadratic in its column count.
+  const subsByGroup = new Map<string, { list: string[]; seen: Set<string> }>();
+  for (const n of data.columns.slice(1)) {
+    const key = seriesKeyOf(n);
+    const sub = n.split(":")[1] ?? "";
+    let entry = subsByGroup.get(key);
+    if (!entry) subsByGroup.set(key, (entry = { list: [], seen: new Set() }));
+    if (!entry.seen.has(sub)) {
+      entry.seen.add(sub);
+      entry.list.push(sub);
+    }
+  }
   const subsOf = (key: string): string[] => {
-    const subs = [
-      ...new Set(
-        data.columns
-          .slice(1)
-          .filter((n) => seriesKeyOf(n) === key)
-          .map((n) => n.split(":")[1] ?? ""),
-      ),
-    ]
-      .filter(Boolean)
-      .slice(0, subgroups);
+    const subs = (subsByGroup.get(key)?.list ?? []).filter(Boolean).slice(0, subgroups);
     for (let i = subs.length; subs.length < subgroups; i++) if (!subs.includes(`S${i + 1}`)) subs.push(`S${i + 1}`);
     return subs;
   };
@@ -1258,8 +1271,19 @@ export function renestTable(data: TableData, groups: number, subgroups: number, 
       ),
     ),
   ];
-  const from = columns.map((name, c) => (c === 0 ? 0 : data.columns.indexOf(name)));
-  const to = (c: number) => (c === 0 ? 0 : columns.indexOf(data.columns[c]));
+  // First occurrence by name, indexed once: `indexOf` per column made a
+  // wide table's rebuild quadratic in its column count.
+  const firstIndex = (names: string[]): Map<string, number> => {
+    const first = new Map<string, number>();
+    names.forEach((n, i) => {
+      if (!first.has(n)) first.set(n, i);
+    });
+    return first;
+  };
+  const oldFirst = firstIndex(data.columns);
+  const newFirst = firstIndex(columns);
+  const from = columns.map((name, c) => (c === 0 ? 0 : (oldFirst.get(name) ?? -1)));
+  const to = (c: number) => (c === 0 ? 0 : (newFirst.get(data.columns[c]) ?? -1));
   return {
     ...data,
     columns,

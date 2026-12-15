@@ -443,11 +443,21 @@ const readNumberFormat = (v: unknown): AxisNumberFormat | undefined => {
 };
 
 /** Reference lines: each at a finite value, its dashes one of the list (else dashed), its
- *  thickness within the lines' limits, a color or none, a text or none; ten at most. */
-function readRefLines(v: unknown): RefLine[] | undefined {
+ *  thickness within the lines' limits, a color or none, a text or none; ten at most. Valid
+ *  lines past the cap are counted into `issues` when the caller passes one, so the cut is
+ *  loud instead of silent. */
+function readRefLines(v: unknown, issues?: ProjectIssue[], label?: string, capCut?: { count: number }): RefLine[] | undefined {
   if (!Array.isArray(v)) return undefined;
-  const out = v
-    .filter((l): l is Obj => isObj(l) && isFiniteNumber(l.value))
+  const valid = v.filter((l): l is Obj => isObj(l) && isFiniteNumber(l.value));
+  if (valid.length > MAX_REF_LINES) {
+    const extra = valid.length - MAX_REF_LINES;
+    if (capCut) capCut.count = extra;
+    if (issues && label) issues.push({
+      severity: "warning",
+      message: `Graph “${label}” had ${extra} reference ${extra === 1 ? "line" : "lines"} past the ${MAX_REF_LINES} Titer keeps; the ${extra === 1 ? "extra was" : "extras were"} left out.`,
+    });
+  }
+  const out = valid
     .slice(0, MAX_REF_LINES)
     .map((raw) => {
       const l = canonical(raw, ["value", "dash", "width", "color", "label", "labelPlace"]);
@@ -470,7 +480,7 @@ const fills = (kind: string | undefined) => kind === "rect" || kind === "ellipse
 /** The drawings of a graph: each of a known kind, at finite places (a text's text, the ends
  *  or corners of the others), its style within the limits every line, fill and text takes;
  *  one that isn't is left out alone. What this version doesn't know of one is kept. */
-function readDrawings(v: unknown): Drawing[] | undefined {
+function readDrawings(v: unknown, issues?: ProjectIssue[], label?: string, capCut?: { count: number }): Drawing[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const out = v
     .filter(isObj)
@@ -501,9 +511,18 @@ function readDrawings(v: unknown): Drawing[] | undefined {
         behind: d.behind === true && kind !== "text" && kind !== "arrow" ? true : undefined,
       }) as Drawing;
     })
-    .filter((d): d is Drawing => d !== undefined)
-    .slice(0, MAX_DRAWINGS);
-  return out.length ? out : undefined;
+    .filter((d): d is Drawing => d !== undefined);
+  // Valid drawings past the cap are cut on return: say so, so the loss is
+  // the user's to see rather than silent (the cap itself is unchanged).
+  if (out.length > MAX_DRAWINGS) {
+    const extra = out.length - MAX_DRAWINGS;
+    if (capCut) capCut.count = extra;
+    if (issues && label) issues.push({
+      severity: "warning",
+      message: `Graph “${label}” had ${extra} drawing${extra === 1 ? "" : "s"} past the ${MAX_DRAWINGS} Titer keeps; the ${extra === 1 ? "extra was" : "extras were"} left out.`,
+    });
+  }
+  return out.length ? out.slice(0, MAX_DRAWINGS) : undefined;
 }
 
 /** Each point's style, keeping what this version doesn't know of it. */
@@ -680,9 +699,15 @@ function readData(
   const cellBackgrounds = isObj(d.cellBackgrounds)
     ? Object.fromEntries(Object.entries(d.cellBackgrounds).filter(([k, v]) => onCell(k) && isCellBackgroundColor(v)))
     : {};
+  // Column lookups by set: `includes`/scanning per entry made
+  // a crafted file with many width/decimal keys over many columns quadratic.
+  const columnSet = new Set(columns);
+  // Names occurring past the title column (a duplicate of the title name
+  // counts, as the old per-entry scan allowed): decimals only stick there.
+  const dataColumns = new Set(columns.slice(1));
   const widths = isObj(d.widths)
     ? Object.fromEntries(
-        Object.entries(d.widths).filter(([name, w]) => columns.includes(name) && isFiniteNumber(w) && w > 0),
+        Object.entries(d.widths).filter(([name, w]) => columnSet.has(name) && isFiniteNumber(w) && w > 0),
       )
     : {};
   // A decimal-places setting survives only as an integer 0–15 on a data
@@ -694,7 +719,7 @@ function readData(
     ? Object.fromEntries(
         Object.entries(d.decimals).filter(
           ([name, v]) =>
-            columns.some((c, i) => c === name && i >= 1) &&
+            dataColumns.has(name) &&
             typeof v === "number" &&
             Number.isInteger(v) &&
             v >= 0 &&
@@ -783,7 +808,11 @@ function readData(
   // rebuild below, which doesn't merge same-named groups.
   if (summary && isGrouped(data) && columns.length > lead) {
     const groups = [...new Set(columns.slice(lead).map(seriesKeyOf))];
-    const replicates = Math.max(...groups.map((g) => columns.slice(lead).filter((c) => seriesKeyOf(c) === g).length));
+    // One pass of counts by group: filtering the columns once per group
+    // made a wide summary table quadratic in its column count.
+    const perGroup = new Map<string, number>();
+    for (const c of columns.slice(lead)) perGroup.set(seriesKeyOf(c), (perGroup.get(seriesKeyOf(c)) ?? 0) + 1);
+    const replicates = Math.max(...groups.map((g) => perGroup.get(g) ?? 0));
     regroupDroppedNames.push(...regroupDropped(data, groups.length, replicates, tableKind));
     data = defined(regroupTable(data, groups.length, replicates, type === "xy" ? "xy" : "grouped"));
   }
@@ -809,16 +838,18 @@ function readData(
       .slice(1)
       .map((c) => c.split(":"))
       .filter((p) => p.length === 3);
-    const groups = [...new Set(parts.map((p) => p[0]))];
-    const subgroups = Math.max(0, ...groups.map((g) => new Set(parts.filter((p) => p[0] === g).map((p) => p[1])).size));
-    const replicates = Math.max(
-      0,
-      ...groups.flatMap((g) =>
-        [...new Set(parts.filter((p) => p[0] === g).map((p) => p[1]))].map(
-          (s) => parts.filter((p) => p[0] === g && p[1] === s).length,
-        ),
-      ),
-    );
+    // One pass counts per (group, subgroup): filtering `parts` once per
+    // group and subgroup made a wide nested table cubic in its shape
+    // (a 100x100 nested table took ~2 s to open; larger never finished).
+    const byGroup = new Map<string, Map<string, number>>();
+    for (const p of parts) {
+      let subs = byGroup.get(p[0]);
+      if (!subs) byGroup.set(p[0], (subs = new Map()));
+      subs.set(p[1], (subs.get(p[1]) ?? 0) + 1);
+    }
+    const groups = [...byGroup.keys()];
+    const subgroups = Math.max(0, ...[...byGroup.values()].map((m) => m.size));
+    const replicates = Math.max(0, ...[...byGroup.values()].flatMap((m) => [...m.values()]));
     if (groups.length !== data.groups || subgroups !== data.subgroups || replicates !== data.replicates) {
       regroupDroppedNames.push(...renestDropped(data, groups.length, subgroups, replicates));
       data = defined(renestTable(data, groups.length, subgroups, replicates));
@@ -860,13 +891,31 @@ function readOptions(raw: unknown, label: string, issues: ProjectIssue[]): Graph
   }
   for (const [key, kind] of Object.entries(OPTIONAL_OPTIONS)) {
     const raw = o[key];
-    out[key] = READ_OPTION[kind](raw);
+    // Ref lines and drawings report how many valid entries the cap cut,
+    // so the one warning below names both the total left out (invalid
+    // entries included) and the cap's share of it, instead of two
+    // warnings for the same loss.
+    const capCut = { count: 0 };
+    out[key] =
+      kind === "refLines"
+        ? readRefLines(raw, undefined, label, capCut)
+        : kind === "drawings"
+          ? readDrawings(raw, undefined, label, capCut)
+          : READ_OPTION[kind](raw);
     if ((kind === "texts" || kind === "drawings" || kind === "refLines") && Array.isArray(raw) && raw.length) {
       const kept = Array.isArray(out[key]) ? (out[key] as unknown[]).length : 0;
       if (kept < raw.length) {
+        const capNote =
+          capCut.count > 0
+            ? ` (${capCut.count} ${
+                kind === "refLines"
+                  ? `reference ${capCut.count === 1 ? "line" : "lines"} past the ${MAX_REF_LINES}`
+                  : `drawing${capCut.count === 1 ? "" : "s"} past the ${MAX_DRAWINGS}`
+              } Titer keeps.)`
+            : "";
         issues.push({
           severity: "warning",
-          message: `Graph “${label}”: ${raw.length - kept} ${kind === "texts" ? "invalid " : ""}${raw.length - kept === 1 ? "entry" : "entries"} in “${key}” ${raw.length - kept === 1 ? "was" : "were"} left out; the rest were kept.`,
+          message: `Graph “${label}”: ${raw.length - kept} ${kind === "texts" ? "invalid " : ""}${raw.length - kept === 1 ? "entry" : "entries"} in “${key}” ${raw.length - kept === 1 ? "was" : "were"} left out; the rest were kept.${capNote}`,
         });
       }
     }
@@ -1148,16 +1197,20 @@ function readFrozenData(raw: unknown, stats?: { badRows: number; dropped: number
     const [r, c] = typeof k === "string" && /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [Infinity];
     return r < rows.length && c < columns.length;
   };
+  const columnSet = new Set(columns);
+  // Names occurring past the title column (a duplicate of the title name
+  // counts, as the old per-entry scan allowed): decimals only stick there.
+  const dataColumns = new Set(columns.slice(1));
   const widths = isObj(d.widths)
     ? Object.fromEntries(
-        Object.entries(d.widths).filter(([name, w]) => columns.includes(name) && isFiniteNumber(w) && w > 0),
+        Object.entries(d.widths).filter(([name, w]) => columnSet.has(name) && isFiniteNumber(w) && w > 0),
       )
     : {};
   const decimals = isObj(d.decimals)
     ? Object.fromEntries(
         Object.entries(d.decimals).filter(
           ([name, v]) =>
-            columns.some((c, i) => c === name && i >= 1) &&
+            dataColumns.has(name) &&
             typeof v === "number" &&
             Number.isInteger(v) &&
             v >= 0 &&
@@ -2127,9 +2180,18 @@ function rescueDuplicateNodeIds(text: string): { text: string; renamed: { from: 
     renamed.push({ from: s.id, to });
   }
   if (!edits.length) return { text, renamed: [] };
-  let out = text;
-  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.to + out.slice(e.end);
-  return { text: out, renamed };
+  // One forward pass joining the untouched stretches: slicing the whole
+  // text per edit copied it once per duplicate, quadratic in a file with
+  // many duplicated ids over a large table.
+  const sorted = edits.sort((a, b) => a.start - b.start);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const e of sorted) {
+    parts.push(text.slice(cursor, e.start), e.to);
+    cursor = e.end;
+  }
+  parts.push(text.slice(cursor));
+  return { text: parts.join(""), renamed };
 }
 
 /** Reads a `.hlx` file from its text, as `load` does — the same result as `parseProjectFile(JSON.parse(text))`, except a duplicated node id no longer drops a node silently (FF-F19): the later copy is kept under a renamed id and the open warns about it. */
@@ -2150,8 +2212,22 @@ export function parseProjectText(
     if ("error" in blank) return blank;
     return { ...blank, updated: true };
   }
-  const { text: rescued, renamed } = rescueDuplicateNodeIds(text);
-  const parsed = parseProjectFile(JSON.parse(rescued), opts);
+  // Unparseable text (truncated JSON, or nesting deep enough to exhaust
+  // the scanner's stack) reads as the same loud { error } every other
+  // unreadable file gets, instead of throwing past this function's
+  // contract — callers that already catch keep working unchanged. One
+  // case keeps the old throw: empty/BOM-only text without `allowEmpty`
+  // (merge/import, seq 746) still fails by exception, as pinned there.
+  let rescued: string;
+  let renamed: { from: string; to: string }[];
+  let parsed: ReturnType<typeof parseProjectFile>;
+  try {
+    ({ text: rescued, renamed } = rescueDuplicateNodeIds(text));
+    parsed = parseProjectFile(JSON.parse(rescued), opts);
+  } catch (err) {
+    if (!opts?.allowEmpty && text.replace(/^\uFEFF/, "").trim() === "") throw err;
+    return { error: "This file is damaged or isn't a valid Titer project." };
+  }
   if ("error" in parsed || renamed.length === 0) return parsed;
   const byFrom = new Map<string, string[]>();
   for (const { from, to } of renamed) byFrom.set(from, [...(byFrom.get(from) ?? []), to]);
@@ -2302,7 +2378,8 @@ export function parseProjectFile(
   const savedChildren = isObj(project.childOrder) ? project.childOrder : {};
   // Children by parent, built once: scanning every node per table below
   // made loading quadratic in the object count (a 9,000-object project
-  // took seconds; see tests/stress/many-objects-project.ts).
+  // took seconds; 20,000 tables ~2 minutes — see
+  // tests/stress/many-objects-project.ts and open-save-ceiling.ts).
   const childrenByParent = new Map<string, string[]>();
   for (const n of Object.values(nodes)) {
     if (n.parentId == null) continue;
