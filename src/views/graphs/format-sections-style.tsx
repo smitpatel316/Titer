@@ -431,7 +431,11 @@ function ownStyle(context: SectionContext): React.ReactNode {
       return points;
     case "grouped-stacked":
     case "histogram":
+    case "waterfall":
       return shapes("Bars");
+    case "density-plot":
+    case "ridgeline-plot":
+      return shapes("Area");
     case "floating-bars":
       return shapes("Bars", gap);
     case "xy-area":

@@ -69,6 +69,9 @@ export type GraphType =
   | "monte-carlo-histogram"
   | "bubble-plot"
   | "histogram"
+  | "density-plot"
+  | "ridgeline-plot"
+  | "waterfall"
   | "qq-plot"
   | "residuals"
   // Multiple Variables kinds (Prism 11.1 gallery, seq 209): Prism-named
@@ -213,6 +216,10 @@ export const GRAPH_LIMITS = {
   volcanoPThreshold: { min: 0, max: Infinity },
   /** A bubble plot's largest symbol, in px of diameter (its smallest is 3 px). */
   bubbleMaxSize: { min: 4, max: 200 },
+  /** A density graph's bandwidth multiplier on Silverman's rule (1 = the rule). */
+  densityBandwidth: { min: 0.05, max: 10 },
+  /** A ridgeline plot's ridge height in slot units (see GraphOptions). */
+  ridgelineOverlap: { min: 0.1, max: 3 },
   /** The biplot's plotted components, 1-based (PC1 vs PC2 by default);
    *  clamped to the components the linked PCA actually reported. */
   pcaX: { min: 1, max: 20 },
@@ -395,6 +402,14 @@ export interface GraphOptions {
   xMaxConstant?: string;
   // A histogram's bin width, in the values' units; omitted (or 0 and under), R's own bins.
   binWidth?: number;
+  // Density graphs (density-plot / ridgeline-plot): the Gaussian KDE's
+  // bandwidth as a multiple of Silverman's rule of thumb (R bw.nrd0; see
+  // lib/kde.ts). 1 is the rule itself; larger smooths more.
+  densityBandwidth?: number;
+  // A ridgeline plot's ridge height in slot units: each density is scaled
+  // so its peak stands this tall over its baseline (1.4 by default, so a
+  // ridge overlaps the one below it).
+  ridgelineOverlap?: number;
   // FlowJo (flow) graphs (seq 442): a flow graph reads its events from the
   // event store (src/flow/store.ts), not from a table — these options name
   // the sample and the parameters it plots. Omitted: the graph draws its

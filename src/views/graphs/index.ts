@@ -58,6 +58,8 @@ import { kmeansScatter } from "./kmeans-scatter";
 import { dendrogram, DENDROGRAM_SERIES } from "./dendrogram";
 import { elbowPlot, gapPlot, silhouettePlot, ELBOW_SERIES, GAP_SERIES, SILHOUETTE_SERIES } from "./choosing-k";
 import { histogram } from "./histogram";
+import { densityPlot, ridgelinePlot } from "./density-plot";
+import { waterfall } from "./waterfall";
 import { flowContourPlot, flowDensityPlot, flowDotPlot, flowHistogramPlot, flowPseudocolorPlot } from "./flow-plots";
 import {
   mvBarChart,
@@ -225,6 +227,9 @@ export const GRAPHS: Record<GraphType, GraphModule> = {
   "silhouette-plot": silhouettePlot,
   "gap-plot": gapPlot,
   histogram,
+  "density-plot": densityPlot,
+  "ridgeline-plot": ridgelinePlot,
+  waterfall,
   "monte-carlo-histogram": monteCarloHistogram,
   "qq-plot": qqPlot,
   residuals,
@@ -280,6 +285,13 @@ export function plotColumns(
   // comparison the wizard guard (F8) already blocks. A column table has no
   // X, so the generic XY-family branch below hands it every column.
   if (type === "bland-altman" && tableType === "xy") return splitXY(allColumns).ys.flatMap((s) => s.columns);
+  // A waterfall on a Column table steps through its first (shown) column's
+  // values; the XY family branch below would hand that column to splitXY
+  // as an X, which it is not.
+  if (type === "waterfall" && tableType === "column") {
+    const shownCols = options.sets?.length ? allColumns.filter((c) => options.sets!.includes(c.set ?? c.name)) : allColumns;
+    return shownCols.slice(0, 1);
+  }
   if (family === "volcano") return allColumns;
   // The data sets it shows, when it chose some: their columns alone (an XY table's X too).
   const shown = choosableSets(type, table, tableType).length ? options.sets : undefined;
@@ -365,6 +377,12 @@ export function graphSeriesDataset(
 ): string[] {
   const { family } = GRAPHS[type];
   if (type === "observed-fitted") return [OBSERVED_FITTED_SERIES];
+  // A waterfall draws one data set (its first shown): that set alone is its series.
+  if (type === "waterfall") {
+    const first =
+      tableType === "xy" ? splitXY(dataset.columns).ys[0]?.name : dataset.numeric[0]?.name;
+    return first ? [first] : [];
+  }
   // The covariance heatmap's cells follow its fixed diverging scale, not a
   // series' colour — like a heatmap, it has no series to style.
   if (type === "covariance-heatmap") return [];
@@ -490,6 +508,9 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "column-hbars",
     "estimation-plot",
     "histogram",
+    "density-plot",
+    "ridgeline-plot",
+    "waterfall",
     "qq-plot",
     "pie",
     "donut",
@@ -513,6 +534,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "volcano",
     "bland-altman",
     "roc-curve",
+    "waterfall",
     "monte-carlo-histogram",
     // Seq 210: an XY table also plots as grouped — its Y data sets are the
     // groups, the rows its categories (Prism's grouped reading of XY data):
@@ -535,6 +557,8 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "grouped-hbars",
     "heatmap",
     "volcano",
+    "density-plot",
+    "ridgeline-plot",
     "monte-carlo-histogram",
     // Seq 212: one bar per row × group, spanning the cell's min to max.
     "floating-bars",
@@ -588,6 +612,9 @@ export function graphGlyph(type: GraphType, options: Partial<GraphOptions> = {})
     case "qq-plot":
     case "residuals":
       return "points";
+    case "density-plot":
+    case "ridgeline-plot":
+      return "lines";
     case "grouped-lines":
     case "xy-area":
       return "lines";
