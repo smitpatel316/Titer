@@ -618,8 +618,17 @@ function sanitizeSheetStem(name: string, fallback: string): string {
 }
 
 /** A table as CSV text: its column names, then its rows. */
+// Sweep 122: keep the internal row-title sentinel out of script
+// exports too, like exportColumnTitles does for dialog/MCP export.
+function exportTitles(data: TableData): string[] {
+  return data.columns[0] === "Title" && data.rowTitleHeader?.trim()
+    ? [data.rowTitleHeader, ...data.columns.slice(1)]
+    : data.columns;
+}
+
 function tableToCsv(data: TableData): string {
-  const lines = [data.columns.map(csvField).join(",")];
+  const titles = exportTitles(data);
+  const lines = [titles.map(csvField).join(",")];
   for (const row of data.rows) lines.push(row.map((c) => csvField(c ?? "")).join(","));
   return `${lines.join("\n")}\n`;
 }
@@ -1431,7 +1440,7 @@ function execCommand(st: Extract<Statement, { kind: "command" }>, ctx: Ctx) {
       const table = currentTable(ctx, line);
       const out = requireOutput(ctx, line);
       const delimiter = ctx.outputDelimiter;
-      out.push(table.data!.columns.join(delimiter));
+      out.push(exportTitles(table.data!).join(delimiter));
       for (const r of table.data!.rows) out.push(r.map((c) => c ?? "").join(delimiter));
       return;
     }

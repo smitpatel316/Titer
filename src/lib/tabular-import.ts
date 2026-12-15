@@ -795,7 +795,15 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
 export function mergeIntoTable(existing: TableData, existingType: TableType, imported: TabularTable): TableData | null {
   if (imported.tableType !== existingType) return null;
   if (imported.data.columns.length !== existing.columns.length) return null;
-  return { ...existing, rows: [...existing.rows, ...imported.data.rows] };
+  // Sweep 122: adopt the imported row-title heading when the existing
+  // table has none, or appending loses it; a differing existing heading
+  // stays (the table's own name for its row titles wins).
+  const rowTitleHeader = existing.rowTitleHeader ?? imported.data.rowTitleHeader;
+  return {
+    ...existing,
+    ...(rowTitleHeader ? { rowTitleHeader } : {}),
+    rows: [...existing.rows, ...imported.data.rows],
+  };
 }
 
 // ── One entry point ──────────────────────────────────────────────────────

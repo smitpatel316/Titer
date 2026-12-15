@@ -61000,6 +61000,27 @@ check("import: only a named row-title column supplies the exported heading", asy
   strictEqual(tableToCsv(data), "Renamed,value\nA1,1");
 });
 
+check("row-title heading: copy, append and rename-back keep the sentinel out (sweep 122)", async () => {
+  const { data } = await importTabularFile("source.csv", "well,value\nA1,1");
+  strictEqual(data.rowTitleHeader, "well");
+  // Clipboard copy headers (TSV + HTML) show the source heading.
+  ok(
+    toTSV(data, { r0: 0, r1: 0, c0: 0, c1: 1 }, ".", { includeColumnTitles: true, includeRowTitles: false }).startsWith("well\tvalue"),
+    "TSV copy header must show the imported row-title heading",
+  );
+  ok(
+    toHTMLTable(data, { r0: 0, r1: 0, c0: 0, c1: 1 }, ".", { includeColumnTitles: true, includeRowTitles: false }).includes("<th>well</th>"),
+    "HTML copy header must show the imported row-title heading",
+  );
+  // Append-import adopts the heading when the existing table has none.
+  const plain = { columns: ["Title", "value"], rows: [["B1", "2"]] };
+  strictEqual(mergeIntoTable(plain, "column", { tableType: "column", data, notes: [] })?.rowTitleHeader, "well");
+  // Renaming column 0 away and back to "Title" does not resurrect it.
+  const back = renameColumn(renameColumn(data, 0, "ID"), 0, "Title");
+  strictEqual(back.rowTitleHeader, undefined);
+  ok(tableToCsv(back).startsWith("Title,"), "rename-back export must keep the plain Title sentinel");
+});
+
 check("mcp import-data-file: an .xlsx imports from bytes, and name overrides the file title", async () => {
   const bytes = await tableToXlsx(
     { columns: ["Title", "X", "Response"], rows: [[null, "0", "1.1"], [null, "1", "2.2"]] },
