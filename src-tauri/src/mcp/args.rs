@@ -2016,15 +2016,27 @@ pub(super) fn read_method_file(path: &str) -> Result<String, String> {
             e.to_string()
         }
     })?;
-    // Seq 702: a Prism-native .pzm is a binary Prism project, not text —
-    // name it by its container magic, with the way in, instead of a
-    // generic encoding refusal.
+    // Seq 702/329: a Prism-native .pzm is a binary Prism project, not
+    // text. A ZIP-format one (Prism 10+) converts through the .prism
+    // reader, so hand its bytes to the dispatcher base64-marked (the
+    // marker is PRISM_METHOD_ZIP_PREFIX in src/lib/template.ts); a
+    // legacy OLE2-container one has no reader — name it, with the way
+    // in, instead of a generic encoding refusal.
     if crate::is_prism_container(&bytes) {
+        const ZIP_MAGICS: [&[u8]; 3] = [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"];
+        if ZIP_MAGICS.iter().any(|magic| bytes.starts_with(magic)) {
+            use base64::Engine as _;
+            return Ok(format!(
+                "prism-zip-base64:{}",
+                base64::engine::general_purpose::STANDARD.encode(&bytes)
+            ));
+        }
         return Err(format!(
-            "“{path}” is a GraphPad Prism method file — Prism and Titer both use the .pzm extension, \
-             but the files aren't interchangeable, and Titer can't apply Prism method files yet. \
-             To bring its contents into Titer, open it in Prism, save the project as a .prism file, \
-             then import that with titer_import_prism."
+            "“{path}” is a GraphPad Prism method file in the legacy binary format — Prism and Titer both use the .pzm extension, \
+             but the files aren't interchangeable, and Titer can't apply legacy-format Prism method files. \
+             To bring its contents into Titer, open it in Prism, re-save the method with Prism 10 or newer \
+             (its ZIP-format .pzm files Titer can apply), or save the project as a .prism file and import \
+             that with titer_import_prism."
         ));
     }
     let text =
