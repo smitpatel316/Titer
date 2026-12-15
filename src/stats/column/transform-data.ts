@@ -231,12 +231,14 @@ export function zscoreValues(byRow: (number | null)[]): (number | null)[] {
   if (vals.length < 2) return byRow.map(() => null);
   let mean = vals.reduce((a, b) => a + b, 0) / vals.length;
   let sd = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / (vals.length - 1));
-  if (!Number.isFinite(mean) || !Number.isFinite(sd)) {
-    // Overflow fallback only: at 1e308 magnitudes the sum and the squared
-    // deviations overflow, and the naive ratios degrade to silent 0s
-    // (SD = Infinity) or NaN cells. Scaling by the largest magnitude keeps
-    // every intermediate finite and the scale cancels in the ratio — same
-    // estimator, engaged only when the naive path is non-finite.
+  if (!Number.isFinite(mean) || !Number.isFinite(sd) || (sd === 0 && vals.some((v) => v !== vals[0]))) {
+    // Extreme-magnitude fallback only: at 1e308 magnitudes the sum and the
+    // squared deviations overflow, and the naive ratios degrade to silent
+    // 0s (SD = Infinity) or NaN cells; at tiny magnitudes (1e-200) the
+    // squared deviations underflow to 0, so SD = 0 although the values
+    // differ — underflow, not constancy. Scaling by the largest magnitude
+    // keeps every intermediate finite and the scale cancels in the ratio
+    // — same estimator, engaged only when the naive path breaks.
     const scale = vals.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
     if (!(scale > 0)) return byRow.map(() => null);
     const u = vals.map((v) => v / scale);

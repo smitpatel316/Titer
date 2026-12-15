@@ -345,18 +345,23 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       // Seq 706: through (fx, fy) — one parameter, the slope of
       // (y − fy) on (x − fx); the intercept b = fy − a·fx inherits its
       // SE and covariance from the slope alone (Cov = −fx·Var(a)).
+      // Both deviations scaled by their joint maximum, as the origin
+      // branch scales x/y: at ~1e200 (or ~1e-200) the unscaled QR sums
+      // overflow/underflow and lm returns NA although the slope is O(1).
+      // Common scaling leaves slope/SE/t/R²/F unchanged; the residual
+      // SD comes back to Y units by ×sc below.
       return (
-        `${head}m<-lm(I(y-(${fp.y}))~I(x-(${fp.x}))+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        `${head}dx<-x-(${fp.x});dy<-y-(${fp.y});sc<-max(abs(dx),abs(dy));if(sc==0)sc<-1;m<-lm(I(dy/sc)~I(dx/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
         `a<-co[1,1];b<-(${fp.y})-a*(${fp.x});sb<-abs((${fp.x}))*co[1,2];va<-co[1,2]^2;vb<-sb^2;cv<- -(${fp.x})*va;` +
         `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
         `xi<-if(a==0)NA else -b/a;fA<-a^2-q^2*va;fB<-2*(a*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC;` +
         `xilo<-if(fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA;xihi<-if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA;${extras}` +
         `c(slope=unname(a),slopeSe=unname(co[1,2]),intercept=unname(b),interceptSe=unname(sb),` +
-        `r=cor(x-mean(x),y-mean(y)),r2=s$r.squared,p=unname(co[1,4]),` +
+        `r=cor(dx/sc,dy/sc),r2=s$r.squared,p=unname(co[1,4]),` +
         `slopeCiLo=unname(a-q*co[1,2]),slopeCiHi=unname(a+q*co[1,2]),` +
         `interceptCiLo=unname(b-q*sb),interceptCiHi=unname(b+q*sb),` +
         `xIntercept=unname(xi),xInterceptCiLo=unname(xilo),xInterceptCiHi=unname(xihi),` +
-        `${extraEntries}residSd=unname(s$sigma),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
+        `${extraEntries}residSd=unname(s$sigma*sc),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
       );
     }
     return (
@@ -589,8 +594,11 @@ export async function runLinearRegressions(
   const fitCode = (p: { x: number[]; y: number[] }, i: number) => {
     const head = `x<-${rVec(p.x)};y<-${rVec(p.y)};${wAssign}`;
     if (fp && (fp.x !== 0 || fp.y !== 0)) {
+      // Deviations scaled by their joint maximum, as the single-Y fixed
+      // branch and the origin branch below: slope/SE/R²/P invariant,
+      // and the unscaled QR over/underflows at extreme magnitudes.
       return (
-        `${head}m<-lm(I(y-(${fp.y}))~I(x-(${fp.x}))+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        `${head}dx<-x-(${fp.x});dy<-y-(${fp.y});sc<-max(abs(dx),abs(dy));if(sc==0)sc<-1;m<-lm(I(dy/sc)~I(dx/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
         `b<-(${fp.y})-co[1,1]*(${fp.x});sb<-abs((${fp.x}))*co[1,2];` +
         `v${i}<-c(slope=unname(co[1,1]),slo=co[1,1]-q*co[1,2],shi=co[1,1]+q*co[1,2],` +
         `b=unname(b),blo=b-q*sb,bhi=b+q*sb,r=NA,r2=s$r.squared,p=co[1,4],n=length(y))`
