@@ -150,6 +150,26 @@ export async function describe(
     );
     for (const k of Object.keys(dv)) v[k] = dv[k] == null || scale === 1 ? dv[k]! : dv[k]! * scale;
   }
+  const scale = extremeScale(groups.flatMap((g) => g.values));
+  const scaled =
+    scale === 1 ? groups : groups.map((g) => ({ name: g.name, values: g.values.map((x) => x / scale) }));
+  const v = await evalNamedVector(
+    `G<-list(${scaled.map((g) => rVec(g.values)).join(",")});` +
+      // An empty group is NULL in R and mean(NULL) warns; coerce once here
+      // so both R_DESCRIBE and the difference below see numeric(0).
+      `G<-lapply(G,function(x)if(is.null(x))numeric(0) else x);` +
+      // The difference of two group means is taken on the values shifted by
+      // the grand mean: at 1e13 scale the raw means differ from each other
+      // only past the 13th digit, so mean(A)−mean(B) loses the difference
+      // (ANOVA post-hoc diffs up to 0.22% off); the shift cancels in the
+      // difference, so it is unchanged — only precise. The descriptives
+      // above stay on the raw values: a group's own mean is what is shown.
+      `gm<-mean(unlist(G));` +
+      `c(${R_DESCRIBE}${pairs.map(([i, j]) => `,d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join("")})`,
+  );
+  if (scale !== 1)
+    for (const k of Object.keys(v))
+      if (!k.startsWith("n_") && v[k] != null) v[k] = v[k]! * scale;
   return { groups: describedBy(v, groups), diff: (i, j) => num(v[`d_${i}_${j}`]) };
 }
 
@@ -808,14 +828,17 @@ export function effectSizeRow(
   hi: number | null | undefined,
 ): EffectSizeRow {
   const finite = (x: number | null | undefined): x is number => typeof x === "number" && Number.isFinite(x);
-  const eta2 = finite(ssEffect) && finite(ssTotal) && ssTotal > 0 ? ssEffect / ssTotal : null;
-  const partial =
-    finite(ssEffect) && finite(ssError) && ssEffect + ssError > 0 ? ssEffect / (ssEffect + ssError) : null;
+  // A sum of squares is never negative; a tiny negative here is rounding
+  // dust from an RSS-difference SS (drop1-style runners) — clamp it at 0
+  // or eta² reads negative and Cohen's f sqrt()s a negative into NaN.
+  const eff = finite(ssEffect) && ssEffect < 0 ? 0 : ssEffect;
+  const eta2 = finite(eff) && finite(ssTotal) && ssTotal > 0 ? eff / ssTotal : null;
+  const partial = finite(eff) && finite(ssError) && eff + ssError > 0 ? eff / (eff + ssError) : null;
   return {
     effect,
     eta2,
     partialEta2: partial,
-    cohensF: partial == null || partial >= 1 ? null : Math.sqrt(partial / (1 - partial)),
+    cohensF: partial == null || partial >= 1 ? null : partial <= 0 ? 0 : Math.sqrt(partial / (1 - partial)),
     partialEta2Lo: finite(lo) ? lo : null,
     partialEta2Hi: finite(hi) ? hi : null,
   };

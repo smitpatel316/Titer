@@ -31,6 +31,21 @@ export interface NestedMeans {
  *  holds. A subgroup with zero numbers is dropped, not an error — its
  *  name is returned so the runner can say so in its notes. Excluded cells
  *  never reach here: `readTable` drops them before the means are computed. */
+/** A subgroup mean that survives extreme magnitudes: the plain sum overflows
+ *  to Infinity when same-sign values near 1e308 are added (the mean then
+ *  serializes into R as the literal `Infinity` and the run dies there), so
+ *  only a non-finite plain mean falls back to a power-of-two-scaled mean —
+ *  dividing by a power of two is exact, and ordinary magnitudes keep the
+ *  plain mean's rounding bit for bit. */
+const subgroupMean = (values: number[]): number => {
+  const plain = mean(values);
+  if (Number.isFinite(plain)) return plain;
+  const m = values.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+  if (!(m > 0) || !Number.isFinite(m)) return plain;
+  const scale = 2 ** Math.max(-1023, Math.min(1023, Math.floor(Math.log2(m))));
+  return mean(values.map((v) => v / scale)) * scale;
+};
+
 export function nestedMeans(columns: Column[]): { groups: NestedMeans[]; dropped: string[] } {
   const groups = nestedGroupsOf(columns).map((g) => {
     const means: number[] = [];
@@ -38,7 +53,7 @@ export function nestedMeans(columns: Column[]): { groups: NestedMeans[]; dropped
     for (const s of g.subgroups) {
       const values = s.columns.flatMap((c) => c.values);
       if (!values.length) dropped.push(`${g.name}:${s.name}`);
-      else means.push(mean(values));
+      else means.push(subgroupMean(values));
     }
     return { name: g.name, means, subgroups: g.subgroups.length, dropped };
   });
