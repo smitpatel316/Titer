@@ -27778,6 +27778,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     "mcp-coverage",
     "sample-size",
     "workflows",
+    "equiv",
     "converter",
     "cargo-check",
     "cargo-test",
@@ -27806,6 +27807,11 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
   ok(gate.includes("reused a passing result"), "a reused leg must say so");
   const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { scripts?: Record<string, string> };
   strictEqual(pkg.scripts?.["gate:scope"], "node scripts/scoped-gate.mjs");
+  // The cross-route equivalence lanes must actually execute in the
+  // gate: `npm test` chains test:equiv, and test:equiv runs every lane.
+  ok(pkg.scripts?.test?.includes("npm run test:equiv"), "npm test must run the equivalence lanes");
+  for (const lane of ["l0-smoke", "l1-4pl", "l2-mutation", "l3-graph", "l4-failures", "l5-stale", "l6-export"])
+    ok(pkg.scripts?.["test:equiv"]?.includes(`tests/equiv/${lane}.ts`), `test:equiv must run ${lane}`);
 });
 
 check("a multi-graph Word export holds every graph under its own title (Office)", async () => {
