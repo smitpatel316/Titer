@@ -82198,6 +82198,213 @@ check("hlx-roundtrip fuzz FINDING (pinned-only): a second serialize is semantica
   const round2 = read(second);
   strictEqual(round2.updated, false);
   deepStrictEqual(round2.project.nodes, round1.project.nodes);
+// ── fuzz/backup-restore: backup write -> restore round-trip ─────────────
+// Lane L7. A backup is the raw `.hlx` bytes (src/lib/backup.ts identity ->
+// src-tauri/src/backup.rs store -> restore through applyProjectText in
+// use-document.ts), so the production byte path is
+// serializeProjectFile -> UTF-8 bytes -> base64 (Rust backup_read) ->
+// fatal UTF-8 decode -> parseProjectText. Findings pinned here:
+//   F1 data loss (FIXED): an empty/whitespace backup restored as a blank
+//      project because restore reused the file-open allowEmpty path —
+//      wiping the live project and deleting the only backup copy.
+//   F2 data loss (FIXED): an unreadable backup was deleted silently
+//      (diagnostic log only, no alert) and invalid UTF-8 decoded with
+//      U+FFFD replacements instead of failing.
+//   F3 coercion (FIXED at restore): schemaVersion is ignored by the
+//      forgiving .hlx reader; a newer-version backup must be refused
+//      loudly at restore (and kept), never misread.
+//   F4 data loss (FINDING, pinned): no checksum in the backup sidecar
+//      (BackupMeta in backup.rs) — a bit-flip that stays valid JSON
+//      restores altered values with no warning.
+//   F5 data loss (FINDING, pinned): a backup with one unreadable item
+//      restores partially (warning in the status bar only) and the
+//      backup is then deleted, so the next backup cycle overwrites the
+//      good copy with the partial one.
+const backupEdgeText = (): string => {
+  const file = JSON.parse(serializeProjectFile(payload));
+  file.project.nodes.t1.name = "🧪 Dose שלום مرحبا";
+  file.project.nodes.t1.frozen = true;
+  file.project.nodes.t1.data.rows = [
+    ["row-🧪", "NaN", "Infinity"],
+    [null, "-0", "1e3"],
+    ["x".repeat(10_000), "1,5", "-Infinity"],
+    ["שלום", null, null],
+  ];
+  file.project.nodes.t1.data.excluded = ["0,1", "2,2"];
+  file.project.nodes.t2 = {
+    id: "t2",
+    type: "table",
+    name: "🧪 Dose שלום مرحبا",
+    parentId: null,
+    tableType: "column",
+    data: { columns: ["Title", "Y"], rows: [["only", "42"]] },
+  };
+  file.project.rootOrder = ["t1", "t2"];
+  file.project.childOrder.t2 = [];
+  const written: ProjectFilePayload = {
+    nodes: file.project.nodes,
+    rootOrder: file.project.rootOrder,
+    childOrder: file.project.childOrder,
+    activeNodeId: file.project.activeNodeId,
+  };
+  return serializeProjectFile(written);
+};
+
+check("fuzz/backup-restore: an empty backup must fail loudly, never restore as a blank project", () => {
+  // The parser differential (F1): file-open opts into allowEmpty, so ""
+  // and a nodes:{ } envelope open as a blank Table 1 there. A backup is
+  // only ever written from a live project (which always holds a table),
+  // so for restore both must be errors, not a blank wipe.
+  const blank = parseProjectText("", { allowEmpty: true });
+  ok(!("error" in blank), "sanity: file-open allowEmpty still opens blank (unchanged valid-file behavior)");
+  throws(() => parseProjectText("", {}), "an empty backup text must not parse as a project");
+  throws(() => parseProjectText("  \n\t ", {}), "a whitespace-only backup must not parse as a project");
+  throws(() => parseProjectText("\uFEFF", {}), "a BOM-only backup must not parse as a project");
+  const emptyEnv = parseProjectText('{"app":"titer","schemaVersion":1,"project":{"nodes":{}}}', {});
+  ok(
+    "error" in emptyEnv && emptyEnv.error === "This project file has no readable data tables.",
+    "an empty-envelope backup must error instead of seeding a blank table",
+  );
+  const live = parseProjectText(serializeProjectFile(payload), {});
+  ok(!("error" in live), "a legitimate backup must still parse with allowEmpty off");
+  // Wiring: restore opts OUT of allowEmpty through applyProjectText,
+  // whose default (every other caller) stays allowEmpty: true.
+  const document = readUseDocumentSource();
+  const restoreAt = document.indexOf("const resolveBackupRecovery");
+  ok(restoreAt >= 0, "use-document has no backup recovery answer");
+  const restore = document.slice(restoreAt, document.indexOf("const saveTemplate", restoreAt));
+  ok(restore.includes("allowEmpty: false"), "backup restore must pass allowEmpty: false (F1)");
+  ok(document.includes("target.allowEmpty"), "applyProjectText must thread the caller's allowEmpty choice");
+  // Killer case: a failed restore leaves the current project untouched —
+  // the parse-error return precedes any loadProject dispatch.
+  const applyAt = document.indexOf("const applyProjectText");
+  const apply = document.slice(applyAt, document.indexOf("const openInNewTab", applyAt));
+  ok(
+    apply.indexOf('if ("error" in parsed)') < apply.indexOf("loadProject("),
+    "a failed restore must return before loadProject touches the store",
+  );
+});
+
+check("fuzz/backup-restore: valid edge content round-trips exactly through the backup bytes", () => {
+  const text = backupEdgeText();
+  // The backup byte path: UTF-8 out, base64 across backup_read, fatal
+  // UTF-8 back in (Buffer stands in for the Rust BASE64 codec here).
+  const bytes = new TextEncoder().encode(text);
+  const restored = new TextDecoder("utf-8", { fatal: true }).decode(
+    Buffer.from(Buffer.from(bytes).toString("base64"), "base64"),
+  );
+  strictEqual(restored, text, "the backup byte path must be byte-identical for valid UTF-8");
+  const parsed = parseProjectText(restored, {});
+  if ("error" in parsed) throw new Error(parsed.error);
+  strictEqual(parsed.updated, false, "a sound backup must open unedited");
+  deepStrictEqual(parsed.issues, [], "a sound backup must carry no load issues");
+  strictEqual(parsed.project.nodes.t1?.name, "🧪 Dose שלום مرحبا", "unicode/emoji/RTL table name must survive");
+  strictEqual(parsed.project.nodes.t2?.name, parsed.project.nodes.t1?.name, "duplicate table names must survive");
+  strictEqual((parsed.project.nodes.t1 as { frozen?: boolean }).frozen, true, "frozen data must survive");
+  deepStrictEqual(
+    parsed.project.nodes.t1?.data?.rows,
+    [
+      ["row-🧪", "NaN", "Infinity"],
+      [null, "-0", "1e3"],
+      ["x".repeat(10_000), "1,5", "-Infinity"],
+      ["שלום", null, null],
+    ],
+    "NaN/Infinity/-0/scientific/comma-decimal spellings, nulls and a 10k string must survive byte-exact",
+  );
+  deepStrictEqual(parsed.project.nodes.t1?.data?.excluded, ["0,1", "2,2"], "excluded cells must survive");
+});
+
+check("fuzz/backup-restore: truncated, non-project and invalid-UTF-8 backups error clearly", () => {
+  const text = backupEdgeText();
+  throws(() => parseProjectText(text.slice(0, Math.floor(text.length / 2)), {}), "a truncated backup must throw, not partially load");
+  throws(() => parseProjectText("not a project", {}), "garbage backup text must throw");
+  const foreign = parseProjectText('{"hello":1}', {});
+  ok(
+    "error" in foreign && foreign.error === "This file was not created by Titer.",
+    "a non-backup JSON file must be refused by name, not opened",
+  );
+  const badUtf8 = new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]);
+  throws(() => new TextDecoder("utf-8", { fatal: true }).decode(badUtf8), "invalid UTF-8 must fail the fatal decode");
+  // Wiring (F2): restore decodes fatally and tells the user; the old
+  // code logged the failure and deleted the only copy silently.
+  const document = readUseDocumentSource();
+  const restoreAt = document.indexOf("const resolveBackupRecovery");
+  const restore = document.slice(restoreAt, document.indexOf("const saveTemplate", restoreAt));
+  ok(restore.includes("fatal: true"), "restore must decode the backup fatally, never with U+FFFD replacements (F2)");
+  ok(restore.includes("Couldn't Restore Backup"), "an unreadable backup must alert the user, not vanish silently (F2)");
+});
+
+check("fuzz/backup-restore FINDING data-loss: a bit-flip inside valid JSON restores altered values silently (no backup checksum)", () => {
+  const flipped = backupEdgeText().replace('"42"', '"99"');
+  ok(flipped !== backupEdgeText(), "sanity: the flip changed the bytes");
+  const parsed = parseProjectText(flipped, {});
+  if ("error" in parsed) throw new Error(parsed.error);
+  // FINDING F4: pinned current behavior. The sidecar (BackupMeta in
+  // src-tauri/src/backup.rs) carries no hash/length, so nothing notices:
+  // the altered value restores as the live project and the backup is
+  // deleted. A fix needs a sidecar checksum (writer + reader) — larger
+  // than this lane's small-fix budget, so it stays pinned, not fixed.
+  strictEqual(parsed.project.nodes.t2?.data?.rows?.[0]?.[1], "99", "FINDING F4: a flipped digit restores altered, with no warning");
+  deepStrictEqual(parsed.issues, [], "FINDING F4: the corruption raises no load issue");
+});
+
+check("fuzz/backup-restore FINDING data-loss: a backup with one unreadable item restores partially", () => {
+  const file = JSON.parse(backupEdgeText());
+  file.project.nodes.t2 = { id: "t2", type: "bogus-kind", name: 123 };
+  const parsed = parseProjectText(JSON.stringify(file), {});
+  if ("error" in parsed) throw new Error(parsed.error);
+  // FINDING F5: pinned current behavior. The forgiving reader skips the
+  // broken item and reports success; restore then loads the partial
+  // project and deletes the backup. Refusing a partial restore needs a
+  // restore-only strictness decision (the .hlx open path keeps its
+  // forgiving behavior), so it stays pinned, not fixed, in this lane.
+  ok(parsed.project.nodes.t1, "the surviving table loads");
+  strictEqual(parsed.project.nodes.t2, undefined, "FINDING F5: the unreadable table is dropped, yet restore still succeeds");
+  ok(
+    parsed.issues.some((i) => i.message === "1 unreadable item was left out."),
+    "FINDING F5: the only signal is a status-bar warning, not a refusal",
+  );
+});
+
+check("fuzz/backup-restore: newer-version backups are refused at restore (kept, project untouched); older ones migrate", () => {
+  const text = backupEdgeText();
+  const newer = JSON.parse(text);
+  newer.schemaVersion = 999;
+  newer.futureFileKey = "keepme";
+  newer.project.nodes.t1.futureNodeField = "keepme-too";
+  const parsed = parseProjectText(JSON.stringify(newer), {});
+  if ("error" in parsed) throw new Error(parsed.error);
+  // Parser level (the .hlx design, unchanged): schemaVersion is ignored
+  // and unknown file/project/node keys are carried, so a newer file
+  // opens forgivingly. That is right for .hlx and wrong to trust blindly
+  // for a backup — hence the restore-only refusal wired below (F3).
+  deepStrictEqual(parsed.project.fileUnknowns, { futureFileKey: "keepme" }, "unknown file keys are carried verbatim");
+  strictEqual(
+    (parsed.project.nodes.t1 as unknown as { futureNodeField?: string }).futureNodeField,
+    "keepme-too",
+    "unknown node fields are carried verbatim",
+  );
+  const document = readUseDocumentSource();
+  const restoreAt = document.indexOf("const resolveBackupRecovery");
+  const restore = document.slice(restoreAt, document.indexOf("const saveTemplate", restoreAt));
+  ok(restore.includes("backupVersionNumber > 1"), "restore must refuse a backup whose schemaVersion is newer than this Titer writes (F3)");
+  // A numeric-string "999" is still a newer version (review probe): the
+  // guard coerces it instead of letting the forgiving reader misread it.
+  ok(restore.includes("Number(backupSchemaVersion)"), "restore must refuse a numeric-string newer schemaVersion too (F3)");
+  ok(restore.includes("text.replace(/^\\uFEFF/"), "restore must strip a BOM before reading schemaVersion, or a newer backup hides behind the damaged path (F3)");
+  ok(restore.includes("newer version of Titer"), "the refusal must say the backup needs a newer Titer (F3)");
+  const guard = restore.slice(restore.indexOf("backupVersionNumber > 1"));
+  ok(
+    guard.indexOf("return;") >= 0 && guard.indexOf("return;") < guard.indexOf("applyProjectText("),
+    "the version refusal must return before anything loads — current project untouched, backup kept",
+  );
+  // Older/versionless envelopes still migrate through the forgiving reader.
+  const older = JSON.parse(text);
+  older.app = "helix";
+  delete older.schemaVersion;
+  const migrated = parseProjectText(JSON.stringify(older), {});
+  if ("error" in migrated) throw new Error(migrated.error);
+  ok(migrated.project.nodes.t1, "an older (helix-era, versionless) backup still migrates");
 });
 
 registerAiChatChecks(check, payload);
