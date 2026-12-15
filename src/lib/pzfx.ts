@@ -230,6 +230,10 @@ function parseXml(text: string): XmlNode {
   skipMisc();
   const root = parseElement();
   skipMisc();
+  // Anything left after the root (a second root element, stray text) is
+  // not XML and was previously ignored without a word — a file glued
+  // together from two documents imported only its first half, silently.
+  if (i < n) fail("content after the root element");
   return root;
 }
 
@@ -452,8 +456,27 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
     : [];
   let hasRowTitles = rowTitleValues.some((v) => v !== null && v !== "");
 
+  if (childrenNamed(table, "RowTitlesColumn").length > 1) {
+    warnings.push(
+      `${displayName}: the file holds more than one RowTitlesColumn; only the first was imported — the rest were left out.`,
+    );
+  }
   const xColumns = childrenNamed(table, "XColumn").map((c) => readColumn(c));
+  if (xColumns.length > 1) {
+    const dropped = xColumns
+      .slice(1)
+      .map((c) => `“${c.title === "" ? "X" : c.title}”`)
+      .join(", ");
+    warnings.push(
+      `${displayName}: the file holds ${xColumns.length} X columns; only the first (“${xColumns[0].title === "" ? "X" : xColumns[0].title}”) was imported — ${dropped} ${xColumns.length === 2 ? "was" : "were"} left out.`,
+    );
+  }
   const xAdvanced = firstChild(table, "XAdvancedColumn");
+  if (xFormat === "date" && childrenNamed(table, "XAdvancedColumn").length > 1) {
+    warnings.push(
+      `${displayName}: the file holds more than one XAdvancedColumn; only the first was imported — the rest were left out.`,
+    );
+  }
   const yColumns = childrenNamed(table, "YColumn").map((c) => readColumn(c));
   if (yColumns.length === 0) {
     issues.push({ severity: "warning", message: `${displayName} holds no data columns. It was left out.` });
@@ -478,6 +501,11 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
       warnings.push(
         `${displayName}: the X error values were imported as a “${xName} error” series — Titer XY tables hold one X column.`,
       );
+      if (x.subcolumns.length > 2) {
+        warnings.push(
+          `${displayName}: the X column holds ${x.subcolumns.length} subcolumns; only X and its error were imported — the other ${x.subcolumns.length - 2} were left out.`,
+        );
+      }
     }
   }
   // A date X whose dates survive import: as row titles when the table has
@@ -533,6 +561,19 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
   const columns: ImportColumn[] = [];
   const pushColumn = (name: string, sub: Subcolumn) => {
     columns.push({ name, values: sub.values.map((v) => normalizeNumber(v, groupingSeparators)), excluded: sub.excluded });
+  };
+
+  // Group names sanitized “:” → “-” in the grouped branches below, so the
+  // rename is said once per distinct title instead of happening silently.
+  const sanitizedGroups = new Set<string>();
+  const groupNameOf = (title: string): string => {
+    const raw = title === "" ? "Group" : title;
+    const clean = raw.replace(/:/g, "-");
+    if (clean !== raw && !sanitizedGroups.has(raw)) {
+      sanitizedGroups.add(raw);
+      warnings.push(`${displayName}: the group name “${raw}” contains “:”, so it was imported as “${clean}”.`);
+    }
+    return clean;
   };
 
   let titerType: TableType;
@@ -602,7 +643,7 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
     const emptySubcolumn = (): Subcolumn => ({ values: Array<string | null>(rowLen).fill(null), excluded: new Set() });
     const reps = replicates;
     yColumns.forEach((y) => {
-      const group = (y.title === "" ? "Group" : y.title).replace(/:/g, "-");
+      const group = groupNameOf(y.title);
       const subs = [...y.subcolumns];
       while (subs.length < reps) subs.push(emptySubcolumn());
       subs.forEach((sub, i) => pushColumn(`${group}:Y${i + 1}`, sub));
@@ -624,7 +665,7 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
     replicates = labels.length;
     summaryFormat = groupedSummaryFormat;
     yColumns.forEach((y) => {
-      const group = (y.title === "" ? "Group" : y.title).replace(/:/g, "-");
+      const group = groupNameOf(y.title);
       y.subcolumns.forEach((sub, i) => pushColumn(`${group}:${labels[i]}`, sub));
     });
     warnings.push(
