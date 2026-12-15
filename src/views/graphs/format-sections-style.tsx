@@ -570,6 +570,39 @@ function ownStyle(context: SectionContext): React.ReactNode {
     case "density-plot":
     case "ridgeline-plot":
       return shapes("Area");
+    case "raincloud-plot":
+      // Always box + points (the composed type's shape); the whisker and
+      // scatter choices are the box-and-violin plot's, without its
+      // box/violin kind choice or show-points toggle.
+      return (
+        <>
+          <Choice
+            label="Whiskers"
+            value={options.whisker}
+            onChange={(whisker) => set({ whisker })}
+            items={[
+              { value: "min-max", label: "Min to max" },
+              { value: "tukey", label: "Tukey (1.5× IQR)" },
+              { value: "p10-90", label: "10–90 percentiles" },
+              { value: "p5-95", label: "5–95 percentiles" },
+              { value: "p2.5-97.5", label: "2.5–97.5 percentiles" },
+              { value: "p1-99", label: "1–99 percentiles" },
+              { value: "min-max-all", label: "Min to max, all points" },
+            ]}
+          />
+          <PercentRow
+            label="Whisker cap width"
+            value={options.whiskerWidth ?? 0.5}
+            limits={GRAPH_LIMITS.whiskerWidth}
+            onChange={(whiskerWidth) => set({ whiskerWidth })}
+          />
+          {shapes("Box")}
+          {scatterStyle}
+          {points}
+        </>
+      );
+    case "slopegraph":
+      return points;
     case "floating-bars":
       return shapes("Bars", gap);
     case "xy-area":

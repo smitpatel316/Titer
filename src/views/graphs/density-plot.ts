@@ -20,13 +20,30 @@ interface DensitySeries {
 }
 
 /** The series a density graph draws: a grouped table's groups (replicates
- *  pooled), else one series per column. */
+ *  pooled), an XY table's Y data sets (their replicates pooled — `plotColumns`
+ *  hands the Y columns only, X aside), else one series per column (a Multiple
+ *  Variables table's one chosen variable, per `plotColumns`). */
 function densitySeries(columns: Column[], tableType?: TableType): DensitySeries[] {
   if (tableType === "grouped")
     return groupsOf(columns).map((g) => ({
       name: g.name,
       values: g.columns.flatMap((c) => c.values),
     }));
+  if (tableType === "xy") {
+    const sets: DensitySeries[] = [];
+    const byName = new Map<string, DensitySeries>();
+    for (const c of columns) {
+      const key = c.set ?? c.name;
+      let s = byName.get(key);
+      if (!s) {
+        s = { name: key, values: [] };
+        byName.set(key, s);
+        sets.push(s);
+      }
+      s.values.push(...c.values);
+    }
+    return sets;
+  }
   return columns.map((c) => ({ name: c.name, values: c.values }));
 }
 

@@ -71,6 +71,8 @@ export type GraphType =
   | "histogram"
   | "density-plot"
   | "ridgeline-plot"
+  | "raincloud-plot"
+  | "slopegraph"
   | "waterfall"
   | "qq-plot"
   | "residuals"
