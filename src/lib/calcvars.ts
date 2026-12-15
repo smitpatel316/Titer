@@ -30,7 +30,7 @@
 // (`formula: "A + B"`); the grid and the panel display them with it.
 import { readTable } from "./dataset";
 import { qnorm } from "./normal";
-import { formatCellNumber } from "./numeric";
+import { formatCellNumber, parseCell } from "./numeric";
 import { maxOf, mean, median, minOf, sd, sem } from "./summary";
 import type { CalculatedVariable, TableData } from "../store/types";
 import type { CellBackgroundColor } from "./cell-colors";
@@ -1539,18 +1539,83 @@ export function validateFormula(data: TableData, formula: string, self?: string)
   return textMisuse(parsed.ast);
 }
 
+/** Whether a formula reads only its own row: no whole-column aggregate
+ *  (plain or conditional), no window function, no PERCENTILE. Such a
+ *  variable can be re-evaluated for just the rows that changed (see the
+ *  incremental path in recomputeCalculated); anything else runs whole. */
+function isRowLocal(ast: Expr): boolean {
+  let ok = true;
+  const walk = (e: Expr): void => {
+    if (!ok) return;
+    switch (e.kind) {
+      case "condagg":
+      case "window":
+        ok = false;
+        return;
+      case "call":
+        if (e.name === "PERCENTILE" || (AGGREGATES.includes(e.name) && e.args.length === 1 && e.args[0].kind === "var")) {
+          ok = false;
+          return;
+        }
+        e.args.forEach(walk);
+        return;
+      case "unary":
+        walk(e.expr);
+        return;
+      case "binary":
+        walk(e.left);
+        walk(e.right);
+        return;
+      default:
+        return;
+    }
+  };
+  walk(ast);
+  return ok;
+}
+
 /**
  * Recomputes every calculated variable's values into the table's rows, in
  * dependency order (a formula may use another calculated variable). The
  * same TableData back when nothing changes, so an unrelated edit costs no
  * recompute downstream. A formula that cannot run blanks its column and
  * records its `error`; the other variables still compute.
+ *
+ * With `prev` (the previous version of this same table, from trusted
+ * in-memory state — never file text), rows whose inputs did not change
+ * keep their previous values: row-local formulas re-evaluate only dirty
+ * rows, and a variable whose inputs are untouched is skipped entirely.
+ * The result is identical to the full recompute; without a usable prev
+ * (shape or evaluation-shaping metadata changed) this is the full path.
  */
-export function recomputeCalculated(data: TableData): TableData {
+export function recomputeCalculated(data: TableData, prev?: TableData): TableData {
   const vars = data.calculated ?? [];
   if (vars.length === 0) return data;
   const columns = data.columns.slice(1);
   const present = new Set(columns);
+  // The incremental plan's gate: same shape and same evaluation-shaping
+  // metadata (excluded cells, X conversion, summary/grouping shape), so a
+  // row's previous value is comparable cell-for-cell. Anything else is a
+  // full recompute, exactly as before.
+  const incPrev =
+    prev &&
+    prev.rows.length === data.rows.length &&
+    prev.columns.length === data.columns.length &&
+    prev.columns.every((c, i) => c === data.columns[i]) &&
+    [...(prev.excluded ?? [])].sort().join("\n") === [...(data.excluded ?? [])].sort().join("\n") &&
+    prev.xFormat === data.xFormat &&
+    JSON.stringify(prev.xConversion ?? null) === JSON.stringify(data.xConversion ?? null) &&
+    prev.summaryFormat === data.summaryFormat &&
+    prev.groups === data.groups &&
+    prev.replicates === data.replicates &&
+    prev.subgroups === data.subgroups &&
+    JSON.stringify(prev.rowGroups ?? null) === JSON.stringify(data.rowGroups ?? null) &&
+    (prev.summary === undefined) === (data.summary === undefined)
+      ? prev
+      : null;
+  const prevVars = new Map((incPrev?.calculated ?? []).map((v) => [v.name, v] as const));
+  /** Rows whose value changed, per calculated variable (for downstream vars). */
+  const changedByVar = new Map<string, Set<number>>();
   // A variable whose column is gone (deleted, or a hand-edited file) keeps
   // its definition but cannot run — it reads as an error, never a crash.
   const table = readTable(data);
@@ -1706,9 +1771,68 @@ export function recomputeCalculated(data: TableData): TableData {
     };
     collectWindows(ast);
     for (const w of windowNodes) ensureWindow(w);
+    const isTextVar = ast.kind === "call" && ast.name === "CONCATENATE";
+    const ownCol = columns.indexOf(name) + 1;
+    // Which rows must this variable re-evaluate? Against the previous
+    // version: rows whose inputs changed — a dependency cell changed, an
+    // upstream calculated value changed, or this variable's own column was
+    // written directly. A whole-column formula (aggregate, window,
+    // PERCENTILE) cannot be partially re-evaluated: with any dirty input
+    // it runs in full, and with none it is skipped by the carry-over below.
+    let dirty: Set<number> | null = null;
+    if (incPrev && ownCol >= 1 && prevVars.get(name)?.formula === vars.find((v) => v.name === name)?.formula) {
+      dirty = new Set<number>();
+      for (let r = 0; r < data.rows.length; r++) {
+        if ((incPrev.rows[r][ownCol] ?? null) !== (data.rows[r][ownCol] ?? null)) dirty.add(r);
+      }
+      for (const dep of deps) {
+        const depChanged = changedByVar.get(dep);
+        if (depChanged) {
+          for (const r of depChanged) dirty.add(r);
+          continue;
+        }
+        if (vars.some((v) => v.name === dep)) {
+          dirty = null; // a calculated input with no change record: be safe, run whole
+          break;
+        }
+        const ci = columns.indexOf(dep) + 1;
+        for (let r = 0; r < data.rows.length; r++) {
+          if ((incPrev.rows[r][ci] ?? null) !== (data.rows[r][ci] ?? null)) dirty.add(r);
+        }
+      }
+      if (dirty && !isTextVar && !isRowLocal(ast) && dirty.size > 0) dirty = null;
+    }
     // A CONCATENATE formula evaluates as text, not numbers — its values
     // go in the text map, and a join that comes to nothing stays blank.
-    if (ast.kind === "call" && ast.name === "CONCATENATE") {
+    if (dirty && isTextVar) {
+      const texts: (string | null)[] = new Array(data.rows.length).fill(null);
+      for (let r = 0; r < data.rows.length; r++) {
+        if (dirty.has(r)) {
+          const joined = evalText(ast, makeRowCtx(r));
+          texts[r] = joined === "" ? null : joined;
+        } else {
+          texts[r] = incPrev!.rows[r][ownCol] ?? null;
+        }
+      }
+      computedText.set(name, texts);
+    } else if (dirty) {
+      const values: (number | null)[] = new Array(data.rows.length).fill(null);
+      for (let r = 0; r < data.rows.length; r++) {
+        if (dirty.has(r)) {
+          values[r] = evalExpr(ast, makeRowCtx(r));
+          continue;
+        }
+        const t = incPrev!.rows[r][ownCol] ?? null;
+        if (t === null) continue;
+        const n = parseCell(t);
+        // Carry-over is exact only for canonical cell text (the formatter's
+        // round-trip: cell(n) === t, since formatCellNumber is String(v) and
+        // parses back to the same double). Anything else — hand-edited text
+        // in a calc column — evaluates fresh for this row.
+        values[r] = n !== null && cell(n) === t ? n : evalExpr(ast, makeRowCtx(r));
+      }
+      computed.set(name, values);
+    } else if (isTextVar) {
       const texts: (string | null)[] = [];
       for (let r = 0; r < data.rows.length; r++) {
         const joined = evalText(ast, makeRowCtx(r));
@@ -1721,6 +1845,14 @@ export function recomputeCalculated(data: TableData): TableData {
         values.push(evalExpr(ast, makeRowCtx(r)));
       }
       computed.set(name, values);
+    }
+    if (incPrev && ownCol >= 1) {
+      const changed = new Set<number>();
+      for (let r = 0; r < data.rows.length; r++) {
+        const now = isTextVar ? computedText.get(name)![r] : cell(computed.get(name)?.[r] ?? null);
+        if ((now ?? null) !== (incPrev.rows[r][ownCol] ?? null)) changed.add(r);
+      }
+      changedByVar.set(name, changed);
     }
   }
   // Materialize: only the calculated columns change; every other cell —
@@ -1752,6 +1884,17 @@ export function recomputeCalculated(data: TableData): TableData {
   if (!rowsChanged && !errorsChanged) return data;
   return { ...data, rows, calculated };
 }
+
+/** Recompute against the previous version of this table (the edit funnel
+ *  and the formula setters have it): rows whose inputs did not change keep
+ *  their previous values — row-local formulas re-evaluate only dirty rows,
+ *  and a variable whose inputs are untouched is skipped entirely. The
+ *  result is identical to recomputeCalculated(data).
+ *
+ *  `prev` must be trusted in-memory state, never file text: a hand-edited
+ *  file's calc values are recomputed from scratch at load (no prev). */
+export const recomputeCalculatedFrom = (data: TableData, prev: TableData): TableData =>
+  recomputeCalculated(data, prev);
 
 /** Adds a calculated variable — a new column holding the formula's values.
  *  The name must be free, the formula must read, and every variable it
@@ -1804,7 +1947,7 @@ export function makeCalculatedVariable(
     ...data,
     calculated: [...(data.calculated ?? []), { name, formula: formula.trim() }],
   };
-  return { data: recomputeCalculated(next) };
+  return { data: recomputeCalculated(next, data) };
 }
 
 /** Changes a calculated variable's formula (its values follow at once). */
@@ -1820,7 +1963,7 @@ export function setCalculatedFormula(
     ...data,
     calculated: (data.calculated ?? []).map((v) => (v.name === name ? { name, formula: formula.trim() } : v)),
   };
-  return { data: recomputeCalculated(next) };
+  return { data: recomputeCalculated(next, data) };
 }
 
 /** Removes a calculated variable and its column (its values go with it).
