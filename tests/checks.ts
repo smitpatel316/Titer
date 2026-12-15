@@ -85029,6 +85029,329 @@ check("L7: partial eta squared of 1 gives an infinite Cohen's f, not a blank", (
   strictEqual(row.eta2, 1);
   strictEqual(row.partialEta2, 1);
   strictEqual(row.cohensF, Infinity);
+// ── .hlx round-trip fuzz (lane L1, fuzz/hlx-roundtrip) ───────────────────
+// Silent-loss hunt over serializeProjectFile -> parseProjectFile: edge
+// tables and cells must come back exactly (numbers/strings compared
+// exactly; only `savedAt` is generated). FIXED pins fail on the pre-fix
+// reader; FINDING pins assert the exact current lossy behaviour for the
+// pinned-only items (see the PR body for severity and rationale).
+
+const hlxFuzzTable = (data: TableData, extra: Record<string, unknown> = {}, tableType = "column") =>
+  ({ id: "t1", type: "table", name: "T", parentId: null, tableType, data, ...extra }) as unknown as ProjectNode;
+const hlxFuzzGraph = (extra: Record<string, unknown> = {}) =>
+  ({
+    id: "g1",
+    type: "graph",
+    name: "G",
+    parentId: "t1",
+    graphType: "xy-scatter",
+    graphOptions: newGraphOptions("xy-scatter"),
+    ...extra,
+  }) as unknown as ProjectNode;
+const hlxFuzzPayload = (nodes: Record<string, ProjectNode>, childOrder: Record<string, string[]> = {}) =>
+  ({ nodes, rootOrder: ["t1"], childOrder, activeNodeId: "t1" }) as ProjectFilePayload;
+
+check("hlx-roundtrip fuzz: edge tables survive serialize->parse exactly", () => {
+  const cases: [string, TableData, Record<string, unknown>?][] = [
+    ["empty rows", { columns: ["Title", "Y1"], rows: [] }],
+    ["one row, one column", { columns: ["Title"], rows: [["only"]] }],
+    [
+      "trailing all-null rows",
+      { columns: ["Title", "Y1"], rows: [["a", "1"], [null, null], [null, null]] },
+    ],
+    ["empty-string cells stay empty strings (fixed)", { columns: ["Title", "Y1"], rows: [["", ""], ["x", ""]] }],
+    [
+      "number-like spellings stay strings",
+      {
+        columns: ["Title", "Y1"],
+        rows: [["r", "NaN"], ["r", "Infinity"], ["r", "-Infinity"], ["r", "-0"], ["r", "1e3"], ["r", "1,5"], ["r", "0x10"]],
+      },
+    ],
+    [
+      "unicode, emoji, RTL and a long cell",
+      {
+        columns: ["Title", "Y1"],
+        rows: [["\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645 \uD83C\uDF0D\uD83D\uDE00", "x".repeat(5000)], ["e\u0301", "\u202eRTL"]],
+      },
+    ],
+    ["excluded cells in bounds", { columns: ["Title", "Y1"], rows: [["a", "1"], ["b", "2"]], excluded: ["0,1", "1,0"] }],
+    ["row-title header", { columns: ["Title", "Y1"], rows: [["a", "1"]], rowTitleHeader: "My title header" }],
+    ["frozen table", { columns: ["Title", "Y1"], rows: [["a", "1"]] }, { frozen: true }],
+  ];
+  for (const [label, data, extra] of cases) {
+    const back = read(serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable(data, extra) })));
+    strictEqual(back.updated, false, `${label}: reopened updated`);
+    deepStrictEqual(back.issues, [], `${label}: unexpected issues`);
+    deepStrictEqual(back.project.nodes.t1.data, data, `${label}: data changed`);
+    if (extra?.frozen === true) strictEqual(back.project.nodes.t1.frozen, true, `${label}: frozen lost`);
+  }
+});
+
+check("hlx-roundtrip fuzz: a decimals setting on a data column named like the title header survives (fixed)", () => {
+  // Pre-fix the reader required `columns.indexOf(name) >= 1`, so a data
+  // column sharing the title header's name ("A" over "A") lost its
+  // decimal-places setting silently on every save/load.
+  const data: TableData = { columns: ["A", "A"], rows: [["t", "1.5"]], decimals: { A: 2 } };
+  const back = read(serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable(data) })));
+  strictEqual(back.updated, false);
+  deepStrictEqual(back.project.nodes.t1.data?.decimals, { A: 2 });
+  const graph = hlxFuzzGraph({ frozenData: JSON.parse(JSON.stringify(data)) });
+  const frozen = read(
+    serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "X", "Y1"], rows: [["a", "1", "2"]] }), g1: graph }, { t1: ["g1"] })),
+  );
+  deepStrictEqual((frozen.project.nodes.g1 as ProjectNode).frozenData?.decimals, { A: 2 });
+});
+
+check("hlx-roundtrip fuzz: rows that are not arrays in a hand-edited file are emptied and said (fixed)", () => {
+  const file = JSON.parse(serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) })));
+  file.project.nodes.t1.data.rows = [["a", "1"], "oops", null, ["b", "2"]];
+  const back = read(JSON.stringify(file));
+  deepStrictEqual(back.project.nodes.t1.data?.rows, [["a", "1"], [], [], ["b", "2"]]);
+  ok(back.issues.some((i) => i.message.includes("had 2 rows that couldn't be read as saved")), JSON.stringify(back.issues));
+});
+
+check("hlx-roundtrip fuzz: an unreadable frozen snapshot is dropped and said, not silent (fixed)", () => {
+  const xyTable = hlxFuzzTable({ columns: ["Title", "X", "Y1"], rows: [["a", "1", "2"]] }, {}, "xy");
+  const graph = hlxFuzzGraph({
+    frozenData: { columns: [], rows: [] },
+    frozenDataByTable: { t1: { columns: ["Title", "X", "Y1"], rows: [["a", "1", "2"]] } },
+  });
+  const back = read(serializeProjectFile(hlxFuzzPayload({ t1: xyTable, g1: graph }, { t1: ["g1"] })));
+  const g = back.project.nodes.g1 as ProjectNode;
+  strictEqual(g.frozen, undefined);
+  strictEqual("frozenData" in g, false);
+  strictEqual("frozenDataByTable" in g, false);
+  ok(back.issues.some((i) => i.message.includes("frozen snapshot that couldn't be read")), JSON.stringify(back.issues));
+  ok(back.issues.some((i) => i.message.includes("extra tables that couldn't be kept")), JSON.stringify(back.issues));
+  const figure = {
+    id: "f1",
+    type: "figure",
+    name: "Fig",
+    parentId: null,
+    panels: [{ graphId: "g1", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 }],
+    grid: { rows: 1, cols: 1 },
+    frozenDataByGraph: { g1: { columns: [], rows: [] } },
+  } as unknown as ProjectNode;
+  const figBack = read(serializeProjectFile(hlxFuzzPayload({ t1: xyTable, g1: hlxFuzzGraph(), f1: figure }, { t1: ["g1"] })));
+  strictEqual(figBack.project.nodes.f1.frozen, undefined);
+  ok(figBack.issues.some((i) => i.message.includes("Figure")), JSON.stringify(figBack.issues));
+});
+
+check("hlx-roundtrip fuzz: unknown fields on notes, drawing objects and scripts survive a save (fixed)", () => {
+  const table = hlxFuzzTable(
+    { columns: ["Title", "Y1"], rows: [["a", "1"]] },
+    { floatingNotes: [{ id: "n1", text: "hi", color: "yellow", x: 1, y: 2, futureField: "keepme" }] },
+  );
+  const noted = read(serializeProjectFile(hlxFuzzPayload({ t1: table })));
+  strictEqual(noted.updated, false);
+  deepStrictEqual((noted.project.nodes.t1 as ProjectNode).floatingNotes, [
+    { id: "n1", text: "hi", color: "yellow", x: 1, y: 2, futureField: "keepme" },
+  ]);
+  const graph = hlxFuzzGraph({
+    drawingObjects: [{ id: "o1", kind: "text", x: 1, y: 2, width: 10, height: 10, text: "hi", futureField: "keepme" }],
+  });
+  const drawn = read(
+    serializeProjectFile(
+      hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "X", "Y1"], rows: [["a", "1", "2"]] }, {}, "xy"), g1: graph }, { t1: ["g1"] }),
+    ),
+  );
+  strictEqual(((drawn.project.nodes.g1 as ProjectNode).drawingObjects?.[0] as unknown as Record<string, unknown>).futureField, "keepme");
+  const scripted = hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) });
+  (scripted as unknown as Record<string, unknown>).scripts = [
+    { id: "s1", name: "S", text: "RecalcAll", runOnOpen: true, futureField: "keepme2" },
+  ];
+  const scripts = read(serializeProjectFile(scripted));
+  strictEqual((scripts.project.scripts?.[0] as unknown as Record<string, unknown>).futureField, "keepme2");
+});
+
+check("hlx-roundtrip fuzz: over-cap drawings and reference lines are truncated and said (fixed)", () => {
+  const graph = hlxFuzzGraph({
+    graphOptions: {
+      ...newGraphOptions("xy-scatter"),
+      refLines: Array.from({ length: 15 }, (_, i) => ({ value: i })),
+      drawings: Array.from({ length: 205 }, (_, i) => ({ kind: "text", x0: i, y0: 0, text: `t${i}` })),
+    },
+  });
+  const back = read(
+    serializeProjectFile(
+      hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "X", "Y1"], rows: [["a", "1", "2"]] }, {}, "xy"), g1: graph }, { t1: ["g1"] }),
+    ),
+  );
+  const options = (back.project.nodes.g1 as ProjectNode).graphOptions!;
+  strictEqual(options.refLines?.length, 10);
+  strictEqual(options.drawings?.length, 200);
+  ok(back.issues.some((i) => i.message.includes("5 entries in “refLines”")), JSON.stringify(back.issues));
+  ok(back.issues.some((i) => i.message.includes("5 entries in “drawings”")), JSON.stringify(back.issues));
+});
+
+check("hlx-roundtrip fuzz: structurally malformed files refuse with a clear error", () => {
+  ok("error" in parseProjectFile(null));
+  ok("error" in parseProjectFile({ app: "titer", project: { nodes: [] } }));
+  ok("error" in parseProjectFile({ app: "other", project: { nodes: {} } }));
+  const file = JSON.parse(
+    serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) })),
+  );
+  file.project.nodes.t1.data.rows = { a: 1 };
+  const rowsObject = parseProjectFile(file);
+  ok("error" in rowsObject && rowsObject.error.includes("no readable data tables"));
+  // Declared group counts that disagree with the columns are rebuilt from
+  // the columns (no giant allocation, no hang) and values stay put.
+  const grouped = JSON.parse(JSON.stringify(file));
+  grouped.project.nodes.t1.tableType = "grouped";
+  grouped.project.nodes.t1.data = { columns: ["Title", "A:Y1", "A:Y2"], rows: [["r", "1", "2"]], groups: 999999, replicates: 999999 };
+  const rebuilt = parseProjectFile(grouped);
+  ok(!("error" in rebuilt));
+  if (!("error" in rebuilt)) {
+    strictEqual(rebuilt.project.nodes.t1.data?.groups, 1);
+    strictEqual(rebuilt.project.nodes.t1.data?.replicates, 2);
+    deepStrictEqual(rebuilt.project.nodes.t1.data?.rows, [["r", "1", "2"]]);
+  }
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): malformed JSON text throws instead of returning an error", () => {
+  // Severity: crash at the parseProjectText API. Every production caller
+  // wraps it in try/catch (use-document, document-import, mcp dispatch)
+  // and shows "damaged or isn't a valid Titer project"; an existing pin
+  // (seq 746) requires the throw for empty/BOM-only text, so returning
+  // {error} here would change pinned behaviour — pinned, not fixed.
+  const good = serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) }));
+  throws(() => parseProjectText(good.slice(0, Math.floor(good.length / 2))));
+  throws(() => parseProjectText("\uFEFF" + good));
+  throws(() => parseProjectText(good + "xyz"));
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): non-string cells in a hand-edited file are coerced", () => {
+  // Severity: coercion. The writer only ever writes string|null cells;
+  // a hand-edited file holding JSON numbers/booleans/objects reads them
+  // through cellText (42 -> "42", true -> "true", {} -> null, -0 -> "0").
+  const file = JSON.parse(
+    serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) })),
+  );
+  file.project.nodes.t1.data.rows = [["r0", 42], ["r1", true], ["r2", null], ["r3", {}], ["r4", 1.5]];
+  const back = read(JSON.stringify(file));
+  deepStrictEqual(back.project.nodes.t1.data?.rows, [["r0", "42"], ["r1", "true"], ["r2", null], ["r3", null], ["r4", "1.5"]]);
+  strictEqual(back.updated, true);
+  const pretty = serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) }));
+  const negZero = read(pretty.replace('"1"', "-0"));
+  strictEqual(negZero.project.nodes.t1.data?.rows?.[0]?.[1], "0");
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): duplicate JSON keys below nodes are last-wins silently", () => {
+  // Severity: data loss (malformed input). FF-F19 rescues duplicate node
+  // ids at the text level; a duplicated "rows" key inside a table is
+  // plain JSON.parse last-wins with no warning. Rescuing every key would
+  // be a much larger text scanner — pinned, not fixed.
+  const good = JSON.stringify(
+    JSON.parse(serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) }))),
+  );
+  const dup = good.replace('"rows":[["a","1"]]', '"rows":[["a","1"]],"rows":[["z","9"]]');
+  ok(dup !== good, "fixture must carry the duplicated key");
+  const back = parseProjectText(dup);
+  ok(!("error" in back));
+  if (!("error" in back)) {
+    deepStrictEqual(back.project.nodes.t1.data?.rows, [["z", "9"]]);
+    strictEqual(back.issues.length, 0);
+  }
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): NaN/Infinity graph options write as null; -0 writes as 0", () => {
+  // Severity: coercion. JSON has no NaN/Infinity/-0 spelling; a state
+  // value of NaN/Infinity serializes to null and reopens as the option's
+  // default, and -0 serializes to 0. Option setters validate normally,
+  // so this needs a hand-built state — pinned, not fixed.
+  const graph = hlxFuzzGraph({ graphOptions: { ...newGraphOptions("xy-scatter"), yMin: -0, yMax: NaN, xMin: Infinity } });
+  const text = serializeProjectFile(
+    hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "X", "Y1"], rows: [["a", "1", "2"]] }, {}, "xy"), g1: graph }, { t1: ["g1"] }),
+  );
+  const filed = JSON.parse(text).project.nodes.g1.graphOptions as Record<string, unknown>;
+  strictEqual(Object.is(filed.yMin, -0), false);
+  strictEqual(filed.yMin, 0);
+  strictEqual(filed.yMax, null);
+  strictEqual(filed.xMin, null);
+  const back = read(text);
+  strictEqual((back.project.nodes.g1 as ProjectNode).graphOptions?.yMax, undefined);
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): schemaVersion is ignored whatever its value", () => {
+  // Severity: cosmetic (documented). The file header states schemaVersion
+  // is informative and nothing branches on it; "banana" and 999 open
+  // unedited, exactly like 1.
+  const good = JSON.parse(
+    serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) })),
+  );
+  for (const version of ["banana", 999]) {
+    const file = JSON.parse(JSON.stringify(good));
+    file.schemaVersion = version;
+    const back = parseProjectFile(file);
+    ok(!("error" in back), `schemaVersion=${JSON.stringify(version)} must still open`);
+    if (!("error" in back)) strictEqual(back.updated, false);
+  }
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): empty node notes and unknown tag colors drop silently", () => {
+  // Severity: cosmetic. `notes: ""` reads as no notes and a tag color
+  // this version does not know is left out; neither warns (both reopen
+  // as updated, so the repair is saved over the file).
+  const table = hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }, { notes: "", tags: ["red", "bogus-color"] });
+  const back = read(serializeProjectFile(hlxFuzzPayload({ t1: table })));
+  strictEqual(back.project.nodes.t1.notes, undefined);
+  deepStrictEqual(back.project.nodes.t1.tags, ["red"]);
+  strictEqual(back.updated, true);
+  strictEqual(back.issues.length, 0);
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): unknown fields inside rebuilt sub-objects drop", () => {
+  // Severity: data loss (forward-compat, minor). Nodes, graph options,
+  // panels, params and table data keep unknown keys verbatim, but an
+  // info constant and a figure's labelStyle are rebuilt field by field:
+  // a newer Titer's field inside either is lost on save (info constants
+  // live in info-sheets.ts, outside this lane's file).
+  const info = {
+    id: "i1",
+    type: "info",
+    name: "Info",
+    parentId: null,
+    info: { constants: [{ id: "c1", name: "Alpha", value: 42, futureField: "keepme3" }], notes: "n", linkedTableId: null },
+  } as unknown as ProjectNode;
+  const withInfo = hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }), i1: info });
+  (withInfo.rootOrder as string[]).push("i1");
+  const infoBack = read(serializeProjectFile(withInfo));
+  const constants = (infoBack.project.nodes.i1 as ProjectNode).info!.constants as unknown as Record<string, unknown>[];
+  strictEqual(constants[0].value, "42");
+  strictEqual(constants[0].futureField, undefined);
+  const figure = {
+    id: "f1",
+    type: "figure",
+    name: "Fig",
+    parentId: null,
+    panels: [],
+    grid: { rows: 1, cols: 1 },
+    labelStyle: { position: "top-left", fontSizePt: 12, bold: true, futureField: "keepme4" },
+  } as unknown as ProjectNode;
+  const figBack = read(
+    serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }), f1: figure })),
+  );
+  strictEqual(
+    ((figBack.project.nodes.f1 as ProjectNode).labelStyle as unknown as Record<string, unknown> | undefined)?.futureField,
+    undefined,
+  );
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): a second serialize is semantically stable but not byte-identical", () => {
+  // Severity: cosmetic. Ignoring the generated `savedAt`, the second
+  // write differs byte-for-byte because the reader materializes empty
+  // childOrder lists ("t1": []); semantically the writes converge —
+  // the second read is unedited and nodes are identical.
+  const first = serializeProjectFile(
+    hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"], ["b", "2"]] }) }),
+  );
+  const round1 = read(first);
+  const second = serializeProjectFile(round1.project);
+  const norm = (s: string) => s.replace(/"savedAt": "[^"]*"/, '"savedAt": "X"');
+  ok(norm(first) !== norm(second), "second write must differ only by the materialized empty child list");
+  const round2 = read(second);
+  strictEqual(round2.updated, false);
+  deepStrictEqual(round2.project.nodes, round1.project.nodes);
 });
 
 registerAiChatChecks(check, payload);
