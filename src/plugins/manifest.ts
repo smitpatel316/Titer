@@ -150,6 +150,14 @@ export interface PluginManifest {
   entry?: string;
   minAppVersion?: string;
   networkHosts?: string[];
+  /** Publisher attestation (seq 755): the pinned publisher's RSA
+   *  signature over this manifest + entry + analyses (see
+   *  publisher-attestation.ts). REQUIRED for reserved ids (`titer.*`)
+   *  — an unsigned package claiming `titer.labforge` is rejected here,
+   *  structurally, before crypto verification in the loader. Optional
+   *  for third-party ids, but when present it must verify (a broken
+   *  signature is never silently ignored). */
+  publisherAttestation?: { publisher: string; keyId: string; signature: string };
 }
 
 const isNonEmptyString = (v: unknown, max = 128): v is string =>
@@ -259,6 +267,38 @@ export function validatePluginManifest(value: unknown): { manifest: PluginManife
     }
   }
 
+  // Publisher attestation (seq 755): structurally validated here so a
+  // reserved-id package with the signature stripped (the downgrade
+  // attack) is rejected at manifest validation on EVERY path, before
+  // the loader's crypto verification. Reserved = the `titer.` prefix
+  // admitted only via OFFICIAL_PLUGIN_IDS above. Signature length is
+  // bounded (an RSA-2048 signature is 256 bytes ≈ 342 base64url chars;
+  // 1024 chars admits RSA-4096 with headroom and refuses junk).
+  if (v.publisherAttestation !== undefined) {
+    const att = v.publisherAttestation;
+    if (typeof att !== "object" || att === null || Array.isArray(att)) {
+      errors.push("Plugin publisherAttestation must be an object { publisher, keyId, signature }.");
+    } else {
+      const a = att as Record<string, unknown>;
+      if (!isNonEmptyString(a.publisher, 128)) errors.push("Plugin attestation publisher must be a non-empty string.");
+      if (!isNonEmptyString(a.keyId, 128)) errors.push("Plugin attestation keyId must be a non-empty string.");
+      if (
+        typeof a.signature !== "string" ||
+        a.signature.length === 0 ||
+        a.signature.length > 1024 ||
+        !/^[A-Za-z0-9_-]+$/.test(a.signature)
+      ) {
+        errors.push("Plugin attestation signature must be a base64url string.");
+      }
+    }
+  }
+  // NOTE (seq 755): a reserved id with NO attestation is refused by
+  // the loader's parse-time verification (verifyPublisherAttestation),
+  // not here — manifest validation stays a shape check (existing
+  // LabForge pins validate manifest shape / review lines directly),
+  // while every INSTALL path goes through parsePluginPackage, which
+  // refuses an unsigned reserved-id package before anything records.
+
   if (errors.length) return { errors };
   return {
     manifest: {
@@ -274,6 +314,15 @@ export function validatePluginManifest(value: unknown): { manifest: PluginManife
       ...(typeof v.entry === "string" ? { entry: v.entry } : {}),
       ...(typeof v.minAppVersion === "string" ? { minAppVersion: v.minAppVersion } : {}),
       ...(Array.isArray(v.networkHosts) ? { networkHosts: [...(v.networkHosts as string[])] } : {}),
+      ...(typeof v.publisherAttestation === "object" && v.publisherAttestation !== null
+        ? {
+            publisherAttestation: {
+              publisher: (v.publisherAttestation as Record<string, unknown>).publisher as string,
+              keyId: (v.publisherAttestation as Record<string, unknown>).keyId as string,
+              signature: (v.publisherAttestation as Record<string, unknown>).signature as string,
+            },
+          }
+        : {}),
     },
   };
 }

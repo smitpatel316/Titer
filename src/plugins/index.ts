@@ -95,10 +95,27 @@ export {
   pluginReviewLines,
   recheckPluginCompatibility,
   requestEnable,
+  verifyInstalledAttestation,
   type ParsedPluginPackage,
   type PluginRecord,
   type PluginStatus,
 } from "./loader";
+export {
+  PINNED_PUBLISHER_KEYS,
+  RESERVED_PUBLISHER,
+  attestedHashes,
+  attestationPayload,
+  canonicalJson,
+  isReservedPluginId,
+  rsaPkcs1Sha256Verify,
+  sha256HexSync,
+  verifyPublisherAttestation,
+  verifyRecordAttestation,
+  type AttestationVerdict,
+  type PinnedPublisherKey,
+  type PublisherAttestation,
+} from "./publisher-attestation";
+export { checkPluginProjectScope } from "./ipc-guard";
 export {
   checkPluginDependency,
   pluginDependencyNotice,
