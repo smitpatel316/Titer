@@ -1,6 +1,6 @@
 # AGENTS.md — Titer repo (minimal)
 
-Titer — free, open-source (GPL-3.0), local-only alternative to GraphPad Prism.
+Titer — free, open-source (GPL-3.0-or-later), local-only alternative to GraphPad Prism.
 Tauri 2 desktop app: React + TypeScript frontend, R via webR for statistics,
 Rust shell. `main` is the releasable line — every release is Mac + Linux + Windows.
 

@@ -81999,6 +81999,36 @@ check("L2 help texts: autosave, frozen updates, guide paths and platform wording
   ok(crash.includes("saved on this computer"), "crash-report wording says this computer");
   const aiConn = read("src/components/ai-connections-dialog.tsx");
   ok(aiConn.includes("the report stays on this computer"), "AI Connections feedback fallback is platform-neutral");
+// README/docs audit (lane L3): the counts and licence badge in the public
+// docs must match the code — 59 registered graph types (54 picker + 5 FlowJo),
+// the full export format/DPI lists, the GPL-3.0-or-later grant, the current
+// test-leg totals, and the vendored webR package table from the built manifest.
+check("README and repo docs state counts, formats and licence that match the code", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const readme = readFileSync(join(root, "README.md"), "utf8");
+  ok(
+    readme.includes("**59 graph types** (54 in the standard pickers, plus 5 opt-in FlowJo types)"),
+    "README graph-type count must match GRAPHS in src/views/graphs/index.ts (59)",
+  );
+  ok(
+    readme.includes("EPS or BMP at 100, 150, 300, 600, 900 or 1200 DPI"),
+    "README export formats/DPI must match EXPORT_FORMATS and RESOLUTIONS in graph-export.ts",
+  );
+  ok(readme.includes("license-GPL--3.0--or--later"), "README licence badge must say GPL-3.0-or-later");
+  ok(
+    readme.includes("releases/download/v2.0.41/Titer-2.0.41-x64.dmg) is v2.0.41"),
+    "README Intel Mac DMG line must name the last published Intel build (v2.0.41, per the release assets)",
+  );
+  ok(
+    readme.includes("2826 checks") && readme.includes("(1986 checks, 30 Prism-format, 31 Prism-write, 553 reference results"),
+    "README test totals must match the current suite legs (1986 + 30 + 31 + 553 + 6 + 220)",
+  );
+  ok(readme.includes("6 parity, 220 package"), "README parity/package leg counts must match the suite");
+  const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
+  ok(agents.includes("(GPL-3.0-or-later)"), "AGENTS.md must state the GPL-3.0-or-later grant");
+  const notices = readFileSync(join(root, "THIRD-PARTY-NOTICES.md"), "utf8");
+  ok(notices.includes("72 R packages"), "THIRD-PARTY-NOTICES.md vendored count must match webr-repo/MANIFEST.json");
+  ok(notices.includes("| Deriv | 4.3.5 | GPL (>= 3) |"), "THIRD-PARTY-NOTICES.md must list every vendored package");
 });
 
 registerAiChatChecks(check, payload);
