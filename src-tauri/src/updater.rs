@@ -600,14 +600,23 @@ pub async fn apply_update(path: String, version: String) -> Result<String, Strin
 /// and relaunches as before; marker gone (the user cancelled the
 /// quit and kept working) cleans up the stage and exits, so a later,
 /// unrelated quit neither swaps the bundle nor relaunches Titer
-/// unprompted. The backup lifecycle is unchanged: the old bundle is
-/// kept aside until the new one is in place, and restored if the new
-/// bundle cannot be moved in.
+/// unprompted. The backup lifecycle: the old bundle is kept aside
+/// until the new one is in place, and restored if the new bundle
+/// cannot be moved in — removing any partial copy at OLD first,
+/// because a plain `mv` onto an existing directory would nest the
+/// backup inside it instead of restoring it. If a prior swap died
+/// between moving OLD aside and moving the new bundle in (OLD
+/// missing, backup holding the only good copy), the backup is
+/// restored rather than deleted: never destroy the only good copy.
+/// The success exit also removes the download staging dir (~137 MB
+/// zip) as a backstop; the normal cleanup is apply-side (the zip is
+/// removed once staging settles, before the quit is even asked for),
+/// which nothing did before — a successful download leaked it.
 ///
 /// Compiled on every platform (dead off macOS) so the script's tests
 /// run on every gate, not just the Mac's.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn swap_helper_script(pid: u32, stage: &Path, bundle: &Path, new_bundle: &Path) -> String {
+fn swap_helper_script(pid: u32, stage: &Path, download_dir: &Path, bundle: &Path, new_bundle: &Path) -> String {
     format!(
         "#!/bin/sh\n\
          # Titer update helper: swap the bundle once the old app has exited,\n\
@@ -616,14 +625,17 @@ fn swap_helper_script(pid: u32, stage: &Path, bundle: &Path, new_bundle: &Path) 
          if [ ! -f {marker} ]; then rm -rf {stage}; exit 0; fi\n\
          OLD={bundle}\n\
          BACKUP=\"$OLD.titer-update-backup\"\n\
+         if [ ! -d \"$OLD\" ] && [ -d \"$BACKUP\" ]; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi\n\
          rm -rf \"$BACKUP\"\n\
          mv \"$OLD\" \"$BACKUP\" || exit 1\n\
-         if ! mv {new_bundle} \"$OLD\"; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi\n\
+         if ! mv {new_bundle} \"$OLD\"; then rm -rf \"$OLD\"; mv \"$BACKUP\" \"$OLD\"; exit 1; fi\n\
          rm -rf \"$BACKUP\"\n\
          open \"$OLD\"\n\
+         rm -rf {download_dir}\n\
          rm -rf {stage}\n",
         pid = pid,
         stage = sh_quote(stage),
+        download_dir = sh_quote(download_dir),
         marker = sh_quote(&armed_marker_path(stage)),
         bundle = sh_quote(bundle),
         new_bundle = sh_quote(new_bundle),
@@ -664,28 +676,39 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     {
         return Err("update asset isn't the file download_update wrote".to_string());
     }
+    // The zip has done its job once staging settles — success or
+    // failure — and nothing else removes its ~137 MB staging dir (the
+    // download step only cleans up after its own failures), so every
+    // exit below cleans it. The helper script removes it again on its
+    // success exit, covering a crash between arming and the clean here.
+    let clean_download = || {
+        let _ = std::fs::remove_dir_all(download_dir);
+    };
     // The channel's word on this version: the manifest must promise this
     // version, and the file must hash to the manifest's sha256.
-    let (manifest_version, _url, sha256, _size) = channel_update_asset()?;
+    let (manifest_version, _url, sha256, _size) =
+        channel_update_asset().map_err(|e| { clean_download(); e })?;
     if manifest_version != version {
+        clean_download();
         return Err(format!("channel manifest promises {manifest_version}, not {version}"));
     }
-    let asset_str = asset.to_str().ok_or("asset path isn't UTF-8")?;
-    let actual_sha = sha256_file(asset_str)?;
+    let asset_str = asset.to_str().ok_or_else(|| { clean_download(); "asset path isn't UTF-8" })?;
+    let actual_sha = sha256_file(asset_str).map_err(|e| { clean_download(); e })?;
     if !actual_sha.eq_ignore_ascii_case(&sha256) {
+        clean_download();
         return Err("update asset's sha256 doesn't match the channel manifest".to_string());
     }
-    let bundle = current_bundle()?;
-    let parent = bundle.parent().ok_or("Titer isn't in a folder")?.to_path_buf();
+    let bundle = current_bundle().map_err(|e| { clean_download(); e })?;
+    let parent = bundle.parent().ok_or_else(|| { clean_download(); "Titer isn't in a folder" })?.to_path_buf();
     // The swap needs to write beside the running bundle: prove it now, so
     // a read-only /Applications fails here, before anything is staged.
     let probe = parent.join(".titer-update-write-test");
-    std::fs::write(&probe, b"").map_err(|e| format!("can't write beside Titer ({parent:?}): {e}"))?;
+    std::fs::write(&probe, b"").map_err(|e| { clean_download(); format!("can't write beside Titer ({parent:?}): {e}") })?;
     let _ = std::fs::remove_file(&probe);
 
     let stage = staging_dir(&version);
     let _ = std::fs::remove_dir_all(&stage);
-    std::fs::create_dir_all(&stage).map_err(|e| format!("couldn't make {stage:?}: {e}"))?;
+    std::fs::create_dir_all(&stage).map_err(|e| { clean_download(); format!("couldn't make {stage:?}: {e}") })?;
     // Claim the armed slot before the helper exists (seq 692): a
     // racing apply that lost the claim stages nothing and spawns no
     // second helper. Released below if this apply fails; kept on
@@ -693,6 +716,7 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     let marker = armed_marker_path(&stage);
     if let Err(e) = claim_armed_update(marker.clone()) {
         let _ = std::fs::remove_dir_all(&stage);
+        clean_download();
         return Err(e);
     }
     let outcome = (|| -> Result<String, String> {
@@ -723,7 +747,7 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         // update the user called off.
         arm_update_helper_if_still_claimed(&marker, || {
             let helper = stage.join("swap.sh");
-            let script = swap_helper_script(std::process::id(), &stage, &bundle, &new_bundle);
+            let script = swap_helper_script(std::process::id(), &stage, download_dir, &bundle, &new_bundle);
             std::fs::write(&helper, script)
                 .map_err(|e| format!("couldn't write the update helper: {e}"))?;
             std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755))
@@ -749,6 +773,9 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         release_armed_update(&marker);
         let _ = std::fs::remove_dir_all(&stage);
     }
+    // Success needs the zip gone too: extraction is done and the
+    // helper works from the stage dir, never the zip.
+    clean_download();
     outcome
 }
 
@@ -1072,9 +1099,10 @@ mod tests {
     #[test]
     fn swap_helper_waits_for_a_slow_quit_without_abandoning_the_stage() {
         let stage = Path::new("/tmp/titer-update-2.0.32-abcdefghijklmnop");
+        let download_dir = Path::new("/tmp/titer-update-download-abcdefghijklmnop");
         let bundle = Path::new("/Applications/Titer.app");
         let new_bundle = stage.join("Titer.app");
-        let script = swap_helper_script(12345, stage, bundle, &new_bundle);
+        let script = swap_helper_script(12345, stage, download_dir, bundle, &new_bundle);
         // Unbounded wait for the app PID: no counter, no cap.
         assert!(
             script.contains("while kill -0 12345 2>/dev/null; do sleep 1; done"),
@@ -1094,14 +1122,29 @@ mod tests {
             2,
             "{script}"
         );
-        // Backup lifecycle unchanged: the old bundle is moved aside,
-        // restored if the new bundle cannot be moved in, and removed
-        // only after a good swap; the new app is opened.
+        // Backup lifecycle: the old bundle is moved aside, restored if
+        // the new bundle cannot be moved in, and removed only after a
+        // good swap; the new app is opened. Lane L2: the restore first
+        // removes any partial copy at OLD (a plain `mv` onto an
+        // existing dir would nest the backup inside it), and a missing
+        // OLD with a backup present restores the backup — the only
+        // good copy — instead of deleting it. The success exit removes
+        // the download staging dir (apply-side cleanup is the normal
+        // path; this covers a crash between arming and that cleanup).
         assert!(script.contains("mv \"$OLD\" \"$BACKUP\" || exit 1"), "{script}");
         assert!(
             script.contains(
-                "if ! mv \"/tmp/titer-update-2.0.32-abcdefghijklmnop/Titer.app\" \"$OLD\"; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi"
+                "if ! mv \"/tmp/titer-update-2.0.32-abcdefghijklmnop/Titer.app\" \"$OLD\"; then rm -rf \"$OLD\"; mv \"$BACKUP\" \"$OLD\"; exit 1; fi"
             ),
+            "{script}"
+        );
+        assert!(
+            script.contains("if [ ! -d \"$OLD\" ] && [ -d \"$BACKUP\" ]; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi"),
+            "{script}"
+        );
+        assert_eq!(
+            script.matches("rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"").count(),
+            1,
             "{script}"
         );
         assert!(script.contains("open \"$OLD\""), "{script}");
@@ -1121,9 +1164,10 @@ mod tests {
     #[test]
     fn swap_helper_checks_the_still_wanted_marker_before_swapping() {
         let stage = Path::new("/tmp/titer-update-2.0.36-abcdefghijklmnop");
+        let download_dir = Path::new("/tmp/titer-update-download-abcdefghijklmnop");
         let bundle = Path::new("/Applications/Titer.app");
         let new_bundle = stage.join("Titer.app");
-        let script = swap_helper_script(12345, stage, bundle, &new_bundle);
+        let script = swap_helper_script(12345, stage, download_dir, bundle, &new_bundle);
         // Still unbounded: a slow quit is not a cancelled quit.
         assert!(
             script.contains("while kill -0 12345 2>/dev/null; do sleep 1; done"),
@@ -1207,5 +1251,195 @@ mod tests {
         disarm_armed_update();
         assert!(!replacement.exists(), "disarm removes the replacement's marker");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Lane L2 (update/swap-apply-slow-quit): behavioral pins that run the
+    // real helper script against fake bundles in a temp dir — a fake
+    // `open` records relaunches, a fake long-lived process stands in for
+    // the quitting app. The string-shape pins above prove the script's
+    // text; these prove its effects: a slow quit never loses the staged
+    // bundle (the 2.0.32 past bug), a cancelled quit never swaps, a
+    // failed move-in restores the running bundle instead of leaving a
+    // partial copy, and a missing old bundle never costs the backup.
+    #[cfg(unix)]
+    struct SwapFixture {
+        root: PathBuf,
+        stage: PathBuf,
+        bundle: PathBuf,
+        download_dir: PathBuf,
+        open_log: PathBuf,
+        bin: PathBuf,
+    }
+
+    #[cfg(unix)]
+    fn swap_fixture(name: &str, marker: bool, old_present: bool, backup_present: bool) -> SwapFixture {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("titer-swap-lane-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let stage = root.join("stage");
+        let new_bundle = stage.join("Titer.app");
+        std::fs::create_dir_all(&new_bundle).unwrap();
+        std::fs::write(new_bundle.join("NEW"), b"new").unwrap();
+        if marker {
+            std::fs::write(armed_marker_path(&stage), b"").unwrap();
+        }
+        let bundle = root.join("Titer.app");
+        if old_present {
+            std::fs::create_dir_all(&bundle).unwrap();
+            std::fs::write(bundle.join("OLD"), b"old").unwrap();
+        }
+        if backup_present {
+            let backup = PathBuf::from(format!("{}.titer-update-backup", bundle.display()));
+            std::fs::create_dir_all(&backup).unwrap();
+            std::fs::write(backup.join("OLD"), b"old").unwrap();
+        }
+        let download_dir = root.join("download");
+        std::fs::create_dir_all(&download_dir).unwrap();
+        std::fs::write(download_dir.join("Titer-update.zip"), b"zip").unwrap();
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let open_log = root.join("open.log");
+        let open_stub = bin.join("open");
+        std::fs::write(&open_stub, format!("#!/bin/sh\necho \"$@\" >> {}\n", sh_quote(&open_log))).unwrap();
+        std::fs::set_permissions(&open_stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        SwapFixture { root, stage, bundle, download_dir, open_log, bin }
+    }
+
+    #[cfg(unix)]
+    fn backup_path(bundle: &Path) -> PathBuf {
+        PathBuf::from(format!("{}.titer-update-backup", bundle.display()))
+    }
+
+    #[cfg(unix)]
+    fn run_swap_script(fx: &SwapFixture, pid: u32) -> std::process::Child {
+        let new_bundle = fx.stage.join("Titer.app");
+        let script = swap_helper_script(pid, &fx.stage, &fx.download_dir, &fx.bundle, &new_bundle);
+        let script_path = fx.root.join("swap.sh");
+        std::fs::write(&script_path, script).unwrap();
+        std::process::Command::new("/bin/sh")
+            .arg(&script_path)
+            .env("PATH", format!("{}:/usr/bin:/bin", fx.bin.display()))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    #[cfg(unix)]
+    fn dead_pid() -> u32 {
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id();
+        child.kill().unwrap();
+        let _ = child.wait();
+        pid
+    }
+
+    #[cfg(unix)]
+    fn wait_child(child: &mut std::process::Child, secs: u64) -> Option<std::process::ExitStatus> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        loop {
+            if let Ok(Some(status)) = child.try_wait() {
+                return Some(status);
+            }
+            if std::time::Instant::now() > deadline {
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn swap_helper_survives_a_slow_quit_then_swaps() {
+        let fx = swap_fixture("slow-quit", true, true, false);
+        let mut sleeper = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let mut helper = run_swap_script(&fx, sleeper.id());
+        std::thread::sleep(std::time::Duration::from_millis(2500));
+        assert!(helper.try_wait().unwrap().is_none(), "helper gave up waiting on a slow quit");
+        assert!(fx.bundle.join("OLD").exists(), "running bundle touched before the quit landed");
+        assert!(fx.stage.exists(), "stage deleted during a slow quit (the 2.0.32 bug)");
+        sleeper.kill().unwrap();
+        let _ = sleeper.wait();
+        let status = wait_child(&mut helper, 10).expect("helper finishes after the quit");
+        assert!(status.success(), "{status}");
+        assert!(fx.bundle.join("NEW").exists(), "new bundle swapped in after the slow quit");
+        assert!(!fx.bundle.join("OLD").exists(), "old bundle replaced");
+        assert!(!backup_path(&fx.bundle).exists(), "backup removed after a good swap");
+        assert!(!fx.stage.exists(), "stage cleaned after the swap");
+        assert!(!fx.download_dir.exists(), "download staging dir leaked (137 MB per update)");
+        let opened = std::fs::read_to_string(&fx.open_log).expect("helper relaunches the new app");
+        assert!(opened.contains("Titer.app"), "{opened}");
+        let _ = std::fs::remove_dir_all(&fx.root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn swap_helper_disarmed_quit_leaves_bundle_and_cleans_stage() {
+        let fx = swap_fixture("cancelled-quit", false, true, false);
+        let mut helper = run_swap_script(&fx, dead_pid());
+        let status = wait_child(&mut helper, 10).expect("disarmed helper exits promptly");
+        assert!(status.success(), "{status}");
+        assert!(fx.bundle.join("OLD").exists(), "running bundle untouched by a disarmed helper");
+        assert!(!fx.bundle.join("NEW").exists(), "disarmed helper must not swap");
+        assert!(!fx.stage.exists(), "disarmed helper cleans its stage");
+        // No download-dir assertion here: in the real flow apply removes
+        // the zip staging dir when staging settles, before the quit is
+        // asked for — the disarmed helper never sees it. The script-side
+        // removal lives on the success exit only (pinned above).
+        assert!(!fx.open_log.exists(), "disarmed helper must not relaunch");
+        let _ = std::fs::remove_dir_all(&fx.root);
+    }
+
+    // A failed move-in (disk full mid-copy across volumes leaves a
+    // partial bundle at OLD) must restore the backup bundle itself —
+    // not nest it inside the partial copy, which is what a plain
+    // `mv "$BACKUP" "$OLD"` does when OLD already exists as a dir.
+    #[cfg(unix)]
+    #[test]
+    fn swap_helper_restores_the_backup_when_the_new_bundle_cannot_move_in() {
+        use std::os::unix::fs::PermissionsExt;
+        let fx = swap_fixture("disk-full", true, true, false);
+        let new_bundle = fx.stage.join("Titer.app");
+        let mv_stub = fx.bin.join("mv");
+        std::fs::write(
+            &mv_stub,
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = {} ]; then mkdir -p \"$2\"; echo partial > \"$2/PARTIAL\"; exit 1; fi\nexec /bin/mv \"$@\"\n",
+                sh_quote(&new_bundle)
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&mv_stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut helper = run_swap_script(&fx, dead_pid());
+        let status = wait_child(&mut helper, 10).expect("helper exits after the failed move-in");
+        assert!(!status.success(), "a failed swap must exit nonzero: {status}");
+        assert!(
+            fx.bundle.join("OLD").is_file(),
+            "old bundle restored after a failed move-in (got: {:?})",
+            std::fs::read_dir(&fx.bundle).map(|d| d.count())
+        );
+        assert!(!fx.bundle.join("PARTIAL").exists(), "partial new bundle left at OLD");
+        assert!(!backup_path(&fx.bundle).exists(), "backup consumed by the restore");
+        assert!(!fx.open_log.exists(), "a failed swap must not relaunch");
+        let _ = std::fs::remove_dir_all(&fx.root);
+    }
+
+    // A prior swap that died between moving OLD aside and moving the
+    // new bundle in leaves OLD missing and the backup holding the only
+    // good copy of the app. The next helper must restore that copy —
+    // blindly `rm -rf`-ing the backup first would delete the only good
+    // bundle and leave no app at all.
+    #[cfg(unix)]
+    #[test]
+    fn swap_helper_never_deletes_the_only_good_copy_when_old_is_missing() {
+        let fx = swap_fixture("missing-old", true, false, true);
+        let mut helper = run_swap_script(&fx, dead_pid());
+        let status = wait_child(&mut helper, 10).expect("helper exits after restoring the only copy");
+        assert!(!status.success(), "a half-completed prior swap must exit nonzero: {status}");
+        assert!(fx.bundle.join("OLD").is_file(), "the only good copy restored instead of deleted");
+        assert!(!backup_path(&fx.bundle).exists(), "backup consumed by the restore");
+        assert!(!fx.open_log.exists(), "a restored old bundle is not relaunched by the helper");
+        let _ = std::fs::remove_dir_all(&fx.root);
     }
 }
