@@ -623,6 +623,9 @@ export function Grid({
     if (steps[e.key]) move(...steps[e.key], extend);
     else if (e.key === "Backspace" || e.key === "Delete") clear(range);
     else if (e.key === "F2") startEdit(active.r, active.c);
+    // Esc closes Paste Special even when focus is back on the grid (it
+    // wins over collapsing the selection to the active cell).
+    else if (e.key === "Escape" && pasteOffer) setPasteOffer(null);
     else if (e.key === "Escape") setSel({ anchor: active, focus: active });
     else if (e.key === " " && e.shiftKey) setSel({ anchor: { r: range.r0, c: 0 }, focus: { r: range.r1, c: lastCol } });
     else if (e.key === " " && e.ctrlKey) setSel({ anchor: { r: 0, c: range.c0 }, focus: { r: lastRow, c: range.c1 } });
@@ -857,6 +860,21 @@ export function Grid({
     saveAsDefault: boolean;
   } | null>(null);
 
+  // Esc closes Paste Special from anywhere — focus inside the dialog or
+  // back on the grid — and returns focus to the grid input. (A keydown
+  // listener, not a handler on the dialog div: jsx-a11y forbids key
+  // handlers on non-interactive elements.)
+  React.useEffect(() => {
+    if (!pasteOffer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setPasteOffer(null);
+      focusGrid();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pasteOffer]);
+
   /** The clipboard's text, or null when it can't be read (no permission, or
    *  nothing copied) — the menu has no clipboard event to fall back on. */
   const readClipboardText = async (): Promise<string | null> => {
@@ -971,8 +989,10 @@ export function Grid({
       return;
     }
     const saved = loadSavedPasteSpecialOptions() ?? defaultPasteSpecialOptions();
+    // Focus moves into the dialog (its Values radio autofocuses); sending
+    // it back to the grid here would strand a keyboard user outside it,
+    // where Tab only moves the cell selection.
     setPasteOffer({ text: clip.text, html: clip.html, cells: clip.cells, transpose: false, ...saved, saveAsDefault: false });
-    focusGrid();
   };
 
   const confirmPasteSpecial = () => {
@@ -994,6 +1014,7 @@ export function Grid({
       { manyDigits: pasteOffer.manyDigits },
     );
     setPasteOffer(null);
+    focusGrid();
   };
 
   // ── Mouse ────────────────────────────────────────────────────────────
@@ -1195,7 +1216,17 @@ export function Grid({
   // While editing the name is coordinates only, and the input's own
   // value is what gets read as it is typed.
   const activeShown = cellEditing ? "" : cellText(data, inputAt.r, inputAt.c, separator, true);
-  const activeCellLabel = `${headers[inputAt.c] ?? ""}, row ${inputAt.r + 1}${cellEditing ? "" : activeShown ? `, ${activeShown}` : ", empty"}`;
+  // An excluded cell is tinted and starred for sighted users, but neither
+  // reaches a screen reader — the label (and the cell's own name below)
+  // says "excluded" outright. A multi-cell selection likewise names its
+  // extent here, the only announcement channel the activedescendant
+  // pattern has; a single-cell selection keeps the plain label.
+  const cellCount = (range.r1 - range.r0 + 1) * (range.c1 - range.c0 + 1);
+  const activeCellLabel =
+    `${headers[inputAt.c] ?? ""}, row ${inputAt.r + 1}` +
+    `${cellEditing ? "" : activeShown ? `, ${activeShown}` : ", empty"}` +
+    `${excluded.has(`${inputAt.r},${inputAt.c}`) ? ", excluded" : ""}` +
+    `${!cellEditing && cellCount > 1 ? `, ${cellCount} cells selected` : ""}`;
 
   /** The levels offered while typing a category: the active cell's column,
    *  when it is a categorical column of a Multiple Variables table and the
@@ -1572,6 +1603,7 @@ export function Grid({
           <input
             ref={findRef}
             autoFocus
+            aria-label="Find in table"
             placeholder="Find"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -1583,7 +1615,7 @@ export function Grid({
             }}
             className="h-6 w-44 rounded-md bg-control px-2 text-regular outline-none"
           />
-          <span className="w-16 text-small text-secondary tabular-nums">
+          <span role="status" className="w-16 text-small text-secondary tabular-nums">
             {query && (matches.length ? `${current + 1 || "–"} of ${matches.length}` : "No results")}
           </span>
           <IconButton aria-label="Close Find" onClick={closeFind}>
@@ -1593,11 +1625,16 @@ export function Grid({
       )}
 
       {pasteOffer !== null && (
-        <div className="absolute top-1 right-3 z-30 flex flex-col gap-1 rounded-lg bg-surface px-2 py-1 shadow-md ring-1 ring-separator">
+        <div
+          role="dialog"
+          aria-label="Paste Special"
+          className="absolute top-1 right-3 z-30 flex flex-col gap-1 rounded-lg bg-surface px-2 py-1 shadow-md ring-1 ring-separator"
+        >
           <div className="flex items-center gap-3">
             <span className="text-regular font-medium">Paste Special</span>
             <label className="flex items-center gap-1 text-regular">
               <input
+                autoFocus
                 type="radio"
                 name="paste-special"
                 checked={!pasteOffer.transpose}
@@ -1617,7 +1654,13 @@ export function Grid({
             <Button variant="accent" size="small" onClick={confirmPasteSpecial}>
               Paste
             </Button>
-            <IconButton aria-label="Close Paste Special" onClick={() => setPasteOffer(null)}>
+            <IconButton
+              aria-label="Close Paste Special"
+              onClick={() => {
+                setPasteOffer(null);
+                focusGrid();
+              }}
+            >
               <XIcon />
             </IconButton>
           </div>
@@ -1738,6 +1781,9 @@ function Cells({
           aria-rowindex={r + 1}
           aria-colindex={c + 1}
           aria-selected={r >= selR0 && r <= selR1 && c >= selC0 && c <= selC1}
+          // Excluded is colour + a CSS "*" for sighted users; a browsing
+          // screen reader gets the word itself as the cell's name.
+          aria-label={excluded.has(`${r},${c}`) ? `${shown || "empty"}, excluded` : undefined}
           className={cn(
             "titer-grid-cell absolute truncate border-r border-b border-separator px-1.5 leading-[24px]",
             value && parseCell(value) !== null && "text-right tabular-nums",
