@@ -18,6 +18,7 @@
 // its Skip control.
 import * as React from "react";
 import { Button } from "../ui/controls";
+import { returnFocusTarget } from "../ui/dialog";
 import { GUIDE_STEPS } from "../lib/startup-guide";
 import { isNative, openSupportEmail } from "../native";
 import { SendFeedbackButton } from "./send-feedback-dialog";
@@ -34,11 +35,17 @@ export function StartupGuideDialog({ open, onClose }: { open: boolean; onClose: 
   }, [open ]);
 
   // Focus the panel when the tour opens, so Escape/Return work
-  // immediately; Tab stays inside the sheet while it stands. The listeners
-  // live only while the sheet is open — the component stays mounted with
+  // immediately; Tab stays inside the sheet while it stands, and focus
+  // returns to the invoker when the tour closes. The listeners live
+  // only while the sheet is open — the component stays mounted with
   // no tour the rest of the time, and must not answer keys then.
   React.useEffect(() => {
-    if (open) panelRef.current?.focus();
+    if (!open) return;
+    const previous = returnFocusTarget() ?? document.activeElement;
+    panelRef.current?.focus();
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
   }, [open ]);
   React.useEffect(() => {
     if (!open) return;
@@ -64,11 +71,18 @@ export function StartupGuideDialog({ open, onClose }: { open: boolean; onClose: 
         return;
       }
       if (e.key !== "Tab" || !panelRef.current) return;
-      const focusable = Array.from(panelRef.current.querySelectorAll("button")).filter((b) => !b.disabled);
+      // Buttons AND the help-step link: a buttons-only list lets Tab
+      // escape from the link into the page behind the tour.
+      const focusable = Array.from(panelRef.current.querySelectorAll("button, a[href]")).filter(
+        (b) => !(b as HTMLButtonElement).disabled,
+      ) as HTMLElement[];
       if (focusable.length === 0) return;
       const first = focusable[0];
       const lastButton = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      if (!focusable.includes(document.activeElement as HTMLElement) && document.activeElement !== panelRef.current) {
+        e.preventDefault();
+        (e.shiftKey ? lastButton : first).focus();
+      } else if (e.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) {
         e.preventDefault();
         lastButton.focus();
       } else if (!e.shiftKey && document.activeElement === lastButton) {
