@@ -78296,7 +78296,7 @@ check("site copy accuracy: README names the external badge, stats page promises 
   const root = fileURLToPath(new URL("../", import.meta.url));
   const siteReadme = readFileSync(join(root, "site/README.md"), "utf8");
   ok(
-    !siteReadme.includes("no external image files"),
+    !siteReadme.includes("no external image"),
     "site/README.md must not claim the page has no external images (the footer badge is external)",
   );
   ok(
