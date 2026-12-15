@@ -298,7 +298,7 @@ export function AiConnectionsDialog() {
     try {
       const out = await mcpSendSavedFeedback(entry.feedback_id);
       if (out.sent) setSentFeedback((sent) => [...sent, entry.feedback_id]);
-      else setError(out.error ?? out.note ?? "Sharing is off, so the report stays on this Mac.");
+      else setError(out.error ?? out.note ?? "Sharing is off, so the report stays on this computer.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
