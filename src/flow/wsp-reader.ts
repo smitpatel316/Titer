@@ -552,7 +552,7 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
       sampleNode?.attrs.name ||
       sourcePath.split(/[\\/]/).pop() ||
       `Sample ${index + 1}`;
-    // Keywords: $PnN/$PnS/$PnR/$PnB, $TOT, $CYT.
+    // Keywords: $PnN/$PnS/$PnR/$PnB, $TOT, $CYT, $TIMESTEP.
     const keywords = new Map<string, string>();
     const keywordsEl = childOf(sampleEl, "Keywords");
     if (keywordsEl) {
@@ -635,6 +635,17 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
       pop.predicate = { kind: "boolean", op: pending.op, populationIds };
     }
     const eventCount = num(keywords.get("$TOT")) ?? rootCount ?? 0;
+    // $TIMESTEP (seq 715): the writer records it so the tick scale
+    // survives the workspace; read it back (positive finite only, the
+    // same rule as the FCS reader) or a later FCS export writes
+    // seconds with no keyword and re-import double-scales Time.
+    const timeStepRaw = keywords.get("$TIMESTEP");
+    const timeStep = num(timeStepRaw);
+    if (timeStepRaw !== undefined && !(timeStep !== undefined && timeStep > 0)) {
+      warnings.push(
+        `Sample "${name}": $TIMESTEP ${JSON.stringify(timeStepRaw)} is not a positive number — ignored.`,
+      );
+    }
     const sample: FlowSampleRef = {
       sampleId: `wsp-sample-${index + 1}`,
       sourcePath,
@@ -642,6 +653,7 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
       name,
       eventCount,
       parameters,
+      ...(timeStep !== undefined && timeStep > 0 ? { timeStep } : {}),
       ...(keywords.get("$CYT") ? { instrument: keywords.get("$CYT") } : {}),
       ...(compensation ? { compensation } : {}),
       ...(transforms.length ? { transforms } : {}),
