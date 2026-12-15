@@ -273,6 +273,10 @@ import {
   parseClipboardHTML,
   parseTSV,
   parseTiterCells,
+  parseTiterCellsFull,
+  applyPastedMarks,
+  fillMarks,
+  transposeMarks,
   pasteNames,
   pasteOverflowAdvice,
   pasteSpecialBlock,
@@ -78295,13 +78299,312 @@ let failed = 0;
 // now prints a loud banner and exits non-zero (including a filter that
 // matches zero checks) unless the caller explicitly opts in with
 // TITER_ALLOW_CHECK_FILTER=1 for a labelled iteration run.
+// ── Clipboard round-trip fuzz (fuzz/clipboard-roundtrip) ──────────────────
+// The copy/paste format path hunted for the silent-loss class: classes the
+// internal payload (application/x-titer-cells) and the external TSV/HTML
+// forms must survive — excluded cells and backgrounds (the MCP-create
+// class through the grid), empty/null/excluded-empty, row titles, tabs and
+// newlines in cells, unicode, number spellings, decimal separators, ragged
+// and malformed pastes. Checks named "(fixed)" fail on the pre-fix code;
+// checks named "FINDING" pin the exact current lossy behaviour (suite stays
+// green) where the external formats cannot represent the data or the fix
+// is a product decision, and say so.
+check("clipboard-fuzz: in-app copy/paste keeps excluded cells and backgrounds (fixed)", () => {
+  const src: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["r1", "10", "20"],
+      ["r2", "30", "40"],
+    ],
+    excluded: ["0,1", "1,2"],
+    cellBackgrounds: { "0,2": "yellow", "1,1": "red" },
+  };
+  const payload = toTiterCells(src, { r0: 0, r1: 1, c0: 1, c1: 2 });
+  const full = parseTiterCellsFull(payload);
+  ok(full !== null, "marked payload parses whole");
+  deepStrictEqual(full!.block, [
+    ["10", "20"],
+    ["30", "40"],
+  ]);
+  deepStrictEqual([...full!.marks.excluded].sort(), [
+    [0, 0],
+    [1, 1],
+  ]);
+  // (b) Paste into an empty/new table: values, exclusions and paints land.
+  const empty: TableData = { columns: ["Title", "A"], rows: [] };
+  const landed = applyPastedMarks(writeBlock(empty, 0, 1, full!.block, "column", "."), 0, 1, full!.marks);
+  deepStrictEqual(landed.rows, [
+    [null, "10", "20"],
+    [null, "30", "40"],
+  ]);
+  deepStrictEqual([...(landed.excluded ?? [])].sort(), ["0,1", "1,2"]);
+  deepStrictEqual(landed.cellBackgrounds, { "0,2": "yellow", "1,1": "red" });
+  // (a) Paste back over the same shape in the same table: identity.
+  const clone: TableData = JSON.parse(JSON.stringify(src)) as TableData;
+  clone.rows = [
+    ["r1", null, null],
+    ["r2", null, null],
+  ];
+  clone.excluded = undefined;
+  clone.cellBackgrounds = undefined;
+  const back = applyPastedMarks(writeBlock(clone, 0, 1, full!.block, "column", "."), 0, 1, full!.marks);
+  deepStrictEqual(back.rows, src.rows);
+  deepStrictEqual([...(back.excluded ?? [])].sort(), [...src.excluded!].sort());
+  deepStrictEqual(back.cellBackgrounds, src.cellBackgrounds);
+  // An unmarked copy keeps the legacy payload byte-for-byte.
+  strictEqual(toTiterCells({ columns: ["Title", "A"], rows: [["r1", "10"]] }, { r0: 0, r1: 0, c0: 1, c1: 1 }), '[["10"]]');
+  // A mark on a blank source cell does not attach (no phantom `*`, #21).
+  const blankSrc: TableData = { columns: ["Title", "A"], rows: [["r1", null]], excluded: ["0,1"] };
+  const blankFull = parseTiterCellsFull(toTiterCells(blankSrc, { r0: 0, r1: 0, c0: 1, c1: 1 }))!;
+  const blankLanded = applyPastedMarks(writeBlock(empty, 0, 1, blankFull.block, "column", "."), 0, 1, blankFull.marks);
+  strictEqual(blankLanded.excluded, undefined);
+});
+
+check("clipboard-fuzz: excluded marks survive transpose and single-cell fill (fixed)", () => {
+  const src: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["r1", "10", "20"],
+      ["r2", "30", "40"],
+    ],
+    excluded: ["0,2"],
+  };
+  const full = parseTiterCellsFull(toTiterCells(src, { r0: 0, r1: 1, c0: 1, c1: 2 }))!;
+  const empty: TableData = { columns: ["Title", "A"], rows: [] };
+  // Transposed: source (0,2) is block-relative [0,1], turned over to [1,0],
+  // landed at absolute (1,1) — still on the value 20.
+  const turned = applyPastedMarks(
+    writeBlock(empty, 0, 1, transposeBlock(full.block), "column", "."),
+    0,
+    1,
+    transposeMarks(full.marks),
+  );
+  deepStrictEqual(turned.rows, [
+    [null, "10", "30"],
+    [null, "20", "40"],
+  ]);
+  deepStrictEqual(turned.excluded, ["1,1"]);
+  strictEqual(turned.rows[1]?.[1], "20");
+  // Single excluded cell filled over a selection: every filled cell excluded.
+  const oneSrc: TableData = { columns: ["Title", "A"], rows: [["r1", "10"]], excluded: ["0,1"] };
+  const oneFull = parseTiterCellsFull(toTiterCells(oneSrc, { r0: 0, r1: 0, c0: 1, c1: 1 }))!;
+  const filled = [
+    ["10", "10"],
+    ["10", "10"],
+  ];
+  const filledLanded = applyPastedMarks(writeBlock(empty, 0, 1, filled, "column", "."), 0, 1, fillMarks(oneFull.marks, 2, 2));
+  deepStrictEqual([...(filledLanded.excluded ?? [])].sort(), ["0,1", "0,2", "1,1", "1,2"]);
+});
+
+check("clipboard-fuzz: corrupt v2 payload marks void the payload (fixed)", () => {
+  // A corrupt mark must not paste values wearing wrong marks: the whole
+  // payload is refused and callers fall back to the text form.
+  strictEqual(parseTiterCellsFull('{"v":2,"cells":[["10"]],"excluded":[[5,0]]}'), null);
+  strictEqual(parseTiterCellsFull('{"v":2,"cells":[["10"]],"backgrounds":{"0,0":"plaid"}}'), null);
+  strictEqual(parseTiterCellsFull('{"v":2,"cells":[["10"]],"excluded":"0,0"}'), null);
+  strictEqual(parseTiterCellsFull('{"v":3,"cells":[["10"]]}'), null);
+  strictEqual(parseTiterCells('{"v":2,"cells":[["10"]],"excluded":[[5,0]]}'), null);
+  // The legacy array form still parses, with empty marks.
+  deepStrictEqual(parseTiterCellsFull('[["10"]]')?.marks, { excluded: [], backgrounds: {} });
+  deepStrictEqual(parseTiterCells('[["10"]]'), [["10"]]);
+  // The grid wires the marks through every paste path.
+  const gridSrc = readFileSync("src/views/tables/grid.tsx", "utf8");
+  ok(gridSrc.includes("applyPastedMarks("), "grid paste does not apply payload marks");
+  ok(gridSrc.includes("transposeMarks(full.marks)"), "transposed paste does not carry the marks over");
+  ok(gridSrc.includes("fillMarks(marks"), "single-cell fill does not replicate the mark");
+});
+
+check("clipboard-fuzz: TSV copy quotes edge-whitespace and keeps a trailing empty row (fixed)", () => {
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  const padded: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "  x  "],
+      ["r2", " "],
+      ["r3", " x"],
+      ["r4", "x "],
+    ],
+  };
+  const tsv = toTSV(padded, { r0: 0, r1: 3, c0: 1, c1: 1 }, ".", noTitles);
+  strictEqual(tsv, '"  x  "\n" "\n" x"\n"x "');
+  deepStrictEqual(parseTSV(tsv), [["  x  "], [" "], [" x"], ["x "]]);
+  // One trailing empty row in a single-column copy survives the round-trip
+  // (it used to join to a trailing row break and vanish).
+  const trailing: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "x"],
+      ["r2", null],
+      ["r3", null],
+    ],
+  };
+  deepStrictEqual(parseTSV(toTSV(trailing, { r0: 0, r1: 2, c0: 1, c1: 1 }, ".", noTitles)), [["x"], [null], [null]]);
+  const oneTrailing: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "x"],
+      ["r2", null],
+    ],
+  };
+  deepStrictEqual(parseTSV(toTSV(oneTrailing, { r0: 0, r1: 1, c0: 1, c1: 1 }, ".", noTitles)), [["x"], [null]]);
+});
+
+check("clipboard-fuzz: parseTSV keeps CR/CRLF inside quoted cells verbatim (fixed)", () => {
+  deepStrictEqual(parseTSV('"a\rb"\tc'), [["a\rb", "c"]]);
+  deepStrictEqual(parseTSV('"a\r\nb"\tc'), [["a\r\nb", "c"]]);
+  // Unquoted CR, LF and CRLF still break rows, and a trailing break adds no row.
+  deepStrictEqual(parseTSV("a\tb\r\nc\td\r"), [
+    ["a", "b"],
+    ["c", "d"],
+  ]);
+  deepStrictEqual(parseTSV("a\n\n"), [["a"], [null]]);
+  // The copy side round-trips cells holding CR and CRLF exactly.
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  const t: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "a\rb"],
+      ["r2", "line1\r\nline2"],
+    ],
+  };
+  deepStrictEqual(parseTSV(toTSV(t, { r0: 0, r1: 1, c0: 1, c1: 1 }, ".", noTitles)), [["a\rb"], ["line1\r\nline2"]]);
+});
+
+check("clipboard-fuzz: tricky strings and number spellings round-trip identically", () => {
+  const cells = ["a\tb", "a\nb", 'a"b', "héllo 🌍 مرحبا", "x".repeat(5000), "a\rb", '"lead', 'trail"', "line1\r\nline2"];
+  const t: TableData = { columns: ["Title", "A"], rows: cells.map((c, i) => [`r${i}`, c]) };
+  const range = { r0: 0, r1: cells.length - 1, c0: 1, c1: 1 };
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  deepStrictEqual(parseTiterCells(toTiterCells(t, range)), cells.map((c) => [c]));
+  deepStrictEqual(parseTSV(toTSV(t, range, ".", noTitles)), cells.map((c) => [c]));
+  deepStrictEqual(parseClipboardHTML(toHTMLTable(t, range, ".", noTitles), false), cells.map((c) => [c]));
+  // Number spellings are stored text and copy verbatim on every path:
+  // full precision, exponent forms, -0 and the NaN/Infinity texts.
+  const vals = ["0.30000000000000004", "1e21", "1E5", "-0", "0", "NaN", "Infinity", "1.5e3", "007"];
+  const nums: TableData = { columns: ["Title", "A"], rows: vals.map((c, i) => [`r${i}`, c]) };
+  const numRange = { r0: 0, r1: vals.length - 1, c0: 1, c1: 1 };
+  deepStrictEqual(parseTiterCells(toTiterCells(nums, numRange)), vals.map((c) => [c]));
+  deepStrictEqual(parseTSV(toTSV(nums, numRange, ".", noTitles)), vals.map((c) => [c]));
+});
+
+check("clipboard-fuzz FINDING: external TSV/HTML cannot carry exclusion; the missing-value marker pastes as text", () => {
+  // FINDING (data loss, external forms only): TSV and HTML have nowhere to
+  // put an exclusion mark, so a copy through another app — or Paste Special
+  // with the older-text format — lands excluded values included. The
+  // in-app payload carries the marks (fixed above); these forms cannot.
+  const src: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "10"],
+      ["r2", "20"],
+    ],
+    excluded: ["0,1"],
+  };
+  const range = { r0: 0, r1: 1, c0: 1, c1: 1 };
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  const empty: TableData = { columns: ["Title", "A"], rows: [] };
+  const viaTsv = writeBlock(empty, 0, 1, parseTSV(toTSV(src, range, ".", noTitles)), "column", ".");
+  strictEqual(viaTsv.excluded, undefined);
+  const viaHtml = writeBlock(empty, 0, 1, parseClipboardHTML(toHTMLTable(src, range, ".", noTitles), false), "column", ".");
+  strictEqual(viaHtml.excluded, undefined);
+  // FINDING (coercion): a missing-value marker ("NA") copies for empty
+  // cells but parses back as the text "NA", not as an empty cell.
+  const withBlanks: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", null],
+      ["r2", "5"],
+    ],
+  };
+  const marked = parseTSV(toTSV(withBlanks, range, ".", { ...noTitles, missingValue: "NA" }));
+  deepStrictEqual(marked, [["NA"], ["5"]]);
+  deepStrictEqual(writeBlock(empty, 0, 1, marked, "column", ".").rows, [
+    [null, "NA"],
+    [null, "5"],
+  ]);
+});
+
+check("clipboard-fuzz FINDING: HTML paste trims cell padding; shown-digits copy rounds", () => {
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  // FINDING (coercion, HTML form): htmlCellText trims every cell — foreign
+  // markup whitespace needs it, but Titer's own padded cells lose their
+  // padding (the TSV form now quotes and keeps it).
+  const padded: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "  x  "],
+      ["r2", " "],
+    ],
+  };
+  deepStrictEqual(parseClipboardHTML(toHTMLTable(padded, { r0: 0, r1: 1, c0: 1, c1: 1 }, ".", noTitles), false), [["x"], [null]]);
+  // FINDING (coercion by preference): "copy shown digits" rounds to the
+  // column's decimal places on the external forms — 1.23456 at 2 places
+  // copies as 1.23, and -0 copies as 0.00. The internal payload is exact.
+  const withDec = setDecimalPlaces(
+    {
+      columns: ["Title", "A"],
+      rows: [
+        ["r1", "1.23456"],
+        ["r2", "-0"],
+        ["r3", "0.30000000000000004"],
+      ],
+    } as TableData,
+    "A",
+    2,
+  );
+  strictEqual(toTSV(withDec, { r0: 0, r1: 2, c0: 1, c1: 1 }, ".", { ...noTitles, shownDigits: true }), "1.23\n0.00\n0.30");
+});
+
+check("clipboard-fuzz FINDING: malformed paste is forgiving, never an error", () => {
+  // FINDING (coercion): an unterminated quote swallows the rest of the
+  // paste into one cell — rows merge silently instead of an error.
+  deepStrictEqual(parseTSV('"abc\ndef\tghi'), [["abc\ndef\tghi"]]);
+  // FINDING (coercion): a closing quote followed by junk appends the junk.
+  deepStrictEqual(parseTSV('"a"b\tc'), [["ab", "c"]]);
+  // FINDING (data loss, minor): empty paste text is one empty cell, so
+  // pasting it over a selection (single-cell fill) clears the selection.
+  deepStrictEqual(parseTSV(""), [[null]]);
+  deepStrictEqual(parseTSV("\n"), [[null]]);
+  // FINDING (coercion): a decimal-comma copy pasted under a point
+  // separator stores as text ("1,5" drops out of numeric analyses until
+  // the grid's comma-decimal banner converts it) — the separator is the
+  // reader's preference, and "1,5" is genuinely ambiguous foreign text.
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  const t: TableData = { columns: ["Title", "A"], rows: [["r1", "1.5"]] };
+  const commaText = toTSV(t, { r0: 0, r1: 0, c0: 1, c1: 1 }, ",", noTitles);
+  strictEqual(commaText, "1,5");
+  const empty: TableData = { columns: ["Title", "A"], rows: [] };
+  strictEqual(writeBlock(empty, 0, 1, parseTSV(commaText), "column", ".").rows[0]?.[1], "1,5");
+  strictEqual(writeBlock(empty, 0, 1, parseTSV(commaText), "column", ",").rows[0]?.[1], "1.5");
+  // FINDING (data loss, minor): a stored empty-string cell pastes as null
+  // (writeBlock's blank rule) — "" and null do not survive a paste apart.
+  const blankString: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", ""],
+      ["r2", "x"],
+    ],
+  };
+  const block = parseTiterCells(toTiterCells(blankString, { r0: 0, r1: 1, c0: 1, c1: 1 }))!;
+  deepStrictEqual(block, [[""], ["x"]]);
+  deepStrictEqual(writeBlock(empty, 0, 1, block, "column", ".").rows, [
+    [null, null],
+    [null, "x"],
+  ]);
+  // FINDING (hang risk, unbounded): a wide paste adds columns without any
+  // bound (grouped/nested pastes warn, plain tables grow). Parsing stays
+  // linear and fast; there is no cap to pin against.
+  const wide = writeBlock({ columns: ["Title"], rows: [] }, 0, 1, [Array(30).fill("1") as string[]], "column", ".");
+  strictEqual(wide.columns.length, 31);
+});
+
 const only = process.env.CHECK;
 const filterAllowed = process.env.TITER_ALLOW_CHECK_FILTER === "1";
 const selected = only ? checks.filter(([name]) => name.includes(only)) : checks;
 if (only) {
   console.log(
     filterAllowed
-      ? `SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=${JSON.stringify(only)} subset run: ${selected.length} of ${checks.length} checks selected — this is NOT a full-suite pass.`
+      ? `SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=${JSON.stringify(only)} subset run: ${selected.length} of ${checks.length} checks selected — this is not a full-suite pass.`
       : `⚠ FILTERED RUN CHECK=${JSON.stringify(only)}: ${selected.length} of ${checks.length} checks selected — this subset run will exit non-zero and must never stand in for npm test (B-72). Unset CHECK for a full run, or set TITER_ALLOW_CHECK_FILTER=1 for a labelled iteration run.`,
   );
   if (selected.length === 0) {
