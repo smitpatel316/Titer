@@ -268,6 +268,7 @@ const CHOICE_FIELDS: Record<string, keyof typeof GRAPH_CHOICES> = {
   gridX: "gridX",
   gridY: "gridY",
   tickDirection: "tickDirection",
+  frameStyle: "frameStyle",
   errorStyle: "errorStyle",
   barLabels: "barLabels",
   plotOrder: "plotOrder",
@@ -290,6 +291,8 @@ const PLAIN_NUMBER_FIELDS = [
   // Seq 357 heatmap completion: colour limits, cell gap, cell-value size
   // and decimals (the builders clamp gap ≥ 0, size ≥ 6, decimals 0–10).
   "heatmapZMin", "heatmapZMax", "heatmapGap", "heatmapCellSize", "heatmapDecimals",
+  // Seq 410: origin positions, in data units.
+  "xOrigin", "yOrigin",
 ];
 
 /** Additional tick positions (seq 402): lists of finite numbers. */
@@ -332,6 +335,8 @@ const BOOLEAN_FIELDS = [
   "xHidden",
   "yHidden",
   "y2Hidden",
+  // Seq 408: row titles as X tick labels.
+  "xRowTitleLabels",
 ];
 
 /** Plain string fields. */
@@ -373,6 +378,13 @@ const STRING_FIELDS = [
   "flowPopulationId",
   // Seq 357: the colour legend's title.
   "heatmapColorbarTitle",
+  // Seq 409/411: page colours and spine colours (hex "#rrggbb"; the file
+  // reader validates the shape, as for the other colours here).
+  "paperColor",
+  "plotColor",
+  "xSpineColor",
+  "ySpineColor",
+  "y2SpineColor",
 ];
 
 /** The options that name a sibling analysis (see `GraphOptions`): the
