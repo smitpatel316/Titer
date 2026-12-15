@@ -559,6 +559,7 @@ class PayloadUnsizableError extends Error {}
  *  Only called once the raw length is known to fit the remaining
  *  cap, so the scan is bounded by the cap; the regex fast path keeps
  *  a maximal base64 body (no escapes at all) a native scan. */
+// eslint-disable-next-line no-control-regex -- the control range is the point: JSON must escape U+0000-U+001F
 const STRING_NEEDS_ESCAPE = /["\\\u0000-\u001f\ud800-\udfff]/;
 function escapedStringChars(text: string): number {
   if (!STRING_NEEDS_ESCAPE.test(text)) return text.length;
