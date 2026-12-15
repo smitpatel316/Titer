@@ -1413,13 +1413,15 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
 }
 
 // L3 (fuzz/prism-warning-accuracy): every dropped category/item in a rich
-// project is NAMED in the write report — graphs, figures, saved layouts,
-// scripts, flow samples, frozen sheets, cell backgrounds, display decimals,
-// factor-C row bands, orphaned/skipped-table analyses and info-sheet links.
-// FAILS on base (orphaned analysis, figure, layout, script, sample, frozen
-// state, cell colors, decimals, row bands and info link were all silent;
-// plugin analyses were named "undefined"). Pins below marked FINDING assert
-// exact current lossy behaviour and stay green by design.
+// project is NAMED in the write report — graphs, layouts (figure nodes,
+// PR #42's naming), saved layout style presets, scripts, flow samples,
+// frozen sheets, cell backgrounds, display decimals, factor-C row bands,
+// orphaned/skipped-table analyses, info-sheet links and info-constant
+// notes. FAILS on base (orphaned analysis, layout, preset, script, sample,
+// frozen state, cell colors, decimals, row bands, info link and constant
+// notes were all silent; plugin analyses were named "undefined"). Pins
+// below marked FINDING assert exact current lossy behaviour and stay
+// green by design.
 {
   const rich = await writePrism(
     {
@@ -1493,17 +1495,18 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   const msgs = rich.report.issues.map((i) => i.message).join("\n");
   const notWritten = rich.report.analysesNotWritten.join("\n");
   check(
-    "L3W1 every dropped category/item is named (graphs, figures, layouts, scripts, samples, frozen, colors, decimals, row bands, info link)",
+    "L3W1 every dropped category/item is named (graphs, layouts, style presets, scripts, samples, frozen, colors, decimals, row bands, info link, constant notes)",
     msgs.includes("Graphs not written (1): My Graph") &&
-      msgs.includes("Figures not written (1): My Figure") &&
+      msgs.includes("Layouts not written (1): My Figure") &&
       msgs.includes("Flow samples not written (1): SampleNode") &&
-      msgs.includes("Saved layouts not written (1): JournalStyle") &&
+      msgs.includes("Saved layout style presets not written (1): JournalStyle") &&
       msgs.includes("Project scripts not written (1): MyScript") &&
       msgs.includes("Frozen sheets were written without their freeze state (2): Main; Frozen log-rank") &&
       msgs.includes("“Main” has 1 cell background color") &&
       msgs.includes("“Main” has per-column decimal places (A)") &&
       msgs.includes("“Grouped” has factor-C row bands (Batch1)") &&
-      msgs.includes("“Info sheet” is linked to one table"),
+      msgs.includes("“Info sheet” is linked to one table") &&
+      msgs.includes("“Info sheet” has notes on 1 info constant (Dose) — constant notes are not written to .prism"),
     msgs.replace(/\n/g, " | "),
   );
   check(
@@ -1514,14 +1517,25 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
       !notWritten.includes("undefined"),
     notWritten.replace(/\n/g, " | "),
   );
+  // Constant notes are NOT written: no verified Prism file carries a
+  // `notes` field on an info constant (real Prism 11 corpus constants are
+  // name + value only), so the writer must not invent one — it warns and
+  // names the constant instead (L3W1). The written sheet.json carries no
+  // marker and no notes key; name/value and the sheet notes round-trip.
+  const richZip = await JSZip.loadAsync(rich.bytes);
+  const infoEntry = Object.keys(richZip.files).find((p) => /^info\/[^/]+\/sheet\.json$/.test(p));
+  const infoSheetText = infoEntry ? await richZip.file(infoEntry)!.async("string") : "";
   const richBack = await convertPrism(rich.bytes, "l3-rich.prism");
   const richInfo = Object.values(richBack.project.nodes).find((n) => n.type === "info");
   check(
-    "L3W2 info constant notes survive the .prism round-trip",
-    richInfo?.info?.constants?.[0]?.notes === "CONST-NOTES-MARKER" &&
+    "L3W2 info constant notes not written (no invented field), named in warning; value + sheet notes round-trip",
+    !infoSheetText.includes("CONST-NOTES-MARKER") &&
+      !infoSheetText.includes('"notes"') &&
+      richInfo?.info?.constants?.[0]?.notes === undefined &&
       richInfo?.info?.constants?.[0]?.value === "5 mg" &&
+      richInfo?.info?.notes === "n" &&
       richInfo?.info?.linkedTableId === null,
-    `constants ${JSON.stringify(richInfo?.info?.constants)} linked=${JSON.stringify(richInfo?.info?.linkedTableId)}`,
+    `sheet.json ${infoSheetText.replace(/\s+/g, " ").slice(0, 200)} constants ${JSON.stringify(richInfo?.info?.constants)} linked=${JSON.stringify(richInfo?.info?.linkedTableId)}`,
   );
 }
 // FINDING (coercion, pinned-only): a typed cell "1,5" / "1,234" is written

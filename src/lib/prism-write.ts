@@ -1236,9 +1236,12 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       "Graphs and layouts are not written — Prism stores them in a binary format it does not document. Re-create them in Prism from the tables.",
   });
   // Name what the generic warning covers, item by item, when the project
-  // holds it: graphs, figures (panels and embedded pictures included),
-  // flow samples, saved layouts and project scripts are none of them
-  // written, and none of them may vanish unnamed.
+  // holds it: graphs, layouts, flow samples, saved layout style presets
+  // and project scripts are none of them written, and none of them may
+  // vanish unnamed. Naming follows seq 289 / PR #42: a Titer figure node
+  // is a Prism "layout" (its `layoutsNotWritten`), while `savedLayouts`
+  // are Titer's own graph-style presets — never just "layouts", so the
+  // two are not conflated when both warnings appear.
   const allNodes = Object.values(project.nodes);
   const graphNames = allNodes.filter((n) => n.type === "graph").map((n) => n.name);
   if (graphNames.length) {
@@ -1247,11 +1250,11 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       message: `Graphs not written (${graphNames.length}): ${graphNames.join("; ")} — re-create them in Prism from the tables.`,
     });
   }
-  const figureNames = allNodes.filter((n) => n.type === "figure").map((n) => n.name);
-  if (figureNames.length) {
+  const layoutNames = allNodes.filter((n) => n.type === "figure").map((n) => n.name);
+  if (layoutNames.length) {
     issues.push({
       severity: "warning",
-      message: `Figures not written (${figureNames.length}): ${figureNames.join("; ")} — a figure's panels and any pictures in them are not written; re-create the figure in Prism from the tables.`,
+      message: `Layouts not written (${layoutNames.length}): ${layoutNames.join("; ")} — a layout's panels and any pictures in them are not written; re-create the layout in Prism from the tables.`,
     });
   }
   const sampleNames = allNodes.filter((n) => n.type === "sample").map((n) => n.name);
@@ -1264,7 +1267,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
   if (project.savedLayouts?.length) {
     issues.push({
       severity: "warning",
-      message: `Saved layouts not written (${project.savedLayouts.length}): ${project.savedLayouts.map((l) => l.name).join("; ")} — .prism carries no Titer layouts.`,
+      message: `Saved layout style presets not written (${project.savedLayouts.length}): ${project.savedLayouts.map((l) => l.name).join("; ")} — a .prism file carries no Titer style presets.`,
     });
   }
   if (project.scripts?.length) {
@@ -1292,7 +1295,20 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     if (infoNode.info?.linkedTableId) {
       issues.push({
         severity: "warning",
-        message: `“${infoNode.name}” is linked to one table — the link is not written to .prism (info sheets are project-level there), so it comes back unlinked; its constants and notes are written.`,
+        message: `“${infoNode.name}” is linked to one table — the link is not written to .prism (info sheets are project-level there), so it comes back unlinked; its constants and sheet notes are written.`,
+      });
+    }
+    // A constant's own notes (script-only, seq 228) are NOT written: no
+    // verified Prism file carries a `notes` field on an info constant
+    // (real Prism 11 corpus constants are name + value only), and writing
+    // an invented field into a .prism file risks Prism rejecting or
+    // silently discarding it. Name the constants instead of dropping
+    // their notes silently; names, values and the sheet notes are written.
+    const notedConstants = (infoNode.info?.constants ?? []).filter((c) => c.notes);
+    if (notedConstants.length) {
+      issues.push({
+        severity: "warning",
+        message: `“${infoNode.name}” has notes on ${notedConstants.length} info constant${notedConstants.length === 1 ? "" : "s"} (${notedConstants.map((c) => c.name).join(", ")}) — constant notes are not written to .prism, so they stay in Titer; the constant names and values and the sheet notes are written.`,
       });
     }
     setJson(`info/${infoUid}/sheet.json`, {
@@ -1309,14 +1325,10 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         endCell: { row: 0, column: 0 },
         startCell: { row: 0, column: 0 },
       },
-      // A constant's own notes (script-only, seq 228) ride along when set —
-      // the reader's readInfoConstants accepts the field, so dropping it
-      // here would lose it silently on every .prism round-trip.
-      constants: (infoNode.info?.constants ?? []).map((c) => ({
-        name: c.name,
-        value: c.value,
-        ...(c.notes ? { notes: c.notes } : {}),
-      })),
+      // Name + value only — the verified Prism constant shape. A
+      // constant's own notes are warned about above, never written as an
+      // invented `notes` field Prism has not been verified to accept.
+      constants: (infoNode.info?.constants ?? []).map((c) => ({ name: c.name, value: c.value })),
     });
     report.infoSheets.push(infoNode.name);
   }

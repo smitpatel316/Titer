@@ -1737,8 +1737,11 @@ export async function convertPrism(
             : typeof c.value === "object" && c.value !== null
               ? plainTitle(c.value)
               : String(c.value),
-        // A constant's own notes (Titer's writer emits them when set) ride
-        // through readInfoConstants — stripping them here lost them silently.
+        // A `notes` string on a constant is not part of the verified
+        // Prism shape and Titer's writer never emits one (it warns and
+        // leaves constant notes in Titer instead) — but if a file carries
+        // one anyway, keep it through readInfoConstants rather than
+        // stripping it silently.
         ...(typeof c.notes === "string" && c.notes !== "" ? { notes: c.notes } : {}),
       })),
     );
