@@ -179,12 +179,23 @@ export async function runCoxPH(
       error: `“${interval}” is not a confidence-interval method — choose Wald or profile-likelihood.`,
     };
   }
+  // coxph groups times within an absolute tolerance, so at a tiny time
+  // scale (every time < 1e-4) it reads distinct event times as tied and
+  // returns the null fit (HR 1, chi-squares 0). The partial likelihood
+  // depends only on time orderings and tie groups, so rescaling times by
+  // a positive constant changes nothing mathematically — feed coxph the
+  // rescaled times (`timeS`, max 1) and keep the raw `time` for the
+  // exact-comparison likelihood helpers below. At ordinary scales the
+  // scale is 1 and both are the same vector.
+  const timeMax = times.reduce((m, t) => Math.max(m, t), 0);
+  const timeScale = timeMax > 0 && timeMax < 1e-4 ? timeMax : 1;
   const decls = [
     `time<-${rVec(times)}`,
+    `timeS<-${rVec(times.map((t) => t / timeScale))}`,
     `status<-${rVec(status)}`,
     ...design.map((d, i) => `x${i}<-${rVec(d.values)}`),
   ];
-  const formula = `survival::Surv(time,status)~${design.map((_, i) => `x${i}`).join("+")}`;
+  const formula = `survival::Surv(timeS,status)~${design.map((_, i) => `x${i}`).join("+")}`;
   // Partial-likelihood helpers (seq 591) — the fit's own likelihoods, in R.
   // Breslow and Efron as coxph computes them; Exact is the
   // Kalbfleisch–Prentice marginal likelihood (the average over every
@@ -396,7 +407,7 @@ cox_prof_ci<-function(bhat,se,i,method){
     // (reverse=TRUE). Without it the value comes back as 1 minus the
     // true concordance (0.2553 where Efron reports 0.7447 on the seq
     // 591 fixture, same ordering).
-    `lp<-as.numeric(X%*%bh);cc<-survival::concordance(survival::Surv(time,status)~lp,reverse=TRUE);` +
+    `lp<-as.numeric(X%*%bh);cc<-survival::concordance(survival::Surv(timeS,status)~lp,reverse=TRUE);` +
     `conc<-unname(cc$concordance);concse<-sqrt(unname(cc$var));` +
     `warned<-as.numeric(length(warns)>0 || opt$convergence!=0);exactFallback<-0` +
     `} else {` +
