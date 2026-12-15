@@ -69186,6 +69186,328 @@ check("r2-5 revocation: a narrowed re-enable never reuses a stale session, and t
   clearPluginRegistry();
 });
 
+// L6 lifecycle/revocation: revocation must reach calls already in
+// flight, a host call that never settles must time out instead of
+// hanging the broker forever, and oversized args/results must be
+// denied at the broker instead of reaching the host / the frame.
+// On the unpatched broker all three fail: the in-flight call resolves
+// after disable, the hung call never settles, and a 64 KB payload
+// passes a 1 KB cap untouched.
+check("l6 lifecycle: mid-flight disable revokes in-flight calls, hung calls time out, oversized payloads denied", async () => {
+  const {
+    PLUGIN_CALL_MAX_PAYLOAD_CHARS,
+    PLUGIN_CALL_TIMEOUT_MS,
+    clearPluginRegistry,
+    disablePlugin,
+    interceptPluginCall,
+    launchPluginWebview,
+    registerHelloPlugin,
+    resolvePluginCallTimeoutMs,
+    setLiveGrantedPermissions,
+    teardownAllPluginWebviews,
+    teardownPluginWebview,
+  } = await import("../src/plugins/index");
+  const fresh = () => {
+    clearPluginRegistry();
+    teardownAllPluginWebviews();
+    const registered = registerHelloPlugin();
+    ok(!("errors" in registered), `hello plugin must register: ${"errors" in registered ? registered.errors.join(" ") : ""}`);
+    if ("errors" in registered) throw new Error("hello plugin registration failed");
+    const launched = launchPluginWebview(registered.record, { source: "// l6 entry" });
+    ok("session" in launched, `launch failed: ${JSON.stringify(launched)}`);
+    if (!("session" in launched)) throw new Error("launch failed");
+    return { record: registered.record, session: launched.session };
+  };
+  const settleWithin = async (p: Promise<unknown>, ms: number): Promise<unknown> =>
+    Promise.race([
+      p.then(
+        () => "settled",
+        () => "settled",
+      ),
+      new Promise<string>((resolve) => setTimeout(() => resolve("still-pending"), ms)),
+    ]);
+
+  // 1. Legitimate small calls still work under the bounds.
+  {
+    const { session } = fresh();
+    strictEqual(
+      await interceptPluginCall(session, "titer.readTable", { table: "t1" }, async () => "ran", {
+        timeoutMs: 5000,
+        maxPayloadChars: 1024 * 1024,
+      }),
+      "ran",
+      "a legitimate call under the caps must still reach the host",
+    );
+  }
+
+  // 2. Disable mid-flight: the in-flight call must be revoked, not
+  //    delivered after the user revoked the plugin's permissions.
+  {
+    const { record, session } = fresh();
+    let resolveHost: (value: unknown) => void = () => {};
+    const host = () =>
+      new Promise<unknown>((resolve) => {
+        resolveHost = resolve;
+      });
+    const inFlight = interceptPluginCall(session, "titer.readTable", {}, host, {
+      timeoutMs: 5000,
+      maxPayloadChars: 1024 * 1024,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10)); // host entered; call in flight
+    disablePlugin(record);
+    resolveHost("late-result");
+    strictEqual(await settleWithin(inFlight, 1500), "settled", "a mid-flight-disabled call must settle, not hang");
+    await rejects(inFlight, /torn down|disabled/, "disabling mid-flight must revoke the in-flight call — its result must not be delivered");
+    // New calls after disable stay denied too.
+    await rejects(
+      interceptPluginCall(session, "titer.readTable", {}, async () => "ran"),
+      /torn down|disabled/,
+      "a call started after disable must stay denied",
+    );
+  }
+
+  // 3. Hung host: a never-resolving handler must surface a timeout,
+  //    not hang the broker (and the plugin's call) forever.
+  {
+    const { session } = fresh();
+    const hung = interceptPluginCall(session, "titer.readTable", {}, () => new Promise<unknown>(() => {}), {
+      timeoutMs: 100,
+      maxPayloadChars: 1024 * 1024,
+    });
+    strictEqual(await settleWithin(hung, 2000), "settled", "a hung host call must time out at the broker, not hang forever");
+    await rejects(hung, /timed out/, "a hung host call must reject with a timeout");
+  }
+
+  // 4. Oversized args never reach the host.
+  {
+    const { session } = fresh();
+    let hostCalls = 0;
+    await rejects(
+      interceptPluginCall(
+        session,
+        "titer.readTable",
+        { blob: "x".repeat(64 * 1024) },
+        async () => {
+          hostCalls++;
+          return "ran";
+        },
+        { timeoutMs: 5000, maxPayloadChars: 1024 },
+      ),
+      /too large/,
+      "oversized args must be denied at the broker",
+    );
+    strictEqual(hostCalls, 0, "oversized args must never reach the host handler");
+  }
+
+  // 5. Oversized results are not delivered to the frame.
+  {
+    const { session } = fresh();
+    await rejects(
+      interceptPluginCall(session, "titer.readTable", {}, async () => "y".repeat(64 * 1024), {
+        timeoutMs: 5000,
+        maxPayloadChars: 1024,
+      }),
+      /too large/,
+      "an oversized host result must be denied at the broker, not delivered",
+    );
+  }
+
+  // 6. The payload sizer itself is bounded: a shared-reference DAG
+  //    (each level references the previous twice) expands
+  //    exponentially under JSON.stringify — depth 24 is ~16M leaf
+  //    occurrences — so sizing must stop at the cap instead of
+  //    serializing the whole expansion to reject it. Getter reads
+  //    count every node visit the sizer makes.
+  {
+    const { session } = fresh();
+    let reads = 0;
+    let node: unknown = {
+      get v() {
+        reads++;
+        return 1;
+      },
+    };
+    for (let depth = 0; depth < 24; depth++) {
+      const prev = node;
+      node = {
+        get a() {
+          reads++;
+          return prev;
+        },
+        get b() {
+          reads++;
+          return prev;
+        },
+      };
+    }
+    let hostCalls = 0;
+    await rejects(
+      interceptPluginCall(
+        session,
+        "titer.readTable",
+        node,
+        async () => {
+          hostCalls++;
+          return "ran";
+        },
+        { timeoutMs: 5000, maxPayloadChars: 1024 },
+      ),
+      /too large/,
+      "a depth-24 shared-reference DAG must be denied as too large",
+    );
+    strictEqual(hostCalls, 0, "DAG args must never reach the host handler");
+    ok(reads < 5000, `the sizer must stop at the cap, not walk the DAG expansion (node reads: ${reads})`);
+    // Circular args fail closed promptly too (no unbounded walk).
+    const circular: Record<string, unknown> = { name: "loop" };
+    circular.self = circular;
+    await rejects(
+      interceptPluginCall(session, "titer.readTable", circular, async () => "ran", {
+        timeoutMs: 5000,
+        maxPayloadChars: 1024 * 1024,
+      }),
+      /too large/,
+      "circular args must fail closed at the broker",
+    );
+  }
+
+  // 7. Grant check before sizing: an ungranted command is denied
+  //    without the broker ever inspecting (sizing) its args — a frame
+  //    must not impose sizing work for a command it was never granted.
+  {
+    const { session } = fresh();
+    let reads = 0;
+    const args = {
+      get blob() {
+        reads++;
+        return "x".repeat(64 * 1024);
+      },
+    };
+    let hostCalls = 0;
+    await rejects(
+      interceptPluginCall(
+        session,
+        "titer.fetch",
+        args,
+        async () => {
+          hostCalls++;
+          return "ran";
+        },
+        { timeoutMs: 5000, maxPayloadChars: 1024 },
+      ),
+      /not granted/,
+      "an ungranted command must be denied by the grant check, not the size cap",
+    );
+    strictEqual(reads, 0, "args of an ungranted call must never be sized");
+    strictEqual(hostCalls, 0, "an ungranted call must never reach the host handler");
+  }
+
+  // 8. Waiter-registry identity: replacing a session must not let the
+  //    old session's cleanup unregister the replacement's revocation
+  //    waiter. Session A's call is revoked by the relaunch; session B's
+  //    in-flight call must still be revoked by B's own teardown —
+  //    settling without its host ever resolving.
+  {
+    const { record, session: sessionA } = fresh();
+    let resolveHostA: (value: unknown) => void = () => {};
+    const inFlightA = interceptPluginCall(
+      sessionA,
+      "titer.readTable",
+      {},
+      () =>
+        new Promise<unknown>((resolve) => {
+          resolveHostA = resolve;
+        }),
+      { timeoutMs: 5000, maxPayloadChars: 1024 * 1024 },
+    );
+    const relaunched = launchPluginWebview(record, { source: "// l6 entry v2" });
+    // Attach a handler to A's revoked call in the same task, before
+    // Node reports it as an unhandled rejection.
+    const inFlightASettled = settleWithin(inFlightA, 1500);
+    ok("session" in relaunched, `relaunch failed: ${JSON.stringify(relaunched)}`);
+    if (!("session" in relaunched)) throw new Error("relaunch failed");
+    const sessionB = relaunched.session;
+    ok(sessionB !== sessionA, "relaunch with a new source must replace the session");
+    let resolveHostB: (value: unknown) => void = () => {};
+    const inFlightB = interceptPluginCall(
+      sessionB,
+      "titer.readTable",
+      {},
+      () =>
+        new Promise<unknown>((resolve) => {
+          resolveHostB = resolve;
+        }),
+      { timeoutMs: 5000, maxPayloadChars: 1024 * 1024 },
+    );
+    // Let A's revoked call finish its cleanup (unregister its waiter)
+    // while B's waiter is registered.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    teardownPluginWebview(sessionB.pluginId);
+    strictEqual(
+      await settleWithin(inFlightB, 1500),
+      "settled",
+      "tearing down the replacement session must revoke its in-flight call even after the old session cleaned up",
+    );
+    await rejects(inFlightB, /torn down/, "the replacement session's call must be revoked by its teardown");
+    resolveHostA("late-a");
+    resolveHostB("late-b");
+    strictEqual(await inFlightASettled, "settled", "the replaced session's call must settle on revocation");
+    await rejects(inFlightA, /torn down/, "the replaced session's call must stay revoked");
+  }
+
+  // 9. The default cap admits a maximal fetch/saveFile payload: the
+  //    fetch handler caps bodies at 25 MiB raw, delivered (and saved)
+  //    as base64 — 4/3 expansion is ~35M chars plus the JSON envelope,
+  //    so the broker cap must clear that with headroom (>= 48 Mi).
+  {
+    const { session } = fresh();
+    ok(
+      PLUGIN_CALL_MAX_PAYLOAD_CHARS >= 48 * 1024 * 1024,
+      `default payload cap must be at least 48 Mi chars (got ${PLUGIN_CALL_MAX_PAYLOAD_CHARS})`,
+    );
+    const base64Of25MiB = "A".repeat(Math.ceil((25 * 1024 * 1024) / 3) * 4);
+    const delivered = (await interceptPluginCall(
+      session,
+      "titer.readTable",
+      { filename: "download.bin", dataBase64: base64Of25MiB },
+      async () => ({ status: 200, body: base64Of25MiB, bodyEncoding: "base64" }),
+    )) as { body: string };
+    strictEqual(
+      delivered.body.length,
+      base64Of25MiB.length,
+      "a maximal 25 MiB base64 fetch/saveFile payload must pass the default cap in both directions",
+    );
+  }
+
+  // 10. Save-dialog exemption: titer.saveFile waits on the user's
+  //     native save dialog, so the default 600 s broker timeout must
+  //     not abandon it (the write would land with no path delivered).
+  //     Other commands keep the default; an explicit override wins.
+  {
+    const { session } = fresh();
+    strictEqual(resolvePluginCallTimeoutMs("titer.saveFile"), undefined, "saveFile must be exempt from the default timeout");
+    strictEqual(resolvePluginCallTimeoutMs("titer.readTable"), PLUGIN_CALL_TIMEOUT_MS, "other commands keep the default timeout");
+    strictEqual(resolvePluginCallTimeoutMs("titer.saveFile", 1234), 1234, "an explicit timeout override still applies to saveFile");
+    setLiveGrantedPermissions(session.pluginId, ["read-table", "save-file"]);
+    strictEqual(
+      await interceptPluginCall(session, "titer.saveFile", { filename: "out.bin", dataBase64: "AA==" }, async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return { path: "/tmp/out.bin" };
+      }).then((r) => (r as { path: string }).path),
+      "/tmp/out.bin",
+      "a saveFile call awaiting the dialog must complete under default options",
+    );
+    await rejects(
+      interceptPluginCall(session, "titer.saveFile", { filename: "out.bin", dataBase64: "AA==" }, () => new Promise<unknown>(() => {}), {
+        timeoutMs: 100,
+      }),
+      /timed out/,
+      "an explicit timeout override must still bound saveFile",
+    );
+  }
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+});
+
 check("plugin-m5 copy: UI states a capability boundary, not a sandbox", async () => {
   const { PLUGIN_SAFETY_NOTICE, isolationNoticeForPlugin } = await import("../src/plugins/index");
   ok(
