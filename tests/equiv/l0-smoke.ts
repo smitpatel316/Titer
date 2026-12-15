@@ -154,7 +154,9 @@ test("fixture: standards, unknowns, 4PL truth, and the excluded point", () => {
   );
 });
 
-test("fixture: workflow host args carry the full TableData incl. exclusion", async () => {
+// Fixture-shape only: this records what the fixture hands a host; it
+// runs no production workflow code (L1 runs the real runWorkflow).
+test("fixture shape: workflow host args carry the full TableData incl. exclusion", async () => {
   const fx = buildElisaFixture();
   const recorded: { tableType: string; data: TableData; name?: string }[] = [];
   const host = {

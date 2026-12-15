@@ -20,17 +20,18 @@
 //       through the store's createTableWithData semantics.
 //
 // Artifacts: CSV and TXT text, Prism XML text, and the XLSX worksheet
-// entry. Each artifact is normalized (XML DateTime/version stamps and
-// generated ids stripped), hashed (sha256), and compared byte-for-byte;
-// on mismatch the first differing line is shown.
+// entry. Each artifact is normalized (only the XML DateTime stamp is
+// stripped — CreatedByVersion is deterministic and compared), hashed
+// (sha256), and compared byte-for-byte; on mismatch the first
+// differing line is shown.
 //
 // Run: node --import tsx tests/equiv/l6-export.ts
 
 import { createHash } from "node:crypto";
 import JSZip from "jszip";
 import { buildElisaFixture, EXCLUDED_POINT } from "./fixture";
-import { captureRoute, compareRoutes, equal, main, ok, test } from "./harness";
-import { collectGeneratedIds, normalizeForCompare } from "./normalize";
+import { assertRoutesEquivalent, captureRoute, compareRoutes, deepEqual, equal, main, ok, test } from "./harness";
+import { collectGeneratedIds } from "./normalize";
 import { executeJob, type JobDeps } from "../../src/store/mcp-dispatch";
 import { makeInitialState, reducer } from "../../src/store/use-project-store";
 import type { ProjectNode, TableData, TableType } from "../../src/store/types";
@@ -138,13 +139,13 @@ function headlessStore() {
 
 // ── Artifact normalization + hashing ──────────────────────────────────
 
-/** Strip the nondeterministic stamps a text artifact can carry: the
- *  Prism XML writer's `DateTime="…"` and `CreatedByVersion="…"`
- *  attributes (src/lib/pzfx-write.ts), and any generated ids. */
+/** Strip the one nondeterministic stamp a text artifact carries: the
+ *  Prism XML writer's `DateTime="…"` attribute
+ *  (src/lib/pzfx-write.ts). `CreatedByVersion` is the app version —
+ *  deterministic within a build — so it is compared, not stripped:
+ *  a route stamping a stale/wrong version must diverge. */
 function normalizeArtifactText(text: string): string {
-  return text
-    .replace(/DateTime="[^"]*"/g, 'DateTime="<stamp>"')
-    .replace(/CreatedByVersion="[^"]*"/g, 'CreatedByVersion="<version>"');
+  return text.replace(/DateTime="[^"]*"/g, 'DateTime="<stamp>"');
 }
 
 function sha256(text: string): string {
@@ -340,7 +341,7 @@ test("export csv/txt: MCP dispatch = UI serializer = workflow-built state (ident
   const mcp = await buildViaMcpIdentical();
   const wf = await buildViaWorkflow();
   // The UI and MCP(+write) states really are identical before export.
-  compareRoutes("table state ui vs mcp(+write)", {
+  assertRoutesEquivalent("table state ui vs mcp(+write)", {
     ui: await captureRoute("ui", async () => ui.store.tableNodeOf(ui.tableId).data),
     mcp: await captureRoute("mcp", async () => mcp.store.tableNodeOf(mcp.tableId).data),
   });
@@ -359,7 +360,7 @@ test("export csv/txt: MCP dispatch = UI serializer = workflow-built state (ident
   }
 });
 
-test("export xml: MCP = UI after DateTime/version normalization (hashes equal)", async () => {
+test("export xml: MCP = UI after DateTime normalization (hashes equal)", async () => {
   const ui = await buildViaUi();
   const mcp = await buildViaMcpIdentical();
   const wf = await buildViaWorkflow();
@@ -478,10 +479,14 @@ test("workflow host: export step emits the exact ExportRequest; reruns normalize
   equal(first.report.exports.length, 1);
   equal(first.report.exports[0]!.fileName, req.fileName);
   equal(first.report.exports[0]!.path, `/exports/${req.fileName}`);
-  // Two independent runs (fresh generated node ids) normalize equal.
-  const normA = normalizeForCompare(first.requests);
-  const normB = normalizeForCompare(second.requests);
-  equal(JSON.stringify(normA), JSON.stringify(normB));
+  // The request names the graph node the workflow actually created,
+  // and that node exists in the store as a graph.
+  const graphNode = first.store.state().nodes[req.nodeId];
+  ok(graphNode, "export request nodeId exists in the store");
+  equal(graphNode!.type, "graph", "export request targets the created graph node");
+  // Two independent runs emit identical requests (headless ids are a
+  // deterministic counter, so this is exact, not normalized).
+  deepEqual(second.requests, first.requests);
   // The workflow-created table state serializes identically to the UI's
   // (the table-data side of the workflow route; graph pixels are the
   // host's DOM render and are out of headless scope — see file header).
