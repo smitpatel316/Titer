@@ -56,6 +56,14 @@ const DELIMITER_CANDIDATES = [",", "\t", ";", "|"] as const;
  *  unchanged when it isn't a decimal-comma number. */
 const decimalCommaToPoint = (cell: string): string => decimalCommaConverted(cell) ?? cell;
 
+/** Rows with decimal-comma cells read as decimal points: the conversion
+ *  `rowsToTable` applies on import, shared with linked-paste refresh so
+ *  an unchanged source file re-reads to the same stored values instead
+ *  of restoring comma text under the canonical point separator. */
+export function normalizeDecimalCommaRows(rows: string[][]): string[][] {
+  return rows.map((r) => r.map((c) => decimalCommaToPoint(c)));
+}
+
 /** Parse delimited text into rows of cell strings. Quoted fields may hold
  *  the delimiter, quotes (doubled) and line breaks; CRLF, LF and lone CR
  *  all end a row. A quote in the middle of an unquoted field stays literal.
@@ -138,7 +146,7 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number, kee
       // is one separator, and a run at the start of a row is spacing, not
       // an empty first field. A quoted field keeps its spaces (above).
       while (i < n && (text[i] === " " || text[i] === "\t")) i++;
-      if (field !== "" || row.length > 0) endField();
+      if (field !== "" || row.length > 0 || afterQuote) endField();
     } else if (c === delimiter) {
       endField();
       i++;
@@ -222,13 +230,21 @@ export function detectDelimiter(text: string, preferred: "," | "\t" = ",", allow
     // comma, not a separator: splitting on it would widen every data row
     // past the one-field header. When the preferred delimiter reads every
     // sampled row as one field and the comma-split rows rejoin into
-    // decimal-comma numbers, the comma is not a delimiter here.
+    // decimal-comma numbers, the comma is not a delimiter here — but only
+    // with heading evidence: the first preferred row must be a one-field
+    // text heading, not itself a decimal-comma number. Without that
+    // evidence a headerless numeric comma file ("1,2\n3,4") is two comma
+    // columns, not decimal commas, and must keep the comma delimiter.
     if (delimiter === "," && preferred !== "," && modal >= 2) {
       const preferredRows = readDelimited(text, preferred, 10);
       const singleColumn = preferredRows.length >= 2 && preferredRows.every((r) => r.length === 1);
+      const firstCell = preferredRows[0]?.[0] ?? "";
+      const headed =
+        firstCell !== "" && parseCell(firstCell) === null && decimalCommaToPoint(firstCell) === firstCell;
       const decimalRows = rows.filter((r) => r.length === modal);
       if (
         singleColumn &&
+        headed &&
         decimalRows.length > 0 &&
         decimalRows.every((r) => decimalCommaToPoint(r.join(",")) !== r.join(","))
       )
@@ -350,21 +366,37 @@ const countTags = (xml: string, re: RegExp): number => {
 const sanitizeXmlPart = (xml: string): string => {
   let comment = xml.indexOf("<!--");
   let cdata = xml.indexOf("<![CDATA[");
+  let pi = xml.indexOf("<?");
+  // No comment/CDATA marker anywhere (a marker inside a PI still counts
+  // here): nothing to sanitize, and the common part passes untouched.
   if (comment < 0 && cdata < 0) return xml;
   // Index-of scan, not a regex: a part full of unterminated comment
   // markers must not make the sanitizer quadratic on crafted input.
-  // An unterminated comment/CDATA leaves the rest raw — the part is
+  // An unterminated comment/CDATA/PI leaves the rest raw — the part is
   // truncated and the completeness/count checks refuse it as before.
+  // A processing instruction is copied verbatim: a comment marker in
+  // its data (`<?p <!-- ?>`) is PI text, not a comment start — reading
+  // it as one would strip through the next real comment's end and
+  // delete the rows between.
   let out = "";
   let i = 0;
   for (;;) {
-    if (comment >= 0 && (cdata < 0 || comment < cdata)) {
+    if (pi >= 0 && (comment < 0 || pi < comment) && (cdata < 0 || pi < cdata)) {
+      const end = xml.indexOf("?>", pi + 2);
+      if (end < 0) break;
+      out += xml.slice(i, end + 2);
+      i = end + 2;
+      pi = xml.indexOf("<?", i);
+      if (comment >= 0 && comment < i) comment = xml.indexOf("<!--", i);
+      if (cdata >= 0 && cdata < i) cdata = xml.indexOf("<![CDATA[", i);
+    } else if (comment >= 0 && (cdata < 0 || comment < cdata)) {
       const end = xml.indexOf("-->", comment + 4);
       if (end < 0) break;
       out += xml.slice(i, comment);
       i = end + 3;
       comment = xml.indexOf("<!--", i);
       if (cdata >= 0 && cdata < i) cdata = xml.indexOf("<![CDATA[", i);
+      if (pi >= 0 && pi < i) pi = xml.indexOf("<?", i);
     } else if (cdata >= 0) {
       const end = xml.indexOf("]]>", cdata + 9);
       if (end < 0) break;
@@ -378,6 +410,7 @@ const sanitizeXmlPart = (xml: string): string => {
       i = end + 3;
       cdata = xml.indexOf("<![CDATA[", i);
       if (comment >= 0 && comment < i) comment = xml.indexOf("<!--", i);
+      if (pi >= 0 && pi < i) pi = xml.indexOf("<?", i);
     } else break;
   }
   return out + xml.slice(i);
@@ -900,18 +933,23 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
   // before any judgement below, or the values stay text `parseCell`
   // rejects — the header row then reads as data and no column is numeric.
   // The conversion is named in the notes, like every other judgement call.
+  // The source first row is captured before conversion: when that row is
+  // read as headings (explicitly, via `header`), the names the table
+  // stores — and its row-title heading — keep the file's own spelling
+  // ("1,5"), while body cells still normalize below.
+  const sourceFirstRow = grid[0].slice();
   let decimalCommaCells = 0;
-  grid = grid.map((r) =>
+  let firstRowConverted = 0;
+  grid = grid.map((r, ri) =>
     r.map((c) => {
       const converted = decimalCommaToPoint(c);
-      if (converted !== c) decimalCommaCells++;
+      if (converted !== c) {
+        decimalCommaCells++;
+        if (ri === 0) firstRowConverted++;
+      }
       return converted;
     }),
   );
-  if (decimalCommaCells > 0)
-    notes.push(
-      `${decimalCommaCells} cell${decimalCommaCells === 1 ? "" : "s"} used a decimal comma and ${decimalCommaCells === 1 ? "was" : "were"} read as a decimal point.`,
-    );
 
   // A header row: every non-empty cell text (no numbers — a blank cell is
   // a trailing delimiter, not data) with at least one number below it. A
@@ -926,6 +964,13 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
       grid.slice(1).some((r) => r.some((c) => parseCell(c) !== null)));
   const body = headerRow ? grid.slice(1) : grid;
   if (body.length === 0) throw new Error(`“${source}” has column names but no data rows to import.`);
+  // Heading cells keep their source spelling (above), so they are not
+  // counted as cells read as a decimal point.
+  if (headerRow) decimalCommaCells -= firstRowConverted;
+  if (decimalCommaCells > 0)
+    notes.push(
+      `${decimalCommaCells} cell${decimalCommaCells === 1 ? "" : "s"} used a decimal comma and ${decimalCommaCells === 1 ? "was" : "were"} read as a decimal point.`,
+    );
   if (headerRow) notes.push("The first row was read as column names.");
 
   // Ragged rows are padded with blanks (and named, so a short row is
@@ -952,7 +997,7 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
   // Column names: the header's, or the table's own (A, B… / X, Y1…).
   // Duplicates and blanks take the next free name, so no column ever
   // loses its name to another.
-  const headerNames = headerRow ? firstRow.slice(titlesColumn ? 1 : 0) : [];
+  const headerNames = headerRow ? sourceFirstRow.slice(titlesColumn ? 1 : 0) : [];
   const xyFirst = headerRow && headerNames[0] !== undefined && headerNames[0].trim().toLowerCase() === "x";
   const fallbackName = (c: number): string => {
     if (xyFirst) return c === 0 ? "X" : `Y${c}`;
@@ -1008,7 +1053,7 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
     );
   }
 
-  const rowTitleHeader = headerRow && titlesColumn ? firstRow[0]?.trim() : "";
+  const rowTitleHeader = headerRow && titlesColumn ? sourceFirstRow[0]?.trim() : "";
   const data: TableData = {
     columns: ["Title", ...names],
     ...(rowTitleHeader && rowTitleHeader !== "Title" ? { rowTitleHeader } : {}),

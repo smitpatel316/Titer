@@ -146,17 +146,46 @@ export const MAX_PZFX_ELEMENTS = 2_500_000;
  *  A real Prism element carries ≤ ~10. */
 export const MAX_PZFX_ATTRS_PER_ELEMENT = 64;
 
+/** The end of the misc span starting at `at` (a `<`): just past a
+ *  comment, CDATA section or processing instruction — the spans whose
+ *  content is character data / skipped markup, never elements — or
+ *  `at` itself when no misc span starts there. An unterminated span
+ *  runs to the end of the text (parseXml refuses the file itself). */
+function miscSpanEnd(text: string, at: number): number {
+  if (text.startsWith("<!--", at)) {
+    const end = text.indexOf("-->", at + 4);
+    return end < 0 ? text.length : end + 3;
+  }
+  if (text.startsWith("<![CDATA[", at)) {
+    const end = text.indexOf("]]>", at + 9);
+    return end < 0 ? text.length : end + 3;
+  }
+  if (text.startsWith("<?", at)) {
+    const end = text.indexOf("?>", at + 2);
+    return end < 0 ? text.length : end + 2;
+  }
+  return at;
+}
+
 /** How many `<d…` values `text` holds, stopping once past `cap` (a
  *  crafted giant file must not cost a full scan either). Only `<d>`,
- *  `<d …>` and `<d/>` count — escaped text (`&lt;d`) and longer tag
- *  names never match the `<d` + delimiter shape. */
+ *  `<d …>` and `<d/>` count — escaped text (`&lt;d`), longer tag
+ *  names and tag-shaped text inside comments, CDATA and processing
+ *  instructions never match, mirroring what parseXml actually reads. */
 function countPzfxValues(text: string, cap: number): number {
   let values = 0;
-  let at = text.indexOf("<d");
+  let at = text.indexOf("<");
   while (at >= 0 && values <= cap) {
-    const ch = text[at + 2];
-    if (ch === ">" || ch === "/" || ch === " " || ch === "\t" || ch === "\n" || ch === "\r") values++;
-    at = text.indexOf("<d", at + 2);
+    const skip = miscSpanEnd(text, at);
+    if (skip > at) {
+      at = text.indexOf("<", skip);
+      continue;
+    }
+    if (text[at + 1] === "d") {
+      const ch = text[at + 2];
+      if (ch === ">" || ch === "/" || ch === " " || ch === "\t" || ch === "\n" || ch === "\r") values++;
+    }
+    at = text.indexOf("<", at + 1);
   }
   return values;
 }
@@ -165,14 +194,17 @@ function countPzfxValues(text: string, cap: number): number {
  *  pre-scan shape as countPzfxValues, refusing before parseXml
  *  allocates a node per element). An opening tag is `<` followed by
  *  a name-start character — the same `[A-Za-z_]` parseXml's NAME_RE
- *  accepts — so closing tags, comments, CDATA, processing
- *  instructions and escaped text (`&lt;a`) never count. Tag-shaped
- *  text inside a comment or CDATA would count, but only a file
- *  carrying millions of such literals reaches the cap that way. */
+ *  accepts — outside comments, CDATA and processing instructions,
+ *  whose tag-shaped contents are not elements. */
 function countPzfxElements(text: string, cap: number): number {
   let elements = 0;
   let at = text.indexOf("<");
   while (at >= 0 && elements <= cap) {
+    const skip = miscSpanEnd(text, at);
+    if (skip > at) {
+      at = text.indexOf("<", skip);
+      continue;
+    }
     const code = text.charCodeAt(at + 1);
     if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95) elements++;
     at = text.indexOf("<", at + 1);
@@ -206,6 +238,13 @@ function parseXml(text: string): XmlNode {
     for (;;) {
       skipWs();
       if (text.startsWith("<?", i)) {
+        // After the root (`allowDoctype` false) an XML declaration is
+        // not misc: `<?xml …?>` there is a second document's prolog
+        // glued to this one. Other PIs remain permitted epilog misc.
+        if (!allowDoctype) {
+          const target = /^<\?([A-Za-z][\w.:-]*)/.exec(text.slice(i, i + 32))?.[1];
+          if (target?.toLowerCase() === "xml") fail("an XML declaration after the root element");
+        }
         const end = text.indexOf("?>", i + 2);
         if (end < 0) fail("unclosed processing instruction");
         i = end + 2;
@@ -391,7 +430,7 @@ interface Subcolumn {
 
 /** A numeric-shaped cell text (plain, comma-grouped, or exponent form):
  *  its edge padding carries no meaning, so `pzfxCellValue` trims it. */
-const NUMERIC_CELL_TEXT = /^[+-]?(\d[\d,]*\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+const NUMERIC_CELL_TEXT = /^[+-]?(\d[\d,]*(?:\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 
 /**
  * One data `<d>` cell as Titer stores it (seq 767 — the fence #134 pinned
@@ -591,13 +630,21 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
     );
   }
   const xColumns = childrenNamed(table, "XColumn").map((c) => readColumn(c));
+  // Only XY and Survival tables keep an X column (below); every other
+  // type imports Y values only, so its X warnings must say the numeric
+  // X was left out, not imported. Date-format X values are the
+  // exception: they survive as row titles or a date column either way,
+  // and the date warnings below describe that separately.
+  const retainsX = tableType === "XY" || tableType === "Survival";
   if (xColumns.length > 1) {
     const dropped = xColumns
       .slice(1)
       .map((c) => `“${c.title === "" ? "X" : c.title}”`)
       .join(", ");
     warnings.push(
-      `${displayName}: the file holds ${xColumns.length} X columns; only the first (“${xColumns[0].title === "" ? "X" : xColumns[0].title}”) was imported — ${dropped} ${xColumns.length === 2 ? "was" : "were"} left out.`,
+      retainsX
+        ? `${displayName}: the file holds ${xColumns.length} X columns; only the first (“${xColumns[0].title === "" ? "X" : xColumns[0].title}”) was imported — ${dropped} ${xColumns.length === 2 ? "was" : "were"} left out.`
+        : `${displayName}: the file holds ${xColumns.length} X columns; only the first (“${xColumns[0].title === "" ? "X" : xColumns[0].title}”) was read — ${dropped} ${xColumns.length === 2 ? "was" : "were"} left out, and the numeric X values were left out of this table type${xFormat === "date" ? "; the X dates were kept separately" : ""}.`,
     );
   }
   const xAdvanced = firstChild(table, "XAdvancedColumn");
@@ -628,11 +675,15 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
       xErrorValues = x.subcolumns[1].values;
       xErrorExcluded = x.subcolumns[1].excluded ?? new Set();
       warnings.push(
-        `${displayName}: the X error values were imported as a “${xName} error” series — Titer XY tables hold one X column.`,
+        retainsX
+          ? `${displayName}: the X error values were imported as a “${xName} error” series — Titer XY tables hold one X column.`
+          : `${displayName}: the X error values were left out — this table type keeps only its Y values.`,
       );
       if (x.subcolumns.length > 2) {
         warnings.push(
-          `${displayName}: the X column holds ${x.subcolumns.length} subcolumns; only X and its error were imported — the other ${x.subcolumns.length - 2} were left out.`,
+          retainsX
+            ? `${displayName}: the X column holds ${x.subcolumns.length} subcolumns; only X and its error were imported — the other ${x.subcolumns.length - 2} were left out.`
+            : `${displayName}: the X column holds ${x.subcolumns.length} subcolumns; only X and its error were read, and both were left out of this table type — the other ${x.subcolumns.length - 2} were left out too.`,
         );
       }
     }
@@ -996,6 +1047,22 @@ export function parsePzfx(text: string): PzfxImport {
       message: "This file wraps its GraphPad Prism data in an XSL stylesheet; the nested Prism file was imported.",
     });
   }
+  // A real Prism .pzfx keeps its analyses, graphs and layouts in the
+  // compressed <Template> blob, which Titer does not read. A non-empty
+  // one therefore means constructs were dropped — name the loss instead
+  // of importing the tables silently. Titer's own writer emits an empty
+  // <Template>, so its files (and files with no <Template> at all, which
+  // carry nothing known to drop) stay warning-free here. The warning
+  // rides first among the warnings: the GUI shows only the first dozen
+  // import notes, and a file-level loss must not be the one cut off
+  // behind a dozen per-table warnings.
+  const templateText = (root.children.find((c) => c.tag === "Template")?.text ?? "").trim();
+  if (templateText !== "") {
+    issues.push({
+      severity: "warning",
+      message: `This file carries Prism analyses, graphs or layouts in its compressed <Template> (${templateText.length} characters), which Titer does not read — they were not transferred; only its tables and info sheets were imported. Re-create them from the tables.`,
+    });
+  }
   const tables: string[] = [];
   const nodes: Record<string, ProjectNode> = {};
   const rootOrder: string[] = [];
@@ -1046,19 +1113,6 @@ export function parsePzfx(text: string): PzfxImport {
     nodes[node.id] = node;
     rootOrder.push(node.id);
     infoSheets.push(node.name);
-  }
-  // A real Prism .pzfx keeps its analyses, graphs and layouts in the
-  // compressed <Template> blob, which Titer does not read. A non-empty
-  // one therefore means constructs were dropped — name the loss instead
-  // of importing the tables silently. Titer's own writer emits an empty
-  // <Template>, so its files (and files with no <Template> at all, which
-  // carry nothing known to drop) stay warning-free here.
-  const templateText = (root.children.find((c) => c.tag === "Template")?.text ?? "").trim();
-  if (templateText !== "") {
-    issues.push({
-      severity: "warning",
-      message: `This file carries Prism analyses, graphs or layouts in its compressed <Template> (${templateText.length} characters), which Titer does not read — they were not transferred; only its tables and info sheets were imported. Re-create them from the tables.`,
-    });
   }
   return {
     project: { nodes, rootOrder, childOrder, activeNodeId: rootOrder[0] ?? null },
