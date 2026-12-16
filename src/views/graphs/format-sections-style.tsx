@@ -164,21 +164,26 @@ function guideGroup({ options, set }: SectionContext, dash: "dash" | "dot", widt
   );
 }
 
-/** The fill and outline of a graph's shapes: bars, boxes, violins, areas, slices. */
-function shapeRows({ options, set }: SectionContext) {
+/** The fill and outline of a graph's shapes: bars, boxes, violins, areas, slices.
+ *  `outline` is offered only where a builder strokes with it (`paint.edge`);
+ *  density/ridgeline areas stroke with `paint.line`, so their outline
+ *  controls would store a setting nothing draws. */
+function shapeRows({ options, set }: SectionContext, showOutline = true) {
   return (
     <>
       <PercentRow label="Fill" value={options.fill} limits={GRAPH_LIMITS.fill} onChange={(fill) => set({ fill })} />
-      <OutlineRows
-        palette={paletteOf(options)}
-        width={options.outline}
-        limits={GRAPH_LIMITS.outline}
-        color={options.outlineColor}
-        onWidth={(outline) => set({ outline })}
-        onColor={(color, outline = options.outline) =>
-          set({ outlineColor: color === SAME_AS_FILL ? undefined : color, outline })
-        }
-      />
+      {showOutline && (
+        <OutlineRows
+          palette={paletteOf(options)}
+          width={options.outline}
+          limits={GRAPH_LIMITS.outline}
+          color={options.outlineColor}
+          onWidth={(outline) => set({ outline })}
+          onColor={(color, outline = options.outline) =>
+            set({ outlineColor: color === SAME_AS_FILL ? undefined : color, outline })
+          }
+        />
+      )}
     </>
   );
 }
@@ -471,10 +476,10 @@ function barControls({ options, set }: SectionContext) {
 /** What this graph alone draws. */
 function ownStyle(context: SectionContext): React.ReactNode {
   const { graphType, options, set } = context;
-  const shapes = (title: string, first?: React.ReactNode) => (
+  const shapes = (title: string, first?: React.ReactNode, showOutline = true) => (
     <Group title={title}>
       {first}
-      {shapeRows(context)}
+      {shapeRows(context, showOutline)}
       {BAR_LABEL_TYPES.has(graphType) && barControls(context)}
     </Group>
   );
@@ -760,7 +765,8 @@ function ownStyle(context: SectionContext): React.ReactNode {
       return shapes("Bars");
     case "density-plot":
     case "ridgeline-plot":
-      return shapes("Area");
+      // Their area strokes with paint.line, not the outline look.
+      return shapes("Area", undefined, false);
     case "raincloud-plot":
       // Always box + points (the composed type's shape); the whisker and
       // scatter choices are the box-and-violin plot's, without its

@@ -20,7 +20,7 @@ import {
   type SeriesStyle,
 } from "../../store/types";
 import type { BindingKineticsParams, BindingSaturationParams, DoseResponseSpecialParams, EnzymeInhibitionParams, LinearRegressionParams, SimpleLogisticRegressionParams, NonlinearRegressionParams, CoxPHParams, PoissonRegressionParams, MultipleLogisticRegressionParams, DemingRegressionParams } from "../../stats/types";
-import { distinctTruthValues } from "../../stats/column/roc-curve";
+import { rocPairs } from "../../stats/column/roc-curve";
 import { useProjectStore } from "../../store/use-project-store";
 import { useFound } from "../../store/use-search";
 import { useZoom, ZOOM_LIMITS, zoomInStep, zoomOutStep } from "../../store/use-zoom";
@@ -33,6 +33,7 @@ import { summaryTableProblem } from "../../lib/summary-format";
 import { paletteOf } from "../../lib/palettes";
 import { computeGroupedDEG } from "../../lib/deg";
 import { useAnalysis, useAnalyses } from "../analyses/use-analysis";
+import { isPluginAnalysisResult } from "../analyses";
 import { infoSheetsOf, resolveGraphOptions } from "../../lib/info-sheets";
 import { addToLayout, axisKind, choosableSets, GRAPHS, grandStatValues, graphHasValueAxis, graphSeriesDataset, plotColumns, settingsAxis } from ".";
 import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
@@ -273,13 +274,6 @@ export function GraphView({ node }: { node: ProjectNode }) {
     }
     set({ pointOffsets: Object.keys(next).length ? next : undefined });
   };
-  const clearNudges = (keys: ReadonlySet<string>) => {
-    if (!options.pointOffsets) return;
-    const next = { ...options.pointOffsets };
-    for (const k of keys) delete next[k];
-    set({ pointOffsets: Object.keys(next).length ? next : undefined });
-  };
-
   const containerRef = React.useRef<HTMLDivElement>(null);
   const plottedRef = React.useRef<HTMLDivElement | null>(null);
   const canvasRef = React.useRef<HTMLDivElement>(null);
@@ -623,10 +617,19 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // legible without the pointer; the polite live region below announces it
   // once per changed summary, never per redraw (a selection redraw with
   // the same summary announces nothing).
-  const rowCount = Math.max(0, ...drawColumns.map((c) => c.values.length));
+  // Data rows by row identity (the union of the columns' source rows),
+  // not the longest column: alternating columns each holding half the
+  // rows still represent every row.
+  const rowCount = new Set(drawColumns.flatMap((c) => c.rows)).size;
   const summaryNames = seriesNames.length ? seriesNames : drawColumns.map((c) => c.name).filter(Boolean);
   const graphTitle = buildOptions.title?.trim();
-  const graphSummary = `${node.name}, ${GRAPHS[type].label} graph${graphTitle ? ` titled ${graphTitle}` : ""}. Series: ${summaryNames.join(", ") || "none"}. ${rowCount} data rows from ${parent?.name ?? "the source table"}.`;
+  // A merged graph's values live in every contributing table, primary
+  // first; naming only the parent would send the reader to a table that
+  // does not hold the extra series. Single-source graphs keep the
+  // parent-table wording.
+  const sourceTableNames =
+    merged && merged.tables.length > 1 ? merged.tables.map((t) => t.name) : [parent?.name ?? "the source table"];
+  const graphSummary = `${node.name}, ${GRAPHS[type].label} graph${graphTitle ? ` titled ${graphTitle}` : ""}. Series: ${summaryNames.join(", ") || "none"}. ${rowCount} data rows from ${sourceTableNames.join(", ")}.`;
   const graphDescId = React.useId();
   const seriesCounts = summaryNames
     .map((n) => {
@@ -634,7 +637,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       return c ? `${n} (${c.values.length} values)` : n;
     })
     .join(", ");
-  const graphDescription = `Graph “${node.name}” (${GRAPHS[type].label}). Series: ${seriesCounts || "none"}. ${rowCount} data rows. X axis title: ${drawnTitles[titleKey("x")] || "none"}. Y axis title: ${drawnTitles[titleKey("y")] || "none"}. The values are in the source table “${parent?.name ?? "source table"}” — open that table to inspect or edit each value.`;
+  const graphDescription = `Graph “${node.name}” (${GRAPHS[type].label}). Series: ${seriesCounts || "none"}. ${rowCount} data rows. X axis title: ${drawnTitles[titleKey("x")] || "none"}. Y axis title: ${drawnTitles[titleKey("y")] || "none"}. The values are in the source table${sourceTableNames.length > 1 ? "s" : ""} ${sourceTableNames.map((n) => `“${n}”`).join(", ")} — open ${sourceTableNames.length > 1 ? "those tables" : "that table"} to inspect or edit each value.`;
   const [liveText, setLiveText] = React.useState("");
   const liveKeyRef = React.useRef<string | null>(null);
   const liveKey = hasData ? `data:${graphSummary}` : `empty:${node.name}:${lack ?? ""}`;
@@ -889,14 +892,22 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // counts (closed-form in TS from its coefficients) — the same cached
   // runAnalysis result, no extra R call. Without one it draws only its axes.
   const poissonAnalysis = options.poissonAnalysisId ? nodes[options.poissonAnalysisId] : undefined;
+  // A frozen or orphaned analysis never re-runs (as its sheet and the
+  // export resolver treat it): the stored result stands, and the live
+  // hook gets no data to run on.
+  const poissonFrozen = Boolean(poissonAnalysis?.frozen || poissonAnalysis?.orphaned);
+  const poissonStored =
+    poissonFrozen && poissonAnalysis?.cachedResult && !isPluginAnalysisResult(poissonAnalysis.cachedResult)
+      ? poissonAnalysis.cachedResult
+      : null;
   const poissonOutcome = useAnalysis(
     type === "observed-fitted" && poissonAnalysis?.analysisType === "poisson-regression"
       ? "poisson-regression"
       : undefined,
-    data,
+    poissonFrozen ? undefined : data,
     poissonAnalysis?.analysisParams,
   );
-  const poissonResult = poissonOutcome && !("error" in poissonOutcome) ? poissonOutcome : null;
+  const poissonResult = poissonStored ?? (poissonOutcome && !("error" in poissonOutcome) ? poissonOutcome : null);
   const poissonParams = (poissonAnalysis?.analysisParams ?? undefined) as PoissonRegressionParams | undefined;
   // The same observed-vs-fitted graph alternatively draws a sibling
   // "Multiple logistic regression" analysis's fitted probabilities (seq 342) —
@@ -905,15 +916,23 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const multiLogisticAnalysis = options.multiLogisticAnalysisId
     ? nodes[options.multiLogisticAnalysisId]
     : undefined;
+  const multiLogisticFrozen = Boolean(multiLogisticAnalysis?.frozen || multiLogisticAnalysis?.orphaned);
+  const multiLogisticStored =
+    multiLogisticFrozen &&
+    multiLogisticAnalysis?.cachedResult &&
+    !isPluginAnalysisResult(multiLogisticAnalysis.cachedResult)
+      ? multiLogisticAnalysis.cachedResult
+      : null;
   const multiLogisticOutcome = useAnalysis(
     type === "observed-fitted" && multiLogisticAnalysis?.analysisType === "multiple-logistic-regression"
       ? "multiple-logistic-regression"
       : undefined,
-    data,
+    multiLogisticFrozen ? undefined : data,
     multiLogisticAnalysis?.analysisParams,
   );
   const multiLogisticResult =
-    multiLogisticOutcome && !("error" in multiLogisticOutcome) ? multiLogisticOutcome : null;
+    multiLogisticStored ??
+    (multiLogisticOutcome && !("error" in multiLogisticOutcome) ? multiLogisticOutcome : null);
   const multiLogisticParams = (multiLogisticAnalysis?.analysisParams ?? undefined) as
     | MultipleLogisticRegressionParams
     | undefined;
@@ -1028,6 +1047,21 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // Reset (below) also re-centres the desk: the zoom gesture's leftover scroll
   // would otherwise leave the sheet off-centre at the fit.
   const resetScroll = React.useRef(false);
+  // One reset operation for the keyboard and button paths: when the zoom
+  // already equals the fit, resetting changes nothing numeric, so the
+  // layout effect below never runs — consume the re-centre synchronously
+  // instead of leaving a stale flag for the next zoom gesture to eat.
+  const resetZoomFit = () => {
+    if (zoomRef.current === fit) {
+      resetScroll.current = false;
+      anchor.current = null;
+      if (canvasRef.current) {
+        canvasRef.current.scrollLeft = 0;
+        canvasRef.current.scrollTop = 0;
+      }
+    } else resetScroll.current = true;
+    setExplicitZoom(null);
+  };
   React.useEffect(() => {
     const el = canvasRef.current!;
     const onWheel = (e: WheelEvent) => {
@@ -1231,9 +1265,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
         dateX: hasTableXAxis(type, curBuildOptions) && !!curData && (curData.xFormat === "date" || curData.xFormat === "elapsed"),
       });
       applyAxisReversal(fig, curBuildOptions, GRAPHS[type].horizontal);
-      applyAxisLabelExtras(fig, curBuildOptions, GRAPHS[type].horizontal, {
-        dateX: hasTableXAxis(type, curBuildOptions) && !!curData && (curData.xFormat === "date" || curData.xFormat === "elapsed"),
-      });
+      // Label extras run below, after the overlays and breaks that
+      // replace the axis labels/angles they decorate.
       fig.data = withCaps(fig.data, curOptions);
       // Plotting order (seq 363) over the base chart's traces, as the export
       // builder applies it; overlays appended below stay on top.
@@ -1322,9 +1355,13 @@ export function GraphView({ node }: { node: ProjectNode }) {
         else unlinked("estimation-plot");
       }
       if (type === "observed-fitted") {
-        if (poissonResult) addObservedFitted(fig, curColumns, poissonResult, poissonParams, paint, curOptions);
+        // The overlays read the analysis's source table by column name (a
+        // categorical predictor resolves through its cells), so they get
+        // the primary dataset's full columns, not the numeric-only ones.
+        const sourceColumns = curDataset ? curDataset.columns : curColumns;
+        if (poissonResult) addObservedFitted(fig, sourceColumns, poissonResult, poissonParams, paint, curOptions);
         else if (multiLogisticResult)
-          addObservedFittedLogistic(fig, curColumns, multiLogisticResult, multiLogisticParams, paint, curOptions);
+          addObservedFittedLogistic(fig, sourceColumns, multiLogisticResult, multiLogisticParams, paint, curOptions);
         else unlinked("observed-fitted");
       }
       if (type === "covariance-heatmap") {
@@ -1364,6 +1401,9 @@ export function GraphView({ node }: { node: ProjectNode }) {
         if (hclustResult) addGapPlot(fig, hclustResult, paint);
         else unlinked("gap-plot");
       }
+      // Kept for the inset copies below: pointsOverAxes nulls the main
+      // panel's out-of-range points, but an inset window may contain them.
+      const preMaskData = fig.data;
       pointsOverAxes(fig);
       // The points' names are part of the figure (the volcano places its own, among the
       // genes it names); the selection ring only of the view. Labels clamp to the plot
@@ -1404,13 +1444,28 @@ export function GraphView({ node }: { node: ProjectNode }) {
       applyAxisFrame(fig, curBuildOptions, {
         horizontal: !!curHorizontal,
         rowTitles: curDrawDataset?.titles,
-        rowXs: splitXY(curDrawColumns).x?.byRow,
+rowXs: hasTableXAxis(type, curBuildOptions) ? splitXY(curDrawColumns).x?.byRow : undefined,
+        dateX:
+          hasTableXAxis(type, curBuildOptions) &&
+          !!curData &&
+          (curData.xFormat === "date" || curData.xFormat === "elapsed"),
       });
+      // Axis hiding reapplies to the final layout (an overlay replacing
+      // fig.layout would otherwise resurrect hidden axes).
+      applyAxisVisibility(fig, curBuildOptions, GRAPHS[type].horizontal);
       // The inset panel (parity/graph-inset-zoom): copies of the built
       // traces (base chart and overlays alike) inside the zoom window,
       // added after the point labels (so they label the main panel only)
       // and before the breaks, whose remap leaves the inset axes alone.
-      withInset(fig, curBuildOptions);
+      // Built from the pre-mask traces so a point the main panel's typed
+      // range hid still reaches an inset window containing it.
+      {
+        const maskedData = fig.data;
+        fig.data = preMaskData;
+        withInset(fig, curBuildOptions);
+        const copies = fig.data.slice(preMaskData.length);
+        fig.data = [...maskedData, ...copies];
+      }
       // B17: the breaks draw last, over the base chart and every overlay, so
       // the traces, brackets, curves, reference lines and drawings all
       // remap together (the selection ring below reads the remapped data).
@@ -1420,6 +1475,15 @@ export function GraphView({ node }: { node: ProjectNode }) {
       // coordinate as data. Keyed by physical axis — a horizontal graph's
       // swap is already in them (physical X carries the logical Y break).
       breaksRef.current = applyAxisBreaks(fig, curBuildOptions, !!curHorizontal).displays;
+      // Label extras last: they decorate the final tick labels and
+      // angles (breaks install their own ticktext, overlays their own
+      // angles — either would overwrite an earlier decoration).
+      applyAxisLabelExtras(fig, curBuildOptions, GRAPHS[type].horizontal, {
+        dateX:
+          hasTableXAxis(type, curBuildOptions) &&
+          !!curData &&
+          (curData.xFormat === "date" || curData.xFormat === "elapsed"),
+      });
       applyShowLegend(fig, curBuildOptions);
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent");
       const ring = selectionRing(fig.data, selected, accent);
@@ -1784,6 +1848,11 @@ export function GraphView({ node }: { node: ProjectNode }) {
             selectedKeys: [...selected],
             drawnStyleOf: (key) => drawnStyle(drawn, key),
             pickedDrawing: chosen !== null ? drawings[chosen] : undefined,
+            dateX:
+              hasTableXAxis(type, options) &&
+              !!data &&
+              (data.xFormat === "date" || data.xFormat === "elapsed"),
+            horizontal: !!GRAPHS[type].horizontal,
           })}
           selection={
             firstStyle && {
@@ -1793,8 +1862,18 @@ export function GraphView({ node }: { node: ProjectNode }) {
               set: (style) => styleSelected(selected, style),
               resize: (by) => resizeSelected(selected, by),
               reset: () => {
-                styleSelected(selected, null);
-                clearNudges(selected);
+                // Both cleared maps in one store update: two patches over
+                // the same render's options would let the second replace
+                // the first wholesale, resurrecting the cleared styles.
+                const patch: Partial<GraphOptions> = {
+                  points: stylePoints(options.points, selected, null),
+                };
+                if (options.pointOffsets) {
+                  const next = { ...options.pointOffsets };
+                  for (const k of selected) delete next[k];
+                  patch.pointOffsets = Object.keys(next).length ? next : undefined;
+                }
+                set(patch);
               },
               // Nudging (seq 365) is offered where the drawn points carry
               // keys: the XY scatter family on a numeric axis, and the
@@ -1849,7 +1928,12 @@ export function GraphView({ node }: { node: ProjectNode }) {
             setBehind: (k, on) => changeDrawing(k, { behind: on ? true : undefined }),
           }}
           rocTruthValues={
-            type === "roc-curve" && columns[0] ? distinctTruthValues(columns[0]) : undefined
+            // The builder's own pairs: a truth value seen only on an
+            // incomplete row (no score) never reaches the curve, so it
+            // must not be offered as a positive class either.
+            type === "roc-curve" && columns[0] && columns[1]
+              ? [...new Set(rocPairs(columns[0], columns[1]).pairs.map((p) => p.label))]
+              : undefined
           }
           volcanoGroups={volcanoGroups}
           volcanoLeftOut={volcanoLeftOut}
@@ -1976,10 +2060,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       e.preventDefault();
                       if (action === "in") setExplicitZoom(zoomInStep(zoomRef.current));
                       else if (action === "out") setExplicitZoom(zoomOutStep(zoomRef.current));
-                      else {
-                        resetScroll.current = true;
-                        setExplicitZoom(null);
-                      }
+                      else resetZoomFit();
                     }}
                   >
                   <div
@@ -2027,10 +2108,24 @@ export function GraphView({ node }: { node: ProjectNode }) {
                         // also toggle its series: Plotly toggles on the click that
                         // follows this pointerdown, so swallow that one click.
                         const swallowNextClick = () => {
+                          // Plotly toggles a legend entry on mouseup, so
+                          // swallow that too; and reset the interaction
+                          // flags here, since the swallowed click never
+                          // reaches onClick to clear them (a stale `taken`
+                          // would eat the next blank click's clear).
+                          const swallowUp = (ev: Event) => {
+                            ev.stopPropagation();
+                            window.removeEventListener("mouseup", swallowUp, true);
+                          };
                           const swallow = (ev: Event) => {
                             ev.stopPropagation();
                             window.removeEventListener("click", swallow, true);
+                            window.removeEventListener("mouseup", swallowUp, true);
+                            pointClicked.current = false;
+                            taken.current = false;
+                            pressed.current = false;
                           };
+                          window.addEventListener("mouseup", swallowUp, true);
                           window.addEventListener("click", swallow, true);
                         };
                         if (textHit && pressSelectsText(getSelectedText().selection, node.id, textHit.element)) {
@@ -2144,6 +2239,9 @@ export function GraphView({ node }: { node: ProjectNode }) {
                   {/* The title clicked, typed in place. */}
                   {titleTyping && (
                     <TitleField
+                      // Remount per target: the uncontrolled field would
+                      // otherwise keep the previous title's typed words.
+                      key={`${titleTyping.of}:${titleTyping.text}@${titleTyping.x},${titleTyping.y}`}
                       typing={titleTyping}
                       fontSize={options.fontSize + (titleTyping.of === "plot" ? 3 : 0)}
                       done={(text) => {
@@ -2159,6 +2257,11 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       rename funnel so graphs naming the set follow it. */}
                   {legendTyping && (
                     <TitleField
+                      // Remount per entry (discarding any half-typed edit
+                      // of the previous one): the uncontrolled field
+                      // would otherwise commit the first entry's words
+                      // as the second entry's new name.
+                      key={`${legendTyping.text}@${legendTyping.x},${legendTyping.y}`}
                       typing={legendTyping}
                       label="Legend entry"
                       fontSize={options.fontSize}
@@ -2307,16 +2410,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
           {explicitZoom !== null ? (
             <button
               type="button"
-              onClick={() => {
-                // The layout effect above re-centres once the fit re-renders; if
-                // the zoom is already the fit, no re-render follows, so re-centre now.
-                resetScroll.current = true;
-                setExplicitZoom(null);
-                if (explicitZoom === fit && canvasRef.current) {
-                  canvasRef.current.scrollLeft = 0;
-                  canvasRef.current.scrollTop = 0;
-                }
-              }}
+              onClick={resetZoomFit}
               title="Reset zoom to fit"
               aria-label={`Reset zoom to fit, current zoom ${Math.round(zoom * 100)} percent`}
               className="rounded-full bg-black/70 px-2.5 py-1 text-small text-white hover:bg-black/80"

@@ -34,6 +34,9 @@ export const TOOLS: { tool: DrawTool; label: string; icon: React.ReactNode }[] =
  *  the one landed on, Home/End jump to the ends. */
 export function DrawingBar({ tool, onTool }: { tool: DrawTool; onTool: (tool: DrawTool) => void }) {
   const onKeyDown = (index: number) => (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    // Modified arrows keep their graph shortcuts (Shift+Arrow nudges a
+    // drawing 10 px); only the plain keys navigate the toolbar.
+    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     const next = e.key === "Home" ? 0 : e.key === "End" ? TOOLS.length - 1 : step ? index + step : -1;
     if (next < 0 && !step) return;
@@ -131,6 +134,8 @@ export function DrawingStyle({
     const buttons = [...e.currentTarget.querySelectorAll("button")];
     const index = buttons.indexOf(e.target);
     if (index < 0) return;
+    // Modified arrows keep their graph shortcuts (Shift+Arrow nudges).
+    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
     const next =
       e.key === "Home"
         ? 0
@@ -141,8 +146,11 @@ export function DrawingStyle({
             : e.key === "ArrowLeft"
               ? index - 1
               : -1;
-    if (next < 0 || next >= buttons.length) return;
+    if (next < 0) return;
+    // Consume recognized navigation even at the edge: an unconsumed
+    // ArrowRight here would reach the graph as a drawing nudge.
     e.preventDefault();
+    if (next >= buttons.length) return;
     buttons[next]?.focus();
   };
   return (

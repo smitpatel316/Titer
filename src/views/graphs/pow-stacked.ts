@@ -60,22 +60,37 @@ export const powStacked: GraphModule = {
       },
     };
     // A negative part stacks downward where a pie would drop it (seq 361):
-    // name it, so the drawn-below-axis segment is read as data, not a
-    // rendering error — and in percent mode, as a share of a total that
-    // includes it.
+    // name it, so the downward segment is read as data, not a rendering
+    // error. The claim follows the plotted (shown) values, not the raw
+    // ones: in percent mode a zero total leaves every part undrawn and a
+    // negative total flips each share's sign, so neither may be described
+    // as a downward negative part. ("Stack" mode also stacks a negative
+    // segment downward from the running top, not below the axis.)
+    const shownAt = (r: number, ci: number) => {
+      const v = columns[ci].byRow[r];
+      return v == null || (percent && totals[ci] === 0) ? null : percent ? (100 * v) / totals[ci] : v;
+    };
     const negatives = labels.flatMap((label, r) =>
-      columns.flatMap((c) => {
-        const v = c.byRow[r];
-        return v != null && v < 0 ? [`“${label}” in “${c.name}”`] : [];
+      columns.flatMap((_, ci) => {
+        const shown = shownAt(r, ci);
+        return shown != null && shown < 0 ? [`“${label}” in “${columns[ci].name}”`] : [];
       }),
     );
+    const sentences: string[] = [];
     if (negatives.length)
-      addNote(
-        fig,
-        `Negative part${negatives.length === 1 ? "" : "s"} drawn below the axis: ${negatives.join(", ")}.` +
-          (percent ? " Percentages are shares of each data set's total including the negative part." : ""),
-        options,
+      sentences.push(
+        `Negative part${negatives.length === 1 ? "" : "s"} stack downward: ${negatives.join(", ")}.`,
       );
+    if (percent)
+      columns.forEach((c, ci) => {
+        if (totals[ci] === 0)
+          sentences.push(`“${c.name}” totals 0, so its percentages are undefined and its parts are not drawn.`);
+        else if (totals[ci] < 0)
+          sentences.push(
+            `“${c.name}” totals ${totals[ci]} (below 0), so its percentages have the opposite sign to its values.`,
+          );
+      });
+    if (sentences.length) addNote(fig, sentences.join(" "), options);
     return fig;
   },
 };

@@ -232,6 +232,12 @@ export function selectedTextUnder(
     const note = target instanceof Element ? target.closest(".annotation") : null;
     return note ? { element: "note", el: note } : undefined;
   }
+  // A relocated axis title (axis-frame placement) draws as a named
+  // annotation, not a .g-xtitle/.g-ytitle: it selects as its axis label.
+  if (name === "x-title" || name === "y-title") {
+    const note = target instanceof Element ? target.closest(".annotation") : null;
+    return note ? { element: name === "x-title" ? "xLabel" : "yLabel", el: note } : undefined;
+  }
   return undefined;
 }
 
@@ -243,10 +249,18 @@ export function textElementNode(el: PlotElement, element: GraphTextElement): Ele
   switch (element) {
     case "title":
       return el.querySelector(".g-gtitle");
-    case "xLabel":
-      return el.querySelector(".g-xtitle");
-    case "yLabel":
-      return el.querySelector(".g-ytitle");
+    case "xLabel": {
+      const i = el.layout.annotations?.findIndex((a) => a.name === "x-title") ?? -1;
+      return i >= 0
+        ? (el.querySelector(`.annotation[data-index="${i}"]`) ?? el.querySelector(".g-xtitle"))
+        : el.querySelector(".g-xtitle");
+    }
+    case "yLabel": {
+      const i = el.layout.annotations?.findIndex((a) => a.name === "y-title") ?? -1;
+      return i >= 0
+        ? (el.querySelector(`.annotation[data-index="${i}"]`) ?? el.querySelector(".g-ytitle"))
+        : el.querySelector(".g-ytitle");
+    }
     case "y2Label": {
       const all = el.querySelectorAll(".g-ytitle");
       return all.length > 1 ? all[1] : null;

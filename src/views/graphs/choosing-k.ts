@@ -112,7 +112,15 @@ export function addSilhouettePlot(
   // so a saved log scale still draws.
   const userY = options.yMin != null || options.yMax != null;
   if (!userY) {
-    layout.yaxis = { ...(layout.yaxis as Record<string, unknown>), type: "linear", range: [-1, 1], autorange: false };
+    // The reversal applies to the range written here (the base pass ran
+    // before this overlay replaced it; with typed bounds the base
+    // reversal already swapped them and this branch stays out).
+    layout.yaxis = {
+      ...(layout.yaxis as Record<string, unknown>),
+      type: "linear",
+      range: options.yReversed ? [1, -1] : [-1, 1],
+      autorange: false,
+    };
   }
   fig.data = [
     kTrace(SILHOUETTE_SERIES, setup.rows.map((r) => r.k), setup.rows.map((r) => r.avgSilhouette), paint),

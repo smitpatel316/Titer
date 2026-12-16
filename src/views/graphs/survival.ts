@@ -92,10 +92,12 @@ export function atRiskLogTicks(lo: number, hi: number, scale: string): number[] 
     if (p > hi * base) break;
     for (const m of mantissas) {
       const v = m * p;
-      // F-172-01: ln ticks keep the raw power of e — toPrecision(12)
-      // rounds e^1 up past hi and e^2 down below lo, escaping the
-      // closed [lo, hi] contract. log10/log2 keep the conversion.
-      if (v >= lo && v <= hi) full.push(scale === "ln" ? v : Number(v.toPrecision(12)));
+// F-172-01 + Lane C Low: ln/log2 ticks keep the raw power —
+      // toPrecision(12) rounds e^1 past hi, e^2 below lo, and 2^-18 across
+      // a subject sitting exactly on the tick, escaping the closed
+      // [lo, hi] contract the at-risk counts rely on. log10 keeps the
+      // 12-digit cleanup.
+      if (v >= lo && v <= hi) full.push(base === 10 ? Number(v.toPrecision(12)) : v);
     }
   }
   let stride = 1;
