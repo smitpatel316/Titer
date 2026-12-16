@@ -716,9 +716,16 @@ function writeSample(
         try {
           resolved = transformFromRef(t);
         } catch (e) {
-          warnings.push(
-            `Sample "${sample.name}": transform on "${t.parameter}" omitted (${e instanceof Error ? e.message : String(e)}).`,
-          );
+          const detail = e instanceof Error ? e.message : String(e);
+          // A log transform that cannot resolve (e.g. the M·ln(base)
+          // display-collapse cap) has no representable .wsp offset;
+          // omitting it would silently lose the floor pile-up.
+          if (t.kind === "log") {
+            throw new Error(
+              `Sample "${sample.name}": log transform on "${t.parameter}" has no representable .wsp offset (${detail}) — refusing to export a workspace whose reader would silently re-base it.`,
+            );
+          }
+          warnings.push(`Sample "${sample.name}": transform on "${t.parameter}" omitted (${detail}).`);
           continue;
         }
         // Sweep 132: the log offset T·base^(−M) can underflow to 0
