@@ -72,31 +72,98 @@ export function sidebarPreviewLines(
   return lines;
 }
 
+/** The graphs a table can be added to as a source table (seq 316,
+ *  the sidebar table menu's "Add as Source to Graph" submenu): graphs
+ *  whose primary table has the same type, excluding the table's own
+ *  graphs and graphs that already list it as a source — the same
+ *  rule the drop decision and the Format panel's picker apply. */
+export function graphSourceCandidates(
+  nodes: Record<string, ProjectNode>,
+  tableId: string,
+): ProjectNode[] {
+  const self = nodes[tableId];
+  if (!self) return [];
+  return Object.values(nodes).filter((n) => {
+    if (n.type !== "graph" || !n.parentId) return false;
+    const parent = nodes[n.parentId];
+    return (
+      parent?.tableType === self.tableType &&
+      n.parentId !== tableId &&
+      !(n.sourceTableIds ?? []).includes(tableId)
+    );
+  });
+}
+
 /** A one-render-per-version thumbnail cache (seq 327): the loader runs
  *  at most once per `key` while the `refs` objects stay identical —
  *  the store replaces a node object on every edit, so a changed ref
  *  means the picture is stale and the loader runs again, once. A
- *  failed load is not cached: the next hover retries. */
-export function createThumbnailCache(load: (key: string) => Promise<string>) {
+ *  failed load is not cached: the next hover retries.
+ *  The loader hands back an object URL; `revoke` frees one. A
+ *  superseded URL is revoked exactly once when its replacement lands,
+ *  `evict` revokes a key's current URL, and `dispose` revokes every
+ *  survivor (a load still in flight at dispose has its URL revoked
+ *  when it lands and is never cached), so edited-away thumbnails do
+ *  not leak for the sidebar's lifetime. */
+export function createThumbnailCache(
+  load: (key: string) => Promise<string>,
+  revoke: (url: string) => void = (url) => {
+    if (typeof URL !== "undefined" && "revokeObjectURL" in URL) URL.revokeObjectURL(url);
+  },
+) {
   const entries = new Map<string, { refs: unknown[]; url: string }>();
   const pending = new Map<string, Promise<string>>();
+  const generations = new Map<string, number>();
+  let disposed = false;
   const sameRefs = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((r, i) => r === b[i]);
+  const generationOf = (key: string) => generations.get(key) ?? 0;
   return {
     get(key: string, refs: unknown[]): Promise<string> {
       const hit = entries.get(key);
       if (hit && sameRefs(hit.refs, refs)) return Promise.resolve(hit.url);
       const running = pending.get(key);
       if (running) return running;
+      const generation = generationOf(key);
+      const self: { promise: Promise<string> | null } = { promise: null };
       const promise = load(key)
         .then((url) => {
+          if (disposed || generationOf(key) !== generation) {
+            revoke(url);
+            return url;
+          }
+          const prev = entries.get(key);
           entries.set(key, { refs, url });
+          if (prev && prev.url !== url) revoke(prev.url);
           return url;
         })
         .finally(() => {
-          pending.delete(key);
+          if (pending.get(key) === self.promise) pending.delete(key);
         });
+      self.promise = promise;
       pending.set(key, promise);
       return promise;
+    },
+    /** Free one key's cached URL. True when an entry was evicted. A
+     *  load in flight for the key lands revoked and uncached. */
+    evict(key: string): boolean {
+      generations.set(key, generationOf(key) + 1);
+      pending.delete(key);
+      const hit = entries.get(key);
+      if (!hit) return false;
+      entries.delete(key);
+      revoke(hit.url);
+      return true;
+    },
+    /** The cached keys (0 or 1 entry per graph id). */
+    keys(): string[] {
+      return [...entries.keys()];
+    },
+    /** Revoke every cached URL and refuse further caching. Idempotent. */
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      for (const { url } of entries.values()) revoke(url);
+      entries.clear();
     },
     /** How many thumbnails are cached (0 or 1 per graph id). */
     get size(): number {
