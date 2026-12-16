@@ -453,7 +453,7 @@ export function drawingObjectsSvg(objects: DrawingObject[], place: DrawingObject
   const X = (x: number) => x * scale + offsetX;
   const Y = (y: number) => y * scale + offsetY;
   const parts: string[] = [];
-  for (const o of objects) {
+  for (const [index, o] of objects.entries()) {
     const color = escapeXml(placedInk(o, place));
     // A rotated object (seq 417) turns about its centre: one SVG
     // transform wraps whatever the object draws, in page coordinates.
@@ -522,8 +522,12 @@ export function drawingObjectsSvg(objects: DrawingObject[], place: DrawingObject
         const imgX = crop ? X(o.x) - crop.left * fullW : X(o.x);
         const imgY = crop ? Y(o.y) - crop.top * fullH : Y(o.y);
         const img = `<image href="${escapeXml(o.src)}" x="${imgX}" y="${imgY}" width="${fullW}" height="${fullH}" preserveAspectRatio="none"/>`;
+        // The export index uniquifies the clip id (sweep 129): ids
+        // `a/b` and `a-b` sanitize to the same string, and the second
+        // picture clipped to the first's rect.
+        const clipId = `drawing-clip-${index}-${o.id.replace(/[^A-Za-z0-9_-]/g, "-")}`;
         const clipped = crop
-          ? `<clipPath id="drawing-clip-${escapeXml(o.id.replace(/[^A-Za-z0-9_-]/g, "-"))}"><rect x="${X(o.x)}" y="${Y(o.y)}" width="${boxW}" height="${boxH}"/></clipPath><g clip-path="url(#drawing-clip-${escapeXml(o.id.replace(/[^A-Za-z0-9_-]/g, "-"))})">${img}</g>`
+          ? `<clipPath id="${escapeXml(clipId)}"><rect x="${X(o.x)}" y="${Y(o.y)}" width="${boxW}" height="${boxH}"/></clipPath><g clip-path="url(#${escapeXml(clipId)})">${img}</g>`
           : img;
         const border =
           o.strokeWidth !== undefined

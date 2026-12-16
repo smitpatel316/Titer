@@ -2795,12 +2795,16 @@ export interface ConvertedValueRow {
   converted: number | null;
 }
 
-/** One column's converted concentrations ("transform-concentrations"). */
+/** One column's converted concentrations ("transform-concentrations").
+ *  `sourceRows` is the source table's row count, so materializing
+ *  keeps trailing non-numeric rows as blanks at their positions
+ *  (sweep 129); absent on results saved before it existed. */
 export interface ConvertedColumn {
   column: string;
   fromUnit: ConcentrationUnit;
   toUnit: ConcentrationUnit;
   values: ConvertedValueRow[];
+  sourceRows?: number;
 }
 /** One normalized value ("normalize"): the original value and the rescaled
  *  one. `normalized` is null when the value could not be normalized (a zero

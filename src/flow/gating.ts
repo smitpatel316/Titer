@@ -220,6 +220,12 @@ export function validateGatingTree(populations: readonly FlowPopulationRef[]): v
       if (pop.predicate.op !== "not" && n < 2) {
         throw new Error(`Population "${pop.name}" uses ${pop.predicate.op.toUpperCase()} over ${n} populations — AND / OR need at least two.`);
       }
+      // A repeated operand (sweep 129): the persistence reader drops
+      // duplicate-operand booleans, so importing one would silently
+      // widen the population to all parent events on reload.
+      if (new Set(pop.predicate.populationIds).size !== n) {
+        throw new Error(`Population "${pop.name}" repeats a boolean operand — each population may appear only once.`);
+      }
       for (const refId of pop.predicate.populationIds) {
         if (!byId.has(refId)) throw new Error(`Population "${pop.name}" references unknown population "${refId}".`);
       }
@@ -228,13 +234,17 @@ export function validateGatingTree(populations: readonly FlowPopulationRef[]): v
   // Parent and boolean dependencies both participate in gate evaluation.
   const complete = new Set<string>();
   const visiting = new Set<string>();
-  const visit = (pop: FlowPopulationRef) => {
+  const visit = (pop: FlowPopulationRef, depth = 0) => {
     if (complete.has(pop.id)) return;
+    // A crafted parent/boolean chain tens of thousands deep would
+    // overflow the stack with a raw RangeError instead of a named
+    // refusal (sweep 129); real gating trees are a few levels deep.
+    if (depth > 1000) throw new Error(`Gating tree nested deeper than 1000 levels at population "${pop.name}" — refused.`);
     if (visiting.has(pop.id)) throw new Error(`Gating cycle at population "${pop.name}".`);
     visiting.add(pop.id);
-    if (pop.parentId !== null) visit(byId.get(pop.parentId)!);
+    if (pop.parentId !== null) visit(byId.get(pop.parentId)!, depth + 1);
     if (pop.predicate?.kind === "boolean") {
-      pop.predicate.populationIds.forEach((id) => visit(byId.get(id)!));
+      pop.predicate.populationIds.forEach((id) => visit(byId.get(id)!, depth + 1));
     }
     visiting.delete(pop.id);
     complete.add(pop.id);
@@ -601,7 +611,16 @@ function parseXml(xml: string): XmlElement {
     }
     const el: XmlElement = { tag, attrs, children: [], text: "" };
     stack[stack.length - 1].children.push(el);
-    if (!selfClosing) stack.push(el);
+    if (!selfClosing) {
+      // Depth cap (sweep 129, mirroring pzfx's 200): the namespace
+      // walk and the gate collect below recurse over this tree, so a
+      // wrapper nested tens of thousands deep must refuse by name
+      // here instead of overflowing the stack there.
+      if (stack.length > 200) {
+        throw new Error("Gating-ML nested deeper than 200 levels — refused, never half-read.");
+      }
+      stack.push(el);
+    }
   }
   if (expectedAt !== cleaned.length) {
     throw new Error(
@@ -758,6 +777,14 @@ function parseMatrixDefinition(el: XmlElement): MatrixDefinition {
     if (new Set(names).size !== names.length) {
       throw new Error(`Compensation matrix "${id}" repeats a ${what} name.`);
     }
+    // Parameter cap before any n² allocation (sweep 129): a crafted
+    // file naming tens of thousands of parameters would force ~10⁹
+    // matrix cells from the name list alone. Real matrices are <100.
+    if (names.length > 512) {
+      throw new Error(
+        `Compensation matrix "${id}" names ${names.length} ${what} — over the 512-parameter limit Titer reads. Refused.`,
+      );
+    }
     return names as string[];
   };
   if (el.tag === "transforms:spectrumMatrix") {
@@ -783,14 +810,25 @@ function parseMatrixDefinition(el: XmlElement): MatrixDefinition {
   // coefficient.
   const parameters = dimensionNames(childrenOf(el, "data-type:parameters")[0], "parameters");
   const matrix = parameters.map(() => parameters.map(() => NaN));
+  const seenRows = new Set<string>();
   for (const rowEl of childrenOf(el, "transforms:spillover")) {
     const rowName = attr(rowEl, "data-type:parameter");
     const r = rowName ? parameters.indexOf(rowName) : -1;
     if (r < 0) throw new Error(`Compensation matrix "${id}" has a spillover row for unknown parameter "${rowName}".`);
+    // Duplicate rows/coefficients refuse (sweep 129), as the WSP
+    // reader already does — silently overwriting one imports a
+    // plausible-looking matrix that compensates wrongly.
+    if (seenRows.has(rowName!)) {
+      throw new Error(`Compensation matrix "${id}" repeats the spillover row for "${rowName}".`);
+    }
+    seenRows.add(rowName!);
     for (const coeff of childrenOf(rowEl, "transforms:coefficient")) {
       const colName = attr(coeff, "data-type:parameter");
       const c = colName ? parameters.indexOf(colName) : -1;
       if (c < 0) throw new Error(`Compensation matrix "${id}" has a coefficient for unknown parameter "${colName}".`);
+      if (Number.isFinite(matrix[r][c])) {
+        throw new Error(`Compensation matrix "${id}" repeats the coefficient "${rowName}" → "${colName}".`);
+      }
       matrix[r][c] = finiteNumber(attr(coeff, "transforms:value"), `Compensation matrix "${id}" coefficient`);
     }
   }
@@ -1051,6 +1089,13 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
         [rx, ry] = [ry, rx];
         rotation += 90;
       }
+      // Finite covariance entries can still overflow the eigen math
+      // (diag 1e308 → trace/radii Infinity, sweep 129): a non-finite
+      // radius JSON-persists as null and the predicate drops on
+      // reload, silently widening the population. Refuse by name.
+      if (!Number.isFinite(rx) || !Number.isFinite(ry) || !Number.isFinite(rotation)) {
+        throw new Error(`EllipsoidGate "${id}" covariance overflows to a non-finite ellipse — refused, never half-read.`);
+      }
       ctx.populations.push({
         id,
         name,
@@ -1229,6 +1274,14 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
       }
       if (op !== "not" && refs.length < 2) {
         throw new Error(`A BooleanGate "${op}" needs at least two gate references (got ${refs.length}).`);
+      }
+      // A repeated reference — including the same complement twice,
+      // which mints one synthetic id — imports a duplicate-operand
+      // boolean the persistence reader drops on reload, silently
+      // widening the population (sweep 129; the WSP side already
+      // refuses this). validateGatingTree checks the same invariant.
+      if (new Set(refs).size !== refs.length) {
+        throw new Error(`BooleanGate "${id}" repeats a gate reference — each operand may appear only once.`);
       }
       ctx.populations.push({ id, name, parentId, predicate: { kind: "boolean", op, populationIds: refs } });
       return;

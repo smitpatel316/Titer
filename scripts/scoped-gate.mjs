@@ -21,6 +21,7 @@ const legs = new Map([
   ["sweep-128-lib-import", [node, "--import", "tsx", "tests/sweep-128-lib-import.ts"]],
   ["sweep129-graphs-export", [node, "--import", "tsx", "tests/sweep129-graphs-export.ts"]],
   ["sweep129-store-ui", [node, "--import", "tsx", "tests/sweep129-store-ui.ts"]],
+  ["sweep-129-lib-flow", [node, "--import", "tsx", "tests/sweep-129-lib-flow.ts"]],
   ["workflows", [npm, "run", "test:workflows"]],
   ["equiv", [npm, "run", "test:equiv"]],
   ["converter", [npm, "run", "test:converter"]],
