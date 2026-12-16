@@ -2085,9 +2085,9 @@ function runPredefinedClipboard(kind: "Cut" | "Copy" | "Paste", invoker: Element
  *  after removal, document.activeElement is whatever survived, not the
  *  element that opened the first menu. */
 function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }, invokerOverride?: Element | null): Promise<void> {
-  const invoker = invokerOverride ?? fallbackMenu?.invoker ?? document.activeElement;
-  closeFallback(false);
   return new Promise<void>((resolve) => {
+    const invoker = invokerOverride ?? fallbackMenu?.invoker ?? document.activeElement;
+    closeFallback(false);
     const el = document.createElement("div");
     el.setAttribute("role", "menu");
     // Focusable container: a menu with no enabled item (empty, separators
