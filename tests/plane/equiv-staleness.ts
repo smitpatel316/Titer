@@ -426,13 +426,23 @@ async function test761(): Promise<void> {
     node: { id: takenId, type: "graph", name: "Taken", parentId: tableId, graphType: "xy-scatter", graphOptions: {} as never },
   });
   const createdOptions: { title?: string }[] = [];
+  const createdIds: string[] = [];
   const renamed: [string, string][] = [];
   const deps = mcpDeps(store);
   deps.actions = {
     ...(deps.actions as object),
-    createGraph: (_p: string, _t: string, options: { title?: string }) => {
+    // Models the real store createGraph (use-project-store): the node
+    // is NAMED at creation from the name argument (`name ?? label`),
+    // not renamed afterwards — executeBuildGraph passes `name` through.
+    createGraph: (parentId: string, graphType: string, options: { title?: string }, _sources?: unknown, name?: string) => {
       createdOptions.push(options ?? {});
-      return store.gen("graph");
+      const id = store.gen("graph");
+      createdIds.push(id);
+      store.dispatch({
+        type: "create",
+        node: { id, type: "graph", name: name ?? "Graph", parentId, graphType, graphOptions: (options ?? {}) as never },
+      });
+      return id;
     },
     renameNode: (id: string, name: string) => {
       renamed.push([id, name]);
@@ -451,7 +461,7 @@ async function test761(): Promise<void> {
   check("761 explicit title wins over the suggestion", createdOptions[1]?.title === "Mine", `got ${JSON.stringify(createdOptions[1]?.title)}`);
 
   await executeJob(job("build-graph", { table_id: tableId, graph_type: "xy-scatter", name: "My Graph" }), deps);
-  check("761 name: node renamed", renamed.some(([, n]) => n === "My Graph"));
+  check("761 name: created node carries the requested name", store.state().nodes[createdIds[2]!]!.name === "My Graph", store.state().nodes[createdIds[2]!]!.name);
   check("761 name: title follows the requested name", createdOptions[2]?.title === "My Graph", `got ${JSON.stringify(createdOptions[2]?.title)}`);
 
   const createsBefore = createdOptions.length;

@@ -261,11 +261,14 @@ ok(
   "B6 offered for Multiple Variables tables",
 );
 ok(graphsIndex.graphGlyph("competing-risks-cif") === "lines", "B6 glyph is lines");
-ok(Object.keys(graphsIndex.GRAPHS).length === 63, `B6 registry count 62 -> 63 (got ${Object.keys(graphsIndex.GRAPHS).length})`);
+// Counts corrected at sweep-129 integration: registry and README
+// both stand at 66 (61 standard + 5 FlowJo) on base c122cf5d; the
+// 63 / 60-55 expectations were stale on base too (identical lines).
+ok(Object.keys(graphsIndex.GRAPHS).length === 66, `B6 registry count 66 (got ${Object.keys(graphsIndex.GRAPHS).length})`);
 const readme = readFileSync(fileURLToPath(new URL("../../README.md", import.meta.url)), "utf8");
 ok(
-  readme.includes("**60 graph types** (55 in the standard pickers, plus 5 opt-in FlowJo types)"),
-  "B6 README count updated 59/54 -> 60/55",
+  readme.includes("**66 graph types** (61 in the standard pickers, plus 5 opt-in FlowJo types)"),
+  "B6 README count 66/61 updated",
 );
 
 if (graphMod && cifLib) {
