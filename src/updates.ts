@@ -287,7 +287,19 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
   // launch dialog either. A manual check takes no turn.
   const releaseTurn = deps.launchTurn ? await deps.launchTurn(quiet) : () => {};
   try {
-    if (!(await deps.askToUpdate(state.version, state.kind === "forced", deps.isMacOs() && manifest.update !== undefined))) return;
+    if (!(await deps.askToUpdate(state.version, state.kind === "forced", deps.isMacOs() && manifest.update !== undefined))) {
+      // Declined — or the dialog was closed with the window X, which
+      // resolves the same false (Dec 16 2026, XPS: a forced dialog on
+      // 2.0.23 closed via WM_CLOSE and Titer kept running, on the
+      // platform with no in-place install to fall back on). A forced
+      // update has no usable app state without it, so declining quits
+      // — the same end state as accepting off macOS (open the releases
+      // page, then quit) and as declining the Mac install-failure
+      // Retry. The dialog copy says closing quits, before it happens.
+      // An optional offer's Later keeps running, as before.
+      if (state.kind === "forced") await deps.quitApp();
+      return;
+    }
     await installUpdate(state.version, manifest, state.kind === "forced", deps);
   } finally {
     releaseTurn();
@@ -448,10 +460,15 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
 export async function checkForUpdatesDaily(
   runCheck: () => Promise<boolean> = () => checkForUpdates(true),
   fetchManifest: () => Promise<ChannelManifest | null> = fetchChannelManifest,
+  currentVersion: () => Promise<string> = appVersion,
 ) {
   // Opt-out (Preferences ▸ General): no automatic check, no fetch at
-  // all — not even the version-aware manifest probe below. A manual
-  // Check for Updates… calls checkForUpdates directly and still runs.
+  // all — not even the version-aware manifest probe below, and not
+  // even to enforce a forced floor: Off promises no network request,
+  // and a floor cannot be known without one. The floor still applies
+  // the moment the user asks: a manual Check for Updates… calls
+  // checkForUpdates directly, and a forced dialog closed there quits
+  // (checkAgainstManifest). The Preferences copy says so.
   if (!loadAutoUpdateCheck()) return;
   // Declare pending in the launch dialog queue (seq 693) before any
   // await: the prompt presents last, and the queue knows from the start
@@ -465,17 +482,13 @@ export async function checkForUpdatesDaily(
       // just time-based (Dec 3 2026: a dismissed 2.0.18 offer suppressed the
       // 2.0.19/2.0.20 prompts for the whole day). When the channel names a
       // version newer than the one already surfaced, run the check again so
-      // it prompts; the same version stays throttled, no nagging. Nothing
-      // was ever surfaced (or updates are paused): nothing to compare
-      // against, stay quiet until tomorrow. A manifest fetch that fails, or
-      // answers nothing, decides nothing either — and a stale cached
-      // manifest (BUG-133) can only trigger a re-check that itself refuses
-      // to decide from stale bytes, so no prompt and no key write result.
-      // This costs one small manifest GET per launch while an offer is
-      // outstanding; the check itself still runs at most once a day per
-      // version.
-      const offered = readStored(OFFERED_KEY, (v) => (typeof v === "string" ? v : undefined));
-      if (!offered) return false;
+      // it prompts; the same version stays throttled, no nagging. A manifest
+      // fetch that fails, or answers nothing, decides nothing either — and a
+      // stale cached manifest (BUG-133) can only trigger a re-check that
+      // itself refuses to decide from stale bytes, so no prompt and no key
+      // write result. This costs one small manifest GET per launch inside
+      // the window; the check itself still runs at most once a day per
+      // version — unless the floor below applies.
       let manifest: ChannelManifest | null = null;
       try {
         manifest = await fetchManifest();
@@ -483,10 +496,27 @@ export async function checkForUpdatesDaily(
         return false;
       }
       if (!manifest) return false;
-      // Judge only this platform's block: the legacy boolean form reads
-      // the linux block off macOS, which vetoed a newer windows offer
-      // whenever linux.latest lagged it (sweep 127). A malformed
-      // latestVersion for this platform decides nothing either.
+      // The forced floor bypasses the throttle outright (Dec 16 2026):
+      // when this platform's minVersion is above the running version,
+      // the check runs on this launch, not ~24 h later — including the
+      // relaunch after a forced dialog was closed this morning (same
+      // version already offered) and a window where nothing was ever
+      // recorded as offered. decideUpdate is the judge, so a paused
+      // channel (enabled:false) still wins over the floor, and a
+      // malformed manifest or unreadable current version decides
+      // nothing here. Judge only this platform's block: the legacy
+      // boolean form reads the linux block off macOS, which vetoed a
+      // newer windows offer whenever linux.latest lagged it (sweep 127).
+      try {
+        const current = await currentVersion();
+        if (decideUpdate(current, manifest, isMacOs(), currentPlatform()).kind === "forced") return true;
+      } catch {
+        // No floor verdict from this probe; the version-aware rule
+        // below still applies.
+      }
+      const offered = readStored(OFFERED_KEY, (v) => (typeof v === "string" ? v : undefined));
+      if (!offered) return false;
+      // A malformed latestVersion for this platform decides nothing.
       try {
         if (!isNewer(latestManifestVersion(manifest, isMacOs(), currentPlatform()), offered)) return false;
       } catch {
