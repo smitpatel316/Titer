@@ -220,7 +220,10 @@ export function MarketplaceDialog() {
   return (
     <Dialog
       open={open}
-      onClose={closeSelector}
+      // No dismiss while an install/refresh is in flight (the Export All
+      // contract): Escape must not close over an outcome the user then
+      // never sees.
+      onClose={busy ? undefined : closeSelector}
       title="Marketplace"
       size="wide"
       description="Plugins extend Titer with new analyses. They install disabled, and nothing runs until you review and enable them — a capability boundary, not a sandbox."
