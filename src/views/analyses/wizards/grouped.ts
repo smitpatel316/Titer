@@ -228,6 +228,7 @@ export const GROUPED_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
     // two data sets (seq 246) — on a two-group table it runs at once.
     questions: (a, table) => [...twoSets(a, table)],
     finish: (a) => ({ type: "nested-t-test", params: withSets(a) }),
+    checklist: () => CHECKLISTS["nested-t-test"],
   },
 
   "nested-anova": {
@@ -274,6 +275,7 @@ export const GROUPED_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         ...fdrParams(a, "bky"),
       }),
     }),
+    checklist: () => CHECKLISTS["nested-anova"],
   },
 
   "multiple-t-tests": {
@@ -398,6 +400,7 @@ export const GROUPED_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         trendOrdered: a.trendOrdered === "yes",
       },
     }),
+    checklist: () => CHECKLISTS["chi-square"],
   },
 
   "chi-square-gof": {
@@ -446,6 +449,7 @@ export const GROUPED_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           : {}),
       }),
     }),
+    checklist: () => CHECKLISTS["chi-square-gof"],
   },
 
   "binomial-test": {
@@ -467,6 +471,7 @@ export const GROUPED_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       type: "binomial-test",
       params: withOneSet(a, { expectedProportion: a.expectedProportion as number }),
     }),
+    checklist: () => CHECKLISTS["binomial-test"],
   },
 
   mcnemar: {
@@ -490,5 +495,6 @@ export const GROUPED_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       type: "mcnemar",
       params: { continuityCorrection: a.continuityCorrection !== "no" },
     }),
+    checklist: () => CHECKLISTS.mcnemar,
   },
 };

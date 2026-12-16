@@ -877,10 +877,10 @@ impl TiterMcpServer {
     /// as a job in a project window, so with no project open the tool errors
     /// — the engine is the frontend's, and there is no Rust-side copy. test is one-sample-t, two-sample-t,
     /// welch-t, paired-t, one-way-anova, pearson-correlation,
-    /// one-proportion or chi-square; solve_for is n, power or effect.
-    /// n is per-group n for the t tests and ANOVA, plain n for
+    /// one-proportion, two-proportions or chi-square; solve_for is n, power or effect.
+    /// n is per-group n for the t tests, ANOVA and two proportions, plain n for
     /// correlation / one proportion, total N for chi-square. effect is d
-    /// (t tests), f (ANOVA), r (correlation), h (one proportion) or w
+    /// (t tests), f (ANOVA), r (correlation), h (one or two proportions) or w
     /// (chi-square); a one-proportion effect can be given as p0/p1
     /// instead, from which h is derived. groups is the ANOVA group count
     /// k; chi_square_df is 1 for a 2x2 table, or categories gives the
@@ -893,7 +893,7 @@ impl TiterMcpServer {
     /// dialog returns, from the same engine.
     #[tool(
         name = "titer_sample_size_power",
-        description = "Sample size & power: how many subjects a test needs, how much power a sample size gives, or the smallest effect it can detect (the R pwr package's job, computed locally, no data table). A project must be open (the calculation runs as a job in a project window). test is one-sample-t, two-sample-t, welch-t, paired-t, one-way-anova, pearson-correlation, one-proportion or chi-square; solve_for is n, power or effect. n is per-group n for the t tests and ANOVA, plain n for correlation / one proportion, total N for chi-square. effect is d (t tests), f (ANOVA), r (correlation), h (one proportion) or w (chi-square); a one-proportion effect can be given as p0/p1 instead. groups is the ANOVA group count k; chi_square_df is 1 for a 2x2 table, or categories gives the goodness-of-fit df; sd_ratio is the Welch SD ratio. alpha defaults to 0.05, alternative to two-sided.",
+        description = "Sample size & power: how many subjects a test needs, how much power a sample size gives, or the smallest effect it can detect (the R pwr package's job, computed locally, no data table). A project must be open (the calculation runs as a job in a project window). test is one-sample-t, two-sample-t, welch-t, paired-t, one-way-anova, pearson-correlation, one-proportion, two-proportions (two independent proportions, equal n per group — the 2x2 power question; p0/p1 give Cohen's h) or chi-square; solve_for is n, power or effect. n is per-group n for the t tests, ANOVA and two proportions, plain n for correlation / one proportion, total N for chi-square. effect is d (t tests), f (ANOVA), r (correlation), h (one or two proportions) or w (chi-square); a one-proportion effect can be given as p0/p1 instead. groups is the ANOVA group count k; chi_square_df is 1 for a 2x2 table, or categories gives the goodness-of-fit df; sd_ratio is the Welch SD ratio. alpha defaults to 0.05, alternative to two-sided.",
         annotations(
             title = "Sample size & power",
             read_only_hint = true,
@@ -914,6 +914,7 @@ impl TiterMcpServer {
             "one-way-anova",
             "pearson-correlation",
             "one-proportion",
+            "two-proportions",
             "chi-square",
         ];
         let call_args = serde_json::json!({

@@ -380,6 +380,7 @@ const LINK_FIELDS = [
   "coxAnalysisId",
   "ttestAnalysisId",
   "poissonAnalysisId",
+  "multiLogisticAnalysisId",
   "mlrAnalysisId",
   "pcaAnalysisId",
   "kmeansAnalysisId",

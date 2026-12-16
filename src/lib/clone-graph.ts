@@ -61,6 +61,7 @@ export const GRAPH_ANALYSIS_LINKS = [
   "coxAnalysisId",
   "ttestAnalysisId",
   "poissonAnalysisId",
+  "multiLogisticAnalysisId",
   "mlrAnalysisId",
   "pcaAnalysisId",
   "kmeansAnalysisId",

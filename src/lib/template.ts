@@ -379,7 +379,7 @@ export const GRAPH_ANALYSIS_ID_KEYS = [
   "demingAnalysisId",
   "coxAnalysisId",
   "ttestAnalysisId",
-  "poissonAnalysisId",
+  "poissonAnalysisId", "multiLogisticAnalysisId",
   "mlrAnalysisId",
   "smoothAnalysisId",
   "pcaAnalysisId",

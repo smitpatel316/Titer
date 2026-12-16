@@ -79,6 +79,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       type: "multiple-regression",
       params: { dependent: a.dependent as string, predictors: a.predictors as string[] },
     }),
+    checklist: () => CHECKLISTS["multiple-regression"],
   },
 
   "multifactor-anova": {
@@ -634,6 +635,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       type: "multiple-logistic-regression",
       params: { dependent: a.dependent as string, predictors: a.predictors as string[] },
     }),
+    checklist: () => CHECKLISTS["multiple-logistic-regression"],
   },
 
   "poisson-regression": {
@@ -662,6 +664,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         quasi: a.quasi === "yes",
       },
     }),
+    checklist: () => CHECKLISTS["poisson-regression"],
   },
 
   "principal-component-analysis": {

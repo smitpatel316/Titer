@@ -16,6 +16,15 @@ import { P_VALUE_DIGITS_CHANGED_EVENT, P_VALUE_FORMAT_CHANGED_EVENT } from "../.
 import { CELL_BACKGROUND_HEX, resultCellBackgroundKey, type CellBackgroundColor } from "../../lib/cell-colors";
 import { cellBackgroundMenuItems } from "../tables/grid-menu";
 import { popupMenu } from "../../native";
+import {
+  materializeBaselineRemoved,
+  materializeColumnMath,
+  materializeConverted,
+  materializeFractionsOfTotal,
+  materializeNormalized,
+  materializeTransformed,
+  materializeTransposed,
+} from "../../lib/materialize-result";
 
 /** A P value with its stars, green when significant. */
 function P({ p }: { p: number | null | undefined }) {
@@ -705,6 +714,7 @@ export function AnalysisResultsView({
 
       {result.transformed &&
         result.transformed.map((t) => (
+          <>
           <Table tab={`transformed-${t.column}`}
             key={t.column}
             title={
@@ -729,6 +739,17 @@ export function AnalysisResultsView({
                   ],
             )}
           />
+          {show(`transformed-${t.column}`) && onCreateTable && (
+            <div>
+              <Button variant="accent" onClick={() => {
+                const m = materializeTransformed(t);
+                onCreateTable(m.tableType, m.table);
+              }}>
+                Create table
+              </Button>
+            </div>
+          )}
+          </>
         ))}
 
       {/* The equation is its own wrapping block, not a row of the stats table:
@@ -781,6 +802,7 @@ export function AnalysisResultsView({
       )}
 
       {result.transposed && (
+        <>
         <Table tab="transposed"
           title="Transposed table"
           columns={result.transposed.columns.map((label, i) => ({ label, numeric: i > 0 }))}
@@ -798,6 +820,17 @@ export function AnalysisResultsView({
             ),
           )}
         />
+        {show("transposed") && onCreateTable && (
+          <div>
+            <Button variant="accent" onClick={() => {
+              const m = materializeTransposed(result.transposed!);
+              onCreateTable(m.tableType, m.table);
+            }}>
+              Create table
+            </Button>
+          </div>
+        )}
+        </>
       )}
 
       {result.extracted && (
@@ -967,6 +1000,7 @@ export function AnalysisResultsView({
 
       {result.convertedColumns &&
         result.convertedColumns.map((c) => (
+          <>
           <Table tab={`converted-${c.column}`}
             key={c.column}
             title={`Converted concentrations — ${c.column} (${c.fromUnit} → ${c.toUnit})`}
@@ -977,6 +1011,17 @@ export function AnalysisResultsView({
             ]}
             rows={c.values.map((v) => [v.row, num(v.original), num(v.converted)])}
           />
+          {show(`converted-${c.column}`) && onCreateTable && (
+            <div>
+              <Button variant="accent" onClick={() => {
+                const m = materializeConverted(c);
+                onCreateTable(m.tableType, m.table);
+              }}>
+                Create table
+              </Button>
+            </div>
+          )}
+          </>
         ))}
 
       {result.prunedRows && (
@@ -1035,6 +1080,7 @@ export function AnalysisResultsView({
         const all = col.totalBy === "all";
         const unit = col.format === "percent" ? "Percent" : "Fraction";
         return (
+          <>
           <Table
             tab={`fraction-${col.column}`}
             key={col.column}
@@ -1073,6 +1119,17 @@ export function AnalysisResultsView({
                   ]),
             ])}
           />
+          {show(`fraction-${col.column}`) && onCreateTable && (
+            <div>
+              <Button variant="accent" onClick={() => {
+                const m = materializeFractionsOfTotal(col);
+                onCreateTable(m.tableType, m.table);
+              }}>
+                Create table
+              </Button>
+            </div>
+          )}
+          </>
         );
       })}
 
@@ -1626,6 +1683,7 @@ export function AnalysisResultsView({
       {result.baselineRemoved?.map((col) => {
         const hasX = col.rows.some((r) => r.x !== undefined);
         return (
+          <>
           <Table tab={`baseline-${col.column}`}
             key={col.column}
             title={`Baseline removed — ${col.column}`}
@@ -1644,6 +1702,17 @@ export function AnalysisResultsView({
               num(r.subtracted),
             ])}
           />
+          {show(`baseline-${col.column}`) && onCreateTable && (
+            <div>
+              <Button variant="accent" onClick={() => {
+                const m = materializeBaselineRemoved(col);
+                onCreateTable(m.tableType, m.table);
+              }}>
+                Create table
+              </Button>
+            </div>
+          )}
+        </>
         );
       })}
 
@@ -1654,6 +1723,7 @@ export function AnalysisResultsView({
           const label = `${math.a} ${symbol} ${math.b}`;
           const hasX = math.rows.some((r) => r.x !== undefined);
           return (
+            <>
             <Table tab="column-math"
               title={`Column math — ${label}`}
               columns={[
@@ -1671,6 +1741,17 @@ export function AnalysisResultsView({
                 num(r.result),
               ])}
             />
+          {show("column-math") && onCreateTable && (
+            <div>
+              <Button variant="accent" onClick={() => {
+                const m = materializeColumnMath(math);
+                onCreateTable(m.tableType, m.table);
+              }}>
+                Create table
+              </Button>
+            </div>
+          )}
+            </>
           );
         })()}
 
@@ -1700,6 +1781,7 @@ export function AnalysisResultsView({
         const hasX = col.rows.some((r) => r.x !== undefined);
         const zeroToHundred = col.hundred !== undefined;
         return (
+          <>
           <Table tab={`normalized-${col.column}`}
             key={col.column}
             title={`Normalized — ${col.column}`}
@@ -1723,6 +1805,17 @@ export function AnalysisResultsView({
               num(r.normalized),
             ])}
           />
+          {show(`normalized-${col.column}`) && onCreateTable && (
+            <div>
+              <Button variant="accent" onClick={() => {
+                const m = materializeNormalized(col);
+                onCreateTable(m.tableType, m.table);
+              }}>
+                Create table
+              </Button>
+            </div>
+          )}
+          </>
         );
       })}
 

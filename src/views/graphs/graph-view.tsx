@@ -19,7 +19,7 @@ import {
   type ProjectNode,
   type SeriesStyle,
 } from "../../store/types";
-import type { BindingKineticsParams, BindingSaturationParams, DoseResponseSpecialParams, EnzymeInhibitionParams, LinearRegressionParams, SimpleLogisticRegressionParams, NonlinearRegressionParams, CoxPHParams, PoissonRegressionParams, DemingRegressionParams } from "../../stats/types";
+import type { BindingKineticsParams, BindingSaturationParams, DoseResponseSpecialParams, EnzymeInhibitionParams, LinearRegressionParams, SimpleLogisticRegressionParams, NonlinearRegressionParams, CoxPHParams, PoissonRegressionParams, MultipleLogisticRegressionParams, DemingRegressionParams } from "../../stats/types";
 import { distinctTruthValues } from "../../stats/column/roc-curve";
 import { useProjectStore } from "../../store/use-project-store";
 import { useFound } from "../../store/use-search";
@@ -110,7 +110,7 @@ import { DrawingObjectsLayer } from "../../components/drawing-objects";
 import { graphDrawingObjectsExport } from "../../lib/drawing-object-export";
 import { addRegression } from "./regression-overlay";
 import { addDeming } from "./deming-overlay";
-import { addObservedFitted } from "./observed-fitted";
+import { addObservedFitted, addObservedFittedLogistic } from "./observed-fitted";
 import { addCovarianceHeatmap } from "./covariance-heatmap";
 import { addScreePlot } from "./scree-plot";
 import { addPcaBiplot } from "./pca-biplot";
@@ -852,6 +852,25 @@ export function GraphView({ node }: { node: ProjectNode }) {
   );
   const poissonResult = poissonOutcome && !("error" in poissonOutcome) ? poissonOutcome : null;
   const poissonParams = (poissonAnalysis?.analysisParams ?? undefined) as PoissonRegressionParams | undefined;
+  // The same observed-vs-fitted graph alternatively draws a sibling
+  // "Multiple logistic regression" analysis's fitted probabilities (seq 342) —
+  // the same cached run, no extra R call. A linked Poisson result wins when
+  // both are set, so existing graphs draw exactly as before.
+  const multiLogisticAnalysis = options.multiLogisticAnalysisId
+    ? nodes[options.multiLogisticAnalysisId]
+    : undefined;
+  const multiLogisticOutcome = useAnalysis(
+    type === "observed-fitted" && multiLogisticAnalysis?.analysisType === "multiple-logistic-regression"
+      ? "multiple-logistic-regression"
+      : undefined,
+    data,
+    multiLogisticAnalysis?.analysisParams,
+  );
+  const multiLogisticResult =
+    multiLogisticOutcome && !("error" in multiLogisticOutcome) ? multiLogisticOutcome : null;
+  const multiLogisticParams = (multiLogisticAnalysis?.analysisParams ?? undefined) as
+    | MultipleLogisticRegressionParams
+    | undefined;
   // A covariance heatmap draws a sibling Multiple regression's
   // coefficients' covariance matrix — the same cached runAnalysis result
   // (no extra R call). Without one it draws only its axes, and the Format
@@ -1242,6 +1261,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
       }
       if (type === "observed-fitted") {
         if (poissonResult) addObservedFitted(fig, curColumns, poissonResult, poissonParams, paint, curOptions);
+        else if (multiLogisticResult)
+          addObservedFittedLogistic(fig, curColumns, multiLogisticResult, multiLogisticParams, paint, curOptions);
         else unlinked("observed-fitted");
       }
       if (type === "covariance-heatmap") {
@@ -1403,6 +1424,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
     ttestResult,
     poissonResult,
     poissonParams,
+    multiLogisticResult,
+    multiLogisticParams,
     pcaResult,
     kmeansResult,
     hclustResult,
