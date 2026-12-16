@@ -287,7 +287,7 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
   // launch dialog either. A manual check takes no turn.
   const releaseTurn = deps.launchTurn ? await deps.launchTurn(quiet) : () => {};
   try {
-    if (!(await deps.askToUpdate(state.version, state.kind === "forced", deps.isMacOs() && manifest.update !== undefined))) return;
+    if (!(await deps.askToUpdate(state.version, state.kind === "forced", deps.isMacOs() && (manifest.update !== undefined || manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined)))) return;
     await installUpdate(state.version, manifest, state.kind === "forced", deps);
   } finally {
     releaseTurn();
@@ -310,7 +310,7 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     if (forced) await deps.quitApp();
     return;
   }
-  const asset = manifest.update;
+  const asset = manifest.update ?? manifest.updateArm64 ?? manifest.updateX64;
   if (!asset) {
     // No installable asset published. On macOS this is unexpected with
     // a healthy channel — say so, and let the user choose the manual

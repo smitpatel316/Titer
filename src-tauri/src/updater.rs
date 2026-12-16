@@ -280,6 +280,18 @@ struct ChannelUpdateAsset {
 struct ChannelManifestDoc {
     version: String,
     update: Option<ChannelUpdateAsset>,
+    // Per-arch installable assets (Dec 16 2026 update-path audit): the
+    // single `update` zip is built for one processor, and the arch
+    // guard (lane L5) rightly refuses it on the other — so with only
+    // `update`, one Mac arch can never update in place. When the
+    // channel names the per-arch assets, each Mac downloads its own
+    // build; `update` stays the fallback for older manifests (and the
+    // only field older clients read). Additive: old clients ignore
+    // these fields entirely.
+    #[serde(rename = "updateArm64")]
+    update_arm64: Option<ChannelUpdateAsset>,
+    #[serde(rename = "updateX64")]
+    update_x64: Option<ChannelUpdateAsset>,
 }
 
 /// The manifest's promised version + installable asset, validated: the
@@ -287,9 +299,29 @@ struct ChannelManifestDoc {
 /// its sha256 must be 64 hex digits, and its size must be positive.
 /// Pure, so the tests can drive it without network.
 fn parse_channel_manifest(text: &str) -> Result<(String, String, String, u64), String> {
+    parse_channel_manifest_for_host(text, host_cpu_type())
+}
+
+/// `parse_channel_manifest` with the host CPU explicit, so the tests
+/// can drive both Mac archs: an Apple Silicon host (including an
+/// x86_64 build running translated — `host_cpu_type` already maps
+/// that to arm64) takes `updateArm64`, an Intel host takes
+/// `updateX64`, and either falls back to the single `update` asset
+/// when the channel names no per-arch asset for it.
+fn parse_channel_manifest_for_host(
+    text: &str,
+    host: u32,
+) -> Result<(String, String, String, u64), String> {
     let doc: ChannelManifestDoc =
         serde_json::from_str(text).map_err(|e| format!("channel manifest isn't JSON: {e}"))?;
-    let asset = doc.update.ok_or("channel manifest names no installable update")?;
+    let per_arch = match host {
+        0x0100_000c => doc.update_arm64,
+        0x0100_0007 => doc.update_x64,
+        _ => None,
+    };
+    let asset = per_arch
+        .or(doc.update)
+        .ok_or("channel manifest names no installable update")?;
     if !is_channel_host_url(&asset.url) {
         return Err("channel manifest points the updater off the channel host".to_string());
     }
@@ -767,9 +799,10 @@ fn macho_arch_name(cpu: u32) -> String {
     }
 }
 
-/// The arch guard's verdict on a staged binary head (lane L5): the
-/// channel names one zip for every Mac and that zip is built for a
-/// single processor, so without this check a Mac on the other
+/// The arch guard's verdict on a staged binary head (lane L5): a
+/// channel zip is built for a single processor (per-arch assets
+/// since the Dec 16 2026 audit; the single `update` fallback before
+/// that), so without this check a Mac on the other
 /// processor swapped in a bundle
 /// that cannot launch — the helper then deleted the only good copy
 /// and `open` failed silently. Refuses (with the recovery in the
@@ -1266,6 +1299,45 @@ mod tests {
             "b04cbff806def5a34b2304ff2a5b6c5a76228366f7582be9959721d0e3af7875"
         );
         assert_eq!(size, 137190059);
+    }
+
+    // Per-arch assets (Dec 16 2026 audit): each Mac host downloads its
+    // own build; a host with no per-arch asset falls back to the
+    // single `update` zip, and a per-arch-only manifest still parses.
+    // Pre-fix: the parser read only `update`, so the x64 zip was
+    // downloaded on Apple Silicon and then refused by the arch guard.
+    #[test]
+    fn parse_channel_manifest_selects_the_host_arch_asset() {
+        let sha = "a".repeat(64);
+        let asset = |name: &str| {
+            format!(
+                r#"{{"url":"https://titer.smitpatel.net/downloads/{name}","sha256":"{sha}","size":1}}"#
+            )
+        };
+        let text = format!(
+            r#"{{"version":"2.6.2","update":{},"updateArm64":{},"updateX64":{}}}"#,
+            asset("Titer-2.6.2-x64.zip"),
+            asset("Titer-2.6.2.zip"),
+            asset("Titer-2.6.2-x64.zip")
+        );
+        let (_, arm_url, ..) = parse_channel_manifest_for_host(&text, 0x0100_000c).unwrap();
+        assert!(arm_url.ends_with("Titer-2.6.2.zip"), "{arm_url}");
+        let (_, intel_url, ..) = parse_channel_manifest_for_host(&text, 0x0100_0007).unwrap();
+        assert!(intel_url.ends_with("Titer-2.6.2-x64.zip"), "{intel_url}");
+        // No per-arch asset for this host: the single update zip.
+        let text = format!(
+            r#"{{"version":"2.6.2","update":{}}}"#,
+            asset("Titer-2.6.2-x64.zip")
+        );
+        let (_, url, ..) = parse_channel_manifest_for_host(&text, 0x0100_000c).unwrap();
+        assert!(url.ends_with("Titer-2.6.2-x64.zip"), "{url}");
+        // Per-arch only, no single update asset.
+        let text = format!(
+            r#"{{"version":"2.6.2","updateArm64":{}}}"#,
+            asset("Titer-2.6.2.zip")
+        );
+        assert!(parse_channel_manifest_for_host(&text, 0x0100_000c).is_ok());
+        assert!(parse_channel_manifest_for_host(&text, 0x0100_0007).is_err());
     }
 
     // A v-prefixed manifest version normalises to the bare stamp the
