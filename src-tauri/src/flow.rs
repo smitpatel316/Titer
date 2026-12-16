@@ -3940,4 +3940,207 @@ mod tests {
         ]);
         assert!(check_datatype(&pairs, 0).is_ok());
     }
+
+    // ── Plane 7 Lane A: $PnDATATYPE version gating ─────────────────────
+    // Synthetic FCS bytes only (seeded, generated truth read back exact).
+    // Per-parameter $PnDATATYPE is an FCS 3.2 keyword; before 3.2 the
+    // global $DATATYPE governs. Where the two disagree pre-3.2 the stored
+    // bytes are ambiguous — refuse loud, never guess. Where exactly one
+    // decoding exists (equal declarations, $Pn-only, global F on an
+    // FCS 2.0 header) current behaviour is pinned and documented.
+
+    fn plane7_pairs() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("$BYTEORD", "1,2,3,4"),
+            ("$MODE", "L"),
+            ("$BEGINANALYSIS", "0"),
+            ("$ENDANALYSIS", "0"),
+            ("$BEGINSTEXT", "0"),
+            ("$ENDSTEXT", "0"),
+            ("$NEXTDATA", "0"),
+        ]
+    }
+
+    fn plane7_f32_data(values: &[f32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn plane7_flow_datatype_pre32_mismatch_refused() {
+        // Global I + $P1DATATYPE F (data written as f32) under a pre-3.2
+        // header: spec readers decode per global, lenient readers per
+        // $PnDATATYPE — refuse naming parameter and expected-vs-found.
+        for version in ["FCS2.0", "FCS3.0", "FCS3.1"] {
+            let mut pairs = plane7_pairs();
+            pairs.extend([
+                ("$DATATYPE", "I"),
+                ("$PAR", "1"),
+                ("$TOT", "2"),
+                ("$P1B", "32"),
+                ("$P1DATATYPE", "F"),
+                ("$P1E", "0,0"),
+                ("$P1N", "FS"),
+                ("$P1R", "262144"),
+            ]);
+            let bytes = synth_raw_fcs(version, &pairs, &plane7_f32_data(&[100.5, 200.5]), &[], false);
+            let err = read_synth("plane7-pre32-mismatch", &bytes)
+                .expect_err("pre-3.2 $PnDATATYPE disagreeing with $DATATYPE must be refused");
+            assert!(err.contains("$P1DATATYPE"), "{version} refusal must name $P1DATATYPE: {err}");
+            assert!(err.contains(version), "{version} refusal must name the version: {err}");
+            assert!(err.contains("\"F\"") && err.contains("\"I\""), "{version} refusal must name expected-vs-found: {err}");
+        }
+    }
+
+    #[test]
+    fn plane7_flow_datatype_pre32_equal_global_reads() {
+        // $PnDATATYPE == global pre-3.2: both readings decode identically.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "32"),
+            ("$P1DATATYPE", "F"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &plane7_f32_data(&[100.5, 200.5]), &[], false);
+        let sample = read_synth("plane7-pre32-equal", &bytes).expect("equal $PnDATATYPE must read");
+        assert_eq!(sample.columns[0], vec![100.5, 200.5]);
+    }
+
+    #[test]
+    fn plane7_flow_datatype_32_mixed_reads_exact() {
+        // FCS 3.2 mixed per-parameter types: I16 + F32 + D64 under a
+        // global F default — each column read back exact vs generated truth.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "3"),
+            ("$TOT", "2"),
+            ("$P1B", "16"), ("$P1DATATYPE", "I"), ("$P1E", "0,0"), ("$P1N", "FS"), ("$P1R", "65535"),
+            ("$P2B", "32"), ("$P2DATATYPE", "F"), ("$P2E", "0,0"), ("$P2N", "FL1"), ("$P2R", "262144"),
+            ("$P3B", "64"), ("$P3DATATYPE", "D"), ("$P3E", "0,0"), ("$P3N", "FL2"), ("$P3R", "262144"),
+        ]);
+        let mut data = Vec::new();
+        for (i, f, d) in [(7i16, 1.5f32, 100.25f64), (8i16, 2.5f32, 200.75f64)] {
+            data.extend_from_slice(&i.to_le_bytes());
+            data.extend_from_slice(&f.to_le_bytes());
+            data.extend_from_slice(&d.to_le_bytes());
+        }
+        let bytes = synth_raw_fcs("FCS3.2", &pairs, &data, &[], false);
+        let sample = read_synth("plane7-32-mixed", &bytes).expect("FCS 3.2 mixed datatypes must read");
+        assert_eq!(sample.version, "FCS3.2");
+        assert_eq!(sample.columns[0], vec![7.0, 8.0]);
+        assert_eq!(sample.columns[1], vec![1.5, 2.5]);
+        assert_eq!(sample.columns[2], vec![100.25, 200.75]);
+    }
+
+    #[test]
+    fn plane7_flow_datatype_global_float_on_fcs20_pinned() {
+        // Pinned interpretation: FCS 2.0 defines only I/A $DATATYPE, but a
+        // declared F with $P1B 32 has exactly one decoding (the crate and
+        // Titer agree, no width coercion) — reads exact, header aside.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "32"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let bytes = synth_raw_fcs("FCS2.0", &pairs, &plane7_f32_data(&[100.5, 200.5]), &[], false);
+        let sample = read_synth("plane7-20-float", &bytes).expect("declared F on FCS2.0 reads (pinned)");
+        assert_eq!(sample.columns[0], vec![100.5, 200.5]);
+    }
+
+    #[test]
+    fn plane7_flow_datatype_f64_bits_under_f_refused() {
+        // $DATATYPE F with $P1B 64: F is float32 by definition (64-bit
+        // floats are D) — refuse naming $P1B, never coerce the width.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "64"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let data: Vec<u8> = [100.5f64, 200.5].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &data, &[], false);
+        let err = read_synth("plane7-f64-under-f", &bytes)
+            .expect_err("F with $P1B 64 must be refused");
+        assert!(err.contains("$P1B") && err.contains("64"), "refusal must name $P1B 64: {err}");
+    }
+
+    #[test]
+    fn plane7_flow_datatype_bitpacked_float_refused_named() {
+        // Bit-packed widths are integer-only: F with $P1B 10 must be
+        // refused by Titer's gate naming the parameter, not fall through
+        // to a downstream decode error.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "10"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "1024"),
+        ]);
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &[0xFF, 0x80], &[], false);
+        let err = read_synth("plane7-bitpacked-f", &bytes)
+            .expect_err("bit-packed float data must be refused");
+        assert!(err.contains("$P1B"), "refusal must name $P1B: {err}");
+    }
+
+    #[test]
+    fn plane7_flow_datatype_lying_width_refused_32() {
+        // Regression pin: FCS 3.2 $P1DATATYPE D with $P1B 32 (a lying
+        // width) is refused naming the parameter — never coerced to 64.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "I"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "32"),
+            ("$P1DATATYPE", "D"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let bytes = synth_raw_fcs("FCS3.2", &pairs, &plane7_f32_data(&[100.5, 200.5]), &[], false);
+        let err = read_synth("plane7-lying-width", &bytes)
+            .expect_err("D with $P1B 32 must be refused");
+        assert!(err.contains("$P1B") && err.contains("32"), "refusal must name $P1B 32: {err}");
+        assert!(err.contains("$P1DATATYPE"), "refusal must name $P1DATATYPE: {err}");
+    }
+
+    #[test]
+    fn plane7_flow_datatype_probe_truncated_prints() {
+        // PROBE (replaced by a pinned assertion once base behaviour is
+        // observed): $TOT 2 but DATA holds 1.5 f32 events.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "32"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let mut data = plane7_f32_data(&[100.5]);
+        data.extend_from_slice(&[0x00, 0x00]);
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &data, &[], false);
+        match read_synth("plane7-truncated-probe", &bytes) {
+            Ok(s) => eprintln!("PROBE truncated: events={} cols={:?} warnings={:?}", s.event_count, s.columns[0], s.warnings),
+            Err(e) => eprintln!("PROBE truncated: Err({e})"),
+        }
+    }
 }
