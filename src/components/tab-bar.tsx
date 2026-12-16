@@ -31,6 +31,9 @@ export function TabBar({
   const actions = useProjectActions();
   const [dragId, setDragId] = React.useState<string | null>(null);
   const [dropTarget, setDropTarget] = React.useState<{ id: string; position: "before" | "after" } | null>(null);
+  // Seq 783 remainder: the polite announcement for a keyboard reorder
+  // (Alt+Arrow below), mirroring the sidebar announcer's contract.
+  const [moveNote, setMoveNote] = React.useState("");
   const tabRefs = React.useRef<Record<string, HTMLDivElement | null>>({});
 
   const tabs = store.tabs;
@@ -57,6 +60,7 @@ export function TabBar({
   };
 
   return (
+    <>
     <div
       className="flex h-9 shrink-0 select-none items-stretch border-b border-separator bg-control"
       role="tablist"
@@ -88,6 +92,21 @@ export function TabBar({
                 if (e.key === "Delete" || e.key === "Backspace") {
                   e.preventDefault();
                   onRequestCloseTab(tab.id);
+                } else if (e.altKey && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+                  // Seq 783 remainder: Alt+Arrow is the keyboard equivalent
+                  // of dragging the tab — moveTab swaps with the neighbour
+                  // (clamped at the ends, no wrap), focus stays on the
+                  // moved tab, and the move is announced.
+                  e.preventDefault();
+                  const target =
+                    e.key === "ArrowRight"
+                      ? Math.min(index + 1, tabs.length - 1)
+                      : Math.max(index - 1, 0);
+                  if (target !== index) {
+                    actions.moveTab(tab.id, target);
+                    tabRefs.current[tab.id]?.focus();
+                    setMoveNote(`${tab.title} moved to position ${target + 1} of ${tabs.length}`);
+                  }
                 } else if ((e.key === "Enter" || e.key === " ") && !active) {
                   e.preventDefault();
                   actions.activateTab(tab.id);
@@ -214,5 +233,9 @@ export function TabBar({
         <PlusIcon className="size-4" />
       </button>
     </div>
+    <div role="status" aria-live="polite" data-testid="tabbar-announcer" className="sr-only">
+      {moveNote}
+    </div>
+    </>
   );
 }
