@@ -144,7 +144,7 @@ const reason = (err: unknown) => (err instanceof Error ? err.message : String(er
 
 /** Why a raster image of the graph at `dpi` isn't made, if it isn't: told before drawing,
  *  as too large an image would hold up the whole Mac, or fail. */
-function tooLarge(size: Size, dpi: Resolution) {
+export function tooLarge(size: Size, dpi: Resolution) {
   const most = largestAt(size, Number(dpi));
   if (most.width < size.width) {
     return `At ${dpi} DPI, the largest graph Titer exports is ${most.width} × ${most.height} px. Choose a lower resolution, or make the graph smaller.`;
@@ -211,7 +211,12 @@ async function toImage(
   );
   if (overCap && isVector && format === "pdf") {
     // Vector PDF over the cap on a WebGL figure: the raster PDF from the
-    // hybrid traces (the caller warns it came out raster).
+    // hybrid traces (the caller warns it came out raster). The raster
+    // render takes the same pixel limit as any raster export — a DPI
+    // retained from a raster format must not request an over-cap PNG
+    // just because the format switched to PDF.
+    const rasterWhy = tooLarge(size, dpi);
+    if (rasterWhy) throw new Error(rasterWhy);
     const Plotly = await loadPlotly();
     const pngUrl = await Plotly.toImage(figure, { format: "png", ...size, scale: Number(dpi) / PX_PER_INCH });
     const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
@@ -253,6 +258,9 @@ async function toImage(
       if (!(err instanceof VectorExportError)) throw err;
       // The drawing has raster/gradient content: draw it again as PNG and
       // encode the raster PDF, not a vector file that silently dropped it.
+      // Same raster pixel limit as the over-cap branch above.
+      const rasterWhy = tooLarge(size, dpi);
+      if (rasterWhy) throw new Error(rasterWhy);
       const pngUrl = await Plotly.toImage(figure, { format: "png", ...size, scale: Number(dpi) / PX_PER_INCH });
       const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
       return {

@@ -12,10 +12,18 @@ const occurrences = (haystack: string, needle: string) => haystack.split(needle)
 
 export function registerSweep127UiChecks(check: CheckRegistrar): void {
   check("sweep-127: plain paste drops payload marks under the older-text default", () => {
+    // Superseded by plane11/cr-fix-export-grid (#070): plainPasteBlock
+    // returns the payload block before the text formats, so the payload
+    // marks ride along even under the older-text default — only Paste
+    // Special (confirmPasteSpecial) pastes the text block without marks.
     const grid = read("src/views/tables/grid.tsx");
     ok(
-      grid.includes("opts.olderTextFormat ? null : (parseTiterCellsFull(payload)?.marks ?? null)"),
-      "plain Ctrl+V guards marks on olderTextFormat, as Paste Special does",
+      grid.includes("const marks = parseTiterCellsFull(payload)?.marks ?? null;"),
+      "plain Ctrl+V keeps the payload's marks whenever the payload supplied the block",
+    );
+    ok(
+      !grid.includes("opts.olderTextFormat ? null : (parseTiterCellsFull(payload)?.marks ?? null)"),
+      "the older-text default no longer drops payload exclusion marks",
     );
   });
 

@@ -392,6 +392,18 @@ export function exportPixelSize(
     : { widthPx, heightPx, capped: false, draw96: size96 };
 }
 
+/** The pixel size for a PDF that is drawn as a raster (a WebGL figure past
+ *  the vector-size cap, or content the vector converter cannot draw):
+ *  the same MCP raster cap as PNG, so a retained 1200 DPI cannot request
+ *  a 12000 × 9000 page. A PDF that stays vector keeps the uncapped
+ *  `exportPixelSize` "pdf" dimensions above. */
+export function pdfRasterExportSize(
+  size96: { width: number; height: number },
+  dpi: number,
+): { widthPx: number; heightPx: number; capped: boolean; reason?: string; draw96: { width: number; height: number } } {
+  return exportPixelSize(size96, "png", dpi);
+}
+
 const WHITE = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
 /** A clear background: the paper and the plot area both transparent. */
 const CLEAR = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" };
@@ -496,9 +508,10 @@ async function renderGraphPage(
       // Past the vector-size cap over a WebGL figure the hybrid traces
       // arrive here: raster page directly, as in the single-PDF path.
       if (hasWebglPoints(figure.data)) {
-        const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
+        const { draw96: rasterDraw96, ...rasterDims } = pdfRasterExportSize(draw96, Number(dpi));
+        const pngUrl = await Plotly.toImage(figure, { format: "png", ...rasterDraw96, scale: Number(dpi) / PX_PER_INCH });
         const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
-        return { fragment: renderRasterPdfPage(decodePng(pngBytes), Number(dpi), colorMode), vector: false, ...dims };
+        return { fragment: renderRasterPdfPage(decodePng(pngBytes), Number(dpi), colorMode), vector: false, ...rasterDims };
       }
       const url = await Plotly.toImage(figure, { format: "svg", ...draw96, scale: 1 });
       const svg = new TextDecoder().decode(new Uint8Array(await (await fetch(url)).arrayBuffer()));
@@ -508,12 +521,13 @@ async function renderGraphPage(
         if (!(err instanceof VectorExportError)) throw err;
         // Same raster fallback as the single-PDF path: draw it again as
         // PNG and make a raster page of it.
-        const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
+        const { draw96: rasterDraw96, ...rasterDims } = pdfRasterExportSize(draw96, Number(dpi));
+        const pngUrl = await Plotly.toImage(figure, { format: "png", ...rasterDraw96, scale: Number(dpi) / PX_PER_INCH });
         const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
         return {
           fragment: renderRasterPdfPage(decodePng(pngBytes), Number(dpi), colorMode),
           vector: false,
-          ...dims,
+          ...rasterDims,
         };
       }
     },
@@ -578,9 +592,10 @@ export async function renderGraphImage(
       // hybrid traces: draw it raster directly (vector:false says so),
       // never through the minutes-long SVG build.
       if (format === "pdf" && hasWebglPoints(figure.data)) {
-        const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
+        const { draw96: rasterDraw96, ...rasterDims } = pdfRasterExportSize(draw96, Number(dpi));
+        const pngUrl = await Plotly.toImage(figure, { format: "png", ...rasterDraw96, scale: Number(dpi) / PX_PER_INCH });
         const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
-        return { bytes: pdfEncode(decodePng(pngBytes), Number(dpi), colorMode, transparentBackground), ...dims, vector: false };
+        return { bytes: pdfEncode(decodePng(pngBytes), Number(dpi), colorMode, transparentBackground), ...rasterDims, vector: false };
       }
       const drawnFormat = format === "eps" || format === "pdf" ? "svg" : format === "tiff" || format === "bmp" ? "png" : format;
       const vector = format === "svg" || format === "eps" || format === "pdf";
@@ -611,9 +626,10 @@ export async function renderGraphImage(
           // The drawing has raster/gradient content: draw it again as PNG
           // and encode the raster PDF, not a vector file that silently
           // dropped it.
-          const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
+          const { draw96: rasterDraw96, ...rasterDims } = pdfRasterExportSize(draw96, Number(dpi));
+          const pngUrl = await Plotly.toImage(figure, { format: "png", ...rasterDraw96, scale: Number(dpi) / PX_PER_INCH });
           const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
-          return { bytes: pdfEncode(decodePng(pngBytes), Number(dpi), colorMode, transparentBackground), ...dims, vector: false };
+          return { bytes: pdfEncode(decodePng(pngBytes), Number(dpi), colorMode, transparentBackground), ...rasterDims, vector: false };
         }
       }
       if (format === "bmp") return { bytes: bmpEncode(decodePng(bytes), Number(dpi)), ...dims, vector: false };
