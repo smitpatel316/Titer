@@ -32,6 +32,7 @@
 import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "../views/graphs/graph-figure";
 import { renderFigureRaster, renderFigureSvg } from "../views/figures/figure-export";
 import { loadPlotly, normalizePlotlySvg } from "../views/graphs/plotly";
+import { revealDrawingsAfterReact } from "../views/graphs/drawings/drawings";
 import { withoutSelection } from "../views/graphs/selection";
 import {
   exportShapeCount,
@@ -102,6 +103,7 @@ import {
   type McpJob,
 } from "../native";
 import { loadDecimalSeparator, type DecimalSeparator } from "../lib/decimal-format";
+import { recordExport } from "../lib/telemetry-usage";
 import { parseCell } from "../lib/numeric";
 import { COPY_CELL_LIMIT, rangeCellCount, toHTMLTable, toTSV } from "../views/tables/table-data";
 
@@ -392,6 +394,18 @@ export function exportPixelSize(
     : { widthPx, heightPx, capped: false, draw96: size96 };
 }
 
+/** The pixel size for a PDF that is drawn as a raster (a WebGL figure past
+ *  the vector-size cap, or content the vector converter cannot draw):
+ *  the same MCP raster cap as PNG, so a retained 1200 DPI cannot request
+ *  a 12000 × 9000 page. A PDF that stays vector keeps the uncapped
+ *  `exportPixelSize` "pdf" dimensions above. */
+export function pdfRasterExportSize(
+  size96: { width: number; height: number },
+  dpi: number,
+): { widthPx: number; heightPx: number; capped: boolean; reason?: string; draw96: { width: number; height: number } } {
+  return exportPixelSize(size96, "png", dpi);
+}
+
 const WHITE = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
 /** A clear background: the paper and the plot area both transparent. */
 const CLEAR = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" };
@@ -436,6 +450,7 @@ async function withDrawnGraphImage<T>(
   try {
     const Plotly = await loadPlotly();
     await Plotly.react(el, fig.data, { ...fig.layout, ...draw96 }, { displayModeBar: false, scrollZoom: false, doubleClick: false });
+    await revealDrawingsAfterReact(el, Plotly);
     const drawn = el as unknown as { data: unknown[]; layout: object };
     const bgLayout = transparentBg ? { ...drawn.layout, ...CLEAR } : whiteBg ? { ...drawn.layout, ...WHITE } : drawn.layout;
     // The sheet's drawing objects (seq 418) merge into the export layout,
@@ -496,9 +511,10 @@ async function renderGraphPage(
       // Past the vector-size cap over a WebGL figure the hybrid traces
       // arrive here: raster page directly, as in the single-PDF path.
       if (hasWebglPoints(figure.data)) {
-        const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
+        const { draw96: rasterDraw96, ...rasterDims } = pdfRasterExportSize(draw96, Number(dpi));
+        const pngUrl = await Plotly.toImage(figure, { format: "png", ...rasterDraw96, scale: Number(dpi) / PX_PER_INCH });
         const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
-        return { fragment: renderRasterPdfPage(decodePng(pngBytes), Number(dpi), colorMode), vector: false, ...dims };
+        return { fragment: renderRasterPdfPage(decodePng(pngBytes), Number(dpi), colorMode), vector: false, ...rasterDims };
       }
       const url = await Plotly.toImage(figure, { format: "svg", ...draw96, scale: 1 });
       const svg = new TextDecoder().decode(new Uint8Array(await (await fetch(url)).arrayBuffer()));
@@ -508,12 +524,13 @@ async function renderGraphPage(
         if (!(err instanceof VectorExportError)) throw err;
         // Same raster fallback as the single-PDF path: draw it again as
         // PNG and make a raster page of it.
-        const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
+        const { draw96: rasterDraw96, ...rasterDims } = pdfRasterExportSize(draw96, Number(dpi));
+        const pngUrl = await Plotly.toImage(figure, { format: "png", ...rasterDraw96, scale: Number(dpi) / PX_PER_INCH });
         const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
         return {
           fragment: renderRasterPdfPage(decodePng(pngBytes), Number(dpi), colorMode),
           vector: false,
-          ...dims,
+          ...rasterDims,
         };
       }
     },
@@ -578,9 +595,10 @@ export async function renderGraphImage(
       // hybrid traces: draw it raster directly (vector:false says so),
       // never through the minutes-long SVG build.
       if (format === "pdf" && hasWebglPoints(figure.data)) {
-        const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
+        const { draw96: rasterDraw96, ...rasterDims } = pdfRasterExportSize(draw96, Number(dpi));
+        const pngUrl = await Plotly.toImage(figure, { format: "png", ...rasterDraw96, scale: Number(dpi) / PX_PER_INCH });
         const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
-        return { bytes: pdfEncode(decodePng(pngBytes), Number(dpi), colorMode, transparentBackground), ...dims, vector: false };
+        return { bytes: pdfEncode(decodePng(pngBytes), Number(dpi), colorMode, transparentBackground), ...rasterDims, vector: false };
       }
       const drawnFormat = format === "eps" || format === "pdf" ? "svg" : format === "tiff" || format === "bmp" ? "png" : format;
       const vector = format === "svg" || format === "eps" || format === "pdf";
@@ -611,9 +629,10 @@ export async function renderGraphImage(
           // The drawing has raster/gradient content: draw it again as PNG
           // and encode the raster PDF, not a vector file that silently
           // dropped it.
-          const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
+          const { draw96: rasterDraw96, ...rasterDims } = pdfRasterExportSize(draw96, Number(dpi));
+          const pngUrl = await Plotly.toImage(figure, { format: "png", ...rasterDraw96, scale: Number(dpi) / PX_PER_INCH });
           const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
-          return { bytes: pdfEncode(decodePng(pngBytes), Number(dpi), colorMode, transparentBackground), ...dims, vector: false };
+          return { bytes: pdfEncode(decodePng(pngBytes), Number(dpi), colorMode, transparentBackground), ...rasterDims, vector: false };
         }
       }
       if (format === "bmp") return { bytes: bmpEncode(decodePng(bytes), Number(dpi)), ...dims, vector: false };
@@ -1499,6 +1518,7 @@ export type CopyGraphImageRenderer = (
   nodes: Record<string, ProjectNode>,
   run?: AnalysisRunner,
   rootOrder?: string[],
+  projectPath?: string | null,
 ) => Promise<CopyRenderOut>;
 
 /** The real copy renderer: a graph through the headless graph render, a
@@ -1511,6 +1531,7 @@ async function defaultCopyRender(
   nodes: Record<string, ProjectNode>,
   run?: AnalysisRunner,
   rootOrder?: string[],
+  projectPath?: string | null,
 ): Promise<CopyRenderOut> {
   if (target.kind === "graph") {
     const size96 = graphDrawSize(target.node);
@@ -1524,7 +1545,7 @@ async function defaultCopyRender(
       overlays: out.overlays,
     };
   }
-  const out = await renderFigureRaster(target.node, nodes, "png", dpi, colorMode, { run, rootOrder });
+  const out = await renderFigureRaster(target.node, nodes, "png", dpi, colorMode, { run, rootOrder, projectPath });
   return {
     bytes: new Uint8Array(await out.blob.arrayBuffer()),
     widthPx: out.width,
@@ -1598,7 +1619,7 @@ export async function executeCopyGraphImage(job: McpJob, deps: ExportJobDeps): P
   // graph with nothing plotted (or a figure that cannot draw) leaves the
   // clipboard exactly as it was.
   const render = deps.copyRender ?? defaultCopyRender;
-  const out = await render(target, dpi, colorMode, state.nodes, deps.run, state.rootOrder);
+  const out = await render(target, dpi, colorMode, state.nodes, deps.run, state.rootOrder, state.filePath);
   const clipboard = deps.clipboard ?? defaultClipboardIo;
   await clipboard.writePng(out.bytes);
   const result: Record<string, unknown> = {
@@ -1750,9 +1771,9 @@ export function resolveTableDataExportOptions(
  *  likewise takes a trailing zero ("5,0"), which the guard reads as
  *  a decimal comma. Only those exact shapes change; every other
  *  numeric cell is the plain comma rendering. */
-const commaDecimalText = (cell: string): string => {
+const commaDecimalText = (cell: string, disambiguate = true): string => {
   const trimmed = cell.replace(".", ",").trim();
-  if (/^[+-]?\d{1,3},\d{3}$/.test(trimmed)) return `${trimmed}e0`;
+  if (disambiguate && /^[+-]?\d{1,3},\d{3}$/.test(trimmed)) return `${trimmed}e0`;
   if (/^[+-]?\d+,$/.test(trimmed)) return `${trimmed}0`;
   return cell.replace(".", ",");
 };
@@ -1761,14 +1782,26 @@ export function tableTextRows(
   data: TableData,
   separator: DecimalSeparator = ".",
   excludedValues: ExcludedValuesExport = "blank",
+  options?: { xlsx?: boolean },
 ): string[][] {
   const columns = data.columns.length ? data.columns : ["Title"];
   const excluded = new Set(data.excluded ?? []);
+  // The row-title column keeps its text untouched: a numeric-looking title
+  // ("1.234") rendered "1,234e0" reimports as a number, the title column
+  // collapses into data, and the rows gain a phantom data column. Titles
+  // are labels, not measurements — the separator is for data cells. The
+  // `e0` disambiguation is likewise text-format only: in XLSX a numeric
+  // cell is written as a number (or stays text behind the leading-zero
+  // guard), and the suffix would show inside the text cell ("01,234e0").
+  const titleColumn = columns[0] === "Title";
   return data.rows.map((row, r) =>
     columns.map((_, c) => {
       const cell = row[c];
       if (cell === null || cell === undefined) return "";
-      const text = separator === "," && parseCell(cell) !== null ? commaDecimalText(cell) : cell;
+      const text =
+        separator === "," && parseCell(cell) !== null && !(titleColumn && c === 0)
+          ? commaDecimalText(cell, !options?.xlsx)
+          : cell;
       if (c >= 1 && excluded.has(`${r},${c}`)) {
         if (excludedValues === "blank") return "";
         if (excludedValues === "asterisk") return `${text}*`;
@@ -1961,7 +1994,8 @@ export async function tableToXlsx(
     throw new Error(
       `This table has ${header.length.toLocaleString()} columns — an Excel sheet holds at most ${XLSX_MAX_COLUMNS.toLocaleString()}, so it can't be saved as .xlsx without losing columns. Export CSV or TXT instead, or split the table.`,
     );
-  const rows = tableTextRows(data, separator, options.excludedValues ?? "blank");
+  // XLSX writes numbers as numbers: no `e0` disambiguation in its text rows.
+  const rows = tableTextRows(data, separator, options.excludedValues ?? "blank", { xlsx: true });
   const out = options.includeColumnTitles === false ? rows : [header, ...rows];
   // One cell past Excel's text limit invalidates the whole workbook;
   // name the limit instead of writing the file.
@@ -2125,6 +2159,9 @@ export async function executeExportTableData(job: McpJob, deps: ExportJobDeps): 
   else bytes = tableToXml(data, table.name, table.tableType ?? "column");
   const io = deps.io ?? defaultExportIo;
   await io.writeFile(ensureSaveExtension(path, format), bytes);
+  // Anonymous usage telemetry (Plane 10, Lane B): a successful
+  // table-data export, by format enum only (txt/xml count as other).
+  recordExport(format);
   return {
     result: {
       project_id: job.project_id,

@@ -684,3 +684,39 @@ export function saveExtendedLog(on: boolean): void {
   }
   if (typeof window !== "undefined") window.dispatchEvent(new Event(EXTENDED_LOG_CHANGED_EVENT));
 }
+
+// ── Anonymous Usage Telemetry (Plane 10, Lane B) ─────────────────────────
+
+/** The localStorage key for the opt-in anonymous usage-telemetry consent.
+ *  Default OFF: only an explicit "1" counts as consent, so a fresh
+ *  install (and any unusable stored value) collects nothing. The
+ *  collector itself lives in telemetry-usage.ts; Lane D's Preferences
+ *  toggles call `setUsageTelemetryConsent` there, which also discards
+ *  the queued counters when consent turns off. */
+export const TELEMETRY_USAGE_KEY = "titer.telemetry-usage";
+
+/** The event the Preferences dialog dispatches after changing the
+ *  consent, so any live reader re-reads it at once. */
+export const TELEMETRY_USAGE_CHANGED_EVENT = "titer:telemetry-usage-changed";
+
+/** Whether anonymous usage telemetry is consented — false when nothing
+ *  (or nothing usable) is stored. Never throws. */
+export function loadTelemetryUsage(): boolean {
+  try {
+    return localStorage.getItem(TELEMETRY_USAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Persist the consent. Turning it off should go through
+ *  `setUsageTelemetryConsent` (telemetry-usage.ts), which discards the
+ *  accumulated counters at once; this setter only stores the flag. */
+export function saveTelemetryUsage(on: boolean): void {
+  try {
+    localStorage.setItem(TELEMETRY_USAGE_KEY, on ? "1" : "0");
+  } catch {
+    // Not kept: telemetry stays off.
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(TELEMETRY_USAGE_CHANGED_EVENT));
+}

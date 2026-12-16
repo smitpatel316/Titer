@@ -64,7 +64,13 @@ export async function loadLinkedImageDataUrl(
   if (!isNative) throw new Error(`“${name}” is linked to a file, which only the desktop app can read.`);
   let b64: string;
   try {
-    b64 = await readImageBytes(path);
+    // The containment boundary is enforced in the shell: the read is
+    // allowed inside the project folder, or for an absolute ref the
+    // user approved at Link/Locate time (`approvedAbsolute`).
+    b64 = await readImageBytes(path, {
+      projectPath: projectPath ?? null,
+      approvedAbsolute: panel.image.approvedAbsolute === true,
+    });
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err);
     throw new Error(

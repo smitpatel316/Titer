@@ -218,7 +218,7 @@
         <transforms:linear transforms:minRange="0" transforms:maxRange="262144" gain="1">
           <data-type:parameter data-type:name="FSC-A"/>
         </transforms:linear>
-        <transforms:log transforms:offset="0" transforms:decades="4.5">
+        <transforms:log transforms:offset="8.289721149471797" transforms:decades="4.5">
           <data-type:parameter data-type:name="SSC-A"/>
         </transforms:log>
       </Transformations>

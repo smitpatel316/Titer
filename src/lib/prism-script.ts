@@ -52,6 +52,9 @@ export interface ScriptDoc {
   childOrder: Record<string, string[]>;
   activeNodeId: string | null;
   projectName?: string;
+  /** The project file's path, when saved: script figure exports resolve
+   *  linked image panels against its folder, as the GUI exports do. */
+  filePath?: string | null;
 }
 
 export type ExportFormat = "png" | "jpeg" | "svg" | "tif" | "bmp" | "pdf" | "eps";

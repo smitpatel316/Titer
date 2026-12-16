@@ -26,8 +26,10 @@ export type Question = { id: string; ask: string } & (
       step?: number;
       validate?: (value: number) => string | undefined;
     }
-  /** Several of `options`, all ticked at first: at least `min` (1 by default). */
-  | { kind: "names"; options: string[]; min?: number }
+  /** Several of `options`, all ticked at first unless `initial` names the
+   *  starting selection (an optional `min: 0` question may start empty):
+   *  at least `min` (1 by default). */
+  | { kind: "names"; options: string[]; min?: number; initial?: string[] }
   /** Free text, a single line — the answer is the raw string. `parse` checks
    *  it before Next is allowed (blank counts as valid when `parse` says so);
    *  without it, the text must parse as comma-separated numbers. */

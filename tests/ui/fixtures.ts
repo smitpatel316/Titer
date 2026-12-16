@@ -16,6 +16,12 @@ import { expect, test as base, type Page } from "@playwright/test";
 export const test = base.extend<{ zeroErrors: void }>({
   zeroErrors: [
     async ({ page }, use) => {
+      // The first-run telemetry ask (2.6.0) would intercept keyboard
+      // input in every app-shell spec; mark it answered by default.
+      // The telemetry consent spec clears this in its own seed.
+      await page.addInitScript(() => {
+        try { localStorage.setItem("titer.telemetry.asked", "1"); } catch { /* storage unavailable */ }
+      });
       const pageErrors: string[] = [];
       const consoleErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message));

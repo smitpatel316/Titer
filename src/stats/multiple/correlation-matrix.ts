@@ -36,7 +36,11 @@ export async function runCorrelationMatrix(
       continue;
     }
     const ct = `ct_${i}_${j}`;
-    stmts.push(`${ct}<-cor.test(${rVec(scaledForR(xs))},${rVec(scaledForR(ys))},method="${method}");ci_${i}_${j}<-rci(${ct},${xs.length})`);
+    // Magnitude-scaled only for Pearson: Spearman/Kendall read ranks, and
+    // scaling at extreme spreads invents ties (see xy/correlation.ts).
+    const fx = method === "pearson" ? scaledForR(xs) : xs;
+    const fy = method === "pearson" ? scaledForR(ys) : ys;
+    stmts.push(`${ct}<-cor.test(${rVec(fx)},${rVec(fy)},method="${method}");ci_${i}_${j}<-rci(${ct},${xs.length})`);
     assigns.push(
       `r_${i}_${j}=unname(${ct}$estimate),p_${i}_${j}=${ct}$p.value,lo_${i}_${j}=ci_${i}_${j}[1],hi_${i}_${j}=ci_${i}_${j}[2]`,
     );

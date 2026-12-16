@@ -29,6 +29,7 @@ import {
   sideBySide,
   barBaseOf,
   barLabelParts,
+  barValuesOf,
   pointOffsetOf,
   type Paint,
 } from "./plot-helpers";
@@ -144,7 +145,7 @@ export function buildGroupedBars(
       name: g.name,
       orientation: horizontal ? "h" : "v",
       [horizontal ? "y" : "x"]: x,
-      [horizontal ? "x" : "y"]: center,
+      [horizontal ? "x" : "y"]: mode === "group" ? barValuesOf(options, center) : center,
       // Explicit width: Plotly centers an explicit-width bar on its x, so
       // the bars keep their category-axis width when the axis goes numeric.
       ...(barWidth !== undefined ? { width: barWidth } : {}),

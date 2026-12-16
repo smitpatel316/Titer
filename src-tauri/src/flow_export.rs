@@ -6,9 +6,9 @@
 //! transform (logicle / biexponential / arcsinh / Hyperlog) is a
 //! display-layer copy for the plot only; baking it into an export would
 //! make the re-imported file disagree with the source file, so the
-//! writer reads `FlowStore::export_snapshot`, never the readable
+//! writer reads `FlowStore::export_snapshot_with_readable`, never the readable
 //! (transformed) columns. The gate that selects the population still
-//! evaluates on the readable columns (`population_mask`): a gate drawn
+//! evaluates on the readable columns (`population_mask_from_columns`): a gate drawn
 //! on a logicle axis selects exactly the events the plot shows inside
 //! it — the mask selects, the base columns supply the values.
 //!
@@ -56,7 +56,9 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use tauri::Manager;
 
-use crate::flow_gating::{population_mask, GatePopulation};
+use crate::flow_gating::{
+    population_mask_from_columns, reachable_population_params, GatePopulation,
+};
 use crate::flow_store::{FlowCompensationState, FlowStore};
 
 /// One exported parameter: the name ($PnN), the source full-scale range
@@ -433,7 +435,16 @@ fn flow_export_fcs_blocking(
         return Err("The export path must not be empty.".to_string());
     }
     let path = ensure_fcs_extension(&path);
-    let (param_names, base_columns, event_count, compensation) = store.export_snapshot(&sample_id)?;
+    // One snapshot under one lock: base columns, compensation state and
+    // the readable columns the gate mask reads. A compensation applied
+    // concurrently after this point cannot split the export across two
+    // sample states (mask over new values, writer over old).
+    let readable_names: Vec<String> = match &population_id {
+        Some(id) => reachable_population_params(&populations, id),
+        None => Vec::new(),
+    };
+    let (param_names, base_columns, event_count, compensation, readable_columns) =
+        store.export_snapshot_with_readable(&sample_id, &readable_names)?;
     let params: Vec<ExportParameter> = if parameters.is_empty() {
         param_names
             .iter()
@@ -452,7 +463,7 @@ fn flow_export_fcs_blocking(
     };
     let (mask, population_name) = match &population_id {
         Some(id) => {
-            let mask = population_mask(store, &sample_id, &populations, id)?;
+            let mask = population_mask_from_columns(readable_columns, event_count, &populations, id)?;
             let name = populations.iter().find(|p| p.id == *id).map(|p| p.name.clone());
             (Some(mask), name)
         }
@@ -799,25 +810,25 @@ mod tests {
         // drive the same path through the pieces it composes — snapshot
         // + mask + writer + atomic write — rather than the command
         // itself (State has no test constructor).
-        let (names, base, total, _comp) = store.export_snapshot("flow-fcs-export-1").unwrap();
+        let pops = vec![
+            GatePopulation { id: "root".to_string(), name: "All events".to_string(), parent_id: None, predicate: None },
+            GatePopulation {
+                id: "cd4-hi".to_string(),
+                name: "CD4 hi".to_string(),
+                parent_id: Some("root".to_string()),
+                predicate: Some(crate::flow_gating::GatePredicate::Range { param: "CD4".to_string(), min: Some(1000.0), max: None }),
+            },
+        ];
+        let (names, base, total, _comp, readable) = store
+            .export_snapshot_with_readable(
+                "flow-fcs-export-1",
+                &reachable_population_params(&pops, "cd4-hi"),
+            )
+            .unwrap();
         assert_eq!(names, vec!["FSC-A", "SSC-A", "CD4"]);
         assert_eq!(total, 4);
         assert_eq!(base[2], vec![0.5, 1.5, 2.5, 3.5]);
-        let mask = population_mask(
-            &store,
-            "flow-fcs-export-1",
-            &[
-                GatePopulation { id: "root".to_string(), name: "All events".to_string(), parent_id: None, predicate: None },
-                GatePopulation {
-                    id: "cd4-hi".to_string(),
-                    name: "CD4 hi".to_string(),
-                    parent_id: Some("root".to_string()),
-                    predicate: Some(crate::flow_gating::GatePredicate::Range { param: "CD4".to_string(), min: Some(1000.0), max: None }),
-                },
-            ],
-            "cd4-hi",
-        )
-        .unwrap();
+        let mask = population_mask_from_columns(readable, total, &pops, "cd4-hi").unwrap();
         // The range gate runs on the READABLE columns — CD4 maxes at
         // 3.5 here, so nothing passes: the mask shape (not the gate
         // arithmetic, which F3 pins) is what this test owns.
@@ -826,5 +837,55 @@ mod tests {
         crate::write_atomically(&path, &bytes).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_snapshot_captures_one_consistent_state() {
+        // The snapshot race (PR8 r4852189149): CD4=[1,2], a gate at
+        // min=3, and a compensation apply (×2 via the inverse of
+        // [[0.5]]) landing between the base-column capture and the
+        // mask's readable-column read used to select event 2 while
+        // writing its old value 2. The captured readable columns are
+        // cloned under the same lock as the base columns, so the mask
+        // below still evaluates the pre-compensation state.
+        let store = FlowStore::with_budget(1024 * 1024);
+        store
+            .insert(
+                "race-1",
+                None,
+                None,
+                vec!["CD4".to_string()],
+                vec![vec![1.0, 2.0]],
+            )
+            .unwrap();
+        let pops = vec![
+            GatePopulation { id: "root".to_string(), name: "All events".to_string(), parent_id: None, predicate: None },
+            GatePopulation {
+                id: "cd4-hi".to_string(),
+                name: "CD4 hi".to_string(),
+                parent_id: Some("root".to_string()),
+                predicate: Some(crate::flow_gating::GatePredicate::Range {
+                    param: "CD4".to_string(),
+                    min: Some(3.0),
+                    max: None,
+                }),
+            },
+        ];
+        let names = reachable_population_params(&pops, "cd4-hi");
+        let (_pnames, base, total, _comp, readable) =
+            store.export_snapshot_with_readable("race-1", &names).unwrap();
+        // Compensation lands after the capture (the interleaving the
+        // old two-read export allowed between snapshot and mask).
+        store
+            .apply_compensation("race-1", vec!["CD4".to_string()], vec![vec![0.5]], "manual".to_string())
+            .unwrap();
+        assert_eq!(base[0], vec![1.0, 2.0], "writer values are the captured state");
+        assert_eq!(readable["CD4"], vec![1.0, 2.0], "mask columns are the captured state");
+        let mask = population_mask_from_columns(readable, total, &pops, "cd4-hi").unwrap();
+        assert_eq!(mask, vec![false, false], "no captured event reaches the gate");
+        // The store itself did move on (the apply is real) — only the
+        // export's view of it is the captured one.
+        let (_n, _b, _t, _c, now) = store.export_snapshot_with_readable("race-1", &names).unwrap();
+        assert_eq!(now["CD4"], vec![2.0, 4.0]);
     }
 }

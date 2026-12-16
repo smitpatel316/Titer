@@ -144,7 +144,7 @@ const reason = (err: unknown) => (err instanceof Error ? err.message : String(er
 
 /** Why a raster image of the graph at `dpi` isn't made, if it isn't: told before drawing,
  *  as too large an image would hold up the whole Mac, or fail. */
-function tooLarge(size: Size, dpi: Resolution) {
+export function tooLarge(size: Size, dpi: Resolution) {
   const most = largestAt(size, Number(dpi));
   if (most.width < size.width) {
     return `At ${dpi} DPI, the largest graph Titer exports is ${most.width} × ${most.height} px. Choose a lower resolution, or make the graph smaller.`;
@@ -211,7 +211,12 @@ async function toImage(
   );
   if (overCap && isVector && format === "pdf") {
     // Vector PDF over the cap on a WebGL figure: the raster PDF from the
-    // hybrid traces (the caller warns it came out raster).
+    // hybrid traces (the caller warns it came out raster). The raster
+    // render takes the same pixel limit as any raster export — a DPI
+    // retained from a raster format must not request an over-cap PNG
+    // just because the format switched to PDF.
+    const rasterWhy = tooLarge(size, dpi);
+    if (rasterWhy) throw new Error(rasterWhy);
     const Plotly = await loadPlotly();
     const pngUrl = await Plotly.toImage(figure, { format: "png", ...size, scale: Number(dpi) / PX_PER_INCH });
     const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
@@ -253,6 +258,9 @@ async function toImage(
       if (!(err instanceof VectorExportError)) throw err;
       // The drawing has raster/gradient content: draw it again as PNG and
       // encode the raster PDF, not a vector file that silently dropped it.
+      // Same raster pixel limit as the over-cap branch above.
+      const rasterWhy = tooLarge(size, dpi);
+      if (rasterWhy) throw new Error(rasterWhy);
       const pngUrl = await Plotly.toImage(figure, { format: "png", ...size, scale: Number(dpi) / PX_PER_INCH });
       const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
       return {
@@ -325,6 +333,19 @@ export function clipboardSupportsPdf(): boolean {
   if (typeof ClipboardItem === "undefined") return false;
   const supports = (ClipboardItem as unknown as { supports?: (type: string) => boolean }).supports;
   return typeof supports === "function" ? supports("application/pdf") : false;
+}
+
+/** Whether this webview's clipboard takes an SVG item, where it says so
+ *  through `ClipboardItem.supports` (Safari refuses the type there even
+ *  though the item carries a text twin). A webview without that API is
+ *  assumed SVG-capable and the write is attempted — unlike the PDF probe
+ *  above, whose absence falls back to PNG-only, the SVG copy has a text
+ *  item to fall back to, so attempting first loses nothing. Safe in
+ *  node: returns false. */
+export function clipboardSupportsSvg(): boolean {
+  if (typeof ClipboardItem === "undefined") return false;
+  const supports = (ClipboardItem as unknown as { supports?: (type: string) => boolean }).supports;
+  return typeof supports === "function" ? supports("image/svg+xml") : true;
 }
 
 /** The clipboard payload for a graph/figure copy (seq 431): the vector
@@ -448,23 +469,31 @@ export async function writeVectorToClipboard(pdf: Promise<Blob>, png: Promise<Bl
 /** Copy the graph as SVG (parity/clipboard-svg-png300): the same SVG the
  *  SVG export writes (normalized, stamped), offered to the clipboard as
  *  `image/svg+xml` with a `text/plain` twin. The write starts inside the
- *  click, with the promised blob, as WebKit requires; a webview that
- *  refuses the item (no ClipboardItem, or no SVG flavour) falls back to
- *  writing the SVG source as text, so editors still paste the markup.
- *  The Export section's transparent-background choice applies, as it
- *  does to an SVG file export. */
+ *  click, with the promised blob, as WebKit requires. Safari rejects a
+ *  `writeText` begun after an awaited rejection (NotAllowedError once the
+ *  click's activation is spent), so the text write is never deferred
+ *  behind the SVG write's failure: a webview that reports no SVG flavour
+ *  gets the text item in the same click dispatch, and a refused SVG write
+ *  falls back to a text `ClipboardItem` carrying the already-started text
+ *  promise — `writeText` remains only for webviews with no
+ *  `ClipboardItem.write` at all. The Export section's
+ *  transparent-background choice applies, as it does to an SVG file export. */
 export async function copyGraphSvg(el: HTMLElement, size: Size, transparentBackground = false, objects?: DrawingObjectsExport) {
   const svg = toImage(el, size, "svg", COPY_PNG_DPI, "color", "24bit", transparentBackground, objects).then((out) => out.blob);
-  const textFallback = () =>
-    svg
-      .then((b) => b.text())
-      .then((text) => navigator.clipboard.writeText(text))
-      .catch((err) => alert("Couldn't Copy the Graph", reason(err), "error"));
+  const svgText = svg.then((b) => b.text());
+  const fail = (err: unknown) => alert("Couldn't Copy the Graph", reason(err), "error");
+  const textItem = () => new ClipboardItem({ "text/plain": svgText.then((t) => new Blob([t], { type: "text/plain" })) });
   if (typeof ClipboardItem === "undefined" || typeof navigator === "undefined" || !navigator.clipboard?.write) {
-    void textFallback();
+    void svgText.then((text) => navigator.clipboard.writeText(text)).catch(fail);
     return;
   }
-  navigator.clipboard.write([new ClipboardItem(svgClipboardItem(svg))]).catch(() => void textFallback());
+  if (!clipboardSupportsSvg()) {
+    navigator.clipboard.write([textItem()]).catch(fail);
+    return;
+  }
+  navigator.clipboard
+    .write([new ClipboardItem(svgClipboardItem(svg))])
+    .catch(() => navigator.clipboard.write([textItem()]).catch(fail));
 }
 
 /** Copy the graph as a paste-ready PNG at 300 DPI

@@ -8,7 +8,7 @@
 import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
-import { barBaseOf, barLabelParts, centers, errorsForColumns, horizontalBaseLayout, scatterOffsets, seriesPoints, type Paint } from "./plot-helpers";
+import { barBaseOf, barLabelParts, barValuesOf, centers, errorsForColumns, horizontalBaseLayout, scatterOffsets, seriesPoints, type Paint } from "./plot-helpers";
 import type { SummaryFormat } from "../../lib/summary-format";
 import { pointKeyOf } from "../../lib/columns";
 
@@ -31,7 +31,7 @@ function build(
       orientation: "h",
       width: 0.6,
       offsetgroup: "column",
-      x: [center[i]],
+      x: barValuesOf(options, [center[i]]),
       y: [i],
       marker: paint.bars(c.name, i),
       error_x: errs

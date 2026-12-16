@@ -64,6 +64,13 @@ pub struct ResolvedTransform {
     pub a: f64,
     pub base: f64,
     pub floor: f64,
+    /// Gate-coordinate convention: 1 legacy (unreflected tail, the
+    /// pre-seq-710 form persisted gate bounds were saved under),
+    /// 2 current (reflected). Mirrors the TS side: this resolver
+    /// serves persisted refs (`transformFromRef`), so an absent
+    /// convention resolves legacy; fresh transforms are stamped 2
+    /// by their creators before they reach here.
+    pub convention: u8,
 }
 
 const LN10: f64 = std::f64::consts::LN_10;
@@ -100,6 +107,16 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
     let w = param_number(params, "W")?.unwrap_or(DEFAULT_W);
     let base = param_number(params, "base")?.unwrap_or(DEFAULT_BASE);
     let floor = param_number(params, "floor")?.unwrap_or(DEFAULT_FLOOR);
+    let convention = match param_number(params, "convention")? {
+        None => 1,
+        Some(1.0) => 1,
+        Some(2.0) => 2,
+        Some(c) => {
+            return Err(format!(
+                "Transform parameter “convention” must be 1 (legacy) or 2 (current) (got {c})."
+            ))
+        }
+    };
     if t <= 0.0 {
         return Err(format!("Transform parameter “T” must be positive (got {t})."));
     }
@@ -150,7 +167,7 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
             ));
         }
     }
-    Ok(ResolvedTransform { kind, t, w, m, a, base, floor })
+    Ok(ResolvedTransform { kind, t, w, m, a, base, floor, convention })
 }
 
 // ── Logicle (GatingML 2.0) ────────────────────────────────────────────────
@@ -314,8 +331,9 @@ pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
             let p = logicle_coeffs(t.t, t.w, t.m, t.a);
             // Seq 710: reflect below zero about x1 — the unreflected
             // biexponential tail put x=-21934.89 at -0.8440 where
-            // FlowKit/FlowUtils (real 8-color ICS) give -0.2987.
-            if x < 0.0 {
+            // FlowKit/FlowUtils (real 8-color ICS) give -0.2987. A
+            // legacy-convention transform keeps the unreflected tail.
+            if x < 0.0 && t.convention != 1 {
                 2.0 * p.x1 - solve_monotonic(&|y| logicle_b(y, &p), &|y| logicle_db(y, &p), -x)
             } else {
                 solve_monotonic(&|y| logicle_b(y, &p), &|y| logicle_db(y, &p), x)
@@ -323,7 +341,7 @@ pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
         }
         TransformKind::Hyperlog => {
             let p = hyperlog_coeffs(t.t, t.w, t.m, t.a);
-            if x < 0.0 {
+            if x < 0.0 && t.convention != 1 {
                 2.0 * p.x1 - solve_monotonic(&|y| hyperlog_eh(y, &p), &|y| hyperlog_deh(y, &p), -x)
             } else {
                 solve_monotonic(&|y| hyperlog_eh(y, &p), &|y| hyperlog_deh(y, &p), x)
@@ -372,6 +390,7 @@ pub fn flow_apply_transform(
         a: spec.a,
         base: spec.base,
         floor: spec.floor,
+        convention: spec.convention,
     };
     let (event_count, before, after) = state.apply_transform(&sample_id, &parameter, &stored)?;
     Ok(FlowTransformResult {
@@ -394,8 +413,9 @@ mod tests {
     }
 
     fn resolve(kind: &str, set: &serde_json::Value) -> ResolvedTransform {
+        // The goldens are the current (reflected) convention.
         let params = serde_json::json!({
-            "T": set["T"], "W": set["W"], "M": set["M"], "A": set["A"],
+            "T": set["T"], "W": set["W"], "M": set["M"], "A": set["A"], "convention": 2,
         });
         resolve_transform(kind, &params).expect("golden params resolve")
     }
@@ -460,17 +480,26 @@ mod tests {
         // 0.05188. Hyperlog default: x=-20000 -> -0.52748445 (FlowKit).
         let t = resolve_transform(
             "logicle",
-            &serde_json::json!({ "T": 262144, "W": 1, "M": 4.418539922, "A": 0 }),
+            &serde_json::json!({ "T": 262144, "W": 1, "M": 4.418539922, "A": 0, "convention": 2 }),
         )
         .unwrap();
         assert!((transform_value(&t, -21934.89) - -0.2987496988783244).abs() < 1e-12);
         assert!((transform_value(&t, -1000.0) - 0.06211856987570635).abs() < 1e-12);
         let h = resolve_transform(
             "hyperlog",
-            &serde_json::json!({ "T": 262144, "W": 0.5, "M": 4.5, "A": 0 }),
+            &serde_json::json!({ "T": 262144, "W": 0.5, "M": 4.5, "A": 0, "convention": 2 }),
         )
         .unwrap();
         assert!((transform_value(&h, -20000.0) - -0.5274844547673763).abs() < 1e-12);
+        // Legacy convention (absent = persisted pre-versioning refs):
+        // the unreflected tail the seq-710 values replaced.
+        let legacy = resolve_transform(
+            "logicle",
+            &serde_json::json!({ "T": 262144, "W": 1, "M": 4.418539922, "A": 0 }),
+        )
+        .unwrap();
+        assert_eq!(legacy.convention, 1);
+        assert!((transform_value(&legacy, -21934.89) - -0.8440).abs() < 1e-3);
     }
 
     #[test]
@@ -555,6 +584,7 @@ mod tests {
             a: spec.a,
             base: spec.base,
             floor: spec.floor,
+            convention: spec.convention,
         };
         let (events, before, after) = store.apply_transform("s1", "FL1-A", &stored).expect("transform applies");
         assert_eq!(events, 3);

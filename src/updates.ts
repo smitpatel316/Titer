@@ -37,6 +37,7 @@ import { readStored, writeStored } from "./lib/stored";
 import { loadAutoUpdateCheck } from "./lib/preferences";
 import { setUpdateStatus } from "./lib/update-status";
 import { launchDialogQueue } from "./lib/launch-dialog-queue";
+import { recordUpdateStage, type UpdateOutcome, type UpdateStage } from "./lib/telemetry-reliability";
 
 const CHECKED_KEY = "titer.updatesCheckedAt";
 /** The version the last completed check already surfaced: the version it
@@ -73,6 +74,12 @@ export interface UpdateDeps {
    *  up to date. Optional so older fakes keep compiling; absent means
    *  "do not record". */
   noteOfferedVersion?: (version: string) => void;
+  /** Reliability telemetry (Round 10 Lane C): one updater stage
+   *  outcome (check/download/install/relaunch × ok/fail) for the
+   *  opt-in rollup. Optional so older fakes keep compiling; absent
+   *  means "do not record". The production recorder is consent-
+   *  checked and fail-silent (never throws to this flow). */
+  noteUpdateStage?: (stage: UpdateStage, outcome: UpdateOutcome) => void;
   /** The launch dialog queue turn (seq 693): the quiet launch check's
    *  prompt presents last, after recovery/consent/Welcome/guide/What's
    *  New; a manual check (quiet=false) presents immediately. Resolves
@@ -103,6 +110,7 @@ const defaultDeps: UpdateDeps = {
   lastChannelFetchError,
   lastChannelManifestWasCached,
   noteOfferedVersion: (version) => writeStored(OFFERED_KEY, version),
+  noteUpdateStage: (stage, outcome) => recordUpdateStage(stage, outcome),
   launchTurn: (quiet) => (quiet ? launchDialogQueue.whenGranted("update") : Promise.resolve(() => {})),
   latestVersion,
   askToUpdate,
@@ -161,10 +169,12 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
           `Could not reach the update channel (${channelError}). If your internet connection is fine, the update service may be down — try again later.`,
         );
       }
+      deps.noteUpdateStage?.("check", "fail");
       return false;
     }
     if (manifest) {
       await checkAgainstManifest(current, manifest, quiet, deps);
+      deps.noteUpdateStage?.("check", "ok");
       return true;
     }
     // No channel yet (or offline with nothing cached): the branch's
@@ -187,6 +197,10 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
       } finally {
         releaseTurn();
       }
+      // The offer came from the GitHub fallback because the channel
+      // itself was unreachable: the check stage failed even though
+      // the fallback produced a decision.
+      deps.noteUpdateStage?.("check", "fail");
       return true;
     }
     if (channelError) {
@@ -206,6 +220,7 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
           `Could not reach the update channel (${channelError}). Check your internet connection and try again.`,
         );
       }
+      deps.noteUpdateStage?.("check", "fail");
       return false;
     }
     if (typeof latest !== "string" || !isValidVersion(latest)) {
@@ -219,10 +234,12 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
           `The latest version read was malformed (${shown}), so Titer can't tell whether an update is out. Check your internet connection and try again.`,
         );
       }
+      deps.noteUpdateStage?.("check", "fail");
       return false;
     } else if (!quiet) {
       await deps.alert("Titer is up to date", `Version ${current} is the latest.`, "info");
     }
+    deps.noteUpdateStage?.("check", "ok");
     return true;
   } catch (err) {
     if (!quiet) {
@@ -231,6 +248,7 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
         : `${String(err)} Try again later. If this keeps failing, the update service or your connection may be down.`;
       await deps.alert("Couldn't Check for Updates", detail);
     }
+    deps.noteUpdateStage?.("check", "fail");
     return false;
   }
 }
@@ -309,6 +327,10 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     if (forced) await deps.quitApp();
     return;
   }
+  // Reliability telemetry (Round 10 Lane C): the stage currently in
+  // flight, so the catch below attributes a failure to the stage that
+  // actually failed. Successes are noted at each stage transition.
+  let updatePhase: UpdateStage = "download";
   try {
     // The shell resolves the asset strictly from the channel manifest
     // itself (Round 2 Issue 46): the page passes no URL, hash, or size.
@@ -326,7 +348,11 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     } finally {
       deps.setUpdateStatus?.(null);
     }
+    deps.noteUpdateStage?.("download", "ok");
+    updatePhase = "install";
     await deps.applyUpdate(path, version);
+    deps.noteUpdateStage?.("install", "ok");
+    updatePhase = "relaunch";
     // The staged alert comes only after apply_update succeeds (the
     // stamp/hash guards may still refuse the bundle): promising
     // "ready, will restart" before staging tells the user the update
@@ -348,6 +374,12 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     // and a manual check can stage the update again. Nothing is
     // half-installed either way.
     await deps.quitApp();
+    // quitApp resolved: the helper is armed (or the quit proceeded),
+    // so the relaunch half of the swap is under way. A quit the user
+    // CANCELS at the save prompt also resolves here while disarming
+    // the helper — indistinguishable without new shell plumbing, so
+    // this counts "quit requested", the closest observable proxy.
+    deps.noteUpdateStage?.("relaunch", "ok");
   } catch (err) {
     const detail = String(err);
     // Another window is already on this update (lane L7): the shell
@@ -362,6 +394,9 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     // quitting now kills the other window's download with the
     // process. The staged case quits when forced, because the quit
     // is what installs it.
+    // The two "already …" refusals below record NO stage outcome:
+    // they are not failures of this window's attempt — the first
+    // window owns the download/install and counts the real outcome.
     if (detail.includes("already downloading")) {
       await deps.alert(
         "Update Already Downloading",
@@ -379,6 +414,7 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
       if (forced) await deps.quitApp();
       return;
     }
+    deps.noteUpdateStage?.(updatePhase, "fail");
     if (forced) {
       if (await deps.askToRetryUpdate(version, detail)) {
         await installUpdate(version, manifest, true, deps);

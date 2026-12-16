@@ -559,7 +559,7 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
                     src={object.src}
                     alt=""
                     draggable={false}
-                    className="absolute"
+                    className="absolute max-w-none"
                     style={{
                       width: `${100 / object.crop.width}%`,
                       height: `${100 / object.crop.height}%`,

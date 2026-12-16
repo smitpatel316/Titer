@@ -182,16 +182,20 @@ export async function runCoxPH(
       error: `“${interval}” is not a confidence-interval method — choose Wald or profile-likelihood.`,
     };
   }
-  // coxph groups times within an absolute tolerance, so at a tiny time
-  // scale (every time < 1e-4) it reads distinct event times as tied and
-  // returns the null fit (HR 1, chi-squares 0). The partial likelihood
-  // depends only on time orderings and tie groups, so rescaling times by
-  // a positive constant changes nothing mathematically — feed coxph the
-  // rescaled times (`timeS`, max 1) and keep the raw `time` for the
-  // exact-comparison likelihood helpers below. At ordinary scales the
-  // scale is 1 and both are the same vector.
+  // coxph groups times within an absolute tolerance (~1.49e-8), so at a
+  // tiny time scale it reads distinct event times as tied and returns
+  // the null fit (HR 1, chi-squares 0), while rescaling changes which
+  // gaps fall under that tolerance — a threshold rule (< 1e-4) made the
+  // fit depend on the time unit alone: [1e-9,2e-9,3e-9,1e-4] stayed raw
+  // (merged) but ×0.1 rescaled (distinct), with different hazard ratios.
+  // The partial likelihood depends only on time orderings and tie
+  // groups, so feed coxph the times divided by their max at every scale
+  // (`timeS`, max 1): the scaled times then depend only on the ratios
+  // between times, the tie groups are the same in any unit, and at
+  // ordinary scales (gaps ≫ 1.49e-8 × max) nothing changes. The raw
+  // `time` stays for the exact-comparison likelihood helpers below.
   const timeMax = times.reduce((m, t) => Math.max(m, t), 0);
-  const timeScale = timeMax > 0 && timeMax < 1e-4 ? timeMax : 1;
+  const timeScale = timeMax > 0 ? timeMax : 1;
   const decls = [
     `time<-${rVec(times)}`,
     `timeS<-${rVec(times.map((t) => t / timeScale))}`,

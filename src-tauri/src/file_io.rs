@@ -87,20 +87,26 @@ pub(crate) fn decode_utf16_fallback(bytes: &[u8]) -> String {
     char::decode_utf16(units).map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
 }
 
-/// B-22: decode data-file bytes — strict UTF-8 first (UTF-8 BOM
-/// stripped), then UTF-16LE/BE (BOM or the no-BOM Excel shape), then
+/// B-22: decode data-file bytes — UTF-16LE/BE (BOM or the no-BOM Excel
+/// shape) detected FIRST, then strict UTF-8 (BOM stripped), then
 /// windows-1252 (the single-byte encoding Excel/instruments write for
-/// µ, é, °…; the same fallback `src/lib/pzf.ts` uses). Bytes that are
-/// UTF-8 never reach the fallbacks, so valid UTF-8 is unaffected.
+/// µ, é, °…; the same fallback `src/lib/pzf.ts` uses). The UTF-16 check
+/// must precede the UTF-8 return: BOM-less UTF-16LE of ASCII text is
+/// itself valid UTF-8 (ASCII bytes interleaved with NULs), so a
+/// UTF-8-first decode handed the importer NUL-laden cells. Ordinary
+/// UTF-8 text does not match the UTF-16 shape (a majority of NUL high
+/// bytes on one side, none on the other), so it is unaffected.
 pub(crate) fn decode_data_bytes(bytes: Vec<u8>) -> String {
-    let bytes = match String::from_utf8(bytes) {
-        Ok(text) => return text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned(),
-        Err(err) => err.into_bytes(),
-    };
-    if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) || looks_like_utf16(&bytes) {
+    if bytes.starts_with(&[0xff, 0xfe])
+        || bytes.starts_with(&[0xfe, 0xff])
+        || looks_like_utf16(&bytes)
+    {
         return decode_utf16_fallback(&bytes);
     }
-    bytes.iter().map(|&b| windows_1252_char(b)).collect()
+    match String::from_utf8(bytes) {
+        Ok(text) => text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned(),
+        Err(err) => err.into_bytes().iter().map(|&b| windows_1252_char(b)).collect(),
+    }
 }
 
 /// Whether BOM-less bytes have the UTF-16 shape (even length, NUL high
@@ -156,6 +162,16 @@ pub(crate) fn read_data_text_with_bom(path: String, allowed: &[&str]) -> Result<
 /// 64 M chars, so nothing the JS parser would accept is refused here.
 pub(crate) const MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
 
+/// The project-file read cap: a project Titer itself saved must stay
+/// reopenable, so `.hlx`/`.pzt`/`.pzm` reads allow far more than the
+/// 64 MiB data-import cap (a duplicated table can legitimately push a
+/// project past it — saving then refusing to reopen was the trap).
+/// The write path mirrors this bound (`MAX_PROJECT_FILE_BYTES` in
+/// native.ts) and refuses oversized project text BEFORE reporting a
+/// successful save. Still a real cap: a multi-GB "project" is refused
+/// at stat, not allocated.
+pub(crate) const MAX_PROJECT_READ_BYTES: u64 = 512 * 1024 * 1024;
+
 /// Read a file's bytes, refusing anything over `MAX_READ_BYTES` before
 /// allocating for it (B-61/F2). The length comes from the file's metadata,
 /// so a multi-GB file is refused at `stat`; the read itself is also
@@ -166,6 +182,17 @@ pub(crate) const MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
 /// file stays "not found: <path>" (the page tells it apart from a
 /// refusal — see `isGoneReadError` in `src/store/use-document.ts`).
 pub(crate) fn read_capped_bytes(canonical: &Path, display: &str) -> Result<Vec<u8>, String> {
+    read_capped_bytes_with_cap(canonical, display, MAX_READ_BYTES)
+}
+
+/// `read_capped_bytes` under an explicit cap (the project read path uses
+/// `MAX_PROJECT_READ_BYTES`): same stat-then-bounded-read shape, same
+/// "not found:" distinction for a missing file.
+pub(crate) fn read_capped_bytes_with_cap(
+    canonical: &Path,
+    display: &str,
+    cap: u64,
+) -> Result<Vec<u8>, String> {
     use std::io::Read as _; // `take` below
     let file = fs::File::open(canonical).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
@@ -175,24 +202,22 @@ pub(crate) fn read_capped_bytes(canonical: &Path, display: &str) -> Result<Vec<u
         }
     })?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
-    if len > MAX_READ_BYTES {
-        return Err(oversize_read_error());
+    if len > cap {
+        return Err(oversize_read_error_cap(cap));
     }
     // Bound the read itself: a file that grows after the stat above
     // still can't make this allocate past the cap (+1, to detect it).
-    let mut capped = file.take(MAX_READ_BYTES + 1);
+    let mut capped = file.take(cap + 1);
     let mut bytes = Vec::with_capacity(len as usize);
     std::io::Read::read_to_end(&mut capped, &mut bytes).map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_READ_BYTES {
-        return Err(oversize_read_error());
+    if bytes.len() as u64 > cap {
+        return Err(oversize_read_error_cap(cap));
     }
     Ok(bytes)
 }
 
-/// The oversize refusal, in the JS import cap's shape
-/// (`MAX_IMPORT_CHARS` in `src/lib/tabular-import.ts`).
-pub(crate) fn oversize_read_error() -> String {
-    format!("This file is too large to read — over {MAX_READ_BYTES} bytes. Split it or trim it, then try again.")
+pub(crate) fn oversize_read_error_cap(cap: u64) -> String {
+    format!("This file is too large to read — over {cap} bytes. Split it or trim it, then try again.")
 }
 
 /// Seq 702: a Prism-native project container's magic — a Prism 10+
@@ -207,7 +232,11 @@ pub(crate) fn is_prism_container(bytes: &[u8]) -> bool {
 
 pub(crate) fn read_file_text(path: &str, allowed: &[&str], fallback_decode: bool) -> Result<String, String> {
     let canonical = canonical_checked_path(path, allowed)?;
-    let bytes = read_capped_bytes(&canonical, path)?;
+    // Project files (the strict-UTF-8 path) read under the project cap
+    // so a project Titer saved stays reopenable; data files keep the
+    // 64 MiB import cap.
+    let cap = if fallback_decode { MAX_READ_BYTES } else { MAX_PROJECT_READ_BYTES };
+    let bytes = read_capped_bytes_with_cap(&canonical, path, cap)?;
     if fallback_decode {
         return Ok(decode_data_bytes(bytes));
     }
@@ -272,21 +301,78 @@ pub(crate) async fn read_prism_bytes(path: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// The linked-image containment boundary, on canonical paths: a read is
+/// allowed when the user picked the (absolute) file in Titer itself
+/// (`approved_absolute` — consent stamped at Link/Locate time), or when
+/// the canonical target sits inside the canonical project file's
+/// folder. A project-supplied path alone — relative escaping via `..`,
+/// an absolute path another party saved into the project, or one an
+/// MCP client chose programmatically — never authorizes the read:
+/// escapes are refused loudly, never silently rebased into the project.
+pub(crate) fn linked_image_read_allowed(
+    canonical_target: &Path,
+    canonical_project_file: &Path,
+    approved_absolute: bool,
+    given_is_absolute: bool,
+) -> bool {
+    if approved_absolute && given_is_absolute {
+        return true;
+    }
+    match canonical_project_file.parent() {
+        Some(dir) => canonical_target.starts_with(dir),
+        None => false,
+    }
+}
+
 /// A linked figure image's bytes (seq 725), for display and for
 /// embedding at export. Image extensions only, base64 like
-/// `read_prism_bytes`, capped by `read_capped_bytes`. Async, like
-/// `read_text` (seq 248).
+/// `read_prism_bytes`, capped by `read_capped_bytes`, and contained by
+/// `linked_image_read_allowed` (project folder, or a user-picked
+/// absolute target). Async, like `read_text` (seq 248).
 #[tauri::command]
-pub(crate) async fn read_image_bytes(path: String) -> Result<String, String> {
+pub(crate) async fn read_image_bytes(
+    path: String,
+    project_path: Option<String>,
+    approved_absolute: bool,
+) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
         let canonical = canonical_checked_path(
             &path,
             &["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff"],
         )?;
+        let given_is_absolute = Path::new(&path).is_absolute();
+        let allowed = if approved_absolute && given_is_absolute {
+            true
+        } else {
+            match &project_path {
+                Some(project) => {
+                    let project_canonical = fs::canonicalize(project).map_err(|e| {
+                        format!("refused: the project file “{project}” can't be located to check the linked image against ({e})")
+                    })?;
+                    linked_image_read_allowed(&canonical, &project_canonical, approved_absolute, given_is_absolute)
+                }
+                None => false,
+            }
+        };
+        if !allowed {
+            return Err(format!(
+                "refused: the linked image “{path}” is outside the project folder and was not picked in Titer — a path stored in a project file doesn't by itself permit reading that file. Move the image into the project folder, or locate it again with Link/Locate."
+            ));
+        }
         read_capped_bytes(&canonical, &path).map(|bytes| BASE64.encode(bytes))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The shell process's working directory, for resolving relative
+/// MCP/script save targets against the folder the native writer would
+/// use (a relative write lands relative to this directory).
+#[tauri::command]
+pub(crate) fn app_current_dir() -> Result<String, String> {
+    std::env::current_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| e.to_string())
 }
 
 /// A data file's (`.csv`, `.tsv`, `.txt`, `.dat`, `.prn`) text, for import. Only those —
@@ -585,6 +671,62 @@ pub(crate) fn extensions_match(from_path: &Path, to_path: &Path) -> bool {
         },
         (None, None) => true,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod fd_lane_tests {
+    use super::*;
+
+    fn utf16le(text: &str) -> Vec<u8> {
+        text.encode_utf16().flat_map(|u| u.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn bom_less_utf16le_decodes_as_text_not_nul_cells() {
+        // ASCII + NUL interleave is valid UTF-8 — the regression was
+        // returning it verbatim with embedded NULs.
+        assert_eq!(decode_data_bytes(utf16le("a,b\n1,2")), "a,b\n1,2");
+    }
+
+    #[test]
+    fn bom_less_utf16be_decodes_as_text() {
+        let bytes: Vec<u8> = "ab".encode_utf16().flat_map(|u| u.to_be_bytes()).collect();
+        assert_eq!(decode_data_bytes(bytes), "ab");
+    }
+
+    #[test]
+    fn ordinary_utf8_and_bom_utf8_unchanged() {
+        assert_eq!(decode_data_bytes("héllo".as_bytes().to_vec()), "héllo");
+        assert_eq!(decode_data_bytes(vec![0xef, 0xbb, 0xbf, b'a']), "a");
+        assert_eq!(decode_data_bytes(b"plain,csv\n1,2".to_vec()), "plain,csv\n1,2");
+    }
+
+    #[test]
+    fn project_cap_exceeds_data_cap_and_with_cap_refuses() {
+        const { assert!(MAX_PROJECT_READ_BYTES > MAX_READ_BYTES) };
+        let path = std::env::temp_dir().join(format!("titer-fd-cap-{}", std::process::id()));
+        fs::write(&path, b"12345678").unwrap();
+        let refused = read_capped_bytes_with_cap(&path, "cap-test", 4).unwrap_err();
+        assert!(refused.contains("over 4 bytes"), "{refused}");
+        let ok = read_capped_bytes_with_cap(&path, "cap-test", 1024).unwrap();
+        assert_eq!(ok, b"12345678");
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn containment_allows_inside_or_user_picked_absolute_only() {
+        let project = Path::new("/lab/proj/p.hlx");
+        // Inside the project folder: allowed unapproved.
+        assert!(linked_image_read_allowed(Path::new("/lab/proj/img.png"), project, false, true));
+        assert!(linked_image_read_allowed(Path::new("/lab/proj/sub/img.png"), project, false, false));
+        // Outside, unapproved (project-supplied or MCP-chosen): refused.
+        assert!(!linked_image_read_allowed(Path::new("/lab/evil.png"), project, false, true));
+        assert!(!linked_image_read_allowed(Path::new("/etc/pic.png"), project, false, true));
+        // Outside but user-picked absolute in Titer: allowed.
+        assert!(linked_image_read_allowed(Path::new("/elsewhere/pic.png"), project, true, true));
+        // Approval on a RELATIVE given path does not authorize an escape.
+        assert!(!linked_image_read_allowed(Path::new("/lab/evil.png"), project, true, false));
     }
 }
 

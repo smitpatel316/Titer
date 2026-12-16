@@ -66,7 +66,7 @@
 
 import type { FlowPopulationPredicate, FlowPopulationRef, FlowSampleRef } from "./sample";
 import type { PopulationStats } from "./stats";
-import { invertTransformValue, resolveTransform, type ResolvedFlowTransform } from "./transforms";
+import { invertTransformValue, transformFromRef, type ResolvedFlowTransform } from "./transforms";
 
 /** FlowJo v10 workspace version, as the `version` attribute reads. */
 export const FLOW_WORKSPACE_VERSION = "20.0";
@@ -619,7 +619,7 @@ function writeSample(
   const transformsByParam = new Map<string, ResolvedFlowTransform>();
   for (const t of sample.transforms ?? []) {
     try {
-      transformsByParam.set(t.parameter, resolveTransform(t.kind, t.params ?? {}));
+      transformsByParam.set(t.parameter, transformFromRef(t));
     } catch {
       // The Transformations writer below warns; coordinates for this
       // parameter are written as stored.
@@ -664,7 +664,7 @@ function writeSample(
       for (const t of sample.transforms ?? []) {
         let resolved;
         try {
-          resolved = resolveTransform(t.kind, t.params ?? {});
+          resolved = transformFromRef(t);
         } catch (e) {
           warnings.push(
             `Sample "${sample.name}": transform on "${t.parameter}" omitted (${e instanceof Error ? e.message : String(e)}).`,
@@ -698,7 +698,13 @@ function writeSample(
             case "log":
               el(
                 "transforms:log",
-                `transforms:offset="${fmt(resolved.floor)}" transforms:decades="${fmt(resolved.M)}"`,
+                // FlowJo's offset is a RAW threshold (it clamps input to
+                // offset, then log10(x/offset)/decades): the raw value
+                // whose Titer display is 0, T·base^(−M) — with the
+                // reader's mapping (T = offset·base^decades) gate
+                // coordinates round-trip exactly. Writing the display
+                // floor here instead moved every FlowJo-side bound.
+                `transforms:offset="${fmt(resolved.T * Math.pow(resolved.base, -resolved.M))}" transforms:decades="${fmt(resolved.M)}"`,
                 depth + 2,
                 () => {
                   el("data-type:parameter", `data-type:name="${escAttr(name)}"`, depth + 3);
@@ -796,7 +802,7 @@ export function buildFlowWorkspace(options: BuildFlowWorkspaceOptions): BuildFlo
                 el("Transforms", "", 5, () => {
                   for (const t of input.sample.transforms ?? []) {
                     let resolved;
-                    try { resolved = resolveTransform(t.kind, t.params ?? {}); } catch { continue; }
+                    try { resolved = transformFromRef(t); } catch { continue; }
                     if (resolved.kind === "logicle") {
                       el("transforms:logicle", `transforms:length="256" transforms:T="${fmt(resolved.T)}" transforms:W="${fmt(resolved.W)}" transforms:M="${fmt(resolved.M)}" transforms:A="${fmt(resolved.A)}"`, 6, () => {
                         el("data-type:parameter", `data-type:name="${escAttr(t.parameter)}"`, 7);
