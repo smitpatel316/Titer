@@ -66,8 +66,25 @@ export function binCenters(edges: number[]): number[] {
     // Adjacent edges near ±1e308 sum to Infinity; the halved form
     // stays finite. Finite sums keep the exact naive arithmetic.
     centers.push(Number.isFinite(sum) ? sum / 2 : edges[i] / 2 + edges[i + 1] / 2);
+
   }
   return centers;
+}
+
+/** Sanitize an explicit binning range against the data's finite range
+ *  (bug16-C1): a non-finite endpoint takes the data's endpoint on the
+ *  same side, an inverted range swaps. Without this a crafted range
+ *  produced zero-width/NaN edges — bin2D threw on a NaN bin index
+ *  (inverted) or silently lost every event (NaN-ended) — breaking
+ *  the "every finite event lands in exactly one bin" invariant.
+ *  Ordinary caller ranges (finite, ordered) pass through untouched. */
+function saneRange(range: [number, number] | undefined, data: Float32Array): [number, number] {
+  const [dLo, dHi] = finiteRange(data);
+  if (!range) return [dLo, dHi];
+  let [lo, hi] = range;
+  if (!Number.isFinite(lo)) lo = dLo;
+  if (!Number.isFinite(hi)) hi = dHi;
+  return hi < lo ? [hi, lo] : [lo, hi];
 }
 
 /** Fractional bin position of v over [lo, hi] split into `bins`.
@@ -104,6 +121,7 @@ const binIndex = (v: number, lo: number, hi: number, bins: number): number => {
     while (index < bins - 1 && v >= edge(index + 1)) index++;
   }
   return index;
+
 };
 
 export interface Bin2DResult {
@@ -134,8 +152,8 @@ export function bin2D(
   // negative count or allocate a 10^10-cell grid on a huge one.
   const bx = boundedFlowCount(binsX, FLOW_BIN_LIMITS) ?? 64;
   const by = boundedFlowCount(binsY, FLOW_BIN_LIMITS) ?? 64;
-  const [xLo, xHi] = xRange ?? finiteRange(x);
-  const [yLo, yHi] = yRange ?? finiteRange(y);
+  const [xLo, xHi] = saneRange(xRange, x);
+  const [yLo, yHi] = saneRange(yRange, y);
   const xEdges = linearEdges(xLo, xHi, bx);
   const yEdges = linearEdges(yLo, yHi, by);
   const counts: number[][] = Array.from({ length: by }, () => new Array<number>(bx).fill(0));
@@ -280,7 +298,7 @@ export function histogram1D(values: Float32Array, binCount: number, range?: [num
   // bug138: clamp the raw bin count to [8, 256] — a negative count threw
   // RangeError, a huge one allocated an unbounded array.
   const bins = boundedFlowCount(binCount, FLOW_BIN_LIMITS) ?? 32;
-  const [lo, hi] = range ?? finiteRange(values);
+  const [lo, hi] = saneRange(range, values);
   const edges = linearEdges(lo, hi, bins);
   const counts = new Array<number>(bins).fill(0);
   let total = 0;

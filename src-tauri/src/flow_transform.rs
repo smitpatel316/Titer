@@ -173,9 +173,11 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
             }
         }
     }
-    if kind == TransformKind::Linear && t + a <= 0.0 {
+    // Bug16-C2: T + A itself can overflow to Infinity (T=A=1e308),
+    // mapping every event to ~0 — reject a non-finite sum by name.
+    if kind == TransformKind::Linear && (t + a <= 0.0 || !(t + a).is_finite()) {
         return Err(format!(
-            "Transform parameters “T + A” must be positive for linear (got T={t}, A={a})."
+            "Transform parameters “T + A” must be finite and positive for linear (got T={t}, A={a})."
         ));
     }
     if kind == TransformKind::Log && base <= 1.0 {
@@ -310,7 +312,10 @@ fn solve_monotonic(forward: &dyn Fn(f64) -> f64, derivative: &dyn Fn(f64) -> f64
     }
     let mut lo = -2.0f64;
     let mut hi = 2.0f64;
-    let tol = 1e-12 * x.abs().max(1.0);
+    // Bug16-C3 (mirrors TS): relative tolerance, floored only against
+    // underflow — an absolute floor accepted y=0 at iteration 0 for
+    // every small x when the data range sat far below 1 (T=1e-200).
+    let tol = 1e-12 * x.abs().max(1e-300);
     let mut y = 0.0f64;
     for _ in 0..100 {
         let f = forward(y) - x;
@@ -621,6 +626,24 @@ mod tests {
         // Defaults fill in: an empty params object is the FlowJo default.
         let t = resolve_transform("logicle", &serde_json::json!({})).unwrap();
         assert_eq!((t.t, t.w, t.m, t.a), (262144.0, 0.5, 4.5, 0.0));
+    }
+
+    #[test]
+    fn bug16c_linear_overflow_and_tiny_top_of_scale() {
+        // Bug16-C2: T + A overflowing to Infinity mapped every event
+        // to ~0; reject by name. A finite huge sum still resolves.
+        let err = resolve_transform("linear", &serde_json::json!({ "T": 1e308, "A": 1e308 }))
+            .expect_err("overflowing T + A must refuse");
+        assert!(err.contains("T + A"), "refusal names T + A: {err}");
+        let ok = resolve_transform("linear", &serde_json::json!({ "T": 5e307, "A": 5e307 })).unwrap();
+        assert_eq!(transform_value(&ok, 5.0), 0.5);
+        // Bug16-C3: at T=1e-200 the solver's old absolute tolerance
+        // floor returned y=0 for data 0 instead of x1 = (A+W)/(M+A).
+        for kind in ["logicle", "hyperlog"] {
+            let t = resolve_transform(kind, &serde_json::json!({ "T": 1e-200 })).unwrap();
+            let got = transform_value(&t, 0.0);
+            assert!((got - 0.5 / 4.5).abs() < 1e-9, "{kind}(0) at T=1e-200: got {got}, want x1");
+        }
     }
 
     #[test]

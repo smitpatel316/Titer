@@ -155,6 +155,10 @@ function statsForParam(param: string, values: readonly number[]): PopulationPara
  *  shows — so a gate drawn on a logicle axis selects exactly the events
  *  the plot shows inside it. The Rust engine (`flow_gating.rs`) evaluates
  *  over the same readable columns; the two sides share the pipeline. */
+/** Deepest parent/boolean chain `resolvePopulationIndices` will walk
+ *  (bug16-C4); deeper trees are refused by name. */
+export const MAX_GATING_DEPTH = 200;
+
 export function resolvePopulationIndices(
   columns: readonly Float32Array[],
   paramNames: readonly string[],
@@ -254,6 +258,16 @@ export function resolvePopulationIndices(
     if (cached) return cached;
     const pop = byId.get(id)!;
     if (seen.includes(id)) throw new Error(`Gating cycle at population "${pop.name}".`);
+    // Bug16-C4: resolution recurses over parent / boolean-reference
+    // chains. A child-first ordering of a deep tree (crafted .wsp /
+    // Gating-ML) overflowed the JS stack with a cryptic RangeError;
+    // refuse by name past a depth no real gating tree approaches
+    // (the XML parsers' depth-cap precedent).
+    if (seen.length >= MAX_GATING_DEPTH) {
+      throw new Error(
+        `Gating tree nested deeper than ${MAX_GATING_DEPTH} levels at population "${pop.name}".`,
+      );
+    }
     let indices = pop.parentId === null ? all : resolve(pop.parentId, [...seen, id]);
     if (pop.predicate) {
       if (pop.predicate.kind === "boolean") {

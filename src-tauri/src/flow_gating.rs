@@ -36,6 +36,10 @@ use tauri::Manager;
 
 use crate::flow_store::FlowStore;
 
+/// Deepest parent/boolean chain resolution will walk (bug16-C4,
+/// mirrors TS `MAX_GATING_DEPTH` in stats.ts).
+const MAX_GATING_DEPTH: usize = 200;
+
 /// One population predicate, as the frontend sends it (camelCase JSON,
 /// `kind`-tagged — the same shape as `FlowPopulationPredicate` in
 /// `src/flow/sample.ts`). Note: the enum-level `rename_all` renames the
@@ -254,6 +258,14 @@ impl<'a> Engine<'a> {
         };
         if seen.iter().any(|s| s == id) {
             return Err(format!("Gating cycle at population \"{pop_name}\"."));
+        }
+        // Bug16-C4 (mirrors TS): resolution recurses over parent /
+        // boolean chains; a child-first deep tree would overflow the
+        // stack (a process abort in Rust) instead of refusing.
+        if seen.len() >= MAX_GATING_DEPTH {
+            return Err(format!(
+                "Gating tree nested deeper than {MAX_GATING_DEPTH} levels at population \"{pop_name}\"."
+            ));
         }
         seen.push(id.to_string());
         let mut mask = match &parent_id {
@@ -714,6 +726,24 @@ mod tests {
 
     fn counts(evals: &[GateEvaluation]) -> Vec<(String, usize)> {
         evals.iter().map(|e| (e.id.clone(), e.count)).collect()
+    }
+
+    #[test]
+    fn bug16c_deep_child_first_chain_refuses_by_name() {
+        // Bug16-C4: resolution recursed over parent chains — a
+        // child-first deep tree overflowed the stack. Refuse by name.
+        let store = sample_store();
+        let mut pops: Vec<GatePopulation> = Vec::new();
+        for i in (0..5000usize).rev() {
+            pops.push(GatePopulation {
+                id: format!("p{i}"),
+                name: format!("p{i}"),
+                parent_id: if i == 0 { None } else { Some(format!("p{}", i - 1)) },
+                predicate: None,
+            });
+        }
+        let err = evaluate_gates(&store, "g1", &pops).expect_err("deep chain must refuse");
+        assert!(err.contains("deeper than 200"), "refusal names the depth cap: {err}");
     }
 
     #[test]
