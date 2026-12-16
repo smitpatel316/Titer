@@ -99,6 +99,18 @@ fn copy_missing_inner(from: &Path, to: &Path, root: &Path) -> std::io::Result<us
             }
         };
         if file_type.is_dir() {
+            if std::fs::symlink_metadata(&dst).map(|m| m.file_type().is_symlink()).unwrap_or(false)
+                && !dst.is_dir()
+            {
+                // A dangling (or file-pointing) symlink where the
+                // directory must land (sweep 132): an existing
+                // destination the migration never replaces, exactly
+                // as in the symlink-src branch — skip it instead of
+                // erroring every launch and blocking the done-marker
+                // forever on a state retrying cannot change. A
+                // symlink TO a directory still walks through it.
+                continue;
+            }
             match copy_missing_inner(&src, &dst, root) {
                 Ok(n) => copied += n,
                 Err(e) => note_error(e, &mut first_error),
@@ -125,6 +137,16 @@ fn copy_missing_inner(from: &Path, to: &Path, root: &Path) -> std::io::Result<us
                 }
             }
         } else if file_type.is_file() {
+            if std::fs::symlink_metadata(&dst).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+                // A symlink at the destination — dangling included
+                // (sweep 132) — is an existing destination the
+                // migration never replaces (the symlink-src branch
+                // skips it silently); erroring here failed the walk
+                // on every launch and blocked the done-marker
+                // forever. A real directory/other non-file below
+                // still errors and retries.
+                continue;
+            }
             if destination_exists(&dst) && !dst.is_file() {
                 // A directory (or other non-file) where the file must
                 // land: report it, write no marker, retry next launch.
@@ -339,6 +361,36 @@ mod tests {
         migrate_app_data(&new_dir).unwrap();
         assert_eq!(std::fs::read_to_string(new_dir.join("link.json")).unwrap(), "real");
         assert!(!new_dir.join("escape.json").exists(), "outside symlink must not be followed");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_destination_is_skipped_and_marker_written() {
+        // Sweep 132 Low: a dangling symlink at the destination made
+        // the regular-file branch error on every launch — marker
+        // never written, legacy tree re-walked forever — for a
+        // destination the migration had already decided never to
+        // replace. It is skipped silently (symlink untouched, other
+        // files migrate, marker written); a real directory at the
+        // destination still errors with no marker (pinned above).
+        let root = temp_root("dangling-dst");
+        let legacy = root.join(LEGACY_IDENTIFIER);
+        std::fs::create_dir_all(legacy.join("mcp")).unwrap();
+        std::fs::write(legacy.join("prefs.json"), "old").unwrap();
+        std::fs::write(legacy.join("mcp/discovery.json"), "{}").unwrap();
+        std::fs::write(legacy.join("good.json"), "good").unwrap();
+        let new_dir = root.join(APP_IDENTIFIER);
+        std::fs::create_dir_all(&new_dir).unwrap();
+        std::os::unix::fs::symlink(root.join("nowhere.json"), new_dir.join("prefs.json")).unwrap();
+        std::os::unix::fs::symlink(root.join("nowhere-dir"), new_dir.join("mcp")).unwrap();
+        assert_eq!(migrate_app_data(&new_dir).unwrap(), 1, "only the unobstructed file migrates");
+        assert!(
+            std::fs::symlink_metadata(new_dir.join("prefs.json")).unwrap().file_type().is_symlink(),
+            "the dangling symlink destination is untouched"
+        );
+        assert_eq!(std::fs::read_to_string(new_dir.join("good.json")).unwrap(), "good");
+        assert!(new_dir.join(MIGRATION_DONE_MARKER).is_file(), "marker written: no eternal re-walk");
         let _ = std::fs::remove_dir_all(&root);
     }
 
