@@ -187,6 +187,27 @@ export function resolveTransform(
         `Transform parameters “M + A” must keep (M+A)·ln10 at or below 700 for ${kind} (exp overflow in the coefficient solve; got M=${M}, A=${A}).`,
       );
     }
+    if (kind === "hyperlog") {
+      // Sweep 132: a tiny positive W passes every range check above,
+      // but ca = exp(b·x0)/w overflows (W ≲ 1e-308 at the defaults)
+      // and fa/a collapse to NaN — every event maps to NaN, the same
+      // silent data loss the exp guard above closes. Finite-check
+      // the solved coefficients (a must also stay positive: a = 0
+      // maps every event to one constant) and refuse by name.
+      const coeffs = hyperlogCoeffs(T, W, M, A);
+      if (
+        !(coeffs.a > 0) ||
+        !Number.isFinite(coeffs.a) ||
+        !Number.isFinite(coeffs.b) ||
+        !Number.isFinite(coeffs.c) ||
+        !Number.isFinite(coeffs.f) ||
+        !Number.isFinite(coeffs.x1)
+      ) {
+        throw new Error(
+          `Hyperlog parameters collapse in the coefficient solve (got T=${T}, W=${W}, M=${M}, A=${A}) — W is too small for ca = exp(b·x0)/(W/(M+A)) to stay finite.`,
+        );
+      }
+    }
   }
   if (kind === "linear" && T + A <= 0) {
     throw new Error(`Transform parameters “T + A” must be positive for linear (got T=${T}, A=${A}).`);
