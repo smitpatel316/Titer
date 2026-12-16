@@ -231,12 +231,19 @@ async function main(): Promise<void> {
     const sel = assetForArch(m, "x64")!;
     eq(await verifyAssetSignature(m, sel, { publicKeyB64: TEST_PUBKEY_B64, verify: nodeVerify }), "bad");
   });
-  await check("sig: signed + no key configured (production) -> present-no-key, loud", async () => {
-    eq(PUBLISHER_PUBLIC_KEY_B64, "", "production key constant stays empty until the ceremony");
+  await check("sig: production key pinned (Dec 16 ceremony); foreign signature -> bad, loud", async () => {
+    eq(
+      PUBLISHER_PUBLIC_KEY_B64,
+      "QIg4pUjDLWfw2ZohSfZcNfZWeGUgLlEIGPw1CHJM9f0=",
+      "production Ed25519 key pinned at the Dec 16, 2026 ceremony",
+    );
     const m: ChannelManifest = { version: "2.0.41", updateByArch: { arm64: SIGNED_ARM } };
     const sel = assetForArch(m, "arm64")!;
-    eq(await verifyAssetSignature(m, sel), "present-no-key");
-    eq(await verifyAssetSignature(m, sel, { verify: nodeVerify }), "present-no-key");
+    // SIGNED_ARM is signed by the TEST key, not the production key:
+    // against the pinned production key it must read bad, never ok.
+    eq(await verifyAssetSignature(m, sel, { verify: nodeVerify }), "bad");
+    // The no-key-configured branch stays covered explicitly.
+    eq(await verifyAssetSignature(m, sel, { publicKeyB64: "", verify: nodeVerify }), "present-no-key");
   });
   await check("sig: absent signature -> compat accepts, required refuses", async () => {
     eq(REQUIRE_MANIFEST_SIGNATURE, false, "compat window ships open until the ceremony");
@@ -351,14 +358,21 @@ async function main(): Promise<void> {
     eq(f.manuals.length, 1, "manual download offered explicitly");
     eq(f.downloads, 0);
   });
-  await check("flow: signed manifest + production (empty) key -> present-no-key refusal, real policy", async () => {
+  await check("flow: test-signed manifest + pinned production key -> refusal, real policy", async () => {
     const m: ChannelManifest = { version: "2.0.41", updateByArch: { arm64: SIGNED_ARM } };
     // No verifyAssetSignature override: the real pinned-key policy runs.
+    // SIGNED_ARM carries the TEST key's signature, so the pinned
+    // production key refuses it ("bad", or "unverifiable" where the
+    // engine lacks Ed25519) — either way loud, no offer.
     const f = flowDeps({ fetchChannelManifest: async () => m, hostArch: async () => "arm64" });
     eq(await checkForUpdates(false, f.deps), true);
     eq(f.offers, []);
     ok(
-      f.alerts.some((a) => a.startsWith("Update Not Verified") && a.includes("no publisher key")),
+      f.alerts.some(
+        (a) =>
+          a.startsWith("Update Not Verified") &&
+          (a.includes("couldn't be verified") || a.includes("couldn't check")),
+      ),
       `alerts: ${JSON.stringify(f.alerts)}`,
     );
   });
