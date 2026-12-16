@@ -217,6 +217,14 @@ if [ "$FREE_GB" -ge 5 ]; then
     PROOF_BACKUP="$WT/mac-dmg-proof-discovery-backup.json"
     PROOF_BACKUP_PRESENT=0
     PROOF_BACKUP_FAILED=0
+    # Low #6: a leftover backup means a previous run ended before its
+    # restore (proof app still alive / killed mid-leg). Preserve it
+    # under a timestamped name instead of clobbering the only copy of
+    # the pre-proof profile; the fresh backup below then snapshots the
+    # current live file as usual.
+    if [ -f "$PROOF_BACKUP" ]; then
+      mv "$PROOF_BACKUP" "$PROOF_BACKUP.prev-$(date +%Y%m%d%H%M%S)" && echo "DMG_PROOF_BACKUP_PRESERVED previous unresolved backup moved aside" || leg_fail 1
+    fi
     rm -f "$PROOF_BACKUP"
     if [ -f "$LIVE_DISCOVERY" ]; then
       if cp "$LIVE_DISCOVERY" "$PROOF_BACKUP"; then
