@@ -20,7 +20,10 @@ test("782: Control+Z undoes a sidebar rename in the real app shell; Control+Shif
   const editor = page.locator("input[value='Table 1']");
   await expect(editor).toBeVisible({ timeout: 30000 });
   await editor.fill("Renamed782");
-  await editor.press("Enter");
+  // Enter commits and unmounts the editor (blur -> onDone); pressing via
+  // the locator retries on the detached element under load, so send the
+  // key to the focused field through the keyboard instead.
+  await page.keyboard.press("Enter");
   await expect(page.getByText("Renamed782", { exact: true }).first()).toBeVisible({ timeout: 30000 });
   await expect(page.getByText("Table 1", { exact: true })).toHaveCount(0);
 
