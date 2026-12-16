@@ -227,8 +227,11 @@ function assertReliability(value: unknown, ctx: TelemetryKeySets): void {
   assertCountMap(value.coldStartBucket, COLD_START_BUCKETS, "reliability.coldStartBucket");
   if (!isRecord(value.largeOpenBuckets)) throw new Error("telemetry: largeOpenBuckets must be an object");
   for (const [key, count] of Object.entries(value.largeOpenBuckets)) {
-    const [rows, time] = key.split(":");
-    if (!SIZE_BUCKETS.has(rows ?? "") || !TIME_BUCKETS.has(time ?? "")) {
+    const parts = key.split(":");
+    const [rows, time] = parts;
+    // Sweep 131: exactly "rows:time" — an extra segment ("a:b:c")
+    // used to pass on its first two parts.
+    if (parts.length !== 2 || !SIZE_BUCKETS.has(rows ?? "") || !TIME_BUCKETS.has(time ?? "")) {
       throw new Error(`telemetry: unknown largeOpenBuckets key ${JSON.stringify(key)}`);
     }
     assertCount(count, `reliability.largeOpenBuckets.${key}`);
