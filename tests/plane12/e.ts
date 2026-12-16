@@ -196,8 +196,8 @@ const src = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 
   const ds = readTable(twoCol);
   const qs = cr.questions({ time: "Time", status: "Status" }, ds, "multiple").filter(Boolean) as { id: string; options?: { value: string }[] }[];
   const groupQ = qs.find((q) => q.id === "groupBy");
-  check("M64 competing-risks offers None — all subjects", (groupQ?.options ?? []).some((o) => o.value === "none"), JSON.stringify(groupQ?.options));
-  const finNone = cr.finish({ time: "Time", status: "Status", groupBy: "none" }, ds, "multiple") as unknown as { params: Record<string, unknown> };
+  check("M64 competing-risks offers None — all subjects", (groupQ?.options ?? []).some((o) => o.value === "\u0000none"), JSON.stringify(groupQ?.options));
+  const finNone = cr.finish({ time: "Time", status: "Status", groupBy: "\u0000none" }, ds, "multiple") as unknown as { params: Record<string, unknown> };
   check("M64 finish omits groupBy for None", !("groupBy" in finNone.params), JSON.stringify(finNone.params));
   const finGrouped = cr.finish({ time: "Time", status: "Status", groupBy: "Arm" }, ds, "multiple") as unknown as { params: Record<string, unknown> };
   check("M64 finish keeps a real grouping", finGrouped.params.groupBy === "Arm");

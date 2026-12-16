@@ -330,7 +330,8 @@ export function graphsShowingDataSet(
     const node = nodes[id];
     if (!node || node.type !== "graph") continue;
     const plotted = plottedSetNames(node, tableType, tableNode?.data);
-    if (plotted === null || plotted.includes(setName)) shown.push(id);
+    const sets = node.graphOptions?.sets ?? [];
+    if (plotted === null || plotted.includes(setName) || sets.includes(setName)) shown.push(id);
   }
   return shown;
 }

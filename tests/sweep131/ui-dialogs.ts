@@ -254,6 +254,7 @@ await test("3: a forged approvedAbsolute does not survive project load", async (
     app: "titer",
     project: {
       nodes: {
+        t1: { id: "t1", type: "table", name: "Data", parentId: null, tableType: "column", data: { columns: ["Title", "A"], rows: [["r1", "1"]] } },
         fig1: {
           id: "fig1",
           type: "figure",
@@ -286,7 +287,7 @@ await test("3: a forged approvedAbsolute does not survive project load", async (
           grid: { rows: 1, cols: 2 },
         },
       },
-      rootOrder: ["fig1"],
+      rootOrder: ["t1", "fig1"],
       childOrder: {},
       activeNodeId: "fig1",
     },
