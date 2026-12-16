@@ -577,6 +577,10 @@ export function exportShapeCount(data: unknown[]): number {
       restored.add(full);
     }
     const trace = full ?? raw;
+    // A legend-hidden series draws no shapes in a vector export (its
+    // legend entry alone rides along in `vectorTraces`), so it must not
+    // count toward the cap — or name a refusal count — either.
+    if (trace.visible === false || trace.visible === "legendonly") continue;
     const z = trace.z;
     if (Array.isArray(z)) {
       // A heatmap grid: every cell is a shape in an SVG export. A contour
