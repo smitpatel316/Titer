@@ -17,7 +17,7 @@ import {
 } from "./plot-helpers";
 import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
-import { withDrawingObjects, type DrawingObjectsExport } from "../../lib/drawing-object-export";
+import { prepareDrawingObjects, withDrawingObjects, type DrawingObjectsExport } from "../../lib/drawing-object-export";
 import {
   recolorFigure,
   svgToEps,
@@ -180,7 +180,11 @@ async function toImage(
   const drawnFormat =
     format === "eps" || format === "pdf" ? "svg" : format === "tiff" || format === "bmp" ? "png" : format;
   const baseLayout = exportLayout(drawn.layout, format, transparentBackground);
-  const layout = withDrawingObjects(backgrounds ? { ...baseLayout, ...backgrounds } : baseLayout, objects, size);
+  const layout = withDrawingObjects(
+    backgrounds ? { ...baseLayout, ...backgrounds } : baseLayout,
+    await prepareDrawingObjects(objects),
+    size,
+  );
   // The vector-size cap (sweep L4 graphs ceiling): past it, building one
   // SVG shape per point takes minutes (500k points measured ~87 s and
   // 148 MB) with no progress to show. Vector formats refuse loudly,

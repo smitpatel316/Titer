@@ -215,10 +215,12 @@ export function withDrawingObjects<T extends object>(
       }
       case "picture": {
         if (!o.src) break;
-        // Known graph-export limits (seq 417/425): Plotly layout images
-        // cannot rotate or crop, so a rotated/cropped picture exports
-        // whole and unrotated here — never dropped. The figure export
-        // (SVG/canvas below) and the sheet itself honour both.
+        // Plotly layout images cannot rotate or crop, so exporters run
+        // `prepareDrawingObjects` first: it bakes the crop/rotation into
+        // the pixels (and the rotated bounding box into the geometry)
+        // when the platform can decode the picture, and leaves the
+        // object whole/unrotated when it cannot — never dropped. The
+        // figure export (SVG/canvas below) honours both directly.
         images.push({
           name,
           xref: "paper",
@@ -261,6 +263,99 @@ export function withDrawingObjects<T extends object>(
     ...(annotations.length ? { annotations: [...(own.annotations ?? []), ...annotations] } : {}),
     ...(images.length ? { images: [...(own.images ?? []), ...images] } : {}),
   };
+}
+
+/** A picture's export placement after baking its crop/rotation (plane5
+ *  lane B): the crop alone keeps the box; a rotation grows it to the
+ *  turned rectangle's bounding box about the same centre — the box the
+ *  baked pixels occupy. Pure, so the geometry pins without a canvas. */
+export function pictureExportPlacement(o: DrawingObject): { x: number; y: number; width: number; height: number; transformed: boolean } {
+  const deg = normalizeRotationDeg(o.rotation);
+  const crop = o.crop && !(o.crop.left === 0 && o.crop.top === 0 && o.crop.width === 1 && o.crop.height === 1) ? o.crop : undefined;
+  if (!deg && !crop) return { x: o.x, y: o.y, width: o.width, height: o.height, transformed: false };
+  if (!deg) return { x: o.x, y: o.y, width: o.width, height: o.height, transformed: true };
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  const width = o.width * cos + o.height * sin;
+  const height = o.width * sin + o.height * cos;
+  const c = objectCenter(o);
+  return { x: c.x - width / 2, y: c.y - height / 2, width, height, transformed: true };
+}
+
+/** Bakes a picture's crop/rotation into its pixels for the graph export
+ *  layout (plane5 lane B, closing seq 417/425's graph-export limit):
+ *  Plotly images can neither crop nor turn, so the exporter decodes the
+ *  picture, draws the cropped region turned exactly as the sheet shows
+ *  it (canvas rotate is clockwise-positive, like the sheet's CSS), and
+ *  hands the layout the re-encoded pixels in their rotated bounding
+ *  box. A border on a turned picture is stroked into the canvas before
+ *  the turn (an axis-aligned border over turned pixels would lie);
+ *  a crop-only picture keeps its border for the layout's rect-over-
+ *  image. Anything that cannot be decoded here (no canvas — a headless
+ *  test runner — or a format the browser cannot read, like TIFF) keeps
+ *  the original object whole and unrotated: exported, never dropped,
+ *  exactly the behavior before this pass existed. */
+export async function prepareDrawingObjects(
+  objects: DrawingObjectsExport | undefined,
+): Promise<DrawingObjectsExport | undefined> {
+  if (!objects?.objects.length || typeof createImageBitmap !== "function" || typeof document === "undefined") return objects;
+  const prepared: DrawingObject[] = [];
+  for (const o of objects.objects) {
+    const place = o.kind === "picture" && o.src ? pictureExportPlacement(o) : null;
+    if (!place?.transformed || !o.src) {
+      prepared.push(o);
+      continue;
+    }
+    try {
+      const blob = await (await fetch(o.src)).blob();
+      const bitmap = await createImageBitmap(blob);
+      // A decode-size guard: past ~64MP the canvas bake risks seconds of
+      // jank and hundreds of MB for a sheet picture — keep the object
+      // whole/unrotated instead (the documented fallback).
+      if (bitmap.width * bitmap.height > 64_000_000) throw new Error("picture too large to bake");
+      const crop = o.crop;
+      const sx = crop ? Math.min(Math.max(crop.left, 0), 1) * bitmap.width : 0;
+      const sy = crop ? Math.min(Math.max(crop.top, 0), 1) * bitmap.height : 0;
+      const sw = crop ? Math.min(Math.max(crop.width, 0.01), 1) * bitmap.width : bitmap.width;
+      const sh = crop ? Math.min(Math.max(crop.height, 0.01), 1) * bitmap.height : bitmap.height;
+      if (!(sw > 0 && sh > 0 && bitmap.width > 0)) throw new Error("empty picture");
+      const deg = normalizeRotationDeg(o.rotation);
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.abs(Math.cos(rad));
+      const sin = Math.abs(Math.sin(rad));
+      const outW = Math.ceil(sw * cos + sh * sin);
+      const outH = Math.ceil(sw * sin + sh * cos);
+      const canvas = document.createElement("canvas");
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("no 2d context");
+      ctx.translate(outW / 2, outH / 2);
+      if (deg) ctx.rotate(rad);
+      ctx.drawImage(bitmap, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
+      // A turned picture's border rides inside the turn (see above).
+      if (deg && o.strokeWidth !== undefined) {
+        ctx.strokeStyle = ink(o);
+        ctx.lineWidth = Math.max(stroke(o) * (sw / Math.max(o.width, 1)), 0.5);
+        ctx.strokeRect(-sw / 2, -sh / 2, sw, sh);
+      }
+      prepared.push({
+        ...o,
+        src: canvas.toDataURL("image/png"),
+        x: place.x,
+        y: place.y,
+        width: place.width,
+        height: place.height,
+        rotation: 0,
+        crop: undefined,
+        ...(deg && o.strokeWidth !== undefined ? { strokeWidth: undefined } : {}),
+      });
+    } catch {
+      prepared.push(o);
+    }
+  }
+  return { ...objects, objects: prepared };
 }
 
 /** Text wrapped to a box width, as the DOM layer wraps it
