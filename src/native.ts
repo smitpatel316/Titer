@@ -67,8 +67,15 @@ const win = () => getCurrentWindow();
 // its label just never opens a dialog). Rust takes the calling
 // window's label from the command's window, never from JS.
 const processGateBackend: ProcessGateBackend = {
-  beginRender: (_window, label) => invoke<void>("dialog_gate_begin", { label }),
-  endRender: (_window, label) => invoke<void>("dialog_gate_end", { label }),
+  // Sweep 131: dialog_gate_begin WAITS while a dialog is showing or
+  // queued ahead of the span (Rust lane D), so a render never starts
+  // churning under an open sheet in any window. `exempt` marks a span
+  // nested in the showing dialog's own callback: granted at once,
+  // still counted busy so the next dialog waits for it.
+  beginRender: (_window, label, opts) =>
+    invoke<void>("dialog_gate_begin", { label, exempt: opts?.exempt ?? false }),
+  endRender: (_window, label, opts) =>
+    invoke<void>("dialog_gate_end", { label, exempt: opts?.exempt ?? false }),
   acquireDialog: (_window, label) => invoke<void>("dialog_gate_acquire", { label }),
   releaseDialog: (_window, label) => invoke<void>("dialog_gate_release", { label }),
 };

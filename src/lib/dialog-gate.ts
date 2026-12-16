@@ -30,6 +30,31 @@
 // present inside the Rust gate (dialog_message), so the busy check and
 // the sheet presentation are atomic — no IPC gap between grant and
 // show. Rust's own file pickers queue through the same state.
+//
+// Symmetric (sweep 131): the serialization used to run one way only —
+// dialogs waited for renders, but a render span could START while a
+// sheet was showing (or queued), churning layer commits under the
+// open sheet: the same crash from the other direction. Now
+// `beginRender`/`withRender` also wait while a dialog is showing or
+// queued ahead of them, in one FIFO order shared by dialogs and
+// render spans, per window and process-wide. The one exemption is a
+// span nested in a dialog's own show callback (it would otherwise
+// wait on the very dialog that is waiting on it): such a span is
+// granted at once, still counts busy so the NEXT dialog waits for
+// it, and registers with the process backend as exempt so the
+// backend does not queue it behind its own dialog. A span started
+// synchronously inside the show callback is recognized as nested;
+// one started later must use the context the callback receives
+// (`show: (ctx) => ctx.withRender(...)`).
+//
+// Backend failures (sweep 131): registration used to fail OPEN — a
+// failed process-gate begin logged and the render ran anyway, over
+// whatever sheet another window was showing — and a failed end or
+// release wedged the process count/slot so every later dialog queued
+// forever. Now begin retries, then fails CLOSED (the span's work does
+// not run; the caller hears the error), and end/release retry, then
+// keep reconciling on a watchdog timer until the backend accepts
+// them, logging every attempt.
 
 export type DialogLogLine = (line: string) => void;
 
@@ -37,14 +62,34 @@ const defaultLog: DialogLogLine = (line) => {
   console.info(`[titer/dialog] ${line}`);
 };
 
+/** What a dialog's show callback receives: the reentrancy door. A
+ *  render span the dialog itself needs runs through `ctx.withRender`
+ *  and is exempt from waiting on its own dialog (see header). */
+export interface DialogShowContext {
+  withRender<T>(label: string, fn: () => Promise<T>): Promise<T>;
+}
+
 interface QueuedDialog<T> {
+  seq: number;
   label: string;
-  show: () => Promise<T>;
+  show: (ctx: DialogShowContext) => Promise<T>;
   /** The show itself presents inside the process gate (Rust
    *  dialog_message), so the gate must not acquire a second slot. */
   skipProcessAcquire?: boolean;
   resolve: (value: T) => void;
   reject: (err: unknown) => void;
+}
+
+interface QueuedRender {
+  seq: number;
+  label: string;
+  resolve: () => void;
+}
+
+/** Options for one render span. `exempt`: the span is nested in a
+ *  dialog's show callback, so it must not wait for that dialog. */
+export interface RenderSpanOptions {
+  exempt?: boolean;
 }
 
 /** The process-wide half of the gate: one slot and one busy count for
@@ -53,10 +98,17 @@ interface QueuedDialog<T> {
  *  src/native.ts); SharedProcessGate below is the same semantics in
  *  memory. `windowLabel` names the calling window ("project-1"…,
  *  "engine") so a destroyed window's spans and queued dialogs can be
- *  forgotten instead of wedging every other window. */
+ *  forgotten instead of wedging every other window.
+ *
+ *  `beginRender` WAITS (sweep 131): it resolves only once no dialog
+ *  is showing or queued ahead of the span — the Rust
+ *  `dialog_gate_begin` command must do the same (lane D), taking the
+ *  span's FIFO place behind any showing/queued dialog, and must
+ *  accept `exempt` for a span nested in the showing dialog's own
+ *  callback (granted at once, still counted busy). */
 export interface ProcessGateBackend {
-  beginRender(windowLabel: string, label: string): Promise<void>;
-  endRender(windowLabel: string, label: string): Promise<void>;
+  beginRender(windowLabel: string, label: string, opts?: RenderSpanOptions): Promise<void>;
+  endRender(windowLabel: string, label: string, opts?: RenderSpanOptions): Promise<void>;
   /** Wait for the process dialog slot (no window busy, nothing
    *  showing, FIFO ahead of us), then hold it until release. */
   acquireDialog(windowLabel: string, label: string): Promise<void>;
@@ -67,10 +119,20 @@ export interface ProcessGateSnapshot {
   busy: number;
   showing: { window: string; label: string } | null;
   queued: { window: string; label: string }[];
+  /** Render spans waiting for a showing/queued dialog (sweep 131). */
+  rendersQueued: { window: string; label: string }[];
 }
 
 interface QueuedAcquire {
-  id: number;
+  seq: number;
+  window: string;
+  label: string;
+  resolve: () => void;
+  reject: (err: unknown) => void;
+}
+
+interface QueuedProcessRender {
+  seq: number;
   window: string;
   label: string;
   resolve: () => void;
@@ -79,14 +141,17 @@ interface QueuedAcquire {
 
 /** In-memory process gate: the Rust gate's twin, for tests (two
  *  DialogGates sharing one instance simulate two windows) and as the
- *  browser build's backend. Same invariant: a dialog slot is granted
- *  only while no window has a render span in flight, one at a time,
- *  FIFO; every transition logs an `xwindow` line. */
+ *  browser build's backend. Same invariant, now symmetric: a dialog
+ *  slot is granted only while no window has a render span in flight,
+ *  and a render span starts only while no dialog is showing or
+ *  queued ahead of it — one FIFO order for both, one dialog at a
+ *  time; every transition logs an `xwindow` line. */
 export class SharedProcessGate implements ProcessGateBackend {
   private readonly busyByWindow = new Map<string, number>();
-  private showing: { id: number; window: string; label: string } | null = null;
+  private showing: { seq: number; window: string; label: string } | null = null;
   private readonly queue: QueuedAcquire[] = [];
-  private nextId = 1;
+  private readonly renderQueue: QueuedProcessRender[] = [];
+  private nextSeq = 1;
 
   constructor(private readonly log: DialogLogLine = defaultLog) {}
 
@@ -96,11 +161,35 @@ export class SharedProcessGate implements ProcessGateBackend {
     return total;
   }
 
-  beginRender(window: string, label: string): Promise<void> {
+  private countBusy(window: string, label: string, exempt: boolean): void {
     const busy = (this.busyByWindow.get(window) ?? 0) + 1;
     this.busyByWindow.set(window, busy);
-    this.log(`xwindow render begin "${label}" (window=${window}, busy=${this.totalBusy()})`);
-    return Promise.resolve();
+    this.log(
+      `xwindow render begin "${label}" (window=${window}, busy=${this.totalBusy()}${exempt ? ", exempt: nested in dialog" : ""})`,
+    );
+  }
+
+  beginRender(window: string, label: string, opts?: RenderSpanOptions): Promise<void> {
+    if (opts?.exempt) {
+      this.countBusy(window, label, true);
+      return Promise.resolve();
+    }
+    // Wait while a dialog is showing or queued ahead of this span.
+    // A span arriving while other spans run (and no dialog waits)
+    // joins them at once — renders may overlap each other.
+    if (this.showing === null && this.queue.length === 0) {
+      this.countBusy(window, label, false);
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve, reject) => {
+      const entry: QueuedProcessRender = { seq: this.nextSeq++, window, label, resolve, reject };
+      this.renderQueue.push(entry);
+      const why = this.showing
+        ? `showing "${this.showing.label}" (window=${this.showing.window})`
+        : `dialog queued ahead`;
+      this.log(`xwindow render queued "${label}" (window=${window}, ${why}, rendersQueued=${this.renderQueue.length})`);
+      this.grant();
+    });
   }
 
   endRender(window: string, label: string): Promise<void> {
@@ -111,18 +200,16 @@ export class SharedProcessGate implements ProcessGateBackend {
     }
     if (busy === 1) this.busyByWindow.delete(window);
     else this.busyByWindow.set(window, busy - 1);
-    this.log(
-      `xwindow render end "${label}" (window=${window}, busy=${this.totalBusy()}, queued=${this.queue.length})`,
-    );
+    this.log(`xwindow render end "${label}" (window=${window}, busy=${this.totalBusy()}, queued=${this.queue.length})`);
     this.grant();
     return Promise.resolve();
   }
 
   acquireDialog(window: string, label: string): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      const entry: QueuedAcquire = { id: this.nextId++, window, label, resolve, reject };
+      const entry: QueuedAcquire = { seq: this.nextSeq++, window, label, resolve, reject };
       this.queue.push(entry);
-      if (this.totalBusy() > 0 || this.showing !== null || this.queue.length > 1) {
+      if (this.totalBusy() > 0 || this.showing !== null || this.queue.length > 1 || this.renderQueue.length > 0) {
         const why =
           this.totalBusy() > 0
             ? `busy=${this.totalBusy()}`
@@ -147,9 +234,9 @@ export class SharedProcessGate implements ProcessGateBackend {
   }
 
   /** Forget a destroyed window: its busy spans end, its queued
-   *  dialogs reject (their webview is gone), and its showing slot —
-   *  if it held one — frees the next waiter. Mirrors the Rust
-   *  Destroyed-event cleanup. */
+   *  dialogs and render spans reject (their webview is gone), and
+   *  its showing slot — if it held one — frees the next waiter.
+   *  Mirrors the Rust Destroyed-event cleanup. */
   forgetWindow(window: string): void {
     const busy = this.busyByWindow.get(window) ?? 0;
     if (busy > 0) this.busyByWindow.delete(window);
@@ -160,6 +247,13 @@ export class SharedProcessGate implements ProcessGateBackend {
         const [gone] = this.queue.splice(i, 1);
         this.log(`xwindow forget queued "${gone.label}" (window=${window}: window gone)`);
         gone.reject(new Error(`window ${window} closed while "${gone.label}" was queued`));
+      }
+    }
+    for (let i = this.renderQueue.length - 1; i >= 0; i--) {
+      if (this.renderQueue[i].window === window) {
+        const [gone] = this.renderQueue.splice(i, 1);
+        this.log(`xwindow forget queued render "${gone.label}" (window=${window}: window gone)`);
+        gone.reject(new Error(`window ${window} closed while render "${gone.label}" was queued`));
       }
     }
     if (this.showing && this.showing.window === window) {
@@ -177,14 +271,32 @@ export class SharedProcessGate implements ProcessGateBackend {
       busy: this.totalBusy(),
       showing: this.showing ? { window: this.showing.window, label: this.showing.label } : null,
       queued: this.queue.map((e) => ({ window: e.window, label: e.label })),
+      rendersQueued: this.renderQueue.map((e) => ({ window: e.window, label: e.label })),
     };
   }
 
+  /** Grant whatever the FIFO head allows: while a dialog shows or a
+   *  span runs, nothing new starts on the other side. When idle, the
+   *  earlier of (head dialog, head render) goes first; consecutive
+   *  renders ahead of the head dialog all start together. */
   private grant(): void {
     if (this.showing !== null || this.totalBusy() > 0) return;
-    const next = this.queue.shift();
-    if (!next) return;
-    this.showing = { id: next.id, window: next.window, label: next.label };
+    const headDialog = this.queue[0];
+    const headRender = this.renderQueue[0];
+    if (headRender && (!headDialog || headRender.seq < headDialog.seq)) {
+      while (this.renderQueue.length && (!headDialog || this.renderQueue[0].seq < headDialog.seq)) {
+        const next = this.renderQueue.shift()!;
+        this.countBusy(next.window, next.label, false);
+        this.log(
+          `xwindow render granted "${next.label}" (window=${next.window}, rendersQueued=${this.renderQueue.length})`,
+        );
+        next.resolve();
+      }
+      return;
+    }
+    if (!headDialog) return;
+    const next = this.queue.shift()!;
+    this.showing = { seq: next.seq, window: next.window, label: next.label };
     this.log(`xwindow granted "${next.label}" (window=${next.window}, queue=${this.queue.length})`);
     next.resolve();
   }
@@ -194,24 +306,50 @@ export interface DialogGateSnapshot {
   busy: number;
   showing: string | null;
   queued: string[];
+  /** Render spans waiting for a showing/queued dialog (sweep 131). */
+  rendersQueued: string[];
   /** Process-wide state when a backend with snapshot() is attached. */
   process?: ProcessGateSnapshot;
 }
+
+/** Retry/watchdog tuning, injectable so tests don't wait real time. */
+export interface DialogGateOptions {
+  /** Delays between backend begin/end/release attempts. */
+  retryDelaysMs?: number[];
+  /** How often a failed end/release is reconciled in the background. */
+  watchdogMs?: number;
+  /** Watchdog attempts before giving up loudly. */
+  watchdogMaxAttempts?: number;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export class DialogGate {
   private busy = 0;
   private showing: string | null = null;
   private readonly queue: QueuedDialog<unknown>[] = [];
+  private readonly renderQueue: QueuedRender[] = [];
+  private nextSeq = 1;
+  /** >0 only while a show callback is being invoked synchronously:
+   *  a render span started in that window is nested in the dialog. */
+  private inDialogCallback = 0;
   private backend: ProcessGateBackend | null;
   private windowLabel: string;
+  private readonly retryDelaysMs: number[];
+  private readonly watchdogMs: number;
+  private readonly watchdogMaxAttempts: number;
 
   constructor(
     private readonly log: DialogLogLine = defaultLog,
     backend: ProcessGateBackend | null = null,
     windowLabel = "window",
+    opts?: DialogGateOptions,
   ) {
     this.backend = backend;
     this.windowLabel = windowLabel;
+    this.retryDelaysMs = opts?.retryDelaysMs ?? [50, 150, 400];
+    this.watchdogMs = opts?.watchdogMs ?? 1000;
+    this.watchdogMaxAttempts = opts?.watchdogMaxAttempts ?? 30;
   }
 
   /** Attach (or replace) the process-wide backend — src/native.ts
@@ -233,51 +371,185 @@ export class DialogGate {
     );
   }
 
-  /** Mark one render/export span in flight. Nested spans count up.
-   *  With a process backend the registration is fire-and-forget —
-   *  `withRender` is the path that awaits it before work starts. */
-  beginRender(label: string): void {
-    this.busy++;
-    this.log(`render begin "${label}" (busy=${this.busy})`);
-    if (this.backend) {
-      void this.backend.beginRender(this.windowLabel, label).catch((err) => this.backendFailed("begin", err));
+  /** One backend call with retries. Throws the last error when every
+   *  attempt fails — callers decide fail-closed vs watchdog. */
+  private async backendWithRetry(what: string, call: () => Promise<void>): Promise<void> {
+    let lastErr: unknown;
+    for (let attempt = 0; attempt <= this.retryDelaysMs.length; attempt++) {
+      try {
+        await call();
+        if (attempt > 0) this.log(`xwindow ${what} recovered on retry ${attempt} (window=${this.windowLabel})`);
+        return;
+      } catch (err) {
+        lastErr = err;
+        this.backendFailed(`${what} (attempt ${attempt + 1})`, err);
+        if (attempt < this.retryDelaysMs.length) await sleep(this.retryDelaysMs[attempt]);
+      }
+    }
+    throw lastErr;
+  }
+
+  /** A failed end/release must not wedge the process gate: keep
+   *  reconciling on a timer until the backend accepts it (or the
+   *  attempt cap runs out, loudly). The local gate has already moved
+   *  on; dialogs elsewhere stay queued in the backend until this
+   *  lands, which is the safe side to be stuck on. */
+  private watchdogReconcile(what: string, call: () => Promise<void>): void {
+    let attempts = 0;
+    const tick = () => {
+      attempts++;
+      void call().then(
+        () =>
+          this.log(`xwindow ${what} reconciled by watchdog after ${attempts} attempt(s) (window=${this.windowLabel})`),
+        (err) => {
+          this.backendFailed(`${what} watchdog (attempt ${attempts})`, err);
+          if (attempts >= this.watchdogMaxAttempts) {
+            this.log(
+              `xwindow ${what} watchdog giving up after ${attempts} attempts (window=${this.windowLabel}); process gate may stay wedged until restart`,
+            );
+            return;
+          }
+          const timer = setTimeout(tick, this.watchdogMs);
+          (timer as { unref?: () => void }).unref?.();
+        },
+      );
+    };
+    const timer = setTimeout(tick, this.watchdogMs);
+    (timer as { unref?: () => void }).unref?.();
+    this.log(`xwindow ${what} watchdog scheduled (window=${this.windowLabel})`);
+  }
+
+  /** Wait this window's turn for a render span (sweep 131): resolves
+   *  once no dialog is showing or queued ahead of the span, with the
+   *  span counted busy. Exempt spans (nested in a dialog callback)
+   *  and spans arriving while only other spans run grant at once.
+   *  `cancel` withdraws a still-queued span (backend fail-closed)
+   *  or releases a granted one. */
+  private acquireRender(label: string, exempt: boolean): { promise: Promise<void>; cancel: () => void } {
+    if (exempt || (this.showing === null && this.queue.length === 0)) {
+      this.busy++;
+      this.log(`render begin "${label}" (busy=${this.busy}${exempt ? ", exempt: nested in dialog" : ""})`);
+      let cancelled = false;
+      return {
+        promise: Promise.resolve(),
+        cancel: () => {
+          if (!cancelled) {
+            cancelled = true;
+            this.releaseRender(label);
+          }
+        },
+      };
+    }
+    let entry: QueuedRender;
+    const promise = new Promise<void>((resolve) => {
+      entry = { seq: this.nextSeq++, label, resolve };
+      this.renderQueue.push(entry);
+      const why = this.showing !== null ? `showing "${this.showing}"` : "dialog queued ahead";
+      this.log(`render queued "${label}" (${why}, rendersQueued=${this.renderQueue.length})`);
+      this.pump();
+    });
+    return {
+      promise,
+      cancel: () => {
+        const at = this.renderQueue.indexOf(entry);
+        if (at >= 0) {
+          this.renderQueue.splice(at, 1);
+          this.log(`render queued "${label}" withdrawn (backend registration failed)`);
+          this.pump();
+        } else {
+          // Already granted: the span counts busy, so release it.
+          this.releaseRender(label);
+        }
+      },
+    };
+  }
+
+  /** Register one span locally and with the process backend. The
+   *  backend begin is INITIATED synchronously, before any await, so
+   *  the span takes its process FIFO place at call time — a dialog
+   *  requested in another window in the same tick queues behind it
+   *  instead of slipping into the microtask gap. Resolves when both
+   *  grants land; a backend failure after retries withdraws the
+   *  local span and throws (fail closed). */
+  private async registerRender(label: string, exempt: boolean): Promise<void> {
+    const local = this.acquireRender(label, exempt);
+    if (!this.backend) {
+      await local.promise;
+      return;
+    }
+    const backend = this.backend;
+    const registered = this.backendWithRetry(`begin "${label}"`, () =>
+      backend.beginRender(this.windowLabel, label, { exempt }),
+    );
+    try {
+      await Promise.all([local.promise, registered]);
+    } catch (err) {
+      local.cancel();
+      throw err;
     }
   }
 
-  /** End one span. An unbalanced end is logged, never silent, and the
-   *  count clamps at zero so one bad caller cannot wedge the gate. */
-  endRender(label: string): void {
-    if (this.busy <= 0) {
-      this.log(`render end "${label}" without a matching begin (busy=0); ignoring`);
-      return;
-    }
-    this.busy--;
+  private releaseRender(label: string): void {
+    this.busy = Math.max(0, this.busy - 1);
     this.log(`render end "${label}" (busy=${this.busy}, queued=${this.queue.length})`);
-    if (this.backend) {
-      void this.backend.endRender(this.windowLabel, label).catch((err) => this.backendFailed("end", err));
-    }
     this.pump();
   }
 
-  /** Run `fn` as one busy span; the span ends even when `fn` throws.
-   *  With a process backend, registration lands (awaited) before `fn`
-   *  starts and unregistration is awaited before returning, so no
-   *  other window's dialog can be granted in the gap at either end. */
-  async withRender<T>(label: string, fn: () => Promise<T>): Promise<T> {
-    this.busy++;
-    this.log(`render begin "${label}" (busy=${this.busy})`);
-    if (this.backend) {
-      await this.backend.beginRender(this.windowLabel, label).catch((err) => this.backendFailed("begin", err));
+  /** Mark one render/export span in flight. Nested spans count up.
+   *  WAITS while a dialog is showing or queued ahead (sweep 131) —
+   *  await it before starting the work; `withRender` is the path
+   *  that does. With a process backend the registration is awaited
+   *  too, and fails closed: a backend that cannot register the span
+   *  after retries rejects here and the span does not start. */
+  async beginRender(label: string, opts?: RenderSpanOptions): Promise<void> {
+    const exempt = opts?.exempt ?? this.inDialogCallback > 0;
+    await this.registerRender(label, exempt);
+  }
+
+  /** End one span. An unbalanced end is logged, never silent, and the
+   *  count clamps at zero so one bad caller cannot wedge the gate.
+   *  The backend end retries, then reconciles on the watchdog — a
+   *  lost end must not leave the process busy count wedged. */
+  endRender(label: string, opts?: RenderSpanOptions): Promise<void> {
+    if (this.busy <= 0) {
+      this.log(`render end "${label}" without a matching begin (busy=0); ignoring`);
+      return Promise.resolve();
     }
+    this.releaseRender(label);
+    if (!this.backend) return Promise.resolve();
+    const backend = this.backend;
+    const exempt = opts?.exempt ?? false;
+    return this.backendWithRetry(`end "${label}"`, () => backend.endRender(this.windowLabel, label, { exempt })).catch(
+      () => {
+        this.watchdogReconcile(`end "${label}"`, () => backend.endRender(this.windowLabel, label, { exempt }));
+      },
+    );
+  }
+
+  /** Run `fn` as one busy span; the span ends even when `fn` throws.
+   *  The span WAITS while a dialog is showing or queued ahead of it
+   *  (sweep 131), unless nested in that dialog's callback. With a
+   *  process backend, registration lands (awaited) before `fn`
+   *  starts and unregistration is awaited before returning, so no
+   *  other window's dialog can be granted in the gap at either end.
+   *  A registration that fails after retries fails CLOSED: `fn`
+   *  never runs and the error propagates, instead of rendering over
+   *  another window's sheet unregistered. */
+  async withRender<T>(label: string, fn: () => Promise<T>, opts?: RenderSpanOptions): Promise<T> {
+    const exempt = opts?.exempt ?? this.inDialogCallback > 0;
+    await this.registerRender(label, exempt);
     try {
       return await fn();
     } finally {
-      this.busy = Math.max(0, this.busy - 1);
-      this.log(`render end "${label}" (busy=${this.busy}, queued=${this.queue.length})`);
+      this.releaseRender(label);
       if (this.backend) {
-        await this.backend.endRender(this.windowLabel, label).catch((err) => this.backendFailed("end", err));
+        const backend = this.backend;
+        await this.backendWithRetry(`end "${label}"`, () =>
+          backend.endRender(this.windowLabel, label, { exempt }),
+        ).catch(() => {
+          this.watchdogReconcile(`end "${label}"`, () => backend.endRender(this.windowLabel, label, { exempt }));
+        });
       }
-      this.pump();
     }
   }
 
@@ -285,22 +557,30 @@ export class DialogGate {
    *  dialog's own answer; a throwing dialog rejects here (logged) and
    *  releases the next queued dialog instead of wedging the queue.
    *  `skipProcessAcquire`: the show presents inside the process gate
-   *  itself (Rust dialog_message), so acquiring here would self-wait. */
+   *  itself (Rust dialog_message), so acquiring here would self-wait.
+   *  The show callback receives a context whose `withRender` is
+   *  exempt from waiting on this dialog. */
   runDialog<T>(
     label: string,
-    show: () => Promise<T>,
+    show: (ctx: DialogShowContext) => Promise<T>,
     opts?: { skipProcessAcquire?: boolean },
   ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.queue.push({
+        seq: this.nextSeq++,
         label,
         show,
         skipProcessAcquire: opts?.skipProcessAcquire ?? false,
         resolve,
         reject,
       } as QueuedDialog<unknown>);
-      if (this.busy > 0 || this.showing !== null) {
-        const why = this.busy > 0 ? `busy=${this.busy}` : `showing "${this.showing}"`;
+      if (this.busy > 0 || this.showing !== null || this.renderQueue.length > 0) {
+        const why =
+          this.busy > 0
+            ? `busy=${this.busy}`
+            : this.showing !== null
+              ? `showing "${this.showing}"`
+              : "render queued ahead";
         this.log(`queued "${label}" (${why}, queue=${this.queue.length})`);
       }
       this.pump();
@@ -312,16 +592,31 @@ export class DialogGate {
       busy: this.busy,
       showing: this.showing,
       queued: this.queue.map((entry) => entry.label),
+      rendersQueued: this.renderQueue.map((entry) => entry.label),
     };
     const backend = this.backend as (ProcessGateBackend & { snapshot?: () => ProcessGateSnapshot }) | null;
     if (backend && typeof backend.snapshot === "function") snap.process = backend.snapshot();
     return snap;
   }
 
+  /** Grant whatever the FIFO head allows (see SharedProcessGate):
+   *  while a dialog shows or a span runs, the other side waits; when
+   *  idle, the earlier of (head dialog, head render) goes first. */
   private pump(): void {
     if (this.showing !== null || this.busy > 0) return;
-    const next = this.queue.shift();
-    if (!next) return;
+    const headDialog = this.queue[0];
+    const headRender = this.renderQueue[0];
+    if (headRender && (!headDialog || headRender.seq < headDialog.seq)) {
+      while (this.renderQueue.length && (!headDialog || this.renderQueue[0].seq < headDialog.seq)) {
+        const next = this.renderQueue.shift()!;
+        this.busy++;
+        this.log(`render begin "${next.label}" (busy=${this.busy}, granted after dialog)`);
+        next.resolve();
+      }
+      return;
+    }
+    if (!headDialog) return;
+    const next = this.queue.shift()!;
     this.showing = next.label;
     this.log(`show "${next.label}" (queue=${this.queue.length})`);
     void (async () => {
@@ -330,9 +625,7 @@ export class DialogGate {
         this.log(`dismiss "${next.label}" (ok)`);
         next.resolve(value);
       } catch (err) {
-        this.log(
-          `dismiss "${next.label}" (error: ${err instanceof Error ? err.message : String(err)})`,
-        );
+        this.log(`dismiss "${next.label}" (error: ${err instanceof Error ? err.message : String(err)})`);
         next.reject(err);
       } finally {
         this.showing = null;
@@ -343,24 +636,42 @@ export class DialogGate {
 
   /** Run one show, holding the process slot around it when a backend
    *  is attached (and the show does not present inside the gate
-   *  itself). The slot releases even when the show throws. */
+   *  itself). The slot releases even when the show throws; a release
+   *  the backend refuses retries, then reconciles on the watchdog
+   *  instead of wedging the slot. The show is invoked with the
+   *  reentrancy context, and spans started synchronously inside it
+   *  count as nested. */
   private async runShow<T>(next: QueuedDialog<T>): Promise<T> {
-    if (!this.backend || next.skipProcessAcquire) return next.show();
+    const ctx: DialogShowContext = {
+      withRender: (label, fn) => this.withRender(label, fn, { exempt: true }),
+    };
+    const invokeShow = (): Promise<T> => {
+      this.inDialogCallback++;
+      try {
+        return next.show(ctx);
+      } finally {
+        this.inDialogCallback--;
+      }
+    };
+    if (!this.backend || next.skipProcessAcquire) return invokeShow();
     const backend = this.backend;
     this.log(`xwindow acquire "${next.label}" (window=${this.windowLabel})`);
     await backend.acquireDialog(this.windowLabel, next.label);
     this.log(`xwindow granted "${next.label}" (window=${this.windowLabel})`);
     try {
-      return await next.show();
+      return await invokeShow();
     } finally {
       // The released line traces a slot actually given back: a failed
-      // release is logged as failed (above) and must not also read as
+      // release is logged as failed and must not also read as
       // released — the trace is what a wedged gate is debugged from.
+      // Retry first; if that still fails, the watchdog reconciles.
       try {
-        await backend.releaseDialog(this.windowLabel, next.label);
-        this.log(`xwindow released "${next.label}" (window=${this.windowLabel})`);
-      } catch (err) {
-        this.backendFailed("release", err);
+        await this.backendWithRetry(, () =>
+          backend.releaseDialog(this.windowLabel, next.label),
+        );
+        this.log();
+      } catch {
+        this.watchdogReconcile(, () => backend.releaseDialog(this.windowLabel, next.label));
       }
     }
   }

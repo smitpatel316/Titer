@@ -1558,6 +1558,20 @@ function readFigure(
     const n = (k: string) => (isFiniteNumber(p[k]) ? Math.floor(p[k] as number) : undefined);
     const imageRef =
       isObj(p.image) && typeof p.image.path === "string" && p.image.path !== "" ? p.image : undefined;
+    // Sweep 131: `approvedAbsolute` is the user's consent to read an
+    // absolute linked image outside the project folder, stamped when
+    // THEY pick the file in Link/Locate. Persisted in the project
+    // file it is forgeable — a crafted .hlx could set it and the
+    // native read would trust a path the user never picked. Consent
+    // does not travel with the file: strip it on load (any spelling),
+    // so a loaded absolute ref must resolve inside the project folder
+    // or be Located again. An image ref that isn't readable at all
+    // is dropped rather than carried verbatim, for the same reason.
+    const image = imageRef
+      ? Object.fromEntries(
+          Object.entries(imageRef).filter(([key]) => key.toLowerCase() !== "approvedabsolute"),
+        )
+      : undefined;
     const freeGraph = typeof p.graph === "string" && p.graph !== "" ? p.graph : undefined;
     const graphId = typeof p.graphId === "string" && p.graphId !== "" ? p.graphId : (freeGraph ?? "");
     let kind = oneOf(["graph", "blank", "image", "results"] as const, p.kind);
@@ -1607,6 +1621,7 @@ function readFigure(
         unknownKind,
         imageData: kind === "image" ? validFigureImageData(p.imageData) : undefined,
         imageName,
+        image,
         graphName: typeof p.graphName === "string" ? (p.graphName as string) : undefined,
         analysisId:
           kind === "results" && typeof p.analysisId === "string" && p.analysisId !== "" ? p.analysisId : undefined,

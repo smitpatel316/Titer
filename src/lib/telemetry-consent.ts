@@ -78,6 +78,33 @@ function dispatchChanged(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(TELEMETRY_CONSENT_CHANGED_EVENT));
 }
 
+/** Whether a `storage` event's key is a telemetry consent key.
+ *  `null` is a whole-storage clear, which settles consent too. */
+export function isTelemetryConsentStorageKey(key: string | null): boolean {
+  return (
+    key === null || key === TELEMETRY_USAGE_KEY || key === TELEMETRY_RELIABILITY_KEY || key === TELEMETRY_ASKED_KEY
+  );
+}
+
+/** Cross-window consent sync (sweep 131): the consent-changed event
+ *  above only fires in the window that made the change, so another
+ *  window's Preferences panel (and first-run ask) kept showing the
+ *  old switches until reopened. The `storage` event fires in every
+ *  OTHER window sharing the origin when localStorage changes —
+ *  re-dispatch it as consent-changed there, so every surface that
+ *  already listens re-reads. Returns the uninstaller. */
+export function installTelemetryConsentStorageSync(
+  target: Pick<Window, "addEventListener" | "removeEventListener">,
+): () => void {
+  const onStorage = (event: Event) => {
+    if (isTelemetryConsentStorageKey((event as StorageEvent).key)) dispatchChanged();
+  };
+  target.addEventListener("storage", onStorage);
+  return () => target.removeEventListener("storage", onStorage);
+}
+
+if (typeof window !== "undefined") installTelemetryConsentStorageSync(window);
+
 /** Whether usage telemetry is consented — false unless explicitly on. */
 export function loadTelemetryUsage(): boolean {
   return readFlag(TELEMETRY_USAGE_KEY);
