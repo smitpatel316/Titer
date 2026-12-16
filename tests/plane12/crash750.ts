@@ -88,6 +88,14 @@ for (const label of ["figure-raster", "figure-svg", "figure-pdf"]) {
 }
 const graphExport = read("src/views/graphs/graph-export.ts");
 check("750 SRC graph-export marks busy: graph-toImage", graphExport.includes('withRender("graph-toImage"'));
+// The plugin host's save panel is the one other JS plugin-dialog caller;
+// it presents over the same churn, so it shows through the gate too.
+const pluginHost = read("src/plugins/plugin-host-view.tsx");
+check(
+  "750 SRC plugin-host save panel routes through gate",
+  pluginHost.includes('runDialog("pluginSaveFile"') && !pluginHost.includes("await save("),
+  "plugin save panel still bypasses the gate",
+);
 
 // ── Gate behaviour ─────────────────────────────────────────────────────
 type GateModule = typeof import("../../src/lib/dialog-gate");

@@ -16,6 +16,7 @@
 // marketplace dialog.
 import * as React from "react";
 import { save } from "@tauri-apps/plugin-dialog";
+import { dialogGate } from "../lib/dialog-gate";
 import { Dialog } from "../ui/dialog";
 import { openUrl, writeFile } from "../native";
 import { useProjectActions, useProjectStore } from "../store/use-project-store";
@@ -128,11 +129,15 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
   }): Promise<unknown> => {
     const dot = args.filename.lastIndexOf(".");
     const ext = dot > 0 && dot < args.filename.length - 1 ? args.filename.slice(dot + 1) : undefined;
-    const path = await save({
-      title: `Save ${args.filename}`,
-      defaultPath: args.filename,
-      filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : undefined,
-    });
+    // Through the dialog gate (seq 750): a plugin save panel must not
+    // present over render/export churn either.
+    const path = await dialogGate.runDialog("pluginSaveFile", () =>
+      save({
+        title: `Save ${args.filename}`,
+        defaultPath: args.filename,
+        filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : undefined,
+      }),
+    );
     if (typeof path !== "string") throw new Error("Save cancelled.");
     const bytes =
       args.data !== undefined
