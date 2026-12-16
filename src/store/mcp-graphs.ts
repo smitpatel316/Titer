@@ -291,6 +291,8 @@ const PLAIN_NUMBER_FIELDS = [
   "heatmapZMin", "heatmapZMax", "heatmapGap", "heatmapCellSize", "heatmapDecimals",
   // Seq 410: origin positions, in data units.
   "xOrigin", "yOrigin",
+  // Seq 407: tick-label rotation in degrees (the draw clamps to ±180).
+  "xTickAngle", "yTickAngle", "y2TickAngle",
 ];
 
 /** Additional tick positions (seq 402): lists of finite numbers. */
@@ -333,6 +335,13 @@ const BOOLEAN_FIELDS = [
   "y2Hidden",
   // Seq 408: row titles as X tick labels.
   "xRowTitleLabels",
+  // Seq 405/406: computed minor ticks on/off, reversed axes.
+  "xShowMinorTicks",
+  "yShowMinorTicks",
+  "y2ShowMinorTicks",
+  "xReversed",
+  "yReversed",
+  "y2Reversed",
 ];
 
 /** Plain string fields. */
@@ -378,6 +387,13 @@ const STRING_FIELDS = [
   "xSpineColor",
   "ySpineColor",
   "y2SpineColor",
+  // Seq 407: tick-label prefix/suffix.
+  "xTickPrefix",
+  "xTickSuffix",
+  "yTickPrefix",
+  "yTickSuffix",
+  "y2TickPrefix",
+  "y2TickSuffix",
 ];
 
 /** The options that name a sibling analysis (see `GraphOptions`): the

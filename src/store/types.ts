@@ -103,9 +103,9 @@ export type GraphType =
 export const GRAPH_CHOICES = {
   center: ["mean", "median", "geomean"],
   error: ["none", "sd", "sem", "ci", "range", "iqr", "geosd", "geoci"],
-  xScale: ["linear", "log10", "log2"],
-  yScale: ["linear", "log10", "log2"],
-  y2Scale: ["linear", "log10", "log2"],
+  xScale: ["linear", "log10", "log2", "ln"],
+  yScale: ["linear", "log10", "log2", "ln"],
+  y2Scale: ["linear", "log10", "log2", "ln"],
   // A date/elapsed X axis's tick labels (seq 332 part D): the display format
   // for the dates / elapsed times on an XY graph's X axis. Literal lists,
   // not spreads of axis-dates.ts: the mcp-coverage gate parses these arrays
@@ -416,9 +416,13 @@ export interface GraphOptions {
   title: string;
   xLabel: string;
   yLabel: string;
-  // Each axis's scale: linear, or logarithmic with ticks at powers of 10 or of 2, where the
-  // graph offers it (its module's `axes`). Horizontal bars keep the value axis's settings
-  // in the y keys and the rows' in the x keys, though they draw them across.
+  // Each axis's scale: linear, or logarithmic with ticks at powers of 10, of 2
+  // or of e (seq 403 "ln" — ticks at e^k, drawn on Plotly's log10 axis like
+  // log2's powers of 2), where the graph offers it (its module's `axes`).
+  // Horizontal bars keep the value axis's settings in the y keys and the
+  // rows' in the x keys, though they draw them across. Values at or under 0
+  // have no place on any log scale: they are left out and the Format panel
+  // counts them (the shared log-left-out guard, ln included).
   xScale: Choice<"xScale">;
   yScale: Choice<"yScale">;
   // Each axis of values' range, all optional (blank: auto): min and max, and the step
@@ -455,8 +459,9 @@ export interface GraphOptions {
   y2Max?: number;
   y2Step?: number;
   // Each axis's number format (see AxisNumberFormat): omitted = automatic.
-  // Applied to numeric linear axes only — category axes, log axes (whose
-  // ticks are the powers) and custom-tick axes keep their own labels.
+  // Applied to numeric axes — on a log axis (seq 404) the listed power
+  // tickvals are relabelled in the format instead of the powers' own
+  // labels. Category axes and custom-tick linear axes keep their labels.
   xNumberFormat?: AxisNumberFormat;
   yNumberFormat?: AxisNumberFormat;
   y2NumberFormat?: AxisNumberFormat;
@@ -877,6 +882,42 @@ export interface GraphOptions {
   // before (the draw-time fit may still thin crowded labels).
   catTickSkip?: number;
   catTickRotate?: number;
+  // Reversed axes (seq 406): true draws the axis high-to-low — an explicit
+  // range swaps its ends, an automatic one reverses. Limits already typed
+  // high-to-low XOR with it (the toggle flips the draw back to ascending).
+  // On a broken axis the break composes the same way: segments resolve in
+  // ascending data order and the display range flips ([1, 0]) when the XOR
+  // says reversed. Omitted (or false): the axis draws as before.
+  xReversed?: boolean;
+  yReversed?: boolean;
+  y2Reversed?: boolean;
+  // Minor ticks (seq 405): true draws the axis's computed minor ticks
+  // (log powers subdivided per scale; a linear axis's step or listed ticks
+  // fivefold), false suppresses the computed ones. Hand-listed seq-402
+  // minor ticks (`xMinorTicks`…) draw either way — they were typed by
+  // hand. Omitted: automatic — log10 (and ln) axes draw their minors as
+  // before, log2 and linear axes draw none beyond the gridlines' own.
+  // Neither applies on a broken axis (the break owns its ticks).
+  xShowMinorTicks?: boolean;
+  yShowMinorTicks?: boolean;
+  y2ShowMinorTicks?: boolean;
+  // Tick-label prefix/suffix (seq 407): wrapped around numeric tick labels
+  // ("~10 µg", "$5k"). On an axis that lists its ticks the labels are
+  // rewritten; on an automatic axis Plotly's tickprefix/ticksuffix carry
+  // them. Category labels are names, not numbers, and never take them.
+  // Omitted/empty: no wrapping, labels as before.
+  xTickPrefix?: string;
+  xTickSuffix?: string;
+  yTickPrefix?: string;
+  yTickSuffix?: string;
+  y2TickPrefix?: string;
+  y2TickSuffix?: string;
+  // Tick-label rotation (seq 407), degrees −180…180 (clamped at draw):
+  // Plotly's tickangle. Category axes take it too (their labels' main
+  // use). Omitted: the axis's own angle handling, as before.
+  xTickAngle?: number;
+  yTickAngle?: number;
+  y2TickAngle?: number;
   // The sheet behind the graph: white, or none (a PNG or SVG with a transparent background;
   // JPEG has no transparency and stays on white).
   background: Choice<"background">;
@@ -1105,6 +1146,21 @@ export interface GraphLayoutStyle {
   xNumberFormat?: AxisNumberFormat;
   yNumberFormat?: AxisNumberFormat;
   y2NumberFormat?: AxisNumberFormat;
+  /** Seq 405/407 label look, when the source graph set it: computed-minor
+   *  mode, tick-label prefix/suffix and rotation. Reversal (seq 406) stays
+   *  out like scales and ranges — it is the axis's direction, the data's. */
+  xShowMinorTicks?: boolean;
+  yShowMinorTicks?: boolean;
+  y2ShowMinorTicks?: boolean;
+  xTickPrefix?: string;
+  xTickSuffix?: string;
+  yTickPrefix?: string;
+  yTickSuffix?: string;
+  y2TickPrefix?: string;
+  y2TickSuffix?: string;
+  xTickAngle?: number;
+  yTickAngle?: number;
+  y2TickAngle?: number;
   /** A date/elapsed X axis's tick-label formats, when set. */
   xDateFormat?: Choice<"xDateFormat">;
   xElapsedFormat?: Choice<"xElapsedFormat">;

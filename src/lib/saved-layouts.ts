@@ -135,6 +135,13 @@ export function captureLayoutStyle(options: GraphOptions): GraphLayoutStyle {
   if (options.y2SpineColor) style.y2SpineColor = options.y2SpineColor;
   for (const k of ["xSpineWidth", "ySpineWidth", "y2SpineWidth", "yTitleLocation", "yTitleRotation", "catTickSkip", "catTickRotate"] as const)
     if (options[k] !== undefined) style[k] = options[k];
+  // Seq 405/407 label look. Reversal (seq 406) stays out like scales.
+  for (const k of ["xShowMinorTicks", "yShowMinorTicks", "y2ShowMinorTicks"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  for (const k of ["xTickPrefix", "xTickSuffix", "yTickPrefix", "yTickSuffix", "y2TickPrefix", "y2TickSuffix"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  for (const k of ["xTickAngle", "yTickAngle", "y2TickAngle"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
   for (const k of ["heatmapGap", "heatmapCellSize", "heatmapDecimals"] as const)
     if (options[k] !== undefined) style[k] = options[k];
   if (options.heatmapColorbarTitle !== undefined) style.heatmapColorbarTitle = options.heatmapColorbarTitle;
@@ -332,6 +339,13 @@ export function readLayoutStyle(raw: unknown): GraphLayoutStyle | null {
   for (const k of ["paperColor", "plotColor", "xSpineColor", "ySpineColor", "y2SpineColor"] as const)
     if (isHex(raw[k])) style[k] = raw[k] as string;
   for (const k of ["xSpineWidth", "ySpineWidth", "y2SpineWidth", "yTitleLocation", "yTitleRotation", "catTickSkip", "catTickRotate"] as const)
+    if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
+  // Seq 405/407 fields, likewise field by field.
+  for (const k of ["xShowMinorTicks", "yShowMinorTicks", "y2ShowMinorTicks"] as const)
+    if (typeof raw[k] === "boolean") style[k] = raw[k] as boolean;
+  for (const k of ["xTickPrefix", "xTickSuffix", "yTickPrefix", "yTickSuffix", "y2TickPrefix", "y2TickSuffix"] as const)
+    if (typeof raw[k] === "string") style[k] = raw[k] as string;
+  for (const k of ["xTickAngle", "yTickAngle", "y2TickAngle"] as const)
     if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
   for (const k of ["heatmapGap", "heatmapCellSize", "heatmapDecimals"] as const)
     if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;

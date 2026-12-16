@@ -1304,7 +1304,9 @@ const valueXAxis = (options: GraphOptions, xName = "") => ({
 function powerLabel(v: number, base: number): string {
   const k = Math.round(Math.log(v) / Math.log(base));
   const plain = String(Number(v.toPrecision(6)));
-  return v >= 1e-6 && v <= 1e6 && plain.length <= 8 ? plain : `${base}<sup>${k}</sup>`;
+  if (v >= 1e-6 && v <= 1e6 && plain.length <= 8) return plain;
+  // Powers of e read as e^k, not the long decimal base.
+  return base === Math.E ? `e<sup>${k}</sup>` : `${base}<sup>${k}</sup>`;
 }
 
 const POWERS = Array.from({ length: 81 }, (_, i) => i - 40);
@@ -1330,12 +1332,15 @@ export function numberTickformat(fmt: AxisNumberFormat | undefined): string | un
   return `.${decimals}${fmt.format === "decimal" ? "f" : "e"}`;
 }
 
-/** Applies each axis's number format to a built figure's numeric linear
- *  axes (see `numberTickformat`). Category axes, log axes (whose ticks are
- *  the powers) and axes with custom tick placement keep their own labels,
- *  so a format never fights a builder's ticks. Mutates the figure in
- *  place — builders return a fresh figure per draw, and the graph view
- *  already mutates it for overlays. */
+/** Applies each axis's number format to a built figure's numeric axes
+ *  (see `numberTickformat`). Linear automatic axes take a Plotly
+ *  `tickformat`; log axes (seq 404) have their listed power tickvals
+ *  relabelled in the format instead of the powers' own labels, so
+ *  "Decimal places" on a log axis writes 1000.0 where Automatic wrote
+ *  1000 (and a power label beyond). Category axes and linear axes with
+ *  custom tick placement keep their own labels, so a format never fights
+ *  a builder's ticks. Mutates the figure in place — builders return a
+ *  fresh figure per draw, and the graph view already mutates it. */
 export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, horizontal = false): void {
   // Horizontal graphs (sweep 117): the value axis is physical X but
   // its settings stay in the y keys — the "Y number format" control
@@ -1357,7 +1362,15 @@ export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, hori
     if (!tickformat) continue;
     const axis = fig.layout[key] as Record<string, unknown> | undefined;
     if (!axis || typeof axis !== "object") continue;
-    if (axis.type === "category" || axis.type === "log") continue;
+    if (axis.type === "category") continue;
+    if (axis.type === "log") {
+      // Seq 404: relabel the listed powers in the chosen format. Runs
+      // before seq 402's added ticks, which preserve these labels.
+      const vals = axis.tickvals;
+      if (Array.isArray(vals) && vals.length)
+        axis.ticktext = vals.map((v) => (typeof v === "number" && Number.isFinite(v) ? addedTickLabel(v, fmt) : String(v)));
+      continue;
+    }
     if (axis.tickmode === "array") continue;
     axis.tickformat = tickformat;
   }
@@ -1393,6 +1406,11 @@ interface AxisOptionRow {
   scaleBar?: ScaleBar;
   broken: boolean;
   format?: AxisNumberFormat;
+  reversed?: boolean;
+  showMinorTicks?: boolean;
+  tickPrefix?: string;
+  tickSuffix?: string;
+  tickAngle?: number;
 }
 
 function axisOptionRows(options: GraphOptions, horizontal: boolean): AxisOptionRow[] {
@@ -1403,6 +1421,11 @@ function axisOptionRows(options: GraphOptions, horizontal: boolean): AxisOptionR
     scaleBar: options.xScaleBar,
     broken: !!options.xBreak,
     format: options.xNumberFormat,
+    reversed: options.xReversed,
+    showMinorTicks: options.xShowMinorTicks,
+    tickPrefix: options.xTickPrefix,
+    tickSuffix: options.xTickSuffix,
+    tickAngle: options.xTickAngle,
   };
   const y = {
     hidden: options.yHidden,
@@ -1411,6 +1434,11 @@ function axisOptionRows(options: GraphOptions, horizontal: boolean): AxisOptionR
     scaleBar: options.yScaleBar,
     broken: !!options.yBreak,
     format: options.yNumberFormat,
+    reversed: options.yReversed,
+    showMinorTicks: options.yShowMinorTicks,
+    tickPrefix: options.yTickPrefix,
+    tickSuffix: options.yTickSuffix,
+    tickAngle: options.yTickAngle,
   };
   return [
     { key: "xaxis", ...(horizontal ? y : x) },
@@ -1423,6 +1451,11 @@ function axisOptionRows(options: GraphOptions, horizontal: boolean): AxisOptionR
       scaleBar: options.y2ScaleBar,
       broken: !!options.y2Break,
       format: options.y2NumberFormat,
+      reversed: options.y2Reversed,
+      showMinorTicks: options.y2ShowMinorTicks,
+      tickPrefix: options.y2TickPrefix,
+      tickSuffix: options.y2TickSuffix,
+      tickAngle: options.y2TickAngle,
     },
   ];
 }
@@ -1574,6 +1607,176 @@ export function applyScaleBars(fig: GraphFigure, options: GraphOptions, horizont
   if (annotations.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
 }
 
+/** The minor tick positions an axis's own ticks imply (seq 405), in data
+ *  units. A log axis subdivides each interval between consecutive listed
+ *  powers by the scale's own steps (×2…×9 for base 10, ×1.5/×2/×2.5 for
+ *  e, ×1.5 for base 2 — read off the tickvals' ratio, so any log axis
+ *  works). A linear axis subdivides its step (`dtick` over its range) or
+ *  its listed tick intervals fivefold; with neither known there is
+ *  nothing honest to compute and the axis keeps Plotly's own minors.
+ *  Capped: a step tiny over a wide span computes nothing rather than
+ *  flooding the axis. */
+export function computedMinorTickvals(axis: Record<string, unknown>): number[] {
+  const nums = (v: unknown): number[] =>
+    Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isFinite(n)) : [];
+  const out: number[] = [];
+  if (axis.type === "log") {
+    const ticks = nums(axis.tickvals).filter((v) => v > 0).sort((a, b) => a - b);
+    for (let i = 0; i + 1 < ticks.length; i++) {
+      const a = ticks[i];
+      const ratio = ticks[i + 1] / a;
+      const steps =
+        Math.abs(ratio - 10) < 0.01 * 10
+          ? [2, 3, 4, 5, 6, 7, 8, 9]
+          : Math.abs(ratio - Math.E) < 0.01 * Math.E
+            ? [1.5, 2, 2.5]
+            : Math.abs(ratio - 2) < 0.01 * 2
+              ? [1.5]
+              : null;
+      if (steps) for (const s of steps) out.push(a * s);
+    }
+  } else if (axis.type === "linear" || axis.type === undefined) {
+    const dtick = typeof axis.dtick === "number" && axis.dtick > 0 ? axis.dtick : undefined;
+    const range = nums(axis.range);
+    if (dtick && range.length === 2) {
+      const [lo, hi] = [Math.min(range[0], range[1]), Math.max(range[0], range[1])];
+      const tick0 = typeof axis.tick0 === "number" && Number.isFinite(axis.tick0) ? axis.tick0 : lo;
+      const first = Math.ceil((lo - tick0) / dtick - 1e-9);
+      const last = Math.floor((hi - tick0) / dtick + 1e-9);
+      if (last - first + 1 <= 1000)
+        for (let k = first; k <= last; k++)
+          for (const f of [0.2, 0.4, 0.6, 0.8]) {
+            const v = tick0 + (k + f) * dtick;
+            if (v > lo && v < hi) out.push(v);
+          }
+    } else {
+      const ticks = nums(axis.tickvals).sort((a, b) => a - b);
+      for (let i = 0; i + 1 < ticks.length; i++)
+        for (let j = 1; j < 5; j++) out.push(ticks[i] + ((ticks[i + 1] - ticks[i]) * j) / 5);
+    }
+  }
+  return out.length > 5000 ? [] : out;
+}
+
+/** Computed minor ticks on/off (seq 405), composing with seq 402: when
+ *  the mode is on, the axis's computed minors join whatever minor
+ *  tickvals already stand (a log axis's own subdivisions, the user's
+ *  hand-listed minors); when off, only the computed ones go — hand-listed
+ *  minors (`xMinorTicks`…) stay, as they were typed by hand. Runs after
+ *  applyAdditionalTicks in both pipelines. Category and broken axes take
+ *  none (the break owns its ticks), and a date X takes none. Mutates in
+ *  place, like the other apply passes. */
+export function applyMinorTicks(
+  fig: GraphFigure,
+  options: GraphOptions,
+  horizontal = false,
+  opts: { dateX?: boolean } = {},
+): void {
+  for (const row of axisOptionRows(options, horizontal)) {
+    if (row.showMinorTicks === undefined || row.broken) continue;
+    if (opts.dateX && row.key === "xaxis") continue;
+    const axis = fig.layout[row.key] as Record<string, unknown> | undefined;
+    if (!axis || typeof axis !== "object" || axis.type === "category") continue;
+    const userMinors = cleanTicks(row.minorTicks);
+    const keepUser = (vals: number[]) =>
+      vals.filter((v) => userMinors.some((u) => Math.abs(u - v) <= 1e-9 * Math.max(1, Math.abs(v))));
+    if (row.showMinorTicks) {
+      const computed = computedMinorTickvals(axis);
+      if (!computed.length) continue;
+      const minor =
+        axis.minor && typeof axis.minor === "object" ? (axis.minor as Record<string, unknown>) : {};
+      const existing = Array.isArray(minor.tickvals)
+        ? (minor.tickvals as unknown[]).filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+        : [];
+      const merged = [...new Set([...existing, ...computed, ...userMinors])].sort((a, b) => a - b);
+      minor.tickmode = "array";
+      minor.tickvals = merged;
+      if (minor.ticks === undefined) minor.ticks = options.tickDirection === "none" ? "" : options.tickDirection;
+      if (minor.ticklen === undefined) minor.ticklen = Math.max(options.tickLength - 2, 0);
+      axis.minor = minor;
+    } else {
+      const minor = axis.minor as Record<string, unknown> | undefined;
+      if (!minor || typeof minor !== "object") continue;
+      if (Array.isArray(minor.tickvals)) {
+        const kept = keepUser(
+          (minor.tickvals as unknown[]).filter((v): v is number => typeof v === "number" && Number.isFinite(v)),
+        );
+        if (kept.length) {
+          minor.tickvals = kept;
+          continue;
+        }
+        delete minor.tickvals;
+        delete minor.tickmode;
+      }
+      minor.ticks = "";
+      minor.showgrid = false;
+    }
+  }
+}
+
+/** Reversed axes (seq 406): an explicit range swaps its ends; an automatic
+ *  axis (with or without a one-sided clamp) takes Plotly's reversed
+ *  autorange, keeping any autorangeoptions. Limits already high-to-low
+ *  XOR with the toggle: the swap flips them back to ascending. Broken
+ *  axes are skipped here — applyAxisBreaks composes the toggle with the
+ *  break itself (segments ascending, display range flipped). Mutates in
+ *  place, like the other apply passes. */
+export function applyAxisReversal(fig: GraphFigure, options: GraphOptions, horizontal = false): void {
+  for (const row of axisOptionRows(options, horizontal)) {
+    if (!row.reversed || row.broken) continue;
+    const axis = fig.layout[row.key] as Record<string, unknown> | undefined;
+    if (!axis || typeof axis !== "object") continue;
+    const range = axis.range;
+    if (
+      Array.isArray(range) &&
+      range.length === 2 &&
+      range.every((v) => typeof v === "number" && Number.isFinite(v))
+    ) {
+      axis.range = [range[1], range[0]];
+    } else {
+      axis.autorange = "reversed";
+    }
+  }
+}
+
+/** Tick-label extras (seq 407): a prefix/suffix wrapped around numeric
+ *  tick labels and a rotation in degrees (−180…180, clamped). On an axis
+ *  that lists its ticks the labels are rewritten textually; on an
+ *  automatic axis Plotly's tickprefix/ticksuffix carry the wrapping (and
+ *  compose with its tickformat). Category labels are names, not numbers:
+ *  they never take a prefix/suffix, but rotation is mostly for them.
+ *  A date X takes no prefix/suffix (its labels are dates). Runs after
+ *  the number-format and additional-tick passes, so it wraps the final
+ *  labels. Mutates in place, like the other apply passes. */
+export function applyAxisLabelExtras(
+  fig: GraphFigure,
+  options: GraphOptions,
+  horizontal = false,
+  opts: { dateX?: boolean } = {},
+): void {
+  for (const row of axisOptionRows(options, horizontal)) {
+    const prefix = row.tickPrefix ?? "";
+    const suffix = row.tickSuffix ?? "";
+    const hasWrap = prefix !== "" || suffix !== "";
+    const angle =
+      row.tickAngle !== undefined && Number.isFinite(row.tickAngle)
+        ? Math.max(-180, Math.min(180, row.tickAngle))
+        : undefined;
+    if (!hasWrap && angle === undefined) continue;
+    const axis = fig.layout[row.key] as Record<string, unknown> | undefined;
+    if (!axis || typeof axis !== "object") continue;
+    if (angle !== undefined) axis.tickangle = angle;
+    if (!hasWrap || axis.type === "category") continue;
+    if (opts.dateX && row.key === "xaxis") continue;
+    if (Array.isArray(axis.ticktext) && axis.ticktext.length) {
+      axis.ticktext = axis.ticktext.map((t) => `${prefix}${typeof t === "string" ? t : String(t)}${suffix}`);
+    } else {
+      if (prefix) axis.tickprefix = prefix;
+      if (suffix) axis.ticksuffix = suffix;
+    }
+  }
+}
+
 /** The graph types whose X axis is the table's X column (seq 332 part D):
  *  the core XY plots and the curves plotted against X. Every other xy-family
  *  type plots something else on X — a survival curve's time, a volcano's
@@ -1663,15 +1866,20 @@ export function applyDateAxis(fig: GraphFigure, options: GraphOptions, info: Dat
  *  ticks between the powers of 10, and its range typed in real values (above 0). Values
  *  at or under 0 have no place on it: Plotly leaves them out (the Format panel says how
  *  many). No step: the ticks are the powers. With `major-minor` gridlines, the minor
- *  gridlines follow the small ticks (base 10 only — base 2 has no minor ticks). */
+ *  gridlines follow the small ticks (base 10 only — base 2 has no minor ticks).
+ *  The natural-log scale (seq 403, "ln") ticks at e^k — computed in ln space
+ *  and carried on Plotly's log10 axis like log2's powers — and subdivides
+ *  each interval at 1.5×, 2× and 2.5× the lower power (the next power is
+ *  only e ≈ 2.718× up). A ≤0 range bound has no logarithm: it drops out
+ *  here (the other bound still constrains) rather than poisoning the range. */
 function logAxis(
-  scale: "log10" | "log2",
+  scale: "log10" | "log2" | "ln",
   min?: number,
   max?: number,
   grid: GraphOptions["gridX"] = "none",
   tickDirection: GraphOptions["tickDirection"] = "outside",
 ): Record<string, unknown> {
-  const base = scale === "log2" ? 2 : 10;
+  const base = scale === "log2" ? 2 : scale === "ln" ? Math.E : 10;
   const ticks = POWERS.map((k) => base ** k);
   const at = (v?: number) => (v != null && v > 0 ? Math.log10(v) : undefined);
   const [lo, hi] = [at(min), at(max)];
@@ -1680,10 +1888,13 @@ function logAxis(
     tickmode: "array",
     tickvals: ticks,
     ticktext: ticks.map((v) => powerLabel(v, base)),
-    ...(base === 10
+    ...(base === 10 || scale === "ln"
       ? {
           minor: {
-            tickvals: POWERS.flatMap((k) => [2, 3, 4, 5, 6, 7, 8, 9].map((d) => d * 10 ** k)),
+            tickvals:
+              scale === "ln"
+                ? POWERS.flatMap((k) => [1.5, 2, 2.5].map((d) => d * Math.E ** k))
+                : POWERS.flatMap((k) => [2, 3, 4, 5, 6, 7, 8, 9].map((d) => d * 10 ** k)),
             ticklen: 3,
             // The minor object replaces axisChrome's (spread later), so it must
             // carry the tick direction itself — otherwise "none" still draws them.

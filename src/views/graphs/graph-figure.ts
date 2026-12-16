@@ -118,7 +118,10 @@ import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
 import {
   addNote,
   applyAdditionalTicks,
+  applyAxisLabelExtras,
+  applyAxisReversal,
   applyAxisVisibility,
+  applyMinorTicks,
   applyScaleBars,
   applyShowLegend,
   applyDateAxis,
@@ -316,6 +319,9 @@ export function buildBaseFigure(
     applyAdditionalTicks(fig, options, GRAPHS[type].horizontal);
     applyScaleBars(fig, options, GRAPHS[type].horizontal);
     applyAxisFrame(fig, options, { horizontal: GRAPHS[type].horizontal });
+    applyMinorTicks(fig, options, GRAPHS[type].horizontal);
+    applyAxisReversal(fig, options, GRAPHS[type].horizontal);
+    applyAxisLabelExtras(fig, options, GRAPHS[type].horizontal);
     const formatted = formatFigureLabels(fig);
     return opts.hideLegend ? { ...formatted, layout: { ...formatted.layout, showlegend: false } } : formatted;
   }
@@ -362,6 +368,17 @@ export function buildBaseFigure(
     horizontal: GRAPHS[type].horizontal,
     rowTitles: drawDataset.titles,
     rowXs: splitXY(drawColumns).x?.values,
+  });
+  // Seq 403-407 axis passes, as the graph view draws them, so an export
+  // shows what the screen shows.
+  applyMinorTicks(fig, buildOptions, GRAPHS[type].horizontal, {
+    dateX:
+      hasTableXAxis(type, buildOptions) && (primaryData.xFormat === "date" || primaryData.xFormat === "elapsed"),
+  });
+  applyAxisReversal(fig, buildOptions, GRAPHS[type].horizontal);
+  applyAxisLabelExtras(fig, buildOptions, GRAPHS[type].horizontal, {
+    dateX:
+      hasTableXAxis(type, buildOptions) && (primaryData.xFormat === "date" || primaryData.xFormat === "elapsed"),
   });
   fig.data = withCaps(fig.data, buildOptions);
   // Labels render with super/subscripts (seq 548): the base chart is

@@ -91,6 +91,24 @@ export const UNIFY_EXTRA_KEYS = [
   "yTitleRotation",
   "catTickSkip",
   "catTickRotate",
+  // Seq 405-407: reversal travels with the scales it directs; minor-tick
+  // mode, label prefix/suffix and rotation are appearance, like the
+  // number formats above.
+  "xReversed",
+  "yReversed",
+  "y2Reversed",
+  "xShowMinorTicks",
+  "yShowMinorTicks",
+  "y2ShowMinorTicks",
+  "xTickPrefix",
+  "xTickSuffix",
+  "yTickPrefix",
+  "yTickSuffix",
+  "y2TickPrefix",
+  "y2TickSuffix",
+  "xTickAngle",
+  "yTickAngle",
+  "y2TickAngle",
 ] as const satisfies readonly (keyof GraphOptions)[];
 
 /** Every scalar style key unify can copy or propagate: the Match groups'
@@ -123,22 +141,36 @@ export function styleFieldMaps(key: keyof GraphOptions, target: Matched, example
   const eyKind = axisKind(example.type, example.options, "y");
   switch (key) {
     case "xScale":
+    case "xReversed":
       if (!xKind) return "no X axis to scale";
       if (xKind !== exKind) return `X axis is ${xKind} here, ${exKind} there`;
       return null;
     case "yScale":
+    case "yReversed":
       if (!yKind) return "no Y axis to scale";
       if (yKind !== eyKind) return `Y axis is ${yKind} here, ${eyKind} there`;
       return null;
     case "xNumberFormat":
     case "xDateFormat":
     case "xElapsedFormat":
+    case "xShowMinorTicks":
+    case "xTickPrefix":
+    case "xTickSuffix":
       if (!xKind || !exKind) return "no X axis for the format";
       if (xKind !== exKind || xKind !== "scale") return `X axis is ${xKind} here, ${exKind} there`;
       return null;
     case "yNumberFormat":
+    case "yShowMinorTicks":
+    case "yTickPrefix":
+    case "yTickSuffix":
       if (!yKind || !eyKind) return "no Y axis for the format";
       if (yKind !== eyKind || yKind !== "scale") return `Y axis is ${yKind} here, ${eyKind} there`;
+      return null;
+    case "xTickAngle":
+      if (!xKind) return "no X axis to rotate labels on";
+      return null;
+    case "yTickAngle":
+      if (!yKind) return "no Y axis to rotate labels on";
       return null;
     case "y2Scale":
     case "y2Label":
@@ -146,6 +178,11 @@ export function styleFieldMaps(key: keyof GraphOptions, target: Matched, example
     case "y2Hidden":
     case "y2SpineColor":
     case "y2SpineWidth":
+    case "y2Reversed":
+    case "y2ShowMinorTicks":
+    case "y2TickPrefix":
+    case "y2TickSuffix":
+    case "y2TickAngle":
       if (!target.options.rightYDataset) return "no right Y axis";
       return null;
     case "xSpineColor":

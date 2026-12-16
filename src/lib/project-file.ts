@@ -303,6 +303,12 @@ const OPTIONAL_OPTIONS = {
   xSpineWidth: "number", ySpineWidth: "number", y2SpineWidth: "number",
   yTitleLocation: "number", yTitleRotation: "number",
   catTickSkip: "number", catTickRotate: "number",
+  // Seq 403-407: axis scales read through GRAPH_CHOICES ("ln" included);
+  // reversal, minor-tick mode, label prefix/suffix and rotation.
+  xReversed: "boolean", yReversed: "boolean", y2Reversed: "boolean",
+  xShowMinorTicks: "boolean", yShowMinorTicks: "boolean", y2ShowMinorTicks: "boolean",
+  xTickPrefix: "text", xTickSuffix: "text", yTickPrefix: "text", yTickSuffix: "text", y2TickPrefix: "text", y2TickSuffix: "text",
+  xTickAngle: "number", yTickAngle: "number", y2TickAngle: "number",
   // Seq 357: heatmap formatting completion.
   heatmapGap: "number", heatmapZMin: "number", heatmapZMax: "number",
   heatmapCellSize: "number", heatmapDecimals: "number", heatmapColorbarTitle: "text",

@@ -24484,9 +24484,10 @@ check("a log axis: ticks at the powers, a range typed in values, curves drawn ev
   // A curve on a log X: from its smallest X above 0, evenly in log.
   deepStrictEqual(curveXs([0, 1, 100], "log10", 2), [1, 10, 100]);
   deepStrictEqual(curveXs([0, 1, 100], "linear", 2), [0, 50, 100]);
-  // A file's unknown scale is read as linear.
+  // A file's unknown scale is read as linear. (Was "ln" until seq 403
+  // made the natural-log scale real; the bogus value moves with it.)
   const file = JSON.parse(serializeProjectFile(payload));
-  file.project.nodes.g1.graphOptions.yScale = "ln";
+  file.project.nodes.g1.graphOptions.yScale = "ln2";
   strictEqual(read(JSON.stringify(file)).project.nodes.g1.graphOptions!.yScale, "linear");
 });
 
