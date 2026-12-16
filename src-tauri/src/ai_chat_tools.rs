@@ -557,11 +557,172 @@ pub fn truncate_tool_result(text: &str) -> String {
     let total = text.chars().count();
     if total <= CHAT_TOOL_RESULT_TRUNCATE_CHARS {
         text.to_string()
+    } else if let Some(structured) = truncate_table_page(text) {
+        structured
     } else {
         let truncated: String = text.chars().take(CHAT_TOOL_RESULT_TRUNCATE_CHARS).collect();
         format!(
             "{truncated}\n[…truncated to {CHAT_TOOL_RESULT_TRUNCATE_CHARS} characters; the full result was {total} characters. Ask for a narrower read — specific stats, search, or fewer rows — instead of the whole payload.]"
         )
+    }
+}
+
+/// Structured cut for a `titer_read_table` page (Low #170): a wide
+/// table's column summaries can exceed the chat cap before `values`
+/// even starts, so the plain head-cut removed the values for EVERY
+/// offset and the chat paging entry point could never retrieve them.
+/// When the payload is a table read carrying a values page, shrink the
+/// column summaries to their names, trim the page's rows from the end,
+/// and recompute the paging metadata (`rows_returned`, `next_offset`,
+/// `truncated`, the note) so the result is still valid JSON within the
+/// cap and the next page stays reachable by offset. Returns `None` for
+/// anything that is not such a payload (the plain cut applies).
+fn truncate_table_page(text: &str) -> Option<String> {
+    let mut value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let serialize = |v: &serde_json::Value| serde_json::to_string(v).unwrap_or_default();
+    let (shown, offset, rows_total, prior_note, mut columns_reduced) = {
+        let obj = value.as_object_mut()?;
+        let values = obj.get_mut("values")?;
+        let rows = values.get_mut("rows")?.as_array_mut()?;
+        let shown = rows.len();
+        if shown == 0 {
+            return None;
+        }
+        let offset = values.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let rows_total = values
+            .get("rows_total")
+            .and_then(|v| v.as_u64())
+            .map(|n| n as usize)
+            .unwrap_or(offset + shown);
+        let prior_note = values
+            .get("truncation_note")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let mut reduced = false;
+        if let Some(cols) = obj.get_mut("columns").and_then(|c| c.as_array_mut()) {
+            for col in cols.iter_mut() {
+                if let Some(map) = col.as_object_mut() {
+                    let before = map.len();
+                    map.retain(|k, _| k == "name");
+                    reduced |= map.len() < before;
+                }
+            }
+        }
+        (shown, offset, rows_total, prior_note, reduced)
+    };
+    let _ = &mut columns_reduced;
+    // Trim rows from the end of the page until the payload fits. Each
+    // access re-borrows through the path so the serialize check can run
+    // between pops.
+    fn path(v: &mut serde_json::Value) -> Option<&mut Vec<serde_json::Value>> {
+        let obj = v.as_object_mut()?;
+        obj.get_mut("values")?.get_mut("rows")?.as_array_mut()
+    }
+    while {
+        let len = path(&mut value).map(|r| r.len()).unwrap_or(0);
+        len > 1 && serialize(&value).chars().count() > CHAT_TOOL_RESULT_TRUNCATE_CHARS
+    } {
+        if let Some(rows) = path(&mut value) {
+            rows.pop();
+        } else {
+            break;
+        }
+    }
+    // One gigantic row: cut its cell strings pass by pass.
+    for max in [500usize, 200, 50] {
+        if serialize(&value).chars().count() <= CHAT_TOOL_RESULT_TRUNCATE_CHARS {
+            break;
+        }
+        if let Some(rows) = path(&mut value) {
+            if let Some(cells) = rows
+                .first_mut()
+                .and_then(|r| r.get_mut("cells"))
+                .and_then(|c| c.as_array_mut())
+            {
+                for cell in cells.iter_mut() {
+                    if let serde_json::Value::String(s) = cell {
+                        if s.chars().count() > max {
+                            let cut: String = s.chars().take(max).collect();
+                            *s = format!("{cut}…[truncated]");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if serialize(&value).chars().count() > CHAT_TOOL_RESULT_TRUNCATE_CHARS {
+        // Last resort within the structured contract: keep the page
+        // metadata and say the row itself did not fit (offset unchanged,
+        // so a narrower read can still be asked for).
+        if let Some(rows) = path(&mut value) {
+            rows.clear();
+        }
+    }
+    // Apply the page metadata, then measure the COMPLETED payload:
+    // the note itself can push a nearly-fitting page over the cap
+    // (CR on #229), so rows keep dropping — metadata recomputed each
+    // pass — until the final JSON fits or no rows remain. The counts
+    // are recomputed from the retained rows (`cells_returned` counts
+    // every emitted cell, as the producer does), never carried stale.
+    loop {
+        let kept = path(&mut value).map(|r| r.len()).unwrap_or(0);
+        let cells_kept = path(&mut value)
+            .map(|rows| {
+                rows.iter()
+                    .map(|row| {
+                        row.get("cells")
+                            .and_then(|c| c.as_array())
+                            .map(|a| a.len())
+                            .unwrap_or(0)
+                    })
+                    .sum::<usize>()
+            })
+            .unwrap_or(0);
+        {
+            let obj = value.as_object_mut()?;
+            let values = obj.get_mut("values")?;
+            if let Some(map) = values.as_object_mut() {
+                map.insert("rows_returned".to_string(), serde_json::json!(kept));
+                map.insert("cells_returned".to_string(), serde_json::json!(cells_kept));
+                let mut note = String::new();
+                if columns_reduced {
+                    note.push_str("Chat cut: column summaries are reduced to names only (ask for include_values=false for the full summaries). ");
+                }
+                if offset + kept < rows_total {
+                    map.insert("truncated".to_string(), serde_json::Value::Bool(true));
+                    map.insert("next_offset".to_string(), serde_json::json!(offset + kept));
+                    note.push_str(&format!(
+                        "Showing rows {offset}..{} of {rows_total}. Call again with offset={} for the next rows.",
+                        offset + kept,
+                        offset + kept
+                    ));
+                } else if kept < shown {
+                    map.insert("truncated".to_string(), serde_json::Value::Bool(true));
+                    map.remove("next_offset");
+                    note.push_str("Every row is shown, but the values page was trimmed to fit the chat size limit.");
+                }
+                if !prior_note.is_empty() {
+                    note = format!("{prior_note} {note}");
+                }
+                if !note.is_empty() {
+                    map.insert(
+                        "truncation_note".to_string(),
+                        serde_json::Value::String(note.trim().to_string()),
+                    );
+                }
+            }
+        }
+        let out = serialize(&value);
+        if out.chars().count() <= CHAT_TOOL_RESULT_TRUNCATE_CHARS {
+            return Some(out);
+        }
+        match path(&mut value) {
+            Some(rows) if !rows.is_empty() => {
+                rows.pop();
+            }
+            _ => return None,
+        }
     }
 }
 
@@ -1897,6 +2058,72 @@ mod tests {
         assert_eq!(
             build.annotations.as_ref().and_then(|a| a.read_only_hint),
             create.annotations.as_ref().and_then(|a| a.read_only_hint),
+        );
+    }
+
+    #[test]
+    fn wide_table_page_survives_the_chat_cut_structured() {
+        // Low #170: 100 columns of summaries blow past the chat cap
+        // before `values` starts; the cut must keep the page (valid
+        // JSON, rows present, next_offset recomputed), not the head.
+        let columns: Vec<serde_json::Value> = (0..100)
+            .map(|i| {
+                serde_json::json!({
+                    "name": format!("Column {i}"),
+                    "role": "y",
+                    "numeric_values": 1000,
+                    "missing_values": 0,
+                    "range": {"min": 0.0, "max": 1.0, "mean": 0.5},
+                    "pad": "x".repeat(120),
+                })
+            })
+            .collect();
+        let rows: Vec<serde_json::Value> = (0..5)
+            .map(|r| {
+                serde_json::json!({
+                    "row": r,
+                    "cells": ["r", "1.5", "2.5"],
+                })
+            })
+            .collect();
+        let payload = serde_json::json!({
+            "table_id": "t1",
+            "name": "Wide",
+            "columns": columns,
+            "values": {
+                "rows_returned": 5,
+                "rows_total": 50,
+                "offset": 0,
+                "truncated": true,
+                "next_offset": 5,
+                "rows": rows,
+            },
+        })
+        .to_string();
+        assert!(payload.chars().count() > CHAT_TOOL_RESULT_TRUNCATE_CHARS);
+        let out = truncate_tool_result(&payload);
+        assert!(out.chars().count() <= CHAT_TOOL_RESULT_TRUNCATE_CHARS, "{}", out.len());
+        let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+        let kept = parsed["values"]["rows"].as_array().expect("rows kept");
+        assert!(!kept.is_empty(), "{out}");
+        assert_eq!(parsed["columns"][0]["name"], "Column 0", "{out}");
+        assert!(parsed["columns"][0].get("range").is_none(), "summaries reduced: {out}");
+        assert_eq!(
+            parsed["values"]["rows_returned"].as_u64().unwrap() as usize,
+            kept.len(),
+            "{out}"
+        );
+        assert_eq!(
+            parsed["values"]["next_offset"].as_u64().unwrap() as usize,
+            kept.len(),
+            "next page must start at the first omitted row: {out}"
+        );
+        // CR on #229: cells_returned is recomputed from the retained
+        // rows (3 cells each), never the producer's stale count.
+        assert_eq!(
+            parsed["values"]["cells_returned"].as_u64().unwrap() as usize,
+            kept.len() * 3,
+            "{out}"
         );
     }
 

@@ -671,6 +671,10 @@ pub struct ListJobsArgs {
     /// project — or for every project's jobs when no project has published.
     #[serde(default)]
     pub project_id: Option<String>,
+    /// Jobs to skip, oldest first (default 0): page past a truncated
+    /// list by passing the previous page's `offset` + `jobs_shown`.
+    #[serde(default)]
+    pub offset: Option<usize>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

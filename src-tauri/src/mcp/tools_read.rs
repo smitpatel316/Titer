@@ -373,7 +373,7 @@ impl TiterMcpServer {
     /// project; with no project published at all, every project's jobs.
     #[tool(
         name = "titer_list_jobs",
-        description = "List dispatch jobs: active and recently finished, oldest first, so a disconnected client can recover instead of re-running. Omit project_id for the front project. total_jobs counts every job; an oversized list is truncated with truncated:true.",
+        description = "List dispatch jobs: active and recently finished, oldest first, so a disconnected client can recover instead of re-running. Omit project_id for the front project. total_jobs counts every job; an oversized list is truncated with truncated:true — page past it by passing offset = previous page's offset + jobs_shown (jobs_shown counts only the jobs actually returned), until offset + jobs_shown reaches total_jobs.",
         annotations(
             title = "List jobs",
             read_only_hint = true,
@@ -385,7 +385,7 @@ impl TiterMcpServer {
     async fn list_jobs(&self, Parameters(args): Parameters<ListJobsArgs>) -> Result<Json<serde_json::Value>, String> {
         let snapshots = self.state.snapshots();
         let last = self.state.lock().last_published.clone();
-        let list_args = serde_json::json!({ "project_id": args.project_id });
+        let list_args = serde_json::json!({ "project_id": args.project_id, "offset": args.offset });
         let result = (|| {
             let project = match args.project_id.as_deref() {
                 Some(id) => Some(id.to_string()),
@@ -401,7 +401,7 @@ impl TiterMcpServer {
                     ));
                 }
             }
-            Ok::<_, String>(jobs_payload(&jobs))
+            Ok::<_, String>(jobs_payload(&jobs, args.offset.unwrap_or(0)))
         })();
         match result {
             Ok(out) => {
@@ -577,13 +577,9 @@ impl TiterMcpServer {
             .map(|dir| activity_lines(&dir, limit as usize))
             .unwrap_or_default()
             .into_iter()
-            .map(|line| {
-                if line.chars().count() > 4000 {
-                    format!("{}… [truncated]", line.chars().take(4000).collect::<String>())
-                } else {
-                    line
-                }
-            })
+            // Low #174: JSON lines are cut by re-serializing a parsed,
+            // field-trimmed copy, so every returned line still parses.
+            .map(|line| truncate_activity_line(&line))
             .collect();
         self.state.log_call("titer_read_activity", serde_json::json!({ "limit": limit }), true, None);
         Ok(Json(activity_payload(lines)))
@@ -706,7 +702,7 @@ impl TiterMcpServer {
     /// what `read_only_hint` means, so it is annotated `false`.
     #[tool(
         name = "titer_send_feedback",
-        description = "Report a missing feature or a bug to the Titer team (kind: \"bug\" | \"missing-feature\" | \"other\"; summary: one short line; details: what was tried, what happened, what was expected — no table data values). The report is always saved on this machine for the user to review in Settings → AI Connections. If the user has turned on feedback sharing there, it is also POSTed over the network to the Titer team's feedback server with its context (app and OS version, the failed tool if named, the current project file name if any, and recent Activity lines reduced to tool name, time and ok flag) — no table data values and no file contents; if sharing is off, it stays on this machine and nothing leaves the machine. Returns { feedback_id, received: true, sent: true/false, ... }.",
+        description = "Report a missing feature or a bug to the Titer team (kind: \"bug\" | \"missing-feature\" | \"other\"; summary: one short line; details: what was tried, what happened, what was expected — no table data values). The report is always saved on this machine for the user to review in Settings → AI Connections. If the user has turned on feedback sharing there, it is also POSTed over the network to the Titer team's feedback server with its context (app version and OS, the failed tool if named, the current project file name if any, and recent Activity lines reduced to tool name, time and ok flag) — no table data values and no file contents; if sharing is off, it stays on this machine and nothing leaves the machine. Returns { feedback_id, received: true, sent: true/false, ... }.",
         annotations(
             title = "Send feedback",
             read_only_hint = false,

@@ -297,7 +297,7 @@ pub(super) fn project_listing(snapshots: &HashMap<String, serde_json::Value>) ->
     for id in ids {
         let snap = &snapshots[id];
         let (tables, analyses, graphs, figures, info_sheets) = project_buckets(snap);
-        projects.push(serde_json::json!({
+        let mut proj = serde_json::json!({
             "project_id": id,
             "file_path": snap.get("filePath").and_then(|v| v.as_str()),
             "revision": snap.get("revision").and_then(|v| v.as_u64()),
@@ -316,7 +316,18 @@ pub(super) fn project_listing(snapshots: &HashMap<String, serde_json::Value>) ->
             "graphs": graphs,
             "figures": figures,
             "info_sheets": info_sheets,
-        }));
+        });
+        // Low #175: carry the publish undo notice (history shortened)
+        // into the model-facing discovery payloads — the key appears
+        // only while a notice stands, so ordinary listings are unchanged.
+        if let Some(notice) = snap
+            .get("undoNotice")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        {
+            proj["undo_notice"] = serde_json::json!(notice);
+        }
+        projects.push(proj);
     }
     let mut out = serde_json::json!({
         "projects": projects,
@@ -575,35 +586,138 @@ pub(super) fn search_payload(
     out
 }
 
-/// The `titer_list_jobs` answer: every job's summary, oldest first,
-/// `total_jobs` counting them all, payload-capped (sweep 128: the
-/// job count was unbounded).
-pub(super) fn jobs_payload(jobs: &[Job]) -> serde_json::Value {
+/// The `titer_list_jobs` answer: one page of job summaries, oldest
+/// first, `total_jobs` counting them all, payload-capped (sweep 128:
+/// the job count was unbounded). `offset` skips that many oldest jobs
+/// so a page the cap cut can be continued (Med #67): the cap keeps the
+/// oldest prefix, so without paging the newest jobs were undiscoverable
+/// (a reconnecting client could not learn a queued job's id to read it).
+/// `jobs_shown` is corrected down to the post-cap count, so advancing
+/// `offset` by it always lands on the first omitted job.
+pub(super) fn jobs_payload(jobs: &[Job], offset: usize) -> serde_json::Value {
+    let total_jobs = jobs.len();
+    let start = offset.min(total_jobs);
+    let page = &jobs[start..];
     let mut out = serde_json::json!({
-        "jobs": jobs.iter().map(job_summary).collect::<Vec<_>>(),
-        "total_jobs": jobs.len(),
+        "jobs": page.iter().map(job_summary).collect::<Vec<_>>(),
+        "total_jobs": total_jobs,
+        "offset": start,
+        "jobs_shown": page.len(),
     });
     cap_tool_payload(&mut out);
+    let shown = out
+        .get("jobs")
+        .and_then(|j| j.as_array())
+        .map(|a| a.len())
+        .unwrap_or(0);
+    if let Some(obj) = out.as_object_mut() {
+        obj.insert("jobs_shown".to_string(), serde_json::json!(shown));
+    }
     out
 }
 
 /// The `titer_read_activity` answer: the log's last lines, newest
 /// last, `total_lines` counting the lines the limit selected,
 /// payload-capped (sweep 128: 500 lines × 4000 chars shipped
-/// whole). The cap keeps the newest end — a log tail is read for
-/// its end — so the lines reverse around it and come back in
-/// stored order.
+/// whole). Over budget, whole oldest lines drop first so the
+/// newest end — the end a log tail is read for — survives in
+/// stored order and every kept line stays intact (CR on #229).
 pub(super) fn activity_payload(lines: Vec<String>) -> serde_json::Value {
     let total_lines = lines.len();
-    let mut out = serde_json::json!({ "lines": lines, "total_lines": total_lines });
-    if let Some(arr) = out.get_mut("lines").and_then(|l| l.as_array_mut()) {
-        arr.reverse();
+    let before = rough_len(&serde_json::json!({ "lines": lines, "total_lines": total_lines }));
+    if before <= MAX_TOOL_PAYLOAD_BYTES {
+        return serde_json::json!({ "lines": lines, "total_lines": total_lines });
     }
-    cap_tool_payload(&mut out);
-    if let Some(arr) = out.get_mut("lines").and_then(|l| l.as_array_mut()) {
-        arr.reverse();
+    // CR on #229: drop WHOLE oldest lines until the aggregate fits.
+    // The generic payload cap cuts long strings mid-text, which inside
+    // a JSONL line would remove its closing delimiters and undo the
+    // per-line validity `truncate_activity_line` established. Dropping
+    // from the oldest end keeps the newest tail, in stored order.
+    let mut kept = lines;
+    let budget = PAYLOAD_CAP_TARGET.saturating_sub(1024);
+    while kept.len() > 1
+        && rough_len(&serde_json::json!({ "lines": kept, "total_lines": total_lines })) > budget
+    {
+        kept.remove(0);
     }
-    out
+    if kept.len() == 1
+        && rough_len(&serde_json::json!({ "lines": kept, "total_lines": total_lines })) > budget
+    {
+        // One line alone busts the budget (callers normally
+        // pre-truncate): an empty tail beats an over-cap payload.
+        kept.clear();
+    }
+    serde_json::json!({
+        "lines": kept,
+        "total_lines": total_lines,
+        "truncated": true,
+        "truncation_note": TRUNCATION_NOTE,
+        "payload_bytes_before": before,
+    })
+}
+
+/// Cap one stored activity line at 4,000 characters (Low #174). Lines
+/// are JSONL entries: a plain char slice removed the closing delimiters
+/// and left unparseable text. A JSON line is parsed, its strings/arrays
+/// are cut pass by pass, and it is re-serialized — valid JSON at every
+/// size. A non-JSON line keeps the plain slice (no JSON promise was made
+/// for it); a JSON scalar keeps the slice too (cutting its quotes would
+/// still parse when the scalar is a number, and a long string scalar is
+/// returned as a truncated JSON string record instead).
+pub(super) fn truncate_activity_line(line: &str) -> String {
+    const MAX: usize = 4000;
+    if line.chars().count() <= MAX {
+        return line.to_string();
+    }
+    let parsed: Result<serde_json::Value, _> = serde_json::from_str(line);
+    let Ok(value) = parsed else {
+        return format!("{}… [truncated]", line.chars().take(MAX).collect::<String>());
+    };
+    match &value {
+        serde_json::Value::Object(_) | serde_json::Value::Array(_) => {
+            fn walk(v: &mut serde_json::Value, string_max: usize, array_max: usize) {
+                match v {
+                    serde_json::Value::String(s) => {
+                        if s.chars().count() > string_max {
+                            let cut: String = s.chars().take(string_max).collect();
+                            *s = format!("{cut}…[truncated]");
+                        }
+                    }
+                    serde_json::Value::Array(items) => {
+                        items.truncate(array_max);
+                        for item in items {
+                            walk(item, string_max, array_max);
+                        }
+                    }
+                    serde_json::Value::Object(map) => {
+                        for val in map.values_mut() {
+                            walk(val, string_max, array_max);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            for (string_max, array_max) in [(1000usize, 50usize), (200, 10), (50, 3)] {
+                let mut copy = value.clone();
+                walk(&mut copy, string_max, array_max);
+                let serialized = serde_json::to_string(&copy).unwrap_or_default();
+                if serialized.chars().count() <= MAX {
+                    return serialized;
+                }
+            }
+            serde_json::json!({
+                "truncated": true,
+                "preview": format!("{}…[truncated]", line.chars().take(200).collect::<String>()),
+            })
+            .to_string()
+        }
+        serde_json::Value::String(s) => serde_json::json!({
+            "truncated": true,
+            "preview": format!("{}…[truncated]", s.chars().take(500).collect::<String>()),
+        })
+        .to_string(),
+        _ => format!("{}… [truncated]", line.chars().take(MAX).collect::<String>()),
+    }
 }
 
 /// The `titer_read_error_log` answer: the newest entries first,
@@ -694,7 +808,7 @@ pub(super) fn project_summary(snapshots: &HashMap<String, serde_json::Value>) ->
     for id in ids {
         let snap = &snapshots[id];
         let (tables, analyses, graphs, figures, info_sheets) = project_buckets(snap);
-        projects.push(serde_json::json!({
+        let mut proj = serde_json::json!({
             "project_id": id,
             "file_path": snap.get("filePath").and_then(|v| v.as_str()),
             "revision": snap.get("revision").and_then(|v| v.as_u64()),
@@ -710,7 +824,16 @@ pub(super) fn project_summary(snapshots: &HashMap<String, serde_json::Value>) ->
             "graphs": graphs,
             "figures": figures,
             "info_sheets": info_sheets,
-        }));
+        });
+        // Low #175: same undo-notice carry as `project_listing`.
+        if let Some(notice) = snap
+            .get("undoNotice")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        {
+            proj["undo_notice"] = serde_json::json!(notice);
+        }
+        projects.push(proj);
     }
     let mut out = serde_json::json!({
         "projects": projects,
