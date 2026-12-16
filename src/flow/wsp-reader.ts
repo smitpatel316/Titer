@@ -450,10 +450,35 @@ function readTransforms(
         // keeps the legacy floor reading.
         const decades = num(el.attrs.decades) ?? 4.5;
         const offset = num(el.attrs.offset);
+        // Sweep 131: Titer's writer records a non-default log base /
+        // floor as titer:base / titer:floor (local names base/floor
+        // here) — offset/decades alone assume base 10 / floor 0, so
+        // dropping them moved every bound on re-import. With a base,
+        // T = offset·base^decades; the floor rides along as written.
+        const titerBase = num(el.attrs.base);
+        const titerFloor = num(el.attrs.floor);
+        const base = titerBase !== undefined && titerBase > 1 ? titerBase : 10;
         ref =
           offset !== undefined && offset > 0
-            ? { parameter, kind: "log", params: { M: decades, T: offset * 10 ** decades, floor: 0 } }
-            : { parameter, kind: "log", params: { M: decades, floor: offset ?? 0 } };
+            ? {
+                parameter,
+                kind: "log",
+                params: {
+                  M: decades,
+                  T: offset * base ** decades,
+                  floor: titerFloor ?? 0,
+                  ...(titerBase !== undefined && titerBase > 1 ? { base: titerBase } : {}),
+                },
+              }
+            : {
+                parameter,
+                kind: "log",
+                params: {
+                  M: decades,
+                  floor: titerFloor ?? offset ?? 0,
+                  ...(titerBase !== undefined && titerBase > 1 ? { base: titerBase } : {}),
+                },
+              };
         break;
       }
       default:
@@ -834,16 +859,20 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
     // $PAR bounds the list: FlowJo appends Comp- parameters past it
     // ($P16N..$P23N in the 8-color ICS workspace, $PAR=15). A missing
     // $PnN inside the bound skips that number only — breaking there
-    // silently truncates every later parameter. The walk never exceeds
-    // the highest $PnN present, so a hostile $PAR cannot spin it.
+    // silently truncates every later parameter. Sweep 131: iterate
+    // the $PnN keys actually present (sorted, filtered to $PAR)
+    // instead of counting 1..bound — a hostile $P1000000000N made
+    // the counting walk spin a billion iterations on a one-key file.
     const parCount = num(keywords.get("$PAR"));
-    let maxNamed = 0;
+    const namedIndices: number[] = [];
     for (const key of keywords.keys()) {
       const m = /^\$P(\d+)N$/.exec(key);
-      if (m) maxNamed = Math.max(maxNamed, Number(m[1]));
+      if (!m) continue;
+      const nParam = Number(m[1]);
+      if (nParam >= 1 && (parCount === undefined || nParam <= parCount)) namedIndices.push(nParam);
     }
-    const bound = Math.min(parCount ?? maxNamed, maxNamed);
-    for (let nParam = 1; nParam <= bound; nParam++) {
+    namedIndices.sort((a, b) => a - b);
+    for (const nParam of namedIndices) {
       const paramName = keywords.get(`$P${nParam}N`);
       if (!paramName) continue;
       const stain = keywords.get(`$P${nParam}S`)?.trim() || undefined;

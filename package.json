@@ -32,6 +32,7 @@
     "test:plane6": "node --import tsx tests/plane6/batch-params.ts && node --import tsx tests/plane6/docs-truth.ts && node --import tsx tests/plane6/equivalence-audit.ts && node --import tsx tests/plane6/format-remainders.ts && node --import tsx tests/plane6/graph-types.ts && node --import tsx tests/plane6/hardening-r4r5.ts && node --import tsx tests/plane6/omega-total.ts",
     "test:parity-mediums": "node --import tsx tests/parity-mediums/parity-mediums.ts",
     "test:sweep127": "node --import tsx tests/sweep127/flow-gate-import.ts",
+    "test:sweep131-flow": "node --import tsx tests/sweep131/flow.ts",
     "test:release-channel": "node --import tsx tests/release-channel.ts",
     "format": "prettier --write .",
     "test:ui": "playwright test",

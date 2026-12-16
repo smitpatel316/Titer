@@ -506,6 +506,16 @@ export async function applyFlowTransform(
   transform: FlowTransformRef,
 ): Promise<FlowTransformResult> {
   const resolved = transformFromRef(transform);
+  // Sweep 131: the Rust command does not read boundMin/boundMax, so a
+  // bounded definition sent there would evaluate UNBOUNDED silently —
+  // refuse it here instead of dropping the clamp. (The TS evaluator
+  // clamps; a bounded transform must stay on that path until the Rust
+  // command learns the bounds.)
+  if (resolved.boundMin !== undefined || resolved.boundMax !== undefined) {
+    throw new Error(
+      `Transform on "${parameter}" carries output bounds (boundMin=${resolved.boundMin ?? "−∞"}, boundMax=${resolved.boundMax ?? "+∞"}) the Rust event store does not apply — refused rather than evaluated unbounded.`,
+    );
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<FlowTransformResult>("flow_apply_transform", {
     sampleId: sampleId,
@@ -518,8 +528,11 @@ export async function applyFlowTransform(
       A: resolved.A,
       base: resolved.base,
       floor: resolved.floor,
-      ...(resolved.boundMin !== undefined ? { boundMin: resolved.boundMin } : {}),
-      ...(resolved.boundMax !== undefined ? { boundMax: resolved.boundMax } : {}),
+      // Sweep 131: the convention must ride along — without it the Rust
+      // side resolved every ref as current, so a legacy (unmarked,
+      // pre-reflection) transform transformed its column in the
+      // reflected space its saved gate bounds were never written in.
+      convention: resolved.convention,
     },
   });
 }

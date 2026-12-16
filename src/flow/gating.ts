@@ -31,7 +31,15 @@ import type {
   FlowTransformRef,
 } from "./sample";
 import { pointInPolygon } from "./stats";
-import { resolveTransform, stampCurrentTransformConvention, transformFromRef } from "./transforms";
+import {
+  FLOW_TRANSFORM_CONVENTION_CURRENT,
+  FLOW_TRANSFORM_CONVENTION_LEGACY,
+  applyTransformValue,
+  invertTransformValue,
+  resolveTransform,
+  stampCurrentTransformConvention,
+  transformFromRef,
+} from "./transforms";
 
 /** One event against one predicate, on the readable columns. Boolean
  *  predicates are evaluated over populations, not single events — use
@@ -391,6 +399,11 @@ interface ExportSetup {
    *  detector lists are disjoint; dimensions naming a compensated
    *  parameter carry the alias, in matrix row order). */
   fluorAliasByParam: Map<string, string>;
+  /** Gate coordinate on a parameter, converted into the CURRENT
+   *  convention space the exported standard definition declares
+   *  (sweep 131): identity except for a legacy logicle/hyperlog,
+   *  whose saved bounds live in the unreflected space. */
+  convertCoord: (param: string, y: number) => number;
 }
 
 function exportSetup(sample: FlowSampleRef): ExportSetup {
@@ -402,8 +415,40 @@ function exportSetup(sample: FlowSampleRef): ExportSetup {
   // only there must not share an id — and sanitisation can still
   // collide (1.5 vs 1_5), so uniquify against this set.
   const usedIds = new Set<string>(["TiterCompensation"]);
+  const convertByParam = new Map<string, (y: number) => number>();
   for (const ref of sample.transforms ?? []) {
-    const t = transformFromRef(ref);
+    const resolved = transformFromRef(ref);
+    // Sweep 131: a legacy-convention transform exported as the plain
+    // standard definition silently re-read its gate bounds in the
+    // reflected (current) space — a saved legacy bound below the
+    // reflection point moved by orders of magnitude in data space.
+    // The standard definition IS the current convention, so convert
+    // every exported coordinate (bounds, vertices, thresholds, ellipse
+    // centre — see gateXml) from legacy to current space instead:
+    // y_current = current(invert_legacy(y_legacy)), identity at/above
+    // the reflection point x1 = (A+W)/(M+A) and for every other kind.
+    // Output bounds are display coordinates too, so they convert the
+    // same way (unbounded copies, so neither clamp double-applies).
+    const legacy =
+      resolved.convention === FLOW_TRANSFORM_CONVENTION_LEGACY &&
+      (resolved.kind === "logicle" || resolved.kind === "hyperlog");
+    const convert = (y: number): number => {
+      if (!legacy) return y;
+      const x1 = (resolved.A + resolved.W) / (resolved.M + resolved.A);
+      if (!(y < x1)) return y;
+      const unbounded = { ...resolved, boundMin: undefined, boundMax: undefined };
+      return applyTransformValue(
+        { ...unbounded, convention: FLOW_TRANSFORM_CONVENTION_CURRENT },
+        invertTransformValue(unbounded, y),
+      );
+    };
+    convertByParam.set(ref.parameter, convert);
+    const t = {
+      ...resolved,
+      convention: FLOW_TRANSFORM_CONVENTION_CURRENT,
+      ...(resolved.boundMin !== undefined ? { boundMin: convert(resolved.boundMin) } : {}),
+      ...(resolved.boundMax !== undefined ? { boundMax: convert(resolved.boundMax) } : {}),
+    };
     const key = [t.kind, t.T, t.W, t.M, t.A, t.base, t.floor, t.convention ?? "", t.boundMin ?? "", t.boundMax ?? ""].join("|");
     let id = idByKey.get(key);
     if (!id) {
@@ -447,9 +492,26 @@ function exportSetup(sample: FlowSampleRef): ExportSetup {
   if (applied) {
     const detectors = applied.fluorochromes;
     const aliases: string[] = [];
+    // Sweep 131: uniquify against EVERY parameter name, not just the
+    // detectors — a non-detector parameter literally named "FL1_fluor"
+    // collided with FL1's alias, and its dimension then read back as
+    // the compensated FL1 column.
+    const allParamNames = new Set<string>([
+      ...sample.parameters.map((param) => param.name),
+      ...(sample.transforms ?? []).map((ref) => ref.parameter),
+    ]);
+    for (const pop of sample.gating?.populations ?? []) {
+      const pred = pop.predicate;
+      if (!pred) continue;
+      if (pred.kind === "range") allParamNames.add(pred.param);
+      else if (pred.kind === "rect" || pred.kind === "polygon" || pred.kind === "ellipse" || pred.kind === "quadrant") {
+        allParamNames.add(pred.xParam);
+        allParamNames.add(pred.yParam);
+      }
+    }
     for (const f of detectors) {
       let alias = `${f}_fluor`;
-      while (detectors.includes(alias) || aliases.includes(alias)) alias += "_";
+      while (detectors.includes(alias) || aliases.includes(alias) || allParamNames.has(alias)) alias += "_";
       aliases.push(alias);
       fluorAliasByParam.set(f, alias);
     }
@@ -473,6 +535,7 @@ function exportSetup(sample: FlowSampleRef): ExportSetup {
       applied && applied.fluorochromes.includes(param) ? "TiterCompensation" : "uncompensated",
     definitions,
     fluorAliasByParam,
+    convertCoord: (param, y) => convertByParam.get(param)?.(y) ?? y,
   };
 }
 
@@ -481,8 +544,8 @@ function dimensionXml(setup: ExportSetup, name: string, min?: number, max?: numb
   const attrs =
     ` gating:compensation-ref="${xmlEscape(setup.compensationRefFor(name))}"` +
     (transformId ? ` gating:transformation-ref="${xmlEscape(transformId)}"` : "") +
-    (min !== undefined ? ` gating:min="${num(min)}"` : "") +
-    (max !== undefined ? ` gating:max="${num(max)}"` : "");
+    (min !== undefined ? ` gating:min="${num(setup.convertCoord(name, min))}"` : "") +
+    (max !== undefined ? ` gating:max="${num(setup.convertCoord(name, max))}"` : "");
   // A compensated dimension names its fluorochrome alias (the detector
   // name is the readable column it lands in, not the dimension's name).
   const dimName = setup.fluorAliasByParam.get(name) ?? name;
@@ -521,7 +584,7 @@ function gateXml(
       const vertices = pred.vertices
         .map(
           ([x, y]) =>
-            `<gating:vertex><gating:coordinate data-type:value="${num(x)}"/><gating:coordinate data-type:value="${num(y)}"/></gating:vertex>`,
+            `<gating:vertex><gating:coordinate data-type:value="${num(setup.convertCoord(pred.xParam, x))}"/><gating:coordinate data-type:value="${num(setup.convertCoord(pred.yParam, y))}"/></gating:vertex>`,
         )
         .join("");
       return (
@@ -539,13 +602,25 @@ function gateXml(
       const sin = Math.sin(theta);
       const a = pred.rx * pred.rx;
       const b = pred.ry * pred.ry;
-      const cxx = a * cos * cos + b * sin * sin;
-      const cxy = (a - b) * cos * sin;
-      const cyy = a * sin * sin + b * cos * cos;
+      // Sweep 131: the centre converts legacy→current like every
+      // other coordinate; the covariance follows by the conversion's
+      // Jacobian at the centre (diag(sx, sy) · cov · diag(sx, sy)) —
+      // exact for the identity conversion, first-order where the
+      // reflection bends the axis.
+      const scaleAt = (param: string, y: number): number => {
+        const h = 1e-7;
+        const scale = (setup.convertCoord(param, y + h) - setup.convertCoord(param, y - h)) / (2 * h);
+        return Number.isFinite(scale) && scale > 0 ? scale : 1;
+      };
+      const sx = scaleAt(pred.xParam, pred.cx);
+      const sy = scaleAt(pred.yParam, pred.cy);
+      const cxx = (a * cos * cos + b * sin * sin) * sx * sx;
+      const cxy = (a - b) * cos * sin * sx * sy;
+      const cyy = (a * sin * sin + b * cos * cos) * sy * sy;
       return (
         `<gating:EllipsoidGate gating:id="${xmlEscape(pop.id)}"${parent}>` +
         `${dimensionXml(setup, pred.xParam)}${dimensionXml(setup, pred.yParam)}` +
-        `<gating:mean><gating:coordinate data-type:value="${num(pred.cx)}"/><gating:coordinate data-type:value="${num(pred.cy)}"/></gating:mean>` +
+        `<gating:mean><gating:coordinate data-type:value="${num(setup.convertCoord(pred.xParam, pred.cx))}"/><gating:coordinate data-type:value="${num(setup.convertCoord(pred.yParam, pred.cy))}"/></gating:mean>` +
         `<gating:covarianceMatrix><gating:row><gating:entry data-type:value="${num(cxx)}"/><gating:entry data-type:value="${num(cxy)}"/></gating:row>` +
         `<gating:row><gating:entry data-type:value="${num(cxy)}"/><gating:entry data-type:value="${num(cyy)}"/></gating:row></gating:covarianceMatrix>` +
         `<gating:distanceSquare data-type:value="1"/>` +
@@ -576,13 +651,15 @@ function gateXml(
           `<gating:value>${num(threshold)}</gating:value></gating:divider>`
         );
       };
+      const xThreshold = setup.convertCoord(pred.xParam, pred.xThreshold);
+      const yThreshold = setup.convertCoord(pred.yParam, pred.yThreshold);
       return (
         `<gating:QuadrantGate gating:id="${xmlEscape(gateId)}"${parent}>` +
-        divider("x", pred.xParam, pred.xThreshold) +
-        divider("y", pred.yParam, pred.yThreshold) +
+        divider("x", pred.xParam, xThreshold) +
+        divider("y", pred.yParam, yThreshold) +
         `<gating:Quadrant gating:id="${xmlEscape(pop.id)}">` +
-        `<gating:position gating:divider_ref="${xmlEscape(`${pop.id}__x`)}" gating:location="${location(pred.xThreshold, xAbove)}"/>` +
-        `<gating:position gating:divider_ref="${xmlEscape(`${pop.id}__y`)}" gating:location="${location(pred.yThreshold, yAbove)}"/>` +
+        `<gating:position gating:divider_ref="${xmlEscape(`${pop.id}__x`)}" gating:location="${location(xThreshold, xAbove)}"/>` +
+        `<gating:position gating:divider_ref="${xmlEscape(`${pop.id}__y`)}" gating:location="${location(yThreshold, yAbove)}"/>` +
         `</gating:Quadrant></gating:QuadrantGate>`
       );
     }
@@ -785,10 +862,15 @@ function parseXml(xml: string): XmlElement {
   const walk = (el: XmlElement, scope: Map<string, string>) => {
     const local = new Map(scope);
     for (const [name, uri] of Object.entries(el.attrs)) {
+      if (name !== "xmlns" && !name.startsWith("xmlns:")) continue;
+      const prefix = name === "xmlns" ? "" : name.slice("xmlns:".length);
       const canonical = CANONICAL_NS.get(uri);
-      if (!canonical) continue;
-      if (name === "xmlns") local.set("", canonical);
-      else if (name.startsWith("xmlns:")) local.set(name.slice("xmlns:".length), canonical);
+      // Sweep 131: rebinding a prefix to a NON-canonical URI must
+      // unbind the outer canonical binding for this subtree — keeping
+      // it canonicalised e.g. <g:RectangleGate> under
+      // xmlns:g="http://example.invalid" as a gating gate.
+      if (canonical) local.set(prefix, canonical);
+      else local.delete(prefix);
     }
     const elementName = (name: string): string => {
       const at = name.indexOf(":");
@@ -960,7 +1042,17 @@ function invertMatrix(rows: number[][], id: string): number[][] {
       for (let j = 0; j < 2 * n; j++) aug[r][j] -= f * aug[col][j];
     }
   }
-  return aug.map((row) => row.slice(n));
+  const inverse = aug.map((row) => row.slice(n));
+  // Sweep 131: a finite but near-singular matrix can invert to
+  // ±Infinity/NaN entries (a subnormal pivot reciprocates past f64) —
+  // handing those to the store compensates every event to NaN.
+  // Refuse by name, like the exactly-singular case above.
+  if (inverse.some((row) => row.some((v) => !Number.isFinite(v)))) {
+    throw new Error(
+      `Compensation matrix "${id}" inverts to non-finite coefficients — it is too ill-conditioned to un-invert into spillover form. Refused, never half-read.`,
+    );
+  }
+  return inverse;
 }
 
 function parseMatrixDefinition(el: XmlElement): MatrixDefinition {
@@ -1649,8 +1741,15 @@ export function importGatingMl(xml: string): GatingMlImport {
   // early gate must not claim the id of a predicate-less population
   // the titer:tree block restores afterwards (the restore would then
   // attach that population's name/parent to the synthetic operand).
-  const treeBlock = childrenOf(root, "titer:tree")[0];
-  if (treeBlock) {
+  // Sweep 131: reserve from BOTH tree placements — the legacy bare
+  // root child AND the current data-type:custom_info placement the
+  // exporter writes (the restore below reads both; reserving only
+  // the bare one left current exports unprotected).
+  const treeBlocks = [
+    ...childrenOf(root, "titer:tree"),
+    ...childrenOf(root, "data-type:custom_info").flatMap((ci) => childrenOf(ci, "titer:tree")),
+  ];
+  for (const treeBlock of treeBlocks) {
     for (const entry of childrenOf(treeBlock, "titer:population")) {
       const entryId = attr(entry, "titer:id");
       if (entryId) ctx.reservedIds.add(entryId);
