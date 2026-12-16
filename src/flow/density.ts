@@ -126,10 +126,17 @@ export function smoothGrid(counts: number[][], sigma: number): number[][] {
   const cols = counts[0]?.length ?? 0;
   if (rows === 0 || cols === 0) return [];
   if (!Number.isFinite(sigma) || sigma <= 0) return counts.map((row) => [...row]);
-  const radius = Math.ceil(3 * sigma);
+  // Bound the kernel by the grid extent (bug138 pattern): a sigma far
+  // larger than the grid makes the kernel span millions of entries —
+  // seconds of loop per cell, or a RangeError past the array-length
+  // cap — for a blur that is already flat. Clamping to the larger grid
+  // dimension keeps such a sigma at ~global-mean smoothing; sigmas at
+  // or below the grid extent (every real caller) are bit-identical.
+  const effectiveSigma = Math.min(sigma, Math.max(rows, cols));
+  const radius = Math.ceil(3 * effectiveSigma);
   const kernel: number[] = [];
   for (let d = -radius; d <= radius; d++) {
-    const offset = d / sigma;
+    const offset = d / effectiveSigma;
     kernel.push(Math.exp(-0.5 * offset * offset));
   }
   const kernelSum = kernel.reduce((s, w) => s + w, 0);
