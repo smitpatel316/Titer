@@ -517,6 +517,11 @@ check("sweep129 M8 (refuted): replicated waterfall steps carry no false missing-
     data: {
       columns: ["Title", "X", "Delta:Y1", "Delta:Y2"],
       rows: [["", "1", "10", "12"], ["", "2", "-3", "-1"], ["", "3", "5", "7"]],
+      // Replicate sets are declared, not inferred from ":Y#" names
+      // (tests/checks.ts xyReplicates convention); without this each
+      // replicate column is its own set and only Y1 steps.
+      groups: 1,
+      replicates: 2,
     },
   };
   const graph = graphNode("waterfall");
