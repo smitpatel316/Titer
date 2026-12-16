@@ -229,6 +229,25 @@ if [ "$FREE_GB" -ge 5 ]; then
     else
       echo "LIVE_PROFILE_ABSENT_BEFORE_PROOF $LIVE_DISCOVERY"
     fi
+    # N9 retention: timestamped .prev-* preservation archives (created
+    # when an unresolved backup is moved aside before this leg's fresh
+    # snapshot) accumulate one per aborted run and hold copies of the
+    # live profile. Keep the newest 3, prune the rest. Best-effort
+    # hygiene: a failed prune logs DMG_PROOF_BACKUP_PRUNE_FAIL but does
+    # not fail the leg — the newest archives, the ones a human would
+    # restore from, are never the ones removed. ls -td is newest-first
+    # (-d: never expand a directory operand into its contents)
+    # and generated names are <backup>.prev-YYYYMMDDHHMMSS, so mtime
+    # order matches name order. With no preservation step landed yet
+    # there are no .prev-* files and this is a no-op.
+    PROOF_BACKUP_PREV_KEEP=3
+    ls -td "$PROOF_BACKUP".prev-* 2>/dev/null | tail -n +$((PROOF_BACKUP_PREV_KEEP + 1)) | while IFS= read -r prev_backup; do
+      if rm -f "$prev_backup"; then
+        echo "DMG_PROOF_BACKUP_PRUNED $prev_backup"
+      else
+        echo "DMG_PROOF_BACKUP_PRUNE_FAIL $prev_backup"
+      fi
+    done
     # F5: a failed backup is NOT "absent before" — the live file exists
     # but there is no copy to restore from. Abort this leg now, before
     # the proof app can clobber the live profile, and leave the live
