@@ -142,8 +142,27 @@ export function compensateFluorochromeColumns(
 ): Float32Array[] {
   validateSpillover(fluorochromes, matrix, paramNames);
   const inverse = invertMatrix(matrix);
-  const eventCount = columns[0]?.length ?? 0;
   const rawIndex = fluorochromes.map((f) => paramNames.indexOf(f));
+  // Plane16b-C: the event count is the fluorochrome columns' own
+  // length, not columns[0]'s (which may be a shorter non-fluorochrome
+  // column), and every fluorochrome column must share it — ragged
+  // columns read past the short end as undefined and silently
+  // produced NaN events / truncated the result.
+  for (let j = 0; j < rawIndex.length; j++) {
+    if (columns[rawIndex[j]] === undefined) {
+      throw new Error(
+        `Compensation needs a column for fluorochrome “${fluorochromes[j]}” — ${columns.length} column(s) supplied for ${paramNames.length} parameter(s).`,
+      );
+    }
+  }
+  const eventCount = rawIndex.length ? columns[rawIndex[0]].length : 0;
+  for (let j = 1; j < rawIndex.length; j++) {
+    if (columns[rawIndex[j]].length !== eventCount) {
+      throw new Error(
+        `Compensation columns must all hold the same number of events: “${fluorochromes[0]}” holds ${eventCount} but “${fluorochromes[j]}” holds ${columns[rawIndex[j]].length}.`,
+      );
+    }
+  }
   const out = fluorochromes.map(() => new Float32Array(eventCount));
   for (let e = 0; e < eventCount; e++) {
     for (let i = 0; i < fluorochromes.length; i++) {
