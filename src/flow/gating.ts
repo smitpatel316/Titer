@@ -31,7 +31,7 @@ import type {
   FlowTransformRef,
 } from "./sample";
 import { pointInPolygon } from "./stats";
-import { resolveTransform } from "./transforms";
+import { resolveTransform, stampCurrentTransformConvention, transformFromRef } from "./transforms";
 
 /** One event against one predicate, on the readable columns. Boolean
  *  predicates are evaluated over populations, not single events — use
@@ -362,6 +362,11 @@ interface ExportSetup {
   compensationRefFor: (param: string) => string;
   /** Definition elements (transformations + spectrumMatrix), in order. */
   definitions: string[];
+  /** Detector (Titer record) name → the distinct fluorochrome alias the
+   *  spectrumMatrix declares for it (Gating-ML §4.1: the fluorochrome and
+   *  detector lists are disjoint; dimensions naming a compensated
+   *  parameter carry the alias, in matrix row order). */
+  fluorAliasByParam: Map<string, string>;
 }
 
 function exportSetup(sample: FlowSampleRef): ExportSetup {
@@ -374,11 +379,13 @@ function exportSetup(sample: FlowSampleRef): ExportSetup {
   // collide (1.5 vs 1_5), so uniquify against this set.
   const usedIds = new Set<string>(["TiterCompensation"]);
   for (const ref of sample.transforms ?? []) {
-    const t = resolveTransform(ref.kind, ref.params ?? {});
-    const key = [t.kind, t.T, t.W, t.M, t.A, t.base, t.floor].join("|");
+    const t = transformFromRef(ref);
+    const key = [t.kind, t.T, t.W, t.M, t.A, t.base, t.floor, t.convention ?? "", t.boundMin ?? "", t.boundMax ?? ""].join("|");
     let id = idByKey.get(key);
     if (!id) {
-      const baseId = `Titer_${t.kind}_${t.T}_${t.W}_${t.M}_${t.A}_${t.base}_${t.floor}`.replace(
+      const boundsId =
+        t.boundMin !== undefined || t.boundMax !== undefined ? `_${t.boundMin ?? ""}_${t.boundMax ?? ""}` : "";
+      const baseId = `Titer_${t.kind}_${t.T}_${t.W}_${t.M}_${t.A}_${t.base}_${t.floor}${boundsId}`.replace(
         /[^A-Za-z0-9_.-]/g,
         "_",
       );
@@ -386,26 +393,44 @@ function exportSetup(sample: FlowSampleRef): ExportSetup {
       for (let n = 2; usedIds.has(id); n++) id = `${baseId}_${n}`;
       usedIds.add(id);
       idByKey.set(key, id);
+      const bounds =
+        `${t.boundMin !== undefined ? ` transforms:boundMin="${num(t.boundMin)}"` : ""}` +
+        `${t.boundMax !== undefined ? ` transforms:boundMax="${num(t.boundMax)}"` : ""}`;
       const inner =
         t.kind === "logicle"
-          ? `<transforms:logicle transforms:T="${num(t.T)}" transforms:W="${num(t.W)}" transforms:M="${num(t.M)}" transforms:A="${num(t.A)}"/>`
+          ? `<transforms:logicle transforms:T="${num(t.T)}" transforms:W="${num(t.W)}" transforms:M="${num(t.M)}" transforms:A="${num(t.A)}"${bounds}/>`
           : t.kind === "hyperlog"
-            ? `<transforms:hyperlog transforms:T="${num(t.T)}" transforms:W="${num(t.W)}" transforms:M="${num(t.M)}" transforms:A="${num(t.A)}"/>`
+            ? `<transforms:hyperlog transforms:T="${num(t.T)}" transforms:W="${num(t.W)}" transforms:M="${num(t.M)}" transforms:A="${num(t.A)}"${bounds}/>`
             : t.kind === "arcsinh"
-              ? `<transforms:fasinh transforms:T="${num(t.T)}" transforms:M="${num(t.M)}" transforms:A="${num(t.A)}"/>`
+              ? `<transforms:fasinh transforms:T="${num(t.T)}" transforms:M="${num(t.M)}" transforms:A="${num(t.A)}"${bounds}/>`
               : t.kind === "log"
-                ? `<transforms:flog transforms:T="${num(t.T)}" transforms:M="${num(t.M)}"${t.base !== 10 ? ` titer:base="${num(t.base)}"` : ""}${t.floor !== 0 ? ` titer:floor="${num(t.floor)}"` : ""}/>`
-                : `<transforms:flin transforms:T="${num(t.T)}" transforms:A="${num(t.A)}"/>`;
+                ? `<transforms:flog transforms:T="${num(t.T)}" transforms:M="${num(t.M)}"${t.base !== 10 ? ` titer:base="${num(t.base)}"` : ""}${t.floor !== 0 ? ` titer:floor="${num(t.floor)}"` : ""}${bounds}/>`
+                : `<transforms:flin transforms:T="${num(t.T)}" transforms:A="${num(t.A)}"${bounds}/>`;
       definitions.push(`<transforms:transformation transforms:id="${xmlEscape(id)}">${inner}</transforms:transformation>`);
     }
     transformIdByParam.set(ref.parameter, id);
   }
   const comp = sample.compensation;
   const applied = comp?.applied && comp.fluorochromes.length > 0 ? comp : undefined;
+  // The Titer record names its compensated columns by detector; Gating-ML
+  // §4.1 requires the fluorochrome list disjoint from the detectors, so
+  // each detector gets a distinct fluorochrome alias (row order kept —
+  // the importer maps alias i back to detector i, and dimensions below
+  // name the alias). Appending "_" until unique against both lists keeps
+  // the alias off every detector name, even a detector literally called
+  // "FL1_fluor".
+  const fluorAliasByParam = new Map<string, string>();
   if (applied) {
-    const names = applied.fluorochromes
-      .map((f) => `<data-type:fcs-dimension data-type:name="${xmlEscape(f)}"/>`)
-      .join("");
+    const detectors = applied.fluorochromes;
+    const aliases: string[] = [];
+    for (const f of detectors) {
+      let alias = `${f}_fluor`;
+      while (detectors.includes(alias) || aliases.includes(alias)) alias += "_";
+      aliases.push(alias);
+      fluorAliasByParam.set(f, alias);
+    }
+    const dimensionList = (list: string[]) =>
+      list.map((f) => `<data-type:fcs-dimension data-type:name="${xmlEscape(f)}"/>`).join("");
     const spectra = applied.spillover
       .map(
         (row) =>
@@ -414,8 +439,8 @@ function exportSetup(sample: FlowSampleRef): ExportSetup {
       .join("");
     definitions.push(
       `<transforms:spectrumMatrix transforms:id="TiterCompensation" titer:source="${xmlEscape(applied.source)}">` +
-        `<transforms:fluorochromes>${names}</transforms:fluorochromes>` +
-        `<transforms:detectors>${names}</transforms:detectors>${spectra}</transforms:spectrumMatrix>`,
+        `<transforms:fluorochromes>${dimensionList(aliases)}</transforms:fluorochromes>` +
+        `<transforms:detectors>${dimensionList(detectors)}</transforms:detectors>${spectra}</transforms:spectrumMatrix>`,
     );
   }
   return {
@@ -423,6 +448,7 @@ function exportSetup(sample: FlowSampleRef): ExportSetup {
     compensationRefFor: (param) =>
       applied && applied.fluorochromes.includes(param) ? "TiterCompensation" : "uncompensated",
     definitions,
+    fluorAliasByParam,
   };
 }
 
@@ -433,11 +459,25 @@ function dimensionXml(setup: ExportSetup, name: string, min?: number, max?: numb
     (transformId ? ` gating:transformation-ref="${xmlEscape(transformId)}"` : "") +
     (min !== undefined ? ` gating:min="${num(min)}"` : "") +
     (max !== undefined ? ` gating:max="${num(max)}"` : "");
-  return `<gating:dimension${attrs}><data-type:fcs-dimension data-type:name="${xmlEscape(name)}"/></gating:dimension>`;
+  // A compensated dimension names its fluorochrome alias (the detector
+  // name is the readable column it lands in, not the dimension's name).
+  const dimName = setup.fluorAliasByParam.get(name) ?? name;
+  return `<gating:dimension${attrs}><data-type:fcs-dimension data-type:name="${xmlEscape(dimName)}"/></gating:dimension>`;
 }
 
-function gateXml(pop: FlowPopulationRef, setup: ExportSetup, takenIds: Set<string>): string {
-  const parent = pop.parentId ? ` gating:parent_id="${xmlEscape(pop.parentId)}"` : "";
+function gateXml(
+  pop: FlowPopulationRef,
+  setup: ExportSetup,
+  takenIds: Set<string>,
+  byId: Map<string, FlowPopulationRef>,
+): string {
+  // `parent_id` is an IDREF: it must name an emitted gate. A predicate-less
+  // parent emits none (the all-events root included), so the standard
+  // parent is the nearest EMITTED ancestor, or omitted when there is none;
+  // the original parent stays in the `titer:tree` extension below.
+  let ancestor = pop.parentId ? byId.get(pop.parentId) : undefined;
+  while (ancestor && !ancestor.predicate) ancestor = ancestor.parentId ? byId.get(ancestor.parentId) : undefined;
+  const parent = ancestor ? ` gating:parent_id="${xmlEscape(ancestor.id)}"` : "";
   const pred = pop.predicate;
   if (!pred) return "";
   switch (pred.kind) {
@@ -504,7 +544,7 @@ function gateXml(pop: FlowPopulationRef, setup: ExportSetup, takenIds: Set<strin
           (transformId ? ` gating:transformation-ref="${xmlEscape(transformId)}"` : "");
         return (
           `<gating:divider${attrs}>` +
-          `<data-type:fcs-dimension data-type:name="${xmlEscape(param)}"/>` +
+          `<data-type:fcs-dimension data-type:name="${xmlEscape(setup.fluorAliasByParam.get(param) ?? param)}"/>` +
           `<gating:value>${num(threshold)}</gating:value></gating:divider>`
         );
       };
@@ -536,7 +576,8 @@ export function exportGatingMl(sample: FlowSampleRef): string {
   const populations = sample.gating?.populations ?? [];
   const setup = exportSetup(sample);
   const takenIds = new Set(populations.map((p) => p.id));
-  const gates = populations.map((p) => gateXml(p, setup, takenIds)).filter((g) => g !== "").join("\n  ");
+  const byId = new Map(populations.map((p) => [p.id, p] as const));
+  const gates = populations.map((p) => gateXml(p, setup, takenIds, byId)).filter((g) => g !== "").join("\n  ");
   const tree = populations
     .map(
       (p) =>
@@ -548,7 +589,11 @@ export function exportGatingMl(sample: FlowSampleRef): string {
     `<gating:Gating-ML xmlns:gating="${GATING_NS}" xmlns:transforms="${TRANSFORMS_NS}" xmlns:data-type="${DATATYPE_NS}" xmlns:titer="${TITER_NS}">\n` +
     (setup.definitions.length ? `  ${setup.definitions.join("\n  ")}\n` : "") +
     `  ${gates}\n` +
-    `  <titer:tree>\n    ${tree}\n  </titer:tree>\n` +
+    // The schema permits custom content only through
+    // `data-type:custom_info`, never as an arbitrary root child — the
+    // extension lives inside it (the importer still reads the legacy
+    // bare placement below).
+    `  <data-type:custom_info><titer:tree>\n    ${tree}\n  </titer:tree></data-type:custom_info>\n` +
     `</gating:Gating-ML>\n`
   );
 }
@@ -742,7 +787,17 @@ function parseTransformDefinition(ctx: ImportContext, id: string): { kind: FlowT
       const base = attr(inner, "titer:base");
       const floor = attr(inner, "titer:floor");
       if (base !== undefined) params.base = finiteNumber(base, `Transformation "${id}" titer:base`);
-      if (floor !== undefined) params.floor = finiteNumber(floor, `Transformation "${id}" titer:floor`);
+      if (floor !== undefined) {
+        params.floor = finiteNumber(floor, `Transformation "${id}" titer:floor`);
+      } else {
+        // A standard flog carries no floor: it maps small positives to
+        // negative display values (T=100, M=2, x=0.1 → -0.5), which the
+        // Titer display default floor 0 would clamp away, silently
+        // dropping events a gate on [-1, 0) selects. Carry a floor no
+        // real value reaches instead, so the standard mapping survives;
+        // Titer's own display transforms keep their 0 floor (attr above).
+        params.floor = -1e308;
+      }
       break;
     }
     case "transforms:flin":
@@ -756,12 +811,43 @@ function parseTransformDefinition(ctx: ImportContext, id: string): { kind: FlowT
     default:
       throw new Error(`Unsupported Gating-ML transformation "${inner.tag}" in transformation "${id}".`);
   }
+  // Standard output bounds, on any kind: dropping them silently evaluated
+  // a bounded flin (T=100, boundMax=1: input 200 → 1) as unbounded (→ 2),
+  // flipping gate membership. They ride along in params and clamp in the
+  // evaluator (transforms.ts); absent bounds stay absent.
+  for (const bound of ["boundMin", "boundMax"] as const) {
+    const raw = attr(inner, `transforms:${bound}`) ?? attr(inner, bound);
+    if (raw !== undefined) params[bound] = finiteNumber(raw, `Transformation "${id}" transforms:${bound}`);
+  }
   try {
     resolveTransform(kind, params);
   } catch (e) {
     throw new Error(`Transformation "${id}" is invalid: ${e instanceof Error ? e.message : String(e)}`);
   }
   return { kind, params };
+}
+
+/** The inverse of a square matrix (Gauss–Jordan with partial pivoting), or
+ *  a refusal naming the matrix — a singular already-inverted matrix has no
+ *  spillover form to hand the store. */
+function invertMatrix(rows: number[][], id: string): number[][] {
+  const n = rows.length;
+  const aug = rows.map((row, i) => [...row, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))]);
+  for (let col = 0; col < n; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < n; r++) if (Math.abs(aug[r][col]) > Math.abs(aug[pivot][col])) pivot = r;
+    if (aug[pivot][col] === 0) throw new Error(`Compensation matrix "${id}" is singular — it cannot be un-inverted into spillover form. Refused, never half-read.`);
+    [aug[col], aug[pivot]] = [aug[pivot], aug[col]];
+    const d = aug[col][col];
+    for (let j = 0; j < 2 * n; j++) aug[col][j] /= d;
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const f = aug[r][col];
+      if (f === 0) continue;
+      for (let j = 0; j < 2 * n; j++) aug[r][j] -= f * aug[col][j];
+    }
+  }
+  return aug.map((row) => row.slice(n));
 }
 
 function parseMatrixDefinition(el: XmlElement): MatrixDefinition {
@@ -787,6 +873,13 @@ function parseMatrixDefinition(el: XmlElement): MatrixDefinition {
     }
     return names as string[];
   };
+  // `matrix-inverted-already`: the coefficients are already the inverse of
+  // the spillover matrix (the standard applies them directly). The store
+  // expects spillover form and inverts it again, so un-invert here — a
+  // coefficient of 2 with input 1 must compensate to 2, not 0.5. Ordinary
+  // spillover matrices (attribute absent/false) pass through unchanged.
+  const invertedRaw = attr(el, "transforms:matrix-inverted-already") ?? attr(el, "matrix-inverted-already");
+  const invertedAlready = invertedRaw === "true" || invertedRaw === "1";
   if (el.tag === "transforms:spectrumMatrix") {
     const fluorochromes = dimensionNames(childrenOf(el, "transforms:fluorochromes")[0], "fluorochromes");
     const detectors = dimensionNames(childrenOf(el, "transforms:detectors")[0], "detectors");
@@ -803,7 +896,13 @@ function parseMatrixDefinition(el: XmlElement): MatrixDefinition {
     if (rows.length !== fluorochromes.length || rows.some((r) => r.length !== detectors.length)) {
       throw new Error(`Compensation matrix "${id}" is not a ${fluorochromes.length}x${detectors.length} matrix.`);
     }
-    return { id, fluorochromes, detectors, matrix: rows, source: attr(el, "titer:source") };
+    return {
+      id,
+      fluorochromes,
+      detectors,
+      matrix: invertedAlready ? invertMatrix(rows, id) : rows,
+      source: attr(el, "titer:source"),
+    };
   }
   // transforms:spilloverMatrix (the FlowJo .wsp form): parameters are
   // both the fluorochromes and the detectors, rows/columns named per
@@ -835,7 +934,13 @@ function parseMatrixDefinition(el: XmlElement): MatrixDefinition {
   if (matrix.some((row) => row.some((v) => !Number.isFinite(v)))) {
     throw new Error(`Compensation matrix "${id}" is missing coefficients.`);
   }
-  return { id, fluorochromes: parameters, detectors: parameters, matrix, source: attr(el, "titer:source") };
+  return {
+    id,
+    fluorochromes: parameters,
+    detectors: parameters,
+    matrix: invertedAlready ? invertMatrix(matrix, id) : matrix,
+    source: attr(el, "titer:source"),
+  };
 }
 
 interface Dimension {
@@ -907,7 +1012,12 @@ function readDimension(ctx: ImportContext, el: XmlElement, gateId: string): Dime
     }
     ctx.paramTransform.set(param, key);
     if (!ctx.transformsByParam.has(param)) {
-      ctx.transformsByParam.set(param, { parameter: param, kind: def.kind, params: def.params });
+      // Imported now: stamp the current convention (bounds are
+      // converted under it below), so the ref never reads back legacy.
+      ctx.transformsByParam.set(
+        param,
+        stampCurrentTransformConvention({ parameter: param, kind: def.kind, params: def.params }),
+      );
     }
   } else if (ctx.paramTransform.has(param) && ctx.paramTransform.get(param) !== "none") {
     throw new Error(
@@ -1405,7 +1515,11 @@ export function importGatingMl(xml: string): GatingMlImport {
     compensation = { kind: "unspecified" };
   }
 
-  const tree = childrenOf(root, "titer:tree")[0];
+  // The extension under `data-type:custom_info` (current export), or the
+  // legacy bare root child (exports before the schema placement).
+  const tree =
+    childrenOf(root, "titer:tree")[0] ??
+    childrenOf(root, "data-type:custom_info").flatMap((ci) => childrenOf(ci, "titer:tree"))[0];
   if (tree) {
     const byId = new Map(populations.map((p) => [p.id, p]));
     for (const entry of childrenOf(tree, "titer:population")) {

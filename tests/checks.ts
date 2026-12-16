@@ -27967,6 +27967,8 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane7: "test:plane7",
     plane8: "test:plane8",
     plane9: "test:plane9",
+    plane10: "test:plane10",
+    plane11: "test:plane11",
   };
   for (const [dir, script] of Object.entries(dirScripts)) {
     ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
@@ -73387,50 +73389,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.5.0", "2.4.0", "2.3.0"],
+    ["2.6.0", "2.5.0", "2.4.0"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.5.0", "2.4.0", "2.3.0"],
+    ["2.6.0", "2.5.0", "2.4.0"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.5.0", "2.4.0", "2.3.0"],
+    ["2.6.0", "2.5.0", "2.4.0"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.5.0", "2.4.0", "2.3.0"],
+    ["2.6.0", "2.5.0", "2.4.0"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.5.0", "2.4.0", "2.3.0"],
+    ["2.6.0", "2.5.0", "2.4.0"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.6.0", "2.5.0", "2.4.0"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.6.0", "2.5.0", "2.4.0"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.6.0", "2.5.0", "2.4.0"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.6.0", "2.5.0", "2.4.0"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.6.0", "2.5.0", "2.4.0"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.6.0", "2.5.0", "2.4.0"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.6.0", "2.5.0", "2.4.0"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.4.0")), ["2.5.0"], "prev 2.4.0 sees only the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.5.0")), ["2.6.0"], "prev 2.5.0 sees only the new entry");
   deepStrictEqual(
-    shownVersions(visibleWhatsNewEntries("2.3.0")),
-    ["2.5.0", "2.4.0"],
-    "prev 2.3.0 sees the two newer entries",
+    shownVersions(visibleWhatsNewEntries("2.4.0")),
+    ["2.6.0", "2.5.0"],
+    "prev 2.4.0 sees the two newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.5.0")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.5.0"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.0")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.6.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.5.0"],
+    ["2.6.0"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -74155,7 +74157,9 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   storeMod.loadSample("f2b", [Float32Array.from(xs)], ["FL1-A"], { fileName: "f2b.fcs" });
   const before = storeMod.sampleStats("f2b").params[0];
   ok(before.min === -100000 && before.max === 500000, `pre-transform range must be the x grid: ${JSON.stringify(before)}`);
-  storeMod.applyTransform("f2b", "FL1-A", { parameter: "FL1-A", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } });
+  // convention: 2 — a freshly applied transform is current-convention
+  // (creation sites stamp it; an unmarked ref is a persisted legacy one).
+  storeMod.applyTransform("f2b", "FL1-A", { parameter: "FL1-A", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0, convention: 2 } });
   const got = storeMod.getColumn("f2b", "FL1-A");
   const want = goldens.values.logicle.default;
   for (let i = 0; i < xs.length; i++) {
@@ -75245,8 +75249,9 @@ check("flow-seq714-715: Gating-ML standard dialect imports with setup, unreprese
     deepStrictEqual(matrix.compensation.compensation.spillover, [[1, 0.02], [0.11, 1]]);
   }
   deepStrictEqual(
+    // convention: 2 — an imported transform is stamped current at import.
     matrix.transforms,
-    [{ parameter: "FL2-H", kind: "logicle", params: { T: 10000, W: 0.5, M: 4.5, A: 0 } }],
+    [{ parameter: "FL2-H", kind: "logicle", params: { T: 10000, W: 0.5, M: 4.5, A: 0, convention: 2 } }],
     "the transformation-ref returns as the per-parameter transform setup",
   );
   // The open FSC-H side decomposes the rectangle into a boolean AND of
@@ -75312,13 +75317,17 @@ check("flow-seq714-715: Gating-ML standard dialect imports with setup, unreprese
     parameters: [{ name: "CD4" }, { name: "CD8" }, { name: "Time" }],
     timeStep: 0.01,
     compensation: { fluorochromes: ["CD4", "CD8"], spillover: [[1, 0.02], [0.11, 1]], source: "file", applied: true },
-    transforms: [{ parameter: "CD4", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } }],
+    // convention: 2 — a current-convention sample transform (import stamps it).
+    transforms: [{ parameter: "CD4", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0, convention: 2 } }],
     gating: {
       populations: [
         { id: "root", name: "All events", parentId: null },
         { id: "rect", name: "Rect", parentId: "root", predicate: { kind: "rect", xParam: "CD4", yParam: "CD8", xMin: 0.1, xMax: 0.9, yMin: 100, yMax: 2000 } },
         { id: "q1", name: "Q1", parentId: "root", predicate: { kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 0.5, yThreshold: 1000, quadrant: "Q1" } },
-        { id: "ell", name: "Ellipse", parentId: "root", predicate: { kind: "ellipse", xParam: "CD4", yParam: "CD8", cx: 0.5, cy: 500, rx: 0.25, ry: 100 } },
+        // Ellipse under the emitted Rect gate: parent_id resolves to an
+        // emitted gate. (FC lane: root's other children omit parent_id
+        // entirely — the predicate-less root emits no gate for it to name.)
+        { id: "ell", name: "Ellipse", parentId: "rect", predicate: { kind: "ellipse", xParam: "CD4", yParam: "CD8", cx: 0.5, cy: 500, rx: 0.25, ry: 100 } },
       ],
     },
   };

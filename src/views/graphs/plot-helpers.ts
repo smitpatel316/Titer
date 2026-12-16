@@ -577,6 +577,10 @@ export function exportShapeCount(data: unknown[]): number {
       restored.add(full);
     }
     const trace = full ?? raw;
+    // A legend-hidden series draws no shapes in a vector export (its
+    // legend entry alone rides along in `vectorTraces`), so it must not
+    // count toward the cap — or name a refusal count — either.
+    if (trace.visible === false || trace.visible === "legendonly") continue;
     const z = trace.z;
     if (Array.isArray(z)) {
       // A heatmap grid: every cell is a shape in an SVG export. A contour
@@ -2359,6 +2363,17 @@ export function barLabelParts(
  *  set and non-zero, so an ordinary bar trace is unchanged. */
 export function barBaseOf(options: GraphOptions): { base: number } | Record<string, never> {
   return options.barBaseline ? { base: options.barBaseline } : {};
+}
+
+/** Bar sizes for a moved baseline: Plotly adds `base` to each supplied size,
+ *  so the size that lands on value `v` from baseline `b` is `v - b` (without
+ *  this, baseline 5 with value 11 draws to 16). Labels and hover keep the
+ *  original values; only the size axis passes through here. No baseline (or
+ *  a zero one) returns the values unchanged, so ordinary traces are identical. */
+export function barValuesOf<V extends number | null>(options: GraphOptions, values: readonly V[]): V[] {
+  const base = options.barBaseline ?? 0;
+  if (!base) return [...values];
+  return values.map((v) => (v == null ? v : ((v - base) as V)));
 }
 
 /** A point's hand nudge (seq 365), in data units, or undefined when it stands at its

@@ -315,6 +315,7 @@ export const CURVE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
               .filter(([m]) => m !== a.model && m !== a.compareModel && m !== "user-defined")
               .map(([m]) => m),
             min: 0,
+            initial: [],
           },
         // A global fit and a comparison cannot both be selected: the
         // runner refuses that combination, so the global-fit questions

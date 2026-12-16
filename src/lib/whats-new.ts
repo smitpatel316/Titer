@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.6.0",
+    title: "Titer 2.6.0 — opt-in anonymous telemetry you can inspect, plus a full review-fix sweep",
+    items: [
+      "Anonymous telemetry arrives as two separate opt-in switches (usage and reliability), both off by default. Preferences shows exactly what would be sent, the queued daily payloads waiting on this machine, and delete controls — turning a switch off discards its queued data at once.",
+      "The payload is counts and coarse buckets only: no identifiers, file names, paths, data values, prompts, or free text, at day granularity. The full contract and privacy page ship in the repo docs.",
+      "A CodeRabbit review sweep of the whole history produced five fix lanes: export/grid raster caps and paste marks, clipboard and keyboard traps, workflow tab binding and backup snapshot guards, FlowJo/files format honesty, and a stats cluster across ANOVA, correlation, mixed models, and survival.",
+      "Flow transforms now carry both convention versioning and Gating-ML output bounds, so legacy gate coordinates and bounded transforms round-trip without moving.",
+      "Hardening throughout: unknown transforms are preserved instead of dropped, linked images and script effects fail honestly, and the new telemetry and review-fix suites run in the release gate.",
+    ],
+  },
+  {
     version: "2.5.0",
     title: "Titer 2.5.0 — Batch Analyze dialog, omega-squared intervals, table tools for assistants",
     items: [

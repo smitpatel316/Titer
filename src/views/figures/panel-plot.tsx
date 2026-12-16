@@ -12,6 +12,7 @@ import * as React from "react";
 import type { ProjectNode } from "../../store/types";
 import { GRAPHS } from "../graphs";
 import { loadPlotly } from "../graphs/plotly";
+import { revealDrawingsAfterReact } from "../graphs/drawings/drawings";
 import { buildPanelFigure } from "./panel-figure";
 import { buildGraphFigure } from "../graphs/graph-figure";
 import type { GraphFigure } from "../graphs";
@@ -76,6 +77,8 @@ export function PanelPlot({
         { ...fig.layout, width, height },
         { displayModeBar: false, scrollZoom: false, doubleClick: false },
       );
+      if (!current) return;
+      await revealDrawingsAfterReact(el, Plotly);
       if (!current) return;
       plottedRef.current = el;
       onPlotRef.current(el);

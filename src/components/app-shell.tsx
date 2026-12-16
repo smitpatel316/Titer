@@ -28,6 +28,7 @@ const PluginPanelDialog = React.lazy(() =>
   import("../plugins/plugin-host-view").then((m) => ({ default: m.PluginPanelDialog })),
 );
 import { FeedbackConsentDialog } from "./feedback-consent-dialog";
+import { TelemetryConsentDialog } from "./telemetry-consent-dialog";
 import { SendFeedbackDialog } from "./send-feedback-dialog";
 import { CrashReportDialog } from "./crash-report-dialog";
 import { WhatsNewDialog } from "./whats-new-dialog";
@@ -665,6 +666,8 @@ export function AppShell() {
       </React.Suspense>
 
       <FeedbackConsentDialog />
+
+      <TelemetryConsentDialog />
 
       <SendFeedbackDialog />
 

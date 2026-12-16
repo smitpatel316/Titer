@@ -54,6 +54,7 @@ import { evictCommaDecimalCache } from "../lib/decimal-format";
 import { remapQualifiedOptions, restoreForeignPoints } from "../lib/multi-table";
 import { MAX_INFO_SHEETS, newInfoSheetData } from "../lib/info-sheets";
 import { loadAutoCreateInfo, loadAutocompleteTitles } from "../lib/preferences";
+import { observeTelemetryDispatch } from "../lib/telemetry-usage";
 import type { AnalysisParams, AnalysisPickerValue, AnalysisResult, AnalysisType } from "../stats/types";
 import { resolveAnalysis, type PluginAnalysisResult, type PluginParamValues } from "../plugins";
 import { TABLES } from "../views/tables";
@@ -79,7 +80,7 @@ import { propagateUnifyStyle, unifyGraphsPlan } from "../lib/graph-unify";
 import { createSampleNode, readFlowSample, type FlowCompensationRef, type FlowGatingRef, type FlowSampleRef, type FlowTransformRef } from "../flow/sample";
 import { createSummaryTableNode } from "../flow/summary";
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, newFigurePanels } from "../lib/figure";
-import { rebaseLinkedImageNodes } from "../lib/linked-image";
+import { normalizePath, rebaseLinkedImageNodes } from "../lib/linked-image";
 import { clearRegenPlans } from "../lib/prism-graph-regen";
 import { clearLoadWarnings } from "../lib/load-warnings";
 import { applyBuiltInLayout, applyLayoutStyle, builtinLayoutById, captureLayoutStyle, newLayoutId, uniqueLayoutName } from "../lib/saved-layouts";
@@ -89,7 +90,7 @@ export type { ProjectNode } from "./types";
 
 /** What the universal selector is currently choosing. */
 /** The Preferences dialog's sections (seq 225). */
-export type PreferenceSection = "general" | "data-entry" | "appearance" | "graphs" | "files" | "ai" | "flow" | "feedback" | "print";
+export type PreferenceSection = "general" | "data-entry" | "appearance" | "graphs" | "files" | "ai" | "flow" | "feedback" | "privacy" | "print";
 
 type Selector =
   | { kind: "new-table" }
@@ -1935,17 +1936,40 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // cachedResult from child analyses (Issue 33) — but an orphaned
       // analysis keeps its frozen result (seq 309), so snapshot the doomed
       // fits' results first and restore them when orphaning.
-      const doomedIds = new Set<string>();
+      // id → the table it was pinned under (its source name for the orphan
+      // banner, its parent for the child-order repair below).
+      const doomedIds = new Map<string, { sourceName: string; parentId: string }>();
       if (action.move?.deleted?.length) {
         const gone = new Set(action.move.deleted.map((d) => d.index));
-        for (const child of Object.values(nodes)) {
-          if (child.type !== "analysis" || child.parentId !== action.id) continue;
-          const yColumn = (child.analysisParams as { yColumn?: number } | undefined)?.yColumn;
-          if (yColumn !== undefined && gone.has(yColumn + 1)) doomedIds.add(child.id);
+        const collect = (tableId: string) => {
+          for (const child of Object.values(nodes)) {
+            if (child.type !== "analysis" || child.parentId !== tableId) continue;
+            const yColumn = (child.analysisParams as { yColumn?: number } | undefined)?.yColumn;
+            if (yColumn !== undefined && gone.has(yColumn + 1))
+              doomedIds.set(child.id, { sourceName: nodes[tableId]!.name, parentId: tableId });
+          }
+        };
+        collect(action.id);
+        // The update recursion below also reaches every non-frozen table
+        // computed from this one (and from those): their child fits are
+        // pinned to columns of the regenerated table at the same indexes,
+        // so a deleted index orphans theirs too — otherwise such a fit
+        // silently re-runs on whatever column lands in its slot. Frozen
+        // transformed tables keep their values and are not reached.
+        const reached = new Set([action.id]);
+        const queue = [action.id];
+        while (queue.length) {
+          const from = queue.shift()!;
+          for (const t of Object.values(nodes)) {
+            if (t.type !== "table" || t.transform?.from !== from || t.frozen || reached.has(t.id)) continue;
+            reached.add(t.id);
+            queue.push(t.id);
+            collect(t.id);
+          }
         }
       }
       const frozenResults = new Map(
-        [...doomedIds]
+        [...doomedIds.keys()]
           .map((id) => nodes[id]!)
           .filter((d) => d.cachedResult != null)
           .map((d) => [d.id, d.cachedResult] as const),
@@ -2047,7 +2071,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // the snapshot.
       if (doomedIds.size) {
         const deleted = action.move?.deleted ?? [];
-        for (const id of doomedIds) {
+        for (const [id, doomed] of doomedIds) {
           const n = nodes[id];
           if (!n) continue;
           const yColumn = (n.analysisParams as { yColumn?: number } | undefined)?.yColumn;
@@ -2057,17 +2081,20 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
             ...n,
             parentId: null,
             orphaned: true,
-            sourceTableName: node.name,
+            sourceTableName: doomed.sourceName,
             orphanedDataSet: name,
             ...(frozen != null ? { cachedResult: frozen } : {}),
           };
         }
       }
       const childOrder = doomedIds.size
-        ? { ...state.childOrder, [action.id]: (state.childOrder[action.id] ?? []).filter((id) => !doomedIds.has(id)) }
+        ? [...new Set([action.id, ...[...doomedIds.values()].map((d) => d.parentId)])].reduce(
+            (order, parentId) => ({ ...order, [parentId]: (order[parentId] ?? []).filter((id) => !doomedIds.has(id)) }),
+            { ...state.childOrder },
+          )
         : state.childOrder;
       const rootOrder = doomedIds.size
-        ? [...state.rootOrder.filter((id) => !doomedIds.has(id)), ...doomedIds]
+        ? [...state.rootOrder.filter((id) => !doomedIds.has(id)), ...doomedIds.keys()]
         : state.rootOrder;
       return { ...state, nodes, childOrder, rootOrder, isDirty: true };
     }
@@ -2626,11 +2653,21 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // spellings (the save paths serialize them), so the live refs
       // follow; a mid-save edit's new ref, made against the old
       // folder, rebases with the rest and stays dirty by revision.
-      const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, action.filePath);
+      // The stored path is the normalized spelling (`..` folded), the
+      // folder the writer actually used. Undo/redo snapshots rebase
+      // with the live nodes: a snapshot taken under the old folder
+      // would otherwise resurrect a ref pointing into that folder
+      // after Undo (labels and order unchanged).
+      const filePath = action.filePath ? normalizePath(action.filePath) : action.filePath;
+      const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, filePath);
+      const past = rebaseHistorySteps(state.past, state.filePath, filePath);
+      const future = rebaseHistorySteps(state.future, state.filePath, filePath);
       return {
         ...state,
         nodes,
-        filePath: action.filePath,
+        filePath,
+        past,
+        future,
         isDirty: state.revision !== action.savedRevision,
       };
     }
@@ -2640,12 +2677,18 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // revision is untouched — a move is not an edit — and unsaved
       // changes stay unsaved; a rebase that changed a ref marks the
       // project dirty, because the moved file still holds the old
-      // spellings until the next save rewrites them.
-      const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, action.filePath);
+      // spellings until the next save rewrites them. History snapshots
+      // rebase with the live nodes, as markSaved does.
+      const filePath = normalizePath(action.filePath);
+      const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, filePath);
+      const past = rebaseHistorySteps(state.past, state.filePath, filePath);
+      const future = rebaseHistorySteps(state.future, state.filePath, filePath);
       return {
         ...state,
         nodes,
-        filePath: action.filePath,
+        filePath,
+        past,
+        future,
         isDirty: state.isDirty || nodes !== state.nodes,
       };
     }
@@ -2839,6 +2882,26 @@ function changeName(action: Action): string {
 }
 
 /** The project's state machine: pure, so the tests (tests/checks.ts) drive it directly. */
+/** A history stack with every snapshot's linked-image refs rebased from
+ *  the old project folder to the new one (a project move). Labels and
+ *  order are preserved; the stack itself is returned unchanged when no
+ *  snapshot holds a ref the move changes. */
+function rebaseHistorySteps(
+  steps: Step[],
+  oldProjectPath: string | null,
+  newProjectPath: string | null,
+): Step[] {
+  if (!oldProjectPath || !newProjectPath || oldProjectPath === newProjectPath) return steps;
+  let next: Step[] | null = null;
+  steps.forEach((step, i) => {
+    const nodes = rebaseLinkedImageNodes(step.content.nodes, oldProjectPath, newProjectPath);
+    if (nodes === step.content.nodes) return;
+    next ??= [...steps];
+    next[i] = { ...step, content: { ...step.content, nodes } };
+  });
+  return next ?? steps;
+}
+
 export function reducer(state: ProjectState, action: Action): ProjectState {
   const next = applyAction(state, action);
   if (next === state || !MUTATING.has(action.type)) return next;
@@ -3287,9 +3350,24 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   // tab state; `state` below is the ACTIVE tab's project, so everything
   // downstream (the outline, the context value, the document actions)
   // keeps reading one project exactly as before.
-  const [tabs, dispatch] = React.useReducer(tabsReducer, undefined, makeInitialTabsState);
+  const [tabs, rawDispatch] = React.useReducer(tabsReducer, undefined, makeInitialTabsState);
   const state = tabs.tabs[tabs.activeId];
   const latest = React.useRef(tabs);
+  // Anonymous usage telemetry (Plane 10, Lane B): every dispatch is
+  // observed BEFORE it lands, against the pre-dispatch tab state, so
+  // the counted facts (a completed analysis, a created graph/table)
+  // reflect what the user did — undo/redo replays dispatch undo/redo
+  // actions, which the observer ignores. The observer is fail-silent
+  // and consent-gated (default off); a telemetry failure can never
+  // block the dispatch below.
+  const dispatch = (action: Action | TabsAction) => {
+    try {
+      observeTelemetryDispatch(action, latest.current);
+    } catch {
+      // Observation is best-effort; dispatch always proceeds.
+    }
+    rawDispatch(action);
+  };
   React.useLayoutEffect(() => {
     latest.current = tabs;
   });
@@ -3306,6 +3384,92 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: "createTable", id, tableType, data, name });
       return id;
     };
+    // Tab-bound builders shared by the active-tab actions and runWorkflow:
+    // a workflow run captures its originating tab and routes every host
+    // read and write there, so activating another tab during an awaited
+    // step can't send later writes into the wrong project. `read` sees the
+    // one tab's state; `send` applies one project action to that same tab.
+    const createGraphIn =
+      (read: () => ProjectState, send: (action: Action) => void): ProjectActions["createGraph"] =>
+      (parentId, graphType, graphOptions, sourceTableIds, name) => {
+        // Create-with-name (762): refuse a sibling-name collision BEFORE
+        // creating anything, so the caller hears about it instead of
+        // getting a silently misnamed graph.
+        if (name !== undefined) {
+          const taken = Object.values(read().nodes).some(
+            (n) => (n.parentId ?? null) === (parentId ?? null) && n.name === name,
+          );
+          if (taken) throw new Error(`“${name}” is already used by another node under the same parent — pick a different name.`);
+        }
+        // A new graph inherits its table's error format: an SD-formatted
+        // table's graphs default to SD error bars (a table with no format
+        // recorded reads as SEM, the default, as before).
+        const parent = read().nodes[parentId];
+        // Autocomplete titles (seq 225 remainder L5): a new graph's title
+        // is suggested from its source table, unless the caller set one.
+        let options =
+          graphOptions ??
+          (loadAutocompleteTitles() && parent
+            ? { ...newGraphOptions(graphType, parent?.data?.errorFormat), title: parent.name }
+            : newGraphOptions(graphType, parent?.data?.errorFormat));
+        // FlowJo (seq 450): a flow graph made from its sample starts
+        // plotted — the sample named, its first parameters picked — so the
+        // new graph draws at once instead of empty axes. Only the missing
+        // picks fill in; a caller that named them keeps theirs.
+        if (graphType.startsWith("flow-") && parent?.type === "sample") {
+          const params = readFlowSample(parent.flowSample)?.parameters.map((p) => p.name) ?? [];
+          options = {
+            ...options,
+            flowSampleId: options.flowSampleId ?? parent.id,
+            flowXParam: options.flowXParam ?? params[0],
+            ...(graphType === "flow-histogram"
+              ? {}
+              : { flowYParam: options.flowYParam ?? params[1] }),
+          };
+        }
+        const id = genId("graph");
+        send({
+          type: "create",
+          node: {
+            id,
+            type: "graph",
+            name: name ?? GRAPHS[graphType].label,
+            parentId,
+            graphType,
+            graphOptions: options,
+            ...(sourceTableIds?.length ? { sourceTableIds: [...sourceTableIds] } : {}),
+          },
+        });
+        return id;
+      };
+    const createFigureIn =
+      (read: () => ProjectState, send: (action: Action) => void): ProjectActions["createFigure"] =>
+      (graphIds = []) => {
+        const names: Record<string, string> = {};
+        for (const id of graphIds) {
+          const graph = read().nodes[id];
+          if (graph) names[id] = graph.name;
+        }
+        const { panels, grid } = newFigurePanels(graphIds, names);
+        const id = genId("figure");
+        send({
+          type: "create",
+          node: {
+            id,
+            type: "figure",
+            name: "Figure",
+            parentId: null,
+            panels,
+            grid,
+            figureSize: { ...DEFAULT_FIGURE_SIZE },
+            labelStyle: { ...DEFAULT_LABEL_STYLE },
+            figureTitle: "",
+            sharedLegend: "none",
+            dpi: DEFAULT_FIGURE_DPI,
+          },
+        });
+        return id;
+      };
     // `self` so an action can compose sibling actions (runWorkflow's host
     // delegates to them) — every method runs after construction.
     const self: ProjectActions = {
@@ -3414,57 +3578,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         });
         return id;
       },
-      createGraph: (parentId, graphType, graphOptions, sourceTableIds, name) => {
-        // Create-with-name (762): refuse a sibling-name collision BEFORE
-        // creating anything, so the caller hears about it instead of
-        // getting a silently misnamed graph.
-        if (name !== undefined) {
-          const taken = Object.values(activeNow().nodes).some(
-            (n) => (n.parentId ?? null) === (parentId ?? null) && n.name === name,
-          );
-          if (taken) throw new Error(`“${name}” is already used by another node under the same parent — pick a different name.`);
-        }
-        // A new graph inherits its table's error format: an SD-formatted
-        // table's graphs default to SD error bars (a table with no format
-        // recorded reads as SEM, the default, as before).
-        const parent = activeNow().nodes[parentId];
-        // Autocomplete titles (seq 225 remainder L5): a new graph's title
-        // is suggested from its source table, unless the caller set one.
-        let options =
-          graphOptions ??
-          (loadAutocompleteTitles() && parent
-            ? { ...newGraphOptions(graphType, parent?.data?.errorFormat), title: parent.name }
-            : newGraphOptions(graphType, parent?.data?.errorFormat));
-        // FlowJo (seq 450): a flow graph made from its sample starts
-        // plotted — the sample named, its first parameters picked — so the
-        // new graph draws at once instead of empty axes. Only the missing
-        // picks fill in; a caller that named them keeps theirs.
-        if (graphType.startsWith("flow-") && parent?.type === "sample") {
-          const params = readFlowSample(parent.flowSample)?.parameters.map((p) => p.name) ?? [];
-          options = {
-            ...options,
-            flowSampleId: options.flowSampleId ?? parent.id,
-            flowXParam: options.flowXParam ?? params[0],
-            ...(graphType === "flow-histogram"
-              ? {}
-              : { flowYParam: options.flowYParam ?? params[1] }),
-          };
-        }
-        const id = genId("graph");
-        dispatch({
-          type: "create",
-          node: {
-            id,
-            type: "graph",
-            name: name ?? GRAPHS[graphType].label,
-            parentId,
-            graphType,
-            graphOptions: options,
-            ...(sourceTableIds?.length ? { sourceTableIds: [...sourceTableIds] } : {}),
-          },
-        });
-        return id;
-      },
+      createGraph: createGraphIn(activeNow, dispatch),
       setGraphSources: (id, sourceTableIds) =>
         dispatch({ type: "setGraphSources", id, sourceTableIds, at: Date.now() }),
       applyWand: (exampleId, targetIds, prefix) => {
@@ -3500,24 +3614,59 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         }
         return result.report;
       },
-      runWorkflow: (workflow, inputs, exportFile) =>
-        runWorkflowEngine(
+      runWorkflow: (workflow, inputs, exportFile) => {
+        // The originating tab is captured when the run starts: host
+        // callbacks fire across awaits (an analysis runs in between), and
+        // the user may activate another tab meanwhile. Every read and
+        // write below is routed to the origin tab, never the active one —
+        // a graph written into the wrong tab would reference a parent that
+        // exists only in the origin. If the origin tab closes mid-run,
+        // writes throw (the engine fails the step and stops writing
+        // anywhere) instead of landing in whatever tab is active then.
+        const originTabId = latest.current.activeId;
+        const originState = (): ProjectState => {
+          const tab = latest.current.tabs[originTabId];
+          if (!tab) throw new Error("The tab this workflow started in has closed, so the run was stopped — nothing more was written.");
+          return tab;
+        };
+        const sendToOrigin = (action: Action): void => {
+          originState();
+          dispatch({ type: "applyToTab", tabId: originTabId, action });
+        };
+        return runWorkflowEngine(
           workflow,
           createProductionWorkflowHost({
-            createTableWithData: self.createTableWithData,
-            getNode: (id) => activeNow().nodes[id],
-            updateTable: (id, data, label) => self.updateTable(id, data, label),
-            createAnalysis: (parentId, analysisType, params) =>
-              self.createAnalysis(parentId, analysisType, params),
-            renameNode: (id, name) => self.renameNode(id, name),
-            createGraph: (parentId, graphType, graphOptions) =>
-              self.createGraph(parentId, graphType, graphOptions),
-            createFigure: (graphIds) => self.createFigure(graphIds),
-            updateFigure: (id, patch) => self.updateFigure(id, patch),
+            createTableWithData: (tableType, data, name) => {
+              const id = genId("table");
+              sendToOrigin({ type: "createTable", id, tableType, data, name });
+              return id;
+            },
+            getNode: (id) => latest.current.tabs[originTabId]?.nodes[id],
+            updateTable: (id, data, label) => sendToOrigin({ type: "updateTable", id, data, label }),
+            createAnalysis: (parentId, analysisType, analysisParams) => {
+              const id = genId("analysis");
+              sendToOrigin({
+                type: "create",
+                node: {
+                  id,
+                  type: "analysis",
+                  name: analysisTitle(analysisType, analysisParams),
+                  parentId,
+                  analysisType,
+                  analysisParams,
+                },
+              });
+              return id;
+            },
+            renameNode: (id, name) => sendToOrigin({ type: "rename", id, name }),
+            createGraph: createGraphIn(originState, sendToOrigin),
+            createFigure: createFigureIn(originState, sendToOrigin),
+            updateFigure: (id, patch) => sendToOrigin({ type: "updateFigure", id, patch, at: Date.now() }),
             exportFile,
           }),
           { inputs },
-        ),
+        );
+      },
       duplicateGalleryGraphs: (ids) => {
         const result = galleryBatchDuplicate(activeNow(), ids);
         if ("plan" in result) dispatch({ type: "cloneGraph", plan: result.plan });
@@ -3530,32 +3679,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         return planned.plan.activeNodeId;
       },
       mergeProject: (doc) => dispatch({ type: "mergeProject", ...doc }),
-      createFigure: (graphIds = []) => {
-        const names: Record<string, string> = {};
-        for (const id of graphIds) {
-          const graph = activeNow().nodes[id];
-          if (graph) names[id] = graph.name;
-        }
-        const { panels, grid } = newFigurePanels(graphIds, names);
-        const id = genId("figure");
-        dispatch({
-          type: "create",
-          node: {
-            id,
-            type: "figure",
-            name: "Figure",
-            parentId: null,
-            panels,
-            grid,
-            figureSize: { ...DEFAULT_FIGURE_SIZE },
-            labelStyle: { ...DEFAULT_LABEL_STYLE },
-            figureTitle: "",
-            sharedLegend: "none",
-            dpi: DEFAULT_FIGURE_DPI,
-          },
-        });
-        return id;
-      },
+      createFigure: createFigureIn(activeNow, dispatch),
       createInfoSheet: (linkedTableId = null) => {
         const id = genId("info");
         dispatch({

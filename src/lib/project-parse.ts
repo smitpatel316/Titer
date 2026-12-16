@@ -16,6 +16,7 @@
 // is the one the app runs; only the postMessage hop differs.
 
 import { parseProjectText, type ProjectFilePayload } from "./project-file";
+import { countProjectDataRows, recordLargeOpen } from "./telemetry-reliability";
 import type { ProjectNode } from "../store/types";
 
 export type ParseProjectTextResult = ReturnType<typeof parseProjectText>;
@@ -442,12 +443,28 @@ export async function parseProjectTextAsync(
   hooks?: { signal?: AbortSignal; onProgress?: (fraction: number) => void },
 ): Promise<ParseProjectTextResult> {
   if (hooks?.signal?.aborted) throw new DOMException("parse aborted", "AbortError");
-  if (!shouldParseInWorker(text)) return parseProjectText(text, opts);
+  // Reliability telemetry (Round 10 Lane C): a completed open's total
+  // duration × project rows-bucket, recorded on completion below.
+  // Consent-checked/fail-silent inside the recorder; failed parses
+  // (error results, aborts) are not opens and record nothing.
+  const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const finish = (result: ParseProjectTextResult): ParseProjectTextResult => {
+    try {
+      if (!("error" in result)) {
+        const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - startedAt;
+        recordLargeOpen(countProjectDataRows(result.project), elapsed);
+      }
+    } catch {
+      // Telemetry must never break an open.
+    }
+    return result;
+  };
+  if (!shouldParseInWorker(text)) return finish(parseProjectText(text, opts));
   try {
-    return await parseViaWorker(text, opts, hooks);
+    return finish(await parseViaWorker(text, opts, hooks));
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     console.warn("[titer] project parse worker failed; falling back to synchronous parse", err);
-    return parseProjectText(text, opts);
+    return finish(parseProjectText(text, opts));
   }
 }

@@ -768,6 +768,7 @@ fn main() {
             read_data_text,
             read_data_bytes,
             read_image_bytes,
+            app_current_dir,
             write_file,
             move_file,
             list_template_files,

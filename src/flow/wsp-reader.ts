@@ -42,7 +42,12 @@ import type {
   FlowSampleRef,
   FlowTransformRef,
 } from "./sample";
-import { applyTransformValue, resolveTransform, type ResolvedFlowTransform } from "./transforms";
+import {
+  FLOW_TRANSFORM_CONVENTION_CURRENT,
+  applyTransformValue,
+  resolveTransform,
+  type ResolvedFlowTransform,
+} from "./transforms";
 
 /** One sample read from a workspace: the reference plus the population
  *  counts FlowJo stored (by population id), when present. */
@@ -408,13 +413,22 @@ function readTransforms(
           params: { T: num(el.attrs.T) ?? 262144, M: num(el.attrs.M) ?? 4.5, A: num(el.attrs.A) ?? 0 },
         };
         break;
-      case "log":
-        ref = {
-          parameter,
-          kind: "log",
-          params: { M: num(el.attrs.decades) ?? 4.5, floor: num(el.attrs.offset) ?? 0 },
-        };
+      case "log": {
+        // FlowJo's offset is a raw threshold: flowKit clamps raw input
+        // to offset and computes log10(x/offset)/decades. The equivalent
+        // Titer log (top T maps to display 1, pile-up at floor 0) has
+        // T = offset·base^decades with base 10 — raw 100 at offset 10,
+        // decades 4 then displays 0.25, where reading offset as the
+        // display floor put it at 10. A missing/non-positive offset
+        // keeps the legacy floor reading.
+        const decades = num(el.attrs.decades) ?? 4.5;
+        const offset = num(el.attrs.offset);
+        ref =
+          offset !== undefined && offset > 0
+            ? { parameter, kind: "log", params: { M: decades, T: offset * 10 ** decades, floor: 0 } }
+            : { parameter, kind: "log", params: { M: decades, floor: offset ?? 0 } };
         break;
+      }
       default:
         state.warnings.push(
           `Sample "${state.sampleName}": transform "${el.tag}" on "${parameter}" is not supported — skipped, gate coordinates on it read as data space.`,
@@ -423,6 +437,10 @@ function readTransforms(
     }
     try {
       state.transformsByParam.set(parameter, resolveTransform(ref.kind, ref.params));
+      // Imported now under the current convention (gate bounds are
+      // converted with it below): stamp the ref so it never reads
+      // back as a legacy unmarked transform after a save.
+      ref.params.convention = FLOW_TRANSFORM_CONVENTION_CURRENT;
     } catch (e) {
       state.warnings.push(
         `Sample "${state.sampleName}": transform on "${parameter}" skipped (${e instanceof Error ? e.message : String(e)}).`,
@@ -702,7 +720,19 @@ function readPopulationNode(
         return syntheticId;
       };
       const predicate = readGatePredicate(tree.state, gateEl, name, registerSynthetic);
-      if (predicate) pop.predicate = predicate;
+      if (predicate) {
+        // eventsInside="0": the population selects events OUTSIDE its
+        // gate. Preserve the complement within the parent population
+        // (the population mask ANDs its parent, so NOT(inside) over a
+        // root-parented synthetic is exactly outside-within-parent)
+        // instead of silently returning the opposite selection.
+        if (gateEl.attrs.eventsInside === "0" || gateEl.attrs.eventsInside === "false") {
+          const insideId = registerSynthetic(`${name} (inside)`, predicate);
+          pop.predicate = { kind: "boolean", op: "not", populationIds: [insideId] };
+        } else {
+          pop.predicate = predicate;
+        }
+      }
     }
   }
   tree.populations.push(pop);

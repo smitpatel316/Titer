@@ -122,13 +122,31 @@ export function materializeColumnMath(m: ColumnMathResult): MaterializedTable {
   return titled(`${m.a} ${symbol} ${m.b}`, m.rows, (r) => [r.result]);
 }
 
+/** `base`, or `base 2`, `base 3`… when a name already in the table has it
+ *  (the wand/batch-analysis rule). */
+function uniqueColumnName(base: string, taken: string[]): string {
+  let name = base;
+  for (let i = 2; taken.includes(name); i++) name = `${base} ${i}`;
+  return name;
+}
+
 /** "transpose": the swapped table as-is — numbers as numbers, source text
- *  kept as text, blanks blank. */
+ *  kept as text, blanks blank. Column names are made unique first (two
+ *  source rows titled alike transpose to two alike columns, and a row
+ *  titled `Title` collides with the row-title header): analyses pick
+ *  columns by name, so a duplicate would make the second dataset
+ *  unselectable. Already-unique names pass through unchanged. */
 export function materializeTransposed(t: TransposedTable): MaterializedTable {
+  const taken: string[] = [];
+  const columns = t.columns.map((c) => {
+    const name = uniqueColumnName(c, taken);
+    taken.push(name);
+    return name;
+  });
   return {
     tableType: "column",
     table: {
-      columns: [...t.columns],
+      columns,
       rows: t.rows.map((row) => row.map((c) => (typeof c === "string" ? c : cell(c)))),
     },
   };

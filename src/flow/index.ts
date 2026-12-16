@@ -62,6 +62,8 @@ export type {
   ResolvedFlowTransform,
 } from "./transforms";
 export {
+  FLOW_TRANSFORM_CONVENTION_CURRENT,
+  FLOW_TRANSFORM_CONVENTION_LEGACY,
   FLOW_TRANSFORM_DEFAULTS,
   applyFlowTransform,
   applyTransformToColumn,
@@ -70,6 +72,7 @@ export {
   formatFlowTick,
   invertTransformValue,
   resolveTransform,
+  stampCurrentTransformConvention,
   transformFromRef,
 } from "./transforms";
 // FlowJo track, F3 (wsp): the FlowJo v10 .wsp workspace writer.

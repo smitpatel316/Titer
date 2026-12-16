@@ -172,7 +172,11 @@ export function initialAnswer(q: Question, given: Answer | undefined): Answer | 
   if (q.kind === "choice") return q.options.some((o) => o.value === given) ? given! : (q.options[0]?.value ?? null);
   if (q.kind === "number") return typeof given === "number" ? given : q.initial;
   if (q.kind === "text") return typeof given === "string" ? given : q.initial;
-  return Array.isArray(given) ? given.filter((n) => q.options.includes(n)) : q.options;
+  return Array.isArray(given)
+    ? given.filter((n) => q.options.includes(n))
+    : q.initial
+      ? q.initial.filter((n) => q.options.includes(n))
+      : q.options;
 }
 
 /** A multi-select (`names`) answer below its minimum disables Next with no

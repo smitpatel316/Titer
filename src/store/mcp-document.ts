@@ -24,10 +24,11 @@ import { formatWriteReport, type PrismWriteIssue, type PrismWriteReport } from "
 import { version as packageVersion } from "../../package.json";
 import { formatPzfxWriteReport, writePzfx } from "../lib/pzfx-write";
 import { parseProjectText, serializeProjectFile } from "../lib/project-file";
-import { rebaseLinkedImageNodes } from "../lib/linked-image";
+import { isAbsolutePath, normalizePath, rebaseLinkedImageNodes } from "../lib/linked-image";
 import { formatMergeReport, mergeProjects } from "../lib/project-merge";
 import { foreignTemplateMessage, prismTemplateReadMessage } from "../lib/template";
 import { fileName, fileTitle, sameFilePath } from "../lib/paths";
+import { recordExport, recordImport } from "../lib/telemetry-usage";
 import * as native from "../native";
 import type { ProjectNode, ProjectScript } from "./types";
 
@@ -68,10 +69,14 @@ export interface DocumentIo {
   readDataText: (path: string) => Promise<string>;
   /** A data file's (`.xlsx`) bytes, for import — a ZIP, so text won't do. */
   readDataBytes: (path: string) => Promise<Uint8Array>;
+  /** The shell's working directory, to resolve a relative save target
+   *  against the folder the native writer would use. */
+  currentDir?: () => Promise<string>;
 }
 
 export const defaultDocumentIo: DocumentIo = {
   writeFile: native.writeFile,
+  currentDir: native.currentDir,
   appVersion: native.appVersion,
   readText: native.readText,
   readPrismText: native.readPrismText,
@@ -147,6 +152,7 @@ export function resolveSaveTarget(
   currentFile: string | null,
   pathArg: string | undefined,
   formatArg: SaveFormat | undefined,
+  cwd?: string | null,
 ): { target: string; format: SaveFormat } {
   const target = pathArg ?? currentFile;
   if (!target) {
@@ -167,7 +173,25 @@ export function resolveSaveTarget(
       `“${fileName(target)}” ends in .${pathExt}, not .${format} — pass a "path" ending in .${format} to save as ${format}, or save with format "${pathExt}".`,
     );
   }
-  return { target: pathExt ? target : `${target}.${format}`, format };
+  const withExt = pathExt ? target : `${target}.${format}`;
+  // A relative target resolves against the writer's working directory
+  // (the caller supplies it): rebasing linked refs and marking the
+  // project saved must use that absolute path, or the save reports
+  // success while relative links silently point beside the copy. The
+  // result is normalized (`..` folded) either way — the folder the
+  // writer actually uses. `cwd` distinguishes "not supplied" (undefined:
+  // a harness with no shell cwd keeps the relative spelling) from
+  // "supplied but unavailable" (null: refuse loudly, never guess).
+  if (!isAbsolutePath(withExt)) {
+    if (cwd === null) {
+      throw new Error(
+        `“${fileName(withExt)}” is a relative path and Titer's working directory isn't available to resolve it against — pass an absolute path.`,
+      );
+    }
+    if (cwd) return { target: normalizePath(`${cwd.replace(/[\\/]+$/, "")}/${withExt}`), format };
+    return { target: normalizePath(withExt), format };
+  }
+  return { target: normalizePath(withExt), format };
 }
 
 /** The write report as `titer_save_project` returns it (Mansi P0 #6, MCP
@@ -267,7 +291,20 @@ export async function executeSaveProject(
 ): Promise<{ result: unknown }> {
   const formatArg = args.format === undefined ? undefined : parseSaveFormat(args.format);
   const state = deps.getState();
-  const { target, format } = resolveSaveTarget(state.filePath, args.path, formatArg);
+  // A relative save target resolves against the shell's working
+  // directory (what the native writer would use) before any rebasing.
+  // No cwd source in the io deps (a test harness), or one that fails
+  // (the native wrapper outside the shell), leaves the target relative
+  // — the pre-fix behaviour — rather than refusing a save outright.
+  const targetMayBeRelative =
+    (args.path !== undefined && !isAbsolutePath(args.path)) ||
+    (state.filePath !== null && !isAbsolutePath(state.filePath));
+  const cwd = targetMayBeRelative
+    ? deps.io.currentDir
+      ? await deps.io.currentDir().catch(() => undefined)
+      : undefined
+    : undefined;
+  const { target, format } = resolveSaveTarget(state.filePath, args.path, formatArg, cwd);
   const version = await deps.io.appVersion().catch(() => packageVersion);
   const revision = state.revision;
   // Read the project only now, after the format is settled: bytes are
@@ -281,6 +318,10 @@ export async function executeSaveProject(
     );
   }
   deps.markSaved(target, revision);
+  // Anonymous usage telemetry (Plane 10, Lane B): an explicit-path
+  // MCP save is an export, by format enum only. A pathless re-save of
+  // the working file is not counted.
+  if (args.path !== undefined) recordExport(format);
   return { result: { project_id: projectId, file_path: target, format, revision, write_report: writeReport } };
 }
 
@@ -394,6 +435,9 @@ export async function executeImportPrism(
     // After the load: `loadProject` clears the registry, so the fresh
     // plans are recorded here, keyed by this window's project id.
     setRegenPlans(projectId, converted.graphPlans ?? []);
+    // Anonymous usage telemetry (Plane 10, Lane B): a successful
+    // .prism import, by format enum only.
+    recordImport(ext);
     return {
       result: {
         imported_tables: converted.report.tables,
@@ -410,6 +454,9 @@ export async function executeImportPrism(
       throw new Error(imported.issues.map((i) => i.message).join("\n") || "No tables in this file could be imported.");
     }
     deps.loadProject({ ...imported.project, filePath: null, edited: true });
+    // Anonymous usage telemetry (Plane 10, Lane B): a successful
+    // .pzf import, by format enum only.
+    recordImport(ext);
     return { result: { imported_tables: imported.tables, warnings: imported.issues.map((i) => i.message) } };
   }
   const text = await readPrismWithTimeout(() => deps.io.readPrismText(args.path), args.path);
@@ -422,6 +469,9 @@ export async function executeImportPrism(
   const counts = regenPlanCounts(plans);
   deps.loadProject({ ...imported.project, filePath: null, edited: true });
   setRegenPlans(projectId, plans);
+  // Anonymous usage telemetry (Plane 10, Lane B): a successful
+  // .pzfx import, by format enum only.
+  recordImport(ext);
   return {
     result: {
       imported_tables: imported.tables,
@@ -554,6 +604,9 @@ export async function executeMergeProject(
     childOrder: merged.childOrder,
     activeNodeId: merged.activeNodeId,
   });
+  // Anonymous usage telemetry (Plane 10, Lane B): a successful MCP
+  // merge (an import), by format enum only.
+  recordImport(args.path);
   const { report } = merged;
   return {
     result: {

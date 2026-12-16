@@ -15,6 +15,7 @@
 
 import { isNative, mcpFlushErrorLog, mcpLogError } from "../native";
 import { loadExtendedLog } from "./preferences";
+import { recordErrorClass } from "./telemetry-reliability";
 
 /** A path token ends at whitespace, a quote, a closing bracket, a comma,
  *  a semicolon, or a colon (the `:12:3` of a stack location survives —
@@ -168,6 +169,11 @@ export function buildErrorReport(message: string, extended?: string): ErrorRepor
 }
 
 async function reportError(kind: ErrorKind, errorType: string, message: string, stack: string): Promise<void> {
+  // Reliability telemetry (Round 10 Lane C): count by taxonomy class
+  // only — kind + the exact sentinel type "panic" map to a class inside
+  // the recorder; message/stack/error-name never reach the rollup.
+  // Consent-checked and fail-silent inside the recorder.
+  recordErrorClass(kind, errorType);
   try {
     // The extended log (seq 225 remainder L16): when the preference is
     // on, the local log file also records the browser and location, so

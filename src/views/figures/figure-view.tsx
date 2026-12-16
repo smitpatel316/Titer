@@ -478,7 +478,10 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const linkImage = async (at?: { row: number; col: number }) => {
     const path = await pickImageFile("Link an image");
     if (!path) return;
-    const { ref, absolute } = linkedRefFor(filePath, path);
+    const { ref: picked, absolute } = linkedRefFor(filePath, path);
+    // The user just picked this file here: that click is the consent
+    // the native containment boundary requires for an absolute target.
+    const ref = absolute ? { ...picked, approvedAbsolute: true } : picked;
     setError(
       absolute
         ? `Linked by its full path (${path}) — that path is stored in the project and names this disk. Save the project near the image to link it relatively instead.`
@@ -504,7 +507,8 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const locateImage = async (panel: FigurePanel) => {
     const path = await pickImageFile("Locate the linked image");
     if (!path) return;
-    const { ref, absolute } = linkedRefFor(filePath, path);
+    const { ref: picked, absolute } = linkedRefFor(filePath, path);
+    const ref = absolute ? { ...picked, approvedAbsolute: true } : picked;
     setError(
       absolute
         ? `Linked by its full path (${path}) — that path is stored in the project and names this disk.`

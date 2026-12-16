@@ -92,7 +92,10 @@ export function atRiskLogTicks(lo: number, hi: number, scale: string): number[] 
     if (p > hi * base) break;
     for (const m of mantissas) {
       const v = m * p;
-      if (v >= lo && v <= hi) full.push(Number(v.toPrecision(12)));
+      // F-172-01: ln ticks keep the raw power of e — toPrecision(12)
+      // rounds e^1 up past hi and e^2 down below lo, escaping the
+      // closed [lo, hi] contract. log10/log2 keep the conversion.
+      if (v >= lo && v <= hi) full.push(scale === "ln" ? v : Number(v.toPrecision(12)));
     }
   }
   let stride = 1;

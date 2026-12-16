@@ -3,7 +3,7 @@
 // resulting numbers. Every number an analysis shows comes from R, its groups'
 // descriptives too (`describe`): the same for every test.
 
-import { maxOf } from "../../lib/summary";
+import { maxOf, mean } from "../../lib/summary";
 import { pairKey } from "../../lib/columns";
 import type {
   CORRECTIONS,
@@ -318,6 +318,47 @@ export const R_ADJUST = `adj<-function(p,how){idx<-which(!is.na(p));q<-p[idx];m<
 if(how=="sidak"){r<-p;r[idx]<--expm1(m*log1p(-q));return(r)};o<-order(q);if(how=="fdr"){a<-rev(cummin(rev(m/seq_len(m)*q[o])));r<-p;r[idx[o]]<-pmin(1,a);return(r)}
 a<-cummax(-expm1((m-seq_len(m)+1)*log1p(-q[o])));r<-p;r[idx[o]]<-pmin(1,a);r}
 pa<-function(t,df,how,m){p<-2*pt(-abs(t),df);switch(how,fisher=p,bonferroni=pmin(1,m*p),sidak=-expm1(m*log1p(-p)),NA)}`;
+
+/** Neumaier compensated sum: the plain `+` accumulation loses each small
+ *  term beside a large running total (and overflows where the exact sum
+ *  is small, e.g. [1e308, 1e308, -1e308] partial sums). */
+export const compensatedSum = (values: readonly number[]): number => {
+  let s = 0;
+  let c = 0;
+  for (const x of values) {
+    const t = s + x;
+    if (Math.abs(s) >= Math.abs(x)) c += s - t + x;
+    else c += x - t + s;
+    s = t;
+  }
+  return s + c;
+};
+
+/** The difference of two groups' means, stable at extreme offsets.
+ *  Centered on vi[0] (as the three-way/multifactor ANOVAs do) the shifted
+ *  difference is exact while every vj value survives shifting by vi[0]
+ *  (Sterbenz) — nearby large values keep their small difference. But
+ *  when vi[0] is far from vj (A=[-1e90,1e90], B=[1,3]) the shift rounds
+ *  every B value to 1e90 and the difference reads 0 instead of -2.
+ *  Detect that (a shifted value does not shift back) and fall back to
+ *  each group's own centering, reassembled with the origins' gap split
+ *  by twoSum and summed with compensation; a group spanning opposite
+ *  extremes (its own centering overflows) falls back further to
+ *  compensated direct means. */
+export const stableMeanDiff = (vi: readonly number[], vj: readonly number[]): number => {
+  const m0 = vi[0];
+  const exact = [...vi, ...vj].every((v) => v - m0 + m0 === v);
+  if (exact) return mean(vi.map((v) => v - m0)) - mean(vj.map((v) => v - m0));
+  const da = vi.map((v) => v - vi[0]);
+  const db = vj.map((v) => v - vj[0]);
+  if (da.every(Number.isFinite) && db.every(Number.isFinite)) {
+    const s = vi[0] - vj[0];
+    const bb = s - vi[0];
+    const e = vi[0] - (s - bb) + (-vj[0] - bb);
+    return compensatedSum([s, mean(da), -mean(db), e]);
+  }
+  return compensatedSum(vi) / vi.length - compensatedSum(vj) / vj.length;
+};
 
 /** The pairs a test compares: every pair, or those `compared` names (`pairKey`, either way
  *  round), in the order of every pair. */
