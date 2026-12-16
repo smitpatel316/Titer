@@ -509,6 +509,8 @@ async function renderFigureSvgInner(
     // scope is the panel's grid position — deterministic for the figure.
     if (image) composed.push({ panel: rect.panel, svg: normalizePlotlySvg(await image.text(), `p${i}`) });
   }
+  if (totalShapes > VECTOR_EXPORT_SHAPE_CAP)
+    throw new VectorExportError(vectorExportTooLarge(totalShapes, "SVG"));
   const composedSvg = composeFigureSvg(composed, figureOf(figure), legend.ok ? legend.entries : undefined);
   const { missing } = composedSvg;
   let { svg } = composedSvg;

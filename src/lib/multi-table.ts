@@ -357,12 +357,17 @@ function reindexedColumnAt(
     cells[merged] = col.cells[r];
     byRow[merged] = col.byRow[r];
   }
-  return columnOf(
-    isPrimary ? col.name : qualifyName(tableName, col.name),
-    cells,
-    byRow,
-    isPrimary ? col.set : col.set === undefined ? undefined : qualifyName(tableName, col.set),
-  );
+  return {
+    ...columnOf(
+      isPrimary ? col.name : qualifyName(tableName, col.name),
+      cells,
+      byRow,
+      isPrimary ? col.set : col.set === undefined ? undefined : qualifyName(tableName, col.set),
+    ),
+    // The merge must not lose a column's resolved type (Low#218): a
+    // label column would otherwise become a merged graph's default.
+    ...(col.variableType === undefined ? {} : { variableType: col.variableType }),
+  };
 }
 
 // ── Column building ────────────────────────────────────────────────────
@@ -390,12 +395,15 @@ function paddedColumn(col: Column, rowCount: number, tableName: string, isPrimar
     cells.push(null);
     byRow.push(null);
   }
-  return columnOf(
-    isPrimary ? col.name : qualifyName(tableName, col.name),
-    cells,
-    byRow,
-    isPrimary ? col.set : col.set === undefined ? undefined : qualifyName(tableName, col.set),
-  );
+  return {
+    ...columnOf(
+      isPrimary ? col.name : qualifyName(tableName, col.name),
+      cells,
+      byRow,
+      isPrimary ? col.set : col.set === undefined ? undefined : qualifyName(tableName, col.set),
+    ),
+    ...(col.variableType === undefined ? {} : { variableType: col.variableType }),
+  };
 }
 
 /** The merged sets: columns grouped by their set (a grouped table's

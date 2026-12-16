@@ -341,12 +341,20 @@ function parseTransform(value: string | undefined): Matrix {
       const cx = nums[1] ?? 0;
       const cy = nums[2] ?? 0;
       t = [cos, sin, -sin, cos, cx - cos * cx + sin * cy, cy - sin * cx - cos * cy];
-    } else if (match[1] === "matrix" && nums.length >= 6)
+    } else if (match[1] === "matrix") {
+      // A matrix() that is not six numbers is malformed (Low#101):
+      // refuse loudly instead of silently falling through to identity.
+      if (nums.length !== 6) throw new VectorExportError(`Bad transform “${value}” in SVG.`);
       t = [nums[0]!, nums[1]!, nums[2]!, nums[3]!, nums[4]!, nums[5]!];
+    }
     else if (match[1] === "skewX") t = [1, 0, Math.tan(((nums[0] ?? 0) * Math.PI) / 180), 1, 0, 0];
     else if (match[1] === "skewY") t = [1, Math.tan(((nums[0] ?? 0) * Math.PI) / 180), 0, 1, 0, 0];
     m = multiply(m, t);
   }
+  // Anything the known functions did not consume (rotateX, garbage) is
+  // not silently dropped (Low#101): the transform refuses as a whole.
+  const leftover = value.replace(/(?:matrix|translate|scale|rotate|skewX|skewY)\s*\([^)]*\)/g, "").replace(/[\s,]/g, "");
+  if (leftover) throw new VectorExportError(`Bad transform “${value}” in SVG.`);
   return m;
 }
 
@@ -539,6 +547,10 @@ function arcToCubics(
   x2: number,
   y2: number,
 ): PathSeg[] {
+  // Non-finite operands (or a NaN endpoint) draw nothing honest (Low#102):
+  // fall back to a straight line to a finite endpoint, else no segment.
+  if (![x1, y1, rx, ry, phi, x2, y2].every(Number.isFinite))
+    return Number.isFinite(x2) && Number.isFinite(y2) ? [{ kind: "L", x: x2, y: y2 }] : [];
   if (rx === 0 || ry === 0) return [{ kind: "L", x: x2, y: y2 }];
   const cos = Math.cos(phi);
   const sin = Math.sin(phi);
@@ -590,7 +602,12 @@ function arcToCubics(
     const p2: [number, number] = [p3[0] - t * tangent(a1)[0], p3[1] - t * tangent(a1)[1]];
     out.push({ kind: "C", x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1], x: p3[0], y: p3[1] });
   }
-  return out;
+  // A degenerate centre (zero denominator) can still yield non-finite
+  // parts from finite operands (Low#102): one bad part falls back to
+  // the endpoint line instead of poisoning the path.
+  const finitePart = (s: PathSeg) =>
+    s.kind !== "C" || [s.x1, s.y1, s.x2, s.y2, s.x, s.y].every(Number.isFinite);
+  return out.every(finitePart) ? out : [{ kind: "L", x: x2, y: y2 }];
   function pointOnEllipse(a: number): [number, number] {
     return [
       cx + rxS * Math.cos(a) * cos - ryS * Math.sin(a) * sin,

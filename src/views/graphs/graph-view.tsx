@@ -641,14 +641,24 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const [liveText, setLiveText] = React.useState("");
   const liveKeyRef = React.useRef<string | null>(null);
   const liveKey = hasData ? `data:${graphSummary}` : `empty:${node.name}:${lack ?? ""}`;
-  React.useEffect(() => {
-    if (liveKeyRef.current === liveKey) return;
-    if (hasData && !plotEl) return; // announce once this state has actually drawn
+  // A data announcement publishes from the draw effect once that draw
+  // has completed (Low#130): a stale plot element from a prior draw
+  // must not announce a summary that has not drawn yet. The ref always
+  // carries the latest render's key/summary, so the completed draw
+  // publishes the state it actually drew; dedup by completed key keeps
+  // selection-only redraws silent.
+  const livePublishRef = React.useRef<() => void>(() => undefined);
+  livePublishRef.current = () => {
+    if (!hasData || liveKeyRef.current === liveKey) return;
     liveKeyRef.current = liveKey;
-    setLiveText(
-      hasData ? `Graph updated: ${graphSummary}` : `${node.name} has no data to draw${lack ? `: ${lack}` : "."}`,
-    );
-  }, [liveKey, hasData, plotEl, graphSummary, lack, node.name]);
+    setLiveText(`Graph updated: ${graphSummary}`);
+  };
+  React.useEffect(() => {
+    if (hasData) return; // data states announce at draw completion, above
+    if (liveKeyRef.current === liveKey) return;
+    liveKeyRef.current = liveKey;
+    setLiveText(`${node.name} has no data to draw${lack ? `: ${lack}` : "."}`);
+  }, [liveKey, hasData, lack, node.name]);
 
   // The figure's traces as last drawn, without the selection ring.
   const [drawn, setDrawn] = React.useState<unknown[]>([]);
@@ -1534,6 +1544,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       if (plottedRef.current !== el) listen(el as PlotElement);
       plottedRef.current = el;
       setDrawn(fig.data);
+      if (current) livePublishRef.current();
       setPlotEl(el as PlotElement);
       setSizes(textSizes(el as PlotElement, curDrawings));
       // A selected point that's no longer drawn (its row deleted…) leaves the selection.
