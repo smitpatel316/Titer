@@ -38,6 +38,9 @@ const tick = async () => {
   await Promise.resolve();
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const waitFor = async (cond: () => boolean) => {
+  for (let i = 0; i < 200 && !cond(); i++) await sleep(5);
+};
 
 const { DialogGate, SharedProcessGate } = await import("../../src/lib/dialog-gate");
 
@@ -171,7 +174,7 @@ await test("4: forced decline + cancelled quit re-presents the forced dialog", a
     },
   });
   assert.equal(await checkForUpdates(true, deps), true);
-  await sleep(30);
+  await waitFor(() => asks >= 3);
   assert.equal(asks, 3, `forced dialog re-presented after the cancelled quit (asks=${asks})`);
   assert.ok(events.filter((e) => e === "quitApp").length >= 2, `each decline/accept quits (events: ${events.join(",")})`);
   assert.ok(events.includes("openLink"), "accepting the re-prompt opens the releases page");
@@ -188,7 +191,7 @@ await test("5: forced dialog failing to present retries, then alerts and quits",
     },
   });
   assert.equal(await checkForUpdates(true, deps), true, "the check settles instead of throwing the floor away");
-  await sleep(30);
+  await waitFor(() => asks >= 3);
   assert.ok(asks >= 3, `presented, retried, and re-presented after the quit (asks=${asks})`);
   assert.ok(events.includes("alert"), "the presentation failure is said out loud, not silent on launch");
   assert.ok(events.includes("quitApp"), "a floor that cannot be shown still quits");
@@ -206,7 +209,7 @@ await test("5: one transient present failure recovers on the retry", async () =>
     },
   });
   assert.equal(await checkForUpdates(true, deps), true);
-  await sleep(30);
+  await waitFor(() => asks >= 3);
   assert.equal(asks, 3);
   assert.ok(!events.includes("alert"), "no failure alert when the retry presents");
   assert.ok(events.includes("quitApp"), "declining the retried dialog quits");
