@@ -172,18 +172,49 @@ function applyYTitlePlacement(fig: GraphFigure, options: GraphOptions, horizonta
   /** `v` kept inside [lo, hi]; a span narrower than the text centres it. */
   const inside = (v: number, lo: number, hi: number) => (lo > hi ? (lo + hi) / 2 : Math.min(Math.max(v, lo), hi));
   const along = location ?? 0.5;
+  // Paper coordinates span the plot area, not the figure (sweep 129
+  // M11): paper 0 is the plot's left/bottom edge, inside the margins.
+  // The title's centre is placed in figure px — just inside the edge,
+  // left of (or below) the tick labels — and converted through the
+  // final margins, so it lands in the reserved strip instead of inside
+  // the plot. Along the axis, `location` is a fraction of the plot
+  // (paper) span, clamped so the turned text stays on the sheet.
+  const margin = (fig.layout.margin as Record<string, unknown> | undefined) ?? {};
+  const side = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
+  // Reserve capped at three quarters of the sheet (plane6 lane G): an
+  // oversized title must not leave Plotly a negative-width plot area.
+  const marginL = horizontal
+    ? side(margin.l, 16)
+    : Math.min(
+        Math.max(side(margin.l, 16), Math.ceil(2 * halfW + GAP + 48)),
+        Math.max(44, Math.floor(W * 0.75)),
+      );
+  const marginB = horizontal
+    ? Math.min(
+        Math.max(side(margin.b, 16), Math.ceil(2 * halfH + GAP + 48)),
+        Math.max(44, Math.floor(H * 0.75)),
+      )
+    : side(margin.b, 16);
+  const plotW = Math.max(W - marginL - side(margin.r, 16), 1);
+  const plotH = Math.max(H - marginB - side(margin.t, options.title ? 44 : 16), 1);
+  // Plotly's textangle runs counter-clockwise; the option's rotation is
+  // clockwise from horizontal (−90 reads bottom-to-top, as an axis
+  // title does), so it negates (sweep 129 M10) — the same convention
+  // the significance overlay's vertical-up (textangle 90) and the
+  // drawing-object export already use.
+  const textangle = -angle || 0;
   const annotations = (Array.isArray(fig.layout.annotations) ? (fig.layout.annotations as unknown[]) : []).slice();
   if (horizontal) {
     annotations.push({
       xref: "paper",
       yref: "paper",
-      x: inside(along * W, halfW + GAP, W - halfW - GAP) / W,
-      // Just inside the bottom edge (paper y=0 is the figure's bottom) —
-      // clamped across the sheet too, so an oversized title centres
-      // instead of sitting off-sheet (plane6 lane G).
-      y: inside(halfH + GAP, halfH + GAP, H - halfH - GAP) / H,
+      x: inside(along, (halfW + GAP - marginL) / plotW, (W - halfW - GAP - marginL) / plotW),
+      // Just inside the bottom edge, below the tick labels — clamped
+      // across the sheet too, so an oversized title centres instead
+      // of sitting off-sheet (plane6 lane G).
+      y: (inside(halfH + GAP, halfH + GAP, H - halfH - GAP) - marginB) / plotH,
       text,
-      textangle: angle,
+      textangle,
       showarrow: false,
       xanchor: "middle",
       yanchor: "middle",
@@ -193,13 +224,12 @@ function applyYTitlePlacement(fig: GraphFigure, options: GraphOptions, horizonta
     annotations.push({
       xref: "paper",
       yref: "paper",
-      // Just inside the left edge (paper x=0 is the figure's left) —
-      // clamped across the sheet too, so an oversized title centres
-      // instead of sitting off-sheet (plane6 lane G).
-      x: inside(halfW + GAP, halfW + GAP, W - halfW - GAP) / W,
-      y: inside(along * H, halfH + GAP, H - halfH - GAP) / H,
+      // Just inside the left edge, left of the tick labels — clamped
+      // across the sheet too (plane6 lane G).
+      x: (inside(halfW + GAP, halfW + GAP, W - halfW - GAP) - marginL) / plotW,
+      y: inside(along, (halfH + GAP - marginB) / plotH, (H - halfH - GAP - marginB) / plotH),
       text,
-      textangle: angle,
+      textangle,
       showarrow: false,
       xanchor: "middle",
       yanchor: "middle",
@@ -207,52 +237,80 @@ function applyYTitlePlacement(fig: GraphFigure, options: GraphOptions, horizonta
     });
   }
   fig.layout.annotations = annotations;
-  const margin = (fig.layout.margin as Record<string, unknown> | undefined) ?? {};
-  // Reserve the title strip plus room for the tick labels beside it, but
-  // never more than three quarters of the sheet: an oversized title must
-  // not leave Plotly a negative-width plot area (plane6 lane G).
-  const reserveH = Math.min(Math.ceil(2 * halfH + GAP + 48), Math.max(44, Math.floor(H * 0.75)));
-  const reserveW = Math.min(Math.ceil(2 * halfW + GAP + 48), Math.max(44, Math.floor(W * 0.75)));
-  fig.layout.margin = horizontal
-    ? { ...margin, b: Math.max(typeof margin.b === "number" ? margin.b : 0, reserveH) }
-    : { ...margin, l: Math.max(typeof margin.l === "number" ? margin.l : 0, reserveW) };
+  // Reserve the title strip plus room for the tick labels beside it.
+  fig.layout.margin = horizontal ? { ...margin, b: marginB } : { ...margin, l: marginL };
 }
 
-/** Seq 410: the crossing lines where the axes meet, in data units. A
- *  vertical line at `xOrigin` (the Y spine's look) and a horizontal one
- *  at `yOrigin` (the X spine's), spanning the plot. Numeric linear axes
- *  only — a log axis has no 0 to cross at and a category axis no values. */
+/** Seq 410: the crossing lines where the axes meet, in data units. The
+ *  line at `xOrigin` stands where the Y axis crosses it (the Y spine's
+ *  look) and the one at `yOrigin` where the X axis crosses it (the X
+ *  spine's), spanning the plot. On a horizontal graph the logical axes
+ *  swap physical sides — logical Y values run along the physical X
+ *  axis — so the lines transpose with them (sweep 129 M3: the old code
+ *  emitted xref "y" / yref "x", which Plotly does not accept, with the
+ *  geometry untransposed). Numeric linear axes only — a log axis has
+ *  no 0 to cross at and a category axis no values. */
 function applyOrigins(fig: GraphFigure, options: GraphOptions, horizontal: boolean): void {
   const shapes: Record<string, unknown>[] = [];
   const xAxis = axisOf(fig, horizontal ? "yaxis" : "xaxis");
   const yAxis = axisOf(fig, horizontal ? "xaxis" : "yaxis");
-  const xLook = spineLook(options, horizontal ? "y" : "x");
-  const yLook = spineLook(options, horizontal ? "x" : "y");
-  if (finite(options.xOrigin) && xAxis?.type !== "log" && xAxis?.type !== "category" && xAxis?.type !== "date") {
-    shapes.push({
-      type: "line",
-      xref: horizontal ? "y" : "x",
-      yref: "paper",
-      x0: options.xOrigin,
-      x1: options.xOrigin,
-      y0: 0,
-      y1: 1,
-      line: { color: yLook.color, width: yLook.width },
-      layer: "below",
-    });
+  const xLook = spineLook(options, "x");
+  const yLook = spineLook(options, "y");
+  const numeric = (axis: AxisLayout | undefined) =>
+    axis?.type !== "log" && axis?.type !== "category" && axis?.type !== "date";
+  if (finite(options.xOrigin) && numeric(xAxis)) {
+    shapes.push(
+      horizontal
+        ? {
+            type: "line",
+            xref: "paper",
+            yref: "y",
+            x0: 0,
+            x1: 1,
+            y0: options.xOrigin,
+            y1: options.xOrigin,
+            line: { color: yLook.color, width: yLook.width },
+            layer: "below",
+          }
+        : {
+            type: "line",
+            xref: "x",
+            yref: "paper",
+            x0: options.xOrigin,
+            x1: options.xOrigin,
+            y0: 0,
+            y1: 1,
+            line: { color: yLook.color, width: yLook.width },
+            layer: "below",
+          },
+    );
   }
-  if (finite(options.yOrigin) && yAxis?.type !== "log" && yAxis?.type !== "category" && yAxis?.type !== "date") {
-    shapes.push({
-      type: "line",
-      yref: horizontal ? "x" : "y",
-      xref: "paper",
-      y0: options.yOrigin,
-      y1: options.yOrigin,
-      x0: 0,
-      x1: 1,
-      line: { color: xLook.color, width: xLook.width },
-      layer: "below",
-    });
+  if (finite(options.yOrigin) && numeric(yAxis)) {
+    shapes.push(
+      horizontal
+        ? {
+            type: "line",
+            xref: "x",
+            yref: "paper",
+            x0: options.yOrigin,
+            x1: options.yOrigin,
+            y0: 0,
+            y1: 1,
+            line: { color: xLook.color, width: xLook.width },
+            layer: "below",
+          }
+        : {
+            type: "line",
+            xref: "paper",
+            yref: "y",
+            x0: 0,
+            x1: 1,
+            y0: options.yOrigin,
+            y1: options.yOrigin,
+            line: { color: xLook.color, width: xLook.width },
+            layer: "below",
+          },
+    );
   }
   if (!shapes.length) return;
   const existing = Array.isArray(fig.layout.shapes) ? (fig.layout.shapes as unknown[]) : [];
@@ -300,15 +358,27 @@ export function resolvedFrameColors(options: GraphOptions): {
   xSpine: string;
   ySpine: string;
   y2Spine: string;
+  xSpineWidth: number;
+  ySpineWidth: number;
+  y2SpineWidth: number;
 } {
   const background = options.background === "transparent" ? "rgba(0,0,0,0)" : "#ffffff";
   const hex = (v: string | undefined) => (v && /^#[0-9a-f]{6}$/i.test(v) ? v : undefined);
+  const x = spineLook(options, "x");
+  const y = spineLook(options, "y");
+  const y2 = spineLook(options, "y2");
   return {
     paper: hex(options.paperColor) ?? background,
     plot: hex(options.plotColor) ?? background,
     frame: options.frameStyle ?? "open",
-    xSpine: spineLook(options, "x").color,
-    ySpine: spineLook(options, "y").color,
-    y2Spine: spineLook(options, "y2").color,
+    xSpine: x.color,
+    ySpine: y.color,
+    y2Spine: y2.color,
+    // The clamped widths the spines actually draw with (sweep 129 L10:
+    // the inspector read the raw options, so an out-of-range file value
+    // disagreed with the drawn spine).
+    xSpineWidth: x.width,
+    ySpineWidth: y.width,
+    y2SpineWidth: y2.width,
   };
 }

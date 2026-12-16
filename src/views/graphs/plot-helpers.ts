@@ -407,32 +407,89 @@ export function vectorTraces(data: unknown[]): unknown[] {
  *  screen traces as they stand drew only the thinned subset under a note
  *  claiming the export draws every error bar. The `denseAux` tag is
  *  screen bookkeeping and does not ride into the file, as in
- *  `vectorTraces`. */
+ *  `vectorTraces`.
+ *
+ *  A screen-capped trace (seq 371: the user's point cap, the bubble cap)
+ *  restores whole the same way (sweep 129 H1): its parts share one
+ *  `meta.denseFullPoints`, restored once — as WebGL markers, with a
+ *  connecting line split back onto its own SVG path (gl-line
+ *  tessellation of a dense zigzag is the freeze `dense-points.ts`
+ *  measured) — and the thinned sibling parts drop out. Without this an
+ *  over-cap raster export drew only the stride-thinned subset while the
+ *  stripped screen note had promised every point. */
 export function rasterTraces(data: unknown[]): unknown[] {
-  return data.map((trace) => {
-    const t = trace as {
-      type?: string;
-      meta?: { denseAux?: string; denseFullErrors?: { type?: string } };
-      cliponaxis?: boolean;
-      visible?: boolean | string;
+  type Part = {
+    type?: string;
+    mode?: string;
+    meta?: {
+      denseAux?: string;
+      denseFullErrors?: { type?: string };
+      denseFullPoints?: Record<string, unknown>;
     };
+    cliponaxis?: boolean;
+    visible?: boolean | string;
+  };
+  // A capped trace's first part on screen is its line or error sibling,
+  // which may not carry the legend toggle the markers part does — collect
+  // clip/visibility from every part sharing the full trace, so restoring
+  // at the first part never resurrects a hidden series.
+  const partState = new Map<object, { cliponaxis?: boolean; visible?: boolean | string }>();
+  for (const trace of data) {
+    const t = trace as Part;
+    const full = t.meta?.denseFullPoints;
+    if (!full) continue;
+    const state = partState.get(full) ?? {};
+    if (t.cliponaxis !== undefined) state.cliponaxis = t.cliponaxis;
+    if (t.visible !== undefined) state.visible = t.visible;
+    partState.set(full, state);
+  }
+  const restored = new Set<object>();
+  return data.flatMap((trace) => {
+    const t = trace as Part;
+    if (t.meta?.denseFullPoints) {
+      const full = t.meta.denseFullPoints;
+      if (restored.has(full)) return [];
+      restored.add(full);
+      const state = partState.get(full) ?? {};
+      const { meta: _meta, ...rest } = full as { meta?: unknown } & Record<string, unknown>;
+      const whole = {
+        ...rest,
+        ...(state.cliponaxis !== undefined ? { cliponaxis: state.cliponaxis } : {}),
+        ...(state.visible !== undefined ? { visible: state.visible } : {}),
+      };
+      const mode = typeof whole.mode === "string" ? whole.mode : "";
+      if (whole.type !== "scatter" || !mode.includes("markers")) return [whole];
+      const markers = { ...whole, type: "scattergl", mode: mode.replace("lines+", "").replace("+lines", "") };
+      if (!mode.includes("lines") || whole.fill) return [markers];
+      // The line whole as one SVG path under the WebGL points, as the
+      // dense layer draws it on screen; the markers keep the legend
+      // entry, hover text/keys and error bars.
+      const { marker: _marker, error_x: _ex, error_y: _ey, text: _text, customdata: _keys, ...lineRest } = whole;
+      return [
+        { ...lineRest, type: "scatter", mode: "lines", hoverinfo: "skip", showlegend: false },
+        markers,
+      ];
+    }
     if (t.meta?.denseFullErrors) {
       const full = t.meta.denseFullErrors;
-      return {
-        ...full,
-        ...(full.type === "scatter" ? { type: "scattergl" } : {}),
-        ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}),
-        ...(t.visible !== undefined ? { visible: t.visible } : {}),
-      };
+      return [
+        {
+          ...full,
+          ...(full.type === "scatter" ? { type: "scattergl" } : {}),
+          ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}),
+          ...(t.visible !== undefined ? { visible: t.visible } : {}),
+        },
+      ];
     }
     if (t.meta?.denseAux) {
       const { meta, ...rest } = trace as { meta: Record<string, unknown> } & Record<string, unknown>;
       const metaRest = { ...meta };
       delete metaRest.denseAux;
       delete metaRest.denseFullErrors;
-      return Object.keys(metaRest).length ? { ...rest, meta: metaRest } : rest;
+      delete metaRest.denseFullPoints;
+      return [Object.keys(metaRest).length ? { ...rest, meta: metaRest } : rest];
     }
-    return trace;
+    return [trace];
   });
 }
 
@@ -1567,8 +1624,18 @@ export function applyAdditionalTicks(
     if (minors.length) {
       const minor =
         axis.minor && typeof axis.minor === "object" ? (axis.minor as Record<string, unknown>) : {};
+      // Minor ticks add to the axis's own (sweep 129 M9): a log axis's
+      // listed subdivisions survive the user's hand-listed minors
+      // instead of being replaced by them. A float twin of a listed
+      // subdivision is the same tick, as with the majors above.
+      const existing = Array.isArray(minor.tickvals)
+        ? (minor.tickvals as unknown[]).filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+        : [];
+      const merged = [...existing];
+      for (const v of minors)
+        if (!merged.some((k) => Math.abs(k - v) <= 1e-9 * Math.max(1, Math.abs(v)))) merged.push(v);
       minor.tickmode = "array";
-      minor.tickvals = minors;
+      minor.tickvals = merged.sort((a, b) => a - b);
       if (minor.ticks === undefined) minor.ticks = options.tickDirection === "none" ? "" : options.tickDirection;
       if (minor.ticklen === undefined) minor.ticklen = Math.max(options.tickLength - 2, 0);
       axis.minor = minor;
@@ -1576,16 +1643,24 @@ export function applyAdditionalTicks(
   }
 }
 
-/** The axis span a scale bar can anchor to (seq 401): its set range, else
- *  the span of its listed ticks. Null when the axis is automatic and
- *  lists nothing — the bar's data-unit length has nothing honest to
- *  anchor to before Plotly draws. */
+/** The axis span a scale bar can anchor to (seq 401), in data units: its
+ *  set range, else the span of its listed ticks. A log axis's range is
+ *  in log10 units (see `logAxis`), so it converts back — reading it as
+ *  data units put the bar at log-space coordinates, off the plot
+ *  (sweep 129 M2); its listed ticks already are data values. Null when
+ *  the axis is automatic and lists nothing — the bar's data-unit length
+ *  has nothing honest to anchor to before Plotly draws. */
 function scaleBarSpan(axis: Record<string, unknown>): [number, number] | null {
   const range = axis.range;
-  if (Array.isArray(range) && range.length === 2 && range.every((v) => typeof v === "number" && Number.isFinite(v)))
-    return [Math.min(range[0] as number, range[1] as number), Math.max(range[0] as number, range[1] as number)];
+  if (Array.isArray(range) && range.length === 2 && range.every((v) => typeof v === "number" && Number.isFinite(v))) {
+    const lo = Math.min(range[0] as number, range[1] as number);
+    const hi = Math.max(range[0] as number, range[1] as number);
+    return axis.type === "log" ? [10 ** lo, 10 ** hi] : [lo, hi];
+  }
   if (Array.isArray(axis.tickvals)) {
-    const vals = (axis.tickvals as unknown[]).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+    const vals = (axis.tickvals as unknown[]).filter(
+      (v): v is number => typeof v === "number" && Number.isFinite(v) && (axis.type !== "log" || v > 0),
+    );
     if (vals.length >= 2) return [Math.min(...vals), Math.max(...vals)];
   }
   return null;
@@ -1610,12 +1685,19 @@ export function applyScaleBars(fig: GraphFigure, options: GraphOptions, horizont
     const [lo, hi] = span;
     const width = hi - lo;
     if (!(width > 0) || !Number.isFinite(width)) continue;
-    if (axis.type === "log" && lo <= 0) continue;
+    const log = axis.type === "log";
+    if (log && lo <= 0) continue;
     if (bar.length > width * 0.96) continue;
     const color = bar.color ?? INK;
     const label = bar.label?.trim() ? bar.label : addedTickLabel(bar.length, row.format);
-    const start = lo + width * 0.02;
+    // Anchored 2% in from the axis start — in log space on a log axis,
+    // so the bar starts near the low end it is measured from (its length
+    // is in data units from there, as the option states).
+    const start = log ? lo * (hi / lo) ** 0.02 : lo + width * 0.02;
     const end = start + bar.length;
+    // Shapes take data values; an annotation on a log axis takes the
+    // log10 of its value (`onAxis`'s convention).
+    const mid = log ? Math.log10(start + bar.length / 2) : start + bar.length / 2;
     const font = { size: Math.max(options.fontSize - 2, 9), color };
     if (row.key === "xaxis") {
       shapes.push(
@@ -1624,20 +1706,22 @@ export function applyScaleBars(fig: GraphFigure, options: GraphOptions, horizont
         { type: "line", xref: "x", yref: "paper", x0: end, x1: end, y0: 0.028, y1: 0.052, line: { color, width: 2.5 } },
       );
       annotations.push({
-        xref: "x", yref: "paper", x: start + bar.length / 2, y: 0.08, text: label,
+        xref: "x", yref: "paper", x: mid, y: 0.08, text: label,
         showarrow: false, xanchor: "middle", yanchor: "bottom", font,
       });
     } else {
       const atRight = row.key === "yaxis2";
       const barX = atRight ? 0.96 : 0.04;
+      // The right axis's bar measures in right-axis units (sweep 129 M1).
+      const yref = atRight ? "y2" : "y";
       shapes.push(
-        { type: "line", xref: "paper", yref: "y", x0: barX, x1: barX, y0: start, y1: end, line: { color, width: 2.5 } },
-        { type: "line", xref: "paper", yref: "y", x0: barX - 0.012, x1: barX + 0.012, y0: start, y1: start, line: { color, width: 2.5 } },
-        { type: "line", xref: "paper", yref: "y", x0: barX - 0.012, x1: barX + 0.012, y0: end, y1: end, line: { color, width: 2.5 } },
+        { type: "line", xref: "paper", yref, x0: barX, x1: barX, y0: start, y1: end, line: { color, width: 2.5 } },
+        { type: "line", xref: "paper", yref, x0: barX - 0.012, x1: barX + 0.012, y0: start, y1: start, line: { color, width: 2.5 } },
+        { type: "line", xref: "paper", yref, x0: barX - 0.012, x1: barX + 0.012, y0: end, y1: end, line: { color, width: 2.5 } },
       );
       annotations.push({
-        xref: "paper", yref: "y",
-        x: atRight ? barX - 0.02 : barX + 0.02, y: start + bar.length / 2, text: label,
+        xref: "paper", yref,
+        x: atRight ? barX - 0.02 : barX + 0.02, y: mid, text: label,
         showarrow: false, xanchor: atRight ? "right" : "left", yanchor: "middle", font,
       });
     }

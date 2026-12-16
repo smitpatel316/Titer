@@ -103,17 +103,21 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
   // distinct value; else the series' color. A point styled one by one wins over
   // its color, size, shape, fill and outline — except over a numeric gradient,
   // where a hand-picked color would break the scale. Built per point list so
-  // the capped screen trace and its full export twin (seq 371) share it.
+  // the capped screen trace and its full export twin (seq 371) share it —
+  // but the colour mode and text groups are read off the full list once
+  // (sweep 129 L6): recomputed per list, a capped subset that happened to
+  // be all-numeric (or missed a text group past the stride) coloured the
+  // screen differently from the export, palette order included.
   const palette = paletteOf(options);
+  const numericColor = !!colorCol && points.every((p) => p.colorValue != null);
+  // Text groups pool case variants (seq 359, as levelsOf): "Male" and
+  // "male" take one palette color, as they are one level everywhere else.
+  // A blank text keeps its own group, as before.
+  const groups: string[] = [];
+  if (!numericColor)
+    for (const p of points)
+      if (!groups.includes(p.colorText) && canonicalLevelOf(groups, p.colorText) === undefined) groups.push(p.colorText);
   const traceFor = (list: typeof points) => {
-    const numericColor = !!colorCol && list.every((p) => p.colorValue != null);
-    // Text groups pool case variants (seq 359, as levelsOf): "Male" and
-    // "male" take one palette color, as they are one level everywhere else.
-    // A blank text keeps its own group, as before.
-    const groups: string[] = [];
-    if (!numericColor)
-      for (const p of list)
-        if (!groups.includes(p.colorText) && canonicalLevelOf(groups, p.colorText) === undefined) groups.push(p.colorText);
     const baseColor = paint.dot(yName, 0);
     const baseShape = paint.shape(yName);
     const keys = list.map((p) => pointKeyOf(yName, p.row));
