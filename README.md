@@ -133,9 +133,8 @@ And a spreadsheet that feels like one:
 
 ### Analyses
 
-**61 analyses**, together covering all 56 analyses in GraphPad Prism 10's catalogue —
-every test, fit, and model Prism lists has an equivalent here — and Titer adds a few of
-its own, like K-means clustering. The numbers themselves are checked against
+**62 analyses**, together covering the analyses in GraphPad Prism 10's catalogue —
+and Titer adds a few of its own, like K-means clustering. The numbers themselves are checked against
 Prism's own saved results and against reference values: the main test suite
 alone runs over 2,100 checks — alongside Prism-format, Prism-write,
 reference-result, parity and package suites — and is green.
@@ -288,7 +287,7 @@ without retyping data.
 - **Honest beta notes:** saving back to `.prism` carries data tables, analysis parameters
   and info sheets, but not graphs, layouts or fitted results. Written files open in real
   Prism 11.2.0 — the crash-causing omissions found in testing (notably the required
-  `selectedCellsRange` on info sheets) are fixed. Prism coverage is 94.5% and climbing.
+  `selectedCellsRange` on info sheets) are fixed. Prism 11 parity stands at 452 of 470 tracked items (96.2%).
 - **Titer's own format** is plain JSON (`.hlx`), so your data are never locked in.
 
 ### Automation and organization
