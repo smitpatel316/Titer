@@ -939,3 +939,96 @@ fn analysis_params_schema_advertises_runner_defaults() {
     assert_eq!(default_of("multifactor-anova", "fdrMethod"), Some(json!("bh")));
     assert_eq!(default_of("multifactor-anova", "fdrQ"), Some(json!(5)));
 }
+
+// ── sweep 129 pins ───────────────────────────────────────────────────
+
+#[test]
+fn draft_workflow_payload_caps_file_and_issues_with_total() {
+    // Pre-fix FAIL pin: titer_draft_workflow was the one read-only
+    // tool returning its job result whole — a huge serialised `file`
+    // or thousands of `issues` landed in model context uncapped
+    // (new fn on head; the tool now routes through it).
+    let issues: Vec<serde_json::Value> = (0..5000)
+        .map(|i| json!({ "path": format!("steps[{i}]"), "message": "m".repeat(200) }))
+        .collect();
+    let out = draft_workflow_payload(json!({
+        "project_id": "project-1", "valid": false, "workflow_id": "w1", "issues": issues,
+    }));
+    assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
+    assert_eq!(out["truncated"], true, "{out}");
+    assert_eq!(out["valid"], false, "{out}");
+    assert_eq!(out["total_issues"], 5000, "{out}");
+    assert!(out["issues"].as_array().map(|a| a.len()).unwrap_or(usize::MAX) < 5000, "{out}");
+
+    let out = draft_workflow_payload(json!({
+        "project_id": "project-1", "valid": true, "workflow_id": "w1", "name": "Big",
+        "file": "x".repeat(200_000),
+    }));
+    assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
+    assert_eq!(out["truncated"], true, "{out}");
+    assert!(out["file"].as_str().unwrap_or("").ends_with("…[truncated]"), "{out}");
+
+    // Under the cap the answer is whole: no truncated flag, file and
+    // issues intact, total_issues still honest.
+    let out = draft_workflow_payload(json!({
+        "project_id": "project-1", "valid": true, "workflow_id": "w1", "name": "Small",
+        "file": "{\"id\":\"w1\"}",
+    }));
+    assert!(out.get("truncated").is_none(), "{out}");
+    assert_eq!(out["file"], "{\"id\":\"w1\"}", "{out}");
+    let out = draft_workflow_payload(json!({
+        "project_id": "project-1", "valid": false, "workflow_id": null,
+        "issues": [{ "path": "steps[0]", "message": "bad" }],
+    }));
+    assert!(out.get("truncated").is_none(), "{out}");
+    assert_eq!(out["total_issues"], 1, "{out}");
+    assert_eq!(out["issues"].as_array().map(|a| a.len()), Some(1), "{out}");
+}
+
+#[test]
+fn table_summary_string_only_cell_cut_marks_values_truncated() {
+    // Pre-fix FAIL pin: one row, one >64 KiB string cell — the
+    // backstop cut the string but row/cell counts were unchanged, so
+    // `values.truncated` stayed false while the root said truncated.
+    let snap = json!({
+        "nodes": { "t1": { "id": "t1", "type": "table", "name": "Notes", "parentId": null,
+            "tableType": "column",
+            "data": { "columns": ["", "A"], "rows": [["r0", "x".repeat(200_000)]] } } },
+        "rootOrder": ["t1"], "childOrder": { "t1": [] },
+    });
+    let out = table_summary("project-1", &snap, "t1", true, 1000).expect("summary");
+    assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
+    assert_eq!(out["truncated"], true, "{out}");
+    assert_eq!(out["values"]["truncated"], true, "{out}");
+    assert_eq!(out["values"]["rows_returned"], 1, "{out}");
+    assert!(out["values"].get("next_offset").is_none(), "{out}");
+    let note = out["values"]["truncation_note"].as_str().unwrap_or("");
+    assert!(note.contains("Every row"), "{note}");
+    let cell = out["values"]["rows"][0]["cells"][1].as_str().unwrap_or("");
+    assert!(cell.ends_with("…[truncated]"), "cell cut marker: {} chars", cell.chars().count());
+}
+
+#[test]
+fn table_summary_envelope_cut_leaves_whole_values_page_untruncated() {
+    // The watched-cut verdict is values-specific: when only the
+    // column summaries are cut and the (exempt) values page is whole,
+    // `values.truncated` must stay false.
+    let data_cols = 5000usize;
+    let mut columns: Vec<serde_json::Value> = vec![json!("")];
+    for c in 0..data_cols {
+        columns.push(json!(format!("Col{}", c + 1)));
+    }
+    let row: Vec<serde_json::Value> =
+        std::iter::once(json!("r0")).chain((0..data_cols).map(|_| json!(1.5))).collect();
+    let snap = json!({
+        "nodes": { "t1": { "id": "t1", "type": "table", "name": "Wide", "parentId": null,
+            "tableType": "column", "data": { "columns": columns, "rows": [row] } } },
+        "rootOrder": ["t1"], "childOrder": { "t1": [] },
+    });
+    let out = table_summary("project-1", &snap, "t1", true, 1000).expect("summary");
+    assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
+    assert_eq!(out["truncated"], true, "{out}");
+    assert_eq!(out["values"]["truncated"], false, "{out}");
+    assert_eq!(out["values"]["rows_returned"], 1, "{out}");
+    assert_eq!(out["values"]["cells_returned"], data_cols + 1, "{out}");
+}
