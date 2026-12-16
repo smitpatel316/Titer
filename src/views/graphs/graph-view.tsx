@@ -50,7 +50,7 @@ import { coxSurvivalColumns } from "./survival";
 import { FormatPanel } from "./format-panel";
 import { copyGraphImage, copyGraphPng, copyGraphSvg, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
 import { officeEmbedData } from "../../store/mcp-export";
-import { addNote, applyAdditionalTicks, applyAxisLabelExtras, applyAxisReversal, applyAxisVisibility, applyMinorTicks, applyPlotOrder, applyScaleBars, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, resizeBoth, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
+import { addNote, applyAdditionalTicks, applyAxisLabelExtras, applyAxisReversal, applyAxisVisibility, applyMinorTicks, applyPlotOrder, applyScaleBars, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, grandStatParts, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, resizeBoth, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
 import { renameDataSetByName } from "../../lib/dataset-manager";
 import { applyAxisBreaks, type AxisBreakDisplays } from "./axis-breaks";
 import { applyAxisFrame } from "./axis-frame";
