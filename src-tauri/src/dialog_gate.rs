@@ -299,12 +299,20 @@ impl DialogGateState {
                 eprintln!("[titer/dialog] xwindow forget busy={busy} (window={window}: window gone)");
             }
             // A picker at the head may now be presentable; extract it
-            // here (lock held) and present after dropping, below.
+            // here (lock held) and present after dropping, below. A JS
+            // waiter at the head must go back untouched (mirroring
+            // pump()): popping it here would silently drop a survivor
+            // window's queued dialog, and its acquire loop would then
+            // refuse it as "window … closed" for a window still alive.
             if inner.showing.is_none() && total_busy(&inner) == 0 {
-                if let Some(Queued::Picker { window: w, label: l, present }) = inner.queue.pop_front() {
-                    let id = self.fresh_id();
-                    inner.showing = Some(Showing { id, window: w.clone(), label: l.clone() });
-                    presenter = Some((w, l, present));
+                match inner.queue.pop_front() {
+                    Some(Queued::Picker { window: w, label: l, present }) => {
+                        let id = self.fresh_id();
+                        inner.showing = Some(Showing { id, window: w.clone(), label: l.clone() });
+                        presenter = Some((w, l, present));
+                    }
+                    Some(front) => inner.queue.push_front(front),
+                    None => {}
                 }
             }
         }
@@ -441,6 +449,28 @@ mod tests {
         gate.forget_window("project-1");
         assert!(!presented.load(AtomicOrdering::SeqCst), "dead window's picker presented");
         assert_eq!(total_busy(&gate.lock()), 0, "dead window's busy span leaked");
+    }
+
+    #[test]
+    fn forget_window_keeps_queued_js_head_for_survivor() {
+        // Destroying an unrelated busy window must not drop a survivor
+        // window's JS dialog queued at the head: forget_window's
+        // picker extraction pops the head only to present a picker, so
+        // a Js head goes back (mirroring pump()) — otherwise the
+        // survivor's acquire loop refuses it as if its window closed.
+        let gate = DialogGateState::default();
+        gate.begin("project-1", "figure-svg");
+        {
+            let mut inner = gate.lock();
+            inner.queue.push_back(Queued::Js { id: 99, window: "project-2".to_string(), label: "msg".to_string() });
+        }
+        gate.forget_window("project-1");
+        let inner = gate.lock();
+        assert!(
+            inner.queue.iter().any(|q| matches!(q, Queued::Js { id: 99, .. })),
+            "forget_window dropped the survivor's queued JS dialog"
+        );
+        assert!(inner.showing.is_none(), "JS head was granted by forget, not by its own acquire loop");
     }
 
     #[test]

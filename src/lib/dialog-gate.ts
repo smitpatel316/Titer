@@ -349,8 +349,15 @@ export class DialogGate {
     try {
       return await next.show();
     } finally {
-      await backend.releaseDialog(this.windowLabel, next.label).catch((err) => this.backendFailed("release", err));
-      this.log(`xwindow released "${next.label}" (window=${this.windowLabel})`);
+      // The released line traces a slot actually given back: a failed
+      // release is logged as failed (above) and must not also read as
+      // released — the trace is what a wedged gate is debugged from.
+      try {
+        await backend.releaseDialog(this.windowLabel, next.label);
+        this.log(`xwindow released "${next.label}" (window=${this.windowLabel})`);
+      } catch (err) {
+        this.backendFailed("release", err);
+      }
     }
   }
 }
