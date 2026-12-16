@@ -207,6 +207,7 @@ export function resolveTransform(
           `Hyperlog parameters collapse in the coefficient solve (got T=${T}, W=${W}, M=${M}, A=${A}) — W is too small for ca = exp(b·x0)/(W/(M+A)) to stay finite.`,
         );
       }
+    }
     // Plane16b-C seed 2: the solved coefficient `a` is proportional
     // to T (a = T/denominator, denominator ≈3.2e4 for the defaults),
     // so a subnormal-tiny T (≤~1e-320) underflows `a` to exactly 0 —

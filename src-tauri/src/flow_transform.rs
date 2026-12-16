@@ -171,6 +171,7 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
                     "Hyperlog parameters collapse in the coefficient solve (got T={t}, W={w}, M={m}, A={a}) — W is too small for ca = exp(b·x0)/(W/(M+A)) to stay finite."
                 ));
             }
+        }
         // Plane16b-C seed 2: the solved coefficient `a` is
         // proportional to T (a = T/denominator), so a
         // subnormal-tiny T underflows it to exactly 0 and every
