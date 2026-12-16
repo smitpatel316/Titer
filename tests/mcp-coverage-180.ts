@@ -1552,6 +1552,16 @@ const ROWS: Row[] = [
     checks: [{ kind: "editOpsContains", op: "paste-transposed" }],
   },
   {
+    item: "plane6-equiv",
+    title: "Paste Names + subgroup rename (grid-menu parity)",
+    status: "covered",
+    note: "Plane 6 lane D equivalence audit: the grid menu's Paste Column/Group/Data Set Names and the nested-table inline subgroup rename had no MCP route on main; titer_edit_table gained paste-names { column, text } and rename-subgroup { column, name } ops (same table-data helpers and undo labels as the UI; cross-route pins in tests/plane6/equivalence-audit.ts).",
+    checks: [
+      { kind: "editOpsContains", op: "paste-names" },
+      { kind: "editOpsContains", op: "rename-subgroup" },
+    ],
+  },
+  {
     item: "236",
     title: "Duplicate Current Sheet",
     status: "covered",

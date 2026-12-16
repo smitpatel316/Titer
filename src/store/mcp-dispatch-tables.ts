@@ -57,8 +57,10 @@ import {
   integerBlockProblems,
   isIntegerColumn,
   isIntegralEntry,
+  pasteNames,
   renameColumn,
   renameGroup,
+  renameSubgroup,
   renameSubcolumn,
   rowOrderForSort,
   rowsSortedMove,
@@ -366,6 +368,7 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
   // is a helper refusing the op — a plain error, never a silent no-op
   // dispatch (which would still cost an undo step).
   let next: TableData | null = null;
+  let unplacedNames = 0;
   let label = "";
   let move: TableMove | undefined;
   switch (op) {
@@ -477,6 +480,67 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
       move = { renamed: { [oldKey]: name } };
       next = renameGroup(data, oldKey, name);
       if (next === data) throw jobErr(job, `cannot rename group “${oldKey}” to “${name}”.`);
+      break;
+    }
+    case "rename-subgroup": {
+      // Nested tables only: the subgroup's name within its group (the
+      // grid's inline subgroup edit). `column` picks any of the
+      // subgroup's sub-columns; the group and old subgroup come from
+      // its "Group:Subgroup:Replicate" name, as in the UI edit.
+      if (!isNested(data)) {
+        throw jobErr(job, "cannot rename a subgroup — only nested tables have subgroups.");
+      }
+      const column = argInt(job, job.args, "column");
+      const name = argString(job, job.args, "name");
+      if (column < leadOf(data) || column >= data.columns.length) {
+        throw jobErr(job, `has no subgroup at column ${column} — the subgroups start at column ${leadOf(data)}.`);
+      }
+      const parts = data.columns[column].split(":");
+      if (parts.length !== 3) {
+        throw jobErr(job, `column ${column} (“${data.columns[column]}”) is not a subgroup sub-column.`);
+      }
+      const [groupKey, oldSub] = parts as [string, string, string];
+      if (name === oldSub) break; // already that name: no-op success
+      if (!name.trim() || name.includes(":")) {
+        throw jobErr(job, "needs a non-empty subgroup name without a “:” in it.");
+      }
+      if (data.columns.some((n) => {
+        const p = n.split(":");
+        return p.length === 3 && p[0] === groupKey && p[1] === name;
+      })) {
+        throw jobErr(job, `group “${groupKey}” already has a subgroup named “${name}”.`);
+      }
+      label = "Rename Subgroup";
+      next = renameSubgroup(data, groupKey, oldSub, name);
+      if (next === data) throw jobErr(job, `cannot rename subgroup “${oldSub}” of group “${groupKey}” to “${name}”.`);
+      // The grid passes the renamed columns through so per-point styles
+      // follow the rename (grid.tsx subgroup edit).
+      move = {
+        renamed: Object.fromEntries(
+          data.columns
+            .map((n, i) => [n, next!.columns[i]] as const)
+            .filter(([from, to]) => from !== to),
+        ),
+      };
+      break;
+    }
+    case "paste-names": {
+      // The grid's "Paste Column/Group/Data Set Names": `text` is the
+      // clipboard block (a row or a column of names), pasted from
+      // `column` rightwards — the helper parses, validates and reports
+      // names that did not fit, exactly as the menu action does.
+      const column = argInt(job, job.args, "column");
+      const text = argString(job, job.args, "text");
+      if (column >= data.columns.length) {
+        throw jobErr(job, `has no column ${column} to paste names at — the table has ${data.columns.length} columns (0 is the row titles).`);
+      }
+      const pasted = pasteNames(data, type, column, text);
+      if ("problem" in pasted) throw jobErr(job, pasted.problem);
+      unplacedNames = pasted.unplaced;
+      if (pasted.data === data) break; // nothing renamed: no-op success, no undo step
+      label = "Paste Names";
+      move = { renamed: pasted.renamed };
+      next = pasted.data;
       break;
     }
     case "exclude-cells":
@@ -1052,7 +1116,7 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
     default:
       throw jobErr(
         job,
-        `has no edit op “${op}” — the ops are insert-rows, delete-rows, insert-columns, delete-columns, rename-column, rename-group, exclude-cells, include-cells, set-cell-background, freeze-title, convert-comma-decimals, add-calculated-variable, set-calculated-variable, remove-calculated-variable, set-variable-type, set-level-order, set-decimal-places, set-summary-format, set-x-format, paste-link, remove-link, generate-series, paste-transposed, add-data-set, reorder-data-set, remove-data-set, sort-rows, rename-subcolumn, set-integer-column, set-row-titles-hidden.`,
+        `has no edit op “${op}” — the ops are insert-rows, delete-rows, insert-columns, delete-columns, rename-column, rename-group, rename-subgroup, paste-names, exclude-cells, include-cells, set-cell-background, freeze-title, convert-comma-decimals, add-calculated-variable, set-calculated-variable, remove-calculated-variable, set-variable-type, set-level-order, set-decimal-places, set-summary-format, set-x-format, paste-link, remove-link, generate-series, paste-transposed, add-data-set, reorder-data-set, remove-data-set, sort-rows, rename-subcolumn, set-integer-column, set-row-titles-hidden.`,
       );
   }
   if (next === null) {
@@ -1071,6 +1135,7 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
         ...(op === "set-x-format"
           ? { x_format: xFormatOf(data), x_conversion: data.xConversion ?? null }
           : {}),
+        ...(op === "paste-names" && unplacedNames > 0 ? { unplaced_names: unplacedNames } : {}),
       },
     };
   }
@@ -1092,6 +1157,7 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
         ? { data_sets: dataSetsOf(next, type).map((s) => s.name) }
         : {}),
       ...(op === "set-x-format" ? { x_format: xFormatOf(next), x_conversion: next.xConversion ?? null } : {}),
+      ...(op === "paste-names" && unplacedNames > 0 ? { unplaced_names: unplacedNames } : {}),
     },
   };
 }
