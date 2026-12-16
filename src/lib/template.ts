@@ -125,7 +125,7 @@ export function foreignTemplateMessage(name: string, content: string | Uint8Arra
   const method = isMethodPath(name);
   const noun = method ? "method" : "template";
   const remedy =
-    `To bring its contents into Titer, open it in Prism, save the project as a .prism file, ` +
+    `To bring its contents into Titer, open it in Prism 10 or later, save the project as a .prism file, ` +
     `then use File ▸ Import Prism File… here.`;
   if (detection === "prism-container")
     return (
