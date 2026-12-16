@@ -39,9 +39,13 @@ file text (or the path) and receives the validated payload.
   Old releases open new files and vice versa; nothing to version.
 - **The catch is transfer, not parse.** Returning the payload as a JSON
   string means JS parses it again (wash). Returning the object graph
-  costs structured-clone transfer — measured ≈170ms at 500k rows
-  (`structuredClone` / v8 serialize+deserialize), which eats most of
-  the parse saving. The gain only materializes if Rust returns a
+  through a Tauri command is no better: pinned Tauri 2.12.5 serializes
+  ordinary command returns to JSON, not structured clone, so the
+  object-return path costs the same serialize-plus-parse as the
+  string. (The ≈170ms structured-clone figure measured at 500k rows
+  is a worker `postMessage` proxy — see Option C — and does not
+  measure this IPC path; the IPC cost itself is unmeasured, but the
+  JSON round-trip argument already caps the gain.) The gain only materializes if Rust returns a
   compact binary encoding (e.g. postcard of the normalized payload)
   *and* JS decodes it faster than `JSON.parse` — plausible for
   columnar typed arrays, unproven until spiked.
@@ -83,13 +87,17 @@ Run scan + `JSON.parse` + validate in a Web Worker; post the result back.
 
 - **Wall-clock: a wash** (transfer measured ≈170ms at 500k rows,
   against ~260ms of parse+validate moved off-thread). **Responsiveness:
-  a real win** — the 260ms UI freeze during open disappears; the window
-  stays interactive (and can show progress) while the worker crunches.
+  expected win, not yet proven** — the 260ms parse+validate freeze
+  moves off the UI thread, but how much receiver-side work the
+  returned object graph still costs on the UI thread in the target
+  webview is unmeasured (the 170ms clone proxy does not measure it),
+  so the window staying interactive during the worker leg is
+  expected, not certain, until a worker round trip is spiked there.
 - **Parity cost: near zero.** Same code, same semantics, same errors;
   the differential surface is only the transfer. Worker availability
   in the Tauri webview is standard.
-- This is the cheapest option to ship and the only one whose benefit
-  (no freeze) is certain without a spike.
+- This is the cheapest option to ship; its benefit (no parse freeze)
+  is expected but unverified in the target webview without a spike.
 
 ## Option D — Status quo
 
@@ -100,7 +108,8 @@ leg is already profiled to its floor in JS.
 ## Recommendation
 
 1. **If the open freeze is the complaint, do C** (worker). Days of
-   work, no semantics ported, freeze gone.
+   work, no semantics ported; the parse freeze moves off-thread
+   (receiver-side cost unverified in the target webview — see above).
 2. **Spike A's binary return before committing to it.** One weekend
    experiment: Rust command that parses + validates a 500k fixture and
    returns postcard bytes; measure JS decode + total vs status quo.
