@@ -340,7 +340,7 @@ export function pluginsEnabledBucket(count: unknown): PluginsEnabledBucket {
  *  `other`. Model names play no part. */
 export function aiProviderClass(providerId: unknown): AiProviderClass | null {
   if (typeof providerId !== "string") return null;
-  if (!(providerId in AI_CHAT_PROVIDERS)) return null;
+  if (!Object.hasOwn(AI_CHAT_PROVIDERS, providerId)) return null; // sweep 131: `in` matches prototype keys ("constructor", "toString")
   switch (providerId as AiProviderId) {
     case "anthropic":
       return "anthropic";

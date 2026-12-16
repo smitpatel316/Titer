@@ -49,6 +49,17 @@ const uniqueHeader = (base: string, taken: readonly string[]): string => {
   return name;
 };
 
+/** Sweep 131: a saved result's source positions are untrusted input —
+ *  a huge/negative/fractional sourceIndex or sourceRows must not size
+ *  the created table (one crafted result allocated unbounded rows).
+ *  Positions are integers in [0, MAX); anything else falls back to the
+ *  listed order, and the table caps at MAX rows. */
+const MAX_MATERIALIZED_ROWS = 1_000_000;
+const validSourceIndex = (v: unknown, fallback: number): number =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0 && v < MAX_MATERIALIZED_ROWS ? v : fallback;
+const validSourceRows = (v: unknown): number =>
+  typeof v === "number" && Number.isInteger(v) && v > 0 ? Math.min(v, MAX_MATERIALIZED_ROWS) : 0;
+
 /** Title | value for Column sources, Title | X | value for XY ones — the
  *  shape an extracted XY table already uses (see extract-rearrange). The
  *  value column's name is uniquified against the fixed headers (Low
@@ -66,10 +77,10 @@ function titled<R extends TitledRow>(
   // every source position (blank where the runner produced no row), so a
   // row-indexed read lines up with the source. Results saved before
   // sourceIndex existed keep their listed order (enumerate positions).
-  const present = new Map<number, R>(rows.map((r, i) => [r.sourceIndex ?? i, r]));
+  const present = new Map<number, R>(rows.map((r, i) => [validSourceIndex(r.sourceIndex, i), r]));
   let lastPresent = -1;
   for (const i of present.keys()) if (i > lastPresent) lastPresent = i;
-  const total = rows.length ? Math.max(sourceRows ?? 0, lastPresent + 1) : 0;
+  const total = rows.length ? Math.min(MAX_MATERIALIZED_ROWS, Math.max(validSourceRows(sourceRows), lastPresent + 1)) : 0;
   const width = rows.length ? values(rows[0]).length : 0;
   const out: (string | null)[][] = [];
   for (let i = 0; i < total; i++) {
@@ -109,9 +120,14 @@ export function materializeConverted(c: ConvertedColumn): MaterializedTable {
   // Size to the source table, not the last converted row (sweep
   // 129): trailing non-numeric source rows stay as blanks, so row
   // positions line up with the source as claimed.
-  const length = c.values.reduce((m, v) => Math.max(m, v.row), c.sourceRows ?? 0);
+  const validRow = (v: { row: number }) =>
+    typeof v.row === "number" && Number.isInteger(v.row) && v.row >= 1 && v.row <= MAX_MATERIALIZED_ROWS;
+  const length = Math.min(
+    MAX_MATERIALIZED_ROWS,
+    c.values.reduce((m, v) => (validRow(v) ? Math.max(m, v.row) : m), validSourceRows(c.sourceRows)),
+  );
   const rows: (string | null)[][] = Array.from({ length }, () => [null, null]);
-  for (const v of c.values) rows[v.row - 1] = [null, cell(v.converted)];
+  for (const v of c.values) if (validRow(v) && v.row <= length) rows[v.row - 1] = [null, cell(v.converted)];
   return {
     tableType: "column",
     table: { columns: ["", `${c.column} (${c.toUnit})`], rows },
@@ -136,14 +152,18 @@ export function materializeFractionsOfTotal(f: FractionOfTotalColumn): Materiali
   if (!withExtras) return base;
   // Extras follow the same source positions as the padded base rows.
   const extra = (key: "rowValue" | "grandValue") =>
-    new Map(f.rows.map((r, i) => [r.sourceIndex ?? i, cell(r[key])]));
+    new Map(f.rows.map((r, i) => [validSourceIndex(r.sourceIndex, i), cell(r[key])]));
   const perRow = extra("rowValue");
   const perGrand = extra("grandValue");
+  // Sweep 131: extras uniquify against the base headers (and each
+  // other) — a base column already named "X (row)" must not duplicate.
+  const rowHeader = uniqueHeader(`${f.column} (row)`, base.table.columns);
+  const grandHeader = uniqueHeader(`${f.column} (grand)`, [...base.table.columns, rowHeader]);
   return {
     ...base,
     table: {
       ...base.table,
-      columns: [...base.table.columns, `${f.column} (row)`, `${f.column} (grand)`],
+      columns: [...base.table.columns, rowHeader, grandHeader],
       rows: base.table.rows.map((row, i) => [...row, perRow.get(i) ?? null, perGrand.get(i) ?? null]),
     },
   };

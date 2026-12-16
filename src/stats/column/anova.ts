@@ -367,12 +367,14 @@ export const anovaSpec: ColumnTestSpec<AnovaParams> = {
         anovaFrom(
           // wm via deviations from m[1]: sum(n*m) overflows at 1e308.
           // The pairwise contrasts are preserved BEFORE the pooled shift
-          // (each relative to m[1], divided by sc like the shifted means):
+          // (each mean divided by sc first, then differenced — sweep 131:
+          // referencing mr[1] erased small contrasts when the FIRST mean
+          // was huge, e.g. [1e20,1,2] read the 1-vs-2 diff as 0):
           // shifting first erases a small contrast beside a huge mean even
           // at sc=1 — [1,2,1e20] read diff 0, t 0, P 1 for the first pair
           // while the displayed difference stayed -1. `dfm` is that matrix
           // read by index, for every comparison branch (GH, T3, Welch FDR).
-          `${R_EFFECT_CI};wm<-m[1]+sum((n/sum(n))*(m-m[1]));sc<-max(c(abs(m-wm),s));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;mr<-m;dm<-outer(mr,mr,function(x,y)(x-mr[1])-(y-mr[1]))/sc;dfm<-function(i,j)dm[i,j];m<-(m-wm)/sc;s<-s/sc;s2<-s^2;a<-sa()${welch(params) ? ";w<-wsum()" : ""}`,
+          `${R_EFFECT_CI};wm<-m[1]+sum((n/sum(n))*(m-m[1]));sc<-max(c(abs(m-wm),s));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;mr<-m;dm<-outer(mr/sc,mr/sc,"-");dfm<-function(i,j)dm[i,j];m<-(m-wm)/sc;s<-s/sc;s2<-s^2;a<-sa()${welch(params) ? ";w<-wsum()" : ""}`,
           groups,
           params,
           false,

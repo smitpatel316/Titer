@@ -15,7 +15,7 @@
     "check": "tsc --noEmit",
     "lint": "eslint src --max-warnings 0",
     "sample": "node --import tsx tests/sample-project.ts",
-    "test": "node --import tsx tests/checks.ts && node --import tsx tests/cloud.ts && node --import tsx tests/prism.ts && node --import tsx tests/prism-regen.ts && node --import tsx tests/prism-write.ts && node --import tsx tests/pzfx-write.ts && node --import tsx tests/reference.ts && node --import tsx tests/parity.ts && node --import tsx tests/packages.ts && node --import tsx tests/mcp-coverage-180.ts && node --import tsx tests/sample-size-power.ts && node --import tsx tests/sweep-128-lib-import.ts && node --import tsx tests/sweep129-graphs-export.ts && node --import tsx tests/sweep129-store-ui.ts && node --import tsx tests/sweep-129-lib-flow.ts && node --import tsx tests/a11y-docs-truth.ts && node --import tsx tests/seq758-mcp-stale.ts && npm run test:plane && npm run test:plane2 && npm run test:plane3 && npm run test:plane4 && npm run test:plane5 && npm run test:plane6 && npm run test:parity-mediums && npm run test:sweep127 && npm run test:plane7 && npm run test:plane8 && npm run test:plane9 && npm run test:plane10 && npm run test:plane11 && npm run test:plane12 && npm run test:plane13 && npm run test:sweep131 && npm run test:gate-surface && npm run test:workflows && npm run test:converter && npm run test:equiv && npm run test:updates && npm run test:parity2 && npm run test:stress",
+    "test": "node --import tsx tests/checks.ts && node --import tsx tests/cloud.ts && node --import tsx tests/prism.ts && node --import tsx tests/prism-regen.ts && node --import tsx tests/prism-write.ts && node --import tsx tests/pzfx-write.ts && node --import tsx tests/reference.ts && node --import tsx tests/parity.ts && node --import tsx tests/packages.ts && node --import tsx tests/mcp-coverage-180.ts && node --import tsx tests/sample-size-power.ts && node --import tsx tests/sweep-128-lib-import.ts && node --import tsx tests/sweep129-graphs-export.ts && node --import tsx tests/sweep129-store-ui.ts && node --import tsx tests/sweep-129-lib-flow.ts && node --import tsx tests/a11y-docs-truth.ts && node --import tsx tests/seq758-mcp-stale.ts && npm run test:plane && npm run test:plane2 && npm run test:plane3 && npm run test:plane4 && npm run test:plane5 && npm run test:plane6 && npm run test:parity-mediums && npm run test:sweep127 && npm run test:plane7 && npm run test:plane8 && npm run test:plane9 && npm run test:plane10 && npm run test:plane11 && npm run test:plane12 && npm run test:plane13 && npm run test:sweep131 && npm run test:sweep131-stats-lib && npm run test:gate-surface && npm run test:workflows && npm run test:converter && npm run test:equiv && npm run test:updates && npm run test:parity2 && npm run test:stress",
     "gate:scope": "node scripts/scoped-gate.mjs",
     "test:e2e-conversion": "python3 -B e2e/mcp/suite.py --repo .",
     "test:converter": "npm --prefix converter test",
@@ -32,6 +32,7 @@
     "test:plane6": "node --import tsx tests/plane6/batch-params.ts && node --import tsx tests/plane6/docs-truth.ts && node --import tsx tests/plane6/equivalence-audit.ts && node --import tsx tests/plane6/format-remainders.ts && node --import tsx tests/plane6/graph-types.ts && node --import tsx tests/plane6/hardening-r4r5.ts && node --import tsx tests/plane6/omega-total.ts",
     "test:parity-mediums": "node --import tsx tests/parity-mediums/parity-mediums.ts",
     "test:sweep127": "node --import tsx tests/sweep127/flow-gate-import.ts",
+    "test:sweep131-flow": "node --import tsx tests/sweep131/flow.ts",
     "test:release-channel": "node --import tsx tests/release-channel.ts",
     "format": "prettier --write .",
     "test:ui": "playwright test",
@@ -43,6 +44,7 @@
     "test:plane12": "node --import tsx tests/plane12/crash750.ts && node --import tsx tests/plane12/a.ts && node --import tsx tests/plane12/b.ts && node --import tsx tests/plane12/c.ts && node --import tsx tests/plane12/d.ts && node --import tsx tests/plane12/e.ts && node --import tsx tests/plane12/f.ts",
     "test:plane13": "node --import tsx tests/plane13/crash750.ts && node --import tsx tests/plane13/a.ts && node --import tsx tests/plane13/b.ts && node --import tsx tests/plane13/c.ts && node --import tsx tests/plane13/d.ts && node --import tsx tests/plane13/telemetry.ts",
     "test:sweep131": "node --import tsx tests/sweep131/views.ts",
+    "test:sweep131-stats-lib": "node --import tsx tests/sweep131/stats-lib.ts",
     "test:gate-surface": "node --import tsx tests/plane9/gate-surface.ts"
   },
   "dependencies": {

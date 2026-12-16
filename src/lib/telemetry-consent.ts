@@ -44,10 +44,33 @@ function readFlag(key: string): boolean {
 }
 
 function writeFlag(key: string, on: boolean): void {
+  if (on) {
+    try {
+      localStorage.setItem(key, "1");
+    } catch {
+      // Not kept: the safe default (off) applies next launch.
+    }
+    return;
+  }
+  // Sweep 131: turning OFF must not silently leave a stored "1" — a
+  // failed/quota write (or a store that drops the write) kept consent
+  // ON after the user revoked it. Verify by read-back; if "1" is
+  // still there, remove the key (absent reads OFF), and retry the
+  // remove if the first attempt failed.
   try {
-    localStorage.setItem(key, on ? "1" : "0");
+    localStorage.setItem(key, "0");
   } catch {
-    // Not kept: the safe default (off) applies next launch.
+    // Fall through to the read-back/remove below.
+  }
+  try {
+    if (localStorage.getItem(key) === "1") localStorage.removeItem(key);
+  } catch {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // Nothing more can be done through this storage; the purge in
+      // setTelemetryConsent still discards queued data immediately.
+    }
   }
 }
 
