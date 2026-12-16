@@ -9,6 +9,7 @@ import { accentColor, cancelR, evalR, isNative, onEngineReset, onFocusChange, se
 import { detectTerminalPlatform } from "./lib/terminal";
 import { checkForUpdatesDaily } from "./updates";
 import { installErrorCapture, startStartupErrorFlush } from "./lib/error-log";
+import { beginTelemetrySession, noteColdStartInteractive } from "./lib/telemetry-reliability";
 import { getMarketplaceStore } from "./marketplace/wiring";
 import "./styles.css";
 
@@ -41,6 +42,11 @@ void checkForUpdatesDaily();
 // and unhandled rejections from here on, and send any unsent entries from
 // a previous run (e.g. a crash) — only when the user opted in to
 // error-report sharing; otherwise everything stays on this Mac.
+// Reliability telemetry (Round 10 Lane C, opt-in default OFF): count
+// this launch and settle any crash marker from the previous one. A
+// no-op until the user opts in; fail-silent inside the module.
+beginTelemetrySession();
+
 if (isNative) {
   installErrorCapture();
   // One shared startup flush (see error-log.ts): the crash dialog
@@ -75,6 +81,9 @@ async function mount(): Promise<void> {
       </ProjectProvider>
     </StrictMode>,
   );
+  // Cold start (Lane C): module load → first rendered frame. Bucketed
+  // and consent-checked inside the recorder; fail-silent.
+  noteColdStartInteractive();
 }
 
 void mount();
