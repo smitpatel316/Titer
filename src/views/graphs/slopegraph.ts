@@ -207,8 +207,12 @@ function build(
     const dataLo = Math.min(...values);
     const dataHi = Math.max(...values);
     const span = dataHi - dataLo || 1;
-    const rangeLo = options.yMin ?? dataLo - span * 0.1;
-    const rangeHi = options.yMax ?? dataHi + span * 0.1;
+    // Inverted typed limits (yMin above yMax, a reversed axis) swap
+    // for the spacing maths (sweep 131): a negative range made
+    // minGap negative, so the de-overlap collapsed every label onto
+    // its neighbour instead of spacing them.
+    const rangeLo = Math.min(options.yMin ?? dataLo - span * 0.1, options.yMax ?? dataHi + span * 0.1);
+    const rangeHi = Math.max(options.yMin ?? dataLo - span * 0.1, options.yMax ?? dataHi + span * 0.1);
     const range = rangeHi - rangeLo;
     const plotH = Math.max(60, options.height - 110);
     const minGap = (range * options.fontSize * 1.3) / plotH;
