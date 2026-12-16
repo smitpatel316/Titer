@@ -433,14 +433,18 @@ const mfP = (out: AnalysisResult, g1: string, g2: string) => {
   close(mfP(by, "lo", "hi"), 0.002329157888373759, "MF BY lo-hi");
   close(mfP(by, "lo", "mid"), 0.04401502738550669, "MF BY lo-mid");
 
-  // A cross-family posthoc the runner does not offer is refused loudly.
-  const gh = await runAnalysis(
-    "multifactor-anova",
-    multifactorData,
-    mfParams({ posthoc: "games-howell" }) as never,
+  // Games–Howell joined the multifactor suite in 2.4.0 (seq 181
+  // partials completion): it runs and reports pairwise comparisons.
+  const gh = succeed(
+    await runAnalysis(
+      "multifactor-anova",
+      multifactorData,
+      mfParams({ posthoc: "games-howell" }) as never,
+    ),
+    "MF Games-Howell",
   );
-  ok("error" in gh && /not available for multifactor ANOVA/.test(gh.error), `MF Games-Howell refused (got ${JSON.stringify(gh)})`);
-  console.log("ok - multifactor omega rows + post-hoc suite (LSD/Bonferroni/Šídák/Holm–Šídák/Dunnett/FDR)");
+  ok(Number.isFinite(mfP(gh, "lo", "hi")), "MF Games-Howell lo-hi p is finite");
+  console.log("ok - multifactor omega rows + post-hoc suite (LSD/Bonferroni/Šídák/Holm–Šídák/Dunnett/FDR/Games-Howell)");
 }
 
 // ── 9. Assumption diagnostics (checks.ts) ─────────────────────────────
