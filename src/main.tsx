@@ -5,7 +5,7 @@ import { LayoutProvider } from "./store/use-layout";
 import { AiChatProvider } from "./store/use-ai-chat";
 import { AppShell } from "./components/app-shell";
 import { connectR } from "./stats/webr";
-import { accentColor, cancelR, evalR, isNative, onEngineReset, onFocusChange, setSpinner } from "./native";
+import { accentColor, cancelR, evalR, isNative, onEngineReset, onFocusChange, setSpinner, windowLabel } from "./native";
 import { detectTerminalPlatform } from "./lib/terminal";
 import { checkForUpdatesDaily } from "./updates";
 import { installErrorCapture, startStartupErrorFlush } from "./lib/error-log";
@@ -46,9 +46,9 @@ void checkForUpdatesDaily();
 // Reliability telemetry (Round 10 Lane C, opt-in default OFF): count
 // this launch and settle any crash marker from the previous one. A
 // no-op until the user opts in; fail-silent inside the module.
-beginTelemetrySession();
+beginTelemetrySession(new Date(), windowLabel());
 // Daily telemetry flush (opt-in categories only; fail-silent inside).
-void flushTelemetryQueue();
+void flushTelemetryQueue({ windowLabel: windowLabel() });
 
 if (isNative) {
   installErrorCapture();
