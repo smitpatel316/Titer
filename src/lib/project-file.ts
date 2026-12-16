@@ -294,6 +294,15 @@ const OPTIONAL_OPTIONS = {
   xTicks: "numbers", yTicks: "numbers", y2Ticks: "numbers",
   xMinorTicks: "numbers", yMinorTicks: "numbers", y2MinorTicks: "numbers",
   xScaleBar: "scaleBar", yScaleBar: "scaleBar", y2ScaleBar: "scaleBar",
+  // Seq 408–414: row-title labels, frame/page colours, origins, spines,
+  // Y-title placement and category ticks.
+  xRowTitleLabels: "boolean",
+  frameStyle: "frameStyle", paperColor: "color", plotColor: "color",
+  xOrigin: "number", yOrigin: "number",
+  xSpineColor: "color", ySpineColor: "color", y2SpineColor: "color",
+  xSpineWidth: "number", ySpineWidth: "number", y2SpineWidth: "number",
+  yTitleLocation: "number", yTitleRotation: "number",
+  catTickSkip: "number", catTickRotate: "number",
   // Seq 357: heatmap formatting completion.
   heatmapGap: "number", heatmapZMin: "number", heatmapZMax: "number",
   heatmapCellSize: "number", heatmapDecimals: "number", heatmapColorbarTitle: "text",
@@ -614,6 +623,7 @@ const READ_OPTION = {
   color: (v: unknown) => (isHex(v) ? v : undefined),
   dash: (v: unknown) => (isIn(DASHES, v) ? v : undefined),
   errorStyle: (v: unknown) => oneOf(GRAPH_CHOICES.errorStyle, lower(v)),
+  frameStyle: (v: unknown) => oneOf(GRAPH_CHOICES.frameStyle, lower(v)),
 };
 const DASHES = Object.fromEntries(GRAPH_CHOICES.lineDash.map((d) => [d, 1]));
 

@@ -135,6 +135,7 @@ import {
 } from "./plot-helpers";
 import { addDrawings } from "./drawings/drawings";
 import { applyAxisBreaks } from "./axis-breaks";
+import { applyAxisFrame } from "./axis-frame";
 import { withInset } from "./graph-inset";
 
 /** Run an analysis: `runAnalysis` by default; a test harness injects a
@@ -314,6 +315,7 @@ export function buildBaseFigure(
     applyAxisVisibility(fig, options, GRAPHS[type].horizontal);
     applyAdditionalTicks(fig, options, GRAPHS[type].horizontal);
     applyScaleBars(fig, options, GRAPHS[type].horizontal);
+    applyAxisFrame(fig, options, { horizontal: GRAPHS[type].horizontal });
     const formatted = formatFigureLabels(fig);
     return opts.hideLegend ? { ...formatted, layout: { ...formatted.layout, showlegend: false } } : formatted;
   }
@@ -353,6 +355,14 @@ export function buildBaseFigure(
       hasTableXAxis(type, buildOptions) && (primaryData.xFormat === "date" || primaryData.xFormat === "elapsed"),
   });
   applyScaleBars(fig, buildOptions, GRAPHS[type].horizontal);
+  // Seq 408–414 frame pass (frame/spines/origins/Y title/category ticks/
+  // row-title labels), as the graph view draws it — before the breaks in
+  // buildGraphFigure, so a broken axis remaps the origin lines.
+  applyAxisFrame(fig, buildOptions, {
+    horizontal: GRAPHS[type].horizontal,
+    rowTitles: drawDataset.titles,
+    rowXs: splitXY(drawColumns).x?.values,
+  });
   fig.data = withCaps(fig.data, buildOptions);
   // Labels render with super/subscripts (seq 548): the base chart is
   // formatted here, and the full figure again after its overlays (the
