@@ -358,7 +358,9 @@ await test("L2: evicting a pending key lands revoked and uncached", async () => 
   assert.deepEqual(cache.keys(), ["g"]);
   cache.evict("g");
   release("url-dead");
-  assert.equal(await pending, "url-dead");
+  // Lib-flow facet: the landed URL is revoked, so the load rejects
+  // rather than handing out a broken image (sidebar catch stands).
+  await assert.rejects(pending, /evicted while loading/);
   assert.deepEqual(revoked, ["url-dead"]);
   assert.equal(cache.size, 0);
   assert.deepEqual(cache.keys(), []);
