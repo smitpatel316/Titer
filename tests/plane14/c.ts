@@ -3,8 +3,7 @@
 // focused bug-hunt pin. Base: origin/main 6458ce43 (2.6.1 build 74).
 // Standalone: node --import tsx tests/plane14/c.ts
 // FIX pins fail on base, pass on head. CONTROL pins pass on both.
-// test:plane14 wiring is deferred to Atlas at drain (shared
-// tests/checks.ts is never edited from a lane branch).
+// Wired into `npm test` via test:plane14 at drain (1e159fa4).
 //
 // Derivation: the #216 flow/files/import cluster (Med 1,2,3,4,6,7,11-19,
 // 23-27,53,61,63; Low 19,28-42,87,91,92,93,163,164,186,198-203,210,300)
