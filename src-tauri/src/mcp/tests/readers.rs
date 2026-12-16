@@ -352,8 +352,14 @@ fn publish_drops_stale_error_result_after_table_edit() {
 fn utf8_charset_labels_mcp_response_types() {
     // BUG-18: rmcp's bare `text/event-stream` (no charset) makes
     // Latin-1-default clients mojibake every non-ASCII character.
-    assert_eq!(utf8_charset("text/event-stream"), Some("text/event-stream; charset=utf-8".to_string()));
-    assert_eq!(utf8_charset("application/json"), Some("application/json; charset=utf-8".to_string()));
+    assert_eq!(
+        utf8_charset("text/event-stream"),
+        Some("text/event-stream; charset=utf-8".to_string())
+    );
+    assert_eq!(
+        utf8_charset("application/json"),
+        Some("application/json; charset=utf-8".to_string())
+    );
     // Already labelled: leave alone (no double charset).
     assert_eq!(utf8_charset("text/event-stream; charset=utf-8"), None);
     assert_eq!(utf8_charset("application/json; charset=UTF-8"), None);
@@ -414,7 +420,12 @@ fn list_tables_follows_root_order_not_name_order() {
     let mut snap = two_table_snapshot();
     snap["rootOrder"] = json!(["t2", "t1"]);
     let out = list_tables("project-1", &snap);
-    let ids: Vec<&str> = out["tables"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
+    let ids: Vec<&str> = out["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap())
+        .collect();
     assert_eq!(ids, vec!["t2", "t1"], "{out}");
     // A table missing from rootOrder still appears, appended in name
     // order, instead of vanishing from the listing.
@@ -423,7 +434,12 @@ fn list_tables_follows_root_order_not_name_order() {
         "data": { "columns": ["", "A"], "rows": [] }
     });
     let out = list_tables("project-1", &snap);
-    let ids: Vec<&str> = out["tables"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
+    let ids: Vec<&str> = out["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap())
+        .collect();
     assert_eq!(ids, vec!["t2", "t1", "t3"], "{out}");
 }
 
@@ -451,6 +467,7 @@ fn project_listing_follows_root_and_child_order() {
     assert_eq!(ids(&proj["graphs"]), vec!["g1"], "{out}");
     assert_eq!(ids(&proj["analyses"]), vec!["a1"], "{out}");
 }
+
 
 #[test]
 fn undo_notice_reaches_discovery_payloads() {
@@ -609,7 +626,9 @@ fn table_summary_values_respect_byte_budget_on_wide_table() {
     for c in 0..data_cols {
         columns.push(json!(format!("Col{}", c + 1)));
     }
-    let row: Vec<serde_json::Value> = std::iter::once(json!("r0")).chain((0..data_cols).map(|_| json!(1.5))).collect();
+    let row: Vec<serde_json::Value> = std::iter::once(json!("r0"))
+        .chain((0..data_cols).map(|_| json!(1.5)))
+        .collect();
     let rows: Vec<serde_json::Value> = (0..50).map(|_| serde_json::Value::Array(row.clone())).collect();
     let snap = json!({
         "nodes": { "t1": { "id": "t1", "type": "table", "name": "Wide", "parentId": null,
@@ -628,7 +647,10 @@ fn table_summary_values_respect_byte_budget_on_wide_table() {
     assert_eq!(out["values"]["rows_returned"].as_u64().unwrap_or(0) as usize, rows.len());
     assert_eq!(out["values"]["next_offset"].as_u64().unwrap_or(0) as usize, rows.len());
     assert!(rows.iter().all(|r| r["cells"].as_array().map(|c| c.len()) == Some(data_cols + 1)), "{out}");
-    assert_eq!(out["values"]["cells_returned"].as_u64().unwrap_or(0) as usize, rows.len() * (data_cols + 1));
+    assert_eq!(
+        out["values"]["cells_returned"].as_u64().unwrap_or(0) as usize,
+        rows.len() * (data_cols + 1)
+    );
 }
 
 #[test]
@@ -650,17 +672,11 @@ fn read_results_caps_huge_outcome_with_flag() {
     assert_eq!(out["result"]["stats"][0]["label"], "R²");
     assert!(out["result"]["residuals"].as_array().map(|r| r.len()).unwrap_or(usize::MAX) <= 1000);
     // A small outcome is byte-identical: no truncated keys appear.
-    let small = read_results(
-        "project-1",
-        &snapshot(),
-        &{
-            let mut m = HashMap::new();
-            m.insert(("project-1".to_string(), "a1".to_string()), json!({ "notes": "EC50 = 3.2 nM" }));
-            m
-        },
-        "a1",
-    )
-    .expect("computed");
+    let small = read_results("project-1", &snapshot(), &{
+        let mut m = HashMap::new();
+        m.insert(("project-1".to_string(), "a1".to_string()), json!({ "notes": "EC50 = 3.2 nM" }));
+        m
+    }, "a1").expect("computed");
     assert!(small.get("truncated").is_none(), "{small}");
 }
 
@@ -692,8 +708,9 @@ fn list_tables_caps_many_tables_with_total() {
 #[test]
 fn read_floating_notes_caps_huge_note_list() {
     // Pre-fix FAIL pin: every note on the sheet, whole (~210 KB here).
-    let notes: Vec<serde_json::Value> =
-        (0..500).map(|i| json!({ "id": format!("n{i}"), "text": "x".repeat(400), "color": "yellow" })).collect();
+    let notes: Vec<serde_json::Value> = (0..500)
+        .map(|i| json!({ "id": format!("n{i}"), "text": "x".repeat(400), "color": "yellow" }))
+        .collect();
     let snap = json!({ "nodes": { "t1": { "id": "t1", "type": "table", "name": "T", "floatingNotes": notes } } });
     let out = read_floating_notes("project-1", &snap, Some("t1")).expect("notes");
     assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
@@ -704,7 +721,8 @@ fn read_floating_notes_caps_huge_note_list() {
 fn job_read_payload_caps_result_and_drops_args() {
     // New fn on head (compile-fail on base): titer_read_job used to
     // return the job's full result verbatim, args aside.
-    let residuals: Vec<serde_json::Value> = (0..5000).map(|i| json!({ "observed": i, "residual": 0.25 })).collect();
+    let residuals: Vec<serde_json::Value> =
+        (0..5000).map(|i| json!({ "observed": i, "residual": 0.25 })).collect();
     let job = Job {
         job_id: "job-1".to_string(),
         project_id: "project-1".to_string(),
@@ -779,9 +797,11 @@ fn table_summary_backstop_recomputes_cursor_and_cells() {
         for c in 0..data_cols {
             columns.push(json!(format!("Col{}", c + 1)));
         }
-        let row: Vec<serde_json::Value> =
-            std::iter::once(json!("r0")).chain((0..data_cols).map(|_| json!(1.5))).collect();
-        let rows: Vec<serde_json::Value> = (0..n_rows).map(|_| serde_json::Value::Array(row.clone())).collect();
+        let row: Vec<serde_json::Value> = std::iter::once(json!("r0"))
+            .chain((0..data_cols).map(|_| json!(1.5)))
+            .collect();
+        let rows: Vec<serde_json::Value> =
+            (0..n_rows).map(|_| serde_json::Value::Array(row.clone())).collect();
         let snap = json!({
             "nodes": { "t1": { "id": "t1", "type": "table", "name": "Wide", "parentId": null,
                 "tableType": "column", "data": { "columns": columns, "rows": rows } } },
@@ -790,7 +810,8 @@ fn table_summary_backstop_recomputes_cursor_and_cells() {
         let out = table_summary("project-1", &snap, "t1", true, 1000).expect("summary");
         assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
         let kept = out["values"]["rows"].as_array().expect("rows");
-        let cells: usize = kept.iter().map(|r| r["cells"].as_array().map(|c| c.len()).unwrap_or(0)).sum();
+        let cells: usize =
+            kept.iter().map(|r| r["cells"].as_array().map(|c| c.len()).unwrap_or(0)).sum();
         assert_eq!(out["values"]["rows_returned"].as_u64().unwrap_or(0) as usize, kept.len());
         assert_eq!(out["values"]["cells_returned"].as_u64().unwrap_or(0) as usize, cells);
         assert!(cells < data_cols + 1, "cells were cut: {out}");
@@ -854,7 +875,8 @@ fn read_results_stub_fallback_bounds_deep_object_tree() {
 fn read_graph_and_figure_cap_with_totals() {
     // Pre-fix FAIL pin: neither read was capped at all.
     let mut snap = two_table_snapshot();
-    snap["nodes"]["g1"]["sourceTableIds"] = json!((0..2000).map(|i| format!("x{i}")).collect::<Vec<_>>());
+    snap["nodes"]["g1"]["sourceTableIds"] =
+        json!((0..2000).map(|i| format!("x{i}")).collect::<Vec<_>>());
     snap["nodes"]["g1"]["graphOptions"]["title"] = json!("t".repeat(5000));
     let out = read_graph("project-1", &snap, "g1").expect("graph");
     assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
@@ -881,10 +903,8 @@ fn search_jobs_activity_error_log_payloads_cap_with_totals() {
     // cap (search names/query, job count, activity lines, error
     // stacks were each unbounded in aggregate).
     let matches: Vec<serde_json::Value> = (0..100)
-        .map(|i| {
-            json!({ "id": format!("a{i}"), "name": "n".repeat(2000), "kind": "analysis",
-            "parent_id": "t0", "parent_name": "p".repeat(2000), "project_id": "project-1" })
-        })
+        .map(|i| json!({ "id": format!("a{i}"), "name": "n".repeat(2000), "kind": "analysis",
+            "parent_id": "t0", "parent_name": "p".repeat(2000), "project_id": "project-1" }))
         .collect();
     let out = search_payload(&"q".repeat(5000), None, vec!["project-1".to_string()], matches, 250);
     assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
@@ -928,7 +948,8 @@ fn search_jobs_activity_error_log_payloads_cap_with_totals() {
     assert_eq!(jobs_payload(&jobs, 5000)["jobs"].as_array().unwrap().len(), 0);
 
     // Activity keeps the newest end of the log tail, in stored order.
-    let lines: Vec<String> = (0..500).map(|i| format!("line-{i:03}-{}", "x".repeat(400))).collect();
+    let lines: Vec<String> =
+        (0..500).map(|i| format!("line-{i:03}-{}", "x".repeat(400))).collect();
     let out = activity_payload(lines);
     assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
     assert_eq!(out["truncated"], true, "{out}");
@@ -945,8 +966,9 @@ fn search_jobs_activity_error_log_payloads_cap_with_totals() {
     // CR on #229: JSONL validity survives the AGGREGATE cap too, not
     // just the per-line cut — 100 long JSON entries, each pre-cut by
     // truncate_activity_line, must still parse after activity_payload.
-    let json_lines: Vec<String> =
-        (0..100).map(|i| truncate_activity_line(&json!({ "i": i, "message": "m".repeat(5000) }).to_string())).collect();
+    let json_lines: Vec<String> = (0..100)
+        .map(|i| truncate_activity_line(&json!({ "i": i, "message": "m".repeat(5000) }).to_string()))
+        .collect();
     let out = activity_payload(json_lines);
     assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
     let kept = out["lines"].as_array().expect("lines");
@@ -957,8 +979,9 @@ fn search_jobs_activity_error_log_payloads_cap_with_totals() {
             .unwrap_or_else(|e| panic!("kept line lost JSON validity ({e}): {text:.80}…"));
     }
 
-    let entries: Vec<serde_json::Value> =
-        (0..500).map(|_| json!({ "message": "m".repeat(400), "stack": "s".repeat(400) })).collect();
+    let entries: Vec<serde_json::Value> = (0..500)
+        .map(|_| json!({ "message": "m".repeat(400), "stack": "s".repeat(400) }))
+        .collect();
     let out = error_log_payload(entries, 5000);
     assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
     assert_eq!(out["truncated"], true, "{out}");
@@ -974,7 +997,9 @@ fn analysis_params_schema_advertises_runner_defaults() {
     let default_of = |typ: &str, name: &str| {
         analysis_params_schema(typ)
             .and_then(|e| e.get("params").and_then(|p| p.as_array()).cloned())
-            .and_then(|params| params.iter().find(|p| p.get("name").and_then(|n| n.as_str()) == Some(name)).cloned())
+            .and_then(|params| {
+                params.iter().find(|p| p.get("name").and_then(|n| n.as_str()) == Some(name)).cloned()
+            })
             .and_then(|p| p.get("default").cloned())
     };
     assert_eq!(default_of("multifactor-anova", "effectSizes"), Some(json!(true)));
@@ -991,8 +1016,9 @@ fn draft_workflow_payload_caps_file_and_issues_with_total() {
     // tool returning its job result whole — a huge serialised `file`
     // or thousands of `issues` landed in model context uncapped
     // (new fn on head; the tool now routes through it).
-    let issues: Vec<serde_json::Value> =
-        (0..5000).map(|i| json!({ "path": format!("steps[{i}]"), "message": "m".repeat(200) })).collect();
+    let issues: Vec<serde_json::Value> = (0..5000)
+        .map(|i| json!({ "path": format!("steps[{i}]"), "message": "m".repeat(200) }))
+        .collect();
     let out = draft_workflow_payload(json!({
         "project_id": "project-1", "valid": false, "workflow_id": "w1", "issues": issues,
     }));
@@ -1063,7 +1089,8 @@ fn table_summary_envelope_cut_leaves_whole_values_page_untruncated() {
     for c in 0..data_cols {
         columns.push(json!(format!("Col{}", c + 1)));
     }
-    let row: Vec<serde_json::Value> = std::iter::once(json!("r0")).chain((0..data_cols).map(|_| json!(1.5))).collect();
+    let row: Vec<serde_json::Value> =
+        std::iter::once(json!("r0")).chain((0..data_cols).map(|_| json!(1.5))).collect();
     let snap = json!({
         "nodes": { "t1": { "id": "t1", "type": "table", "name": "Wide", "parentId": null,
             "tableType": "column", "data": { "columns": columns, "rows": [row] } } },
