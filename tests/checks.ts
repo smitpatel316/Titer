@@ -27945,6 +27945,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     ["tests/ui/global-setup.ts", "Playwright global setup named by playwright.config.ts, not a spec"],
     ["tests/ui/mock-ai-transport.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
     ["tests/ui/tauri-internals-mock.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
+    ["tests/ui/headless-helpers.ts", "Playwright helper imported by tests/ui/headless-*.spec.ts"],
     ["tests/linux-smoke.ts", "manual Linux QA smoke (qa/QA-LOG-LINUX.md); falls back to the CDN when webr-repo/ is unbuilt, so it is not a gate pin"],
     ["tests/prism-layout-spec.ts", "independent expectation builder imported by tests/prism.ts; no assertions of its own"],
     ["tests/release-channel.ts", "live-network release verification run at publish via test:release-channel with version arguments, never in npm test"],
@@ -27975,6 +27976,9 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane14: "test:plane14",
     plane15: "test:plane15",
     sweep131: "test:sweep131",
+    sweep132: "test:sweep132",
+    plane16: "test:plane16",
+    plane16b: "test:plane16b",
   };
   for (const [dir, script] of Object.entries(dirScripts)) {
     ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
