@@ -80,7 +80,7 @@ tail -5 "$WT/mac-playwright.log"
 # --- 7. GUI E2E MCP suite (wrapper .app + open; NEVER from SSH) ---
 if [ -x "$WT/src-tauri/target/debug/titer" ]; then
   PROFILE="$WT/e2e-home-mcp-gui"
-  APPDATA="$PROFILE/Library/Application Support/net.smitpatel.helix"
+  APPDATA="$PROFILE/Library/Application Support/net.smitpatel.titer"
   LAUNCH="$WT/tests/testdata/bom.hlx"
   # Build the wrapper .app (C launcher: GUI session, redirected HOME, exec debug binary with the launch file)
   mkdir -p "$WT/TiterE2E.app/Contents/MacOS"
@@ -113,7 +113,7 @@ C_EOF
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>titer-e2e</string>
-  <key>CFBundleIdentifier</key><string>net.smitpatel.helix</string>
+  <key>CFBundleIdentifier</key><string>net.smitpatel.titer</string>
   <key>CFBundleName</key><string>Titer</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
@@ -213,7 +213,7 @@ if [ "$FREE_GB" -ge 5 ]; then
     echo "smit app pid before proof launch: ${SMIT_PID_BEFORE:-not-running}"
     # B-17 backup: snapshot the live discovery.json (or record its
     # absence) before the proof launch overwrites it.
-    LIVE_DISCOVERY="$HOME/Library/Application Support/net.smitpatel.helix/mcp/discovery.json"
+    LIVE_DISCOVERY="$HOME/Library/Application Support/net.smitpatel.titer/mcp/discovery.json"
     PROOF_BACKUP="$WT/mac-dmg-proof-discovery-backup.json"
     PROOF_BACKUP_PRESENT=0
     PROOF_BACKUP_FAILED=0

@@ -77,9 +77,9 @@ pub(crate) fn check_keynote_image_size(width_pt: f64, height_pt: f64) -> Result<
 
 /// The app's own temp dir, named for the bundle id: the only temp dir
 /// the shell ever hands to osascript or deletes from (BUG-REPORT #1).
-pub(crate) const APP_TEMP_DIR_NAME: &str = "net.smitpatel.helix";
+pub(crate) const APP_TEMP_DIR_NAME: &str = "net.smitpatel.titer";
 
-/// The app's own temp dir: `$TMPDIR/net.smitpatel.helix/` — the only
+/// The app's own temp dir: `$TMPDIR/net.smitpatel.titer/` — the only
 /// temp dir the shell ever hands to osascript or deletes from. The
 /// shared `$TMPDIR` holds every app's temp files, so confining the
 /// clipboard/Keynote gate to it (as the old code did) let a compromised

@@ -794,7 +794,7 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
   // OS keychain" through this dependency, so every relaunch/update
   // lost the key while the metadata file survived (verified on
   // Smit's Mac: hosted-connection.json present with provider muse,
-  // no net.smitpatel.helix.ai-hosted item in the login keychain).
+  // no net.smitpatel.titer.ai-hosted item in the login keychain).
   // The same mock silently swallowed cloud tokens and plugin
   // secrets (cloud.rs shares the dependency). Pre-fix FAIL: the
   // keyring line named no features at all.

@@ -696,7 +696,7 @@ fn app_temp_dir_is_a_real_directory_under_the_temp_dir() {
     );
     assert_eq!(
         dir.file_name().and_then(|n| n.to_str()),
-        Some("net.smitpatel.helix"),
+        Some("net.smitpatel.titer"),
         "the app temp dir is named for the bundle id: {dir:?}"
     );
     let meta = fs::symlink_metadata(&dir).expect("metadata");
