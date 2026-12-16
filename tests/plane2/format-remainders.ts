@@ -210,9 +210,21 @@ await check("787: MCP merge executor merges a .pzf file, warnings ride along", a
 });
 await check("787: merge sources accept .pzf (GUI executor, chooser, MCP + prompt copy)", () => {
   const gui = readFileSync("src/store/document-import.ts", "utf8");
-  ok(gui.includes('.endsWith(".pzf")'), "GUI merge reads .pzf bytes");
+  // Scoped to mergeProjectFile (Low #277): the file's import branch
+  // also matches '.endsWith(".pzf")', so a whole-file search would
+  // still pass if the merge implementation lost its .pzf handling.
+  const mergeStart = gui.indexOf("const mergeProjectFile");
+  ok(mergeStart !== -1, "mergeProjectFile present");
+  const mergeRegion = gui.slice(mergeStart, gui.indexOf('undefined, "pzf")', mergeStart));
+  ok(mergeRegion.includes('.endsWith(".pzf")'), "GUI merge reads .pzf bytes");
   const rust = readFileSync("src-tauri/src/main.rs", "utf8");
-  ok(/add_filter\("GraphPad Prism File", &\["pzfx", "prism", "pzf"\]\)/.test(rust), "native merge chooser offers .pzf");
+  // Scoped to choose_merge_file for the same reason (Low #277): the
+  // import chooser carries the same filter string elsewhere in the
+  // file, so only the region inside the merge filter proves it.
+  const chooserStart = rust.indexOf("fn choose_merge_file");
+  ok(chooserStart !== -1, "choose_merge_file present");
+  const chooserRegion = rust.slice(chooserStart, rust.indexOf("fn cancel_quit", chooserStart));
+  ok(/add_filter\("GraphPad Prism File", &\["pzfx", "prism", "pzf"\]\)/.test(chooserRegion), "native merge chooser offers .pzf");
   const mcp = readFileSync("src-tauri/src/mcp/tools_read.rs", "utf8");
   ok(mcp.includes(".hlx / .pzt appends"), "merge description present");
   ok(/Merge another project file[\s\S]{0,400}\.prism \/ \.pzfx \/ \.pzf/.test(mcp), "merge description names .pzf as converted-then-merged");
