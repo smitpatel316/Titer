@@ -239,6 +239,7 @@ await check("Low6: mac-gate.sh preserves a leftover proof backup before clearing
       writeFileSync(backup, "ORIGINAL-BYTES");
       const script = [
         "leg_fail() { echo LEG_FAIL; }",
+        ...(failMove ? ["mv() { return 1; }"] : []),
         `PROOF_BACKUP=${JSON.stringify(backup)}`,
         "PROOF_BACKUP_PRESERVE_FAILED=0",
         block,
@@ -246,9 +247,7 @@ await check("Low6: mac-gate.sh preserves a leftover proof backup before clearing
       ].join("\n");
       const harness = join(dir, "harness.sh");
       writeFileSync(harness, script);
-      if (failMove) chmodSync(dir, 0o500); // mv within dir must fail
       const out = execFileSync("bash", [harness], { encoding: "utf8" });
-      if (failMove) chmodSync(dir, 0o700);
       const flag = /FLAG=(\S+)/.exec(out)?.[1] ?? "";
       const preserved = readdirSync(dir)
         .filter((f) => f.startsWith("backup.json.prev-"))
