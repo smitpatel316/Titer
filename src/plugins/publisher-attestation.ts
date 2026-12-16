@@ -113,8 +113,8 @@ export interface PinnedPublisherKey {
 export const PINNED_PUBLISHER_KEYS: Readonly<Record<string, readonly PinnedPublisherKey[]>> = {
   titer: [
     {
-      keyId: "titer-2026-1",
-      n: "m7jmflJq1CEdjF0-crbF5U-Hzs1ex6vQEZVCj-UhM0GLCKT0oYc7UTr1tvTE4j33Rpm5ayw5AIqDclGCcFLUAVaZz9JoYrbVzS3h2SIq0bm04hDKgC9DZD5txbhmS1xdK8c0-BCLZQG_Drev5E-vyUlOMWj64WCgU7ITTGKkUQC5PKXykXXEKZFO_Fd4znmReBL3UG0ouhFAC6Hd0BuM2YBUjJ3pIr67X2oMXBNs1dpFeqiQBNkR0MCCFObNt5GhU8TJ54LEQaGFjYIEPqYcM3SxUHrPGGy4rLbPg6DkIzjgz3Qiw92nL4IRu0-1FW5Axy-cDqpoSkIxEQpM0zRqmQ",
+      keyId: "titer-2026-2",
+      n: "u7s3RbS7lUVZWZEoUqw8sHAxuwvlzG8xBYdIa6hK_37wkIu0R7H8x24s2Y7cEHIP5x4dBvRTOQGzt4QYg0BFpT0uGrevUaB5-66aYbqqxoKPfUEnldUTL3hQW583IMCcb6pt4DYOX6s34Pay0mJrvW0nfrbcRExB9PfLaAWcWwpPbcykGNme5fV85EDAjJYnfH8E-6GYax4NJ1_lD9f6Rk_KrWf1z9aspqhMu2ZxdQQJZwwYEVmcjR7m607lQHh1iJ4wak7-nLMXHWDqHbqpBpzpHgFjhWOSWYIxUjuYQyXIVXqdsK1EQRh03o4fgctO0uFsKxYQa5Nfx-SijCKTrw",
       e: "AQAB",
     },
   ],
