@@ -39,6 +39,13 @@ export interface ChannelManifest {
    *  exe, both as manual downloads (the linux platform block's
    *  updateUrl names the AppImage). */
   update?: ChannelAsset;
+  /** Per-arch installable assets (Dec 16 2026): each Mac downloads
+   *  its own build — the single `update` zip is one arch only, and
+   *  the shell's arch guard refuses it on the other. The shell picks
+   *  by host arch and falls back to `update`; the page only needs to
+   *  know an installable asset exists. */
+  updateArm64?: ChannelAsset;
+  updateX64?: ChannelAsset;
   full?: ChannelAsset;
   fullZip?: ChannelAsset;
   startup?: {
@@ -127,6 +134,8 @@ function isValidPlatform(value: unknown): boolean {
 function isManifest(value: unknown): value is ChannelManifest {
   if (!isRecord(value) || !isValidVersion(value.version)) return false;
   if (value.update !== undefined && !isValidAsset(value.update)) return false;
+  if (value.updateArm64 !== undefined && !isValidAsset(value.updateArm64)) return false;
+  if (value.updateX64 !== undefined && !isValidAsset(value.updateX64)) return false;
   const startup = value.startup;
   if (startup !== undefined) {
     if (!isRecord(startup)) return false;
