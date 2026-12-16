@@ -20,6 +20,7 @@
   --accent: #0066cc; /* until macOS's own accent color is read (main.tsx); dark enough for white text (AA) */
   --accent-text: #0057b8; /* accent-colored text/links on light surfaces (AA); the fill stays --accent */
   --on-accent: #fff; /* text on an --accent fill: --accent is dark in light theme */
+  --note-ring: #0066cc; /* focus ring on floating notes: the pale fills are theme-independent, and the dark accent (#0a84ff) is only 2.80:1 on pink / 2.89:1 on blue there — this darker blue clears 3:1 on every fill in both themes */
   --green: #1a7431; /* AA as text on light surfaces and on its own 15% tint */
   --orange: #c93400; /* a condition that may not hold (macOS's orange, dark enough for text) */
   --red: #d70015; /* a result tab that is not graphable/analyzable (seq 344), dark enough for text */
@@ -86,6 +87,7 @@
   --color-accent: var(--accent);
   --color-accent-text: var(--accent-text);
   --color-on-accent: var(--on-accent);
+  --color-note-ring: var(--note-ring);
   --color-support-green: var(--green);
   --color-support-orange: var(--orange);
   --color-support-red: var(--red);

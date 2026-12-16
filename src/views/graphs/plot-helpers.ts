@@ -2365,6 +2365,17 @@ export function barBaseOf(options: GraphOptions): { base: number } | Record<stri
   return options.barBaseline ? { base: options.barBaseline } : {};
 }
 
+/** Bar sizes for a moved baseline: Plotly adds `base` to each supplied size,
+ *  so the size that lands on value `v` from baseline `b` is `v - b` (without
+ *  this, baseline 5 with value 11 draws to 16). Labels and hover keep the
+ *  original values; only the size axis passes through here. No baseline (or
+ *  a zero one) returns the values unchanged, so ordinary traces are identical. */
+export function barValuesOf<V extends number | null>(options: GraphOptions, values: readonly V[]): V[] {
+  const base = options.barBaseline ?? 0;
+  if (!base) return [...values];
+  return values.map((v) => (v == null ? v : ((v - base) as V)));
+}
+
 /** A point's hand nudge (seq 365), in data units, or undefined when it stands at its
  *  value. XY scatter builders apply it to the keyed points' x/y. */
 export function pointOffsetOf(options: GraphOptions, key: string | undefined): Place | undefined {

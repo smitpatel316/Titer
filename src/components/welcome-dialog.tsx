@@ -52,11 +52,11 @@ function Row({ label, description, onPick }: { label: string; description: strin
     <li>
       <button
         type="button"
-        className="w-full rounded-md px-2 py-1.5 text-left outline-none focus:bg-accent focus:text-on-accent"
+        className="group w-full rounded-md px-2 py-1.5 text-left outline-none focus:bg-accent focus:text-on-accent"
         onClick={onPick}
       >
         <span className="block text-regular">{label}</span>
-        <span className="block text-small text-secondary">{description}</span>
+        <span className="block text-small text-secondary group-focus:text-on-accent">{description}</span>
       </button>
     </li>
   );
@@ -89,13 +89,13 @@ function PickRow({
       <button
         type="button"
         aria-pressed={selected}
-        className={`w-full rounded-md px-2 py-1.5 text-left outline-none focus:bg-accent focus:text-on-accent ${
+        className={`group w-full rounded-md px-2 py-1.5 text-left outline-none focus:bg-accent focus:text-on-accent ${
           selected ? "bg-separator" : ""
         }`}
         onClick={onPick}
       >
         <span className="block text-regular">{label}</span>
-        <span className="block text-small text-secondary">{description}</span>
+        <span className="block text-small text-secondary group-focus:text-on-accent">{description}</span>
       </button>
     </li>
   );

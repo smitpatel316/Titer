@@ -335,6 +335,19 @@ export function clipboardSupportsPdf(): boolean {
   return typeof supports === "function" ? supports("application/pdf") : false;
 }
 
+/** Whether this webview's clipboard takes an SVG item, where it says so
+ *  through `ClipboardItem.supports` (Safari refuses the type there even
+ *  though the item carries a text twin). A webview without that API is
+ *  assumed SVG-capable and the write is attempted — unlike the PDF probe
+ *  above, whose absence falls back to PNG-only, the SVG copy has a text
+ *  item to fall back to, so attempting first loses nothing. Safe in
+ *  node: returns false. */
+export function clipboardSupportsSvg(): boolean {
+  if (typeof ClipboardItem === "undefined") return false;
+  const supports = (ClipboardItem as unknown as { supports?: (type: string) => boolean }).supports;
+  return typeof supports === "function" ? supports("image/svg+xml") : true;
+}
+
 /** The clipboard payload for a graph/figure copy (seq 431): the vector
  *  PDF first, with the PNG bitmap as the fallback for apps that take no
  *  PDF. When `pdf` is undefined the item is PNG-only — the copy a
@@ -456,23 +469,31 @@ export async function writeVectorToClipboard(pdf: Promise<Blob>, png: Promise<Bl
 /** Copy the graph as SVG (parity/clipboard-svg-png300): the same SVG the
  *  SVG export writes (normalized, stamped), offered to the clipboard as
  *  `image/svg+xml` with a `text/plain` twin. The write starts inside the
- *  click, with the promised blob, as WebKit requires; a webview that
- *  refuses the item (no ClipboardItem, or no SVG flavour) falls back to
- *  writing the SVG source as text, so editors still paste the markup.
- *  The Export section's transparent-background choice applies, as it
- *  does to an SVG file export. */
+ *  click, with the promised blob, as WebKit requires. Safari rejects a
+ *  `writeText` begun after an awaited rejection (NotAllowedError once the
+ *  click's activation is spent), so the text write is never deferred
+ *  behind the SVG write's failure: a webview that reports no SVG flavour
+ *  gets the text item in the same click dispatch, and a refused SVG write
+ *  falls back to a text `ClipboardItem` carrying the already-started text
+ *  promise — `writeText` remains only for webviews with no
+ *  `ClipboardItem.write` at all. The Export section's
+ *  transparent-background choice applies, as it does to an SVG file export. */
 export async function copyGraphSvg(el: HTMLElement, size: Size, transparentBackground = false, objects?: DrawingObjectsExport) {
   const svg = toImage(el, size, "svg", COPY_PNG_DPI, "color", "24bit", transparentBackground, objects).then((out) => out.blob);
-  const textFallback = () =>
-    svg
-      .then((b) => b.text())
-      .then((text) => navigator.clipboard.writeText(text))
-      .catch((err) => alert("Couldn't Copy the Graph", reason(err), "error"));
+  const svgText = svg.then((b) => b.text());
+  const fail = (err: unknown) => alert("Couldn't Copy the Graph", reason(err), "error");
+  const textItem = () => new ClipboardItem({ "text/plain": svgText.then((t) => new Blob([t], { type: "text/plain" })) });
   if (typeof ClipboardItem === "undefined" || typeof navigator === "undefined" || !navigator.clipboard?.write) {
-    void textFallback();
+    void svgText.then((text) => navigator.clipboard.writeText(text)).catch(fail);
     return;
   }
-  navigator.clipboard.write([new ClipboardItem(svgClipboardItem(svg))]).catch(() => void textFallback());
+  if (!clipboardSupportsSvg()) {
+    navigator.clipboard.write([textItem()]).catch(fail);
+    return;
+  }
+  navigator.clipboard
+    .write([new ClipboardItem(svgClipboardItem(svg))])
+    .catch(() => navigator.clipboard.write([textItem()]).catch(fail));
 }
 
 /** Copy the graph as a paste-ready PNG at 300 DPI

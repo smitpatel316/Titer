@@ -263,6 +263,6 @@ export function Segmented<T extends string>({
 export const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
   <label className="flex items-center justify-between gap-4 text-regular">
     {label}
-    <div className="w-40">{children}</div>
+    <div className="w-40 min-w-0">{children}</div>
   </label>
 );

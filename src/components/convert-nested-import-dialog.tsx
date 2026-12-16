@@ -46,12 +46,16 @@ export function ConvertNestedImportDialog() {
     const panel = panelRef.current;
     panel?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
+      // A native modal dialog opened over this sheet (Help > Send Feedback)
+      // owns the keyboard: its keystrokes must never reach this listener —
+      // Enter in its textarea used to convert the table behind it.
+      if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         keyActionRef.current.closeSelector();
         return;
       }
-      if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+      if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && panel?.contains(e.target as Node)) {
         e.preventDefault();
         keyActionRef.current.convert();
         return;
