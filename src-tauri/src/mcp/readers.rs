@@ -320,7 +320,11 @@ pub(super) fn project_listing(snapshots: &HashMap<String, serde_json::Value>) ->
         // Low #175: carry the publish undo notice (history shortened)
         // into the model-facing discovery payloads — the key appears
         // only while a notice stands, so ordinary listings are unchanged.
-        if let Some(notice) = snap.get("undoNotice").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        if let Some(notice) = snap
+            .get("undoNotice")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        {
             proj["undo_notice"] = serde_json::json!(notice);
         }
         projects.push(proj);
@@ -604,7 +608,11 @@ pub(super) fn jobs_payload(jobs: &[Job], offset: usize) -> serde_json::Value {
         "jobs_shown": page.len(),
     });
     cap_tool_payload(&mut out);
-    let shown = out.get("jobs").and_then(|j| j.as_array()).map(|a| a.len()).unwrap_or(0);
+    let shown = out
+        .get("jobs")
+        .and_then(|j| j.as_array())
+        .map(|a| a.len())
+        .unwrap_or(0);
     if let Some(obj) = out.as_object_mut() {
         obj.insert("jobs_shown".to_string(), serde_json::json!(shown));
     }
@@ -755,11 +763,7 @@ pub(super) fn draft_workflow_payload(mut out: serde_json::Value) -> serde_json::
 /// a figure is a container for graphs, found through its graphs.
 /// Returns the matches (at most `SEARCH_MAX_RESULTS`) and the total
 /// match count.
-pub(super) fn search_nodes(
-    snapshot: &serde_json::Value,
-    query: &str,
-    kind: Option<&str>,
-) -> (Vec<serde_json::Value>, usize) {
+pub(super) fn search_nodes(snapshot: &serde_json::Value, query: &str, kind: Option<&str>) -> (Vec<serde_json::Value>, usize) {
     let nodes = nodes_of(snapshot);
     let (tables, analyses, graphs, _figures, info_sheets) = project_buckets(snapshot);
     let q = query.to_lowercase();
@@ -832,7 +836,11 @@ pub(super) fn project_summary(snapshots: &HashMap<String, serde_json::Value>) ->
             "info_sheets": info_sheets,
         });
         // Low #175: same undo-notice carry as `project_listing`.
-        if let Some(notice) = snap.get("undoNotice").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        if let Some(notice) = snap
+            .get("undoNotice")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        {
             proj["undo_notice"] = serde_json::json!(notice);
         }
         projects.push(proj);
@@ -988,8 +996,11 @@ pub(super) fn level_order_summary(
     grid_col: usize,
     rows: &[serde_json::Value],
 ) -> serde_json::Value {
-    let stored_type =
-        data.get("variableTypes").and_then(|v| v.get(header)).and_then(|v| v.get("type")).and_then(|t| t.as_str());
+    let stored_type = data
+        .get("variableTypes")
+        .and_then(|v| v.get(header))
+        .and_then(|v| v.get("type"))
+        .and_then(|t| t.as_str());
     // Entry order: first-seen spelling per case-insensitive key.
     let mut seen: Vec<(String, String)> = Vec::new();
     for row in rows {
@@ -1056,7 +1067,12 @@ pub(super) fn level_order_summary(
             ordered.push(k.clone());
         }
     }
-    let display = |k: &str| seen.iter().find(|(key, _)| key == k).map(|(_, d)| d.clone()).unwrap_or_default();
+    let display = |k: &str| {
+        seen.iter()
+            .find(|(key, _)| key == k)
+            .map(|(_, d)| d.clone())
+            .unwrap_or_default()
+    };
     serde_json::json!(ordered.iter().map(|k| display(k)).collect::<Vec<_>>())
 }
 
@@ -1106,8 +1122,11 @@ pub(super) fn table_summary_at(
         .and_then(|c| c.as_array())
         .map(|cs| cs.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect())
         .unwrap_or_default();
-    let rows_slice: &[serde_json::Value] =
-        data.get("rows").and_then(|r| r.as_array()).map(Vec::as_slice).unwrap_or(&[]);
+    let rows_slice: &[serde_json::Value] = data
+        .get("rows")
+        .and_then(|r| r.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
     // Excluded cells ("row,col" in full-grid coords) stay in the table but
     // are dropped from every analysis and graph — and from these ranges.
     let mut excluded: HashSet<(usize, usize)> = HashSet::new();
@@ -1196,15 +1215,19 @@ pub(super) fn table_summary_at(
         // null when the column shows full precision. Present on every data
         // column — the setting lives on the column, and the GUI/MCP only
         // offer it where decimalsSupported allows.
-        summary["decimals"] =
-            serde_json::json!(data.get("decimals").and_then(|d| d.get(header.as_str())).and_then(|v| v.as_i64()));
+        summary["decimals"] = serde_json::json!(
+            data.get("decimals")
+                .and_then(|d| d.get(header.as_str()))
+                .and_then(|v| v.as_i64())
+        );
         // The column's integer-only declaration (seq 337): present on
         // every data column, false when the column takes any entry.
-        summary["integer_only"] = serde_json::json!(data
-            .get("integerColumns")
-            .and_then(|d| d.get(header.as_str()))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false));
+        summary["integer_only"] = serde_json::json!(
+            data.get("integerColumns")
+                .and_then(|d| d.get(header.as_str()))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+        );
         column_summaries.push(summary);
     }
     let mut out = serde_json::json!({
@@ -1258,7 +1281,10 @@ pub(super) fn table_summary_at(
             // Byte budget, not just a row count: a wide table's
             // 1000 rows serialize to megabytes. The first row of a
             // page always goes out, however wide it is.
-            let row_bytes = cells.iter().map(|c| serde_json::to_string(c).map(|s| s.len()).unwrap_or(0)).sum::<usize>()
+            let row_bytes = cells
+                .iter()
+                .map(|c| serde_json::to_string(c).map(|s| s.len()).unwrap_or(0))
+                .sum::<usize>()
                 + cells.len().saturating_sub(1)
                 + 24;
             if !values.is_empty() && bytes + row_bytes > VALUES_BYTE_BUDGET {
@@ -1301,7 +1327,9 @@ pub(super) fn table_summary_at(
     // over that (one gigantic first row, which always goes out) is
     // capped like the rest, and the page's counts, cursor and note
     // are then recomputed from what survived.
-    let exempt_values = out.get("values").is_some_and(|v| rough_len(v) <= VALUES_BYTE_BUDGET + 4096);
+    let exempt_values = out
+        .get("values")
+        .is_some_and(|v| rough_len(v) <= VALUES_BYTE_BUDGET + 4096);
     let (payload_capped, values_cut) =
         cap_tool_payload_watched(&mut out, exempt_values.then_some("values"), Some("values"));
     if payload_capped {
@@ -1312,7 +1340,9 @@ pub(super) fn table_summary_at(
             let kept = kept_rows.map(|r| r.len()).unwrap_or(0);
             let cells_kept: usize = kept_rows
                 .map(|rows| {
-                    rows.iter().map(|r| r.get("cells").and_then(|c| c.as_array()).map(|c| c.len()).unwrap_or(0)).sum()
+                    rows.iter()
+                        .map(|r| r.get("cells").and_then(|c| c.as_array()).map(|c| c.len()).unwrap_or(0))
+                        .sum()
                 })
                 .unwrap_or(0);
             // `values_cut` covers the string-only cut (one huge cell
@@ -1373,7 +1403,12 @@ pub(super) fn table_summary_at(
 /// cut too; the last pass leaves a stub. Returns the copy and,
 /// when it truncated, the serialized size before.
 fn capped_copy_sized(value: &serde_json::Value) -> (serde_json::Value, Option<usize>) {
-    fn build(v: &serde_json::Value, array_max: usize, string_max: usize, object_max: usize) -> serde_json::Value {
+    fn build(
+        v: &serde_json::Value,
+        array_max: usize,
+        string_max: usize,
+        object_max: usize,
+    ) -> serde_json::Value {
         match v {
             serde_json::Value::String(s) => {
                 if s.chars().count() > string_max {
@@ -1384,7 +1419,11 @@ fn capped_copy_sized(value: &serde_json::Value) -> (serde_json::Value, Option<us
                 }
             }
             serde_json::Value::Array(items) => serde_json::Value::Array(
-                items.iter().take(array_max).map(|item| build(item, array_max, string_max, object_max)).collect(),
+                items
+                    .iter()
+                    .take(array_max)
+                    .map(|item| build(item, array_max, string_max, object_max))
+                    .collect(),
             ),
             serde_json::Value::Object(map) => serde_json::Value::Object(
                 map.iter()
@@ -1417,7 +1456,12 @@ fn capped_copy_sized(value: &serde_json::Value) -> (serde_json::Value, Option<us
 fn mark_truncated(out: &mut serde_json::Value, payload_bytes_before: usize) {
     if let Some(obj) = out.as_object_mut() {
         obj.insert("truncated".to_string(), serde_json::Value::Bool(true));
-        obj.insert("truncation_note".to_string(), serde_json::Value::String(TRUNCATION_NOTE.to_string()));
+        obj.insert(
+            "truncation_note".to_string(),
+            serde_json::Value::String(
+                TRUNCATION_NOTE.to_string(),
+            ),
+        );
         obj.insert("payload_bytes_before".to_string(), serde_json::json!(payload_bytes_before));
     }
 }
@@ -1527,14 +1571,10 @@ pub(super) fn read_results(
             n.get("cachedResult"),
         ),
         Some(_) => {
-            return Err(format!(
-                "“{analysis_id}” is not an analysis node. Ask titer_list_projects for the analysis ids."
-            ));
+            return Err(format!("“{analysis_id}” is not an analysis node. Ask titer_list_projects for the analysis ids."));
         }
         None => {
-            return Err(format!(
-                "No analysis with id “{analysis_id}” in project {project_id}. Ask titer_list_projects for the ids."
-            ));
+            return Err(format!("No analysis with id “{analysis_id}” in project {project_id}. Ask titer_list_projects for the ids."));
         }
     };
     Ok(match results.get(&(project_id.to_string(), analysis_id.to_string())) {
@@ -1559,11 +1599,7 @@ pub(super) fn read_results(
     })
 }
 
-pub(super) fn read_graph(
-    project_id: &str,
-    snapshot: &serde_json::Value,
-    graph_id: &str,
-) -> Result<serde_json::Value, String> {
+pub(super) fn read_graph(project_id: &str, snapshot: &serde_json::Value, graph_id: &str) -> Result<serde_json::Value, String> {
     let node = find_node(snapshot, graph_id).ok_or_else(|| {
         format!("No graph with id “{graph_id}” in project {project_id}. Ask titer_list_projects for the ids.")
     })?;
@@ -1664,11 +1700,7 @@ pub(super) fn read_graph(
 
 /// A figure's layout: which graph sits in each grid cell, the grid
 /// itself, and its title — the shape the stored figure node carries.
-pub(super) fn read_figure(
-    project_id: &str,
-    snapshot: &serde_json::Value,
-    figure_id: &str,
-) -> Result<serde_json::Value, String> {
+pub(super) fn read_figure(project_id: &str, snapshot: &serde_json::Value, figure_id: &str) -> Result<serde_json::Value, String> {
     let node = find_node(snapshot, figure_id).ok_or_else(|| {
         format!("No figure with id “{figure_id}” in project {project_id}. Ask titer_list_projects for the ids.")
     })?;
@@ -1756,7 +1788,11 @@ pub(super) fn read_floating_notes(
         let node = find_node(snapshot, id).ok_or_else(|| {
             format!("No sheet with id “{id}” in project {project_id}. Ask titer_list_projects for the ids.")
         })?;
-        let notes = node.get("floatingNotes").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let notes = node
+            .get("floatingNotes")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
         let mut out = serde_json::json!({
             "project_id": project_id,
             "node_id": id,
@@ -1807,8 +1843,7 @@ pub(super) fn read_floating_notes(
 // ── Data-table tools (L3): pure helpers ──────────────────────────────────
 
 /// The eight table types, as the tools spell them.
-pub(super) const TABLE_TYPES: &[&str] =
-    &["column", "xy", "grouped", "nested", "multiple", "contingency", "survival", "parts-of-whole"];
+pub(super) const TABLE_TYPES: &[&str] = &["column", "xy", "grouped", "nested", "multiple", "contingency", "survival", "parts-of-whole"];
 
 /// Columns + rows as a tool passes them: a non-empty column list of unique
 /// strings — column 0 is the row-title column and may be empty (Prism
@@ -1840,7 +1875,9 @@ pub(super) fn validate_table_shape(columns: &[String], rows: &[Vec<serde_json::V
             match cell {
                 serde_json::Value::Null | serde_json::Value::String(_) | serde_json::Value::Number(_) => {}
                 _ => {
-                    return Err(format!("Cell at row {r}, column {c} is not a string, a number or null."));
+                    return Err(format!(
+                        "Cell at row {r}, column {c} is not a string, a number or null."
+                    ));
                 }
             }
         }
@@ -1854,13 +1891,16 @@ pub(super) fn validate_table_shape(columns: &[String], rows: &[Vec<serde_json::V
 /// leaves a missing-graph placeholder there. The last table is refused
 /// outright: a project is never empty.
 pub(super) fn delete_warning(snapshot: &serde_json::Value, node_id: &str) -> Result<String, String> {
-    let node = find_node(snapshot, node_id)
-        .ok_or_else(|| format!("No node with id “{node_id}” in this project. Ask titer_list_projects for the ids."))?;
+    let node = find_node(snapshot, node_id).ok_or_else(|| {
+        format!("No node with id “{node_id}” in this project. Ask titer_list_projects for the ids.")
+    })?;
     let kind = node.get("type").and_then(|v| v.as_str()).unwrap_or("node");
     let name = node_name(node);
     if kind == "table" {
-        let tables =
-            nodes_of(snapshot).values().filter(|n| n.get("type").and_then(|v| v.as_str()) == Some("table")).count();
+        let tables = nodes_of(snapshot)
+            .values()
+            .filter(|n| n.get("type").and_then(|v| v.as_str()) == Some("table"))
+            .count();
         if tables <= 1 {
             return Err(format!(
                 "Table “{name}” is the last table in the project. A project always has at least one table, so it can't be deleted."
@@ -1985,3 +2025,4 @@ pub(super) fn reorder_check(
     }
     Ok(())
 }
+
