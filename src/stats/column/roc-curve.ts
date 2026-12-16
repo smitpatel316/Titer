@@ -52,7 +52,12 @@ export function rocPairs(truth: Column, score: Column): { pairs: RocPair[]; drop
   for (let r = 0; r < rows; r++) {
     const label = truthLabel(truth.cells[r] ?? null);
     const value = score.byRow[r] ?? null;
-    if (label !== null && value !== null) pairs.push({ label, score: value });
+    // A non-finite score (NaN/Infinity from a generated or converted
+    // column — text cells are nulled by parseCell) is incomplete data,
+    // not a pair: it cannot be ranked, and the pooled tie-group loop in
+    // computeRocCurve never advances past NaN (NaN !== NaN).
+    const usable = value !== null && Number.isFinite(value);
+    if (label !== null && usable) pairs.push({ label, score: value! });
     else if (label !== null || value !== null) dropped++;
   }
   return { pairs, dropped };
@@ -108,8 +113,12 @@ export interface RocComputation {
 }
 
 export function computeRocCurve(pairs: RocPair[], positive: string): RocComputation {
-  const positiveScores = pairs.filter((p) => p.label === positive).map((p) => p.score);
-  const negativeScores = pairs.filter((p) => p.label !== positive).map((p) => p.score);
+  // Defense in depth for direct callers (the graph shares this function):
+  // non-finite scores are dropped, never ranked — a NaN score made the
+  // tie-group loop below spin forever (see rocPairs).
+  const finite = pairs.filter((p) => Number.isFinite(p.score));
+  const positiveScores = finite.filter((p) => p.label === positive).map((p) => p.score);
+  const negativeScores = finite.filter((p) => p.label !== positive).map((p) => p.score);
   const m = positiveScores.length;
   const n = negativeScores.length;
   const posSorted = [...positiveScores].sort((a, b) => a - b);
@@ -126,9 +135,10 @@ export function computeRocCurve(pairs: RocPair[], positive: string): RocComputat
   while (i < pooled.length) {
     let j = i;
     while (j < pooled.length && pooled[j].s === pooled[i].s) j++;
-    const avgRank = (i + 1 + j) / 2;
-    for (let k = i; k < j; k++) if (pooled[k].pos) rankSumPos += avgRank;
-    i = j;
+    const groupEnd = Math.max(j, i + 1); // progress guarantee, whatever the scores
+    const avgRank = (i + 1 + groupEnd) / 2;
+    for (let k = i; k < groupEnd; k++) if (pooled[k].pos) rankSumPos += avgRank;
+    i = groupEnd;
   }
   const auc = (rankSumPos - (m * (m + 1)) / 2) / (m * n);
 
