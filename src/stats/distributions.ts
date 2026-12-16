@@ -221,11 +221,15 @@ export function regularizedIncompleteGammaQ(a: number, x: number): number {
   return Math.exp(-x + a * Math.log(x) - lgamma(a)) * h;
 }
 
-/** The standard normal CDF Φ(x), via erf(x/√2) = ±P(1/2, x²/2). */
+/** The standard normal CDF Φ(x), via erf(x/√2) = ±P(1/2, x²/2). In the far
+ *  left tail the erf form cancels (P rounds to 1 once Q(½, x²/2) drops
+ *  below ~1e-16, returning exactly 0 for x ≲ −8.3 though Φ(−20) ≈ 2.8e-89),
+ *  so past −6 the upper incomplete gamma gives the tail directly. */
 export function normalCdf(x: number): number {
   if (Number.isNaN(x)) return NaN;
   if (x === Infinity) return 1;
   if (x === -Infinity) return 0;
+  if (x < -6) return 0.5 * regularizedIncompleteGammaQ(0.5, (x * x) / 2);
   const z = x / Math.SQRT2;
   const erf = z >= 0 ? regularizedIncompleteGammaP(0.5, z * z) : -regularizedIncompleteGammaP(0.5, z * z);
   return 0.5 * (1 + erf);
@@ -233,9 +237,31 @@ export function normalCdf(x: number): number {
 
 /** The standard normal quantile, by bisection on Φ: monotone, so the
  *  bracket doubles until it holds p, then 200 halvings pin it to ~1e-12.
- *  NaN for p outside (0, 1). */
+ *  NaN for p outside (0, 1). In the far tails (p past 1e-10 either way) Φ
+ *  itself cancels to 0/1 and the bisection floors at Φ⁻¹(1e-16) ≈ 8.3 —
+ *  a P value of 1e-20 read back 8.37 instead of 9.26 — so there the
+ *  bracket bisects the upper tail Φ̄(z) = ½·Q(½, z²/2) directly, which
+ *  stays accurate to subnormal P values. */
 export function normalQuantile(p: number): number {
   if (!Number.isFinite(p) || p <= 0 || p >= 1) return NaN;
+  if (p < 1e-10 || p > 1 - 1e-10) {
+    const tail = p <= 0.5 ? p : 1 - p;
+    const upperTail = (z: number): number => 0.5 * regularizedIncompleteGammaQ(0.5, (z * z) / 2);
+    let lo = 0;
+    let hi = 1;
+    while (upperTail(hi) > tail) {
+      lo = hi;
+      hi *= 2;
+      if (hi > 1e12) return p <= 0.5 ? -hi : hi;
+    }
+    for (let i = 0; i < 200; i++) {
+      const mid = 0.5 * (lo + hi);
+      if (upperTail(mid) > tail) lo = mid;
+      else hi = mid;
+    }
+    const z = 0.5 * (lo + hi);
+    return p <= 0.5 ? -z : z;
+  }
   return bisectQuantile(normalCdf, p, -1, 1);
 }
 
