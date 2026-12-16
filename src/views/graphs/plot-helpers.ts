@@ -452,7 +452,7 @@ export function rasterTraces(data: unknown[]): unknown[] {
       restored.add(full);
       const state = partState.get(full) ?? {};
       const { meta: _meta, ...rest } = full as { meta?: unknown } & Record<string, unknown>;
-      const whole = {
+      const whole: Record<string, unknown> = {
         ...rest,
         ...(state.cliponaxis !== undefined ? { cliponaxis: state.cliponaxis } : {}),
         ...(state.visible !== undefined ? { visible: state.visible } : {}),
