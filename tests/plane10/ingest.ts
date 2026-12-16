@@ -48,7 +48,7 @@ const base = (): TelemetryPayload => ({
     sessionsStarted: 2, cleanExits: 2, crashes: 0,
     errorClasses: { "uncaught-exception": 1 },
     coldStartBucket: { "1_2s": 1 },
-    largeOpenBuckets: { "b1k_10k|b2s_10s": 1 },
+    largeOpenBuckets: { b1k_10k: { "2_5s": 1 } },
     updateStages: { check: { ok: 1, fail: 0 } },
     refusedLaunches: 0,
   },

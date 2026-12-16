@@ -157,6 +157,7 @@ export function resolveTransform(
     throw new Error(
       `Transform parameter “convention” must be ${FLOW_TRANSFORM_CONVENTION_LEGACY} (legacy) or ${FLOW_TRANSFORM_CONVENTION_CURRENT} (current) (got ${convention}).`,
     );
+  }
   const boundMin = p.boundMin === undefined ? undefined : finiteNumber(p.boundMin, "boundMin");
   const boundMax = p.boundMax === undefined ? undefined : finiteNumber(p.boundMax, "boundMax");
   if (boundMin !== undefined && boundMax !== undefined && boundMin > boundMax) {

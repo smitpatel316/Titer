@@ -10,6 +10,7 @@ import { detectTerminalPlatform } from "./lib/terminal";
 import { checkForUpdatesDaily } from "./updates";
 import { installErrorCapture, startStartupErrorFlush } from "./lib/error-log";
 import { beginTelemetrySession, noteColdStartInteractive } from "./lib/telemetry-reliability";
+import { flushTelemetryQueue } from "./lib/telemetry-flush";
 import { getMarketplaceStore } from "./marketplace/wiring";
 import "./styles.css";
 
@@ -46,6 +47,8 @@ void checkForUpdatesDaily();
 // this launch and settle any crash marker from the previous one. A
 // no-op until the user opts in; fail-silent inside the module.
 beginTelemetrySession();
+// Daily telemetry flush (opt-in categories only; fail-silent inside).
+void flushTelemetryQueue();
 
 if (isNative) {
   installErrorCapture();

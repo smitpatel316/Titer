@@ -70,7 +70,7 @@ export const GRAPH_TYPE_KEYS: readonly string[] = [
  *  plus one coarse `other` bucket. Lane C maps every captured error onto
  *  one of these before counting — raw error names/messages never travel. */
 export const ERROR_CLASS_KEYS: readonly string[] = [
-  "uncaught-exception", "unhandled-rejection", "other",
+  "uncaught-exception", "unhandled-rejection", "rust-panic", "other",
 ];
 
 const PLATFORMS = new Set(["macos", "windows", "linux"]);
@@ -81,8 +81,8 @@ const AI_PROVIDER_CLASSES = ["anthropic", "openai", "google", "ollama", "other"]
 const MCP_BUCKETS = new Set(["0", "1-5", "6-20", "21+"]);
 const PLUGIN_BUCKETS = new Set(["0", "1", "2-5", "6+"]);
 const COLD_START_BUCKETS = ["lt1s", "1_2s", "2_5s", "5_10s", "gt10s"] as const;
-const ROWS_BUCKETS = ["lt100", "b100_1k", "b1k_10k", "b10k_100k", "gt100k"] as const;
-const TIME_BUCKETS = ["lt500ms", "b500ms_2s", "b2s_10s", "gt10s"] as const;
+const ROWS_BUCKETS = ["lt100", "b100_1k", "b1k_10k", "b10k_100k", "b100k_500k", "gt500k"] as const;
+const TIME_BUCKETS = ["lt1s", "1_2s", "2_5s", "5_10s", "gt10s"] as const;
 const UPDATE_STAGES = ["check", "download", "install", "relaunch"] as const;
 
 /** Hard ceilings. A legitimate daily rollup is a few KB and counts in the
@@ -118,7 +118,7 @@ export interface ReliabilityRollup {
   crashes?: number;
   errorClasses?: Record<string, number>;
   coldStartBucket?: Record<string, number>;
-  largeOpenBuckets?: Record<string, number>;
+  largeOpenBuckets?: Record<string, Record<string, number>>;
   updateStages?: Record<string, { ok: number; fail: number }>;
   refusedLaunches?: number;
 }
@@ -248,9 +248,17 @@ export function validateTelemetryPayload(body: unknown, byteLength?: number): Va
       if (r.errorClasses !== undefined) checkCountMap(r.errorClasses, new Set(ERROR_CLASS_KEYS), "reliability.errorClasses", errors);
       if (r.coldStartBucket !== undefined) checkFixedMap(r.coldStartBucket, COLD_START_BUCKETS, "reliability.coldStartBucket", errors);
       if (r.largeOpenBuckets !== undefined) {
-        // Keys are "<rowsBucket>|<timeBucket>" composites from the fixed sets.
-        const allowed = new Set(ROWS_BUCKETS.flatMap((rw) => TIME_BUCKETS.map((t) => `${rw}|${t}`)));
-        checkCountMap(r.largeOpenBuckets, allowed, "reliability.largeOpenBuckets", errors);
+        // Nested rows-bucket -> time-bucket -> count (canonical schema).
+        if (!isRecord(r.largeOpenBuckets)) errors.push("reliability.largeOpenBuckets: not an object");
+        else {
+          for (const [rows, inner] of Object.entries(r.largeOpenBuckets)) {
+            if (!(ROWS_BUCKETS as readonly string[]).includes(rows)) {
+              errors.push(`reliability.largeOpenBuckets: unknown key ${JSON.stringify(rows)}`);
+            } else {
+              checkCountMap(inner, new Set(TIME_BUCKETS), `reliability.largeOpenBuckets.${rows}`, errors);
+            }
+          }
+        }
       }
       if (r.updateStages !== undefined) {
         if (!isRecord(r.updateStages)) errors.push("reliability.updateStages: not an object");
@@ -337,7 +345,13 @@ export function aggregatePayloads(payloads: readonly TelemetryPayload[]): Aggreg
       }
       cell.reliability.errorClasses = addMap(cell.reliability.errorClasses, r.errorClasses);
       cell.reliability.coldStartBucket = addMap(cell.reliability.coldStartBucket, r.coldStartBucket);
-      cell.reliability.largeOpenBuckets = addMap(cell.reliability.largeOpenBuckets, r.largeOpenBuckets);
+      if (r.largeOpenBuckets) {
+        const merged: Record<string, Record<string, number>> = { ...(cell.reliability.largeOpenBuckets ?? {}) };
+        for (const [rows, inner] of Object.entries(r.largeOpenBuckets)) {
+          merged[rows] = addMap(merged[rows], inner) ?? {};
+        }
+        cell.reliability.largeOpenBuckets = merged;
+      }
       if (r.updateStages) {
         const stages: Record<string, { ok: number; fail: number }> = { ...(cell.reliability.updateStages ?? {}) };
         for (const [stage, counts] of Object.entries(r.updateStages)) {

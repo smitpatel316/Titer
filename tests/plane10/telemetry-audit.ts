@@ -35,7 +35,7 @@ const check = (name: string, fn: () => void) => {
 const CTX = {
   analysisTypes: new Set(["anova", "t-test", "shapiro-wilk"]),
   graphTypes: new Set(["xy-scatter", "box-violin"]),
-  errorClasses: new Set(["uncaught-exception", "unhandled-rejection", "rust-panic"]),
+  errorClasses: new Set(["uncaught-exception", "unhandled-rejection", "rust-panic", "other"]),
 };
 
 const valid = (): TelemetryPayloadV1 => ({
