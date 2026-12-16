@@ -211,7 +211,7 @@ check("PR142 CONTROL already-unique transposed names pass through unchanged", ()
 // ── PR148 r4937951921: merged row titles pair with merged X ─────────────────
 check("PR148 FIX graph view pairs row titles with drawColumns X (merged union), matching buildBaseFigure", () => {
   const src = read("src/views/graphs/graph-view.tsx");
-  ok(src.includes("rowXs: splitXY(curDrawColumns).x?.byRow"), "screen rowXs come from the draw columns");
+  ok(src.includes("rowXs: hasTableXAxis(type, curBuildOptions) ? splitXY(curDrawColumns).x?.byRow : undefined"), "screen rowXs come from the draw columns (table-X graphs only, Lane C union)");
   ok(src.includes("drawColumns: curDrawColumns"), "draw snapshot carries the draw columns into the draw effect");
 });
 
@@ -230,8 +230,8 @@ check("PIN-STILL PR142 logistic: both overlay callers still resolve from plotted
   const gv = read("src/views/graphs/graph-view.tsx");
   ok(gv.includes("addAnalysisLogisticCurve(fig, x, y, ys"), "analysis logistic caller unchanged");
 });
-check("PIN-STILL PR145 pzfx regex: NUMERIC_CELL_TEXT shape unchanged beside the do-not-fix comma-decimal behavior", () => {
-  ok(read("src/lib/pzfx.ts").includes("(\\d[\\d,]*\\.?\\d*|\\.\\d+)"), "decided comma-grouped language untouched");
+check("PR145 pzfx regex: NUMERIC_CELL_TEXT linear shape (Med61) beside the do-not-fix comma-decimal behavior", () => {
+  ok(read("src/lib/pzfx.ts").includes("(\\d[\\d,]*(?:\\.\\d*)?|\\.\\d+)"), "decided comma-grouped language untouched, failing inputs linear");
 });
 check("PIN-STILL PR154 guide drag: per-move dispatch still records history per event (gesture grouping deferred)", () => {
   ok(read("src/components/drawing-objects.tsx").includes("setDrawingGuides"), "guide drag still dispatches per move");
