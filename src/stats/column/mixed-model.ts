@@ -188,7 +188,16 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
   // Divide before summing: at 1e308 the raw sum overflows to Inf (and the
   // non-finite guard below would then leave the fit unscaled).
   const yShift = yOffset + yDevs.reduce((a, v) => a + v / yDevs.length, 0);
-  let yScale = Math.max(...yDevs.map((d) => Math.abs(d - (yShift - yOffset))));
+  // A loop, never Math.max(...): spreading one argument per response
+  // throws RangeError past ~150k values (three 50k columns), before any
+  // fit — a supported large table must not depend on the engine's
+  // argument-count limit. `!(a <= yScale)` keeps NaN propagating, as
+  // Math.max did.
+  let yScale = 0;
+  for (const d of yDevs) {
+    const a = Math.abs(d - (yShift - yOffset));
+    if (!(a <= yScale)) yScale = a;
+  }
   if (!Number.isFinite(yScale) || !(yScale > 1e100 || (yScale > 0 && yScale < 1e-100)) || !Number.isFinite(yShift)) yScale = 1;
   const yRan = yScale === 1 ? y : yDevs.map((d) => (d - (yShift - yOffset)) / yScale);
   const yBack = yScale === 1 ? 0 : yShift;

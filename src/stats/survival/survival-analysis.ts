@@ -79,7 +79,21 @@ g<-${rVec(groups.flatMap((g, i) => g.x.map(() => i + 1)))};k<-${k}
 x<-tryCatch(chi(t,s,g,k,"${test}"),error=function(e) NA_real_);df<-${test === "trend" ? 1 : k - 1}
 # Divide by max(t) — never multiply by its reciprocal, which overflows to Inf at subnormal scales.
 sc<-if(max(t)<1e-4||max(t)>1e4)max(t) else 1
-q<-quantile(survival::survfit(survival::Surv(t/sc,s)~factor(g,levels=1:k),conf.type="log-log"),0.5)
+# survfit's timefix merges times within ~1.49e-8 (absolute) of each other. On
+# the scaled times that tolerance would swallow distinct small event times
+# beside a huge one (A=[1,3,5], B=[2,4,1e8] medians 3,4 became 1,1), and
+# multiplying the quantiles back cannot unmerge them. So in the LARGE-time
+# branch, establish the tie groups on the RAW times first (adjacent sorted
+# gaps under the same tolerance chain into one group, represented by its
+# first time — survfit's own rule), then fit the scaled representatives
+# with timefix off so no second, scaled tolerance re-decides them. The
+# tiny-time branch keeps the established rescue (scale to O(1), timefix on
+# the scaled times): at subnormal scales every raw gap is under the
+# absolute tolerance, so raw tie groups would merge distinct times the
+# rescue legitimately separates.
+ta<-t;tf<-max(t)>1e4
+if(tf){u<-sort(unique(t));gp<-cumsum(c(TRUE,diff(u)>=sqrt(.Machine$double.eps)));fs<-u[!duplicated(gp)];ta<-fs[gp[match(t,u)]]}
+q<-quantile(survival::survfit(survival::Surv(ta/sc,s)~factor(g,levels=1:k),conf.type="log-log",timefix=!tf),0.5)
 d<-sdiff(t,s,g,k);derr<-is.null(d);v<-if(derr)NA_real_ else d$var[1,1];vall0<-if(derr)0 else as.numeric(sum(abs(d$var))==0)
 # BUG-REPORT Round 2 #66: mh/lr are 2-group ratios only (k==2), and
 # undefined when the risk sets never overlap (v==0) — NA, never Inf/NaN.

@@ -13,6 +13,13 @@ import { runCorrelationMatrix } from "../multiple/correlation-matrix";
 /** Minimum complete pairs before cor.test is meaningful. */
 const MIN_PAIRS = 3;
 
+/** Values as cor.test receives them: magnitude-scaled only for Pearson.
+ *  Spearman and Kendall read the ranks/orderings, and `scaledForR` at
+ *  extreme spreads rounds distinct tiny values to one (1e-300-scale
+ *  values collapse to 0 beside a 1e300), inventing ties the ranks then
+ *  carry — X=[1e-300,2e-300,3e-300,1e300] correlated 1, not ~0.77. */
+const forR = (values: number[], method: string): number[] => (method === "pearson" ? scaledForR(values) : values);
+
 export async function runXYCorrelation(
   columns: Column[],
   params: XYCorrelationParams | undefined,
@@ -70,7 +77,7 @@ export async function runXYCorrelation(
     if (still)
       return { error: `“${still.name}”'s values are all identical: a correlation needs both data sets to vary.` };
     const v = await evalNamedVector(
-      `${R_RCI};ct<-suppressWarnings(cor.test(${rVec(scaledForR(xs))},${rVec(scaledForR(ys))},method="${method}"));ci<-rci(ct,${xs.length});` +
+      `${R_RCI};ct<-suppressWarnings(cor.test(${rVec(forR(xs, method))},${rVec(forR(ys, method))},method="${method}"));ci<-rci(ct,${xs.length});` +
         `c(r=unname(ct$estimate),p=ct$p.value,lo=ci[1],hi=ci[2],r2=unname(ct$estimate)^2)`,
     );
     return {
@@ -120,7 +127,7 @@ export async function runXYCorrelation(
     } else {
       if (xs.length < MIN_PAIRS || identical(xs) || identical(ys)) continue;
       stmts.push(
-        `ct_${i}<-suppressWarnings(cor.test(${rVec(scaledForR(xs))},${rVec(scaledForR(ys))},method="${method}"));ci_${i}<-rci(ct_${i},${xs.length})`,
+        `ct_${i}<-suppressWarnings(cor.test(${rVec(forR(xs, method))},${rVec(forR(ys, method))},method="${method}"));ci_${i}<-rci(ct_${i},${xs.length})`,
       );
       assigns.push(`r_${i}=unname(ct_${i}$estimate),p_${i}=ct_${i}$p.value,lo_${i}=ci_${i}[1],hi_${i}=ci_${i}[2]`);
     }

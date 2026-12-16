@@ -27948,6 +27948,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     ["tests/prism-layout-spec.ts", "independent expectation builder imported by tests/prism.ts; no assertions of its own"],
     ["tests/release-channel.ts", "live-network release verification run at publish via test:release-channel with version arguments, never in npm test"],
     ["tests/sample-project.ts", "sample-project generator (npm run sample writes the .hlx); its analyses are verified by checks/reference"],
+    ["tests/plane11/fc.ts", "Round 11 lane FC CodeRabbit-fix pins (standalone: node --import tsx tests/plane11/fc.ts); test:plane11 wiring lands when the plane11 lanes stack"],
   ]);
   // Directory pin suites: tests/<dir>/*.ts run via test:<dir>, which npm
   // test chains and the scoped gate offers as the <dir> leg.
@@ -75318,7 +75319,10 @@ check("flow-seq714-715: Gating-ML standard dialect imports with setup, unreprese
         { id: "root", name: "All events", parentId: null },
         { id: "rect", name: "Rect", parentId: "root", predicate: { kind: "rect", xParam: "CD4", yParam: "CD8", xMin: 0.1, xMax: 0.9, yMin: 100, yMax: 2000 } },
         { id: "q1", name: "Q1", parentId: "root", predicate: { kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 0.5, yThreshold: 1000, quadrant: "Q1" } },
-        { id: "ell", name: "Ellipse", parentId: "root", predicate: { kind: "ellipse", xParam: "CD4", yParam: "CD8", cx: 0.5, cy: 500, rx: 0.25, ry: 100 } },
+        // Ellipse under the emitted Rect gate: parent_id resolves to an
+        // emitted gate. (FC lane: root's other children omit parent_id
+        // entirely — the predicate-less root emits no gate for it to name.)
+        { id: "ell", name: "Ellipse", parentId: "rect", predicate: { kind: "ellipse", xParam: "CD4", yParam: "CD8", cx: 0.5, cy: 500, rx: 0.25, ry: 100 } },
       ],
     },
   };

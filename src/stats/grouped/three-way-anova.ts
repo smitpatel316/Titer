@@ -11,7 +11,7 @@
 import type { AnalysisOutcome, Column, ComparisonRow, ThreeWayAnovaParams } from "../types";
 import { FDR_METHODS, THREE_WAY_POSTHOCS, THREE_WAY_POSTHOC_SCOPES, fdrQError } from "../types";
 import type { RowGroup } from "../../store/types";
-import { adjustFdrPValues, adjustPValues, describe, effectSizeRow, identical, pairIndices, pRow, R_ADJUST, R_CRIT, R_EFFECT_CI, R_PTUKEY, rStr, rVec, type FdrMethod } from "../column/base";
+import { adjustFdrPValues, adjustPValues, describe, effectSizeRow, identical, pairIndices, pRow, R_ADJUST, R_CRIT, R_EFFECT_CI, R_PTUKEY, rStr, rVec, stableMeanDiff, type FdrMethod } from "../column/base";
 import { evalNamedVector } from "../webr";
 import { flattenThreeWay, rowGroupBands, rowName, threeWayTermCells, type ThreeWayTermCell } from "./base";
 import { R_MAXIMUM_T } from "../column/anova";
@@ -132,16 +132,12 @@ async function runPosthoc(
     for (const [i, j] of familyPairs(members.length, controlAt)) {
       const vi = members[i].values;
       const vj = members[j].values;
-      // Center the difference on a common point (BUG-REPORT #113): the
-      // main aov centers v, but this diff ran on the raw ~1e13 cell values,
-      // where each mean's summation rounds at the 1e13 ULP and the two
-      // roundings no longer cancel (diff -0.0390625 for an exact
-      // -0.041015625). vi[0] is exact by Sterbenz, and every shifted value
-      // is exact too (all values within a factor of 2 of each other), so
-      // the shifted means differ exactly. The same centered diff serves
-      // every method, not just Games-Howell.
-      const m0 = vi[0];
-      const diff = mean(vi.map((v) => v - m0)) - mean(vj.map((v) => v - m0));
+      // The difference of means, centered on a common point where that
+      // shift is exact (BUG-REPORT #113: raw ~1e13 means lose the
+      // difference past the 13th digit), with a compensated fallback
+      // where vi[0] is far from vj and the shift would erase vj instead
+      // (stableMeanDiff, as in the multifactor ANOVA).
+      const diff = stableMeanDiff(vi, vj);
       if (method === "games-howell") {
         if (vi.length < 2 || vj.length < 2 || identical(vi) || identical(vj))
           return {
@@ -441,14 +437,22 @@ export async function runThreeWayAnova(
   const cells = posthoc === "none" ? [] : threeWayTermCells(posthocTerm, flat, titles);
   // At extremes where the raw mse is unrepresentable, run on scaled cells
   // with the scaled mse (t/P unchanged) and multiply differences back.
+  // The restored mse can round to 0 rather than NA (tiny responses scaled
+  // up: mseS > 0 but mseS × sc² underflows to 0) — selecting that 0 gave
+  // zero standard errors and Infinity t's, so the scaled path also takes
+  // mse === 0 when the scaled mse is positive. Cells are centered on one
+  // shared origin before dividing (the fit centers by the grand mean;
+  // differences are shift-invariant and the shift is exact for clustered
+  // values, where dividing the raw values first rounds their differences).
   const threeVscale = v.vscale ?? 1;
-  const threeScaled = v.mse == null && v.mseS != null && threeVscale !== 1;
+  const threeScaled = (v.mse == null || v.mse === 0) && v.mseS != null && v.mseS > 0 && threeVscale !== 1;
+  const threeOrigin = cells[0]?.values[0] ?? 0;
   const comparisonsRaw =
     posthoc === "none"
       ? undefined
       : await runPosthoc(
           threeScaled
-            ? cells.map((c) => ({ ...c, values: c.values.map((x) => x / threeVscale) }))
+            ? cells.map((c) => ({ ...c, values: c.values.map((x) => (x - threeOrigin) / threeVscale) }))
             : cells,
           posthoc,
           threeScaled ? v.mseS! : (v.mse ?? NaN),

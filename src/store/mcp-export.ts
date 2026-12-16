@@ -1750,9 +1750,9 @@ export function resolveTableDataExportOptions(
  *  likewise takes a trailing zero ("5,0"), which the guard reads as
  *  a decimal comma. Only those exact shapes change; every other
  *  numeric cell is the plain comma rendering. */
-const commaDecimalText = (cell: string): string => {
+const commaDecimalText = (cell: string, disambiguate = true): string => {
   const trimmed = cell.replace(".", ",").trim();
-  if (/^[+-]?\d{1,3},\d{3}$/.test(trimmed)) return `${trimmed}e0`;
+  if (disambiguate && /^[+-]?\d{1,3},\d{3}$/.test(trimmed)) return `${trimmed}e0`;
   if (/^[+-]?\d+,$/.test(trimmed)) return `${trimmed}0`;
   return cell.replace(".", ",");
 };
@@ -1761,14 +1761,26 @@ export function tableTextRows(
   data: TableData,
   separator: DecimalSeparator = ".",
   excludedValues: ExcludedValuesExport = "blank",
+  options?: { xlsx?: boolean },
 ): string[][] {
   const columns = data.columns.length ? data.columns : ["Title"];
   const excluded = new Set(data.excluded ?? []);
+  // The row-title column keeps its text untouched: a numeric-looking title
+  // ("1.234") rendered "1,234e0" reimports as a number, the title column
+  // collapses into data, and the rows gain a phantom data column. Titles
+  // are labels, not measurements — the separator is for data cells. The
+  // `e0` disambiguation is likewise text-format only: in XLSX a numeric
+  // cell is written as a number (or stays text behind the leading-zero
+  // guard), and the suffix would show inside the text cell ("01,234e0").
+  const titleColumn = columns[0] === "Title";
   return data.rows.map((row, r) =>
     columns.map((_, c) => {
       const cell = row[c];
       if (cell === null || cell === undefined) return "";
-      const text = separator === "," && parseCell(cell) !== null ? commaDecimalText(cell) : cell;
+      const text =
+        separator === "," && parseCell(cell) !== null && !(titleColumn && c === 0)
+          ? commaDecimalText(cell, !options?.xlsx)
+          : cell;
       if (c >= 1 && excluded.has(`${r},${c}`)) {
         if (excludedValues === "blank") return "";
         if (excludedValues === "asterisk") return `${text}*`;
@@ -1961,7 +1973,8 @@ export async function tableToXlsx(
     throw new Error(
       `This table has ${header.length.toLocaleString()} columns — an Excel sheet holds at most ${XLSX_MAX_COLUMNS.toLocaleString()}, so it can't be saved as .xlsx without losing columns. Export CSV or TXT instead, or split the table.`,
     );
-  const rows = tableTextRows(data, separator, options.excludedValues ?? "blank");
+  // XLSX writes numbers as numbers: no `e0` disambiguation in its text rows.
+  const rows = tableTextRows(data, separator, options.excludedValues ?? "blank", { xlsx: true });
   const out = options.includeColumnTitles === false ? rows : [header, ...rows];
   // One cell past Excel's text limit invalidates the whole workbook;
   // name the limit instead of writing the file.

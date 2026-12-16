@@ -1935,17 +1935,40 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // cachedResult from child analyses (Issue 33) — but an orphaned
       // analysis keeps its frozen result (seq 309), so snapshot the doomed
       // fits' results first and restore them when orphaning.
-      const doomedIds = new Set<string>();
+      // id → the table it was pinned under (its source name for the orphan
+      // banner, its parent for the child-order repair below).
+      const doomedIds = new Map<string, { sourceName: string; parentId: string }>();
       if (action.move?.deleted?.length) {
         const gone = new Set(action.move.deleted.map((d) => d.index));
-        for (const child of Object.values(nodes)) {
-          if (child.type !== "analysis" || child.parentId !== action.id) continue;
-          const yColumn = (child.analysisParams as { yColumn?: number } | undefined)?.yColumn;
-          if (yColumn !== undefined && gone.has(yColumn + 1)) doomedIds.add(child.id);
+        const collect = (tableId: string) => {
+          for (const child of Object.values(nodes)) {
+            if (child.type !== "analysis" || child.parentId !== tableId) continue;
+            const yColumn = (child.analysisParams as { yColumn?: number } | undefined)?.yColumn;
+            if (yColumn !== undefined && gone.has(yColumn + 1))
+              doomedIds.set(child.id, { sourceName: nodes[tableId]!.name, parentId: tableId });
+          }
+        };
+        collect(action.id);
+        // The update recursion below also reaches every non-frozen table
+        // computed from this one (and from those): their child fits are
+        // pinned to columns of the regenerated table at the same indexes,
+        // so a deleted index orphans theirs too — otherwise such a fit
+        // silently re-runs on whatever column lands in its slot. Frozen
+        // transformed tables keep their values and are not reached.
+        const reached = new Set([action.id]);
+        const queue = [action.id];
+        while (queue.length) {
+          const from = queue.shift()!;
+          for (const t of Object.values(nodes)) {
+            if (t.type !== "table" || t.transform?.from !== from || t.frozen || reached.has(t.id)) continue;
+            reached.add(t.id);
+            queue.push(t.id);
+            collect(t.id);
+          }
         }
       }
       const frozenResults = new Map(
-        [...doomedIds]
+        [...doomedIds.keys()]
           .map((id) => nodes[id]!)
           .filter((d) => d.cachedResult != null)
           .map((d) => [d.id, d.cachedResult] as const),
@@ -2047,7 +2070,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // the snapshot.
       if (doomedIds.size) {
         const deleted = action.move?.deleted ?? [];
-        for (const id of doomedIds) {
+        for (const [id, doomed] of doomedIds) {
           const n = nodes[id];
           if (!n) continue;
           const yColumn = (n.analysisParams as { yColumn?: number } | undefined)?.yColumn;
@@ -2057,17 +2080,20 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
             ...n,
             parentId: null,
             orphaned: true,
-            sourceTableName: node.name,
+            sourceTableName: doomed.sourceName,
             orphanedDataSet: name,
             ...(frozen != null ? { cachedResult: frozen } : {}),
           };
         }
       }
       const childOrder = doomedIds.size
-        ? { ...state.childOrder, [action.id]: (state.childOrder[action.id] ?? []).filter((id) => !doomedIds.has(id)) }
+        ? [...new Set([action.id, ...[...doomedIds.values()].map((d) => d.parentId)])].reduce(
+            (order, parentId) => ({ ...order, [parentId]: (order[parentId] ?? []).filter((id) => !doomedIds.has(id)) }),
+            { ...state.childOrder },
+          )
         : state.childOrder;
       const rootOrder = doomedIds.size
-        ? [...state.rootOrder.filter((id) => !doomedIds.has(id)), ...doomedIds]
+        ? [...state.rootOrder.filter((id) => !doomedIds.has(id)), ...doomedIds.keys()]
         : state.rootOrder;
       return { ...state, nodes, childOrder, rootOrder, isDirty: true };
     }
