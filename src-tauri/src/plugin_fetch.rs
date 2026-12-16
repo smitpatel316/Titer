@@ -24,8 +24,22 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 /// Largest response body handed back across the bridge (mirrors
-/// `HOST_FETCH_MAX_BODY_BYTES` on the TS side).
+/// `HOST_FETCH_MAX_BODY_BYTES` on the TS side). The request body is
+/// capped at the same bound before it is decoded.
 const MAX_BODY_BYTES: usize = 25 * 1024 * 1024;
+
+/// Default per-hop timeout when the broker passes none (mirrors
+/// `HOST_FETCH_TIMEOUT_MS` on the TS side), and the ceiling a passed
+/// timeout is clamped to (sweep 131 Med #5: no timeout at all meant
+/// a stalled server parked the hop — and the plugin — forever).
+const DEFAULT_TIMEOUT_MS: u64 = 60_000;
+const MAX_TIMEOUT_MS: u64 = 300_000;
+
+/// The effective hop timeout: the broker's value clamped to
+/// `1..=MAX_TIMEOUT_MS`, or the default when it passes none.
+fn effective_timeout_ms(timeout_ms: Option<u64>) -> u64 {
+    timeout_ms.map(|ms| ms.clamp(1, MAX_TIMEOUT_MS)).unwrap_or(DEFAULT_TIMEOUT_MS)
+}
 
 /// Methods the broker may use (mirrors `ALLOWED_METHODS`).
 const ALLOWED_METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
@@ -67,6 +81,20 @@ fn client() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            // Sweep 131 Med #5: a default timeout on the client itself
+            // (the per-request timeout below overrides it), so no hop
+            // can park forever on a stalled server.
+            .timeout(Duration::from_millis(DEFAULT_TIMEOUT_MS))
+            .connect_timeout(Duration::from_secs(15))
+            // No automatic decompression: `chunk()` would allocate a
+            // whole decompressed chunk before the body cap could be
+            // checked, so a small gzip/brotli/deflate bomb expanded
+            // unbounded in memory first. Identity encoding keeps
+            // every chunk network-sized and the cap check ahead of
+            // the allocation it guards.
+            .gzip(false)
+            .brotli(false)
+            .deflate(false)
             .build()
             .expect("plugin fetch client builds (no TLS config to fail)")
     })
@@ -77,10 +105,7 @@ fn client() -> &'static reqwest::Client {
 fn is_fetchable(url: &reqwest::Url) -> bool {
     match url.scheme() {
         "https" => true,
-        "http" => matches!(
-            url.host_str(),
-            Some("localhost") | Some("127.0.0.1") | Some("[::1]") | Some("::1")
-        ),
+        "http" => matches!(url.host_str(), Some("localhost") | Some("127.0.0.1") | Some("[::1]") | Some("::1")),
         _ => false,
     }
 }
@@ -104,13 +129,12 @@ pub async fn plugin_fetch_hop(
     if !ALLOWED_METHODS.contains(&method_upper.as_str()) {
         return Err("plugin fetch: method not allowed".to_string());
     }
-    let method = reqwest::Method::from_bytes(method_upper.as_bytes())
-        .map_err(|_| "plugin fetch: bad method".to_string())?;
+    let is_head = method_upper == "HEAD";
+    let method =
+        reqwest::Method::from_bytes(method_upper.as_bytes()).map_err(|_| "plugin fetch: bad method".to_string())?;
 
     let mut request = client().request(method, parsed);
-    if let Some(ms) = timeout_ms {
-        request = request.timeout(Duration::from_millis(ms.max(1)));
-    }
+    request = request.timeout(Duration::from_millis(effective_timeout_ms(timeout_ms)));
     for (name, value) in &headers {
         let lower = name.trim().to_ascii_lowercase();
         if BLOCKED_HEADERS.contains(&lower.as_str()) {
@@ -118,14 +142,22 @@ pub async fn plugin_fetch_hop(
         }
         let header_name = reqwest::header::HeaderName::from_bytes(lower.as_bytes())
             .map_err(|_| "plugin fetch: bad header name".to_string())?;
-        let header_value = reqwest::header::HeaderValue::from_str(value)
-            .map_err(|_| "plugin fetch: bad header value".to_string())?;
+        let header_value =
+            reqwest::header::HeaderValue::from_str(value).map_err(|_| "plugin fetch: bad header value".to_string())?;
         request = request.header(header_name, header_value);
     }
     if let Some(encoded) = body_base64 {
-        let bytes = STANDARD
-            .decode(encoded.trim())
-            .map_err(|_| "plugin fetch: body was not valid base64".to_string())?;
+        // Cap before decoding: base64 expands ~4/3, so an encoded
+        // body past that bound cannot decode within the cap — refuse
+        // it without allocating the decoded bytes (sweep 131 Med #5).
+        if encoded.trim().len() > MAX_BODY_BYTES / 3 * 4 + 4 {
+            return Err("plugin fetch: request body larger than 25 MB".to_string());
+        }
+        let bytes =
+            STANDARD.decode(encoded.trim()).map_err(|_| "plugin fetch: body was not valid base64".to_string())?;
+        if bytes.len() > MAX_BODY_BYTES {
+            return Err("plugin fetch: request body larger than 25 MB".to_string());
+        }
         request = request.body(bytes);
     }
 
@@ -139,16 +171,10 @@ pub async fn plugin_fetch_hop(
         }
     })?;
     let status = response.status().as_u16();
-    let location = response
-        .headers()
-        .get(reqwest::header::LOCATION)
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
-    let content_type = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
+    let location =
+        response.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+    let content_type =
+        response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(|s| s.to_string());
 
     // CR on #229: a redirect hop's body is never read — the broker
     // cancels it unread before following Location. Returning the
@@ -165,14 +191,22 @@ pub async fn plugin_fetch_hop(
         });
     }
 
+    // A declared Content-Length past the cap truncates without
+    // reading a byte (identity encoding, above, makes the header
+    // describe the bytes that would actually arrive).
+    if !is_head && response.content_length().is_some_and(|len| len > MAX_BODY_BYTES as u64) {
+        return Ok(PluginFetchHop { status, location, content_type, body_base64: String::new(), body_truncated: true });
+    }
     let mut body: Vec<u8> = Vec::new();
     let mut truncated = false;
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| "plugin fetch: response body could not be read".to_string())?
+    while let Some(chunk) =
+        response.chunk().await.map_err(|_| "plugin fetch: response body could not be read".to_string())?
     {
-        if body.len() + chunk.len() > MAX_BODY_BYTES {
+        // Stream-cap: keep only the slice that fits, never extend by
+        // a whole over-cap chunk first.
+        let remaining = MAX_BODY_BYTES - body.len();
+        if chunk.len() > remaining {
+            body.extend_from_slice(&chunk[..remaining]);
             truncated = true;
             break;
         }
@@ -212,5 +246,13 @@ mod tests {
         assert!(ok("http://127.0.0.1/x"));
         assert!(!ok("http://example.com/x"));
         assert!(!ok("ftp://example.com/x"));
+    }
+
+    #[test]
+    fn timeout_defaults_and_clamps() {
+        assert_eq!(effective_timeout_ms(None), DEFAULT_TIMEOUT_MS);
+        assert_eq!(effective_timeout_ms(Some(0)), 1);
+        assert_eq!(effective_timeout_ms(Some(5_000)), 5_000);
+        assert_eq!(effective_timeout_ms(Some(u64::MAX)), MAX_TIMEOUT_MS);
     }
 }

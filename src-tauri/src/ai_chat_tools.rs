@@ -612,21 +612,37 @@ fn truncate_table_page(text: &str) -> Option<String> {
         (shown, offset, rows_total, prior_note, reduced)
     };
     let _ = &mut columns_reduced;
-    // Trim rows from the end of the page until the payload fits. Each
-    // access re-borrows through the path so the serialize check can run
-    // between pops.
     fn path(v: &mut serde_json::Value) -> Option<&mut Vec<serde_json::Value>> {
         let obj = v.as_object_mut()?;
         obj.get_mut("values")?.get_mut("rows")?.as_array_mut()
     }
-    while {
-        let len = path(&mut value).map(|r| r.len()).unwrap_or(0);
-        len > 1 && serialize(&value).chars().count() > CHAT_TOOL_RESULT_TRUNCATE_CHARS
-    } {
-        if let Some(rows) = path(&mut value) {
-            rows.pop();
-        } else {
-            break;
+    // Sweep 131 Low #10: choose how many rows fit from per-row
+    // serialized lengths measured ONCE (prefix sums), instead of
+    // re-serializing the whole payload after every pop — quadratic
+    // on a page of many rows. The envelope is measured with the rows
+    // taken out; a reserve covers the paging metadata/note the final
+    // loop below inserts (that loop then pops at most a row or two).
+    {
+        let rows = path(&mut value).map(std::mem::take).unwrap_or_default();
+        let envelope_chars = serialize(&value).chars().count();
+        let row_chars: Vec<usize> = rows
+            .iter()
+            .map(|row| serialize(row).chars().count() + 1) // + comma
+            .collect();
+        const METADATA_RESERVE: usize = 1024;
+        let budget = CHAT_TOOL_RESULT_TRUNCATE_CHARS.saturating_sub(envelope_chars).saturating_sub(METADATA_RESERVE);
+        let mut kept = 0usize;
+        let mut used = 0usize;
+        while kept < rows.len() && used + row_chars[kept] <= budget {
+            used += row_chars[kept];
+            kept += 1;
+        }
+        // Keep at least one row when one was shown: the gigantic-row
+        // cell cut below shrinks it, and the final loop can still
+        // drop it if even that does not fit.
+        let kept = kept.max(1).min(rows.len());
+        if let Some(slot) = path(&mut value) {
+            *slot = rows.into_iter().take(kept).collect();
         }
     }
     // One gigantic row: cut its cell strings pass by pass.
@@ -689,7 +705,18 @@ fn truncate_table_page(text: &str) -> Option<String> {
                 if columns_reduced {
                     note.push_str("Chat cut: column summaries are reduced to names only (ask for include_values=false for the full summaries). ");
                 }
-                if offset + kept < rows_total {
+                if kept == 0 {
+                    // Sweep 131 Low #10: no row fit at all. Emitting
+                    // next_offset == offset here sent the caller back
+                    // to the same page forever; say the row itself is
+                    // too wide for the chat cap instead, with no
+                    // next_offset to loop on.
+                    map.insert("truncated".to_string(), serde_json::Value::Bool(true));
+                    map.remove("next_offset");
+                    note.push_str(
+                        "No row fits within the chat size limit at this offset; the row itself is too wide. Ask for specific columns or stats instead of the values page.",
+                    );
+                } else if offset + kept < rows_total {
                     map.insert("truncated".to_string(), serde_json::Value::Bool(true));
                     map.insert("next_offset".to_string(), serde_json::json!(offset + kept));
                     note.push_str(&format!(
@@ -2228,6 +2255,32 @@ mod tests {
             kept.len() * 3,
             "{out}"
         );
+    }
+
+    #[test]
+    fn table_page_with_no_fitting_row_emits_no_next_offset() {
+        // Sweep 131 Low #10: a row too wide for the cap at any cell
+        // cut must not emit next_offset == offset (the caller would
+        // re-read the same page forever).
+        let cells: Vec<serde_json::Value> = (0..500).map(|_| serde_json::json!("x".repeat(100))).collect();
+        let payload = serde_json::json!({
+            "table_id": "t1",
+            "columns": [{"name": "A"}],
+            "values": {
+                "rows_returned": 1,
+                "rows_total": 10,
+                "offset": 3,
+                "truncated": true,
+                "next_offset": 4,
+                "rows": [{"row": 3, "cells": cells}],
+            },
+        })
+        .to_string();
+        let out = truncate_tool_result(&payload);
+        let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+        assert_eq!(parsed["values"]["rows_returned"], 0, "{out}");
+        assert_eq!(parsed["values"]["truncated"], true, "{out}");
+        assert!(parsed["values"].get("next_offset").is_none(), "no looping cursor: {out}");
     }
 
     #[test]

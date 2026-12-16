@@ -425,7 +425,7 @@ fn choose_project(app: AppHandle, window: WebviewWindow) {
     let gate_window = into.clone();
     app.clone()
         .state::<dialog_gate::DialogGateState>()
-        .enqueue_picker(&gate_window, "chooseProject", Box::new(move || {
+        .enqueue_picker(&gate_window, "chooseProject", move |picker_id| Box::new(move || {
             let callback_app = app.clone();
             let callback_into = into.clone();
             app.dialog()
@@ -435,7 +435,7 @@ fn choose_project(app: AppHandle, window: WebviewWindow) {
                 .pick_file(move |file| {
                     callback_app
                         .state::<dialog_gate::DialogGateState>()
-                        .picker_done(&callback_into, "chooseProject");
+                        .picker_done(picker_id, &callback_into, "chooseProject");
                     if let Some(path) = file.and_then(|file| file.into_path().ok()) {
                         let _ = open(&callback_app, Some(callback_into), opening_for(&path.to_string_lossy()));
                     }
@@ -459,7 +459,7 @@ fn choose_prism_file(app: AppHandle, window: WebviewWindow, folder: Option<Strin
     let gate_window = label.clone();
     app.clone()
         .state::<dialog_gate::DialogGateState>()
-        .enqueue_picker(&gate_window, "choosePrismFile", Box::new(move || {
+        .enqueue_picker(&gate_window, "choosePrismFile", move |picker_id| Box::new(move || {
             let callback_app = app.clone();
             let callback_label = label.clone();
             let mut builder = app
@@ -475,7 +475,7 @@ fn choose_prism_file(app: AppHandle, window: WebviewWindow, folder: Option<Strin
             builder.pick_file(move |file| {
                 callback_app
                     .state::<dialog_gate::DialogGateState>()
-                    .picker_done(&callback_label, "choosePrismFile");
+                    .picker_done(picker_id, &callback_label, "choosePrismFile");
                 let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
                 let _ = callback_app.emit_to(callback_label.as_str(), "prism-file-picked", picked);
             });
@@ -494,7 +494,7 @@ fn choose_data_file(app: AppHandle, window: WebviewWindow, folder: Option<String
     let gate_window = label.clone();
     app.clone()
         .state::<dialog_gate::DialogGateState>()
-        .enqueue_picker(&gate_window, "chooseDataFile", Box::new(move || {
+        .enqueue_picker(&gate_window, "chooseDataFile", move |picker_id| Box::new(move || {
             let callback_app = app.clone();
             let callback_label = label.clone();
             let mut builder = app
@@ -510,7 +510,7 @@ fn choose_data_file(app: AppHandle, window: WebviewWindow, folder: Option<String
             builder.pick_file(move |file| {
                 callback_app
                     .state::<dialog_gate::DialogGateState>()
-                    .picker_done(&callback_label, "chooseDataFile");
+                    .picker_done(picker_id, &callback_label, "chooseDataFile");
                 let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
                 let _ = callback_app.emit_to(callback_label.as_str(), "data-file-picked", picked);
             });
@@ -594,7 +594,7 @@ fn choose_method_file(app: AppHandle, window: WebviewWindow) {
     let gate_window = label.clone();
     app.clone()
         .state::<dialog_gate::DialogGateState>()
-        .enqueue_picker(&gate_window, "chooseMethodFile", Box::new(move || {
+        .enqueue_picker(&gate_window, "chooseMethodFile", move |picker_id| Box::new(move || {
             let callback_app = app.clone();
             let callback_label = label.clone();
             app.dialog()
@@ -604,7 +604,7 @@ fn choose_method_file(app: AppHandle, window: WebviewWindow) {
                 .pick_file(move |file| {
                     callback_app
                         .state::<dialog_gate::DialogGateState>()
-                        .picker_done(&callback_label, "chooseMethodFile");
+                        .picker_done(picker_id, &callback_label, "chooseMethodFile");
                     let picked =
                         file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
                     let _ = callback_app.emit_to(callback_label.as_str(), "method-file-picked", picked);
@@ -624,7 +624,7 @@ fn choose_merge_file(app: AppHandle, window: WebviewWindow) {
     let gate_window = label.clone();
     app.clone()
         .state::<dialog_gate::DialogGateState>()
-        .enqueue_picker(&gate_window, "chooseMergeFile", Box::new(move || {
+        .enqueue_picker(&gate_window, "chooseMergeFile", move |picker_id| Box::new(move || {
             let callback_app = app.clone();
             let callback_label = label.clone();
             app.dialog()
@@ -635,7 +635,7 @@ fn choose_merge_file(app: AppHandle, window: WebviewWindow) {
                 .pick_file(move |file| {
                     callback_app
                         .state::<dialog_gate::DialogGateState>()
-                        .picker_done(&callback_label, "chooseMergeFile");
+                        .picker_done(picker_id, &callback_label, "chooseMergeFile");
                     let picked =
                         file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
                     let _ = callback_app.emit_to(callback_label.as_str(), "merge-file-picked", picked);
@@ -975,63 +975,75 @@ fn main() {
                     }
                 });
             }
-            RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if is_project(&label) => {
+            // Sweep 131 Low #7: forget EVERY destroyed window label,
+            // not only project-* — the engine (and any future) window
+            // can hold render spans / queued dialogs / AI state too,
+            // and a guard on is_project leaked them for the process
+            // lifetime. Only the project bookkeeping below (quit /
+            // close-all sequencing, last-window handling) stays
+            // project-scoped.
+            RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } => {
                 ai::forget_window(&label);
                 // Seq 750 round 13: the dead window's render spans and
                 // queued/showing dialogs leave the process gate with
                 // it, so they cannot wedge every other window.
                 app.state::<dialog_gate::DialogGateState>().forget_window(&label);
-                let state = app.state::<Projects>();
-                let mut projects = state.lock();
-                projects.documents.remove(&label);
-                projects.openings.remove(&label);
-                projects.new_project_windows.remove(&label);
-                let quitting = projects.quitting;
-                let closing_all = projects.closing_all;
-                // Only the window the quit sequence asked to close advances
-                // it; a window the user closed by hand meanwhile leaves the
-                // sequence waiting on its own window's answer. The same
-                // rule holds for a close-all (seq 235).
-                let advance = quitting && projects.quit_closing.as_deref() == Some(label.as_str());
-                let advance_all = closing_all && projects.close_all_closing.as_deref() == Some(label.as_str());
-                if advance {
-                    projects.quit_closing = None;
-                }
-                if advance_all {
-                    projects.close_all_closing = None;
-                }
-                drop(projects);
-                // BUG-22: the MCP snapshot registry is Rust-side state too —
-                // drop the destroyed window's snapshot here, where the
-                // window's death is certain. The frontend's `closed: true`
-                // publish never runs when a webview is destroyed (no React
-                // unmount), so without this the snapshot leaked and
-                // `titer_list_projects` listed dead projects for ever.
+                // BUG-22: drop the MCP snapshot for every label too
+                // (see the project block below for the full note).
                 app.state::<mcp::McpState>().drop_window(&label);
-                if !app.webview_windows().keys().any(|l| is_project(l) && *l != label) {
-                    if quitting {
-                        app.exit(0);
-                    } else {
-                        // The last window of a close-all is gone: the
-                        // sequence ends (Titer stays open, unlike a quit).
-                        if closing_all {
-                            app.state::<Projects>().lock().closing_all = false;
-                        }
-                        // Titer stays open: the engine window sets the menu bar for no window.
-                        if let Err(e) = app.emit_to("engine", "no-windows", ()) {
-                            eprintln!("titer: failed to emit no-windows: {e}");
-                        }
+                if is_project(&label) {
+                    let state = app.state::<Projects>();
+                    let mut projects = state.lock();
+                    projects.documents.remove(&label);
+                    projects.openings.remove(&label);
+                    projects.new_project_windows.remove(&label);
+                    let quitting = projects.quitting;
+                    let closing_all = projects.closing_all;
+                    // Only the window the quit sequence asked to close advances
+                    // it; a window the user closed by hand meanwhile leaves the
+                    // sequence waiting on its own window's answer. The same
+                    // rule holds for a close-all (seq 235).
+                    let advance = quitting && projects.quit_closing.as_deref() == Some(label.as_str());
+                    let advance_all = closing_all && projects.close_all_closing.as_deref() == Some(label.as_str());
+                    if advance {
+                        projects.quit_closing = None;
                     }
-                } else if advance {
-                    // The quit's current window is gone: ask the next one.
-                    // (close_next_project_window re-checks `quitting`, so a
-                    // cancel that landed meanwhile stops the sequence.)
-                    let _ = close_next_project_window(app);
-                } else if advance_all {
-                    // The close-all's current window is gone: ask the next one.
-                    // (close_next_for_close_all re-checks `closing_all`, so a
-                    // cancel that landed meanwhile stops the sequence.)
-                    let _ = close_next_for_close_all(app);
+                    if advance_all {
+                        projects.close_all_closing = None;
+                    }
+                    drop(projects);
+                    // BUG-22: the MCP snapshot registry is Rust-side state too —
+                    // drop the destroyed window's snapshot here, where the
+                    // window's death is certain. The frontend's `closed: true`
+                    // publish never runs when a webview is destroyed (no React
+                    // unmount), so without this the snapshot leaked and
+                    // `titer_list_projects` listed dead projects for ever.
+                    // (The drop itself now runs above for every label.)
+                    if !app.webview_windows().keys().any(|l| is_project(l) && *l != label) {
+                        if quitting {
+                            app.exit(0);
+                        } else {
+                            // The last window of a close-all is gone: the
+                            // sequence ends (Titer stays open, unlike a quit).
+                            if closing_all {
+                                app.state::<Projects>().lock().closing_all = false;
+                            }
+                            // Titer stays open: the engine window sets the menu bar for no window.
+                            if let Err(e) = app.emit_to("engine", "no-windows", ()) {
+                                eprintln!("titer: failed to emit no-windows: {e}");
+                            }
+                        }
+                    } else if advance {
+                        // The quit's current window is gone: ask the next one.
+                        // (close_next_project_window re-checks `quitting`, so a
+                        // cancel that landed meanwhile stops the sequence.)
+                        let _ = close_next_project_window(app);
+                    } else if advance_all {
+                        // The close-all's current window is gone: ask the next one.
+                        // (close_next_for_close_all re-checks `closing_all`, so a
+                        // cancel that landed meanwhile stops the sequence.)
+                        let _ = close_next_for_close_all(app);
+                    }
                 }
             }
             // A click on the Dock icon while no window is open: a new project.

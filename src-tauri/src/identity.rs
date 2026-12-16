@@ -24,36 +24,133 @@ pub fn legacy_app_data_dir(app_data_dir: &Path) -> Option<PathBuf> {
     app_data_dir.parent().map(|p| p.join(LEGACY_IDENTIFIER))
 }
 
+/// Marker written into the new app-data directory once a migration
+/// walk completes without errors (sweep 131 Med #4): later launches
+/// skip the walk entirely instead of re-walking the legacy tree on
+/// every startup. A walk that hit per-file errors writes no marker,
+/// so the next launch retries the files that failed.
+const MIGRATION_DONE_MARKER: &str = ".identity-migration-done";
+
+/// Copy one file atomically (sweep 131 Med #4): copy to a temp file
+/// in the destination directory, then rename over the destination.
+/// A crash mid-copy leaves only the temp file — never a truncated
+/// destination that the missing-only rule would then preserve
+/// forever as if it were the migrated file.
+fn copy_file_atomic(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let dir = dst.parent().unwrap_or_else(|| Path::new("."));
+    let tmp = dir.join(format!(".identity-migration-{}-{:?}.tmp", std::process::id(), std::thread::current().id()));
+    let result = std::fs::copy(src, &tmp).and_then(|_| std::fs::rename(&tmp, dst));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Whether `dst` already exists, counting a dangling symlink as
+/// existing (its presence is a destination the migration must not
+/// silently replace).
+fn destination_exists(dst: &Path) -> bool {
+    std::fs::symlink_metadata(dst).is_ok()
+}
+
 /// Copy every file under `from` that does not yet exist under `to`
 /// (recursively, creating directories). Existing destination files are
 /// never overwritten — the new install's own writes win. Returns how
-/// many files were copied. Symlinks are not followed into the copy:
-/// a link is recreated as a copy of its target file only when the
-/// target is a regular file inside `from`; anything else is skipped.
+/// many files were copied.
+///
+/// Sweep 131 Med #4 hardening:
+/// - Each file copies atomically (temp + rename, `copy_file_atomic`).
+/// - A per-file error no longer aborts the whole walk: the remaining
+///   files still migrate, and the first error is returned at the end
+///   (so the caller logs it and no done-marker is written).
+/// - Symlinks: a link to a regular file INSIDE `from` is recreated as
+///   a copy of its target; a link pointing outside `from`, to a
+///   directory, or dangling is skipped (logged), never followed out
+///   of the legacy tree.
 fn copy_missing(from: &Path, to: &Path) -> std::io::Result<usize> {
+    copy_missing_inner(from, to, from)
+}
+
+fn copy_missing_inner(from: &Path, to: &Path, root: &Path) -> std::io::Result<usize> {
     let mut copied = 0usize;
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
+    let mut first_error: Option<std::io::Error> = None;
+    let mut note_error = |e: std::io::Error, first: &mut Option<std::io::Error>| {
+        if first.is_none() {
+            *first = Some(e);
+        }
+    };
+    if let Err(e) = std::fs::create_dir_all(to) {
+        return Err(e);
+    }
+    let entries = match std::fs::read_dir(from) {
+        Ok(entries) => entries,
+        Err(e) => return Err(e),
+    };
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                note_error(e, &mut first_error);
+                continue;
+            }
+        };
         let src = entry.path();
         let dst = to.join(entry.file_name());
-        let file_type = entry.file_type()?;
+        let file_type = match entry.file_type() {
+            Ok(file_type) => file_type,
+            Err(e) => {
+                note_error(e, &mut first_error);
+                continue;
+            }
+        };
         if file_type.is_dir() {
-            copied += copy_missing(&src, &dst)?;
-        } else if file_type.is_file() && !dst.exists() {
-            std::fs::copy(&src, &dst)?;
-            copied += 1;
+            match copy_missing_inner(&src, &dst, root) {
+                Ok(n) => copied += n,
+                Err(e) => note_error(e, &mut first_error),
+            }
+        } else if file_type.is_symlink() {
+            if destination_exists(&dst) {
+                continue;
+            }
+            // Follow only a link whose canonical target is a regular
+            // file inside the legacy root.
+            let target = std::fs::canonicalize(&src)
+                .ok()
+                .filter(|t| t.is_file() && std::fs::canonicalize(root).map(|r| t.starts_with(&r)).unwrap_or(false));
+            match target {
+                Some(target) => match copy_file_atomic(&target, &dst) {
+                    Ok(()) => copied += 1,
+                    Err(e) => note_error(e, &mut first_error),
+                },
+                None => {
+                    eprintln!(
+                        "titer: identity migration skipping symlink {} (target outside the legacy directory or not a file)",
+                        src.display()
+                    );
+                }
+            }
+        } else if file_type.is_file() && !destination_exists(&dst) {
+            match copy_file_atomic(&src, &dst) {
+                Ok(()) => copied += 1,
+                Err(e) => note_error(e, &mut first_error),
+            }
         }
     }
-    Ok(copied)
+    match first_error {
+        Some(e) => Err(e),
+        None => Ok(copied),
+    }
 }
 
 /// First-launch identity migration: adopt the legacy app-data
 /// directory into the current one. Idempotent — a second launch copies
-/// nothing (every file exists). A missing legacy directory (fresh
-/// install) is a no-op. Errors are returned for logging; the caller
-/// continues either way (the legacy directory remains readable as a
-/// fallback for the bridge/discovery paths).
+/// nothing (every file exists, and the done-marker short-circuits the
+/// walk). A missing legacy directory (fresh install) is a no-op and
+/// writes no marker, so a legacy directory appearing later still
+/// migrates. Errors are returned for logging; the caller continues
+/// either way (the legacy directory remains readable as a fallback
+/// for the bridge/discovery paths), and no marker is written, so the
+/// next launch retries.
 pub fn migrate_app_data(app_data_dir: &Path) -> std::io::Result<usize> {
     let Some(legacy) = legacy_app_data_dir(app_data_dir) else {
         return Ok(0);
@@ -61,25 +158,58 @@ pub fn migrate_app_data(app_data_dir: &Path) -> std::io::Result<usize> {
     if !legacy.is_dir() {
         return Ok(0);
     }
-    copy_missing(&legacy, app_data_dir)
+    if app_data_dir.join(MIGRATION_DONE_MARKER).is_file() {
+        return Ok(0);
+    }
+    let copied = copy_missing(&legacy, app_data_dir)?;
+    // Best-effort marker: failing to write it only costs a re-walk
+    // next launch (which copies nothing), never a failed migration.
+    let marker = app_data_dir.join(MIGRATION_DONE_MARKER);
+    if let Err(e) = std::fs::write(&marker, b"") {
+        eprintln!("titer: identity migration done-marker write failed ({}): {e}", marker.display());
+    }
+    Ok(copied)
+}
+
+/// Whether a failed read of the NEW service may fall back to the
+/// legacy service (sweep 131 Med #3): only a genuine miss
+/// (`NoEntry`). Any other error — keychain locked, access refused,
+/// platform failure — must propagate: falling back would read the
+/// stale legacy secret and re-store it over a fresh secret the new
+/// service already holds but momentarily refused to return.
+fn legacy_fallback_allowed(error: &keyring::Error) -> bool {
+    matches!(error, keyring::Error::NoEntry)
 }
 
 /// Read a keychain password under the new service, falling back to the
-/// legacy service on a miss and re-storing the value under the new
-/// service (the legacy entry is left in place). `None` when neither
-/// holds an entry or the keychain refused both reads.
-pub fn keychain_load_with_legacy(new_service: &str, legacy_service: &str, account: &str) -> Option<String> {
-    if let Ok(entry) = keyring::Entry::new(new_service, account) {
-        if let Ok(value) = entry.get_password() {
-            return Some(value);
+/// legacy service only on a genuine miss (`NoEntry`) and re-storing
+/// the value under the new service (the legacy entry is left in
+/// place). `Ok(None)` when neither service holds an entry. Every
+/// other keychain error propagates as `Err` so callers can tell "no
+/// saved secret" from "the keychain refused" — and so a refused read
+/// can never overwrite a fresh secret with the legacy one.
+pub fn keychain_load_with_legacy(
+    new_service: &str,
+    legacy_service: &str,
+    account: &str,
+) -> Result<Option<String>, keyring::Error> {
+    let entry = keyring::Entry::new(new_service, account)?;
+    match entry.get_password() {
+        Ok(value) => return Ok(Some(value)),
+        Err(e) if legacy_fallback_allowed(&e) => {}
+        Err(e) => return Err(e),
+    }
+    let legacy = keyring::Entry::new(legacy_service, account)?;
+    match legacy.get_password() {
+        Ok(value) => {
+            // Re-store under the new service; a failed re-store keeps
+            // the legacy copy as the fallback for the next load.
+            let _ = entry.set_password(&value);
+            Ok(Some(value))
         }
+        Err(e) if legacy_fallback_allowed(&e) => Ok(None),
+        Err(e) => Err(e),
     }
-    let legacy = keyring::Entry::new(legacy_service, account).ok()?;
-    let value = legacy.get_password().ok()?;
-    if let Ok(entry) = keyring::Entry::new(new_service, account) {
-        let _ = entry.set_password(&value);
-    }
-    Some(value)
 }
 
 /// Delete a keychain entry under both the new and legacy services, so
@@ -152,5 +282,65 @@ mod tests {
             legacy_app_data_dir(dir).unwrap(),
             Path::new("/x/Library/Application Support/net.smitpatel.helix")
         );
+    }
+    #[test]
+    fn done_marker_skips_the_rewalk() {
+        let root = temp_root("marker");
+        let legacy = root.join(LEGACY_IDENTIFIER);
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("prefs.json"), "old").unwrap();
+        let new_dir = root.join(APP_IDENTIFIER);
+        assert_eq!(migrate_app_data(&new_dir).unwrap(), 1);
+        assert!(new_dir.join(MIGRATION_DONE_MARKER).is_file(), "marker written after a clean walk");
+        // A file appearing in the legacy tree after migration is not
+        // adopted by a re-walk.
+        std::fs::write(legacy.join("late.json"), "late").unwrap();
+        assert_eq!(migrate_app_data(&new_dir).unwrap(), 0);
+        assert!(!new_dir.join("late.json").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn per_file_error_continues_and_writes_no_marker() {
+        let root = temp_root("per-file");
+        let legacy = root.join(LEGACY_IDENTIFIER);
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("good.json"), "good").unwrap();
+        std::fs::write(legacy.join("blocked.json"), "blocked").unwrap();
+        let new_dir = root.join(APP_IDENTIFIER);
+        // A directory where blocked.json must land makes its rename fail.
+        std::fs::create_dir_all(new_dir.join("blocked.json")).unwrap();
+        assert!(migrate_app_data(&new_dir).is_err(), "the failed file is reported");
+        assert_eq!(
+            std::fs::read_to_string(new_dir.join("good.json")).unwrap(),
+            "good",
+            "the other file still migrated"
+        );
+        assert!(!new_dir.join(MIGRATION_DONE_MARKER).exists(), "no marker: next launch retries");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_inside_legacy_copies_outside_skips() {
+        let root = temp_root("symlink");
+        let legacy = root.join(LEGACY_IDENTIFIER);
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("real.json"), "real").unwrap();
+        std::os::unix::fs::symlink(legacy.join("real.json"), legacy.join("link.json")).unwrap();
+        let outside = root.join("outside.json");
+        std::fs::write(&outside, "outside").unwrap();
+        std::os::unix::fs::symlink(&outside, legacy.join("escape.json")).unwrap();
+        let new_dir = root.join(APP_IDENTIFIER);
+        migrate_app_data(&new_dir).unwrap();
+        assert_eq!(std::fs::read_to_string(new_dir.join("link.json")).unwrap(), "real");
+        assert!(!new_dir.join("escape.json").exists(), "outside symlink must not be followed");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn legacy_fallback_only_on_no_entry() {
+        assert!(legacy_fallback_allowed(&keyring::Error::NoEntry));
+        assert!(!legacy_fallback_allowed(&keyring::Error::Invalid("service".to_string(), "bad".to_string())));
     }
 }

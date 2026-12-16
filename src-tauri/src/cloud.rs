@@ -288,11 +288,15 @@ pub fn save_tokens(provider: &str, account_id: &str, tokens: &TokenSet) -> Resul
 
 pub fn load_tokens(provider: &str, account_id: &str) -> Result<TokenSet, CloudError> {
     // Identity migration (2.5.0): adopt legacy-service tokens on a miss.
+    // Sweep 131 Med #3: a keychain refusal is NOT "no saved sign-in"
+    // — it propagates as a keychain error (and never falls back to
+    // overwriting a fresh secret with the legacy one).
     let json = crate::identity::keychain_load_with_legacy(
         KEYCHAIN_SERVICE,
         KEYCHAIN_SERVICE_LEGACY,
         &token_account(provider, account_id),
     )
+    .map_err(keychain_error)?
     .ok_or_else(|| CloudError::NotAuthenticated {
         message: "No saved sign-in for this cloud account.".into(),
     })?;
@@ -335,7 +339,9 @@ pub fn load_byo_credentials(provider: &str) -> Result<Option<ByoCredentials>, Cl
         KEYCHAIN_SERVICE,
         KEYCHAIN_SERVICE_LEGACY,
         &credentials_account(provider),
-    ) {
+    )
+    .map_err(keychain_error)?
+    {
         Some(json) => serde_json::from_str(&json)
             .map(Some)
             .map_err(|_| CloudError::provider("The saved Box credentials are damaged. Re-enter them in Settings.")),
@@ -1138,11 +1144,12 @@ pub fn plugin_secure_get(plugin_id: String, key: String) -> Result<Option<String
     if !plugin_secure_valid_id(&plugin_id) || !plugin_secure_valid_key(&key) {
         return Err("Secure storage needs a valid plugin id and key.".to_string());
     }
-    Ok(crate::identity::keychain_load_with_legacy(
+    crate::identity::keychain_load_with_legacy(
         PLUGIN_KEYCHAIN_SERVICE,
         PLUGIN_KEYCHAIN_SERVICE_LEGACY,
         &plugin_secure_account(&plugin_id, &key),
-    ))
+    )
+    .map_err(|_| "Secure storage could not be read — the OS keychain refused.".to_string())
 }
 
 /// Delete a plugin's secret from the OS keychain. Returns whether
@@ -1157,6 +1164,7 @@ pub fn plugin_secure_delete(plugin_id: String, key: String) -> Result<bool, Stri
         PLUGIN_KEYCHAIN_SERVICE_LEGACY,
         &plugin_secure_account(&plugin_id, &key),
     )
+    .map_err(|_| "Secure storage could not be read — the OS keychain refused.".to_string())?
     .is_some();
     crate::identity::keychain_delete_both(
         PLUGIN_KEYCHAIN_SERVICE,
