@@ -27869,6 +27869,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     "checks",
     "cloud",
     "prism",
+    "prism-regen",
     "prism-write",
     "pzfx-write",
     "reference",
@@ -27876,12 +27877,23 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     "packages",
     "mcp-coverage",
     "sample-size",
+    "sweep-128-lib-import",
+    "a11y-docs-truth",
+    "seq758-mcp-stale",
     "workflows",
     "equiv",
     "converter",
     "updates",
     "parity2",
     "stress",
+    "plane",
+    "plane2",
+    "plane3",
+    "plane4",
+    "plane5",
+    "parity-mediums",
+    "sweep127",
+    "browser",
     "cargo-check",
     "cargo-test",
   ])
@@ -27909,42 +27921,104 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
   ok(gate.includes("reused a passing result"), "a reused leg must say so");
   const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { scripts?: Record<string, string> };
   strictEqual(pkg.scripts?.["gate:scope"], "node scripts/scoped-gate.mjs");
-  // The cross-route equivalence lanes must actually execute in the
-  // gate: `npm test` chains test:equiv, and test:equiv runs every lane.
-  ok(pkg.scripts?.test?.includes("npm run test:equiv"), "npm test must run the equivalence lanes");
-  for (const lane of ["l0-smoke", "l1-4pl", "l2-mutation", "l3-graph", "l4-failures", "l5-stale", "l6-export"])
-    ok(pkg.scripts?.["test:equiv"]?.includes(`tests/equiv/${lane}.ts`), `test:equiv must run ${lane}`);
-  // Updater regression pins (tests/updates/*.ts) must stay wired: every
-  // file chained in test:updates, and test:updates part of npm test, so
-  // the suite cannot go inert again (sweep 127).
-  ok(pkg.scripts?.test?.includes("npm run test:updates"), "npm test must run the updater pins via test:updates");
-  for (const file of [
-    "channel-manifest",
-    "concurrent-update-guards",
-    "first-launch-migration",
-    "offline-proxy-handling",
-    "platform-install-paths",
-    "swap-apply-slow-quit",
-    "update-ux-text",
-  ])
+  // Every standalone pin file must actually execute in the gate (sweeps
+  // 125/127/128 wired equiv/updates/parity2/stress; sweep 129 found 34
+  // more orphaned plane*/a11y/parity-mediums/seq758/sweep127 pins that
+  // the narrower pin below could not see). So glob ALL of tests/ — every
+  // subdirectory and every top-level file — against the wiring: a pin is
+  // wired iff npm test runs it directly, a test:<dir> script npm test
+  // chains runs it, checks.ts imports it (register-style suites such as
+  // tests/checks/* and tests/plane3/axis-frame-inspector.ts), or it is a
+  // Playwright spec under tests/ui. Anything else must be named in the
+  // exclusion map with its reason, so a future lane cannot land a pin
+  // file that nothing executes while the gate stays green.
+  const scripts = pkg.scripts ?? {};
+  const checksSource = readFileSync("tests/checks.ts", "utf8");
+  const importedByChecks = (rel: string) => checksSource.includes(`from "./${rel.replace(/\.ts$/, "")}"`);
+  const excluded = new Map<string, string>([
+    ["tests/checks/types.ts", "shared CheckRegistrar type imported by the tests/checks/* registrars; no assertions"],
+    ["tests/equiv/fixture.ts", "equivalence harness helper imported by the tests/equiv/l*-*.ts lanes"],
+    ["tests/equiv/harness.ts", "equivalence harness helper imported by the tests/equiv/l*-*.ts lanes"],
+    ["tests/equiv/normalize.ts", "equivalence harness helper imported by the tests/equiv/l*-*.ts lanes"],
+    ["tests/ui/fixtures.ts", "Playwright fixture/helper imported by tests/ui/*.spec.ts"],
+    ["tests/ui/global-setup.ts", "Playwright global setup named by playwright.config.ts, not a spec"],
+    ["tests/ui/mock-ai-transport.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
+    ["tests/ui/tauri-internals-mock.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
+    ["tests/linux-smoke.ts", "manual Linux QA smoke (qa/QA-LOG-LINUX.md); falls back to the CDN when webr-repo/ is unbuilt, so it is not a gate pin"],
+    ["tests/prism-layout-spec.ts", "independent expectation builder imported by tests/prism.ts; no assertions of its own"],
+    ["tests/release-channel.ts", "live-network release verification run at publish via test:release-channel with version arguments, never in npm test"],
+    ["tests/sample-project.ts", "sample-project generator (npm run sample writes the .hlx); its analyses are verified by checks/reference"],
+  ]);
+  // Directory pin suites: tests/<dir>/*.ts run via test:<dir>, which npm
+  // test chains and the scoped gate offers as the <dir> leg.
+  const dirScripts: Record<string, string> = {
+    equiv: "test:equiv",
+    updates: "test:updates",
+    parity2: "test:parity2",
+    stress: "test:stress",
+    plane: "test:plane",
+    plane2: "test:plane2",
+    plane3: "test:plane3",
+    plane4: "test:plane4",
+    plane5: "test:plane5",
+    "parity-mediums": "test:parity-mediums",
+    sweep127: "test:sweep127",
+  };
+  for (const [dir, script] of Object.entries(dirScripts)) {
+    ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
     ok(
-      pkg.scripts?.["test:updates"]?.includes(`node --import tsx tests/updates/${file}.ts`),
-      `test:updates must run tests/updates/${file}.ts`,
+      gate.includes(`["${dir}", [npm, "run", "${script}"]]`),
+      `the scoped gate must offer the ${dir} leg running ${script}`,
     );
-  // Parity2/stress regression pins (tests/parity2/*.ts, tests/stress/*.ts)
-  // must stay wired: glob the directories against the scripts, so a pin
-  // file added by a future lane cannot land orphaned — executed by
-  // nothing while the gate stays green (sweep 128; the 2.2.0 parity2 and
-  // stress suites shipped exactly that way).
-  for (const dir of ["parity2", "stress"]) {
-    ok(pkg.scripts?.test?.includes(`npm run test:${dir}`), `npm test must run the ${dir} pins via test:${dir}`);
-    const files = readdirSync(`tests/${dir}`).filter((name) => name.endsWith(".ts"));
-    ok(files.length > 0, `tests/${dir} must contain pin files for this wiring pin to mean anything`);
-    for (const file of files)
+  }
+  // Playwright specs are wired by the stock config's testDir; lane-local
+  // playwright.*.config.ts copies (alt ports, whole-suite testMatch gaps,
+  // port collisions — sweep 129) must not come back.
+  strictEqual(scripts["test:ui"], "playwright test");
+  ok(
+    readFileSync("playwright.config.ts", "utf8").includes('testDir: "./tests/ui"'),
+    "the stock Playwright config must collect tests/ui",
+  );
+  deepStrictEqual(
+    readdirSync(".").filter((name) => /^playwright\..*\.config\.ts$/.test(name)),
+    ["playwright.config.ts"],
+    "only the stock playwright.config.ts may exist — lane configs run the specs via the stock config instead",
+  );
+  for (const entry of readdirSync("tests", { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const dir = entry.name;
+    for (const file of readdirSync(`tests/${dir}`).filter((name) => name.endsWith(".ts"))) {
+      const rel = `${dir}/${file}`;
+      if (excluded.has(`tests/${rel}`) || importedByChecks(rel)) continue;
+      if (dir === "ui") {
+        ok(
+          file.endsWith(".spec.ts"),
+          `tests/${rel} is neither a Playwright spec nor an excluded helper — name it in the seq-551 exclusion map with its reason`,
+        );
+        continue;
+      }
+      const script = dirScripts[dir];
       ok(
-        pkg.scripts?.[`test:${dir}`]?.includes(`node --import tsx tests/${dir}/${file}`),
-        `test:${dir} must run tests/${dir}/${file} — wire it in package.json (and keep the ${dir} scoped-gate leg)`,
+        script,
+        `tests/${rel} sits in a directory with no wiring script — add test:${dir} (chained in npm test, with a scoped-gate leg) or exclude it in the seq-551 map with its reason`,
       );
+      if (script)
+        ok(
+          scripts[script]?.includes(`node --import tsx tests/${rel}`),
+          `${script} must run tests/${rel} — wire it in package.json (and keep the ${dir} scoped-gate leg)`,
+        );
+    }
+  }
+  const chainedScripts = Object.entries(scripts)
+    .filter(([name]) => name.startsWith("test:") && scripts.test?.includes(`npm run ${name}`))
+    .map(([, value]) => value);
+  for (const file of readdirSync("tests").filter((name) => name.endsWith(".ts"))) {
+    if (excluded.has(`tests/${file}`) || importedByChecks(file)) continue;
+    ok(
+      scripts.test?.includes(`node --import tsx tests/${file}`) ||
+        chainedScripts.some((value) => value.includes(`node --import tsx tests/${file}`)),
+      `npm test must run tests/${file} directly or via a chained test:* script — wire it in package.json or exclude it in the seq-551 map with its reason`,
+    );
   }
 });
 
