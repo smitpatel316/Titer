@@ -982,6 +982,10 @@ export async function buildGraphFigure(
     }
   }
 
+  // Bar hover before the capture below, so the inset copies built
+  // from preMaskData carry it too, overlay bars included (sweep 132
+  // L8); the later pass is idempotent.
+  applyBarHover(fig);
   // Points whole over the axes, as the view draws them: a point exactly on
   // a typed axis bound must not be clipped at the plot edge in an export.
   // The pre-mask traces are kept for the inset copies below: a point the
@@ -1027,7 +1031,7 @@ export async function buildGraphFigure(
   if (options.grandMean || options.grandMedian) {
     const { shapes, annotations } = grandStatParts(
       buildOptions,
-      grandStatValues(type, columns, buildOptions, dataset.summary),
+      grandStatValues(type, columns, buildOptions, dataset.summary, parent.tableType),
       !!horizontal,
       type,
     );
