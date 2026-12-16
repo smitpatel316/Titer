@@ -123,7 +123,12 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number, kee
         i++;
       }
     } else if (c === '"' && (
-      field === "" || (sampleSize !== undefined && DELIMITER_CANDIDATES.some((candidate) => text[i - 1] === candidate))
+      // After a closed quoted field a quote is junk-after-quote, not a
+      // new field (sweep 129): an empty quoted field left
+      // `field === ""`, so `""` + `"b"` silently merged into `b`. A
+      // sampling parse stays lenient, like the refusal below.
+      (field === "" && !(afterQuote && quoteFresh && sampleSize === undefined)) ||
+      (sampleSize !== undefined && DELIMITER_CANDIDATES.some((candidate) => text[i - 1] === candidate))
     )) {
       // When sampling an unknown format, a quote may follow its real separator.
       quoted = true;

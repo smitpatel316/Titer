@@ -1059,6 +1059,22 @@ function readPluginAnalysisParams(raw: unknown): PluginParamValues | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+/** Stat rows a results panel can render (sweep 129): every row an
+ *  object with a string label and a number/null/string value. A
+ *  `stats: [null]` snapshot passed the shallow array check and
+ *  crashed the panel on `s.label`. */
+function hasReadableStats(raw: Record<string, unknown>): boolean {
+  return (
+    Array.isArray(raw.stats) &&
+    raw.stats.every(
+      (s) =>
+        isObj(s) &&
+        typeof s.label === "string" &&
+        (s.value === null || typeof s.value === "string" || isFiniteNumber(s.value)),
+    )
+  );
+}
+
 /** A saved result is only trusted when it looks like one — an object whose
  *  `testType` is this analysis, with the stats, groups and notes a result
  *  always carries. Anything else is a hand edit or a newer file's shape,
@@ -1071,7 +1087,7 @@ function readCachedResult(
 ): AnalysisResult | null {
   if (!isObj(raw)) return null;
   const plausible =
-    raw.testType === analysisType && Array.isArray(raw.stats) && Array.isArray(raw.groups) && typeof raw.notes === "string";
+    raw.testType === analysisType && hasReadableStats(raw) && Array.isArray(raw.groups) && typeof raw.notes === "string";
   if (!plausible) {
     issues.push({
       severity: "warning",
@@ -1874,7 +1890,18 @@ function readNode(
       if (!isObj(n.frozenResultsByAnalysis)) return undefined;
       const out: Record<string, AnalysisResult> = {};
       for (const [analysisId, raw] of Object.entries(n.frozenResultsByAnalysis)) {
-        if (isObj(raw) && Array.isArray(raw.stats)) out[analysisId] = raw as unknown as AnalysisResult;
+        // Same plausibility bar as a cached result (sweep 129): a
+        // snapshot whose stat rows can't render (e.g. `stats: [null]`)
+        // is a hand edit, dropped — the warning below names it when
+        // nothing survives.
+        if (
+          isObj(raw) &&
+          typeof raw.testType === "string" &&
+          hasReadableStats(raw) &&
+          Array.isArray(raw.groups) &&
+          typeof raw.notes === "string"
+        )
+          out[analysisId] = raw as unknown as AnalysisResult;
       }
       return Object.keys(out).length ? out : undefined;
     })();
