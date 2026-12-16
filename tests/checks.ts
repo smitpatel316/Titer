@@ -20402,7 +20402,7 @@ check("R2-62: AICc counts the residual variance; tight-range interpolation keeps
   const enzyme = readFileSync("src/stats/xy/enzyme-inhibition.ts", "utf8");
   ok(enzyme.includes("2*(length(cf)+1)*(length(cf)+2)/(length(y)-length(cf)-2)"), "enzyme AICc must use k = p + 1");
   const reg = readNonlinearRegressionSource();
-  ok(reg.includes("specA.terms.length + 1") && reg.includes("specB.terms.length + 1"), "compareModels AICc must use k = p + 1");
+  ok(reg.includes("specA.terms.length + (specA.profiled ?? 0) + 1") && reg.includes("specB.terms.length + (specB.profiled ?? 0) + 1"), "compareModels AICc must use k = p + profiled + 1");
   // Behaviour: a line-vs-quadratic comparison's reported AICc matches the
   // TS aicc() with k = p + 1 from the returned sums of squares.
   const xs = [0, 1, 2, 3, 4, 5, 6, 7];

@@ -1045,7 +1045,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const updater = readFileSync("src-tauri/src/updater.rs", "utf8");
     ok(updater.includes("arm_update_helper_if_still_claimed"), "updater must arm via the claim re-check");
     ok(
-      updater.includes("if armed.as_deref() != Some(marker)"),
+      updater.includes("if armed.as_ref().map(|a| a.marker.as_path()) != Some(marker)"),
       "arm step must abort when a cancelled quit took the armed slot",
     );
   });
