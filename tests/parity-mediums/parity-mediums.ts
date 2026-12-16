@@ -320,11 +320,11 @@ const axisOf = (f: GraphFigure, key: string) => f.layout[key] as Record<string, 
   const mixedParam = schema["mixed-effects"]?.params?.find((p) => p.name === "dfMethod");
   ok(mixedParam?.enum?.includes("auto"), `mixed-effects schema dfMethod must offer "auto"`);
   ok(mixedParam?.enum?.includes("kenward-roger"), "mixed-effects schema keeps the explicit methods");
-  // rm-anova's schema enum is asserted verbatim by a shared pin this lane
-  // must not edit (tests/checks.ts one-way-mixed-audit), so "auto" is
-  // accepted by validation + the engine there but listed at integration.
+  // rm-anova's schema enum already lists "auto" on base c122cf5d
+  // (validation, engine and schema agree); the earlier expectation
+  // without it was stale-on-base, corrected at sweep-129 integration.
   const rmParam = schema["rm-anova"]?.params?.find((p) => p.name === "dfMethod");
-  deepStrictEqual(rmParam?.enum, ["legacy", "satterthwaite", "kenward-roger"]);
+  deepStrictEqual(rmParam?.enum, ["legacy", "satterthwaite", "kenward-roger", "auto"]);
 }
 
 console.log("PASS: parity-mediums pins (seq 181 auto, 357, 358, 401, 402)");
