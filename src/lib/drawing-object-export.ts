@@ -324,8 +324,11 @@ export async function prepareDrawingObjects(
       const rad = (deg * Math.PI) / 180;
       const cos = Math.abs(Math.cos(rad));
       const sin = Math.abs(Math.sin(rad));
-      const outW = Math.ceil(sw * cos + sh * sin);
-      const outH = Math.ceil(sw * sin + sh * cos);
+      // Epsilon inside the ceil (plane6 pixel proof): at exact right
+      // angles cos is ~6e-17, not 0, so a 200x100 turn baked to 101px
+      // wide — a transparent sliver column stretched into the box.
+      const outW = Math.ceil(sw * cos + sh * sin - 1e-9);
+      const outH = Math.ceil(sw * sin + sh * cos - 1e-9);
       const canvas = document.createElement("canvas");
       canvas.width = outW;
       canvas.height = outH;
