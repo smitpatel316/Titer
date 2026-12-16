@@ -437,13 +437,33 @@ export function createInvokeFetchHopTransport(
   return async (req) => {
     let raw: unknown;
     try {
-      raw = await invokeImpl("plugin_fetch_hop", {
+      // Sweep 131: race the invoke against the hop deadline — the
+      // timeoutMs handed to Rust is advisory, and a hung invoke
+      // (wedged command, lost response) otherwise hung the fetch
+      // forever despite the broker's deadline. The losing invoke's
+      // late settlement is swallowed, never an unhandled rejection.
+      const invokePromise = invokeImpl("plugin_fetch_hop", {
         url: req.url,
         method: req.method,
         headers: Object.entries(req.headers),
         bodyBase64: req.bodyBase64 ?? null,
         timeoutMs: req.timeoutMs,
       });
+      invokePromise.catch(() => undefined);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadlinePromise = new Promise<never>((_resolve, reject) => {
+        const wait = Math.min(Math.max(req.timeoutMs, 0), 2_147_483_647);
+        timer = setTimeout(() => {
+          const abort = new Error(`plugin_fetch_hop timed out after ${req.timeoutMs} ms`);
+          abort.name = "AbortError";
+          reject(abort);
+        }, wait);
+      });
+      try {
+        raw = await Promise.race([invokePromise, deadlinePromise]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (/timed out/i.test(message)) {
