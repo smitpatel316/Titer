@@ -66,6 +66,7 @@ import {
   type NoteFont,
   type PValueFormat,
 } from "../lib/preferences";
+import { TelemetryConsentPanel } from "./telemetry-consent-panel";
 import { PALETTES } from "../lib/palettes";
 import { resetAllZooms } from "../store/use-zoom";
 import { isMac, isNative, mcpFeedbackConsent, mcpSetFeedbackConsent, pickFolder } from "../native";
@@ -79,6 +80,7 @@ const preferenceSections = {
   ai: "AI Connections",
   flow: "FlowJo",
   feedback: "Feedback",
+  privacy: "Privacy",
   print: "Print",
 } satisfies Record<PreferenceSection, string>;
 
@@ -884,6 +886,10 @@ export function PreferencesDialog() {
                   ? "On — feedback you send also goes to the Titer team."
                   : "Off — feedback is saved on this computer for you to review."}
             </p>
+          </Section>
+
+          <Section id="privacy" activeSection={section}>
+            <TelemetryConsentPanel />
           </Section>
 
           <Section id="print" activeSection={section}>

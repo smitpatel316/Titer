@@ -72,7 +72,7 @@ export interface ReliabilityRollup {
 }
 
 /** The consent key: `"1"` = on; absent/anything else = off. */
-export const TELEMETRY_RELIABILITY_CONSENT_KEY = "titer.telemetry-reliability-consent";
+export const TELEMETRY_RELIABILITY_CONSENT_KEY = "titer.telemetry-reliability";
 /** The local rollup queue: `{ v, pendingDay, days }` as JSON. */
 export const TELEMETRY_RELIABILITY_KEY = "titer.telemetry-reliability-v1";
 export const TELEMETRY_RELIABILITY_CHANGED_EVENT = "titer:telemetry-reliability-changed";

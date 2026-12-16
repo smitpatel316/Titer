@@ -74,7 +74,7 @@ export type TimeBucket = (typeof TIME_BUCKETS)[number];
 
 /** Error classes from the existing error-log taxonomy only
  *  (`ErrorKind` in error-log.ts, plus the shell panic hook's kind). */
-export const ERROR_CLASSES = ["uncaught-exception", "unhandled-rejection", "rust-panic"] as const;
+export const ERROR_CLASSES = ["uncaught-exception", "unhandled-rejection", "rust-panic", "other"] as const;
 export type TelemetryErrorClass = (typeof ERROR_CLASSES)[number];
 
 export const UPDATE_STAGES = ["check", "download", "install", "relaunch"] as const;
@@ -824,6 +824,24 @@ export function discardQueuedTelemetryCategory(category: TelemetryCategory): voi
   } catch {
     // Best effort: a failed discard leaves the queue loadable next launch.
   }
+}
+
+/** Deletes one queued payload by index (the queue viewer's per-item
+ *  delete). Out-of-range is a no-op. Never throws. */
+export function deleteTelemetryQueueItem(index: number): void {
+  try {
+    const state = loadTelemetryQueueState();
+    if (!Number.isInteger(index) || index < 0 || index >= state.payloads.length) return;
+    state.payloads.splice(index, 1);
+    saveTelemetryQueueState(state);
+  } catch {
+    // Best effort: the queue stays loadable next launch either way.
+  }
+}
+
+/** The last day already sent, or null. Never throws. */
+export function loadTelemetryLastSentDay(): string | null {
+  return loadTelemetryQueueState().lastSentDay;
 }
 
 // ── The sample (Lane D's "exactly what is sent" preview) ─────────────────
