@@ -1790,7 +1790,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
               },
               // Nudging (seq 365) is offered where the drawn points carry
               // keys: the XY scatter family on a numeric axis, and the
-              // grouped points (interleaved scatter, bars with points on).
+              // grouped points (interleaved scatter, bars incl. horizontal with points on).
               // Summarized points carry no keys, so the rows are refused
               // there (XY replicates shown as their mean; a summary grouped
               // table, which draws no individual points at all) instead of
@@ -1801,13 +1801,14 @@ export function GraphView({ node }: { node: ProjectNode }) {
                   ? undefined
                   : type === "grouped-scatter" && dataset?.summary !== "replicates"
                     ? undefined
-                    : type === "grouped-bars" && !(options.showPoints && dataset?.summary === "replicates")
+                    : (type === "grouped-bars" || type === "grouped-hbars") && !(options.showPoints && dataset?.summary === "replicates")
                       ? undefined
                       : type === "xy-scatter" ||
                           type === "xy-bar-scatter" ||
                           type === "grouped-scatter" ||
                           type === "grouped-bars-scatter" ||
-                          type === "grouped-bars"
+                          type === "grouped-bars" ||
+                          type === "grouped-hbars"
                         ? {
                             dx: options.pointOffsets?.[[...selected][0]]?.x ?? 0,
                             dy: options.pointOffsets?.[[...selected][0]]?.y ?? 0,

@@ -714,7 +714,10 @@ function checkLink(
  * a linked analysis that doesn't exist is an error; a linked analysis
  * that isn't a child of the source table, or isn't computed yet, is a
  * warning (the graph still builds — it shows the link as missing until
- * the analysis is run).
+ * the analysis is run). `baseOptions` is what the patch merges over — a
+ * new graph's defaults on build, the graph's stored options on update —
+ * and checks that pair two options (seq 365) read the effective value:
+ * patch, else base, else the factory default.
  */
 function validateGraphOptions(
   job: McpJob,
@@ -722,6 +725,7 @@ function validateGraphOptions(
   state: GraphJobState,
   tableId: string | undefined,
   graphType?: string,
+  baseOptions?: Partial<GraphOptions>,
 ): { options: Partial<GraphOptions>; warnings: string[]; clears: string[] } {
   if (raw === undefined || raw === null) return { options: {}, warnings: [], clears: [] };
   if (!isPlainObject(raw)) throw jobErr(job, `“options” must be an object of graph options.`);
@@ -839,32 +843,26 @@ function validateGraphOptions(
       // XY replicates to their mean, whose points are keyless centers),
       // storing the offsets would silently move nothing — refuse by name.
       if (Object.keys(out).length) {
-        const keyed = ["xy-scatter", "xy-bar-scatter", "grouped-scatter", "grouped-bars-scatter", "grouped-bars"];
+        const keyed = ["xy-scatter", "xy-bar-scatter", "grouped-scatter", "grouped-bars-scatter", "grouped-bars", "grouped-hbars"];
         if (graphType !== undefined && !keyed.includes(graphType))
           throw jobErr(
             job,
-            `option “pointOffsets” (seq 365 hand nudges) applies only where points carry keys — xy-scatter, xy-bar-scatter, grouped-scatter, grouped-bars-scatter and grouped-bars with points shown; a “${graphType}” graph's points carry no keys to nudge.`,
+            `option “pointOffsets” (seq 365 hand nudges) applies only where points carry keys — xy-scatter, xy-bar-scatter, grouped-scatter, grouped-bars-scatter and grouped-bars/grouped-hbars with points shown; a “${graphType}” graph's points carry no keys to nudge.`,
           );
-        if (graphType === "xy-scatter" && raw.xyReplicates === "mean" && raw.xyStyle !== "spaghetti")
-          throw jobErr(
-            job,
-            `option “pointOffsets” needs individual points — xyReplicates “mean” draws keyless summarized points nothing would move.`,
-          );
-        if (graphType === "grouped-bars" && raw.showPoints === false)
-          throw jobErr(
-            job,
-            `option “pointOffsets” needs the points overlay — a “grouped-bars” graph without “showPoints” draws bars only, so no points carry keys to nudge (the Format panel refuses the nudge rows there too).`,
-          );
-        // Seq 365 summary path (mirrors the Format panel's gate in
+        // Seq 365 summary path first (mirrors the Format panel's gate in
         // graph-view.tsx): on a summary-format grouped table the grouped
         // builders draw no individual points at all — grouped-scatter
         // skips its points trace and the bars points overlay requires
         // replicates — so keyed offsets would store and move nothing.
         // The primary table's format governs (multi-table graphs refuse
-        // mixed formats in validateGraphSources).
+        // mixed formats in validateGraphSources). Checked before the pair
+        // checks below: no points exist here whatever they say.
         if (
           graphType !== undefined &&
-          (graphType === "grouped-scatter" || graphType === "grouped-bars-scatter" || graphType === "grouped-bars") &&
+          (graphType === "grouped-scatter" ||
+            graphType === "grouped-bars-scatter" ||
+            graphType === "grouped-bars" ||
+            graphType === "grouped-hbars") &&
           tableId !== undefined
         ) {
           const tableNode = state.nodes[tableId];
@@ -878,6 +876,27 @@ function validateGraphOptions(
               );
           }
         }
+        // Effective pair values (seq 365 remainder): a patch that omits
+        // showPoints / xyReplicates / xyStyle still lands over the base
+        // options (stored on update, new-graph defaults on build), so the
+        // pair checks read patch → base → factory default, never the patch
+        // alone. An invalid-typed patch value falls back here and is then
+        // rejected by its own field check when the loop reaches it.
+        const effShowPoints =
+          typeof raw.showPoints === "boolean" ? raw.showPoints : (baseOptions?.showPoints ?? DEFAULT_GRAPH_OPTIONS.showPoints);
+        const effXyReplicates =
+          typeof raw.xyReplicates === "string" ? raw.xyReplicates : (baseOptions?.xyReplicates ?? DEFAULT_GRAPH_OPTIONS.xyReplicates);
+        const effXyStyle = typeof raw.xyStyle === "string" ? raw.xyStyle : baseOptions?.xyStyle;
+        if (graphType === "xy-scatter" && effXyReplicates === "mean" && effXyStyle !== "spaghetti")
+          throw jobErr(
+            job,
+            `option “pointOffsets” needs individual points — xyReplicates “mean” draws keyless summarized points nothing would move.`,
+          );
+        if ((graphType === "grouped-bars" || graphType === "grouped-hbars") && effShowPoints === false)
+          throw jobErr(
+            job,
+            `option “pointOffsets” needs the points overlay — a “${graphType}” graph without “showPoints” draws bars only, so no points carry keys to nudge (the Format panel refuses the nudge rows there too).`,
+          );
       }
       options[key] = out;
     } else if (TEXT_STYLE_FIELDS.includes(key)) {
@@ -1459,12 +1478,13 @@ export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
     if (errors.length) throw jobErr(job, errors.join(" "));
     sourceTableIds = [...(args.source_table_ids as string[])];
   }
-  const { options, warnings } = validateGraphOptions(job, args.options, state, tableId, graphType);
+  const defaults = newGraphOptions(graphType as GraphType, table.data?.errorFormat);
+  const { options, warnings } = validateGraphOptions(job, args.options, state, tableId, graphType, defaults);
   const clash = name !== undefined && Object.values(state.nodes).some((n) => n.parentId === tableId && n.name === name);
   const merged: GraphOptions = buildGraphTitle(
     job,
     {
-      ...newGraphOptions(graphType as GraphType, table.data?.errorFormat),
+      ...defaults,
       ...options,
     },
     options,
@@ -1504,7 +1524,7 @@ export function executeUpdateGraph(job: McpJob, deps: GraphJobDeps): GraphJobOut
   if (!node) throw jobErr(job, `${missingNodeJobMessage("graph", graphId)} Run titer_list_projects to see the graphs.`);
   if (node.type !== "graph") throw jobErr(job, `“${node.name}” is a ${node.type}, not a graph.`);
   const tableId = node.parentId && state.nodes[node.parentId]?.type === "table" ? node.parentId : undefined;
-  const { options, warnings, clears } = validateGraphOptions(job, args.options, state, tableId, graphType ?? node.graphType);
+  const { options, warnings, clears } = validateGraphOptions(job, args.options, state, tableId, graphType ?? node.graphType, node.graphOptions ?? undefined);
   // FlowJo (seq 450): a flow graph's options name its sample's parameters
   // and populations — validate the merged picks (current + this patch,
   // for the target type) before anything lands, and keep the effective
