@@ -2084,7 +2084,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       // At/below the minimum, zooming out is a no-op like
                       // the disabled button (sweep 132 M1) — it must not
                       // fall through to the reset branch and jump up to fit.
-                      else if (action === "out") {}
+                      else if (action === "out") return;
                       else resetZoomFit();
                     }}
                   >
