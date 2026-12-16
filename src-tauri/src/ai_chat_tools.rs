@@ -659,45 +659,70 @@ fn truncate_table_page(text: &str) -> Option<String> {
             rows.clear();
         }
     }
-    let kept = path(&mut value).map(|r| r.len()).unwrap_or(0);
-    {
-        let obj = value.as_object_mut()?;
-        let values = obj.get_mut("values")?;
-        if let Some(map) = values.as_object_mut() {
-            map.insert("rows_returned".to_string(), serde_json::json!(kept));
-            let mut note = String::new();
-            if columns_reduced {
-                note.push_str("Chat cut: column summaries are reduced to names only (ask for include_values=false for the full summaries). ");
-            }
-            if offset + kept < rows_total {
-                map.insert("truncated".to_string(), serde_json::Value::Bool(true));
-                map.insert("next_offset".to_string(), serde_json::json!(offset + kept));
-                note.push_str(&format!(
-                    "Showing rows {offset}..{} of {rows_total}. Call again with offset={} for the next rows.",
-                    offset + kept,
-                    offset + kept
-                ));
-            } else if kept < shown {
-                map.insert("truncated".to_string(), serde_json::Value::Bool(true));
-                map.remove("next_offset");
-                note.push_str("Every row is shown, but the values page was trimmed to fit the chat size limit.");
-            }
-            if !prior_note.is_empty() {
-                note = format!("{prior_note} {note}");
-            }
-            if !note.is_empty() {
-                map.insert(
-                    "truncation_note".to_string(),
-                    serde_json::Value::String(note.trim().to_string()),
-                );
+    // Apply the page metadata, then measure the COMPLETED payload:
+    // the note itself can push a nearly-fitting page over the cap
+    // (CR on #229), so rows keep dropping — metadata recomputed each
+    // pass — until the final JSON fits or no rows remain. The counts
+    // are recomputed from the retained rows (`cells_returned` counts
+    // every emitted cell, as the producer does), never carried stale.
+    loop {
+        let kept = path(&mut value).map(|r| r.len()).unwrap_or(0);
+        let cells_kept = path(&mut value)
+            .map(|rows| {
+                rows.iter()
+                    .map(|row| {
+                        row.get("cells")
+                            .and_then(|c| c.as_array())
+                            .map(|a| a.len())
+                            .unwrap_or(0)
+                    })
+                    .sum::<usize>()
+            })
+            .unwrap_or(0);
+        {
+            let obj = value.as_object_mut()?;
+            let values = obj.get_mut("values")?;
+            if let Some(map) = values.as_object_mut() {
+                map.insert("rows_returned".to_string(), serde_json::json!(kept));
+                map.insert("cells_returned".to_string(), serde_json::json!(cells_kept));
+                let mut note = String::new();
+                if columns_reduced {
+                    note.push_str("Chat cut: column summaries are reduced to names only (ask for include_values=false for the full summaries). ");
+                }
+                if offset + kept < rows_total {
+                    map.insert("truncated".to_string(), serde_json::Value::Bool(true));
+                    map.insert("next_offset".to_string(), serde_json::json!(offset + kept));
+                    note.push_str(&format!(
+                        "Showing rows {offset}..{} of {rows_total}. Call again with offset={} for the next rows.",
+                        offset + kept,
+                        offset + kept
+                    ));
+                } else if kept < shown {
+                    map.insert("truncated".to_string(), serde_json::Value::Bool(true));
+                    map.remove("next_offset");
+                    note.push_str("Every row is shown, but the values page was trimmed to fit the chat size limit.");
+                }
+                if !prior_note.is_empty() {
+                    note = format!("{prior_note} {note}");
+                }
+                if !note.is_empty() {
+                    map.insert(
+                        "truncation_note".to_string(),
+                        serde_json::Value::String(note.trim().to_string()),
+                    );
+                }
             }
         }
-    }
-    let out = serialize(&value);
-    if out.chars().count() <= CHAT_TOOL_RESULT_TRUNCATE_CHARS {
-        Some(out)
-    } else {
-        None
+        let out = serialize(&value);
+        if out.chars().count() <= CHAT_TOOL_RESULT_TRUNCATE_CHARS {
+            return Some(out);
+        }
+        match path(&mut value) {
+            Some(rows) if !rows.is_empty() => {
+                rows.pop();
+            }
+            _ => return None,
+        }
     }
 }
 
@@ -2092,6 +2117,13 @@ mod tests {
             parsed["values"]["next_offset"].as_u64().unwrap() as usize,
             kept.len(),
             "next page must start at the first omitted row: {out}"
+        );
+        // CR on #229: cells_returned is recomputed from the retained
+        // rows (3 cells each), never the producer's stale count.
+        assert_eq!(
+            parsed["values"]["cells_returned"].as_u64().unwrap() as usize,
+            kept.len() * 3,
+            "{out}"
         );
     }
 

@@ -55,6 +55,13 @@ pub struct PluginFetchHop {
     pub body_truncated: bool,
 }
 
+/// Whether a status is a redirect the broker may follow (mirrors
+/// `REDIRECT_STATUSES` on the TS side). Redirect bodies are never
+/// read (see `plugin_fetch_hop`).
+fn is_redirect_status(status: u16) -> bool {
+    matches!(status, 301 | 302 | 303 | 307 | 308)
+}
+
 fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
@@ -143,6 +150,21 @@ pub async fn plugin_fetch_hop(
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
 
+    // CR on #229: a redirect hop's body is never read — the broker
+    // cancels it unread before following Location. Returning the
+    // status + Location immediately means a server that stalls its
+    // redirect body cannot starve the follow-up hop, and no body
+    // bytes cross the bridge for responses nobody consumes.
+    if is_redirect_status(status) && location.is_some() {
+        return Ok(PluginFetchHop {
+            status,
+            location,
+            content_type,
+            body_base64: String::new(),
+            body_truncated: false,
+        });
+    }
+
     let mut body: Vec<u8> = Vec::new();
     let mut truncated = false;
     while let Some(chunk) = response
@@ -169,6 +191,18 @@ pub async fn plugin_fetch_hop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redirect_statuses_mirror_the_broker_set() {
+        // CR on #229: these (with a Location) skip the body read; the
+        // broker cancels redirect bodies unread before following.
+        for status in [301, 302, 303, 307, 308] {
+            assert!(is_redirect_status(status), "{status}");
+        }
+        for status in [200, 300, 304, 404, 500] {
+            assert!(!is_redirect_status(status), "{status}");
+        }
+    }
 
     #[test]
     fn fetchable_mirrors_scheme_and_loopback_rules() {

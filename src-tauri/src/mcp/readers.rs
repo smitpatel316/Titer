@@ -619,20 +619,41 @@ pub(super) fn jobs_payload(jobs: &[Job], offset: usize) -> serde_json::Value {
 /// The `titer_read_activity` answer: the log's last lines, newest
 /// last, `total_lines` counting the lines the limit selected,
 /// payload-capped (sweep 128: 500 lines × 4000 chars shipped
-/// whole). The cap keeps the newest end — a log tail is read for
-/// its end — so the lines reverse around it and come back in
-/// stored order.
+/// whole). Over budget, whole oldest lines drop first so the
+/// newest end — the end a log tail is read for — survives in
+/// stored order and every kept line stays intact (CR on #229).
 pub(super) fn activity_payload(lines: Vec<String>) -> serde_json::Value {
     let total_lines = lines.len();
-    let mut out = serde_json::json!({ "lines": lines, "total_lines": total_lines });
-    if let Some(arr) = out.get_mut("lines").and_then(|l| l.as_array_mut()) {
-        arr.reverse();
+    let before = rough_len(&serde_json::json!({ "lines": lines, "total_lines": total_lines }));
+    if before <= MAX_TOOL_PAYLOAD_BYTES {
+        return serde_json::json!({ "lines": lines, "total_lines": total_lines });
     }
-    cap_tool_payload(&mut out);
-    if let Some(arr) = out.get_mut("lines").and_then(|l| l.as_array_mut()) {
-        arr.reverse();
+    // CR on #229: drop WHOLE oldest lines until the aggregate fits.
+    // The generic payload cap cuts long strings mid-text, which inside
+    // a JSONL line would remove its closing delimiters and undo the
+    // per-line validity `truncate_activity_line` established. Dropping
+    // from the oldest end keeps the newest tail, in stored order.
+    let mut kept = lines;
+    let budget = PAYLOAD_CAP_TARGET.saturating_sub(1024);
+    while kept.len() > 1
+        && rough_len(&serde_json::json!({ "lines": kept, "total_lines": total_lines })) > budget
+    {
+        kept.remove(0);
     }
-    out
+    if kept.len() == 1
+        && rough_len(&serde_json::json!({ "lines": kept, "total_lines": total_lines })) > budget
+    {
+        // One line alone busts the budget (callers normally
+        // pre-truncate): an empty tail beats an over-cap payload.
+        kept.clear();
+    }
+    serde_json::json!({
+        "lines": kept,
+        "total_lines": total_lines,
+        "truncated": true,
+        "truncation_note": TRUNCATION_NOTE,
+        "payload_bytes_before": before,
+    })
 }
 
 /// Cap one stored activity line at 4,000 characters (Low #174). Lines

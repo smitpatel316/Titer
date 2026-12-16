@@ -956,8 +956,28 @@ fn search_jobs_activity_error_log_payloads_cap_with_totals() {
     assert_eq!(out["total_lines"], 500, "{out}");
     let kept = out["lines"].as_array().expect("lines");
     assert!(kept.len() < 500, "{out}");
-    assert!(kept.first().and_then(|l| l.as_str()).unwrap_or("").starts_with("line-400"), "{out}");
+    // The kept lines are the newest contiguous suffix, in order
+    // (CR on #229: whole-line drops, exact count is budget-derived).
+    let first = kept.first().and_then(|l| l.as_str()).unwrap_or("");
+    let first_idx: usize = first[5..8].parse().expect("line-NNN prefix");
+    assert_eq!(first_idx, 500 - kept.len(), "{out}");
     assert!(kept.last().and_then(|l| l.as_str()).unwrap_or("").starts_with("line-499"), "{out}");
+
+    // CR on #229: JSONL validity survives the AGGREGATE cap too, not
+    // just the per-line cut — 100 long JSON entries, each pre-cut by
+    // truncate_activity_line, must still parse after activity_payload.
+    let json_lines: Vec<String> = (0..100)
+        .map(|i| truncate_activity_line(&json!({ "i": i, "message": "m".repeat(5000) }).to_string()))
+        .collect();
+    let out = activity_payload(json_lines);
+    assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
+    let kept = out["lines"].as_array().expect("lines");
+    assert!(!kept.is_empty(), "{out}");
+    for line in kept {
+        let text = line.as_str().expect("line text");
+        serde_json::from_str::<serde_json::Value>(text)
+            .unwrap_or_else(|e| panic!("kept line lost JSON validity ({e}): {text:.80}…"));
+    }
 
     let entries: Vec<serde_json::Value> = (0..500)
         .map(|_| json!({ "message": "m".repeat(400), "stack": "s".repeat(400) }))
