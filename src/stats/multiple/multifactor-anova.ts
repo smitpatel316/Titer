@@ -456,7 +456,10 @@ export async function runMultifactorAnova(
       partial == null || !Number.isFinite(partial) || partial >= 1 ? null : Math.sqrt(partial / (1 - partial));
     // Omega squared / partial omega squared (Hays, 1994; Lakens, 2013): the
     // Type III SS with the chance-expected share (df·MSE) removed — as
-    // computed, never clipped. Point estimates only, like the table's.
+    // computed, never clipped. The partial value's 95% CI reuses the
+    // partial eta bounds below (population partial ω² = partial η²,
+    // Steiger 2004 Eqs. 13/16); the total value has no CI here — it
+    // depends on the other terms' noncentralities.
     // Scaled quantities throughout (sweep 128): `ss`, `ssResid` and
     // `sstot` are the scaled copies, so the MSE must be the scaled one
     // too — the raw `v.mse`/`v.sstot` are ×sc² (or NA when sc² itself is
@@ -492,6 +495,14 @@ export async function runMultifactorAnova(
               v[`${keyOf(term.rTerm)}Lo`] ?? null,
               v[`${keyOf(term.rTerm)}Hi`] ?? null,
               `${term.label} partial eta squared `,
+            ),
+            // Partial omega squared's 95% CI: the same λ bounds (see the
+            // omega note above) under its own label.
+            ...ciRows(
+              "two-sided",
+              v[`${keyOf(term.rTerm)}Lo`] ?? null,
+              v[`${keyOf(term.rTerm)}Hi`] ?? null,
+              `${term.label} partial omega squared `,
             ),
             { label: `${term.label} Cohen's f`, value: cohensF },
           ]),

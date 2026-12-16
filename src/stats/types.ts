@@ -2409,11 +2409,22 @@ export interface EffectSizeRow {
   /** Omega squared (Hays, 1994): (SS_effect − df_effect·MS_error) /
    *  (SS_total + MS_error) — eta squared with the chance-expected share
    *  removed, so it can read slightly negative when F < 1 (reported as
-   *  computed, never clipped). Point estimate only: no CI is reported. */
+   *  computed, never clipped). */
   omega2: number | null;
   /** Partial omega squared (Lakens, 2013): (SS_effect − df_effect·MS_error) /
-   *  (SS_effect + SS_error + MS_error). Point estimate only. */
+   *  (SS_effect + SS_error + MS_error). */
   partialOmega2: number | null;
+  /** 95% CIs for the population omega values, from the same noncentral-F
+   *  λ bounds as the partial eta squared CI (Steiger 2004, Eqs. 13/16:
+   *  population ω² and partial η² are the same quantity, λ/(λ + N), so the
+   *  bounds coincide; the sample estimators above differ). `omega2Lo/Hi`
+   *  are set only where the total value is the partial value (one-factor
+   *  designs); in multifactor designs the total depends on the other
+   *  effects' noncentralities and one F statistic cannot bound it. */
+  omega2Lo: number | null;
+  omega2Hi: number | null;
+  partialOmega2Lo: number | null;
+  partialOmega2Hi: number | null;
 }
 
 /** One group of a survival analysis: its subjects, its events, and its median survival with
