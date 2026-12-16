@@ -340,24 +340,59 @@ function dataOptions(c: SectionContext): React.ReactNode {
     case "ridgeline-plot":
       return (
         <>
+          {c.tableType === "multiple" && (
+            <ColumnSelectRow
+              label="Variable"
+              value={options.xVariable ?? c.numericNames[0]}
+              names={c.numericNames}
+              onChange={(xVariable) => set({ xVariable })}
+            />
+          )}
           <NumRow
             label="Bandwidth ×"
             value={options.densityBandwidth}
-            onChange={(densityBandwidth) => set({ densityBandwidth })}
+            onChange={(v) =>
+              set({ densityBandwidth: v === undefined ? undefined : clamp(v, GRAPH_LIMITS.densityBandwidth) })
+            }
           />
           {graphType === "ridgeline-plot" && (
             <NumRow
               label="Ridge height"
               value={options.ridgelineOverlap}
-              onChange={(ridgelineOverlap) => set({ ridgelineOverlap })}
+              onChange={(v) =>
+                set({ ridgelineOverlap: v === undefined ? undefined : clamp(v, GRAPH_LIMITS.ridgelineOverlap) })
+              }
             />
           )}
           <p className="text-small text-secondary">
             Gaussian kernel density. The bandwidth is Silverman's rule of thumb (as in R's bw.nrd0) times the
             factor above — 1 is the rule itself. The curve is drawn on a fixed grid ({graphType === "ridgeline-plot" ? "256" : "128"} points),
-            with every value contributing; nothing is sampled or thinned.
+            with every value contributing (large sets are binned for speed); nothing is sampled or thinned.
           </p>
         </>
+      );
+    case "raincloud-plot":
+      return (
+        <>
+          <NumRow
+            label="Bandwidth ×"
+            value={options.densityBandwidth}
+            onChange={(densityBandwidth) => set({ densityBandwidth })}
+          />
+          <p className="text-small text-secondary">
+            A half-violin (one side of the Gaussian kernel density, drawn on a fixed 128-point grid with every
+            value contributing), its box, and every individual value jittered over the box. The bandwidth is
+            Silverman's rule of thumb (as in R's bw.nrd0) times the factor above — 1 is the rule itself.
+          </p>
+        </>
+      );
+    case "slopegraph":
+      return (
+        <p className="text-small text-secondary">
+          The first two data sets are the two conditions (left and right); each row is one item, joined by a
+          line and labelled at both ends. Further data sets are named on the figure, not drawn. Past 500 items
+          the endpoint labels are left off (the figure says so) so they stay readable.
+        </p>
       );
     case "pie":
     case "donut":
@@ -426,6 +461,34 @@ function dataOptions(c: SectionContext): React.ReactNode {
           />
         )
       );
+    case "competing-risks-cif": {
+      // Time, status (0 censored, 1/2/… causes) and an optional grouping
+      // variable — the picks the deriver builds the curves from.
+      const time = options.crTimeVariable ?? c.numericNames[0];
+      return (
+        <>
+          <ColumnSelectRow
+            label="Time variable"
+            value={time}
+            names={c.numericNames}
+            onChange={(crTimeVariable) => set({ crTimeVariable })}
+          />
+          <ColumnSelectRow
+            label="Status variable"
+            value={options.crStatusVariable ?? c.numericNames.find((n) => n !== time)}
+            names={c.numericNames}
+            onChange={(crStatusVariable) => set({ crStatusVariable })}
+          />
+          <ColumnSelectRow
+            label="Group variable"
+            value={options.crGroupVariable}
+            names={c.allNames}
+            allowNone
+            onChange={(crGroupVariable) => set({ crGroupVariable: crGroupVariable || undefined })}
+          />
+        </>
+      );
+    }
     case "xy-scatter":
     case "xy-spikes":
     case "xy-bar-scatter":

@@ -79,7 +79,12 @@ import {
   TicksRow,
   Toggle,
 } from "./panel-controls";
+import { TEXT_FONT_FAMILIES } from "./selected-text";
 import { axesRangeInputs, hasTableXAxis, logScaleOffered, rightYDataset, withTitle } from "./plot-helpers";
+
+/** The Text section's Font choices (seq 352): the Default font preference,
+ *  or a named face — the same faces the Selected Text dialog offers. */
+const GRAPH_FONT_CHOICES = TEXT_FONT_FAMILIES.map((f) => ({ value: f.family ?? "default", label: f.label }));
 import { AXIS_BREAK_STYLES, axisBreakOffered, DEFAULT_AXIS_BREAK_GAP, MAX_AXIS_BREAK_GAP } from "./axis-breaks";
 import { dataControls, statisticsControls, styleControls, type SectionContext } from "./format-sections";
 import {
@@ -90,6 +95,7 @@ import {
 } from "../../lib/axis-dates";
 import { VOLCANO_SERIES } from "./volcano";
 import { MatchSection } from "./match-graph";
+import type { InspectorGroup } from "./graph-inspector";
 import { DrawingsSection } from "./drawings-section";
 import { useLayout } from "../../store/use-layout";
 
@@ -102,12 +108,19 @@ interface Selection {
   set: (style: PointStyle) => void;
   resize: (by: number) => void;
   reset: () => void;
+  /** Hand nudge (seq 365): the first selected point's offset in data units and
+   *  how to write one to every selected point. Absent where nudging isn't
+   *  offered (non-XY-scatter graphs). */
+  nudge?: { dx: number; dy: number; set: (dx: number, dy: number) => void };
 }
 
 interface Props extends SectionContext {
   graphId: string;
   setSeriesStyle: (key: string, style: SeriesStyle) => void;
   selection?: Selection;
+  /** The Graph Inspector's read-only rows (seq 413), resolved in the graph
+   *  view from its selection and drawn figure. Absent: no inspector. */
+  inspector?: InspectorGroup[];
   /** The graph's drawings, the one picked, and what the Drawings section does with them. */
   drawings: Omit<React.ComponentProps<typeof DrawingsSection>, "collapsed" | "onToggle">;
   canExport: boolean;
@@ -139,6 +152,9 @@ const STYLE_OPTIONS: (keyof GraphOptions)[] = [
   "groupLayout",
   "bars",
   "showPoints",
+  "barLabels",
+  "barBaseline",
+  "plotOrder",
   "fill",
   "pointShape",
   "pointSize",
@@ -337,6 +353,10 @@ export function FormatPanel(props: Props) {
     pattern: module.patterns?.(options),
     center: module.summarizes?.(options),
     error: module.summarizes?.(options),
+    // A series' own line width wherever it offers dashes (seq 367), and
+    // its XY draw mode on the XY scatter (seq 368).
+    lineWidth: module.lines?.(options) && family !== "column",
+    xyStyle: graphType === "xy-scatter",
   };
   const statistics = statisticsControls(props);
   const data = dataControls(props);
@@ -344,6 +364,27 @@ export function FormatPanel(props: Props) {
 
   return (
     <>
+      {/* Seq 413: the Graph Inspector — what is picked, as drawn. Read-only;
+          the sections below own the editing. It leads the panel and is not
+          part of SECTIONS, so the established section order is unchanged. */}
+      {props.inspector && (
+        <Section title="Graph Inspector" icon={<CursorClickIcon />} {...fold("Graph Inspector")}>
+          {props.inspector.map((group) => (
+            <div key={group.title} className="flex flex-col gap-1">
+              <span className="text-small-strong text-primary">{group.title}</span>
+              {group.rows.map((r) => (
+                <div key={r.label} className="flex items-baseline justify-between gap-2">
+                  <span className="text-small text-secondary">{r.label}</span>
+                  <span className="min-w-0 truncate text-right text-small text-primary" title={r.value}>
+                    {r.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </Section>
+      )}
+
       {statistics && (
         <Section title="Statistics" icon={<SigmaIcon />} {...fold("Statistics")}>
           {statistics}
@@ -391,6 +432,8 @@ export function FormatPanel(props: Props) {
                 offer={offer}
                 center={options.center}
                 error={options.error}
+                lineWidth={options.lineWidth}
+                xyStyle={options.xyStyle}
                 own={own}
                 onChange={(style) => setSeriesStyle(name, style)}
               />
@@ -449,6 +492,20 @@ export function FormatPanel(props: Props) {
             checked={selection.style.label}
             onChange={(label) => selection.set({ label: label || undefined })}
           />
+          {selection.nudge && (
+            <>
+              <NumRow
+                label="Nudge X"
+                value={selection.nudge.dx}
+                onChange={(dx) => selection.nudge!.set(dx ?? 0, selection.nudge!.dy)}
+              />
+              <NumRow
+                label="Nudge Y"
+                value={selection.nudge.dy}
+                onChange={(dy) => selection.nudge!.set(selection.nudge!.dx, dy ?? 0)}
+              />
+            </>
+          )}
         </Section>
       )}
 
@@ -458,7 +515,7 @@ export function FormatPanel(props: Props) {
         title="Text"
         icon={<TextTIcon />}
         {...fold("Text")}
-        action={reset(["fontSize", "xTitleGap", "yTitleGap", "legend", "note", "sigShifts"])}
+        action={reset(["fontSize", "fontFamily", "xTitleGap", "yTitleGap", "legend", "note", "sigShifts"])}
       >
         <TextRow label="Title" value={options.title} onChange={(title) => set({ title })} />
         {constants.length > 0 && (
@@ -501,6 +558,16 @@ export function FormatPanel(props: Props) {
           step={1}
           onChange={(fontSize) => set({ fontSize })}
         />
+        <Choice
+          label="Font"
+          value={options.fontFamily ?? "default"}
+          onChange={(fontFamily) => set({ fontFamily: fontFamily === "default" ? undefined : fontFamily })}
+          items={GRAPH_FONT_CHOICES}
+        />
+        <p className="text-small text-secondary">
+          The graph&rsquo;s font for every text; one text&rsquo;s own style (Change &gt; Selected Text…) still
+          wins for that text. SVG exports name this face; PDF and EPS draw its closest standard substitute.
+        </p>
       </Section>
 
       {hasAxes && (
@@ -531,6 +598,8 @@ export function FormatPanel(props: Props) {
             "y2NumberFormat",
             "axisWidth",
             "refLines",
+            "grandMean",
+            "grandMedian",
             "rightYDataset",
             "y2Label",
             "y2Scale",
@@ -553,6 +622,35 @@ export function FormatPanel(props: Props) {
             "xScaleBar",
             "yScaleBar",
             "y2ScaleBar",
+            "xRowTitleLabels",
+            "frameStyle",
+            "xOrigin",
+            "yOrigin",
+            "xSpineColor",
+            "ySpineColor",
+            "y2SpineColor",
+            "xSpineWidth",
+            "ySpineWidth",
+            "y2SpineWidth",
+            "yTitleLocation",
+            "yTitleRotation",
+            "catTickSkip",
+            "catTickRotate",
+            "xReversed",
+            "yReversed",
+            "y2Reversed",
+            "xShowMinorTicks",
+            "yShowMinorTicks",
+            "y2ShowMinorTicks",
+            "xTickPrefix",
+            "xTickSuffix",
+            "yTickPrefix",
+            "yTickSuffix",
+            "y2TickPrefix",
+            "y2TickSuffix",
+            "xTickAngle",
+            "yTickAngle",
+            "y2TickAngle",
           ])}
         >
           {/* BUG-REPORT #131 (seq 616): the Y rows follow yKind, as the X
@@ -738,6 +836,20 @@ export function FormatPanel(props: Props) {
               onChange={(lines) => set({ refLines: lines.length ? lines : undefined })}
             />
           )}
+          {graphHasValueAxis(graphType, options, props.atValues) && (
+            <>
+              <Toggle
+                label="Grand mean line"
+                checked={!!options.grandMean}
+                onChange={(grandMean) => set({ grandMean: grandMean || undefined })}
+              />
+              <Toggle
+                label="Grand median line"
+                checked={!!options.grandMedian}
+                onChange={(grandMedian) => set({ grandMedian: grandMedian || undefined })}
+              />
+            </>
+          )}
           <Choice
             label="X gridlines"
             value={options.gridX}
@@ -798,6 +910,34 @@ export function FormatPanel(props: Props) {
                 onChange={(y2Hidden) => set({ y2Hidden })}
               />
             )}
+            {/* Seq 406/407: reversed axes and tick-label rotation. */}
+            {xKind && (
+              <Toggle label="Reverse X axis" checked={options.xReversed ?? false} onChange={(xReversed) => set({ xReversed })} />
+            )}
+            {yKind && (
+              <Toggle label="Reverse Y axis" checked={options.yReversed ?? false} onChange={(yReversed) => set({ yReversed })} />
+            )}
+            {right && (
+              <Toggle
+                label="Reverse right Y axis"
+                checked={options.y2Reversed ?? false}
+                onChange={(y2Reversed) => set({ y2Reversed })}
+              />
+            )}
+            {xKind && (
+              <NumRow
+                label="X tick label angle (°)"
+                value={options.xTickAngle}
+                onChange={(xTickAngle) => set({ xTickAngle })}
+              />
+            )}
+            {yKind && (
+              <NumRow
+                label="Y tick label angle (°)"
+                value={options.yTickAngle}
+                onChange={(yTickAngle) => set({ yTickAngle })}
+              />
+            )}
             {xKind === "scale" && !isDateX && (
               <>
                 <TicksRow label="X major ticks" value={options.xTicks} onChange={(xTicks) => set({ xTicks })} />
@@ -805,6 +945,17 @@ export function FormatPanel(props: Props) {
                   label="X minor ticks"
                   value={options.xMinorTicks}
                   onChange={(xMinorTicks) => set({ xMinorTicks })}
+                />
+                <MinorTicksRow axis="X" value={options.xShowMinorTicks} onChange={(xShowMinorTicks) => set({ xShowMinorTicks })} />
+                <TextRow
+                  label="X tick label prefix"
+                  value={options.xTickPrefix ?? ""}
+                  onChange={(xTickPrefix) => set({ xTickPrefix: xTickPrefix ? xTickPrefix : undefined })}
+                />
+                <TextRow
+                  label="X tick label suffix"
+                  value={options.xTickSuffix ?? ""}
+                  onChange={(xTickSuffix) => set({ xTickSuffix: xTickSuffix ? xTickSuffix : undefined })}
                 />
               </>
             )}
@@ -815,6 +966,17 @@ export function FormatPanel(props: Props) {
                   label="Y minor ticks"
                   value={options.yMinorTicks}
                   onChange={(yMinorTicks) => set({ yMinorTicks })}
+                />
+                <MinorTicksRow axis="Y" value={options.yShowMinorTicks} onChange={(yShowMinorTicks) => set({ yShowMinorTicks })} />
+                <TextRow
+                  label="Y tick label prefix"
+                  value={options.yTickPrefix ?? ""}
+                  onChange={(yTickPrefix) => set({ yTickPrefix: yTickPrefix ? yTickPrefix : undefined })}
+                />
+                <TextRow
+                  label="Y tick label suffix"
+                  value={options.yTickSuffix ?? ""}
+                  onChange={(yTickSuffix) => set({ yTickSuffix: yTickSuffix ? yTickSuffix : undefined })}
                 />
               </>
             )}
@@ -829,6 +991,26 @@ export function FormatPanel(props: Props) {
                   label="Right Y minor ticks"
                   value={options.y2MinorTicks}
                   onChange={(y2MinorTicks) => set({ y2MinorTicks })}
+                />
+                <MinorTicksRow
+                  axis="Right"
+                  value={options.y2ShowMinorTicks}
+                  onChange={(y2ShowMinorTicks) => set({ y2ShowMinorTicks })}
+                />
+                <TextRow
+                  label="Right Y tick label prefix"
+                  value={options.y2TickPrefix ?? ""}
+                  onChange={(y2TickPrefix) => set({ y2TickPrefix: y2TickPrefix ? y2TickPrefix : undefined })}
+                />
+                <TextRow
+                  label="Right Y tick label suffix"
+                  value={options.y2TickSuffix ?? ""}
+                  onChange={(y2TickSuffix) => set({ y2TickSuffix: y2TickSuffix ? y2TickSuffix : undefined })}
+                />
+                <NumRow
+                  label="Right Y tick label angle (°)"
+                  value={options.y2TickAngle}
+                  onChange={(y2TickAngle) => set({ y2TickAngle })}
                 />
               </>
             )}
@@ -917,7 +1099,129 @@ export function FormatPanel(props: Props) {
               Major ticks replace automatic spacing on an automatic axis; they add to a log axis&rsquo;s powers. Minor
               ticks always add. No added ticks draw on a category, date or broken axis. A scale bar draws inside the
               plot when its length fits the axis span, in the axis&rsquo;s units; blank its label to write the length
-              itself.
+              itself. Computed minor ticks (seq 405) subdivide each scale&rsquo;s own steps — hand-listed ones draw
+              either way. Reversing an axis (seq 406) flips its direction; on a broken axis the segments draw
+              reversed. Prefix/suffix (seq 407) wrap numeric tick labels only; the angle rotates tick labels,
+              category axes included.
+            </p>
+          </Group>
+          {/* Seq 408–412, 414: frame, spines, origins, the Y title's
+              placement, row-title labels and category tick controls.
+              Each row follows its axis kind, as the groups above. */}
+          <Group title="Frame, spines & titles">
+            <Choice
+              label="Frame"
+              value={options.frameStyle ?? "open"}
+              onChange={(frameStyle) => set({ frameStyle })}
+              items={[
+                { value: "box", label: "Box (all four sides)" },
+                { value: "open", label: "Open (left & bottom)" },
+                { value: "none", label: "None (no spines)" },
+              ]}
+            />
+            {xKind && (
+              <ColorRow
+                label="X spine colour"
+                palette={palette}
+                color={options.xSpineColor}
+                same="Axis ink"
+                onChange={(color) => set({ xSpineColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            )}
+            {yKind && (
+              <ColorRow
+                label="Y spine colour"
+                palette={palette}
+                color={options.ySpineColor}
+                same="Axis ink"
+                onChange={(color) => set({ ySpineColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            )}
+            {right && (
+              <ColorRow
+                label="Right Y spine colour"
+                palette={palette}
+                color={options.y2SpineColor}
+                same="Axis ink"
+                onChange={(color) => set({ y2SpineColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            )}
+            {xKind && (
+              <NumRow
+                label="X spine thickness (px)"
+                value={options.xSpineWidth}
+                onChange={(xSpineWidth) => set({ xSpineWidth })}
+              />
+            )}
+            {yKind && (
+              <NumRow
+                label="Y spine thickness (px)"
+                value={options.ySpineWidth}
+                onChange={(ySpineWidth) => set({ ySpineWidth })}
+              />
+            )}
+            {right && (
+              <NumRow
+                label="Right Y spine thickness (px)"
+                value={options.y2SpineWidth}
+                onChange={(y2SpineWidth) => set({ y2SpineWidth })}
+              />
+            )}
+            {xKind === "scale" && !isDateX && (
+              <>
+                <NumRow label="Axes cross at X = " value={options.xOrigin} onChange={(xOrigin) => set({ xOrigin })} />
+                <Toggle
+                  label="Use row titles as X tick labels"
+                  checked={options.xRowTitleLabels ?? false}
+                  onChange={(xRowTitleLabels) => set({ xRowTitleLabels })}
+                />
+              </>
+            )}
+            {yKind === "scale" && (
+              <NumRow label="Axes cross at Y = " value={options.yOrigin} onChange={(yOrigin) => set({ yOrigin })} />
+            )}
+            {yKind && (
+              <>
+                <Stepper
+                  label="Y title along axis (0 bottom – 1 top)"
+                  value={options.yTitleLocation ?? 0.5}
+                  {...GRAPH_LIMITS.yTitleLocation}
+                  step={0.25}
+                  onChange={(yTitleLocation) => set({ yTitleLocation })}
+                />
+                <Stepper
+                  label="Y title rotation (°)"
+                  value={options.yTitleRotation ?? -90}
+                  {...GRAPH_LIMITS.yTitleRotation}
+                  step={15}
+                  onChange={(yTitleRotation) => set({ yTitleRotation })}
+                />
+              </>
+            )}
+            {(xKind === "labels" || yKind === "labels") && (
+              <>
+                <NumRow
+                  label="Show every Nth category label"
+                  value={options.catTickSkip}
+                  onChange={(catTickSkip) => set({ catTickSkip })}
+                />
+                <Stepper
+                  label="Category label angle (°)"
+                  value={options.catTickRotate ?? 0}
+                  {...GRAPH_LIMITS.catTickRotate}
+                  step={15}
+                  onChange={(catTickRotate) => set({ catTickRotate })}
+                />
+              </>
+            )}
+            <p className="text-small text-secondary">
+              A spine&rsquo;s own colour and thickness replace the shared axis look for that spine alone. Origin
+              lines draw across the plot at the crossing values, in the crossed spine&rsquo;s look — numeric linear
+              axes only, never log, category or date. Moving or turning the Y title redraws it in place; it can no
+              longer be dragged, and it is kept inside the sheet — near either end it shifts in along the axis as
+              far as its own length needs. Row titles label a numeric X axis by its rows&rsquo; titles (untitled rows keep
+              their number); a broken X axis keeps its break ticks. Category controls thin and turn listed category
+              labels; crowded labels may still be thinned automatically as the graph is drawn.
             </p>
           </Group>
         </Section>
@@ -929,7 +1233,7 @@ export function FormatPanel(props: Props) {
         title="Export"
         icon={<ExportIcon />}
         {...fold("Export")}
-        action={reset(["width", "height", "background"])}
+        action={reset(["width", "height", "background", "paperColor", "plotColor"])}
       >
         <SizeRow width={options.width} height={options.height} onChange={set} />
         <Choice
@@ -941,6 +1245,32 @@ export function FormatPanel(props: Props) {
             { value: "transparent", label: "Transparent" },
           ]}
         />
+        <ColorRow
+          label="Page (paper) colour"
+          palette={palette}
+          color={options.paperColor}
+          same="Background choice"
+          onChange={(color) => set({ paperColor: color === SAME_AS_FILL ? undefined : color })}
+        />
+        <ColorRow
+          label="Plot area colour"
+          palette={palette}
+          color={options.plotColor}
+          same="Background choice"
+          onChange={(color) => set({ plotColor: color === SAME_AS_FILL ? undefined : color })}
+        />
+        {(options.paperColor || options.plotColor) && (
+          <p className="text-small text-secondary">
+            A page or plot colour replaces the background choice on screen and in exports that carry a background;
+            an export&rsquo;s own transparent-background choice still wins for that export. JPEG stays on white.
+          </p>
+        )}
+        {options.background === "transparent" && options.paperColor && (
+          <p className="text-small text-secondary">
+            Background is Transparent, but the paper colour above wins — the graph draws opaque in that colour.
+            Clear the paper colour to draw transparent.
+          </p>
+        )}
         <Choice
           label="Preset"
           value={exported.preset}
@@ -1423,6 +1753,33 @@ function NumberFormat({
   );
 }
 
+/** An axis's computed minor ticks (seq 405): Automatic keeps the scale's
+ *  own (log10/ln minors drawn, log2/linear none beyond minor gridlines),
+ *  On draws the computed subdivisions, Off suppresses them. Hand-listed
+ *  minor ticks (seq 402) draw either way. */
+function MinorTicksRow({
+  axis,
+  value,
+  onChange,
+}: {
+  axis: "X" | "Y" | "Right";
+  value: boolean | undefined;
+  onChange: (v: boolean | undefined) => void;
+}) {
+  return (
+    <Choice
+      label={`${axis} minor ticks`}
+      value={value === undefined ? "auto" : value ? "on" : "off"}
+      onChange={(v) => onChange(v === "auto" ? undefined : v === "on")}
+      items={[
+        { value: "auto", label: "Automatic" },
+        { value: "on", label: "On (computed)" },
+        { value: "off", label: "Off" },
+      ]}
+    />
+  );
+}
+
 /** An axis's scale, and how many values a log scale can't show. */
 function Scale({
   axis,
@@ -1445,6 +1802,7 @@ function Scale({
           { value: "linear", label: "Linear" },
           { value: "log10", label: "Log10" },
           { value: "log2", label: "Log2" },
+          { value: "ln", label: "Ln (natural log)" },
         ]}
       />
       {value !== "linear" && leftOut > 0 && (

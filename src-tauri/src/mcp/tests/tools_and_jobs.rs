@@ -147,6 +147,8 @@ fn read_figure_returns_panels_grid_and_title() {
     assert_eq!(out["grid"]["cols"], 1);
     assert_eq!(out["panels"].as_array().map(|a| a.len()), Some(1));
     assert_eq!(out["panels"][0]["graph_id"], "g1");
+    assert_eq!(out["panels"][0]["kind"], "graph");
+    assert_eq!(out["panels"][0]["analysis_id"], serde_json::Value::Null);
     assert_eq!(out["panels"][0]["rect"]["row"], 0);
     assert_eq!(out["panels"][0]["rect"]["col"], 0);
     assert_eq!(out["panels"][0]["rect"]["row_span"], 1);
@@ -811,7 +813,7 @@ fn job_list_filters_by_project_and_reads_back() {
 
 #[test]
 fn validate_analysis_type_accepts_all_and_refuses_wizard_values() {
-    assert_eq!(ANALYSIS_TYPES.len(), 61, "one entry per AnalysisType: {ANALYSIS_TYPES:?}");
+    assert_eq!(ANALYSIS_TYPES.len(), 62, "one entry per AnalysisType: {ANALYSIS_TYPES:?}");
     for t in [
         "descriptive-statistics",
         "anova",

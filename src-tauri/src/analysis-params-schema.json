@@ -240,6 +240,39 @@
       }
     ]
   },
+  "competing-risks": {
+    "label": "Cumulative incidence (competing risks)",
+    "min_columns": 2,
+    "offered_on": [
+      "multiple"
+    ],
+    "params": [
+      {
+        "name": "time",
+        "type": "string",
+        "required": false,
+        "description": "The follow-up-time variable (Multiple Variables tables). Status codes: 0 = censored, a positive whole number = the cause that subject failed from."
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "required": false,
+        "description": "The status variable: 0 censored, positive whole numbers are the cause codes whose cumulative incidences are computed (Aalen–Johansen)."
+      },
+      {
+        "name": "groupBy",
+        "type": "string",
+        "required": false,
+        "description": "Optional grouping variable: one set of cumulative incidences per level; omitted = all subjects as one group."
+      },
+      {
+        "name": "sets",
+        "type": "string[]",
+        "required": false,
+        "description": "Data sets (columns, or a grouped table's groups) the analysis runs on; omitted: all of them (the first two for a two-group test)."
+      }
+    ]
+  },
   "chi-square": {
     "label": "Chi-square or Fisher's exact test",
     "min_columns": 2,
@@ -1598,6 +1631,7 @@
           "holm-sidak",
           "lsd",
           "dunnett",
+          "games-howell",
           "fdr"
         ],
         "default": "none",
@@ -1622,6 +1656,7 @@
           "bky",
           "by"
         ],
+        "default": "bh",
         "required": false,
         "description": "The FDR approach's method (`posthoc: \"fdr\"` only); omitted, Benjamini-Hochberg."
       },
@@ -1630,12 +1665,14 @@
         "type": "number",
         "min": 0.01,
         "max": 50.0,
+        "default": 5,
         "required": false,
         "description": "The FDR approach's Q (%), the maximum false-discovery rate (`posthoc: \"fdr\"` only); omitted, 5."
       },
       {
         "name": "effectSizes",
         "type": "boolean",
+        "default": true,
         "required": false,
         "description": "Include each term's eta squared, partial eta squared (with its 95% CI) and Cohen's f rows; false omits them (the F table stays)."
       },
@@ -1827,6 +1864,7 @@
       {
         "name": "effectSizes",
         "type": "boolean",
+        "default": true,
         "required": false,
         "description": "Include the effect-size table — eta squared (= partial eta squared, omega squared (= partial omega squared), Cohen's f, with the partial eta squared's 95% CI, computed on the subcolumn means; false omits it."
       }
@@ -3087,7 +3125,8 @@
         "enum": [
           "legacy",
           "satterthwaite",
-          "kenward-roger"
+          "kenward-roger",
+          "auto"
         ],
         "required": false,
         "description": "Denominator degrees of freedom for the mixed-effects model. Defaults to Kenward-Roger. \"auto\" tries Kenward-Roger, then Satterthwaite, then Legacy, with the result notes naming the method used. (\"auto\" is accepted by validation and the engine; it is listed in the mixed-effects analysis's dfMethod.)"

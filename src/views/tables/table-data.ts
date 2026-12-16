@@ -9,10 +9,10 @@
 // Excluded cells ("row,col" keys) follow the cells around: structural edits remap
 // them so they stay attached to their values. (Graphs follow on their own: see
 // store/references.ts.)
-import type { LinkedPaste, RowGroup, Summary, TableData, TableErrorFormat, TableType } from "../../store/types";
+import type { LinkedPaste, ProjectNode, RowGroup, Summary, TableData, TableErrorFormat, TableType } from "../../store/types";
 import type { TableMove } from "../../store/references";
 import { CELL_BACKGROUND_HEX, cellBackgroundKey, isCellBackgroundColor, type CellBackgroundColor } from "../../lib/cell-colors";
-import { tableErrorFormat } from "../../store/types";
+import { GROUPED_LIMITS, tableErrorFormat } from "../../store/types";
 import { isXColumnFormat, sameConversion, type XColumnFormat, type XConversion } from "../../lib/date-time";
 import { renameCalculatedReferences, renameCalculatedReferencesMany } from "../../lib/calcvars";
 import {
@@ -240,9 +240,23 @@ export function fillRange(data: TableData, range: Range, value: Cell): TableData
     if (row) rows[r] = row;
   }
   if (value !== null) return { ...data, rows };
+  // Drop the cleared cells' exclusions by scanning the marks, not the
+  // range: formatting a "row,col" key per cell made a whole-table Delete
+  // allocate millions of strings even with nothing excluded, and a range
+  // past the stored rows/cols (whole-column select) iterated empty space.
+  // The marks are the smaller side. Bounds are the range as given (not
+  // clamped to stored rows/cols), and only a canonical in-range key
+  // drops — exactly the keys the per-cell delete could name.
+  if (!data.excluded?.length) return { ...data, rows, excluded: undefined };
   const excluded = new Set(data.excluded);
-  for (let r = range.r0; r <= range.r1; r++)
-    for (let c = range.c0; c <= range.c1; c++) excluded.delete(`${r},${c}`);
+  for (const key of excluded) {
+    const comma = key.indexOf(",");
+    if (comma < 0) continue;
+    const r = Number(key.slice(0, comma));
+    const c = Number(key.slice(comma + 1));
+    if (r >= range.r0 && r <= range.r1 && c >= range.c0 && c <= range.c1 && key === `${r},${c}`)
+      excluded.delete(key);
+  }
   return { ...data, rows, excluded: excluded.size ? [...excluded] : undefined };
 }
 
@@ -472,6 +486,79 @@ export function insertRows(data: TableData, at: number, count: number): TableDat
   };
 }
 
+/** ── Sort rows by a column (seq 334) ────────────────────────────────────
+ *  A user's sort of the table's rows by one data column's values: numeric
+ *  values order numerically, other text lexically (numbers before text),
+ *  blanks always last in both directions, ties keep their old order
+ *  (stable). Excluded cells, cell backgrounds and a linked paste's row
+ *  anchor follow their rows. Refused (the table comes back unchanged)
+ *  where rowGroups bands tile the rows — sorting would tear a band's rows
+ *  apart, so the user must remove the bands first. `rowsSortedMove`
+ *  carries the same permutation as a TableMove, so point styles follow
+ *  their rows; analyses re-run on the new row order like any edit. */
+
+export type RowSortDirection = "asc" | "desc";
+
+/** The old row indices in sorted order for `column`, or null when the sort
+ *  is refused (no such data column, or rowGroups bands tile the rows). */
+export function rowOrderForSort(data: TableData, column: number, direction: RowSortDirection): number[] | null {
+  if (column < 1 || column >= data.columns.length) return null;
+  if (data.rowGroups?.length) return null;
+  // A multi-row linked paste is one block: only its anchor row could
+  // follow the sort, scattering the rest — and a later refresh would
+  // write source rows over unrelated rows. Refuse loudly instead
+  // (hardening #139); a one-row link's anchor simply follows.
+  if (data.linkedPaste && data.linkedPaste.rows > 1) return null;
+  const num = (v: string | null | undefined) => {
+    if (v == null || v.trim() === "") return null;
+    const n = Number(v.trim().replace(/,/g, "."));
+    return Number.isFinite(n) ? n : null;
+  };
+  const dir = direction === "desc" ? -1 : 1;
+  return data.rows
+    .map((_, r) => r)
+    .sort((a, b) => {
+      const va = data.rows[a]?.[column] ?? null;
+      const vb = data.rows[b]?.[column] ?? null;
+      const na = num(va);
+      const nb = num(vb);
+      const blankA = va == null || va.trim() === "";
+      const blankB = vb == null || vb.trim() === "";
+      if (blankA || blankB) {
+        if (blankA && blankB) return a - b;
+        return blankA ? 1 : -1; // blanks last, whichever way the sort runs
+      }
+      if (na !== null && nb !== null) return na !== nb ? dir * (na - nb) : a - b;
+      if (na !== null || nb !== null) return dir * (na !== null ? -1 : 1);
+      const text = String(va).localeCompare(String(vb), undefined, { numeric: true });
+      return text !== 0 ? dir * text : a - b;
+    });
+}
+
+/** The rows of `data` sorted by `column` (see above); unchanged when the
+ *  sort is refused. */
+export function sortRowsByColumn(data: TableData, column: number, direction: RowSortDirection): TableData {
+  const order = rowOrderForSort(data, column, direction);
+  if (!order) return data;
+  const at = new Map(order.map((old, next) => [old, next]));
+  return {
+    ...data,
+    rows: order.map((r) => data.rows[r]),
+    excluded: remapExcluded(data, (r, c) => [at.get(r) ?? r, c]),
+    cellBackgrounds: remapCellBackgrounds(data, (r, c) => [at.get(r) ?? r, c]),
+    linkedPaste: data.linkedPaste ? { ...data.linkedPaste, row: at.get(data.linkedPaste.row) ?? data.linkedPaste.row } : undefined,
+  };
+}
+
+/** The TableMove a row sort carries: each old row's new index (null for a
+ *  row the sort refused — none such exist, the sort keeps every row). */
+export function rowsSortedMove(data: TableData, column: number, direction: RowSortDirection): TableMove {
+  const order = rowOrderForSort(data, column, direction);
+  if (!order) return {};
+  const at = new Map(order.map((old, next) => [old, next]));
+  return { rows: (r: number) => at.get(r) ?? null };
+}
+
 export function deleteRows(data: TableData, at: number, count: number): TableData {
   const rows = data.rows.filter((_, r) => r < at || r >= at + count);
   const shift = rowsDeleted(at, count);
@@ -527,6 +614,80 @@ function variableTypesOfColumns(
   return kept?.length ? Object.fromEntries(kept) : undefined;
 }
 
+/** The integer-entry declarations of `columns` alone (seq 337). */
+function integerColumnsOfColumns(
+  declared: TableData["integerColumns"],
+  columns: string[],
+): TableData["integerColumns"] {
+  const kept = declared && Object.entries(declared).filter(([name]) => columns.includes(name));
+  return kept?.length ? Object.fromEntries(kept) : undefined;
+}
+
+/** Whether column `c` takes integer entries only (seq 337). */
+export function isIntegerColumn(data: TableData, c: number): boolean {
+  const name = data.columns[c];
+  return name !== undefined && data.integerColumns?.[name] === true;
+}
+
+/** Declares (or clears) integer-only entry on the column named `name`
+ *  (seq 337). Keyed by name like `decimals`, so renames carry it. */
+export function setIntegerColumn(data: TableData, name: string, on: boolean): TableData {
+  if (!data.columns.includes(name)) return data;
+  if (!on) {
+    if (!data.integerColumns?.[name]) return data;
+    const { [name]: _drop, ...rest } = data.integerColumns;
+    return { ...data, integerColumns: Object.keys(rest).length ? rest : undefined };
+  }
+  if (data.integerColumns?.[name] === true) return data;
+  return { ...data, integerColumns: { ...data.integerColumns, [name]: true } };
+}
+
+/** True when `value` (in stored point-decimal form) is an integer text. */
+export const isIntegerText = (value: string): boolean => /^[+-]?\d+$/.test(value.trim());
+
+/** True when `value` enters an integer column without any rounding: an
+ *  integer text, or a numeric text whose value is already whole ("1.0",
+ *  "1e3"). "1.5" is false — accepting it would mean rounding or storing
+ *  a fraction in a whole-number column, both refused (seq 337). */
+export const isIntegralEntry = (value: string): boolean => {
+  const t = value.trim().replace(/,/g, ".");
+  // Number() alone would take hex/binary/octal text ("0x10") as a whole
+  // value; an integer column holds decimal entries (hardening #139).
+  if (/^[+-]?0[xXbBoO]/.test(t)) return false;
+  if (isIntegerText(t)) return true;
+  const n = Number(t);
+  return t !== "" && Number.isFinite(n) && Number.isInteger(n);
+};
+
+/** The loud problem with entering `value` in column `c`, or null when the
+ *  entry is allowed (blank always allowed; undeclared columns unrestricted).
+ *  seq 337: never silently rounded — the caller refuses and says why. */
+export function integerEntryProblem(data: TableData, c: number, value: string | null): string | null {
+  if (value === null || value.trim() === "" || !isIntegerColumn(data, c)) return null;
+  if (isIntegralEntry(value)) return null;
+  return `“${value}” is not an integer — column “${data.columns[c]}” takes whole numbers only.`;
+}
+
+/** Every non-integer entry `block` would write into integer-declared
+ *  columns, anchored at (r0, c0) — the paste-time twin of
+ *  `integerEntryProblem` (seq 337). */
+export function integerBlockProblems(
+  data: TableData,
+  r0: number,
+  c0: number,
+  block: Cell[][],
+): { r: number; c: number; value: string; column: string }[] {
+  const out: { r: number; c: number; value: string; column: string }[] = [];
+  block.forEach((row, i) =>
+    row.forEach((value, j) => {
+      const c = c0 + j;
+      if (value !== null && value !== "" && isIntegerColumn(data, c) && !isIntegralEntry(value))
+        out.push({ r: r0 + i, c, value, column: data.columns[c]! });
+    }),
+  );
+  return out;
+}
+
 /** The level orders of `columns` alone: a column gone takes its order with it. */
 function levelOrderOfColumns(
   orders: TableData["levelOrder"],
@@ -567,6 +728,7 @@ export function deleteColumns(data: TableData, at: number, count: number): Table
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => (c < at ? [r, c] : c >= at + n ? [r, c - n] : null)),
     widths: widthsOf(data.widths, columns),
     decimals: decimalsOf(data.decimals, columns),
+    integerColumns: integerColumnsOfColumns(data.integerColumns, columns),
     variableTypes: variableTypesOfColumns(data.variableTypes, columns),
     // The X column's format goes with it: what was X is a Y column now.
     xFormat: at <= 1 && at + n > 1 ? undefined : data.xFormat,
@@ -634,6 +796,7 @@ export function dropColumns(data: TableData, columns: number[]): TableData {
     }),
     widths: widthsOf(data.widths, nextColumns),
     decimals: decimalsOf(data.decimals, nextColumns),
+    integerColumns: integerColumnsOfColumns(data.integerColumns, nextColumns),
     variableTypes: variableTypesOfColumns(data.variableTypes, nextColumns),
     // The X column's format goes with it: what was X is a Y column now.
     xFormat: drop.has(1) ? undefined : data.xFormat,
@@ -675,6 +838,7 @@ export function renameColumn(data: TableData, c: number, name: string): TableDat
     columns: data.columns.map((n, i) => (i === c ? name : n)),
     widths: renameKey(data.widths, old, name),
     decimals: renameKey(data.decimals, old, name),
+    integerColumns: renameKey(data.integerColumns, old, name),
     variableTypes: renameKey(data.variableTypes, old, name),
     labelVariable: data.labelVariable === old ? name : data.labelVariable,
     levelOrder: renameKey(data.levelOrder, old, name),
@@ -759,6 +923,7 @@ export function pasteNames(
           : data.rows,
       widths: remapKeys(data.widths),
       decimals: remapKeys(data.decimals),
+      integerColumns: remapKeys(data.integerColumns),
       variableTypes: remapKeys(data.variableTypes),
       labelVariable:
         data.labelVariable === undefined ? undefined : (newName.get(data.labelVariable) ?? data.labelVariable),
@@ -809,6 +974,30 @@ export function renameSubgroup(data: TableData, groupKey: string, oldSub: string
     columns: data.columns.map(rename),
     widths,
     decimals,
+  };
+}
+
+/** Renames one subcolumn of a grouped or nested table by its title
+ *  (seq 335): the part after the last ":" of column `c`'s name ("A:Y1" →
+ *  "A:Replicate 1", "A:S1:R1" → "A:S1:Rep A"). The group (and subgroup)
+ *  parts stay, so the table's structure is untouched; the column's width,
+ *  decimal places and integer declaration follow the new full name.
+ *  Returns the table unchanged for a title that is blank, holds ":", is
+ *  already the title, or would duplicate another column's full name. */
+export function renameSubcolumn(data: TableData, c: number, title: string): TableData {
+  if (c < 1) return data; // the row-title column has no subcolumn (hardening #139)
+  const name = data.columns[c];
+  if (name === undefined || !name.includes(":")) return data;
+  const clean = title.trim();
+  if (!clean || clean.includes(":")) return data;
+  const next = name.slice(0, name.lastIndexOf(":") + 1) + clean;
+  if (next === name || data.columns.includes(next)) return data;
+  return {
+    ...data,
+    columns: data.columns.map((n, i) => (i === c ? next : n)),
+    widths: renameKey(data.widths, name, next),
+    decimals: renameKey(data.decimals, name, next),
+    integerColumns: renameKey(data.integerColumns, name, next),
   };
 }
 
@@ -2379,18 +2568,69 @@ export function parseClipboardHTML(html: string, manyDigits: boolean): Cell[][] 
   // column names, not pasted data — whether the table came from Titer's own
   // toHTMLTable copy or from Excel / another app.
   const body = table[1].replace(/<thead\b[^>]*>[\s\S]*?<\/thead\s*>/gi, "");
+  // Merged cells (seq 339): Excel's HTML clipboard writes a merged region
+  // once, with colspan/rowspan on the master cell, and omits the covered
+  // cells. Expand it back to a rectangle: the value lands in the master's
+  // top-left cell and every covered cell is blank (values only — pasting
+  // never repeats a merged value into the cells it spans). Styles are
+  // ignored throughout, as before: only values paste. A producer that
+  // instead emits the covered cells as empty <td>s would misalign by
+  // their count; Excel and Sheets omit them, which is the format read here.
+  const spanOf = (attrs: string, name: string): number => {
+    const m = new RegExp(`${name}\\s*=\\s*(?:"(\\d+)"|'(\\d+)'|(\\d+))`, "i").exec(attrs);
+    const n = Number(m?.[1] ?? m?.[2] ?? m?.[3] ?? 1);
+    return Number.isInteger(n) && n >= 1 ? Math.min(n, 1000) : 1;
+  };
+  // Columns still covered by a rowspan from an earlier row: col → rows left.
+  const covered = new Map<number, number>();
   const rowRe = /<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/gi;
   let rowMatch: RegExpExecArray | null;
   while ((rowMatch = rowRe.exec(body)) !== null) {
     const row: Cell[] = [];
+    const fresh = new Set<number>();
+    let col = 0;
     const cellRe = /<(?:td|th)\b([^>]*)>([\s\S]*?)<\/(?:td|th)\s*>/gi;
-    let cellMatch: RegExpExecArray | null;
-    while ((cellMatch = cellRe.exec(rowMatch[1])) !== null) {
-      const full = /x:num\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(cellMatch[1]);
+    let nextCell: RegExpExecArray | null = cellRe.exec(rowMatch[1]);
+    for (;;) {
+      const left = covered.get(col) ?? 0;
+      if (left > 0) {
+        row[col] = null;
+        col++;
+        continue;
+      }
+      if (!nextCell) {
+        // Trailing covered columns past the last cell still belong to the row.
+        let trailing = false;
+        for (const c of covered.keys()) if (c >= col) trailing = true;
+        if (!trailing) break;
+        row[col] = null;
+        col++;
+        continue;
+      }
+      const cellMatch = nextCell;
+      nextCell = cellRe.exec(rowMatch[1]);
+      const attrs = cellMatch[1];
+      const colspan = spanOf(attrs, "colspan");
+      const rowspan = spanOf(attrs, "rowspan");
+      const full = /x:num\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
       const shown = htmlCellText(cellMatch[2]);
       const raw = manyDigits && full ? (full[1] ?? full[2] ?? "") : shown;
       const value = raw === null ? null : raw.trim();
-      row.push(value === null || value === "" ? null : value);
+      row[col] = value === null || value === "" ? null : value;
+      for (let k = 1; k < colspan; k++) row[col + k] = null;
+      if (rowspan > 1)
+        for (let k = 0; k < colspan; k++) {
+          covered.set(col + k, rowspan - 1);
+          fresh.add(col + k);
+        }
+      col += colspan;
+    }
+    // This row consumed one covered row everywhere except where this row
+    // itself started a span.
+    for (const [c, left] of [...covered]) {
+      if (fresh.has(c)) continue;
+      if (left <= 1) covered.delete(c);
+      else covered.set(c, left - 1);
     }
     if (row.length) rows.push(row);
   }
@@ -2508,4 +2748,101 @@ export function plainPasteBlock(
   if (cells !== null) return cells;
   if (!opts.manyDigits) return parseTSV(text, true);
   return pasteSpecialBlock(html, text, opts);
+}
+
+// ── Prism-compatibility preflight (seq 328) ──────────────────────────────
+// A deterministic checker over the open project: every finding is a named
+// code with a severity and a sentence a user can act on, in a fixed order
+// (nodes in the order given, checks in the order written), so two runs on
+// the same project always agree. It reads only — nothing is changed.
+
+/** One compatibility finding: a stable `code`, how bad it is, the table it
+ *  names (when it is about one), and the sentence shown for it. */
+export interface CompatFinding {
+  code: string;
+  severity: "error" | "warn" | "info";
+  table?: string;
+  message: string;
+}
+
+/** Rows past which a .prism/.pzfx export is reported as a risk (seq 328):
+ *  the writers build the whole file in memory, so very tall tables are
+ *  slow and memory-hungry there long before they are wrong. */
+export const COMPAT_LARGE_ROW_COUNT = 100_000;
+
+/** The findings for one table (seq 328). `type` is the node's table type;
+ *  `tableName` names it in messages when known. */
+export function checkTableCompatibility(data: TableData, type: TableType, tableName?: string): CompatFinding[] {
+  const out: CompatFinding[] = [];
+  const say = (code: string, severity: CompatFinding["severity"], message: string) =>
+    out.push({ code, severity, ...(tableName !== undefined && { table: tableName }), message });
+  const where = tableName ? `Table “${tableName}”` : "This table";
+
+  const seen = new Set<string>();
+  const dupes = data.columns.filter((n) => (seen.has(n) ? true : (seen.add(n), false)));
+  if (dupes.length) say("duplicate-column-names", "error", `${where} has duplicate column names (${dupes.join(", ")}); name-keyed settings and exports can't tell them apart.`);
+
+  if (data.rowGroups?.length) {
+    const tiled = data.rowGroups.reduce((n, g) => n + g.count, 0);
+    if (tiled !== data.rows.length)
+      say("row-groups-untiled", "error", `${where}'s row bands cover ${tiled} rows but the table holds ${data.rows.length}, so three-way analyses refuse it.`);
+  }
+
+  if (isGrouped(data) && data.groups !== undefined && data.groups! > GROUPED_LIMITS.groups.max)
+    say("too-many-groups", "error", `${where} has ${data.groups} groups — past the ${GROUPED_LIMITS.groups.max} the Groups panel allows.`);
+  if (isNested(data)) {
+    const over = [
+      data.groups !== undefined && data.groups > GROUPED_LIMITS.nested.groups.max,
+      data.subgroups !== undefined && data.subgroups > GROUPED_LIMITS.nested.subgroups.max,
+      data.replicates !== undefined && data.replicates > GROUPED_LIMITS.nested.replicates.max,
+    ].some(Boolean);
+    if (over) say("too-many-groups", "error", `${where}'s group/subgroup/replicate counts exceed the nested-table limits (max ${GROUPED_LIMITS.nested.groups.max} groups, ${GROUPED_LIMITS.nested.subgroups.max} subgroups, ${GROUPED_LIMITS.nested.replicates.max} replicates).`);
+  }
+
+  // Subcolumn titles (seq 335): a renamed suffix is fine in Titer, but a
+  // .prism/.pzfx round-trip keys summary formats off the standard names.
+  if (isGrouped(data) || isNested(data)) {
+    const format = summaryFormatOf(data);
+    const standard = summarySubcolumns(format);
+    const odd = data.columns.filter((name) => {
+      if (!name.includes(":")) return false;
+      const suffix = name.slice(name.lastIndexOf(":") + 1);
+      if (isNested(data)) return !/^R\d+$/.test(suffix);
+      return standard.length ? !standard.includes(suffix) : !/^Y\d+$/.test(suffix);
+    });
+    if (odd.length)
+      say("nonstandard-subcolumn-title", "warn", `${where} has ${odd.length} subcolumn title${odd.length === 1 ? "" : "s"} Titer does not write by default (${odd.slice(0, 3).join(", ")}${odd.length > 3 ? "…" : ""}); a Prism round-trip may relabel them.`);
+  }
+
+  if (data.calculated?.length)
+    say("calculated-variables-values-only", "info", `${where} has ${data.calculated.length} calculated variable${data.calculated.length === 1 ? "" : "s"}: .prism/.pzfx carry their values, not their formulas.`);
+  if (data.linkedPaste)
+    say("linked-paste-values-only", "info", `${where} holds a linked paste from “${data.linkedPaste.sourceName}”: .prism/.pzfx carry the values, not the link.`);
+  if (data.rows.length > COMPAT_LARGE_ROW_COUNT)
+    say("large-table", "warn", `${where} holds ${data.rows.length.toLocaleString()} rows; a .prism/.pzfx export builds the whole file in memory and may be slow.`);
+  if (data.columns.some((n) => n.includes("**") || /(^|[^*])\*[^*]/.test(n.replace(/\*\*/g, ""))))
+    say("rich-title-markers", "info", `${where} has a column title with bold/italic markers (** or *): plain-text exports show the markers as typed.`);
+  if (!data.rows.length)
+    say("empty-table", "warn", `${where} holds no data rows yet.`);
+  void type;
+  return out;
+}
+
+/** The findings for every table node in `nodes`, in node order (seq 328),
+ *  plus one info finding per sheet carrying floating notes (screen-only,
+ *  never exported — the semantics the notes themselves promise). */
+export function checkPrismCompatibility(nodes: ProjectNode[]): CompatFinding[] {
+  const out: CompatFinding[] = [];
+  for (const node of nodes) {
+    if (node.type === "table" && node.data && node.tableType)
+      out.push(...checkTableCompatibility(node.data, node.tableType, node.name));
+    if (node.floatingNotes?.length)
+      out.push({
+        code: "floating-notes-not-exported",
+        severity: "info",
+        table: node.name,
+        message: `“${node.name}” carries ${node.floatingNotes.length} floating note${node.floatingNotes.length === 1 ? "" : "s"}: shown on screen, never printed or exported.`,
+      });
+  }
+  return out;
 }

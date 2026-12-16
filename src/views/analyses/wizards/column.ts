@@ -642,6 +642,7 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         lognormal: a.lognormal === "yes",
       }),
     }),
+    checklist: () => CHECKLISTS["shapiro-wilk"],
   },
 
   // One-sample Kolmogorov–Smirnov test (seq 170): which theoretical
@@ -1129,6 +1130,7 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       ];
     },
     finish: (a) => ({ type: "bland-altman", params: { sets: [a.first as string, a.second as string] } }),
+    checklist: () => CHECKLISTS["bland-altman"],
   },
 
   "roc-curve": {
@@ -1180,6 +1182,7 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         },
       };
     },
+    checklist: () => CHECKLISTS["roc-curve"],
   },
 
   // Monte Carlo (plan 22, sub-task b): repeat a chosen analysis on simulated

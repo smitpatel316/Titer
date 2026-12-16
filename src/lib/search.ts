@@ -77,6 +77,13 @@ export function searchProject(nodes: Record<string, ProjectNode>, order: string[
       continue;
     }
     if (any) add(id, "Name", node.name);
+    // An analysis is findable by its test's name too (seq 347): a node renamed
+    // "Untitled" still answers to "anova". One hit carrying both spellings —
+    // the spaced words and the raw type id — so either query form matches once.
+    if (any && node.type === "analysis") {
+      const raw = node.analysisType ?? node.pluginAnalysisId ?? "";
+      if (raw) add(id, "Analysis", `${raw.replace(/-/g, " ")} (${raw})`);
+    }
     if (any || notes) add(id, "Note", node.notes);
     const data = node.data;
     if (data) {

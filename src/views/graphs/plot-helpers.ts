@@ -1,6 +1,8 @@
 // What every graph shares: how its series are painted (`Paint`), the statistics it
 // draws (centers, errors), and the Plotly layout of each family.
 import {
+  clamp,
+  GRAPH_LIMITS,
   SAME_AS_FILL,
   type AxisNumberFormat,
   type FillPattern,
@@ -11,6 +13,7 @@ import {
   type PointShape,
   type PointStyle,
   type RefLabelPlace,
+  type RefLine,
   type ScaleBar,
   type SeriesStyle,
   type TextStyle,
@@ -156,7 +159,8 @@ export function paintOf(options: GraphOptions, count: number, order?: string[]):
     edge,
     line: (key, index) => ({
       color: color(key, index),
-      width: options.lineWidth,
+      // A series' own line width (seq 367) wins over the graph's.
+      width: options.series?.[key]?.lineWidth ?? options.lineWidth,
       dash: options.series?.[key]?.dash ?? options.lineDash,
     }),
     bars: (key, index) => {
@@ -357,22 +361,78 @@ interface ErrorTrace {
  *  dense layer stored in their `meta` (`dense-points.ts`). The dense layer's
  *  `denseAux` tag is screen bookkeeping and does not ride into the file. */
 export function vectorTraces(data: unknown[]): unknown[] {
-  return data.map((trace) => {
+  // A decimated trace's parts (seq 371) share one full-trace object: the
+  // markers part restores it whole (points, line and error bars), and its
+  // line/error sibling parts — whose pieces the restored trace already
+  // carries — drop out instead of drawing twice.
+  const restored = new Set<object>();
+  return data.flatMap((trace) => {
     const t = trace as {
       type?: string;
-      meta?: { denseAux?: string; denseFullErrors?: object };
+      meta?: { denseAux?: string; denseFullErrors?: object; denseFullPoints?: object };
       cliponaxis?: boolean;
+      visible?: boolean | string;
     };
+    if (t.meta?.denseFullPoints) {
+      if (restored.has(t.meta.denseFullPoints)) return [];
+      restored.add(t.meta.denseFullPoints);
+      return [{ ...t.meta.denseFullPoints, ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}) }];
+    }
     if (t.meta?.denseFullErrors)
-      return { ...t.meta.denseFullErrors, ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}) };
+      return [{
+        ...t.meta.denseFullErrors,
+        ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}),
+        // A legend-hidden series stays hidden: the stored full carrier
+        // predates the toggle, the screen carrier carries it.
+        ...(t.visible !== undefined ? { visible: t.visible } : {}),
+      }];
     if (t.meta?.denseAux) {
       const { meta, ...rest } = trace as { meta: Record<string, unknown> } & Record<string, unknown>;
       const metaRest = { ...meta };
       delete metaRest.denseAux;
       const kept = Object.keys(metaRest).length ? { ...rest, meta: metaRest } : rest;
-      return t.type === "scattergl" ? { ...kept, type: "scatter" } : kept;
+      return [t.type === "scattergl" ? { ...kept, type: "scatter" } : kept];
     }
-    return t.type === "scattergl" ? { ...(trace as object), type: "scatter" } : trace;
+    return [t.type === "scattergl" ? { ...(trace as object), type: "scatter" } : trace];
+  });
+}
+
+/** The traces as an over-cap raster export draws them (sweep 128 #1): the
+ *  hybrid `vectorTraces` cannot be — the points stay WebGL (fast, every
+ *  one drawn) while a dense figure's error bars, stride-thinned on screen,
+ *  come back whole from `meta.denseFullErrors`, their carrier itself
+ *  WebGL so restoring tens of thousands of bars does not rebuild the SVG
+ *  shapes the cap exists to avoid. (A bar caps twin stays a bar: its caps
+ *  are bar error bars, and its bars were never thinned.) Exporting the
+ *  screen traces as they stand drew only the thinned subset under a note
+ *  claiming the export draws every error bar. The `denseAux` tag is
+ *  screen bookkeeping and does not ride into the file, as in
+ *  `vectorTraces`. */
+export function rasterTraces(data: unknown[]): unknown[] {
+  return data.map((trace) => {
+    const t = trace as {
+      type?: string;
+      meta?: { denseAux?: string; denseFullErrors?: { type?: string } };
+      cliponaxis?: boolean;
+      visible?: boolean | string;
+    };
+    if (t.meta?.denseFullErrors) {
+      const full = t.meta.denseFullErrors;
+      return {
+        ...full,
+        ...(full.type === "scatter" ? { type: "scattergl" } : {}),
+        ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}),
+        ...(t.visible !== undefined ? { visible: t.visible } : {}),
+      };
+    }
+    if (t.meta?.denseAux) {
+      const { meta, ...rest } = trace as { meta: Record<string, unknown> } & Record<string, unknown>;
+      const metaRest = { ...meta };
+      delete metaRest.denseAux;
+      delete metaRest.denseFullErrors;
+      return Object.keys(metaRest).length ? { ...rest, meta: metaRest } : rest;
+    }
+    return trace;
   });
 }
 
@@ -381,9 +441,11 @@ export function vectorTraces(data: unknown[]): unknown[] {
  *  One SVG node per point makes a 500k-point vector export take ~90 s and
  *  ~148 MB on a fast machine (measured headlessly), with no progress —
  *  past this cap the export refuses loudly, naming the count and the
- *  raster alternative, instead of hanging. Raster exports past the cap
- *  keep the screen's WebGL traces when the figure has them (every point
- *  drawn, fast), so the cap never costs data. */
+ *  raster alternative, instead of hanging. A raster export past the cap
+ *  keeps the screen's WebGL points when the figure has them and restores
+ *  the full error bars beside them (`rasterTraces`), so every point and
+ *  every error bar is drawn and the cap costs no data; without WebGL
+ *  points it draws `vectorTraces` whole, as under the cap. */
 export const VECTOR_EXPORT_SHAPE_CAP = 50_000;
 
 /** How much a trace costs a vector export, in shapes: one per point, bar,
@@ -391,16 +453,32 @@ export const VECTOR_EXPORT_SHAPE_CAP = 50_000;
  *  SVG shapes were the slowest measured: 100k error bars took ~80 s to
  *  draw). A lines-only trace is one path however many points it holds,
  *  so its points weigh 1/20 — still counted, because its path string
- *  and the PDF/EPS conversion grow with them. Pure, so the checks pin
- *  the counting without a DOM. */
+ *  and the PDF/EPS conversion grow with them. A contour grid likewise
+ *  weighs 1/20 per cell: its SVG is contour paths, not one shape per
+ *  cell (sweep 128 #9 — a 256×256 flow contour was refused as 65,536
+ *  shapes). Pure, so the checks pin the counting without a DOM. */
 export function exportShapeCount(data: unknown[]): number {
   let shapes = 0;
-  for (const trace of data as Record<string, unknown>[]) {
-    if (!trace || typeof trace !== "object") continue;
+  // A decimated trace's parts share one full trace (seq 371): the export
+  // draws that one restored trace, so count it once — from the full
+  // arrays — and skip its screen sibling parts.
+  const restored = new Set<object>();
+  for (const raw of data as Record<string, unknown>[]) {
+    if (!raw || typeof raw !== "object") continue;
+    const full = (raw.meta as { denseFullPoints?: Record<string, unknown> } | undefined)?.denseFullPoints;
+    if (full) {
+      if (restored.has(full)) continue;
+      restored.add(full);
+    }
+    const trace = full ?? raw;
     const z = trace.z;
     if (Array.isArray(z)) {
-      // A heatmap/contour grid: every cell is a shape in an SVG export.
-      for (const row of z) shapes += Array.isArray(row) ? row.length : 1;
+      // A heatmap grid: every cell is a shape in an SVG export. A contour
+      // grid is paths over the cells, weighted like a line's points; any
+      // other z trace keeps the per-cell count, conservatively.
+      let cells = 0;
+      for (const row of z) cells += Array.isArray(row) ? row.length : 1;
+      shapes += trace.type === "contour" ? Math.ceil(cells / 20) : cells;
       continue;
     }
     const x = Array.isArray(trace.x) ? trace.x.length : 0;
@@ -540,6 +618,28 @@ export const FONT = "system-ui, -apple-system, sans-serif";
 export function graphFontFamily(): string {
   return defaultFontFamily(loadDefaultFont());
 }
+
+/** A graph's font (seq 352): its own face when it sets one, else the
+ *  Default font preference — the one place the choice resolves, so the
+ *  layout and every annotation that names a family agree. */
+export function graphFamilyOf(options: GraphOptions): string {
+  return options.fontFamily ?? graphFontFamily();
+}
+
+/** A bottom-left corner drag (seq 356): dragging left grows the width and
+ *  dragging down grows the height, in screen px divided by the view zoom,
+ *  clamped to the graph size limits like every other resize. */
+export function resizeBoth(
+  start: { width: number; height: number },
+  dx: number,
+  dy: number,
+  zoom: number,
+): { width: number; height: number } {
+  return {
+    width: clamp(Math.round(start.width - dx / zoom), GRAPH_LIMITS.width),
+    height: clamp(Math.round(start.height + dy / zoom), GRAPH_LIMITS.height),
+  };
+}
 // Texts are measured in it before drawing; where there is no page (the tests), estimated.
 const measure = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
 
@@ -604,6 +704,17 @@ export function addNote(fig: GraphFigure, text: string, options: GraphOptions, n
     for (let i = 1; i < 4; i++) if (counts[i] < counts[best]) best = i;
     corner = corners[best];
   }
+  // Stacking (plane5 lane B, from the axis-scales visual proof): the corner
+  // is chosen from the data alone, so a second note on the same figure —
+  // the two graph alerts, say — landed exactly on the first and printed
+  // over it into illegibility. Notes already standing in this corner step
+  // aside by one line each (down from a top corner, up from a bottom one);
+  // a lone note keeps its exact old position.
+  const standing = ((fig.layout.annotations as { name?: string; xref?: string; x?: number; y?: number }[] | undefined) ?? []).filter(
+    (a) => a.name === name && a.xref === "paper" && a.x === corner.x && typeof a.y === "number" && (a.y < 0.5) === (corner.y < 0.5),
+  ).length;
+  const NOTE_LINE = 0.045;
+  const noteY = corner.y + (corner.yanchor === "top" ? -standing : standing) * NOTE_LINE;
   fig.layout.annotations = [
     ...((fig.layout.annotations as unknown[]) ?? []),
     {
@@ -611,7 +722,7 @@ export function addNote(fig: GraphFigure, text: string, options: GraphOptions, n
       xref: "paper",
       yref: "paper",
       x: corner.x,
-      y: corner.y,
+      y: noteY,
       xanchor: corner.xanchor,
       yanchor: corner.yanchor,
       align: "left",
@@ -1057,7 +1168,7 @@ function chromeLayout(options: GraphOptions, rightMargin?: number): Record<strin
     // Static chart (Prism-style): no box-zoom, no pan. Resizing the graph box
     // rescales the whole plot, so the axes/bars resize instead of adding space.
     dragmode: false,
-    font: { color: INK, family: graphFontFamily(), size: options.fontSize },
+    font: { color: INK, family: graphFamilyOf(options), size: options.fontSize },
     margin: rightMargin == null ? marginsFor(options) : { ...marginsFor(options), r: rightMargin },
     // xref: "paper" centers over the plot area (inside the margins), matching where the
     // X-axis title centers — the default "container" ref centers over the whole figure
@@ -1222,11 +1333,19 @@ const valueXAxis = (options: GraphOptions, xName = "") => ({
 });
 
 /** A power's tick label: written out from 0.000001 to 1000000 while short (8 characters
- *  at most), so an axis is all figures or, beyond, all powers, never a mix in practice. */
+ *  at most), so an axis is all figures or, beyond, all powers, never a mix in practice.
+ *  Powers of e are the exception (plane5 lane B, from the axis-scales visual
+ *  proof): their plain decimals are never short — e^1 at full precision reads
+ *  2.71828, e^8 reads 2980.96 — so inside the window they round to 3
+ *  significant figures (2.72, 2980), the same figures-not-powers reading
+ *  log10's exact integers get, without the noise. Beyond the window they
+ *  read as e^k, as before. */
 function powerLabel(v: number, base: number): string {
   const k = Math.round(Math.log(v) / Math.log(base));
-  const plain = String(Number(v.toPrecision(6)));
-  return v >= 1e-6 && v <= 1e6 && plain.length <= 8 ? plain : `${base}<sup>${k}</sup>`;
+  const plain = String(Number(v.toPrecision(base === Math.E ? 3 : 6)));
+  if (v >= 1e-6 && v <= 1e6 && plain.length <= 8) return plain;
+  // Powers of e read as e^k, not the long decimal base.
+  return base === Math.E ? `e<sup>${k}</sup>` : `${base}<sup>${k}</sup>`;
 }
 
 const POWERS = Array.from({ length: 81 }, (_, i) => i - 40);
@@ -1252,12 +1371,15 @@ export function numberTickformat(fmt: AxisNumberFormat | undefined): string | un
   return `.${decimals}${fmt.format === "decimal" ? "f" : "e"}`;
 }
 
-/** Applies each axis's number format to a built figure's numeric linear
- *  axes (see `numberTickformat`). Category axes, log axes (whose ticks are
- *  the powers) and axes with custom tick placement keep their own labels,
- *  so a format never fights a builder's ticks. Mutates the figure in
- *  place — builders return a fresh figure per draw, and the graph view
- *  already mutates it for overlays. */
+/** Applies each axis's number format to a built figure's numeric axes
+ *  (see `numberTickformat`). Linear automatic axes take a Plotly
+ *  `tickformat`; log axes (seq 404) have their listed power tickvals
+ *  relabelled in the format instead of the powers' own labels, so
+ *  "Decimal places" on a log axis writes 1000.0 where Automatic wrote
+ *  1000 (and a power label beyond). Category axes and linear axes with
+ *  custom tick placement keep their own labels, so a format never fights
+ *  a builder's ticks. Mutates the figure in place — builders return a
+ *  fresh figure per draw, and the graph view already mutates it. */
 export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, horizontal = false): void {
   // Horizontal graphs (sweep 117): the value axis is physical X but
   // its settings stay in the y keys — the "Y number format" control
@@ -1279,7 +1401,15 @@ export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, hori
     if (!tickformat) continue;
     const axis = fig.layout[key] as Record<string, unknown> | undefined;
     if (!axis || typeof axis !== "object") continue;
-    if (axis.type === "category" || axis.type === "log") continue;
+    if (axis.type === "category") continue;
+    if (axis.type === "log") {
+      // Seq 404: relabel the listed powers in the chosen format. Runs
+      // before seq 402's added ticks, which preserve these labels.
+      const vals = axis.tickvals;
+      if (Array.isArray(vals) && vals.length)
+        axis.ticktext = vals.map((v) => (typeof v === "number" && Number.isFinite(v) ? addedTickLabel(v, fmt) : String(v)));
+      continue;
+    }
     if (axis.tickmode === "array") continue;
     axis.tickformat = tickformat;
   }
@@ -1315,6 +1445,11 @@ interface AxisOptionRow {
   scaleBar?: ScaleBar;
   broken: boolean;
   format?: AxisNumberFormat;
+  reversed?: boolean;
+  showMinorTicks?: boolean;
+  tickPrefix?: string;
+  tickSuffix?: string;
+  tickAngle?: number;
 }
 
 function axisOptionRows(options: GraphOptions, horizontal: boolean): AxisOptionRow[] {
@@ -1325,6 +1460,11 @@ function axisOptionRows(options: GraphOptions, horizontal: boolean): AxisOptionR
     scaleBar: options.xScaleBar,
     broken: !!options.xBreak,
     format: options.xNumberFormat,
+    reversed: options.xReversed,
+    showMinorTicks: options.xShowMinorTicks,
+    tickPrefix: options.xTickPrefix,
+    tickSuffix: options.xTickSuffix,
+    tickAngle: options.xTickAngle,
   };
   const y = {
     hidden: options.yHidden,
@@ -1333,6 +1473,11 @@ function axisOptionRows(options: GraphOptions, horizontal: boolean): AxisOptionR
     scaleBar: options.yScaleBar,
     broken: !!options.yBreak,
     format: options.yNumberFormat,
+    reversed: options.yReversed,
+    showMinorTicks: options.yShowMinorTicks,
+    tickPrefix: options.yTickPrefix,
+    tickSuffix: options.yTickSuffix,
+    tickAngle: options.yTickAngle,
   };
   return [
     { key: "xaxis", ...(horizontal ? y : x) },
@@ -1345,6 +1490,11 @@ function axisOptionRows(options: GraphOptions, horizontal: boolean): AxisOptionR
       scaleBar: options.y2ScaleBar,
       broken: !!options.y2Break,
       format: options.y2NumberFormat,
+      reversed: options.y2Reversed,
+      showMinorTicks: options.y2ShowMinorTicks,
+      tickPrefix: options.y2TickPrefix,
+      tickSuffix: options.y2TickSuffix,
+      tickAngle: options.y2TickAngle,
     },
   ];
 }
@@ -1496,6 +1646,176 @@ export function applyScaleBars(fig: GraphFigure, options: GraphOptions, horizont
   if (annotations.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
 }
 
+/** The minor tick positions an axis's own ticks imply (seq 405), in data
+ *  units. A log axis subdivides each interval between consecutive listed
+ *  powers by the scale's own steps (×2…×9 for base 10, ×1.5/×2/×2.5 for
+ *  e, ×1.5 for base 2 — read off the tickvals' ratio, so any log axis
+ *  works). A linear axis subdivides its step (`dtick` over its range) or
+ *  its listed tick intervals fivefold; with neither known there is
+ *  nothing honest to compute and the axis keeps Plotly's own minors.
+ *  Capped: a step tiny over a wide span computes nothing rather than
+ *  flooding the axis. */
+export function computedMinorTickvals(axis: Record<string, unknown>): number[] {
+  const nums = (v: unknown): number[] =>
+    Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isFinite(n)) : [];
+  const out: number[] = [];
+  if (axis.type === "log") {
+    const ticks = nums(axis.tickvals).filter((v) => v > 0).sort((a, b) => a - b);
+    for (let i = 0; i + 1 < ticks.length; i++) {
+      const a = ticks[i];
+      const ratio = ticks[i + 1] / a;
+      const steps =
+        Math.abs(ratio - 10) < 0.01 * 10
+          ? [2, 3, 4, 5, 6, 7, 8, 9]
+          : Math.abs(ratio - Math.E) < 0.01 * Math.E
+            ? [1.5, 2, 2.5]
+            : Math.abs(ratio - 2) < 0.01 * 2
+              ? [1.5]
+              : null;
+      if (steps) for (const s of steps) out.push(a * s);
+    }
+  } else if (axis.type === "linear" || axis.type === undefined) {
+    const dtick = typeof axis.dtick === "number" && axis.dtick > 0 ? axis.dtick : undefined;
+    const range = nums(axis.range);
+    if (dtick && range.length === 2) {
+      const [lo, hi] = [Math.min(range[0], range[1]), Math.max(range[0], range[1])];
+      const tick0 = typeof axis.tick0 === "number" && Number.isFinite(axis.tick0) ? axis.tick0 : lo;
+      const first = Math.ceil((lo - tick0) / dtick - 1e-9);
+      const last = Math.floor((hi - tick0) / dtick + 1e-9);
+      if (last - first + 1 <= 1000)
+        for (let k = first; k <= last; k++)
+          for (const f of [0.2, 0.4, 0.6, 0.8]) {
+            const v = tick0 + (k + f) * dtick;
+            if (v > lo && v < hi) out.push(v);
+          }
+    } else {
+      const ticks = nums(axis.tickvals).sort((a, b) => a - b);
+      for (let i = 0; i + 1 < ticks.length; i++)
+        for (let j = 1; j < 5; j++) out.push(ticks[i] + ((ticks[i + 1] - ticks[i]) * j) / 5);
+    }
+  }
+  return out.length > 5000 ? [] : out;
+}
+
+/** Computed minor ticks on/off (seq 405), composing with seq 402: when
+ *  the mode is on, the axis's computed minors join whatever minor
+ *  tickvals already stand (a log axis's own subdivisions, the user's
+ *  hand-listed minors); when off, only the computed ones go — hand-listed
+ *  minors (`xMinorTicks`…) stay, as they were typed by hand. Runs after
+ *  applyAdditionalTicks in both pipelines. Category and broken axes take
+ *  none (the break owns its ticks), and a date X takes none. Mutates in
+ *  place, like the other apply passes. */
+export function applyMinorTicks(
+  fig: GraphFigure,
+  options: GraphOptions,
+  horizontal = false,
+  opts: { dateX?: boolean } = {},
+): void {
+  for (const row of axisOptionRows(options, horizontal)) {
+    if (row.showMinorTicks === undefined || row.broken) continue;
+    if (opts.dateX && row.key === "xaxis") continue;
+    const axis = fig.layout[row.key] as Record<string, unknown> | undefined;
+    if (!axis || typeof axis !== "object" || axis.type === "category") continue;
+    const userMinors = cleanTicks(row.minorTicks);
+    const keepUser = (vals: number[]) =>
+      vals.filter((v) => userMinors.some((u) => Math.abs(u - v) <= 1e-9 * Math.max(1, Math.abs(v))));
+    if (row.showMinorTicks) {
+      const computed = computedMinorTickvals(axis);
+      if (!computed.length) continue;
+      const minor =
+        axis.minor && typeof axis.minor === "object" ? (axis.minor as Record<string, unknown>) : {};
+      const existing = Array.isArray(minor.tickvals)
+        ? (minor.tickvals as unknown[]).filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+        : [];
+      const merged = [...new Set([...existing, ...computed, ...userMinors])].sort((a, b) => a - b);
+      minor.tickmode = "array";
+      minor.tickvals = merged;
+      if (minor.ticks === undefined) minor.ticks = options.tickDirection === "none" ? "" : options.tickDirection;
+      if (minor.ticklen === undefined) minor.ticklen = Math.max(options.tickLength - 2, 0);
+      axis.minor = minor;
+    } else {
+      const minor = axis.minor as Record<string, unknown> | undefined;
+      if (!minor || typeof minor !== "object") continue;
+      if (Array.isArray(minor.tickvals)) {
+        const kept = keepUser(
+          (minor.tickvals as unknown[]).filter((v): v is number => typeof v === "number" && Number.isFinite(v)),
+        );
+        if (kept.length) {
+          minor.tickvals = kept;
+          continue;
+        }
+        delete minor.tickvals;
+        delete minor.tickmode;
+      }
+      minor.ticks = "";
+      minor.showgrid = false;
+    }
+  }
+}
+
+/** Reversed axes (seq 406): an explicit range swaps its ends; an automatic
+ *  axis (with or without a one-sided clamp) takes Plotly's reversed
+ *  autorange, keeping any autorangeoptions. Limits already high-to-low
+ *  XOR with the toggle: the swap flips them back to ascending. Broken
+ *  axes are skipped here — applyAxisBreaks composes the toggle with the
+ *  break itself (segments ascending, display range flipped). Mutates in
+ *  place, like the other apply passes. */
+export function applyAxisReversal(fig: GraphFigure, options: GraphOptions, horizontal = false): void {
+  for (const row of axisOptionRows(options, horizontal)) {
+    if (!row.reversed || row.broken) continue;
+    const axis = fig.layout[row.key] as Record<string, unknown> | undefined;
+    if (!axis || typeof axis !== "object") continue;
+    const range = axis.range;
+    if (
+      Array.isArray(range) &&
+      range.length === 2 &&
+      range.every((v) => typeof v === "number" && Number.isFinite(v))
+    ) {
+      axis.range = [range[1], range[0]];
+    } else {
+      axis.autorange = "reversed";
+    }
+  }
+}
+
+/** Tick-label extras (seq 407): a prefix/suffix wrapped around numeric
+ *  tick labels and a rotation in degrees (−180…180, clamped). On an axis
+ *  that lists its ticks the labels are rewritten textually; on an
+ *  automatic axis Plotly's tickprefix/ticksuffix carry the wrapping (and
+ *  compose with its tickformat). Category labels are names, not numbers:
+ *  they never take a prefix/suffix, but rotation is mostly for them.
+ *  A date X takes no prefix/suffix (its labels are dates). Runs after
+ *  the number-format and additional-tick passes, so it wraps the final
+ *  labels. Mutates in place, like the other apply passes. */
+export function applyAxisLabelExtras(
+  fig: GraphFigure,
+  options: GraphOptions,
+  horizontal = false,
+  opts: { dateX?: boolean } = {},
+): void {
+  for (const row of axisOptionRows(options, horizontal)) {
+    const prefix = row.tickPrefix ?? "";
+    const suffix = row.tickSuffix ?? "";
+    const hasWrap = prefix !== "" || suffix !== "";
+    const angle =
+      row.tickAngle !== undefined && Number.isFinite(row.tickAngle)
+        ? Math.max(-180, Math.min(180, row.tickAngle))
+        : undefined;
+    if (!hasWrap && angle === undefined) continue;
+    const axis = fig.layout[row.key] as Record<string, unknown> | undefined;
+    if (!axis || typeof axis !== "object") continue;
+    if (angle !== undefined) axis.tickangle = angle;
+    if (!hasWrap || axis.type === "category") continue;
+    if (opts.dateX && row.key === "xaxis") continue;
+    if (Array.isArray(axis.ticktext) && axis.ticktext.length) {
+      axis.ticktext = axis.ticktext.map((t) => `${prefix}${typeof t === "string" ? t : String(t)}${suffix}`);
+    } else {
+      if (prefix) axis.tickprefix = prefix;
+      if (suffix) axis.ticksuffix = suffix;
+    }
+  }
+}
+
 /** The graph types whose X axis is the table's X column (seq 332 part D):
  *  the core XY plots and the curves plotted against X. Every other xy-family
  *  type plots something else on X — a survival curve's time, a volcano's
@@ -1585,15 +1905,20 @@ export function applyDateAxis(fig: GraphFigure, options: GraphOptions, info: Dat
  *  ticks between the powers of 10, and its range typed in real values (above 0). Values
  *  at or under 0 have no place on it: Plotly leaves them out (the Format panel says how
  *  many). No step: the ticks are the powers. With `major-minor` gridlines, the minor
- *  gridlines follow the small ticks (base 10 only — base 2 has no minor ticks). */
+ *  gridlines follow the small ticks (base 10 only — base 2 has no minor ticks).
+ *  The natural-log scale (seq 403, "ln") ticks at e^k — computed in ln space
+ *  and carried on Plotly's log10 axis like log2's powers — and subdivides
+ *  each interval at 1.5×, 2× and 2.5× the lower power (the next power is
+ *  only e ≈ 2.718× up). A ≤0 range bound has no logarithm: it drops out
+ *  here (the other bound still constrains) rather than poisoning the range. */
 function logAxis(
-  scale: "log10" | "log2",
+  scale: "log10" | "log2" | "ln",
   min?: number,
   max?: number,
   grid: GraphOptions["gridX"] = "none",
   tickDirection: GraphOptions["tickDirection"] = "outside",
 ): Record<string, unknown> {
-  const base = scale === "log2" ? 2 : 10;
+  const base = scale === "log2" ? 2 : scale === "ln" ? Math.E : 10;
   const ticks = POWERS.map((k) => base ** k);
   const at = (v?: number) => (v != null && v > 0 ? Math.log10(v) : undefined);
   const [lo, hi] = [at(min), at(max)];
@@ -1602,10 +1927,13 @@ function logAxis(
     tickmode: "array",
     tickvals: ticks,
     ticktext: ticks.map((v) => powerLabel(v, base)),
-    ...(base === 10
+    ...(base === 10 || scale === "ln"
       ? {
           minor: {
-            tickvals: POWERS.flatMap((k) => [2, 3, 4, 5, 6, 7, 8, 9].map((d) => d * 10 ** k)),
+            tickvals:
+              scale === "ln"
+                ? POWERS.flatMap((k) => [1.5, 2, 2.5].map((d) => d * Math.E ** k))
+                : POWERS.flatMap((k) => [2, 3, 4, 5, 6, 7, 8, 9].map((d) => d * 10 ** k)),
             ticklen: 3,
             // The minor object replaces axisChrome's (spread later), so it must
             // carry the tick direction itself — otherwise "none" still draws them.
@@ -1868,12 +2196,90 @@ export function refLineParts(
       .map((l) => ({
         text: l.label,
         showarrow: false,
-        font: { family: graphFontFamily(), size: options.fontSize, color: l.color ?? INK },
+        font: { family: graphFamilyOf(options), size: options.fontSize, color: l.color ?? INK },
         [`${across}ref`]: "paper",
         [`${value}ref`]: value,
         ...labelAt(l.labelPlace ?? "top-right", onAxis(l.value, yScale), horizontal),
       })),
   };
+}
+
+/** Bar value annotations (seq 360): each bar's value as its Plotly text — written as
+ *  the axes write numbers (`num`), outside or inside the bar per `barLabels`. Empty
+ *  when labels are off/absent, so an ordinary bar trace is unchanged. A missing bar
+ *  (null center) gets empty text. Inside labels take white ink (they stand on the
+ *  fill); outside labels take the graph ink. */
+export function barLabelParts(
+  options: GraphOptions,
+  values: readonly (number | null | undefined)[],
+): { text: string[]; textposition: "outside" | "inside"; textfont: { family: string; size: number; color: string } } | Record<string, never> {
+  const where = options.barLabels;
+  if (where !== "outside" && where !== "inside") return {};
+  return {
+    text: values.map((v) => (v == null || Number.isNaN(v) ? "" : num(v))),
+    textposition: where,
+    textfont: { family: graphFontFamily(), size: options.fontSize, color: where === "inside" ? "#ffffff" : INK },
+  };
+}
+
+/** Bars' baseline (seq 364) as Plotly's `base`: present only when `barBaseline` is
+ *  set and non-zero, so an ordinary bar trace is unchanged. */
+export function barBaseOf(options: GraphOptions): { base: number } | Record<string, never> {
+  return options.barBaseline ? { base: options.barBaseline } : {};
+}
+
+/** A point's hand nudge (seq 365), in data units, or undefined when it stands at its
+ *  value. XY scatter builders apply it to the keyed points' x/y. */
+export function pointOffsetOf(options: GraphOptions, key: string | undefined): Place | undefined {
+  return key ? options.pointOffsets?.[key] : undefined;
+}
+
+/** Plotting order (seq 363): the trace kind drawn last (on top), stably — traces of
+ *  other kinds keep their relative order, so a legend grouping stays intact apart
+ *  from the kinds moved. Absent/"default": untouched. Only the base chart's traces
+ *  are reordered (the callers apply it before analysis overlays are appended, and
+ *  overlays stay on top). A filled scatter (an error band, an area) counts as a
+ *  fill; a lines+markers trace counts as points. */
+export function applyPlotOrder(fig: GraphFigure, options: GraphOptions): void {
+  const order = options.plotOrder;
+  if (!order || order === "default" || fig.data.length < 2) return;
+  const kindOf = (t: Record<string, unknown>): "fill" | "points" | "lines" | "other" => {
+    if (t.type === "bar" || t.type === "box" || t.type === "violin" || t.type === "pie") return "fill";
+    if (t.type === "scatter" || t.type === "scattergl") {
+      const mode = typeof t.mode === "string" ? t.mode : "";
+      if (mode.includes("markers")) return "points";
+      if (mode.includes("lines")) return t.fill && t.fill !== "none" ? "fill" : "lines";
+      if (t.fill && t.fill !== "none") return "fill";
+    }
+    return "other";
+  };
+  const want = order === "points-on-top" ? "points" : order === "bars-on-top" ? "fill" : "lines";
+  const traces = fig.data as Record<string, unknown>[];
+  fig.data = [...traces.filter((t) => kindOf(t) !== want), ...traces.filter((t) => kindOf(t) === want)];
+}
+
+/** Grand mean / median reference lines (seq 369): dashed lines across the plot at the
+ *  mean (and/or median) of `values` (every drawn value, pooled), each labelled with
+ *  its value — drawn through `refLineParts`, so they take the reference lines' log
+ *  handling and label places. Empty when neither toggle is on or no value stands. */
+export function grandStatParts(
+  options: GraphOptions,
+  values: number[],
+  horizontal: boolean,
+  graphType?: GraphType,
+): { shapes: unknown[]; annotations: unknown[] } {
+  const lines: RefLine[] = [];
+  const style = { dash: "dash" as LineDash, width: options.guideWidth ?? 1.5, color: options.guideColor };
+  if (options.grandMean && values.length) {
+    const value = mean(values);
+    lines.push({ ...style, value, label: `Grand mean: ${num(value)}` });
+  }
+  if (options.grandMedian && values.length) {
+    const value = median(values);
+    lines.push({ ...style, value, label: `Grand median: ${num(value)}` });
+  }
+  if (!lines.length) return { shapes: [], annotations: [] };
+  return refLineParts({ ...options, refLines: lines }, horizontal, graphType);
 }
 
 /** Common white publication-style layout; numeric x with column-name ticks (Column family). */

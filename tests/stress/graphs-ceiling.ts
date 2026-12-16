@@ -11,7 +11,7 @@
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { DEFAULT_GRAPH_OPTIONS, type GraphOptions } from "../../src/store/types";
 import type { Column } from "../../src/lib/dataset";
-import { paintOf, vectorTraces } from "../../src/views/graphs/plot-helpers";
+import { paintOf, rasterTraces, vectorTraces } from "../../src/views/graphs/plot-helpers";
 import {
   exportShapeCount,
   hasWebglPoints,
@@ -205,7 +205,12 @@ const typesOf = (traces: unknown[]) => (traces as Trace[]).map((t) => `${t.type}
   const o = opts();
   const fig = bubblePlot.build(cols, o, paint(o, ["Y"]));
   const notes = ((fig.layout as { annotations?: { text: string }[] }).annotations ?? []).map((a) => a.text);
-  truthy(notes.some((t) => t.includes("Large series thinned") && t.includes("of 6000")), "bubble thinning is named on the figure");
+  // Integration (sweep-128 Lane A): the note's actual wording is "Bubble
+  // plot point cap: showing 1 in N points (X of 6000 plotted)" — identical
+  // on base bc400c17 (bubble-plot.ts untouched by either source branch);
+  // the pin's "Large series thinned" text was stale on main already (the
+  // stress suite was unwired). Same behavioral claim: cap named + counts.
+  truthy(notes.some((t) => t.includes("Bubble plot point cap") && t.includes("of 6000")), "bubble thinning is named on the figure");
   eq(pointsOf(fig.data), 3000, "bubble stride-thins 6000 points to every 2nd (3000 drawn, named above)");
 }
 
@@ -226,12 +231,78 @@ const typesOf = (traces: unknown[]) => (traces as Trace[]).map((t) => `${t.type}
     "error bars count one each on top of their points",
   );
   eq(exportShapeCount([{ type: "heatmap", z: [[1, 2, 3], [4, 5, 6]] }]), 6, "heatmap cells count one each");
+  // Sweep 128 #9: a contour grid is paths, not per-cell shapes — a max-bins
+  // 256x256 flow contour weighs cells/20, well under the cap that refused it.
+  const grid256 = Array.from({ length: 256 }, () => new Array(256).fill(0));
+  eq(exportShapeCount([{ type: "contour", z: grid256 }]), 3277, "contour cells weigh 1/20");
+  truthy(exportShapeCount([{ type: "contour", z: grid256 }]) < VECTOR_EXPORT_SHAPE_CAP, "256x256 contour exports as vector");
+  eq(exportShapeCount([{ type: "heatmap", z: grid256 }]), 65536, "a 256x256 heatmap still counts every cell");
   eq(exportShapeCount([{ type: "bar", x: ["a", "b", "c", "d"], y: [1, 2, 3, 4] }]), 4, "bars count one each");
   const msg = vectorExportTooLarge(500_000, "SVG");
   truthy(msg.includes("500,000") && msg.includes("50,000") && msg.includes("PNG"), "the refusal names the count, the cap and the raster way out");
   eq(hasWebglPoints([{ type: "scattergl", x: [1] }]), true, "WebGL points detected");
   eq(hasWebglPoints([{ type: "scatter", x: [1] }]), false, "plain scatter is not WebGL");
   eq(hasWebglPoints([{ type: "scattergl", x: [] }]), false, "an empty WebGL trace draws nothing");
+}
+
+// ── Over-cap raster hybrid: WebGL points, full error bars (sweep 128 #1) ──
+{
+  type T = {
+    type: string;
+    mode?: string;
+    x: number[];
+    y: number[];
+    error_y?: { array: number[] };
+    meta?: unknown;
+    visible?: boolean | string;
+  };
+  const full = {
+    type: "scatter",
+    mode: "markers",
+    x: [1, 2, 3],
+    y: [2, 3, 4],
+    marker: { opacity: 0 },
+    error_y: { type: "data", array: [0.5, 0.5, 0.5] },
+    hoverinfo: "skip",
+    showlegend: false,
+  };
+  const screen: unknown[] = [
+    { type: "scattergl", mode: "markers", x: [1, 2, 3], y: [2, 3, 4], marker: { color: "#2563eb" } },
+    // The screen carrier: one thinned bar shown, all three stored for export.
+    {
+      type: "scatter",
+      mode: "markers",
+      x: [1],
+      y: [2],
+      marker: { opacity: 0 },
+      error_y: { type: "data", array: [0.5] },
+      visible: "legendonly",
+      meta: { denseAux: "errors", denseFullErrors: full },
+    },
+    { type: "scatter", mode: "lines", x: [1, 2, 3], y: [2, 3, 4], meta: { denseAux: "line" } },
+    // A bar caps twin restores whole and stays a bar.
+    {
+      type: "bar",
+      x: [1],
+      y: [2],
+      error_y: { type: "data", array: [0] },
+      meta: {
+        denseAux: "caps",
+        denseFullErrors: { type: "bar", x: [1, 2, 3], y: [2, 3, 4], error_y: { type: "data", array: [0, 0, 0] } },
+      },
+    },
+  ];
+  const raster = rasterTraces(screen) as T[];
+  eq(raster[0].type, "scattergl", "points stay WebGL in the over-cap raster export");
+  eq(raster[0].x.length, 3, "every point is drawn");
+  eq(raster[1].type, "scattergl", "the restored error carrier is WebGL, not SVG shapes");
+  eq(raster[1].error_y!.array.length, 3, "every error bar is drawn, not the thinned subset");
+  eq(raster[1].meta, undefined, "screen bookkeeping does not ride into the file");
+  eq(raster[1].visible, "legendonly", "a legend-hidden series stays hidden in the export");
+  eq(raster[2].type, "scatter", "the dense line stays one SVG path");
+  eq(raster[2].meta, undefined, "the line's denseAux tag is stripped");
+  eq(raster[3].type, "bar", "a bar caps twin stays a bar");
+  eq(raster[3].x.length, 3, "every cap is restored");
 }
 
 // ── Axis-break exports stay correct on dense figures (guard) ───────────

@@ -28,6 +28,7 @@
 // `src/lib/multi-table.ts`), and `titer_update_graph` takes them to
 // change a graph's sources.
 import { GRAPH_OPTIONS_BY_TABLE, FLOW_GRAPH_OPTIONS, newGraphOptions } from "../views/graphs";
+import { normalizeCrop, normalizeRotationDeg } from "../lib/layout-objects";
 import { sanitizeAxisBreak } from "../views/graphs/axis-breaks";
 import { isFlowGraphType } from "../views/graphs/flow-plots";
 import { isFlowEnabled } from "../flow/feature-flag";
@@ -55,7 +56,7 @@ import {
 } from "../lib/figure";
 import { DEFAULT_CLONE_OPTIONS, type CloneOptions } from "../lib/clone-graph";
 import { unifyGraphsPlan } from "../lib/graph-unify";
-import { readTextStyle } from "../views/graphs/selected-text";
+import { readGraphFontFamily, readTextStyle, TEXT_FONT_FAMILIES } from "../views/graphs/selected-text";
 import {
   applyRegenDecisions,
   clearRegenPlans,
@@ -132,6 +133,8 @@ export interface GraphJobDeps {
     graphType: GraphType,
     graphOptions?: GraphOptions,
     sourceTableIds?: string[],
+    /** Create-with-name (762): one undo step, loud on a sibling collision. */
+    name?: string,
   ) => string;
   updateGraph?: (id: string, options: GraphOptions) => void;
   /** A graph's extra source tables (#48), in order; empty clears them. */
@@ -249,6 +252,8 @@ const CHOICE_FIELDS: Record<string, keyof typeof GRAPH_CHOICES> = {
   groupLayout: "groupLayout",
   stackAs: "stackAs",
   sigDisplay: "sigDisplay",
+  sigLabelPosition: "sigLabelPosition",
+  censorSymbol: "censorSymbol",
   lettersLocation: "lettersLocation",
   lettersDirection: "lettersDirection",
   lettersIdentifier: "lettersIdentifier",
@@ -266,7 +271,10 @@ const CHOICE_FIELDS: Record<string, keyof typeof GRAPH_CHOICES> = {
   gridX: "gridX",
   gridY: "gridY",
   tickDirection: "tickDirection",
+  frameStyle: "frameStyle",
   errorStyle: "errorStyle",
+  barLabels: "barLabels",
+  plotOrder: "plotOrder",
   guideDash: "lineDash",
   xScale: "xScale",
   yScale: "yScale",
@@ -282,10 +290,14 @@ const LIMIT_FIELDS = Object.keys(GRAPH_LIMITS);
  *  be positive — a 0 or negative step draws no ticks. `binWidth` 0 and
  *  under reads as R's own bins, so it stays unconstrained. */
 const PLAIN_NUMBER_FIELDS = [
-  "yMin", "yMax", "xMin", "xMax", "y2Min", "y2Max", "binWidth",
+  "yMin", "yMax", "xMin", "xMax", "y2Min", "y2Max", "binWidth", "barBaseline",
   // Seq 357 heatmap completion: colour limits, cell gap, cell-value size
   // and decimals (the builders clamp gap ≥ 0, size ≥ 6, decimals 0–10).
   "heatmapZMin", "heatmapZMax", "heatmapGap", "heatmapCellSize", "heatmapDecimals",
+  // Seq 410: origin positions, in data units.
+  "xOrigin", "yOrigin",
+  // Seq 407: tick-label rotation in degrees (the draw clamps to ±180).
+  "xTickAngle", "yTickAngle", "y2TickAngle",
 ];
 
 /** Additional tick positions (seq 402): lists of finite numbers. */
@@ -300,6 +312,7 @@ const NUMBER_FORMAT_FIELDS = ["xNumberFormat", "yNumberFormat", "y2NumberFormat"
 
 /** Boolean fields. */
 const BOOLEAN_FIELDS = [
+  "connectGaps",
   "bars",
   "showPoints",
   "estimationViolin",
@@ -319,6 +332,8 @@ const BOOLEAN_FIELDS = [
   "survivalShowBand",
   "survivalShowAtRisk",
   "volcanoYIsPValue",
+  "grandMean",
+  "grandMedian",
   "volcanoShowThresholds",
   "lettersFontAuto",
   "showLegend",
@@ -326,6 +341,15 @@ const BOOLEAN_FIELDS = [
   "xHidden",
   "yHidden",
   "y2Hidden",
+  // Seq 408: row titles as X tick labels.
+  "xRowTitleLabels",
+  // Seq 405/406: computed minor ticks on/off, reversed axes.
+  "xShowMinorTicks",
+  "yShowMinorTicks",
+  "y2ShowMinorTicks",
+  "xReversed",
+  "yReversed",
+  "y2Reversed",
 ];
 
 /** Plain string fields. */
@@ -353,6 +377,10 @@ const STRING_FIELDS = [
   "errorFill",
   "lineColor",
   "sigColor",
+  "sigLabelColor",
+  "fitColor",
+  "bandColor",
+  "survivalBandColor",
   "guideColor",
   "lettersColor",
   // FlowJo (seq 450): the sample + parameters + single-population pick of
@@ -364,6 +392,20 @@ const STRING_FIELDS = [
   "flowPopulationId",
   // Seq 357: the colour legend's title.
   "heatmapColorbarTitle",
+  // Seq 409/411: page colours and spine colours (hex "#rrggbb"; the file
+  // reader validates the shape, as for the other colours here).
+  "paperColor",
+  "plotColor",
+  "xSpineColor",
+  "ySpineColor",
+  "y2SpineColor",
+  // Seq 407: tick-label prefix/suffix.
+  "xTickPrefix",
+  "xTickSuffix",
+  "yTickPrefix",
+  "yTickSuffix",
+  "y2TickPrefix",
+  "y2TickSuffix",
 ];
 
 /** The options that name a sibling analysis (see `GraphOptions`): the
@@ -378,6 +420,7 @@ const LINK_FIELDS = [
   "coxAnalysisId",
   "ttestAnalysisId",
   "poissonAnalysisId",
+  "multiLogisticAnalysisId",
   "mlrAnalysisId",
   "pcaAnalysisId",
   "kmeansAnalysisId",
@@ -408,6 +451,7 @@ const GRAPH_OPTION_KEYS = [
   ...LINK_FIELDS,
   ...CONSTANT_HOOK_FIELDS,
   ...TEXT_STYLE_FIELDS,
+  "fontFamily",
   "sigAnalysisIds",
   // FlowJo (seq 450): the histogram's overlaid populations — a list,
   // validated beside `sigAnalysisIds`.
@@ -420,6 +464,8 @@ const GRAPH_OPTION_KEYS = [
   "points",
   "legend",
   "note",
+  // Hand-nudged points (seq 365): offsets by point key, validated below.
+  "pointOffsets",
   // B17: an axis break, as the tool spells it — { segments, style?,
   // gapPercent?, ranges? } (see validatedAxisBreak).
   "xBreak",
@@ -473,10 +519,10 @@ function validatedSeries(job: McpJob, value: unknown): Record<string, unknown> {
   if (!isPlainObject(value)) throw jobErr(job, `“series” must be an object keyed by series name.`);
   const out: Record<string, unknown> = {};
   for (const [name, style] of Object.entries(value)) {
-    if (!isPlainObject(style)) throw jobErr(job, `“series.${name}” must be an object { color?, shape?, dash?, pattern?, center?, error? }.`);
+    if (!isPlainObject(style)) throw jobErr(job, `“series.${name}” must be an object { color?, shape?, dash?, pattern?, center?, error?, lineWidth?, xyStyle? }.`);
     for (const key of Object.keys(style))
-      if (!["color", "shape", "dash", "pattern", "center", "error"].includes(key))
-        throw jobErr(job, `unknown series style “${key}” on “${name}” — use color, shape, dash, pattern, center or error.`);
+      if (!["color", "shape", "dash", "pattern", "center", "error", "lineWidth", "xyStyle"].includes(key))
+        throw jobErr(job, `unknown series style “${key}” on “${name}” — use color, shape, dash, pattern, center, error, lineWidth or xyStyle.`);
     if (style.color !== undefined && typeof style.color !== "string")
       throw jobErr(job, `“series.${name}.color” must be a color string.`);
     if (style.shape !== undefined && !((GRAPH_CHOICES.pointShape as readonly string[]).includes(style.shape as string)))
@@ -489,6 +535,10 @@ function validatedSeries(job: McpJob, value: unknown): Record<string, unknown> {
       throw jobErr(job, `“series.${name}.center” must be one of: ${GRAPH_CHOICES.center.join(", ")}.`);
     if (style.error !== undefined && !((GRAPH_CHOICES.error as readonly string[]).includes(style.error as string)))
       throw jobErr(job, `“series.${name}.error” must be one of: ${GRAPH_CHOICES.error.join(", ")}.`);
+    if (style.lineWidth !== undefined && !(typeof style.lineWidth === "number" && Number.isFinite(style.lineWidth) && style.lineWidth >= GRAPH_LIMITS.lineWidth.min && style.lineWidth <= GRAPH_LIMITS.lineWidth.max))
+      throw jobErr(job, `“series.${name}.lineWidth” must be a number between ${GRAPH_LIMITS.lineWidth.min} and ${GRAPH_LIMITS.lineWidth.max}.`);
+    if (style.xyStyle !== undefined && !((GRAPH_CHOICES.xyStyle as readonly string[]).includes(style.xyStyle as string)))
+      throw jobErr(job, `“series.${name}.xyStyle” must be one of: ${GRAPH_CHOICES.xyStyle.join(", ")}.`);
     out[name] = style;
   }
   return out;
@@ -670,6 +720,7 @@ function validateGraphOptions(
   raw: unknown,
   state: GraphJobState,
   tableId: string | undefined,
+  graphType?: string,
 ): { options: Partial<GraphOptions>; warnings: string[]; clears: string[] } {
   if (raw === undefined || raw === null) return { options: {}, warnings: [], clears: [] };
   if (!isPlainObject(raw)) throw jobErr(job, `“options” must be an object of graph options.`);
@@ -760,6 +811,46 @@ function validateGraphOptions(
       options[key] = validatedPoints(job, value);
     } else if (key === "legend" || key === "note") {
       options[key] = validatedPlace(job, key, value);
+    } else if (key === "fontFamily") {
+      // The graph's font face (seq 352): a known family, or null to clear
+      // back to the Default font preference (the text-style clears path).
+      if (value === null) clears.push(key);
+      else {
+        const family = readGraphFontFamily(value);
+        if (family === undefined)
+          throw jobErr(
+            job,
+            `option “fontFamily” must be a known font family (${TEXT_FONT_FAMILIES.filter((f) => f.family).map((f) => f.label).join(", ")}) or null for the default font.`,
+          );
+        options[key] = family;
+      }
+    } else if (key === "pointOffsets") {
+      if (!isPlainObject(value))
+        throw jobErr(job, `option “pointOffsets” must be an object keyed by point key ("<column>#<row>") with { x, y } offsets.`);
+      const out: Record<string, { x: number; y: number }> = {};
+      for (const [pkey, p] of Object.entries(value)) {
+        if (!/#\d+$/.test(pkey))
+          throw jobErr(job, `“pointOffsets.${pkey}” is not a point key ("<column>#<row>").`);
+        out[pkey] = validatedPlace(job, `pointOffsets.${pkey}`, p);
+      }
+      // Seq 365 loud refusal: a nudge moves only points that carry keys.
+      // On a graph type whose points carry none (or this same call summing
+      // XY replicates to their mean, whose points are keyless centers),
+      // storing the offsets would silently move nothing — refuse by name.
+      if (Object.keys(out).length) {
+        const keyed = ["xy-scatter", "xy-bar-scatter", "grouped-scatter", "grouped-bars-scatter", "grouped-bars"];
+        if (graphType !== undefined && !keyed.includes(graphType))
+          throw jobErr(
+            job,
+            `option “pointOffsets” (seq 365 hand nudges) applies only where points carry keys — xy-scatter, xy-bar-scatter, grouped-scatter, grouped-bars-scatter and grouped-bars with points shown; a “${graphType}” graph's points carry no keys to nudge.`,
+          );
+        if (graphType === "xy-scatter" && raw.xyReplicates === "mean" && raw.xyStyle !== "spaghetti")
+          throw jobErr(
+            job,
+            `option “pointOffsets” needs individual points — xyReplicates “mean” draws keyless summarized points nothing would move.`,
+          );
+      }
+      options[key] = out;
     } else if (TEXT_STYLE_FIELDS.includes(key)) {
       // One text element's own style (2.0.20 F13): a style object with at
       // least one usable field; an empty object clears the element's style.
@@ -868,8 +959,8 @@ function validateFigureLayout(
       const col = reqInt(job, `panel ${i} “col”`, p.col, 0);
       const existing = panels.find((q) => q.row === row && q.col === col);
       const kind = p.kind ?? "graph";
-      if (kind !== "graph" && kind !== "blank" && kind !== "image")
-        throw jobErr(job, `panel ${i} “kind” must be one of: graph, blank, image — got ${JSON.stringify(kind)}.`);
+      if (kind !== "graph" && kind !== "blank" && kind !== "image" && kind !== "results")
+        throw jobErr(job, `panel ${i} “kind” must be one of: graph, blank, image, results — got ${JSON.stringify(kind)}.`);
       if (kind === "graph") {
         const graphId = p.graphId;
         if (typeof graphId !== "string" || !graphId) throw jobErr(job, `panel ${i} needs a “graphId”.`);
@@ -882,6 +973,25 @@ function validateFigureLayout(
         (existing.kind ?? "graph") === kind &&
         (kind !== "graph" || existing.graphId === p.graphId);
       const carried = samePanel ? existing : undefined;
+      // A results panel (seq 324) binds an analysis node by id: it must
+      // name one (or carry one over from the panel it replaces), and the
+      // node must be an analysis — a table or graph id is named back.
+      let analysisId: string | undefined;
+      let analysisName: string | undefined;
+      if (kind === "results") {
+        const raw = p.analysisId ?? p.analysis_id ?? carried?.analysisId;
+        if (typeof raw !== "string" || !raw)
+          throw jobErr(job, `panel ${i} needs an “analysisId” — the analysis whose live results it draws.`);
+        const analysis = state.nodes[raw];
+        if (!analysis)
+          throw jobErr(job, `panel ${i} names no analysis with id “${raw}” in this project. Run titer_list_projects to see the analyses.`);
+        if (analysis.type !== "analysis")
+          throw jobErr(job, `panel ${i} names “${analysis.name}”, a ${analysis.type}, not an analysis.`);
+        analysisId = raw;
+        analysisName = analysis.name;
+      }
+      if (p.analysisName !== undefined && typeof p.analysisName !== "string")
+        throw jobErr(job, `panel ${i} “analysisName” must be a string.`);
       // A linked-image reference (seq 720): { path, relative?,
       // width?, height? }, kept verbatim.
       let image: FigurePanel["image"];
@@ -914,7 +1024,7 @@ function validateFigureLayout(
       // Fields this version doesn't know ride along from the existing
       // panel (the file reader preserves them the same way).
       const KNOWN_PANEL_KEYS = new Set([
-        "graphId", "kind", "imageData", "imageName", "image", "graph",
+        "graphId", "kind", "imageData", "imageName", "image", "graph", "analysisId", "analysisName",
         "unknownKind", "x", "y", "width", "height", "graphName", "label",
         "labelManual", "title", "titleStyle", "row", "col", "rowSpan", "colSpan",
       ]);
@@ -976,6 +1086,7 @@ function validateFigureLayout(
           ? { imageName: (p.imageName ?? carried?.imageName) as string }
           : {}),
         ...(image ? { image } : {}),
+        ...(kind === "results" ? { analysisId, analysisName } : {}),
         ...(graphRefRaw ? { graph: graphRefRaw as string } : {}),
         ...(unknownKindRaw ? { unknownKind: unknownKindRaw as string } : {}),
         ...geometry,
@@ -1171,6 +1282,7 @@ const publicPanel = (p: FigurePanel) => ({
   kind: p.kind ?? "graph",
   ...(p.imageName ? { image_name: p.imageName } : {}),
   ...(p.kind === "image" ? { has_image: Boolean(p.imageData) } : {}),
+  ...(p.kind === "results" ? { analysis_id: p.analysisId, analysis_name: p.analysisName } : {}),
   // Seq-720 compat payload, exposed so a read-modify-write can send
   // it back instead of destroying it (sweep 117): a linked image
   // read as kind "image" with has_image false and no way to re-send
@@ -1283,7 +1395,7 @@ export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
     if (!ref) throw jobErr(job, `sample “${table.name}” has no flow data recorded.`);
     if (args.source_table_ids !== undefined && args.source_table_ids !== null)
       throw jobErr(job, `a flow graph plots one sample — “source_table_ids” does not apply.`);
-    const { options, warnings } = validateGraphOptions(job, args.options, state, undefined);
+    const { options, warnings } = validateGraphOptions(job, args.options, state, undefined, graphType);
     const flow = validateFlowGraphOptions(job, graphType as GraphType, tableId, ref, options);
     const clash = name !== undefined && Object.values(state.nodes).some((n) => n.parentId === tableId && n.name === name);
     const merged: GraphOptions = buildGraphTitle(
@@ -1295,8 +1407,7 @@ export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
       clash,
     );
     const createGraph = need(job, deps.createGraph, "create a graph");
-    const graphId = createGraph(tableId, graphType as GraphType, merged);
-    if (name !== undefined) need(job, deps.renameNode, "rename a graph")(graphId, name);
+    const graphId = createGraph(tableId, graphType as GraphType, merged, undefined, name);
     const result: Record<string, unknown> = { project_id: job.project_id, graph_id: graphId, graph_type: graphType };
     if (warnings.length) result.warnings = warnings;
     return { result, created: { graph_id: graphId } };
@@ -1319,7 +1430,7 @@ export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
     if (errors.length) throw jobErr(job, errors.join(" "));
     sourceTableIds = [...(args.source_table_ids as string[])];
   }
-  const { options, warnings } = validateGraphOptions(job, args.options, state, tableId);
+  const { options, warnings } = validateGraphOptions(job, args.options, state, tableId, graphType);
   const clash = name !== undefined && Object.values(state.nodes).some((n) => n.parentId === tableId && n.name === name);
   const merged: GraphOptions = buildGraphTitle(
     job,
@@ -1333,8 +1444,7 @@ export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
     clash,
   );
   const createGraph = need(job, deps.createGraph, "create a graph");
-  const graphId = createGraph(tableId, graphType as GraphType, merged, sourceTableIds);
-  if (name !== undefined) need(job, deps.renameNode, "rename a graph")(graphId, name);
+  const graphId = createGraph(tableId, graphType as GraphType, merged, sourceTableIds, name);
   const result: Record<string, unknown> = { project_id: job.project_id, graph_id: graphId, graph_type: graphType };
   if (sourceTableIds?.length) result.source_table_ids = sourceTableIds;
   if (warnings.length) result.warnings = warnings;
@@ -1365,7 +1475,7 @@ export function executeUpdateGraph(job: McpJob, deps: GraphJobDeps): GraphJobOut
   if (!node) throw jobErr(job, `${missingNodeJobMessage("graph", graphId)} Run titer_list_projects to see the graphs.`);
   if (node.type !== "graph") throw jobErr(job, `“${node.name}” is a ${node.type}, not a graph.`);
   const tableId = node.parentId && state.nodes[node.parentId]?.type === "table" ? node.parentId : undefined;
-  const { options, warnings, clears } = validateGraphOptions(job, args.options, state, tableId);
+  const { options, warnings, clears } = validateGraphOptions(job, args.options, state, tableId, graphType ?? node.graphType);
   // FlowJo (seq 450): a flow graph's options name its sample's parameters
   // and populations — validate the merged picks (current + this patch,
   // for the target type) before anything lands, and keep the effective
@@ -1747,6 +1857,16 @@ const ARRANGE_OPS: ArrangeOp[] = [
   "group",
   "ungroup",
   "delete",
+  "align-left",
+  "align-center",
+  "align-right",
+  "align-top",
+  "align-middle",
+  "align-bottom",
+  "distribute-horizontal",
+  "distribute-vertical",
+  "lock",
+  "unlock",
 ];
 
 /** A graph or figure node, or a plain error naming what was asked for. */
@@ -2001,6 +2121,24 @@ function validateDrawingObject(job: McpJob, raw: unknown): DrawingObject {
       throw jobErr(job, `“object.groupId” must be a non-empty string.`);
     object.groupId = raw.groupId;
   }
+  // Placement (seq 416–421, 425): rotation in degrees (stored normalized,
+  // 0 omitted), lock, and a picture's crop as source fractions.
+  if (raw.rotation !== undefined) {
+    if (typeof raw.rotation !== "number" || !Number.isFinite(raw.rotation))
+      throw jobErr(job, `“object.rotation” must be a finite number of degrees.`);
+    const rotation = normalizeRotationDeg(raw.rotation);
+    if (rotation !== 0) object.rotation = rotation;
+  }
+  if (raw.locked !== undefined) {
+    if (typeof raw.locked !== "boolean") throw jobErr(job, `“object.locked” must be true or false.`);
+    if (raw.locked) object.locked = true;
+  }
+  if (raw.crop !== undefined) {
+    if (typeof raw.crop !== "object" || raw.crop === null)
+      throw jobErr(job, `“object.crop” must be an object { left, top, width, height } of fractions.`);
+    const crop = normalizeCrop(raw.crop);
+    if (crop) object.crop = crop;
+  }
   return object;
 }
 
@@ -2023,7 +2161,7 @@ export function executeAddDrawingObject(job: McpJob, deps: GraphJobDeps): GraphJ
 /** The patch fields `titer_update_drawing_object` accepts, and their
  *  validation — the same rules as the add, minus kind (which never
  *  changes) and id. */
-const DRAWING_PATCH_FIELDS = ["x", "y", "width", "height", "text", "fontSize", "color", "fill", "strokeWidth", "flip", "src", "groupId"] as const;
+const DRAWING_PATCH_FIELDS = ["x", "y", "width", "height", "text", "fontSize", "color", "fill", "strokeWidth", "flip", "src", "groupId", "rotation", "locked", "crop"] as const;
 
 function validateDrawingPatch(job: McpJob, raw: unknown): Partial<Omit<DrawingObject, "id" | "kind">> {
   if (!isPlainObject(raw)) throw jobErr(job, `“patch” must be an object { ...fields to change }.`);
@@ -2058,7 +2196,13 @@ export function executeUpdateDrawingObject(job: McpJob, deps: GraphJobDeps): Gra
   if (!Object.keys(patch).length) throw jobErr(job, `“patch” changes nothing — pass a field to change.`);
   const state = deps.getState();
   const node = drawingSheet(job, state, nodeId);
-  drawingObject(job, node, objectId);
+  const object = drawingObject(job, node, objectId);
+  // A locked object (seq 419) refuses placement changes outright here, so
+  // an agent hears it cannot move instead of a silent no-op.
+  if (object.locked && ["x", "y", "width", "height", "rotation"].some((k) => k in patch))
+    throw jobErr(job, `drawing object “${objectId}” is locked — unlock it (arrange op “unlock”) before moving, resizing or rotating it.`);
+  if (patch.crop && object.kind !== "picture")
+    throw jobErr(job, `only a picture object can be cropped — “${objectId}” is a ${object.kind}.`);
   need(job, deps.updateDrawingObject, "update a drawing object")(nodeId, objectId, patch);
   return { result: { project_id: job.project_id, node_id: nodeId, object_id: objectId } };
 }

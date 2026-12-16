@@ -1,0 +1,132 @@
+// Materialize a data-operation analysis's result values as a real table
+// (seq 343): the Transform/Normalize picker already makes live computed
+// tables, and extract-rearrange / prune-rows already offered "Create table"
+// for their outputs — the remaining data ops (transform-data,
+// transform-concentrations, normalize, remove-baseline, fraction-of-total,
+// transpose) kept their values in the results sheet only, so the next
+// analysis or graph could not use them. Each builder here turns one such
+// result section into the TableData the results view hands to
+// `onCreateTable`, at the source's row positions: a value the operation
+// could not produce stays blank, exactly as the results sheet shows it.
+// Rows carrying an X (XY sources) materialize as XY tables
+// (Title | X | value); the rest as Column tables (row title | value).
+import { formatCellNumber } from "./numeric";
+import type { TableData, TableType } from "../store/types";
+import type {
+  BaselineRemovedColumn,
+  ColumnMathResult,
+  ConvertedColumn,
+  FractionOfTotalColumn,
+  NormalizedColumn,
+  TransformedColumn,
+  TransposedTable,
+} from "../stats/types";
+
+/** A materialized result: the new table's type and its data. */
+export interface MaterializedTable {
+  tableType: TableType;
+  table: TableData;
+}
+
+/** A result value as a cell holds it: the exact double, or blank when the
+ *  operation produced none (null, or a non-finite overflow). */
+const cell = (v: number | null | undefined): string | null =>
+  v == null || !Number.isFinite(v) ? null : formatCellNumber(v);
+
+/** One result row with its row title (and X on XY sources), as a table row. */
+interface TitledRow {
+  row: string;
+  x?: number | null;
+}
+
+/** Title | value for Column sources, Title | X | value for XY ones — the
+ *  shape an extracted XY table already uses (see extract-rearrange). */
+function titled<R extends TitledRow>(
+  columnName: string,
+  rows: readonly R[],
+  values: (r: R) => (number | null | undefined)[],
+): MaterializedTable {
+  const hasX = rows.some((r) => r.x !== undefined);
+  return {
+    tableType: hasX ? "xy" : "column",
+    table: {
+      columns: hasX ? ["Title", "X", columnName] : ["", columnName],
+      rows: rows.map((r) => [r.row, ...(hasX ? [cell(r.x)] : []), ...values(r).map(cell)]),
+    },
+  };
+}
+
+/** "transform-data": one Column table of the transformed values, row-aligned
+ *  with the source column (blank source rows and untransformable values
+ *  blank). The result carries no row titles, so the title column is empty. */
+export function materializeTransformed(t: TransformedColumn): MaterializedTable {
+  return {
+    tableType: "column",
+    table: {
+      columns: ["", t.label],
+      rows: t.original.map((_, i) => [null, cell(t.values[i])]),
+    },
+  };
+}
+
+/** "transform-concentrations": the converted values at their source rows —
+ *  rows holding no numeric concentration stay blank, so positions line up
+ *  with the source table (and a log transform can follow for a dose fit). */
+export function materializeConverted(c: ConvertedColumn): MaterializedTable {
+  const length = c.values.reduce((m, v) => Math.max(m, v.row), 0);
+  const rows: (string | null)[][] = Array.from({ length }, () => [null, null]);
+  for (const v of c.values) rows[v.row - 1] = [null, cell(v.converted)];
+  return {
+    tableType: "column",
+    table: { columns: ["", `${c.column} (${c.toUnit})`], rows },
+  };
+}
+
+/** "normalize": the rescaled values of one column. */
+export function materializeNormalized(n: NormalizedColumn): MaterializedTable {
+  return titled(n.column, n.rows, (r) => [r.normalized]);
+}
+
+/** "remove-baseline": the baseline-subtracted values of one column. */
+export function materializeBaselineRemoved(b: BaselineRemovedColumn): MaterializedTable {
+  return titled(b.column, b.rows, (r) => [r.subtracted]);
+}
+
+/** "fraction-of-total": the divided values of one column — plus, in "all"
+ *  mode, the row-total and grand-total fractions the result also carries. */
+export function materializeFractionsOfTotal(f: FractionOfTotalColumn): MaterializedTable {
+  const withExtras = f.rows.some((r) => r.rowValue !== undefined || r.grandValue !== undefined);
+  const base = titled(f.column, f.rows, (r) => [r.value]);
+  if (!withExtras) return base;
+  const extra = (key: "rowValue" | "grandValue") =>
+    f.rows.map((r) => cell(r[key]));
+  const perRow = extra("rowValue");
+  const perGrand = extra("grandValue");
+  return {
+    ...base,
+    table: {
+      ...base.table,
+      columns: [...base.table.columns, `${f.column} (row)`, `${f.column} (grand)`],
+      rows: base.table.rows.map((row, i) => [...row, perRow[i], perGrand[i]]),
+    },
+  };
+}
+
+/** "remove-baseline" column-math mode: the combined column, named as the
+ *  results sheet names it ("Y − C"). */
+export function materializeColumnMath(m: ColumnMathResult): MaterializedTable {
+  const symbol = { subtract: "−", divide: "/", multiply: "×", add: "+" }[m.operation];
+  return titled(`${m.a} ${symbol} ${m.b}`, m.rows, (r) => [r.result]);
+}
+
+/** "transpose": the swapped table as-is — numbers as numbers, source text
+ *  kept as text, blanks blank. */
+export function materializeTransposed(t: TransposedTable): MaterializedTable {
+  return {
+    tableType: "column",
+    table: {
+      columns: [...t.columns],
+      rows: t.rows.map((row) => row.map((c) => (typeof c === "string" ? c : cell(c)))),
+    },
+  };
+}

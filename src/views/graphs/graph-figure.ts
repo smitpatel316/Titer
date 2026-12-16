@@ -69,6 +69,7 @@ import type {
   LinearRegressionParams,
   NonlinearRegressionParams,
   PoissonRegressionParams,
+  MultipleLogisticRegressionParams,
   SimpleLogisticRegressionParams,
 } from "../../stats/types";
 import {
@@ -92,7 +93,7 @@ import { addSmoothCurve } from "./smooth-curve";
 import { addLogisticCurve, logisticCurveNote } from "./logistic-curve";
 import { addForestPlot } from "./forest-plot";
 import { addEstimationPlot } from "./estimation-plot";
-import { addObservedFitted } from "./observed-fitted";
+import { addObservedFitted, addObservedFittedLogistic } from "./observed-fitted";
 import { addCovarianceHeatmap } from "./covariance-heatmap";
 import { addScreePlot } from "./scree-plot";
 import { addMonteCarloHistogram } from "./monte-carlo-histogram";
@@ -117,7 +118,12 @@ import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
 import {
   addNote,
   applyAdditionalTicks,
+  applyAxisLabelExtras,
+  applyAxisReversal,
+  applyPlotOrder,
+  grandStatParts,
   applyAxisVisibility,
+  applyMinorTicks,
   applyScaleBars,
   applyShowLegend,
   applyDateAxis,
@@ -134,6 +140,7 @@ import {
 } from "./plot-helpers";
 import { addDrawings } from "./drawings/drawings";
 import { applyAxisBreaks } from "./axis-breaks";
+import { applyAxisFrame } from "./axis-frame";
 import { withInset } from "./graph-inset";
 
 /** Run an analysis: `runAnalysis` by default; a test harness injects a
@@ -313,6 +320,10 @@ export function buildBaseFigure(
     applyAxisVisibility(fig, options, GRAPHS[type].horizontal);
     applyAdditionalTicks(fig, options, GRAPHS[type].horizontal);
     applyScaleBars(fig, options, GRAPHS[type].horizontal);
+    applyAxisFrame(fig, options, { horizontal: GRAPHS[type].horizontal });
+    applyMinorTicks(fig, options, GRAPHS[type].horizontal);
+    applyAxisReversal(fig, options, GRAPHS[type].horizontal);
+    applyAxisLabelExtras(fig, options, GRAPHS[type].horizontal);
     const formatted = formatFigureLabels(fig);
     return opts.hideLegend ? { ...formatted, layout: { ...formatted.layout, showlegend: false } } : formatted;
   }
@@ -352,7 +363,29 @@ export function buildBaseFigure(
       hasTableXAxis(type, buildOptions) && (primaryData.xFormat === "date" || primaryData.xFormat === "elapsed"),
   });
   applyScaleBars(fig, buildOptions, GRAPHS[type].horizontal);
+  // Seq 408–414 frame pass (frame/spines/origins/Y title/category ticks/
+  // row-title labels), as the graph view draws it — before the breaks in
+  // buildGraphFigure, so a broken axis remaps the origin lines.
+  applyAxisFrame(fig, buildOptions, {
+    horizontal: GRAPHS[type].horizontal,
+    rowTitles: drawDataset.titles,
+    rowXs: splitXY(drawColumns).x?.values,
+  });
+  // Seq 403-407 axis passes, as the graph view draws them, so an export
+  // shows what the screen shows.
+  applyMinorTicks(fig, buildOptions, GRAPHS[type].horizontal, {
+    dateX:
+      hasTableXAxis(type, buildOptions) && (primaryData.xFormat === "date" || primaryData.xFormat === "elapsed"),
+  });
+  applyAxisReversal(fig, buildOptions, GRAPHS[type].horizontal);
+  applyAxisLabelExtras(fig, buildOptions, GRAPHS[type].horizontal, {
+    dateX:
+      hasTableXAxis(type, buildOptions) && (primaryData.xFormat === "date" || primaryData.xFormat === "elapsed"),
+  });
   fig.data = withCaps(fig.data, buildOptions);
+  // Plotting order (seq 363) over the base chart's traces, as the view
+  // applies it; analysis overlays appended later stay on top.
+  applyPlotOrder(fig, buildOptions);
   // Labels render with super/subscripts (seq 548): the base chart is
   // formatted here, and the full figure again after its overlays (the
   // overlay annotations are built from raw titles) — formatting is
@@ -488,6 +521,12 @@ export async function buildGraphFigure(
   const coxParams = (coxAnalysis?.analysisParams ?? undefined) as CoxPHParams | undefined;
   const poissonAnalysis = options.poissonAnalysisId ? nodes[options.poissonAnalysisId] : undefined;
   const poissonParams = (poissonAnalysis?.analysisParams ?? undefined) as PoissonRegressionParams | undefined;
+  const multiLogisticAnalysis = options.multiLogisticAnalysisId
+    ? nodes[options.multiLogisticAnalysisId]
+    : undefined;
+  const multiLogisticParams = (multiLogisticAnalysis?.analysisParams ?? undefined) as
+    | MultipleLogisticRegressionParams
+    | undefined;
   const mlrAnalysis = options.mlrAnalysisId ? nodes[options.mlrAnalysisId] : undefined;
   const logisticY = columns[1]?.name;
 
@@ -509,6 +548,7 @@ export async function buildGraphFigure(
     coxResolved,
     ttestResolved,
     poissonResolved,
+    multiLogisticResolved,
     mlrResolved,
     pcaResolved,
     kmeansResolved,
@@ -536,6 +576,9 @@ export async function buildGraphFigure(
       : Promise.resolve(noOutcome),
     type === "observed-fitted"
       ? resolveOutcome(poissonAnalysis, "poisson-regression", data, sheets, run)
+      : Promise.resolve(noOutcome),
+    type === "observed-fitted"
+      ? resolveOutcome(multiLogisticAnalysis, "multiple-logistic-regression", data, sheets, run)
       : Promise.resolve(noOutcome),
     type === "covariance-heatmap"
       ? resolveOutcome(mlrAnalysis, "multiple-regression", data, sheets, run)
@@ -592,6 +635,7 @@ export async function buildGraphFigure(
   const coxResult = resultOf(coxResolved);
   const ttestResult = resultOf(ttestResolved);
   const poissonResult = resultOf(poissonResolved);
+  const multiLogisticResult = resultOf(multiLogisticResolved);
   const mlrResult = resultOf(mlrResolved);
   const pcaResult = resultOf(pcaResolved);
   const kmeansResult = resultOf(kmeansResolved);
@@ -740,7 +784,7 @@ export async function buildGraphFigure(
   if (type === "xy-scatter" && plotFunctionResult?.generatedCurves) {
     apply(
       "generated-curves",
-      () => addGeneratedCurves(fig, plotFunctionResult, paint, seriesNames.length),
+      () => addGeneratedCurves(fig, plotFunctionResult, paint, seriesNames.length, buildOptions),
       "The plot-a-function analysis generated no curves.",
     );
   } else if (type === "xy-scatter" && inputs.plotFunctionAnalysis) {
@@ -806,6 +850,13 @@ export async function buildGraphFigure(
         "observed-fitted",
         () => addObservedFitted(fig, columns, poissonResult, poissonParams, paint, buildOptions),
         "The Poisson fit has no fitted counts to draw.",
+      );
+    } else if (multiLogisticResult) {
+      apply(
+        "observed-fitted",
+        () =>
+          addObservedFittedLogistic(fig, columns, multiLogisticResult, multiLogisticParams, paint, buildOptions),
+        "The logistic fit has no fitted probabilities to draw.",
       );
     } else if (poissonResolved.error) {
       record("observed-fitted", "error", poissonResolved.error);
@@ -936,6 +987,19 @@ export async function buildGraphFigure(
   if (labels.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...labels];
   if (graphHasValueAxis(type, buildOptions) && options.refLines?.length) {
     const { shapes, annotations } = refLineParts(buildOptions, !!horizontal, type);
+    fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
+    fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
+  }
+  // Grand mean/median lines (seq 369) over every drawn value (the shown
+  // sets' columns; an XY family's first column is X, not a drawn value).
+  if (graphHasValueAxis(type, buildOptions) && (options.grandMean || options.grandMedian)) {
+    const valueCols = family === "xy" ? columns.slice(1) : columns;
+    const { shapes, annotations } = grandStatParts(
+      buildOptions,
+      valueCols.flatMap((c) => c.values),
+      !!horizontal,
+      type,
+    );
     fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
     fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
   }

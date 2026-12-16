@@ -18,7 +18,7 @@ export const WAND_LINK_FIELDS = [
   "regAnalysisId",
   "demingAnalysisId",
   "coxAnalysisId",
-  "poissonAnalysisId",
+  "poissonAnalysisId", "multiLogisticAnalysisId",
   "mlrAnalysisId",
   "pcaAnalysisId",
   "kmeansAnalysisId",
@@ -89,7 +89,7 @@ function uniqueName(base: string, taken: string[]): string {
  *  two meta entries that resolve to real tests: "compare-many-groups" (ANOVA /
  *  Kruskal-Wallis / repeated-measures ANOVA / Friedman) and "interpolate"
  *  (nonlinear regression) — both resolve in use-analysis-launcher.ts. */
-function analysisOffered(type: AnalysisType, tableType: TableType): boolean {
+export function analysisOffered(type: AnalysisType, tableType: TableType): boolean {
   const offered = ANALYSIS_OPTIONS_BY_TABLE[tableType].map((o) => o.value);
   if ((offered as string[]).includes(type)) return true;
   if (offered.includes("compare-many-groups"))

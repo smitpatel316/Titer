@@ -79,6 +79,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       type: "multiple-regression",
       params: { dependent: a.dependent as string, predictors: a.predictors as string[] },
     }),
+    checklist: () => CHECKLISTS["multiple-regression"],
   },
 
   "multifactor-anova": {
@@ -123,6 +124,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ["holm-sidak", "Yes — Holm–Šídák"],
           ["lsd", "Yes — Fisher's LSD (uncorrected)"],
           ["dunnett", "Yes, each against a control — Dunnett's test"],
+          ["games-howell", "Yes — Games-Howell test (without assuming equal SDs)"],
           ["fdr", "Yes — False discovery rate (Benjamini-Hochberg)"],
         ]),
         a.posthoc !== "none" &&
@@ -601,6 +603,36 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
     checklist: () => CHECKLISTS["survival"],
   },
 
+  // Competing risks (plane2 lane G): the same variable picks as survival,
+  // minus the curve test — the answer is the Aalen–Johansen cumulative
+  // incidences themselves. Status is NOT binary-filtered: 0 censored plus
+  // whole-number cause codes, validated loudly by the engine.
+  "competing-risks": {
+    questions: (a, table) => [
+      choice("time", "Which variable holds the follow-up times?", names(dataNames(table))),
+      choice(
+        "status",
+        "Which variable holds the status codes? 0 = censored; 1, 2, … = the cause that subject failed from.",
+        names(dataNames(table).filter((n) => n !== (a.time as string | undefined))),
+      ),
+      choice(
+        "groupBy",
+        "Which variable defines the groups (optional)?",
+        names(groupingNames(table, [a.time as string | undefined, a.status as string | undefined])),
+        false,
+        "No variable has two or more levels yet — omit the grouping to compute one set of incidences for all subjects.",
+      ),
+    ],
+    finish: (a) => ({
+      type: "competing-risks",
+      params: {
+        ...(a.time !== undefined ? { time: a.time as string } : {}),
+        ...(a.status !== undefined ? { status: a.status as string } : {}),
+        ...(a.groupBy !== undefined ? { groupBy: a.groupBy as string } : {}),
+      },
+    }),
+  },
+
   cox: {
     questions: (_, table) => [
       choice(
@@ -634,6 +666,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       type: "multiple-logistic-regression",
       params: { dependent: a.dependent as string, predictors: a.predictors as string[] },
     }),
+    checklist: () => CHECKLISTS["multiple-logistic-regression"],
   },
 
   "poisson-regression": {
@@ -662,6 +695,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         quasi: a.quasi === "yes",
       },
     }),
+    checklist: () => CHECKLISTS["poisson-regression"],
   },
 
   "principal-component-analysis": {

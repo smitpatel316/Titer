@@ -141,6 +141,10 @@ type SidebarItemProps = Omit<React.ComponentProps<"div">, "title" | "onToggle"> 
   /** Its tags' colors, as dots after its name (the Finder's). */
   tags?: string[];
   title: string;
+  /** The row's tooltip when it says more than the visible name: a child
+   *  sheet's source ("Graph 1 — from Data 1", seq 318). The name itself
+   *  stays the text and the rename value. */
+  titleText?: string;
   selected: boolean;
   /** A sheet highlight (v2 item 18): its dot and its row's soft tint. The tint
    *  stays off the selected row, whose selection color already marks it. */
@@ -168,6 +172,7 @@ export function SidebarItem({
   icon,
   tags,
   title,
+  titleText,
   selected,
   highlight,
   open = true,
@@ -225,7 +230,7 @@ export function SidebarItem({
           <NameField name={title} onDone={onRename!} suggestions={suggestions} />
         ) : (
           <>
-            <span className="truncate" title={title}>
+            <span className="truncate" title={titleText ?? title}>
               {title}
             </span>
             {suffix && (

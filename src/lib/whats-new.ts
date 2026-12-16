@@ -38,6 +38,20 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.4.0",
+    title: "Titer 2.4.0 — new graph types, axis and layout control, analysis surface",
+    items: [
+      "New graph types: raincloud and slopegraph, a competing-risks cumulative-incidence graph, and density/ridgeline plots on XY and Multiple Variables tables.",
+      "Axes grow up: natural-log scale, minor ticks, reversed axes, tick-label prefix/suffix and rotation, frame and page colours, spines, origins, row-title labels, Y-title placement, category ticks, and a Graph Inspector.",
+      "Tables and layout: sort rows, subcolumn and rich titles, integer entry, merged-cell paste, and layout objects you can place, rotate, align, lock, nudge and crop — picture crop and rotation now bake into exported pixels.",
+      "Bar and XY appearance: bar labels and baseline, spaghetti strands, box-at-X, plotting order, hand-nudged points, grand-statistic lines, error envelopes on area plots, per-series line width and mode, and a screen-only point cap — exports always draw every point.",
+      "Analysis surface: batch analyze, create-with-name, checklists, materialized data-operation results, search, two-proportion power, automatic degrees of freedom, a competing-risks analysis, Nakagawa R2, and a live-results figure panel.",
+      "Finding your way: navigator search chips, source tooltips, hover previews, keyboard zoom, drag a table onto a graph, a Welcome Learn section, and Prism ZIP (.pzm) method import.",
+      "Launch fix: Titer no longer refuses to open on managed Macs where the session probe reads clear inside a normal desktop session — it now refuses only when SSH markers agree.",
+      "Hardening throughout: sweep-128 fixes for undo, caps, export, density, statistics and import, plus pzfx/xlsx/.pzf format remainders and MCP batch/workflow tools with a saved-workflow library.",
+    ],
+  },
+  {
     version: "2.3.0",
     title: "Titer 2.3.0 — correctness hardening, route equivalence, accessibility",
     items: [

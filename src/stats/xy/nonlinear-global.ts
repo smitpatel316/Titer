@@ -350,16 +350,30 @@ export async function compareModels(
  *  (Burnham & Anderson 2002, Model Selection and Multimodel Inference,
  *  §2.9). `aiccAdjust` carries the log-Y Jacobian 2Σln y onto the raw-Y
  *  scale (the pairwise path's correction). A model whose AICc is undefined
- *  (n − K − 1 ≤ 0) gets nulls and no weight. */
+ *  (n − K − 1 ≤ 0) gets nulls and no weight. A perfect fit (SS = 0, sweep
+ *  128) has AICc = −∞ — n·ln(0/n) — and wins outright: Δ = 0 for every
+ *  perfect model (the weight split equally among them), Δ = ∞ and weight
+ *  0 for every imperfect one. It must not be mapped to null, which dropped
+ *  the exactly-fitting candidate from the table it should have won. */
 export function aiccComparisonTable(
   entries: { ss: number | null; n: number; p: number; aiccAdjust?: number }[],
 ): { aicc: number | null; delta: number | null; weight: number | null }[] {
   const values = entries.map((e) => {
     const base = e.ss != null ? aicc(e.ss, e.n, e.p + 1) : null;
-    return base != null && Number.isFinite(base) ? base + (e.aiccAdjust ?? 0) : null;
+    if (base == null) return null;
+    // SS = 0: −∞ stays −∞ (a finite log-Y adjustment cannot move it);
+    // any other non-finite base is not a usable AICc.
+    if (base === -Infinity) return -Infinity;
+    return Number.isFinite(base) ? base + (e.aiccAdjust ?? 0) : null;
   });
   const best = values.reduce<number | null>((m, v) => (v != null && (m == null || v < m) ? v : m), null);
-  const rel = values.map((v) => (v != null && best != null ? v - best : null));
+  const rel = values.map((v) => {
+    if (v == null || best == null) return null;
+    // −∞ − −∞ is NaN, not 0: perfect models tie at Δ = 0, the rest are
+    // infinitely behind.
+    if (best === -Infinity) return v === -Infinity ? 0 : Infinity;
+    return v - best;
+  });
   const denom = rel.reduce<number>((s, d) => (d != null ? s + Math.exp(-d / 2) : s), 0);
   return values.map((v, i) => ({
     aicc: v,
@@ -493,11 +507,22 @@ export async function compareManyModels(
     );
   });
   const bestIdx = table.findIndex((r) => r.delta === 0);
+  // A perfect fit (SS = 0) takes AICc = −∞ and all the weight (split
+  // among perfect fits); say so plainly rather than letting −∞/∞ rows
+  // speak for themselves.
+  const perfectIdx = table.flatMap((r, i) => (r.aicc === -Infinity ? [i] : []));
+  const perfectNote =
+    perfectIdx.length === 0
+      ? ""
+      : perfectIdx.length === 1
+        ? ` “${MODEL_LABEL[models[perfectIdx[0]]]}” fits the points exactly (sum of squares 0), so its AICc is −∞ and it takes all the Akaike weight; every imperfect model is infinitely behind (ΔAICc = ∞, weight 0).`
+        : ` ${perfectIdx.map((i) => `“${MODEL_LABEL[models[i]]}”`).join(" and ")} each fit the points exactly (sum of squares 0), so their AICc is −∞ and they split the Akaike weight equally; every imperfect model is infinitely behind (ΔAICc = ∞, weight 0).`;
   const extraNotes =
     `Compared ${models.length} models on the same ${first.xs.length} points by AICc (K = fitted parameters + 1 for the residual variance). ` +
     (bestIdx >= 0
       ? `AICc prefers “${MODEL_LABEL[models[bestIdx]]}” (ΔAICc = 0; weight ${num(table[bestIdx].weight)}). ΔAICc under 2 means substantial support; the Akaike weights sum to 1 across the compared models.`
       : "AICc could not be computed for any model (too few points for the correction).") +
+    perfectNote +
     " No F tests are reported in this table — compare a nested pair on its own for the extra-sum-of-squares test.";
   const sets = [{ name: first.yCol.name, xs: first.xs, ys: first.ys }];
   return assembleResult(model, spec, xCol, first.yCol, undefined, sets, [{ ...parsedA, ...(conditionA != null ? { hessianCondition: conditionA } : {}) }], [], [], titles, first, undefined, undefined, params, stats, extraNotes);

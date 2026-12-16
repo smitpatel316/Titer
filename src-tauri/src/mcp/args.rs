@@ -405,6 +405,7 @@ pub(super) const ANALYSIS_TYPES: &[&str] = &[
     "extract-rearrange",
     "select-transform",
     "survival",
+    "competing-risks",
     "cox",
     "chi-square",
     "chi-square-gof",
@@ -1698,9 +1699,12 @@ pub struct AddDrawingObjectArgs {
     /// The graph or figure node's id, as shown by titer_list_projects.
     pub node_id: String,
     /// The object: { kind, x, y, width, height, text?, fontSize?,
-    /// color?, fill?, strokeWidth?, src? }. kind is text, rect, ellipse,
-    /// line, arrow or picture; x/y/width/height are sheet px; a picture
-    /// needs src as an image data URL under 5 MB.
+    /// color?, fill?, strokeWidth?, src?, rotation?, locked?, crop? }.
+    /// kind is text, rect, ellipse, line, arrow or picture; x/y/width/
+    /// height are sheet px; rotation is clockwise degrees about the
+    /// centre; crop is a picture's visible region as source fractions
+    /// { left, top, width, height }; a picture needs src as an image
+    /// data URL under 5 MB.
     pub object: serde_json::Value,
 }
 
@@ -1714,7 +1718,8 @@ pub struct UpdateDrawingObjectArgs {
     /// The drawing object's id, as shown by titer_add_drawing_object.
     pub object_id: String,
     /// The fields to change (x, y, width, height, text, fontSize, color,
-    /// fill, strokeWidth, src, groupId).
+    /// fill, strokeWidth, src, groupId, rotation, locked, crop). A locked
+    /// object refuses placement changes until unlocked.
     pub patch: serde_json::Value,
 }
 
@@ -1737,7 +1742,9 @@ pub struct ArrangeDrawingObjectsArgs {
     /// The graph or figure node's id, as shown by titer_list_projects.
     pub node_id: String,
     /// What to do: bring-to-front, send-to-back, bring-forward,
-    /// send-backward, duplicate, group, ungroup or delete.
+    /// send-backward, duplicate, group, ungroup, delete,
+    /// align-left/center/right/top/middle/bottom,
+    /// distribute-horizontal/vertical, or lock/unlock.
     pub op: String,
     /// The drawing object ids to act on.
     pub object_ids: Vec<String>,
@@ -1923,6 +1930,46 @@ pub struct ApplyWandArgs {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct BatchRunAnalysisArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// One concrete analysis type to run on every target table (never a
+    /// picker meta-type such as "compare-many-groups" — name the test).
+    pub analysis_type: String,
+    /// The tables to analyse, as shown by titer_list_tables.
+    pub table_ids: Vec<String>,
+    /// Params for that analysis; omit for the defaults.
+    #[serde(default)]
+    pub params: Option<serde_json::Value>,
+    /// Display name for the created analyses; omit for the test's own name.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct RunWorkflowArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The workflow recipe ({ id, name, steps }) to run.
+    pub workflow: serde_json::Value,
+    /// Run-input tables ({ columns, rows, … }), consumed by import steps
+    /// in order. Omit when the workflow needs no new data.
+    #[serde(default)]
+    pub inputs: Vec<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DraftWorkflowArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The workflow recipe ({ id, name, steps }) to validate.
+    pub workflow: serde_json::Value,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct RecommendTestsArgs {
     /// Window label of the project ("project-1"); omit for the front project.
     #[serde(default)]
@@ -2016,15 +2063,27 @@ pub(super) fn read_method_file(path: &str) -> Result<String, String> {
             e.to_string()
         }
     })?;
-    // Seq 702: a Prism-native .pzm is a binary Prism project, not text —
-    // name it by its container magic, with the way in, instead of a
-    // generic encoding refusal.
+    // Seq 702/329: a Prism-native .pzm is a binary Prism project, not
+    // text. A ZIP-format one (Prism 10+) converts through the .prism
+    // reader, so hand its bytes to the dispatcher base64-marked (the
+    // marker is PRISM_METHOD_ZIP_PREFIX in src/lib/template.ts); a
+    // legacy OLE2-container one has no reader — name it, with the way
+    // in, instead of a generic encoding refusal.
     if crate::is_prism_container(&bytes) {
+        const ZIP_MAGICS: [&[u8]; 3] = [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"];
+        if ZIP_MAGICS.iter().any(|magic| bytes.starts_with(magic)) {
+            use base64::Engine as _;
+            return Ok(format!(
+                "prism-zip-base64:{}",
+                base64::engine::general_purpose::STANDARD.encode(&bytes)
+            ));
+        }
         return Err(format!(
-            "“{path}” is a GraphPad Prism method file — Prism and Titer both use the .pzm extension, \
-             but the files aren't interchangeable, and Titer can't apply Prism method files yet. \
-             To bring its contents into Titer, open it in Prism, save the project as a .prism file, \
-             then import that with titer_import_prism."
+            "“{path}” is a GraphPad Prism method file in the legacy binary format — Prism and Titer both use the .pzm extension, \
+             but the files aren't interchangeable, and Titer can't apply legacy-format Prism method files. \
+             To bring its contents into Titer, open it in Prism, re-save the method with Prism 10 or newer \
+             (its ZIP-format .pzm files Titer can apply), or save the project as a .prism file and import \
+             that with titer_import_prism."
         ));
     }
     let text =

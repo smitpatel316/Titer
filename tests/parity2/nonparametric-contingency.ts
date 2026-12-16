@@ -139,6 +139,43 @@ async function main() {
     check("MW difference (estimation) is the HL difference", mw.difference?.label === "Hodges-Lehmann difference");
   }
 
+  // ── Mann-Whitney at complete separation (sweep 128) ──────────────────
+  // AUC 1 (or 0): Hanley–McNeil's SE collapses to 0, so the CI must be
+  // null with an honest note — never [1, 1] / [0, 0] certainty.
+  for (const [g0, g1, auc, rb] of [
+    [[7, 8, 9], [1, 2, 3], 1, 1],
+    [[1, 2, 3], [7, 8, 9], 0, -1],
+  ] as const) {
+    const sep = await runColumnTest([col("G0", [...g0]), col("G1", [...g1])], compareTwoGroupsSpec, {
+      paired: false,
+      gaussian: false,
+      equalVariance: true,
+      ratio: false,
+      tails: "two-sided",
+    });
+    check(`MW separated AUC=${auc} runs`, !("error" in sep), "error" in sep ? sep.error : "");
+    if (!("error" in sep)) {
+      check(`MW separated AUC = ${auc}`, close(rowOf(sep.stats, "Probability of superiority (AUC)")?.value, auc));
+      check(
+        `MW separated AUC=${auc} CI is null, not a point interval`,
+        rowOf(sep.stats, "Probability of superiority 95% CI lower")?.value === null &&
+          rowOf(sep.stats, "Probability of superiority 95% CI upper")?.value === null,
+        JSON.stringify(sep.stats.filter((r) => r.label.includes("superiority"))),
+      );
+      check(`MW separated rank-biserial = ${rb}`, close(rowOf(sep.stats, "Rank-biserial correlation")?.value, rb));
+      check(
+        `MW separated AUC=${auc} rank-biserial CI is null`,
+        rowOf(sep.stats, "Rank-biserial correlation 95% CI lower")?.value === null &&
+          rowOf(sep.stats, "Rank-biserial correlation 95% CI upper")?.value === null,
+      );
+      check(
+        `MW separated AUC=${auc} note states no CI is reported`,
+        (sep.notes ?? "").includes("completely separated") && (sep.notes ?? "").includes("no 95% CI is reported"),
+        sep.notes,
+      );
+    }
+  }
+
   // ── Wilcoxon paired: matched rank-biserial + HL ──────────────────────
   // diffs [1,1,1,−1]: all |d| tied at rank 2.5 → V+=7.5, V−=2.5 → rb=0.5.
   const wp = await runColumnTest([col("A", [5, 6, 7, 8]), col("B", [4, 5, 6, 9])], compareTwoGroupsSpec, {

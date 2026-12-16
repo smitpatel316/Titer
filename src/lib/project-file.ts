@@ -61,7 +61,7 @@ import {
   type TableType,
 } from "../store/types";
 import { isCellBackgroundColor, parseResultCellBackgroundKey, type CellBackgroundColor } from "./cell-colors";
-import { readTextStyle } from "../views/graphs/selected-text";
+import { readGraphFontFamily, readTextStyle } from "../views/graphs/selected-text";
 import { parseSavedLayouts } from "./saved-layouts";
 import { readFlowSample } from "../flow/sample";
 import {
@@ -82,6 +82,7 @@ import { sanitizeAxisBreak } from "../views/graphs/axis-breaks";
 import { validGraphInset } from "../views/graphs/graph-inset";
 import { ANALYSES } from "../stats";
 import { parsePluginAnalysisId, type PluginParamValues } from "../plugins";
+import { normalizeCrop, normalizeGuides, storedRotation } from "./layout-objects";
 import { isGrouped, isNested } from "./dataset";
 import { isSummaryFormatValue, summarySubcolumns } from "./summary-format";
 import { isDateUnit, isoDateOf, parseDateCell, type XColumnFormat, type XConversion } from "./date-time";
@@ -162,7 +163,8 @@ export function serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeI
       } else if (next.type === "graph") {
         if (next.frozen !== true || !("frozenData" in next)) delete next.frozen;
       } else if (next.type === "figure") {
-        if (next.frozen !== true || !("frozenDataByGraph" in next)) delete next.frozen;
+        if (next.frozen !== true || (!("frozenDataByGraph" in next) && !("frozenResultsByAnalysis" in next)))
+          delete next.frozen;
       } else {
         delete next.frozen;
       }
@@ -245,14 +247,14 @@ const NODE_KEYS = Object.keys({
   id: 1, type: 1, name: 1, parentId: 1, floatingNotes: 1, highlight: 1, tableType: 1, data: 1, transform: 1, notes: 1, tags: 1,
   analysisType: 1, analysisParams: 1, pluginAnalysisId: 1, pluginAnalysisParams: 1, cachedResult: 1, resultCellBackgrounds: 1, frozen: 1, orphaned: 1, sourceTableName: 1, orphanedDataSet: 1, graphType: 1, graphOptions: 1, unifyGroup: 1,
   sourceTableIds: 1,
-  frozenData: 1, frozenDataByGraph: 1, frozenDataByTable: 1, drawingObjects: 1,
+  frozenData: 1, frozenDataByGraph: 1, frozenDataByTable: 1, frozenResultsByAnalysis: 1, drawingObjects: 1, drawingGuides: 1, drawingSnap: 1,
   panels: 1, grid: 1, figureSize: 1, labelStyle: 1, figureTitle: 1, figureTitleStyle: 1, sharedLegend: 1, figureBackground: 1, dpi: 1,
   info: 1, flowSample: 1, flowSourceSampleIds: 1,
 } satisfies Record<keyof ProjectNode, 1>);
 // prettier-ignore
 const DATA_KEYS = Object.keys({
   columns: 1, rowTitleHeader: 1, rows: 1, groups: 1, replicates: 1, summary: 1, subgroups: 1, rowGroups: 1, excluded: 1, cellBackgrounds: 1,
-  widths: 1, decimals: 1, freezeTitle: 1, notes: 1, summaryFormat: 1, errorFormat: 1, calculated: 1, linkedPaste: 1, simulation: 1, variableTypes: 1, labelVariable: 1, xFormat: 1, xConversion: 1, levelOrder: 1,
+  widths: 1, decimals: 1, freezeTitle: 1, hideRowTitles: 1, integerColumns: 1, notes: 1, summaryFormat: 1, errorFormat: 1, calculated: 1, linkedPaste: 1, simulation: 1, variableTypes: 1, labelVariable: 1, xFormat: 1, xConversion: 1, levelOrder: 1,
 } satisfies Record<keyof TableData, 1>);
 
 // Graph options without a default, by the kind of value they hold.
@@ -268,7 +270,7 @@ type OptionalOption = Exclude<
 const OPTIONAL_OPTIONS = {
   yMin: "number", yMax: "number", yStep: "number", xMin: "number", xMax: "number", xStep: "number", y2Min: "number", y2Max: "number", y2Step: "number", binWidth: "number",
   yMinConstant: "text", yMaxConstant: "text", xMinConstant: "text", xMaxConstant: "text",
-  sigAnalysisId: "text", sigAnalysisIds: "texts", sigPairs: "texts", sigSize: "number", sigGap: "number", regAnalysisId: "text", demingAnalysisId: "text", coxAnalysisId: "text", ttestAnalysisId: "text", poissonAnalysisId: "text", mlrAnalysisId: "text", smoothAnalysisId: "text", pcaAnalysisId: "text", kmeansAnalysisId: "text", hclustAnalysisId: "text", monteCarloAnalysisId: "text", xVariable: "text", yVariable: "text", bubbleSizeVariable: "text", bubbleColorVariable: "text",
+  sigAnalysisId: "text", sigAnalysisIds: "texts", sigPairs: "texts", sigSize: "number", sigGap: "number", regAnalysisId: "text", demingAnalysisId: "text", coxAnalysisId: "text", ttestAnalysisId: "text", poissonAnalysisId: "text", multiLogisticAnalysisId: "text", mlrAnalysisId: "text", smoothAnalysisId: "text", pcaAnalysisId: "text", kmeansAnalysisId: "text", hclustAnalysisId: "text", monteCarloAnalysisId: "text", crTimeVariable: "text", crStatusVariable: "text", crGroupVariable: "text", xVariable: "text", yVariable: "text", bubbleSizeVariable: "text", bubbleColorVariable: "text",
   volcanoX: "text", volcanoY: "text", volcanoLabel: "text", volcanoGroupA: "text", volcanoGroupB: "text", rightYDataset: "text", y2Label: "text", rocPositive: "text",
   flowSampleId: "text", flowXParam: "text", flowYParam: "text", flowBins: "number", flowDownsampleCap: "number", densityBandwidth: "number", ridgelineOverlap: "number",
   flowPopulationId: "text", flowPopulationIds: "texts",
@@ -281,10 +283,18 @@ const OPTIONAL_OPTIONS = {
   showLegend: "boolean", lineColor: "color",
   sigWidth: "number", sigColor: "color", guideColor: "color", guideWidth: "number", guideDash: "dash",
   survivalBandFill: "number", censorSize: "number", censorWidth: "number", whiskerWidth: "number",
+  // Bracket / survival formatting completion (seq 398/422/423).
+  sigEndLength: "number", sigLabelPosition: "sigLabelPosition", sigLabelColor: "color",
+  survivalBandColor: "color",
+  censorSymbol: "censorSymbol", survivalAtRiskSize: "number",
+  // Seq 367/371: join lines across gaps; the screen-only point cap.
+  connectGaps: "boolean", screenPointCap: "number",
   // One text element's own style (2.0.19 F13): the graph title's, each axis
   // title's, the legend's, the fit note's.
   titleStyle: "textStyle", xLabelStyle: "textStyle", yLabelStyle: "textStyle", y2LabelStyle: "textStyle", legendStyle: "textStyle", noteStyle: "textStyle",
   xNumberFormat: "numberFormat", yNumberFormat: "numberFormat", y2NumberFormat: "numberFormat",
+  // The graph's own font face (seq 352): a known family or none.
+  fontFamily: "graphFont",
   xBreak: "axisBreak", yBreak: "axisBreak", y2Break: "axisBreak",
   inset: "inset",
   // Seq 401/402: hidden axes, additional ticks, scale bars.
@@ -292,9 +302,27 @@ const OPTIONAL_OPTIONS = {
   xTicks: "numbers", yTicks: "numbers", y2Ticks: "numbers",
   xMinorTicks: "numbers", yMinorTicks: "numbers", y2MinorTicks: "numbers",
   xScaleBar: "scaleBar", yScaleBar: "scaleBar", y2ScaleBar: "scaleBar",
+  // Seq 408–414: row-title labels, frame/page colours, origins, spines,
+  // Y-title placement and category ticks.
+  xRowTitleLabels: "boolean",
+  frameStyle: "frameStyle", paperColor: "color", plotColor: "color",
+  xOrigin: "number", yOrigin: "number",
+  xSpineColor: "color", ySpineColor: "color", y2SpineColor: "color",
+  xSpineWidth: "number", ySpineWidth: "number", y2SpineWidth: "number",
+  yTitleLocation: "number", yTitleRotation: "number",
+  catTickSkip: "number", catTickRotate: "number",
+  // Seq 403-407: axis scales read through GRAPH_CHOICES ("ln" included);
+  // reversal, minor-tick mode, label prefix/suffix and rotation.
+  xReversed: "boolean", yReversed: "boolean", y2Reversed: "boolean",
+  xShowMinorTicks: "boolean", yShowMinorTicks: "boolean", y2ShowMinorTicks: "boolean",
+  xTickPrefix: "text", xTickSuffix: "text", yTickPrefix: "text", yTickSuffix: "text", y2TickPrefix: "text", y2TickSuffix: "text",
+  xTickAngle: "number", yTickAngle: "number", y2TickAngle: "number",
   // Seq 357: heatmap formatting completion.
   heatmapGap: "number", heatmapZMin: "number", heatmapZMax: "number",
   heatmapCellSize: "number", heatmapDecimals: "number", heatmapColorbarTitle: "text",
+  // Plane 3 lane B: bar labels/baseline, plotting order, grand lines, nudges.
+  barLabels: "barLabels", barBaseline: "number", plotOrder: "plotOrder",
+  grandMean: "boolean", grandMedian: "boolean", pointOffsets: "places",
 } as const satisfies Record<OptionalOption, keyof typeof READ_OPTION>;
 // A graph's links to its analyses (FF-F13): the graph options that name a
 // sibling analysis node — the source of an overlay (significance brackets,
@@ -308,6 +336,7 @@ const GRAPH_ANALYSIS_LINKS = [
   "coxAnalysisId",
   "ttestAnalysisId",
   "poissonAnalysisId",
+  "multiLogisticAnalysisId",
   "mlrAnalysisId",
   "pcaAnalysisId",
   "smoothAnalysisId",
@@ -417,15 +446,21 @@ function readStyles(v: unknown): Record<string, SeriesStyle> | undefined {
   const out = Object.entries(v)
     .filter((e): e is [string, Obj] => isObj(e[1]))
     .map(([key, raw]) => {
-      const style = canonical(raw, ["color", "shape", "dash", "pattern", "center", "error"]);
+      const style = canonical(raw, ["color", "shape", "dash", "pattern", "center", "error", "lineWidth", "xyStyle"]);
       const shape = oneOf(GRAPH_CHOICES.pointShape, style.shape);
       const dash = oneOf(GRAPH_CHOICES.lineDash, style.dash);
       const pattern = oneOf(FILL_PATTERNS, style.pattern);
       const center = oneOf(GRAPH_CHOICES.center, style.center);
       const error = oneOf(GRAPH_CHOICES.error, style.error);
+      // Seq 367/368: a series' line width (clamped to the graph limit) and
+      // its XY draw mode; junk reads as no override.
+      const lineWidth = isFiniteNumber(style.lineWidth)
+        ? Math.min(GRAPH_LIMITS.lineWidth.max, Math.max(GRAPH_LIMITS.lineWidth.min, style.lineWidth as number))
+        : undefined;
+      const xyStyle = oneOf(GRAPH_CHOICES.xyStyle, style.xyStyle);
       return [
         key,
-        defined({ ...style, color: isHex(style.color) ? style.color : undefined, shape, dash, pattern, center, error }),
+        defined({ ...style, color: isHex(style.color) ? style.color : undefined, shape, dash, pattern, center, error, lineWidth, xyStyle }),
       ] as const;
     })
     .filter(([, style]) => Object.keys(style).length);
@@ -598,6 +633,7 @@ const READ_OPTION = {
   place: readPlace,
   numberFormat: readNumberFormat,
   textStyle: readTextStyle,
+  graphFont: readGraphFontFamily,
   axisBreak: sanitizeAxisBreak,
   // An inset whose window or domain can't draw (see validGraphInset) reads
   // as no inset, never a broken axis.
@@ -610,6 +646,25 @@ const READ_OPTION = {
   color: (v: unknown) => (isHex(v) ? v : undefined),
   dash: (v: unknown) => (isIn(DASHES, v) ? v : undefined),
   errorStyle: (v: unknown) => oneOf(GRAPH_CHOICES.errorStyle, lower(v)),
+  frameStyle: (v: unknown) => oneOf(GRAPH_CHOICES.frameStyle, lower(v)),
+  // Bracket / survival formatting completion (seq 398/422): a choice
+  // outside its list is no option at all, like errorStyle above.
+  sigLabelPosition: (v: unknown) => oneOf(GRAPH_CHOICES.sigLabelPosition, lower(v)),
+  censorSymbol: (v: unknown) => oneOf(GRAPH_CHOICES.censorSymbol, lower(v)),
+  barLabels: (v: unknown) => oneOf(GRAPH_CHOICES.barLabels, lower(v)),
+  plotOrder: (v: unknown) => oneOf(GRAPH_CHOICES.plotOrder, lower(v)),
+  // Hand-nudged points (seq 365) by point key: only finite {x, y} offsets
+  // under a point key survive; anything else is left out entry by entry.
+  places: (v: unknown) => {
+    if (!isObj(v)) return undefined;
+    const out = Object.fromEntries(
+      Object.entries(v)
+        .filter(([key]) => /#\d+$/.test(key))
+        .map(([key, p]) => [key, readPlace(p)] as const)
+        .filter(([, p]) => p !== undefined),
+    );
+    return Object.keys(out).length ? out : undefined;
+  },
 };
 const DASHES = Object.fromEntries(GRAPH_CHOICES.lineDash.map((d) => [d, 1]));
 
@@ -1376,6 +1431,11 @@ function readDrawingObjects(raw: unknown, label: string, issues: ProjectIssue[])
         flip: entry.flip === true ? true : undefined,
         src: typeof entry.src === "string" ? (entry.src as string) : undefined,
         groupId: typeof entry.groupId === "string" && entry.groupId !== "" ? (entry.groupId as string) : undefined,
+        // Placement (seq 416–421, 425): rotation normalized (0 omitted),
+        // lock only when true, a picture's crop clamped inside the source.
+        rotation: storedRotation(entry.rotation),
+        locked: entry.locked === true ? true : undefined,
+        crop: kind === "picture" ? normalizeCrop(entry.crop) : undefined,
       }) as DrawingObject,
     );
   }
@@ -1451,7 +1511,7 @@ function readFigure(
       isObj(p.image) && typeof p.image.path === "string" && p.image.path !== "" ? p.image : undefined;
     const freeGraph = typeof p.graph === "string" && p.graph !== "" ? p.graph : undefined;
     const graphId = typeof p.graphId === "string" && p.graphId !== "" ? p.graphId : (freeGraph ?? "");
-    let kind = oneOf(["graph", "blank", "image"] as const, p.kind);
+    let kind = oneOf(["graph", "blank", "image", "results"] as const, p.kind);
     let unknownKind =
       typeof p.unknownKind === "string" && p.unknownKind !== "" ? p.unknownKind : undefined;
     if (kind === undefined && typeof p.kind === "string" && p.kind !== "") {
@@ -1499,6 +1559,10 @@ function readFigure(
         imageData: kind === "image" ? validFigureImageData(p.imageData) : undefined,
         imageName,
         graphName: typeof p.graphName === "string" ? (p.graphName as string) : undefined,
+        analysisId:
+          kind === "results" && typeof p.analysisId === "string" && p.analysisId !== "" ? p.analysisId : undefined,
+        analysisName:
+          kind === "results" && typeof p.analysisName === "string" ? (p.analysisName as string) : undefined,
         label: typeof p.label === "string" ? (p.label as string) : "",
         labelManual: p.labelManual === true || undefined,
         title: typeof p.title === "string" ? (p.title as string) : "",
@@ -1801,6 +1865,19 @@ function readNode(
     // frozen, flag or no flag — the figure is re-frozen on load. Frozen
     // with no snapshot to draw from is a corrupt file, not a frozen figure.
     const frozenStats = { badRows: 0, dropped: 0 };
+    // A frozen figure's results panels (seq 324): each bound analysis's
+    // result as it was at freeze time, keyed by analysis id. An entry
+    // counts only when it looks like a result (an object holding a
+    // stats array); anything else is a hand edit, dropped. A figure
+    // frozen for its results panels alone is still frozen.
+    const frozenResults = (() => {
+      if (!isObj(n.frozenResultsByAnalysis)) return undefined;
+      const out: Record<string, AnalysisResult> = {};
+      for (const [analysisId, raw] of Object.entries(n.frozenResultsByAnalysis)) {
+        if (isObj(raw) && Array.isArray(raw.stats)) out[analysisId] = raw as unknown as AnalysisResult;
+      }
+      return Object.keys(out).length ? out : undefined;
+    })();
     const frozenByGraph = readFrozenDataByGraph(n.frozenDataByGraph, frozenStats);
     const droppedPrimary = frozenStats.dropped;
     if (frozenByGraph) {
@@ -1809,10 +1886,15 @@ function readNode(
     } else {
       delete node.frozen;
       delete node.frozenDataByGraph;
-      if (n.frozenDataByGraph !== undefined)
+      if (n.frozenDataByGraph !== undefined && !frozenResults)
         issues.push({
           severity: "warning",
           message: `Figure “${node.name}” had a frozen snapshot that couldn't be read; it was left out and the figure is not frozen.`,
+        });
+      else if (n.frozenDataByGraph !== undefined)
+        issues.push({
+          severity: "warning",
+          message: `Figure “${node.name}” had a frozen snapshot that couldn't be read; it was left out.`,
         });
     }
     // A frozen figure's extra tables (Issue #73): their snapshots ride
@@ -1833,6 +1915,17 @@ function readNode(
         severity: "warning",
         message: `Figure “${node.name}” had ${frozenStats.badRows === 1 ? "a row" : `${frozenStats.badRows} rows`} in a frozen snapshot that couldn't be read as saved; ${frozenStats.badRows === 1 ? "it was" : "they were"} left empty.`,
       });
+    if (frozenResults) {
+      node.frozenResultsByAnalysis = frozenResults;
+      node.frozen = true;
+    } else {
+      delete node.frozenResultsByAnalysis;
+      if (n.frozenResultsByAnalysis !== undefined)
+        issues.push({
+          severity: "warning",
+          message: `Figure “${node.name}” had frozen results snapshots that couldn't be kept; they were left out.`,
+        });
+    }
     if (frozenByGraph && droppedPrimary)
       issues.push({
         severity: "warning",
@@ -1922,9 +2015,23 @@ function readNode(
         message: `Graph “${node.name}” had ${frozenStats.dropped === 1 ? "a frozen snapshot of an extra table" : `${frozenStats.dropped} frozen snapshots of extra tables`} that couldn't be read; ${frozenStats.dropped === 1 ? "it was" : "they were"} left out.`,
       });
     delete node.frozenDataByGraph;
+    delete node.frozenResultsByAnalysis;
     const graphObjects = readDrawingObjects(n.drawingObjects, node.name, issues);
     if (graphObjects) node.drawingObjects = graphObjects;
     else delete node.drawingObjects;
+  }
+  // Ruler guides and snap (seq 420) live on graph/figure sheets alone:
+  // guides as sanitized sheet px, snap only when explicitly off (the
+  // stored form omits the on default).
+  if (type === "graph" || type === "figure") {
+    const guides = normalizeGuides(n.drawingGuides);
+    if (guides) node.drawingGuides = guides;
+    else delete node.drawingGuides;
+    if (n.drawingSnap === false) node.drawingSnap = false;
+    else delete node.drawingSnap;
+  } else {
+    delete node.drawingGuides;
+    delete node.drawingSnap;
   }
   // A flow-derived node names the samples it came from: ids only,
   // de-duplicated — anything else is a hand edit, dropped rather than
@@ -1948,6 +2055,7 @@ function readNode(
       delete node.frozenData;
       delete node.frozenDataByGraph;
       delete node.frozenDataByTable;
+      delete node.frozenResultsByAnalysis;
       delete node.drawingObjects;
     }
     delete node.orphaned;
@@ -2438,10 +2546,14 @@ export function parseProjectFile(
       .filter((id) => nodeOf(id)?.type === "table" || nodeOf(id)?.type === "figure" || nodeOf(id)?.type === "sample")
       .map((tableId) => {
       const children = childrenByParent.get(tableId) ?? [];
+      // Set lookup, not `children.includes`: one table can hold tens of
+      // thousands of graphs/analyses, and filtering the saved order
+      // against the child list linearly is O(saved × children) on open.
+      const childSet = new Set(children);
       // A dose-response graph's fit, now an analysis, comes just before it.
       const saved = ids(savedChildren[tableId])
         .flatMap((id) => (fits[id] ? [fits[id], id] : [id]))
-        .filter((id) => children.includes(id));
+        .filter((id) => childSet.has(id));
       return [tableId, [...new Set([...saved, ...children])]];
     }),
   );
@@ -2471,12 +2583,28 @@ export function parseProjectFile(
       // image panels need no graph (their `graphId` is empty), so they never
       // count as missing — only a graph panel naming a gone graph warns.
       const missing = (node.panels ?? []).filter(
-        (p) => p.kind !== "blank" && p.kind !== "image" && (!nodeOf(p.graphId) || nodeOf(p.graphId)?.type !== "graph"),
+        (p) =>
+          p.kind !== "blank" &&
+          p.kind !== "image" &&
+          p.kind !== "results" &&
+          (!nodeOf(p.graphId) || nodeOf(p.graphId)?.type !== "graph"),
       );
       if (missing.length)
         issues.push({
           severity: "warning",
           message: `Figure “${node.name}” refers to ${missing.length === 1 ? "a graph" : `${missing.length} graphs`} that no longer exist.`,
+        });
+      // A results panel (seq 324) whose analysis is gone stays as a
+      // placeholder naming it, like a lost graph panel.
+      const missingResults = (node.panels ?? []).filter(
+        (p) =>
+          p.kind === "results" &&
+          (!p.analysisId || !nodeOf(p.analysisId) || nodeOf(p.analysisId)?.type !== "analysis"),
+      );
+      if (missingResults.length)
+        issues.push({
+          severity: "warning",
+          message: `Figure “${node.name}” refers to ${missingResults.length === 1 ? "an analysis" : `${missingResults.length} analyses`} that no longer ${missingResults.length === 1 ? "exists" : "exist"}.`,
         });
       continue;
     }

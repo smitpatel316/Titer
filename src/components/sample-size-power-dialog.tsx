@@ -29,6 +29,7 @@ const TEST_OPTIONS: { value: SampleSizeTest; label: string }[] = [
   { value: "one-way-anova", label: "One-way ANOVA" },
   { value: "pearson-correlation", label: "Pearson correlation" },
   { value: "one-proportion", label: "One proportion" },
+  { value: "two-proportions", label: "Two proportions (2×2)" },
   { value: "chi-square", label: "Chi-square" },
 ];
 
@@ -41,6 +42,7 @@ const DEFAULT_EFFECT: Record<SampleSizeTest, number> = {
   "one-way-anova": 0.25,
   "pearson-correlation": 0.3,
   "one-proportion": 0.5,
+  "two-proportions": 0.5,
   "chi-square": 0.3,
 };
 
@@ -52,6 +54,7 @@ const EFFECT_FIELD_LABEL: Record<SampleSizeTest, string> = {
   "one-way-anova": "Effect size f (Cohen's f)",
   "pearson-correlation": "Correlation r",
   "one-proportion": "Effect size h (Cohen's h)",
+  "two-proportions": "Effect size h (Cohen's h)",
   "chi-square": "Effect size w (Cohen's w)",
 };
 
@@ -63,6 +66,7 @@ const N_FIELD_LABEL: Record<SampleSizeTest, string> = {
   "one-way-anova": "n per group",
   "pearson-correlation": "n",
   "one-proportion": "n",
+  "two-proportions": "n per group",
   "chi-square": "Total N",
 };
 
@@ -116,7 +120,7 @@ export function SampleSizePowerDialog() {
       power: power ?? NaN,
       n: n ?? NaN,
     };
-    if (test === "one-proportion") {
+    if (test === "one-proportion" || test === "two-proportions") {
       if (solveFor !== "effect") {
         // The validator derives h from p0/p1 (and names a bad proportion
         // precisely); solving for the effect leaves both out — the engine
@@ -285,12 +289,12 @@ export function SampleSizePowerDialog() {
           ]}
         />
         <div className="grid grid-cols-2 gap-2">
-          {test === "one-proportion" ? (
+          {test === "one-proportion" || test === "two-proportions" ? (
             <>
-              <Field label="Null proportion p0">
+              <Field label={test === "two-proportions" ? "Proportion p0 (group 1)" : "Null proportion p0"}>
                 <NumberInput value={p0} onChange={setP0} />
               </Field>
-              <Field label="Alternative proportion p1">
+              <Field label={test === "two-proportions" ? "Proportion p1 (group 2)" : "Alternative proportion p1"}>
                 <NumberInput value={solveFor === "effect" ? null : p1} onChange={setP1} disabled={solveFor === "effect"} />
               </Field>
             </>

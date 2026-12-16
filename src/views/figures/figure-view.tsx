@@ -77,12 +77,14 @@ import {
 } from "../graphs/selected-text";
 import { SelectedTextDialog } from "../graphs/selected-text-dialog";
 import type { FigureTextElement, TextStyle } from "../../store/types";
-import { useZoom, ZOOM_LIMITS } from "../../store/use-zoom";
+import { useZoom, ZOOM_LIMITS, zoomInStep, zoomOutStep } from "../../store/use-zoom";
+import { zoomKeyAction } from "../../lib/navigator-zoom";
 import { fitZoom } from "../../store/use-layout";
 import { GRAPHS } from "../graphs";
 import { DEFAULT_GRAPH_OPTIONS, clamp, type FigurePanel, type ProjectNode, type Resolution } from "../../store/types";
 import { PanelPlot } from "./panel-plot";
 import { frozenFigureNodes } from "./panel-figure";
+import { resultsPanelResult, resultsPanelTable } from "./results-panel";
 import { DrawingObjectsLayer } from "../../components/drawing-objects";
 import { AddFloatingNoteButton, FloatingNotesLayer } from "../../components/floating-notes";
 import { graphDrawingObjectsExport } from "../../lib/drawing-object-export";
@@ -304,6 +306,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
       );
   };
   const [addGraphId, setAddGraphId] = React.useState("");
+  const [addAnalysisId, setAddAnalysisId] = React.useState("");
   // Panels a preset dropped from the grid (seq 308): their graphs are still
   // in the project, just unassigned — listed below the preset picker until
   // they are added back (here, or through "Add a graph…").
@@ -367,6 +370,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
   }, [setExplicitZoom]);
 
   const graphs = Object.values(nodes).filter((n) => n.type === "graph");
+  const analyses = Object.values(nodes).filter((n) => n.type === "analysis");
   const available = graphs.filter((g) => !panels.some((p) => p.graphId === g.id));
   const missing = missingPanels(panels, figureNodes);
   const legend = sharedLegendCheck(panels, figureNodes);
@@ -401,6 +405,30 @@ export function FigureView({ node }: { node: ProjectNode }) {
       at,
     );
     setAddGraphId("");
+  };
+
+  // A results panel (seq 324): bound to an analysis node by id, drawing
+  // its live results table — never a copy, so a recompute moves it.
+  const addResultsPanel = (analysisId: string, at?: { row: number; col: number }) => {
+    const analysis = nodes[analysisId];
+    if (!analysis) return;
+    setError(null);
+    insertPanel(
+      {
+        graphId: "",
+        kind: "results",
+        analysisId,
+        analysisName: analysis.name,
+        label: "",
+        title: "",
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+      },
+      at,
+    );
+    setAddAnalysisId("");
   };
 
   const addBlankPanel = (at?: { row: number; col: number }) => {
@@ -550,7 +578,11 @@ export function FigureView({ node }: { node: ProjectNode }) {
     if (id.startsWith("add-graph:")) {
       const graphId = id.slice("add-graph:".length);
       if (graphId !== "none") addPanel(graphId, at);
+    } else if (id.startsWith("add-results:")) {
+      const analysisId = id.slice("add-results:".length);
+      if (analysisId !== "none") addResultsPanel(analysisId, at);
     } else if (id === "open-graph" && panel) setActiveNode(panel.graphId);
+    else if (id === "open-analysis" && panel?.analysisId) setActiveNode(panel.analysisId);
     else if (id === "locate-image" && panel) void locateImage(panel);
     else if (id === "add-image") {
       imageTargetRef.current = at;
@@ -590,14 +622,27 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const panelMenu = (panel: FigurePanel, event: { clientX: number; clientY: number }) => {
     setSelectedKey(panelKey(panel));
     showMenu(
-      figurePanelMenu(panel, available, nodes[panel.graphId]?.name),
+      figurePanelMenu(
+        panel,
+        available,
+        nodes[panel.graphId]?.name,
+        analyses.map((a) => ({ id: a.id, name: a.name })),
+      ),
       panel,
       undefined,
       event,
     );
   };
   const cellMenu = (row: number, col: number, event: { clientX: number; clientY: number }) =>
-    showMenu(figureCellMenu(available), undefined, { row, col }, event);
+    showMenu(
+      figureCellMenu(
+        available,
+        analyses.map((a) => ({ id: a.id, name: a.name })),
+      ),
+      undefined,
+      { row, col },
+      event,
+    );
   const menuKey = (open: (event: { clientX: number; clientY: number }) => void) => (e: React.KeyboardEvent) => {
     if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
       e.preventDefault();
@@ -782,11 +827,24 @@ export function FigureView({ node }: { node: ProjectNode }) {
           <Button variant="ghost" onClick={() => void linkImage()}>
             Link Image Panel…
           </Button>
+          <Select
+            value={addAnalysisId}
+            onChange={(v) => setAddAnalysisId(v)}
+            placeholder={analyses.length ? "Add a results panel…" : "No analyses in this project yet"}
+            options={analyses.map((a) => ({
+              value: a.id,
+              label: `${nodes[a.parentId ?? ""]?.name ?? "—"} — ${a.name}`,
+            }))}
+          />
+          <Button disabled={!addAnalysisId} onClick={() => addAnalysisId && addResultsPanel(addAnalysisId)}>
+            Add Results Panel
+          </Button>
           <p className="text-small text-secondary">
             A graph can appear in a figure only once — to use it twice, duplicate the graph first (or right-click
             its panel and Duplicate Panel). A blank panel is an empty cell for layout; an image panel embeds a
             picture (a gel, blot or photo) beside the graphs, or links the file by path when it is too large to
-            embed — the export embeds it either way. Or drag a graph from the sidebar onto a panel — or drag a
+            embed — the export embeds it either way. A results panel shows a bound analysis&apos;s live results table:
+            it updates when the analysis recomputes, and freezing the figure pins it like the graphs. Or drag a graph from the sidebar onto a panel — or drag a
             panel onto another — to arrange the figure. Right-click a panel or an empty cell for its menu.
           </p>
           {error && <p className="text-small text-support-red">{error}</p>}
@@ -1116,10 +1174,24 @@ export function FigureView({ node }: { node: ProjectNode }) {
       settings={inspector}
     >
       <div className="relative min-h-0 flex-1">
+        {/* eslint-disable jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions -- the figure's scroll canvas is deliberately focusable so keyboard users land on it, hear its name, and zoom it by keyboard; its panels keep their own semantics */}
         <div
           ref={canvasRef}
-          role="presentation"
-          className="absolute inset-0 overflow-auto bg-desk"
+          role="region"
+          tabIndex={0}
+          aria-label="Figure canvas. Press + to zoom in, - to zoom out, 0 to reset the zoom."
+          className="absolute inset-0 overflow-auto bg-desk focus-visible:shadow-[inset_0_0_0_2px_var(--color-accent)] focus-visible:outline-none"
+          onKeyDown={(e) => {
+            // Keyboard zoom (seq 319): the pinch's equivalent on the
+            // canvas itself, ignored inside fields.
+            const action = zoomKeyAction(e.key);
+            if (!action) return;
+            if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable]")) return;
+            e.preventDefault();
+            if (action === "in") setExplicitZoom(zoomInStep(zoomRef.current));
+            else if (action === "out") setExplicitZoom(zoomOutStep(zoomRef.current));
+            else setExplicitZoom(null);
+          }}
           onClick={(e) => {
             // Selected Text (2.0.20 F13): a click on the desk, outside the
             // panels and their text, clears the picked text (panel clicks
@@ -1194,6 +1266,11 @@ export function FigureView({ node }: { node: ProjectNode }) {
                     // The cell this panel's drop target covers, highlighted while a drag hovers it.
                     const dropHovered =
                       dropTarget !== null && dropTarget.row === panel.row && dropTarget.col === panel.col;
+                    const boundAnalysis =
+                      panel.kind === "results" && panel.analysisId ? nodes[panel.analysisId] : undefined;
+                    const resultsResult =
+                      panel.kind === "results" ? resultsPanelResult(panel, node, nodes) : undefined;
+                    const resultsTable = resultsResult ? resultsPanelTable(resultsResult) : null;
                     return (
                       <div
                         key={panelKey(panel)}
@@ -1239,7 +1316,10 @@ export function FigureView({ node }: { node: ProjectNode }) {
                             });
                           else clearSelectedText();
                         }}
-                        onDoubleClick={() => graph && setActiveNode(graph.id)}
+                        onDoubleClick={() => {
+                          if (graph) setActiveNode(graph.id);
+                          else if (boundAnalysis) setActiveNode(boundAnalysis.id);
+                        }}
                         onPointerDown={(e) => startPanelDrag(e, panel)}
                       >
                         {!isGraph && panel.kind === "blank" ? (
@@ -1305,6 +1385,65 @@ export function FigureView({ node }: { node: ProjectNode }) {
                             >
                               {panel.title}
                             </span>
+                            )}
+                          </>
+                        ) : !isGraph && panel.kind === "results" ? (
+                          <>
+                            {resultsTable && resultsTable.rows.length ? (
+                              <div className="h-full w-full overflow-auto bg-white px-2 py-1">
+                                <table className="w-full text-small">
+                                  <thead>
+                                    <tr>
+                                      {resultsTable.header.map((h, i) => (
+                                        <th key={i} className={`font-normal text-secondary ${i === 0 ? "text-left" : "text-right"}`}>
+                                          {h}
+                                        </th>
+                                      ))}
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {resultsTable.rows.map((r, ri) => (
+                                      <tr key={ri}>
+                                        <td className="text-secondary">{r[0]}</td>
+                                        <td className="text-right">{r[1]}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            ) : (
+                              <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-white px-2 text-center">
+                                <p className="text-small text-secondary">
+                                  {!boundAnalysis
+                                    ? panel.analysisName
+                                      ? `Analysis “${panel.analysisName}” is missing.`
+                                      : "The analysis this panel showed is gone."
+                                    : resultsResult
+                                      ? "This result has no Statistic rows to show in a panel."
+                                      : node.frozen
+                                        ? "No result was computed when the figure was frozen."
+                                        : "Not computed yet — run the analysis to fill this panel."}
+                                </p>
+                                {!boundAnalysis && (
+                                  <Button variant="ghost" onClick={() => removePanel(panel)}>
+                                    Remove Panel
+                                  </Button>
+                                )}
+                              </div>
+                            )}
+                            <span
+                              data-text-element="labels"
+                              className={`absolute top-1 left-2 text-regular font-bold${textRing("labels")}`}
+                            >
+                              {panel.label}
+                            </span>
+                            {panel.title && (
+                              <span
+                                data-text-element="panelTitle"
+                                className={`absolute top-1 left-1/2 -translate-x-1/2 text-small font-bold${textRing("panelTitle", panelKey(panel))}`}
+                              >
+                                {panel.title}
+                              </span>
                             )}
                           </>
                         ) : !graph ? (
@@ -1432,16 +1571,45 @@ export function FigureView({ node }: { node: ProjectNode }) {
             the zoom/scroll); the exporters render the figure only, so
             they never reach an exported image. */}
         <FloatingNotesLayer node={node} />
-        {explicitZoom !== null && (
+        {/* The zoom cluster (seq 319), as in the graph view: − and +
+            always shown; the level resets to the fit once zoomed. */}
+        <div className="absolute right-3 bottom-3 z-20 flex items-center gap-1">
           <button
             type="button"
-            onClick={() => setExplicitZoom(null)}
-            title="Reset zoom to fit"
-            className="absolute right-3 bottom-3 z-20 rounded-full bg-black/70 px-2.5 py-1 text-small text-white hover:bg-black/80"
+            onClick={() => setExplicitZoom(zoomOutStep(zoomRef.current))}
+            disabled={zoom <= ZOOM_LIMITS.min}
+            title="Zoom out (-)"
+            aria-label={`Zoom out, current zoom ${Math.round(zoom * 100)} percent`}
+            className="rounded-full bg-black/70 px-2 py-1 text-small text-white hover:bg-black/80 disabled:opacity-40"
           >
-            {Math.round(zoom * 100)}%
+            −
           </button>
-        )}
+          {explicitZoom !== null ? (
+            <button
+              type="button"
+              onClick={() => setExplicitZoom(null)}
+              title="Reset zoom to fit"
+              aria-label={`Reset zoom to fit, current zoom ${Math.round(zoom * 100)} percent`}
+              className="rounded-full bg-black/70 px-2.5 py-1 text-small text-white hover:bg-black/80"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+          ) : (
+            <span aria-hidden="true" className="rounded-full bg-black/70 px-2.5 py-1 text-small text-white">
+              {Math.round(zoom * 100)}%
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setExplicitZoom(zoomInStep(zoomRef.current))}
+            disabled={zoom >= ZOOM_LIMITS.max}
+            title="Zoom in (+)"
+            aria-label={`Zoom in, current zoom ${Math.round(zoom * 100)} percent`}
+            className="rounded-full bg-black/70 px-2 py-1 text-small text-white hover:bg-black/80 disabled:opacity-40"
+          >
+            +
+          </button>
+        </div>
         {/* Selected Text (2.0.20 F13): the dialog for the text element picked
             on this figure — one store update, one Undo step. */}
         {figureSelection && selectedText.dialogOpen && (

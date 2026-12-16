@@ -47,6 +47,7 @@ export type AnalysisType =
   | "chi-square-gof"
   | "binomial-test"
   | "survival"
+  | "competing-risks"
   | "cox"
   | "mcnemar"
   | "cox-proportional-hazards"
@@ -1333,10 +1334,10 @@ export interface ThreeWayAnovaParams {
 
 /** A multifactor ANOVA's comparisons: the full pooled-MSE suite — Tukey,
  *  Bonferroni, Šídák, Holm–Šídák, Fisher's LSD, Dunnett (each term mean
- *  against `control`), or the FDR approach (`fdrMethod` / `fdrQ`) — on the
- *  means of one term. Games-Howell is not offered: term cells are often
- *  tiny, and its per-cell variances would be noise. */
-export const MULTIFACTOR_POSTHOCS = [...POSTHOCS, "dunnett", "fdr"] as const;
+ *  against `control`), Games-Howell (each pair on its two cells' own
+ *  variances, seq 181 remainder), or the FDR approach (`fdrMethod` /
+ *  `fdrQ`) — on the means of one term. */
+export const MULTIFACTOR_POSTHOCS = [...POSTHOCS, "dunnett", "games-howell", "fdr"] as const;
 
 /** Params for "multifactor-anova" on a Multiple Variables table: one numeric
  *  response column and 1–5 categorical factor columns (text levels, or numeric
@@ -2196,6 +2197,7 @@ export type AnalysisParams = DataSetsParam &
     | ShapiroWilkParams
     | OneSampleKsParams
     | SurvivalParams
+    | CompetingRisksParams
     | CoxParams
     | FrequencyDistributionParams
     | RocParams
@@ -2220,6 +2222,14 @@ export interface SurvivalParams {
   status?: string;
   groupBy?: string;
 }
+
+/** Params for "competing-risks" (Multiple Variables table): the follow-up-time
+ *  variable, the status variable (0 = censored, a positive whole number = the
+ *  cause), and optionally the grouping variable whose levels each get their
+ *  own cumulative-incidence curves. Defined in survival/competing-risks.ts
+ *  and re-exported here so the params union stays with the other params. */
+import type { CompetingRisksParams } from "./survival/competing-risks";
+export type { CompetingRisksParams };
 
 /** Params for "cox" (Survival table): the group the others' hazards are compared to;
  *  omitted, the first holding subjects. */

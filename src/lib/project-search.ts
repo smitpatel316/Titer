@@ -8,7 +8,7 @@ import type { NodeType, ProjectNode, SheetHighlight } from "../store/types";
 import { SHEET_HIGHLIGHT_STYLE } from "../store/types";
 
 /** Where a hit was found, as the results list names it. */
-export type SearchField = "name" | "column" | "row title" | "cell" | "note" | "floating note";
+export type SearchField = "name" | "type" | "column" | "row title" | "cell" | "note" | "floating note";
 
 /** One sheet that matched, in sidebar order: its first hit as the snippet,
  *  every field that matched, and how many hits it holds in all. */
@@ -77,6 +77,12 @@ export function searchProject(
       if (!snippet) snippet = snippetOf(text);
     };
     note("name", node.name);
+    // An analysis also matches by its test's name (seq 347), both spellings in
+    // one text so "one way anova" and "one-way-anova" each hit once.
+    if (node.type === "analysis") {
+      const raw = node.analysisType ?? node.pluginAnalysisId ?? "";
+      if (raw) note("type", `${raw.replace(/-/g, " ")} (${raw})`);
+    }
     if (node.type === "table" && node.data) {
       for (const column of node.data.columns) note("column", column);
       for (const row of node.data.rows) {

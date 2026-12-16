@@ -91,6 +91,8 @@ import {
   findCells,
   findNextCell,
   freshColumnNames,
+  integerBlockProblems,
+  integerEntryProblem,
   loadSavedPasteSpecialOptions,
   parseTiterCellsFull,
   parseTSV,
@@ -103,6 +105,7 @@ import {
   rememberCopiedCells,
   renameColumn,
   renameGroup,
+  renameSubcolumn,
   renameSubgroup,
   rowLimit,
   savePasteSpecialOptions,
@@ -209,7 +212,8 @@ type Editing =
   | { kind: "cell"; r: number; c: number; value: string; typed: boolean }
   | { kind: "column"; c: number; value: string }
   | { kind: "group"; key: string; value: string }
-  | { kind: "subgroup"; group: string; key: string; value: string };
+  | { kind: "subgroup"; group: string; key: string; value: string }
+  | { kind: "subcolumn"; c: number; value: string };
 
 /** Index of the column whose span holds `x` (xs = left edges, ascending). */
 function columnAt(xs: number[], x: number): number {
@@ -308,7 +312,9 @@ export function Grid({
   // A column being resized shows its new width live; the table stores it on release.
   const [resizing, setResizing] = React.useState<{ c: number; width: number } | null>(null);
   const baseWidths = React.useMemo(() => columnWidths(data, headers), [data, headers]);
-  const widths = resizing ? baseWidths.map((w, c) => (c === resizing.c ? resizing.width : w)) : baseWidths;
+  const sizedWidths = resizing ? baseWidths.map((w, c) => (c === resizing.c ? resizing.width : w)) : baseWidths;
+  // Hidden row titles (seq 338): column 0 takes no width — display only.
+  const widths = data.hideRowTitles ? sizedWidths.map((w, c) => (c === 0 ? 0 : w)) : sizedWidths;
   const xs = React.useMemo(() => {
     const out = [0];
     for (const w of widths) out.push(out[out.length - 1] + w);
@@ -319,7 +325,7 @@ export function Grid({
 
   const scrollerRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const frozen = Boolean(data.freezeTitle);
+  const frozen = Boolean(data.freezeTitle) && !data.hideRowTitles;
   const [view, setView] = React.useState({ top: 0, left: 0, width: 800, height: 600 });
   const [sel, setSel] = React.useState<Selection>({ anchor: { r: 0, c: 1 }, focus: { r: 0, c: 1 } });
   const [editing, setEditingState] = React.useState<Editing | null>(null);
@@ -395,7 +401,8 @@ export function Grid({
   // Keep the selection inside the table when it shrinks (undo, delete, resize).
   const clampPoint = (p: Point): Point => ({
     r: Math.max(0, Math.min(nRows - 1, p.r)),
-    c: Math.max(0, Math.min(nCols - 1, p.c)),
+    // A hidden row-title column (seq 338) is never landed on.
+    c: Math.max(data.hideRowTitles ? 1 : 0, Math.min(nCols - 1, p.c)),
   });
   if (range.r1 >= nRows || range.c1 >= nCols) {
     setSel({ anchor: clampPoint(sel.anchor), focus: clampPoint(sel.focus) });
@@ -508,6 +515,13 @@ export function Grid({
     const parts = data.columns[c].split(":");
     setEditing({ kind: "subgroup", group: parts[0], key: parts[1], value: parts[1] });
   };
+  /** Opens the subcolumn-title editor for column `c` (seq 335): the part
+   *  after its last ":" — the bottom header's own text. */
+  const startRenameSubcolumn = (c: number) => {
+    if (c >= data.columns.length) return;
+    const name = data.columns[c];
+    setEditing({ kind: "subcolumn", c, value: name.slice(name.lastIndexOf(":") + 1) });
+  };
   /** Renames the top-level group of the column `c` belongs to (the Group header
    *  row). `startRename` can't do this in a Nested table: its `nested` branch
    *  opens the subgroup editor instead. */
@@ -547,6 +561,25 @@ export function Grid({
         return;
       }
     }
+    // Hidden row titles (seq 338) take no typed edit: the editor would be
+    // invisible (zero width), so refuse loudly instead of writing blind.
+    if (!cancel && ed.kind === "cell" && ed.c === 0 && data.hideRowTitles && value !== (data.rows[ed.r]?.[0] ?? "")) {
+      void alert("Row Titles Are Hidden", "Show the row-title column to edit it (right-click its header gutter menu — Show Row Titles).", "error");
+      return;
+    }
+    // Integer-only columns (seq 337): a non-integer entry is refused
+    // loudly and the editor stays open with the typed text — never
+    // silently rounded, never silently dropped. A calculated column's
+    // plain typing is ignored below anyway, so it is not checked here.
+    if (
+      !cancel &&
+      ed.kind === "cell" &&
+      !isCalculatedColumn(data, data.columns[ed.c]) &&
+      integerEntryProblem(data, ed.c, value || null) !== null
+    ) {
+      void alert("Not an Integer", integerEntryProblem(data, ed.c, value)!, "error");
+      return;
+    }
     editingRef.current = null;
     if (!cancel && ed.kind === "cell") {
       // A calculated column's values are computed, never typed: a plain
@@ -561,6 +594,11 @@ export function Grid({
     }
     if (!cancel && ed.kind === "group")
       update(renameGroup(data, ed.key, value), "Rename Group", { renamed: { [ed.key]: value } });
+    if (!cancel && ed.kind === "subcolumn") {
+      const next = renameSubcolumn(data, ed.c, value);
+      if (next.columns[ed.c] !== data.columns[ed.c])
+        update(next, "Rename Subcolumn", { renamed: { [data.columns[ed.c]]: next.columns[ed.c] } });
+    }
     if (!cancel && ed.kind === "subgroup") {
       // Pass the renamed columns through, so per-point styles in the subgroup
       // follow the rename instead of being dropped with their old column names.
@@ -644,8 +682,12 @@ export function Grid({
     // Seq 779: Shift+F2 renames the active column's header (the keyboard
     // path to what double-click / the context menu do with the mouse).
     // Enter commits, Escape cancels, and finishEdit returns focus to the
-    // grid input either way. On grouped/nested tables this opens the
-    // same header the bottom header row's double-click renames.
+    // grid input either way. On grouped tables this opens the group
+    // header; on nested tables Shift+F2 opens the subgroup (bottom)
+    // header, and Ctrl+Shift+F2 opens the top-level group header — the
+    // 779 remainder: the top row was mouse-only (double-click) while
+    // the bottom row had keyboard parity.
+    else if (e.key === "F2" && e.shiftKey && e.ctrlKey && nested) startRenameGroup(active.c);
     else if (e.key === "F2" && e.shiftKey) startRename(active.c);
     else if (e.key === "F2") startEdit(active.r, active.c);
     // Esc closes Paste Special even when focus is back on the grid (it
@@ -794,6 +836,16 @@ export function Grid({
     if (single && (range.r0 !== range.r1 || range.c0 !== range.c1)) {
       const g = fillable(range);
       const filled = Array.from({ length: g.r1 - g.r0 + 1 }, () => Array(g.c1 - g.c0 + 1).fill(block[0][0]));
+      // The one-value fill writes directly (below pasteBlock's guard), so
+      // the integer check runs here too (seq 337).
+      if (integerBlockProblems(data, g.r0, g.c0, filled).length) {
+        void alert(
+          "Some Values Aren't Integers",
+          `Nothing was pasted: “${block[0][0]}” isn't a whole number, and the selection includes an integer-only column.`,
+          "error",
+        );
+        return;
+      }
       let next = writeBlock(data, g.r0, g.c0, filled, type, separator);
       if (opts.manyDigits) next = clearDecimalsForRange(next, g.c0, filled[0].length);
       if (marks) next = applyPastedMarks(next, g.r0, g.c0, fillMarks(marks, filled.length, filled[0].length));
@@ -1026,6 +1078,21 @@ export function Grid({
     marks?: PastedMarks | null,
   ) => {
     if (!block.length || !block[0].length) return;
+    // Integer-only columns (seq 337): the whole paste is refused, loudly,
+    // naming the offending cells — no partial write, no rounding.
+    const intProblems = integerBlockProblems(data, range.r0, range.c0, block);
+    if (intProblems.length) {
+      const named = intProblems
+        .slice(0, 3)
+        .map((p) => `“${p.value}” in column “${p.column}” (row ${p.r + 1})`)
+        .join(", ");
+      void alert(
+        "Some Values Aren't Integers",
+        `Nothing was pasted: ${named}${intProblems.length > 3 ? `, and ${intProblems.length - 3} more` : ""} ${intProblems.length === 1 ? "isn't" : "aren't"} a whole number, and those columns take integers only.`,
+        "error",
+      );
+      return;
+    }
     let next = writeBlock(data, range.r0, range.c0, block, type, separator);
     if (opts?.manyDigits) next = clearDecimalsForRange(next, range.c0, block[0].length);
     if (marks) next = applyPastedMarks(next, range.r0, range.c0, marks);
@@ -1196,6 +1263,7 @@ export function Grid({
         update,
         rename: startRename,
         renameGroup: startRenameGroup,
+        renameSubcolumn: startRenameSubcolumn,
         pasteNames: pasteNamesAt,
         pasteTransposed: text ? () => void pasteTransposed() : undefined,
         showGroups,
@@ -1223,7 +1291,18 @@ export function Grid({
     : null;
   const runSeries = (spec: SeriesSpec, startRow: number) => {
     if (!series) return;
-    update(fillSeries(data, series.c, startRow, generateSeries(spec)), "Create Series");
+    const values = generateSeries(spec);
+    // Integer-only columns (seq 337) refuse a fractional series loudly,
+    // the dialog staying open — never a silently rounded fill.
+    if (integerBlockProblems(data, startRow, series.c, values.map((v) => [String(v)])).length) {
+      void alert(
+        "That Series Has Fractions",
+        `Column “${data.columns[series.c]}” takes integers only, and this series produces non-whole values. Nothing was filled.`,
+        "error",
+      );
+      return;
+    }
+    update(fillSeries(data, series.c, startRow, values), "Create Series");
     setSeries(null);
   };
 
@@ -1346,7 +1425,7 @@ export function Grid({
 
   // A frozen column 0 gets its own sticky pane; the main pane lays out the other
   // columns from its left edge.
-  const first = frozen ? 1 : 0;
+  const first = frozen || data.hideRowTitles ? 1 : 0;
   const inFrozen = (c: number) => frozen && c === 0;
   const box = (c: number, top: number, height: number): React.CSSProperties => ({
     left: inFrozen(c) ? 0 : xs[c] - xs[first],
@@ -1390,7 +1469,7 @@ export function Grid({
           formatLabelNodes(headers[c] ?? "")
         )}
       </span>
-      {resizeHandle(c)}
+      {c === 0 && data.hideRowTitles ? null : resizeHandle(c)}
     </div>
   );
 
@@ -1652,6 +1731,9 @@ export function Grid({
               {editing?.kind === "column" &&
                 !inFrozen(editing.c) &&
                 headerEditor(editing.value, box(editing.c, 0, headH))}
+              {editing?.kind === "subcolumn" &&
+                !inFrozen(editing.c) &&
+                headerEditor(editing.value, box(editing.c, nested ? 2 * HEAD_H : HEAD_H, HEAD_H))}
             </div>
           </div>
 

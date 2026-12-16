@@ -185,18 +185,69 @@ function hasUnformattedContent(label: string): boolean {
 // while every other `<…>` in the same string is still escaped.
 const SAFE_TAG = /<\/?(?:br|b|i)\s*\/?>/g;
 
+/** Bold/italic markers in a stored label (seq 336): `**bold**` and
+ *  `*italic*`, parsed before the `^`/`_` script runs so the two compose
+ *  (`**H_2O**` is bold with a subscript). An unmatched marker, an empty
+ *  pair, or `\*` is literal text — a title like `p*` or `A*B` is never
+ *  mangled. No nesting: inside `**…**` a single `*` is literal. The
+ *  stored label is unchanged (the markers are the plain-text fallback
+ *  every export carries); only rendering converts them. */
+export interface RichSegment {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+}
+
+export function richTitleSegments(label: string): RichSegment[] {
+  const out: RichSegment[] = [];
+  let buf = "";
+  const flush = () => {
+    if (buf) out.push({ text: buf });
+    buf = "";
+  };
+  let i = 0;
+  while (i < label.length) {
+    if (label[i] === "\\" && label[i + 1] === "*") {
+      buf += "\\*";
+      i += 2;
+      continue;
+    }
+    const bold = label[i] === "*" && label[i + 1] === "*";
+    const mark = bold ? "**" : label[i] === "*" ? "*" : null;
+    if (mark) {
+      const close = label.indexOf(mark, i + mark.length);
+      if (close > i + mark.length) {
+        flush();
+        out.push({ text: label.slice(i + mark.length, close), ...(bold ? { bold: true } : { italic: true }) });
+        i = close + mark.length;
+        continue;
+      }
+    }
+    buf += label[i]!;
+    i++;
+  }
+  flush();
+  return out.length ? out : [{ text: "" }];
+}
+
 /** One text segment as Plotly text: script markers become `<sup>`/`<sub>`,
  *  everything else is escaped exactly once. Shared by the raw-label and
  *  the already-formatted-label formatters below. */
 const formatText = (text: string): string =>
-  labelRuns(text)
-    .map((run) =>
-      run.script === "super"
-        ? `<sup>${escapePlotlyText(run.text)}</sup>`
-        : run.script === "sub"
-          ? `<sub>${escapePlotlyText(run.text)}</sub>`
-          : escapePlotlyText(run.text),
-    )
+  richTitleSegments(text)
+    .map((seg) => {
+      const inner = labelRuns(seg.text)
+        .map((run) => {
+          const t = run.text.replace(/\\\*/g, "*");
+          return run.script === "super"
+            ? `<sup>${escapePlotlyText(t)}</sup>`
+            : run.script === "sub"
+              ? `<sub>${escapePlotlyText(t)}</sub>`
+              : escapePlotlyText(t);
+        })
+        .join("");
+      return seg.bold ? `<b>${inner}</b>` : seg.italic ? `<i>${inner}</i>` : inner;
+    })
     .join("");
 
 /** A raw label as Plotly text: `GFP^hi` → `GFP<sup>hi</sup>`. Text
@@ -258,13 +309,21 @@ export function formatLabelForPlotly(label: string): string {
  *  headers (grid.tsx). The rename editor keeps the raw text — only the
  *  displayed header is formatted. */
 export function formatLabelNodes(label: string): ReactNode[] {
-  return labelRuns(label).map((run, i) =>
-    run.script === "super"
-      ? createElement("sup", { key: i }, run.text)
-      : run.script === "sub"
-        ? createElement("sub", { key: i }, run.text)
-        : run.text,
-  );
+  const nodes: ReactNode[] = [];
+  richTitleSegments(label).forEach((seg, s) => {
+    const inner = labelRuns(seg.text).map((run, i) => {
+      const t = run.text.replace(/\\\*/g, "*");
+      return run.script === "super"
+        ? createElement("sup", { key: i }, t)
+        : run.script === "sub"
+          ? createElement("sub", { key: i }, t)
+          : t;
+    });
+    if (seg.bold) nodes.push(createElement("strong", { key: `s${s}` }, ...inner));
+    else if (seg.italic) nodes.push(createElement("em", { key: `s${s}` }, ...inner));
+    else nodes.push(...inner);
+  });
+  return nodes;
 }
 
 // ── Whole-figure formatting ─────────────────────────────────────────────

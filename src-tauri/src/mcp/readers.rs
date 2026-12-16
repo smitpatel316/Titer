@@ -341,38 +341,85 @@ pub(super) const SEARCH_MAX_RESULTS: usize = 100;
 pub(super) const MAX_TOOL_PAYLOAD_BYTES: usize = 64 * 1024;
 
 /// What a truncated payload tells the model (shared by every cap above).
-const TRUNCATION_NOTE: &str = "This payload exceeded the tool size limit and was truncated: long arrays keep only their first entries and long strings are cut, so numbers past the cut are not shown. The totals and counts in this result still describe the whole project, table or analysis. Ask for a narrower read instead of the whole payload — titer_search for specific nodes, a smaller max_rows or a row offset for table values, or the analysis's headline stats.";
+const TRUNCATION_NOTE: &str = "This payload exceeded the tool size limit and was truncated: long arrays and objects keep only their first entries and long strings are cut, so numbers past the cut are not shown. The totals and counts in this result still describe the whole project, table or analysis. Ask for a narrower read instead of the whole payload — titer_search for specific nodes, a smaller max_rows or a row offset for table values, or the analysis's headline stats.";
 
 /// Byte budget for the `values` rows of `titer_read_table_summary`:
 /// the row cap alone does not bound a wide table (1000 rows × 100
 /// columns serialized to ~538 KB at 100k rows in the stress bench).
 const VALUES_BYTE_BUDGET: usize = 48 * 1024;
 
-/// A conservative over-estimate of the serialized length, by walk —
-/// never builds the string: measuring a 126 MB payload by serializing
-/// it cost ~1 s of the very hang this cap exists to prevent
-/// (stress/ai-mcp-scale bench). Strings count double (escapes),
-/// numbers a flat 24. `payload_bytes_before` reports this estimate.
-fn rough_len(value: &serde_json::Value) -> usize {
+/// Where a capped payload must land: the budget minus room for the
+/// `truncated` / `truncation_note` / `payload_bytes_before` keys the
+/// cap itself inserts, so the finished payload — note included —
+/// stays within `MAX_TOOL_PAYLOAD_BYTES`.
+const PAYLOAD_CAP_TARGET: usize = MAX_TOOL_PAYLOAD_BYTES - 1024;
+
+/// The cap passes, gentlest first: (array_max, string_max,
+/// object_max). The last pass keeps nothing but a stub — arrays and
+/// objects empty, strings cut to 50 chars — so even a payload no
+/// gentler pass can shrink (a deep tree of small objects) ends
+/// within budget instead of passing through whole (sweep 128).
+const CAP_PASSES: [(usize, usize, usize); 5] =
+    [(1000, 2000, 1000), (100, 500, 100), (50, 250, 50), (10, 100, 10), (0, 50, 0)];
+
+/// A string's serialized length, escapes counted as serde_json
+/// writes them: quote/backslash and the short escapes (\n, \r, \t,
+/// \b, \f) take 2 bytes, other C0 controls take 6 (`\u00XX`), every
+/// other byte passes through (UTF-8 bytes count themselves).
+fn escaped_len(s: &str) -> usize {
+    2 + s
+        .bytes()
+        .map(|b| match b {
+            b'"' | b'\\' | 0x08 | b'\t' | b'\n' | 0x0c | b'\r' => 2,
+            0..=0x1f => 6,
+            _ => 1,
+        })
+        .sum::<usize>()
+}
+
+/// A number's serialized length: its `Display` form, counted without
+/// building the string.
+fn number_len(n: &serde_json::Number) -> usize {
+    struct Counter(usize);
+    impl std::fmt::Write for Counter {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0 += s.len();
+            Ok(())
+        }
+    }
+    let mut counter = Counter(0);
+    let _ = std::fmt::Write::write_fmt(&mut counter, format_args!("{n}"));
+    counter.0
+}
+
+/// The serialized length, by walk — never builds the string:
+/// measuring a 126 MB payload by serializing it cost ~1 s of the
+/// very hang this cap exists to prevent (stress/ai-mcp-scale
+/// bench). The count is exact, not an estimate (sweep 128): numbers
+/// count at their serialized length (a flat 24 over-counted them
+/// ~6x, so in-budget numeric payloads were cut and pagination
+/// cursors went stale) and strings count their escapes (a flat
+/// 2x under-counted control characters, which serialize 6x, so
+/// oversized payloads passed whole). `payload_bytes_before`
+/// reports this length.
+pub(super) fn rough_len(value: &serde_json::Value) -> usize {
     fn walk(v: &serde_json::Value, acc: &mut usize) {
         match v {
-            serde_json::Value::String(s) => *acc = acc.saturating_add(s.len() * 2 + 2),
-            serde_json::Value::Number(_) => *acc = acc.saturating_add(24),
-            serde_json::Value::Bool(_) => *acc = acc.saturating_add(5),
+            serde_json::Value::String(s) => *acc = acc.saturating_add(escaped_len(s)),
+            serde_json::Value::Number(n) => *acc = acc.saturating_add(number_len(n)),
+            serde_json::Value::Bool(b) => *acc = acc.saturating_add(if *b { 4 } else { 5 }),
             serde_json::Value::Null => *acc = acc.saturating_add(4),
             serde_json::Value::Array(items) => {
-                *acc = acc.saturating_add(2);
+                *acc = acc.saturating_add(2 + items.len().saturating_sub(1));
                 for item in items {
                     walk(item, acc);
-                    *acc = acc.saturating_add(1);
                 }
             }
             serde_json::Value::Object(map) => {
-                *acc = acc.saturating_add(2);
+                *acc = acc.saturating_add(2 + map.len().saturating_sub(1));
                 for (k, val) in map {
-                    *acc = acc.saturating_add(k.len() * 2 + 4);
+                    *acc = acc.saturating_add(escaped_len(k) + 1);
                     walk(val, acc);
-                    *acc = acc.saturating_add(1);
                 }
             }
         }
@@ -382,10 +429,24 @@ fn rough_len(value: &serde_json::Value) -> usize {
     n
 }
 
-/// One deep-cap pass: arrays keep their first `array_max` entries
-/// (truncated before recursing, so a huge array costs no walk over
-/// the discarded tail), strings are cut to `string_max` chars.
-fn deep_cap(value: &mut serde_json::Value, array_max: usize, string_max: usize) {
+/// One deep-cap pass: arrays and objects keep their first entries
+/// (truncated before recursing, so a huge array or object costs no
+/// walk over the discarded tail), strings are cut to `string_max`
+/// chars. The root object's own keys are never dropped — every
+/// capped payload is a fixed-shape envelope whose totals and
+/// cursors must survive to describe the cut; the unbounded objects
+/// (a result, an info sheet) sit below the root. `exempt_key`
+/// names one root entry left wholly untouched (the table-values
+/// block, already byte-budgeted by construction — cutting it
+/// again would stale its pagination cursor, sweep 128).
+fn deep_cap(
+    value: &mut serde_json::Value,
+    array_max: usize,
+    string_max: usize,
+    object_max: usize,
+    root: bool,
+    exempt_key: Option<&str>,
+) {
     match value {
         serde_json::Value::String(s) => {
             if s.chars().count() > string_max {
@@ -396,12 +457,21 @@ fn deep_cap(value: &mut serde_json::Value, array_max: usize, string_max: usize) 
         serde_json::Value::Array(items) => {
             items.truncate(array_max);
             for item in items {
-                deep_cap(item, array_max, string_max);
+                deep_cap(item, array_max, string_max, object_max, false, None);
             }
         }
         serde_json::Value::Object(map) => {
-            for item in map.values_mut() {
-                deep_cap(item, array_max, string_max);
+            if !root && map.len() > object_max {
+                let drop_keys: Vec<String> = map.keys().skip(object_max).cloned().collect();
+                for key in drop_keys {
+                    map.remove(&key);
+                }
+            }
+            for (key, item) in map.iter_mut() {
+                if root && exempt_key == Some(key.as_str()) {
+                    continue;
+                }
+                deep_cap(item, array_max, string_max, object_max, false, None);
             }
         }
         _ => {}
@@ -414,13 +484,20 @@ fn deep_cap(value: &mut serde_json::Value, array_max: usize, string_max: usize) 
 /// what was cut and how to ask narrower, and `payload_bytes_before`.
 /// A payload already under the budget is left byte-identical.
 pub(super) fn cap_tool_payload(value: &mut serde_json::Value) -> bool {
+    cap_tool_payload_exempt(value, None)
+}
+
+/// `cap_tool_payload` with one root entry exempt from the cut (see
+/// `deep_cap`). The caller guarantees the exempt entry is itself
+/// well within budget, so capping the rest still bounds the whole.
+fn cap_tool_payload_exempt(value: &mut serde_json::Value, exempt_key: Option<&str>) -> bool {
     let before = rough_len(value);
     if before <= MAX_TOOL_PAYLOAD_BYTES {
         return false;
     }
-    for (array_max, string_max) in [(1000usize, 2000usize), (100, 500), (50, 250), (10, 100), (0, 50)] {
-        deep_cap(value, array_max, string_max);
-        if rough_len(value) <= MAX_TOOL_PAYLOAD_BYTES {
+    for (array_max, string_max, object_max) in CAP_PASSES {
+        deep_cap(value, array_max, string_max, object_max, true, exempt_key);
+        if rough_len(value) <= PAYLOAD_CAP_TARGET {
             break;
         }
     }
@@ -435,6 +512,71 @@ pub(super) fn cap_tool_payload(value: &mut serde_json::Value) -> bool {
         obj.insert("payload_bytes_before".to_string(), serde_json::json!(before));
     }
     true
+}
+
+/// The `titer_search` answer: at most `SEARCH_MAX_RESULTS` matches,
+/// `total` counting every match, payload-capped like every read
+/// (sweep 128: the match cap alone did not bound it — each match's
+/// name/parent_name and the echoed query are unbounded strings).
+pub(super) fn search_payload(
+    query: &str,
+    kind: Option<&str>,
+    projects: Vec<String>,
+    mut matches: Vec<serde_json::Value>,
+    total: usize,
+) -> serde_json::Value {
+    let truncated = total > SEARCH_MAX_RESULTS;
+    matches.truncate(SEARCH_MAX_RESULTS);
+    let mut out = serde_json::json!({
+        "query": query,
+        "kind": kind,
+        "projects": projects,
+        "total": total,
+        "truncated": truncated,
+        "matches": matches,
+    });
+    cap_tool_payload(&mut out);
+    out
+}
+
+/// The `titer_list_jobs` answer: every job's summary, oldest first,
+/// `total_jobs` counting them all, payload-capped (sweep 128: the
+/// job count was unbounded).
+pub(super) fn jobs_payload(jobs: &[Job]) -> serde_json::Value {
+    let mut out = serde_json::json!({
+        "jobs": jobs.iter().map(job_summary).collect::<Vec<_>>(),
+        "total_jobs": jobs.len(),
+    });
+    cap_tool_payload(&mut out);
+    out
+}
+
+/// The `titer_read_activity` answer: the log's last lines, newest
+/// last, `total_lines` counting the lines the limit selected,
+/// payload-capped (sweep 128: 500 lines × 4000 chars shipped
+/// whole). The cap keeps the newest end — a log tail is read for
+/// its end — so the lines reverse around it and come back in
+/// stored order.
+pub(super) fn activity_payload(lines: Vec<String>) -> serde_json::Value {
+    let total_lines = lines.len();
+    let mut out = serde_json::json!({ "lines": lines, "total_lines": total_lines });
+    if let Some(arr) = out.get_mut("lines").and_then(|l| l.as_array_mut()) {
+        arr.reverse();
+    }
+    cap_tool_payload(&mut out);
+    if let Some(arr) = out.get_mut("lines").and_then(|l| l.as_array_mut()) {
+        arr.reverse();
+    }
+    out
+}
+
+/// The `titer_read_error_log` answer: the newest entries first,
+/// `total_entries` counting the whole log, payload-capped
+/// (sweep 128: 500 entries with 8000-char stacks shipped whole).
+pub(super) fn error_log_payload(entries: Vec<serde_json::Value>, total_entries: usize) -> serde_json::Value {
+    let mut out = serde_json::json!({ "entries": entries, "total_entries": total_entries });
+    cap_tool_payload(&mut out);
+    out
 }
 
 /// Nodes whose name matches `query` (case-insensitive substring; an
@@ -922,6 +1064,10 @@ pub(super) fn table_summary_at(
         out["x_format"] = serde_json::json!(data.get("xFormat").and_then(|v| v.as_str()).unwrap_or("numbers"));
         out["x_conversion"] = data.get("xConversion").cloned().unwrap_or(serde_json::Value::Null);
     }
+    // (start, total, shown, cells_returned, capped) for the values
+    // page, kept so the backstop below can recompute the cursor
+    // from what survived it (sweep 128).
+    let mut values_page: Option<(usize, usize, usize, usize, usize)> = None;
     if include_values {
         let capped = max_rows.clamp(1, HARD_MAX_ROWS);
         let start = offset.min(rows_slice.len());
@@ -944,6 +1090,7 @@ pub(super) fn table_summary_at(
                 .iter()
                 .map(|c| serde_json::to_string(c).map(|s| s.len()).unwrap_or(0))
                 .sum::<usize>()
+                + cells.len().saturating_sub(1)
                 + 24;
             if !values.is_empty() && bytes + row_bytes > VALUES_BYTE_BUDGET {
                 break;
@@ -974,16 +1121,71 @@ pub(super) fn table_summary_at(
                 start + shown
             ));
         }
+        values_page = Some((start, total, shown, cells_returned, capped));
         out["values"] = values_obj;
     }
     // Backstop for the rest of the payload (a very wide table's
-    // column summaries alone can pass the budget): cap, then keep
-    // the values counts honest about what survived.
-    if cap_tool_payload(&mut out) {
-        if let Some(vals) = out.get_mut("values").and_then(|v| v.as_object_mut()) {
-            if let Some(kept) = vals.get("rows").and_then(|r| r.as_array()).map(|r| r.len()) {
-                vals.insert("rows_returned".to_string(), serde_json::json!(kept));
+    // column summaries alone can pass the budget). The values page
+    // is already byte-budgeted, so it is exempt from the cut while
+    // it fits its budget plus slack — capping it again staled
+    // `next_offset` and silently skipped rows (sweep 128). A page
+    // over that (one gigantic first row, which always goes out) is
+    // capped like the rest, and the page's counts, cursor and note
+    // are then recomputed from what survived.
+    let exempt_values = out
+        .get("values")
+        .is_some_and(|v| rough_len(v) <= VALUES_BYTE_BUDGET + 4096);
+    if cap_tool_payload_exempt(&mut out, exempt_values.then_some("values")) {
+        if let (Some((start, total, shown, cells_before, capped)), Some(vals)) =
+            (values_page, out.get_mut("values").and_then(|v| v.as_object_mut()))
+        {
+            let kept_rows = vals.get("rows").and_then(|r| r.as_array());
+            let kept = kept_rows.map(|r| r.len()).unwrap_or(0);
+            let cells_kept: usize = kept_rows
+                .map(|rows| {
+                    rows.iter()
+                        .map(|r| r.get("cells").and_then(|c| c.as_array()).map(|c| c.len()).unwrap_or(0))
+                        .sum()
+                })
+                .unwrap_or(0);
+            let cut = kept < shown || cells_kept < cells_before;
+            let rows_missing = kept_rows.is_none();
+            if rows_missing {
+                vals.insert("rows".to_string(), serde_json::json!([]));
+            }
+            vals.insert("rows_returned".to_string(), serde_json::json!(kept));
+            vals.insert("rows_total".to_string(), serde_json::json!(total));
+            vals.insert("capped_at".to_string(), serde_json::json!(capped));
+            vals.insert("offset".to_string(), serde_json::json!(start));
+            vals.insert("cells_returned".to_string(), serde_json::json!(cells_kept));
+            if start + kept < total {
+                let cells_note = if cells_kept < cells_before {
+                    " Each returned row's cells were also cut to fit."
+                } else {
+                    ""
+                };
                 vals.insert("truncated".to_string(), serde_json::Value::Bool(true));
+                vals.insert("next_offset".to_string(), serde_json::json!(start + kept));
+                vals.insert(
+                    "truncation_note".to_string(),
+                    serde_json::json!(format!(
+                        "Showing rows {start}..{} of {total} (max_rows={capped}, {}-byte values budget).{cells_note} The column counts and ranges above cover every row. Call again with offset={} for the next rows, or with include_values=false for the summary alone.",
+                        start + kept,
+                        VALUES_BYTE_BUDGET,
+                        start + kept
+                    )),
+                );
+            } else if cut {
+                // Every row is here; only cells were cut, so there
+                // is no next page to point at.
+                vals.insert("truncated".to_string(), serde_json::Value::Bool(true));
+                vals.remove("next_offset");
+                vals.insert(
+                    "truncation_note".to_string(),
+                    serde_json::json!(
+                        "Every row in this page is shown, but each row's cells were cut to fit the tool size limit. The column counts and ranges above cover every row and column. Ask for the summary alone (include_values=false) or a narrower table read for the cut cells."
+                    ),
+                );
             }
         }
     }
@@ -991,12 +1193,20 @@ pub(super) fn table_summary_at(
 }
 
 /// A capped owned copy of `value`, built by walking the borrow once:
-/// over-budget arrays are cut during the walk, so the discarded tail
-/// is never cloned and then freed (cloning a 500k-row outcome to
-/// truncate it measured ~3.4 s — the drop cost dominated). Returns
-/// the copy and, when it truncated, the rough size before.
+/// over-budget arrays and objects are cut during the walk, so the
+/// discarded tail is never cloned and then freed (cloning a
+/// 500k-row outcome to truncate it measured ~3.4 s — the drop cost
+/// dominated). The value itself is the unbounded object here (an
+/// outcome, a job result), so unlike `deep_cap` its own keys are
+/// cut too; the last pass leaves a stub. Returns the copy and,
+/// when it truncated, the serialized size before.
 fn capped_copy_sized(value: &serde_json::Value) -> (serde_json::Value, Option<usize>) {
-    fn build(v: &serde_json::Value, array_max: usize, string_max: usize) -> serde_json::Value {
+    fn build(
+        v: &serde_json::Value,
+        array_max: usize,
+        string_max: usize,
+        object_max: usize,
+    ) -> serde_json::Value {
         match v {
             serde_json::Value::String(s) => {
                 if s.chars().count() > string_max {
@@ -1007,10 +1217,17 @@ fn capped_copy_sized(value: &serde_json::Value) -> (serde_json::Value, Option<us
                 }
             }
             serde_json::Value::Array(items) => serde_json::Value::Array(
-                items.iter().take(array_max).map(|item| build(item, array_max, string_max)).collect(),
+                items
+                    .iter()
+                    .take(array_max)
+                    .map(|item| build(item, array_max, string_max, object_max))
+                    .collect(),
             ),
             serde_json::Value::Object(map) => serde_json::Value::Object(
-                map.iter().map(|(k, val)| (k.clone(), build(val, array_max, string_max))).collect(),
+                map.iter()
+                    .take(object_max)
+                    .map(|(k, val)| (k.clone(), build(val, array_max, string_max, object_max)))
+                    .collect(),
             ),
             other => other.clone(),
         }
@@ -1019,12 +1236,15 @@ fn capped_copy_sized(value: &serde_json::Value) -> (serde_json::Value, Option<us
     if before <= MAX_TOOL_PAYLOAD_BYTES {
         return (value.clone(), None);
     }
-    let mut copy = value.clone();
-    for (array_max, string_max) in [(1000usize, 2000usize), (100, 500), (50, 250), (10, 100), (0, 50)] {
-        copy = build(value, array_max, string_max);
-        if rough_len(&copy) <= MAX_TOOL_PAYLOAD_BYTES {
+    // Start from the gentlest build — never a whole-value clone
+    // that the first pass immediately overwrites (sweep 128).
+    let (array_max, string_max, object_max) = CAP_PASSES[0];
+    let mut copy = build(value, array_max, string_max, object_max);
+    for (array_max, string_max, object_max) in &CAP_PASSES[1..] {
+        if rough_len(&copy) <= PAYLOAD_CAP_TARGET {
             break;
         }
+        copy = build(value, *array_max, *string_max, *object_max);
     }
     (copy, Some(before))
 }
@@ -1080,6 +1300,10 @@ pub(super) fn result_envelope(
     if let Some(before) = before {
         mark_truncated(&mut out, before);
     }
+    // Backstop for the envelope itself (a megabyte-long name, or
+    // the mark pushing a near-budget result over): the finished
+    // envelope, note included, stays within budget.
+    cap_tool_payload(&mut out);
     out
 }
 
@@ -1245,20 +1469,31 @@ pub(super) fn read_graph(project_id: &str, snapshot: &serde_json::Value, graph_i
                 .collect()
         })
         .unwrap_or_default();
-    Ok(serde_json::json!({
+    // Totals describe the whole graph even when the cap below cuts
+    // a list (sweep 128: this read shipped uncapped — unbounded
+    // extra_source_tables/linked_analyses/figures and labels).
+    let total_extra_source_tables = extra_source_tables.len();
+    let total_linked_analyses = linked_analyses.len();
+    let total_figures = figures.len();
+    let mut out = serde_json::json!({
         "project_id": project_id,
         "graph_id": graph_id,
         "name": node_name(node),
         "graph_type": node.get("graphType").and_then(|v| v.as_str()),
         "source_table": { "id": source_id, "name": source_name, "table_type": source_type },
         "extra_source_tables": extra_source_tables,
+        "total_extra_source_tables": total_extra_source_tables,
         "title": options.get("title").and_then(|v| v.as_str()).unwrap_or(""),
         "x_label": options.get("xLabel").and_then(|v| v.as_str()).unwrap_or(""),
         "y_label": options.get("yLabel").and_then(|v| v.as_str()).unwrap_or(""),
         "linked_analyses": linked_analyses,
+        "total_linked_analyses": total_linked_analyses,
         "figures": figures,
+        "total_figures": total_figures,
         "export_state": "Not recorded: the v1.0 project model keeps no export history, so whether this graph has been exported (and at what DPI) is unknown to this tool.",
-    }))
+    });
+    cap_tool_payload(&mut out);
+    Ok(out)
 }
 
 /// A figure's layout: which graph sits in each grid cell, the grid
@@ -1281,6 +1516,8 @@ pub(super) fn read_figure(project_id: &str, snapshot: &serde_json::Value, figure
                 .map(|p| {
                     serde_json::json!({
                         "graph_id": p.get("graphId").and_then(|v| v.as_str()),
+                        "kind": p.get("kind").and_then(|v| v.as_str()).unwrap_or("graph"),
+                        "analysis_id": p.get("analysisId").and_then(|v| v.as_str()),
                         "rect": {
                             "row": p.get("row").and_then(|v| v.as_u64()).unwrap_or(0),
                             "col": p.get("col").and_then(|v| v.as_u64()).unwrap_or(0),
@@ -1292,14 +1529,21 @@ pub(super) fn read_figure(project_id: &str, snapshot: &serde_json::Value, figure
                 .collect()
         })
         .unwrap_or_default();
-    Ok(serde_json::json!({
+    // `total_panels` describes the whole figure even when the cap
+    // below cuts the panel list (sweep 128: this read shipped
+    // uncapped).
+    let total_panels = panels.len();
+    let mut out = serde_json::json!({
         "project_id": project_id,
         "figure_id": figure_id,
         "name": node_name(node),
         "panels": panels,
+        "total_panels": total_panels,
         "grid": node.get("grid"),
         "title": node.get("figureTitle").and_then(|v| v.as_str()).unwrap_or(""),
-    }))
+    });
+    cap_tool_payload(&mut out);
+    Ok(out)
 }
 
 /// An info sheet's constants and notes, as stored, plus the table it is

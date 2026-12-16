@@ -269,10 +269,17 @@ export function addRegression(
       traces.push(line(curve.yLo, { width: 0 }), {
         ...line(curve.yHi, { width: 0 }),
         fill: "tonexty",
-        fillcolor: withOpacity(color, 0.5), // a band: always see-through
+        fillcolor: withOpacity(options.bandColor ?? color, options.bandFill ?? 0.5),
       });
     }
-    if (options.regShowLine) traces.push(line(curve.yFit, { color, width: 1.5, dash: "dash" }));
+    if (options.regShowLine)
+      traces.push(
+        line(curve.yFit, {
+          color: options.fitColor ?? color,
+          width: options.fitWidth ?? 1.5,
+          dash: options.fitDash ?? "dash",
+        }),
+      );
     const label = regressionLabel(fit);
     notes.push(many ? `${y.name}: ${label.replace("<br>", ", ")}` : label);
   }

@@ -265,6 +265,26 @@ const decodeEntities = (s: string): string =>
     return String.fromCodePoint(code);
   });
 
+/** Cell text with CDATA unwrapped (seq 769): a `<![CDATA[…]]>` section's
+ *  content is literal — never entity-decoded — and becomes the cell text
+ *  exactly as Excel shows it (`<![CDATA[a &amp; <b>]]>` reads "a &amp; <b>"),
+ *  the same rule the .pzfx reader applies (Issue 55). Text outside CDATA
+ *  still entity-decodes. An unterminated section is left to the entity
+ *  decode (the surrounding scans refuse truncated parts themselves). */
+const decodeXmlText = (s: string): string => {
+  if (!s.includes("<![CDATA[")) return decodeEntities(s);
+  let out = "";
+  let i = 0;
+  for (;;) {
+    const start = s.indexOf("<![CDATA[", i);
+    if (start < 0) return out + decodeEntities(s.slice(i));
+    const end = s.indexOf("]]>", start + 9);
+    if (end < 0) return out + decodeEntities(s.slice(i));
+    out += decodeEntities(s.slice(i, start)) + s.slice(start + 9, end);
+    i = end + 3;
+  }
+};
+
 /** The value of attribute `name` in a tag's attribute text, if present.
  *  The name is anchored to the start of the text or to whitespace, so an
  *  attribute whose name merely ends in `name` (e.g. `spans="1:3"` when
@@ -307,6 +327,55 @@ const countTags = (xml: string, re: RegExp): number => {
   let n = 0;
   for (const _ of xml.matchAll(re)) n++;
   return n;
+};
+
+/** One XML part with comments stripped and CDATA sections replaced by
+ *  their entity-escaped text, so every scan below (matched and declared
+ *  alike, see countTags) sees the same document. Tag-shaped text inside
+ *  a comment or CDATA (`<t><![CDATA[<si>]]></t>`, `<!-- <row> -->`) is
+ *  character data, not markup: counted raw it inflated the declared
+ *  row/cell/string counts and a valid workbook hard-refused as
+ *  "truncated or corrupt", while a comment holding a whole
+ *  `<row>…</row>` imported as a phantom row. Escaping (not stripping)
+ *  CDATA keeps its text: the `<t>` reads decode the entities back to
+ *  the literal, fixing the garbled CDATA text too. One left-to-right
+ *  pass, so a comment marker inside CDATA (or vice versa) stays text.
+ *  Parts without either marker (Excel-written files) pass through
+ *  untouched — no copy of a large sheet. */
+const sanitizeXmlPart = (xml: string): string => {
+  let comment = xml.indexOf("<!--");
+  let cdata = xml.indexOf("<![CDATA[");
+  if (comment < 0 && cdata < 0) return xml;
+  // Index-of scan, not a regex: a part full of unterminated comment
+  // markers must not make the sanitizer quadratic on crafted input.
+  // An unterminated comment/CDATA leaves the rest raw — the part is
+  // truncated and the completeness/count checks refuse it as before.
+  let out = "";
+  let i = 0;
+  for (;;) {
+    if (comment >= 0 && (cdata < 0 || comment < cdata)) {
+      const end = xml.indexOf("-->", comment + 4);
+      if (end < 0) break;
+      out += xml.slice(i, comment);
+      i = end + 3;
+      comment = xml.indexOf("<!--", i);
+      if (cdata >= 0 && cdata < i) cdata = xml.indexOf("<![CDATA[", i);
+    } else if (cdata >= 0) {
+      const end = xml.indexOf("]]>", cdata + 9);
+      if (end < 0) break;
+      out +=
+        xml.slice(i, cdata) +
+        xml
+          .slice(cdata + 9, end)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      i = end + 3;
+      cdata = xml.indexOf("<![CDATA[", i);
+      if (comment >= 0 && comment < i) comment = xml.indexOf("<!--", i);
+    } else break;
+  }
+  return out + xml.slice(i);
 };
 
 /** "B3" → { col: 1, row: 2 } (0-based). Cell refs are uppercase in
@@ -430,7 +499,14 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   } catch {
     throw new Error("This file isn't a valid .xlsx workbook.");
   }
-  const readPart = (path: string): Promise<string | null> => readZipPartText(zip, path);
+  // Every part is sanitized once, here, before any scan reads it
+  // (completeness, matched and declared counts alike — see
+  // sanitizeXmlPart). Attribute values cannot hold comments or CDATA,
+  // so no part loses information the scans below use.
+  const readPart = async (path: string): Promise<string | null> => {
+    const text = await readZipPartText(zip, path);
+    return text === null ? null : sanitizeXmlPart(text);
+  };
   const workbook = await readPart("xl/workbook.xml");
   if (workbook === null) throw new Error("This file isn't a valid .xlsx workbook — it has no workbook.");
   if (/<workbook[\s>]/.test(workbook) && !xmlPartComplete(workbook, "workbook"))
@@ -496,7 +572,7 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
     for (const m of shared.matchAll(/<si(?:\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/si>)/g)) {
       const body = (m[1] ?? "").replace(/<rPh\b[\s\S]*?<\/rPh>/g, "");
       let text = "";
-      for (const t of body.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeEntities(t[1] ?? "");
+      for (const t of body.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeXmlText(t[1] ?? "");
       sharedStrings.push(text);
     }
     // A truncated shared-strings part matches fewer <si> than it
@@ -626,8 +702,8 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
         // string — strip them first, as the shared-strings parser does.
         const clean = inner.replace(/<rPh\b[\s\S]*?<\/rPh>/g, "");
         let text = "";
-        for (const t of clean.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeEntities(t[1] ?? "");
-        row[col] = text === "" ? decodeEntities(value) : text;
+        for (const t of clean.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeXmlText(t[1] ?? "");
+        row[col] = text === "" ? decodeXmlText(value) : text;
       } else if (type === "b") {
         // Only the spellings OOXML writers emit (1/0, true/false) become
         // TRUE/FALSE; anything else (empty, garbage) stays blank rather

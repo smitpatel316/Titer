@@ -25,6 +25,7 @@ import { registerLaunchDialogChecks } from "./checks/launch-dialog";
 import { registerSweep127UiChecks } from "./checks/sweep-127-ui";
 import { registerTerminalChecks } from "./checks/terminal";
 import { registerPluginPermissionIntersectionChecks } from "./checks/plugin-permission-intersection";
+import { registerAxisFrameInspectorChecks } from "./plane3/axis-frame-inspector";
 import * as vm from "node:vm";
 import { BUNDLED_REPO_URL, cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, evalNamedVectorWithVectors, evalPluginNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageRepoSource, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
 import { base64Decode, base64Encode, binaryPayloadsFor, expandBinaryInline, poisonBinaryVectorForError, resetBinaryVectorsForTests, setBinaryVectorsEnabled, setBinaryVectorThreshold, verifyBinaryPayload } from "../src/stats/binary-vectors";
@@ -262,6 +263,7 @@ import {
   convertNestedImportToNested,
   convertCommaDecimals,
   copiedCellsFor,
+  COPY_CELL_LIMIT,
   defaultPasteSpecialOptions,
   defaultRowGroups,
   deleteColumns,
@@ -1684,7 +1686,7 @@ check("ai-connections-copy: detailed permissions and loopback setup stay in thei
   const source = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
   const permissions = source.match(/<Disclosure label="Permissions"[\s\S]*?<\/Disclosure>/)?.[0] ?? "";
   const manualSetup = source.match(/<Disclosure label="Manual setup"[\s\S]*?<\/Disclosure>/)?.[0] ?? "";
-  ok(permissions.includes("28 read-only and 80 that"), "permission details belong with the tool groups");
+  ok(permissions.includes("29 read-only and 82 that"), "permission details belong with the tool groups");
   ok(manualSetup.includes("127.0.0.1"), "local-address details belong with the token");
   ok(!source.includes("never sends data anywhere"), "connected apps can read project data");
 });
@@ -18702,18 +18704,32 @@ check("every analysis checklist is complete and the coverage boundary holds", ()
   deepStrictEqual(
     withChecklist.map(([name]) => name).sort(),
     [
+      "binomial-test",
+      "bland-altman",
+      "chi-square",
+      "chi-square-gof",
       "compare-many-groups",
       "compare-slopes",
       "compare-two-groups",
       "correlation",
       "correlation-matrix",
       "cox-proportional-hazards",
+      "deming-regression",
       "linear-regression",
+      "mcnemar",
       "multifactor-anova",
+      "multiple-logistic-regression",
+      "multiple-regression",
       "multiple-t-tests",
+      "nested-anova",
+      "nested-t-test",
       "nonlinear-regression",
       "one-sample-ks",
       "one-sample-t",
+      "poisson-regression",
+      "roc-curve",
+      "shapiro-wilk",
+      "simple-logistic-regression",
       "survival",
       "three-way-anova",
       "two-way-anova",
@@ -18724,7 +18740,7 @@ check("every analysis checklist is complete and the coverage boundary holds", ()
     ok(CHECKLIST_KEYS.includes(Object.entries(CHECKLISTS).find(([, c]) => c === list)![0] as never), list.title);
   }
   // Wizards outside the covered set have no checklist (yet).
-  for (const name of ["descriptive-statistics", "chi-square", "monte-carlo", "mixed-effects"] as const) {
+  for (const name of ["descriptive-statistics", "monte-carlo", "mixed-effects"] as const) {
     strictEqual(WIZARDS[name]!.checklist, undefined);
   }
 });
@@ -24344,6 +24360,18 @@ check("sweep-121 L6: the thinning note counts every series, a spent budget shows
     "src/views/graphs/script-graph-export.ts",
   ])
     ok(readFileSync(file, "utf8").includes("withoutDenseNote"), `${file} strips the dense note on export`);
+  // Sweep 128 #1: every export path's over-cap branch draws the hybrid
+  // (WebGL points + full error bars), never the thinned screen traces.
+  for (const file of [
+    "src/views/graphs/graph-export.ts",
+    "src/views/figures/figure-export.ts",
+    "src/store/mcp-export.ts",
+    "src/views/graphs/script-graph-export.ts",
+  ]) {
+    const src = readFileSync(file, "utf8");
+    ok(src.includes("rasterTraces(screenData)"), `${file} draws the over-cap hybrid`);
+    ok(!src.includes("data: screenData"), `${file} never exports the thinned screen traces`);
+  }
   // A spent budget shows no bars for later series — not one each over
   // budget — and the note and the export stay honest about it.
   const spent = densify({ data: [series(2_500), series(3_000), series(3_000)], layout: {} }, options);
@@ -24456,9 +24484,10 @@ check("a log axis: ticks at the powers, a range typed in values, curves drawn ev
   // A curve on a log X: from its smallest X above 0, evenly in log.
   deepStrictEqual(curveXs([0, 1, 100], "log10", 2), [1, 10, 100]);
   deepStrictEqual(curveXs([0, 1, 100], "linear", 2), [0, 50, 100]);
-  // A file's unknown scale is read as linear.
+  // A file's unknown scale is read as linear. (Was "ln" until seq 403
+  // made the natural-log scale real; the bogus value moves with it.)
   const file = JSON.parse(serializeProjectFile(payload));
-  file.project.nodes.g1.graphOptions.yScale = "ln";
+  file.project.nodes.g1.graphOptions.yScale = "ln2";
   strictEqual(read(JSON.stringify(file)).project.nodes.g1.graphOptions!.yScale, "linear");
 });
 
@@ -27253,6 +27282,22 @@ check("perf: selection scans never compute point styles they do not need", () =>
   deepStrictEqual([ring.x, ring.y], [[2], [4]]);
 });
 
+check("sweep128: merged before-after null separators are neither keys nor extent points", () => {
+  // The merged trace's separator slots carry null key/x/y; Math.min would
+  // coerce the null y to 0 and drag the label extent to zero.
+  const merged = [
+    {
+      x: [0, 1, null, 0, 1, null],
+      y: [50, 60, null, 52, 58, null],
+      customdata: ["A#0", "A#1", null, "B#0", "B#1", null],
+    },
+  ];
+  deepStrictEqual([...drawnKeys(merged)].sort(), ["A#0", "A#1", "B#0", "B#1"]);
+  const geom = labelPlotGeometry(merged, {}, { width: 800, height: 600 });
+  // Extent y [50, 60] + 5% pad — 0 is nowhere in it.
+  deepStrictEqual(geom.y, [49.5, 60.5]);
+});
+
 check("a drag picks the points it covers, alone or added to the selection", () => {
   const reported = [{ customdata: "A#1" }, { customdata: undefined }, { customdata: "B#0" }]; // a bar has no key
   deepStrictEqual(keysOf(reported), ["A#1", "B#0"]);
@@ -27835,6 +27880,8 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     "equiv",
     "converter",
     "updates",
+    "parity2",
+    "stress",
     "cargo-check",
     "cargo-test",
   ])
@@ -27884,6 +27931,21 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
       pkg.scripts?.["test:updates"]?.includes(`node --import tsx tests/updates/${file}.ts`),
       `test:updates must run tests/updates/${file}.ts`,
     );
+  // Parity2/stress regression pins (tests/parity2/*.ts, tests/stress/*.ts)
+  // must stay wired: glob the directories against the scripts, so a pin
+  // file added by a future lane cannot land orphaned — executed by
+  // nothing while the gate stays green (sweep 128; the 2.2.0 parity2 and
+  // stress suites shipped exactly that way).
+  for (const dir of ["parity2", "stress"]) {
+    ok(pkg.scripts?.test?.includes(`npm run test:${dir}`), `npm test must run the ${dir} pins via test:${dir}`);
+    const files = readdirSync(`tests/${dir}`).filter((name) => name.endsWith(".ts"));
+    ok(files.length > 0, `tests/${dir} must contain pin files for this wiring pin to mean anything`);
+    for (const file of files)
+      ok(
+        pkg.scripts?.[`test:${dir}`]?.includes(`node --import tsx tests/${dir}/${file}`),
+        `test:${dir} must run tests/${dir}/${file} — wire it in package.json (and keep the ${dir} scoped-gate leg)`,
+      );
+  }
 });
 
 check("a multi-graph Word export holds every graph under its own title (Office)", async () => {
@@ -32864,6 +32926,31 @@ check("seq 430: MCP copies a table to the clipboard as a real HTML table (titer_
     );
     strictEqual(written.length, 3);
 
+    // Sweep 128: the grid's copy ceiling binds the MCP path too. A table
+    // one cell over COPY_CELL_LIMIT refuses with the grid's wording
+    // before serializing — clipboard untouched. (One shared row under
+    // limit+1 columns: the count is rows × columns, so the fixture is
+    // cheap and only a missing cap would build the huge strings.)
+    const bigTableNode = {
+      id: "big",
+      type: "table",
+      name: "Huge",
+      parentId: null,
+      data: { columns: Array<string>(COPY_CELL_LIMIT + 1).fill("A"), rows: [["r"]] },
+    };
+    await rejects(
+      executeCopyTable(job({ table_id: "big" }) as never, deps(null, {
+        getState: () => ({
+          nodes: { big: bigTableNode },
+          rootOrder: ["big"],
+          childOrder: { big: [] },
+          activeNodeId: "big",
+        }),
+      }) as never),
+      /over the .*copy limit\. Select a smaller range and copy again\./,
+    );
+    strictEqual(written.length, 3);
+
     // The wiring: the tool is registered in Rust (export group), the
     // dispatcher has the branch, and the coverage audit covers seq 430.
     const mcp = readRustMcpSource();
@@ -36420,7 +36507,7 @@ check("one-way-mixed-audit: wizard keeps the mixed DF method across dispatch and
   const answers = { paired: "paired", gaussian: "yes", posthoc: "none", dfMethod: "satterthwaite" };
   const question = wizard.questions(answers, table).find((q) => q && q.id === "dfMethod");
   ok(question && question.kind === "choice");
-  deepStrictEqual(question.options.map((option) => option.value), ["kenward-roger", "satterthwaite", "legacy"]);
+  deepStrictEqual(question.options.map((option) => option.value), ["auto", "kenward-roger", "satterthwaite", "legacy"]);
   const finished = wizard.finish(answers, table);
   strictEqual(finished.type, "rm-anova");
   deepStrictEqual(finished.params, { posthoc: "none", mixed: true, dfMethod: "satterthwaite" });
@@ -36476,12 +36563,11 @@ check("one-way-mixed-audit: MCP exposes and forwards the selected denominator DF
   }), /must be one of: legacy, satterthwaite, kenward-roger/);
   const schema = JSON.parse(readFileSync("src-tauri/src/analysis-params-schema.json", "utf8"));
   deepStrictEqual(schema["rm-anova"].params.find((p: { name: string }) => p.name === "dfMethod").enum,
-    ["legacy", "satterthwaite", "kenward-roger"]);
+    ["legacy", "satterthwaite", "kenward-roger", "auto"]);
 });
 
 check("seq 181: the mixed-effects wizard offers the denominator-DF choice, and the choice survives validation", () => {
-  // All three Prism methods, Kenward-Roger first — the first option is the
-  // wizard's default, and Kenward-Roger is Prism's default.
+  // Automatic first (the wizard's default), then all three Prism methods.
   const dfQ = WIZARDS["mixed-effects"]!
     .questions({ matched: "matched" }, readTable(grouped()))
     .find((q): q is Question => q !== false && q.id === "dfMethod");
@@ -36489,7 +36575,7 @@ check("seq 181: the mixed-effects wizard offers the denominator-DF choice, and t
   if (dfQ?.kind === "choice") {
     deepStrictEqual(
       dfQ.options.map((o) => o.value),
-      ["kenward-roger", "satterthwaite", "legacy"],
+      ["auto", "kenward-roger", "satterthwaite", "legacy"],
     );
   }
   // The finish maps each explicit answer, and defaults to Kenward-Roger
@@ -37780,7 +37866,8 @@ check("the Cox wizard asks time, status, covariates, stratifier, ties and interv
   // clustering after that, Hierarchical clustering after that, Outliers
   // after that, Multiple logistic regression after that,
   // Poisson regression after that, Cox after that, Survival after that (1.8:
-  // time, event-code and grouping variables), Extract and rearrange after
+  // time, event-code and grouping variables), Competing risks after that
+  // (plane2 lane G: time/status[/group] cumulative incidences), Extract and rearrange after
   // that, Select and transform after that (seq 177: a new Multiple Variables
   // table from a subset of one), Transform after that, and Plot a function last.
   deepStrictEqual(
@@ -37802,6 +37889,7 @@ check("the Cox wizard asks time, status, covariates, stratifier, ties and interv
       "poisson-regression",
       "cox-proportional-hazards",
       "survival",
+      "competing-risks",
       "extract-rearrange",
       "select-transform",
       "transform",
@@ -37812,10 +37900,12 @@ check("the Cox wizard asks time, status, covariates, stratifier, ties and interv
   // QQ plot, the forest plot, the observed-vs-fitted graph, the covariance
   // heatmap (seq 198 remainder), the scree plot, the scores
   // biplot, the cluster scatter, the dendrogram, the Elbow, Silhouette and Gap plots,
-  // the bubble plot, and survival curves.
+  // the bubble plot, survival curves, the cumulative-incidence
+  // (competing risks) stacked-step graph (plane3 lane H), and the
+  // density and ridgeline plots (plane5).
   deepStrictEqual(
     GRAPH_OPTIONS_BY_TABLE["multiple"].map((o) => o.value),
-    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival"],
+    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "density-plot", "ridgeline-plot", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif"],
   );
   // Renaming a column follows the Cox analysis's params.
   const renamed = followTable(
@@ -43365,7 +43455,7 @@ check("the Match popup menu anchors on the button's live rect, clamped to the vi
 // why, and format-panel numbers with their units on shared stepper columns.
 check("Match copies significance brackets; export, dialog, updates and panel carry the 1.1.2 ports", () => {
   const significance = PROPERTIES.find((p) => p.id === "significance");
-  deepStrictEqual(significance?.keys, ["sigDisplay", "sigEnds", "sigSize", "sigGap"]); // 1.1.4: Match copies the label size and gap too
+  deepStrictEqual(significance?.keys, ["sigDisplay", "sigEnds", "sigSize", "sigGap", "sigEndLength", "sigLabelPosition", "sigLabelColor"]); // 1.1.4: size/gap too; seq 422: end length, label position and color
   const readSource = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
   const graphExport = readSource("../src/views/graphs/graph-export.ts");
   strictEqual((graphExport.match(/name\.replace\(\/\[\/:]\/g, "-"/g) ?? []).length, 2);
@@ -55489,7 +55579,14 @@ check("a Prism-native .pzt/.pzm is detected by content and explained (seq 702)",
   ok(pzt.includes("can't open Prism templates yet"), pzt);
   ok(pzt.includes("save the project as a .prism file") && pzt.includes("Import Prism File"), pzt);
   const pzm = foreignTemplateMessage("ELISA.pzm", syntheticZip)!;
-  ok(pzm.includes("GraphPad Prism method file") && pzm.includes("can't apply Prism method files yet"), pzm);
+  // Seq 329 (plane4 cancel-candidates): a ZIP-format Prism method file now
+  // converts through the .prism reader, so this fallback message says it
+  // couldn't be read — it no longer claims Prism methods can't be applied.
+  // The legacy OLE2 container still refuses outright.
+  ok(pzm.includes("GraphPad Prism method file") && pzm.includes("couldn't be read as a method file"), pzm);
+  ok(!pzm.includes("can't apply Prism method files yet"), pzm);
+  const pzmOle = foreignTemplateMessage("ELISA.pzm", syntheticOle)!;
+  ok(pzmOle.includes("can't apply Prism method files yet"), pzmOle);
   // The non-envelope message hedges: Prism-made or damaged, same remedy.
   const other = foreignTemplateMessage("ELISA.pzt", "hello")!;
   ok(other.includes("isn't a Titer template file") && other.includes("GraphPad Prism"), other);
@@ -55646,7 +55743,9 @@ check("the gallery holds one blank template per table type, plus worked examples
   const ids = TEMPLATES.map((t) => t.id);
   strictEqual(new Set(ids).size, ids.length, "template ids are unique");
   const examples: BuiltInTemplate[] = TEMPLATES.filter((t) => t.kind === "example");
-  strictEqual(examples.length, 5, `want 5 example templates, got ${examples.length}`);
+  // Seven since the Magic-match and graph-font examples (seq 353/352, lane
+  // plane2/graph-text-legend) joined the five before them.
+  strictEqual(examples.length, 7, `want 7 example templates, got ${examples.length}`);
   for (const e of examples) {
     ok((e.data?.rows.length ?? 0) > 0, `${e.id} has sample data`);
     ok((e.graphs?.length ?? 0) > 0, `${e.id} opens with a graph`);
@@ -56212,12 +56311,18 @@ check("the debug binary's dev URL matches the Vite dev server port (b1-dev-url-p
 check("the Vite dev watcher ignores project files and E2E runtime state (q77-dev-watch-ignores-project-files)", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const vite = readFileSync(join(root, "vite.config.ts"), "utf8");
-  for (const pattern of ["**/*.hlx", "**/*.pzt", "**/e2e-home-*/**", "**/e2e-out-*/**"]) {
-    ok(
-      vite.includes(`"${pattern}"`),
-      `vite.config.ts server.watch.ignored must include ${pattern} so autosave/E2E state cannot full-reload the page`,
-    );
-  }
+  // Parse the server.watch.ignored array literal itself, not mere string
+  // presence anywhere in the file: a pattern surviving only in a comment,
+  // a dead variable, or under build: must fail here, and the pre-existing
+  // src-tauri ignore must not silently drop out (sweep 128).
+  const m = vite.match(/watch:\s*\{\s*ignored:\s*\[([^\]]*)\]/);
+  ok(m, "vite.config.ts must declare server.watch.ignored as an array literal");
+  const ignored = [...m[1].matchAll(/"([^"]+)"/g)].map((entry) => entry[1]);
+  deepStrictEqual(
+    ignored,
+    ["**/src-tauri/**", "**/*.hlx", "**/*.pzt", "**/e2e-home-*/**", "**/e2e-out-*/**"],
+    "server.watch.ignored must be exactly the src-tauri build output, project files, and E2E runtime dirs, so autosave/E2E state cannot full-reload the page",
+  );
 });
 
 // An empty project file opens blank, like a new window. The E2E cold-start
@@ -63775,14 +63880,14 @@ check("seq 331: a numeric-coded categorical dummy-codes, a label never enters a 
   const def = selectPredictors(columns, { dependent: "Y" });
   // The default set is every data-bearing column but the dependent and the
   // labels — Group enters dummy-coded, not as a number.
-  deepStrictEqual(
-    def.design.map((d) => d.term),
-    ["Group[2]", "Sex[Male]", "Sex[female]", "Sex[male]"],
-  );
+  // Seq 359 (Lane F): Sex's case variants pool into the panel's two levels
+  // (Female reference, one Male dummy) — the pin previously asserted the
+  // case-sensitive split the panel never showed.
+  deepStrictEqual(def.design.map((d) => d.term), ["Group[2]", "Sex[Male]"]);
   deepStrictEqual(def.design[0].values, [0, 1, 0, 1, 0, 1, 0, 1]);
   deepStrictEqual(def.categorical, [
     { name: "Group", reference: "1", levels: ["1", "2"] },
-    { name: "Sex", reference: "Female", levels: ["Female", "Male", "female", "male"] },
+    { name: "Sex", reference: "Female", levels: ["Female", "Male"] },
   ]);
   deepStrictEqual(def.predictors, [], "no numeric-kind predictor: Group is a factor, Sex is text");
   deepStrictEqual(def.dropped, []);
@@ -63839,12 +63944,12 @@ check("seq 331: the analysis wizards never offer a label variable (HALF B)", () 
     choiceQ(reg, {}, table, "dependent")?.options.map((o) => o.value),
     ["Y", "Group"],
   );
-  // A t test's grouping variable: Group's two codes qualify; the two-level
-  // label Site does not.
+  // A t test's grouping variable: Group's two codes qualify, and Sex now
+  // pools to its panel two levels (seq 359); the two-level label Site does not.
   const ttest = WIZARDS["compare-two-groups"]!;
   deepStrictEqual(
     choiceQ(ttest, { paired: "unpaired", response: "Y" }, table, "groupBy", "multiple")?.options.map((o) => o.value),
-    ["Group"],
+    ["Group", "Sex"],
   );
   // Multifactor factors: Group and Sex; the labels are not factors.
   const multi = WIZARDS["multifactor-anova"]!;
@@ -70844,6 +70949,22 @@ check("bug138: backgated highlight trace honours the downsample cap", () => {
   }
 });
 
+check("sweep128: main and highlight capped notes are labelled and stacked, not overprinted", () => {
+  const sampleId = loadFixtureSample(6000, 42);
+  try {
+    const axes = { sampleId, xParam: "CD4", yParam: "CD8" };
+    const hi = { indices: Array.from({ length: 6000 }, (_, i) => i), name: "hi" };
+    const fig = buildFlowDotPlot({ ...axes, downsampleCap: 100, highlightPopulation: hi });
+    const notes = (fig.layout as { annotations?: { text: string; y: number }[] }).annotations ?? [];
+    strictEqual(notes.length, 2, "both caps noted");
+    ok(notes[0].text.startsWith("Dots capped"), `main note labelled: ${notes[0].text}`);
+    ok(notes[1].text.startsWith("Highlight capped"), `highlight note labelled: ${notes[1].text}`);
+    ok(notes[1].y > notes[0].y, "highlight note stacked above the main note");
+  } finally {
+    unloadSample(sampleId);
+  }
+});
+
 check("audit-flow: sample and stats names are literal and root order survives reload", () => {
   const ref: FlowSampleRef = {
     sampleId: "sample-a", name: "CD4++ (unstim", sourcePath: "sample.fcs", sourceKind: "fcs",
@@ -72518,7 +72639,7 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("108 tools"), "mcp.rs header must count 108 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763");
+  ok(mcp.includes("111 tools"), "mcp.rs header must count 111 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readMcpDispatchSource();
@@ -72529,8 +72650,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 108"),
-    "mcp-coverage-180.ts must expect 108 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 111"),
+    "mcp-coverage-180.ts must expect 111 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB",
   );
 });
 
@@ -73188,50 +73309,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.3.0", "2.2.0", "2.1.0"],
+    ["2.4.0", "2.3.0", "2.2.0"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.3.0", "2.2.0", "2.1.0"],
+    ["2.4.0", "2.3.0", "2.2.0"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.3.0", "2.2.0", "2.1.0"],
+    ["2.4.0", "2.3.0", "2.2.0"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.3.0", "2.2.0", "2.1.0"],
+    ["2.4.0", "2.3.0", "2.2.0"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.3.0", "2.2.0", "2.1.0"],
+    ["2.4.0", "2.3.0", "2.2.0"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.3.0", "2.2.0", "2.1.0"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.2.0")), ["2.3.0"], "prev 2.2.0 sees only the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.3.0")), ["2.4.0"], "prev 2.3.0 sees only the new entry");
   deepStrictEqual(
-    shownVersions(visibleWhatsNewEntries("2.1.0")),
-    ["2.3.0", "2.2.0"],
-    "prev 2.1.0 sees the two newer entries",
+    shownVersions(visibleWhatsNewEntries("2.2.0")),
+    ["2.4.0", "2.3.0"],
+    "prev 2.2.0 sees the two newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.3.0")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.3.0"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.4.0")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.4.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.3.0"],
+    ["2.4.0"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -74009,8 +74130,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 108;"),
-    "the MCP coverage pin must expect 108 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 111;"),
+    "the MCP coverage pin must expect 111 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -74234,26 +74355,26 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (28 read-only, 80 mutating, 108 tools).
+// every user-facing count must agree (29 read-only, 82 mutating, 111 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog and the README, or this pin fails. (History: the docs claimed 22 read-only / 62 mutating
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhere", () => {
+check("mcp-readonly-split: 29 read-only / 82 mutating / 111 tools agree everywhere", () => {
   const mcp = readRustMcpSource();
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
-  strictEqual(trueCount, 28, `mcp.rs must mark 28 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 80, `mcp.rs must mark 80 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 108, "every tool must carry exactly one read_only_hint");
+  strictEqual(trueCount, 29, `mcp.rs must mark 29 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(falseCount, 82, `mcp.rs must mark 82 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 111, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     12,
     "mcp.rs must mark 12 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout, titer_arrange_drawing_objects and, since seq 744, titer_delete_floating_note)",
   );
-  // The 28 read-only tools — a flip, rename, or new tool fails here
+  // The 29 read-only tools — a flip, rename, or new tool fails here
   // until the docs below are updated to match. (Sorted so modularizing
   // `mcp.rs` into domain submodules doesn't break set equality.)
   const expectedReadOnly = [
@@ -74266,7 +74387,7 @@ check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhe
     "titer_list_plugin_analyses", "titer_list_regenerable_graphs",
     "titer_list_layouts", "titer_list_tabs",
     "titer_sample_size_power", "titer_recommend_tests", "titer_cloud_status", "titer_cloud_list",
-    "titer_cloud_metadata", "titer_cloud_revisions",
+    "titer_cloud_metadata", "titer_cloud_revisions", "titer_draft_workflow",
   ];
   const found: string[] = [];
   for (const m of mcp.matchAll(/read_only_hint = true/g)) {
@@ -74276,16 +74397,16 @@ check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhe
     ok(name, "every read_only_hint = true must sit in a named tool attribute");
     found.push(name!);
   }
-  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 28 pinned here");
+  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 29 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("108 tools: 28 read-only"), "mcp.rs header must say 108 tools: 28 read-only");
+  ok(mcp.includes("111 tools: 29 read-only"), "mcp.rs header must say 111 tools: 29 read-only");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("28 of the 108 are read-only and 80 are not"),
-    "server instructions must say 28 of the 108 are read-only and 80 are not",
+    mcp.includes("29 of the 111 are read-only and 82 are not"),
+    "server instructions must say 29 of the 111 are read-only and 82 are not",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -74294,14 +74415,14 @@ check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhe
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("28 read-only and 80 that"),
-    "AI Connections dialog must say 28 read-only and 80 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("29 read-only and 82 that"),
+    "AI Connections dialog must say 29 read-only and 82 that change your project",
   );
   // The README advertises the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
-    readFileSync("README.md", "utf8").includes("28 only read, 80 can change"),
-    "README must say 108 tools: 28 only read, 80 can change your project",
+    readFileSync("README.md", "utf8").includes("29 only read, 82 can change"),
+    "README must say 111 tools: 29 only read, 82 can change your project",
   );
   // Inventory (§6 / §10 / §12 in the old contract doc) now read from the
   // allowlist groups and the per-tool annotations in mcp.rs — the same
@@ -74330,7 +74451,7 @@ check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhe
     ok(ann.includes("open_world_hint = false"), `${tool} must be annotated open_world_hint = false`);
   }
   // §10: the rollup totals are the counts already pinned above (28
-  // read-only, 80 mutating, 108 total, 12 destructive since seq 744) —
+  // read-only, 82 mutating, 111 total, 12 destructive since seq 744) —
   // and the destructive tools the rollup named must each carry the hint.
   for (const tool of ["titer_refresh_linked_data", "titer_close_tab", "titer_delete_layout", "titer_arrange_drawing_objects", "titer_delete_floating_note"])
     ok(
@@ -74904,7 +75025,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"'),
     "the flow allowlist group must hold all nine flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 108;"), "the MCP coverage pin must expect 108 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 111;"), "the MCP coverage pin must expect 111 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
@@ -76233,8 +76354,8 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
   );
   ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 108;"),
-    "the MCP coverage pin must expect 108 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 111;"),
+    "the MCP coverage pin must expect 111 tools",
   );
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeExportFlowFcs === "function", "src/store/mcp-flow.ts must export executeExportFlowFcs");
@@ -82095,6 +82216,7 @@ check("seq 724: figure context menu descriptors", () => {
     "Add Graph",
     "Add Image…",
     "Link Image…",
+    "Add Results Panel",
     "Add Blank Panel",
     "Duplicate Panel",
     "Panel Title…",
@@ -82108,7 +82230,7 @@ check("seq 724: figure context menu descriptors", () => {
     "Add Graph lists the graphs not in the figure",
   );
   const cell = figureCellMenu([]);
-  deepStrictEqual(cell.map((i) => i.label), ["Add Graph", "Add Image…", "Link Image…", "Add Blank Panel"]);
+  deepStrictEqual(cell.map((i) => i.label), ["Add Graph", "Add Image…", "Link Image…", "Add Results Panel", "Add Blank Panel"]);
   const linked = { ...panel, graphId: "", kind: "image" as const, image: { path: "gel.tif" } };
   ok(figurePanelMenu(linked, []).some((i) => i.id === "locate-image"), "a linked panel offers Locate Image…");
   ok(!figurePanelMenu(panel, []).some((i) => i.id === "open-graph"), "no Open Graph without its graph");
@@ -82907,15 +83029,15 @@ check("L2 help texts: autosave, frozen updates, guide paths and platform wording
 });
 
 // README/docs audit (lane L3): the counts and licence badge in the public
-// docs must match the code — 59 registered graph types (54 picker + 5 FlowJo),
+// docs must match the code — 66 registered graph types (61 picker + 5 FlowJo),
 // the full export format/DPI lists, the GPL-3.0-or-later grant, the Intel
 // DMG release, the main-suite check count, and the vendored webR package table.
 check("README and repo docs state counts, formats and licence that match the code", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const readme = readFileSync(join(root, "README.md"), "utf8");
   ok(
-    readme.includes("**59 graph types** (54 in the standard pickers, plus 5 opt-in FlowJo types)"),
-    "README graph-type count must match GRAPHS in src/views/graphs/index.ts (59)",
+    readme.includes("**66 graph types** (61 in the standard pickers, plus 5 opt-in FlowJo types)"),
+    "README graph-type count must match GRAPHS in src/views/graphs/index.ts (66)",
   );
   ok(
     readme.includes("EPS or BMP at 100, 150, 300, 600, 900 or 1200 DPI"),
@@ -86705,6 +86827,7 @@ check("graph inset: explicit main-axis refs duplicate, right-axis traces stay ou
 registerAiChatChecks(check, payload);
 registerAiMcpDescriptionChecks(check);
 registerTrackChecks(check);
+registerAxisFrameInspectorChecks(check);
 registerPluginPermissionIntersectionChecks(check);
 
 // ── Website copy accuracy (docs/website-copy-accuracy) ────────────────────
@@ -87429,13 +87552,13 @@ check("fuzz L8: a 60k-point dense series exports whole — points, line and asym
   deepStrictEqual(capLens, [n, n]);
 });
 
-check("fuzz L8 FINDING (pinned-only): the bubble plot's export carries its stride-thinned points, disclosed by its note", () => {
-  // FINDING (data loss, disclosed): the bubble builder stride-thins at build
-  // time (its per-point sizes / numeric colourscale cannot scalarize onto
-  // the dense layer), so screen and export alike hold 3,000 of 6,000 points.
-  // The in-file note discloses the thinning, so it is not silent — but the
-  // exported file still lacks the dropped points. Fixing it means a dense
-  // split for bubble traces (large); pinned at the exact lossy behaviour.
+check("fuzz L8 (fixed, seq 371): the bubble plot's export carries every point; only the screen thins, loudly", () => {
+  // Was a pinned FINDING (data loss, disclosed): the bubble builder
+  // stride-thinned at build time, so screen and export alike held 3,000
+  // of 6,000 points. Seq 371 fixes it the dense layer's way: the screen
+  // trace carries the full trace in meta.denseFullPoints, vectorTraces
+  // restores it whole at export, and the cap note is tagged screen-only
+  // (stripped at export) instead of riding into the file.
   const opts = newGraphOptions("bubble-plot");
   const rows = Array.from({ length: 6000 }, (_, i) => [null, String(i), String(i % 100), String(1 + (i % 10))]);
   const table = readTable({ columns: ["Title", "X", "Y", "Size"], rows });
@@ -87443,10 +87566,12 @@ check("fuzz L8 FINDING (pinned-only): the bubble plot's export carries its strid
   const onScreen = (fig.data[0] as { x: number[] }).x.length;
   const exported = (vectorTraces(fig.data)[0] as { x: number[] }).x.length;
   strictEqual(onScreen, 3000);
-  strictEqual(exported, 3000);
-  const notes = (withoutDenseNote(fig.layout) as { annotations?: { name?: string; text?: string }[] }).annotations ?? [];
-  const note = notes.find((a) => a.name === "note");
-  ok(note && (note.text ?? "").includes("3000 of 6000"), JSON.stringify(notes));
+  strictEqual(exported, 6000);
+  const screenNotes = (fig.layout as { annotations?: { name?: string; text?: string }[] }).annotations ?? [];
+  const note = screenNotes.find((a) => a.name === DENSE_NOTE_NAME);
+  ok(note && (note.text ?? "").includes("3000 of 6000"), JSON.stringify(screenNotes));
+  const exportedNotes = (withoutDenseNote(fig.layout) as { annotations?: { name?: string }[] }).annotations ?? [];
+  ok(!exportedNotes.some((a) => a.name === DENSE_NOTE_NAME), "the screen-only note stays out of exports");
 });
 
 check("fuzz L8: SVG to PDF/EPS keeps every segment of every series and every text run", () => {

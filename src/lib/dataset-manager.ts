@@ -12,6 +12,8 @@ import {
   insertColumns,
   permuteColumns,
   regroupTable,
+  renameColumn,
+  renameGroup,
   renestTable,
 } from "../views/tables/table-data";
 
@@ -171,4 +173,52 @@ export function dependentAnalyses(
   return Object.values(nodes).filter(
     (n) => n.type === "analysis" && n.parentId === tableId && analysisDependsOnSet(n.analysisParams, setName),
   );
+}
+
+// ── Legend direct edit + per-dataset graphs (seq 355/354) ────────────────
+
+/** Renaming the data set a legend entry names (seq 355): the graph view
+ *  offers it when the entry's words are exactly one data set's name —
+ *  unambiguous, so the rename lands on that set and nowhere else. A
+ *  single-column set renames its column; a grouped/nested set renames
+ *  its group (every sub-column's prefix). Anything else — unknown entry,
+ *  a name two sets share, a blank or duplicate new name — is null: the
+ *  press keeps its old meaning and nothing changes. The `renamed` map
+ *  rides the store's TableMove, so series styles and sets filters that
+ *  named the set follow it, exactly as a grid rename does. */
+export function renameDataSetByName(
+  data: TableData,
+  type: TableType,
+  name: string,
+  newName: string,
+): { data: TableData; renamed: Record<string, string> } | null {
+  const to = newName.trim();
+  const matches = dataSetsOf(data, type).filter((s) => s.name === name);
+  if (!to || to === name || matches.length !== 1) return null;
+  const set = matches[0];
+  const next = set.columns.length === 1 ? renameColumn(data, set.columns[0], to) : renameGroup(data, name, to);
+  // renameColumn/renameGroup refuse (return the input) on a duplicate or
+  // unusable name; an unchanged columns list means the rename was refused.
+  if (next.columns === data.columns || next.columns.join(" ") === data.columns.join(" ")) return null;
+  return { data: next, renamed: { [name]: to } };
+}
+
+/** The graphs under a table that show a data set (seq 354): a graph with
+ *  no `sets` filter shows every set; one with a filter shows only its
+ *  listed sets. In sidebar (child) order. A graph drawing extra source
+ *  tables still counts under its own table, where the dialog lives. */
+export function graphsShowingDataSet(
+  nodes: Record<string, ProjectNode>,
+  childOrder: Record<string, string[]>,
+  tableId: string,
+  setName: string,
+): string[] {
+  const shown: string[] = [];
+  for (const id of childOrder[tableId] ?? []) {
+    const node = nodes[id];
+    if (!node || node.type !== "graph") continue;
+    const sets = node.graphOptions?.sets;
+    if (!sets || sets.includes(setName)) shown.push(id);
+  }
+  return shown;
 }

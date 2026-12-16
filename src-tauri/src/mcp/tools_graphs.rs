@@ -869,7 +869,7 @@ impl TiterMcpServer {
     /// (seq 238). The id is assigned by the frontend and returned.
     #[tool(
         name = "titer_add_drawing_object",
-        description = "Add a text/drawing/picture object to a graph or figure sheet: object is { kind, x, y, width, height, text?, fontSize?, color?, fill?, strokeWidth?, src? }; kind is text, rect, ellipse, line, arrow or picture; x/y/width/height are sheet px; a picture needs src as an image data URL under 5 MB. Returns the new object_id.",
+        description = "Add a text/drawing/picture object to a graph or figure sheet: object is { kind, x, y, width, height, text?, fontSize?, color?, fill?, strokeWidth?, src?, rotation?, locked?, crop? }; kind is text, rect, ellipse, line, arrow or picture; x/y/width/height are sheet px; rotation is clockwise degrees about the centre; crop is a picture's visible region as source fractions { left, top, width, height }; a picture needs src as an image data URL under 5 MB. Returns the new object_id.",
         annotations(
             title = "Add drawing object",
             read_only_hint = false,
@@ -920,10 +920,11 @@ impl TiterMcpServer {
 
     /// Change one drawing object (seq 238): `patch` is the fields to
     /// change (x, y, width, height, text, fontSize, color, fill,
-    /// strokeWidth, src, groupId).
+    /// strokeWidth, src, groupId, rotation, locked, crop). A locked
+    /// object refuses placement changes until unlocked.
     #[tool(
         name = "titer_update_drawing_object",
-        description = "Change one drawing object on a graph or figure sheet: patch is the fields to change (x, y, width, height, text, fontSize, color, fill, strokeWidth, src, groupId).",
+        description = "Change one drawing object on a graph or figure sheet: patch is the fields to change (x, y, width, height, text, fontSize, color, fill, strokeWidth, src, groupId, rotation, locked, crop). A locked object refuses placement changes until unlocked.",
         annotations(
             title = "Update drawing object",
             read_only_hint = false,
@@ -1025,10 +1026,12 @@ impl TiterMcpServer {
     }
 
     /// Rearrange drawing objects (seq 238): bring-to-front, send-to-back,
-    /// bring-forward, send-backward, duplicate, group, ungroup or delete.
+    /// bring-forward, send-backward, duplicate, group, ungroup, delete,
+    /// align-left/center/right/top/middle/bottom,
+    /// distribute-horizontal/vertical, or lock/unlock (seq 419).
     #[tool(
         name = "titer_arrange_drawing_objects",
-        description = "Arrange drawing objects on a graph or figure sheet: op is bring-to-front, send-to-back, bring-forward, send-backward, duplicate, group, ungroup or delete; object_ids are the objects to act on.",
+        description = "Arrange drawing objects on a graph or figure sheet: op is bring-to-front, send-to-back, bring-forward, send-backward, duplicate, group, ungroup, delete, align-left, align-center, align-right, align-top, align-middle, align-bottom, distribute-horizontal, distribute-vertical, lock or unlock; object_ids are the objects to act on.",
         annotations(
             title = "Arrange drawing objects",
             read_only_hint = false,
@@ -1133,14 +1136,16 @@ impl TiterMcpServer {
     /// of the 9 arrangement presets ("1x1" through "3x3") — it re-grids
     /// the figure and never deletes a graph (graphs that no longer fit
     /// are reported as unplaced). A panel is a graph
-    /// ({ graphId }), a blank cell ({ kind: "blank" }) for layout, or a
+    /// ({ graphId }), a blank cell ({ kind: "blank" }) for layout, a
     /// picture ({ kind: "image", imageData or a linked image { path },
-    /// imageName? }); preserved compat fields from a read (image,
+    /// imageName? }), or a live results table
+    /// ({ kind: "results", analysisId }) bound to an analysis node;
+    /// preserved compat fields from a read (image,
     /// unknownKind, graph, x/y/width/height) may be sent back and are
     /// kept (sweep 117).
     #[tool(
         name = "titer_update_figure",
-        description = "Change a figure: layout is the figure fields to change — panels, grid, preset (one of the 9 arrangement presets, \"1x1\" through \"3x3\" — re-grids the figure, never deletes a graph; graphs that no longer fit are reported as unplaced), figureSize, labelStyle, figureTitle, sharedLegend, backgroundColor (#rrggbb page colour), dpi. Panels are graphs ({ graphId }), blank cells ({ kind: \"blank\" }), or pictures ({ kind: \"image\", imageData or a linked image { path }, imageName? }); preserved compat fields from a read (image, unknownKind, graph, x/y/width/height) may be sent back and are kept.",
+        description = "Change a figure: layout is the figure fields to change — panels, grid, preset (one of the 9 arrangement presets, \"1x1\" through \"3x3\" — re-grids the figure, never deletes a graph; graphs that no longer fit are reported as unplaced), figureSize, labelStyle, figureTitle, sharedLegend, backgroundColor (#rrggbb page colour), dpi. Panels are graphs ({ graphId }), blank cells ({ kind: \"blank\" }), or pictures ({ kind: \"image\", imageData or a linked image { path }, imageName? }), or live results tables ({ kind: \\\"results\\\", analysisId }) bound to an analysis node; preserved compat fields from a read (image, unknownKind, graph, x/y/width/height, analysisId on results panels) may be sent back and are kept.",
         annotations(
             title = "Update figure",
             read_only_hint = false,

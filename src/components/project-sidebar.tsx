@@ -3,7 +3,7 @@ import { PlusCircleIcon, SidebarSimpleIcon } from "@phosphor-icons/react";
 import { Button, IconButton } from "../ui/controls";
 import { NodeIcon, ProjectSearch } from "./project-search";
 import { SidePanel, SidebarItem } from "../ui/layout";
-import { popupMenu } from "../native";
+import { alert, popupMenu } from "../native";
 import { useOutline, useProjectActions, useProjectStore, type OutlineNode } from "../store/use-project-store";
 import { familyEntries, familySheetIds } from "../lib/sheet-navigation";
 import { FLOW_GRAPH_OPTIONS } from "../views/graphs";
@@ -24,6 +24,18 @@ import {
   getFigureDropHandler,
   setFigureDragTarget,
 } from "../lib/figure-drag";
+import {
+  beginGraphSourceDrag,
+  endGraphSourceDrag,
+  getGraphSourceDrag,
+  getGraphSourceDropHandler,
+  graphSourceDropTargetFromPoint,
+  setGraphSourceTarget,
+} from "../lib/graph-source-drag";
+import { createThumbnailCache, graphSourceCandidates, sidebarPreviewLines } from "../lib/navigator-zoom";
+import { galleryThumbnail } from "../lib/gallery";
+import { graphDrawSize, renderGraphImage } from "../store/mcp-export";
+import { GRAPHS } from "../views/graphs";
 
 /** What's currently being dragged. Tables reorder among tables; children reorder
  *  only among siblings of the same table (never across tables, never into a table).
@@ -88,7 +100,7 @@ export function ProjectSidebar() {
   // which also covers a figure and the graphs it shows.
   const emphasized = new Set(activeNode ? familySheetIds(activeNode, nodes, childOrder) : []);
   const familyClass = (id: string) => (emphasized.has(id) ? "font-semibold" : "");
-  const { get, setActiveNode, renameNode, removeNode, duplicateNode, duplicateFamily, openSelector, reorderTables, reorderChildren, createFigure, setSheetHighlight, createInfoSheet, setTags, createGraph, applyLayout } =
+  const { get, setActiveNode, renameNode, removeNode, duplicateNode, duplicateFamily, openSelector, reorderTables, reorderChildren, createFigure, setSheetHighlight, createInfoSheet, setTags, createGraph, applyLayout, setGraphSources } =
     useProjectActions();
   const { sidebar, sidebarWidth, setLayout } = useLayout();
 
@@ -101,6 +113,131 @@ export function ProjectSidebar() {
   const dragGraphRef = React.useRef<{ graphId: string; graphName: string } | null>(null);
   // Removes the drag's window listeners; set only while dragging.
   const cleanupRef = React.useRef<(() => void) | null>(null);
+
+  // The drop outcome's announcement (seq 316): a screen reader hears
+  // "added" or why the drop was refused, from the live region below.
+  const [announce, setAnnounce] = React.useState("");
+
+  // The hover/focus preview (seq 327): the row under the pointer (or
+  // holding focus), debounced so a sweep across rows shows nothing, and
+  // dismissed on leave, scroll, or Escape. A graph's thumbnail renders
+  // once per version (the cache keys on the node objects themselves),
+  // never per hover.
+  const [preview, setPreview] = React.useState<{ id: string; x: number; y: number } | null>(null);
+  // Whether the list holds the keyboard: while it does, the preview
+  // follows the active row (the keyboard equivalent of hover, seq 327).
+  const [listHot, setListHot] = React.useState(false);
+  const [previewThumb, setPreviewThumb] = React.useState<string | null>(null);
+  const previewTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const thumbCache = React.useRef<ReturnType<typeof createThumbnailCache> | null>(null);
+  if (thumbCache.current === null) thumbCache.current = createThumbnailCache(async (key: string) => {
+      const { nodes: ns, rootOrder: ro } = get();
+      const graph = ns[key];
+      if (!graph || graph.type !== "graph") throw new Error("no graph");
+      const { width, height } = graphDrawSize(graph);
+      const size = galleryThumbnail(width, height);
+      const { bytes } = await renderGraphImage(
+        graph,
+        ns,
+        "png",
+        "100",
+        { width: size.widthPx, height: size.heightPx },
+        undefined,
+        "color",
+        ro,
+      );
+      return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+    }, (url) => URL.revokeObjectURL(url));
+  // The thumbnail object URLs are freed as versions supersede them,
+  // when their graph leaves the project, and at unmount (seq 327
+  // remainder) — otherwise every edit's render leaks for the
+  // sidebar's lifetime. Unmount also drops the ref so a remount
+  // (StrictMode's simulated one included) builds a fresh cache.
+  React.useEffect(() => () => {
+    thumbCache.current?.dispose();
+    thumbCache.current = null;
+  }, []);
+  React.useEffect(() => {
+    const cache = thumbCache.current;
+    if (!cache) return;
+    for (const key of cache.keys()) {
+      if (!nodes[key]) cache.evict(key);
+    }
+  }, [nodes]);
+  const hidePreview = React.useCallback(() => {
+    if (previewTimer.current) clearTimeout(previewTimer.current);
+    previewTimer.current = null;
+    setPreview(null);
+    setPreviewThumb(null);
+  }, []);
+  const schedulePreview = React.useCallback(
+    (id: string, el: HTMLElement) => {
+      if (previewTimer.current) clearTimeout(previewTimer.current);
+      const rect = el.getBoundingClientRect();
+      previewTimer.current = setTimeout(() => {
+        setPreviewThumb(null);
+        setPreview({
+          id,
+          x: rect.right + 8,
+          y: Math.min(rect.top, Math.max(8, window.innerHeight - 220)),
+        });
+      }, 250);
+    },
+    [],
+  );
+  const hoverPreview = (id: string) => ({
+    onMouseEnter: (e: React.MouseEvent<HTMLDivElement>) => schedulePreview(id, e.currentTarget),
+    onMouseLeave: hidePreview,
+  });
+
+  // A graph preview's thumbnail: the cached render (once per node
+  // version), filled in when ready; a failed render leaves the card's
+  // facts standing alone. Escape dismisses the card.
+  React.useEffect(() => {
+    if (!preview) return;
+    const { nodes: ns } = get();
+    const graph = ns[preview.id];
+    if (!graph || graph.type !== "graph") return;
+    const refs = [
+      graph,
+      graph.parentId ? ns[graph.parentId] : undefined,
+      ...(graph.sourceTableIds ?? []).map((sid) => ns[sid]),
+    ].filter(Boolean);
+    let cancelled = false;
+    void thumbCache.current
+      ?.get(graph.id, refs)
+      .then((url) => {
+        if (!cancelled) setPreviewThumb(url);
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewThumb(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [preview, get]);
+  React.useEffect(() => {
+    if (!preview) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") hidePreview();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [preview, hidePreview]);
+
+  // Keyboard hover: while the list holds focus, the preview tracks the
+  // active row; leaving the list dismisses it (onBlur below).
+  React.useEffect(() => {
+    if (!listHot || !activeNodeId || !nodes[activeNodeId]) return;
+    const el = document.getElementById(rowDomIdFor(nodes[activeNodeId]));
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setPreview({
+      id: activeNodeId,
+      x: rect.right + 8,
+      y: Math.min(rect.top, Math.max(8, window.innerHeight - 220)),
+    });
+  }, [listHot, activeNodeId, nodes]);
 
   // A drag cut short by unmounting (its row deleted) is torn down too.
   React.useEffect(() => () => cleanupRef.current?.(), []);
@@ -118,6 +255,7 @@ export function ProjectSidebar() {
     dragInfo.current = null;
     dragGraphRef.current = null;
     endFigureDrag();
+    endGraphSourceDrag();
     setTarget(null);
     setDraggingId(null);
     document.body.style.cursor = "";
@@ -137,9 +275,16 @@ export function ProjectSidebar() {
       setFigureDragTarget(
         dragGraphRef.current ? figureDropTargetFromPoint(e.clientX, e.clientY) : null,
       );
+      // A table dragged out can land on the open graph instead (seq
+      // 316): it becomes a source table — the graph view rings its
+      // canvas while the pointer is over it.
+      setGraphSourceTarget(
+        getGraphSourceDrag().source ? graphSourceDropTargetFromPoint(e.clientX, e.clientY) : null,
+      );
       return;
     }
     setFigureDragTarget(null);
+    setGraphSourceTarget(null);
     const rect = row.getBoundingClientRect();
     const position: DropTarget["position"] = e.clientY < rect.top + rect.height / 2 ? "before" : "after";
     setTarget({ id: target.id, position });
@@ -155,10 +300,18 @@ export function ProjectSidebar() {
       else if (src.parentId)
         reorderChildren(src.parentId, move(childOrder[src.parentId] ?? [], src.id, target.id, target.position));
     } else {
-      // Dropped on a figure panel: the figure view's handler applies the
-      // drop (asking first when it would replace something).
-      const fig = getFigureDrag();
-      if (fig.source && fig.target) void getFigureDropHandler()?.(fig.source, fig.target);
+      // Dropped on the open graph: the graph view's handler applies the
+      // drop and names the outcome, announced from the live region.
+      const gs = getGraphSourceDrag();
+      if (gs.source && gs.targetGraphId) {
+        const message = getGraphSourceDropHandler()?.(gs.source, gs.targetGraphId);
+        if (message) setAnnounce(message);
+      } else {
+        // Dropped on a figure panel: the figure view's handler applies
+        // the drop (asking first when it would replace something).
+        const fig = getFigureDrag();
+        if (fig.source && fig.target) void getFigureDropHandler()?.(fig.source, fig.target);
+      }
     }
     endDrag();
   };
@@ -175,6 +328,13 @@ export function ProjectSidebar() {
       dragInfo.current = { kind, id, parentId };
       dragGraphRef.current = dragGraph ?? null;
       if (dragGraph) beginFigureDrag({ kind: "graph", graphId: dragGraph.graphId, graphName: dragGraph.graphName });
+      // A table (not a sample) picked up for reordering can instead be
+      // dropped on the open graph as a source table (seq 316).
+      if (kind === "table") {
+        const picked = get().nodes[id];
+        if (picked?.type === "table")
+          beginGraphSourceDrag({ tableId: id, tableName: picked.name, tableType: picked.tableType });
+      }
       setDraggingId(id);
       document.body.style.cursor = "grabbing";
       window.addEventListener("pointermove", onPointerMove);
@@ -216,7 +376,18 @@ export function ProjectSidebar() {
       Object.values(nodes).some(
         (n) => n.id !== node.id && (n.parentId ?? null) === (node.parentId ?? null) && n.name === trimmed,
       );
-    if (siblingTaken) return;
+    // Seq 762 remainder: the refusal is loud, not silent — the editor
+    // stays open (the clash is visible) and the reason is named. The
+    // store contract is unchanged (rename still refuses a duplicate
+    // sibling name); only the surface speaks.
+    if (siblingTaken) {
+      void alert(
+        "That name is already taken",
+        `Another sheet here is already called “${trimmed}”. Choose a different name — the rename was not applied.`,
+        "error",
+      );
+      return;
+    }
     if (trimmed && trimmed !== node.name) renameNode(node.id, trimmed);
     setRenaming(null);
     listRef.current?.focus();
@@ -315,6 +486,24 @@ export function ProjectSidebar() {
       { text: "Simulate data…", action: () => openSelector({ kind: "simulate-data", tableId: table.id }) },
       { text: "Use Wand…", action: () => openSelector({ kind: "wand", tableId: table.id }) },
       { text: "New Graph…", action: () => openSelector({ kind: "new-graph", tableId: table.id }) },
+      // Add as a source table without dragging (seq 316): the keyboard
+      // equivalent of dropping this table on a graph — same-type graphs
+      // only, like the drop and the Format panel's picker.
+      ...(() => {
+        const { nodes: ns } = get();
+        const candidates = graphSourceCandidates(ns, table.id);
+        return candidates.length
+          ? [
+              {
+                text: "Add as Source to Graph",
+                items: candidates.map((g) => ({
+                  text: g.name,
+                  action: () => setGraphSources(g.id, [...(g.sourceTableIds ?? []), table.id]),
+                })),
+              },
+            ]
+          : [];
+      })(),
       { text: "New Figure…", action: () => createFigure() },
       { item: "Separator" },
       { text: "Duplicate Family", action: () => duplicateFamily(table.id) },
@@ -535,6 +724,13 @@ export function ProjectSidebar() {
         tabIndex={0}
         className="group px-2 pb-2 outline-none"
         onKeyDown={onKeyDown}
+        onFocus={() => setListHot(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setListHot(false);
+            hidePreview();
+          }
+        }}
         onContextMenu={(e) => {
           // The Menu key / Shift+F10 from the tree itself (focus stays on the
           // list, never on a row): open the active row's menu, as a right-click
@@ -571,6 +767,7 @@ export function ProjectSidebar() {
             }}
             className={[rowClass(table.id), familyClass(table.id)].filter(Boolean).join(" ")}
             {...rowDnd("table", table.id, null)}
+            {...hoverPreview(table.id)}
           >
             {table.children.map((child) => (
               <SidebarItem
@@ -578,6 +775,7 @@ export function ProjectSidebar() {
                 icon={<NodeIcon type={child.type} glyph={child.glyph} />}
                 tags={child.tags?.map((c) => TAG_COLORS[c])}
                 title={child.name}
+                titleText={`${child.name} — from ${table.name}`}
                 selected={activeNodeId === child.id}
                 highlight={highlightStyle(child.highlight) ?? undefined}
                 renaming={renaming === child.id}
@@ -598,6 +796,7 @@ export function ProjectSidebar() {
                   table.id,
                   child.type === "graph" ? { graphId: child.id, graphName: child.name } : undefined,
                 )}
+                {...hoverPreview(child.id)}
               />
             ))}
           </SidebarItem>
@@ -622,6 +821,7 @@ export function ProjectSidebar() {
             }}
             className={[rowClass(sample.id), familyClass(sample.id)].filter(Boolean).join(" ")}
             {...rowDnd("table", sample.id, null)}
+            {...hoverPreview(sample.id)}
           >
             {sample.children.map((child) => (
               <SidebarItem
@@ -629,6 +829,7 @@ export function ProjectSidebar() {
                 icon={<NodeIcon type={child.type} glyph={child.glyph} />}
                 tags={child.tags?.map((c) => TAG_COLORS[c])}
                 title={child.name}
+                titleText={`${child.name} — from ${sample.name}`}
                 selected={activeNodeId === child.id}
                 highlight={highlightStyle(child.highlight) ?? undefined}
                 renaming={renaming === child.id}
@@ -648,6 +849,7 @@ export function ProjectSidebar() {
                   sample.id,
                   child.type === "graph" ? { graphId: child.id, graphName: child.name } : undefined,
                 )}
+                {...hoverPreview(child.id)}
               />
             ))}
           </SidebarItem>
@@ -670,6 +872,7 @@ export function ProjectSidebar() {
               e.preventDefault();
               childMenu(info);
             }}
+            {...hoverPreview(info.id)}
           />
         ))}
         {figures.length > 0 && <SectionTitle>Figures</SectionTitle>}
@@ -692,6 +895,7 @@ export function ProjectSidebar() {
               childMenu(figure);
             }}
             className={[frozenClass(figure), familyClass(figure.id)].filter(Boolean).join(" ")}
+            {...hoverPreview(figure.id)}
           />
         ))}
         {orphaned.map((orphan) => (
@@ -713,10 +917,42 @@ export function ProjectSidebar() {
               e.preventDefault();
               childMenu(orphan);
             }}
+            {...hoverPreview(orphan.id)}
           />
         ))}
       </div>
       </ProjectSearch>
+      {/* The drop outcome (seq 316), announced; and the hover/focus
+          preview card (seq 327): facts always, a graph's cached
+          thumbnail when it has rendered. Pointer-through, so it never
+          steals the hover that dismisses it. */}
+      <div role="status" aria-live="polite" data-testid="sidebar-announcer" className="sr-only">
+        {announce}
+      </div>
+      {preview && nodes[preview.id] && (
+        <div
+          role="tooltip"
+          aria-label={`Preview of ${nodes[preview.id].name}`}
+          className="pointer-events-none fixed z-50 w-56 rounded-md border border-separator bg-control p-2 shadow-lg"
+          style={{ left: preview.x, top: preview.y }}
+        >
+          <div className="flex items-center gap-1.5">
+            <NodeIcon type={nodes[preview.id].type} />
+            <span className="min-w-0 flex-1 truncate text-regular">{nodes[preview.id].name}</span>
+          </div>
+          {previewThumb && (
+            <img src={previewThumb} alt="" className="mt-1.5 max-h-28 w-full object-contain" />
+          )}
+          {sidebarPreviewLines(nodes[preview.id], {
+            parentName: nodes[preview.id].parentId ? (nodes[nodes[preview.id].parentId!]?.name ?? null) : null,
+            graphLabel: nodes[preview.id].graphType ? GRAPHS[nodes[preview.id].graphType!]?.label : undefined,
+          }).map((line) => (
+            <p key={line} className="mt-1 truncate text-small text-secondary">
+              {line}
+            </p>
+          ))}
+        </div>
+      )}
     </SidePanel>
   );
 }

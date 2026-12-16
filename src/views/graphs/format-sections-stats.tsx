@@ -173,15 +173,33 @@ export function statisticsControls(c: SectionContext): React.ReactNode {
     return <CoxControls analyses={sources} options={options} set={set} />;
   }
   if (graphType === "observed-fitted") {
-    const sources = c.analyses.filter((a) => a.analysisType === "poisson-regression");
-    if (!sources.length) {
+    // Either sibling analysis can drive the points (seq 342 added the logistic
+    // probabilities beside the Poisson counts); a linked Poisson result wins
+    // when both are picked, matching the graph view.
+    const poissonSources = c.analyses.filter((a) => a.analysisType === "poisson-regression");
+    const logisticSources = c.analyses.filter((a) => a.analysisType === "multiple-logistic-regression");
+    if (!poissonSources.length && !logisticSources.length) {
       return (
         <NoAnalysis test="poisson-regression" onNewAnalysis={c.onNewAnalysis}>
-          Plot the observed counts against the fitted counts of a Poisson regression of this table.
+          Plot the observed counts against the fitted counts of a Poisson regression of this table — or the
+          observed outcomes against the fitted probabilities of a multiple logistic regression.
         </NoAnalysis>
       );
     }
-    return <PoissonControls analyses={sources} options={options} set={set} />;
+    return (
+      <>
+        {poissonSources.length ? (
+          <Group title="Poisson regression">
+            <PoissonControls analyses={poissonSources} options={options} set={set} />
+          </Group>
+        ) : null}
+        {logisticSources.length ? (
+          <Group title="Multiple logistic regression">
+            <MultiLogisticControls analyses={logisticSources} options={options} set={set} />
+          </Group>
+        ) : null}
+      </>
+    );
   }
   if (graphType === "covariance-heatmap") {
     const sources = c.analyses.filter((a) => a.analysisType === "multiple-regression");
@@ -342,6 +360,26 @@ function PoissonControls({
       analyses={analyses}
       value={options.poissonAnalysisId}
       onChange={(poissonAnalysisId) => set({ poissonAnalysisId })}
+    />
+  );
+}
+
+/** Pick a Multiple logistic regression: the observed-vs-fitted graph draws
+ *  its fitted probabilities against the observed outcomes. */
+function MultiLogisticControls({
+  analyses,
+  options,
+  set,
+}: {
+  analyses: ProjectNode[];
+  options: GraphOptions;
+  set: SetOptions;
+}) {
+  return (
+    <AnalysisRow
+      analyses={analyses}
+      value={options.multiLogisticAnalysisId}
+      onChange={(multiLogisticAnalysisId) => set({ multiLogisticAnalysisId })}
     />
   );
 }
@@ -666,6 +704,16 @@ function MultiSignificanceControls({
                 same="Default"
                 onChange={(color) => set({ sigColor: color === SAME_AS_FILL ? undefined : color })}
               />
+              {(options.sigEnds ?? true) && (
+                <Stepper
+                  label="Bracket end length"
+                  help="How far a bracket's ends drop toward its groups, in bracket spacings; 0 draws the bar alone."
+                  value={options.sigEndLength ?? 0.35}
+                  {...GRAPH_LIMITS.sigEndLength}
+                  step={0.05}
+                  onChange={(sigEndLength) => set({ sigEndLength })}
+                />
+              )}
             </>
           )}
           <Stepper
@@ -685,12 +733,32 @@ function MultiSignificanceControls({
           />
           <Stepper
             label="Label gap (px)"
-            help="How far the stars, P values or letters stand above their bracket (or their group); below 0, closer."
+            help="How far the stars, P values or letters stand from their bracket (or their group); below 0, closer."
             value={options.sigGap ?? 0}
             {...GRAPH_LIMITS.sigGap}
             step={1}
             onChange={(sigGap) => set({ sigGap })}
           />
+          {options.sigDisplay !== "letters" && (
+            <>
+              <Choice
+                label="Label position"
+                value={options.sigLabelPosition ?? "above"}
+                onChange={(sigLabelPosition) => set({ sigLabelPosition })}
+                items={[
+                  { value: "above", label: "Above bracket" },
+                  { value: "below", label: "Below bracket" },
+                ]}
+              />
+              <ColorRow
+                label="Label color"
+                palette={paletteOf(options)}
+                color={options.sigLabelColor}
+                same="Default"
+                onChange={(color) => set({ sigLabelColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            </>
+          )}
           {comparisons === null ? (
             <p className="text-small text-secondary">Running the analyses…</p>
           ) : options.sigDisplay === "letters" ? (
@@ -802,6 +870,16 @@ function SignificanceControls({
                 same="Default"
                 onChange={(color) => set({ sigColor: color === SAME_AS_FILL ? undefined : color })}
               />
+              {(options.sigEnds ?? true) && (
+                <Stepper
+                  label="Bracket end length"
+                  help="How far a bracket's ends drop toward its groups, in bracket spacings; 0 draws the bar alone."
+                  value={options.sigEndLength ?? 0.35}
+                  {...GRAPH_LIMITS.sigEndLength}
+                  step={0.05}
+                  onChange={(sigEndLength) => set({ sigEndLength })}
+                />
+              )}
             </>
           )}
           <Stepper
@@ -821,12 +899,32 @@ function SignificanceControls({
           />
           <Stepper
             label="Label gap (px)"
-            help="How far the stars, P values or letters stand above their bracket (or their group); below 0, closer."
+            help="How far the stars, P values or letters stand from their bracket (or their group); below 0, closer."
             value={options.sigGap ?? 0}
             {...GRAPH_LIMITS.sigGap}
             step={1}
             onChange={(sigGap) => set({ sigGap })}
           />
+          {options.sigDisplay !== "letters" && (
+            <>
+              <Choice
+                label="Label position"
+                value={options.sigLabelPosition ?? "above"}
+                onChange={(sigLabelPosition) => set({ sigLabelPosition })}
+                items={[
+                  { value: "above", label: "Above bracket" },
+                  { value: "below", label: "Below bracket" },
+                ]}
+              />
+              <ColorRow
+                label="Label color"
+                palette={paletteOf(options)}
+                color={options.sigLabelColor}
+                same="Default"
+                onChange={(color) => set({ sigLabelColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            </>
+          )}
           {comparisons === null ? (
             <p className="text-small text-secondary">Running the analysis…</p>
           ) : options.sigDisplay === "letters" ? (

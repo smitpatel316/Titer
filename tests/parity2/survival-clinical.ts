@@ -189,6 +189,26 @@ const coxAllCensored = table(
   check("[BA] fixture B percent bias", closeRel(rb?.percentBias, 10.389766689854074), String(rb?.percentBias));
   check("[BA] zero value → ratio null (loud, not invented)", ratioOf?.([1, 0, 3], [1, 2, 3]) === null);
   check("[BA] negative value → ratio null", ratioOf?.([1, -2, 3], [1, 2, 3]) === null);
+
+  // Sweep 128: the proportional-bias RSS comes from the centred arrays.
+  // Shifting every mean by +1e15 (exact in doubles for these integer
+  // deviations) must leave slope/SE/P unchanged — the raw
+  // intercept + slope·mean RSS lost the ~0.01 residuals to cancellation
+  // against ~1e15 terms and inflated the SE several-fold.
+  const devs = [-3, -2, -1, 0, 1, 2, 3, 4];
+  const propDiffs = devs.map((d, i) => 0.5 * d + [0.01, -0.02, 0.015, -0.005, 0.02, -0.01, 0.005, -0.015][i]);
+  const propPlain = propOf?.(devs, propDiffs);
+  const propShifted = propOf?.(devs.map((d) => 1e15 + d), propDiffs);
+  check("[BA] proportional slope unchanged at means +1e15", closeRel(propShifted?.slope, propPlain?.slope ?? NaN), `${propShifted?.slope} vs ${propPlain?.slope}`);
+  check("[BA] proportional slope SE unchanged at means +1e15", closeRel(propShifted?.slopeSe, propPlain?.slopeSe ?? NaN), `${propShifted?.slopeSe} vs ${propPlain?.slopeSe}`);
+  check("[BA] proportional slope P unchanged at means +1e15", closeRel(propShifted?.slopeP, propPlain?.slopeP ?? NaN), `${propShifted?.slopeP} vs ${propPlain?.slopeP}`);
+
+  // Sweep 128: log-ratios are log differences. The reciprocal extreme
+  // pair (1e308/1e-308 and back) has geometric-mean ratio exactly 1;
+  // log of the quotient overflowed to ±∞ and the mean came out NaN.
+  const extreme = ratioOf?.([1e308, 1e-308], [1e-308, 1e308]);
+  check("[BA] extreme reciprocal ratios → geometric mean ratio 1", closeRel(extreme?.geometricMeanRatio, 1), String(extreme?.geometricMeanRatio));
+  check("[BA] extreme reciprocal ratios → finite sdLog", extreme != null && Number.isFinite(extreme.sdLog), String(extreme?.sdLog));
 }
 {
   // The runner carries the new rows and says them in its notes.

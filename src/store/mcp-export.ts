@@ -36,6 +36,7 @@ import { withoutSelection } from "../views/graphs/selection";
 import {
   exportShapeCount,
   hasWebglPoints,
+  rasterTraces,
   VECTOR_EXPORT_SHAPE_CAP,
   vectorExportTooLarge,
   vectorTraces,
@@ -50,7 +51,7 @@ import {
   type ExportFormat,
 } from "../views/graphs/graph-export";
 import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../lib/image-stamp";
-import { graphDrawingObjectsExport, withDrawingObjects } from "../lib/drawing-object-export";
+import { graphDrawingObjectsExport, prepareDrawingObjects, withDrawingObjects } from "../lib/drawing-object-export";
 import { bmpEncode, decodePng, pdfEncode, renderRasterPdfPage, tiffEncode } from "../lib/raster-export";
 import {
   assemblePdf,
@@ -102,7 +103,7 @@ import {
 } from "../native";
 import { loadDecimalSeparator, type DecimalSeparator } from "../lib/decimal-format";
 import { parseCell } from "../lib/numeric";
-import { toHTMLTable, toTSV } from "../views/tables/table-data";
+import { COPY_CELL_LIMIT, rangeCellCount, toHTMLTable, toTSV } from "../views/tables/table-data";
 
 /** The project as an export job sees it: the store state, nothing more. */
 export interface ExportJobState {
@@ -439,12 +440,14 @@ async function withDrawnGraphImage<T>(
     const bgLayout = transparentBg ? { ...drawn.layout, ...CLEAR } : whiteBg ? { ...drawn.layout, ...WHITE } : drawn.layout;
     // The sheet's drawing objects (seq 418) merge into the export layout,
     // as in the GUI export, so headless exports carry them too.
-    const layout = withDrawingObjects(bgLayout, graphDrawingObjectsExport(graph), draw96);
+    const layout = withDrawingObjects(bgLayout, await prepareDrawingObjects(graphDrawingObjectsExport(graph)), draw96);
     // The vector-size cap, as in the GUI exporter: past it a vector
     // export refuses loudly naming the count (a PDF over a WebGL figure
-    // goes raster instead — the callbacks below see the screen traces
-    // and draw PNG); a raster format over a WebGL figure keeps the
-    // screen traces, every point drawn. At or under it, unchanged.
+    // goes raster instead — the callbacks below see the hybrid traces
+    // and draw PNG); a raster format over a WebGL figure draws the
+    // hybrid too: WebGL points, every point drawn, with the full error
+    // bars restored (`rasterTraces`, sweep 128 #1) and the screen's
+    // thinning note stripped. At or under it, unchanged.
     const screenData = withoutSelection(drawn.data);
     const exportedData = vectorTraces(screenData);
     const shapes = exportShapeCount(exportedData);
@@ -455,7 +458,7 @@ async function withDrawnGraphImage<T>(
     if (overCap && format === "pdf" && !webgl) throw new Error(vectorExportTooLarge(shapes, "PDF"));
     const figure = recolorFigure(
       overCap && webgl
-        ? { data: screenData, layout }
+        ? { data: rasterTraces(screenData), layout: withoutDenseNote(layout) }
         : { data: exportedData, layout: withoutDenseNote(layout) },
       colorMode,
     );
@@ -490,7 +493,7 @@ async function renderGraphPage(
     true,
     false,
     async (Plotly, figure, draw96, dims) => {
-      // Past the vector-size cap over a WebGL figure the screen traces
+      // Past the vector-size cap over a WebGL figure the hybrid traces
       // arrive here: raster page directly, as in the single-PDF path.
       if (hasWebglPoints(figure.data)) {
         const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
@@ -572,7 +575,7 @@ export async function renderGraphImage(
     transparentBackground,
     async (Plotly, figure, draw96, dims) => {
       // A PDF past the vector-size cap over a WebGL figure arrives as the
-      // screen traces: draw it raster directly (vector:false says so),
+      // hybrid traces: draw it raster directly (vector:false says so),
       // never through the minutes-long SVG build.
       if (format === "pdf" && hasWebglPoints(figure.data)) {
         const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
@@ -1661,10 +1664,23 @@ export async function executeCopyTable(job: McpJob, deps: ExportJobDeps): Promis
     table = active;
   }
   const data = table.data ?? { columns: ["Title"], rows: [] };
+  const range = { r0: 0, r1: data.rows.length - 1, c0: 0, c1: data.columns.length - 1 };
+  // The grid's copy ceiling applies here too: both forms are built
+  // synchronously for the whole table, so past COPY_CELL_LIMIT cells
+  // that build freezes the UI and pins hundreds of MB of strings (plus
+  // the clipboard temp files). Refuse before serializing, with the
+  // grid's wording, leaving the clipboard untouched.
+  const copyCells = rangeCellCount(data, range);
+  if (copyCells > COPY_CELL_LIMIT) {
+    throw jobErr(
+      job,
+      `That selection holds ${copyCells.toLocaleString()} cells — over the ${COPY_CELL_LIMIT.toLocaleString()}-cell ` +
+        "copy limit. Select a smaller range and copy again.",
+    );
+  }
   // The same forms the grid copy writes: TSV primary, HTML table
   // alongside, same separator and clipboard options.
   const separator = loadDecimalSeparator();
-  const range = { r0: 0, r1: data.rows.length - 1, c0: 0, c1: data.columns.length - 1 };
   const tsv = toTSV(data, range, separator);
   const html = toHTMLTable(data, range, separator);
   const clipboard = deps.clipboard ?? defaultClipboardIo;

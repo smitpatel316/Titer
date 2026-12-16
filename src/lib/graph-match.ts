@@ -30,15 +30,15 @@ export interface Property {
 
 // prettier-ignore
 export const PROPERTIES: Property[] = [
-  { id: "significance", label: "Significance brackets", keys: ["sigDisplay", "sigEnds", "sigSize", "sigGap"] },
+  { id: "significance", label: "Significance brackets", keys: ["sigDisplay", "sigEnds", "sigSize", "sigGap", "sigEndLength", "sigLabelPosition", "sigLabelColor"] },
   { id: "points", label: "Points", keys: ["pointSize", "pointShape", "pointFill", "pointOutline", "pointOutlineColor"] },
   { id: "shapes", label: "Fill and outline", keys: ["fill", "outline", "outlineColor", "barGap"] },
   { id: "lines", label: "Lines", keys: ["lineWidth", "lineDash"] },
-  { id: "errors", label: "Error bars", keys: ["errorWidth", "errorCaps", "errorColor", "errorDirection", "errorStyle", "errorFill", "errorBandOpacity", "showLegend", "lineColor", "sigWidth", "sigColor", "guideColor", "guideWidth", "guideDash", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth"] },
+  { id: "errors", label: "Error bars", keys: ["errorWidth", "errorCaps", "errorColor", "errorDirection", "errorStyle", "errorFill", "errorBandOpacity", "showLegend", "lineColor", "sigWidth", "sigColor", "guideColor", "guideWidth", "guideDash", "survivalBandFill", "survivalBandColor", "censorSize", "censorWidth", "censorSymbol", "survivalAtRiskSize", "whiskerWidth"] },
   { id: "colors", label: "Colors", keys: ["palette"], series: ["color"] },
   { id: "marks", label: "Series marks", series: ["shape", "dash", "pattern"] },
   { id: "styled", label: "Points styled one by one", keys: ["points"], off: true },
-  { id: "text", label: "Text size and spacing", keys: ["fontSize", "xTitleGap", "yTitleGap"] },
+  { id: "text", label: "Text font, size and spacing", keys: ["fontFamily", "fontSize", "xTitleGap", "yTitleGap"] },
   { id: "titles", label: "Titles", keys: ["title", "xLabel", "yLabel"], off: true },
   { id: "ranges", label: "Axis ranges", keys: ["xMin", "xMax", "xStep", "yMin", "yMax", "yStep"], off: true },
   { id: "refLines", label: "Reference lines", keys: ["refLines"], off: true },

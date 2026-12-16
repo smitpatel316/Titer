@@ -27,6 +27,9 @@ import {
   superimposedPositions,
   scatterOffsets,
   sideBySide,
+  barBaseOf,
+  barLabelParts,
+  pointOffsetOf,
   type Paint,
 } from "./plot-helpers";
 import { pointKeyOf } from "../../lib/columns";
@@ -151,6 +154,10 @@ export function buildGroupedBars(
             [horizontal ? "error_x" : "error_y"]: paint.errorBars(g.name, i, errArr, errMinusArr),
           }
         : {}),
+      // Value labels and a moved baseline (seq 360/364) are the grouped-bar
+      // chart's; a stack's segments are cumulative, so neither applies there.
+      ...(mode === "group" ? barBaseOf(options) : {}),
+      ...(mode === "group" ? barLabelParts(options, center) : {}),
       hoverinfo: horizontal ? "y+x" : "x+y",
     };
   });
@@ -182,6 +189,20 @@ export function buildGroupedBars(
             pointKeys.push(pointKeyOf(c.name, r));
           }
         });
+      }
+      // Hand-nudged points (seq 365): the overlay points carry keys, so a
+      // nudge moves its point — dx along the graph's X axis, dy along Y
+      // (swapped with the axes on a horizontal graph, whose value axis is X).
+      for (let k = 0; k < pointKeys.length; k++) {
+        const o = pointOffsetOf(options, pointKeys[k]);
+        if (!o) continue;
+        if (horizontal) {
+          px[k] += o.y;
+          py[k] += o.x;
+        } else {
+          px[k] += o.x;
+          py[k] += o.y;
+        }
       }
       data.push({
         type: "scatter",
@@ -348,8 +369,11 @@ export function buildGroupedScatter(
         g.columns.forEach((c, ci) => {
           const v = c.byRow[r] ?? null;
           if (v != null) {
-            px.push(basePos(r) + offs[ci]);
-            py.push(v);
+            // Hand-nudged points (seq 365): dx in category-slot units
+            // along X, dy in value units along Y.
+            const o = pointOffsetOf(options, pointKeyOf(c.name, r));
+            px.push(basePos(r) + offs[ci] + (o?.x ?? 0));
+            py.push(v + (o?.y ?? 0));
             pointKeys.push(pointKeyOf(c.name, r));
           }
         });

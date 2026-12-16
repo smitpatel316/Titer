@@ -6,10 +6,11 @@
 // bw.nrd0: h = 0.9 * min(SD, IQRtype7/1.34) * n^-0.2; Gaussian kernel; grid min-3h..max+3h,
 // 128 points) — hardcoded below, relative tolerance 1e-9.
 import { ok, strictEqual } from "node:assert/strict";
-import { gaussianKde, silvermanBandwidth } from "../../src/lib/kde";
+import { readFileSync } from "node:fs";
+import { gaussianKde, kdeOnGrid, silvermanBandwidth } from "../../src/lib/kde";
 import { parseProjectFile, serializeProjectFile } from "../../src/lib/project-file";
 import type { ProjectNode } from "../../src/store/types";
-import { GRAPH_OPTIONS_BY_TABLE, GRAPHS, graphOptions, newGraphOptions } from "../../src/views/graphs";
+import { GRAPH_OPTIONS_BY_TABLE, GRAPHS, graphOptions, graphSeries, newGraphOptions } from "../../src/views/graphs";
 import { buildBaseFigure } from "../../src/views/graphs/graph-figure";
 
 let n = 0;
@@ -48,6 +49,47 @@ check("Gaussian KDE on the 128-point cut=3 grid matches the Python reference", (
   near(kb.y[64], 0.24875131998962124, "f B(mid)");
 });
 
+// --- sweep 128: KDE at extreme magnitudes stays finite ---
+check("sweep128: KDE grid and curve are finite at 1e308 magnitudes", () => {
+  for (const values of [
+    [1e308, 1e308],
+    [-1e308, 1e308],
+  ]) {
+    const h = silvermanBandwidth(values);
+    ok(Number.isFinite(h) && h > 0, `finite bandwidth, got ${h}`);
+    const { x, y } = gaussianKde(values, h, 128);
+    ok(x.every(Number.isFinite), "grid finite (clamped past the finite range)");
+    ok(y.every(Number.isFinite), "curve finite");
+    ok(Math.max(...y) > 0, "curve has a peak");
+  }
+});
+
+// --- sweep 128: large-n KDE is binned/truncated, within tolerance of exact ---
+check("sweep128: large-n KDE matches the exact sum within 0.2% of peak", () => {
+  const exact = (values: number[], h: number, grid: number[]) => {
+    const norm = 1 / (values.length * h * Math.SQRT2 * Math.sqrt(Math.PI));
+    return grid.map((at) => norm * values.reduce((s, v) => s + Math.exp(-0.5 * ((at - v) / h) ** 2), 0));
+  };
+  // Binned path: A repeated (n=7000) on its cut=3 grid.
+  const many = Array.from({ length: 1000 }, () => A).flat();
+  const h = silvermanBandwidth(many);
+  const lo = Math.min(...A) - 3 * h;
+  const hi = Math.max(...A) + 3 * h;
+  const grid = Array.from({ length: 128 }, (_, i) => lo + (i * (hi - lo)) / 127);
+  const got = kdeOnGrid(many, h, grid);
+  const want = exact(many, h, grid);
+  const peak = Math.max(...want);
+  ok(got.every((y, i) => Math.abs(y - want[i]) <= 0.002 * peak), `binned within tolerance (peak ${peak})`);
+  strictEqual(got.indexOf(Math.max(...got)), want.indexOf(peak), "peak grid point unchanged");
+  // Truncated path: grid sparse against h (span/h > 1024), clusters on grid points.
+  const sparse = Array.from({ length: 16 }, (_, i) => -200 + i * (400 / 15));
+  const clustered = sparse.flatMap((at) => Array.from({ length: 500 }, () => at));
+  const gotSparse = kdeOnGrid(clustered, 0.5, sparse);
+  const wantSparse = exact(clustered, 0.5, sparse);
+  const sparsePeak = Math.max(...wantSparse);
+  ok(gotSparse.every((y, i) => Math.abs(y - wantSparse[i]) <= 0.002 * sparsePeak), "truncated within tolerance");
+});
+
 // --- helpers to build figures the way the app does ---
 // TableData's column 0 is the row-title column: data columns follow it.
 const columnTable = (columns: string[], rows: (string | null)[][]): ProjectNode => ({
@@ -66,7 +108,16 @@ const graphNode = (graphType: ProjectNode["graphType"], extra: Record<string, un
   graphType,
   graphOptions: { ...newGraphOptions(graphType!), ...extra },
 });
-type Trace = { type?: string; name?: string; x?: unknown[]; y?: unknown[]; base?: unknown[]; text?: string[] };
+type Trace = {
+  type?: string;
+  name?: string;
+  x?: unknown[];
+  y?: unknown[];
+  base?: unknown[];
+  text?: string[];
+  fillpattern?: { shape: string };
+  showlegend?: boolean;
+};
 const tracesOf = (fig: ReturnType<typeof buildBaseFigure>): Trace[] => (fig!.data ?? []) as Trace[];
 const nums = (v: unknown[] | undefined) => v as number[];
 
@@ -159,7 +210,10 @@ check("ridgeline-plot: stacked closed ridges on a common grid, first column on t
   const yaxis = fig!.layout.yaxis as { ticktext?: string[]; tickvals?: number[]; range?: number[] };
   strictEqual(yaxis.ticktext?.join("|"), "ColA|ColB", "tick labels pair with tickvals [1, 0]");
   strictEqual(yaxis.tickvals?.join(","), "1,0", "first column at the top slot");
-  strictEqual(yaxis.range?.join(","), "-0.5,1.5");
+  // Range top clears the top ridge's peak (slot 1 + default overlap 1.4,
+  // +0.5 padding): the old fixed top (1.5) clipped that peak flat — see
+  // the plane4 lane D visual proof. Disclosed pin update.
+  strictEqual(yaxis.range?.join(","), "-0.5,2.9");
 });
 
 // --- waterfall on XY and Column tables ---
@@ -209,6 +263,175 @@ check("waterfall (Column): first column's values in row order, row titles label 
   strictEqual(nums(bars.base).join(","), "0,5,3");
   const xaxis = fig!.layout.xaxis as { ticktext?: string[] };
   strictEqual(xaxis.ticktext?.join("|"), "Start|Dip|Rise", "row titles label the steps");
+});
+
+// --- waterfall drawn-set agreement + missing steps (sweep 128 #2/#12) ---
+const notesOf = (fig: ReturnType<typeof buildBaseFigure>) =>
+  ((fig!.layout.annotations as { text?: string }[] | undefined) ?? []).map((a) => a.text ?? "");
+check("waterfall (Column): a text first column does not blank the graph; the numeric column steps", () => {
+  const table = columnTable(
+    ["Label", "Delta"],
+    [
+      ["Start", "a", "5"],
+      ["Dip", "b", "-2"],
+      ["Rise", "c", "8"],
+    ],
+  );
+  const graph = graphNode("waterfall");
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  const bars = tracesOf(fig).find((t) => t.type === "bar")!;
+  strictEqual(bars.name, "Delta", "the first column holding numbers is drawn");
+  strictEqual(nums(bars.y).join(","), "5,-2,8");
+  ok(!notesOf(fig).some((t) => t.includes("only")), "a text column is not an extra data set");
+  strictEqual(graphSeries("waterfall", table.data!, "column", graph.graphOptions!).join(","), "Delta");
+});
+check("waterfall (Column): extra shown columns are named in a note, not dropped silently", () => {
+  const table = columnTable(
+    ["Delta", "Other"],
+    [
+      ["Start", "5", "100"],
+      ["Rise", "8", "200"],
+    ],
+  );
+  const graph = graphNode("waterfall");
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  const bars = tracesOf(fig).find((t) => t.type === "bar")!;
+  strictEqual(nums(bars.y).join(","), "5,8", "the first data set steps");
+  ok(
+    notesOf(fig).some((t) => t.includes("Waterfall plots \u201cDelta\u201d only")),
+    `the extra column is named, got ${notesOf(fig).join(" | ")}`,
+  );
+});
+check("waterfall: sets picks the drawn set, and the series list agrees (Column and XY)", () => {
+  const table = columnTable(
+    ["A", "B"],
+    [
+      ["Start", "1", "10"],
+      ["Rise", "2", "20"],
+    ],
+  );
+  const graph = graphNode("waterfall", { sets: ["B"] });
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  const bars = tracesOf(fig).find((t) => t.type === "bar")!;
+  strictEqual(bars.name, "B");
+  strictEqual(nums(bars.y).join(","), "10,20", "B steps, not A");
+  strictEqual(graphSeries("waterfall", table.data!, "column", graph.graphOptions!).join(","), "B", "series == [B]");
+  ok(!notesOf(fig).some((t) => t.includes("only")), "an unshown set needs no extra-set note");
+
+  const xy: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "XY",
+    parentId: null,
+    tableType: "xy",
+    data: {
+      columns: ["Title", "X", "A", "B"],
+      rows: [
+        ["", "1", "1", "10"],
+        ["", "2", "2", "20"],
+      ],
+    },
+  };
+  const xyGraph = graphNode("waterfall", { sets: ["B"] });
+  const xyFig = buildBaseFigure(xyGraph, { t1: xy, g1: xyGraph });
+  const xyBars = tracesOf(xyFig).find((t) => t.type === "bar")!;
+  strictEqual(xyBars.name, "B");
+  strictEqual(nums(xyBars.y).join(","), "10,20");
+  strictEqual(graphSeries("waterfall", xy.data!, "xy", xyGraph.graphOptions!).join(","), "B", "XY series == [B]");
+
+  const none = graphNode("waterfall", { sets: [] });
+  strictEqual(buildBaseFigure(none, { t1: table, g1: none }), null, "no sets shown draws nothing");
+  strictEqual(graphSeries("waterfall", table.data!, "column", none.graphOptions!).length, 0);
+});
+check("waterfall: missing steps are noted; cumulative bases exclude them (Column and XY)", () => {
+  const table = columnTable(
+    ["Delta"],
+    [
+      ["Start", "5"],
+      ["Gap", null],
+      ["Rise", "8"],
+      ["", null],
+    ],
+  );
+  const graph = graphNode("waterfall");
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  const bars = tracesOf(fig).find((t) => t.type === "bar")!;
+  strictEqual(nums(bars.y).join(","), "5,8");
+  strictEqual(nums(bars.base).join(","), "0,5", "bases unchanged by the skipped step");
+  ok(
+    notesOf(fig).some((t) => t.includes("1 step with no value was skipped; cumulative totals exclude it")),
+    `the missing step is named (trailing blank row is padding, not a step), got ${notesOf(fig).join(" | ")}`,
+  );
+
+  const xy: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "XY",
+    parentId: null,
+    tableType: "xy",
+    data: {
+      columns: ["Title", "X", "Delta"],
+      rows: [
+        ["", "1", "10"],
+        ["", "2", null],
+        ["", "3", "5"],
+      ],
+    },
+  };
+  const xyGraph = graphNode("waterfall");
+  const xyFig = buildBaseFigure(xyGraph, { t1: xy, g1: xyGraph });
+  const xyBars = tracesOf(xyFig).find((t) => t.type === "bar")!;
+  strictEqual(nums(xyBars.y).join(","), "10,5");
+  strictEqual(nums(xyBars.base).join(","), "0,10");
+  ok(notesOf(xyFig).some((t) => t.includes("1 step with no value was skipped")), "XY missing step noted");
+});
+// --- sweep 128: density/ridgeline fill patterns draw; ridgeline has no phantom legend ---
+check("sweep128: series pattern reaches density and ridgeline traces as fillpattern", () => {
+  const table = columnTable(
+    ["ColA", "ColB"],
+    [
+      ["r1", "1", "0.5"],
+      ["r2", "2", "1.5"],
+      ["r3", "2", "2.5"],
+      ["r4", "3", "3.5"],
+    ],
+  );
+  const series = { ColA: { pattern: "diagonal" } };
+  const density = graphNode("density-plot", { series });
+  const dTraces = tracesOf(buildBaseFigure(density, { t1: table, g1: density }));
+  strictEqual(dTraces[0].fillpattern?.shape, "/", "density fillpattern drawn");
+  strictEqual(dTraces[1].fillpattern, undefined, "unpatterned series stays plain");
+  const ridge = graphNode("ridgeline-plot", { series });
+  const rTraces = tracesOf(buildBaseFigure(ridge, { t1: table, g1: ridge }));
+  strictEqual(rTraces.find((t) => t.name === "ColA")?.fillpattern?.shape, "/", "ridgeline fillpattern drawn");
+});
+
+check("sweep128: multi-series ridgeline reserves no legend margin", () => {
+  const rows: (string | null)[][] = [
+    ["r1", "1", "0.5", "10"],
+    ["r2", "2", "1.5", "11"],
+    ["r3", "2", "2.5", "12"],
+    ["r4", "3", "3.5", "13"],
+  ];
+  const layoutOf = (cols: string[]) => {
+    const table = columnTable(cols, rows.map((r) => r.slice(0, cols.length + 1)));
+    const graph = graphNode("ridgeline-plot");
+    return buildBaseFigure(graph, { t1: table, g1: graph })!.layout as {
+      showlegend?: boolean;
+      margin?: { r?: number };
+    };
+  };
+  const one = layoutOf(["ColA"]);
+  const three = layoutOf(["ColA", "ColB", "ColC"]);
+  strictEqual(three.showlegend, false, "no legend shown");
+  strictEqual(three.margin?.r, one.margin?.r, "right margin matches single-series (no phantom legend)");
+});
+
+// --- sweep 128: density panel fields clamp to GRAPH_LIMITS like the file reader ---
+check("sweep128: bandwidth/ridge-height panel handlers clamp (source pin)", () => {
+  const src = readFileSync("src/views/graphs/format-sections-data.tsx", "utf8");
+  ok(src.includes("clamp(v, GRAPH_LIMITS.densityBandwidth)"), "bandwidth clamped on set");
+  ok(src.includes("clamp(v, GRAPH_LIMITS.ridgelineOverlap)"), "ridge height clamped on set");
 });
 
 // --- registration: pickers and the MCP build-graph surface read these lists ---

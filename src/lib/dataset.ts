@@ -8,7 +8,7 @@ import { convertXCell, sameConversion, xZeroMs, type XConversion } from "./date-
 import { excludedKey, seriesKeyOf } from "./columns";
 import { parseCell } from "./numeric";
 import { forgetTableVersion, rememberTableVersion, tableDiffFromRecent, type TableDiff } from "./table-diff";
-import { detectColumnType, entryLevelKeys, orderedLevelKeys, rowLabelsOf, variableTypesOf } from "./variable-types";
+import { detectColumnType, entryLevelKeys, levelKey, orderedLevelKeys, rowLabelsOf, variableTypesOf } from "./variable-types";
 
 /** One data column, as every engine sees it. */
 export interface Column {
@@ -34,6 +34,11 @@ export interface Column {
    *  this column. Absent = Entry order (first appearance in the table),
    *  which is what `levelsOf` reads anyway. */
   levelOrder?: string[];
+  /** The column's formula when it is a calculated variable (seq 358
+   *  remainder): read off `TableData.calculated` in both readings, so a
+   *  graph or picker reading the Dataset sees calculated-ness without
+   *  reaching back into the table. Absent on every typed column. */
+  calculated?: string;
   /** A table of summaries' data set (its means in `byRow`): the SD and N typed on each row,
    *  an SD taken from a SEM (× √N) where N is typed. */
   spread?: { sd: (number | null)[]; n: (number | null)[] };
@@ -133,6 +138,10 @@ function readTableFull(data: TableData): Dataset {
   // refreshed by the store funnel, never a non-MV table (whose columns
   // stay typeless and read exactly as before).
   const types = data.variableTypes ? variableTypesOf(data) : {};
+  // Calculated variables by name (first entry wins, as the store keeps at
+  // most one per column): built only on tables that have any.
+  const formulas = new Map<string, string>();
+  for (const v of data.calculated ?? []) if (!formulas.has(v.name)) formulas.set(v.name, v.formula);
   // The columns from `lead` on are a grouped table's: each in its group.
   const lead = leadOf(data);
   // A date/elapsed X column (seq 332): the first data column converts to
@@ -157,6 +166,7 @@ function readTableFull(data: TableData): Dataset {
     // the level functions below read their levels in this order. Absent
     // = Entry order, which is what the discovery order already is.
     const levelOrder = data.levelOrder?.[name] ? orderedLevelKeys(data, name) : undefined;
+    const calculated = formulas.get(name);
     return {
       name,
       cells,
@@ -166,6 +176,7 @@ function readTableFull(data: TableData): Dataset {
       ...(set === undefined ? {} : { set }),
       ...(variableType === undefined ? {} : { variableType }),
       ...(levelOrder === undefined ? {} : { levelOrder }),
+      ...(calculated === undefined ? {} : { calculated }),
     };
   });
   const columns = data.summary ? summarized(read, lead - 1, data.summary === "sem") : read;
@@ -270,18 +281,29 @@ function mergeRows(a: number[] | undefined, b: number[] | undefined): number[] {
   return out;
 }
 
-type ColumnMeta = { variableType: VariableType | undefined; levelOrder: string[] | undefined };
+type ColumnMeta = {
+  variableType: VariableType | undefined;
+  levelOrder: string[] | undefined;
+  calculated: string | undefined;
+};
 
 /** `column` with its resolved type/level-order fields brought up to
  *  date — the same object back when they already match, so an unchanged
  *  column keeps its identity across versions. */
 function withMeta(column: Column, meta: ColumnMeta): Column {
-  if (column.variableType === meta.variableType && column.levelOrder === meta.levelOrder) return column;
+  if (
+    column.variableType === meta.variableType &&
+    column.levelOrder === meta.levelOrder &&
+    column.calculated === meta.calculated
+  )
+    return column;
   const next = { ...column };
   if (meta.variableType === undefined) delete next.variableType;
   else next.variableType = meta.variableType;
   if (meta.levelOrder === undefined) delete next.levelOrder;
   else next.levelOrder = meta.levelOrder;
+  if (meta.calculated === undefined) delete next.calculated;
+  else next.calculated = meta.calculated;
   return next;
 }
 
@@ -510,7 +532,7 @@ function summaryColumnsIncremental(
   const names = data.columns.slice(1);
   const raw = names.length;
   const sets = raw - prefix >= 3 ? Math.floor((raw - prefix) / 3) : 0;
-  const meta: ColumnMeta = { variableType: undefined, levelOrder: undefined };
+  const meta: ColumnMeta = { variableType: undefined, levelOrder: undefined, calculated: undefined };
   const columns: Column[] = [];
   for (let i = 0; i < prefix; i++) {
     const prevColumn = prevDataset.columns[i];
@@ -563,6 +585,7 @@ function readTableIncremental(data: TableData): Dataset | null {
     const meta: ColumnMeta = {
       variableType: types[name]?.type,
       levelOrder: resolveLevelOrder(data, prev, prevDataset, name, changed.has(names.indexOf(name) + 1), types),
+      calculated: data.calculated?.find((v) => v.name === name)?.formula,
     };
     const changedRows = changed.get(i + 1);
     if (!changedRows?.length) return withMeta(prevColumn, meta);
@@ -696,15 +719,24 @@ export function orderLevels(levels: string[], levelOrder?: readonly string[]): s
  *  The Multiple Variables analyses split their rows by these (a t test's two
  *  groups, a survival analysis's groups), as Extract and rearrange does.
  *  When the column carries a stored level order (seq 340), the levels come
- *  back in that order instead. */
+ *  back in that order instead.
+ *
+ *  Levels group case-insensitively (seq 359), as the variable-types panel
+ *  reads them ("Male" and "male" are one level, keyed by `levelKey`): the
+ *  display name is the first-seen spelling. `canonicalLevelOf` resolves a
+ *  row's cell to that display name, so analyses pool case-variant rows into
+ *  the level the panel shows instead of splitting or dropping them. */
 export function levelsOf(column: Column): string[] {
   const seen = new Set<string>();
   const levels: string[] = [];
   for (const cell of column.cells) {
     const t = cell?.trim();
-    if (t && !seen.has(t)) {
-      seen.add(t);
-      levels.push(t);
+    if (t) {
+      const k = levelKey(t);
+      if (!seen.has(k)) {
+        seen.add(k);
+        levels.push(t);
+      }
     }
   }
   return orderLevels(levels, column.levelOrder);
@@ -748,6 +780,49 @@ export function variableObjectsOf(table: Dataset, opts: { withLevels?: boolean }
     levels: opts.withLevels === false || column.variableType !== "categorical" ? [] : levelsOf(column),
     column,
   }));
+}
+
+/** The level in `levels` a cell belongs to (its canonical display name), or
+ *  undefined for a blank cell or one matching no level — the row-side of
+ *  `levelsOf`'s case-insensitive grouping (seq 359). */
+export function canonicalLevelOf(levels: readonly string[], text: string | null | undefined): string | undefined {
+  const t = text?.trim();
+  if (!t) return undefined;
+  const k = levelKey(t);
+  return levels.find((l) => levelKey(l) === k);
+}
+
+/** One grouping relation of a table (seq 359): a column whose rows split
+ *  into two or more levels, with those levels in display order. A
+ *  label-typed column never groups (seq 331); a numeric-coded column does
+ *  (its codes are its levels), matching what the analysis wizards offer as
+ *  grouping variables and factors. */
+export interface Grouping {
+  name: string;
+  levels: string[];
+  /** The column's resolved variable type, when the table carries types. */
+  variableType?: VariableType;
+  /** Whether the type was set by hand (vs auto-detected). */
+  manual: boolean;
+}
+
+/** Every grouping relation of `table`, in column order — the one reading
+ *  the wizards' grouping candidates mirror, so a variable the panel shows
+ *  as one level is one group in every analysis that splits by it. */
+export function groupingsOf(table: Dataset): Grouping[] {
+  const out: Grouping[] = [];
+  for (const c of table.columns) {
+    if (c.variableType === "label") continue;
+    const levels = levelsOf(c);
+    if (levels.length < 2) continue;
+    out.push({
+      name: c.name,
+      levels,
+      ...(c.variableType === undefined ? {} : { variableType: c.variableType }),
+      manual: table.variableTypes?.[c.name]?.manual ?? false,
+    });
+  }
+  return out;
 }
 
 /** The columns of one Y data set: the column itself, its replicate columns —

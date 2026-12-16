@@ -689,7 +689,7 @@ export function composeFigureSvg(
       parts.push(
         `<image href="${escapeXml(panel.imageData)}" x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" preserveAspectRatio="xMidYMid meet"/>`,
       );
-    } else if (isGraphPanel(panel)) {
+    } else if (isGraphPanel(panel) || panel.kind === "results") {
       const svg = entryOf.get(panel);
       const inner = svg ? svgInner(svg) : null;
       if (!inner) {
@@ -774,6 +774,17 @@ const addGraphItem = (available: { id: string; name: string }[]): FigureMenuItem
     : [{ id: "add-graph:none", label: "All graphs are already in this figure", enabled: false }],
 });
 
+/** The Add Results Panel submenu (seq 324): every analysis in the
+ *  project. Unlike graphs, an analysis may back several panels — each
+ *  is the same live table seen again. */
+const addResultsItem = (analyses: { id: string; name: string }[]): FigureMenuItem => ({
+  id: "add-results",
+  label: "Add Results Panel",
+  items: analyses.length
+    ? analyses.map((a) => ({ id: `add-results:${a.id}`, label: a.name }))
+    : [{ id: "add-results:none", label: "No analyses in this project yet", enabled: false }],
+});
+
 /** A panel's right-click menu. `graphName` is set for a graph panel
  *  whose graph still exists (Open Graph); a linked image panel gets
  *  Locate Image…; every panel can be duplicated (a graph panel's copy
@@ -783,14 +794,18 @@ export function figurePanelMenu(
   panel: FigurePanel,
   available: { id: string; name: string }[],
   graphName?: string,
+  analyses: { id: string; name: string }[] = [],
 ): FigureMenuItem[] {
   const items: FigureMenuItem[] = [];
   if (isGraphPanel(panel) && graphName) items.push({ id: "open-graph", label: "Open Graph" });
+  if (panel.kind === "results" && panel.analysisId && analyses.some((a) => a.id === panel.analysisId))
+    items.push({ id: "open-analysis", label: "Open Analysis" });
   if (panel.kind === "image" && panel.image) items.push({ id: "locate-image", label: "Locate Image…" });
   items.push(
     addGraphItem(available),
     { id: "add-image", label: "Add Image…" },
     { id: "add-linked-image", label: "Link Image…" },
+    addResultsItem(analyses),
     { id: "add-blank", label: "Add Blank Panel" },
     { id: "duplicate-panel", label: "Duplicate Panel" },
     { id: "panel-title", label: "Panel Title…" },
@@ -801,11 +816,15 @@ export function figurePanelMenu(
 }
 
 /** An empty cell's right-click menu: the adds, placed in that cell. */
-export function figureCellMenu(available: { id: string; name: string }[]): FigureMenuItem[] {
+export function figureCellMenu(
+  available: { id: string; name: string }[],
+  analyses: { id: string; name: string }[] = [],
+): FigureMenuItem[] {
   return [
     addGraphItem(available),
     { id: "add-image", label: "Add Image…" },
     { id: "add-linked-image", label: "Link Image…" },
+    addResultsItem(analyses),
     { id: "add-blank", label: "Add Blank Panel" },
   ];
 }

@@ -27,7 +27,7 @@ import {
   type SeriesStyle,
 } from "../store/types";
 import { PALETTES } from "./palettes";
-import { readTextStyle } from "../views/graphs/selected-text";
+import { readGraphFontFamily, readTextStyle } from "../views/graphs/selected-text";
 
 /** A new layout's id, in the codebase's `<type>_<random>` shape. */
 export function newLayoutId(): string {
@@ -86,27 +86,36 @@ export function captureLayoutStyle(options: GraphOptions): GraphLayoutStyle {
   if (options.legend) style.legend = options.legend;
   if (options.errorColor) style.errorColor = options.errorColor;
   // Seq 721/723/726 style keys ride along when set.
-  for (const k of ["errorStyle", "errorFill", "errorBandOpacity", "showLegend", "lineColor", "sigWidth", "sigColor", "guideColor", "guideWidth", "guideDash", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth"] as const)
+  for (const k of ["errorStyle", "errorFill", "errorBandOpacity", "showLegend", "lineColor", "sigWidth", "sigColor", "guideColor", "guideWidth", "guideDash", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth", "sigEndLength", "sigLabelPosition", "sigLabelColor", "censorSymbol", "survivalAtRiskSize", "barLabels", "plotOrder"] as const)
     if (options[k] !== undefined) (style as unknown as Record<string, unknown>)[k] = options[k];
   // Parity2 L6: the rest of the formatting bundle, each only when the
   // source graph carries it — a layout captured from a plain graph reads
   // exactly as a seq-459 layout did, and applying one never clears a
   // target's own text/fit/format styles. Copies, not references, so
   // editing a graph later cannot move a layout it was saved from.
+  // Seven of these are required GraphOptions fields materialized from
+  // DEFAULT_GRAPH_OPTIONS into every graph, so "carries it" cannot mean
+  // !== undefined (sweep 128): a value equal to the default is omitted,
+  // exactly like an absent optional. The trade-off is deliberate — an
+  // explicit choice of the default value cannot overwrite a target's
+  // custom one, because the two are indistinguishable in the options.
+  const d = DEFAULT_GRAPH_OPTIONS;
   if (options.y2Label !== undefined) style.y2Label = options.y2Label;
   if (options.xNumberFormat) style.xNumberFormat = { ...options.xNumberFormat };
   if (options.yNumberFormat) style.yNumberFormat = { ...options.yNumberFormat };
   if (options.y2NumberFormat) style.y2NumberFormat = { ...options.y2NumberFormat };
-  if (options.xDateFormat !== undefined) style.xDateFormat = options.xDateFormat;
-  if (options.xElapsedFormat !== undefined) style.xElapsedFormat = options.xElapsedFormat;
-  if (options.lettersLocation !== undefined) style.lettersLocation = options.lettersLocation;
-  if (options.lettersDirection !== undefined) style.lettersDirection = options.lettersDirection;
-  if (options.lettersIdentifier !== undefined) style.lettersIdentifier = options.lettersIdentifier;
-  if (options.fitWidth !== undefined) style.fitWidth = options.fitWidth;
+  if (options.xDateFormat !== d.xDateFormat) style.xDateFormat = options.xDateFormat;
+  if (options.xElapsedFormat !== d.xElapsedFormat) style.xElapsedFormat = options.xElapsedFormat;
+  if (options.lettersLocation !== d.lettersLocation) style.lettersLocation = options.lettersLocation;
+  if (options.lettersDirection !== d.lettersDirection) style.lettersDirection = options.lettersDirection;
+  if (options.lettersIdentifier !== d.lettersIdentifier) style.lettersIdentifier = options.lettersIdentifier;
+  if (options.fitWidth !== d.fitWidth) style.fitWidth = options.fitWidth;
   if (options.fitDash) style.fitDash = options.fitDash;
   if (options.fitColor) style.fitColor = options.fitColor;
-  if (options.bandFill !== undefined) style.bandFill = options.bandFill;
+  if (options.bandFill !== d.bandFill) style.bandFill = options.bandFill;
   if (options.bandColor) style.bandColor = options.bandColor;
+  if (options.fontFamily !== undefined) style.fontFamily = options.fontFamily;
+  if (options.survivalBandColor) style.survivalBandColor = options.survivalBandColor;
   if (options.titleStyle) style.titleStyle = { ...options.titleStyle };
   if (options.xLabelStyle) style.xLabelStyle = { ...options.xLabelStyle };
   if (options.yLabelStyle) style.yLabelStyle = { ...options.yLabelStyle };
@@ -116,6 +125,23 @@ export function captureLayoutStyle(options: GraphOptions): GraphLayoutStyle {
   if (options.note) style.note = { ...options.note };
   // Seq 401/357 look fields, each only when the source graph carries it.
   for (const k of ["xHidden", "yHidden", "y2Hidden"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  // Seq 409/411/412/414 look fields (row-title labels and origins stay
+  // out — they name the source graph's rows and data values).
+  if (options.frameStyle !== undefined) style.frameStyle = options.frameStyle;
+  if (options.paperColor) style.paperColor = options.paperColor;
+  if (options.plotColor) style.plotColor = options.plotColor;
+  if (options.xSpineColor) style.xSpineColor = options.xSpineColor;
+  if (options.ySpineColor) style.ySpineColor = options.ySpineColor;
+  if (options.y2SpineColor) style.y2SpineColor = options.y2SpineColor;
+  for (const k of ["xSpineWidth", "ySpineWidth", "y2SpineWidth", "yTitleLocation", "yTitleRotation", "catTickSkip", "catTickRotate"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  // Seq 405/407 label look. Reversal (seq 406) stays out like scales.
+  for (const k of ["xShowMinorTicks", "yShowMinorTicks", "y2ShowMinorTicks"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  for (const k of ["xTickPrefix", "xTickSuffix", "yTickPrefix", "yTickSuffix", "y2TickPrefix", "y2TickSuffix"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  for (const k of ["xTickAngle", "yTickAngle", "y2TickAngle"] as const)
     if (options[k] !== undefined) style[k] = options[k];
   for (const k of ["heatmapGap", "heatmapCellSize", "heatmapDecimals"] as const)
     if (options[k] !== undefined) style[k] = options[k];
@@ -259,13 +285,21 @@ export function readLayoutStyle(raw: unknown): GraphLayoutStyle | null {
   if (isHex(raw.errorColor)) style.errorColor = raw.errorColor;
   const errorStyle = oneOf(GRAPH_CHOICES.errorStyle, raw.errorStyle);
   if (errorStyle) style.errorStyle = errorStyle;
+  const barLabels = oneOf(GRAPH_CHOICES.barLabels, raw.barLabels);
+  if (barLabels) style.barLabels = barLabels;
+  const plotOrder = oneOf(GRAPH_CHOICES.plotOrder, raw.plotOrder);
+  if (plotOrder) style.plotOrder = plotOrder;
   const guideDash = oneOf(GRAPH_CHOICES.lineDash, raw.guideDash);
   if (guideDash) style.guideDash = guideDash;
   if (typeof raw.showLegend === "boolean") style.showLegend = raw.showLegend;
-  for (const k of ["errorFill", "lineColor", "sigColor", "guideColor"] as const)
+  for (const k of ["errorFill", "lineColor", "sigColor", "sigLabelColor", "guideColor"] as const)
     if (isHex(raw[k])) style[k] = raw[k] as string;
-  for (const k of ["errorBandOpacity", "sigWidth", "guideWidth", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth"] as const)
+  for (const k of ["errorBandOpacity", "sigWidth", "guideWidth", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth", "sigEndLength", "survivalAtRiskSize"] as const)
     if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
+  const sigLabelPosition = oneOf(GRAPH_CHOICES.sigLabelPosition, raw.sigLabelPosition);
+  if (sigLabelPosition) style.sigLabelPosition = sigLabelPosition;
+  const censorSymbol = oneOf(GRAPH_CHOICES.censorSymbol, raw.censorSymbol);
+  if (censorSymbol) style.censorSymbol = censorSymbol;
   // Parity2 L6 fields: each validated on its own — a bogus one is dropped
   // (the target keeps its own on apply), never the whole layout. Absent
   // stays absent, so a pre-L6 file reads exactly as it did before.
@@ -292,6 +326,7 @@ export function readLayoutStyle(raw: unknown): GraphLayoutStyle | null {
   if (isHex(raw.fitColor)) style.fitColor = raw.fitColor;
   if (typeof raw.bandFill === "number" && Number.isFinite(raw.bandFill)) style.bandFill = raw.bandFill;
   if (isHex(raw.bandColor)) style.bandColor = raw.bandColor;
+  if (isHex(raw.survivalBandColor)) style.survivalBandColor = raw.survivalBandColor;
   const titleStyle = readTextStyle(raw.titleStyle);
   if (titleStyle) style.titleStyle = titleStyle;
   const xLabelStyle = readTextStyle(raw.xLabelStyle);
@@ -309,9 +344,24 @@ export function readLayoutStyle(raw: unknown): GraphLayoutStyle | null {
   // Seq 401/357 look fields, validated on their own like the L6 fields.
   for (const k of ["xHidden", "yHidden", "y2Hidden"] as const)
     if (typeof raw[k] === "boolean") style[k] = raw[k] as boolean;
+  // Seq 409/411/412/414 look fields, each validated on its own.
+  if (raw.frameStyle === "box" || raw.frameStyle === "open" || raw.frameStyle === "none") style.frameStyle = raw.frameStyle;
+  for (const k of ["paperColor", "plotColor", "xSpineColor", "ySpineColor", "y2SpineColor"] as const)
+    if (isHex(raw[k])) style[k] = raw[k] as string;
+  for (const k of ["xSpineWidth", "ySpineWidth", "y2SpineWidth", "yTitleLocation", "yTitleRotation", "catTickSkip", "catTickRotate"] as const)
+    if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
+  // Seq 405/407 fields, likewise field by field.
+  for (const k of ["xShowMinorTicks", "yShowMinorTicks", "y2ShowMinorTicks"] as const)
+    if (typeof raw[k] === "boolean") style[k] = raw[k] as boolean;
+  for (const k of ["xTickPrefix", "xTickSuffix", "yTickPrefix", "yTickSuffix", "y2TickPrefix", "y2TickSuffix"] as const)
+    if (typeof raw[k] === "string") style[k] = raw[k] as string;
+  for (const k of ["xTickAngle", "yTickAngle", "y2TickAngle"] as const)
+    if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
   for (const k of ["heatmapGap", "heatmapCellSize", "heatmapDecimals"] as const)
     if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
   if (typeof raw.heatmapColorbarTitle === "string") style.heatmapColorbarTitle = raw.heatmapColorbarTitle;
+  const graphFont = readGraphFontFamily(raw.fontFamily);
+  if (graphFont) style.fontFamily = graphFont;
   return style;
 }
 

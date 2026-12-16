@@ -18,13 +18,14 @@ import type { SummaryFormat } from "../../lib/summary-format";
 import { paletteNamed, savedPalette } from "../../lib/palettes";
 import { loadNewGraphDefaults } from "../../lib/preferences";
 import { titleCase } from "../../lib/format";
-import { centerColumn, summaryMeanColumn, type Paint } from "./plot-helpers";
+import { centerColumn, rowLabels, summaryMeanColumn, type Paint } from "./plot-helpers";
 import { individual } from "./individual";
 import { beforeAfter, groupedBeforeAfter } from "./before-after";
 import { boxViolin } from "./box-violin";
 import { meanError } from "./mean-error";
 import { columnHbars } from "./column-hbars";
 import { xyScatter } from "./xy-scatter";
+import { xyBox } from "./xy-box";
 import { bubblePlot } from "./bubble-plot";
 import { xyBar } from "./xy-bar";
 import { xyArea } from "./xy-area";
@@ -45,6 +46,7 @@ import { smoothCurve } from "./smooth-curve";
 import { logisticCurveGraph } from "./logistic-curve";
 import { heatmap } from "./heatmap";
 import { survival } from "./survival";
+import { competingRisksCif, competingRisksColumns, competingRisksPicks, competingRisksSeries } from "./competing-risks-cif";
 import { forestPlot } from "./forest-plot";
 import { estimationPlot } from "./estimation-plot";
 import { volcano, VOLCANO_SERIES } from "./volcano";
@@ -59,7 +61,9 @@ import { dendrogram, DENDROGRAM_SERIES } from "./dendrogram";
 import { elbowPlot, gapPlot, silhouettePlot, ELBOW_SERIES, GAP_SERIES, SILHOUETTE_SERIES } from "./choosing-k";
 import { histogram } from "./histogram";
 import { densityPlot, ridgelinePlot } from "./density-plot";
-import { waterfall } from "./waterfall";
+import { raincloudPlot } from "./raincloud-plot";
+import { slopegraph } from "./slopegraph";
+import { waterfall, waterfallDrawn } from "./waterfall";
 import { flowContourPlot, flowDensityPlot, flowDotPlot, flowHistogramPlot, flowPseudocolorPlot } from "./flow-plots";
 import {
   mvBarChart,
@@ -190,6 +194,7 @@ export const GRAPHS: Record<GraphType, GraphModule> = {
   "mean-error": meanError,
   "column-hbars": columnHbars,
   "xy-scatter": xyScatter,
+  "xy-box": xyBox,
   "bubble-plot": bubblePlot,
   "xy-bar": xyBar,
   "xy-area": xyArea,
@@ -212,6 +217,7 @@ export const GRAPHS: Record<GraphType, GraphModule> = {
   "logistic-curve": logisticCurveGraph,
   heatmap,
   survival,
+  "competing-risks-cif": competingRisksCif,
   "forest-plot": forestPlot,
   "estimation-plot": estimationPlot,
   volcano,
@@ -229,6 +235,8 @@ export const GRAPHS: Record<GraphType, GraphModule> = {
   histogram,
   "density-plot": densityPlot,
   "ridgeline-plot": ridgelinePlot,
+  "raincloud-plot": raincloudPlot,
+  slopegraph,
   waterfall,
   "monte-carlo-histogram": monteCarloHistogram,
   "qq-plot": qqPlot,
@@ -296,27 +304,38 @@ export function plotColumns(
   // comparison the wizard guard (F8) already blocks. A column table has no
   // X, so the generic XY-family branch below hands it every column.
   if (type === "bland-altman" && tableType === "xy") return splitXY(allColumns).ys.flatMap((s) => s.columns);
-  // A waterfall on a Column table steps through its first (shown) column's
-  // values; the XY family branch below would hand that column to splitXY
-  // as an X, which it is not.
-  if (type === "waterfall" && tableType === "column") {
-    const shownCols = options.sets?.length ? allColumns.filter((c) => options.sets!.includes(c.set ?? c.name)) : allColumns;
-    return shownCols.slice(0, 1);
-  }
+  // A waterfall steps through one data set — the first shown set holding
+  // numbers (`waterfallDrawn`, sweep 128 #2) — plus the other shown sets,
+  // so its builder can note that they are not drawn. On a Column table
+  // the XY family branch below would hand the first column to splitXY as
+  // an X, which it is not; on an XY table the helper keeps X first, as
+  // that branch does.
+  if (type === "waterfall") return waterfallDrawn(allColumns, options, tableType).columns;
   if (family === "volcano") return allColumns;
   // The data sets it shows, when it chose some: their columns alone (an XY table's X too).
   const shown = choosableSets(type, table, tableType).length ? options.sets : undefined;
   const keep = (c: Column) => !shown || shown.includes(c.set ?? c.name);
   const columns = allColumns.filter((c, i) => keep(c) || (hasXColumn(tableType) && i === 0));
   const sets = allSets.filter((s) => !shown || shown.includes(s.name));
-  if (family === "heatmap")
-    return sets
+  if (family === "heatmap") {
+    // A label variable never becomes a heatmap column (seq 357 remainder,
+    // PR #137 carried the format completion): on an MV table each set is
+    // one column, so its label set drops out. Untyped tables carry no
+    // variableType and read exactly as before.
+    const usable = sets.map((s) => ({ name: s.name, columns: s.columns.filter((c) => c.variableType !== "label") }));
+    return usable
       .filter((s) => s.columns.some((c) => c.values.length))
       .map((s) =>
         // A summary table's heatmap plots the Mean column — averaging
         // Mean/SD/N (what centerColumn would do) is meaningless.
         summary !== "replicates" ? (summaryMeanColumn(s) ?? centerColumn(s, options.center)) : centerColumn(s, options.center),
       );
+  }
+  // A cumulative-incidence graph on a Multiple Variables table picks its
+  // own columns (time, status, optional group) — the deriver builds the
+  // XY shape (time + one status column per group) its builder draws.
+  if (type === "competing-risks-cif" && tableType === "multiple")
+    return competingRisksColumns(table, competingRisksPicks(options)) ?? [];
   // A bubble plot of a Multiple Variables table: X then Y, the size variable, the
   // color variable — each chosen, else the next holding numbers (the size's default
   // is the third numeric; no color variable colors it the series' color). The color
@@ -337,6 +356,20 @@ export function plotColumns(
     const x = variablePair(numeric, options)[0];
     return x ? [x] : [];
   }
+  // A density / ridgeline on an XY table: one curve per Y data set, its
+  // replicates pooled by the builder — the X column is the independent
+  // variable, not a series, and the generic branch below would hand it to
+  // the builder as one.
+  if ((type === "density-plot" || type === "ridgeline-plot") && tableType === "xy") {
+    const { ys } = splitXY(allColumns);
+    return ys.flatMap((s) => s.columns).filter(keep);
+  }
+  // A density / ridgeline on a Multiple Variables table: the one chosen
+  // variable's curve (the histogram's rule), picked with `xVariable`.
+  if ((type === "density-plot" || type === "ridgeline-plot") && tableType === "multiple") {
+    const x = variablePair(numeric, options)[0];
+    return x ? [x] : [];
+  }
   // A grouped graph on an XY table plots the Y data sets across the rows
   // (Prism's grouped reading of XY data): the X column is the independent
   // variable, not a group, and the rows are spaced by row number — handing
@@ -345,7 +378,14 @@ export function plotColumns(
     const { x } = splitXY(allColumns);
     return numeric.filter((c) => c !== x && keep(c));
   }
-  if (family !== "xy") return numeric.filter(keep);
+  if (family !== "xy") {
+    // The MV graph kinds plot variables, and a label variable is never one
+    // (seq 357 remainder): a hand-labelled numeric column drops out here,
+    // as it does from the heatmap above. Untyped tables are untouched.
+    const pool =
+      tableType === "multiple" && type.startsWith("mv-") ? numeric.filter((c) => c.variableType !== "label") : numeric;
+    return pool.filter(keep);
+  }
   if (tableType === "multiple") {
     const [x, y] = variablePair(numeric, options);
     return x && y ? [x, y] : [];
@@ -362,14 +402,23 @@ export function choosableSets(type: GraphType, table: Dataset, tableType: TableT
   const { family } = GRAPHS[type];
   if (
     family === "volcano" ||
+    type === "competing-risks-cif" ||
     type === "roc-curve" ||
     type === "bland-altman" ||
     type === "bubble-plot" ||
-    (tableType === "multiple" && (family === "xy" || family === "histogram"))
+    (tableType === "multiple" &&
+      (family === "xy" || family === "histogram" || type === "density-plot" || type === "ridgeline-plot"))
   )
     return [];
   return table.sets
-    .filter((s, i) => !(hasXColumn(tableType) && i === 0) && s.columns.some((c) => c.values.length > 0))
+    .filter(
+      (s, i) =>
+        !(hasXColumn(tableType) && i === 0) &&
+        s.columns.some((c) => c.values.length > 0) &&
+        // An MV graph kind never plots its label variable (seq 357
+        // remainder), so its set is not offered either.
+        !(tableType === "multiple" && type.startsWith("mv-") && s.columns.every((c) => c.variableType === "label")),
+    )
     .map((s) => s.name);
 }
 
@@ -391,11 +440,13 @@ export function graphSeriesDataset(
 ): string[] {
   const { family } = GRAPHS[type];
   if (type === "observed-fitted") return [OBSERVED_FITTED_SERIES];
-  // A waterfall draws one data set (its first shown): that set alone is its series.
+  // A waterfall draws one data set (its first shown set holding numbers,
+  // `waterfallDrawn` — the same helper `plotColumns` and the builder
+  // read, sweep 128 #2): that set alone is its series, so the Series
+  // section styles what is drawn even when `sets` picks a later set.
   if (type === "waterfall") {
-    const first =
-      tableType === "xy" ? splitXY(dataset.columns).ys[0]?.name : dataset.numeric[0]?.name;
-    return first ? [first] : [];
+    const name = waterfallDrawn(dataset.columns, options, tableType).name;
+    return name ? [name] : [];
   }
   // The covariance heatmap's cells follow its fixed diverging scale, not a
   // series' colour — like a heatmap, it has no series to style.
@@ -414,19 +465,32 @@ export function graphSeriesDataset(
   // no fixed list to offer; the traces take the palette's colours in order
   // (see graph-view.tsx, which sizes the paint by the result's clusters).
   if (type === "kmeans-scatter") return [];
+  // The cumulative-incidence graph's series are its cause bands (per
+  // group when grouped) — derived from its own time/status picks, like
+  // the traces in its builder.
+  if (type === "competing-risks-cif")
+    return tableType === "multiple" ? competingRisksSeries(dataset, competingRisksPicks(options)) : [];
   if (family === "volcano") return Object.keys(VOLCANO_SERIES);
   if (family === "heatmap") return [];
   // A Parts-of-Whole graph's series are its categories (rows), not its data
   // sets: a pie's slices and a stacked bar's segments are the rows, so the
-  // Series section styles — and the paint keys — the categories.
+  // Series section styles — and the paint keys — the categories. The keys
+  // are the builders' rowLabels (seq 361): a blank title paints under its
+  // row number and a repeated title under a suffixed key, so every slice
+  // and segment is the series the panel lists (and styling one never
+  // styles its namesake).
   if (tableType === "parts-of-whole" && (type === "pie" || type === "donut" || type === "pow-stacked")) {
-    return dataset.titles.filter((t): t is string => t !== null && t.trim() !== "");
+    return rowLabels(dataset.titles.length, dataset.titles);
   }
   if (family === "xy" && tableType === "multiple") {
     const y = variablePair(dataset.numeric, options)[1];
     return y ? [y.name] : [];
   }
   if (family === "histogram" && tableType === "multiple") {
+    const x = variablePair(dataset.numeric, options)[0];
+    return x ? [x.name] : [];
+  }
+  if ((type === "density-plot" || type === "ridgeline-plot") && tableType === "multiple") {
     const x = variablePair(dataset.numeric, options)[0];
     return x ? [x.name] : [];
   }
@@ -524,6 +588,8 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "histogram",
     "density-plot",
     "ridgeline-plot",
+    "raincloud-plot",
+    "slopegraph",
     "waterfall",
     "qq-plot",
     "pie",
@@ -536,6 +602,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
   ]),
   xy: optionsFor([
     "xy-scatter",
+    "xy-box",
     "xy-bar",
     "xy-area",
     "xy-spikes",
@@ -548,6 +615,8 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "volcano",
     "bland-altman",
     "roc-curve",
+    "density-plot",
+    "ridgeline-plot",
     "waterfall",
     "monte-carlo-histogram",
     // Seq 210: an XY table also plots as grouped — its Y data sets are the
@@ -573,6 +642,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "volcano",
     "density-plot",
     "ridgeline-plot",
+    "raincloud-plot",
     "monte-carlo-histogram",
     // Seq 212: one bar per row × group, spanning the cell's min to max.
     "floating-bars",
@@ -585,7 +655,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
   // columns of a nested summary table; see mean-error.ts).
   // Seq 212: floating bars — one bar per row × group × subgroup cell.
   nested: optionsFor(["grouped-bars", "grouped-bars-scatter", "grouped-scatter", "grouped-lines", "mean-error", "floating-bars"]),
-  multiple: optionsFor(["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival"]),
+  multiple: optionsFor(["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "density-plot", "ridgeline-plot", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif"]),
   // Outcomes as series across the row categories, as Prism graphs contingency tables.
   // Seq 210: scatter and box-and-violin too (one value per cell: a box from a
   // single value is degenerate, a line — but that is what Prism offers).
@@ -628,7 +698,11 @@ export function graphGlyph(type: GraphType, options: Partial<GraphOptions> = {})
       return "points";
     case "density-plot":
     case "ridgeline-plot":
+    case "competing-risks-cif":
+    case "slopegraph":
       return "lines";
+    case "raincloud-plot":
+      return "box";
     case "grouped-lines":
     case "xy-area":
       return "lines";
@@ -637,6 +711,7 @@ export function graphGlyph(type: GraphType, options: Partial<GraphOptions> = {})
       return "hbars";
     case "box-violin":
     case "grouped-box":
+    case "xy-box":
       return "box";
     case "pie":
     case "donut":

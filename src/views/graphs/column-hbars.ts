@@ -8,7 +8,7 @@
 import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
-import { centers, errorsForColumns, horizontalBaseLayout, scatterOffsets, seriesPoints, type Paint } from "./plot-helpers";
+import { barBaseOf, barLabelParts, centers, errorsForColumns, horizontalBaseLayout, scatterOffsets, seriesPoints, type Paint } from "./plot-helpers";
 import type { SummaryFormat } from "../../lib/summary-format";
 import { pointKeyOf } from "../../lib/columns";
 
@@ -37,6 +37,8 @@ function build(
       error_x: errs
         ? paint.errorBars(c.name, i, [errs.error[i]], errs.errorMinus ? [errs.errorMinus[i]] : undefined)
         : { visible: false },
+      ...barBaseOf(options),
+      ...barLabelParts(options, [center[i]]),
       hoverinfo: "x",
       ...(options.showLegend ? { name: c.name } : {}),
     });

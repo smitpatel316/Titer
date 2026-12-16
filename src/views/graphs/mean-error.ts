@@ -13,7 +13,7 @@ import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
 import type { SummaryFormat } from "../../lib/summary-format";
-import { baseLayout, CATEGORY_AXES, centers, COLUMN_BAR, errorBandTraces, errorsForColumns, GUIDE, seriesMarker, type Paint } from "./plot-helpers";
+import { barBaseOf, barLabelParts, baseLayout, CATEGORY_AXES, centers, COLUMN_BAR, errorBandTraces, errorsForColumns, GUIDE, seriesMarker, type Paint } from "./plot-helpers";
 
 function build(
   columns: Column[],
@@ -78,6 +78,8 @@ function build(
             y: [y[i]],
             marker: paint.bars(c.name, i),
             error_y,
+            ...barBaseOf(options),
+            ...barLabelParts(options, [y[i]]),
             hoverinfo: "y",
             ...(options.showLegend ? { name: labels[i] } : {}),
           }

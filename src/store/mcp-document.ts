@@ -450,21 +450,21 @@ export interface MergeDeps {
 
 /** The `merge-project` job: read another project file and append its
  *  sheets to this one — the same as File ▸ Merge, minus the dialog.
- *  A `.hlx` / `.pzt` file merges as a project; a `.prism` / `.pzfx` file
- *  is converted first, then merged (the import report's issues ride along
- *  in `warnings`). Unlike an import, this never discards the project, so
- *  a dirty project merges fine. Returns the merge report as the tool's
- *  output (`merged_*` counts, the merged names, and what was renamed,
- *  skipped or dropped — and why). */
+ *  A `.hlx` / `.pzt` file merges as a project; a `.prism` / `.pzfx` /
+ *  `.pzf` file is converted first, then merged (the import report's
+ *  issues ride along in `warnings`). Unlike an import, this never
+ *  discards the project, so a dirty project merges fine. Returns the
+ *  merge report as the tool's output (`merged_*` counts, the merged
+ *  names, and what was renamed, skipped or dropped — and why). */
 export async function executeMergeProject(
   deps: MergeDeps,
   args: { path: string },
   projectId: string,
 ): Promise<{ result: unknown }> {
   const ext = extOf(args.path);
-  if (ext !== "hlx" && ext !== "pzt" && ext !== "prism" && ext !== "pzfx") {
+  if (ext !== "hlx" && ext !== "pzt" && ext !== "prism" && ext !== "pzfx" && ext !== "pzf") {
     throw new Error(
-      `“${fileName(args.path)}” is not a project file — merge a .hlx or .pzt project, or a .prism or .pzfx Prism file.`,
+      `“${fileName(args.path)}” is not a project file — merge a .hlx or .pzt project, or a .prism, .pzfx or .pzf Prism file.`,
     );
   }
   // Prism's rule: the file to merge "must not be open" — merging this
@@ -494,6 +494,17 @@ export async function executeMergeProject(
   } else if (ext === "pzfx") {
     const text = await readPrismWithTimeout(() => deps.io.readPrismText(args.path), args.path);
     const imported = parsePzfx(text);
+    if (imported.tables.length === 0) {
+      throw new Error(imported.issues.map((i) => i.message).join("\n") || "No tables in this file could be imported.");
+    }
+    incoming = imported.project;
+    warnings.push(...imported.issues.map((i) => i.message));
+  } else if (ext === "pzf") {
+    // Seq 787 (decision implemented): a legacy .pzf merges like a .pzfx —
+    // converted by the .pzf reader first (its per-table warnings, the
+    // short-column naming included, ride along), then appended.
+    const bytes = await readPrismWithTimeout(() => deps.io.readPrismBytes(args.path), args.path);
+    const imported = parsePzf(bytes);
     if (imported.tables.length === 0) {
       throw new Error(imported.issues.map((i) => i.message).join("\n") || "No tables in this file could be imported.");
     }

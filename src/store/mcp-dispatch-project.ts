@@ -1,5 +1,6 @@
 // Undo/redo, simulation, method/template/wand, script, and sample-size/power job handlers for MCP dispatch.
-import { SIMULATION_DISTRIBUTIONS, type SimulationDistribution, type SimulationSpec } from "../stats/types";
+import { ANALYSES } from "../stats";
+import { SIMULATION_DISTRIBUTIONS, type AnalysisParams, type AnalysisType, type SimulationDistribution, type SimulationSpec } from "../stats/types";
 import { simulateTableData, validateSimulationSpec } from "../stats/simulation/simulate";
 import { solveSampleSizePower, validateSampleSizeParams } from "../stats/sample-size-power";
 import {
@@ -15,14 +16,26 @@ import {
   pickerValueForAnalysis,
   tableTypesSupportingAnalysis,
 } from "../views/analyses";
-import { parseProjectText } from "../lib/project-file";
-import { extractMethod, foreignTemplateMessage, methodForTable, remapGraphOptions } from "../lib/template";
+import { parseProjectText, type ProjectFilePayload } from "../lib/project-file";
+import {
+  PRISM_METHOD_ZIP_PREFIX,
+  extractMethod,
+  foreignTemplateMessage,
+  methodForTable,
+  prismMethodConversionNotes,
+  remapGraphOptions,
+} from "../lib/template";
+import { convertPrism } from "../lib/prism";
+import { base64ToBytes } from "../lib/cloud";
 import { TEMPLATES, planTemplateApply, templateById } from "../lib/templates";
 import { runScript } from "../lib/prism-script";
 import { type McpJob } from "../native";
 import { missingNodeMessage } from "../lib/missing-node";
-import type { ProjectNode } from "./types";
+import type { ProjectNode, TableData, TableType } from "./types";
 import { TABLES } from "../views/tables/index";
+import { runWorkflow, serializeWorkflow, validateWorkflow, type Workflow } from "../workflows";
+import type { WorkflowHostDeps } from "./workflow-host";
+import { createProductionWorkflowHost } from "./workflow-host";
 
 import type { JobCompletion, JobDeps } from "./mcp-dispatch-types";
 import {
@@ -30,6 +43,7 @@ import {
   argOptNumber,
   argOptString,
   argString,
+  argStringArray,
   jobErr,
   settleAfterDispatch,
   tableActions,
@@ -144,19 +158,34 @@ export async function executeApplyMethod(job: McpJob, deps: JobDeps): Promise<Jo
   if (tableType === undefined) {
     throw jobErr(job, `cannot apply a method to table “${table.name}” — it has no table type recorded.`);
   }
-  // Seq 702: a Prism-native .pzm is explained by content (the Rust
-  // reader already refuses a Prism container by name; this covers
-  // any other non-Titer content that reaches the dispatcher).
-  const foreign = foreignTemplateMessage("method.pzm", text);
-  if (foreign) throw jobErr(job, foreign);
-  let parsed: ReturnType<typeof parseProjectText>;
-  try {
-    parsed = parseProjectText(text);
-  } catch {
-    throw jobErr(job, "could not be read as a method file — it is not a Titer project file.");
+  // Seq 329: a Prism ZIP-format .pzm arrives base64-marked from the Rust
+  // reader (read_method_file) — convert it through the .prism reader,
+  // and carry the conversion's unsupported sheets back as notes.
+  // Seq 702: any other non-Titer content is explained by content.
+  let methodProject: ProjectFilePayload;
+  let conversionNotes: string[] = [];
+  if (text.startsWith(PRISM_METHOD_ZIP_PREFIX)) {
+    let converted;
+    try {
+      converted = await convertPrism(base64ToBytes(text.slice(PRISM_METHOD_ZIP_PREFIX.length)), "method.pzm");
+    } catch {
+      throw jobErr(job, foreignTemplateMessage("method.pzm", new Uint8Array([0x50, 0x4b, 0x03, 0x04])) ?? "could not be read as a Prism method file.");
+    }
+    methodProject = converted.project;
+    conversionNotes = prismMethodConversionNotes(converted.report);
+  } else {
+    const foreign = foreignTemplateMessage("method.pzm", text);
+    if (foreign) throw jobErr(job, foreign);
+    let parsed: ReturnType<typeof parseProjectText>;
+    try {
+      parsed = parseProjectText(text);
+    } catch {
+      throw jobErr(job, "could not be read as a method file — it is not a Titer project file.");
+    }
+    if ("error" in parsed) throw jobErr(job, `could not be read as a method file — ${parsed.error}`);
+    methodProject = parsed.project;
   }
-  if ("error" in parsed) throw jobErr(job, `could not be read as a method file — ${parsed.error}`);
-  const method = extractMethod(parsed.project);
+  const method = extractMethod(methodProject);
   if (!method || (method.analyses.length === 0 && method.graphs.length === 0)) {
     throw jobErr(job, "has no analyses or graphs to apply.");
   }
@@ -169,6 +198,7 @@ export async function executeApplyMethod(job: McpJob, deps: JobDeps): Promise<Jo
         table_id: tableId,
         created: { analyses: [], graphs: [] },
         skipped: kept.skipped,
+        ...(conversionNotes.length ? { conversion_notes: conversionNotes } : {}),
       },
     };
   }
@@ -199,6 +229,7 @@ export async function executeApplyMethod(job: McpJob, deps: JobDeps): Promise<Jo
       created: { analyses: appliedAnalyses, graphs: appliedGraphs },
       skipped: kept.skipped,
       dropped_links: droppedLinks,
+      ...(conversionNotes.length ? { conversion_notes: conversionNotes } : {}),
     },
     created: { table_id: tableId },
   };
@@ -296,6 +327,133 @@ export async function executeApplyWand(job: McpJob, deps: JobDeps): Promise<JobC
       report,
     },
     created: { table_id: tableId },
+  };
+}
+
+export async function executeBatchRunAnalysis(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
+  // Batch analyze: one analysis definition on every matching table, as one
+  // undo step (the store's `batchRunAnalysis`). The definition must name a
+  // concrete test — a picker meta-entry ("compare-many-groups") resolves
+  // per table in the UI, so it is refused here instead of guessed.
+  const analysisType = argString(job, job.args, "analysis_type") as AnalysisType;
+  if (!Object.hasOwn(ANALYSES, analysisType))
+    throw new Error(`unknown analysis_type “${analysisType}” — name a concrete test (titer_get_analysis_params lists them).`);
+  const tableIds = argStringArray(job, job.args, "table_ids");
+  const args = job.args as { params?: unknown; name?: unknown };
+  if (args.params !== undefined && (typeof args.params !== "object" || args.params === null || Array.isArray(args.params)))
+    throw new Error("“params” must be an object of the analysis's parameters.");
+  const params = (args.params ?? {}) as AnalysisParams;
+  const name = argOptString(job, job.args, "name");
+  const beforeRevision = deps.getState().revision;
+  const run =
+    deps.batchRunAnalysis ??
+    (() => {
+      throw new Error("This window can't batch-analyze (no batchRunAnalysis).");
+    });
+  const report = run(analysisType, params, tableIds, name);
+  await settleAfterDispatch(deps, beforeRevision);
+  return {
+    result: {
+      project_id: job.project_id,
+      report,
+      created: {
+        analyses: report.created.map((c) => c.analysisId),
+      },
+    },
+    created: { analysis_ids: report.created.map((c) => c.analysisId) },
+  };
+}
+
+/** The store-shaped host deps for a workflow run, from the job's
+ *  injected actions. Absent actions, there is no host — the run refuses
+ *  plainly instead of half-creating nodes. `createTableWithData`'s
+ *  declared job-deps type says void; the real store action returns the
+ *  new id, and the host needs it, so the id is read back through the
+ *  return value when present (the settle-then-read pattern guards the
+ *  rest). Export steps fail loudly: no export writer is connected on
+ *  the MCP path (the host's pinned behaviour). */
+export function workflowHostDeps(job: McpJob, deps: JobDeps): WorkflowHostDeps {
+  const actions = deps.actions;
+  if (!actions) throw jobErr(job, "this window can't run workflows (no store actions).");
+  const createWithData = actions.createTableWithData as unknown as (
+    t: TableType,
+    d: TableData,
+    n: string,
+  ) => string;
+  return {
+    createTableWithData: (tableType, data, name) => createWithData(tableType, data, name),
+    getNode: (id) => deps.getState().nodes[id],
+    updateTable: (id, data, label) => actions.updateTable(id, data, label),
+    createAnalysis: (parentId, analysisType, params) =>
+      (deps.createAnalysis ?? (() => { throw new Error("This window can't create analyses (no createAnalysis)."); }))(
+        parentId,
+        analysisType,
+        params,
+      ),
+    renameNode: (id, name) => (deps.renameNode ?? actions.renameNode)(id, name),
+    createGraph: (parentId, graphType, options) => actions.createGraph(parentId, graphType, options),
+    createFigure: (graphIds) => actions.createFigure(graphIds),
+    updateFigure: (id, patch) => actions.updateFigure(id, patch),
+    // An injected runner (tests) replaces the real one; production
+    // dispatch omits it and the host defaults to stats' runAnalysis.
+    ...(deps.run ? { runAnalysis: deps.run } : {}),
+  };
+}
+
+function workflowArg(job: McpJob): Workflow {
+  const raw = (job.args as { workflow?: unknown } | null)?.workflow;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw jobErr(job, "“workflow” must be a workflow object (id, name, steps) — draft one with titer_draft_workflow first.");
+  }
+  return raw as Workflow;
+}
+
+export async function executeDraftWorkflow(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
+  // Draft a workflow (seq 94): validate the recipe and hand back its
+  // canonical `.titer-workflow` file text. Nothing is created or saved —
+  // drafting is pure, so an invalid draft reports its issues instead of
+  // throwing (the caller fixes and re-drafts).
+  void deps;
+  const workflow = workflowArg(job);
+  const issues = validateWorkflow(workflow);
+  if (issues.length) {
+    return {
+      result: {
+        project_id: job.project_id,
+        valid: false,
+        workflow_id: typeof workflow.id === "string" ? workflow.id : null,
+        issues: issues.map((i) => ({ path: i.path, message: i.message })),
+      },
+    };
+  }
+  return {
+    result: {
+      project_id: job.project_id,
+      valid: true,
+      workflow_id: workflow.id,
+      name: workflow.name,
+      file: serializeWorkflow(workflow),
+    },
+  };
+}
+
+export async function executeRunWorkflow(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
+  // Run a saved workflow against run-input tables (seq 94): the
+  // production host creates real nodes through the store, one visible
+  // step at a time. `inputs` are whole tables ({columns, rows, …});
+  // an import step consumes them in order. The run report names every
+  // failed/skipped step — completed-with-failures is a reported
+  // outcome, not a job error.
+  const workflow = workflowArg(job);
+  const rawInputs = (job.args as { inputs?: unknown } | null)?.inputs;
+  const inputs: TableData[] = Array.isArray(rawInputs) ? (rawInputs as TableData[]) : [];
+  const host = createProductionWorkflowHost(workflowHostDeps(job, deps));
+  const report = await runWorkflow(workflow, host, { inputs });
+  return {
+    result: { project_id: job.project_id, report },
+    created: {
+      nodes: report.steps.filter((s) => s.nodeId).map((s) => s.nodeId),
+    },
   };
 }
 

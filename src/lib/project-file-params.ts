@@ -582,6 +582,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   ],
   "select-transform": ["columns", "transforms", "equations", "rowRange", "rowFilter", "columnFilter", "sets"],
   survival: ["curveTest", "correction", "time", "status", "groupBy", "sets"],
+  "competing-risks": ["time", "status", "groupBy", "sets"],
   cox: ["reference", "sets"],
   "chi-square": ["test", "trendOrdered", "effectSizes", "oddsRatio", "sets"],
   "chi-square-gof": ["expectedMode", "expectedValues", "sets"],

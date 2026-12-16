@@ -17,6 +17,7 @@ import {
   type PointStyle,
 } from "../../store/types";
 import { PALETTES, paletteNamed, swatchesOf, withOpacity } from "../../lib/palettes";
+import { eyeDropperSupported, pickScreenColor } from "../../lib/eyedropper";
 import { keepPalette, loadMyPalettes } from "../../store/my-palettes";
 import { popupMenu, type Picture } from "../../native";
 import { separator } from "../../menus";
@@ -235,9 +236,23 @@ export async function choosePalette(
   );
 }
 
+/** The eyedropper line (seq 320), where the webview offers one: pick any
+ *  color on screen and it lands exactly like a menu swatch. Absent where
+ *  unsupported (the macOS webview), so nothing there pretends to work. */
+const screenColorItem = (pick: (color: string) => void) =>
+  eyeDropperSupported()
+    ? [
+        separator,
+        {
+          text: "Pick Color from Screen…",
+          action: () => void pickScreenColor().then((c) => c && pick(c)),
+        },
+      ]
+    : [];
+
 /** A series' color among the palette's swatches, the current one ringed. */
 export const chooseSwatch = (palette: GraphPalette, current: string, pick: (color: string) => void) =>
-  popupMenu(swatchesOf(palette).map((c) => swatch(c, current, pick)));
+  popupMenu([...swatchesOf(palette).map((c) => swatch(c, current, pick)), ...screenColorItem(pick)]);
 
 /** A pattern over a series' fill (or none), drawn in its `color`. */
 export const choosePattern = (
@@ -296,7 +311,7 @@ export function chooseDrawingColor(
     action: () => pick(undefined),
   };
   const colors = [...NEUTRALS, ...ownColors(palette)].filter((c) => c.toLowerCase() !== none?.toLowerCase());
-  return popupMenu([first, ...colors.map((c) => swatch(c, current ?? "", pick))]);
+  return popupMenu([first, ...colors.map((c) => swatch(c, current ?? "", pick)), ...screenColorItem(pick)]);
 }
 
 /** Menu lines picking the color of an outline or error bars (`current`; none is
@@ -313,6 +328,7 @@ function colorItems(palette: GraphPalette, current: string | undefined, same: st
     ...swatchesOf(palette)
       .filter((c) => !NEUTRALS.includes(c.toUpperCase()))
       .map(item),
+    ...screenColorItem(pick),
   ];
 }
 
@@ -418,6 +434,53 @@ export const chooseCenter = (
       text: CENTER_SHORT[center],
       checked: current === center,
       action: () => pick(center),
+    })),
+  ]);
+
+/** Short words for an XY series' draw mode (seq 368). */
+export const XY_STYLE_SHORT: Record<string, string> = {
+  points: "Points",
+  line: "Line",
+  "points+line": "Points+line",
+};
+
+/** A series' XY draw-mode override: Default (the graph's), then the three modes. */
+export const chooseXyStyle = (
+  current: GraphOptions["xyStyle"] | undefined,
+  graphDefault: GraphOptions["xyStyle"],
+  pick: (xyStyle: GraphOptions["xyStyle"] | undefined) => void,
+) =>
+  popupMenu([
+    {
+      text: `Default (${XY_STYLE_SHORT[graphDefault]})`,
+      checked: current === undefined,
+      action: () => pick(undefined),
+    },
+    separator,
+    ...GRAPH_CHOICES.xyStyle.map((xyStyle) => ({
+      text: XY_STYLE_SHORT[xyStyle],
+      checked: current === xyStyle,
+      action: () => pick(xyStyle),
+    })),
+  ]);
+
+/** A series' line-width override (seq 367): Default (the graph's), then steps. */
+export const chooseLineWidth = (
+  current: number | undefined,
+  graphDefault: number,
+  pick: (lineWidth: number | undefined) => void,
+) =>
+  popupMenu([
+    {
+      text: `Default (${graphDefault}px)`,
+      checked: current === undefined,
+      action: () => pick(undefined),
+    },
+    separator,
+    ...[0.5, 1, 1.5, 2, 3, 4, 6].map((width) => ({
+      text: `${width}px`,
+      checked: current === width,
+      action: () => pick(width),
     })),
   ]);
 

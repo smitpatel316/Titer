@@ -104,7 +104,12 @@ export function computeBlandAltmanProportionalBias(
   if (sxx === 0) return none;
   const slope = mc.reduce((s, v, i) => s + v * dc[i], 0) / sxx;
   const intercept = mean(diffs) - slope * mean(means);
-  const rss = diffs.reduce((s, d, i) => s + (d - (intercept + slope * means[i])) ** 2, 0);
+  // RSS from the centred arrays (sweep 128): the raw
+  // `d − (intercept + slope·means[i])` reintroduces exactly the
+  // cancellation the double centring avoided — at means ~1e15 the
+  // intercept/slope·mean terms are ~1e15 while the residuals are ~0.01,
+  // inflating RSS (and the slope SE) by an order of magnitude.
+  const rss = dc.reduce((s, d, i) => s + (d - slope * mc[i]) ** 2, 0);
   const se = Math.sqrt(rss / (n - 2) / sxx);
   const t = se === 0 ? (slope === 0 ? 0 : Math.sign(slope) * Infinity) : slope / se;
   const crit = tCrit95(n - 2);
@@ -142,7 +147,10 @@ export function computeBlandAltmanRatio(first: number[], second: number[]): Blan
   const n = first.length;
   if (n < 2 || second.length !== n) return null;
   if (first.some((v) => !(v > 0)) || second.some((v) => !(v > 0))) return null;
-  const s = computeBlandAltman(first.map((v, i) => Math.log(v / second[i])));
+  // Log-difference, not log of the quotient (sweep 128): v/second
+  // overflows to ∞ (or underflows to 0) at extreme magnitudes —
+  // 1e308/1e-308 — even though ln v − ln second is an ordinary number.
+  const s = computeBlandAltman(first.map((v, i) => Math.log(v) - Math.log(second[i])));
   const geometricMeanRatio = Math.exp(s.bias);
   const lowerRatio = Math.exp(s.lower);
   const upperRatio = Math.exp(s.upper);

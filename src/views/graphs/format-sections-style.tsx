@@ -1,7 +1,7 @@
 // Style section controls for the Format panel.
 import * as React from "react";
 import { Stepper } from "../../components/inspector";
-import { GRAPH_LIMITS, SAME_AS_FILL } from "../../store/types";
+import { GRAPH_LIMITS, SAME_AS_FILL, type GraphType } from "../../store/types";
 import { GRAPHS } from ".";
 import { paletteOf } from "../../lib/palettes";
 import {
@@ -27,10 +27,95 @@ export function styleControls(context: SectionContext): React.ReactNode {
   return (
     <>
       {own}
+      {fitGroup(context)}
       {lines}
       {errors}
+      {plotOrderGroup(context)}
+      {screenGroup(context)}
       {legendGroup(context)}
     </>
+  );
+}
+
+/** A fit line's and its band's style (seq 399): the thickness, dashes and
+ *  color every fit overlay on an XY scatter draws with (a linear
+ *  regression, a nonlinear or logistic fitted curve, a smoother, a Deming
+ *  fit), and the regression band's fill and color. Each unset piece keeps
+ *  its own default — a regression dashed, other fits solid, the band the
+ *  series color — so the group changes nothing until touched. */
+function fitGroup({ graphType, options, set }: SectionContext) {
+  if (graphType !== "xy-scatter") return null;
+  return (
+    <Group title="Fit line">
+      <ThicknessRow
+        label="Thickness"
+        value={options.fitWidth}
+        limits={GRAPH_LIMITS.fitWidth}
+        onChange={(fitWidth) => set({ fitWidth })}
+      />
+      <DashRow value={options.fitDash ?? "solid"} onChange={(fitDash) => set({ fitDash })} />
+      <ColorRow
+        label="Color"
+        palette={paletteOf(options)}
+        color={options.fitColor}
+        same="Same as Series"
+        onChange={(color) => set({ fitColor: color === SAME_AS_FILL ? undefined : color })}
+      />
+      <PercentRow
+        label="Band fill"
+        value={options.bandFill}
+        limits={GRAPH_LIMITS.bandFill}
+        onChange={(bandFill) => set({ bandFill })}
+      />
+      <ColorRow
+        label="Band color"
+        palette={paletteOf(options)}
+        color={options.bandColor}
+        same="Same as Series"
+        onChange={(color) => set({ bandColor: color === SAME_AS_FILL ? undefined : color })}
+      />
+      <p className="text-small text-secondary">
+        The dash applies to every fit line; until chosen, a linear regression draws dashed and other fits solid.
+      </p>
+    </Group>
+  );
+}
+
+/** Plotting order (seq 363): which trace kind draws last, on top. Default
+ *  keeps the order the graph builds its traces in. */
+function plotOrderGroup({ options, set }: SectionContext) {
+  return (
+    <Group title="Plotting order">
+      <Choice
+        label="Draw last (on top)"
+        value={options.plotOrder ?? "default"}
+        onChange={(plotOrder) => set({ plotOrder: plotOrder === "default" ? undefined : plotOrder })}
+        items={[
+          { value: "default", label: "As drawn" },
+          { value: "points-on-top", label: "Points" },
+          { value: "bars-on-top", label: "Bars and boxes" },
+          { value: "lines-on-top", label: "Lines" },
+        ]}
+      />
+    </Group>
+  );
+}
+
+/** The screen-only point cap (seq 371): past it the screen stride-thins
+ *  points and says so on the figure; every export draws all of them.
+ *  0 (the default reading) draws every point on screen too. */
+function screenGroup({ graphType, options, set }: SectionContext) {
+  if (!GRAPHS[graphType].points?.(options)) return null;
+  return (
+    <Group title="Screen rendering">
+      <Stepper
+        label="Point cap on screen (0 = all)"
+        value={options.screenPointCap ?? 0}
+        {...GRAPH_LIMITS.screenPointCap}
+        step={250}
+        onChange={(screenPointCap) => set({ screenPointCap: screenPointCap > 0 ? screenPointCap : undefined })}
+      />
+    </Group>
   );
 }
 
@@ -148,6 +233,13 @@ function linesGroup({ graphType, options, set }: SectionContext) {
         onChange={(lineWidth) => set({ lineWidth })}
       />
       <DashRow value={options.lineDash} onChange={(lineDash) => set({ lineDash })} />
+      {graphType === "xy-scatter" && (
+        <Toggle
+          label="Connect lines across gaps"
+          checked={options.connectGaps ?? false}
+          onChange={(connectGaps) => set({ connectGaps })}
+        />
+      )}
       {(graphType === "before-after" || graphType === "grouped-before-after") && (
         <Toggle
           label="Show arrows on lines"
@@ -156,11 +248,23 @@ function linesGroup({ graphType, options, set }: SectionContext) {
         />
       )}
       {graphType === "survival" && (
-        <Toggle
-          label="Show number at risk table"
-          checked={options.survivalShowAtRisk}
-          onChange={(survivalShowAtRisk) => set({ survivalShowAtRisk })}
-        />
+        <>
+          <Toggle
+            label="Show number at risk table"
+            checked={options.survivalShowAtRisk}
+            onChange={(survivalShowAtRisk) => set({ survivalShowAtRisk })}
+          />
+          {options.survivalShowAtRisk && (
+            <Stepper
+              label="Number at risk text size (px)"
+              help="The size of the Number at Risk table's text; the axis keeps the graph's text size."
+              value={options.survivalAtRiskSize ?? options.fontSize}
+              {...GRAPH_LIMITS.survivalAtRiskSize}
+              step={1}
+              onChange={(survivalAtRiskSize) => set({ survivalAtRiskSize })}
+            />
+          )}
+        </>
       )}
       {graphType === "survival" && options.survivalMode === "codes" && (
         <>
@@ -175,12 +279,21 @@ function linesGroup({ graphType, options, set }: SectionContext) {
             onChange={(survivalShowBand) => set({ survivalShowBand })}
           />
           {options.survivalShowBand && (
-            <PercentRow
-              label="Band fill"
-              value={options.survivalBandFill ?? 0.2}
-              limits={GRAPH_LIMITS.survivalBandFill}
-              onChange={(survivalBandFill) => set({ survivalBandFill })}
-            />
+            <>
+              <PercentRow
+                label="Band fill"
+                value={options.survivalBandFill ?? 0.2}
+                limits={GRAPH_LIMITS.survivalBandFill}
+                onChange={(survivalBandFill) => set({ survivalBandFill })}
+              />
+              <ColorRow
+                label="Band color"
+                palette={paletteOf(options)}
+                color={options.survivalBandColor}
+                same="Same as Series"
+                onChange={(color) => set({ survivalBandColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            </>
           )}
           {options.survivalShowCensors && (
             <>
@@ -196,6 +309,16 @@ function linesGroup({ graphType, options, set }: SectionContext) {
                 value={options.censorWidth ?? 1.5}
                 limits={GRAPH_LIMITS.censorWidth}
                 onChange={(censorWidth) => set({ censorWidth })}
+              />
+              <Choice
+                label="Censor mark"
+                value={options.censorSymbol ?? "tick"}
+                onChange={(censorSymbol) => set({ censorSymbol })}
+                items={[
+                  { value: "tick", label: "Tick" },
+                  { value: "plus", label: "Plus (+)" },
+                  { value: "x", label: "X (×)" },
+                ]}
               />
             </>
           )}
@@ -220,6 +343,7 @@ function errorsGroup({ graphType, options, set, replicates, allNames }: SectionC
   const bandCapable =
     bars &&
     ((graphType === "xy-scatter" && replicates && options.xyReplicates === "mean") ||
+      graphType === "xy-area" ||
       graphType === "grouped-lines" ||
       (graphType === "mean-error" && options.shape === "line"));
   const band = bandCapable && options.errorStyle === "band";
@@ -310,6 +434,40 @@ function errorsGroup({ graphType, options, set, replicates, allNames }: SectionC
   );
 }
 
+/** The bar-chart graphs whose bars take value labels and a moved baseline
+ *  (seq 360/364): the builders that draw them (`barLabelParts`/`barBaseOf`).
+ *  Stacked and floating bars, histograms and the faint mean bars behind
+ *  individual points are not bar charts in this sense and take neither. */
+const BAR_LABEL_TYPES: ReadonlySet<GraphType> = new Set([
+  "xy-bar",
+  "xy-bar-scatter",
+  "grouped-bars",
+  "grouped-bars-scatter",
+  "grouped-hbars",
+  "column-hbars",
+  "mean-error",
+]);
+
+/** A bar chart's value labels (outside/inside/none) and baseline, in the
+ *  value axis's units (blank/0: from zero, as before). */
+function barControls({ options, set }: SectionContext) {
+  return (
+    <>
+      <Choice
+        label="Bar labels"
+        value={options.barLabels ?? "none"}
+        onChange={(barLabels) => set({ barLabels: barLabels === "none" ? undefined : barLabels })}
+        items={[
+          { value: "none", label: "None" },
+          { value: "outside", label: "Outside" },
+          { value: "inside", label: "Inside" },
+        ]}
+      />
+      <NumRow label="Baseline" value={options.barBaseline} onChange={(barBaseline) => set({ barBaseline })} />
+    </>
+  );
+}
+
 /** What this graph alone draws. */
 function ownStyle(context: SectionContext): React.ReactNode {
   const { graphType, options, set } = context;
@@ -317,6 +475,7 @@ function ownStyle(context: SectionContext): React.ReactNode {
     <Group title={title}>
       {first}
       {shapeRows(context)}
+      {BAR_LABEL_TYPES.has(graphType) && barControls(context)}
     </Group>
   );
   // A row's bars apart, while several stand side by side.
@@ -497,9 +656,41 @@ function ownStyle(context: SectionContext): React.ReactNode {
               { value: "points", label: "Points" },
               { value: "line", label: "Line" },
               { value: "points+line", label: "Both" },
+              { value: "spaghetti", label: "Spaghetti (line per replicate)" },
             ]}
           />
           {points}
+        </>
+      );
+    case "xy-box":
+      return (
+        <>
+          <Choice
+            label="Whiskers"
+            value={options.whisker}
+            onChange={(whisker) => set({ whisker })}
+            items={[
+              { value: "min-max", label: "Min to max" },
+              { value: "tukey", label: "Tukey (1.5× IQR)" },
+              { value: "p10-90", label: "10–90 percentiles" },
+              { value: "p5-95", label: "5–95 percentiles" },
+              { value: "p2.5-97.5", label: "2.5–97.5 percentiles" },
+              { value: "p1-99", label: "1–99 percentiles" },
+              { value: "min-max-all", label: "Min to max, all points" },
+            ]}
+          />
+          <PercentRow
+            label="Whisker cap width"
+            value={options.whiskerWidth ?? 0.5}
+            limits={GRAPH_LIMITS.whiskerWidth}
+            onChange={(whiskerWidth) => set({ whiskerWidth })}
+          />
+          {shapes("Box")}
+          {pointsGroup(
+            context,
+            <Toggle label="Show points" checked={options.showPoints} onChange={(showPoints) => set({ showPoints })} />,
+          )}
+          {(options.showPoints || options.whisker === "min-max-all") && scatterStyle}
         </>
       );
     case "xy-spikes":
@@ -570,6 +761,39 @@ function ownStyle(context: SectionContext): React.ReactNode {
     case "density-plot":
     case "ridgeline-plot":
       return shapes("Area");
+    case "raincloud-plot":
+      // Always box + points (the composed type's shape); the whisker and
+      // scatter choices are the box-and-violin plot's, without its
+      // box/violin kind choice or show-points toggle.
+      return (
+        <>
+          <Choice
+            label="Whiskers"
+            value={options.whisker}
+            onChange={(whisker) => set({ whisker })}
+            items={[
+              { value: "min-max", label: "Min to max" },
+              { value: "tukey", label: "Tukey (1.5× IQR)" },
+              { value: "p10-90", label: "10–90 percentiles" },
+              { value: "p5-95", label: "5–95 percentiles" },
+              { value: "p2.5-97.5", label: "2.5–97.5 percentiles" },
+              { value: "p1-99", label: "1–99 percentiles" },
+              { value: "min-max-all", label: "Min to max, all points" },
+            ]}
+          />
+          <PercentRow
+            label="Whisker cap width"
+            value={options.whiskerWidth ?? 0.5}
+            limits={GRAPH_LIMITS.whiskerWidth}
+            onChange={(whiskerWidth) => set({ whiskerWidth })}
+          />
+          {shapes("Box")}
+          {scatterStyle}
+          {points}
+        </>
+      );
+    case "slopegraph":
+      return points;
     case "floating-bars":
       return shapes("Bars", gap);
     case "xy-area":

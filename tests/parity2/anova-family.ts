@@ -328,6 +328,24 @@ const mfP = (out: AnalysisResult, g1: string, g2: string) => {
   close(stat(base, "Dose omega squared"), 0.8184438040345822, "MF Dose omega squared");
   close(stat(base, "Dose partial omega squared"), 0.8402366863905325, "MF Dose partial omega squared");
   close(stat(base, "Dose:Sex partial omega squared"), -0.2857142857142857, "MF Dose:Sex partial omega squared (negative, unclipped)");
+
+  // Sweep 128: omega must be scale-invariant. The runner scales the
+  // response at extreme magnitudes and keeps scaled SS copies; omega
+  // once mixed those with the raw (×sc², or NA) MSE/SST, so Y×1e120 and
+  // Y×1e-120 must give exactly the unscaled values above (284/347 etc.).
+  for (const factor of [1e120, 1e-120]) {
+    const scaled: TableData = {
+      columns: multifactorData.columns,
+      rows: multifactorData.rows.map((r) => [r[0], String(Number(r[1]) * factor), r[2], r[3]]),
+    };
+    const out = succeed(
+      await runAnalysis("multifactor-anova", scaled, mfParams({ posthoc: "none" }) as never),
+      `multifactor ANOVA (Y×${factor})`,
+    );
+    close(stat(out, "Dose omega squared"), 0.8184438040345822, `MF Dose omega squared at Y×${factor}`);
+    close(stat(out, "Dose partial omega squared"), 0.8402366863905325, `MF Dose partial omega squared at Y×${factor}`);
+    close(stat(out, "Dose:Sex partial omega squared"), -0.2857142857142857, `MF Dose:Sex partial omega squared at Y×${factor}`);
+  }
   const off = succeed(
     await runAnalysis(
       "multifactor-anova",
@@ -415,14 +433,18 @@ const mfP = (out: AnalysisResult, g1: string, g2: string) => {
   close(mfP(by, "lo", "hi"), 0.002329157888373759, "MF BY lo-hi");
   close(mfP(by, "lo", "mid"), 0.04401502738550669, "MF BY lo-mid");
 
-  // A cross-family posthoc the runner does not offer is refused loudly.
-  const gh = await runAnalysis(
-    "multifactor-anova",
-    multifactorData,
-    mfParams({ posthoc: "games-howell" }) as never,
+  // Games–Howell joined the multifactor suite in 2.4.0 (seq 181
+  // partials completion): it runs and reports pairwise comparisons.
+  const gh = succeed(
+    await runAnalysis(
+      "multifactor-anova",
+      multifactorData,
+      mfParams({ posthoc: "games-howell" }) as never,
+    ),
+    "MF Games-Howell",
   );
-  ok("error" in gh && /not available for multifactor ANOVA/.test(gh.error), `MF Games-Howell refused (got ${JSON.stringify(gh)})`);
-  console.log("ok - multifactor omega rows + post-hoc suite (LSD/Bonferroni/Šídák/Holm–Šídák/Dunnett/FDR)");
+  ok(Number.isFinite(mfP(gh, "lo", "hi")), "MF Games-Howell lo-hi p is finite");
+  console.log("ok - multifactor omega rows + post-hoc suite (LSD/Bonferroni/Šídák/Holm–Šídák/Dunnett/FDR/Games-Howell)");
 }
 
 // ── 9. Assumption diagnostics (checks.ts) ─────────────────────────────
@@ -526,7 +548,133 @@ const mfP = (out: AnalysisResult, g1: string, g2: string) => {
     { design: "repeated-measures", posthoc: "none", posthocTarget: "groups", sphericity: false } as never,
   );
   ok(rc.some((c) => /Geisser-Greenhouse epsilon/.test(c.text)), `RM two-way GG check present: ${JSON.stringify(rc)}`);
-  console.log("ok - assumption diagnostics (three-way / nested / multifactor / two-way RM + ordinary BF)");
+
+  // Sweep 128: Brown–Forsythe is degenerate at 2 values per cell/group
+  // (both deviations from the median are |a−b|/2, within-cell SS = 0, so
+  // F = ∞ / P = 0 whenever spreads differ at all). Every site below has
+  // 2 per cell/group with deliberately differing spreads — the old code
+  // reported a false "SDs may differ" failure on each; now the check
+  // must say "not tested" (one-way: Bartlett's still runs, BF omitted).
+  // The n=3 fixtures above still report Brown–Forsythe.
+  const bfNotTested = (cs: { ok: boolean; text: string }[], what: string) => {
+    ok(
+      cs.some((c) => c.ok && /Equal SDs .*not tested/.test(c.text) && /Brown-Forsythe/.test(c.text)),
+      `${what}: Brown-Forsythe not tested at n=2: ${JSON.stringify(cs)}`,
+    );
+    ok(
+      !cs.some((c) => !c.ok && /Brown-Forsythe/.test(c.text)),
+      `${what}: no Brown-Forsythe failure at n=2: ${JSON.stringify(cs)}`,
+    );
+  };
+
+  // Two-way ordinary, 2 replicates/cell, cell spreads 1 vs 10.
+  bfNotTested(
+    await runChecks(
+      "two-way-anova",
+      {
+        columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+        rows: [
+          [null, "0", "2", "0", "20"],
+          [null, "10", "12", "10", "30"],
+        ],
+        groups: 2,
+        replicates: 2,
+      },
+      { design: "ordinary", posthoc: "none", posthocTarget: "groups" } as never,
+    ),
+    "two-way n=2",
+  );
+
+  // Three-way, 2 replicates/cell, cell half-ranges 1/4/2 differing.
+  bfNotTested(
+    await runChecks(
+      "three-way-anova",
+      {
+        columns: ["Title", "A0:Y1", "A0:Y2", "A1:Y1", "A1:Y2"],
+        rows: [
+          [null, "0", "2", "0", "8"],
+          [null, "10", "12", "10", "18"],
+          [null, "20", "24", "20", "28"],
+          [null, "30", "34", "30", "38"],
+        ],
+        groups: 2,
+        replicates: 2,
+        rowGroups: threeWayData.rowGroups,
+      },
+      { posthoc: "none" } as never,
+      threeWayData.rowGroups,
+    ),
+    "three-way n=2",
+  );
+
+  // Nested, 2 subcolumn means/group with differing spreads
+  // (means A=[2,4], B=[5,11], C=[8,20], replicates ±1).
+  bfNotTested(
+    await runChecks(
+      "nested-anova",
+      {
+        columns: [
+          "Title",
+          "A:S1:R1", "A:S1:R2", "A:S2:R1", "A:S2:R2",
+          "B:S1:R1", "B:S1:R2", "B:S2:R1", "B:S2:R2",
+          "C:S1:R1", "C:S1:R2", "C:S2:R1", "C:S2:R2",
+        ],
+        rows: [
+          [null, "1", "3", "3", "5", "4", "6", "10", "12", "7", "9", "19", "21"],
+          [null, "1", "3", "3", "5", "4", "6", "10", "12", "7", "9", "19", "21"],
+        ],
+        groups: 3,
+        subgroups: 2,
+        replicates: 2,
+      },
+      { posthoc: "none" } as never,
+    ),
+    "nested n=2",
+  );
+
+  // Multifactor, 2/cell, cell half-ranges 1 vs 3 vs 4 (cell means as §8).
+  bfNotTested(
+    await runChecks(
+      "multifactor-anova",
+      {
+        columns: ["Title", "Y", "Dose", "Sex"],
+        rows: [
+          [null, "1", "lo", "F"], [null, "3", "lo", "F"],
+          [null, "0", "lo", "M"], [null, "6", "lo", "M"],
+          [null, "4", "mid", "F"], [null, "6", "mid", "F"],
+          [null, "2", "mid", "M"], [null, "10", "mid", "M"],
+          [null, "8", "hi", "F"], [null, "10", "hi", "F"],
+          [null, "6", "hi", "M"], [null, "14", "hi", "M"],
+        ],
+      },
+      mfParams({ posthoc: "none" }) as never,
+    ),
+    "multifactor n=2",
+  );
+
+  // One-way (pre-existing site, same degeneracy): A=[0,2] B=[0,8] C=[0,4].
+  // Bartlett's may say what it likes; Brown-Forsythe must be omitted and
+  // the omission stated, never a P = 0 failure.
+  const ow = await runChecks(
+    "anova",
+    {
+      columns: ["Title", "A", "B", "C"],
+      rows: [
+        [null, "0", "0", "0"],
+        [null, "2", "8", "4"],
+      ],
+    },
+    { posthoc: "none" } as never,
+  );
+  ok(
+    ow.some((c) => /Brown-Forsythe needs at least 3 values in every group/.test(c.text)),
+    `one-way n=2: Brown-Forsythe omission stated: ${JSON.stringify(ow)}`,
+  );
+  ok(
+    !ow.some((c) => /Brown-Forsythe P/.test(c.text)),
+    `one-way n=2: no Brown-Forsythe P value: ${JSON.stringify(ow)}`,
+  );
+  console.log("ok - assumption diagnostics (three-way / nested / multifactor / two-way RM + ordinary BF; BF not tested at n=2, sweep 128)");
 }
 
 // ── 10. Registries: params validate, MCP schema carries the new keys ──
@@ -555,9 +703,13 @@ const mfP = (out: AnalysisResult, g1: string, g2: string) => {
     "multifactor fdr + effectSizes params validate",
   );
   strictEqual(
-    validateAnalysisParams("multifactor-anova", { posthoc: "games-howell" }).errors.length > 0,
-    true,
-    "multifactor games-howell params refused by the validator",
+    validateAnalysisParams("multifactor-anova", {
+      response: "Y",
+      factors: ["Dose"],
+      posthoc: "games-howell",
+    }).errors.length,
+    0,
+    "multifactor games-howell params validate (seq 181)",
   );
   strictEqual(
     validateAnalysisParams("nested-anova", { posthoc: "none", effectSizes: false }).errors.length,
@@ -569,7 +721,7 @@ const mfP = (out: AnalysisResult, g1: string, g2: string) => {
     { params: { name: string; enum?: string[] }[] }
   >;
   const mfPosthoc = schema["multifactor-anova"].params.find((p) => p.name === "posthoc")?.enum ?? [];
-  for (const m of ["sidak", "holm-sidak", "lsd", "dunnett", "fdr"])
+  for (const m of ["sidak", "holm-sidak", "lsd", "dunnett", "fdr", "games-howell"])
     ok(mfPosthoc.includes(m), `MCP schema multifactor posthoc enum carries ${m}: ${mfPosthoc.join(",")}`);
   const mfNames = schema["multifactor-anova"].params.map((p) => p.name);
   for (const n of ["control", "fdrMethod", "fdrQ", "effectSizes"])

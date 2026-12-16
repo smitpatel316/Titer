@@ -103,6 +103,7 @@ import { runChiSquare } from "./contingency/chi-square";
 import { runChiSquareGof } from "./contingency/chi-square-gof";
 import { runBinomialTest } from "./contingency/binomial-test";
 import { runSurvival } from "./survival/survival-analysis";
+import { runCompetingRisks, type CompetingRisksParams } from "./survival/competing-risks";
 import { runCox } from "./survival/cox-regression";
 import { runMcNemar } from "./contingency/mcnemar";
 import { runCoxPH } from "./survival/cox-ph";
@@ -444,6 +445,14 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
     minColumns: 3,
     requiredPackages: ["survival"],
     run: (c, p) => runSurvival(c, p as SurvivalParams),
+  },
+  // Competing risks (plane2 lane G): registered, in the MCP params schema
+  // and the wizard; a stacked-step graph is the scoped remainder. No
+  // requiredPackages — pure arithmetic (competing-risks.ts).
+  "competing-risks": {
+    label: "Cumulative incidence (competing risks)",
+    minColumns: 2,
+    run: async (c, p) => runCompetingRisks(c, p as CompetingRisksParams),
   },
   cox: {
     label: "Cox proportional hazards regression",
