@@ -242,8 +242,15 @@ exists on #238. This lane did not escalate to `full review`: the brief queues
 `@coderabbitai review` retriggers only, and a full-review command on an open
 PR is a parent call for the next window.
 
-This lane's own addendum PR trigger is recorded at the foot of this section
-after creation. TODO-FILL-OWNPR
+This lane's own addendum PR [#256](https://github.com/smitpatel316/Titer/pull/256)
+was triggered once at 19:14:06Z
+([7782627037](https://github.com/smitpatel316/Titer/pull/256#issuecomment-7782627037)),
+fired deliberately after the 19:14:01Z reset as single owner; no bot reply
+within the 25 s settle = accepted-pending. The PR-open auto-review had already
+posted a "review in progress" walkthrough at 19:00:42Z
+([7782263211](https://github.com/smitpatel316/Titer/pull/256#issuecomment-7782263211));
+#256 still had 0 formal bot reviews and 0 inline bot comments at 19:14:36Z.
+Any late landing on #256 belongs to the next addendum by `submitted_at`.
 
 
 ## Refusals, this run (verbatim)
