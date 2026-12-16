@@ -166,7 +166,9 @@ function fakeRunDeps() {
     createTableWithData: (t: never, d: TableData, n: string) =>
       actions2.createTableWithData(t as string, d, n),
     getNode: (id: string) => Object.values(nodes2).find((n) => n.id === id) as never,
-    updateTable: () => undefined,
+    // Clean-applied guard (sweep 129 M2) reads the table back: the mock
+    // must actually apply the clean, like the real store.
+    updateTable: (id: string, d: TableData) => actions2.updateTable(id, d),
     createAnalysis: () => "a-1",
     renameNode: () => undefined,
     createGraph: () => "g-1",
