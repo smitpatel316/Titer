@@ -114,6 +114,35 @@ export {
   runOnOpenTrustKey,
 } from "./document-helpers";
 
+/** The log lines of `runProjectScriptText` that report an effect which
+ *  did not finish (its per-effect catch in script-effects.ts: a plain
+ *  `Couldn't run <effect-type>: …` for a known effect type, a sheet-named
+ *  `Couldn't export "…": …`, and the ExportAllPDF partial-batch summary
+ *  `N of the M sheets could not be exported`). The runner returns those
+ *  with `stopped: false` — the script engine finished, its effects did
+ *  not all — so the saved-script hook reads them here to surface the
+ *  failure instead of reporting the run a success. Successful-effect
+ *  warnings (a raster PDF fallback notice) carry no such prefix and stay
+ *  warnings; a batch PDF written with sheets missing is a failure the
+ *  user must see, so its lines — the sheet-named line and the count
+ *  summary — count here too. The effect-type list is the runner's
+ *  `executeEffect` switch, so a script merely echoing similar words is
+ *  not mistaken for a failed effect. */
+export function scriptEffectFailureLines(log: string[]): string[] {
+  const failures: string[] = [];
+  for (const entry of log)
+    for (const line of entry.split("\n"))
+      if (
+        /^Couldn't run (export-graph|export-all-pdf|write-text-file|save-project|send-to-office|save-project-as|print|close-dialog): /.test(
+          line,
+        ) ||
+        line.startsWith("Couldn't export ") ||
+        /^\d+ of the \d+ sheets could not be exported/.test(line)
+      )
+        failures.push(line);
+  return failures;
+}
+
 /** Seq 695 (save queue double-escape race): run one manual-save escape
  *  flight (the flight `save()` starts when its queue wait passes the
  *  bound) serialized against the tab's previous escape flight. A second
@@ -2650,7 +2679,10 @@ export function useDocument() {
    *  that applies it only lands in `latest.current` when React commits:
    *  a caller that reads the store straight after this returns would see
    *  the pre-script project (Issue 19). A script that stops calls the
-   *  close off — the window stays open. */
+   *  close off — the window stays open. So does a script whose effects
+   *  failed (`scriptEffectFailureLines`): the engine finishing is not the
+   *  run succeeding, and the log is the only channel the runner leaves —
+   *  its successful changes still apply, only the close is called off. */
   const runSavedScripts = async (
     scripts: ProjectScript[] | undefined,
     hook: "runOnOpen" | "runOnClose",
@@ -2683,6 +2715,18 @@ export function useDocument() {
           "error",
         );
         continue;
+      }
+      const failures = scriptEffectFailureLines(result.log);
+      if (failures.length) {
+        ok = false;
+        await native.alert(
+          `Script “${entry.name}” Did Not Complete`,
+          [
+            `The ${hook === "runOnOpen" ? "run-on-open" : "run-on-close"} script ran, but some of its effects failed:`,
+            ...failures,
+          ].join("\n"),
+          "error",
+        );
       }
       if (JSON.stringify(result.doc) !== JSON.stringify(current)) {
         const beforeRevision = latest.current.revision;

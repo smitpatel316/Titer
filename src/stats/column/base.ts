@@ -101,6 +101,37 @@ export const extremeScale = (values: number[]): number => {
  *  `pairs` (`diff(i, j)`). An empty group comes back as nulls (n = 0), never
  *  NaN: R's `mean(numeric(0))` is NaN, and `?? null` does not catch NaN, so
  *  the mapping coerces it here (v1.5.0 m18). */
+/** Median of the original values. Used only where scaling already erased
+ *  small values (Low#204): the scaled median multiplied back cannot
+ *  recover a value that divided to 0. Even-n midpoint is a/2 + b/2 so
+ *  opposite-extreme middles stay finite; ordinary magnitudes never call
+ *  this (scale 1 keeps R's median bit-for-bit). */
+export const medianOf = (values: readonly number[]): number | null => {
+  if (!values.length) return null;
+  const s = [...values].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  if (s.length % 2 === 1) return s[mid];
+  const [a, b] = [s[mid - 1], s[mid]];
+  return a === b ? a : a / 2 + b / 2;
+};
+
+/** R type-6 quantile ((n+1)p interpolation) of the original values, for the
+ *  same scaled-group override as `medianOf` (Low#204). Interpolation is
+ *  overflow-safe across opposite signs. */
+export const quantileType6Of = (values: readonly number[], p: number): number | null => {
+  if (!values.length) return null;
+  const s = [...values].sort((a, b) => a - b);
+  const h = (s.length + 1) * p;
+  const j = Math.floor(h);
+  if (j < 1) return s[0];
+  if (j >= s.length) return s[s.length - 1];
+  const a = s[j - 1];
+  const b = s[j];
+  const g = h - j;
+  if (a === b) return a;
+  return a < 0 !== b < 0 ? a * (1 - g) + b * g : a + g * (b - a);
+};
+
 export async function describe(
   groups: Group[],
   pairs: [number, number][] = [],
@@ -131,9 +162,14 @@ export async function describe(
         `gm<-mean(unlist(G));` +
         `c(${R_DESCRIBE}${pairs.map(([i, j]) => `,d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join("")})`,
     );
-    if (scale !== 1)
+    if (scale !== 1) {
       for (const k of Object.keys(v))
         if (!k.startsWith("n_") && v[k] != null) v[k] = v[k]! * scale;
+      // The median comes from the original values (Low#112, see medianOf).
+      groups.forEach((g, i) => {
+        if (v[`md_${i}`] != null) v[`md_${i}`] = medianOf(g.values);
+      });
+    }
     return { groups: describedBy(v, groups), diff: (i, j) => num(v[`d_${i}_${j}`]) };
   }
   const v = await evalNamedVector(
@@ -142,6 +178,8 @@ export async function describe(
   for (const [i, s] of perGroup.entries()) {
     if (s === 1) continue;
     for (const k of [`m_${i}`, `s_${i}`, `e_${i}`, `md_${i}`]) if (v[k] != null) v[k] = v[k]! * s;
+    // The median comes from the original values (Low#112, see medianOf).
+    if (v[`md_${i}`] != null) v[`md_${i}`] = medianOf(groups[i]!.values);
   }
   if (pairs.length) {
     const dv = await evalNamedVector(

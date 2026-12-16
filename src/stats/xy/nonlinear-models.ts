@@ -372,6 +372,10 @@ export interface ModelSpec {
    *  the curve on the raw scale is exp() of the lm fit, so the lm
    *  predict() path (interpolation band inversion) must not run. */
   logY?: boolean;
+  /** True when the lm fit has no intercept (line-through-origin): R's R²
+   *  denominator is then the uncentered sum(y²), not the centered SST —
+   *  the summary guard must test that denominator (Low#108). */
+  noIntercept?: boolean;
   /** nls models only: R defining `g<-function(xv,p)` — the curve evaluated at
    *  X `xv` with parameter vector `p` (named, as `coef(m)` reports them).
    *  Used for the confidence band (delta method) and inverse prediction. */
@@ -633,7 +637,7 @@ export function modelSpec(
       return { kind: "lm", fit: "m<-lm(y~x)", terms: ["Intercept", "Slope"] };
     case "line-through-origin":
       // B6 §Lines #3: Y = Slope·X, no intercept — lm without one.
-      return { kind: "lm", fit: "m<-lm(y~x-1)", terms: ["Slope"] };
+      return { kind: "lm", fit: "m<-lm(y~x-1)", terms: ["Slope"], noIntercept: true };
     case "horizontal-line":
       // B6 §Lines #4: Y = Mean — lm on the intercept alone.
       return { kind: "lm", fit: "m<-lm(y~1)", terms: ["Mean"] };

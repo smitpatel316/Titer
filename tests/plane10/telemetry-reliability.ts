@@ -446,7 +446,7 @@ await t("source pins: recorder seams are wired at the real stage points", () => 
     ok(updates.includes(`noteUpdateStage?.(${needle}`) || updates.includes(`noteUpdateStage?.(updatePhase`), `updates.ts notes ${needle}`);
   }
   const main = readFileSync("src/main.tsx", "utf8");
-  ok(main.includes("beginTelemetrySession()"), "session begins at launch");
+  ok(main.includes("beginTelemetrySession("), "session begins at launch");
   ok(main.includes("noteColdStartInteractive()"), "cold start noted after first render");
   const parse = readFileSync("src/lib/project-parse.ts", "utf8");
   ok(parse.includes("recordLargeOpen(countProjectDataRows(result.project)"), "project-open hook at parse completion");

@@ -891,7 +891,7 @@ fn swap_helper_script(pid: u32, stage: &Path, download_dir: &Path, bundle: &Path
          # Titer update helper: swap the bundle once the old app has exited,\n\
          # unless the quit was cancelled (the still-wanted marker is gone).\n\
          while kill -0 {pid} 2>/dev/null; do sleep 1; done\n\
-         if [ ! -f {marker} ]; then rm -rf {stage}; exit 0; fi\n\
+         if [ ! -f {marker} ]; then rm -rf {stage}; rm -rf {download_dir}; exit 0; fi\n\
          OLD={bundle}\n\
          BACKUP=\"$OLD.titer-update-backup\"\n\
          if [ ! -d \"$OLD\" ] && [ -d \"$BACKUP\" ]; then if mv \"$BACKUP\" \"$OLD\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1; fi\n\
@@ -949,11 +949,15 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     // The zip has done its job once staging settles — success or
     // failure — and nothing else removes its ~137 MB staging dir (the
     // download step only cleans up after its own failures), so every
-    // exit below cleans it. The helper script removes it again on its
-    // success exit, covering a crash between arming and the clean here.
-    let clean_download = || {
-        let _ = std::fs::remove_dir_all(download_dir);
-    };
+    // exit below cleans it. Sweep 131 Low #9: EVERY clean goes
+    // through `clean_download_unless_armed`, including the pre-claim
+    // exits — two applies racing on the same downloaded asset share
+    // one download dir, and a pre-claim failure (manifest/sha/bundle
+    // checks) in the loser must not delete the winner's zip from
+    // under its staging. On success this apply IS the armed winner,
+    // so the clean is a no-op and the helper script removes the
+    // download dir on its swap / called-off exits.
+    let clean_download = || clean_download_unless_armed(download_dir);
     // The channel's word on this version: the manifest must promise this
     // version, and the file must hash to the manifest's sha256.
     let (manifest_version, _url, sha256, _size) =
@@ -1073,8 +1077,10 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         release_armed_update(&marker);
         cleanup_staging_dir(&stage);
     }
-    // Success needs the zip gone too: extraction is done and the
-    // helper works from the stage dir, never the zip.
+    // Failure: reclaim the zip (the claim was just released, unless a
+    // racing winner now owns this same download dir). Success: this
+    // apply is the armed winner, so `clean_download` leaves the zip
+    // for the helper script's exits to remove (sweep 131 Low #9).
     clean_download();
     outcome
 }
@@ -1485,7 +1491,7 @@ mod tests {
         );
         assert_eq!(
             script.matches("rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"").count(),
-            4,
+            5,
             "{script}"
         );
         assert!(script.contains("open \"$OLD\""), "{script}");
@@ -1516,7 +1522,7 @@ mod tests {
         );
         // After the PID exits, before the bundle is touched: no marker,
         // no swap — the stage is cleaned up and the helper exits.
-        let marker_check = "if [ ! -f \"/tmp/titer-update-2.0.36-abcdefghijklmnop/still-wanted\" ]; then rm -rf \"/tmp/titer-update-2.0.36-abcdefghijklmnop\"; exit 0; fi";
+        let marker_check = "if [ ! -f \"/tmp/titer-update-2.0.36-abcdefghijklmnop/still-wanted\" ]; then rm -rf \"/tmp/titer-update-2.0.36-abcdefghijklmnop\"; rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"; exit 0; fi";
         assert!(script.contains(marker_check), "{script}");
         let wait_at = script.find("while kill -0").unwrap();
         let marker_at = script.find(marker_check).unwrap();

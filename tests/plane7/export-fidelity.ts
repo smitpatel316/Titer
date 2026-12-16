@@ -202,7 +202,7 @@ pin("F: decimated restore carries the legend toggle's visibility", () => {
   (fig2.data as T[]).at(-1)!.visible = "legendonly";
   strictEqual(exported(fig2)[0].visible, "legendonly", "visibility collected from any sibling part");
   const ras = rastered(fig2);
-  ok(ras.every((t) => t.visible !== "legendonly" || t.mode === "markers"), "raster points part carries its own toggle");
+  ok(ras.every((t) => t.visible === "legendonly"), "every raster part carries the toggle (sweep 131: line/errors too)");
   strictEqual(ras.find((t) => t.mode === "markers" && t.marker?.color === "#ff0000")!.visible, "legendonly", "raster points stay hidden too");
 });
 

@@ -56,15 +56,36 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
       });
       const lineX: (number | null)[] = [];
       const lineY: (number | null)[] = [];
-      for (const idxs of strands.values()) {
-        const sorted = [...idxs].sort((a, b) => pts.x[a] - pts.x[b]);
-        if (lineX.length) {
-          lineX.push(null);
-          lineY.push(null);
+      // Low#319 spaghetti sub-scope, provable case only: when every present
+      // point sits on one strand, a blank row's strand is not a choice —
+      // it is that strand. The row (numeric X, no value in this set) joins
+      // the line as a missing entry at its X, so the line breaks there
+      // with connectGaps off and joins across it with the flag on (safe
+      // here: a single strand has no separators for connectgaps to jump).
+      // With several strands, which strand a blank belongs to stays
+      // undecided (#242) and blanks keep the paired-points assignment.
+      const singleStrand = strands.size === 1 ? [...strands.values()][0] : undefined;
+      if (singleStrand) {
+        const gaps = xCol.rows.filter((r) => set.columns.every((c) => c.byRow[r] == null));
+        const entries = [
+          ...singleStrand.map((k) => ({ sx: pts.x[k]!, x: xs[k]!, y: ysv[k]! as number | null })),
+          ...gaps.map((r) => ({ sx: xCol.byRow[r]!, x: xCol.byRow[r]!, y: null as number | null })),
+        ].sort((a, b) => a.sx - b.sx);
+        for (const e of entries) {
+          lineX.push(e.x);
+          lineY.push(e.y);
         }
-        for (const k of sorted) {
-          lineX.push(xs[k]);
-          lineY.push(ysv[k]);
+      } else {
+        for (const idxs of strands.values()) {
+          const sorted = [...idxs].sort((a, b) => pts.x[a] - pts.x[b]);
+          if (lineX.length) {
+            lineX.push(null);
+            lineY.push(null);
+          }
+          for (const k of sorted) {
+            lineX.push(xs[k]);
+            lineY.push(ysv[k]);
+          }
         }
       }
       return [
@@ -75,6 +96,9 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
           x: lineX,
           y: lineY,
           ...(set.name === right ? { yaxis: "y2" } : {}),
+          // Single-strand gaps join across when connectGaps is on, as in
+          // the normal branch; multi-strand separators must stay breaks.
+          ...(singleStrand && options.connectGaps ? { connectgaps: true } : {}),
           line: paint.line(set.name, i),
           hoverinfo: "skip",
         },
@@ -117,29 +141,63 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
     // graph; unset, the graph's `xyStyle` governs every series alike.
     const style = options.series?.[set.name]?.xyStyle ?? options.xyStyle;
     const mode = style === "line" ? "lines" : style === "points+line" ? "lines+markers" : "markers";
+    // A blank Y row stays in the line data as a missing entry at its X, so
+    // `connectGaps` can break there (off) or join across it (on): without
+    // the entry both settings draw one continuous line. The gap rows are
+    // the X rows holding no value of this set (a summary set's Mean column,
+    // looked up as `xyDrawn` looks it up); the entries ride at the end of
+    // the drawn arrays and the X sort below puts each at its place. Only
+    // line modes take gaps — markers draw nothing at a null either way.
+    // (The spaghetti branch above keeps its strand assignment from paired
+    // points only; which strand a blank belongs to is left undecided.)
+    let dx = d.x;
+    let dy: (number | null)[] = d.y;
+    let dkeys = d.keys;
+    let derr = d.errors;
+    let derrm = d.errorMinus;
+    let dxerr = d.xErrors;
+    if (mode !== "markers" && d.x.length) {
+      const meanCol =
+        summary !== undefined && summary !== "replicates"
+          ? (set.columns.find((c) => c.name.slice(c.name.lastIndexOf(":") + 1) === "Mean") ??
+            set.columns.find((c) => c.spread))
+          : undefined;
+      const gapCols = meanCol ? [meanCol] : set.columns;
+      const gaps = xCol.rows.filter((r) => gapCols.every((c) => c.byRow[r] == null));
+      if (gaps.length) {
+        dx = [...d.x, ...gaps.map((r) => xCol.byRow[r]!)];
+        dy = [...d.y, ...gaps.map(() => null)];
+        if (dkeys) dkeys = [...dkeys, ...gaps.map((r) => pointKeyOf(set.columns[0]!.name, r))];
+        if (derr) derr = [...derr, ...gaps.map(() => NaN)];
+        if (derrm) derrm = [...derrm, ...gaps.map(() => NaN)];
+        if (dxerr) dxerr = [...dxerr, ...gaps.map((r) => xErr?.byRow[r] ?? 0)];
+      }
+    }
     // Sort by X only when the mode draws a line: the line must follow the
     // trend, not the table's row order. Markers-only has no connecting line,
     // so the points keep table row order (the reference golden for Height vs
     // Weight is recorded that way).
     const order =
-      mode !== "markers" ? d.x.map((_, k) => k).sort((a, b) => d.x[a] - d.x[b]) : d.x.map((_, k) => k);
+      mode !== "markers" ? dx.map((_, k) => k).sort((a, b) => dx[a] - dx[b]) : dx.map((_, k) => k);
     const pick = <T>(v: T[] | undefined) => (v ? order.map((k) => v[k]) : undefined);
-    const px = pick(d.x)!;
-    const py = pick(d.y)!;
-    const pkeys = pick(d.keys);
+    const px = pick(dx)!;
+    const py = pick(dy)!;
+    const pkeys = pick(dkeys);
     // Hand-nudged points (seq 365) stand where they were moved; their error
-    // bars (relative lengths) and any band follow them.
+    // bars (relative lengths) and any band follow them. A gap entry has no
+    // point to nudge (and must not gain a y from the offset).
     if (pkeys)
       for (let k = 0; k < pkeys.length; k++) {
         const o = pointOffsetOf(options, pkeys[k]);
-        if (o) {
+        const yv = py[k];
+        if (o && yv != null) {
           px[k] += o.x;
-          py[k] += o.y;
+          py[k] = yv + o.y;
         }
       }
-    const perr = pick(d.errors);
-    const perrm = pick(d.errorMinus);
-    const pxerr = pick(d.xErrors);
+    const perr = pick(derr);
+    const perrm = pick(derrm);
+    const pxerr = pick(dxerr);
     const trace = {
       type: "scatter",
       mode,

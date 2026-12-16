@@ -550,12 +550,15 @@ fn cap_tool_payload_watched(
     }
     if let Some(obj) = value.as_object_mut() {
         obj.insert("truncated".to_string(), serde_json::Value::Bool(true));
-        obj.insert(
-            "truncation_note".to_string(),
-            serde_json::Value::String(
-                TRUNCATION_NOTE.to_string(),
-            ),
-        );
+        // Sweep 131 Low #14: a truncated payload must not keep
+        // claiming `valid: true` (the draft-workflow / withdraw
+        // answers) — the file/issues the verdict rested on may be
+        // exactly what the cap cut. Mark it invalid; the truncation
+        // note says why and how to ask narrower.
+        if obj.get("valid") == Some(&serde_json::Value::Bool(true)) {
+            obj.insert("valid".to_string(), serde_json::Value::Bool(false));
+        }
+        obj.insert("truncation_note".to_string(), serde_json::Value::String(TRUNCATION_NOTE.to_string()));
         obj.insert("payload_bytes_before".to_string(), serde_json::json!(before));
     }
     (true, watched_cut)
@@ -624,7 +627,14 @@ pub(super) fn jobs_payload(jobs: &[Job], offset: usize) -> serde_json::Value {
 /// stored order and every kept line stays intact (CR on #229).
 pub(super) fn activity_payload(lines: Vec<String>) -> serde_json::Value {
     let total_lines = lines.len();
-    let before = rough_len(&serde_json::json!({ "lines": lines, "total_lines": total_lines }));
+    // Sweep 131 Low #11: measure each line once and walk suffix sums
+    // from the newest end — re-measuring (and cloning) the whole
+    // kept vec after every `remove(0)` was quadratic in the line
+    // count. `escaped_len` is the same measure `rough_len` applies
+    // to a string; the envelope overhead is measured once, empty.
+    let line_lens: Vec<usize> = lines.iter().map(|l| escaped_len(l) + 1).collect();
+    let envelope = rough_len(&serde_json::json!({ "lines": [], "total_lines": total_lines }));
+    let before = envelope + line_lens.iter().sum::<usize>().saturating_sub(1);
     if before <= MAX_TOOL_PAYLOAD_BYTES {
         return serde_json::json!({ "lines": lines, "total_lines": total_lines });
     }
@@ -633,20 +643,17 @@ pub(super) fn activity_payload(lines: Vec<String>) -> serde_json::Value {
     // a JSONL line would remove its closing delimiters and undo the
     // per-line validity `truncate_activity_line` established. Dropping
     // from the oldest end keeps the newest tail, in stored order.
-    let mut kept = lines;
     let budget = PAYLOAD_CAP_TARGET.saturating_sub(1024);
-    while kept.len() > 1
-        && rough_len(&serde_json::json!({ "lines": kept, "total_lines": total_lines })) > budget
-    {
-        kept.remove(0);
+    let mut start = lines.len();
+    let mut used = envelope;
+    while start > 0 && used + line_lens[start - 1] <= budget {
+        used += line_lens[start - 1];
+        start -= 1;
     }
-    if kept.len() == 1
-        && rough_len(&serde_json::json!({ "lines": kept, "total_lines": total_lines })) > budget
-    {
-        // One line alone busts the budget (callers normally
-        // pre-truncate): an empty tail beats an over-cap payload.
-        kept.clear();
-    }
+    // One line alone busts the budget (callers normally
+    // pre-truncate): `start` stays at the end and the tail is empty,
+    // which beats an over-cap payload.
+    let kept: Vec<String> = lines.into_iter().skip(start).collect();
     serde_json::json!({
         "lines": kept,
         "total_lines": total_lines,
@@ -742,6 +749,9 @@ pub(super) fn draft_workflow_payload(mut out: serde_json::Value) -> serde_json::
             obj.insert("total_issues".to_string(), serde_json::json!(total));
         }
     }
+    // If the cap cuts, `cap_tool_payload` also flips a `valid: true`
+    // verdict to false (sweep 131 Low #14): a partial file/issues
+    // list cannot carry the uncut validation verdict.
     cap_tool_payload(&mut out);
     out
 }

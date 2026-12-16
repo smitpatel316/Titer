@@ -236,7 +236,7 @@ export interface PluginWebviewSession {
    *  entry file (analysis-only plugins have nothing to execute). */
   source: string;
   /** What the plugin was granted when this frame launched. The
-   *  interceptor enforces the LIVE grants (see `resolveLivePermissions`),
+   *  interceptor enforces the LIVE grants (see `resolveLiveGrantedPermissions`),
    *  not this snapshot — a re-enable with fewer permissions narrows the
    *  frame's calls without waiting for a relaunch. */
   grantedPermissions: readonly PluginPermission[];
@@ -317,16 +317,16 @@ function resolveLiveDeclared(session: PluginWebviewSession): readonly PluginPerm
   return liveDeclaredPermissions.get(session.pluginId) ?? session.declaredPermissions;
 }
 
-/** The permissions the interceptor enforces for a session: the live
- *  grants when the loader recorded any, else the session's snapshot —
- *  intersected with the declared set, so a stored grant broader than
- *  the manifest it sits beside can never widen a call. The guard
- *  re-applies the same intersection from the context it is handed;
- *  this keeps the effective set honest at the broker too. */
-function resolveLivePermissions(session: PluginWebviewSession): readonly PluginPermission[] {
-  const granted = liveGrantedPermissions.get(session.pluginId) ?? session.grantedPermissions;
-  const declared = resolveLiveDeclared(session);
-  return declared ? granted.filter((p) => declared.includes(p)) : granted;
+/** The RAW live grants for a session: the live record when the
+ *  loader recorded any, else the session's snapshot — deliberately
+ *  NOT intersected with the declared set. The guard intersects from
+ *  the context it is handed (`effectivePermissions`), so enforcement
+ *  is identical either way, but it needs the raw grants to tell
+ *  "granted but never declared" (the manifest must change; ticking
+ *  a box cannot help) from plain "not granted" in its denial reason
+ *  (Low #69). Intersecting here first erased that distinction. */
+function resolveLiveGrantedPermissions(session: PluginWebviewSession): readonly PluginPermission[] {
+  return liveGrantedPermissions.get(session.pluginId) ?? session.grantedPermissions;
 }
 
 /** Whether two grant sets hold the same permissions (order-insensitive). */
@@ -546,7 +546,18 @@ function positiveOr(value: number | undefined, fallback: number): number {
  * default.
  */
 export function resolvePluginCallTimeoutMs(command: string, timeoutMs?: number): number | undefined {
-  if (typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0) return timeoutMs;
+  // `setTimeout` overflows above 2^31-1 ms (it fires almost
+  // immediately and warns), so an explicit override that large is
+  // rejected outright instead of silently timing the call out at
+  // once (Low #56). The rejection lands before any host work runs.
+  if (typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    if (timeoutMs > 2 ** 31 - 1) {
+      throw new RangeError(
+        `Plugin call timeout ${timeoutMs} ms exceeds the maximum timer delay of ${2 ** 31 - 1} ms.`,
+      );
+    }
+    return timeoutMs;
+  }
   if (command === "titer.saveFile") return undefined;
   return PLUGIN_CALL_TIMEOUT_MS;
 }
@@ -568,7 +579,19 @@ function escapedStringChars(text: string): number {
     const code = text.charCodeAt(i);
     if (code === 0x22 || code === 0x5c) chars += 1; // \" \\
     else if (code < 0x20) chars += code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d ? 1 : 5;
-    else if (code >= 0xd800 && code <= 0xdfff) chars += 5; // \udXXX (over-counts valid pairs; safe side)
+    else if (code >= 0xd800 && code <= 0xdfff) {
+      // A valid surrogate pair serializes as the character itself —
+      // its two code units are already in the base length, so no
+      // escape surcharge (Low #57). Only a lone surrogate escapes.
+      if (code <= 0xdbff && i + 1 < text.length) {
+        const next = text.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          i++; // consume the low half with its high half
+          continue;
+        }
+      }
+      chars += 5; // \udXXX
+    }
   }
   return chars;
 }
@@ -591,7 +614,7 @@ function escapedStringChars(text: string): number {
  * `JSON.stringify` failing did before. The explicit stack also
  * keeps deeply nested payloads off the call stack.
  */
-function payloadCharsWithinCap(value: unknown, maxChars: number): number | null {
+export function payloadCharsWithinCap(value: unknown, maxChars: number): number | null {
   let total = 0;
   // Add to the count; false once over the cap (stop walking).
   const add = (chars: number): boolean => {
@@ -640,17 +663,42 @@ function payloadCharsWithinCap(value: unknown, maxChars: number): number | null 
         break;
     }
     if (entry instanceof ArrayBuffer || ArrayBuffer.isView(entry)) {
-      if (!add(entry.byteLength + 2)) return null;
+      // Charge a view's whole backing buffer, not just the visible
+      // range: structured clone preserves the buffer entire, so a
+      // 16-byte subview of a 1 MiB buffer forwards 1 MiB (Low #58).
+      const bytes = entry instanceof ArrayBuffer ? entry.byteLength : entry.buffer.byteLength;
+      if (!add(bytes + 2)) return null;
       continue;
     }
     if (entry instanceof Date) {
       if (!add(26)) return null; // quoted ISO string
       continue;
     }
+    if (entry instanceof WeakMap || entry instanceof WeakSet) {
+      // Entries are neither enumerable nor iterable — the forwarded
+      // size cannot be bounded, so fail closed (Low #59).
+      throw new PayloadUnsizableError("weak collection entries cannot be sized");
+    }
     if (ancestors.has(entry)) throw new PayloadUnsizableError("circular structure");
     ancestors.add(entry);
     stack.push({ exit: entry });
-    if (Array.isArray(entry)) {
+    if (entry instanceof Map || entry instanceof Set) {
+      // Collection entries are not enumerable properties, so the
+      // plain-object walk below would charge an empty collection
+      // and one holding a huge value identically. Size the entries
+      // explicitly (charged up front, like arrays, so a huge
+      // collection rejects without filling the stack) — cycles and
+      // BigInts inside are then caught by the walk itself (Low #59).
+      if (!add(entry.size * 2 + 2)) return null;
+      if (entry instanceof Map) {
+        for (const [key, value] of entry) {
+          stack.push({ value });
+          stack.push({ value: key });
+        }
+      } else {
+        for (const value of entry) stack.push({ value });
+      }
+    } else if (Array.isArray(entry)) {
       // Brackets + one comma per element, charged before pushing so
       // a huge flat array rejects without filling the stack.
       if (!add(entry.length + 2)) return null;
@@ -660,8 +708,13 @@ function payloadCharsWithinCap(value: unknown, maxChars: number): number | null 
       // Own enumerable string keys, as JSON.stringify walks them.
       // Values are read once and pushed; key costs are charged as
       // they are seen, so the walk aborts mid-object at the cap.
+      // One separator comma is charged per property after the first,
+      // matching the serialized form (Low #60); empty and
+      // single-property objects keep their previous counts.
+      let properties = 0;
       for (const key in entry) {
         if (!Object.prototype.propertyIsEnumerable.call(entry, key)) continue;
+        if (properties++ > 0 && !add(1)) return null;
         if (key.length + 3 > maxChars - total) return null;
         if (!add(escapedStringChars(key) + 3)) return null; // "key":
         stack.push({ value: (entry as Record<string, unknown>)[key] });
@@ -745,7 +798,7 @@ export async function interceptPluginCall(
     // `dispatchPluginCommand` below re-checks (defense in depth).
     const ctx = {
       pluginId: session.pluginId,
-      grantedPermissions: resolveLivePermissions(session),
+      grantedPermissions: resolveLiveGrantedPermissions(session),
       declaredPermissions: resolveLiveDeclared(session),
     };
     requirePluginCommand(ctx, command);

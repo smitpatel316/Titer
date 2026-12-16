@@ -65,9 +65,9 @@ check("accepts a full Lane-A-shaped payload", () => {
   equal(r.ok, true, JSON.stringify(r.ok ? "" : r.errors));
 });
 
-check("accepts a ping-only payload (no rollups)", () => {
+check("rejects a ping-only payload (no rollups, sweep 131)", () => {
   const r = validateTelemetryPayload({ v: 1, day: "2026-12-13", platform: "linux", arch: "x64", appVersion: "2.4.0", osMajor: null });
-  equal(r.ok, true);
+  equal(r.ok, false);
 });
 
 check("rejects unknown top-level fields (IP/UA/identity-shaped)", () => {

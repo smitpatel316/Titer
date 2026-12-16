@@ -124,6 +124,7 @@ import {
   applyPlotOrder,
   grandStatParts,
   applyAxisVisibility,
+  applyBarHover,
   applyMinorTicks,
   applyScaleBars,
   applyShowLegend,
@@ -185,6 +186,10 @@ export interface BuildBaseFigureOptions {
   /** The paint, instead of one sized by the graph's series: the K-means
    *  paint is sized by the linked result's cluster count. */
   paint?: Paint;
+  /** Leave the seq 408–414 frame pass to the caller (sweep 131):
+   *  `buildGraphFigure` runs it after the overlays, as the graph view
+   *  does, instead of over the base chart alone. */
+  deferAxisFrame?: boolean;
 }
 
 /** The inputs a figure is built from, resolved once and shared by the base
@@ -366,16 +371,20 @@ export function buildBaseFigure(
   applyScaleBars(fig, buildOptions, GRAPHS[type].horizontal);
   // Seq 408–414 frame pass (frame/spines/origins/Y title/category ticks/
   // row-title labels), as the graph view draws it — before the breaks in
-  // buildGraphFigure, so a broken axis remaps the origin lines.
-  applyAxisFrame(fig, buildOptions, {
-    horizontal: GRAPHS[type].horizontal,
-    rowTitles: drawDataset.titles,
-    // Row positions only mean table X values on a table-X graph: a
-    // residuals graph in a predicted mode plots fitted values on X.
-    rowXs: hasTableXAxis(type, buildOptions) ? splitXY(drawColumns).x?.byRow : undefined,
-    dateX:
-      hasTableXAxis(type, buildOptions) && (primaryData.xFormat === "date" || primaryData.xFormat === "elapsed"),
-  });
+  // buildGraphFigure, so a broken axis remaps the origin lines. The
+  // full-figure builder defers it until after the overlays (sweep 131:
+  // running it here, over the base chart alone, let an overlay that
+  // replaces layout furniture undo the frame the screen kept).
+  if (!opts.deferAxisFrame)
+    applyAxisFrame(fig, buildOptions, {
+      horizontal: GRAPHS[type].horizontal,
+      rowTitles: drawDataset.titles,
+      // Row positions only mean table X values on a table-X graph: a
+      // residuals graph in a predicted mode plots fitted values on X.
+      rowXs: hasTableXAxis(type, buildOptions) ? splitXY(drawColumns).x?.byRow : undefined,
+      dateX:
+        hasTableXAxis(type, buildOptions) && (primaryData.xFormat === "date" || primaryData.xFormat === "elapsed"),
+    });
   // Seq 403-407 axis passes, as the graph view draws them, so an export
   // shows what the screen shows.
   applyMinorTicks(fig, buildOptions, GRAPHS[type].horizontal, {
@@ -386,6 +395,10 @@ export function buildBaseFigure(
   // Label extras run in buildGraphFigure, after the overlays and breaks
   // that replace the axis labels/angles they decorate.
   fig.data = withCaps(fig.data, buildOptions);
+  // Bar hover names the bar's value, not its size over a moved
+  // baseline (sweep 131); the full builder reapplies it after the
+  // overlays for any bar they add.
+  applyBarHover(fig);
   // Plotting order (seq 363) over the base chart's traces, as the view
   // applies it; analysis overlays appended later stay on top.
   applyPlotOrder(fig, buildOptions);
@@ -490,7 +503,8 @@ export async function buildGraphFigure(
   const sheets = infoSheetsOf(nodes, rootOrder);
   const inputs = figureInputs(graph, nodes, rootOrder);
   if (!inputs) return { figure: null, overlays: [] };
-  const { parent, dataset, columns, buildOptions, options, choosable, shownSets, allSeries, seriesNames } = inputs;
+  const { parent, dataset, columns, drawDataset, drawColumns, buildOptions, options, choosable, shownSets, allSeries, seriesNames } =
+    inputs;
   // A frozen graph's overlays run on its snapshot, like its base chart.
   const data = graph.frozen && graph.frozenData ? graph.frozenData : parent.data!;
   const type = graph.graphType as GraphType;
@@ -675,6 +689,7 @@ export async function buildGraphFigure(
     columns: coxSurvivalCols,
     paint,
     hideLegend: opts.hideLegend,
+    deferAxisFrame: true,
   });
   if (!fig) return { figure: null, overlays: [] };
 
@@ -1022,6 +1037,18 @@ export async function buildGraphFigure(
   // What was drawn by hand, over everything else, as the view draws it — an
   // export that dropped the drawings showed a different graph than the screen.
   if (axes.x || axes.y) addDrawings(fig, options, logDrawn);
+  // Seq 408–414 frame pass after the overlays, as the graph view runs
+  // it (sweep 131) — deferred from buildBaseFigure so an overlay
+  // replacing layout furniture cannot undo it — before the inset
+  // copies and the breaks, whose remap owns the origin lines/ticks.
+  applyAxisFrame(fig, buildOptions, {
+    horizontal: !!horizontal,
+    rowTitles: drawDataset.titles,
+    rowXs: hasTableXAxis(type, buildOptions) ? splitXY(drawColumns).x?.byRow : undefined,
+    dateX: hasTableXAxis(type, buildOptions) && (data.xFormat === "date" || data.xFormat === "elapsed"),
+  });
+  // Bar hover over the final traces (sweep 131), overlays included.
+  applyBarHover(fig);
   // Axis hiding reapplies to the final layout: an overlay that replaces
   // fig.layout (the covariance heatmap) would otherwise resurrect axes
   // the base pass hid. Idempotent where nothing replaced the layout.

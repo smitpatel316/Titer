@@ -322,7 +322,7 @@ export function PreferencesDialog() {
             <p id={autosaveDescriptionId} className="text-small text-secondary">
               {autosave
                 ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after your last edit, when you switch sheets, and when you quit — only for projects that already have a file or cloud location.`
-                : `Off — remember to save (${isMac ? "⌘S" : "Ctrl+S"}); closing saves dirty local projects without asking, and asks about the rest.`}
+                : `Off — remember to save (${isMac ? "⌘S" : "Ctrl+S"}); Titer will still ask about unsaved changes when you close.`}
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
               Check for updates automatically
@@ -339,7 +339,8 @@ export function PreferencesDialog() {
               On — Titer quietly checks whether a newer version is out, about once a day (with a small check on
               launches later the same day, so a newer release can still prompt the same day).
               Off — no automatic check and no network request; Check for Updates… in the Titer menu still works
-              whenever you ask.
+              whenever you ask. If that manual check finds a required update, this version can no longer run:
+              closing the update dialog will quit Titer.
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
               Create an Info sheet with new data tables

@@ -283,6 +283,19 @@ export function validateTelemetryPayload(body: unknown, byteLength?: number): Va
       }
     }
   }
+  // Sweep 131: an empty payload (no rollup, or rollups carrying no
+  // counts at all) must not validate — it would count as an
+  // install-day in aggregates while reporting nothing. Require at
+  // least one non-empty rollup: a positive count, a bucket enum, or
+  // a map holding one, anywhere inside usage/reliability.
+  const nonEmpty = (v: unknown): boolean =>
+    typeof v === "number" ? v > 0
+    : typeof v === "string" ? v.length > 0
+    : isRecord(v) ? Object.values(v).some(nonEmpty)
+    : false;
+  if (!nonEmpty(body.usage) && !nonEmpty(body.reliability)) {
+    errors.push("payload: no non-empty usage or reliability rollup");
+  }
   if (errors.length > 0) return { ok: false, errors };
   return { ok: true, payload: body as unknown as TelemetryPayload };
 }
@@ -421,13 +434,19 @@ export function rankedCountsView(
   pick: (c: AggregateCell) => Record<string, number> | undefined,
 ): RankedCount[] {
   const totals = new Map<string, number>();
-  let installs = 0;
+  // Sweep 131: suppression backing is per key — only installs in cells
+  // that actually reported the key back it. A rare key reported by 2
+  // installs was unsuppressed whenever unrelated cells pushed the
+  // global install count past the threshold.
+  const backing = new Map<string, number>();
   for (const c of cells) {
-    installs += c.installs;
-    for (const [k, v] of Object.entries(pick(c) ?? {})) totals.set(k, (totals.get(k) ?? 0) + v);
+    for (const [k, v] of Object.entries(pick(c) ?? {})) {
+      totals.set(k, (totals.get(k) ?? 0) + v);
+      if (v > 0) backing.set(k, (backing.get(k) ?? 0) + c.installs);
+    }
   }
   return [...totals.entries()]
-    .map(([key, count]) => ({ key, count: suppressBelowThreshold(count, installs) }))
+    .map(([key, count]) => ({ key, count: suppressBelowThreshold(count, backing.get(key) ?? 0) }))
     .sort((a, b) => (b.count ?? -1) - (a.count ?? -1) || a.key.localeCompare(b.key));
 }
 

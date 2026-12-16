@@ -667,7 +667,18 @@ impl TiterMcpServer {
         }
         .await;
         match result {
-            Ok(out) => {
+            Ok(mut out) => {
+                // Sweep 131 Low #11: cap like every other read — the
+                // findings list is caller-sized (one finding per
+                // duplicate/band/note) and shipped whole. Totals
+                // (error_count/warning_count, plus total_findings
+                // stamped here) survive the cap at the root.
+                if let Some(total) = out.get("findings").and_then(|f| f.as_array()).map(|f| f.len()) {
+                    if let Some(obj) = out.as_object_mut() {
+                        obj.insert("total_findings".to_string(), serde_json::json!(total));
+                    }
+                }
+                cap_tool_payload(&mut out);
                 self.state.log_call("titer_check_table_compatibility", log_args, true, None);
                 Ok(Json(out))
             }

@@ -805,30 +805,50 @@ fn check_datatype(pairs: &[(String, String)], index: usize, version: &str) -> Re
             }
         }
     }
-    for (n, (_, value)) in bits_by_n {
+    // Sweep 131 Low #15: validate the UNION of channels carrying
+    // $PnB or $PnDATATYPE, in ascending parameter order (both maps
+    // are BTreeMaps, so the first refusal always names the same —
+    // lowest — offending parameter, never a hash-order accident).
+    // Iterating $PnB alone also let a channel with an invalid
+    // $PnDATATYPE but no $PnB pass unchecked.
+    let channels: std::collections::BTreeSet<usize> = bits_by_n.keys().chain(type_by_n.keys()).copied().collect();
+    if channels.is_empty() || type_by_n.len() < par {
+        // Some channel is governed by the global alone (or no channel
+        // declares anything): an ASCII/unknown global refuses here
+        // instead of passing because no $PnB happened to be present.
+        // A global every channel overrides (type_by_n covers $PAR)
+        // does not refuse — the overrides govern (sweep 118).
+        match datatype.as_deref() {
+            Some("A") if type_by_n.len() < par => {
+                return Err(format!(
+                    "Dataset {index} uses ASCII data ($DATATYPE A), which is unsupported — integer, float and double data only"
+                ));
+            }
+            Some(d) if !matches!(d, "I" | "F" | "D") && type_by_n.len() < par => {
+                return Err(format!("Dataset {index} has unsupported $DATATYPE {d:?} — expected I, F or D"));
+            }
+            _ => {}
+        }
+    }
+    for n in channels {
         let per_channel = type_by_n.contains_key(&n);
-        let effective = type_by_n
-            .get(&n)
-            .map(|(_, t)| t.as_str())
-            .or(datatype.as_deref());
+        let effective = type_by_n.get(&n).map(|(_, t)| t.as_str()).or(datatype.as_deref());
         let Some(effective) = effective else {
             continue; // No datatype anywhere for this channel: the crate reports it.
         };
-        let source = if per_channel {
-            format!("$P{n}DATATYPE")
-        } else {
-            "$DATATYPE".to_string()
-        };
+        let source = if per_channel { format!("$P{n}DATATYPE") } else { "$DATATYPE".to_string() };
         if effective == "A" && !per_channel {
             return Err(format!(
                 "Dataset {index} uses ASCII data ($DATATYPE A), which is unsupported — integer, float and double data only"
             ));
         }
         if !matches!(effective, "I" | "F" | "D") {
-            return Err(format!(
-                "Dataset {index} has unsupported {source} {effective:?} — expected I, F or D"
-            ));
+            return Err(format!("Dataset {index} has unsupported {source} {effective:?} — expected I, F or D"));
         }
+        let Some((_, value)) = bits_by_n.get(&n) else {
+            continue; // Datatype validated above; no width declared.
+        };
+        let value = *value;
         let bits = value.trim().parse::<usize>().map_err(|_| {
             format!("TEXT keyword $P{n}B has a non-numeric value {value:?}")
         })?;
@@ -2028,8 +2048,10 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
     let staged_has_nextdata = staged.has_nextdata;
     // Low #28: the chain walk stops before a headerless chained dataset,
     // but the crate still imports it — remember whether the selected
-    // dataset came from the walk so $TIMESTEP can fall back to the
-    // decoded dataset below instead of dropping to raw ticks silently.
+    // dataset came from the walk so ALL of its metadata (sweep 131
+    // Med #6: $PnB/$PnR/$PnS/$PnE/$PnG/$FIL/$CYT, not only $TIMESTEP)
+    // can fall back to the decoded dataset below instead of reading
+    // as absent.
     let chain_has_dataset = chain.get(dataset).is_some();
     // The crate mmaps the file; drop it before removing a staged copy.
     let read = (|| -> Result<ReadFcsSample, String> {
@@ -2049,27 +2071,35 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
                 )
             })?
         };
-        // Low #28 fallback: no chain entry for this dataset (headerless
-        // chained dataset) — read $TIMESTEP from the decoded dataset the
-        // crate imported. The keyword pairs go through the same
-        // `parse_timestep`/`lookup` rules as the chain walk
-        // (case-insensitive, space-padded keys, exact spelling winning),
-        // so a `$tImEsTeP` or ` $TIMESTEP ` key converts ticks exactly
-        // like a headered dataset's (CR on #229).
-        let (time_step, timestep_warning) = if chain_has_dataset {
-            (time_step, timestep_warning)
+        // Low #28 + sweep 131 Med #6 fallback: no chain entry for this
+        // dataset (headerless chained dataset) — the decoded dataset's
+        // keyword pairs stand in for the chain walk's TEXT pairs for
+        // EVERY metadata read below ($TIMESTEP, $PnB/$PnR/$PnS,
+        // $PnE/$PnG, $FIL/$CYT), through the same `lookup` rules
+        // (case-insensitive, space-padded keys, exact spelling
+        // winning), so a `$tImEsTeP` or ` $TIMESTEP ` key converts
+        // ticks exactly like a headered dataset's (CR on #229).
+        // Sorted by key: the crate's keyword map iterates in hash
+        // order, and `lookup`'s last-occurrence rule must not pick a
+        // different duplicate spelling run to run.
+        let selected_pairs: Vec<(String, String)> = if chain_has_dataset {
+            selected_pairs
         } else {
-            let pairs: Vec<(String, String)> = fcs
+            let mut pairs: Vec<(String, String)> = fcs
                 .metadata
                 .keywords
                 .iter()
                 .filter_map(|(k, v)| v.value_str().map(|raw| (k.clone(), raw.into_owned())))
                 .collect();
-            if lookup(&pairs, "$TIMESTEP").is_some() {
-                parse_timestep(&pairs)
-            } else {
-                (time_step, timestep_warning)
-            }
+            pairs.sort_by(|a, b| a.0.cmp(&b.0));
+            pairs
+        };
+        let (time_step, timestep_warning) = if chain_has_dataset {
+            (time_step, timestep_warning)
+        } else if lookup(&selected_pairs, "$TIMESTEP").is_some() {
+            parse_timestep(&selected_pairs)
+        } else {
+            (time_step, timestep_warning)
         };
         let par = *fcs
             .get_number_of_parameters()
@@ -4618,4 +4648,24 @@ mod tests {
         let s = p7_read("p7-junk0", &pairs, &data).expect("opens");
         let p = &s.parameters[0];
         assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 262144, Some("FITC")));
-    }}
+    }
+    #[test]
+    fn sweep131_check_datatype_lowest_param_first_and_type_only_channels() {
+        // Two bad widths: the refusal deterministically names the
+        // lowest parameter, whatever order the pairs arrive in.
+        for pairs in [
+            bug124_pairs(&[("$DATATYPE", "I"), ("$PAR", "2"), ("$P2B", "24"), ("$P1B", "8")]),
+            bug124_pairs(&[("$DATATYPE", "I"), ("$PAR", "2"), ("$P1B", "8"), ("$P2B", "24")]),
+        ] {
+            let err = check_datatype(&pairs, 0, "FCS3.1").expect_err("bad widths refused");
+            assert!(err.contains("$P1B"), "lowest param named first: {err}");
+        }
+        // A $PnDATATYPE with no $PnB is still validated.
+        let pairs = bug124_pairs(&[("$PAR", "1"), ("$P1DATATYPE", "A")]);
+        assert!(check_datatype(&pairs, 0, "FCS3.2").is_err(), "type-only ASCII channel refused");
+        // ASCII global with $PAR but no $PnB anywhere refuses too.
+        let pairs = bug124_pairs(&[("$DATATYPE", "A"), ("$PAR", "3")]);
+        let err = check_datatype(&pairs, 0, "FCS3.1").expect_err("ASCII global refused");
+        assert!(err.contains("ASCII"), "{err}");
+    }
+}

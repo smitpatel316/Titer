@@ -27972,6 +27972,9 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane11: "test:plane11",
     plane12: "test:plane12",
     plane13: "test:plane13",
+    plane14: "test:plane14",
+    plane15: "test:plane15",
+    sweep131: "test:sweep131",
   };
   for (const [dir, script] of Object.entries(dirScripts)) {
     ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
@@ -31734,7 +31737,7 @@ check("updater-2.0.32: the swap helper waits out a slow quit instead of deleting
   // and exit. It is the ONLY `exit 0` in the helper, and it sits
   // strictly after the wait loop and before the swap — so no elapsed
   // time can reach it while the app is alive.
-  const cancelLine = "if [ ! -f {marker} ]; then rm -rf {stage}; exit 0; fi";
+  const cancelLine = "if [ ! -f {marker} ]; then rm -rf {stage}; rm -rf {download_dir}; exit 0; fi";
   ok(helperBody.includes(cancelLine), "a cancelled quit (marker gone) cleans the stage and exits");
   strictEqual((helperBody.match(/exit 0/g) ?? []).length, 1, "the cancelled-quit branch is the only exit 0 — no timeout branch abandons the update");
   ok(
@@ -31754,7 +31757,7 @@ check("updater-2.0.32: the swap helper waits out a slow quit instead of deleting
   // further removal — e.g. a timeout branch deleting the stage
   // mid-wait — fails here.
   strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 5, "the stage is removed on cancelled quit, on each failure exit, and after the swap");
-  strictEqual((helperBody.match(/rm -rf \{download_dir\}/g) ?? []).length, 4, "the download dir is removed on each failure exit and after the swap");
+  strictEqual((helperBody.match(/rm -rf \{download_dir\}/g) ?? []).length, 5, "the download dir is removed on cancelled quit, on each failure exit, and after the swap (sweep 131 Low #9)");
   // The backup lifecycle is unchanged: the old bundle is kept aside
   // until the new one is in place, and restored if the new bundle
   // cannot be moved in. (The helper script is a Rust string literal,
@@ -73392,50 +73395,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.6.2", "2.6.1", "2.6.0"],
+    ["2.6.3", "2.6.2", "2.6.1"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.6.2", "2.6.1", "2.6.0"],
+    ["2.6.3", "2.6.2", "2.6.1"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.6.2", "2.6.1", "2.6.0"],
+    ["2.6.3", "2.6.2", "2.6.1"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.6.2", "2.6.1", "2.6.0"],
+    ["2.6.3", "2.6.2", "2.6.1"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.6.2", "2.6.1", "2.6.0"],
+    ["2.6.3", "2.6.2", "2.6.1"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.1")), ["2.6.2"], "prev 2.6.1 sees only the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.2")), ["2.6.3"], "prev 2.6.2 sees only the new entry");
   deepStrictEqual(
-    shownVersions(visibleWhatsNewEntries("2.6.0")),
-    ["2.6.2", "2.6.1"],
-    "prev 2.6.0 sees the two newer entries",
+    shownVersions(visibleWhatsNewEntries("2.6.1")),
+    ["2.6.3", "2.6.2"],
+    "prev 2.6.1 sees the two newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.2")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.6.2"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.3")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.6.3"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.6.2"],
+    ["2.6.3"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({

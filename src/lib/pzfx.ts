@@ -167,49 +167,76 @@ function miscSpanEnd(text: string, at: number): number {
   return at;
 }
 
-/** How many `<d…` values `text` holds, stopping once past `cap` (a
- *  crafted giant file must not cost a full scan either). Only `<d>`,
- *  `<d …>` and `<d/>` count — escaped text (`&lt;d`), longer tag
- *  names and tag-shaped text inside comments, CDATA and processing
- *  instructions never match, mirroring what parseXml actually reads. */
-function countPzfxValues(text: string, cap: number): number {
-  let values = 0;
+/** Sweep 131: the pre-scan counters track in-tag / quoted-attribute
+ *  state. A misc marker (`<!--`, `<![CDATA[`, `<?`) inside an attribute
+ *  value — `<a b="<!--">…millions of <d>…-->` — used to make the scan
+ *  skip everything up to the closing marker, undercounting values and
+ *  elements past their caps. Misc spans are now recognized only in
+ *  content (outside a tag), and `<d`/element shapes inside a quoted
+ *  attribute never count. Content between tags is skipped with
+ *  indexOf; only tag interiors are walked character by character, so
+ *  the scan stays linear. */
+function countPzfx(text: string, cap: number, values: boolean): number {
+  let count = 0;
   let at = text.indexOf("<");
-  while (at >= 0 && values <= cap) {
+  while (at >= 0 && count <= cap) {
     const skip = miscSpanEnd(text, at);
     if (skip > at) {
       at = text.indexOf("<", skip);
       continue;
     }
-    if (text[at + 1] === "d") {
-      const ch = text[at + 2];
-      if (ch === ">" || ch === "/" || ch === " " || ch === "\t" || ch === "\n" || ch === "\r") values++;
+    if (values) {
+      if (text[at + 1] === "d") {
+        const ch = text[at + 2];
+        if (ch === ">" || ch === "/" || ch === " " || ch === "\t" || ch === "\n" || ch === "\r") count++;
+      }
+    } else {
+      const code = text.charCodeAt(at + 1);
+      if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95) count++;
     }
-    at = text.indexOf("<", at + 1);
+    // Walk this tag to its closing `>`, honoring quoted attribute
+    // values (which may hold `<`, `>`, and misc markers as data).
+    // A `<` not starting a tag (closing, declaration, stray text) is
+    // stepped over one character at a time.
+    const next = text[at + 1];
+    if (next === undefined || !/[A-Za-z_/!?]/.test(next)) {
+      at = text.indexOf("<", at + 1);
+      continue;
+    }
+    let i = at + 1;
+    let quote = "";
+    while (i < text.length) {
+      const ch = text[i]!;
+      if (quote) {
+        if (ch === quote) quote = "";
+      } else if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === ">") break;
+      i++;
+    }
+    at = text.indexOf("<", i + 1);
   }
-  return values;
+  return count;
+}
+
+/** How many `<d…` values `text` holds, stopping once past `cap` (a
+ *  crafted giant file must not cost a full scan either). Only `<d>`,
+ *  `<d …>` and `<d/>` count — escaped text (`&lt;d`), longer tag
+ *  names and tag-shaped text inside comments, CDATA, processing
+ *  instructions and quoted attribute values never match, mirroring
+ *  what parseXml actually reads. */
+function countPzfxValues(text: string, cap: number): number {
+  return countPzfx(text, cap, true);
 }
 
 /** How many elements `text` opens, stopping once past `cap` (same
  *  pre-scan shape as countPzfxValues, refusing before parseXml
  *  allocates a node per element). An opening tag is `<` followed by
  *  a name-start character — the same `[A-Za-z_]` parseXml's NAME_RE
- *  accepts — outside comments, CDATA and processing instructions,
- *  whose tag-shaped contents are not elements. */
+ *  accepts — outside comments, CDATA, processing instructions and
+ *  quoted attribute values, whose tag-shaped contents are not
+ *  elements. */
 function countPzfxElements(text: string, cap: number): number {
-  let elements = 0;
-  let at = text.indexOf("<");
-  while (at >= 0 && elements <= cap) {
-    const skip = miscSpanEnd(text, at);
-    if (skip > at) {
-      at = text.indexOf("<", skip);
-      continue;
-    }
-    const code = text.charCodeAt(at + 1);
-    if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95) elements++;
-    at = text.indexOf("<", at + 1);
-  }
-  return elements;
+  return countPzfx(text, cap, false);
 }
 
 /** Shared empty child/segment lists for leaf elements: a `<d>` value

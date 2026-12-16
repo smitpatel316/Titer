@@ -612,21 +612,37 @@ fn truncate_table_page(text: &str) -> Option<String> {
         (shown, offset, rows_total, prior_note, reduced)
     };
     let _ = &mut columns_reduced;
-    // Trim rows from the end of the page until the payload fits. Each
-    // access re-borrows through the path so the serialize check can run
-    // between pops.
     fn path(v: &mut serde_json::Value) -> Option<&mut Vec<serde_json::Value>> {
         let obj = v.as_object_mut()?;
         obj.get_mut("values")?.get_mut("rows")?.as_array_mut()
     }
-    while {
-        let len = path(&mut value).map(|r| r.len()).unwrap_or(0);
-        len > 1 && serialize(&value).chars().count() > CHAT_TOOL_RESULT_TRUNCATE_CHARS
-    } {
-        if let Some(rows) = path(&mut value) {
-            rows.pop();
-        } else {
-            break;
+    // Sweep 131 Low #10: choose how many rows fit from per-row
+    // serialized lengths measured ONCE (prefix sums), instead of
+    // re-serializing the whole payload after every pop — quadratic
+    // on a page of many rows. The envelope is measured with the rows
+    // taken out; a reserve covers the paging metadata/note the final
+    // loop below inserts (that loop then pops at most a row or two).
+    {
+        let rows = path(&mut value).map(std::mem::take).unwrap_or_default();
+        let envelope_chars = serialize(&value).chars().count();
+        let row_chars: Vec<usize> = rows
+            .iter()
+            .map(|row| serialize(row).chars().count() + 1) // + comma
+            .collect();
+        const METADATA_RESERVE: usize = 1024;
+        let budget = CHAT_TOOL_RESULT_TRUNCATE_CHARS.saturating_sub(envelope_chars).saturating_sub(METADATA_RESERVE);
+        let mut kept = 0usize;
+        let mut used = 0usize;
+        while kept < rows.len() && used + row_chars[kept] <= budget {
+            used += row_chars[kept];
+            kept += 1;
+        }
+        // Keep at least one row when one was shown: the gigantic-row
+        // cell cut below shrinks it, and the final loop can still
+        // drop it if even that does not fit.
+        let kept = kept.max(1).min(rows.len());
+        if let Some(slot) = path(&mut value) {
+            *slot = rows.into_iter().take(kept).collect();
         }
     }
     // One gigantic row: cut its cell strings pass by pass.
@@ -689,7 +705,18 @@ fn truncate_table_page(text: &str) -> Option<String> {
                 if columns_reduced {
                     note.push_str("Chat cut: column summaries are reduced to names only (ask for include_values=false for the full summaries). ");
                 }
-                if offset + kept < rows_total {
+                if kept == 0 {
+                    // Sweep 131 Low #10: no row fit at all. Emitting
+                    // next_offset == offset here sent the caller back
+                    // to the same page forever; say the row itself is
+                    // too wide for the chat cap instead, with no
+                    // next_offset to loop on.
+                    map.insert("truncated".to_string(), serde_json::Value::Bool(true));
+                    map.remove("next_offset");
+                    note.push_str(
+                        "No row fits within the chat size limit at this offset; the row itself is too wide. Ask for specific columns or stats instead of the values page.",
+                    );
+                } else if offset + kept < rows_total {
                     map.insert("truncated".to_string(), serde_json::Value::Bool(true));
                     map.insert("next_offset".to_string(), serde_json::json!(offset + kept));
                     note.push_str(&format!(
@@ -1004,6 +1031,66 @@ fn chat_tools_guard() -> std::sync::MutexGuard<'static, ()> {
     CHAT_TOOLS_LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Cross-process companion to `CHAT_TOOLS_LOCK`: a lockfile beside
+/// the record, created with `create_new` (atomic on the filesystems
+/// the app profile lives on), held across the migration's
+/// recheck-and-write and across a Settings save, so a second app
+/// instance on the same profile cannot swap the record between the
+/// recheck and the write and have its opt-out overwritten by the
+/// migrated defaults (Low #104). Best-effort by design: if the lock
+/// cannot be taken within the wait — contention past any plausible
+/// critical section, or a stale lockfile from a crashed instance
+/// younger than the stale bound — the caller proceeds unlocked
+/// (exactly today's recheck-loop behaviour) rather than wedging
+/// every chat read; a lockfile older than the stale bound is stolen
+/// (removed and re-created), since no live holder keeps one that
+/// long. The critical section is a few small file reads/writes, so
+/// the bounds are generous.
+struct ChatToolsFileLock {
+    path: std::path::PathBuf,
+    held: bool,
+}
+
+const CHAT_TOOLS_FILE_LOCK_WAIT: Duration = Duration::from_millis(500);
+const CHAT_TOOLS_FILE_LOCK_STALE: Duration = Duration::from_secs(10);
+
+fn acquire_chat_tools_file_lock(dir: &Path, max_wait: Duration) -> ChatToolsFileLock {
+    let path = dir.join(format!("{CHAT_TOOLS_FILE}.lock"));
+    let deadline = std::time::Instant::now() + max_wait;
+    loop {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => return ChatToolsFileLock { path, held: true },
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let stale = std::fs::metadata(&path)
+                    .and_then(|m| m.modified())
+                    .map(|modified| modified.elapsed().is_ok_and(|age| age > CHAT_TOOLS_FILE_LOCK_STALE))
+                    .unwrap_or(false);
+                if stale {
+                    // A crashed holder's leftover: steal it and retry
+                    // the atomic create at once.
+                    let _ = std::fs::remove_file(&path);
+                    continue;
+                }
+                if std::time::Instant::now() >= deadline {
+                    return ChatToolsFileLock { path, held: false };
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            // Any other failure (missing dir, permissions): proceed
+            // unlocked — the record read/write surfaces it as before.
+            Err(_) => return ChatToolsFileLock { path, held: false },
+        }
+    }
+}
+
+impl Drop for ChatToolsFileLock {
+    fn drop(&mut self) {
+        if self.held {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
 /// Parse a persisted record into its enabled groups (unknown ids
 /// dropped) and whether it still needs the one-time migration.
 /// `None` for a malformed record or one without a `groups` array.
@@ -1047,6 +1134,11 @@ fn parse_chat_tool_record(text: &str) -> Option<(HashSet<String>, bool)> {
 /// Settings opt-out is never clobbered.
 fn read_chat_tool_groups(dir: &Path) -> HashSet<String> {
     let _guard = chat_tools_guard();
+    // Held across the whole read-migrate-write below (Low #104): the
+    // in-process guard cannot exclude another app instance, so the
+    // recheck loop alone still left the window between the recheck
+    // read and the migration write open to a cross-process swap.
+    let _file_lock = acquire_chat_tools_file_lock(dir, CHAT_TOOLS_FILE_LOCK_WAIT);
     // Bounded re-read loop for the migration recheck: the lock
     // serialises writers in this process, but another process sharing
     // the profile could still swap the record between our read and
@@ -1127,6 +1219,10 @@ fn write_chat_tool_groups(dir: &Path, groups: &HashSet<String>) -> Result<(), St
 /// cannot interleave with a migration read-modify-write.
 fn set_chat_tool_groups(dir: &Path, groups: &HashSet<String>) -> Result<(), String> {
     let _guard = chat_tools_guard();
+    // The save side of the cross-process lock (Low #104): held for
+    // the write so a migrating instance in another process waits
+    // (then re-reads and honours this opt-out) instead of racing it.
+    let _file_lock = acquire_chat_tools_file_lock(dir, CHAT_TOOLS_FILE_LOCK_WAIT);
     write_chat_tool_groups(dir, groups)
 }
 
@@ -1821,6 +1917,40 @@ mod tests {
     }
 
     #[test]
+    fn chat_tools_file_lock_excludes_a_second_holder_and_releases_on_drop() {
+        // Low #104: the lockfile is the cross-process half of the
+        // record lock. While one holder has it, a second acquire
+        // (what another app instance would do) must not enter; on
+        // drop the file is removed so the next holder proceeds. And
+        // the ordinary read/save paths leave no lockfile behind.
+        let dir = std::env::temp_dir().join(format!("titer-chat-tools-lock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let lock_path = dir.join(format!("{CHAT_TOOLS_FILE}.lock"));
+
+        let first = acquire_chat_tools_file_lock(&dir, Duration::from_millis(50));
+        assert!(first.held, "first holder takes the lockfile");
+        assert!(lock_path.exists(), "lockfile present while held");
+        let second = acquire_chat_tools_file_lock(&dir, Duration::ZERO);
+        assert!(!second.held, "second holder is excluded while the lock is held");
+        drop(second);
+        assert!(lock_path.exists(), "an unheld acquisition never removes another holder's lockfile");
+        drop(first);
+        assert!(!lock_path.exists(), "drop releases the lockfile");
+
+        let again = acquire_chat_tools_file_lock(&dir, Duration::ZERO);
+        assert!(again.held, "the lock is free again after release");
+        drop(again);
+
+        let groups: HashSet<String> = ["read".to_string()].into_iter().collect();
+        set_chat_tool_groups(&dir, &groups).expect("settings save");
+        assert!(!lock_path.exists(), "a Settings save leaves no lockfile behind");
+        assert_eq!(read_chat_tool_groups(&dir), groups);
+        assert!(!lock_path.exists(), "a record read leaves no lockfile behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn tier_classification_matches_the_design() {
         let tiers = chat_tool_tiers(&server());
         assert_eq!(tiers["titer_list_projects"], ChatToolTier::Read);
@@ -2125,6 +2255,32 @@ mod tests {
             kept.len() * 3,
             "{out}"
         );
+    }
+
+    #[test]
+    fn table_page_with_no_fitting_row_emits_no_next_offset() {
+        // Sweep 131 Low #10: a row too wide for the cap at any cell
+        // cut must not emit next_offset == offset (the caller would
+        // re-read the same page forever).
+        let cells: Vec<serde_json::Value> = (0..500).map(|_| serde_json::json!("x".repeat(100))).collect();
+        let payload = serde_json::json!({
+            "table_id": "t1",
+            "columns": [{"name": "A"}],
+            "values": {
+                "rows_returned": 1,
+                "rows_total": 10,
+                "offset": 3,
+                "truncated": true,
+                "next_offset": 4,
+                "rows": [{"row": 3, "cells": cells}],
+            },
+        })
+        .to_string();
+        let out = truncate_tool_result(&payload);
+        let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+        assert_eq!(parsed["values"]["rows_returned"], 0, "{out}");
+        assert_eq!(parsed["values"]["truncated"], true, "{out}");
+        assert!(parsed["values"].get("next_offset").is_none(), "no looping cursor: {out}");
     }
 
     #[test]

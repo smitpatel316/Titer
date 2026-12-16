@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.6.3",
+    title: "Titer 2.6.3 \u2014 render spans wait for dialogs, sweep 131 fixes",
+    items: [
+      "Figure rendering now waits while a native dialog is showing in any window, and dialogs wait for rendering in return \u2014 the two directions of the same macOS crash class are both serialized process-wide, with every transition logged.",
+      "A queued dialog can no longer be silently dropped when another window closes, and a failed dialog release is traced as failed, never as released.",
+      "Bug sweep 131 landed: 61 fixes across views, statistics, dialogs, Rust/MCP and FlowJo \u2014 dense-trace export identity, ANOVA contrasts, telemetry windows, legacy gating export, plugin fetch hardening and MCP caps.",
+      "Two more CodeRabbit review rounds landed (graphs, stats, flow, UI/a11y, Rust/MCP), including KDE extremes, through-origin guards, fallback-menu focus return and cross-process settings-save locking.",
+    ],
+  },
+  {
     version: "2.6.2",
     title: "Titer 2.6.2 \u2014 dialogs serialize across every window, telemetry counts exactly once",
     items: [

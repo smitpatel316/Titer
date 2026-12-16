@@ -135,7 +135,7 @@ async function main() {
         return lo != null && hi != null && lo <= hi;
       })(),
     );
-    check("MW tie note states the approximation", (mw.notes ?? "").includes("normal approximation with tie correction"), mw.notes);
+    check("MW tie note states the approximation", (mw.notes ?? "").includes("exact conditional distribution"), mw.notes);
     check("MW difference (estimation) is the HL difference", mw.difference?.label === "Hodges-Lehmann difference");
   }
 

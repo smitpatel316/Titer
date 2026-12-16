@@ -440,7 +440,7 @@ export function tableSizeBucketForRows(rows: number): TableSizeBucket {
   if (rows < 1_000) return "b100_1k";
   if (rows < 10_000) return "b1k_10k";
   if (rows < 100_000) return "b10k_100k";
-  if (rows <= 500_000) return "b100k_500k";
+  if (rows < 500_000) return "b100k_500k"; // sweep 131: unify with usage/reliability (<500000; 500000 is gt500k)
   return "gt500k";
 }
 
@@ -738,6 +738,11 @@ export function loadTelemetryQueueState(): TelemetryQueueState {
       const payload = tryPayload(entry);
       if (payload !== null && !payloads.some((p) => p.day === payload.day)) payloads.push(payload);
     }
+    // Sweep 131: queue order is day order, whatever order storage held
+    // (a hand-edited or raced write could send days out of order and
+    // move lastSentDay backwards). Sort before the cap so the newest
+    // days are the ones kept.
+    payloads.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
     return {
       v: TELEMETRY_SCHEMA_VERSION,
       lastSentDay: isValidTelemetryDay(saved.lastSentDay) ? saved.lastSentDay : null,
@@ -760,6 +765,7 @@ export function saveTelemetryQueueState(state: TelemetryQueueState): boolean {
       const payload = tryPayload(entry);
       if (payload !== null && !payloads.some((p) => p.day === payload.day)) payloads.push(payload);
     }
+    payloads.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)); // sweep 131, see load
     const clean: TelemetryQueueState = {
       v: TELEMETRY_SCHEMA_VERSION,
       lastSentDay: isValidTelemetryDay(state.lastSentDay) ? state.lastSentDay : null,
@@ -787,7 +793,7 @@ export function enqueueTelemetryPayload(payload: TelemetryPayload): boolean {
   try {
     if (tryPayload(payload) === null) return false;
     const state = loadTelemetryQueueState();
-    if (payload.day === state.lastSentDay) return false;
+    if (state.lastSentDay !== null && payload.day <= state.lastSentDay) return false; // sweep 131: already-sent days never re-queue
     if (state.payloads.some((p) => p.day === payload.day)) return false;
     state.payloads.push(payload);
     // Only report success once the payload is actually persisted: the
@@ -804,7 +810,9 @@ export function enqueueTelemetryPayload(payload: TelemetryPayload): boolean {
 export function markTelemetryDaySent(day: string): void {
   if (!isValidTelemetryDay(day)) return;
   const state = loadTelemetryQueueState();
-  state.lastSentDay = day;
+  // Sweep 131: lastSentDay only moves forward — marking an older queued
+  // day sent (out-of-order drain) must not reopen newer sent days.
+  if (state.lastSentDay === null || day > state.lastSentDay) state.lastSentDay = day;
   state.payloads = state.payloads.filter((p) => p.day !== day);
   saveTelemetryQueueState(state);
 }

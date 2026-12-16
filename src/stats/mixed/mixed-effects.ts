@@ -27,7 +27,7 @@ import type {
 } from "../types";
 import { dataGroups, describe, rStr, rVec } from "../column/base";
 import { groupsOf } from "../../lib/dataset";
-import { ensurePackages, evalNamedVector } from "../webr";
+import { ensurePackages, evalNamedVector, EvalCancelledError } from "../webr";
 import { num } from "../../lib/format";
 
 /** The user-facing error when the lme4/lmerTest packages cannot be loaded —
@@ -41,6 +41,16 @@ export const MIXED_EFFECTS_PACKAGE_ERROR =
  *  is chosen, so a Satterthwaite or Legacy fit never pays for it. */
 export const MIXED_EFFECTS_KR_PACKAGE_ERROR =
   "The pbkrtest R package is not available in this build, so Kenward-Roger degrees of freedom cannot be calculated — choose Satterthwaite instead.";
+
+/** Low#243: true when an error is the user cancelling — directly
+ *  (EvalCancelledError) or wrapped by classifyInstallError into a
+ *  PackageError whose message embeds the cancellation. Exported for the
+ *  lane pin (tests/plane15/b.ts). */
+export function isCancellationError(err: unknown): boolean {
+  if (err instanceof EvalCancelledError) return true;
+  const detail = err instanceof Error ? err.message : String(err);
+  return /cancel/i.test(detail);
+}
 
 /** One long-format observation: `tm` is the numeric time/condition index
  *  (0-based column or row), `subj` identifies the subject (table row, or
@@ -291,6 +301,13 @@ export async function runMixedEffects(
       krAttempted = true;
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
+      // Low#243: a user cancellation during the install (EvalCancelledError,
+      // or the PackageError classifyInstallError wraps it into, whose
+      // message carries "cancelled") must stop this invocation — falling
+      // through to the fit below starts a fresh, uncancelled evaluation.
+      if (isCancellationError(err)) {
+        return { error: detail };
+      }
       if (dfMethod === "auto") {
         krAttempted = false;
       } else if (/not in (the )?registry|not in (the )?repo|no package called/i.test(detail)) {

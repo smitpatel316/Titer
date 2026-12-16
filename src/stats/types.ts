@@ -644,6 +644,13 @@ export interface LinearRegressionParams {
    *  column is an error, never a silent re-fit on another same-named
    *  column. Omitted, `y` resolves by name, first match. */
   yColumn?: number;
+  /** The replicate count of the pinned Y data set as emitted at import
+   *  (Low#45): recorded by the .prism importer only when a bare
+   *  same-titled dataset coexists with this pin's `y_1…y_n` family, so
+   *  xyDataSetAt can resolve the family while keeping its stale-column
+   *  guard for pins that carry no recorded extent. Internal provenance,
+   *  never offered by the wizard. */
+  yReplicates?: number;
   /** An XY table's Y data sets, each regressed on its own (`y` then unused). */
   ys?: string[];
   forceOrigin: boolean;

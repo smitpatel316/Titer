@@ -463,15 +463,24 @@ fn save_api_key_to_keychain(api_key: &str) -> Result<(), String> {
 
 /// The hosted API key from the OS keychain. `None` when nothing is
 /// stored there or the keychain refused — the caller treats both as
-/// "no usable key". Never logs the key.
+/// "no usable key", but the refusal is logged distinctly (sweep 131
+/// Med #3) and, per `keychain_load_with_legacy`, never falls back to
+/// overwriting a fresh key with the legacy one. Never logs the key.
 fn load_api_key_from_keychain() -> Option<String> {
     // Identity migration (2.5.0): a key stored under the legacy
-    // service is adopted (read + re-stored under the new service).
-    crate::identity::keychain_load_with_legacy(
+    // service is adopted (read + re-stored under the new service,
+    // only on a genuine miss).
+    match crate::identity::keychain_load_with_legacy(
         HOSTED_KEYCHAIN_SERVICE,
         HOSTED_KEYCHAIN_SERVICE_LEGACY,
         HOSTED_KEYCHAIN_ACCOUNT,
-    )
+    ) {
+        Ok(key) => key,
+        Err(e) => {
+            eprintln!("titer: hosted API key keychain read refused: {e}");
+            None
+        }
+    }
 }
 
 /// Delete the hosted API key from the OS keychain. Best-effort.

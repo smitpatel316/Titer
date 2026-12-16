@@ -97,11 +97,14 @@ export async function runNestedAnova(
   // the table, as in the sibling ANOVAs; the scaled SS copies keep the
   // effect-size ratios finite where sc² itself is unrepresentable.
   const setup =
-    `${R_EFFECT_CI};${groupsSetup(asGroups)};sc<-max(abs(v-mean(v)));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else NA;` +
+    `${R_EFFECT_CI};${groupsSetup(asGroups)};sc<-max(abs(v-mean(v)));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;` +
     `a<-summary(aov(I((v-mean(v))/sc)~gr))[[1]];ec<-etaCI(a$"F value"[1],a$Df[1],a$Df[2],length(v))`;
+  // Low#117: restore SS by (ss*sc)*sc sequentially — sc² alone overflows
+  // (sc ~1e154) while the restored SS (~1e306) is representable; blank
+  // (NA) only when the restored SS itself is not finite.
   const mainNames =
     `F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[2],p=a$"Pr(>F)"[1],` +
-    `ssb=a$"Sum Sq"[1]*sc2,ssw=a$"Sum Sq"[2]*sc2,ssbSc=a$"Sum Sq"[1],sswSc=a$"Sum Sq"[2],grand=mean(v),pLo=ec[1],pHi=ec[2]`;
+    `ssb=if(a$"Sum Sq"[1]==0)0 else if(is.finite(a$"Sum Sq"[1]*sc*sc)&&a$"Sum Sq"[1]*sc*sc!=0)a$"Sum Sq"[1]*sc*sc else NA,ssw=if(a$"Sum Sq"[2]==0)0 else if(is.finite(a$"Sum Sq"[2]*sc*sc)&&a$"Sum Sq"[2]*sc*sc!=0)a$"Sum Sq"[2]*sc*sc else NA,ssbSc=a$"Sum Sq"[1],sswSc=a$"Sum Sq"[2],grand=mean(v),pLo=ec[1],pHi=ec[2]`;
   let code: string;
   if (method === "none") {
     code = `${setup};c(${mainNames})`;

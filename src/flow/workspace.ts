@@ -735,7 +735,11 @@ function writeSample(
                 // reader's mapping (T = offset·base^decades) gate
                 // coordinates round-trip exactly. Writing the display
                 // floor here instead moved every FlowJo-side bound.
-                `transforms:offset="${fmt(resolved.T * Math.pow(resolved.base, -resolved.M))}" transforms:decades="${fmt(resolved.M)}"`,
+                // Sweep 131: offset/decades encode only base-10 /
+                // floor-0 — record a non-default base/floor as
+                // titer:base / titer:floor so the reader restores
+                // them instead of silently re-basing the transform.
+                `transforms:offset="${fmt(resolved.T * Math.pow(resolved.base, -resolved.M))}" transforms:decades="${fmt(resolved.M)}"${resolved.base !== 10 ? ` titer:base="${fmt(resolved.base)}"` : ""}${resolved.floor !== 0 ? ` titer:floor="${fmt(resolved.floor)}"` : ""}`,
                 depth + 2,
                 () => {
                   el("data-type:parameter", `data-type:name="${escAttr(name)}"`, depth + 3);
@@ -808,7 +812,7 @@ export function buildFlowWorkspace(options: BuildFlowWorkspaceOptions): BuildFlo
   }
   el(
     "Workspace",
-    `version="${FLOW_WORKSPACE_VERSION}" modDate="${escAttr(modDate)}" flowJoVersion="${FLOW_WORKSPACE_FLOWJO_VERSION}" curGroup="${escAttr(groupName)}" xmlns:xsi="${XSI_NS}" xmlns:gating="${GATING_NS}" xmlns:transforms="${TRANSFORMS_NS}" xmlns:data-type="${DATA_TYPE_NS}" xsi:schemaLocation="${escAttr(SCHEMA_LOCATION)}"`,
+    `version="${FLOW_WORKSPACE_VERSION}" modDate="${escAttr(modDate)}" flowJoVersion="${FLOW_WORKSPACE_FLOWJO_VERSION}" curGroup="${escAttr(groupName)}" xmlns:xsi="${XSI_NS}" xmlns:gating="${GATING_NS}" xmlns:transforms="${TRANSFORMS_NS}" xmlns:data-type="${DATA_TYPE_NS}" xmlns:titer="https://titer.example/flow" xsi:schemaLocation="${escAttr(SCHEMA_LOCATION)}"`,
     0,
     () => {
       // Matrices: one spilloverMatrix per compensated sample, each

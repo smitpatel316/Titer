@@ -136,6 +136,12 @@ export function transformSentence(t: Transform, type: TableType, from: string): 
     normalize: "each data set from 0 % (its smallest value) to 100 % (its largest)",
     "percent-of-control": `each value as a percent of the mean of “${t.control}”${byRow(type) ? " in its row" : ""}`,
     "z-score": `each value's z-score, how many SDs it lies from the mean of its ${t.within === "row" ? "row" : "data set"}`,
-  }[t.kind] ?? "a transform this version doesn't know";
+  }[t.kind];
+  // Sweep 131: an unknown kind gets its own sentence shape — splicing
+  // "a transform this version doesn't know" into the known-kind frame
+  // read as a broken fragment.
+  if (how === undefined) {
+    return `Computed from “${from}” by a transform this version doesn't know. It follows that table's changes; its values are edited there.`;
+  }
   return `Computed from “${from}”: ${how}. It follows that table's changes; its values are edited there.`;
 }

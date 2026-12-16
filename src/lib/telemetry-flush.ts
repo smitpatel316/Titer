@@ -28,6 +28,47 @@ export interface TelemetryFlushDeps {
   post?: (url: string, body: string) => Promise<boolean>;
   /** Local today (YYYY-MM-DD); injectable for pins. */
   today?: string;
+  /** This window's label ("project-1", "project-2"…), or null/omitted
+   *  outside the shell (tests, web). Sweep 131: only the first project
+   *  window flushes — every window runs main.tsx, so an ungated flush
+   *  POSTed the same queued day once per open window. */
+  windowLabel?: string | null;
+}
+
+/** Cross-window single-flight lock (sweep 131): the designated-window
+ *  gate above stops the ordinary duplicate, but two flushes can still
+ *  race (a reload of project-1 beside its predecessor, a second caller
+ *  in the same window). A storage lock with an expiry makes one flush
+ *  own the queue; a crashed holder's lock lapses instead of wedging
+ *  telemetry forever. The token is random per attempt and never sent. */
+const FLUSH_LOCK_KEY = "titer.telemetry-flush-lock-v1";
+const FLUSH_LOCK_MS = 60_000;
+let flushInFlight: Promise<TelemetryFlushOutcome> | null = null;
+
+function acquireFlushLock(): string | null {
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  try {
+    const raw = localStorage.getItem(FLUSH_LOCK_KEY);
+    if (raw) {
+      const held = JSON.parse(raw) as { at?: unknown };
+      if (typeof held.at === "number" && Date.now() - held.at < FLUSH_LOCK_MS) return null;
+    }
+    localStorage.setItem(FLUSH_LOCK_KEY, JSON.stringify({ token, at: Date.now() }));
+    // Read back: a racing window that wrote after us owns the queue.
+    const back = JSON.parse(localStorage.getItem(FLUSH_LOCK_KEY) ?? "{}") as { token?: unknown };
+    return back.token === token ? token : null;
+  } catch {
+    return token; // storage unavailable: fail open, designated-window gate still applies
+  }
+}
+
+function releaseFlushLock(token: string): void {
+  try {
+    const held = JSON.parse(localStorage.getItem(FLUSH_LOCK_KEY) ?? "{}") as { token?: unknown };
+    if (held.token === token) localStorage.removeItem(FLUSH_LOCK_KEY);
+  } catch {
+    // The expiry above is the backstop.
+  }
 }
 
 function previousDay(day: string): string {
@@ -50,7 +91,24 @@ function previousDay(day: string): string {
  * continues — keeping it would wedge every later day behind it
  * forever. Never throws.
  */
-export async function flushTelemetryQueue(deps: TelemetryFlushDeps = {}): Promise<TelemetryFlushOutcome> {
+export function flushTelemetryQueue(deps: TelemetryFlushDeps = {}): Promise<TelemetryFlushOutcome> {
+  if (deps.windowLabel != null && deps.windowLabel !== "project-1") return Promise.resolve("idle");
+  if (flushInFlight) return flushInFlight;
+  flushInFlight = flushTelemetryQueueOnce(deps).finally(() => {
+    flushInFlight = null;
+  });
+  return flushInFlight;
+}
+
+async function flushTelemetryQueueOnce(deps: TelemetryFlushDeps): Promise<TelemetryFlushOutcome> {
+  const lock = acquireFlushLock();
+  if (lock === null) {
+    try {
+      return loadTelemetryQueue().length > 0 ? "queued" : "idle";
+    } catch {
+      return "idle";
+    }
+  }
   try {
     const consent = loadTelemetryConsent();
     if (!consent.usage && !consent.reliability) return "off";
@@ -86,7 +144,10 @@ export async function flushTelemetryQueue(deps: TelemetryFlushDeps = {}): Promis
       const outcome = await sendTelemetryPayload(payload, { post });
       if (outcome === "sent" || outcome === "already-sent-today") {
         markTelemetryDaySent(payload.day);
-        if (payload.usage !== undefined) resetUsageAfterSuccessfulSend();
+        // No post-send usage reset (sweep 131): enqueue already
+        // transferred ownership and drained the accumulator, so
+        // anything counted since — including during this POST — is
+        // new activity for the next payload. Resetting here wiped it.
         sentAny = true;
       } else if (outcome === "invalid-payload") {
         // The wire gate will never accept this payload (schema drift
@@ -103,5 +164,7 @@ export async function flushTelemetryQueue(deps: TelemetryFlushDeps = {}): Promis
     return loadTelemetryQueue().length > 0 ? "queued" : "idle";
   } catch {
     return "idle";
+  } finally {
+    releaseFlushLock(lock);
   }
 }

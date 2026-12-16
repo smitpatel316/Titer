@@ -144,7 +144,13 @@ function buildRidgeline(
     return fig;
   }
   const overlapRaw = options.ridgelineOverlap;
-  const overlap = overlapRaw != null && Number.isFinite(overlapRaw) && overlapRaw > 0 ? overlapRaw : 1.4;
+  // Clamped (sweep 131): an extreme stored overlap (a hand-edited
+  // file's 10^9) blew the Y range out to match and flattened every
+  // ridge; the panel's own span is well inside this.
+  const overlap =
+    overlapRaw != null && Number.isFinite(overlapRaw) && overlapRaw > 0
+      ? Math.min(4, Math.max(0.1, overlapRaw))
+      : 1.4;
   const ready = series
     .map((s, i) => ({ s, i, h: bandwidthOf(s.values, options) }))
     .filter((r) => r.h != null);
@@ -153,8 +159,18 @@ function buildRidgeline(
   if (ready.length) {
     // One shared grid, so ridges line up: the widest reach of any series'
     // own cut=3 grid, 256 points.
-    const lo = Math.min(...ready.map((r) => minOf(r.s.values) - 3 * r.h!));
-    const hi = Math.max(...ready.map((r) => maxOf(r.s.values) + 3 * r.h!));
+    let lo = Math.min(...ready.map((r) => minOf(r.s.values) - 3 * r.h!));
+    let hi = Math.max(...ready.map((r) => maxOf(r.s.values) + 3 * r.h!));
+    // Extreme values/bandwidths overflow the cut=3 reach to ±Infinity
+    // (sweep 131): fall back to the data's own finite extent, padded,
+    // so the grid stays finite instead of NaN-poisoning every ridge.
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) {
+      lo = Math.min(...ready.map((r) => minOf(r.s.values)));
+      hi = Math.max(...ready.map((r) => maxOf(r.s.values)));
+      const pad = Math.max(1, (hi - lo) * 0.05);
+      lo -= pad;
+      hi += pad;
+    }
     const grid = Array.from({ length: 256 }, (_, i) => lo + (i * (hi - lo)) / 255);
     // The first series sits on top; draw bottom-first so each ridge's fill
     // covers the overlap of the one below it.
@@ -163,14 +179,20 @@ function buildRidgeline(
       const slot = n - 1 - ready.findIndex((r) => r.s === s);
       const density = kdeOnGrid(s.values, h!, grid);
       const peak = maxOf(density);
-      const scale = peak > 0 ? overlap / peak : 0;
+      // Normalised by the peak, guarded (sweep 131): a non-finite
+      // peak (extreme bandwidth) draws the flat baseline, and each
+      // point is clamped into its slot's overlap however the
+      // arithmetic rounded.
+      const scale = Number.isFinite(peak) && peak > 0 ? overlap / peak : 0;
+      const lift = (d: number) =>
+        slot + (Number.isFinite(d) ? Math.min(overlap, Math.max(0, d * scale)) : 0);
       data.push({
         type: "scatter",
         mode: "lines",
         name: s.name,
         // A closed polygon: the curve forward, the baseline back.
         x: [...grid, ...[...grid].reverse()],
-        y: [...density.map((d) => slot + d * scale), ...density.map(() => slot).reverse()],
+        y: [...density.map(lift), ...density.map(() => slot).reverse()],
         fill: "toself",
         fillcolor: paint.fill(s.name, i),
         ...(paint.pattern(s.name, i) ? { fillpattern: paint.pattern(s.name, i) } : {}),

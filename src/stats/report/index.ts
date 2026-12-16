@@ -2,6 +2,7 @@
 // plain words, and its conditions checked. Added once the test has run; a part that fails
 // is left out, never the result.
 import { readTable } from "../../lib/dataset";
+import { summaryFormatOf } from "../../lib/summary-format";
 import type { TableData } from "../../store/types";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Column } from "../types";
 import { analyzedOf } from "./analyzed";
@@ -26,7 +27,7 @@ export async function withReport(
   const table = readTable(data);
   const analyzed = tried(() => analyzedOf(type, params, table, result));
   const summary = result.summary ?? tried(() => conclusionOf(type, params, result, analyzed, table));
-  const checks = await checksOf(type, params, columns, result, data.rowGroups).catch(() => []);
+  const checks = await checksOf(type, params, columns, result, data.rowGroups, summaryFormatOf(data)).catch(() => []);
   return {
     ...result,
     ...(analyzed ? { analyzed } : {}),

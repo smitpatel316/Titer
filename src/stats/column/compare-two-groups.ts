@@ -290,10 +290,23 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
     // s² underflows to 0 and t blanks. Only when a scaled mean would
     // overflow does the combined (max) scale stand.
     const sdScale = extremeScale((groups as Summarized[]).flatMap((g) => [g.sd]));
-    const scale =
+    let scale =
       sdScale === 1 || (groups as Summarized[]).every((g) => Number.isFinite(g.mean / sdScale))
         ? sdScale
         : extremeScale((groups as Summarized[]).flatMap((g) => [g.mean, g.sd]));
+    // Each scaled mean can be finite while their difference overflows in
+    // tsum (`d <- m[1]-m[2]`): double the divisor once more (a power of
+    // two, so the scaled SDs stay exact) until the subtraction itself is
+    // finite (Low#113).
+    while (
+      scale > 0 &&
+      Number.isFinite(scale) &&
+      (groups as Summarized[]).length >= 2 &&
+      !Number.isFinite(
+        (groups as Summarized[])[0]!.mean / scale - (groups as Summarized[])[1]!.mean / scale,
+      )
+    )
+      scale *= 2;
     const scaleStmt = scale === 1 ? "" : `m<-m/${scale};s<-s/${scale};`;
     const back = scale === 1 ? "" : `*${scale}`;
     return (
@@ -500,7 +513,13 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
             ? ` The probability of superiority's 95% CI is Hanley–McNeil's closed-form interval (no bootstrap is run).`
             : "") +
         (pooledTies(groups)
-          ? ` Tied values present — the P value uses the normal approximation with tie correction, not the exact distribution.`
+          ? groups.reduce((s, g) => s + g.values.length, 0) < 50
+            ? // Low#196: R's wilcox.test default computes the exact
+              // conditional P value for fewer than 50 finite values even
+              // with ties (verified against the bundled R in the lane pin);
+              // the normal approximation takes over only at 50+.
+              ` Tied values present — the P value uses the exact conditional distribution, not the normal approximation.`
+            : ` Tied values present — the P value uses the normal approximation with tie correction, not the exact distribution.`
           : "")
       );
     })();

@@ -1034,6 +1034,8 @@ fn draft_workflow_payload_caps_file_and_issues_with_total() {
     }));
     assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
     assert_eq!(out["truncated"], true, "{out}");
+    // Sweep 131 Low #14: a truncated answer must not keep valid:true.
+    assert_eq!(out["valid"], false, "{out}");
     assert!(out["file"].as_str().unwrap_or("").ends_with("…[truncated]"), "{out}");
 
     // Under the cap the answer is whole: no truncated flag, file and
@@ -1043,6 +1045,7 @@ fn draft_workflow_payload_caps_file_and_issues_with_total() {
         "file": "{\"id\":\"w1\"}",
     }));
     assert!(out.get("truncated").is_none(), "{out}");
+    assert_eq!(out["valid"], true, "uncapped verdict stands: {out}");
     assert_eq!(out["file"], "{\"id\":\"w1\"}", "{out}");
     let out = draft_workflow_payload(json!({
         "project_id": "project-1", "valid": false, "workflow_id": null,

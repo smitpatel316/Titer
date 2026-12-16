@@ -63,6 +63,15 @@ function isChannelHostUrl(url: string): boolean {
   return rest.split("/")[0] === CHANNEL_HOST;
 }
 
+/** Whether `url` names exactly `version` in a `Titer-<version>` asset
+ *  name (sweep 131): a plain substring match let 2.6.1 match a
+ *  Titer-2.6.10 / Titer-2.6.1.1 asset. The character after the version
+ *  must not continue it (a digit, or a dot followed by a digit). */
+function namesVersion(url: string, version: string): boolean {
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`Titer-${escaped}(?![0-9]|\\.[0-9])`).test(url);
+}
+
 function checkAsset(
   issues: string[],
   label: string,
@@ -76,7 +85,7 @@ function checkAsset(
   if (!isChannelHostUrl(asset.url)) {
     issues.push(`channel ${label} asset URL is off the channel host: ${asset.url}`);
   }
-  if (!asset.url.includes(`Titer-${versionInName}`)) {
+  if (!namesVersion(asset.url, versionInName)) {
     issues.push(`channel ${label} asset URL does not name version ${versionInName}: ${asset.url}`);
   }
   if (!isSha256Hex(asset.sha256)) {
@@ -118,7 +127,7 @@ export function verifyChannelManifest(manifest: ChannelManifest, expected: Relea
   if (linuxBlock && linuxBlock.latestVersion !== linux) {
     issues.push(`channel linux latestVersion is ${linuxBlock.latestVersion}, expected ${linux}`);
   }
-  if (linuxBlock?.updateUrl && !linuxBlock.updateUrl.includes(`Titer-${linux}`)) {
+  if (linuxBlock?.updateUrl && !namesVersion(linuxBlock.updateUrl, linux)) {
     issues.push(`channel linux updateUrl does not name version ${linux}: ${linuxBlock.updateUrl}`);
   }
   // The windows block is checked when present (the publish script
@@ -135,7 +144,7 @@ export function verifyChannelManifest(manifest: ChannelManifest, expected: Relea
   if (windowsBlock && expected.build !== undefined && windowsBlock.latestBuild !== undefined && windowsBlock.latestBuild !== expected.build) {
     issues.push(`channel windows latestBuild is ${windowsBlock.latestBuild}, expected build ${expected.build}`);
   }
-  if (windowsBlock?.updateUrl && !windowsBlock.updateUrl.includes(`Titer-${windows}`)) {
+  if (windowsBlock?.updateUrl && !namesVersion(windowsBlock.updateUrl, windows)) {
     issues.push(`channel windows updateUrl does not name version ${windows}: ${windowsBlock.updateUrl}`);
   }
   if (macBlock?.updateUrl && manifest.update && macBlock.updateUrl !== manifest.update.url) {

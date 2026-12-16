@@ -142,6 +142,17 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
                 m - 2.0 * w
             ));
         }
+        // Bug 127, same class as the arcsinh guard below: both
+        // coefficient solves exponentiate b = (M+A)·ln10 (exp(b),
+        // exp(b·x0), exp(b·x1) with x0, x1 ≤ 1), so past ~700 those
+        // overflow to Infinity, `a` collapses to 0 and every event
+        // maps to one constant display value whose inverse is 0.
+        if (m + a) * LN10 > 700.0 {
+            return Err(format!(
+                "Transform parameters “M + A” must keep (M+A)·ln10 at or below 700 for {} (exp overflow in the coefficient solve; got M={m}, A={a}).",
+                kind.as_str()
+            ));
+        }
     }
     if kind == TransformKind::Linear && t + a <= 0.0 {
         return Err(format!(
@@ -525,6 +536,26 @@ mod tests {
         assert!((transform_value(&t, 262144.0) - 1.0).abs() < 1e-9, "a valid arcsinh must still map T -> 1");
         let t = resolve_transform("arcsinh", &serde_json::json!({ "T": 262144, "M": 4.5, "A": -1 })).unwrap();
         assert!(transform_value(&t, 1000.0).is_finite(), "arcsinh with -M < A < 0 must still evaluate");
+    }
+
+    #[test]
+    fn bug15c_logicle_hyperlog_reject_exp_overflow() {
+        // (M+A)·ln10 past ~700 overflows exp(b) in the coefficient
+        // solves: `a` collapses to 0 and every event maps to one
+        // constant display value with inverse 0 (measured on the TS
+        // mirror at M=400: 1, 100 and 262144 all -> 0.7706 -> 0).
+        assert!(resolve_transform("logicle", &serde_json::json!({ "T": 262144, "M": 400 })).is_err());
+        assert!(resolve_transform("hyperlog", &serde_json::json!({ "T": 262144, "M": 400 })).is_err());
+        assert!(resolve_transform(
+            "logicle",
+            &serde_json::json!({ "T": 262144, "M": 400, "W": 200, "A": 0 })
+        )
+        .is_err());
+        // Large but finite-exp parameters still resolve and evaluate.
+        let t = resolve_transform("logicle", &serde_json::json!({ "T": 262144, "M": 300 })).unwrap();
+        assert!((transform_value(&t, 262144.0) - 1.0).abs() < 1e-9, "logicle M=300 must still map T -> 1");
+        let t = resolve_transform("hyperlog", &serde_json::json!({ "T": 262144, "M": 300 })).unwrap();
+        assert!((transform_value(&t, 262144.0) - 1.0).abs() < 1e-9, "hyperlog M=300 must still map T -> 1");
     }
 
     #[test]

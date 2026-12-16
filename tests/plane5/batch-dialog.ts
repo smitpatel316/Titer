@@ -119,7 +119,7 @@ const okOutcome = (p: number): AnalysisOutcome =>
     "planBatchAnalysis(",
     "collectBatchOutcomes(",
     "batchResultsTableData(report, outcomes)",
-    'createTableWithData("column"',
+    'createTableWithDataInTab(originTabId, "column"',
     '"Batch results"',
   ]) {
     ok(dialog.includes(needle), `dialog delegates via ${needle}`);

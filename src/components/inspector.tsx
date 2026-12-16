@@ -183,7 +183,7 @@ function AutosaveSection() {
       <p className="text-small text-secondary">
         {enabled
           ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after your last edit, when you switch sheets, and when you quit — only for projects that already have a file or cloud location.`
-          : "Off — while you work, nothing is saved until you save it yourself (File → Save). On close, Titer saves dirty local projects without asking, and asks about the rest."}
+          : "Off — while you work, nothing is saved until you save it yourself (File → Save). On close, Titer will still ask about unsaved changes."}
       </p>
     </Section>
   );
@@ -248,8 +248,7 @@ function BackupSection() {
         Keeps a separate copy of your project — including unsaved work — every {interval}{" "}
         {interval === 1 ? "minute" : "minutes"}
         {onSheetSwitch ? " and whenever you switch sheets" : ""}. If Titer crashes, the backup is offered when you
-        reopen the project. Backups are kept {BACKUP_RETENTION_DAYS} days and deleted when you save and close
-        normally.
+        reopen the project. Backups are kept {BACKUP_RETENTION_DAYS} days and deleted when you save and close normally.
       </p>
     </Section>
   );

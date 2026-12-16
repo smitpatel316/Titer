@@ -230,12 +230,29 @@ pub(crate) fn is_prism_container(bytes: &[u8]) -> bool {
     ZIP_MAGICS.iter().any(|magic| bytes.starts_with(magic)) || bytes.starts_with(OLE2_MAGIC)
 }
 
+/// The read cap for one canonical file (sweep 131 Low #12): project
+/// files Titer itself saved (`.hlx`/`.pzt`/`.pzm`, strict UTF-8) read
+/// under the 512 MiB project cap so a saved project stays reopenable;
+/// everything else — data imports and the `.pzfx` Prism import, which
+/// previously inherited the project cap merely by sharing the
+/// strict-UTF-8 path — keeps the 64 MiB import cap, matching
+/// `read_prism_bytes` for `.prism`/`.pzf`.
+pub(crate) fn read_cap_for(canonical: &Path, fallback_decode: bool) -> u64 {
+    let ext = canonical
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if !fallback_decode && matches!(ext.as_str(), "hlx" | "pzt" | "pzm") {
+        MAX_PROJECT_READ_BYTES
+    } else {
+        MAX_READ_BYTES
+    }
+}
+
 pub(crate) fn read_file_text(path: &str, allowed: &[&str], fallback_decode: bool) -> Result<String, String> {
     let canonical = canonical_checked_path(path, allowed)?;
-    // Project files (the strict-UTF-8 path) read under the project cap
-    // so a project Titer saved stays reopenable; data files keep the
-    // 64 MiB import cap.
-    let cap = if fallback_decode { MAX_READ_BYTES } else { MAX_PROJECT_READ_BYTES };
+    let cap = read_cap_for(&canonical, fallback_decode);
     let bytes = read_capped_bytes_with_cap(&canonical, path, cap)?;
     if fallback_decode {
         return Ok(decode_data_bytes(bytes));
@@ -274,6 +291,8 @@ pub(crate) async fn read_text(path: String) -> Result<String, String> {
 /// A Prism `.pzfx` file's text, for import. Only `.pzfx` — project files
 /// (`.hlx`, `.pzt`, `.pzm`) go through `read_text`. Async, like
 /// `read_text` (seq 248): a TCC-blocked read must never park the main thread.
+/// Capped at the 64 MiB import bound (`read_cap_for`), not the 512 MiB
+/// project bound (sweep 131 Low #12).
 #[tauri::command]
 pub(crate) async fn read_prism_text(path: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || read_text_with_bom(path, &["pzfx"]))
@@ -309,6 +328,22 @@ pub(crate) async fn read_prism_bytes(path: String) -> Result<String, String> {
 /// an absolute path another party saved into the project, or one an
 /// MCP client chose programmatically — never authorizes the read:
 /// escapes are refused loudly, never silently rebased into the project.
+///
+/// Trust boundary, stated plainly (sweep 131 Med #2): Rust cannot
+/// verify the pick — the Link/Locate panel is shown by the JS side
+/// through the dialog plugin, so `approved_absolute` arrives as a
+/// caller-asserted boolean, not proof of consent. The guarantee
+/// therefore rests on the TS side stamping it only at pick time and
+/// stripping it from project files on load, so a path another party
+/// saved cannot carry its own approval in. What Rust enforces
+/// regardless: the approval counts only for an absolute given path
+/// (a relative escape can never be approved into validity), the
+/// image-extension allowlist on the canonical target, and the read
+/// cap. Requiring project containment unconditionally would break
+/// legitimately picked images outside the project folder, which is
+/// the feature this flag exists for; a Rust-side pick registry (the
+/// panel moving behind a Rust command that records picked paths) is
+/// the stronger fix if the threat model ever demands it.
 pub(crate) fn linked_image_read_allowed(
     canonical_target: &Path,
     canonical_project_file: &Path,
@@ -728,5 +763,15 @@ mod fd_lane_tests {
         // Approval on a RELATIVE given path does not authorize an escape.
         assert!(!linked_image_read_allowed(Path::new("/lab/evil.png"), project, true, false));
     }
-}
 
+    #[test]
+    fn pzfx_reads_under_import_cap_not_project_cap() {
+        // Sweep 131 Low #12: .pzfx shared the strict-UTF-8 path and
+        // silently inherited the 512 MiB project cap.
+        assert_eq!(read_cap_for(Path::new("/x/a.pzfx"), false), MAX_READ_BYTES);
+        assert_eq!(read_cap_for(Path::new("/x/a.PZFX"), false), MAX_READ_BYTES);
+        assert_eq!(read_cap_for(Path::new("/x/a.hlx"), false), MAX_PROJECT_READ_BYTES);
+        assert_eq!(read_cap_for(Path::new("/x/a.pzt"), false), MAX_PROJECT_READ_BYTES);
+        assert_eq!(read_cap_for(Path::new("/x/a.csv"), true), MAX_READ_BYTES);
+    }
+}
