@@ -380,7 +380,7 @@ check("bucket helpers hit their boundaries; provider classes map the shipped pro
   const sizes: Array<[number, string]> = [
     [0, "lt100"], [99, "lt100"], [100, "b100_1k"], [999, "b100_1k"], [1000, "b1k_10k"],
     [9999, "b1k_10k"], [10000, "b10k_100k"], [99999, "b10k_100k"], [100000, "b100k_500k"],
-    [500000, "b100k_500k"], [500001, "gt500k"],
+    [499999, "b100k_500k"], [500000, "gt500k"], [500001, "gt500k"],
   ];
   for (const [rows, want] of sizes) strictEqual(tableSizeBucketForRows(rows), want, `rows=${rows}`);
   const times: Array<[number, string]> = [

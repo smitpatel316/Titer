@@ -212,7 +212,7 @@ export function grandStatValues(
     // An X with no drawable Y pools nothing (sweep 131): the lone-
     // column fallback is only for a Column table with no X at all —
     // falling back with an X present pooled the X values themselves.
-    valueCols = firstY ? firstY.columns : x ? [] : columns.slice(0, 1);
+    valueCols = firstY ? firstY.columns : x && columns.length > 1 ? [] : columns.slice(0, 1);
   } else if (type === "slopegraph") {
     valueCols = columns.slice(0, 2);
   } else if (GRAPHS[type].family === "xy") {

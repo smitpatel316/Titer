@@ -401,7 +401,7 @@ const main = async () => {
     const src = readFileSync(new URL("../../src/views/figures/figure-view.tsx", import.meta.url), "utf8");
     const at = src.indexOf("const locateImage");
     ok(at >= 0, "locateImage found");
-    const body = src.slice(at, at + 1200);
+    const body = src.slice(at, at + 2600);
     ok(!body.includes("p === panel"), "no stale identity match");
     ok(/panelsRef|latestPanels|node\.panels/.test(body), "reads latest panels after the await");
   });

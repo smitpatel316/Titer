@@ -159,7 +159,7 @@ const noField = (type: AnalysisType, key: string) =>
     "preview plans with the edited settings (same planner Apply uses)",
   );
   ok(
-    src.includes("nodesRef.current[created.analysisId]"),
+    src.includes("originNodes[created.analysisId]"),
     "collector resolve reads the created node's stored params",
   );
   ok(!src.includes("params: {} }"), "no hard-coded empty params left in the collector resolve");

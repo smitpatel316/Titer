@@ -245,7 +245,7 @@ export function dataSetGraphOptions(
       if (!x) return null;
       return { ...base, xVariable: x.name, yVariable: setName };
     }
-    if (family === "histogram" || type === "density-plot" || type === "ridgeline-plot") {
+    if (type === "histogram" || type === "density-plot" || type === "ridgeline-plot") {
       return { ...base, xVariable: setName };
     }
   }
@@ -286,7 +286,7 @@ function plottedSetNames(
         opts.crGroupVariable,
       ].filter((n): n is string => Boolean(n));
     }
-    if (family === "histogram" || type === "density-plot" || type === "ridgeline-plot") {
+    if (type === "histogram" || type === "density-plot" || type === "ridgeline-plot") {
       const x = opts.xVariable ?? eligible[0]?.name;
       return x ? [x] : [];
     }
