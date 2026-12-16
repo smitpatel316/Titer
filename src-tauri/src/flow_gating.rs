@@ -21,7 +21,9 @@
 //! - `rect` / `polygon` / `ellipse` / `quadrant`: INCLUSIVE bounds —
 //!   the plot shows the boundary inside the gate, so the gate selects it.
 //!   Polygon is ray-cast (even-odd), boundary-inclusive; ellipse honours
-//!   an optional rotation in degrees.
+//!   an optional rotation in degrees. One exception (Low41): a `rect`
+//!   with `upperExclusive` (stamped by the FlowJo .wsp importer, whose
+//!   rectangle maxima are exclusive) compares its maxima with `<`.
 //! - `quadrant`: one predicate selects one quadrant (Q1 = x ≥ t, y ≥ t).
 //! - `boolean`: `and` / `or` over two or more sibling ids, `not` over
 //!   exactly one; the result is intersected with the parent.
@@ -57,6 +59,8 @@ pub enum GatePredicate {
         x_max: f64,
         y_min: f64,
         y_max: f64,
+        #[serde(default)]
+        upper_exclusive: bool,
     },
     #[serde(rename_all = "camelCase")]
     Polygon {
@@ -181,15 +185,12 @@ impl<'a> Engine<'a> {
                 }
                 Ok(true)
             }
-            GatePredicate::Rect { x_param, y_param, x_min, x_max, y_min, y_max } => {
+            GatePredicate::Rect { x_param, y_param, x_min, x_max, y_min, y_max, upper_exclusive } => {
                 let x = self.column(x_param)?[event] as f64;
                 let y = self.column(y_param)?[event] as f64;
-                Ok(x.is_finite()
-                    && y.is_finite()
-                    && x >= *x_min
-                    && x <= *x_max
-                    && y >= *y_min
-                    && y <= *y_max)
+                let x_in = if *upper_exclusive { x < *x_max } else { x <= *x_max };
+                let y_in = if *upper_exclusive { y < *y_max } else { y <= *y_max };
+                Ok(x.is_finite() && y.is_finite() && x >= *x_min && x_in && y >= *y_min && y_in)
             }
             GatePredicate::Polygon { x_param, y_param, vertices } => {
                 let x = self.column(x_param)?[event] as f64;
@@ -645,6 +646,7 @@ mod tests {
                     x_max: 262144.0,
                     y_min: 0.0,
                     y_max: 1000.0,
+                    upper_exclusive: false,
                 }),
             },
             GatePopulation {
@@ -770,6 +772,7 @@ mod tests {
                     x_max: 262144.0,
                     y_min: 0.0,
                     y_max: 1000.0,
+                    upper_exclusive: false,
                 }),
             },
             GatePopulation {
@@ -823,6 +826,7 @@ mod tests {
             x_max: 262144.0,
             y_min: 0.0,
             y_max: 1000.0,
+            upper_exclusive: false,
         });
         let evals = evaluate_gates(&store, "g1", &high).expect("gates evaluate");
         assert_eq!(evals[1].count, 1, "the 17000 bound on doubled CD4 takes only the 18000 event");
@@ -1015,7 +1019,8 @@ mod tests {
                 x_min: 1000.0,
                 x_max: 262144.0,
                 y_min: 0.0,
-                y_max: 1000.0
+                y_max: 1000.0,
+                upper_exclusive: false
             }
         );
         let boolean: GatePredicate = serde_json::from_value(serde_json::json!({
@@ -1031,5 +1036,44 @@ mod tests {
             .expect("evaluation serialises");
         assert_eq!(value["pctParent"], 50.0);
         assert!(value.get("pct_parent").is_none(), "no snake_case keys leak: {value}");
+    }
+
+    #[test]
+    fn low41_upper_exclusive_rect_excludes_exact_maxima() {
+        // Serde: the flag arrives camelCase; absent means inclusive (the
+        // pre-Low41 wire shape keeps evaluating exactly as before).
+        let exclusive: GatePredicate = serde_json::from_value(serde_json::json!({
+            "kind": "rect", "xParam": "CD4", "yParam": "CD8",
+            "xMin": 0, "xMax": 10, "yMin": 0, "yMax": 10, "upperExclusive": true
+        }))
+        .expect("exclusive rect JSON deserialises");
+        assert!(matches!(exclusive, GatePredicate::Rect { upper_exclusive: true, .. }));
+
+        // Fixture events (sample_store): (100,110) (8000,120) (110,9000)
+        // (9000,120) (120,9000) (5000,NaN). A [0,8000) x [0,120) rect
+        // exclusive takes only (100,110); inclusive also takes the
+        // (8000,120) corner event.
+        let rect_with = |upper_exclusive: bool| GatePredicate::Rect {
+            x_param: "CD4".to_string(),
+            y_param: "CD8".to_string(),
+            x_min: 0.0,
+            x_max: 8000.0,
+            y_min: 0.0,
+            y_max: 120.0,
+            upper_exclusive,
+        };
+        let store = sample_store();
+        let mut pops = vec![
+            GatePopulation { id: "root".to_string(), name: "All".to_string(), parent_id: None, predicate: None },
+            GatePopulation {
+                id: "r".to_string(),
+                name: "R".to_string(),
+                parent_id: Some("root".to_string()),
+                predicate: Some(rect_with(true)),
+            },
+        ];
+        assert_eq!(evaluate_gates(&store, "g1", &pops).expect("exclusive evaluates")[1].count, 1);
+        pops[1].predicate = Some(rect_with(false));
+        assert_eq!(evaluate_gates(&store, "g1", &pops).expect("inclusive evaluates")[1].count, 2);
     }
 }

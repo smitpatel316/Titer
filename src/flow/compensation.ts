@@ -295,7 +295,13 @@ function medianOf(values: readonly number[] | Float32Array): number {
   const finite = Array.from(values).filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
   if (!finite.length) throw new Error("A compensation control column holds no finite events.");
   const mid = Math.floor(finite.length / 2);
-  return finite.length % 2 ? finite[mid] : (finite[mid - 1] + finite[mid]) / 2;
+  if (finite.length % 2) return finite[mid];
+  // Overflow-safe midpoint (Low38): MAX_VALUE + MAX_VALUE is Infinity,
+  // which poisoned the estimator's primary signal into NaN. The plain
+  // sum stays bit-identical for ordinary values; only an overflowing
+  // sum (same-sign extremes) takes the halved route.
+  const sum = finite[mid - 1] + finite[mid];
+  return Number.isFinite(sum) ? sum / 2 : finite[mid - 1] / 2 + finite[mid] / 2;
 }
 
 /** Estimate a spillover matrix from single-stain controls (seq 708) —
@@ -354,12 +360,18 @@ export function estimateSpilloverFromControls(
     }
     const medians = control.columns.map((col) => medianOf(col));
     const primary = medians[i] - background[i];
-    if (!(primary > 0)) {
+    if (!(primary > 0) || !Number.isFinite(primary)) {
       throw new Error(
         `The “${fluorochromes[i]}” control's primary signal (median ${medians[i]}) does not clear the unstained background (${background[i]}) — check the stain and the positive gate.`,
       );
     }
-    matrix.push(medians.map((m, j) => (m - background[j]) / primary));
+    const row = medians.map((m, j) => (m - background[j]) / primary);
+    if (row.some((v) => !Number.isFinite(v))) {
+      throw new Error(
+        `The “${fluorochromes[i]}” control would produce a non-finite spillover coefficient — its medians overflow against the unstained background. Refused, never a non-finite matrix.`,
+      );
+    }
+    matrix.push(row);
   }
   return { fluorochromes: [...fluorochromes], matrix };
 }

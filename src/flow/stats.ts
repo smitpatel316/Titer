@@ -143,8 +143,9 @@ function statsForParam(param: string, values: readonly number[]): PopulationPara
  *  bound inclusive, the upper exclusive — so a pair of gates at the same
  *  cut (CD4 ≥ 1000 / CD4 < 1000) partitions the events with no overlap and
  *  no gap; INCLUSIVE on both ends for the 2-D kinds (rect / polygon /
- *  ellipse / quadrant), matching what the plot shows inside the drawn
- *  shape. A boolean predicate combines sibling populations (`and` / `or`
+ *  ellipse / quadrant) — except a rect with `upperExclusive` (Low41,
+ *  .wsp-imported rectangles), matching what the plot shows inside the
+ *  drawn shape. A boolean predicate combines sibling populations (`and` / `or`
  *  over two or more, `not` over exactly one) and the result is intersected
  *  with the parent — a boolean child never escapes its parent. Non-finite
  *  values never pass a gate.
@@ -189,7 +190,13 @@ export function resolvePopulationIndices(
         const xv = x[i];
         const yv = y[i];
         if (!Number.isFinite(xv) || !Number.isFinite(yv)) return false;
-        return xv >= predicate.xMin && xv <= predicate.xMax && yv >= predicate.yMin && yv <= predicate.yMax;
+        // Low41: a .wsp-imported rectangle's maxima are exclusive.
+        return (
+          xv >= predicate.xMin &&
+          (predicate.upperExclusive ? xv < predicate.xMax : xv <= predicate.xMax) &&
+          yv >= predicate.yMin &&
+          (predicate.upperExclusive ? yv < predicate.yMax : yv <= predicate.yMax)
+        );
       }
       case "polygon": {
         const x = byParam.get(predicate.xParam);
