@@ -366,6 +366,17 @@ export function vectorTraces(data: unknown[]): unknown[] {
   // line/error sibling parts — whose pieces the restored trace already
   // carries — drop out instead of drawing twice.
   const restored = new Set<object>();
+  // A legend-hidden decimated series stays hidden: the stored full trace
+  // predates the toggle, and whichever sibling part restores it (the
+  // line part usually comes first) may not be the part Plotly flagged,
+  // so the parts' visibility is collected per full trace first — as the
+  // denseFullErrors branch below already did for its carrier.
+  const visibleOfFull = new Map<object, boolean | string>();
+  for (const trace of data as { meta?: { denseFullPoints?: object }; visible?: boolean | string }[]) {
+    const full = trace?.meta?.denseFullPoints;
+    if (full && trace.visible !== undefined && (visibleOfFull.get(full) !== "legendonly" || trace.visible === "legendonly"))
+      visibleOfFull.set(full, trace.visible);
+  }
   return data.flatMap((trace) => {
     const t = trace as {
       type?: string;
@@ -376,7 +387,12 @@ export function vectorTraces(data: unknown[]): unknown[] {
     if (t.meta?.denseFullPoints) {
       if (restored.has(t.meta.denseFullPoints)) return [];
       restored.add(t.meta.denseFullPoints);
-      return [{ ...t.meta.denseFullPoints, ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}) }];
+      const visible = visibleOfFull.get(t.meta.denseFullPoints);
+      return [{
+        ...t.meta.denseFullPoints,
+        ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}),
+        ...(visible !== undefined ? { visible } : {}),
+      }];
     }
     if (t.meta?.denseFullErrors)
       return [{
@@ -412,9 +428,15 @@ export function rasterTraces(data: unknown[]): unknown[] {
   return data.map((trace) => {
     const t = trace as {
       type?: string;
-      meta?: { denseAux?: string; denseFullErrors?: { type?: string } };
+      meta?: { denseAux?: string; denseFullErrors?: { type?: string }; denseFullPoints?: Record<string, unknown> };
       cliponaxis?: boolean;
       visible?: boolean | string;
+      name?: string;
+      showlegend?: boolean;
+      legendgroup?: string;
+      hoverinfo?: string;
+      xaxis?: string;
+      yaxis?: string;
     };
     if (t.meta?.denseFullErrors) {
       const full = t.meta.denseFullErrors;
@@ -425,11 +447,40 @@ export function rasterTraces(data: unknown[]): unknown[] {
         ...(t.visible !== undefined ? { visible: t.visible } : {}),
       };
     }
+    // A decimated trace's points part (seq 371; its meta carries only
+    // `denseFullPoints`, where the line/error siblings carry `denseAux`
+    // too): the screen stride-thinned it, and this hybrid must not
+    // export the thinning — restoring it from the full trace as WebGL
+    // points (its line and error bars already ride their own restored
+    // parts) keeps every point, as `vectorTraces` does for vectors.
+    if (t.meta?.denseFullPoints && !t.meta.denseAux) {
+      const fullRest: Record<string, unknown> = { ...t.meta.denseFullPoints };
+      delete fullRest.error_x;
+      delete fullRest.error_y;
+      delete fullRest.fill;
+      delete fullRest.line;
+      delete fullRest.connectgaps;
+      delete fullRest.meta;
+      return {
+        ...fullRest,
+        type: "scattergl",
+        mode: "markers",
+        ...(t.name !== undefined ? { name: t.name } : {}),
+        ...(t.showlegend !== undefined ? { showlegend: t.showlegend } : {}),
+        ...(t.legendgroup !== undefined ? { legendgroup: t.legendgroup } : {}),
+        ...(t.hoverinfo !== undefined ? { hoverinfo: t.hoverinfo } : {}),
+        ...(t.xaxis !== undefined ? { xaxis: t.xaxis } : {}),
+        ...(t.yaxis !== undefined ? { yaxis: t.yaxis } : {}),
+        ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}),
+        ...(t.visible !== undefined ? { visible: t.visible } : {}),
+      };
+    }
     if (t.meta?.denseAux) {
       const { meta, ...rest } = trace as { meta: Record<string, unknown> } & Record<string, unknown>;
       const metaRest = { ...meta };
       delete metaRest.denseAux;
       delete metaRest.denseFullErrors;
+      delete metaRest.denseFullPoints;
       return Object.keys(metaRest).length ? { ...rest, meta: metaRest } : rest;
     }
     return trace;
