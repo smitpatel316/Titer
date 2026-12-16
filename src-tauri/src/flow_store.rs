@@ -811,6 +811,12 @@ fn invert_matrix(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
             return Err("A compensation matrix must hold only finite numbers.".to_string());
         }
     }
+    // Column scales for the relative pivot test (bug16-C5, mirrors
+    // TS): the absolute 1e-12 threshold refused uniformly tiny
+    // well-conditioned matrices as singular.
+    let col_scale: Vec<f64> = (0..n)
+        .map(|j| matrix.iter().map(|row| row[j].abs()).fold(0.0f64, f64::max))
+        .collect();
     // Augment with the identity; row-reduce to the inverse.
     let mut aug: Vec<Vec<f64>> = matrix
         .iter()
@@ -828,7 +834,7 @@ fn invert_matrix(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
                 pivot = r;
             }
         }
-        if aug[pivot][col].abs() < 1e-12 {
+        if aug[pivot][col].abs() <= 1e-12 * col_scale[col] {
             return Err("A compensation matrix must not be singular: it has no inverse.".to_string());
         }
         if pivot != col {
@@ -837,6 +843,14 @@ fn invert_matrix(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
         let divisor = aug[col][col];
         for cell in &mut aug[col] {
             *cell /= divisor;
+        }
+        // Ill-scaled elimination overflows here first (bug16-C5,
+        // mirrors TS): refuse by the finite name before a later
+        // pivot test can misname the matrix singular (#135 parity).
+        if aug[col].iter().any(|v| !v.is_finite()) {
+            return Err(
+                "A compensation matrix must invert to finite numbers: it is too ill-scaled to invert safely.".to_string()
+            );
         }
         for r in 0..n {
             if r == col {
@@ -1712,6 +1726,22 @@ mod tests {
         // A well-conditioned matrix still inverts (no over-refusal).
         let inv = invert_matrix(&spill_matrix()).expect("spill matrix still inverts");
         assert!(inv.iter().flatten().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn bug16c_invert_matrix_scale_relative_pivot() {
+        // Bug16-C5 (mirrors TS): the absolute 1e-12 pivot refused
+        // uniformly tiny well-conditioned matrices as singular.
+        let inv = invert_matrix(&[vec![1e-13, 0.0], vec![0.0, 1e-13]])
+            .expect("tiny-scaled identity inverts");
+        assert_eq!(inv, [vec![1e13, 0.0], vec![0.0, 1e13]]);
+        let extreme = invert_matrix(&[vec![1e308, 0.0], vec![0.0, 1e-308]])
+            .expect("diagonally extreme matrix inverts");
+        assert!(extreme.iter().flatten().all(|v| v.is_finite()));
+        // Singular and ill-conditioned still refuse by name.
+        assert!(invert_matrix(&[vec![1.0, 1.0], vec![1.0, 1.0]])
+            .expect_err("singular refuses")
+            .contains("singular"));
     }
 
     #[test]

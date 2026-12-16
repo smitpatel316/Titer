@@ -178,8 +178,11 @@ export function resolveTransform(
       throw new Error(`Transform parameter “A” must lie in [−W, M−2W] = [${-W}, ${M - 2 * W}] (got ${A}).`);
     }
   }
-  if (kind === "linear" && T + A <= 0) {
-    throw new Error(`Transform parameters “T + A” must be positive for linear (got T=${T}, A=${A}).`);
+  // Bug16-C2: T + A itself can overflow to Infinity (T=A=1e308 passes
+  // the > 0 test) — every event then maps to ~0 and the inverse is
+  // Inf/NaN. Reject a non-finite sum by name, like the arcsinh guard.
+  if (kind === "linear" && (T + A <= 0 || !Number.isFinite(T + A))) {
+    throw new Error(`Transform parameters “T + A” must be finite and positive for linear (got T=${T}, A=${A}).`);
   }
   if (kind === "log" && base <= 1) {
     throw new Error(`Transform parameter “base” must be above 1 (got ${base}).`);
@@ -340,7 +343,12 @@ function solveMonotonic(
   if (!Number.isFinite(x)) return NaN;
   let lo = -2;
   let hi = 2;
-  const tol = 1e-12 * Math.max(1, Math.abs(x));
+  // Bug16-C3: the tolerance is RELATIVE to |x| (floored only against
+  // underflow). The old absolute floor of 1 in data units made
+  // iteration 0 accept y=0 for every small x whenever the whole
+  // data range [0, T] sat far below 1 (a crafted T=1e-200 mapped
+  // data 0 to display 0 instead of x1).
+  const tol = 1e-12 * Math.max(Math.abs(x), 1e-300);
   let y = 0;
   for (let i = 0; i < 100; i++) {
     const f = forward(y) - x;

@@ -68,6 +68,14 @@ export function invertMatrix(matrix: readonly (readonly number[])[]): number[][]
       if (!Number.isFinite(v)) throw new Error("A compensation matrix must hold only finite numbers.");
     }
   }
+  // Column scales for the relative pivot test below (bug16-C5): the
+  // old absolute 1e-12 threshold refused uniformly tiny but perfectly
+  // conditioned matrices ([[1e-13,0],[0,1e-13]]) as "singular" while
+  // passing ill-scaled ones whose elimination overflowed. A pivot is
+  // singular only relative to its own column's scale.
+  const colScale: number[] = Array.from({ length: n }, (_, j) =>
+    Math.max(...matrix.map((row) => Math.abs(row[j]))),
+  );
   // Augment with the identity; row-reduce to the inverse.
   const aug: number[][] = matrix.map((row, i) => [
     ...row,
@@ -79,7 +87,7 @@ export function invertMatrix(matrix: readonly (readonly number[])[]): number[][]
     for (let r = col + 1; r < n; r++) {
       if (Math.abs(aug[r][col]) > Math.abs(aug[pivot][col])) pivot = r;
     }
-    if (Math.abs(aug[pivot][col]) < 1e-12) {
+    if (Math.abs(aug[pivot][col]) <= 1e-12 * colScale[col]) {
       throw new Error("A compensation matrix must not be singular: it has no inverse.");
     }
     if (pivot !== col) {
@@ -89,6 +97,14 @@ export function invertMatrix(matrix: readonly (readonly number[])[]): number[][]
     }
     const divisor = aug[col][col];
     for (let j = 0; j < 2 * n; j++) aug[col][j] /= divisor;
+    // Ill-scaled elimination overflows here first (bug16-C5): refuse
+    // by the finite name before a later pivot test can misname the
+    // same matrix "singular" (Rust #135 parity).
+    if (aug[col].some((v) => !Number.isFinite(v))) {
+      throw new Error(
+        "A compensation matrix must invert to finite numbers: it is too ill-scaled to invert safely.",
+      );
+    }
     for (let r = 0; r < n; r++) {
       if (r === col) continue;
       const factor = aug[r][col];
@@ -96,7 +112,17 @@ export function invertMatrix(matrix: readonly (readonly number[])[]): number[][]
       for (let j = 0; j < 2 * n; j++) aug[r][j] -= factor * aug[col][j];
     }
   }
-  return aug.map((row) => row.slice(n));
+  const inverse = aug.map((row) => row.slice(n));
+  // Bug16-C5 (Rust #135 parity, flow_store.rs): ill-scaled finite
+  // matrices can overflow mid-elimination — the inverse must be
+  // finite, or Inf/NaN coefficients poison every compensated event
+  // downstream (Float32Array stores them silently).
+  if (inverse.some((row) => row.some((v) => !Number.isFinite(v)))) {
+    throw new Error(
+      "A compensation matrix must invert to finite numbers: it is too ill-scaled to invert safely.",
+    );
+  }
+  return inverse;
 }
 
 /** Validate a spillover matrix against a sample's parameters: the
