@@ -211,7 +211,7 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return ["main"];
     case "plugin:menu|new":
     case "plugin:menu|create_default":
-      return command.endsWith("create_default") ? [1, "main-menu"] : 1;
+      return [1, "mock-menu"];
     case "plugin:menu|is_enabled":
     case "plugin:menu|is_checked":
       return true;

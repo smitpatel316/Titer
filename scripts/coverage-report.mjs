@@ -48,7 +48,7 @@ for (const file of readdirSync(rawDir)) {
     const mod = modules.get(path) ?? { source: entry.source, ranges: [] };
     for (const fn of entry.functions ?? []) {
       for (const range of fn.ranges ?? []) {
-        if (range.count > 0) mod.ranges.push([range.startOffset, range.endOffset]);
+        mod.ranges.push([range.startOffset, range.endOffset, range.count]);
       }
     }
     modules.set(path, mod);
@@ -71,16 +71,20 @@ for (const [path, mod] of modules) {
     lineStarts.push(offset);
     offset += line.length + 1;
   }
+  // V8 block coverage: ranges nest (a function's outer range spans its
+  // whole body). A line is covered only when the INNERMOST range
+  // containing it executed — otherwise every served module reads 100%.
   const coveredGenLines = new Set();
-  for (const [start, end] of mod.ranges) {
-    let lo = 0, hi = lineStarts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (lineStarts[mid] <= start) lo = mid; else hi = mid - 1;
+  const ranges = mod.ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim().length === 0) continue;
+    const at = lineStarts[i] + (lines[i].length - lines[i].trimStart().length);
+    let best = null;
+    for (const range of ranges) {
+      if (range[0] > at) break;
+      if (range[1] > at && (best === null || range[1] - range[0] < best[1] - best[0])) best = range;
     }
-    for (let i = lo; i < lines.length && lineStarts[i] < end; i++) {
-      if (lines[i].trim().length > 0) coveredGenLines.add(i + 1);
-    }
+    if (best && best[2] > 0) coveredGenLines.add(i + 1);
   }
   const mapMatch = /sourceMappingURL=data:application\/json;base64,([A-Za-z0-9+/=]+)/.exec(mod.source);
   if (SourceMapConsumer && mapMatch) {
