@@ -155,6 +155,13 @@ pub struct FlowSampleStats {
 }
 
 pub(crate) type FlowExportSnapshot = (Vec<String>, Vec<Vec<f32>>, usize, FlowCompensationState);
+
+/// An export snapshot plus the named READABLE columns captured under
+/// the same lock — the export's gate mask must evaluate over exactly
+/// the sample state the writer writes, never a second read that a
+/// concurrent compensation apply can move between the two.
+pub(crate) type FlowExportSnapshotWithReadable =
+    (Vec<String>, Vec<Vec<f32>>, usize, FlowCompensationState, HashMap<String, Vec<f32>>);
 #[cfg(test)]
 type ReadableColumns = (Vec<String>, Vec<Vec<f32>>, usize);
 
@@ -220,6 +227,10 @@ pub(crate) struct StoredTransform {
     pub a: f64,
     pub base: f64,
     pub floor: f64,
+    /// Gate-coordinate convention (1 legacy, 2 current) — replayed
+    /// through `resolve_stored` so recomputes after compensation
+    /// changes keep the convention the transform was applied under.
+    pub convention: u8,
 }
 
 /// Resolve a stored transform back into the math (`flow_transform.rs`
@@ -229,7 +240,7 @@ fn resolve_stored(spec: &StoredTransform) -> Result<crate::flow_transform::Resol
         &spec.kind,
         &serde_json::json!({
             "T": spec.t, "W": spec.w, "M": spec.m, "A": spec.a,
-            "base": spec.base, "floor": spec.floor,
+            "base": spec.base, "floor": spec.floor, "convention": spec.convention,
         }),
     )
 }
@@ -729,6 +740,22 @@ impl FlowStore {
         &self,
         sample_id: &str,
     ) -> Result<FlowExportSnapshot, String> {
+        let (names, columns, event_count, compensation, _readable) =
+            self.export_snapshot_with_readable(sample_id, &[])?;
+        Ok((names, columns, event_count, compensation))
+    }
+
+    /// `export_snapshot` plus the named readable columns, all cloned
+    /// under ONE lock acquisition: the base columns the writer writes
+    /// and the readable columns the gate mask evaluates over are the
+    /// same sample state, so a compensation applied concurrently
+    /// cannot split the export across two states. Names the sample
+    /// does not have are skipped (the gating engine refuses them).
+    pub(crate) fn export_snapshot_with_readable(
+        &self,
+        sample_id: &str,
+        readable_names: &[String],
+    ) -> Result<FlowExportSnapshotWithReadable, String> {
         let result = {
             let inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
             let Some(sample) = inner.samples.get(sample_id) else {
@@ -741,7 +768,19 @@ impl FlowStore {
                 .enumerate()
                 .map(|(i, _)| sample.base_column(i).to_vec())
                 .collect();
-            (sample.param_names.clone(), columns, event_count, sample.compensation.clone())
+            let mut readable = HashMap::with_capacity(readable_names.len());
+            for name in readable_names {
+                if let Some(at) = sample.param_names.iter().position(|n| n == name) {
+                    readable.entry(name.clone()).or_insert_with(|| sample.readable_column(at).to_vec());
+                }
+            }
+            (
+                sample.param_names.clone(),
+                columns,
+                event_count,
+                sample.compensation.clone(),
+                readable,
+            )
         };
         // Every read refreshes the sample's recency (see the header
         // contract): touch after the guard drops — touch locks
@@ -1230,6 +1269,7 @@ mod tests {
             a: 0.0,
             base: 10.0,
             floor: 0.0,
+            convention: 2,
         };
         let (events, before, after) = store.apply_transform("s1", "CD4", &spec).expect("transform applies");
         assert_eq!(events, 5);
@@ -1554,6 +1594,7 @@ mod tests {
             a: 0.0,
             base: 10.0,
             floor: 0.0,
+            convention: 2,
         }
     }
 

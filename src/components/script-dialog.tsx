@@ -75,6 +75,7 @@ export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveA
         childOrder: state.childOrder,
         activeNodeId: state.activeNodeId,
         projectName: state.projectName,
+        filePath: state.filePath,
       };
       // Pre-flight: read every file an Import names, so the engine stays pure.
       const files: Record<string, string> = {};

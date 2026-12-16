@@ -489,6 +489,41 @@ pub fn population_mask(
     if !populations.iter().any(|p| p.id == population_id) {
         return Err(format!("Unknown population \"{population_id}\"."));
     }
+    let by_id: HashMap<&str, &GatePopulation> = populations.iter().map(|p| (p.id.as_str(), p)).collect();
+    validate_reachable_tree(&by_id, population_id)?;
+    // B-20: clone only the columns this (sub)tree reads, not every
+    // parameter of the sample, under the store lock.
+    let names = reachable_params(&by_id, population_id);
+    let (columns, event_count) = store.readable_named_columns(sample_id, &names)?;
+    population_mask_from_columns(columns, event_count, populations, population_id)
+}
+
+/// The readable-column names the (sub)tree rooted at `population_id`
+/// reads — the export snapshot captures exactly these under its lock,
+/// so the mask below evaluates over the same sample state the writer
+/// writes (never a second store read a concurrent compensation apply
+/// can interleave with).
+pub(crate) fn reachable_population_params(
+    populations: &[GatePopulation],
+    population_id: &str,
+) -> Vec<String> {
+    let by_id: HashMap<&str, &GatePopulation> = populations.iter().map(|p| (p.id.as_str(), p)).collect();
+    reachable_params(&by_id, population_id)
+}
+
+/// `population_mask` over caller-captured readable columns (no store
+/// read): the FCS export path, whose snapshot captured base columns,
+/// compensation state and these readable columns under one lock.
+/// Same validation and engine as `population_mask`.
+pub(crate) fn population_mask_from_columns(
+    columns: HashMap<String, Vec<f32>>,
+    event_count: usize,
+    populations: &[GatePopulation],
+    population_id: &str,
+) -> Result<Vec<bool>, String> {
+    if !populations.iter().any(|p| p.id == population_id) {
+        return Err(format!("Unknown population \"{population_id}\"."));
+    }
     // Resolve through the same engine as `evaluate_gates`, over the
     // readable columns: resolving one population resolves its ancestors
     // and (for boolean gates) its references, with the same cycle /
@@ -496,10 +531,6 @@ pub fn population_mask(
     // population elsewhere in the tree does not block this export.
     let by_id: HashMap<&str, &GatePopulation> = populations.iter().map(|p| (p.id.as_str(), p)).collect();
     validate_reachable_tree(&by_id, population_id)?;
-    // B-20: clone only the columns this (sub)tree reads, not every
-    // parameter of the sample, under the store lock.
-    let names = reachable_params(&by_id, population_id);
-    let (columns, event_count) = store.readable_named_columns(sample_id, &names)?;
     let mut engine = Engine { columns, event_count, by_id, masks: HashMap::new() };
     engine.resolve(population_id, &mut Vec::new())
 }
@@ -780,6 +811,7 @@ mod tests {
             a: 0.0,
             base: 10.0,
             floor: 0.0,
+            convention: 2,
         };
         store.apply_transform("g1", "CD4", &spec).expect("transform applies");
         let mut high = tree();

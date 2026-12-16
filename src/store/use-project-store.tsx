@@ -79,7 +79,7 @@ import { propagateUnifyStyle, unifyGraphsPlan } from "../lib/graph-unify";
 import { createSampleNode, readFlowSample, type FlowCompensationRef, type FlowGatingRef, type FlowSampleRef, type FlowTransformRef } from "../flow/sample";
 import { createSummaryTableNode } from "../flow/summary";
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, newFigurePanels } from "../lib/figure";
-import { rebaseLinkedImageNodes } from "../lib/linked-image";
+import { normalizePath, rebaseLinkedImageNodes } from "../lib/linked-image";
 import { clearRegenPlans } from "../lib/prism-graph-regen";
 import { clearLoadWarnings } from "../lib/load-warnings";
 import { applyBuiltInLayout, applyLayoutStyle, builtinLayoutById, captureLayoutStyle, newLayoutId, uniqueLayoutName } from "../lib/saved-layouts";
@@ -2626,11 +2626,21 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // spellings (the save paths serialize them), so the live refs
       // follow; a mid-save edit's new ref, made against the old
       // folder, rebases with the rest and stays dirty by revision.
-      const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, action.filePath);
+      // The stored path is the normalized spelling (`..` folded), the
+      // folder the writer actually used. Undo/redo snapshots rebase
+      // with the live nodes: a snapshot taken under the old folder
+      // would otherwise resurrect a ref pointing into that folder
+      // after Undo (labels and order unchanged).
+      const filePath = action.filePath ? normalizePath(action.filePath) : action.filePath;
+      const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, filePath);
+      const past = rebaseHistorySteps(state.past, state.filePath, filePath);
+      const future = rebaseHistorySteps(state.future, state.filePath, filePath);
       return {
         ...state,
         nodes,
-        filePath: action.filePath,
+        filePath,
+        past,
+        future,
         isDirty: state.revision !== action.savedRevision,
       };
     }
@@ -2640,12 +2650,18 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // revision is untouched — a move is not an edit — and unsaved
       // changes stay unsaved; a rebase that changed a ref marks the
       // project dirty, because the moved file still holds the old
-      // spellings until the next save rewrites them.
-      const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, action.filePath);
+      // spellings until the next save rewrites them. History snapshots
+      // rebase with the live nodes, as markSaved does.
+      const filePath = normalizePath(action.filePath);
+      const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, filePath);
+      const past = rebaseHistorySteps(state.past, state.filePath, filePath);
+      const future = rebaseHistorySteps(state.future, state.filePath, filePath);
       return {
         ...state,
         nodes,
-        filePath: action.filePath,
+        filePath,
+        past,
+        future,
         isDirty: state.isDirty || nodes !== state.nodes,
       };
     }
@@ -2839,6 +2855,26 @@ function changeName(action: Action): string {
 }
 
 /** The project's state machine: pure, so the tests (tests/checks.ts) drive it directly. */
+/** A history stack with every snapshot's linked-image refs rebased from
+ *  the old project folder to the new one (a project move). Labels and
+ *  order are preserved; the stack itself is returned unchanged when no
+ *  snapshot holds a ref the move changes. */
+function rebaseHistorySteps(
+  steps: Step[],
+  oldProjectPath: string | null,
+  newProjectPath: string | null,
+): Step[] {
+  if (!oldProjectPath || !newProjectPath || oldProjectPath === newProjectPath) return steps;
+  let next: Step[] | null = null;
+  steps.forEach((step, i) => {
+    const nodes = rebaseLinkedImageNodes(step.content.nodes, oldProjectPath, newProjectPath);
+    if (nodes === step.content.nodes) return;
+    next ??= [...steps];
+    next[i] = { ...step, content: { ...step.content, nodes } };
+  });
+  return next ?? steps;
+}
+
 export function reducer(state: ProjectState, action: Action): ProjectState {
   const next = applyAction(state, action);
   if (next === state || !MUTATING.has(action.type)) return next;

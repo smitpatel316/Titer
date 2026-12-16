@@ -19,6 +19,7 @@ import { renderVectorPdfPage, svgToEps, svgToPdf, VectorExportError, type PdfPag
 import { buildGraphFigure } from "./graph-figure";
 import { renderFigureRaster, renderFigureSvg } from "../figures/figure-export";
 import { loadPlotly, normalizePlotlySvg } from "./plotly";
+import { revealDrawingsAfterReact } from "./drawings/drawings";
 import { withoutSelection } from "./selection";
 import {
   exportShapeCount,
@@ -100,6 +101,7 @@ async function withDrawnGraph<T>(
       { ...fig.layout, ...size },
       { displayModeBar: false, scrollZoom: false, doubleClick: false },
     );
+    await revealDrawingsAfterReact(el, Plotly);
     const drawn = el as unknown as { data: unknown[]; layout: object };
     const drawnLayout =
       layout === "white"
@@ -228,14 +230,15 @@ async function renderFigure(
   dpi: number,
   clear: boolean,
   mode: "rgbhi" | "rgblow" | "gray" | "mono" | undefined,
+  projectPath?: string | null,
 ): Promise<{ bytes: Uint8Array; vector: boolean }> {
   const resolution = String(dpi) as Resolution;
   if (format === "svg") {
-    const out = await renderFigureSvg(figure, nodes, resolution);
+    const out = await renderFigureSvg(figure, nodes, resolution, "color", { projectPath });
     return { bytes: new TextEncoder().encode(out.svg), vector: true };
   }
   if (format === "eps") {
-    const out = await renderFigureSvg(figure, nodes, resolution);
+    const out = await renderFigureSvg(figure, nodes, resolution, "color", { projectPath });
     return { bytes: svgToEps(out.svg), vector: true };
   }
   if (format === "pdf") {
@@ -244,11 +247,11 @@ async function renderFigure(
     // vector-size cap, where the SVG build itself refuses (inside the
     // try, so the fallback covers it).
     try {
-      const svgOut = await renderFigureSvg(figure, nodes, resolution);
+      const svgOut = await renderFigureSvg(figure, nodes, resolution, "color", { projectPath });
       return { bytes: svgToPdf(svgOut.svg), vector: true };
     } catch (err) {
       if (!(err instanceof VectorExportError)) throw err;
-      const out = await renderFigureRaster(figure, nodes, "pdf", resolution);
+      const out = await renderFigureRaster(figure, nodes, "pdf", resolution, "color", { projectPath });
       if (out.capped) throw new Error(out.reason ?? "This figure is too large to export at this resolution.");
       return { bytes: new Uint8Array(await out.blob.arrayBuffer()), vector: false };
     }
@@ -258,6 +261,8 @@ async function renderFigure(
     nodes,
     format === "tif" || format === "bmp" ? "png" : format,
     resolution,
+    "color",
+    { projectPath },
   );
   if (out.capped) throw new Error(out.reason ?? "This figure is too large to export at this resolution.");
   const png = new Uint8Array(await out.blob.arrayBuffer());
@@ -281,8 +286,9 @@ export async function renderScriptGraph(
   dpi: number,
   clear: boolean,
   mode: "rgbhi" | "rgblow" | "gray" | "mono" | undefined,
+  projectPath?: string | null,
 ): Promise<{ bytes: Uint8Array; vector: boolean }> {
-  if (node.type === "figure") return renderFigure(node, nodes, format, dpi, clear, mode);
+  if (node.type === "figure") return renderFigure(node, nodes, format, dpi, clear, mode, projectPath);
   return renderGraph(node, nodes, format, dpi, clear, mode);
 }
 
@@ -295,15 +301,16 @@ export async function renderScriptGraphPage(
   node: ProjectNode,
   nodes: Record<string, ProjectNode>,
   dpi: number,
+  projectPath?: string | null,
 ): Promise<{ fragment: PdfPageFragment; vector: boolean }> {
   if (node.type === "figure") {
     const resolution = String(dpi) as Resolution;
     try {
-      const svgOut = await renderFigureSvg(node, nodes, resolution);
+      const svgOut = await renderFigureSvg(node, nodes, resolution, "color", { projectPath });
       return { fragment: renderVectorPdfPage(svgOut.svg), vector: true };
     } catch (err) {
       if (!(err instanceof VectorExportError)) throw err;
-      const out = await renderFigureRaster(node, nodes, "png", resolution);
+      const out = await renderFigureRaster(node, nodes, "png", resolution, "color", { projectPath });
       if (out.capped) throw new Error(out.reason ?? "This figure is too large to export at this resolution.");
       const png = new Uint8Array(await out.blob.arrayBuffer());
       return { fragment: renderRasterPdfPage(decodePng(png), dpi), vector: false };

@@ -61,9 +61,23 @@ export type FlowTransformKind = "log" | "logicle" | "arcsinh" | "hyperlog" | "li
 
 /** Kind-specific numbers, as a caller supplies them (all optional —
  *  `resolveTransform` fills the defaults and validates). */
+/** Gate-coordinate convention versions (params.convention). 1 is the
+ *  legacy unreflected convention gate bounds were saved under before
+ *  the seq-710 reflection; 2 is the current reflected convention.
+ *  A persisted ref without the field is legacy (1) — that is exactly
+ *  the file population the version exists for — while a transform
+ *  resolved fresh defaults to current (2). New refs are stamped 2 at
+ *  creation (see `stampCurrentTransformConvention`). */
+export const FLOW_TRANSFORM_CONVENTION_LEGACY = 1;
+export const FLOW_TRANSFORM_CONVENTION_CURRENT = 2;
+
 export interface FlowTransformParams {
   /** Top of scale: maps to display 1. Default 262144. */
   T?: number;
+  /** Gate-coordinate convention (1 legacy, 2 current). Default current
+   *  for a fresh resolve; `transformFromRef` supplies legacy when a
+   *  persisted ref omits it. */
+  convention?: number;
   /** Width of the linear region, in decades. Default 0.5 (logicle/Hyperlog). */
   W?: number;
   /** Decades of the logarithmic scale. Default 4.5. */
@@ -85,6 +99,11 @@ export interface ResolvedFlowTransform {
   A: number;
   base: number;
   floor: number;
+  /** Convention version (see FLOW_TRANSFORM_CONVENTION_*). Optional so
+   *  hand-built resolved literals keep compiling; undefined reads as
+   *  current. `resolveTransform` always sets it, and `transformFromRef`
+   *  sets legacy for an unmarked persisted ref. */
+  convention?: number;
 }
 
 const LN10 = Math.LN10;
@@ -122,6 +141,15 @@ export function resolveTransform(
   const W = p.W === undefined ? FLOW_TRANSFORM_DEFAULTS.W : finiteNumber(p.W, "W");
   const base = p.base === undefined ? FLOW_TRANSFORM_DEFAULTS.base : finiteNumber(p.base, "base");
   const floor = p.floor === undefined ? FLOW_TRANSFORM_DEFAULTS.floor : finiteNumber(p.floor, "floor");
+  const convention =
+    p.convention === undefined
+      ? FLOW_TRANSFORM_CONVENTION_CURRENT
+      : finiteNumber(p.convention, "convention");
+  if (convention !== FLOW_TRANSFORM_CONVENTION_LEGACY && convention !== FLOW_TRANSFORM_CONVENTION_CURRENT) {
+    throw new Error(
+      `Transform parameter “convention” must be ${FLOW_TRANSFORM_CONVENTION_LEGACY} (legacy) or ${FLOW_TRANSFORM_CONVENTION_CURRENT} (current) (got ${convention}).`,
+    );
+  }
   if (T <= 0) throw new Error(`Transform parameter “T” must be positive (got ${T}).`);
   if (M <= 0) throw new Error(`Transform parameter “M” must be positive (got ${M}).`);
   if (kind === "logicle" || kind === "hyperlog") {
@@ -159,13 +187,33 @@ export function resolveTransform(
   // no W/A and linear carries A but no W — the resolved record keeps
   // the defaults so the wire
   // format is one shape for every kind.
-  return { kind, T, W, M, A, base, floor };
+  return { kind, T, W, M, A, base, floor, convention };
 }
 
-/** A sample node's transform record, resolved (defaults filled). */
+/** A sample node's transform record, resolved (defaults filled). An
+ *  unmarked persisted ref resolves under the LEGACY convention: its
+ *  gate bounds were written in the pre-reflection display space, and
+ *  the reflected inverse would move them (the PR45 example: a saved
+ *  −0.85 exported ≈−22281 then, ≈−5.67M under the reflected inverse). */
 export function transformFromRef(ref: FlowTransformRef): ResolvedFlowTransform {
-  return resolveTransform(ref.kind, ref.params ?? {});
+  const params = ref.params ?? {};
+  return resolveTransform(ref.kind, {
+    ...params,
+    convention: params.convention ?? FLOW_TRANSFORM_CONVENTION_LEGACY,
+  });
 }
+
+/** Stamp the current convention onto a newly created ref, so it never
+ *  reads back as legacy. An explicit convention already on the ref
+ *  (a wsp import, a hand-edited file) is kept. */
+export function stampCurrentTransformConvention(ref: FlowTransformRef): FlowTransformRef {
+  if (ref.params?.convention !== undefined) return ref;
+  return { ...ref, params: { ...ref.params, convention: FLOW_TRANSFORM_CONVENTION_CURRENT } };
+}
+
+/** The reflected (seq-710) form applies unless the transform is legacy. */
+const isReflected = (t: ResolvedFlowTransform): boolean =>
+  t.convention !== FLOW_TRANSFORM_CONVENTION_LEGACY;
 
 // ── Logicle (GatingML 2.0) ────────────────────────────────────────────────
 
@@ -300,14 +348,15 @@ export function applyTransformValue(t: ResolvedFlowTransform, x: number): number
       return Math.asinh((x * Math.sinh(t.M * LN10)) / t.T) / ((t.M + t.A) * LN10) + t.A / (t.M + t.A);
     case "logicle": {
       const p = logicleCoeffs(t.T, t.W, t.M, t.A);
-      // Seq 710: reflect below zero about x1 (see the header note).
-      return x < 0
+      // Seq 710: reflect below zero about x1 (see the header note). A
+      // legacy-convention transform keeps the unreflected root solve.
+      return x < 0 && isReflected(t)
         ? 2 * p.x1 - solveMonotonic((y) => logicleB(y, p), (y) => logicleDB(y, p), -x)
         : solveMonotonic((y) => logicleB(y, p), (y) => logicleDB(y, p), x);
     }
     case "hyperlog": {
       const p = hyperlogCoeffs(t.T, t.W, t.M, t.A);
-      return x < 0
+      return x < 0 && isReflected(t)
         ? 2 * p.x1 - solveMonotonic((y) => hyperlogEH(y, p), (y) => hyperlogDEH(y, p), -x)
         : solveMonotonic((y) => hyperlogEH(y, p), (y) => hyperlogDEH(y, p), x);
     }
@@ -331,11 +380,13 @@ export function invertTransformValue(t: ResolvedFlowTransform, y: number): numbe
       return (t.T * Math.sinh(((t.M + t.A) * LN10 * (y - t.A / (t.M + t.A)))) ) / Math.sinh(t.M * LN10);
     case "logicle": {
       const p = logicleCoeffs(t.T, t.W, t.M, t.A);
-      return y < p.x1 ? -logicleB(2 * p.x1 - y, p) : logicleB(y, p);
+      // Legacy convention: the unreflected inverse evaluates B(y)
+      // directly below x1 — the export saved gates were written under.
+      return y < p.x1 && isReflected(t) ? -logicleB(2 * p.x1 - y, p) : logicleB(y, p);
     }
     case "hyperlog": {
       const p = hyperlogCoeffs(t.T, t.W, t.M, t.A);
-      return y < p.x1 ? -hyperlogEH(2 * p.x1 - y, p) : hyperlogEH(y, p);
+      return y < p.x1 && isReflected(t) ? -hyperlogEH(2 * p.x1 - y, p) : hyperlogEH(y, p);
     }
   }
 }

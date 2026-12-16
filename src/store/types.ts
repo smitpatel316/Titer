@@ -1969,7 +1969,17 @@ export interface FigurePanel {
    *  (seq 720): the picture lives in a separate file, not embedded. Titer
    *  keeps the reference verbatim and shows a placeholder naming it, so a
    *  save never loses it; `imageData` (embedded) is Titer's own form. */
-  image?: { path: string; relative?: boolean; width?: number; height?: number };
+  image?: {
+    path: string;
+    relative?: boolean;
+    width?: number;
+    height?: number;
+    /** User picked this absolute file in Titer's Link/Locate dialog:
+     *  the consent the native containment boundary requires to read it
+     *  (absent on project-supplied refs, which must resolve inside the
+     *  project folder). */
+    approvedAbsolute?: boolean;
+  };
   /** A free-placement panel's graph reference and geometry, as a Helix file
    *  holds them (seq 720): `graph` names the same graph `graphId` does, and
    *  x/y/width/height are its free position. Titer shows the panel in its

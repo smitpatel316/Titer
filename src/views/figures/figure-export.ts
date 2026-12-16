@@ -12,6 +12,7 @@ import {
   loadDefaultFont,
 } from "../../lib/preferences";
 import { loadPlotly, normalizePlotlySvg } from "../graphs/plotly";
+import { revealDrawingsAfterReact } from "../graphs/drawings/drawings";
 import { withoutSelection } from "../graphs/selection";
 import {
   exportShapeCount,
@@ -158,6 +159,9 @@ async function drawFigureImage(
       { ...fig.layout, ...plotSize },
       { displayModeBar: false, scrollZoom: false, doubleClick: false },
     );
+    // Drawings were added hidden (so they cannot widen the axes);
+    // reveal them now that the ranges are resolved, before capture.
+    await revealDrawingsAfterReact(el, Plotly);
     const drawn = el as unknown as { data: unknown[]; layout: object };
     // PDF/TIFF/BMP panels are drawn as PNG (Plotly has no PDF/TIFF/BMP output); the
     // figure's raster path encodes the composited canvas, not the panel.

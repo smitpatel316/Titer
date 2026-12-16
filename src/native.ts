@@ -301,11 +301,43 @@ export async function pickImageFile(title: string) {
 }
 
 /** A linked figure image's bytes, base64 (`read_image_bytes` in the
- *  shell: image extensions only, capped like every other read). */
-export const readImageBytes = (path: string) => invoke<string>("read_image_bytes", { path });
+ *  shell: image extensions only, capped like every other read). The
+ *  shell enforces the containment boundary: a read is allowed only for
+ *  a target inside the project folder, or an absolute target the user
+ *  picked in Titer (`approvedAbsolute`, stamped at Link/Locate time) —
+ *  a project-supplied path alone never authorizes the read. */
+export const readImageBytes = (
+  path: string,
+  context?: { projectPath?: string | null; approvedAbsolute?: boolean },
+) =>
+  invoke<string>("read_image_bytes", {
+    path,
+    projectPath: context?.projectPath ?? null,
+    approvedAbsolute: context?.approvedAbsolute ?? false,
+  });
+
+/** The shell process's working directory (`app_current_dir`): relative
+ *  MCP/script save targets resolve against it — the same directory the
+ *  native writer would place a relative path in. */
+export const currentDir = () => invoke<string>("app_current_dir");
+
+/** The project-file size policy, mirrored in the shell
+ *  (`MAX_PROJECT_READ_BYTES` in file_io.rs): a saved `.hlx` must stay
+ *  reopenable, so the write path refuses text past the read cap
+ *  BEFORE reporting a successful save instead of stranding the file. */
+export const MAX_PROJECT_FILE_BYTES = 512 * 1024 * 1024;
 
 /** Atomic write (temp file + rename). Bytes go as a raw body, not JSON. */
 export function writeFile(path: string, data: string | Uint8Array) {
+  if (
+    typeof data === "string" &&
+    /\.(hlx|pzt|pzm)$/i.test(path) &&
+    new Blob([data]).size > MAX_PROJECT_FILE_BYTES
+  ) {
+    throw new Error(
+      `“${path}” is over the ${MAX_PROJECT_FILE_BYTES}-byte limit for a project file — it would save but never reopen. Split the project or remove embedded pictures/data, then save again.`,
+    );
+  }
   const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
   return invoke("write_file", bytes, { headers: { path: encodeURIComponent(path) } });
 }

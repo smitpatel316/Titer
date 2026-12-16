@@ -1,9 +1,9 @@
 import * as React from "react";
 import { useProjectStore, duplicateProjectTab, type ProjectNode } from "./use-project-store";
-import { serializeProjectFile, PROJECT_FILE_EXTENSION } from "../lib/project-file";
+import { parseProjectText, serializeProjectFile, PROJECT_FILE_EXTENSION } from "../lib/project-file";
 import { parseProjectTextAsync, shouldParseInWorker } from "../lib/project-parse";
 import { setOpeningStatus } from "../lib/open-status";
-import { rebaseLinkedImageNodes } from "../lib/linked-image";
+import { normalizePath, rebaseLinkedImageNodes } from "../lib/linked-image";
 import { extractFamily } from "../lib/family";
 import {
   foreignTemplateMessage,
@@ -520,9 +520,11 @@ export function useDocument() {
    *  baseline describes — was changed on disk since this window last read
    *  or wrote it (the same comparison `revertToSaved` makes). Only ever
    *  true against a text baseline: a `.prism` / `.pzfx` or remote tab has
-   *  none (`null`), and an unreadable disk claims no change — the write
-   *  itself reports a real failure, and recreating a deleted file on save
-   *  is the user's call to make in the save path, not a conflict. */
+   *  none (`null`). A CONFIRMED missing file claims no change (recreating
+   *  it on save is the user's call in the save path, not a conflict), but
+   *  any other read failure — over the size cap, unreadable, not UTF-8 —
+   *  counts as changed: the caller then refuses (silent saves) or asks
+   *  (manual save) instead of overwriting a file nobody could compare. */
   const localFileChangedExternally = async (tabId: string, target: string): Promise<boolean> => {
     const baseline = lastSavedTextByTab.current[tabId] ?? null;
     if (baseline === null) return false;
@@ -530,8 +532,8 @@ export function useDocument() {
     let diskText: string | null = null;
     try {
       diskText = await native.readText(target);
-    } catch {
-      return false;
+    } catch (err) {
+      return !isGoneReadError(err);
     }
     return diskChangedExternally(diskText, baseline);
   };
@@ -1331,6 +1333,10 @@ export function useDocument() {
   };
 
   const saveToPathDirect = async (tabId: string, path: string): Promise<void> => {
+    // The writer's folder is the normalized one (`..` folded): rebase
+    // linked refs and the live project path against it, not the raw
+    // spelling a script or MCP caller may have handed over.
+    path = normalizePath(path);
     const s = latest.current.getTabState(tabId);
     if (!s) throw new Error("The project tab is closed.");
     const revision = s.revision;
@@ -1582,11 +1588,40 @@ export function useDocument() {
     alertTitle: string,
   ): Promise<boolean> => {
     if (latest.current.getTabState(tabId)?.filePath !== currentPath) return false;
+    target = normalizePath(target);
+    // Persist the rebased linked-image spellings as part of the move:
+    // read the SAVED payload (not the live state — unsaved edits stay
+    // in memory) and rebase its refs to the destination BEFORE anything
+    // moves, so a read/parse failure aborts the move cleanly and the
+    // moved file never sits on disk naming the old folder's images.
+    // Only the JSON project formats carry those refs to rewrite.
+    let rebasedText: string | null = null;
+    if (/\.(hlx|pzt|pzm)$/i.test(currentPath)) {
+      try {
+        const parsed = parseProjectText(await native.readText(currentPath));
+        if ("error" in parsed) throw new Error(parsed.error);
+        const nodes = rebaseLinkedImageNodes(parsed.project.nodes, currentPath, target);
+        if (nodes !== parsed.project.nodes) {
+          rebasedText = serializeProjectFile({ ...parsed.project, nodes });
+        }
+      } catch (err) {
+        await native.alert(alertTitle, err instanceof Error ? err.message : String(err), "error");
+        return false;
+      }
+    }
     try {
       await native.moveFile(currentPath, target);
     } catch (err) {
       await native.alert(alertTitle, err instanceof Error ? err.message : String(err), "error");
       return false;
+    }
+    let persistFailed = false;
+    if (rebasedText !== null) {
+      try {
+        await native.writeFile(target, rebasedText);
+      } catch {
+        persistFailed = true;
+      }
     }
     forgetRecent({ kind: "local", path: currentPath });
     addRecent({ kind: "local", path: target });
@@ -1600,6 +1635,17 @@ export function useDocument() {
         displayName: backupDisplayName({ filePath: target }),
         sourcePath: target,
       }, undefined, tabId);
+    }
+    if (persistFailed) {
+      // The file moved and the tab follows it (the next save rewrites
+      // the links), but the move is NOT reported complete: the moved
+      // file still holds the old spellings until that save.
+      await native.alert(
+        alertTitle,
+        "The project moved, but its image links could not be updated in the moved file — Save to rewrite them for the new folder.",
+        "error",
+      );
+      return false;
     }
     return true;
   };
@@ -2419,6 +2465,7 @@ export function useDocument() {
         childOrder: state.childOrder,
         activeNodeId: state.activeNodeId,
         projectName: state.projectName,
+        filePath: state.filePath,
       }, tab.filePath ?? remoteByTab.current[tabId]?.path ?? tab.projectName);
       if (!run.ok) {
         // The close is off and the tab stays active: its deferred
@@ -2630,6 +2677,7 @@ export function useDocument() {
       childOrder: tab.childOrder,
       activeNodeId: tab.activeNodeId,
       projectName: tab.projectName,
+      filePath: tab.filePath,
     }, tab.filePath ?? remoteByTab.current[tabId]?.path ?? tab.projectName);
   };
   const runPendingRunOnOpenRef = React.useRef(runPendingRunOnOpen);
@@ -2690,6 +2738,7 @@ export function useDocument() {
         childOrder: state.childOrder,
         activeNodeId: state.activeNodeId,
         projectName: state.projectName,
+        filePath: state.filePath,
       }, latest.current.filePath ?? state.projectName);
       if (!run.ok) return false;
       // The quit-save decision, read fresh at each check: `scriptChanged`
@@ -2757,6 +2806,7 @@ export function useDocument() {
             childOrder: tabState.childOrder,
             activeNodeId: tabState.activeNodeId,
             projectName: tabState.projectName,
+            filePath: tabState.filePath,
           }, s.filePath ?? remoteByTab.current[entry.id]?.path ?? tabState.projectName);
           if (!run.ok) {
             latest.current.activateTab(quitTabId);
@@ -2931,6 +2981,7 @@ export function useDocument() {
             childOrder: parsed.project.childOrder,
             activeNodeId: parsed.project.activeNodeId,
             projectName: parsed.project.projectName,
+            filePath: target.filePath,
           },
           target.filePath ?? target.displayName,
         );
