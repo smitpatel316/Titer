@@ -31,6 +31,17 @@ const TESTS = (Object.entries(ANALYSES) as [AnalysisType, { label: string }][]).
   label: spec.label,
 }));
 
+/** One tab's Batch Analyze input, kept while that tab's selector
+ *  stays open (sweep 132: sessions are per tab). */
+interface BatchSession {
+  tableId: string;
+  testType: AnalysisType;
+  name: string;
+  paramValues: Record<string, unknown>;
+  targets: ReadonlySet<string>;
+  collect: boolean;
+}
+
 export function BatchAnalyzeDialog() {
   const store = useProjectStore();
   const { selector, closeSelector, batchRunAnalysis, createTableWithDataInTab, getTabState } = store;
@@ -67,30 +78,72 @@ export function BatchAnalyzeDialog() {
   // the effect used to depend on the outline's `tables`, so any
   // outline change while the dialog was open (a rename, a new table)
   // wiped the user's name/settings/targets; and switching tabs away
-  // and back re-ran it too. The session remembers which tab+table
-  // this open belongs to: while that tab's selector still says
-  // batch-analyze, the input is the user's and stays; once it closes
-  // there (or the tab goes), the next open starts fresh.
-  const sessionRef = React.useRef<{ tabId: string; tableId: string } | null>(null);
+  // and back re-ran it too. Sessions are keyed PER TAB (sweep 132):
+  // the sweep-131 single slot remembered one {tabId, tableId}, so
+  // switching between two tabs that BOTH had the dialog open
+  // overwrote the slot and returning to the first tab reset its
+  // input — the very loss the session exists to prevent. Each tab's
+  // session snapshots its input on the way out and restores it on
+  // return, while that tab's selector still says batch-analyze;
+  // once it closes there (or the tab goes), the next open in that
+  // tab starts fresh.
+  const sessionsRef = React.useRef(new Map<string, BatchSession>());
+  const sessionTabRef = React.useRef<string | null>(null);
+  // The live input, for snapshotting the outgoing tab's session
+  // without making the effect depend on every keystroke.
+  const inputRef = React.useRef({ testType, name, paramValues, targets, collect });
+  inputRef.current = { testType, name, paramValues, targets, collect };
   React.useEffect(() => {
+    // Prune sessions whose tab closed the dialog (or closed): their
+    // next open is a fresh one. The active tab's own session is
+    // exempt while it is open here.
+    for (const tabId of sessionsRef.current.keys()) {
+      if (open && tabId === store.activeTabId) continue;
+      const origin = getTabState(tabId);
+      if (!origin || origin.selector?.kind !== "batch-analyze") sessionsRef.current.delete(tabId);
+    }
     if (!open) {
-      const session = sessionRef.current;
-      if (session) {
-        const origin = getTabState(session.tabId);
-        if (!origin || origin.selector?.kind !== "batch-analyze") sessionRef.current = null;
-      }
+      if (sessionTabRef.current && !sessionsRef.current.has(sessionTabRef.current)) sessionTabRef.current = null;
       return;
     }
     const tabId = store.activeTabId;
-    if (sessionRef.current?.tabId === tabId && sessionRef.current.tableId === targetTableId) return;
-    sessionRef.current = { tabId, tableId: targetTableId };
+    if (sessionTabRef.current === tabId && sessionsRef.current.get(tabId)?.tableId === targetTableId) return;
+    // Snapshot the outgoing tab's input before this tab's session
+    // (restored or fresh) replaces it in state.
+    const outgoing = sessionTabRef.current;
+    if (outgoing && outgoing !== tabId && sessionsRef.current.has(outgoing)) {
+      sessionsRef.current.set(outgoing, { tableId: sessionsRef.current.get(outgoing)!.tableId, ...inputRef.current });
+    }
+    sessionTabRef.current = tabId;
+    const saved = sessionsRef.current.get(tabId);
+    if (saved && saved.tableId === targetTableId) {
+      setTestType(saved.testType);
+      setName(saved.name);
+      setParamValues(saved.paramValues);
+      setTargets(saved.targets);
+      setCollect(saved.collect);
+      return;
+    }
+    const originType = nodesRef.current[targetTableId]?.tableType ?? "column";
+    const first = TESTS.find((t) => analysisOffered(t.value, originType));
+    const freshTestType = first ? first.value : testType;
+    sessionsRef.current.set(tabId, {
+      tableId: targetTableId,
+      testType: freshTestType,
+      name: "",
+      paramValues: {},
+      targets: new Set([targetTableId]),
+      collect: true,
+    });
     setName("");
     setParamValues({});
     setCollect(true);
     setTargets(new Set([targetTableId]));
-    const originType = nodesRef.current[targetTableId]?.tableType ?? "column";
-    const first = TESTS.find((t) => analysisOffered(t.value, originType));
     if (first) setTestType(first.value);
+    // testType is read only for the fresh-session fallback above;
+    // depending on it would re-run this on every test change (the
+    // same-session guard would no-op, but the prune would churn).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, targetTableId, store.activeTabId, getTabState]);
 
   // Live offered/skipped preview: a dry run of the very planner Apply
