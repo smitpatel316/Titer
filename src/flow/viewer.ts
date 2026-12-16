@@ -234,16 +234,18 @@ function plottedIndices(count: number, cap: unknown): Uint32Array {
 
 /** The on-figure note when a scatter overlay drew a capped subset of the
  *  events: the cap must be loud on the plot (and in its exports), never
- *  a silently thinned dot plot. */
-const cappedNote = (drawn: number, total: number): Record<string, unknown>[] =>
+ *  a silently thinned dot plot. `what` names the population the count
+ *  belongs to and `row` stacks a second note above the first, so the
+ *  main and highlight caps never overprint at one position (sweep 128). */
+const cappedNote = (drawn: number, total: number, what = "Dots", row = 0): Record<string, unknown>[] =>
   total > drawn
     ? [
         {
-          text: `Dots capped for speed: showing ${drawn} of ${total} events.`,
+          text: `${what} capped for speed: showing ${drawn} of ${total} events.`,
           xref: "paper",
           yref: "paper",
           x: 0.02,
-          y: 0.02,
+          y: 0.02 + row * 0.045,
           xanchor: "left",
           yanchor: "bottom",
           showarrow: false,
@@ -379,7 +381,8 @@ export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
   }
   const shapes = opts.gateOverlay ? gateShapesForPredicates(opts.gateOverlay, opts.xParam, opts.yParam) : [];
   const notes = cappedNote(idx.length, count);
-  if (opts.highlightPopulation) notes.push(...cappedNote(highlightDrawn, highlightTotal));
+  if (opts.highlightPopulation)
+    notes.push(...cappedNote(highlightDrawn, highlightTotal, "Highlight", notes.length));
 
   return {
     data,

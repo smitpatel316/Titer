@@ -93,19 +93,26 @@ export function captureLayoutStyle(options: GraphOptions): GraphLayoutStyle {
   // exactly as a seq-459 layout did, and applying one never clears a
   // target's own text/fit/format styles. Copies, not references, so
   // editing a graph later cannot move a layout it was saved from.
+  // Seven of these are required GraphOptions fields materialized from
+  // DEFAULT_GRAPH_OPTIONS into every graph, so "carries it" cannot mean
+  // !== undefined (sweep 128): a value equal to the default is omitted,
+  // exactly like an absent optional. The trade-off is deliberate — an
+  // explicit choice of the default value cannot overwrite a target's
+  // custom one, because the two are indistinguishable in the options.
+  const d = DEFAULT_GRAPH_OPTIONS;
   if (options.y2Label !== undefined) style.y2Label = options.y2Label;
   if (options.xNumberFormat) style.xNumberFormat = { ...options.xNumberFormat };
   if (options.yNumberFormat) style.yNumberFormat = { ...options.yNumberFormat };
   if (options.y2NumberFormat) style.y2NumberFormat = { ...options.y2NumberFormat };
-  if (options.xDateFormat !== undefined) style.xDateFormat = options.xDateFormat;
-  if (options.xElapsedFormat !== undefined) style.xElapsedFormat = options.xElapsedFormat;
-  if (options.lettersLocation !== undefined) style.lettersLocation = options.lettersLocation;
-  if (options.lettersDirection !== undefined) style.lettersDirection = options.lettersDirection;
-  if (options.lettersIdentifier !== undefined) style.lettersIdentifier = options.lettersIdentifier;
-  if (options.fitWidth !== undefined) style.fitWidth = options.fitWidth;
+  if (options.xDateFormat !== d.xDateFormat) style.xDateFormat = options.xDateFormat;
+  if (options.xElapsedFormat !== d.xElapsedFormat) style.xElapsedFormat = options.xElapsedFormat;
+  if (options.lettersLocation !== d.lettersLocation) style.lettersLocation = options.lettersLocation;
+  if (options.lettersDirection !== d.lettersDirection) style.lettersDirection = options.lettersDirection;
+  if (options.lettersIdentifier !== d.lettersIdentifier) style.lettersIdentifier = options.lettersIdentifier;
+  if (options.fitWidth !== d.fitWidth) style.fitWidth = options.fitWidth;
   if (options.fitDash) style.fitDash = options.fitDash;
   if (options.fitColor) style.fitColor = options.fitColor;
-  if (options.bandFill !== undefined) style.bandFill = options.bandFill;
+  if (options.bandFill !== d.bandFill) style.bandFill = options.bandFill;
   if (options.bandColor) style.bandColor = options.bandColor;
   if (options.fontFamily !== undefined) style.fontFamily = options.fontFamily;
   if (options.titleStyle) style.titleStyle = { ...options.titleStyle };

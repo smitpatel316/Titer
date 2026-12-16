@@ -9,6 +9,7 @@ import { withoutSelection } from "./selection";
 import {
   exportShapeCount,
   hasWebglPoints,
+  rasterTraces,
   VECTOR_EXPORT_SHAPE_CAP,
   vectorExportTooLarge,
   vectorTraces,
@@ -184,9 +185,10 @@ async function toImage(
   // SVG shape per point takes minutes (500k points measured ~87 s and
   // 148 MB) with no progress to show. Vector formats refuse loudly,
   // naming the count; a raster format (and a PDF over a WebGL figure)
-  // keeps the screen's WebGL traces instead — every point drawn, fast —
-  // with the screen's thinning note left in the image so a thinned
-  // error-bar set stays loud. At or under the cap nothing changes.
+  // draws the hybrid instead — WebGL points, every point fast, with the
+  // full error bars restored beside them (`rasterTraces`, sweep 128 #1)
+  // — so the screen's thinning note is stripped like any export's. At
+  // or under the cap nothing changes.
   const screenData = withoutSelection(drawn.data);
   const exportedData = vectorTraces(screenData);
   const shapes = exportShapeCount(exportedData);
@@ -199,13 +201,13 @@ async function toImage(
     throw new VectorExportError(vectorExportTooLarge(shapes, "PDF"));
   const figure = recolorFigure(
     overCap && webgl
-      ? { data: screenData, layout }
+      ? { data: rasterTraces(screenData), layout: withoutDenseNote(layout) }
       : { data: exportedData, layout: withoutDenseNote(layout) },
     colorMode,
   );
   if (overCap && isVector && format === "pdf") {
     // Vector PDF over the cap on a WebGL figure: the raster PDF from the
-    // screen traces (the caller warns it came out raster).
+    // hybrid traces (the caller warns it came out raster).
     const Plotly = await loadPlotly();
     const pngUrl = await Plotly.toImage(figure, { format: "png", ...size, scale: Number(dpi) / PX_PER_INCH });
     const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());

@@ -59,7 +59,7 @@ import { dendrogram, DENDROGRAM_SERIES } from "./dendrogram";
 import { elbowPlot, gapPlot, silhouettePlot, ELBOW_SERIES, GAP_SERIES, SILHOUETTE_SERIES } from "./choosing-k";
 import { histogram } from "./histogram";
 import { densityPlot, ridgelinePlot } from "./density-plot";
-import { waterfall } from "./waterfall";
+import { waterfall, waterfallDrawn } from "./waterfall";
 import { flowContourPlot, flowDensityPlot, flowDotPlot, flowHistogramPlot, flowPseudocolorPlot } from "./flow-plots";
 import {
   mvBarChart,
@@ -296,13 +296,13 @@ export function plotColumns(
   // comparison the wizard guard (F8) already blocks. A column table has no
   // X, so the generic XY-family branch below hands it every column.
   if (type === "bland-altman" && tableType === "xy") return splitXY(allColumns).ys.flatMap((s) => s.columns);
-  // A waterfall on a Column table steps through its first (shown) column's
-  // values; the XY family branch below would hand that column to splitXY
-  // as an X, which it is not.
-  if (type === "waterfall" && tableType === "column") {
-    const shownCols = options.sets?.length ? allColumns.filter((c) => options.sets!.includes(c.set ?? c.name)) : allColumns;
-    return shownCols.slice(0, 1);
-  }
+  // A waterfall steps through one data set — the first shown set holding
+  // numbers (`waterfallDrawn`, sweep 128 #2) — plus the other shown sets,
+  // so its builder can note that they are not drawn. On a Column table
+  // the XY family branch below would hand the first column to splitXY as
+  // an X, which it is not; on an XY table the helper keeps X first, as
+  // that branch does.
+  if (type === "waterfall") return waterfallDrawn(allColumns, options, tableType).columns;
   if (family === "volcano") return allColumns;
   // The data sets it shows, when it chose some: their columns alone (an XY table's X too).
   const shown = choosableSets(type, table, tableType).length ? options.sets : undefined;
@@ -411,11 +411,13 @@ export function graphSeriesDataset(
 ): string[] {
   const { family } = GRAPHS[type];
   if (type === "observed-fitted") return [OBSERVED_FITTED_SERIES];
-  // A waterfall draws one data set (its first shown): that set alone is its series.
+  // A waterfall draws one data set (its first shown set holding numbers,
+  // `waterfallDrawn` — the same helper `plotColumns` and the builder
+  // read, sweep 128 #2): that set alone is its series, so the Series
+  // section styles what is drawn even when `sets` picks a later set.
   if (type === "waterfall") {
-    const first =
-      tableType === "xy" ? splitXY(dataset.columns).ys[0]?.name : dataset.numeric[0]?.name;
-    return first ? [first] : [];
+    const name = waterfallDrawn(dataset.columns, options, tableType).name;
+    return name ? [name] : [];
   }
   // The covariance heatmap's cells follow its fixed diverging scale, not a
   // series' colour — like a heatmap, it has no series to style.

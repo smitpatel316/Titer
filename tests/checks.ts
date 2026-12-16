@@ -24359,6 +24359,18 @@ check("sweep-121 L6: the thinning note counts every series, a spent budget shows
     "src/views/graphs/script-graph-export.ts",
   ])
     ok(readFileSync(file, "utf8").includes("withoutDenseNote"), `${file} strips the dense note on export`);
+  // Sweep 128 #1: every export path's over-cap branch draws the hybrid
+  // (WebGL points + full error bars), never the thinned screen traces.
+  for (const file of [
+    "src/views/graphs/graph-export.ts",
+    "src/views/figures/figure-export.ts",
+    "src/store/mcp-export.ts",
+    "src/views/graphs/script-graph-export.ts",
+  ]) {
+    const src = readFileSync(file, "utf8");
+    ok(src.includes("rasterTraces(screenData)"), `${file} draws the over-cap hybrid`);
+    ok(!src.includes("data: screenData"), `${file} never exports the thinned screen traces`);
+  }
   // A spent budget shows no bars for later series — not one each over
   // budget — and the note and the export stay honest about it.
   const spent = densify({ data: [series(2_500), series(3_000), series(3_000)], layout: {} }, options);
@@ -27266,6 +27278,22 @@ check("perf: selection scans never compute point styles they do not need", () =>
   const ring = selectionRing([trace], new Set(["A#1"]), "#FF0000")!;
   ok(markerReads > 0); // a real ring still reads the selected point's size
   deepStrictEqual([ring.x, ring.y], [[2], [4]]);
+});
+
+check("sweep128: merged before-after null separators are neither keys nor extent points", () => {
+  // The merged trace's separator slots carry null key/x/y; Math.min would
+  // coerce the null y to 0 and drag the label extent to zero.
+  const merged = [
+    {
+      x: [0, 1, null, 0, 1, null],
+      y: [50, 60, null, 52, 58, null],
+      customdata: ["A#0", "A#1", null, "B#0", "B#1", null],
+    },
+  ];
+  deepStrictEqual([...drawnKeys(merged)].sort(), ["A#0", "A#1", "B#0", "B#1"]);
+  const geom = labelPlotGeometry(merged, {}, { width: 800, height: 600 });
+  // Extent y [50, 60] + 5% pad — 0 is nowhere in it.
+  deepStrictEqual(geom.y, [49.5, 60.5]);
 });
 
 check("a drag picks the points it covers, alone or added to the selection", () => {
@@ -70882,6 +70910,22 @@ check("bug138: backgated highlight trace honours the downsample cap", () => {
     strictEqual((over.data[1] as { x: number[] }).x.length, 5000);
     const neg = buildFlowDotPlot({ ...axes, downsampleCap: -5, highlightPopulation: hi });
     strictEqual((neg.data[1] as { x: number[] }).x.length, 5000);
+  } finally {
+    unloadSample(sampleId);
+  }
+});
+
+check("sweep128: main and highlight capped notes are labelled and stacked, not overprinted", () => {
+  const sampleId = loadFixtureSample(6000, 42);
+  try {
+    const axes = { sampleId, xParam: "CD4", yParam: "CD8" };
+    const hi = { indices: Array.from({ length: 6000 }, (_, i) => i), name: "hi" };
+    const fig = buildFlowDotPlot({ ...axes, downsampleCap: 100, highlightPopulation: hi });
+    const notes = (fig.layout as { annotations?: { text: string; y: number }[] }).annotations ?? [];
+    strictEqual(notes.length, 2, "both caps noted");
+    ok(notes[0].text.startsWith("Dots capped"), `main note labelled: ${notes[0].text}`);
+    ok(notes[1].text.startsWith("Highlight capped"), `highlight note labelled: ${notes[1].text}`);
+    ok(notes[1].y > notes[0].y, "highlight note stacked above the main note");
   } finally {
     unloadSample(sampleId);
   }
