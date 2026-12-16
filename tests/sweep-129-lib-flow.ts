@@ -257,10 +257,17 @@ const wspPops = (xml: string) => parseFlowWorkspace(xml).samples[0].sample.gatin
     JSON.stringify(r.issues),
   );
   ok("L5 pzfx element with 10k attributes refused");
-  // REGRESSION: an ordinary root still reads without an error issue.
-  const clean = parsePzfx(`<GraphPadPrismFile/>`);
+  // REGRESSION: an ordinary one-table file still reads without an
+  // error issue. (An empty root is NOT clean — it errors "No tables
+  // in this file could be imported" on base c122cf5d too, pre-existing
+  // pzfx.ts behaviour the L5 cap does not touch; corrected fixture.)
+  const clean = parsePzfx(
+    `<GraphPadPrismFile PrismXMLVersion="5.00">` +
+      `<Table ID="Table0" XFormat="none" TableType="OneWay"><Title>T</Title>` +
+      `<YColumn Subcolumns="1"><Title>Y</Title><Subcolumn><d>1</d><d>2</d></Subcolumn></YColumn></Table></GraphPadPrismFile>`,
+  );
   assert.ok(!clean.issues.some((i) => i.severity === "error"), JSON.stringify(clean.issues));
-  ok("REGRESSION empty pzfx root reads without error");
+  ok("REGRESSION ordinary one-table pzfx reads without error");
 }
 
 // ── L6: flow XML depth ───────────────────────────────────────────────
@@ -371,10 +378,20 @@ const wspPops = (xml: string) => parseFlowWorkspace(xml).samples[0].sample.gatin
 
 // ── L9: frozen figure stat rows ──────────────────────────────────────
 {
+  // A readable table must ride along: a figure-only file is rejected
+  // ("no readable data tables") before frozen-result validation runs.
   const figure = (frozenResultsByAnalysis: unknown) => ({
     app: "titer",
     project: {
       nodes: {
+        t1: {
+          id: "t1",
+          type: "table",
+          name: "T",
+          parentId: null,
+          tableType: "xy",
+          data: { columns: ["Title", "X", "Y"], rows: [[null, "1", "2"]] },
+        },
         fig1: {
           id: "fig1",
           type: "figure",
@@ -385,7 +402,7 @@ const wspPops = (xml: string) => parseFlowWorkspace(xml).samples[0].sample.gatin
           frozenResultsByAnalysis,
         },
       },
-      rootOrder: ["fig1"],
+      rootOrder: ["t1", "fig1"],
       childOrder: {},
     },
   });
