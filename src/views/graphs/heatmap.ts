@@ -29,7 +29,10 @@ export function heatmapCellSize(options: GraphOptions): number {
  *  cell gap and the colour limits, each only when set (and finite), so
  *  an untouched heatmap's trace is exactly what it was before. Shared
  *  with the covariance heatmap. */
-export function heatmapTraceOptions(options: GraphOptions): Record<string, unknown> {
+export function heatmapTraceOptions(
+  options: GraphOptions,
+  dataRange?: { min: number; max: number },
+): Record<string, unknown> {
   const gap = options.heatmapGap;
   const zmin = options.heatmapZMin;
   const zmax = options.heatmapZMax;
@@ -38,10 +41,19 @@ export function heatmapTraceOptions(options: GraphOptions): Record<string, unkno
   // heatmap's symmetric auto limits, which its builder sets after this).
   const inverted =
     zmin !== undefined && zmax !== undefined && Number.isFinite(zmin) && Number.isFinite(zmax) && zmin >= zmax;
+  // A single-sided limit past the data's other end inverts/collapses
+  // the scale Plotly completes from the data (zmin alone above the
+  // data max, zmax alone below the data min) — drop that end, as an
+  // inverted pair drops both (sweep 129 L12). A pair set together is
+  // an explicit scale (comparing figures) and stands as set.
+  const hasMin = zmin !== undefined && Number.isFinite(zmin);
+  const hasMax = zmax !== undefined && Number.isFinite(zmax);
+  const loneMinPastData = !hasMax && hasMin && dataRange !== undefined && zmin! >= dataRange.max;
+  const loneMaxPastData = !hasMin && hasMax && dataRange !== undefined && zmax! <= dataRange.min;
   return {
     ...(gap !== undefined && Number.isFinite(gap) ? { xgap: Math.max(0, Math.min(40, gap)), ygap: Math.max(0, Math.min(40, gap)) } : {}),
-    ...(!inverted && zmin !== undefined && Number.isFinite(zmin) ? { zmin } : {}),
-    ...(!inverted && zmax !== undefined && Number.isFinite(zmax) ? { zmax } : {}),
+    ...(!inverted && !loneMinPastData && zmin !== undefined && Number.isFinite(zmin) ? { zmin } : {}),
+    ...(!inverted && !loneMaxPastData && zmax !== undefined && Number.isFinite(zmax) ? { zmax } : {}),
   };
 }
 
@@ -62,6 +74,13 @@ function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?:
   for (let r = 0; r < rows; r++) {
     z.push(columns.map((c) => c.byRow[r] ?? null));
   }
+  let dataRange: { min: number; max: number } | undefined;
+  for (const row of z)
+    for (const v of row)
+      if (v != null && Number.isFinite(v))
+        dataRange = dataRange
+          ? { min: Math.min(dataRange.min, v), max: Math.max(dataRange.max, v) }
+          : { min: v, max: v };
   return {
     data: [
       {
@@ -72,7 +91,7 @@ function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?:
         colorscale: colorscaleOf(paletteOf(options)),
         // Seq 357: the cell gap and colour limits the Format panel sets,
         // each only when set — an untouched heatmap carries neither.
-        ...heatmapTraceOptions(options),
+        ...heatmapTraceOptions(options, dataRange),
         showscale: options.showLegend ?? options.heatmapShowScale,
         // Its color legend: right of the cells, or where it was moved; its numbers written
         // out, as the axes' (never "10µ").

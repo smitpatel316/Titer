@@ -10,7 +10,14 @@ import { readFileSync } from "node:fs";
 import { gaussianKde, kdeOnGrid, silvermanBandwidth } from "../../src/lib/kde";
 import { parseProjectFile, serializeProjectFile } from "../../src/lib/project-file";
 import type { ProjectNode } from "../../src/store/types";
-import { GRAPH_OPTIONS_BY_TABLE, GRAPHS, graphOptions, graphSeries, newGraphOptions } from "../../src/views/graphs";
+import { GRAPH_OPTIONS_BY_TABLE, GRAPHS, grandStatValues, graphHasGrandStat, graphOptions, graphSeries, newGraphOptions } from "../../src/views/graphs";
+import { readTable } from "../../src/lib/dataset";
+import { competingRisksCif, competingRisksColumns } from "../../src/views/graphs/competing-risks-cif";
+import { addCovarianceHeatmap } from "../../src/views/graphs/covariance-heatmap";
+import { heatmapTraceOptions } from "../../src/views/graphs/heatmap";
+import { paintOf } from "../../src/views/graphs/plot-helpers";
+import { XY_STYLE_SHORT } from "../../src/views/graphs/style-menus";
+import { resultsPanelFigure } from "../../src/views/figures/results-panel";
 import { buildBaseFigure } from "../../src/views/graphs/graph-figure";
 
 let n = 0;
@@ -432,6 +439,222 @@ check("sweep128: bandwidth/ridge-height panel handlers clamp (source pin)", () =
   const src = readFileSync("src/views/graphs/format-sections-data.tsx", "utf8");
   ok(src.includes("clamp(v, GRAPH_LIMITS.densityBandwidth)"), "bandwidth clamped on set");
   ok(src.includes("clamp(v, GRAPH_LIMITS.ridgelineOverlap)"), "ridge height clamped on set");
+});
+
+// --- sweep 129 (graphs data lane): M4/M6/M7 + L1/L2/L3/L4/L5/L8/L12 ---
+check("sweep129 M4: row-title X labels stay aligned past a blank X", () => {
+  const table: ProjectNode = {
+    id: "t1", type: "table", name: "XY", parentId: null, tableType: "xy",
+    data: { columns: ["Title", "X", "Y"], rows: [["a", "1", "10"], ["b", null, "20"], ["c", "3", "30"]] },
+  };
+  const graph = graphNode("xy-scatter", { xRowTitleLabels: true });
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  const xaxis = fig!.layout.xaxis as { tickvals?: number[]; ticktext?: string[] };
+  strictEqual(xaxis.tickvals?.join(","), "1,3", "ticks at the present X values");
+  strictEqual(xaxis.ticktext?.join("|"), "a|c", "each title on its own row's tick, not shifted by the blank");
+});
+
+check("sweep129 M6: grand lines pool only data values on the left value axis", () => {
+  // Types whose axis is not the data values offer/draw no grand line.
+  for (const type of ["density-plot", "ridgeline-plot", "histogram", "survival", "competing-risks-cif", "waterfall", "grouped-stacked"] as const) {
+    strictEqual(graphHasGrandStat(type), false, `${type} has no grand line`);
+    strictEqual(grandStatValues(type, readTable({ columns: ["Title", "A"], rows: [["r", "1"]] }).columns, newGraphOptions(type)).length, 0, `${type} pools nothing`);
+  }
+  // XY: X, the X-error column and the right-Y set are not pooled.
+  const xy = readTable({
+    columns: ["Title", "X", "X error", "A", "B"],
+    rows: [["r1", "1", "0.1", "10", "1000"], ["r2", "2", "0.2", "20", "2000"]],
+  }).columns;
+  const xyOpts = { ...newGraphOptions("xy-scatter"), xError: true, rightYDataset: "B" };
+  strictEqual(grandStatValues("xy-scatter", xy, xyOpts).join(","), "10,20", "left-axis Y values only");
+  // Summary: Means alone, never SD/N.
+  const summaryCols = readTable({
+    columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+    rows: [["r1", "10", "1", "5", "20", "2", "5"]],
+  }).columns;
+  strictEqual(
+    grandStatValues("grouped-bars", summaryCols, newGraphOptions("grouped-bars"), "mean-sd-n").join(","),
+    "10,20",
+    "summary Means only",
+  );
+  // Bubble: the Y column only, not size/color. Slopegraph: first two sets only.
+  const bubbleCols = readTable({
+    columns: ["Title", "X", "Y", "Size", "Color"],
+    rows: [["r1", "1", "10", "99", "7"], ["r2", "2", "20", "98", "8"]],
+  }).columns;
+  strictEqual(grandStatValues("bubble-plot", bubbleCols, newGraphOptions("bubble-plot")).join(","), "10,20");
+  const slopeCols = readTable({
+    columns: ["Title", "A", "B", "C"],
+    rows: [["r1", "1", "2", "999"]],
+  }).columns;
+  strictEqual(grandStatValues("slopegraph", slopeCols, newGraphOptions("slopegraph")).join(","), "1,2");
+});
+
+check("sweep129 M7: waterfall XY steps the first set that can step (blank or X-unpaired first set)", () => {
+  const mk = (rows: (string | null)[][]): ProjectNode => ({
+    id: "t1", type: "table", name: "XY", parentId: null, tableType: "xy",
+    data: { columns: ["Title", "X", "A", "B"], rows },
+  });
+  for (const rows of [
+    [["", "1", null, "10"], ["", "2", null, "20"]], // A all blank
+    [["", "1", null, "10"], ["", "2", null, "20"], ["", null, "5", null]], // A only where X is blank
+  ]) {
+    const table = mk(rows);
+    const graph = graphNode("waterfall");
+    const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+    const bars = tracesOf(fig).find((tr) => tr.type === "bar")!;
+    strictEqual(bars.name, "B", "the drawable set steps");
+    strictEqual(nums(bars.y).join(","), "10,20");
+    ok(!notesOf(fig).some((s) => s.includes("only")), `no extra-set note for the undrawable set, got ${notesOf(fig).join(" | ")}`);
+    strictEqual(graphSeries("waterfall", table.data!, "xy", graph.graphOptions!).join(","), "B", "series agrees");
+  }
+});
+
+check("sweep129 M8 (refuted): replicated waterfall steps carry no false missing-step note", () => {
+  // Replicate columns at each X: one step per row at the replicates' center.
+  const reps: ProjectNode = {
+    id: "t1", type: "table", name: "XY", parentId: null, tableType: "xy",
+    data: {
+      columns: ["Title", "X", "Delta:Y1", "Delta:Y2"],
+      rows: [["", "1", "10", "12"], ["", "2", "-3", "-1"], ["", "3", "5", "7"]],
+    },
+  };
+  const graph = graphNode("waterfall");
+  const fig = buildBaseFigure(graph, { t1: reps, g1: graph });
+  const bars = tracesOf(fig).find((tr) => tr.type === "bar")!;
+  strictEqual(nums(bars.y).join(","), "11,-2,6", "replicate centers step");
+  ok(!notesOf(fig).some((s) => s.includes("skipped")), `no missing note, got ${notesOf(fig).join(" | ")}`);
+  // Duplicate-X rows are separate steps in row order, likewise complete.
+  const dup: ProjectNode = {
+    id: "t1", type: "table", name: "XY", parentId: null, tableType: "xy",
+    data: {
+      columns: ["Title", "X", "Delta"],
+      rows: [["", "1", "10"], ["", "1", "2"], ["", "2", "-3"], ["", "2", "1"], ["", "3", "5"], ["", "3", "1"]],
+    },
+  };
+  const dupFig = buildBaseFigure(graph, { t1: dup, g1: graph });
+  strictEqual(nums(tracesOf(dupFig).find((tr) => tr.type === "bar")!.y).length, 6, "each row steps");
+  ok(!notesOf(dupFig).some((s) => s.includes("skipped")), "no missing note for duplicate X rows");
+});
+
+check("sweep129 L1/L2: raincloud bandwidth clamps; spaghetti is labelled but not a per-series mode", () => {
+  const dataSrc = readFileSync("src/views/graphs/format-sections-data.tsx", "utf8");
+  strictEqual(
+    dataSrc.split("clamp(v, GRAPH_LIMITS.densityBandwidth)").length - 1,
+    2,
+    "density/ridgeline and raincloud handlers both clamp",
+  );
+  strictEqual(XY_STYLE_SHORT.spaghetti, "Spaghetti", "a spaghetti graph's Default label reads");
+  const menuSrc = readFileSync("src/views/graphs/style-menus.ts", "utf8");
+  ok(menuSrc.includes('filter((xyStyle) => xyStyle !== "spaghetti")'), "per-series menu excludes spaghetti");
+});
+
+check("sweep129 L3: slopegraph and xy-box refuse a summary table with a note", () => {
+  const slopeTable: ProjectNode = {
+    id: "t1", type: "table", name: "S", parentId: null, tableType: "column",
+    data: {
+      columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+      rows: [["r1", "10", "1", "5", "20", "2", "5"]],
+      summaryFormat: "mean-sd-n",
+    },
+  };
+  const slope = graphNode("slopegraph");
+  const slopeFig = buildBaseFigure(slope, { t1: slopeTable, g1: slope });
+  strictEqual(tracesOf(slopeFig).length, 0, "no Mean-vs-SD slopes");
+  ok(notesOf(slopeFig).some((s) => s.includes("summaries")), `summary note, got ${notesOf(slopeFig).join(" | ")}`);
+  const boxTable: ProjectNode = {
+    id: "t1", type: "table", name: "S", parentId: null, tableType: "xy",
+    data: {
+      columns: ["Title", "X", "A:Mean", "A:SD", "A:N"],
+      rows: [["r1", "1", "10", "1", "5"], ["r2", "2", "20", "2", "5"]],
+      summaryFormat: "mean-sd-n",
+    },
+  };
+  const box = graphNode("xy-box");
+  const boxFig = buildBaseFigure(box, { t1: boxTable, g1: box });
+  strictEqual(tracesOf(boxFig).length, 0, "no Mean+SD+N boxes");
+  ok(notesOf(boxFig).some((s) => s.includes("summaries")), `summary note, got ${notesOf(boxFig).join(" | ")}`);
+});
+
+check("sweep129 L4: CIF respects Y limits/scale, starts at the origin, paints by union cause", () => {
+  const dataset = readTable({
+    columns: ["Title", "Time", "Outcome", "Arm"],
+    rows: [
+      ["s1", "1", "1", "A"], ["s2", "2", "1", "A"], ["s3", "3", "0", "A"],
+      ["s4", "1", "2", "B"], ["s5", "2", "1", "B"], ["s6", "3", "0", "B"],
+    ],
+  });
+  const cols = competingRisksColumns(dataset, { time: "Time", status: "Outcome" })!;
+  const opts = { ...newGraphOptions("competing-risks-cif"), yMax: 0.5 };
+  const fig = competingRisksCif.build(cols, opts, paintOf(opts, 2));
+  strictEqual(((fig.layout.yaxis as { range?: number[] }).range ?? []).join(","), "0,0.5", "explicit yMax replaces the 1");
+  const trace = (fig.data as { x: number[]; y: number[] }[])[0];
+  strictEqual(trace.x[0], 0, "band starts at time 0");
+  strictEqual(trace.y[0], 0, "incidence 0 before the first event");
+  const logOpts = { ...newGraphOptions("competing-risks-cif"), yScale: "log10" as const };
+  const logFig = competingRisksCif.build(cols, logOpts, paintOf(logOpts, 2));
+  const logRange = (logFig.layout.yaxis as { range?: number[] }).range;
+  ok(!logRange || logRange.join(",") !== "0,1", `log Y range is not forced [0,1], got ${logRange}`);
+  // Group A has cause 1 only, group B causes 1+2: B's cause-1 band
+  // paints at its union position (index 2), not compressed to index 1.
+  const groupedCols = competingRisksColumns(dataset, { time: "Time", status: "Outcome", groupBy: "Arm" })!;
+  const paint = {
+    color: (_n: string, i: number) => ["#111", "#222", "#333", "#444"][i % 4],
+    line: (_n: string, i: number) => ({ color: ["#111", "#222", "#333", "#444"][i % 4], width: 2 }),
+  } as never;
+  const groupedFig = competingRisksCif.build(groupedCols, newGraphOptions("competing-risks-cif"), paint);
+  const bCause1 = (groupedFig.data as { name: string; line: { color: string } }[]).find((tr) => tr.name.endsWith("Cause 1") && tr.name.includes("B"))!;
+  strictEqual(bCause1.line.color, "#333", "union-position colour, unshifted by A's missing cause");
+});
+
+check("sweep129 L5: bar labels and slopegraph endpoint labels take the graph font face", () => {
+  const table: ProjectNode = {
+    id: "t1", type: "table", name: "XY", parentId: null, tableType: "xy",
+    data: { columns: ["Title", "X", "Y"], rows: [["", "1", "10"], ["", "2", "20"]] },
+  };
+  const bar = graphNode("xy-bar", { barLabels: "outside", fontFamily: "Georgia, serif" });
+  const barFig = buildBaseFigure(bar, { t1: table, g1: bar });
+  const barTrace = tracesOf(barFig).find((tr) => tr.type === "bar") as { textfont?: { family: string } };
+  strictEqual(barTrace.textfont?.family, "Georgia, serif", "bar label font face");
+  const slopeTable = columnTable(["A", "B"], [["r1", "1", "2"], ["r2", "3", "4"]]);
+  const slope = graphNode("slopegraph", { fontFamily: "Georgia, serif" });
+  const slopeFig = buildBaseFigure(slope, { t1: slopeTable, g1: slope });
+  const ann = (slopeFig!.layout.annotations as { font?: { family?: string } }[]).filter((a) => a.font?.family);
+  ok(ann.length > 0 && ann.every((a) => a.font!.family === "Georgia, serif"), "endpoint label font face");
+});
+
+check("sweep129 L8: results-panel export shrinks to fit every row instead of clipping", () => {
+  const many = { stats: Array.from({ length: 30 }, (_, i) => ({ label: `Stat ${i}`, value: i })) };
+  const fig = resultsPanelFigure(many, { width: 400, height: 300 });
+  const trace = (fig.data as { header: { height?: number; font: { size: number } }; cells: { height?: number } }[])[0];
+  ok(trace.header.height !== undefined && trace.cells.height !== undefined, "row heights set when shrinking");
+  ok((30 + 1) * trace.cells.height! <= 300 - 8, "every row fits the panel height");
+  ok(trace.header.font.size < 13, "font shrinks with the rows");
+  const few = resultsPanelFigure({ stats: [{ label: "P value", value: 0.03 }] }, { width: 400, height: 300 });
+  const fewTrace = (few.data as { header: { height?: number; font: { size: number } } }[])[0];
+  strictEqual(fewTrace.header.height, undefined, "a table that fits is unchanged");
+  strictEqual(fewTrace.header.font.size, 13);
+});
+
+check("sweep129 L12: a lone heatmap z limit past the data drops; an explicit pair stands", () => {
+  const base = newGraphOptions("heatmap");
+  const range = { min: 0, max: 10 };
+  strictEqual(heatmapTraceOptions({ ...base, heatmapZMin: 20 }, range).zmin, undefined, "zmin above data max dropped");
+  strictEqual(heatmapTraceOptions({ ...base, heatmapZMax: -5 }, range).zmax, undefined, "zmax below data min dropped");
+  strictEqual(heatmapTraceOptions({ ...base, heatmapZMin: 2 }, range).zmin, 2, "zmin within data kept");
+  const pair = heatmapTraceOptions({ ...base, heatmapZMin: 20, heatmapZMax: 30 }, range);
+  strictEqual(pair.zmin, 20, "explicit pair stands as a fixed scale");
+  strictEqual(pair.zmax, 30);
+  // Covariance: a lone user limit past the symmetric auto end falls back.
+  const fig: { data: unknown[]; layout: Record<string, unknown> } = { data: [], layout: {} };
+  addCovarianceHeatmap(
+    fig as never,
+    { covariance: { variables: ["a", "b"], values: [[1, 0.2], [0.2, 1]] } } as never,
+    { ...newGraphOptions("covariance-heatmap"), heatmapZMin: 5 },
+  );
+  const trace = (fig.data as { zmin: number; zmax: number }[])[0];
+  strictEqual(trace.zmin, -1, "symmetric fallback zmin");
+  strictEqual(trace.zmax, 1, "symmetric fallback zmax");
 });
 
 // --- registration: pickers and the MCP build-graph surface read these lists ---

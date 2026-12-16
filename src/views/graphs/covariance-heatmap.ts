@@ -56,7 +56,10 @@ export function addCovarianceHeatmap(fig: GraphFigure, outcome: AnalysisResult, 
     options.heatmapZMin !== undefined && Number.isFinite(options.heatmapZMin) ? options.heatmapZMin : undefined;
   const userMax =
     options.heatmapZMax !== undefined && Number.isFinite(options.heatmapZMax) ? options.heatmapZMax : undefined;
-  const inverted = userMin !== undefined && userMax !== undefined && userMin >= userMax;
+  // The effective pair, not just the user's: a lone user limit past
+  // the symmetric auto limit at the other end inverts the scale just
+  // as an inverted pair does (sweep 129 L12).
+  const inverted = (userMin ?? zmin) >= (userMax ?? zmax);
   fig.data = [
     {
       type: "heatmap",
