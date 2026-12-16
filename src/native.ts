@@ -234,13 +234,20 @@ export async function askToUpdate(
   // "Download from GitHub", not "Update Now". The installable text
   // carries the quit's truth: the restart runs through quit_app,
   // which asks about unsaved changes per window, and cancelling
-  // that quit keeps this version (the helper is disarmed).
+  // that quit keeps this version (the helper is disarmed). A forced
+  // dialog has no Later and closing it with the window X quits Titer
+  // (updates.ts) — the copy says so up front, on the manual path too
+  // (pre-fix a forced Windows dialog was only the download
+  // instructions, with no word that this version must not run).
+  const forcedPrefix = forced
+    ? "This version can no longer run — update to keep using Titer. Closing this dialog will quit Titer. "
+    : "";
   const detail = !installable
     ? manualReason
-      ? `${manualReason} ${manualUpdateInstructions(currentPlatform())}`
-      : manualUpdateInstructions(currentPlatform())
+      ? `${forcedPrefix}${manualReason} ${manualUpdateInstructions(currentPlatform())}`
+      : `${forcedPrefix}${manualUpdateInstructions(currentPlatform())}`
     : forced
-      ? "This version can no longer run — update to keep using Titer."
+      ? `${forcedPrefix}Download it now, and Titer will quit and reopen on the new version to install it.`
       : "Download it now, and Titer will quit and reopen on the new version to install it. If Titer asks you to save changes before it quits, cancelling that quit keeps this version running instead.";
   const okLabel = installable ? "Update Now" : "Download from GitHub";
   const answer = await showMessage("askToUpdate", detail, {

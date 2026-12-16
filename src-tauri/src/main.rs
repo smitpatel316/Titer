@@ -1,3 +1,10 @@
+// Windows release builds are GUI-subsystem: without this, every launch
+// opened a console window beside Titer (the attribute Tauri's template
+// ships; it was missing here). Debug builds keep the console for dev.
+// The CLI (`titer --help` / convert / export) re-attaches to the parent
+// console in main() so its output still lands in the invoking terminal.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 // Titer's native shell: the project windows showing the web app (src/), a hidden
 // window running R (src/engine.ts), and the few things a web page can't do on its
 // own. See src/native.ts for the other side.
@@ -736,6 +743,19 @@ use r_engine::*;
 use session::*;
 
 fn main() {
+    // GUI-subsystem Windows builds start with no console: attach to the
+    // parent's, if it has one, so CLI output (`titer --help`, convert,
+    // export) reaches the invoking terminal. Launched from Explorer
+    // there is no parent console, the call fails, and no console window
+    // is created — the point of the windows_subsystem attribute above.
+    #[cfg(windows)]
+    unsafe {
+        extern "system" {
+            fn AttachConsole(dw_process_id: u32) -> i32;
+        }
+        // ATTACH_PARENT_PROCESS
+        AttachConsole(0xFFFF_FFFF);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_cli::init())
