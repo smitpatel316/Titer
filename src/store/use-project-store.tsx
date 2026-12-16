@@ -89,7 +89,7 @@ export type { ProjectNode } from "./types";
 
 /** What the universal selector is currently choosing. */
 /** The Preferences dialog's sections (seq 225). */
-export type PreferenceSection = "general" | "data-entry" | "appearance" | "graphs" | "files" | "ai" | "flow" | "feedback" | "print";
+export type PreferenceSection = "general" | "data-entry" | "appearance" | "graphs" | "files" | "ai" | "flow" | "feedback" | "privacy" | "print";
 
 type Selector =
   | { kind: "new-table" }
