@@ -14,6 +14,7 @@ import {
   alert,
   askToRollbackUpdate,
   discardPendingUpdate,
+  firstLaunchCheck,
   isNative,
   markCleanLaunch,
   quitApp,
@@ -45,6 +46,12 @@ export function decideLaunchUpdate(state: UpdatePendingState): LaunchUpdateDecis
  *  flow with fakes. Production passes the real shell wrappers. */
 export interface UpdateRollbackDeps {
   isNative: boolean;
+  /** Whether this window is the launch's first (the shell's
+   *  first-launch check): the watch runs there alone, so a restored
+   *  multi-window session cannot stack rollback dialogs or race the
+   *  clean-launch confirmation. Optional so older fakes keep
+   *  compiling; absent means "run" (single-window tests). */
+  isFirstWindow?: () => Promise<boolean>;
   pendingState: () => Promise<UpdatePendingState>;
   markCleanLaunch: () => Promise<void>;
   discardPending: () => Promise<void>;
@@ -57,6 +64,7 @@ export interface UpdateRollbackDeps {
 
 const defaultDeps: UpdateRollbackDeps = {
   isNative,
+  isFirstWindow: firstLaunchCheck,
   pendingState: updatePendingState,
   markCleanLaunch,
   discardPending: discardPendingUpdate,
@@ -77,6 +85,12 @@ export async function watchUpdateRollbackOnLaunch(
   deps: UpdateRollbackDeps = defaultDeps,
 ): Promise<LaunchUpdateDecision | "unavailable"> {
   if (!deps.isNative) return "none";
+  try {
+    if (deps.isFirstWindow && !(await deps.isFirstWindow())) return "none";
+  } catch (err) {
+    deps.logError(`[update] first-window check failed: ${String(err)}`);
+    return "unavailable";
+  }
   let state: UpdatePendingState;
   try {
     state = await deps.pendingState();

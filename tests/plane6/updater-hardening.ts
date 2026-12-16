@@ -486,6 +486,25 @@ async function main(): Promise<void> {
     ok(w.calls.some((c) => c.startsWith("log:")), `calls: ${JSON.stringify(w.calls)}`);
     ok(!w.calls.includes("markClean") && !w.calls.includes("rollback"), "no side effects after a failed read");
   });
+  await check("watch: non-first window -> none, no state read (no stacked dialogs)", async () => {
+    let reads = 0;
+    const w = watchDeps({
+      isFirstWindow: async () => false,
+      pendingState: async () => (reads++, st({ pending: true, crashes: 9, backupPresent: true })),
+    });
+    eq(await watchUpdateRollbackOnLaunch(w.deps), "none");
+    eq(reads, 0);
+    eq(w.calls, []);
+  });
+  await check("watch: first-window check throws -> unavailable, logged, nothing touched", async () => {
+    const w = watchDeps({
+      isFirstWindow: async () => {
+        throw new Error("shell gone");
+      },
+    });
+    eq(await watchUpdateRollbackOnLaunch(w.deps), "unavailable");
+    ok(w.calls.some((c) => c.startsWith("log:")), `calls: ${JSON.stringify(w.calls)}`);
+  });
   await check("watch: non-native -> none without touching the shell", async () => {
     let reads = 0;
     const w = watchDeps({

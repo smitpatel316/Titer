@@ -337,6 +337,7 @@ struct ChannelManifestDoc {
 /// bound into the signature payload: the client's arch for a per-arch
 /// entry, `legacy` for the single-asset fallback. Pure, so the tests
 /// can drive it without network.
+#[derive(Debug)]
 struct ParsedChannelAsset {
     version: String,
     url: String,
@@ -1256,6 +1257,7 @@ fn swap_helper_script(
          rm -rf \"$BACKUP\"\n\
          if ! mv \"$OLD\" \"$BACKUP\"; then rm -rf {stage}; rm -rf {download_dir}; exit 1; fi\n\
          if ! mv {new_bundle} \"$OLD\"; then rm -rf \"$OLD\"; if mv \"$BACKUP\" \"$OLD\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1; fi\n\
+         rm -f {counter}\n\
          printf '%s\\n' {version} > {pending}\n\
          xattr -dr com.apple.quarantine \"$OLD\" 2>/dev/null || true\n\
          open \"$OLD\"\n\
@@ -1268,6 +1270,7 @@ fn swap_helper_script(
         bundle = sh_quote(bundle),
         new_bundle = sh_quote(new_bundle),
         version = sh_quote(Path::new(version)),
+        counter = sh_quote(&crash_counter_path(bundle)),
         pending = sh_quote(&pending_marker_path(bundle)),
     )
 }
@@ -1339,6 +1342,18 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         return Err("update asset's sha256 doesn't match the channel manifest".to_string());
     }
     let bundle = current_bundle().inspect_err(|_| clean_download())?;
+    // Lane B: a rollback helper waiting on this PID (its rejected
+    // bundle already set aside, or about to be) must not race a fresh
+    // swap on the same quit. The rolled-back app relaunches first;
+    // updating again is possible from there.
+    let rejected_path = PathBuf::from(format!("{}.titer-update-rejected", bundle.display()));
+    if rejected_path.exists() {
+        clean_download();
+        return Err(
+            "a rollback is already under way; restart into the rolled-back version before updating again"
+                .to_string(),
+        );
+    }
     let parent = bundle.parent().ok_or_else(|| { clean_download(); "Titer isn't in a folder" })?.to_path_buf();
     // The swap needs to write beside the running bundle: prove it now, so
     // a read-only /Applications fails here, before anything is staged.
@@ -1484,7 +1499,7 @@ fn crash_counter_path(bundle: &Path) -> PathBuf {
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-struct UpdatePendingState {
+pub struct UpdatePendingState {
     pending: bool,
     crashes: u32,
     backup_present: bool,
@@ -1692,6 +1707,16 @@ pub async fn rollback_update() -> Result<String, String> {
 #[cfg(target_os = "macos")]
 fn rollback_update_sync() -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
+    // A staged swap helper waiting on this PID and a rollback helper
+    // waiting on the same PID would race the bundle renames on quit.
+    // Refuse while armed: the staged update installs (or is disarmed
+    // by a cancelled quit) first; rollback is then armed cleanly.
+    if update_already_armed() {
+        return Err(
+            "an update is already staged and waiting for Titer to quit; let it install, or cancel the quit and check again, before rolling back"
+                .to_string(),
+        );
+    }
     let bundle = current_bundle()?;
     if !backup_bundle_path(&bundle).is_dir() {
         return Err(
@@ -2889,6 +2914,7 @@ mod tests {
     // `deny_unknown_fields` or required-field change trips here first.
     #[test]
     fn shipped_parser_shape_reads_a_lane_b_manifest() {
+        #[allow(dead_code)]
         #[derive(serde::Deserialize)]
         struct OldAsset {
             url: String,
@@ -3124,5 +3150,25 @@ mod tests {
         assert!(bundle.join("NEW").is_file(), "current bundle restored after the failed move-in");
         assert!(!root.join("open.log").exists(), "a failed rollback must not relaunch");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Lane B: a rollback must not arm while a swap helper is already
+    // waiting on this PID — two helpers would race the bundle renames
+    // on quit. (macOS-only entry point; the guard runs before bundle
+    // resolution so it is testable anywhere, like the armed claim.)
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn rollback_refuses_while_a_swap_is_armed() {
+        disarm_armed_update();
+        let dir = std::env::temp_dir().join(format!("titer-laneb-armed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("still-wanted");
+        std::fs::write(&marker, b"").unwrap();
+        claim_armed_update(marker).expect("stage a swap helper");
+        let err = rollback_update_sync().expect_err("rollback must refuse while a swap is armed");
+        assert!(err.contains("already staged"), "{err}");
+        disarm_armed_update();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
