@@ -89,6 +89,21 @@ function installFocusTracker() {
 export function returnFocusTarget(): Element | null {
   return lastFocus;
 }
+
+/** The first still-connected candidate, or null. A chained dialog opens
+ * in the same click that closes its predecessor (RemotePicker footer →
+ * Connected Storage; Converter → Regenerate): the tracked invoker is
+ * that predecessor's button, unmounted by the close, so handing it to
+ * the native restore would drop focus to <body> behind the app. */
+export function firstConnected(
+  candidates: readonly (Element | null)[],
+  connected: (el: Element) => boolean,
+): Element | null {
+  for (const candidate of candidates) {
+    if (candidate && connected(candidate)) return candidate;
+  }
+  return null;
+}
 // Installed at import: a dialog that mounts already open must already
 // know where focus came from.
 installFocusTracker();
@@ -119,17 +134,21 @@ export function Dialog({
     if (open && !dialog.open) {
       // Last focused/clicked control, unless an autofocused field inside
       // this dialog already took it — then the last outside control.
-      invokerRef.current = lastFocus && !dialog.contains(lastFocus) ? lastFocus : lastOutsideFocus;
+      // A disconnected candidate (a chained predecessor's unmounted
+      // button) is skipped for the next one: focus must land somewhere
+      // still in the document when this dialog closes.
+      invokerRef.current = firstConnected(
+        [lastFocus && !dialog.contains(lastFocus) ? lastFocus : null, lastOutsideFocus],
+        (el) => el.isConnected,
+      );
       dialog.showModal();
       isOpenRef.current = true;
     }
     if (open && dialog.open && !isOpenRef.current) {
-      // StrictMode replay: the passive cleanup below already ran (clearing
-      // the refs) while the native dialog stayed open, so the branch above
-      // skipped re-init. Recapture the invoker — the tracker still holds
-      // the last outside control, since focus inside the modal never
-      // overwrites it — so an unmount while open still restores focus.
-      invokerRef.current = lastOutsideFocus;
+      // StrictMode replay: cleanup cleared the refs while the native
+      // dialog stayed open. Recapture the invoker — the tracker still
+      // holds the last outside control — so unmount restores focus.
+      invokerRef.current = firstConnected([lastOutsideFocus], (el) => el.isConnected);
       isOpenRef.current = true;
     }
     if (!open && dialog.open) {

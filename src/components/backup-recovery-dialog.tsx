@@ -117,7 +117,7 @@ export function BackupRecoveryDialog({
         aria-modal="true"
         aria-labelledby="backup-recovery-title"
         aria-describedby="backup-recovery-description"
-        className="w-full max-w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
+        className="w-full max-w-[520px] max-h-[calc(100dvh_-_2rem)] overflow-y-auto rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
       >
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
