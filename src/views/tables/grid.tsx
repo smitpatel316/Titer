@@ -564,7 +564,7 @@ export function Grid({
     // Hidden row titles (seq 338) take no typed edit: the editor would be
     // invisible (zero width), so refuse loudly instead of writing blind.
     if (!cancel && ed.kind === "cell" && ed.c === 0 && data.hideRowTitles && value !== (data.rows[ed.r]?.[0] ?? "")) {
-      void alert("Row Titles Are Hidden", "Show the row-title column to edit it (right-click its header gutter menu — Show Row Titles).", "error");
+      void alert("Row Titles Are Hidden", "Show the row-title column to edit it (right-click a row number — Show Row Titles).", "error");
       return;
     }
     // Integer-only columns (seq 337): a non-integer entry is refused

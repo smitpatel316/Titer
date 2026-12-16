@@ -5,7 +5,7 @@
 // typing a cell fires many revisions) and drops it when the window closes.
 // A no-op where there is no native shell (web preview, tests).
 import * as React from "react";
-import { isNative, mcpPublishResult, mcpPublishSnapshot } from "../native";
+import { isNative, mcpPublishResult, mcpPublishSnapshot, mcpWithdrawResult } from "../native";
 import type { DocumentState } from "./mcp-document";
 import { useProjectStore } from "./use-project-store";
 
@@ -94,5 +94,15 @@ export function publishAnalysisResult(analysisId: string, outcome: unknown) {
   if (!isNative) return Promise.resolve();
   return mcpPublishResult(analysisId, outcome).catch((err) => {
     console.warn("[titer/mcp-publish] publish failed:", err);
+  });
+}
+
+/** Withdraw `outcome` if the server still serves exactly it (sweep 129
+ *  M3) — the run-analysis job's undo for a publish that turned stale or
+ *  frozen while in flight. Never rejects, like the publish. */
+export function withdrawAnalysisResult(analysisId: string, outcome: unknown) {
+  if (!isNative) return Promise.resolve();
+  return mcpWithdrawResult(analysisId, outcome).catch((err) => {
+    console.warn("[titer/mcp-publish] withdraw failed:", err);
   });
 }

@@ -37,8 +37,17 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
       const nodeId = deps.createTableWithData(tableType, data, name ?? "Imported data");
       return { nodeId, name: actualName(nodeId, name ?? "Imported data") };
     },
-    updateTable: async (nodeId, data) => {
-      deps.updateTable(nodeId, data, "Workflow clean");
+    updateTable: async (nodeId, data, label) => {
+      deps.updateTable(nodeId, data, label ?? "Workflow clean");
+    },
+    // Seq 759 verification surface (sweep 129 M2): without this the
+    // engine's create-landed / clean-applied / stale-outcome guards
+    // are all inert on the production route — a clean on a frozen or
+    // deleted table reported "Cleaned" over unchanged data, and a
+    // pre-mutation analysis outcome was treated as fresh.
+    readTableData: (nodeId) => {
+      const node = deps.getNode(nodeId);
+      return node?.type === "table" ? node.data : undefined;
     },
     createAnalysis: async (tableNodeId, analysisType, params, name) => {
       const nodeId = deps.createAnalysis(tableNodeId, analysisType, params);

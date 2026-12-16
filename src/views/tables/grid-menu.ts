@@ -358,6 +358,23 @@ export function gridMenu({ data, type, zone, range, update, rename, renameGroup,
     );
   }
 
+  // Row titles show/hide (seq 338): display-only, the data is untouched.
+  // Offered from the row-number gutter too (sweep 129 M1): once hidden,
+  // column 0 is zero-width and its header loses hit-testing to column
+  // 1's, so the column-header item alone left titles stuck hidden
+  // after a reopen — the gutter is always reachable.
+  const rowTitlesItem: Item = {
+    text: "Show Row Titles",
+    checked: !data.hideRowTitles,
+    enabled: !tableFrozen,
+    action: () =>
+      update(
+        { ...data, hideRowTitles: data.hideRowTitles ? undefined : true },
+        data.hideRowTitles ? "Show Row Titles" : "Hide Row Titles",
+      ),
+  };
+  if (zone === "row") items.push(SEPARATOR, rowTitlesItem);
+
   if (zone === "column" && range.c0 === 0) {
     items.push(SEPARATOR, {
       text: "Keep Visible When Scrolling",
@@ -365,17 +382,7 @@ export function gridMenu({ data, type, zone, range, update, rename, renameGroup,
       enabled: !tableFrozen,
       action: () => update({ ...data, freezeTitle: data.freezeTitle ? undefined : true }, "Keep Visible"),
     });
-    // Row titles show/hide (seq 338): display-only, the data is untouched.
-    items.push({
-      text: "Show Row Titles",
-      checked: !data.hideRowTitles,
-      enabled: !tableFrozen,
-      action: () =>
-        update(
-          { ...data, hideRowTitles: data.hideRowTitles ? undefined : true },
-          data.hideRowTitles ? "Show Row Titles" : "Hide Row Titles",
-        ),
-    });
+    items.push(rowTitlesItem);
     // The Prism-compatibility preflight for this table (seq 328).
     items.push({
       text: "Check Prism Compatibility…",

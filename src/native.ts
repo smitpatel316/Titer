@@ -695,6 +695,15 @@ export function mcpPublishResult(analysisId: string, outcome: unknown) {
   return invoke("mcp_publish_result", { analysisId, outcome });
 }
 
+/** Withdraw a just-published outcome that turned stale/frozen during
+ *  the publish await (sweep 129 M3): Rust drops the session entry only
+ *  when it still holds exactly this outcome, so a fresher publish from
+ *  another run is never withdrawn by mistake. */
+export function mcpWithdrawResult(analysisId: string, outcome: unknown) {
+  if (!isNative) return Promise.resolve();
+  return invoke("mcp_withdraw_result", { analysisId, outcome });
+}
+
 // ── Job queue (L0, GAP-1: the Rust→frontend dispatch channel) ───────────
 // Rust enqueues a job and wakes this window with an `mcp-run-job` event;
 // the dispatcher (src/store/mcp-dispatch.ts) claims it with `mcp_take_jobs`

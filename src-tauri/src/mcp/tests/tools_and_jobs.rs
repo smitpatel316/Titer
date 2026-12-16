@@ -690,6 +690,25 @@ fn job_tombstone_rearms_at_claim_not_enqueue() {
 }
 
 #[test]
+fn withdraw_result_drops_only_the_exact_outcome() {
+    // Sweep 129 M3: a publish that turned stale/frozen during its
+    // await is withdrawn — but only the exact outcome, so a fresher
+    // publish from another run is never withdrawn by a stale job,
+    // and no tombstone blocks the next legitimate publish.
+    let state = job_state();
+    let key = ("project-1".to_string(), "a1".to_string());
+    state.lock().results.insert(key.clone(), json!({ "fp": 1 }));
+    state.withdraw_result("project-1", "a1", &json!({ "fp": 2 }));
+    assert!(state.lock().results.contains_key(&key), "a different outcome stands");
+    state.withdraw_result("project-1", "a1", &json!({ "fp": 1 }));
+    assert!(!state.lock().results.contains_key(&key), "the exact outcome is withdrawn");
+    assert!(
+        !state.lock().cancelled_results.contains(&key),
+        "withdraw leaves no tombstone"
+    );
+}
+
+#[test]
 fn job_close_window_cancels_live_jobs() {
     let state = job_state();
     let first = state.enqueue_job("project-1", "noop", json!({}), json!({})).expect("enqueue");

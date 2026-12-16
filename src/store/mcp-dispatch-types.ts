@@ -64,6 +64,10 @@ export interface JobDeps {
   isJobCancelled?: (jobId: string) => boolean;
   /** Publish an analysis outcome for `titer_read_results` (default: the real one). */
   publishResult?: (analysisId: string, outcome: unknown) => void;
+  /** Withdraw a just-published outcome that turned stale/frozen during
+   *  the publish await (sweep 129 M3; default: the real one). Only the
+   *  exact outcome is withdrawn — a fresher publish stands. */
+  withdrawResult?: (analysisId: string, outcome: unknown) => void | Promise<void>;
   /** Run an analysis (default: the real `runAnalysis`). */
   run?: typeof runAnalysis;
   /** Run a plugin analysis on a table (default: the cached `runPluginAnalysisOnTable`). */

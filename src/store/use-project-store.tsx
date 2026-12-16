@@ -993,7 +993,19 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
     }
     case "batchAnalyses": {
       // The batch planner (src/lib/batch-analysis.ts) already built the new
-      // content: one swap, one undo step for the whole batch.
+      // content: one swap, one undo step for the whole batch. A batch
+      // that created nothing swaps in copies of the same nodes/lists —
+      // that is not an edit (sweep 129 L4).
+      const sameNodes =
+        Object.keys(action.nodes).length === Object.keys(state.nodes).length &&
+        Object.entries(action.nodes).every(([id, node]) => state.nodes[id] === node);
+      const sameOrder =
+        Object.keys(action.childOrder).length === Object.keys(state.childOrder).length &&
+        Object.entries(action.childOrder).every(
+          ([id, ids]) =>
+            state.childOrder[id]?.length === ids.length && ids.every((child, i) => state.childOrder[id][i] === child),
+        );
+      if (sameNodes && sameOrder && action.activeNodeId === state.activeNodeId) return state;
       return { ...state, nodes: action.nodes, childOrder: action.childOrder, activeNodeId: action.activeNodeId, isDirty: true };
     }
     case "setActive":
@@ -1739,6 +1751,10 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       if (!Object.keys(patch).length) return state;
       const merged: DrawingObject = { ...objects[idx], ...patch };
       for (const key of remove) delete merged[key];
+      // Sweep 129 L4: a patch that normalizes to the current object
+      // (rotation 0 on an unrotated object, a full crop, locked:false)
+      // is not an edit.
+      if (JSON.stringify(merged) === JSON.stringify(objects[idx])) return state;
       const next = [...objects];
       next[idx] = merged;
       return {
@@ -1882,6 +1898,8 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       const node = state.nodes[action.nodeId];
       if (!node || (node.type !== "graph" && node.type !== "figure")) return state;
       const guides = normalizeGuides(action.guides);
+      // Sweep 129 L4: unchanged guides are not an edit.
+      if (JSON.stringify(guides ?? null) === JSON.stringify(node.drawingGuides ?? null)) return state;
       const next: ProjectNode = { ...node };
       if (guides) next.drawingGuides = guides;
       else delete next.drawingGuides;
@@ -1890,6 +1908,9 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
     case "setDrawingSnap": {
       const node = state.nodes[action.nodeId];
       if (!node || (node.type !== "graph" && node.type !== "figure")) return state;
+      // Sweep 129 L4: unchanged snap is not an edit (on is the default,
+      // stored as absence).
+      if (action.snap === (node.drawingSnap !== false)) return state;
       const next: ProjectNode = { ...node };
       // On is the default: only the off choice is stored.
       if (action.snap) delete next.drawingSnap;
@@ -1899,6 +1920,11 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
     case "updateTable": {
       const node = state.nodes[action.id];
       if (!node || node.type !== "table" || node.frozen) return state;
+      // Sweep 129 L4: writing back the very data object the table
+      // already holds (an identity-permutation sort returns it) is
+      // not an edit — no dirty flag, undo step, or cache drop. A move
+      // still applies: it carries renames the data alone doesn't.
+      if (action.data === node.data && !action.move) return state;
       const nodes = { ...state.nodes };
       // TITER-588 follow-up 3: a fit pinned by column index to a column
       // this edit deletes is orphaned — frozen results, re-pointable (seq
@@ -3461,12 +3487,16 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           name,
           () => genId("analysis"),
         );
-        dispatch({
-          type: "batchAnalyses",
-          nodes: result.nodes,
-          childOrder: result.childOrder,
-          activeNodeId: result.firstCreatedId ?? s.activeNodeId,
-        });
+        // Sweep 129 L4: a batch that created nothing (every target
+        // skipped) is not an edit — no dirty flag, no undo step.
+        if (result.report.created.length) {
+          dispatch({
+            type: "batchAnalyses",
+            nodes: result.nodes,
+            childOrder: result.childOrder,
+            activeNodeId: result.firstCreatedId ?? s.activeNodeId,
+          });
+        }
         return result.report;
       },
       runWorkflow: (workflow, inputs, exportFile) =>

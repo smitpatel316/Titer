@@ -21,7 +21,7 @@ import {
   type PluginParamValues,
 } from "../plugins";
 import { type McpJob } from "../native";
-import { publishAnalysisResult } from "./mcp-publish";
+import { publishAnalysisResult, withdrawAnalysisResult } from "./mcp-publish";
 import { groupsOf, readTable, setColumns } from "../lib/dataset";
 import { CELL_BACKGROUND_COLORS, isCellBackgroundColor, resultCellBackgroundKey } from "../lib/cell-colors";
 import { missingNodeJobMessage, missingNodeMessage } from "../lib/missing-node";
@@ -270,18 +270,35 @@ export async function executeCreateAnalysis(job: McpJob, deps: JobDeps): Promise
  *  node frozen mid-run is never overwritten. */
 const MAX_RUN_ATTEMPTS = 4;
 type Freshness = "fresh" | "stale" | "gone" | "frozen";
-function checkFreshness(deps: JobDeps, analysisId: string, capturedData: unknown): Freshness {
+function checkFreshness(
+  deps: JobDeps,
+  analysisId: string,
+  capturedData: unknown,
+  // Sweep 129 M3: data identity alone missed params / info-constant
+  // edits mid-run — the outcome under the old params was published and
+  // cached as fresh. `stillCurrent` re-reads those inputs; false is
+  // stale exactly like a data edit.
+  stillCurrent?: () => boolean,
+): Freshness {
   const now = deps.getState().nodes[analysisId];
   if (!now || now.type !== "analysis") return "gone";
   if (now.frozen) return "frozen";
   const parent = now.parentId ? deps.getState().nodes[now.parentId] : undefined;
   const currentData = parent?.type === "table" ? parent.data : undefined;
-  return currentData === capturedData ? "fresh" : "stale";
+  if (currentData !== capturedData) return "stale";
+  return stillCurrent && !stillCurrent() ? "stale" : "fresh";
 }
 function staleError(name: string): Error {
   return new Error(
-    `Analysis “${name}” kept changing while it ran (${MAX_RUN_ATTEMPTS} attempts) — the table was edited during every run, so no result was published or cached. Run it again.`,
+    `Analysis “${name}” kept changing while it ran (${MAX_RUN_ATTEMPTS} attempts) — it was edited during every run, so no result from this run is published or cached. Run it again.`,
   );
+}
+/** Undo a publish that turned stale/frozen while in flight (sweep 129
+ *  M3): without the withdraw, read-results keeps serving the stale
+ *  outcome — on the last attempt, and when a rerun then throws — even
+ *  though the job reports failure. */
+async function withdrawPublished(deps: JobDeps, analysisId: string, outcome: unknown): Promise<void> {
+  await (deps.withdrawResult ?? withdrawAnalysisResult)(analysisId, outcome);
 }
 
 export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
@@ -327,10 +344,19 @@ export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<Jo
       if (!pluginData) {
         throw new Error(`Analysis “${node.name}” has no table to run on.`);
       }
+      const pluginParamsAtStart = liveNode.pluginAnalysisParams;
+      const pluginStillCurrent = () => {
+        const now = deps.getState().nodes[analysisId];
+        return (
+          now?.type === "analysis" &&
+          now.pluginAnalysisId === node.pluginAnalysisId &&
+          now.pluginAnalysisParams === pluginParamsAtStart
+        );
+      };
       const pluginOutcome = await (deps.runPluginAnalysis ?? runPluginAnalysisOnTable)(
         node.pluginAnalysisId,
         pluginData,
-        liveNode.pluginAnalysisParams,
+        pluginParamsAtStart,
       );
       // A cancel that landed mid-run discards the outcome: publishing
       // or caching it would resurrect a result for a cancelled job
@@ -339,7 +365,7 @@ export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<Jo
       if (deps.isJobCancelled?.(job.job_id)) {
         return { result: pluginOutcome, created: { analysis_id: analysisId } };
       }
-      const fresh = checkFreshness(deps, analysisId, pluginData);
+      const fresh = checkFreshness(deps, analysisId, pluginData, pluginStillCurrent);
       if (fresh === "frozen") {
         throw new Error(`Analysis “${node.name}” was frozen while it ran — its frozen result was left untouched.`);
       }
@@ -354,12 +380,17 @@ export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<Jo
       if (deps.isJobCancelled?.(job.job_id)) {
         return { result: pluginOutcome, created: { analysis_id: analysisId } };
       }
-      const afterPublish = checkFreshness(deps, analysisId, pluginData);
+      const afterPublish = checkFreshness(deps, analysisId, pluginData, pluginStillCurrent);
       if (afterPublish === "stale") {
+        await withdrawPublished(deps, analysisId, pluginOutcome);
         if (attempt >= MAX_RUN_ATTEMPTS) throw staleError(node.name);
         continue;
       }
-      if (afterPublish !== "frozen" && !("error" in pluginOutcome)) {
+      if (afterPublish === "frozen") {
+        await withdrawPublished(deps, analysisId, pluginOutcome);
+        throw new Error(`Analysis “${node.name}” was frozen while it ran — its frozen result was left untouched.`);
+      }
+      if (!("error" in pluginOutcome)) {
         deps.cacheAnalysisResult(analysisId, pluginOutcome);
       }
       return { result: pluginOutcome, created: { analysis_id: analysisId } };
@@ -397,12 +428,35 @@ export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<Jo
     if (!data) {
       throw new Error(`Analysis “${node.name}” has no table to run on.`);
     }
+    // A rerun runs on the params as they now stand (sweep 129 M3): if
+    // they were edited mid-run — the stale verdict below — the fresh
+    // attempt must use the new ones, not the captured ones. Attempt 1
+    // keeps `storedParams`: a rerun override was just dispatched and
+    // may not be readable back yet.
+    if (attempt > 1 && liveNode?.type === "analysis") storedParams = liveNode.analysisParams;
     // Info-constant hooks resolve live, exactly as the analysis view
     // does — a hook that can't resolve is an error, never a guessed number.
     // Re-resolved per attempt, so a rerun sees current constants.
     const sheets = infoSheetsOf(liveState.nodes, liveState.rootOrder);
     const resolved = resolveAnalysisParams(storedParams, type, sheets);
     if ("error" in resolved) throw new Error(resolved.error);
+    // The params/info half of the freshness token (sweep 129 M3): the
+    // stored-params object identity, plus the resolved values — an
+    // info constant edited mid-run changes the resolution even though
+    // neither the data nor the params object moved.
+    const paramsAtStart = liveNode?.type === "analysis" ? liveNode.analysisParams : storedParams;
+    const resolvedAtStart = JSON.stringify(resolved.params ?? null);
+    const stillCurrent = () => {
+      const nowState = deps.getState();
+      const now = nowState.nodes[analysisId];
+      if (now?.type !== "analysis" || now.analysisParams !== paramsAtStart) return false;
+      const reResolved = resolveAnalysisParams(
+        storedParams,
+        type,
+        infoSheetsOf(nowState.nodes, nowState.rootOrder),
+      );
+      return !("error" in reResolved) && JSON.stringify(reResolved.params ?? null) === resolvedAtStart;
+    };
     const outcome = await (deps.run ?? runAnalysis)(type, data, resolved.params);
     // A cancel that landed mid-run discards the outcome: publishing or
     // caching it would resurrect a result for a cancelled job
@@ -411,7 +465,7 @@ export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<Jo
     if (deps.isJobCancelled?.(job.job_id)) {
       return { result: outcome, created: { analysis_id: analysisId } };
     }
-    const fresh = checkFreshness(deps, analysisId, data);
+    const fresh = checkFreshness(deps, analysisId, data, stillCurrent);
     if (fresh === "frozen") {
       throw new Error(`Analysis “${node.name}” was frozen while it ran — its frozen result was left untouched.`);
     }
@@ -427,17 +481,22 @@ export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<Jo
     // that landed while the publish was in flight must not re-cache
     // the outcome — the pre-publish check above cannot see it, and the
     // cached copy would be republished by the snapshot and served for
-    // a cancelled job. A stale-after-publish outcome is replaced by
-    // the rerun's publish before this job reports done.
+    // a cancelled job. A stale-after-publish outcome is withdrawn
+    // (sweep 129 M3) before the rerun — or the failure — reports.
     if (deps.isJobCancelled?.(job.job_id)) {
       return { result: outcome, created: { analysis_id: analysisId } };
     }
-    const afterPublish = checkFreshness(deps, analysisId, data);
+    const afterPublish = checkFreshness(deps, analysisId, data, stillCurrent);
     if (afterPublish === "stale") {
+      await withdrawPublished(deps, analysisId, outcome);
       if (attempt >= MAX_RUN_ATTEMPTS) throw staleError(node.name);
       continue;
     }
-    if (afterPublish !== "frozen" && !("error" in outcome)) {
+    if (afterPublish === "frozen") {
+      await withdrawPublished(deps, analysisId, outcome);
+      throw new Error(`Analysis “${node.name}” was frozen while it ran — its frozen result was left untouched.`);
+    }
+    if (!("error" in outcome)) {
       deps.cacheAnalysisResult(analysisId, outcome);
     }
     return { result: outcome, created: { analysis_id: analysisId } };
