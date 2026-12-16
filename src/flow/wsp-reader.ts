@@ -372,29 +372,16 @@ function bareParam(state: SampleReadState, name: string): string {
   return name;
 }
 
-/** The next representable double toward +∞ (one ULP): a rectangle's
- *  inclusive finite max, carried into a half-open range predicate,
- *  stays inclusive at exactly that max. The gating importer applies
- *  the same widening (gating.ts's `nextUp`). */
-function nextUp(x: number): number {
-  if (Number.isNaN(x) || x === Infinity) return x;
-  if (x === 0) return Number.MIN_VALUE;
-  const buf = new DataView(new ArrayBuffer(8));
-  buf.setFloat64(0, x);
-  let hi = buf.getUint32(0);
-  let lo = buf.getUint32(4);
-  if (x > 0) {
-    lo++;
-    if (lo === 0) hi++;
-  } else if (lo === 0) {
-    hi--;
-    lo = 0xffffffff;
-  } else {
-    lo--;
-  }
-  buf.setUint32(0, hi);
-  buf.setUint32(4, lo);
-  return buf.getFloat64(0);
+/** Local display scale at a data-space point: the derivative of the
+ *  parameter's display transform there (1 without a transform). For an
+ *  affine transform this is the exact axis scale; for a nonlinear one
+ *  it is the first-order (Jacobian) scale the ellipse covariance
+ *  transform uses (Low42). NaN when the scaled difference is unusable. */
+function displayScale(state: SampleReadState, param: string, centre: number): number {
+  if (!state.transformsByParam.has(param)) return 1;
+  const h = Math.max(1, Math.abs(centre)) * 1e-6;
+  const scale = (displayValue(state, param, centre + h) - displayValue(state, param, centre - h)) / (2 * h);
+  return Number.isFinite(scale) && scale > 0 ? scale : NaN;
 }
 
 /** Data-space gate coordinate → readable/display space. */
@@ -550,9 +537,9 @@ function readGatePredicate(
           kind: "range",
           param: d.param,
           ...(d.min !== undefined ? { min: d.min } : {}),
-          // A rectangle max is inclusive; a range max is half-open.
-          // One ULP keeps events exactly on the max inside.
-          ...(d.max !== undefined ? { max: nextUp(d.max) } : {}),
+          // FlowJo rectangle maxima are exclusive (Low41), exactly the
+          // range predicate's half-open max — no widening.
+          ...(d.max !== undefined ? { max: d.max } : {}),
         };
       }
       if (dims.length === 2) {
@@ -568,14 +555,15 @@ function readGatePredicate(
             xMax: x.max,
             yMin: y.min,
             yMax: y.max,
+            upperExclusive: true,
           };
         }
         // Open rectangle: ±Infinity rect bounds would JSON-persist as
         // null and the predicate would drop on reload, widening the
         // population to everything. Expand into a boolean AND of range
-        // populations instead, as the Gating-ML importer does. A range
-        // max is half-open where a rect max is inclusive, so each
-        // finite max widens one ULP — events exactly on the max stay in.
+        // populations instead, as the Gating-ML importer does. FlowJo
+        // rectangle maxima are exclusive (Low41), exactly the range
+        // predicate's half-open max — no widening.
         const bounded = [x, y].filter((d) => d.min !== undefined || d.max !== undefined);
         if (!bounded.length) return dropGate("has no bounds on either dimension");
         const ranges = bounded.map(
@@ -583,7 +571,7 @@ function readGatePredicate(
             kind: "range",
             param: d.param,
             ...(d.min !== undefined ? { min: d.min } : {}),
-            ...(d.max !== undefined ? { max: nextUp(d.max) } : {}),
+            ...(d.max !== undefined ? { max: d.max } : {}),
           }),
         );
         if (ranges.length === 1) return ranges[0];
@@ -639,25 +627,34 @@ function readGatePredicate(
       ) break;
       const [[c11, c12], [c21, c22]] = rows as [[number, number], [number, number]];
       if (Math.abs(c12 - c21) > 1e-9 * Math.max(1, Math.abs(c12), Math.abs(c21))) break;
-      // Eigen-decomposition of the symmetric covariance: radii are
-      // sqrt(eigenvalue · distanceSquare), rotation the major axis.
-      const trace = c11 + c22;
-      const disc = Math.sqrt(Math.max(0, ((c11 - c22) / 2) ** 2 + c12 * c12));
+      const cxData = meanCoords[0];
+      const cyData = meanCoords[1];
+      // Low42: transform the covariance BEFORE decomposing it. Scaling
+      // the axes independently does not preserve a rotated ellipse's
+      // angle, so the display-space covariance is D·Σ·D with D the
+      // local display scales at the centre (exact for affine axes,
+      // first-order Jacobian for nonlinear ones). Without transforms
+      // both scales are 1 and this is the plain decomposition.
+      const sx = displayScale(state, xParam, cxData);
+      const sy = displayScale(state, yParam, cyData);
+      if (!Number.isFinite(sx) || !Number.isFinite(sy)) {
+        return dropGate("has a non-finite centre or radius");
+      }
+      const s11 = c11 * sx * sx;
+      const s12 = c12 * sx * sy;
+      const s22 = c22 * sy * sy;
+      // Eigen-decomposition of the symmetric display covariance: radii
+      // are sqrt(eigenvalue · distanceSquare), rotation the major axis.
+      const trace = s11 + s22;
+      const disc = Math.sqrt(Math.max(0, ((s11 - s22) / 2) ** 2 + s12 * s12));
       const l1 = trace / 2 + disc;
       const l2 = trace / 2 - disc;
       if (l1 <= 0 || l2 <= 0) break;
-      const rotation = (Math.atan2(2 * c12, c11 - c22) / 2) * (180 / Math.PI);
-      // Centre/radii are data-space; under a display transform the
-      // ellipse is only approximately an ellipse — forward-transform
-      // the centre and the axis endpoints and re-derive radii.
-      const cxData = meanCoords[0];
-      const cyData = meanCoords[1];
-      const rxData = Math.sqrt(l1 * distanceSquare);
-      const ryData = Math.sqrt(l2 * distanceSquare);
+      const rotation = (Math.atan2(2 * s12, s11 - s22) / 2) * (180 / Math.PI);
       const cx = displayValue(state, xParam, cxData);
       const cy = displayValue(state, yParam, cyData);
-      const rx = Math.abs(displayValue(state, xParam, cxData + rxData) - cx) || rxData;
-      const ry = Math.abs(displayValue(state, yParam, cyData + ryData) - cy) || ryData;
+      const rx = Math.sqrt(l1 * distanceSquare);
+      const ry = Math.sqrt(l2 * distanceSquare);
       // Finite covariance entries can overflow the eigen math (diag
       // 1e308 → Infinity radii) and a finite centre can transform
       // non-finite (sweep 129) — either JSON-persists as null and

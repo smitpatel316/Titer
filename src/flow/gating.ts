@@ -59,7 +59,13 @@ export function evaluatePredicate(
       const xv = columnOf(predicate.xParam)[eventIndex];
       const yv = columnOf(predicate.yParam)[eventIndex];
       if (!Number.isFinite(xv) || !Number.isFinite(yv)) return false;
-      return xv >= predicate.xMin && xv <= predicate.xMax && yv >= predicate.yMin && yv <= predicate.yMax;
+      // Low41: a .wsp-imported rectangle's maxima are exclusive.
+      return (
+        xv >= predicate.xMin &&
+        (predicate.upperExclusive ? xv < predicate.xMax : xv <= predicate.xMax) &&
+        yv >= predicate.yMin &&
+        (predicate.upperExclusive ? yv < predicate.yMax : yv <= predicate.yMax)
+      );
     }
     case "polygon": {
       const xv = columnOf(predicate.xParam)[eventIndex];
@@ -300,11 +306,18 @@ const TITER_NS = "https://titer.example/flow";
  *  the detector parameter names the compensated columns land in — a
  *  dimension naming fluorochrome i gates on detector i's readable
  *  column); `fcs` means the FCS file's own spillover must be applied;
- *  `uncompensated` / `unspecified` mean the gates read raw columns. */
+ *  `uncompensated` / `unspecified` mean the gates read raw columns.
+ *  `fcs` may carry `uncompensatedParams`: scatter/Time parameters the
+ *  file gates uncompensated alongside FCS-compensated gates (Low37).
+ *  Scatter/Time are never compensated by convention, but a file's
+ *  $SPILLOVER can still list one — the sample-binding step MUST check
+ *  the actual spillover channels against this list before applying
+ *  the setup, and refuse the mix on any overlap, because applying
+ *  that spillover would move the uncompensated gate. */
 export type GatingMlCompensation =
   | { kind: "unspecified" }
   | { kind: "uncompensated" }
-  | { kind: "fcs" }
+  | { kind: "fcs"; uncompensatedParams?: string[] }
   | { kind: "matrix"; compensation: FlowCompensationRef };
 
 /** A Gating-ML import: the gating tree plus the readable-space setup
@@ -495,6 +508,10 @@ function gateXml(
     case "range":
       return `<gating:RectangleGate gating:id="${xmlEscape(pop.id)}"${parent}>${dimensionXml(setup, pred.param, pred.min, pred.max)}</gating:RectangleGate>`;
     case "rect":
+      // Low41 residual: Gating-ML dimension maxima carry no exclusivity
+      // marker in this writer, so a .wsp-imported exclusive rect exports
+      // at its numeric max and re-reads inclusive. The .wsp writer
+      // (workspace.ts) round-trips the exclusivity exactly.
       return (
         `<gating:RectangleGate gating:id="${xmlEscape(pop.id)}"${parent}>` +
         `${dimensionXml(setup, pred.xParam, pred.xMin, pred.xMax)}${dimensionXml(setup, pred.yParam, pred.yMin, pred.yMax)}` +
@@ -1675,14 +1692,18 @@ export function importGatingMl(xml: string): GatingMlImport {
       compensation: { fluorochromes: matrix.detectors, spillover: matrix.matrix, source, applied: true },
     };
   } else if (compKinds.has("fcs")) {
+    const uncompensatedParams: string[] = [];
     for (const [param, kind] of ctx.paramComp) {
-      if (kind === "uncompensated" && !isScatterOrTime(param)) {
+      if (kind !== "uncompensated") continue;
+      if (!isScatterOrTime(param)) {
         throw new Error(
           `Parameter "${param}" is gated uncompensated alongside FCS-compensated gates — applying the file's spillover would move it. Refused, never half-read.`,
         );
       }
+      uncompensatedParams.push(param);
     }
-    compensation = { kind: "fcs" };
+    compensation =
+      uncompensatedParams.length > 0 ? { kind: "fcs", uncompensatedParams } : { kind: "fcs" };
   } else if (compKinds.has("uncompensated")) {
     compensation = { kind: "uncompensated" };
   } else {

@@ -389,9 +389,12 @@ const openRectGate = (cd4Max?: string) =>
   const parsed = parseFlowWorkspace(wspHead + wspSample("file:/data/s.fcs", `<Population name="R">${openRectGate("10")}</Population>`) + wspTail);
   const pops = parsed.samples[0].sample.gating?.populations ?? [];
   const range = pops.find((p) => p.predicate?.kind === "range" && p.predicate.param === "CD4")?.predicate;
+  // Superseded by plane13 Low41: FlowJo rectangle maxima are exclusive,
+  // so the WSP expansion keeps the exact max (half-open range); the
+  // Gating-ML Low201 pins below keep their inclusive maxima.
   check(
-    "Low201 FIX wsp open-rect expansion keeps inclusive max at boundary",
-    range !== undefined && range.kind === "range" && evaluatePredicate(range, [Float32Array.from([10])], ["CD4"], 0) === true,
+    "Low201 FIX wsp open-rect expansion keeps exact max at boundary (Low41 supersedes)",
+    range !== undefined && range.kind === "range" && range.max === 10 && evaluatePredicate(range, [Float32Array.from([10])], ["CD4"], 0) === false,
     JSON.stringify(range),
   );
 }
