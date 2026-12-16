@@ -666,12 +666,12 @@ export class DialogGate {
       // released — the trace is what a wedged gate is debugged from.
       // Retry first; if that still fails, the watchdog reconciles.
       try {
-        await this.backendWithRetry(, () =>
+        await this.backendWithRetry(`release "${next.label}"`, () =>
           backend.releaseDialog(this.windowLabel, next.label),
         );
-        this.log();
+        this.log(`xwindow released "${next.label}" (window=${this.windowLabel})`);
       } catch {
-        this.watchdogReconcile(, () => backend.releaseDialog(this.windowLabel, next.label));
+        this.watchdogReconcile(`release "${next.label}"`, () => backend.releaseDialog(this.windowLabel, next.label));
       }
     }
   }

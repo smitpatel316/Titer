@@ -113,6 +113,9 @@ export function TabBar({
           return (
             <div
               key={tab.id}
+              // Mouse-only drag wrapper; the tab button inside carries
+              // role="tab" and Alt+Arrow is the keyboard equivalent.
+              role="presentation"
               draggable
               onDragStart={(e) => {
                 setDragId(tab.id);

@@ -199,7 +199,7 @@ function countPzfx(text: string, cap: number, values: boolean): number {
     // A `<` not starting a tag (closing, declaration, stray text) is
     // stepped over one character at a time.
     const next = text[at + 1];
-    if (next === undefined || !/[A-Za-z_\/!?]/.test(next)) {
+    if (next === undefined || !/[A-Za-z_/!?]/.test(next)) {
       at = text.indexOf("<", at + 1);
       continue;
     }
