@@ -7,7 +7,7 @@
 // contract — behavioural pin is the cargo unit test), #277 (scoped
 // merge assertions). Low #335 is pinned as an already-fixed control.
 // Standalone: `node --import tsx tests/plane14/f.ts`.
-// `test:plane14` wiring is Atlas's at drain.
+// Wired into `npm test` via test:plane14 at drain (1e159fa4).
 import { ok, strictEqual } from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as isolation from "../../src/plugins/isolation";
