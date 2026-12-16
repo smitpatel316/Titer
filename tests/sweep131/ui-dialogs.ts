@@ -307,7 +307,7 @@ await test("2: batch dialog captures origin tab and resets only on fresh open", 
   assert.ok(src.includes("getTabState(originTabId)?.nodes"), "collector resolves in the origin tab");
   assert.ok(src.includes("createTableWithDataInTab(originTabId"), "results land in the origin tab");
   assert.ok(!src.includes("nodesRef.current[created"), "collector never reads the active tab");
-  assert.ok(src.includes("sessionRef"), "reset is session-scoped");
+  assert.ok(src.includes("sessionsRef"), "reset is session-scoped (per-tab sessions since sweep 132)");
   assert.ok(!src.includes("[open, targetTableId, tables]"), "outline changes no longer reset input");
   const store = read("src/store/use-project-store.tsx");
   assert.ok(store.includes("createTableWithDataInTab"), "store routes via applyToTab");

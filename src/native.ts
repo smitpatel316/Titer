@@ -76,8 +76,14 @@ const processGateBackend: ProcessGateBackend = {
     invoke<void>("dialog_gate_begin", { label, exempt: opts?.exempt ?? false }),
   endRender: (_window, label, opts) =>
     invoke<void>("dialog_gate_end", { label, exempt: opts?.exempt ?? false }),
-  acquireDialog: (_window, label) => invoke<void>("dialog_gate_acquire", { label }),
-  releaseDialog: (_window, label) => invoke<void>("dialog_gate_release", { label }),
+  // Sweep 132: dialog_gate_acquire returns the grant's slot id and
+  // the release names it — a retried/watchdog release landing after
+  // a later same-label dialog took the slot must not free THAT
+  // dialog (the Rust release_id path existed; JS discarded the id
+  // and released by window+label, which same-label grants share).
+  acquireDialog: (_window, label) => invoke<number>("dialog_gate_acquire", { label }),
+  releaseDialog: (_window, label, slotId) =>
+    invoke<void>("dialog_gate_release", { label, id: slotId ?? null }),
 };
 if (isNative) dialogGate.setProcessGate(processGateBackend, windowLabel() ?? "window");
 
@@ -247,7 +253,7 @@ export async function askToUpdate(
   // (pre-fix a forced Windows dialog was only the download
   // instructions, with no word that this version must not run).
   const forcedPrefix = forced
-    ? "This version can no longer run — update to keep using Titer. Closing this dialog will quit Titer. "
+    ? "This version can no longer run — update to keep using Titer. Closing this dialog will quit Titer — if Titer asks about unsaved changes, cancelling that quit brings this dialog back. "
     : "";
   const detail = !installable
     ? manualReason
@@ -1997,14 +2003,65 @@ function runPredefinedClipboard(kind: "Cut" | "Copy" | "Paste", invoker: Element
         },
       });
       target.dispatchEvent(ev);
+      // Sweep 132: a synthetic paste has no default insertion, so a
+      // target that did not consume it (a plain text field, the grid
+      // while editing — its onPaste returns early) got nothing.
+      // Insert the text ourselves, as the browser's own paste would.
+      if (!ev.defaultPrevented && text) document.execCommand("insertText", false, text);
     };
     if (navigator.clipboard?.readText) void navigator.clipboard.readText().then(pasteWith, () => pasteWith(null));
     else pasteWith(null);
     return;
   }
+  // Sweep 132: the copy/cut event must CARRY a clipboardData the
+  // handler can write into — a bare synthetic ClipboardEvent's is
+  // null, so the grid's onCopy threw on setData before remembering
+  // or clearing anything, and the unconditional execCommand then
+  // copied/cut the focused input's own selection instead of the
+  // cell range. Capture what the handler sets and write that
+  // payload to the real clipboard; execCommand is only for a
+  // target that left the event alone (a plain text selection).
+  const captured = new Map<string, string>();
   const ev = new ClipboardEvent(kind.toLowerCase(), { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, "clipboardData", {
+    value: {
+      getData: (mime: string) => captured.get(mime) ?? "",
+      setData: (mime: string, data: string) => void captured.set(mime, data),
+      clearData: (mime?: string) => (mime ? captured.delete(mime) : captured.clear()),
+      get types() {
+        return [...captured.keys()];
+      },
+      files: [],
+      items: [],
+    },
+  });
   target.dispatchEvent(ev);
-  document.execCommand(kind.toLowerCase());
+  if (!ev.defaultPrevented && captured.size === 0) {
+    document.execCommand(kind.toLowerCase());
+    return;
+  }
+  const text = captured.get("text/plain");
+  if (text === undefined) return;
+  const html = captured.get("text/html");
+  // A refused write (permission) leaves the handler's own record
+  // (the grid's remembered cells) as the in-app paste source; an
+  // execCommand here would overwrite the clipboard with the
+  // focused input's selection, which is not what was copied. The
+  // Promise.resolve() wrap keeps a synchronous ClipboardItem/write
+  // throw from escaping into the menu's click handler, which still
+  // has the menu promise to resolve.
+  void Promise.resolve()
+    .then(() =>
+      html !== undefined && typeof ClipboardItem !== "undefined" && navigator.clipboard?.write
+        ? navigator.clipboard.write([
+            new ClipboardItem({
+              "text/plain": new Blob([text], { type: "text/plain" }),
+              "text/html": new Blob([html], { type: "text/html" }),
+            }),
+          ])
+        : navigator.clipboard?.writeText(text),
+    )
+    .catch(() => {});
 }
 
 /** The fallback popup at (x, y); resolves when it closes. Submenu items
@@ -2295,10 +2352,23 @@ export async function popupMenu(items: PopupItem[], event?: { clientX: number; c
     onDismiss?.();
   };
   if (!isNative) {
-    const at = event
-      ? { x: Math.min(Math.max(event.clientX, 0), window.innerWidth - 1), y: Math.min(Math.max(event.clientY, 0), window.innerHeight - 1) }
-      : lastPointer;
-    return openFallbackMenu(items, at).then(() => fireDismissed());
+    let at: { x: number; y: number };
+    try {
+      at = event
+        ? { x: Math.min(Math.max(event.clientX, 0), window.innerWidth - 1), y: Math.min(Math.max(event.clientY, 0), window.innerHeight - 1) }
+        : lastPointer;
+    } catch (err) {
+      // Sweep 132: the menu never appeared, so onDismiss still
+      // fires (the contract above) before the failure propagates —
+      // a caller holding aria-expanded must not stick expanded.
+      fireDismissed();
+      throw err;
+    }
+    // Sweep 132: fire on BOTH settle branches — a fallback that
+    // rejects (its executor threw) previously left onDismiss
+    // unfired and the caller's expanded state stuck, where the
+    // native path's fallback already fired either way.
+    return openFallbackMenu(items, at).then(fireDismissed, fireDismissed);
   }
   const images: Image[] = [];
   // Each picture becomes an image the menu can show, freed once it has closed; in a menu
@@ -2337,10 +2407,21 @@ export async function popupMenu(items: PopupItem[], event?: { clientX: number; c
       if ("items" in item && Array.isArray(item.items)) copy.items = cloneItems(item.items as PopupItem[]);
       return copy;
     });
-  const snapshot = cloneItems(items);
-  const at = event
-    ? { x: Math.min(Math.max(event.clientX, 0), window.innerWidth - 1), y: Math.min(Math.max(event.clientY, 0), window.innerHeight - 1) }
-    : lastPointer;
+  // Sweep 132: the snapshot/position are computed before the
+  // fallback catch exists, so a throw here (a throwing item getter
+  // under cloneItems' spread) rejected popupMenu with onDismiss
+  // never fired. Fire it — the menu never appeared — then propagate.
+  let snapshot: PopupItem[];
+  let at: { x: number; y: number };
+  try {
+    snapshot = cloneItems(items);
+    at = event
+      ? { x: Math.min(Math.max(event.clientX, 0), window.innerWidth - 1), y: Math.min(Math.max(event.clientY, 0), window.innerHeight - 1) }
+      : lastPointer;
+  } catch (err) {
+    fireDismissed();
+    throw err;
+  }
   return inTurn(async () => {
     const menu = await Menu.new({ items: await withImages(items) });
     // Seq 750 round 13: a native menu popup is a presentation like a
