@@ -13,7 +13,11 @@
 // for Multiple Variables tables) and the New Analysis wizard. A
 // stacked-step cumulative-incidence graph is the scoped remainder (see
 // the plane2 lane G report); every data edge refuses or names itself.
+// The recurrence itself is the canonical shared implementation in
+// `src/lib/competing-risks-cif.ts` (#155/#163) — this engine only
+// groups subjects and names its notes/errors.
 import type { AnalysisOutcome, Column, StatRow, SurvivalGroupRow } from "../types";
+import { cumulativeIncidenceAtLastEvent } from "../../lib/competing-risks-cif";
 import { levelsOf } from "../../lib/dataset";
 import { missingColumn } from "../column/base";
 import { labelPredictorError } from "../multiple/predictors";
@@ -96,26 +100,6 @@ function competingRisksGroups(
   return groups;
 }
 
-/** Aalen–Johansen CIF at the last event time, per cause present in
- *  `subjects` (plus `causes` from the whole table, at 0 for an absent
- *  cause). Returns final CIFs keyed by cause code. */
-function cifAtLastEvent(subjects: CrSubject[], causes: number[]): Map<number, number> {
-  const cif = new Map<number, number>(causes.map((k) => [k, 0]));
-  const eventTimes = [...new Set(subjects.filter((s) => s.status > 0).map((s) => s.time))].sort((a, b) => a - b);
-  let survival = 1;
-  for (const t of eventTimes) {
-    const atRisk = subjects.filter((s) => s.time >= t).length;
-    if (atRisk === 0) break;
-    for (const k of causes) {
-      const d = subjects.filter((s) => s.time === t && s.status === k).length;
-      if (d > 0) cif.set(k, (cif.get(k) ?? 0) + (survival * d) / atRisk);
-    }
-    const dAll = subjects.filter((s) => s.time === t && s.status > 0).length;
-    survival *= 1 - dAll / atRisk;
-  }
-  return cif;
-}
-
 export function runCompetingRisks(columns: Column[], params: CompetingRisksParams | undefined): AnalysisOutcome {
   const p: CompetingRisksParams = params ?? {};
   const groups = competingRisksGroups(columns, p);
@@ -128,7 +112,10 @@ export function runCompetingRisks(columns: Column[], params: CompetingRisksParam
   const summaries: SurvivalGroupRow[] = [];
   const silent: string[] = [];
   for (const g of groups) {
-    const cif = cifAtLastEvent(g.subjects, causes);
+    const cif = cumulativeIncidenceAtLastEvent(
+      g.subjects.map((s) => ({ t: s.time, status: s.status })),
+      causes,
+    );
     for (const k of causes)
       stats.push({
         label: grouped ? `Cumulative incidence, cause ${k} (${g.name})` : `Cumulative incidence, cause ${k}`,
