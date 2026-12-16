@@ -27961,6 +27961,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane3: "test:plane3",
     plane4: "test:plane4",
     plane5: "test:plane5",
+    plane6: "test:plane6",
     "parity-mediums": "test:parity-mediums",
     sweep127: "test:sweep127",
   };

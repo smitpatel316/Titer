@@ -35,6 +35,7 @@ const legs = new Map([
   ["plane3", [npm, "run", "test:plane3"]],
   ["plane4", [npm, "run", "test:plane4"]],
   ["plane5", [npm, "run", "test:plane5"]],
+  ["plane6", [npm, "run", "test:plane6"]],
   ["parity-mediums", [npm, "run", "test:parity-mediums"]],
   ["sweep127", [npm, "run", "test:sweep127"]],
   ["browser", [npm, "run", "test:ui"]],
