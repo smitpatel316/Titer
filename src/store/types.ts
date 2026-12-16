@@ -433,9 +433,11 @@ export interface GraphOptions {
   grandMean?: boolean;
   grandMedian?: boolean;
   // Points nudged by hand (seq 365): by point key (`"<column>#<row>"`), how far
-  // (in data units) the point stands from its value. XY scatter family only
-  // (xy-scatter incl. spaghetti, xy-bar-scatter's scatter half), where points
-  // carry keys on a numeric axis. Absent: every point at its value.
+  // (in data units) the point stands from its value. Where points carry
+  // keys: the XY scatter family (xy-scatter incl. spaghetti, xy-bar-scatter's
+  // scatter half) and the grouped points (grouped-scatter, bars incl.
+  // horizontal with points shown over replicates). Absent: every point at
+  // its value.
   pointOffsets?: Record<string, Place>;
   // An XY table's replicates: each X's center and error (`center`, `error`), or each value.
   xyReplicates: Choice<"xyReplicates">;
