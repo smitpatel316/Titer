@@ -243,7 +243,18 @@ re-fires (#241, #242, #243) likewise got no seats: the 25 accepted fires exactly
 consumed the window before batch 6, so no step-(4) fire was attempted in-window;
 the three go to the next window first (see Interpretation). This lane's own
 addendum PR trigger is recorded at the foot of this section after creation.
-TBD_OWN_TRIGGER
+This lane's own addendum PR [#244](https://github.com/smitpatel316/Titer/pull/244)
+was triggered once at 16:53:18Z ([7778690389](https://github.com/smitpatel316/Titer/pull/244#issuecomment-7778690389))
+and chat-refused at 16:53:44Z
+([7778701913](https://github.com/smitpatel316/Titer/pull/244#issuecomment-7778701913)):
+"Please wait **20 minutes and 16 seconds** before sending another message …
+Send it again after **2026-12-16 17:14:01 UTC**" — the exhausted 16:14 window;
+not retried in-lane per rules. The PR-open auto-review was skipped
+(non-default base `plane13/coderabbit-resume3`,
+[7778693125](https://github.com/smitpatel316/Titer/pull/244#issuecomment-7778693125)
+at 16:53:25Z). No bot review or findings exist on #244 as of lane close; a
+post-17:14:01Z re-fire belongs to the next window if the parent wants this
+stack reviewed.
 Held, never triggered this lane: #185 (parent hold). The 51 pending PRs were
 recheck-only and were **not** re-fired: no seats remained after batch 6, so the
 quota-remains condition for pending re-fires never arose.
