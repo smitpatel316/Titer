@@ -170,6 +170,7 @@ impl DialogGateState {
                 }
                 let still_queued = inner.queue.iter().any(|q| matches!(q, Queued::Js { id: qid, .. } if *qid == id));
                 if !still_queued {
+                    eprintln!("[titer/dialog] xwindow refused \"{label}\" (window={window}: window gone while queued)");
                     return Err(format!("window {window} closed while \"{label}\" was queued"));
                 }
             }
@@ -263,6 +264,7 @@ impl DialogGateState {
         {
             let mut inner = self.lock();
             let busy = inner.busy.remove(window).unwrap_or(0);
+            let mut noted = busy > 0;
             let mut kept = VecDeque::with_capacity(inner.queue.len());
             for queued in inner.queue.drain(..) {
                 let owner = match &queued {
@@ -270,6 +272,7 @@ impl DialogGateState {
                     Queued::Picker { window: w, .. } => w == window,
                 };
                 if owner {
+                    noted = true;
                     match &queued {
                         Queued::Js { label, .. } => {
                             eprintln!(
@@ -293,10 +296,14 @@ impl DialogGateState {
                 if s.window == window {
                     eprintln!("[titer/dialog] xwindow forget showing \"{}\" (window={window}: window gone)", s.label);
                     inner.showing = None;
+                    noted = true;
                 }
             }
             if busy > 0 {
                 eprintln!("[titer/dialog] xwindow forget busy={busy} (window={window}: window gone)");
+            }
+            if !noted {
+                eprintln!("[titer/dialog] xwindow forget (window={window}: window gone)");
             }
             // A picker at the head may now be presentable; extract it
             // here (lock held) and present after dropping, below.
