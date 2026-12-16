@@ -583,6 +583,7 @@ export function VariableTypesPanel({
                 <div>
                   <Button
                     size="small"
+                    aria-expanded={expanded}
                     onClick={() => {
                       setOpen(expanded ? null : name);
                       setSelectedLevel(null);
@@ -686,6 +687,7 @@ export function VariableTypesPanel({
                           >
                             <button
                               type="button"
+                              aria-pressed={selectedLevel === level.name}
                               onClick={() => setSelectedLevel(level.name)}
                               className="min-w-0 flex-1 truncate text-left text-small"
                             >
