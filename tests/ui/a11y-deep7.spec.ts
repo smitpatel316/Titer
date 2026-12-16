@@ -47,6 +47,17 @@ test("navigator tree: Home/End jump, Alt+ArrowDown reorders tables and announces
   await page.keyboard.press("Alt+ArrowUp");
   const restored = (await treeNames(page)).filter((n) => /Data|XY|Figure/.test(n));
   expect(restored.slice(0, 3)).toEqual([expect.stringContaining("Alpha"), expect.stringContaining("Beta"), expect.stringContaining("Gamma")]);
+
+  // Section edge: Alt+ArrowDown on the last table is a no-op (tables
+  // reorder among tables only, never into the Figures section below).
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("treeitem", { name: /Gamma XY/ })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Alt+ArrowDown");
+  const edged = (await treeNames(page)).filter((n) => /Data|XY|Figure/.test(n));
+  expect(edged.slice(0, 3)).toEqual([expect.stringContaining("Alpha"), expect.stringContaining("Beta"), expect.stringContaining("Gamma")]);
+  await expect(page.getByTestId("sidebar-announcer")).toContainText(/Alpha Data moved up/);
 });
 
 test("figure empty cell: Enter and Space open the cell menu (role=button contract)", async ({ page }) => {
