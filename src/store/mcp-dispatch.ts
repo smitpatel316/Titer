@@ -76,6 +76,7 @@ import {
   type McpJob,
 } from "../native";
 import { publishMcpSnapshotNow } from "./mcp-publish";
+import { recordMcpToolUsed } from "../lib/telemetry-usage";
 import { useProjectActions, useProjectStore } from "./use-project-store";
 
 export { waitForRevision, type JobCompletion, type JobDeps } from "./mcp-dispatch-types";
@@ -134,6 +135,11 @@ import {
 /** Execute one job. Throws with a plain-language message when the job
  *  cannot run — the dispatcher reports that as the job's error. */
 export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
+  // Anonymous usage telemetry (Plane 10, Lane B): count this tool
+  // toward the distinct-tools bucket. The name is compared in session
+  // memory only and never stored or sent; consent-gated and
+  // fail-silent inside the recorder.
+  recordMcpToolUsed(job.action);
   switch (job.action) {
     case "noop":
       // The L0 stub: proves the Rust→frontend→Rust round-trip end to end.

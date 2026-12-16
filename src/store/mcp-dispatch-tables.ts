@@ -2,6 +2,7 @@
 import { fileName, fileTitle } from "../lib/paths";
 import { missingNodeMessage } from "../lib/missing-node";
 import { importTabularFile } from "../lib/tabular-import";
+import { recordImport } from "../lib/telemetry-usage";
 import { defaultDocumentIo, readFileWithTimeout } from "./mcp-document";
 import { type McpJob } from "../native";
 import { listSavedWorkflows } from "../lib/workflow-library";
@@ -189,6 +190,9 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
           created.data ?? table.data,
         )
       : undefined;
+  // Anonymous usage telemetry (Plane 10, Lane B): a successful MCP
+  // data import, by format enum only (the path is never retained).
+  recordImport(path);
   return {
     result: {
       project_id: job.project_id,

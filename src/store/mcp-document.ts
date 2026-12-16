@@ -28,6 +28,7 @@ import { rebaseLinkedImageNodes } from "../lib/linked-image";
 import { formatMergeReport, mergeProjects } from "../lib/project-merge";
 import { foreignTemplateMessage, prismTemplateReadMessage } from "../lib/template";
 import { fileName, fileTitle, sameFilePath } from "../lib/paths";
+import { recordExport, recordImport } from "../lib/telemetry-usage";
 import * as native from "../native";
 import type { ProjectNode, ProjectScript } from "./types";
 
@@ -281,6 +282,10 @@ export async function executeSaveProject(
     );
   }
   deps.markSaved(target, revision);
+  // Anonymous usage telemetry (Plane 10, Lane B): an explicit-path
+  // MCP save is an export, by format enum only. A pathless re-save of
+  // the working file is not counted.
+  if (args.path !== undefined) recordExport(format);
   return { result: { project_id: projectId, file_path: target, format, revision, write_report: writeReport } };
 }
 
@@ -394,6 +399,9 @@ export async function executeImportPrism(
     // After the load: `loadProject` clears the registry, so the fresh
     // plans are recorded here, keyed by this window's project id.
     setRegenPlans(projectId, converted.graphPlans ?? []);
+    // Anonymous usage telemetry (Plane 10, Lane B): a successful
+    // .prism import, by format enum only.
+    recordImport(ext);
     return {
       result: {
         imported_tables: converted.report.tables,
@@ -410,6 +418,9 @@ export async function executeImportPrism(
       throw new Error(imported.issues.map((i) => i.message).join("\n") || "No tables in this file could be imported.");
     }
     deps.loadProject({ ...imported.project, filePath: null, edited: true });
+    // Anonymous usage telemetry (Plane 10, Lane B): a successful
+    // .pzf import, by format enum only.
+    recordImport(ext);
     return { result: { imported_tables: imported.tables, warnings: imported.issues.map((i) => i.message) } };
   }
   const text = await readPrismWithTimeout(() => deps.io.readPrismText(args.path), args.path);
@@ -422,6 +433,9 @@ export async function executeImportPrism(
   const counts = regenPlanCounts(plans);
   deps.loadProject({ ...imported.project, filePath: null, edited: true });
   setRegenPlans(projectId, plans);
+  // Anonymous usage telemetry (Plane 10, Lane B): a successful
+  // .pzfx import, by format enum only.
+  recordImport(ext);
   return {
     result: {
       imported_tables: imported.tables,
@@ -554,6 +568,9 @@ export async function executeMergeProject(
     childOrder: merged.childOrder,
     activeNodeId: merged.activeNodeId,
   });
+  // Anonymous usage telemetry (Plane 10, Lane B): a successful MCP
+  // merge (an import), by format enum only.
+  recordImport(args.path);
   const { report } = merged;
   return {
     result: {

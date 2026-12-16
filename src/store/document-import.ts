@@ -48,6 +48,7 @@ import { clearLoadWarnings } from "../lib/load-warnings";
 import { withGuiReadTimeout } from "../lib/tcc-import";
 import { importWarnings } from "./mcp-document";
 import { logDiagnostic } from "../lib/error-log";
+import { recordImport } from "../lib/telemetry-usage";
 import { sayGone } from "../menus";
 import { fileName, fileTitle, sameFilePath } from "../lib/paths";
 
@@ -139,15 +140,25 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
   /** Imports a Prism `.pzfx` file as a new untitled project (File ▸ Import Prism File…,
    *  or a dropped file). Analyses and graphs aren't in the file — only its data tables —
    *  so the imported project opens edited: saving keeps it as a Titer project. */
-  const importPrismText = async (text: string, name: string): Promise<boolean> =>
-    loadImportedProject(parsePzfx(text), name);
+  const importPrismText = async (text: string, name: string): Promise<boolean> => {
+    const loaded = await loadImportedProject(parsePzfx(text), name);
+    // Anonymous usage telemetry (Plane 10, Lane B): a successful
+    // .pzfx import, by format enum only. Consent-gated, fail-silent.
+    if (loaded) recordImport("pzfx");
+    return loaded;
+  };
 
   /** Imports a Prism `.pzf` file (the legacy binary format Prism 4/5 wrote)
    *  as a new untitled project — same report shape as `.pzfx`. Tables import
    *  as Column (the format records no table type); analyses, graphs and
    *  layouts don't come across, and the report says so. */
-  const importPzfBytes = async (data: Uint8Array, name: string): Promise<boolean> =>
-    loadImportedProject(parsePzf(data), name);
+  const importPzfBytes = async (data: Uint8Array, name: string): Promise<boolean> => {
+    const loaded = await loadImportedProject(parsePzf(data), name);
+    // Anonymous usage telemetry (Plane 10, Lane B): a successful
+    // .pzf import, by format enum only.
+    if (loaded) recordImport("pzf");
+    return loaded;
+  };
 
   const importPrismFile = async (path: string): Promise<void> => {
     if (path.toLowerCase().endsWith(".prism")) {
@@ -235,6 +246,9 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       "",
       "Save the project to keep it as a Titer project.",
     ]);
+    // Anonymous usage telemetry (Plane 10, Lane B): a successful
+    // .prism import, by format enum only.
+    recordImport("prism");
     return true;
   };
 
@@ -297,6 +311,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     sourceName: string,
     warnings: string[] = [],
     sourceProjectPath?: string,
+    format?: string,
   ): void => {
     // A converted Prism file can come back with no sheets at all (the .hlx
     // and .pzfx readers refuse empties themselves, in `mergeProjectFile`):
@@ -327,6 +342,10 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     // In-app, not native.alert: the native alert's OK button could not
     // dismiss it on macOS (v1.6.0 Mac proof) — see `prismImported` above.
     setProjectMerged(lines);
+    // Anonymous usage telemetry (Plane 10, Lane B): a successful
+    // merge (an import) by format enum only — reached only past the
+    // empty-project refusal above. Consent-gated, fail-silent.
+    if (format !== undefined) recordImport(format);
   };
 
   /** Merges the project file at `path` into this one. A `.hlx` / `.pzt`
@@ -368,7 +387,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
           "error",
         );
       }
-      return mergeProjectContent(converted.project, name, importWarnings(converted.report));
+      return mergeProjectContent(converted.project, name, importWarnings(converted.report), undefined, "prism");
     }
     if (path.toLowerCase().endsWith(".pzfx")) {
       let text: string;
@@ -389,7 +408,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
           "error",
         );
       }
-      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message));
+      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message), undefined, "pzfx");
     }
     if (path.toLowerCase().endsWith(".pzf")) {
       // Seq 787 (decision implemented): a legacy .pzf merges like a
@@ -413,7 +432,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
           "error",
         );
       }
-      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message));
+      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message), undefined, "pzf");
     }
     let text: string;
     try {
@@ -450,7 +469,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       report();
       return native.alert("Couldn't Merge File", parsed.error, "error");
     }
-    return mergeProjectContent(parsed.project, name, parsed.issues.map((i) => i.message), path);
+    return mergeProjectContent(parsed.project, name, parsed.issues.map((i) => i.message), path, path);
   };
 
   /** File ▸ Merge…: pick a project file (`.hlx`, `.pzt`, `.prism`,
@@ -495,7 +514,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
           "error",
         );
       }
-      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message));
+      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message), undefined, "pzf");
     }
     if (typeof picked.data !== "string") {
       let converted;
@@ -508,7 +527,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
           "error",
         );
       }
-      return mergeProjectContent(converted.project, name, importWarnings(converted.report));
+      return mergeProjectContent(converted.project, name, importWarnings(converted.report), undefined, "prism");
     }
     if (picked.name.toLowerCase().endsWith(".pzfx")) {
       const imported = parsePzfx(picked.data);
@@ -519,7 +538,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
           "error",
         );
       }
-      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message));
+      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message), undefined, "pzfx");
     }
     // Seq 702: a foreign .pzt is explained by content (see mergeProjectFile).
     const foreign = isTemplatePath(picked.name) ? foreignTemplateMessage(picked.name, picked.data) : null;
@@ -531,7 +550,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       return native.alert("Couldn't Merge File", "This file is damaged or isn't a valid Titer project.", "error");
     }
     if ("error" in parsed) return native.alert("Couldn't Merge File", parsed.error, "error");
-    return mergeProjectContent(parsed.project, name, parsed.issues.map((i) => i.message));
+    return mergeProjectContent(parsed.project, name, parsed.issues.map((i) => i.message), undefined, picked.name);
   };
 
   /** The dialog's Import button (seq 429): runs the confirmed choices over
@@ -672,6 +691,10 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       }
     }
     lines.push(...computed.notes.map((n) => `• ${n}`));
+    // Anonymous usage telemetry (Plane 10, Lane B): the import placed
+    // successfully. Only the file's format enum is recorded — the
+    // recorder reads the extension and discards the name.
+    recordImport(offer.name);
     setPendingImport(null);
     if (lines.length > 1 || computed.notes.length > 0) setDataImported(lines);
   };

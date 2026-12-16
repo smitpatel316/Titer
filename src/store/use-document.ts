@@ -42,6 +42,7 @@ import { useLaunchDialog, type LaunchDialogPhase } from "../components/use-launc
 import * as native from "../native";
 import { loadRecents, MAX_RECENTS, saveRecents, recentKey, type RecentEntry } from "./recents";
 import { defaultSaveFolder } from "../lib/preferences";
+import { recordExport } from "../lib/telemetry-usage";
 import { consumeMcpCloseAllowance } from "./mcp-document";
 import { publishMcpSnapshotNow } from "./mcp-publish";
 import { logDiagnostic } from "../lib/error-log";
@@ -587,6 +588,9 @@ export function useDocument() {
       addRecent({ kind: "local", path: target });
       // The write report, shown — never silently dropped (Mansi P0 #3).
       setPrismSavedReport(prismSaveReportLines(report, fileName(target)));
+      // Anonymous usage telemetry (Plane 10, Lane B): an explicit
+      // Save-As-Prism export, by format enum only.
+      recordExport("prism");
       return true;
     } catch (err) {
       logDiagnostic("save-prism", err);
@@ -636,6 +640,9 @@ export function useDocument() {
       await native.writeFile(target, bytes);
       recordLocalSave(tabId, target, revision, null);
       addRecent({ kind: "local", path: target });
+      // Anonymous usage telemetry (Plane 10, Lane B): an explicit
+      // Save-As-.pzfx export, by format enum only.
+      recordExport("pzfx");
       return true;
     } catch (err) {
       logDiagnostic("save-pzfx", err);
@@ -1301,6 +1308,10 @@ export function useDocument() {
       // is spent (the file now holds the work), so it goes, with its
       // stored id, rather than being offered back on the next launch.
       void forgetUntitledBackupForTab(tabId);
+      // Anonymous usage telemetry (Plane 10, Lane B): an explicit
+      // Save-As to a native .hlx project counts as an hlx export;
+      // a plain save to the working file does not.
+      if (saveAs) recordExport("hlx");
       return true;
     } catch (err) {
       const name = fileName(target);

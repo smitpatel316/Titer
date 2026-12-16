@@ -54,6 +54,7 @@ import { evictCommaDecimalCache } from "../lib/decimal-format";
 import { remapQualifiedOptions, restoreForeignPoints } from "../lib/multi-table";
 import { MAX_INFO_SHEETS, newInfoSheetData } from "../lib/info-sheets";
 import { loadAutoCreateInfo, loadAutocompleteTitles } from "../lib/preferences";
+import { observeTelemetryDispatch } from "../lib/telemetry-usage";
 import type { AnalysisParams, AnalysisPickerValue, AnalysisResult, AnalysisType } from "../stats/types";
 import { resolveAnalysis, type PluginAnalysisResult, type PluginParamValues } from "../plugins";
 import { TABLES } from "../views/tables";
@@ -3260,9 +3261,24 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   // tab state; `state` below is the ACTIVE tab's project, so everything
   // downstream (the outline, the context value, the document actions)
   // keeps reading one project exactly as before.
-  const [tabs, dispatch] = React.useReducer(tabsReducer, undefined, makeInitialTabsState);
+  const [tabs, rawDispatch] = React.useReducer(tabsReducer, undefined, makeInitialTabsState);
   const state = tabs.tabs[tabs.activeId];
   const latest = React.useRef(tabs);
+  // Anonymous usage telemetry (Plane 10, Lane B): every dispatch is
+  // observed BEFORE it lands, against the pre-dispatch tab state, so
+  // the counted facts (a completed analysis, a created graph/table)
+  // reflect what the user did — undo/redo replays dispatch undo/redo
+  // actions, which the observer ignores. The observer is fail-silent
+  // and consent-gated (default off); a telemetry failure can never
+  // block the dispatch below.
+  const dispatch = (action: Action | TabsAction) => {
+    try {
+      observeTelemetryDispatch(action, latest.current);
+    } catch {
+      // Observation is best-effort; dispatch always proceeds.
+    }
+    rawDispatch(action);
+  };
   React.useLayoutEffect(() => {
     latest.current = tabs;
   });
