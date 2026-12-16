@@ -288,14 +288,16 @@ pub fn save_tokens(provider: &str, account_id: &str, tokens: &TokenSet) -> Resul
 
 pub fn load_tokens(provider: &str, account_id: &str) -> Result<TokenSet, CloudError> {
     // Identity migration (2.5.0): adopt legacy-service tokens on a miss.
+    // Sweep 131 Med #3: a keychain refusal is NOT "no saved sign-in"
+    // — it propagates as a keychain error (and never falls back to
+    // overwriting a fresh secret with the legacy one).
     let json = crate::identity::keychain_load_with_legacy(
         KEYCHAIN_SERVICE,
         KEYCHAIN_SERVICE_LEGACY,
         &token_account(provider, account_id),
     )
-    .ok_or_else(|| CloudError::NotAuthenticated {
-        message: "No saved sign-in for this cloud account.".into(),
-    })?;
+    .map_err(keychain_error)?
+    .ok_or_else(|| CloudError::NotAuthenticated { message: "No saved sign-in for this cloud account.".into() })?;
     serde_json::from_str(&json).map_err(|_| CloudError::NotAuthenticated {
         message: "The saved sign-in is damaged. Reconnect the cloud account.".into(),
     })
@@ -335,7 +337,9 @@ pub fn load_byo_credentials(provider: &str) -> Result<Option<ByoCredentials>, Cl
         KEYCHAIN_SERVICE,
         KEYCHAIN_SERVICE_LEGACY,
         &credentials_account(provider),
-    ) {
+    )
+    .map_err(keychain_error)?
+    {
         Some(json) => serde_json::from_str(&json)
             .map(Some)
             .map_err(|_| CloudError::provider("The saved Box credentials are damaged. Re-enter them in Settings.")),
@@ -403,9 +407,7 @@ fn open_browser_url_allowlisted(url: &str) -> Result<(), CloudError> {
     let spawned = std::process::Command::new("explorer").arg(url).spawn();
     #[cfg(not(target_os = "windows"))]
     let spawned = std::process::Command::new("xdg-open").arg(url).spawn();
-    spawned
-        .map(|_| ())
-        .map_err(|e| CloudError::provider(format!("Couldn't open the system browser: {e}")))
+    spawned.map(|_| ()).map_err(|e| CloudError::provider(format!("Couldn't open the system browser: {e}")))
 }
 
 // ── PKCE + loopback OAuth (RFC 8252) ──────────────────────────────────────
@@ -1093,14 +1095,8 @@ fn plugin_secure_account(plugin_id: &str, key: &str) -> String {
 fn plugin_secure_valid_id(plugin_id: &str) -> bool {
     !plugin_id.is_empty()
         && plugin_id.len() <= 128
-        && plugin_id
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_' || c == '-')
-        && plugin_id
-            .chars()
-            .next()
-            .map(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-            .unwrap_or(false)
+        && plugin_id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_' || c == '-')
+        && plugin_id.chars().next().map(|c| c.is_ascii_lowercase() || c.is_ascii_digit()).unwrap_or(false)
 }
 
 fn plugin_secure_valid_key(key: &str) -> bool {
@@ -1125,9 +1121,7 @@ pub fn plugin_secure_set(plugin_id: String, key: String, value: String) -> Resul
         return Err("That value is too large to keep in secure storage (64 KB limit).".to_string());
     }
     plugin_secure_entry(&plugin_id, &key).and_then(|entry| {
-        entry
-            .set_password(&value)
-            .map_err(|_| "Secure storage could not write — the OS keychain refused.".to_string())
+        entry.set_password(&value).map_err(|_| "Secure storage could not write — the OS keychain refused.".to_string())
     })
 }
 
@@ -1138,11 +1132,12 @@ pub fn plugin_secure_get(plugin_id: String, key: String) -> Result<Option<String
     if !plugin_secure_valid_id(&plugin_id) || !plugin_secure_valid_key(&key) {
         return Err("Secure storage needs a valid plugin id and key.".to_string());
     }
-    Ok(crate::identity::keychain_load_with_legacy(
+    crate::identity::keychain_load_with_legacy(
         PLUGIN_KEYCHAIN_SERVICE,
         PLUGIN_KEYCHAIN_SERVICE_LEGACY,
         &plugin_secure_account(&plugin_id, &key),
-    ))
+    )
+    .map_err(|_| "Secure storage could not be read — the OS keychain refused.".to_string())
 }
 
 /// Delete a plugin's secret from the OS keychain. Returns whether
@@ -1157,6 +1152,7 @@ pub fn plugin_secure_delete(plugin_id: String, key: String) -> Result<bool, Stri
         PLUGIN_KEYCHAIN_SERVICE_LEGACY,
         &plugin_secure_account(&plugin_id, &key),
     )
+    .map_err(|_| "Secure storage could not be read — the OS keychain refused.".to_string())?
     .is_some();
     crate::identity::keychain_delete_both(
         PLUGIN_KEYCHAIN_SERVICE,
@@ -1272,9 +1268,7 @@ mod tests {
         let port = listener.local_addr().expect("port").port();
         let sender = std::thread::spawn(move || {
             let mut client = TcpStream::connect(("127.0.0.1", port)).expect("connect");
-            client
-                .write_all(b"GET /callback?code=CODE456&state=s3cr3t HTTP/1.1\r\nHost: x\r\n\r\n")
-                .expect("write");
+            client.write_all(b"GET /callback?code=CODE456&state=s3cr3t HTTP/1.1\r\nHost: x\r\n\r\n").expect("write");
             let mut response = Vec::new();
             let _ = client.read_to_end(&mut response);
             response
@@ -1425,14 +1419,8 @@ mod tests {
         // Controls: plain authorize URLs still parse, ports still strip,
         // foreign hosts still parse (and the allowlist refuses them), and
         // non-https never parses.
-        assert_eq!(
-            url_host("https://account.box.com/api/oauth2/authorize"),
-            Some("account.box.com".to_string())
-        );
-        assert_eq!(
-            url_host("https://account.box.com:443/api/oauth2/authorize"),
-            Some("account.box.com".to_string())
-        );
+        assert_eq!(url_host("https://account.box.com/api/oauth2/authorize"), Some("account.box.com".to_string()));
+        assert_eq!(url_host("https://account.box.com:443/api/oauth2/authorize"), Some("account.box.com".to_string()));
         assert_eq!(url_host("https://example.org/phish"), Some("example.org".to_string()));
         assert_eq!(url_host("http://account.box.com/"), None);
         // An `@` in the query (e.g. login_hint) is not userinfo: the
