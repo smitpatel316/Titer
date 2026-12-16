@@ -1087,7 +1087,8 @@ export function FormatPanel(props: Props) {
               A spine&rsquo;s own colour and thickness replace the shared axis look for that spine alone. Origin
               lines draw across the plot at the crossing values, in the crossed spine&rsquo;s look — numeric linear
               axes only, never log, category or date. Moving or turning the Y title redraws it in place; it can no
-              longer be dragged. Row titles label a numeric X axis by its rows&rsquo; titles (untitled rows keep
+              longer be dragged, and it is kept inside the sheet — near either end it shifts in along the axis as
+              far as its own length needs. Row titles label a numeric X axis by its rows&rsquo; titles (untitled rows keep
               their number); a broken X axis keeps its break ticks. Category controls thin and turn listed category
               labels; crowded labels may still be thinned automatically as the graph is drawn.
             </p>
@@ -1131,6 +1132,12 @@ export function FormatPanel(props: Props) {
           <p className="text-small text-secondary">
             A page or plot colour replaces the background choice on screen and in exports that carry a background;
             an export&rsquo;s own transparent-background choice still wins for that export. JPEG stays on white.
+          </p>
+        )}
+        {options.background === "transparent" && options.paperColor && (
+          <p className="text-small text-secondary">
+            Background is Transparent, but the paper colour above wins — the graph draws opaque in that colour.
+            Clear the paper colour to draw transparent.
           </p>
         )}
         <Choice

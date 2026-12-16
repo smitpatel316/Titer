@@ -131,8 +131,19 @@ function applyCategoryTicks(fig: GraphFigure, options: GraphOptions): void {
 /** Seq 412: a Y title placed along its axis and/or turned. The default
  *  placement (centred, −90°) keeps the axis title exactly as built; any
  *  other setting replaces it with an annotation at that height, turned
- *  to the angle. The annotation sits left of the tick labels; the axis
- *  keeps its standoff space. */
+ *  to the angle.
+ *
+ *  Placement (plane5 lane B, from the frame visual proof): the title is
+ *  measured (a conservative text estimate: 0.6em per character of the
+ *  tag-stripped title) and kept **inside the sheet**. Its centre sits just
+ *  inside the figure edge, left of the tick labels, and along the axis it
+ *  is shifted in from the ends far enough that the turned text never runs
+ *  off the top/bottom (or, turned horizontal, off the left) — the first
+ *  version centred it 56px outside the edge, so at location 0/1 the title
+ *  clipped exactly as the proof's screenshots showed. A title taller
+ *  than the sheet itself centres on the sheet (nothing can keep it whole;
+ *  that is the honest remainder, and the panel says the title is kept
+ *  inside). The margin reserves the title strip plus tick-label room. */
 function applyYTitlePlacement(fig: GraphFigure, options: GraphOptions, horizontal: boolean): void {
   const location = finite(options.yTitleLocation) ? clamp(options.yTitleLocation, GRAPH_LIMITS.yTitleLocation) : undefined;
   const rotation = finite(options.yTitleRotation) ? clamp(options.yTitleRotation, GRAPH_LIMITS.yTitleRotation) : undefined;
@@ -145,30 +156,58 @@ function applyYTitlePlacement(fig: GraphFigure, options: GraphOptions, horizonta
   if (!axis || typeof text !== "string" || !text) return;
   const font = (title.font as Record<string, unknown> | undefined) ?? (fig.layout.font as Record<string, unknown> | undefined);
   delete axis.title;
+  const angle = rotation ?? -90;
+  const fontSize = typeof font?.size === "number" && Number.isFinite(font.size) ? font.size : options.fontSize;
+  const plain = text.replace(/<[^>]*>/g, "");
+  const textW = plain.length * fontSize * 0.6;
+  const textH = fontSize * 1.25;
+  const rad = (angle * Math.PI) / 180;
+  const sin = Math.abs(Math.sin(rad));
+  const cos = Math.abs(Math.cos(rad));
+  const halfW = (textW * cos + textH * sin) / 2;
+  const halfH = (textW * sin + textH * cos) / 2;
+  const W = Math.max(options.width, 1);
+  const H = Math.max(options.height, 1);
+  const GAP = 4;
+  /** `v` kept inside [lo, hi]; a span narrower than the text centres it. */
+  const inside = (v: number, lo: number, hi: number) => (lo > hi ? (lo + hi) / 2 : Math.min(Math.max(v, lo), hi));
+  const along = location ?? 0.5;
   const annotations = (Array.isArray(fig.layout.annotations) ? (fig.layout.annotations as unknown[]) : []).slice();
-  annotations.push({
-    xref: "paper",
-    yref: "paper",
-    // Left of the tick labels: paper x is a fraction of the figure
-    // width, so ~56px of a 640px graph (capped at a tenth of the
-    // figure, so a small graph's title is near the edge, not off it).
-    // The left margin is widened below so the rotated title is not
-    // clipped at the edge.
-    x: -Math.min(56 / Math.max(options.width, 1), 0.1),
-    y: location ?? 0.5,
-    ...(horizontal ? { x: location ?? 0.5, y: -Math.min(56 / Math.max(options.height, 1), 0.1) } : {}),
-    text,
-    textangle: rotation ?? -90,
-    showarrow: false,
-    xanchor: "middle",
-    yanchor: "middle",
-    ...(font ? { font } : {}),
-  });
+  if (horizontal) {
+    annotations.push({
+      xref: "paper",
+      yref: "paper",
+      x: inside(along * W, halfW + GAP, W - halfW - GAP) / W,
+      // Just inside the bottom edge (paper y=0 is the figure's bottom).
+      y: (halfH + GAP) / H,
+      text,
+      textangle: angle,
+      showarrow: false,
+      xanchor: "middle",
+      yanchor: "middle",
+      ...(font ? { font } : {}),
+    });
+  } else {
+    annotations.push({
+      xref: "paper",
+      yref: "paper",
+      // Just inside the left edge (paper x=0 is the figure's left).
+      x: (halfW + GAP) / W,
+      y: inside(along * H, halfH + GAP, H - halfH - GAP) / H,
+      text,
+      textangle: angle,
+      showarrow: false,
+      xanchor: "middle",
+      yanchor: "middle",
+      ...(font ? { font } : {}),
+    });
+  }
   fig.layout.annotations = annotations;
   const margin = (fig.layout.margin as Record<string, unknown> | undefined) ?? {};
+  // Reserve the title strip plus room for the tick labels beside it.
   fig.layout.margin = horizontal
-    ? { ...margin, b: Math.max(typeof margin.b === "number" ? margin.b : 0, 44) }
-    : { ...margin, l: Math.max(typeof margin.l === "number" ? margin.l : 0, 44) };
+    ? { ...margin, b: Math.max(typeof margin.b === "number" ? margin.b : 0, Math.ceil(2 * halfH + GAP + 48)) }
+    : { ...margin, l: Math.max(typeof margin.l === "number" ? margin.l : 0, Math.ceil(2 * halfW + GAP + 48)) };
 }
 
 /** Seq 410: the crossing lines where the axes meet, in data units. A
