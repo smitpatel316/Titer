@@ -63,7 +63,7 @@ await check("consented usage: yesterday payload sends once, marks sent, resets c
   eq(bodies.length, 1, "no resend");
 });
 
-await check("send failure queues the payload and keeps counters for retry", async () => {
+await check("send failure queues the payload; counters transfer to it (no per-day recount)", async () => {
   store.clear();
   setTelemetryConsent("usage", true);
   recordAnalysisRun("anova");
@@ -71,10 +71,17 @@ await check("send failure queues the payload and keeps counters for retry", asyn
   eq(await flushTelemetryQueue({ today: "2026-12-16", post }), "queued", "outcome");
   eq(loadTelemetryQueue().length, 1, "payload queued");
   eq(loadTelemetryLastSentDay(), null, "not marked sent");
-  eq(readUsageAccumulator().analysesRunByType["anova"], 1, "counters kept");
+  // Plane13 Lane F correction: counters transfer to the queued payload
+  // at enqueue. Keeping them in the accumulator until send let each
+  // offline launch build another daily payload from the same counts
+  // (duplicate counting in aggregates). The queued payload now owns
+  // the count; retrying sends it, it does not rebuild it.
+  eq(readUsageAccumulator().analysesRunByType["anova"], undefined, "counters drained into queued payload");
+  eq(loadTelemetryQueue()[0]?.usage?.analysesRunByType?.["anova"], 1, "queued payload carries the count");
   // Next day: yesterday's queued payload is not rebuilt or duplicated.
   eq(await flushTelemetryQueue({ today: "2026-12-17", post }), "queued", "retry outcome");
   eq(loadTelemetryQueue().filter((p) => p.day === "2026-12-15").length, 1, "no duplicate day");
+  eq(loadTelemetryQueue().length, 1, "no second payload from the same counters");
 });
 
 process.stdout.write(`\n${pass} passed, ${failures.length} failed\n`);

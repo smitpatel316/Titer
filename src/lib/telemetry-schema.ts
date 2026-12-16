@@ -316,8 +316,15 @@ function normalizeAppVersion(value: unknown): string | null {
   return parts.join(".");
 }
 
+/** Largest osMajor the wire accepts (osMajor is a major-version
+ *  number, never a build: macOS/Windows majors are two digits). The
+ *  bound must match the reference ingest validator (0..40) exactly —
+ *  a client-valid payload above it would be rejected at the send
+ *  gate and wedge the on-device queue behind it (plane13 Lane F). */
+export const MAX_OS_MAJOR = 40;
+
 function normalizeOsMajor(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 999) return null;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > MAX_OS_MAJOR) return null;
   return value;
 }
 
@@ -624,8 +631,8 @@ export function assertAllowlisted(payload: unknown): asserts payload is Telemetr
   }
   if (!("osMajor" in payload)) fail("osMajor", "must be present (number or null)");
   const osMajor = payload.osMajor;
-  if (osMajor !== null && (typeof osMajor !== "number" || !Number.isInteger(osMajor) || osMajor < 0 || osMajor > 999)) {
-    fail("osMajor", "must be an integer in 0..999 or null");
+  if (osMajor !== null && (typeof osMajor !== "number" || !Number.isInteger(osMajor) || osMajor < 0 || osMajor > MAX_OS_MAJOR)) {
+    fail("osMajor", "must be an integer in 0..40 or null");
   }
   const hasUsage = "usage" in payload;
   const hasReliability = "reliability" in payload;

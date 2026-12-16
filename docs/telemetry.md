@@ -63,7 +63,7 @@ Reliability rollup (only if you enabled Reliability):
 | Field | Meaning |
 |---|---|
 | `sessionsStarted` / `cleanExits` / `crashes` | Session markers for the day |
-| `errorClasses` | Counts per error class — only `uncaught-exception`, `unhandled-rejection`, `rust-panic` (the error log's own taxonomy, never messages) |
+| `errorClasses` | Counts per error class — only `uncaught-exception`, `unhandled-rejection`, `rust-panic`, `other` (the error log's own taxonomy, never messages) |
 | `coldStartBucket` | App starts per duration bucket: under 1s, 1–2s, 2–5s, 5–10s, over 10s |
 | `largeOpenBuckets` | Large opens per (size bucket × duration bucket) |
 | `updateStages` | Update attempts per stage (`check`/`download`/`install`/`relaunch`), each `{ok, fail}` |

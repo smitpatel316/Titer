@@ -744,9 +744,12 @@ export function buildUsageRollup(options?: { pluginsEnabledCount?: number | null
   }
 }
 
-/** Clear the counters after Lane D/E's send succeeds. Until this is
- *  called the counters stay queued — a failed or offline send loses
- *  nothing, and the next daily payload covers the whole window. */
+/** Clear the counters once a payload built from them is safely
+ *  queued or sent. The daily flush calls this at enqueue (ownership
+ *  transfer): the queued payload then holds the counts, a failed or
+ *  offline send loses nothing, and the next daily payload cannot
+ *  recount the same window. Deleting a queued payload deletes its
+ *  counts with it — that is the user's delete taking effect. */
 export function resetUsageAfterSuccessfulSend(): void {
   discardUsageCounters();
 }

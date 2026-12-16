@@ -19,6 +19,14 @@
 //   RateLimiter and the spec doc's honest note on that tension).
 // - Fail-closed validation: any malformed, oversized, or poisoned payload
 //   is rejected whole; nothing partial is aggregated.
+import { findDuplicateJsonKeys } from "./telemetry-audit";
+
+/** Largest flowJoUsedDays the wire accepts: distinct days in a daily
+ *  window cannot exceed one month's worth. Mirrors MAX_FLOWJO_DAYS in
+ *  telemetry-schema.ts — the client never emits more, so a larger
+ *  value is poison skewing aggregates, not a real report (plane13
+ *  Lane F). Zero stays accepted (pinned leniency, tests/plane10). */
+export const MAX_FLOWJO_DAYS = 31;
 
 /** Runtime mirror of `AnalysisType` (src/stats/types.ts, 62 members).
  *  Duplicated on purpose: the server must not import app types, and a
@@ -234,7 +242,7 @@ export function validateTelemetryPayload(body: unknown, byteLength?: number): Va
       if (u.aiChatDaysByProviderClass !== undefined) checkFixedMap(u.aiChatDaysByProviderClass, AI_PROVIDER_CLASSES, "usage.aiChatDaysByProviderClass", errors);
       if (u.mcpDistinctToolsBucket !== undefined && !(typeof u.mcpDistinctToolsBucket === "string" && MCP_BUCKETS.has(u.mcpDistinctToolsBucket))) errors.push("usage.mcpDistinctToolsBucket: bad enum");
       if (u.pluginsEnabledBucket !== undefined && !(typeof u.pluginsEnabledBucket === "string" && PLUGIN_BUCKETS.has(u.pluginsEnabledBucket))) errors.push("usage.pluginsEnabledBucket: bad enum");
-      if (u.flowJoUsedDays !== undefined && !isCount(u.flowJoUsedDays)) errors.push("usage.flowJoUsedDays: not a bounded count");
+      if (u.flowJoUsedDays !== undefined && !(typeof u.flowJoUsedDays === "number" && Number.isSafeInteger(u.flowJoUsedDays) && u.flowJoUsedDays >= 0 && u.flowJoUsedDays <= MAX_FLOWJO_DAYS)) errors.push("usage.flowJoUsedDays: not a bounded count");
     }
   }
   if (body.reliability !== undefined) {
@@ -555,6 +563,11 @@ export function handleIngest(req: IngestRequest, limiter: RateLimiter): IngestRe
   if (!limiter.allow(req.rateKey, req.nowMs)) return { status: 429, code: "rate-limited" };
   const bytes = payloadByteLength(req.bodyText);
   if (bytes > MAX_PAYLOAD_BYTES) return { status: 413, code: "too-large" };
+  // Duplicate keys: JSON.parse silently keeps the last value, which
+  // would let a smuggled first value (e.g. a second schema version or
+  // day) pass unseen. The audit spec requires rejecting them over the
+  // raw text before parsing (findDuplicateJsonKeys, telemetry-audit).
+  if (findDuplicateJsonKeys(req.bodyText).length > 0) return { status: 400, code: "invalid-json" };
   let decoded: unknown;
   try {
     decoded = JSON.parse(req.bodyText);
