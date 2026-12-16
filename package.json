@@ -1,7 +1,7 @@
 {
   "name": "titer",
   "version": "2.5.0",
-  "description": "Scientific data analysis, simplified — an open-source alternative to GraphPad Prism.",
+  "description": "Scientific data analysis, simplified \u2014 an open-source alternative to GraphPad Prism.",
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",
@@ -15,7 +15,7 @@
     "check": "tsc --noEmit",
     "lint": "eslint src --max-warnings 0",
     "sample": "node --import tsx tests/sample-project.ts",
-    "test": "node --import tsx tests/checks.ts && node --import tsx tests/cloud.ts && node --import tsx tests/prism.ts && node --import tsx tests/prism-regen.ts && node --import tsx tests/prism-write.ts && node --import tsx tests/pzfx-write.ts && node --import tsx tests/reference.ts && node --import tsx tests/parity.ts && node --import tsx tests/packages.ts && node --import tsx tests/mcp-coverage-180.ts && node --import tsx tests/sample-size-power.ts && node --import tsx tests/sweep-128-lib-import.ts && node --import tsx tests/sweep129-graphs-export.ts && node --import tsx tests/sweep129-store-ui.ts && node --import tsx tests/sweep-129-lib-flow.ts && node --import tsx tests/a11y-docs-truth.ts && node --import tsx tests/seq758-mcp-stale.ts && npm run test:plane && npm run test:plane2 && npm run test:plane3 && npm run test:plane4 && npm run test:plane5 && npm run test:plane6 && npm run test:parity-mediums && npm run test:sweep127 && npm run test:workflows && npm run test:converter && npm run test:equiv && npm run test:updates && npm run test:parity2 && npm run test:stress",
+    "test": "node --import tsx tests/checks.ts && node --import tsx tests/cloud.ts && node --import tsx tests/prism.ts && node --import tsx tests/prism-regen.ts && node --import tsx tests/prism-write.ts && node --import tsx tests/pzfx-write.ts && node --import tsx tests/reference.ts && node --import tsx tests/parity.ts && node --import tsx tests/packages.ts && node --import tsx tests/mcp-coverage-180.ts && node --import tsx tests/sample-size-power.ts && node --import tsx tests/sweep-128-lib-import.ts && node --import tsx tests/sweep129-graphs-export.ts && node --import tsx tests/sweep129-store-ui.ts && node --import tsx tests/sweep-129-lib-flow.ts && node --import tsx tests/a11y-docs-truth.ts && node --import tsx tests/seq758-mcp-stale.ts && npm run test:plane && npm run test:plane2 && npm run test:plane3 && npm run test:plane4 && npm run test:plane5 && npm run test:plane6 && npm run test:parity-mediums && npm run test:sweep127 && npm run test:plane7 && npm run test:plane8 && npm run test:plane9 && npm run test:gate-surface && npm run test:workflows && npm run test:converter && npm run test:equiv && npm run test:updates && npm run test:parity2 && npm run test:stress",
     "gate:scope": "node scripts/scoped-gate.mjs",
     "test:e2e-conversion": "python3 -B e2e/mcp/suite.py --repo .",
     "test:converter": "npm --prefix converter test",
@@ -24,7 +24,7 @@
     "test:updates": "node --import tsx tests/updates/channel-manifest.ts && node --import tsx tests/updates/concurrent-update-guards.ts && node --import tsx tests/updates/first-launch-migration.ts && node --import tsx tests/updates/offline-proxy-handling.ts && node --import tsx tests/updates/platform-install-paths.ts && node --import tsx tests/updates/swap-apply-slow-quit.ts && node --import tsx tests/updates/update-ux-text.ts",
     "test:parity2": "node --import tsx tests/parity2/anova-family.ts && node --import tsx tests/parity2/curve-fitting.ts && node --import tsx tests/parity2/data-operations.ts && node --import tsx tests/parity2/graph-formatting.ts && node --import tsx tests/parity2/graph-types.ts && node --import tsx tests/parity2/nonparametric-contingency.ts && node --import tsx tests/parity2/survival-clinical.ts && node --import tsx tests/parity2/workflow-fidelity.ts",
     "test:stress": "node --import tsx tests/stress/analyses-ceiling.ts && node --import tsx tests/stress/graphs-ceiling.ts && node --import tsx tests/stress/grid-ceiling.ts && node --import tsx tests/stress/import-export-ceiling.ts && node --import tsx tests/stress/many-objects-project.ts && node --import tsx tests/stress/memory-ceiling.ts && node --import tsx tests/stress/open-save-ceiling.ts",
-    "test:plane": "node --import tsx tests/plane/equiv-staleness.ts && node --import tsx tests/plane/format-fuzz.ts && node --import tsx tests/plane/stats-correctness.ts",
+    "test:plane": "node --import tsx tests/linux-smoke.ts && node --import tsx tests/plane/equiv-staleness.ts && node --import tsx tests/plane/format-fuzz.ts && node --import tsx tests/plane/stats-correctness.ts",
     "test:plane2": "node --import tsx tests/plane2/analysis-surface.ts && node --import tsx tests/plane2/format-remainders.ts && node --import tsx tests/plane2/graph-text-legend.ts && node --import tsx tests/plane2/guidance-workflows.ts && node --import tsx tests/plane2/heatmap-mv-grouping.ts && node --import tsx tests/plane2/navigator-zoom.ts && node --import tsx tests/plane2/tables.ts",
     "test:plane3": "node --import tsx tests/plane3/axis-frame-inspector.ts && node --import tsx tests/plane3/axis-scales.ts && node --import tsx tests/plane3/bar-xy-appearance.ts && node --import tsx tests/plane3/layout-objects.ts && node --import tsx tests/plane3/remainders-round12.ts && node --import tsx tests/plane3/survival-small-format.ts && node --import tsx tests/plane3/xy-lines.ts",
     "test:plane4": "node --import tsx tests/plane4/cancel-candidates.ts && node --import tsx tests/plane4/cif-dedupe.ts && node --import tsx tests/plane4/hardening-inset.ts && node --import tsx tests/plane4/hardening-tables.ts && node --import tsx tests/plane4/hardening.ts && node --import tsx tests/plane4/partials-completion.ts && node --import tsx tests/plane4/postland-legs.ts",
@@ -34,7 +34,11 @@
     "test:sweep127": "node --import tsx tests/sweep127/flow-gate-import.ts",
     "test:release-channel": "node --import tsx tests/release-channel.ts",
     "format": "prettier --write .",
-    "test:ui": "playwright test"
+    "test:ui": "playwright test",
+    "test:plane7": "node --import tsx tests/plane7/a11y-deep.ts && node --import tsx tests/plane7/export-fidelity.ts && node --import tsx tests/plane7/flow-datatype.ts && node --import tsx tests/plane7/flow-keywords.ts && node --import tsx tests/plane7/perf-regressions.ts && node --import tsx tests/plane7/pinned-divergences.ts",
+    "test:plane8": "node --import tsx tests/plane8/claims-audit.ts && node --import tsx tests/plane8/parity-reaudit.ts && node --import tsx tests/plane8/pinned-followups.ts && node --import tsx tests/plane8/roundtrip-audit.ts && node --import tsx tests/plane8/stress-ceilings.ts",
+    "test:plane9": "node --import tsx tests/plane9/fix-forward.ts && node --import tsx tests/plane9/gate-surface.ts && node --import tsx tests/plane9/plane-zero-verdicts.ts && node --import tsx tests/plane9/release-surface.ts",
+    "test:gate-surface": "node --import tsx tests/plane9/gate-surface.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",
