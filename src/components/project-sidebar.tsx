@@ -442,7 +442,27 @@ export function ProjectSidebar() {
       ...figures,
       ...orphaned,
     ].find((n) => n.id === activeNodeId);
-    if (!node || e.metaKey || e.altKey || e.ctrlKey) return;
+    if (!node || e.metaKey || e.ctrlKey) return;
+    // Alt+ArrowUp/Down: the keyboard equivalent of dragging the row —
+    // move it one place among its siblings (tables among tables,
+    // children among their siblings) and announce the move, so the
+    // pointer-only reorder is reachable without a pointer.
+    if (e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      const dir = e.key === "ArrowDown" ? 1 : -1;
+      const { rootOrder, childOrder } = get();
+      const order = node.parentId ? (childOrder[node.parentId] ?? []) : rootOrder;
+      const at = order.indexOf(node.id);
+      const to = at + dir;
+      if (at < 0 || to < 0 || to >= order.length) return;
+      const next = [...order];
+      [next[at], next[to]] = [next[to]!, next[at]!];
+      if (node.parentId) reorderChildren(node.parentId, next);
+      else reorderTables(next);
+      setAnnounce(`${node.name} moved ${dir > 0 ? "down" : "up"} in the navigator`);
+      return;
+    }
+    if (e.altKey) return;
     const rows = [
       ...tables.flatMap((t) => [t.id, ...(collapsed.has(t.id) ? [] : t.children.map((c) => c.id))]),
       ...samples.flatMap((s) => [s.id, ...(collapsed.has(s.id) ? [] : s.children.map((c) => c.id))]),
@@ -458,6 +478,11 @@ export function ProjectSidebar() {
       else setOpen(node.id, false);
     }
     else if (e.key === "ArrowRight") setOpen(node.id, true);
+    else if (e.key === "Home") {
+      if (rows.length) select(rows[0]!);
+    } else if (e.key === "End") {
+      if (rows.length) select(rows[rows.length - 1]!);
+    }
     else if (e.key === "Enter") setRenaming(node.id);
     else return;
     e.preventDefault();
