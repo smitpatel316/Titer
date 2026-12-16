@@ -2771,12 +2771,15 @@ export function summaryErrorAt(
     const sd = spreadCol.spread!.sd[r] ?? null;
     const n = spreadCol.spread!.n[r] ?? null;
     const asSem = sd == null || n == null || n <= 0 ? null : sd / Math.sqrt(n);
+    // A stored SEM with a blank N kept beside the SD (dataset.ts):
+    // an sem display reads it directly; sd/ci stay missing, never guessed.
+    const storedSem = spreadCol.spread!.sem?.[r] ?? null;
     return {
       error:
         error === "sd"
           ? sd
           : error === "sem"
-            ? asSem
+            ? (asSem ?? storedSem)
             : n == null || n < 2 || asSem == null
               ? null
               : tCrit95(n - 1) * asSem,

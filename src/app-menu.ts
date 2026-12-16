@@ -248,6 +248,14 @@ export function useAppMenu(doc: DocumentActions) {
       ? (activeNode.drawingObjects ?? []).filter((o) => drawingSelection.ids.includes(o.id))
       : [];
   const canArrange = selectedObjects.length > 0;
+  // Edit ▸ Copy/Paste transfer the selected drawing objects when this
+  // sheet owns a drawing selection (Low#326); otherwise the native
+  // items stand (the grid handles their DOM events).
+  const drawingTransfer = Boolean(
+    activeNode &&
+      drawingSelection.nodeId === activeNode.id &&
+      (activeNode.type === "graph" || activeNode.type === "figure"),
+  );
   const canGroup = selectedObjects.length >= 2;
   const canUngroup = selectedObjects.some((o) => o.groupId);
   // Align/distribute/lock (seq 419): locked objects never move, so the
@@ -606,7 +614,8 @@ export function useAppMenu(doc: DocumentActions) {
         ],
       },
       {
-        // Cut/Copy/Paste are native: WebKit turns them into DOM events the grid handles.
+        // Cut/Copy/Paste are native (WebKit turns them into DOM events the grid handles),
+        // except when a drawing selection owns the sheet: then Copy/Paste transfer objects.
         text: "Edit",
         items: [
           {
@@ -623,8 +632,20 @@ export function useAppMenu(doc: DocumentActions) {
           },
           sep,
           { item: "Cut" },
-          { item: "Copy" },
-          { item: "Paste" },
+          ...(drawingTransfer
+            ? [
+                {
+                  text: "Copy",
+                  action: () =>
+                    window.dispatchEvent(new CustomEvent("titer:drawing-copy", { detail: { nodeId: activeNode?.id } })),
+                },
+                {
+                  text: "Paste",
+                  action: () =>
+                    window.dispatchEvent(new CustomEvent("titer:drawing-paste", { detail: { nodeId: activeNode?.id } })),
+                },
+              ]
+            : [{ item: "Copy" as const }, { item: "Paste" as const }]),
           {
             // No accelerator: Cmd+T is Change Parameters (below), and the two
             // overlapped whenever a table with a change target was active —
@@ -1328,6 +1349,7 @@ export function useAppMenu(doc: DocumentActions) {
     activeNode?.type,
     activeNode?.frozen,
     drawingSelection,
+    drawingTransfer,
     activeNode?.graphType,
     linkedIds.length,
     previousId,

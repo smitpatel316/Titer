@@ -41,7 +41,7 @@ export interface Column {
   calculated?: string;
   /** A table of summaries' data set (its means in `byRow`): the SD and N typed on each row,
    *  an SD taken from a SEM (× √N) where N is typed. */
-  spread?: { sd: (number | null)[]; n: (number | null)[] };
+  spread?: { sd: (number | null)[]; n: (number | null)[]; sem?: (number | null)[] };
 }
 
 export interface Dataset {
@@ -627,7 +627,10 @@ function summarized(columns: Column[], lead: number, sem: boolean): Column[] {
       !sem || v == null ? v : n.byRow[r] == null ? null : v * Math.sqrt(n.byRow[r]!),
     );
     const { set, ...means } = mean;
-    sets.push({ ...means, name: set!, spread: { sd, n: n.byRow } });
+    // A stored SEM whose N is blank cannot become an SD, but the SEM
+    // itself is still the row's error for a sem display (Low#80 twin):
+    // keep it beside the (null) SD instead of discarding it.
+    sets.push({ ...means, name: set!, spread: { sd, n: n.byRow, ...(sem ? { sem: spread.byRow } : {}) } });
   }
   return [...columns.slice(0, lead), ...sets];
 }

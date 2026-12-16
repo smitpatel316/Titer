@@ -411,7 +411,13 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
   // nudge (1 px, Shift 10 px), Cmd/Ctrl+C copies the selection as
   // transfer JSON to the system clipboard, Cmd/Ctrl+V pastes it back —
   // in this project or another, the clipboard being the bridge.
+  // One gesture, one transfer (Low#326): a menu accelerator and the
+  // keydown path can both fire for a single Cmd/Ctrl+C/V.
+  const transferAtRef = React.useRef(0);
   const pasteFromClipboard = () => {
+    const now = Date.now();
+    if (now - transferAtRef.current < 300) return;
+    transferAtRef.current = now;
     void navigator.clipboard
       ?.readText()
       .then((text) => {
@@ -439,6 +445,21 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
   const objectsRef = React.useRef(objects);
   objectsRef.current = objects;
 
+  // The copy half of the transfer, shared by the keyboard and the
+  // Edit-menu paths (Low#326) so both write the identical payload.
+  const copySelectionToClipboard = () => {
+    const now = Date.now();
+    if (now - transferAtRef.current < 300) return;
+    transferAtRef.current = now;
+    if (getDrawingSelection().nodeId !== node.id) return;
+    const current = objectsRef.current;
+    const ids = getDrawingSelection().ids.filter((id) => current.some((o) => o.id === id));
+    if (!ids.length) return;
+    void navigator.clipboard?.writeText(serializeDrawingTransfer(current, ids)).catch(() => undefined);
+  };
+  const copyRef = React.useRef(copySelectionToClipboard);
+  copyRef.current = copySelectionToClipboard;
+
   // Window-level copy/paste (seq 415): works with no object focused —
   // including onto an empty sheet — but only while this sheet owns the
   // drawing selection, never in a text field, and never twice when the
@@ -457,7 +478,7 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
         const ids = getDrawingSelection().ids.filter((id) => current.some((o) => o.id === id));
         if (!ids.length) return;
         e.preventDefault();
-        void navigator.clipboard?.writeText(serializeDrawingTransfer(current, ids)).catch(() => undefined);
+        copyRef.current();
       } else {
         e.preventDefault();
         pasteRef.current();
@@ -465,6 +486,24 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, [node.id]);
+
+  // Edit-menu Copy/Paste (Low#326): app-menu dispatches these targeted
+  // at the active sheet when it owns a drawing selection; only that
+  // sheet's layer acts, through the same transfer as the keyboard.
+  React.useEffect(() => {
+    const targeted = (e: Event) => {
+      const nodeId = (e as CustomEvent<{ nodeId?: string }>).detail?.nodeId;
+      return !nodeId || nodeId === node.id;
+    };
+    const onCopy = (e: Event) => targeted(e) && copyRef.current();
+    const onPaste = (e: Event) => targeted(e) && pasteRef.current();
+    window.addEventListener("titer:drawing-copy", onCopy);
+    window.addEventListener("titer:drawing-paste", onPaste);
+    return () => {
+      window.removeEventListener("titer:drawing-copy", onCopy);
+      window.removeEventListener("titer:drawing-paste", onPaste);
+    };
   }, [node.id]);
 
   const objectKeys = (e: React.KeyboardEvent, object: DrawingObject) => {
