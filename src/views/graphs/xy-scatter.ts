@@ -56,15 +56,36 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
       });
       const lineX: (number | null)[] = [];
       const lineY: (number | null)[] = [];
-      for (const idxs of strands.values()) {
-        const sorted = [...idxs].sort((a, b) => pts.x[a] - pts.x[b]);
-        if (lineX.length) {
-          lineX.push(null);
-          lineY.push(null);
+      // Low#319 spaghetti sub-scope, provable case only: when every present
+      // point sits on one strand, a blank row's strand is not a choice —
+      // it is that strand. The row (numeric X, no value in this set) joins
+      // the line as a missing entry at its X, so the line breaks there
+      // with connectGaps off and joins across it with the flag on (safe
+      // here: a single strand has no separators for connectgaps to jump).
+      // With several strands, which strand a blank belongs to stays
+      // undecided (#242) and blanks keep the paired-points assignment.
+      const singleStrand = strands.size === 1 ? [...strands.values()][0] : undefined;
+      if (singleStrand) {
+        const gaps = xCol.rows.filter((r) => set.columns.every((c) => c.byRow[r] == null));
+        const entries = [
+          ...singleStrand.map((k) => ({ sx: pts.x[k]!, x: xs[k]!, y: ysv[k]! as number | null })),
+          ...gaps.map((r) => ({ sx: xCol.byRow[r]!, x: xCol.byRow[r]!, y: null as number | null })),
+        ].sort((a, b) => a.sx - b.sx);
+        for (const e of entries) {
+          lineX.push(e.x);
+          lineY.push(e.y);
         }
-        for (const k of sorted) {
-          lineX.push(xs[k]);
-          lineY.push(ysv[k]);
+      } else {
+        for (const idxs of strands.values()) {
+          const sorted = [...idxs].sort((a, b) => pts.x[a] - pts.x[b]);
+          if (lineX.length) {
+            lineX.push(null);
+            lineY.push(null);
+          }
+          for (const k of sorted) {
+            lineX.push(xs[k]);
+            lineY.push(ysv[k]);
+          }
         }
       }
       return [
@@ -75,6 +96,9 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
           x: lineX,
           y: lineY,
           ...(set.name === right ? { yaxis: "y2" } : {}),
+          // Single-strand gaps join across when connectGaps is on, as in
+          // the normal branch; multi-strand separators must stay breaks.
+          ...(singleStrand && options.connectGaps ? { connectgaps: true } : {}),
           line: paint.line(set.name, i),
           hoverinfo: "skip",
         },
