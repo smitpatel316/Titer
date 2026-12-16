@@ -1,4 +1,4 @@
-0ae74e146e191186b8640d27612aa5af8f871cd2824fe381abe46d662b755362  CAPTURE-LOG.md
+8b3858764cb6f8c4956e9a6339d72511bf3a9f9b428918dd62f1557e91186f74  CAPTURE-LOG.md
 04d1b1f259670746a7f2b71ce0e77d1de1d7a3111dd39af5700f1b10eb4bfdc8  seq701-anova-oneway.prism
 556b5d153a01d68bbf6ce4d2cf8f32fb6f316990a5d797aca0e0c6604b8715a5  seq701-anova-twoway.prism
 ad55c256adb5e7ba531f9b6e16fbab7f00aecb1c12bc2a8b084d0072ea66c017  seq701-contingency.prism
@@ -49,4 +49,4 @@ df4e11a7e64f9459226cdb025e5fd94691dea90cc56fcdb74230aa8614a615c3  results-text/t
 febcba97771a81286e126d7c687e5d85fa56c41ef1312a75f32664a1454d27f1  results-text/ttest-welch.txt
 4395c03aff5bc72d075c721100617255c7b4984d4efe0a2568ea71e6cc4fbeef  results-text/ttest-student.utf8.txt
 35ea860d56db23bdeb3fdd41ef9540134c535655697ed47d2e7d7f3e943bdc75  results-text/ttest-welch.utf8.txt
-6ce2b1ce2f48d5d92a1927ce46f6133d06e64445705f527b17f6751594b9ba83  results-text/anova-twoway-mc.utf8.txt
+f16f70b656eee53db5c737771ab040d7d4bea70b2dbb3cf3ad6228b56044272a  results-text/anova-twoway-mc.utf8.txt

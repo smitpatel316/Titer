@@ -10,10 +10,14 @@
 //   Low #165 stress round-trip pin compared counts/order, not content.
 //   Low #1   qa/prism-11/README linked seven uncommitted artifacts
 //            (+ a missing VALIDATION.md); now plain text + resolves.
-//   Low #17  three seq701 result texts were cp1252, not UTF-8; lossless
-//            .utf8.txt transcodes added, originals byte-preserved.
+//   Low #17  three seq701 result texts were Mac Roman, not UTF-8;
+//            lossless .utf8.txt transcodes added, originals preserved.
 //   Low #6   mac-gate.sh clobbered a previous run's unresolved proof
-//            backup; now preserved under a timestamped name first.
+//            backup; now preserved under a timestamped name first, and
+//            a failed move keeps the backup and aborts the proof leg.
+//   N4/N6/N8 CodeRabbit #258 follow-ups: README byte-for-byte promise
+//            removed, Mac Roman glyph truth pinned, gate backup
+//            preservation pinned behaviorally (both mv outcomes).
 //
 // Behavioural CONTROLS (pass on base and head — production behaviour was
 // already correct; the defects are the shared checks.ts fixtures, whose
@@ -28,7 +32,8 @@
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
@@ -158,49 +163,46 @@ function relativeLinks(markdown: string): string[] {
 }
 
 await check("Low1: every relative link in qa/prism-11/README.md resolves on disk", () => {
-  const links = relativeLinks(read("qa/prism-11/README.md"));
+  const readme = read("qa/prism-11/README.md");
+  const links = relativeLinks(readme);
   ok(links.length >= 20, `extractor must be non-vacuous (found ${links.length})`);
   const missing = links.filter((l) => !existsSync(join(root, "qa/prism-11", l)));
   deepStrictEqual(missing, [], "unresolved README links");
+  // N4: no byte-for-byte reproduction promise for uncommitted captures.
+  ok(!readme.includes("re-capture locally to reproduce byte-for-byte"), "README must not promise byte-for-byte re-capture");
+  ok(
+    readme.includes("cannot be re-captured byte-for-byte from this record alone"),
+    "README must state missing captures cannot be reproduced from this record alone",
+  );
 });
 
 // ── Low #17: lossless UTF-8 copies ──────────────────────────────────────
-const CP1252_SPECIALS = new Map<number, string>([
-  [0x80, "€"], [0x82, "‚"], [0x83, "ƒ"], [0x84, "„"], [0x85, "…"],
-  [0x86, "†"], [0x87, "‡"], [0x88, "ˆ"], [0x89, "‰"], [0x8a, "Š"],
-  [0x8b, "‹"], [0x8c, "Œ"], [0x8e, "Ž"], [0x91, "‘"], [0x92, "’"],
-  [0x93, "“"], [0x94, "”"], [0x95, "•"], [0x96, "–"], [0x97, "—"],
-  [0x98, "˜"], [0x99, "™"], [0x9a, "š"], [0x9b, "›"], [0x9c, "œ"],
-  [0x9e, "ž"], [0x9f, "Ÿ"],
-]);
-function encodeCp1252(text: string): Buffer {
-  const rev = new Map<string, number>([...CP1252_SPECIALS].map(([b, ch]) => [ch, b]));
-  const bytes: number[] = [];
-  for (const ch of text) {
-    const code = ch.codePointAt(0) as number;
-    if (code < 0x80 || (code >= 0xa0 && code <= 0xff)) bytes.push(code);
-    else if (rev.has(ch)) bytes.push(rev.get(ch) as number);
-    else throw new Error(`no cp1252 byte for U+${code.toString(16)}`);
-  }
-  return Buffer.from(bytes);
-}
-
 await check("Low17: three result texts have lossless UTF-8 transcodes (originals preserved)", () => {
   const decoder = new TextDecoder("utf-8", { fatal: true });
+  // N6: Prism's copy encoding is Mac Roman, not Windows-1252. Byte 0xB1
+  // (±) is the same code point in both, which is why the ttests cannot
+  // distinguish them; anova-twoway-mc can: 0x92/0x87 are í/á in Mac
+  // Roman (the ?ídák's line), ’/‡ under cp1252.
+  const macRoman = new TextDecoder("macintosh", { fatal: true });
   const cases: [string, string][] = [
     ["ttest-student.txt", "±"],
     ["ttest-welch.txt", "±"],
-    ["anova-twoway-mc.txt", "‡"],
+    ["anova-twoway-mc.txt", "ídák"],
   ];
   for (const [name, glyph] of cases) {
     const orig = readFileSync(join(root, "qa/prism-11/seq701/results-text", name));
     const copyPath = join(root, "qa/prism-11/seq701/results-text", name.replace(/\.txt$/, ".utf8.txt"));
     ok(existsSync(copyPath), `${name}: .utf8.txt copy must exist`);
     const text = decoder.decode(readFileSync(copyPath)); // strict: throws on invalid UTF-8
-    ok(text.includes(glyph), `${name}: transcode must carry the decoded glyph ${glyph}`);
-    ok(encodeCp1252(text).equals(orig), `${name}: transcode must round-trip byte-exact to the preserved original`);
+    ok(text.includes(glyph), `${name}: Mac Roman transcode must carry ${glyph}`);
+    strictEqual(text, macRoman.decode(orig), `${name}: transcode must equal the Mac Roman decoding of the original bytes`);
   }
-  ok(read("qa/prism-11/seq701/CAPTURE-LOG.md").includes("## Result-text encoding"), "CAPTURE-LOG must document the encoding");
+  const mcText = decoder.decode(readFileSync(join(root, "qa/prism-11/seq701/results-text/anova-twoway-mc.utf8.txt")));
+  ok(!mcText.includes("‡"), "anova-twoway-mc must not carry the cp1252 mis-decoding ‡");
+  const log = read("qa/prism-11/seq701/CAPTURE-LOG.md");
+  ok(log.includes("## Result-text encoding"), "CAPTURE-LOG must document the encoding");
+  ok(log.includes("Mac Roman"), "CAPTURE-LOG must name Mac Roman as the copy encoding");
+  ok(log.includes("?ídák's"), "CAPTURE-LOG must document the lost leading character");
 });
 
 // ── Low #18 evidence: checksum list verifies (pin itself is Atlas) ─────
@@ -219,11 +221,53 @@ await check("Low18 evidence: SHA256SUMS.txt verifies against committed bytes (an
 // ── Low #6: mac-gate preserves an unresolved backup ─────────────────────
 await check("Low6: mac-gate.sh preserves a leftover proof backup before clearing the path", () => {
   const src = read("scripts/mac-gate.sh");
-  const keep = src.indexOf("DMG_PROOF_BACKUP_PRESERVED");
-  const clear = src.indexOf('rm -f "$PROOF_BACKUP"');
-  ok(keep > 0, "gate must move a leftover backup aside with a log line");
-  ok(clear > keep, "preservation must happen before the path is cleared");
   execFileSync("bash", ["-n", join(root, "scripts/mac-gate.sh")]); // syntax control
+  // N8: behavioral — run the shipped preservation block (extracted
+  // verbatim) in a temp dir for both mv outcomes. Success must retain
+  // the bytes in the preserved file and clear the path; failure must
+  // leave the original backup intact and set the preserve-failed flag.
+  const start = src.indexOf('if [ -f "$PROOF_BACKUP" ]; then');
+  const end = src.indexOf('if [ "$PROOF_BACKUP_PRESERVE_FAILED" != "1" ] && [ -f "$LIVE_DISCOVERY" ]; then');
+  ok(start > 0 && end > start, "preservation block markers must exist in mac-gate.sh");
+  const block = src.slice(start, end);
+  ok(block.includes("DMG_PROOF_BACKUP_PRESERVED"), "block must log successful preservation");
+  ok(block.includes("PROOF_BACKUP_PRESERVE_FAILED=1"), "block must flag a failed move");
+  const runBlock = (failMove: boolean): { flag: string; backup: string | null; preserved: string[] } => {
+    const dir = mkdtempSync(join(tmpdir(), "gate-backup-"));
+    try {
+      const backup = join(dir, "backup.json");
+      writeFileSync(backup, "ORIGINAL-BYTES");
+      const script = [
+        "leg_fail() { echo LEG_FAIL; }",
+        `PROOF_BACKUP=${JSON.stringify(backup)}`,
+        "PROOF_BACKUP_PRESERVE_FAILED=0",
+        block,
+        'echo "FLAG=$PROOF_BACKUP_PRESERVE_FAILED"',
+      ].join("\n");
+      const harness = join(dir, "harness.sh");
+      writeFileSync(harness, script);
+      if (failMove) chmodSync(dir, 0o500); // mv within dir must fail
+      const out = execFileSync("bash", [harness], { encoding: "utf8" });
+      if (failMove) chmodSync(dir, 0o700);
+      const flag = /FLAG=(\S+)/.exec(out)?.[1] ?? "";
+      const preserved = readdirSync(dir)
+        .filter((f) => f.startsWith("backup.json.prev-"))
+        .map((f) => readFileSync(join(dir, f), "utf8"));
+      return { flag, backup: existsSync(backup) ? readFileSync(backup, "utf8") : null, preserved };
+    } finally {
+      chmodSync(dir, 0o700);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const okMove = runBlock(false);
+  strictEqual(okMove.flag, "0", "successful move must not set the preserve-failed flag");
+  strictEqual(okMove.backup, null, "successful move must clear the backup path");
+  strictEqual(okMove.preserved.length, 1, "successful move must leave exactly one preserved file");
+  strictEqual(okMove.preserved[0], "ORIGINAL-BYTES", "preserved file must retain the original bytes");
+  const badMove = runBlock(true);
+  strictEqual(badMove.flag, "1", "failed move must set the preserve-failed flag");
+  strictEqual(badMove.backup, "ORIGINAL-BYTES", "failed move must leave the original backup intact");
+  strictEqual(badMove.preserved.length, 0, "failed move must not create a preserved file");
 });
 
 // ── Low #88 CONTROL: exact dropped-row count (production behaviour) ─────

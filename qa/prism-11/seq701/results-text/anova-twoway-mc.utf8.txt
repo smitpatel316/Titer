@@ -5,7 +5,7 @@
 "Number of comparisons per family"	3							
 Alpha	0.05							
 								
-"?’d‡k's multiple comparisons test"	"Mean diff."	"95.00% CI of diff."	"Below threshold?"	Summary	"Adjusted P Value"			
+"?ídák's multiple comparisons test"	"Mean diff."	"95.00% CI of diff."	"Below threshold?"	Summary	"Adjusted P Value"			
 								
 "  Control - Treated"								
 "    Low"	-3.000	"-5.262 to -0.7381"	Yes	**	0.0095			

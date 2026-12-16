@@ -2,7 +2,7 @@
 
 Reference install: GraphPad Prism 11.2.0 (build 337), macOS. Live capture started November 28, 2026. Use synthetic inputs or the public corpus.
 
-Most Prism-native artifacts named below (`*.tsv` pastes, `*.prism`, `*.pdf`) are proprietary captures and are **not committed to this repo** (Low #1) — they are named in plain text, not linked, because a clean checkout cannot resolve them. One exception: `prism11-linear-regression.prism` is committed under `tests/testdata/prism/` and its SHA-256 matches the hash recorded below. The values and hashes recorded in this file are the durable record for the rest; re-capture locally to reproduce byte-for-byte.
+Most Prism-native artifacts named below (`*.tsv` pastes, `*.prism`, `*.pdf`) are proprietary captures and are **not committed to this repo** (Low #1) — they are named in plain text, not linked, because a clean checkout cannot resolve them. One exception: `prism11-linear-regression.prism` is committed under `tests/testdata/prism/` and its SHA-256 matches the hash recorded below. The values and hashes recorded in this file are the durable record for the rest; the missing captures themselves cannot be re-captured byte-for-byte from this record alone, because neither their contents nor their hashes are recorded here.
 
 ## Verified live
 
