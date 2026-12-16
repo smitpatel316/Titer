@@ -407,6 +407,10 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
       droppedTableBits.push(`its row-title heading “${data.rowTitleHeader}”`);
     }
     if (table.transform) droppedTableBits.push("its transform link (written with its current values as a static table)");
+    if (data.integerColumns && Object.keys(data.integerColumns).length > 0) {
+      droppedTableBits.push(`its integer-only columns (${Object.keys(data.integerColumns).join(", ")})`);
+    }
+    if (data.hideRowTitles) droppedTableBits.push("its hidden row titles");
     if (droppedTableBits.length) {
       issues.push({
         severity: "warning",

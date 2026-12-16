@@ -569,13 +569,20 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     // SD error format (SEM is the default on open) and a custom
     // row-title heading; a computed (transform) table is written with
     // its current values as a static table. Every value is written —
-    // name whichever is present so nothing vanishes unnamed.
+    // name whichever is present so nothing vanishes unnamed. (Integer-
+    // only columns and hidden row titles joined the list in the
+    // round-trip audit: both editing/display state the .prism shape
+    // cannot carry, and both used to vanish unnamed.)
     const droppedTableBits: string[] = [];
     if (data.linkedPaste) droppedTableBits.push("its linked-paste link (values are written as static values)");
     if (data.simulation) droppedTableBits.push("its simulation spec");
     if (data.notes) droppedTableBits.push("its provenance note");
     if (data.widths && Object.keys(data.widths).length > 0) droppedTableBits.push("custom column widths");
     if (data.freezeTitle) droppedTableBits.push("its frozen title column");
+    if (data.integerColumns && Object.keys(data.integerColumns).length > 0) {
+      droppedTableBits.push(`its integer-only columns (${Object.keys(data.integerColumns).join(", ")})`);
+    }
+    if (data.hideRowTitles) droppedTableBits.push("its hidden row titles");
     if (data.errorFormat === "sd") droppedTableBits.push("its SD error format (the SEM default applies on open)");
     if (data.rowTitleHeader && data.rowTitleHeader !== data.columns[0]) {
       droppedTableBits.push(`its row-title heading “${data.rowTitleHeader}”`);

@@ -1326,6 +1326,13 @@ function readFrozenData(raw: unknown, stats?: { badRows: number; dropped: number
         ),
       )
     : {};
+  // Integer-only entry declarations (seq 337) ride along like decimals:
+  // only a data column declared `true` survives. Dropping these (and
+  // `hideRowTitles`/`summary` below) silently coerced every frozen
+  // snapshot of such a table on reopen — the round-trip audit's find.
+  const integerColumns = isObj(d.integerColumns)
+    ? Object.fromEntries(Object.entries(d.integerColumns).filter(([name, v]) => dataColumns.has(name) && v === true))
+    : {};
   // Cell background colors survive only as in-bounds "row,col" keys naming
   // one of Prism's 8 colors, like the live table's (see `readData`).
   const cellBackgrounds = isObj(d.cellBackgrounds)
@@ -1342,6 +1349,12 @@ function readFrozenData(raw: unknown, stats?: { badRows: number; dropped: number
     decimals: Object.keys(decimals).length ? decimals : undefined,
     rowTitleHeader: typeof d.rowTitleHeader === "string" && d.rowTitleHeader.trim() ? d.rowTitleHeader : undefined,
     freezeTitle: d.freezeTitle === true || undefined,
+    hideRowTitles: d.hideRowTitles === true || undefined,
+    integerColumns: Object.keys(integerColumns).length ? integerColumns : undefined,
+    // A summaries table's kind, carried as a label only: the snapshot's
+    // rows already hold the values, so none of `readData`'s regrouping
+    // applies here — but the kind itself must not vanish (see above).
+    summary: d.summary === "sd" || d.summary === "sem" ? d.summary : undefined,
     errorFormat: oneOf(["sd", "sem"] as const, d.errorFormat),
     summaryFormat: isSummaryFormatValue(d.summaryFormat) ? d.summaryFormat : undefined,
     // A frozen snapshot holds no table type, so the format is accepted on
