@@ -22613,6 +22613,7 @@ check("remove-baseline combines two columns row by row (seq 206)", async () => {
       { row: "Row 3", sourceIndex: 2, x: 2, a: 14, b: 0, result: 14 },
       { row: "Row 4", sourceIndex: 3, x: 3, a: 16, b: 8, result: 8 },
     ],
+    sourceRows: 4,
   });
   deepStrictEqual(
     sub.stats.map((s) => [s.label, s.value]),
