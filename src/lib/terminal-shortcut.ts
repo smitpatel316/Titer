@@ -13,6 +13,20 @@ export interface TerminalToggleKeyEvent {
 
 const TERMINAL_VIEW = '[data-testid="terminal-view"]';
 
+/** Whether the event's target is the grid's idle navigation input: focused
+ *  while a cell is selected but not edited, so it is not text editing
+ *  (the same exclusion `focusKind` in app-menu.ts makes). */
+function isGridIdleInput(target: unknown): boolean {
+  const t = target as { tagName?: string; hasAttribute?: unknown } | null;
+  return (
+    !!t &&
+    typeof t === "object" &&
+    t.tagName === "INPUT" &&
+    typeof t.hasAttribute === "function" &&
+    (t.hasAttribute as (name: string) => boolean)("data-grid-idle")
+  );
+}
+
 /** Whether the event's target sits inside the terminal's view. */
 function inTerminalView(target: unknown): boolean {
   const el = target as { closest?: unknown } | null;
@@ -25,6 +39,7 @@ export function isTextEditingTarget(target: unknown): boolean {
   if (!target || typeof target !== "object") return false;
   const t = target as { tagName?: string; isContentEditable?: boolean };
   if (t.isContentEditable) return true;
+  if (isGridIdleInput(target)) return false;
   return t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT";
 }
 

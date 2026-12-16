@@ -123,6 +123,15 @@ export function Dialog({
       dialog.showModal();
       isOpenRef.current = true;
     }
+    if (open && dialog.open && !isOpenRef.current) {
+      // StrictMode replay: the passive cleanup below already ran (clearing
+      // the refs) while the native dialog stayed open, so the branch above
+      // skipped re-init. Recapture the invoker — the tracker still holds
+      // the last outside control, since focus inside the modal never
+      // overwrites it — so an unmount while open still restores focus.
+      invokerRef.current = lastOutsideFocus;
+      isOpenRef.current = true;
+    }
     if (!open && dialog.open) {
       dialog.close(); // restores focus to the invoker natively
       isOpenRef.current = false;

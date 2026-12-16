@@ -746,6 +746,7 @@ export function ProjectSidebar() {
       open={sidebar}
       width={sidebarWidth}
       minWidth={SIDEBAR_WIDTH.min}
+      maxWidth={SIDEBAR_WIDTH.max}
       onResize={(width, open) => setLayout({ sidebar: open, sidebarWidth: clampWidth(width, SIDEBAR_WIDTH) })}
       header={<SidebarToggle />}
       scrolls={false}
