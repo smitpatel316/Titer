@@ -228,7 +228,10 @@ impl TiterMcpServer {
             open_world_hint = false
         )
     )]
-    async fn edit_table(&self, Parameters(args): Parameters<EditTableArgs>) -> Result<Json<serde_json::Value>, String> {
+    async fn edit_table(
+        &self,
+        Parameters(args): Parameters<EditTableArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
         let snapshots = self.state.snapshots();
         let last = self.state.lock().last_published.clone();
         let log_args = serde_json::json!({
@@ -725,21 +728,24 @@ impl TiterMcpServer {
                     node.get("type").and_then(|v| v.as_str()).unwrap_or("node")
                 ));
             }
-            if node.get("data").and_then(|d| d.get("linkedPaste")).is_none() {
+            if node
+                .get("data")
+                .and_then(|d| d.get("linkedPaste"))
+                .is_none()
+            {
                 return Err(format!(
                     "“{}” has no linked data — paste a file as a link first (titer_edit_table paste-link).",
                     args.table_id
                 ));
             }
-            let done = self
-                .run_table_job(
-                    &id,
-                    "refresh-linked-data",
-                    serde_json::json!({
-                        "table_id": args.table_id,
-                    }),
-                )
-                .await?;
+            let done = self.run_table_job(
+                &id,
+                "refresh-linked-data",
+                serde_json::json!({
+                    "table_id": args.table_id,
+                }),
+            )
+            .await?;
             // Issue 33: a refresh that changed values stales every
             // non-frozen child analysis's session result; an unchanged
             // source (`updated: false`) stales nothing.
@@ -1029,8 +1035,7 @@ impl TiterMcpServer {
     ) -> Result<Json<serde_json::Value>, String> {
         let snapshots = self.state.snapshots();
         let last = self.state.lock().last_published.clone();
-        let log_args =
-            serde_json::json!({ "project_id": args.project_id, "node_id": args.node_id, "confirm": args.confirm });
+        let log_args = serde_json::json!({ "project_id": args.project_id, "node_id": args.node_id, "confirm": args.confirm });
         let outcome: Result<serde_json::Value, String> = async {
             let (id, snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
             let warning = delete_warning(&snap, &args.node_id)?;
@@ -1175,4 +1180,5 @@ impl TiterMcpServer {
             }
         }
     }
+
 }
