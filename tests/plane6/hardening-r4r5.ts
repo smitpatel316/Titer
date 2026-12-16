@@ -5,13 +5,24 @@
 // carried widths/decimals over, but left `integerColumns` keyed by the
 // OLD full names — renaming a group/subgroup silently disarmed the
 // integer-only guard (seq 337 / #139) for every renamed column.
+// Defect 3 (#183): structural edits strictly inside a multi-row
+// linked paste kept the stale span; the link now drops (values stay).
 // Defect 2 (#182): applyYTitlePlacement clamped the title centre ALONG
 // its axis inside the sheet, but not ACROSS it; a near-horizontal long
 // Y title on a narrow graph centred off-sheet and the margin reserve
 // grew past the figure width, leaving a negative-width plot area.
 import { ok, strictEqual } from "node:assert/strict";
 import type { GraphOptions, TableData } from "../../src/store/types";
-import { renameGroup, renameSubgroup } from "../../src/views/tables/table-data";
+import {
+  deleteColumns,
+  deleteRows,
+  dropColumns,
+  insertColumns,
+  insertRows,
+  permuteColumns,
+  renameGroup,
+  renameSubgroup,
+} from "../../src/views/tables/table-data";
 import { applyAxisFrame } from "../../src/views/graphs/axis-frame";
 import { newGraphOptions } from "../../src/views/graphs/index";
 import type { GraphFigure } from "../../src/views/graphs/index";
@@ -110,3 +121,47 @@ pin("ordinary relocated title keeps its inside-edge placement (unchanged)", () =
 });
 
 console.log(`\nhardening-r4r5 (ytitle): ${passed} pins passed`);
+
+const base: TableData = {
+  columns: ["Title", "A", "B", "C", "D"],
+  rows: [
+    ["r0", "a0", "b0", "c0", "d0"],
+    ["r1", "a1", "b1", "c1", "d1"],
+    ["r2", "a2", "b2", "c2", "d2"],
+    ["r3", "a3", "b3", "c3", "d3"],
+    ["r4", "a4", "b4", "c4", "d4"],
+  ],
+  linkedPaste: { sourcePath: "/tmp/x.csv", sourceName: "x.csv", kind: "csv", row: 1, col: 1, rows: 3, cols: 2, autoUpdate: true },
+} as TableData;
+// Block: rows 1..3, cols 1..2 (A,B).
+
+pin("insert inside the block drops the link; at/above anchor shifts it; below leaves it", () => {
+  strictEqual(insertRows(base, 2, 1).linkedPaste, undefined, "row insert inside block tears -> link goes");
+  strictEqual(insertColumns(base, 2, 1, "column").linkedPaste, undefined, "col insert inside block tears -> link goes");
+  strictEqual(insertRows(base, 1, 1).linkedPaste?.row, 2, "insert at anchor shifts block whole");
+  strictEqual(insertRows(base, 4, 1).linkedPaste?.row, 1, "insert just below block leaves it");
+  strictEqual(insertRows(base, 0, 1).linkedPaste?.row, 2, "insert above block shifts it");
+});
+
+pin("delete inside the block drops the link; anchor delete already did; outside shifts", () => {
+  strictEqual(deleteRows(base, 2, 1).linkedPaste, undefined, "row delete inside block tears -> link goes");
+  strictEqual(deleteRows(base, 3, 1).linkedPaste, undefined, "last block row delete tears -> link goes");
+  strictEqual(deleteColumns(base, 2, 1).linkedPaste, undefined, "col delete inside block tears -> link goes");
+  strictEqual(deleteRows(base, 1, 1).linkedPaste, undefined, "anchor delete drops (pre-existing)");
+  strictEqual(deleteRows(base, 0, 1).linkedPaste?.row, 0, "delete above block pulls it up");
+  strictEqual(deleteRows(base, 4, 1).linkedPaste?.row, 1, "delete below block leaves it");
+});
+
+pin("column permutation keeps the link only when the block stays together in order", () => {
+  strictEqual(permuteColumns(base, [0, 3, 4, 1, 2]).linkedPaste?.col, 3, "block moved whole: link follows");
+  strictEqual(permuteColumns(base, [0, 3, 2, 1, 4]).linkedPaste, undefined, "block scattered: link goes");
+  strictEqual(permuteColumns(base, [0, 2, 1, 3, 4]).linkedPaste, undefined, "block reordered: link goes");
+});
+
+pin("dropping a non-anchor block column drops the link; dropping outside keeps it", () => {
+  strictEqual(dropColumns(base, [2]).linkedPaste, undefined, "second block column dropped -> link goes");
+  strictEqual(dropColumns(base, [4]).linkedPaste?.col, 1, "column past the block dropped: link stays");
+  strictEqual(dropColumns(base, [1]).linkedPaste, undefined, "anchor column dropped: link goes (pre-existing)");
+});
+
+console.log(`\nhardening-r4r5 (main audit): ${passed} pins passed`);
