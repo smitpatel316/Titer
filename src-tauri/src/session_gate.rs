@@ -12,9 +12,10 @@
 //!
 //! The probe is macOS-only and runs in `.setup()` after `handle_cli`
 //! returns `Launch`, so headless commands (`convert` / `export` /
-//! `--version`) keep working over SSH. It fails OPEN: a probe error with
-//! no SSH env vars launches normally, so a probe failure can never block
-//! a legitimate GUI launch.
+//! `--version`) keep working over SSH. It fails OPEN: a probe error
+//! launches normally whatever the SSH env vars say, so a probe failure
+//! can never block a legitimate GUI launch (see the Dec 15 correction
+//! below).
 //!
 //! Discrimination proven live on the Mac (Dec 7, 2026, standalone
 //! SessionGetInfo probe, macOS 27.2.1): over SSH the call returns
@@ -43,9 +44,11 @@ pub enum SessionGate {
     NoGui,
 }
 
-/// The SSH launch markers: present exactly when the process was started
-/// from an SSH session. macOS-or-test only (seq 700): the live caller is
-/// the macOS probe path, so other platforms must not compile it (dead-code
+/// The SSH launch markers: set by an SSH session, though they can also
+/// leak into a GUI launch's environment (inherited from a shell profile
+/// or a remote-desktop tool) — which is why they never refuse alone.
+/// macOS-or-test only (seq 700): the live caller is the macOS probe
+/// path, so other platforms must not compile it (dead-code
 /// warning on every Linux/Windows build).
 #[cfg(any(target_os = "macos", test))]
 const SSH_ENV_VARS: [&str; 3] = ["SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY"];
@@ -100,8 +103,8 @@ mod macos_probe {
     }
 
     /// `Some(true)` — the session has graphic access; `Some(false)` — it
-    /// does not; `None` — the probe itself failed (caller falls back to
-    /// the SSH env signal, failing open).
+    /// does not; `None` — the probe itself failed (the caller launches
+    /// anyway, failing open; there is no env-signal fallback).
     pub fn has_graphic_access() -> Option<bool> {
         let mut info = [0u32; 8];
         let mut len: u32 = info.len() as u32;
