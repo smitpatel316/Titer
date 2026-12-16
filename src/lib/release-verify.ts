@@ -121,11 +121,35 @@ export function verifyChannelManifest(manifest: ChannelManifest, expected: Relea
   if (linuxBlock?.updateUrl && !linuxBlock.updateUrl.includes(`Titer-${linux}`)) {
     issues.push(`channel linux updateUrl does not name version ${linux}: ${linuxBlock.updateUrl}`);
   }
+  // The windows block is checked when present (the publish script
+  // writes mac/linux only, so absence is the healthy live shape —
+  // windows clients fall back to the top-level version). A present
+  // block that lags the cut is exactly the split-ship error the mac
+  // and linux checks exist to catch; it was silently passed before
+  // the Round 9 plane9/release-surface audit closed this hole.
+  const windowsBlock = manifest.startup?.platforms?.windows;
+  const windows = expectedWindowsVersion(expected);
+  if (windowsBlock && windowsBlock.latestVersion !== windows) {
+    issues.push(`channel windows latestVersion is ${windowsBlock.latestVersion}, expected ${windows}`);
+  }
+  if (windowsBlock && expected.build !== undefined && windowsBlock.latestBuild !== undefined && windowsBlock.latestBuild !== expected.build) {
+    issues.push(`channel windows latestBuild is ${windowsBlock.latestBuild}, expected build ${expected.build}`);
+  }
+  if (windowsBlock?.updateUrl && !windowsBlock.updateUrl.includes(`Titer-${windows}`)) {
+    issues.push(`channel windows updateUrl does not name version ${windows}: ${windowsBlock.updateUrl}`);
+  }
   if (macBlock?.updateUrl && manifest.update && macBlock.updateUrl !== manifest.update.url) {
     issues.push(`channel mac updateUrl disagrees with the update asset URL: ${macBlock.updateUrl} vs ${manifest.update.url}`);
   }
   checkAsset(issues, "update", manifest.update, expected.version);
   checkAsset(issues, "full", manifest.full, mac);
+  // fullZip is optional in the manifest type (older shapes omit it);
+  // when present it must name the cut on the channel host like the
+  // other assets — an off-host or malformed fullZip was silently
+  // passed before (same Round 9 audit).
+  if (manifest.fullZip !== undefined) {
+    checkAsset(issues, "fullZip", manifest.fullZip, mac);
+  }
   return issues;
 }
 

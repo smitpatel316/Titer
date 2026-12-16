@@ -7,9 +7,10 @@
 //! `shasum`/`sha256sum`, unzipping through `ditto` (macOS).
 //!
 //! The apply path is macOS-only: the release artifact is a ditto zip of
-//! `Titer.app` (`Titer-<version>.zip`, published next to the DMG), and the
-//! bundle swap is a rename the running app cannot do to itself. Linux has
-//! no shipped artifact yet, so its updater stops at the manual download.
+//! `Titer.app` (`Titer-<version>[-<arch>].zip`, published next to the DMG),
+//! and the bundle swap is a rename the running app cannot do to itself.
+//! Linux ships an AppImage and Windows an exe, but neither installs
+//! in-place, so their updaters stop at the manual download.
 //! The download refuses off macOS as well (BUG-REPORT #121): an asset the
 //! platform cannot install must never be fetched in the first place.
 //!
@@ -708,8 +709,9 @@ fn macho_arch_name(cpu: u32) -> String {
 }
 
 /// The arch guard's verdict on a staged binary head (lane L5): the
-/// channel names one zip for every Mac and the shipped zip is
-/// arm64-only, so without this check an Intel Mac swapped in a bundle
+/// channel names one zip for every Mac and that zip is built for a
+/// single processor, so without this check a Mac on the other
+/// processor swapped in a bundle
 /// that cannot launch — the helper then deleted the only good copy
 /// and `open` failed silently. Refuses (with the recovery in the
 /// message) when the head's architectures are known and exclude this
@@ -943,8 +945,9 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
             return Err(format!("update is stamped {}, not {version}", stamp.trim()));
         }
         // The arch guard (lane L5): the stamp says nothing about the
-        // processor, and the channel's single zip is arm64-only — an
-        // Intel Mac must refuse here, before the helper is armed,
+        // processor, and the channel's single zip is built for one
+        // processor only — a Mac on the other processor must refuse
+        // here, before the helper is armed,
         // rather than swap in a bundle it cannot launch (the helper
         // would then delete the only good copy). The refusal rides
         // the normal apply-error path: stage cleaned up, claim
@@ -1011,8 +1014,9 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     outcome
 }
 
-/// Linux has no shipped artifact yet, so there is nothing to swap in: the
-/// frontend offers the manual download instead of calling this. Async
+/// In-place apply is macOS-only (Linux ships an AppImage, Windows an
+/// exe — both manual downloads), so there is nothing to swap in here:
+/// the frontend offers the manual download instead of calling this. Async
 /// like the macOS command, so the frontend's invoke shape is identical
 /// on every platform.
 #[cfg(not(target_os = "macos"))]
