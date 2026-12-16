@@ -112,14 +112,29 @@ export function fitSummaryStatements(spec: ModelSpec, weighted = false, e?: [num
   // same way), and garbage divided by dust is a wrong number. Identical
   // means on a table of summaries still carry real variation when the
   // within-group scatter e[0] > 0, so that case stays defined.
-  const r2Base = spec.kind === "lm" && !weighted ? "s$r.squared" : e ? `1-ss/(sst+${e[0]})` : "1-ss/sst";
-  // A no-intercept lm's R² denominator is the uncentered sum(y²) (R's
-  // summary.lm), so constant nonzero Y is defined there — the centered
-  // zero-SST guard applies only to intercept models (Low#108). Weighted
-  // and summary-table cases keep their existing denominators/guards.
-  const uncentered = spec.kind === "lm" && !weighted && !e && spec.noIntercept === true;
-  const r2Denom = uncentered ? "sum(y^2)" : e ? `sst+${e[0]}` : "sst";
-  const constantY = uncentered ? "all(y==0)" : e ? `(all(y==y[1])&&${e[0]}==0)` : "all(y==y[1])";
+  // A no-intercept lm's R² denominator is uncentered (R's summary.lm:
+  // sum(w*y²) weighted, sum(y²) unweighted), so constant nonzero Y is
+  // defined there — the centered zero-SST guard applies only to
+  // intercept models (Low#108). Sweep 132 extends this to weighted and
+  // summary-table fits: on summaries w is N and ss already carries the
+  // within scatter e[0], so the raw uncentered total is
+  // sum(N*mean²)+e[0] — the same e[0] the centered denominator adds.
+  const uncentered = spec.kind === "lm" && spec.noIntercept === true;
+  const yExpr = spec.logY ? "log(y)" : "y";
+  const r2Denom = uncentered
+    ? `${weighted ? `sum(w*${yExpr}^2)` : `sum(${yExpr}^2)`}${e ? `+${e[0]}` : ""}`
+    : e
+      ? `sst+${e[0]}`
+      : "sst";
+  const r2Base =
+    spec.kind === "lm" && !weighted && !e
+      ? "s$r.squared"
+      : uncentered
+        ? `1-ss/(${r2Denom})`
+        : e
+          ? `1-ss/(sst+${e[0]})`
+          : "1-ss/sst";
+  const constantY = uncentered ? `(all(y==0)${e ? `&&${e[0]}==0` : ""})` : e ? `(all(y==y[1])&&${e[0]}==0)` : "all(y==y[1])";
   const r2 = `if((${r2Denom})==0||${constantY})NA_real_ else (${r2Base})`;
   const ss = weighted ? `sum(w*residuals(m)^2)${e ? `+${e[0]}` : ""}` : "sum(residuals(m)^2)";
   const dfExpr = e ? `df.residual(m)+${e[1]}` : "df.residual(m)";
