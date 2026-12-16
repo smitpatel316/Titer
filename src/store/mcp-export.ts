@@ -50,7 +50,7 @@ import {
   type ExportFormat,
 } from "../views/graphs/graph-export";
 import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../lib/image-stamp";
-import { graphDrawingObjectsExport, withDrawingObjects } from "../lib/drawing-object-export";
+import { graphDrawingObjectsExport, prepareDrawingObjects, withDrawingObjects } from "../lib/drawing-object-export";
 import { bmpEncode, decodePng, pdfEncode, renderRasterPdfPage, tiffEncode } from "../lib/raster-export";
 import {
   assemblePdf,
@@ -439,7 +439,7 @@ async function withDrawnGraphImage<T>(
     const bgLayout = transparentBg ? { ...drawn.layout, ...CLEAR } : whiteBg ? { ...drawn.layout, ...WHITE } : drawn.layout;
     // The sheet's drawing objects (seq 418) merge into the export layout,
     // as in the GUI export, so headless exports carry them too.
-    const layout = withDrawingObjects(bgLayout, graphDrawingObjectsExport(graph), draw96);
+    const layout = withDrawingObjects(bgLayout, await prepareDrawingObjects(graphDrawingObjectsExport(graph)), draw96);
     // The vector-size cap, as in the GUI exporter: past it a vector
     // export refuses loudly naming the count (a PDF over a WebGL figure
     // goes raster instead — the callbacks below see the screen traces

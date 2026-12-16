@@ -12,7 +12,7 @@
 // re-checked anyway, as a safety net.
 import { DEFAULT_GRAPH_OPTIONS, type ProjectNode, type Resolution } from "../../store/types";
 import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
-import { graphDrawingObjectsExport, withDrawingObjects } from "../../lib/drawing-object-export";
+import { graphDrawingObjectsExport, prepareDrawingObjects, withDrawingObjects } from "../../lib/drawing-object-export";
 import { encodeBmp, encodeTiff } from "../../lib/tiff";
 import { decodePng, pdfEncode, renderRasterPdfPage } from "../../lib/raster-export";
 import { renderVectorPdfPage, svgToEps, svgToPdf, VectorExportError, type PdfPageFragment } from "../../lib/vector-export";
@@ -108,7 +108,7 @@ async function withDrawnGraph<T>(
           : drawn.layout;
     // The sheet's drawing objects (seq 418) merge into the export layout,
     // as in the GUI export, so a script export carries them too.
-    const mergedLayout = withDrawingObjects(drawnLayout, graphDrawingObjectsExport(graph), size);
+    const mergedLayout = withDrawingObjects(drawnLayout, await prepareDrawingObjects(graphDrawingObjectsExport(graph)), size);
     // The vector-size cap, as in the GUI exporter: past it a vector
     // export refuses loudly naming the count (a PDF over a WebGL figure
     // goes raster — the callbacks below see the screen traces); a raster
