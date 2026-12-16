@@ -405,6 +405,7 @@ pub(super) const ANALYSIS_TYPES: &[&str] = &[
     "extract-rearrange",
     "select-transform",
     "survival",
+    "competing-risks",
     "cox",
     "chi-square",
     "chi-square-gof",

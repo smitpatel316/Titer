@@ -265,6 +265,26 @@ const decodeEntities = (s: string): string =>
     return String.fromCodePoint(code);
   });
 
+/** Cell text with CDATA unwrapped (seq 769): a `<![CDATA[…]]>` section's
+ *  content is literal — never entity-decoded — and becomes the cell text
+ *  exactly as Excel shows it (`<![CDATA[a &amp; <b>]]>` reads "a &amp; <b>"),
+ *  the same rule the .pzfx reader applies (Issue 55). Text outside CDATA
+ *  still entity-decodes. An unterminated section is left to the entity
+ *  decode (the surrounding scans refuse truncated parts themselves). */
+const decodeXmlText = (s: string): string => {
+  if (!s.includes("<![CDATA[")) return decodeEntities(s);
+  let out = "";
+  let i = 0;
+  for (;;) {
+    const start = s.indexOf("<![CDATA[", i);
+    if (start < 0) return out + decodeEntities(s.slice(i));
+    const end = s.indexOf("]]>", start + 9);
+    if (end < 0) return out + decodeEntities(s.slice(i));
+    out += decodeEntities(s.slice(i, start)) + s.slice(start + 9, end);
+    i = end + 3;
+  }
+};
+
 /** The value of attribute `name` in a tag's attribute text, if present.
  *  The name is anchored to the start of the text or to whitespace, so an
  *  attribute whose name merely ends in `name` (e.g. `spans="1:3"` when
@@ -496,7 +516,7 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
     for (const m of shared.matchAll(/<si(?:\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/si>)/g)) {
       const body = (m[1] ?? "").replace(/<rPh\b[\s\S]*?<\/rPh>/g, "");
       let text = "";
-      for (const t of body.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeEntities(t[1] ?? "");
+      for (const t of body.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeXmlText(t[1] ?? "");
       sharedStrings.push(text);
     }
     // A truncated shared-strings part matches fewer <si> than it
@@ -626,8 +646,8 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
         // string — strip them first, as the shared-strings parser does.
         const clean = inner.replace(/<rPh\b[\s\S]*?<\/rPh>/g, "");
         let text = "";
-        for (const t of clean.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeEntities(t[1] ?? "");
-        row[col] = text === "" ? decodeEntities(value) : text;
+        for (const t of clean.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeXmlText(t[1] ?? "");
+        row[col] = text === "" ? decodeXmlText(value) : text;
       } else if (type === "b") {
         // Only the spellings OOXML writers emit (1/0, true/false) become
         // TRUE/FALSE; anything else (empty, garbage) stays blank rather

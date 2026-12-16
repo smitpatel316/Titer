@@ -302,9 +302,13 @@ function parseXml(text: string): XmlNode {
  *  the reader must not trim or rename them (BUG-4/BUG-7): the .prism import
  *  preserves them, and the exported .pzfx file holds them verbatim, so a
  *  .pzfx round-trip that renames them changes analysis labels and hashes.
- *  Data `<d>` values keep the trimmed read below: the number normalizer's
- *  anchored regexes need clean values, and only the RowTitlesColumn's `<d>`
- *  values are titles. The text reads back in document order through the
+ *  Data `<d>` values go through `pzfxCellValue` below (seq 767): exact
+ *  text is kept — real Prism files write values inline (`<d>1.</d>`, no
+ *  padded `<d>` in tests/testdata/*.pzfx) — but a pretty-printed file's
+ *  edge whitespace (carrying a line break) and a numeric-shaped value's
+ *  edge padding trim, since numbers carry no meaningful padding and the
+ *  number normalizer's anchored regexes need clean values. Only the
+ *  RowTitlesColumn's `<d>` values are titles. The text reads back in document order through the
  *  element's segments, so inline formatting (`H<Sub>2</Sub>O`) keeps its
  *  order (Issue 55) instead of putting all direct text before the children. */
 const rawChildText = (node: XmlNode): string => {
@@ -352,11 +356,36 @@ interface Subcolumn {
   excluded: Set<number>;
 }
 
+/** A numeric-shaped cell text (plain, comma-grouped, or exponent form):
+ *  its edge padding carries no meaning, so `pzfxCellValue` trims it. */
+const NUMERIC_CELL_TEXT = /^[+-]?(\d[\d,]*\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+/**
+ * One data `<d>` cell as Titer stores it (seq 767 — the fence #134 pinned
+ * as a finding, decided here as named behavior). Exact text is preserved,
+ * so a text cell's padding (`"  pad  "`, even a spaces-only cell)
+ * round-trips. Two trims remain, each for a named reason: (1) edge
+ * whitespace carrying a line break is pretty-printing around the value —
+ * real Prism files write `<d>1.</d>` inline, so a newline at the edge
+ * belongs to the file's formatting, not the cell; (2) a numeric-shaped
+ * value's edge padding trims, because the number normalizer's anchored
+ * regexes (comma-decimal, grouping) need clean numbers. An empty cell —
+ * or one holding only line-break whitespace — reads as `null`, the
+ * missing-value reading every other importer agrees on.
+ */
+export function pzfxCellValue(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return raw === "" || /[\r\n]/.test(raw) ? null : raw;
+  if (NUMERIC_CELL_TEXT.test(trimmed)) return trimmed;
+  if (/^\s*[\r\n]/.test(raw) || /[\r\n]\s*$/.test(raw)) return trimmed;
+  return raw;
+}
+
 function readSubcolumn(node: XmlNode, raw = false): Subcolumn {
   const values: (string | null)[] = [];
   const excluded = new Set<number>();
   for (const d of childrenNamed(node, "d")) {
-    const value = raw ? rawChildText(d) : childText(d);
+    const value = raw ? rawChildText(d) : pzfxCellValue(rawChildText(d));
     values.push(value === "" ? null : value);
     if (d.attrs["Excluded"] === "1") excluded.add(values.length - 1);
   }

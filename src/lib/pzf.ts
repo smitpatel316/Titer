@@ -333,9 +333,10 @@ function importTable(block: PzfBlock, columns: PzfColumn[], issues: PzfxIssue[])
     ),
   };
   if (data.excluded!.length === 0) delete data.excluded;
-  // Columns align positionally, so a shorter column pads with blanks at
-  // the end — never a silent misalignment of the values that are there,
-  // but the padding changes the table's shape, so it is named (fuzz/787).
+  // Columns align positionally (a .pzf table carries no row titles to
+  // align by), so a shorter column pads with blanks at the end — the
+  // values that are there never shift, but the padding changes the
+  // table's shape, so it is named per column (seq 787a, from #134).
   const short = columns.filter((c) => c.values.length < rowCount);
   if (short.length > 0) {
     issues.push({

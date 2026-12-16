@@ -240,6 +240,39 @@
       }
     ]
   },
+  "competing-risks": {
+    "label": "Cumulative incidence (competing risks)",
+    "min_columns": 2,
+    "offered_on": [
+      "multiple"
+    ],
+    "params": [
+      {
+        "name": "time",
+        "type": "string",
+        "required": false,
+        "description": "The follow-up-time variable (Multiple Variables tables). Status codes: 0 = censored, a positive whole number = the cause that subject failed from."
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "required": false,
+        "description": "The status variable: 0 censored, positive whole numbers are the cause codes whose cumulative incidences are computed (Aalen–Johansen)."
+      },
+      {
+        "name": "groupBy",
+        "type": "string",
+        "required": false,
+        "description": "Optional grouping variable: one set of cumulative incidences per level; omitted = all subjects as one group."
+      },
+      {
+        "name": "sets",
+        "type": "string[]",
+        "required": false,
+        "description": "Data sets (columns, or a grouped table's groups) the analysis runs on; omitted: all of them (the first two for a two-group test)."
+      }
+    ]
+  },
   "chi-square": {
     "label": "Chi-square or Fisher's exact test",
     "min_columns": 2,

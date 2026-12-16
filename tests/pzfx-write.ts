@@ -1219,12 +1219,15 @@ check("F13 reader warns when an XAdvancedColumn's second subcolumn is left out",
 
 // ── Pinned-only findings (exact current behaviour, suite stays green) ──
 
-check("P1 FINDING (coercion, pinned): data cells are trimmed on import — “ 42 ”→“42”, “ ”/“”→null", () => {
+// Seq 767 decision (plane2 lane G, supersedes the old P1 finding): text
+// cells keep exact padding and a spaces-only cell survives; only a
+// numeric-shaped value's padding trims (" 42 "→"42") and "" reads null.
+check("P1 (seq 767 decision): numeric padding trims, text padding and spaces-only cells survive, empty reads null", () => {
   const back = fuzzBack(fuzzProject([["r", " 42 "], ["r2", " hello "], ["r3", " "], ["r4", ""]]));
   strictEqual(
     JSON.stringify(back.data!.rows),
-    JSON.stringify([["r", "42"], ["r2", "hello"], ["r3", null], ["r4", null]]),
-    "padding and empty-string distinction lost exactly as pinned",
+    JSON.stringify([["r", "42"], ["r2", " hello "], ["r3", " "], ["r4", null]]),
+    "pzfxCellValue: numbers trim, text keeps exact padding, empty is null",
   );
 });
 

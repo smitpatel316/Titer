@@ -1467,7 +1467,7 @@ export async function onMethodFilePicked(handler: (path: string | null) => void)
 }
 
 /** File ▸ Merge…: the Open panel for a project file (`.hlx`, `.pzt`,
- *  `.prism` or `.pzfx`) to merge into this project. Non-blocking, like
+ *  `.prism`, `.pzfx` or `.pzf`) to merge into this project. Non-blocking, like
  *  `choosePrismFile`: the invoke returns at once, and the shell emits
  *  "merge-file-picked" with the path, or null on Cancel, once the user
  *  picks. A blocking picker here deadlocked the app (Nov 9, macOS +
