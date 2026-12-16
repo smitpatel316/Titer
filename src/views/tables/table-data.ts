@@ -490,6 +490,11 @@ export type RowSortDirection = "asc" | "desc";
 export function rowOrderForSort(data: TableData, column: number, direction: RowSortDirection): number[] | null {
   if (column < 1 || column >= data.columns.length) return null;
   if (data.rowGroups?.length) return null;
+  // A multi-row linked paste is one block: only its anchor row could
+  // follow the sort, scattering the rest — and a later refresh would
+  // write source rows over unrelated rows. Refuse loudly instead
+  // (hardening #139); a one-row link's anchor simply follows.
+  if (data.linkedPaste && data.linkedPaste.rows > 1) return null;
   const num = (v: string | null | undefined) => {
     if (v == null || v.trim() === "") return null;
     const n = Number(v.trim().replace(/,/g, "."));
@@ -632,6 +637,9 @@ export const isIntegerText = (value: string): boolean => /^[+-]?\d+$/.test(value
  *  a fraction in a whole-number column, both refused (seq 337). */
 export const isIntegralEntry = (value: string): boolean => {
   const t = value.trim().replace(/,/g, ".");
+  // Number() alone would take hex/binary/octal text ("0x10") as a whole
+  // value; an integer column holds decimal entries (hardening #139).
+  if (/^[+-]?0[xXbBoO]/.test(t)) return false;
   if (isIntegerText(t)) return true;
   const n = Number(t);
   return t !== "" && Number.isFinite(n) && Number.isInteger(n);
@@ -963,6 +971,7 @@ export function renameSubgroup(data: TableData, groupKey: string, oldSub: string
  *  Returns the table unchanged for a title that is blank, holds ":", is
  *  already the title, or would duplicate another column's full name. */
 export function renameSubcolumn(data: TableData, c: number, title: string): TableData {
+  if (c < 1) return data; // the row-title column has no subcolumn (hardening #139)
   const name = data.columns[c];
   if (name === undefined || !name.includes(":")) return data;
   const clean = title.trim();
