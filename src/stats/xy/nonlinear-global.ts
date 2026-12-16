@@ -194,7 +194,7 @@ export function compareModelsRCode(
     // puts it on the raw-Y scale before comparing (Burnham & Anderson) —
     // without it ΔAICc is biased by ≈2Σln y (Round 2 Issue 38).
     `aicc<-function(ss,n,k) if(n-k-1>0) n*log(ss/n)+2*k+2*k*(k+1)/(n-k-1) else NA_real_;` +
-    `aiccA<-aicc(ssA,n,${specA.terms.length + 1})${specA.logY ? "+2*sum(log(y))" : ""};aiccB<-aicc(ssB,n,${specB.terms.length + 1})${specB.logY ? "+2*sum(log(y))" : ""};` +
+    `aiccA<-aicc(ssA,n,${specA.terms.length + (specA.profiled ?? 0) + 1})${specA.logY ? "+2*sum(log(y))" : ""};aiccB<-aicc(ssB,n,${specB.terms.length + (specB.profiled ?? 0) + 1})${specB.logY ? "+2*sum(log(y))" : ""};` +
     fTest +
     `c(vA,vB,F=Fc,dfn=${nested ? nested.dfn : 0},dfd=dfC,p=p,aiccA=aiccA,aiccB=aiccB,ssA=ssA,ssB=ssB)`
   );
@@ -265,7 +265,9 @@ export async function compareModels(
   const effA = applyFitOptions(spec, { weights }).spec;
   const effB = applyFitOptions(specBEff, { weights }).spec;
   const nested = nestedPair(model, otherModel);
-  const dfn = nested ? Math.abs(effA.terms.length - effB.terms.length) : 0;
+  const dfn = nested
+    ? Math.abs(effA.terms.length + (effA.profiled ?? 0) - (effB.terms.length + (effB.profiled ?? 0)))
+    : 0;
   const nestedValid = nested !== null && dfn > 0;
   let v: RVector;
   try {
@@ -492,7 +494,7 @@ export async function compareManyModels(
     effSpecs.map((s, i) => ({
       ss: v[`ss${i}`] ?? null,
       n: first.xs.length,
-      p: s.terms.length,
+      p: s.terms.length + (s.profiled ?? 0),
       ...(s.logY ? { aiccAdjust: logAdjust } : {}),
     })),
   );

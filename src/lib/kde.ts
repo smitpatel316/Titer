@@ -172,6 +172,21 @@ export function kdeOnGrid(values: number[], h: number, x: number[]): number[] {
         x.map((at) => at / scale),
       ).map((y) => y / scale);
   }
+  // Med#65 precision guard: at 1e16-scale coordinates with a bandwidth
+  // far below the magnitude, the bin index (v-origin)/bw exceeds 2^53 and
+  // its fractional part — the linear-binning weights — is lost. Rescaling
+  // by a power of two is exact and returns the same computation to a
+  // range where bin indices are representable; results rescale back.
+  if (scale / h > 1e7) {
+    const k = 2 ** Math.floor(Math.log2(scale));
+    const hs = h / k;
+    if (k > 1 && Number.isFinite(k) && hs > 0 && Number.isFinite(hs))
+      return kdeOnGrid(
+        values.map((v) => v / k),
+        hs,
+        x.map((at) => at / k),
+      ).map((y) => y / k);
+  }
   const span = x[x.length - 1] - x[0];
   const ascending = x.every((at, i) => i === 0 || at >= x[i - 1]);
   if (!ascending) return kdeExact(values, h, x);
