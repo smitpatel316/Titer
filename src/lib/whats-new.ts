@@ -47,6 +47,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
       "Bar and XY appearance: bar labels and baseline, spaghetti strands, box-at-X, plotting order, hand-nudged points, grand-statistic lines, error envelopes on area plots, per-series line width and mode, and a screen-only point cap — exports always draw every point.",
       "Analysis surface: batch analyze, create-with-name, checklists, materialized data-operation results, search, two-proportion power, automatic degrees of freedom, a competing-risks analysis, Nakagawa R2, and a live-results figure panel.",
       "Finding your way: navigator search chips, source tooltips, hover previews, keyboard zoom, drag a table onto a graph, a Welcome Learn section, and Prism ZIP (.pzm) method import.",
+      "Launch fix: Titer no longer refuses to open on managed Macs where the session probe reads clear inside a normal desktop session — it now refuses only when SSH markers agree.",
       "Hardening throughout: sweep-128 fixes for undo, caps, export, density, statistics and import, plus pzfx/xlsx/.pzf format remainders and MCP batch/workflow tools with a saved-workflow library.",
     ],
   },
