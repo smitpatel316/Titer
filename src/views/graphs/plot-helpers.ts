@@ -1,6 +1,8 @@
 // What every graph shares: how its series are painted (`Paint`), the statistics it
 // draws (centers, errors), and the Plotly layout of each family.
 import {
+  clamp,
+  GRAPH_LIMITS,
   SAME_AS_FILL,
   type AxisNumberFormat,
   type FillPattern,
@@ -540,6 +542,28 @@ export const FONT = "system-ui, -apple-system, sans-serif";
 export function graphFontFamily(): string {
   return defaultFontFamily(loadDefaultFont());
 }
+
+/** A graph's font (seq 352): its own face when it sets one, else the
+ *  Default font preference — the one place the choice resolves, so the
+ *  layout and every annotation that names a family agree. */
+export function graphFamilyOf(options: GraphOptions): string {
+  return options.fontFamily ?? graphFontFamily();
+}
+
+/** A bottom-left corner drag (seq 356): dragging left grows the width and
+ *  dragging down grows the height, in screen px divided by the view zoom,
+ *  clamped to the graph size limits like every other resize. */
+export function resizeBoth(
+  start: { width: number; height: number },
+  dx: number,
+  dy: number,
+  zoom: number,
+): { width: number; height: number } {
+  return {
+    width: clamp(Math.round(start.width - dx / zoom), GRAPH_LIMITS.width),
+    height: clamp(Math.round(start.height + dy / zoom), GRAPH_LIMITS.height),
+  };
+}
 // Texts are measured in it before drawing; where there is no page (the tests), estimated.
 const measure = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
 
@@ -1057,7 +1081,7 @@ function chromeLayout(options: GraphOptions, rightMargin?: number): Record<strin
     // Static chart (Prism-style): no box-zoom, no pan. Resizing the graph box
     // rescales the whole plot, so the axes/bars resize instead of adding space.
     dragmode: false,
-    font: { color: INK, family: graphFontFamily(), size: options.fontSize },
+    font: { color: INK, family: graphFamilyOf(options), size: options.fontSize },
     margin: rightMargin == null ? marginsFor(options) : { ...marginsFor(options), r: rightMargin },
     // xref: "paper" centers over the plot area (inside the margins), matching where the
     // X-axis title centers — the default "container" ref centers over the whole figure
@@ -1868,7 +1892,7 @@ export function refLineParts(
       .map((l) => ({
         text: l.label,
         showarrow: false,
-        font: { family: graphFontFamily(), size: options.fontSize, color: l.color ?? INK },
+        font: { family: graphFamilyOf(options), size: options.fontSize, color: l.color ?? INK },
         [`${across}ref`]: "paper",
         [`${value}ref`]: value,
         ...labelAt(l.labelPlace ?? "top-right", onAxis(l.value, yScale), horizontal),

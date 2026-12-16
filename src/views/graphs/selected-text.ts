@@ -34,6 +34,12 @@ export const TEXT_FONT_FAMILIES: { value: string; label: string; family: string 
 /** The faces a file may hold, as CSS strings. */
 const KNOWN_FAMILIES = new Set(TEXT_FONT_FAMILIES.map((f) => f.family).filter((f): f is string => f !== undefined));
 
+/** A graph-wide font face (seq 352) as a file holds it: a known CSS family
+ *  string, or undefined — an unknown face reads as no graph font (the
+ *  Default font preference), never as a substituted guess. */
+export const readGraphFontFamily = (raw: unknown): string | undefined =>
+  typeof raw === "string" && KNOWN_FAMILIES.has(raw) ? raw : undefined;
+
 /** An element's size, in px on a graph and pt on a figure: a title may run
  *  larger than the graph's own font-size limits, so the range is wider
  *  than `GRAPH_LIMITS.fontSize`. */

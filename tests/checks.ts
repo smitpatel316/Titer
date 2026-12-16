@@ -55659,7 +55659,9 @@ check("the gallery holds one blank template per table type, plus worked examples
   const ids = TEMPLATES.map((t) => t.id);
   strictEqual(new Set(ids).size, ids.length, "template ids are unique");
   const examples: BuiltInTemplate[] = TEMPLATES.filter((t) => t.kind === "example");
-  strictEqual(examples.length, 5, `want 5 example templates, got ${examples.length}`);
+  // Seven since the Magic-match and graph-font examples (seq 353/352, lane
+  // plane2/graph-text-legend) joined the five before them.
+  strictEqual(examples.length, 7, `want 7 example templates, got ${examples.length}`);
   for (const e of examples) {
     ok((e.data?.rows.length ?? 0) > 0, `${e.id} has sample data`);
     ok((e.graphs?.length ?? 0) > 0, `${e.id} opens with a graph`);

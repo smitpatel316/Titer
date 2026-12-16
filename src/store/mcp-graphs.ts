@@ -55,7 +55,7 @@ import {
 } from "../lib/figure";
 import { DEFAULT_CLONE_OPTIONS, type CloneOptions } from "../lib/clone-graph";
 import { unifyGraphsPlan } from "../lib/graph-unify";
-import { readTextStyle } from "../views/graphs/selected-text";
+import { readGraphFontFamily, readTextStyle, TEXT_FONT_FAMILIES } from "../views/graphs/selected-text";
 import {
   applyRegenDecisions,
   clearRegenPlans,
@@ -411,6 +411,7 @@ const GRAPH_OPTION_KEYS = [
   ...LINK_FIELDS,
   ...CONSTANT_HOOK_FIELDS,
   ...TEXT_STYLE_FIELDS,
+  "fontFamily",
   "sigAnalysisIds",
   // FlowJo (seq 450): the histogram's overlaid populations — a list,
   // validated beside `sigAnalysisIds`.
@@ -763,6 +764,19 @@ function validateGraphOptions(
       options[key] = validatedPoints(job, value);
     } else if (key === "legend" || key === "note") {
       options[key] = validatedPlace(job, key, value);
+    } else if (key === "fontFamily") {
+      // The graph's font face (seq 352): a known family, or null to clear
+      // back to the Default font preference (the text-style clears path).
+      if (value === null) clears.push(key);
+      else {
+        const family = readGraphFontFamily(value);
+        if (family === undefined)
+          throw jobErr(
+            job,
+            `option “fontFamily” must be a known font family (${TEXT_FONT_FAMILIES.filter((f) => f.family).map((f) => f.label).join(", ")}) or null for the default font.`,
+          );
+        options[key] = family;
+      }
     } else if (TEXT_STYLE_FIELDS.includes(key)) {
       // One text element's own style (2.0.20 F13): a style object with at
       // least one usable field; an empty object clears the element's style.

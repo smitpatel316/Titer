@@ -12,11 +12,14 @@ export function TitleField({
   typing,
   fontSize,
   done,
+  label = "Title",
 }: {
   typing: TitleTyping;
   fontSize: number;
   /** Its words, or null when left as they were. */
   done: (text: string | null) => void;
+  /** What the field edits, for assistive technology ("Legend entry"). */
+  label?: string;
 }) {
   const ended = React.useRef(false);
   const end = (text: string | null) => {
@@ -28,7 +31,7 @@ export function TitleField({
     <input
       autoFocus
       defaultValue={typing.text}
-      aria-label="Title"
+      aria-label={label}
       onFocus={(e) => e.currentTarget.select()}
       onBlur={(e) => end(e.currentTarget.value)}
       onKeyDown={(e) => {

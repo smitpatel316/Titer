@@ -38,7 +38,7 @@ export const PROPERTIES: Property[] = [
   { id: "colors", label: "Colors", keys: ["palette"], series: ["color"] },
   { id: "marks", label: "Series marks", series: ["shape", "dash", "pattern"] },
   { id: "styled", label: "Points styled one by one", keys: ["points"], off: true },
-  { id: "text", label: "Text size and spacing", keys: ["fontSize", "xTitleGap", "yTitleGap"] },
+  { id: "text", label: "Text font, size and spacing", keys: ["fontFamily", "fontSize", "xTitleGap", "yTitleGap"] },
   { id: "titles", label: "Titles", keys: ["title", "xLabel", "yLabel"], off: true },
   { id: "ranges", label: "Axis ranges", keys: ["xMin", "xMax", "xStep", "yMin", "yMax", "yStep"], off: true },
   { id: "refLines", label: "Reference lines", keys: ["refLines"], off: true },

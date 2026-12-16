@@ -8,6 +8,7 @@ import { Dialog } from "../../ui/dialog";
 import { Button, Field, Input, NumberInput, Select, cn } from "../../ui/controls";
 import type { TextStyle } from "../../store/types";
 import { TEXT_FONT_FAMILIES, TEXT_SIZE_LIMITS, cleanTextStyle } from "./selected-text";
+import { eyeDropperSupported, pickScreenColor } from "../../lib/eyedropper";
 
 export interface SelectedTextDialogProps {
   /** The element's name, as the title shows it ("Graph title", "Panel labels"). */
@@ -119,6 +120,23 @@ export function SelectedTextDialog({ label, style, sizeUnit, allowEmphasis, onCl
                 if (isHex(e.target.value)) setColor(e.target.value);
               }}
             />
+            {eyeDropperSupported() && (
+              <Button
+                variant="ghost"
+                aria-label="Pick color from screen"
+                title="Pick a color anywhere on screen"
+                onClick={() =>
+                  void pickScreenColor().then((c) => {
+                    if (c) {
+                      setColor(c);
+                      setHex(c);
+                    }
+                  })
+                }
+              >
+                Screen
+              </Button>
+            )}
             {color && (
               <Button variant="ghost" onClick={() => { setColor(undefined); setHex(""); }}>
                 Default

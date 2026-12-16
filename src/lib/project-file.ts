@@ -61,7 +61,7 @@ import {
   type TableType,
 } from "../store/types";
 import { isCellBackgroundColor, parseResultCellBackgroundKey, type CellBackgroundColor } from "./cell-colors";
-import { readTextStyle } from "../views/graphs/selected-text";
+import { readGraphFontFamily, readTextStyle } from "../views/graphs/selected-text";
 import { parseSavedLayouts } from "./saved-layouts";
 import { readFlowSample } from "../flow/sample";
 import {
@@ -285,6 +285,8 @@ const OPTIONAL_OPTIONS = {
   // title's, the legend's, the fit note's.
   titleStyle: "textStyle", xLabelStyle: "textStyle", yLabelStyle: "textStyle", y2LabelStyle: "textStyle", legendStyle: "textStyle", noteStyle: "textStyle",
   xNumberFormat: "numberFormat", yNumberFormat: "numberFormat", y2NumberFormat: "numberFormat",
+  // The graph's own font face (seq 352): a known family or none.
+  fontFamily: "graphFont",
   xBreak: "axisBreak", yBreak: "axisBreak", y2Break: "axisBreak",
   inset: "inset",
   // Seq 401/402: hidden axes, additional ticks, scale bars.
@@ -599,6 +601,7 @@ const READ_OPTION = {
   place: readPlace,
   numberFormat: readNumberFormat,
   textStyle: readTextStyle,
+  graphFont: readGraphFontFamily,
   axisBreak: sanitizeAxisBreak,
   // An inset whose window or domain can't draw (see validGraphInset) reads
   // as no inset, never a broken axis.
