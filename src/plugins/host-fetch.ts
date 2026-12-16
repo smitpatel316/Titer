@@ -107,6 +107,10 @@ const HOST_FETCH_MAX_REDIRECTS = 20;
  *  code. `Authorization` is allowed — it is the plugin's own pairing
  *  token, set by the plugin itself, never ambient. */
 const BLOCKED_HEADERS = new Set([
+  // Blocked (sweep 132): the Rust hop transport has decompression
+  // off and forces identity, so a plugin asking for gzip would get
+  // raw compressed bytes back as if they were the body.
+  "accept-encoding",
   "host",
   "content-length",
   "connection",
