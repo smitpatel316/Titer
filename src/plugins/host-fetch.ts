@@ -122,6 +122,16 @@ const BLOCKED_HEADERS = new Set([
   "te",
 ]);
 
+/** Header names must be RFC 7230 tokens. Anything else — leading/trailing
+ *  whitespace, a colon, controls, an empty name — is rejected here rather
+ *  than left for the transport: transports disagree on such names (fetch
+ *  `Headers` refuses them, the Rust hop transport trims then either drops
+ *  the header as blocked or errors the whole hop), and a name like
+ *  `" Cookie"` must never be able to reach a transport that trims
+ *  whitespace and forwards it — that is the ambient-cookie exfiltration
+ *  the blocklist exists to stop. */
+const HEADER_NAME_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
 /** Largest response body the host will read (25 MB). */
 export const HOST_FETCH_MAX_BODY_BYTES = 25 * 1024 * 1024;
 
@@ -354,6 +364,12 @@ export function validateHostFetchArgs(args: unknown): {
     }
     for (const [name, value] of Object.entries(a.headers as Record<string, unknown>)) {
       if (typeof value !== "string") throw plainError(`titer.fetch header “${name}” must be a string.`);
+      if (!HEADER_NAME_TOKEN.test(name)) {
+        throw plainError(`titer.fetch header name “${name}” is not a valid header name.`);
+      }
+      if (value.includes("\r") || value.includes("\n")) {
+        throw plainError(`titer.fetch header “${name}” must not contain line breaks.`);
+      }
       if (BLOCKED_HEADERS.has(name.toLowerCase())) {
         throw plainError(`titer.fetch cannot set the “${name}” header.`);
       }

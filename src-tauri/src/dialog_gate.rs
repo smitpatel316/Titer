@@ -1055,5 +1055,171 @@ mod tests {
         .await
         .expect("next dialog blocked by a dead parked render");
         assert!(granted.is_ok(), "next dialog refused: {granted:?}");
+    // ── Round 16 Lane E: cross-window / destroy-race pins ─────────────
+    // The three tests above cover the happy FIFO paths. These pin the
+    // survivor-window races around them: a release naming the wrong
+    // window/label, a late release from a destroyed window arriving
+    // after a survivor's picker presented, unbalanced end() calls, and
+    // forgetting a window the gate never knew. (The forget_window
+    // Js-head extraction race is owned by open PR #246 and deliberately
+    // not duplicated here.)
+
+    fn recorder(order: &Arc<Mutex<Vec<String>>>, label: &str) -> Presenter {
+        let order = order.clone();
+        let label = label.to_string();
+        Box::new(move || order.lock().unwrap().push(label))
+    }
+
+    #[test]
+    fn release_id_is_authoritative_and_window_label_release_is_matched() {
+        // Sweep-131 by-id semantics (#253): picker_done releases by id
+        // alone (window/label are log context), so the right id frees
+        // the slot even when the named window differs — a stale
+        // callback can never free with a wrong id. The legacy
+        // window+label release matches the showing entry exactly.
+        let gate = DialogGateState::default();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let first = gate.enqueue_picker("project-1", "first", |_| recorder(&order, "first"));
+        let second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
+        // Wrong id frees nothing.
+        gate.picker_done(second, "project-1", "first");
+        assert_eq!(
+            order.lock().unwrap().clone(),
+            vec!["first".to_string()],
+            "wrong-id release presented the queued picker over the showing one"
+        );
+        // Right id frees even with a mismatched window name.
+        gate.picker_done(first, "project-2", "first");
+        assert_eq!(order.lock().unwrap().clone(), vec!["first".to_string(), "second".to_string()]);
+        // Legacy release naming the queued window/label frees nothing
+        // while second shows under project-2.
+        gate.release("project-1", "second");
+        assert_eq!(order.lock().unwrap().len(), 2, "mismatched legacy release presented over the showing picker");
+        gate.picker_done(second, "project-2", "second");
+        assert_eq!(order.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn late_picker_done_from_destroyed_window_does_not_free_survivor() {
+        let gate = DialogGateState::default();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let first = gate.enqueue_picker("project-1", "first", |_| recorder(&order, "first"));
+        let second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
+        let third = gate.enqueue_picker("project-3", "third", |_| recorder(&order, "third"));
+        // Destroying the showing window frees the slot and the head
+        // survivor picker presents from forget_window's own extraction.
+        gate.forget_window("project-1");
+        assert_eq!(order.lock().unwrap().clone(), vec!["first".to_string(), "second".to_string()]);
+        // The destroyed window's pick callback now fires late; its
+        // release must not free the survivor's showing slot.
+        gate.picker_done(first, "project-1", "first");
+        assert_eq!(
+            order.lock().unwrap().clone(),
+            vec!["first".to_string(), "second".to_string()],
+            "late destroy-window release presented over the survivor"
+        );
+        gate.picker_done(second, "project-2", "second");
+        assert_eq!(
+            order.lock().unwrap().clone(),
+            vec!["first".to_string(), "second".to_string(), "third".to_string()]
+        );
+    }
+
+    #[test]
+    fn unbalanced_and_double_end_do_not_present_over_showing() {
+        let gate = DialogGateState::default();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let first = gate.enqueue_picker("project-1", "first", |_| recorder(&order, "first"));
+        let second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
+        // end() without a begin, and a second end() for a finished span,
+        // are ignored — neither presents over the showing picker.
+        gate.end("project-2", "never-began");
+        gate.begin("project-2", "span");
+        gate.end("project-2", "span");
+        gate.end("project-2", "span");
+        assert_eq!(total_busy(&gate.lock()), 0);
+        assert_eq!(order.lock().unwrap().clone(), vec!["first".to_string()]);
+        gate.picker_done(first, "project-1", "first");
+        assert_eq!(order.lock().unwrap().clone(), vec!["first".to_string(), "second".to_string()]);
+    }
+
+    #[test]
+    fn forget_unknown_window_leaves_other_windows_untouched() {
+        let gate = DialogGateState::default();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        gate.begin("project-1", "figure-svg");
+        let survivor = gate.enqueue_picker("project-2", "survivor", |_| recorder(&order, "survivor"));
+        gate.forget_window("project-9");
+        assert_eq!(total_busy(&gate.lock()), 1, "forgetting an unknown window cleared a live span");
+        assert!(order.lock().unwrap().is_empty(), "unknown-window forget presented over a busy span");
+        gate.end("project-1", "figure-svg");
+        assert_eq!(order.lock().unwrap().clone(), vec!["survivor".to_string()]);
+    }
+
+    #[test]
+    fn forget_busy_window_is_idempotent_and_presents_survivor_once() {
+        let gate = DialogGateState::default();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        gate.begin("project-1", "export-pdf");
+        let survivor = gate.enqueue_picker("project-2", "survivor", |_| recorder(&order, "survivor"));
+        gate.forget_window("project-1");
+        gate.forget_window("project-1");
+        assert_eq!(
+            order.lock().unwrap().clone(),
+            vec!["survivor".to_string()],
+            "double forget presented the survivor picker other than once"
+        );
+        assert_eq!(total_busy(&gate.lock()), 0);
+        gate.picker_done(survivor, "project-2", "survivor");
+    }
+
+    async fn wait_until_queued(gate: &DialogGateState, window: &str) {
+        for _ in 0..200 {
+            {
+                let inner = gate.lock();
+                if inner.queue.iter().any(|q| matches!(q, Queued::Js { window: w, .. } if w == window)) {
+                    return;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        panic!("Js waiter for {window} never queued");
+    }
+
+    #[tokio::test]
+    async fn acquire_grants_after_other_window_span_ends() {
+        let gate = Arc::new(DialogGateState::default());
+        gate.begin("project-1", "figure-svg");
+        let waiting = gate.clone();
+        let task = tokio::spawn(async move { waiting.acquire("project-2", "msg").await });
+        wait_until_queued(&gate, "project-2").await;
+        assert!(!task.is_finished(), "acquire granted over a busy span in another window");
+        gate.end("project-1", "figure-svg");
+        let id = tokio::time::timeout(std::time::Duration::from_secs(2), task)
+            .await
+            .expect("acquire never resolved after the span ended")
+            .expect("acquire task panicked")
+            .expect("acquire refused a live survivor window");
+        gate.release_id(id, "project-2", "msg");
+    }
+
+    #[tokio::test]
+    async fn acquire_refused_when_own_window_forgotten_while_queued() {
+        let gate = Arc::new(DialogGateState::default());
+        // A live busy span in project-1 keeps the gate shut while
+        // project-2's waiter sits queued, so the forget below drops
+        // exactly that waiter.
+        gate.begin("project-1", "figure-svg");
+        let waiting = gate.clone();
+        let task = tokio::spawn(async move { waiting.acquire("project-2", "msg").await });
+        wait_until_queued(&gate, "project-2").await;
+        gate.forget_window("project-2");
+        let err = tokio::time::timeout(std::time::Duration::from_secs(2), task)
+            .await
+            .expect("acquire never resolved after its window was forgotten")
+            .expect("acquire task panicked")
+            .expect_err("acquire granted a dialog for a destroyed window");
+        assert!(err.contains("window project-2 closed while"), "unexpected refusal: {err}");
+        gate.end("project-1", "figure-svg");
     }
 }
