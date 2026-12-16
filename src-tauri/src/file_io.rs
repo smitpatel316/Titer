@@ -19,7 +19,6 @@ pub(crate) fn check_extension(path: &str, allowed: &[&str]) -> Result<(), String
     }
 }
 
-
 /// A file's text, with a leading UTF-8 BOM stripped (FF-F11): a BOM `.hlx`
 /// used to fail JSON parsing as "damaged", and a non-UTF-8 file used to fail
 /// `read_to_string` with the same bare I/O error as a missing file — so the
@@ -82,7 +81,13 @@ pub(crate) fn decode_utf16_fallback(bytes: &[u8]) -> String {
         .as_chunks::<2>()
         .0
         .iter()
-        .map(|pair| if little_endian { u16::from_le_bytes([pair[0], pair[1]]) } else { u16::from_be_bytes([pair[0], pair[1]]) })
+        .map(|pair| {
+            if little_endian {
+                u16::from_le_bytes([pair[0], pair[1]])
+            } else {
+                u16::from_be_bytes([pair[0], pair[1]])
+            }
+        })
         .collect();
     char::decode_utf16(units).map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
 }
@@ -97,10 +102,7 @@ pub(crate) fn decode_utf16_fallback(bytes: &[u8]) -> String {
 /// UTF-8 text does not match the UTF-16 shape (a majority of NUL high
 /// bytes on one side, none on the other), so it is unaffected.
 pub(crate) fn decode_data_bytes(bytes: Vec<u8>) -> String {
-    if bytes.starts_with(&[0xff, 0xfe])
-        || bytes.starts_with(&[0xfe, 0xff])
-        || looks_like_utf16(&bytes)
-    {
+    if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) || looks_like_utf16(&bytes) {
         return decode_utf16_fallback(&bytes);
     }
     match String::from_utf8(bytes) {
@@ -131,10 +133,10 @@ pub(crate) fn looks_like_utf16(bytes: &[u8]) -> bool {
 /// (the five undefined slots map to the C1 controls, as browsers do).
 pub(crate) fn windows_1252_char(byte: u8) -> char {
     const HIGH: [char; 32] = [
-        '\u{20ac}', '\u{0081}', '\u{201a}', '\u{0192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}',
-        '\u{02c6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008d}', '\u{017d}', '\u{008f}',
-        '\u{0090}', '\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}',
-        '\u{02dc}', '\u{2122}', '\u{0161}', '\u{203a}', '\u{0153}', '\u{009d}', '\u{017e}', '\u{0178}',
+        '\u{20ac}', '\u{0081}', '\u{201a}', '\u{0192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{02c6}',
+        '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008d}', '\u{017d}', '\u{008f}', '\u{0090}', '\u{2018}',
+        '\u{2019}', '\u{201c}', '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{02dc}', '\u{2122}', '\u{0161}',
+        '\u{203a}', '\u{0153}', '\u{009d}', '\u{017e}', '\u{0178}',
     ];
     if (0x80..0xa0).contains(&byte) {
         HIGH[(byte - 0x80) as usize]
@@ -188,11 +190,7 @@ pub(crate) fn read_capped_bytes(canonical: &Path, display: &str) -> Result<Vec<u
 /// `read_capped_bytes` under an explicit cap (the project read path uses
 /// `MAX_PROJECT_READ_BYTES`): same stat-then-bounded-read shape, same
 /// "not found:" distinction for a missing file.
-pub(crate) fn read_capped_bytes_with_cap(
-    canonical: &Path,
-    display: &str,
-    cap: u64,
-) -> Result<Vec<u8>, String> {
+pub(crate) fn read_capped_bytes_with_cap(canonical: &Path, display: &str, cap: u64) -> Result<Vec<u8>, String> {
     use std::io::Read as _; // `take` below
     let file = fs::File::open(canonical).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
@@ -230,12 +228,25 @@ pub(crate) fn is_prism_container(bytes: &[u8]) -> bool {
     ZIP_MAGICS.iter().any(|magic| bytes.starts_with(magic)) || bytes.starts_with(OLE2_MAGIC)
 }
 
+/// The read cap for one canonical file (sweep 131 Low #12): project
+/// files Titer itself saved (`.hlx`/`.pzt`/`.pzm`, strict UTF-8) read
+/// under the 512 MiB project cap so a saved project stays reopenable;
+/// everything else — data imports and the `.pzfx` Prism import, which
+/// previously inherited the project cap merely by sharing the
+/// strict-UTF-8 path — keeps the 64 MiB import cap, matching
+/// `read_prism_bytes` for `.prism`/`.pzf`.
+pub(crate) fn read_cap_for(canonical: &Path, fallback_decode: bool) -> u64 {
+    let ext = canonical.extension().and_then(|ext| ext.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    if !fallback_decode && matches!(ext.as_str(), "hlx" | "pzt" | "pzm") {
+        MAX_PROJECT_READ_BYTES
+    } else {
+        MAX_READ_BYTES
+    }
+}
+
 pub(crate) fn read_file_text(path: &str, allowed: &[&str], fallback_decode: bool) -> Result<String, String> {
     let canonical = canonical_checked_path(path, allowed)?;
-    // Project files (the strict-UTF-8 path) read under the project cap
-    // so a project Titer saved stays reopenable; data files keep the
-    // 64 MiB import cap.
-    let cap = if fallback_decode { MAX_READ_BYTES } else { MAX_PROJECT_READ_BYTES };
+    let cap = read_cap_for(&canonical, fallback_decode);
     let bytes = read_capped_bytes_with_cap(&canonical, path, cap)?;
     if fallback_decode {
         return Ok(decode_data_bytes(bytes));
@@ -245,11 +256,7 @@ pub(crate) fn read_file_text(path: &str, allowed: &[&str], fallback_decode: bool
     // (the container magic, not the extension alone); the page turns
     // the marker into the clear message (`prismTemplateReadMessage` in
     // src/lib/template.ts).
-    let ext = canonical
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(str::to_ascii_lowercase)
-        .unwrap_or_default();
+    let ext = canonical.extension().and_then(|ext| ext.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
     if (ext == "pzt" || ext == "pzm") && is_prism_container(&bytes) {
         return Err(format!("prism-template: {path}"));
     }
@@ -274,11 +281,11 @@ pub(crate) async fn read_text(path: String) -> Result<String, String> {
 /// A Prism `.pzfx` file's text, for import. Only `.pzfx` — project files
 /// (`.hlx`, `.pzt`, `.pzm`) go through `read_text`. Async, like
 /// `read_text` (seq 248): a TCC-blocked read must never park the main thread.
+/// Capped at the 64 MiB import bound (`read_cap_for`), not the 512 MiB
+/// project bound (sweep 131 Low #12).
 #[tauri::command]
 pub(crate) async fn read_prism_text(path: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || read_text_with_bom(path, &["pzfx"]))
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || read_text_with_bom(path, &["pzfx"])).await.map_err(|e| e.to_string())?
 }
 
 /// A Prism `.prism` or `.pzf` file's bytes, for import — a `.prism` file is
@@ -309,6 +316,22 @@ pub(crate) async fn read_prism_bytes(path: String) -> Result<String, String> {
 /// an absolute path another party saved into the project, or one an
 /// MCP client chose programmatically — never authorizes the read:
 /// escapes are refused loudly, never silently rebased into the project.
+///
+/// Trust boundary, stated plainly (sweep 131 Med #2): Rust cannot
+/// verify the pick — the Link/Locate panel is shown by the JS side
+/// through the dialog plugin, so `approved_absolute` arrives as a
+/// caller-asserted boolean, not proof of consent. The guarantee
+/// therefore rests on the TS side stamping it only at pick time and
+/// stripping it from project files on load, so a path another party
+/// saved cannot carry its own approval in. What Rust enforces
+/// regardless: the approval counts only for an absolute given path
+/// (a relative escape can never be approved into validity), the
+/// image-extension allowlist on the canonical target, and the read
+/// cap. Requiring project containment unconditionally would break
+/// legitimately picked images outside the project folder, which is
+/// the feature this flag exists for; a Rust-side pick registry (the
+/// panel moving behind a Rust command that records picked paths) is
+/// the stronger fix if the threat model ever demands it.
 pub(crate) fn linked_image_read_allowed(
     canonical_target: &Path,
     canonical_project_file: &Path,
@@ -370,9 +393,7 @@ pub(crate) async fn read_image_bytes(
 /// use (a relative write lands relative to this directory).
 #[tauri::command]
 pub(crate) fn app_current_dir() -> Result<String, String> {
-    std::env::current_dir()
-        .map(|p| p.to_string_lossy().into_owned())
-        .map_err(|e| e.to_string())
+    std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).map_err(|e| e.to_string())
 }
 
 /// A data file's (`.csv`, `.tsv`, `.txt`, `.dat`, `.prn`) text, for import. Only those —
@@ -405,8 +426,8 @@ pub(crate) async fn read_data_bytes(path: String) -> Result<String, String> {
 /// (csv/xlsx/txt/xml). A format missing here fails at the gate before its
 /// writer runs (v1.6 BUG D: xlsx was missing, so every xlsx export failed).
 pub(crate) const WRITE_FILE_EXTENSIONS: &[&str] = &[
-    "hlx", "prism", "pzt", "pzm", "pzfx", "png", "jpg", "jpeg", "svg", "pdf", "tif", "tiff", "bmp", "eps", "csv", "txt", "xlsx",
-    "xml", "docx", "pptx", "wsp", "fcs",
+    "hlx", "prism", "pzt", "pzm", "pzfx", "png", "jpg", "jpeg", "svg", "pdf", "tif", "tiff", "bmp", "eps", "csv",
+    "txt", "xlsx", "xml", "docx", "pptx", "wsp", "fcs",
 ];
 
 /// Writes the raw request body to the (URL-encoded) `path` header, atomically.
@@ -421,9 +442,7 @@ pub(crate) async fn write_file(request: Request<'_>) -> Result<(), String> {
     check_extension(&path, WRITE_FILE_EXTENSIONS)?;
     let InvokeBody::Raw(data) = request.body() else { return Err("expected raw bytes".into()) };
     let data = data.clone();
-    tokio::task::spawn_blocking(move || write_atomically(Path::new(&path), &data))
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || write_atomically(Path::new(&path), &data)).await.map_err(|e| e.to_string())?
 }
 
 /// A temp file renamed over `path`, so a save is never left half-written: its bytes are
@@ -491,9 +510,7 @@ pub(crate) fn sync_parent_dir(path: &Path) {
 /// ~/Desktop can block on a macOS TCC consent prompt).
 #[tauri::command]
 pub(crate) async fn move_file(from: String, to: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || move_file_blocking(&from, &to))
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || move_file_blocking(&from, &to)).await.map_err(|e| e.to_string())?
 }
 
 /// Lists the `.pzt` template files directly inside a folder (seq 167
@@ -563,9 +580,7 @@ pub(crate) fn move_file_blocking(from: &str, to: &str) -> Result<(), String> {
             Ok(())
         }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(collision_error(to_path)),
-        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
-            move_file_cross_device(from_path, to_path)
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => move_file_cross_device(from_path, to_path),
         Err(_) => {
             // Filesystems that refuse hard links outright (some network
             // / FAT volumes, or a hardened kernel's protected-hardlink
@@ -585,9 +600,7 @@ pub(crate) fn move_file_blocking(from: &str, to: &str) -> Result<(), String> {
 /// On a case-insensitive volume the requested spelling resolves to the
 /// source, even though there is no separate destination directory entry.
 pub(crate) fn is_case_only_rename(from: &Path, to: &Path) -> Result<bool, String> {
-    let (Some(parent), Some(source), Some(destination)) =
-        (from.parent(), from.file_name(), to.file_name())
-    else {
+    let (Some(parent), Some(source), Some(destination)) = (from.parent(), from.file_name(), to.file_name()) else {
         return Ok(false);
     };
     if to.parent() != Some(parent) || source == destination || !names_equal_folded(source, destination) {
@@ -728,5 +741,15 @@ mod fd_lane_tests {
         // Approval on a RELATIVE given path does not authorize an escape.
         assert!(!linked_image_read_allowed(Path::new("/lab/evil.png"), project, true, false));
     }
-}
 
+    #[test]
+    fn pzfx_reads_under_import_cap_not_project_cap() {
+        // Sweep 131 Low #12: .pzfx shared the strict-UTF-8 path and
+        // silently inherited the 512 MiB project cap.
+        assert_eq!(read_cap_for(Path::new("/x/a.pzfx"), false), MAX_READ_BYTES);
+        assert_eq!(read_cap_for(Path::new("/x/a.PZFX"), false), MAX_READ_BYTES);
+        assert_eq!(read_cap_for(Path::new("/x/a.hlx"), false), MAX_PROJECT_READ_BYTES);
+        assert_eq!(read_cap_for(Path::new("/x/a.pzt"), false), MAX_PROJECT_READ_BYTES);
+        assert_eq!(read_cap_for(Path::new("/x/a.csv"), true), MAX_READ_BYTES);
+    }
+}
