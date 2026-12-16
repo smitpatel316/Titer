@@ -32,9 +32,22 @@ export function TabBar({
   const [dragId, setDragId] = React.useState<string | null>(null);
   const [dropTarget, setDropTarget] = React.useState<{ id: string; position: "before" | "after" } | null>(null);
   const tabRefs = React.useRef<Record<string, HTMLDivElement | null>>({});
+  // Sweep 129 L3: a keyboard close unmounts the focused tab and focus
+  // fell to <body>. Remember which tab the keyboard asked to close
+  // (and where it sat); when it actually leaves the bar — the
+  // ask-to-save flow may keep it — focus the tab that took its place.
+  const keyboardClose = React.useRef<{ id: string; index: number } | null>(null);
 
   const tabs = store.tabs;
   const activeTabId = store.activeTabId;
+
+  React.useEffect(() => {
+    const pending = keyboardClose.current;
+    if (!pending || tabs.some((t) => t.id === pending.id)) return;
+    keyboardClose.current = null;
+    const replacement = tabs[Math.min(pending.index, tabs.length - 1)];
+    if (replacement) tabRefs.current[replacement.id]?.focus();
+  }, [tabs]);
 
   const focusAndActivate = (targetIndex: number) => {
     const target = tabs[targetIndex];
@@ -76,6 +89,7 @@ export function TabBar({
               }}
               role="tab"
               aria-selected={active}
+              aria-keyshortcuts="Delete"
               tabIndex={active ? 0 : -1}
               onKeyDown={(e) => {
                 // The close button handles its own keys; a key pressed on
@@ -87,6 +101,7 @@ export function TabBar({
                 // either way, through onRequestCloseTab.
                 if (e.key === "Delete" || e.key === "Backspace") {
                   e.preventDefault();
+                  keyboardClose.current = { id: tab.id, index };
                   onRequestCloseTab(tab.id);
                 } else if ((e.key === "Enter" || e.key === " ") && !active) {
                   e.preventDefault();

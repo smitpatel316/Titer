@@ -548,6 +548,10 @@ export function rowOrderForSort(data: TableData, column: number, direction: RowS
 export function sortRowsByColumn(data: TableData, column: number, direction: RowSortDirection): TableData {
   const order = rowOrderForSort(data, column, direction);
   if (!order) return data;
+  // Already sorted (sweep 129 L4): the identity permutation returns
+  // the data itself, so the store's identity guard makes it a no-op
+  // instead of a dirty undo step that drops cached results.
+  if (order.every((r, i) => r === i)) return data;
   const at = new Map(order.map((old, next) => [old, next]));
   return {
     ...data,
