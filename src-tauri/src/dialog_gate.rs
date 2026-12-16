@@ -84,12 +84,7 @@ pub(crate) struct DialogGateState {
 impl Default for DialogGateState {
     fn default() -> Self {
         Self {
-            inner: Mutex::new(Inner {
-                busy: HashMap::new(),
-                showing: None,
-                queue: VecDeque::new(),
-                forgotten: HashSet::new(),
-            }),
+            inner: Mutex::new(Inner { busy: HashMap::new(), showing: None, queue: VecDeque::new(), forgotten: HashSet::new() }),
             notify: Notify::new(),
             next_id: AtomicU64::new(1),
         }
@@ -175,7 +170,6 @@ impl DialogGateState {
                         );
                     }
                     Some(_) => {
-                        // Park until release/forget notifies.
                         drop(inner);
                         notified.await;
                         continue;
@@ -331,7 +325,8 @@ impl DialogGateState {
     /// once (from this call) when the slot is free and no window is
     /// busy; otherwise on the next end/release that frees it. The
     /// presenter is built by `make_presenter` with the picker's id,
-    /// so its callback can release by id (sweep 131 Low #8).
+    /// so its callback can release by id (sweep 131 Low #8). Returns
+    /// the picker's id.
     pub(crate) fn enqueue_picker(
         &self,
         window: &str,
@@ -540,9 +535,7 @@ mod tests {
         gate.begin("project-1", "figure-svg");
         let presented = Arc::new(AtomicBool::new(false));
         let seen = presented.clone();
-        gate.enqueue_picker("project-2", "choosePrismFile", move |_| {
-            Box::new(move || seen.store(true, AtomicOrdering::SeqCst))
-        });
+        gate.enqueue_picker("project-2", "choosePrismFile", move |_| Box::new(move || seen.store(true, AtomicOrdering::SeqCst)));
         assert!(!presented.load(AtomicOrdering::SeqCst), "picker presented over a busy span");
         gate.end("project-1", "figure-svg");
         assert!(presented.load(AtomicOrdering::SeqCst), "picker did not present after the span ended");
@@ -554,9 +547,7 @@ mod tests {
         gate.begin("project-1", "figure-svg");
         let presented = Arc::new(AtomicBool::new(false));
         let seen = presented.clone();
-        gate.enqueue_picker("project-1", "chooseDataFile", move |_| {
-            Box::new(move || seen.store(true, AtomicOrdering::SeqCst))
-        });
+        gate.enqueue_picker("project-1", "chooseDataFile", move |_| Box::new(move || seen.store(true, AtomicOrdering::SeqCst)));
         gate.forget_window("project-1");
         assert!(!presented.load(AtomicOrdering::SeqCst), "dead window's picker presented");
         assert_eq!(total_busy(&gate.lock()), 0, "dead window's busy span leaked");
@@ -586,6 +577,7 @@ mod tests {
         let shown = order.lock().unwrap().clone();
         assert_eq!(shown, vec!["first".to_string(), "second".to_string()]);
     }
+
     #[tokio::test]
     async fn forget_window_keeps_live_windows_queued_js_dialog() {
         // Sweep 131 Med #1: the head of the queue is a JS dialog of a
@@ -597,7 +589,6 @@ mod tests {
             let gate = gate.clone();
             tokio::spawn(async move { gate.acquire("project-2", "save").await })
         };
-        // Let the waiter queue behind the busy span.
         tokio::task::yield_now().await;
         gate.forget_window("project-1");
         let granted = tokio::time::timeout(std::time::Duration::from_secs(5), waiter)
@@ -631,9 +622,12 @@ mod tests {
         // would deadlock (release happens after the show resolves).
         let gate = DialogGateState::default();
         let _id = gate.acquire("project-1", "save").await.unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(5), gate.begin_wait("project-1", "figure-svg"))
-            .await
-            .expect("same-window begin_wait deadlocked");
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            gate.begin_wait("project-1", "figure-svg"),
+        )
+        .await
+        .expect("same-window begin_wait deadlocked");
         assert_eq!(total_busy(&gate.lock()), 1);
     }
 }
