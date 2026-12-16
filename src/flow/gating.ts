@@ -889,9 +889,20 @@ function parseXml(xml: string): XmlElement {
       return canonical ? `${canonical}:${name.slice(at + 1)}` : name;
     };
     el.tag = elementName(el.tag);
-    el.attrs = Object.fromEntries(
-      Object.entries(el.attrs).map(([k, v]) => [k.startsWith("xmlns") ? k : attributeName(k), v]),
-    );
+    // Two prefixes bound to one canonical URI (gating:id + g:id)
+    // canonicalise to the same name: refuse like the raw duplicate
+    // check in tokenisation, never silently keep the last value.
+    const canonicalAttrs: Record<string, string> = {};
+    for (const [k, v] of Object.entries(el.attrs)) {
+      const name = k === "xmlns" || k.startsWith("xmlns:") ? k : attributeName(k);
+      if (Object.hasOwn(canonicalAttrs, name)) {
+        throw new Error(
+          `Duplicate attribute "${name}" on <${el.tag}> in Gating-ML — refused, never half-read.`,
+        );
+      }
+      canonicalAttrs[name] = v;
+    }
+    el.attrs = canonicalAttrs;
     el.children.forEach((child) => walk(child, local));
   };
   walk(gating, new Map());

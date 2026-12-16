@@ -153,6 +153,25 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
                 kind.as_str()
             ));
         }
+        if kind == TransformKind::Hyperlog {
+            // Sweep 132 (TS mirror): a tiny positive W passes every
+            // range check above, but ca = exp(b·x0)/w overflows
+            // (W ≲ 1e-308 at the defaults) and fa/a collapse to NaN —
+            // every event maps to NaN. Finite-check the solved
+            // coefficients (a must also stay positive) and refuse.
+            let coeffs = hyperlog_coeffs(t, w, m, a);
+            if !(coeffs.a > 0.0)
+                || !coeffs.a.is_finite()
+                || !coeffs.b.is_finite()
+                || !coeffs.c.is_finite()
+                || !coeffs.f.is_finite()
+                || !coeffs.x1.is_finite()
+            {
+                return Err(format!(
+                    "Hyperlog parameters collapse in the coefficient solve (got T={t}, W={w}, M={m}, A={a}) — W is too small for ca = exp(b·x0)/(W/(M+A)) to stay finite."
+                ));
+            }
+        }
     }
     if kind == TransformKind::Linear && t + a <= 0.0 {
         return Err(format!(
@@ -556,6 +575,19 @@ mod tests {
         assert!((transform_value(&t, 262144.0) - 1.0).abs() < 1e-9, "logicle M=300 must still map T -> 1");
         let t = resolve_transform("hyperlog", &serde_json::json!({ "T": 262144, "M": 300 })).unwrap();
         assert!((transform_value(&t, 262144.0) - 1.0).abs() < 1e-9, "hyperlog M=300 must still map T -> 1");
+    }
+
+    #[test]
+    fn sweep132_hyperlog_tiny_w_rejected() {
+        // W=1e-320 passes W > 0 / W ≤ M/2 / the (M+A)·ln10 guard, but
+        // ca = exp(b·x0)/w overflows and every event maps to NaN.
+        assert!(resolve_transform("hyperlog", &serde_json::json!({ "W": 1e-320 })).is_err());
+        // W=1e-300 keeps ca finite and still maps T -> 1.
+        let t = resolve_transform("hyperlog", &serde_json::json!({ "W": 1e-300 })).unwrap();
+        assert!(
+            (transform_value(&t, 262144.0) - 1.0).abs() < 1e-9,
+            "hyperlog W=1e-300 must still map T -> 1"
+        );
     }
 
     #[test]

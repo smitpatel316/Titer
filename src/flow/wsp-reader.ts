@@ -864,14 +864,16 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
     // instead of counting 1..bound — a hostile $P1000000000N made
     // the counting walk spin a billion iterations on a one-key file.
     const parCount = num(keywords.get("$PAR"));
-    const namedIndices: number[] = [];
+    // A Set: $P01N and $P1N name the same index — pushing both read
+    // the canonical $P1N twice and duplicated the parameter.
+    const namedIndexSet = new Set<number>();
     for (const key of keywords.keys()) {
       const m = /^\$P(\d+)N$/.exec(key);
       if (!m) continue;
       const nParam = Number(m[1]);
-      if (nParam >= 1 && (parCount === undefined || nParam <= parCount)) namedIndices.push(nParam);
+      if (nParam >= 1 && (parCount === undefined || nParam <= parCount)) namedIndexSet.add(nParam);
     }
-    namedIndices.sort((a, b) => a - b);
+    const namedIndices = [...namedIndexSet].sort((a, b) => a - b);
     for (const nParam of namedIndices) {
       const paramName = keywords.get(`$P${nParam}N`);
       if (!paramName) continue;
