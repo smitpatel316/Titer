@@ -88,7 +88,22 @@ const binIndex = (v: number, lo: number, hi: number, bins: number): number => {
   const i = Math.floor(binPosition(v, lo, hi, bins));
   // !(i >= 0) also catches NaN (degenerate foreign range): the event
   // still lands in a bin, so total == sum of counts holds.
-  return !(i >= 0) ? 0 : i >= bins ? bins - 1 : i;
+  let index = !(i >= 0) ? 0 : i >= bins ? bins - 1 : i;
+  if (Number.isFinite(lo) && Number.isFinite(hi) && !Number.isFinite((hi - lo) / bins)) {
+    // Span-overflow range: the scaled position rounds offsets far
+    // below the range magnitude away (v=-5 over [-1e308, 1e308]
+    // computes position exactly 4 of 8), losing which side of an
+    // edge the value falls on. Re-check against the weighted edges
+    // linearEdges produced — comparisons keep the side even when
+    // the position cannot represent the offset.
+    const edge = (k: number): number => {
+      const t = k / bins;
+      return lo * (1 - t) + hi * t;
+    };
+    while (index > 0 && v < edge(index)) index--;
+    while (index < bins - 1 && v >= edge(index + 1)) index++;
+  }
+  return index;
 };
 
 export interface Bin2DResult {
