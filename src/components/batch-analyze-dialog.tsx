@@ -4,17 +4,20 @@
 // the store's batchRunAnalysis (the #140 planner) and, when asked, runs
 // them to completion and lands a collected-results table
 // ("Batch results") built by batchResultsTableData — per-table ok/error
-// rows, never a blank masquerading as a result. Default settings only:
-// edit a created analysis afterward (its params dialog) to change its
-// options. Follows the Wand dialog's shape (menu table pre-checked).
+// rows, never a blank masquerading as a result. The dialog edits the
+// test's scalar settings (choice / yes-no / number params — see
+// batchParamFields); dataset-naming settings (which columns or sets)
+// stay per-table defaults, editable on each created analysis afterward.
+// Follows the Wand dialog's shape (menu table pre-checked).
 import * as React from "react";
 import { ANALYSES } from "../stats";
-import type { AnalysisType } from "../stats/types";
-import { Button, Checkbox, Field, Input, Select } from "../ui/controls";
+import type { AnalysisParams, AnalysisType } from "../stats/types";
+import { Button, Checkbox, Field, Input, NumberInput, Select } from "../ui/controls";
 import { Dialog } from "../ui/dialog";
 import { alert } from "../native";
 import { useOutline, useProjectStore } from "../store/use-project-store";
 import {
+  batchParamFields,
   batchReportMessage,
   batchResultsTableData,
   collectBatchOutcomes,
@@ -36,6 +39,18 @@ export function BatchAnalyzeDialog() {
   const [name, setName] = React.useState("");
   const [targets, setTargets] = React.useState<ReadonlySet<string>>(new Set());
   const [collect, setCollect] = React.useState(true);
+  // The test's scalar settings, shared by every target. Absent = the
+  // runner's default; setting a field stores it, clearing it (the
+  // "Default" choice, an emptied number) removes it again.
+  const [paramValues, setParamValues] = React.useState<Record<string, unknown>>({});
+  const paramFields = React.useMemo(() => batchParamFields(testType), [testType]);
+  const setParam = (key: string, value: unknown) =>
+    setParamValues((prev) => {
+      const next = { ...prev };
+      if (value === undefined) delete next[key];
+      else next[key] = value;
+      return next;
+    });
 
   const open = selector?.kind === "batch-analyze";
   const targetTableId = open ? selector.tableId : "";
@@ -50,6 +65,7 @@ export function BatchAnalyzeDialog() {
   React.useEffect(() => {
     if (!open) return;
     setName("");
+    setParamValues({});
     setCollect(true);
     setTargets(new Set([targetTableId]));
     const originType = nodesRef.current[targetTableId]?.tableType ?? "column";
@@ -59,8 +75,8 @@ export function BatchAnalyzeDialog() {
 
   // Live offered/skipped preview: a dry run of the very planner Apply
   // dispatches through, so the preview cannot disagree with the run.
-  // Invalid default params for the chosen test surface here, loudly,
-  // and disable Apply. useMemo on [testType, targets, name, nodes]:
+  // Invalid settings for the chosen test surface here, loudly, and
+  // disable Apply. useMemo on [testType, targets, name, nodes]:
   // nodes changes identity on every dispatch, which is exactly when a
   // preview should refresh.
   const nodes = store.nodes;
@@ -71,7 +87,7 @@ export function BatchAnalyzeDialog() {
       const planned = planBatchAnalysis(
         { nodes, childOrder },
         testType,
-        {},
+        paramValues as AnalysisParams,
         [...targets],
         name.trim() || undefined,
         () => "preview",
@@ -80,7 +96,7 @@ export function BatchAnalyzeDialog() {
     } catch (err) {
       return { error: err instanceof Error ? err.message : String(err) };
     }
-  }, [open, testType, targets, name, nodes, childOrder]);
+  }, [open, testType, paramValues, targets, name, nodes, childOrder]);
 
   if (!open) return null;
 
@@ -90,7 +106,7 @@ export function BatchAnalyzeDialog() {
     if (!canApply) return;
     let report: BatchReport;
     try {
-      report = batchRunAnalysis(testType, {}, [...targets], name.trim() || undefined);
+      report = batchRunAnalysis(testType, paramValues as AnalysisParams, [...targets], name.trim() || undefined);
     } catch (err) {
       void alert(
         "Couldn't Batch Analyze",
@@ -115,7 +131,15 @@ export function BatchAnalyzeDialog() {
             if (!table?.data) {
               return { error: `table “${created.tableName}” no longer exists` };
             }
-            return { data: table.data, analysisType: report.analysisType, params: {} };
+            // The params the created node actually carries (stored by
+            // the planner), falling back to this dialog's settings if
+            // the node vanished between creation and collection.
+            const createdNode = nodesRef.current[created.analysisId];
+            return {
+              data: table.data,
+              analysisType: report.analysisType,
+              params: createdNode?.analysisParams ?? (paramValues as AnalysisParams),
+            };
           },
         });
         createTableWithData("column", batchResultsTableData(report, outcomes), "Batch results");
@@ -140,7 +164,7 @@ export function BatchAnalyzeDialog() {
       onClose={closeSelector}
       onReturn={apply}
       title="Batch Analyze"
-      description="Run one test on several tables at once, with their default settings."
+      description="Run one test on several tables at once, with the settings below."
       footer={
         <Button variant="accent" disabled={!canApply} onClick={apply}>
           Batch Analyze
@@ -150,11 +174,67 @@ export function BatchAnalyzeDialog() {
       <Field label="Test">
         <Select
           value={testType}
-          onChange={(value) => setTestType(value as AnalysisType)}
+          onChange={(value) => {
+            setTestType(value as AnalysisType);
+            // Settings belong to the test they were set for; carrying
+            // them to another test would refuse (or worse, misapply).
+            setParamValues({});
+          }}
           options={TESTS}
           placeholder="Choose a test…"
         />
       </Field>
+      {paramFields.map((field) => {
+        if (field.kind === "choice") {
+          const stored = paramValues[field.key];
+          return (
+            <Field key={field.key} label={field.label}>
+              <Select
+                value={typeof stored === "string" ? stored : ""}
+                onChange={(value) => setParam(field.key, value === "" ? undefined : value)}
+                options={(field.choices ?? []).map((choice) => ({ value: choice, label: choice }))}
+                placeholder={
+                  field.defaultValue !== undefined ? `Default (${String(field.defaultValue)})` : "Default"
+                }
+                ariaLabel={field.label}
+              />
+            </Field>
+          );
+        }
+        if (field.kind === "yesno") {
+          const stored = paramValues[field.key];
+          const checked =
+            typeof stored === "boolean"
+              ? stored
+              : typeof field.defaultValue === "boolean"
+                ? field.defaultValue
+                : false;
+          return (
+            <label key={field.key} className="flex items-center gap-2 text-regular">
+              <Checkbox checked={checked} onChange={(next) => setParam(field.key, next)} aria-label={field.label} />
+              {field.label}
+            </label>
+          );
+        }
+        const stored = paramValues[field.key];
+        return (
+          <Field key={field.key} label={field.label}>
+            <NumberInput
+              value={
+                typeof stored === "number"
+                  ? stored
+                  : typeof field.defaultValue === "number"
+                    ? field.defaultValue
+                    : null
+              }
+              onChange={(value) => setParam(field.key, value ?? undefined)}
+              min={field.min}
+              max={field.max}
+              aria-label={field.label}
+            />
+          </Field>
+        );
+      })}
       <Field label="Name for the new analyses">
         <Input
           value={name}
@@ -209,7 +289,8 @@ export function BatchAnalyzeDialog() {
         Also run them and create a “Batch results” table
       </label>
       <p className="text-regular text-secondary">
-        Runs with default settings. Edit a created analysis afterward to change its options.
+        Settings left at their default use the test's own default. Which data sets each table
+        analyzes stays per-table — edit a created analysis afterward to change those.
       </p>
     </Dialog>
   );
