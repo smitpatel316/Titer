@@ -87038,12 +87038,15 @@ check("csv-fuzz L4 fix: adjusted column names and skipped empty rows are noted",
     ["r1", "1"],
     ["r3", "3"],
   ]);
-  ok(blank.notes.some((n) => n.includes("empty row")), `empty-row note missing: ${JSON.stringify(blank.notes)}`);
+  ok(
+    blank.notes.some((n) => n.includes("1 empty row was skipped.")),
+    `one-empty-row note missing: ${JSON.stringify(blank.notes)}`,
+  );
   const trailing = await importTabularFile("x.csv", "Title,A\nr1,1\n\n\n");
   deepStrictEqual(trailing.data.rows, [["r1", "1"]]);
   ok(
-    trailing.notes.some((n) => n.includes("empty row")),
-    `trailing-empty-row note missing: ${JSON.stringify(trailing.notes)}`,
+    trailing.notes.some((n) => n.includes("2 empty rows were skipped.")),
+    `two-empty-rows note missing: ${JSON.stringify(trailing.notes)}`,
   );
 });
 
@@ -87373,9 +87376,10 @@ check("xlsx-fuzz: unresolvable shared-string references blank loudly (notes)", a
     if (ss !== null) zip.file("xl/sharedStrings.xml", ss);
     return zip.generateAsync({ type: "uint8array" });
   };
-  const ss = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Alpha</t></si></sst>`;
+  const ss = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Alpha</t></si><si><t>Beta</t></si><si><t>Two</t></si></sst>`;
   const parsed = await parseXlsx(await make(ss));
-  // E1/F1: non-decimal spellings must not truncate via parseInt to index 2.
+  // E1/F1: non-decimal spellings must not truncate via parseInt to index 2
+  // (index 2 exists above, so a truncating parser would wrongly read "Two").
   deepStrictEqual(parsed.sheet.rows, [["Alpha", "", "", "", "", ""]]);
   deepStrictEqual(parsed.otherSheets, ["A & B"]);
   ok(
