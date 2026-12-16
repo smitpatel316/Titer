@@ -43,6 +43,7 @@ const legs = new Map([
   ["plane9", [npm, "run", "test:plane9"]],
   ["plane10", [npm, "run", "test:plane10"]],
   ["plane11", [npm, "run", "test:plane11"]],
+  ["plane12", [npm, "run", "test:plane12"]],
   ["gate-surface", [npm, "run", "test:gate-surface"]],
   ["browser", [npm, "run", "test:ui"]],
   ["cargo-check", ["cargo", "check", "--locked", "--tests", "--manifest-path", "src-tauri/Cargo.toml"]],

@@ -1842,6 +1842,21 @@ fn parse_timestep(pairs: &[(String, String)]) -> (Option<f64>, Option<String>) {
     }
 }
 
+/// Whether scaling a Time column by `step` would destroy a value: a
+/// finite nonzero tick becoming non-finite (overflow past f32) or zero
+/// (underflow) once scaled. Non-finite companions and exact zeros pass
+/// through untouched and never count (CR on #229).
+fn timestep_scaling_destroys(column: &[f32], step: f64) -> bool {
+    column.iter().any(|v| {
+        v.is_finite()
+            && *v != 0.0
+            && {
+                let scaled = (*v as f64 * step) as f32;
+                !scaled.is_finite() || scaled == 0.0
+            }
+    })
+}
+
 /// Seq 709: legacy `$PnE`/`$PnG` linearisation for one decoded column.
 /// `$PnE` is "f1,f2" (decades, value at channel 0): f1 > 0 means the
 /// stored channels are log-amplified, so linear = f2·10^(f1·x/$PnR).
@@ -1865,12 +1880,18 @@ fn linearise_legacy_scaling(
     // column untouched and report failure.
     fn apply_checked(column: &mut [f32], f: impl Fn(f64) -> f64) -> bool {
         let candidate: Vec<f32> = column.iter().map(|v| f(*v as f64) as f32).collect();
+        // Low #198: the zeroing half checks only the candidates paired
+        // with finite inputs — a NaN/inf companion is not 0.0 and must
+        // not mask a gain that zeroes every usable event.
         let destroys = column
             .iter()
             .zip(&candidate)
             .any(|(v, out)| v.is_finite() && !out.is_finite())
             || (column.iter().any(|v| v.is_finite() && *v != 0.0)
-                && candidate.iter().all(|out| *out == 0.0));
+                && column
+                    .iter()
+                    .zip(&candidate)
+                    .all(|(v, out)| !v.is_finite() || *out == 0.0));
         if destroys {
             return false;
         }
@@ -2005,6 +2026,11 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
     let staged_version = staged.version.clone();
     let staged_normalisations = staged.normalisations.clone();
     let staged_has_nextdata = staged.has_nextdata;
+    // Low #28: the chain walk stops before a headerless chained dataset,
+    // but the crate still imports it — remember whether the selected
+    // dataset came from the walk so $TIMESTEP can fall back to the
+    // decoded dataset below instead of dropping to raw ticks silently.
+    let chain_has_dataset = chain.get(dataset).is_some();
     // The crate mmaps the file; drop it before removing a staged copy.
     let read = (|| -> Result<ReadFcsSample, String> {
         // Dataset 0 keeps the cheaper single open; a later dataset needs
@@ -2022,6 +2048,28 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
                     s = if count == 1 { "" } else { "s" }
                 )
             })?
+        };
+        // Low #28 fallback: no chain entry for this dataset (headerless
+        // chained dataset) — read $TIMESTEP from the decoded dataset the
+        // crate imported. The keyword pairs go through the same
+        // `parse_timestep`/`lookup` rules as the chain walk
+        // (case-insensitive, space-padded keys, exact spelling winning),
+        // so a `$tImEsTeP` or ` $TIMESTEP ` key converts ticks exactly
+        // like a headered dataset's (CR on #229).
+        let (time_step, timestep_warning) = if chain_has_dataset {
+            (time_step, timestep_warning)
+        } else {
+            let pairs: Vec<(String, String)> = fcs
+                .metadata
+                .keywords
+                .iter()
+                .filter_map(|(k, v)| v.value_str().map(|raw| (k.clone(), raw.into_owned())))
+                .collect();
+            if lookup(&pairs, "$TIMESTEP").is_some() {
+                parse_timestep(&pairs)
+            } else {
+                (time_step, timestep_warning)
+            }
         };
         let par = *fcs
             .get_number_of_parameters()
@@ -2115,6 +2163,17 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
                 let mut scaled = false;
                 for (parameter, column) in parameters.iter().zip(columns.iter_mut()) {
                     if parameter.name.eq_ignore_ascii_case("time") {
+                        // CR on #229: a positive finite step can still
+                        // overflow a tick to infinity (1e308) or erase
+                        // it to zero (1e-308). Such a column keeps its
+                        // raw ticks with a warning instead of storing
+                        // destroyed values as a successful scaling.
+                        if timestep_scaling_destroys(column, step) {
+                            warnings.push(format!(
+                                "Time was left in raw ticks: scaling by $TIMESTEP {step:e} would overflow or erase its values"
+                            ));
+                            continue;
+                        }
                         for value in column.iter_mut() {
                             if value.is_finite() {
                                 *value = (*value as f64 * step) as f32;
@@ -2426,6 +2485,37 @@ mod tests {
             assert!(note.is_none(), "malformed {pne:?}/{png:?} records no normalisation");
             assert_eq!(warnings.len(), 1, "malformed {pne:?}/{png:?} must warn: {warnings:?}");
         }
+        // Low #198: an absurd gain that zeroes the finite events must be
+        // refused even when a NaN/inf companion would have masked the
+        // old all-zero check; the raw column (companion included) stands.
+        for companion in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut col = vec![42.0f32, companion];
+            let (note, warnings) =
+                linearise_legacy_scaling(&mut col, None, Some("1e308"), 1024);
+            assert!(note.is_none(), "zeroing gain must not apply beside {companion}");
+            assert_eq!(warnings.len(), 1, "zeroing gain must warn beside {companion}: {warnings:?}");
+            assert_eq!(col[0], 42.0, "raw column kept beside {companion}");
+            assert!(col[1].is_nan() == companion.is_nan() && col[1].is_infinite() == companion.is_infinite());
+        }
+        // CR on #229: headerless-fallback keyword matching follows the
+        // chain walk's lookup rules — mixed case and space padding
+        // resolve, and an exact spelling still wins over a variant.
+        let pairs: Vec<(String, String)> = vec![
+            (" $tImEsTeP ".to_string(), "0.001".to_string()),
+            ("$TOT".to_string(), "1".to_string()),
+        ];
+        assert_eq!(parse_timestep(&pairs), (Some(0.001), None));
+        let pairs: Vec<(String, String)> = vec![
+            ("$timestep".to_string(), "0.5".to_string()),
+            ("$TIMESTEP".to_string(), "0.25".to_string()),
+        ];
+        assert_eq!(parse_timestep(&pairs), (Some(0.25), None));
+        // CR on #229: absurd steps that overflow or erase ticks are
+        // unsafe; ordinary steps, zeros and non-finite companions are not.
+        assert!(timestep_scaling_destroys(&[42.0], 1e308));
+        assert!(timestep_scaling_destroys(&[42.0], 1e-308));
+        assert!(!timestep_scaling_destroys(&[42.0, 0.0, f32::NAN], 0.001));
+        assert!(!timestep_scaling_destroys(&[0.0, f32::INFINITY], 1e308));
         // A malformed PnE does not block a valid PnG (and vice versa).
         let mut col = vec![258.0f32];
         let (note, warnings) = linearise_legacy_scaling(&mut col, Some("4,0"), Some("3.67"), 1024);

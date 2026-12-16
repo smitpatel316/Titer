@@ -59,6 +59,9 @@ mod ai_provider;
 // MCP tool, not callable from the AI chat.
 mod terminal;
 
+// Single-hop fetch transport for the plugin broker (titer.fetch redirects).
+mod plugin_fetch;
+
 // The `titer` command tool (2.0.22, follow-up): the app binary's own CLI
 // via the Tauri CLI plugin — `open` / `convert` / `export`, `--version` /
 // `--help`. Human-driven only, like the terminal: no MCP tool, no AI-chat
@@ -813,6 +816,7 @@ fn main() {
             cloud::plugin_secure_get,
             cloud::plugin_secure_set,
             cloud::plugin_secure_delete,
+            plugin_fetch::plugin_fetch_hop,
             eval_r,
             r_result,
             r_ready,

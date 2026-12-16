@@ -695,9 +695,9 @@ def _c_d02_import_notice(suite):
             "not read — they were not transferred; only its tables and "
             "info sheets were imported. Re-create them from the tables.")
         assert isinstance(warnings, list) and warnings == [
-            expected_notice, expected_template_notice], \
-            ("import warnings should be exactly the survival notice + "
-             f"Template notice, got: {warnings}")
+            expected_template_notice, expected_notice], \
+            ("import warnings should be exactly the Template notice + "
+             f"survival notice (Template first, Low 186), got: {warnings}")
         projects = suite.mcp.tool("titer_list_projects", {})["projects"]
         proj = [p for p in projects if p.get("project_id") == pid][0]
         infos = [s.get("name") for s in proj.get("info_sheets", [])]

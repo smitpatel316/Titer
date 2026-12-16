@@ -1,6 +1,6 @@
 [package]
 name = "titer"
-version = "2.6.0"
+version = "2.6.1"
 license = "GPL-3.0-or-later"
 edition = "2021"
 
@@ -23,7 +23,7 @@ serde_json = "1"
 # loopback OAuth. rustls, not OpenSSL: no system TLS dependency on any target.
 # Build verification for these deps is pending v1 clear (no cargo builds on
 # this lane).
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "multipart"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "multipart", "gzip", "brotli", "deflate"] }
 futures-util = "0.3"
 # AI chat (Plane seq 462): fixed Ollama, OpenAI, Anthropic, and Gemini routes.
 # MIT/Apache-2.0 dual — GPL-3.0 compatible.

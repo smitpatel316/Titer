@@ -10,7 +10,7 @@
 // refresh re-pastes the file into the same region. The parsers are seq
 // 155's (`parseDelimited` / `parseXlsx`), so a linked source reads exactly
 // as an imported one does.
-import { detectDelimiter, parseDelimited, parseXlsx } from "./tabular-import";
+import { detectDelimiter, normalizeDecimalCommaRows, parseDelimited, parseXlsx } from "./tabular-import";
 import { columnsBeyond, linkedPasteAfterDelete, linkedPasteAfterInsert, writeBlock } from "../views/tables/table-data";
 import type { LinkedPaste, TableData, TableType } from "../store/types";
 export type { LinkedPaste };
@@ -65,6 +65,12 @@ export async function parseLinkedSource(name: string, content: string | Uint8Arr
     const preferred = lower.endsWith(".tsv") || lower.endsWith(".txt") || isDatPrn ? "\t" : ",";
     rows = parseDelimited(content, detectDelimiter(content, preferred, isDatPrn));
   }
+  // Decimal commas read as decimal points, as the importer reads them
+  // (`rowsToTable`): a linked source converted on import ("1,5" stored
+  // as 1.5) must refresh to the same values, not restore the comma text
+  // that `parseCell` then rejects. Conversion is idempotent, so the
+  // first paste and every refresh share this one reading.
+  rows = normalizeDecimalCommaRows(rows);
   // Trailing empty rows are the file's padding, not data (parseDelimited
   // already drops the final newline's); a file of nothing but padding has
   // no block to paste.

@@ -281,8 +281,12 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       };
       // A mixed-effects model assumes sphericity: it is asked of complete subjects alone.
       const mixed = type === "rm-anova" && (a.mixed === "yes" || (a.mixed !== "no" && gaps(table, chosenSets(a))));
+      // Kenward-Roger is the historical default (`dfMethodOf`'s fallback
+      // for a predating answer), so it is omitted rather than stored:
+      // restoring a predating analysis then round-trips byte-identical,
+      // and an explicit Kenward-Roger pick means the same thing absent.
       const rm = type === "rm-anova" && (mixed
-        ? { mixed: true, ...(a.dfMethod !== undefined ? { dfMethod: dfMethodOf(a) } : {}) }
+        ? { mixed: true, ...(a.dfMethod !== undefined && dfMethodOf(a) !== "kenward-roger" ? { dfMethod: dfMethodOf(a) } : {}) }
         : { sphericity: a.sphericity === "yes" });
       // The pairs ticked, by their keys, when not every pair.
       const pairs = pairLabels(chosenSets(a) ?? setNames(table));

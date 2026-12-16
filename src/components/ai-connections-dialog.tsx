@@ -607,8 +607,9 @@ export function AiConnectionsDialog() {
                   <p className="text-small text-secondary">
                     Titer will turn on the local server if needed. Then copy the server details
                     and paste them into ChatGPT’s Add → Connect to a custom MCP form. ChatGPT
-                    can’t reach this Mac’s local address directly — for a private server, use
-                    OpenAI’s Secure MCP Tunnel (see Setup guide).
+                    can’t reach this Mac’s local address directly, so replace the 127.0.0.1
+                    address in the copied details with your server’s public address first —
+                    for a private server, use OpenAI’s Secure MCP Tunnel (see Setup guide).
                   </p>
                   <div className="flex justify-end gap-2">
                     <Button disabled={busy} onClick={() => setChatgptConsent(false)}>Cancel</Button>

@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.6.1",
+    title: "Titer 2.6.1 \u2014 native dialogs no longer race figure export, plus a deep review-fix sweep",
+    items: [
+      "Native message dialogs and file panels now queue behind figure/graph rendering instead of presenting over it \u2014 the combination behind a rare macOS crash during export \u2014 and every dialog transition is logged.",
+      "A second CodeRabbit review sweep landed six fix lanes: stats (cache bounds, segmental AICc, tiny-P accuracy), store/tables data integrity, graphs/export correctness, FlowJo and file-import honesty, UI disclosures and keyboard traps, and Rust/MCP/bridge hardening.",
+      "Plugin requests can now follow redirects to declared origins on macOS, job listings page with offset, and cross-table analysis links that would silently fit the wrong data are refused with a clear message.",
+      "Import and export edge cases tightened throughout: decimal-comma tables, linked-file refresh, paste-size ceilings, sheet names, colour validation, and axis-break exports all behave honestly at their limits.",
+    ],
+  },
+  {
     version: "2.6.0",
     title: "Titer 2.6.0 — opt-in anonymous telemetry you can inspect, plus a full review-fix sweep",
     items: [

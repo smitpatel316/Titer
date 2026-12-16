@@ -588,9 +588,63 @@ export function packageGate(type: AnalysisType, params?: AnalysisParams): {
 // is seconds per keystroke. An edit to a read column, a title, the row
 // groups, or anything the fingerprint covers still re-runs, and a full
 // (non-incremental) read rebuilds every column object, so reuse simply
-// misses there. Outcomes are small; the cache is capped oldest-first.
+// misses there. The cache is capped oldest-first by entry count AND by
+// retained output size (Med#47): outcomes are not always small — a
+// 500k-row analysis retains residuals/curves per row, so 256 entries can
+// pin hundreds of millions of numbers. Each settled outcome's retained
+// size is estimated once (see `estimateOutcomeSize`) and counted against
+// a total budget; the oldest entries are evicted until both caps hold.
 const resultCache = new Map<string, Promise<AnalysisOutcome>>();
 const RESULT_CACHE_CAP = 256;
+/** Total retained scalar/string slots across all cached outcomes. */
+export const RESULT_CACHE_SIZE_CAP = 4_000_000;
+const resultSizes = new Map<string, number>();
+let resultSizeTotal = 0;
+
+/** Estimated retained size of an outcome: one unit per scalar slot, plus
+ *  string lengths, plus one per object key — a monotone proxy for the
+ *  heap the cached promise keeps alive. Traversal is capped so measuring
+ *  a huge outcome stays cheaper than retaining it was. Exported for the
+ *  lane pin (tests/plane12/a.ts). */
+export function estimateOutcomeSize(outcome: unknown, budget = 1_000_000): number {
+  let size = 0;
+  const seen = new Set<object>();
+  const visit = (v: unknown): void => {
+    if (size >= budget || v == null) return;
+    if (typeof v === "number" || typeof v === "boolean") {
+      size += 1;
+    } else if (typeof v === "string") {
+      size += 1 + v.length;
+    } else if (typeof v === "object") {
+      if (seen.has(v)) return;
+      seen.add(v);
+      if (Array.isArray(v)) {
+        for (const item of v) visit(item);
+      } else {
+        for (const [k, val] of Object.entries(v)) {
+          size += 1 + k.length;
+          visit(val);
+          if (size >= budget) return;
+        }
+      }
+    }
+  };
+  visit(outcome);
+  return size;
+}
+
+/** Evict oldest-first until both cache caps hold (never evicting `keep`
+ *  unless it alone exceeds the size budget). */
+function pruneResultCache(keep: string): void {
+  while (resultCache.size > RESULT_CACHE_CAP || resultSizeTotal > RESULT_CACHE_SIZE_CAP) {
+    const oldest = resultCache.keys().next().value;
+    if (oldest === undefined || (oldest === keep && resultCache.size <= 1)) break;
+    resultCache.delete(oldest);
+    resultSizeTotal -= resultSizes.get(oldest) ?? 0;
+    resultSizes.delete(oldest);
+    if (oldest === keep) break;
+  }
+}
 // Which cache keys each table version asked for, so evictAnalysisResults
 // can drop exactly that version's runs (L8) from the identity-keyed cache.
 const resultKeysByData = new WeakMap<TableData, Set<string>>();
@@ -630,7 +684,11 @@ function firstValueRows(columns: Column[]): [number, number] {
 export function evictAnalysisResults(data: TableData): void {
   const keys = resultKeysByData.get(data);
   if (!keys) return;
-  for (const key of keys) resultCache.delete(key);
+  for (const key of keys) {
+    resultCache.delete(key);
+    resultSizeTotal -= resultSizes.get(key) ?? 0;
+    resultSizes.delete(key);
+  }
   resultKeysByData.delete(data);
 }
 
@@ -713,7 +771,11 @@ export function runAnalysis(
   let result = resultCache.get(key);
   if (!result) {
     const drop = () => {
-      if (resultCache.get(key) === result) resultCache.delete(key);
+      if (resultCache.get(key) === result) {
+        resultCache.delete(key);
+        resultSizeTotal -= resultSizes.get(key) ?? 0;
+        resultSizes.delete(key);
+      }
     };
     result = (async () => {
       // A package-dependent test installs its packages first; a failure is a
@@ -751,11 +813,17 @@ export function runAnalysis(
       }
     })();
     resultCache.set(key, result);
-    while (resultCache.size > RESULT_CACHE_CAP) {
-      const oldest = resultCache.keys().next().value;
-      if (oldest === undefined) break;
-      resultCache.delete(oldest);
-    }
+    // Retained-size accounting (Med#47): once the outcome settles, charge
+    // its estimated size against the budget and prune oldest-first. A
+    // settled entry evicted meanwhile (drop/prune) charges nothing.
+    void result.then((outcome) => {
+      if (resultCache.get(key) !== result || "error" in outcome) return;
+      const size = estimateOutcomeSize(outcome);
+      resultSizeTotal += size - (resultSizes.get(key) ?? 0);
+      resultSizes.set(key, size);
+      pruneResultCache(key);
+    }, () => undefined);
+    pruneResultCache(key);
   }
   return result;
 }

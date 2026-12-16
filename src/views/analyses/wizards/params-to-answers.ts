@@ -135,8 +135,11 @@ export function answersFromParams(
       if (type === "rm-anova") {
         if (storedBool(p, "mixed")) {
           out.mixed = "yes";
-          const dfMethod = storedString(p, "dfMethod");
-          if (dfMethod) out.dfMethod = dfMethod;
+          // A saved analysis predating the DF question ran with the
+          // historical fallback (Kenward-Roger — `dfMethodOf`'s default);
+          // restore that, never the wizard's first option (Automatic),
+          // which could silently switch the fallback policy on re-run.
+          out.dfMethod = storedString(p, "dfMethod") ?? "kenward-roger";
         } else {
           // The mixed question is only asked when the table has gaps; with
           // gaps and "no", or without gaps, sphericity is the question.
@@ -613,6 +616,20 @@ export function answersFromParams(
         const groupBy = storedString(p, "groupBy");
         if (groupBy) out.groupBy = groupBy;
       }
+      return out;
+    }
+    case "competing-risks": {
+      // The inverse of the wizard's finish: restore groupBy only when
+      // stored, so an ungrouped analysis reopens with no grouping
+      // selected (the question's first option is now "None — all
+      // subjects", which finish omits again).
+      const out: Answers = {};
+      const time = storedString(p, "time");
+      if (time) out.time = time;
+      const status = storedString(p, "status");
+      if (status) out.status = status;
+      const groupBy = storedString(p, "groupBy");
+      if (groupBy) out.groupBy = groupBy;
       return out;
     }
     case "cox":

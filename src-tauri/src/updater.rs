@@ -532,9 +532,19 @@ fn armed_marker_path(stage: &Path) -> PathBuf {
 /// "$BACKUP"` / `mv "$OLD" "$BACKUP"`) on quit. Compiled on every
 /// platform so `cancel_quit` can disarm unconditionally; off macOS
 /// nothing ever arms it.
-static ARMED_UPDATE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+/// The armed claim: the winner's still-wanted marker AND the
+/// download dir its apply will extract from. Recording the download
+/// dir lets a claim loser tell "my archive is the winner's own"
+/// (shared — hands off) from "mine is a distinct download" (safe to
+/// reclaim, CR on #229) without a second lock or a race window.
+struct ArmedUpdate {
+    marker: PathBuf,
+    download_dir: PathBuf,
+}
 
-fn armed_update_lock() -> std::sync::MutexGuard<'static, Option<PathBuf>> {
+static ARMED_UPDATE: std::sync::Mutex<Option<ArmedUpdate>> = std::sync::Mutex::new(None);
+
+fn armed_update_lock() -> std::sync::MutexGuard<'static, Option<ArmedUpdate>> {
     ARMED_UPDATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -549,7 +559,7 @@ fn update_already_armed() -> bool {
 /// two racing applies cannot both arm a helper: the loser is refused
 /// here and stages nothing.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn claim_armed_update(marker: PathBuf) -> Result<(), String> {
+fn claim_armed_update(marker: PathBuf, download_dir: PathBuf) -> Result<(), String> {
     let mut armed = armed_update_lock();
     if armed.is_some() {
         return Err(
@@ -557,7 +567,10 @@ fn claim_armed_update(marker: PathBuf) -> Result<(), String> {
                 .to_string(),
         );
     }
-    *armed = Some(marker);
+    *armed = Some(ArmedUpdate {
+        marker,
+        download_dir,
+    });
     Ok(())
 }
 
@@ -567,8 +580,24 @@ fn claim_armed_update(marker: PathBuf) -> Result<(), String> {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn release_armed_update(marker: &Path) {
     let mut armed = armed_update_lock();
-    if armed.as_deref() == Some(marker) {
+    if armed.as_ref().map(|a| a.marker.as_path()) == Some(marker) {
         *armed = None;
+    }
+}
+
+/// Removes a claim loser's download dir unless it IS the armed
+/// winner's (shared asset path) — the check and the removal happen
+/// under the claim lock, so a release/re-claim cannot interleave
+/// and put a new winner on the loser's archive mid-clean (CR on
+/// #229; preserves the Low #160 shared-download protection).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn clean_download_unless_armed(download_dir: &Path) {
+    let armed = armed_update_lock();
+    let shared = armed
+        .as_ref()
+        .is_some_and(|a| a.download_dir == download_dir);
+    if !shared {
+        let _ = std::fs::remove_dir_all(download_dir);
     }
 }
 
@@ -594,7 +623,7 @@ fn arm_update_helper_if_still_claimed(
     start_helper: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     let armed = armed_update_lock();
-    if armed.as_deref() != Some(marker) {
+    if armed.as_ref().map(|a| a.marker.as_path()) != Some(marker) {
         return Err(
             "the update was called off while it was being staged; check for updates again to retry"
                 .to_string(),
@@ -619,7 +648,7 @@ fn arm_update_helper_if_still_claimed(
 /// finds no file and the apply's arm step sees the empty slot and
 /// aborts instead of writing the marker after the fact.
 pub fn disarm_armed_update() {
-    let marker = armed_update_lock().take();
+    let marker = armed_update_lock().take().map(|a| a.marker);
     if let Some(marker) = marker {
         if let Err(e) = std::fs::remove_file(&marker) {
             if e.kind() != std::io::ErrorKind::NotFound {
@@ -692,9 +721,39 @@ fn macho_architectures(head: &[u8]) -> Vec<u32> {
 /// path is macOS-only, whose builds are always one of the two.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn host_cpu_type() -> u32 {
-    match std::env::consts::ARCH {
+    cpu_type_for(std::env::consts::ARCH, running_translated())
+}
+
+/// Whether this process runs translated (Rosetta) on Apple Silicon:
+/// an x86_64 build there still reports `ARCH = "x86_64"`, but the Mac
+/// is arm64 and must be offered the arm64 update (Low #159). Any probe
+/// failure reads as not translated — the pre-existing behaviour.
+#[cfg(target_os = "macos")]
+fn running_translated() -> bool {
+    std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "sysctl.proc_translated"])
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim() == "1")
+        .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "macos"))]
+#[allow(dead_code)]
+fn running_translated() -> bool {
+    false
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn cpu_type_for(arch: &str, translated: bool) -> u32 {
+    match arch {
         "aarch64" => 0x0100_000c,
-        "x86_64" => 0x0100_0007,
+        "x86_64" => {
+            if translated {
+                0x0100_000c
+            } else {
+                0x0100_0007
+            }
+        }
         _ => 0,
     }
 }
@@ -923,10 +982,16 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     // second helper. Released below if this apply fails; kept on
     // success until `cancel_quit` disarms it or the process exits.
     let marker = armed_marker_path(&stage);
-    if let Err(e) = claim_armed_update(marker.clone()) {
+    if let Err(e) = claim_armed_update(marker.clone(), download_dir.to_path_buf()) {
+        // Low #160 + CR on #229: the loser removes its OWN staging dir
+        // (unique per apply) and reclaims its download dir only when
+        // it is NOT the winner's — two applies racing on the same
+        // downloaded asset share one download dir, and deleting it
+        // here would pull the winner's zip out from under its
+        // staging; a distinct loser's archive is otherwise orphaned
+        // (nobody else cleans it).
         cleanup_staging_dir(&stage);
-        let _ = std::fs::remove_dir_all(&stage);
-        clean_download();
+        clean_download_unless_armed(download_dir);
         return Err(e);
     }
     let outcome = (|| -> Result<String, String> {
@@ -1028,6 +1093,16 @@ pub async fn apply_update(_path: String, _version: String) -> Result<String, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpu_type_detects_rosetta_on_apple_silicon() {
+        // Low #159: an x86_64 process translated on Apple Silicon is an
+        // arm64 Mac for update purposes; a real Intel Mac stays Intel.
+        assert_eq!(cpu_type_for("x86_64", true), 0x0100_000c);
+        assert_eq!(cpu_type_for("x86_64", false), 0x0100_0007);
+        assert_eq!(cpu_type_for("aarch64", false), 0x0100_000c);
+        assert_eq!(cpu_type_for("riscv64", true), 0);
+    }
 
     // The allowlist is the whole point of taking a URL at all: the shell
     // must never fetch an arbitrary host for the page. No network is
@@ -1465,14 +1540,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let marker = dir.join("still-wanted");
         std::fs::write(&marker, b"").unwrap();
-        claim_armed_update(marker.clone()).expect("first claim arms the helper");
-        let err = claim_armed_update(dir.join("other-still-wanted"))
+        claim_armed_update(marker.clone(), dir.join("winner-download")).expect("first claim arms the helper");
+        let err = claim_armed_update(dir.join("other-still-wanted"), dir.join("loser-download"))
             .expect_err("a second apply while armed must be refused");
         assert!(err.contains("already staged"), "{err}");
         // The cancelled quit: marker gone, slot free, re-apply allowed.
         disarm_armed_update();
         assert!(!marker.exists(), "disarm removes the marker the helper checks");
-        claim_armed_update(marker.clone()).expect("re-apply after a cancelled quit arms again");
+        claim_armed_update(marker.clone(), dir.join("winner-download")).expect("re-apply after a cancelled quit arms again");
         disarm_armed_update();
         // Sweep 113: the claim is taken before extraction and stamp
         // verification, but the marker is only written when the helper
@@ -1482,7 +1557,7 @@ mod tests {
         // marker and spawning the helper anyway, which would leave it
         // armed despite the cancelled quit. Pre-fix FAIL: the apply
         // wrote the marker unconditionally after disarm.
-        claim_armed_update(marker.clone()).expect("apply claims the slot before staging");
+        claim_armed_update(marker.clone(), dir.join("winner-download")).expect("apply claims the slot before staging");
         assert!(!marker.exists(), "the marker is only written when the helper is armed");
         disarm_armed_update();
         let mut helper_started = false;
@@ -1497,10 +1572,10 @@ mod tests {
         // The replaced claim: the first apply is disarmed while
         // staging and a second apply claims the slot; the first must
         // not arm over the second, and the second arms normally.
-        claim_armed_update(marker.clone()).expect("first apply claims the slot");
+        claim_armed_update(marker.clone(), dir.join("winner-download")).expect("first apply claims the slot");
         disarm_armed_update();
         let replacement = dir.join("replacement-still-wanted");
-        claim_armed_update(replacement.clone()).expect("second apply claims the freed slot");
+        claim_armed_update(replacement.clone(), dir.join("replacement-download")).expect("second apply claims the freed slot");
         let err = arm_update_helper_if_still_claimed(&marker, || {
             helper_started = true;
             Ok(())
@@ -1517,6 +1592,35 @@ mod tests {
         disarm_armed_update();
         assert!(!replacement.exists(), "disarm removes the replacement's marker");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn claim_loser_cleans_only_a_distinct_download() {
+        // CR on #229: a loser whose download dir is not the armed
+        // winner's reclaims it; the winner's own (shared) download
+        // dir is never touched by the loser's cleanup.
+        disarm_armed_update();
+        let base = std::env::temp_dir().join(format!("titer-updater-loser-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let winner_download = base.join("winner-download");
+        let loser_download = base.join("loser-download");
+        std::fs::create_dir_all(&winner_download).unwrap();
+        std::fs::create_dir_all(&loser_download).unwrap();
+        std::fs::write(winner_download.join("Titer-update.zip"), b"zip").unwrap();
+        std::fs::write(loser_download.join("Titer-update.zip"), b"zip").unwrap();
+        claim_armed_update(
+            base.join("still-wanted"),
+            winner_download.clone(),
+        )
+        .expect("winner claims the slot");
+        // Shared path: hands off the winner's archive.
+        clean_download_unless_armed(&winner_download);
+        assert!(winner_download.exists(), "the shared download must survive the loser's cleanup");
+        // Distinct path: the loser's archive is reclaimed.
+        clean_download_unless_armed(&loser_download);
+        assert!(!loser_download.exists(), "a distinct loser's download is cleaned");
+        disarm_armed_update();
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     // Download-integrity lane (L1): the curl flags are the download's

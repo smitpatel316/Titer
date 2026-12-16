@@ -458,10 +458,15 @@ check("sweep129 M4: row-title X labels stay aligned past a blank X", () => {
 
 check("sweep129 M6: grand lines pool only data values on the left value axis", () => {
   // Types whose axis is not the data values offer/draw no grand line.
-  for (const type of ["density-plot", "ridgeline-plot", "histogram", "survival", "competing-risks-cif", "waterfall", "grouped-stacked"] as const) {
+  for (const type of ["density-plot", "ridgeline-plot", "histogram", "survival", "competing-risks-cif", "grouped-stacked"] as const) {
     strictEqual(graphHasGrandStat(type), false, `${type} has no grand line`);
     strictEqual(grandStatValues(type, readTable({ columns: ["Title", "A"], rows: [["r", "1"]] }).columns, newGraphOptions(type)).length, 0, `${type} pools nothing`);
   }
+  // Waterfall (Lane C): the panel still offers no grand line, but pooling
+  // follows the input structure so a file-stored grandMean draws over the
+  // plotted values instead of nothing.
+  strictEqual(graphHasGrandStat("waterfall"), false, "waterfall panel offers no grand line");
+  strictEqual(grandStatValues("waterfall", readTable({ columns: ["Title", "A"], rows: [["r", "1"]] }).columns, newGraphOptions("waterfall")).join(","), "1", "waterfall pools its plotted values for a stored grandMean");
   // XY: X, the X-error column and the right-Y set are not pooled.
   const xy = readTable({
     columns: ["Title", "X", "X error", "A", "B"],

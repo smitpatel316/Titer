@@ -92,6 +92,9 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
     previousMessageCount.current = count;
     if (!pinnedToBottom.current) return;
     const frame = requestAnimationFrame(() => {
+      // Recheck inside the frame: scrolling up after this frame was
+      // queued clears the pin, and must not be overridden back down.
+      if (!pinnedToBottom.current) return;
       const viewport = viewportRef.current;
       if (viewport) viewport.scrollTop = viewport.scrollHeight;
     });
@@ -759,7 +762,7 @@ function ToolCallRow({
             Cancel
           </Button>
           {secondsLeft !== null && (
-            <span className="text-small text-secondary">
+            <span aria-hidden="true" className="text-small text-secondary">
               No answer in {secondsLeft}s — then it won't run.
             </span>
           )}

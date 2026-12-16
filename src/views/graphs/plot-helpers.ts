@@ -1563,12 +1563,15 @@ interface AxisOptionRow {
 }
 
 function axisOptionRows(options: GraphOptions, horizontal: boolean): AxisOptionRow[] {
+  // A stored break only "breaks" when it is drawn: on a log scale
+  // applyAxisBreaks skips it, so it must not suppress the reverse and
+  // minor-tick controls (or the additional-tick pass) either.
   const x = {
     hidden: options.xHidden,
     ticks: options.xTicks,
     minorTicks: options.xMinorTicks,
     scaleBar: options.xScaleBar,
-    broken: !!options.xBreak,
+    broken: !!options.xBreak && options.xScale === "linear",
     format: options.xNumberFormat,
     reversed: options.xReversed,
     showMinorTicks: options.xShowMinorTicks,
@@ -1581,7 +1584,7 @@ function axisOptionRows(options: GraphOptions, horizontal: boolean): AxisOptionR
     ticks: options.yTicks,
     minorTicks: options.yMinorTicks,
     scaleBar: options.yScaleBar,
-    broken: !!options.yBreak,
+    broken: !!options.yBreak && options.yScale === "linear",
     format: options.yNumberFormat,
     reversed: options.yReversed,
     showMinorTicks: options.yShowMinorTicks,
@@ -1598,7 +1601,7 @@ function axisOptionRows(options: GraphOptions, horizontal: boolean): AxisOptionR
       ticks: options.y2Ticks,
       minorTicks: options.y2MinorTicks,
       scaleBar: options.y2ScaleBar,
-      broken: !!options.y2Break,
+      broken: !!options.y2Break && options.y2Scale === "linear",
       format: options.y2NumberFormat,
       reversed: options.y2Reversed,
       showMinorTicks: options.y2ShowMinorTicks,
@@ -1622,13 +1625,49 @@ export function applyAxisVisibility(fig: GraphFigure, options: GraphOptions, hor
     axis.showticklabels = false;
     axis.ticks = "";
     axis.showgrid = false;
-    if (axis.minor && typeof axis.minor === "object") {
-      const minor = axis.minor as Record<string, unknown>;
-      minor.showgrid = false;
-      minor.ticks = "";
-    }
+    // Create the minor object when absent: the additional/computed tick
+    // passes run after this one and preserve an existing `ticks: ""`,
+    // while a missing object would be created with marks showing.
+    const minor = (
+      axis.minor && typeof axis.minor === "object" ? axis.minor : {}
+    ) as Record<string, unknown>;
+    minor.showgrid = false;
+    minor.ticks = "";
+    axis.minor = minor;
     if (axis.title && typeof axis.title === "object") (axis.title as Record<string, unknown>).text = "";
   }
+}
+
+/** Whether an axis is a category axis in substance: Plotly-typed
+ *  `category`, or listed positions whose labels are not the numbers
+ *  themselves (the individual/grouped-lines builders space categories
+ *  by number without the category type; year-named categories carry
+ *  numeric-looking labels at index positions, which still are not the
+ *  plotted values). Log axes list powers with formatted labels and are
+ *  numeric by type. Exported for the axis-frame pass's same guard. */
+export function isSemanticCategoryAxis(axis: Record<string, unknown>): boolean {
+  if (axis.type === "category") return true;
+  if (axis.type === "log") return false;
+  const text = axis.ticktext;
+  const vals = axis.tickvals;
+  if (axis.tickmode !== "array" || !Array.isArray(text) || !text.length) return false;
+  if (Array.isArray(vals) && vals.length === text.length && vals.length > 0) {
+    // Labels equal their values up to display rounding (num()'s 4
+    // significant figures on a broken axis's ticktext) still read as
+    // the values themselves.
+    const labelsAreValues = text.every((t, i) => {
+      const v = vals[i];
+      return (
+        typeof t === "string" &&
+        typeof v === "number" &&
+        Number.isFinite(Number(t)) &&
+        Math.abs(Number(t) - v) <= 1e-3 * Math.max(1, Math.abs(v))
+      );
+    });
+    if (!labelsAreValues) return true;
+    return false;
+  }
+  return text.every((t) => typeof t !== "string" || t.trim() === "" || !Number.isFinite(Number(t)));
 }
 
 /** Draws the user-added ticks (seq 402). Major ticks are added to an
@@ -1650,7 +1689,7 @@ export function applyAdditionalTicks(
     if (opts.dateX && row.key === "xaxis") continue;
     if (row.broken) continue;
     const axis = fig.layout[row.key] as Record<string, unknown> | undefined;
-    if (!axis || typeof axis !== "object" || axis.type === "category") continue;
+    if (!axis || typeof axis !== "object" || isSemanticCategoryAxis(axis)) continue;
     if (majors.length) {
       if (axis.tickmode === "array" && Array.isArray(axis.tickvals)) {
         const labelByVal = new Map<number, string>();
@@ -1661,8 +1700,10 @@ export function applyAdditionalTicks(
         });
         for (const v of majors) {
           // A listed power (10^k) and the user's decimal for it are the
-          // same tick at float precision — one tick, labelled once.
-          const dup = [...labelByVal.keys()].some((k) => Math.abs(k - v) <= 1e-9 * Math.max(1, Math.abs(v)));
+          // same tick at float precision — one tick, labelled once. The
+          // tolerance is relative to v (no unit floor), or a tiny-scale
+          // axis (log10 1e-12…1e-9) merges distinct positions.
+          const dup = [...labelByVal.keys()].some((k) => Math.abs(k - v) <= 1e-9 * Math.abs(v));
           if (!dup) labelByVal.set(v, addedTickLabel(v, row.format));
         }
         const merged = [...labelByVal.keys()].sort((a, b) => a - b);
@@ -1686,7 +1727,7 @@ export function applyAdditionalTicks(
         : [];
       const merged = [...existing];
       for (const v of minors)
-        if (!merged.some((k) => Math.abs(k - v) <= 1e-9 * Math.max(1, Math.abs(v)))) merged.push(v);
+        if (!merged.some((k) => Math.abs(k - v) <= 1e-9 * Math.abs(v))) merged.push(v);
       minor.tickmode = "array";
       minor.tickvals = merged.sort((a, b) => a - b);
       if (minor.ticks === undefined) minor.ticks = options.tickDirection === "none" ? "" : options.tickDirection;
@@ -1798,17 +1839,25 @@ export function computedMinorTickvals(axis: Record<string, unknown>): number[] {
   const out: number[] = [];
   if (axis.type === "log") {
     const ticks = nums(axis.tickvals).filter((v) => v > 0).sort((a, b) => a - b);
+    const stepsFor = (ratio: number): number[] | null =>
+      Math.abs(ratio - 10) < 0.01 * 10
+        ? [2, 3, 4, 5, 6, 7, 8, 9]
+        : Math.abs(ratio - Math.E) < 0.01 * Math.E
+          ? [1.5, 2, 2.5]
+          : Math.abs(ratio - 2) < 0.01 * 2
+            ? [1.5]
+            : null;
     for (let i = 0; i + 1 < ticks.length; i++) {
       const a = ticks[i];
-      const ratio = ticks[i + 1] / a;
-      const steps =
-        Math.abs(ratio - 10) < 0.01 * 10
-          ? [2, 3, 4, 5, 6, 7, 8, 9]
-          : Math.abs(ratio - Math.E) < 0.01 * Math.E
-            ? [1.5, 2, 2.5]
-            : Math.abs(ratio - 2) < 0.01 * 2
-              ? [1.5]
-              : null;
+      let steps = stepsFor(ticks[i + 1] / a);
+      if (!steps && i + 2 < ticks.length) {
+        // A hand-added major between two powers (2.5 between 2 and 4 on
+        // a log2 axis) splits the power interval into unrecognized
+        // ratios; subdivide the power interval itself across it.
+        steps = stepsFor(ticks[i + 2] / a);
+        if (steps) for (const s of steps) out.push(a * s);
+        continue;
+      }
       if (steps) for (const s of steps) out.push(a * s);
     }
   } else if (axis.type === "linear" || axis.type === undefined) {
@@ -1825,6 +1874,13 @@ export function computedMinorTickvals(axis: Record<string, unknown>): number[] {
             const v = tick0 + (k + f) * dtick;
             if (v > lo && v < hi) out.push(v);
           }
+    } else if (dtick) {
+      // Step set, limits automatic: the majors still stand at
+      // tick0 + k·dtick (axisRange anchors tick0), so subdivide a
+      // bounded window around the anchor instead of nothing.
+      const tick0 = typeof axis.tick0 === "number" && Number.isFinite(axis.tick0) ? axis.tick0 : 0;
+      for (let k = -100; k <= 100; k++)
+        for (const f of [0.2, 0.4, 0.6, 0.8]) out.push(tick0 + (k + f) * dtick);
     } else {
       const ticks = nums(axis.tickvals).sort((a, b) => a - b);
       for (let i = 0; i + 1 < ticks.length; i++)
@@ -1855,7 +1911,7 @@ export function applyMinorTicks(
     if (!axis || typeof axis !== "object" || axis.type === "category") continue;
     const userMinors = cleanTicks(row.minorTicks);
     const keepUser = (vals: number[]) =>
-      vals.filter((v) => userMinors.some((u) => Math.abs(u - v) <= 1e-9 * Math.max(1, Math.abs(v))));
+      vals.filter((v) => userMinors.some((u) => Math.abs(u - v) <= 1e-9 * Math.abs(v)));
     if (row.showMinorTicks) {
       const computed = computedMinorTickvals(axis);
       if (!computed.length) continue;
@@ -1942,7 +1998,7 @@ export function applyAxisLabelExtras(
     const axis = fig.layout[row.key] as Record<string, unknown> | undefined;
     if (!axis || typeof axis !== "object") continue;
     if (angle !== undefined) axis.tickangle = angle;
-    if (!hasWrap || axis.type === "category") continue;
+    if (!hasWrap || isSemanticCategoryAxis(axis)) continue;
     if (opts.dateX && row.key === "xaxis") continue;
     if (Array.isArray(axis.ticktext) && axis.ticktext.length) {
       axis.ticktext = axis.ticktext.map((t) => `${prefix}${typeof t === "string" ? t : String(t)}${suffix}`);
@@ -2147,7 +2203,7 @@ interface MarkersTrace {
   xaxis?: string;
   yaxis?: string;
   cliponaxis?: boolean;
-  meta?: { denseAux?: string; denseFullErrors?: MarkersTrace };
+  meta?: { denseAux?: string; denseFullErrors?: MarkersTrace; denseFullPoints?: MarkersTrace };
 }
 
 /** `fig` with its points drawn whole over the axes, as a figure shows them: a point at an
@@ -2186,18 +2242,32 @@ export function pointsOverAxes(fig: { data: unknown[]; layout: Record<string, un
     };
     return (t.y ?? []).some((_, i) => !kept(i)) ? t.y!.map((y, i) => (kept(i) ? y : null)) : undefined;
   };
+  // A shared full-points restore (seq 371) filters once: every screen
+  // part carries the same object, and vectorTraces restores it whole —
+  // unfiltered it would resurrect points the typed range hid, drawn
+  // past the plot edge under the copied `cliponaxis: false`.
+  const fullPointsY = new Map<MarkersTrace, (number | null)[] | undefined>();
+  const nulledFullPointsY = (t: MarkersTrace, full: MarkersTrace) => {
+    if (!fullPointsY.has(full))
+      fullPointsY.set(full, nulledY({ ...full, xaxis: full.xaxis ?? t.xaxis, yaxis: full.yaxis ?? t.yaxis }));
+    return fullPointsY.get(full);
+  };
   fig.data = traces.map((t) => {
     if ((t.type !== "scatter" && t.type !== "scattergl") || !t.mode?.includes("markers")) return t;
     const y = nulledY(t);
     const full = t.meta?.denseFullErrors;
     const fullY = full ? nulledY({ ...full, xaxis: full.xaxis ?? t.xaxis, yaxis: full.yaxis ?? t.yaxis }) : undefined;
+    const fullPoints = t.meta?.denseFullPoints;
+    const fullPointsFilteredY = fullPoints ? nulledFullPointsY(t, fullPoints) : undefined;
+    const meta = { ...t.meta };
+    if (full && fullY) meta.denseFullErrors = { ...full, y: fullY };
+    if (fullPoints && fullPointsFilteredY)
+      meta.denseFullPoints = { ...fullPoints, y: fullPointsFilteredY };
     return {
       ...t,
       cliponaxis: false,
       ...(y && { y }),
-      ...(full && fullY
-        ? { meta: { ...t.meta, denseFullErrors: { ...full, y: fullY } } }
-        : {}),
+      ...(meta.denseFullErrors || meta.denseFullPoints ? { meta } : {}),
     };
   });
   const under = !traces.some((t) => t.type === "bar" || t.type === "heatmap" || (t.fill && t.fill !== "none"));
@@ -2686,8 +2756,11 @@ export function summaryErrorAt(
   // A collapsed summary column (readTable's `summarized`): no Mean/SD/N
   // siblings — its values are the means, its SD/N ride in `spread`
   // (`spread.sd` is always an SD: `summarized` converts a stored SEM).
-  const spreadCol = col("Mean") ? undefined : cols.find((c) => c.spread);
-  const m = col("Mean")?.byRow[r] ?? spreadCol?.byRow[r] ?? null;
+  // Explicit spread metadata wins over the Mean-suffix match: a data set
+  // the user renamed to "Mean" is still a collapsed summary column, and
+  // matching its name as a Mean sibling would silently drop its error.
+  const spreadCol = cols.find((c) => c.spread);
+  const m = spreadCol?.byRow[r] ?? col("Mean")?.byRow[r] ?? null;
   if (m == null || error === "none") return { error: null, errorMinus: null };
   // Range, IQR and the geometric kinds need the raw replicates: a stored
   // Mean/SD/N cannot produce them, so there is no error bar — never a

@@ -112,7 +112,11 @@ function build(
       for (let r = 0; r < totalRows; r++) if (xCol.byRow[r] != null && yPresent(r)) lastPresent = r;
       missingSteps = Math.max(lastPresent + 1 - steps.length, 0);
       for (let r = lastPresent + 1; r < totalRows; r++)
-        if ((xCol.byRow[r] != null) !== yPresent(r)) missingSteps++;
+        if (
+          (xCol.byRow[r] != null) !== yPresent(r) ||
+          (titles?.[r]?.trim() && xCol.byRow[r] == null && !yPresent(r))
+        )
+          missingSteps++;
     }
   } else {
     const c = drawnSet.column;

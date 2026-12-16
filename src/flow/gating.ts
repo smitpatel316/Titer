@@ -332,14 +332,25 @@ const xmlUnescape = (s: string): string => {
     }
     return String.fromCodePoint(cp);
   };
-  return s
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&gt;/g, ">")
-    .replace(/&lt;/g, "<")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => codePoint(h, 16))
-    .replace(/&#(\d+);/g, (_, d) => codePoint(d, 10))
-    .replace(/&amp;/g, "&");
+  // One pass: text a replacement generates must never be decoded again
+  // (`&#x26;#55296;` is a literal `&#55296;` after decoding `&#x26;`,
+  // not a surrogate reference). The chained replaces decoded twice.
+  return s.replace(/&(#x[0-9a-fA-F]+|#\d+|quot|apos|gt|lt|amp);/g, (_, body: string) => {
+    switch (body) {
+      case "quot":
+        return '"';
+      case "apos":
+        return "'";
+      case "gt":
+        return ">";
+      case "lt":
+        return "<";
+      case "amp":
+        return "&";
+      default:
+        return body.startsWith("#x") ? codePoint(body.slice(2), 16) : codePoint(body.slice(1), 10);
+    }
+  });
 };
 const num = (v: number): string => {
   if (!Number.isFinite(v)) throw new Error("A gate coordinate must be a finite number.");
@@ -613,13 +624,77 @@ interface XmlElement {
   text: string;
 }
 
+/** Comments stripped and CDATA escaped in one context-aware pass:
+ *  a `<!--` inside CDATA (or `]]>` inside a comment) is text, not a
+ *  delimiter — two sequential regex passes mistook the CDATA-content
+ *  marker for a comment start and ate the section's terminator.
+ *  Processing instructions copy verbatim (the tokenizer skips them),
+ *  and element tags copy through their closing `>` quote-aware, so a
+ *  marker inside an attribute value is never read as markup either.
+ *  An unterminated span copies the rest raw — the anchored tokenizer
+ *  below refuses it as malformed, as before. */
+function stripCommentsAndEscapeCdata(xml: string): string {
+  let out = "";
+  let i = 0;
+  while (i < xml.length) {
+    const lt = xml.indexOf("<", i);
+    if (lt < 0) {
+      out += xml.slice(i);
+      break;
+    }
+    if (xml.startsWith("<!--", lt)) {
+      const end = xml.indexOf("-->", lt + 4);
+      if (end < 0) {
+        out += xml.slice(i);
+        break;
+      }
+      out += xml.slice(i, lt);
+      i = end + 3;
+    } else if (xml.startsWith("<![CDATA[", lt)) {
+      const end = xml.indexOf("]]>", lt + 9);
+      if (end < 0) {
+        out += xml.slice(i);
+        break;
+      }
+      out += xml.slice(i, lt) + xmlEscape(xml.slice(lt + 9, end));
+      i = end + 3;
+    } else if (xml.startsWith("<?", lt)) {
+      const end = xml.indexOf("?>", lt + 2);
+      if (end < 0) {
+        out += xml.slice(i);
+        break;
+      }
+      out += xml.slice(i, end + 2);
+      i = end + 2;
+    } else {
+      // An element tag (or doctype): copy through its `>`, honoring
+      // quoted attribute values, so markers inside them stay literal.
+      let j = lt + 1;
+      let quote = "";
+      while (j < xml.length) {
+        const c = xml[j];
+        if (quote) {
+          if (c === quote) quote = "";
+        } else if (c === '"' || c === "'") {
+          quote = c;
+        } else if (c === ">") {
+          j++;
+          break;
+        }
+        j++;
+      }
+      out += xml.slice(i, j);
+      i = j;
+    }
+  }
+  return out;
+}
+
 function parseXml(xml: string): XmlElement {
-  const cleaned = xml
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, body: string) => xmlEscape(body));
+  const cleaned = stripCommentsAndEscapeCdata(xml);
   const root: XmlElement = { tag: "", attrs: {}, children: [], text: "" };
   const stack: XmlElement[] = [root];
-  const tokenRe = /<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([A-Za-z][\w:.-]*)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
+  const tokenRe = /<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([A-Za-z_][\w:.-]*)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
   let m: RegExpExecArray | null;
   // Tokenisation is anchored: every match must start exactly where
   // the previous one ended. Without this the regex advances past
@@ -678,32 +753,48 @@ function parseXml(xml: string): XmlElement {
   if (!gating || root.children.length !== 1) {
     throw new Error("Not a Gating-ML document: no single root element.");
   }
-  // Canonicalise namespace prefixes from the root's xmlns declarations.
-  const prefixFor = new Map<string, string>();
-  for (const [name, uri] of Object.entries(gating.attrs)) {
-    const canonical =
-      uri === GATING_NS ? "gating" : uri === TRANSFORMS_NS ? "transforms" : uri === DATATYPE_NS ? "data-type" : uri === TITER_NS ? "titer" : undefined;
-    if (!canonical) continue;
-    if (name === "xmlns") prefixFor.set("", canonical);
-    else if (name.startsWith("xmlns:")) prefixFor.set(name.slice("xmlns:".length), canonical);
-  }
-  const canonicalName = (name: string): string => {
-    const at = name.indexOf(":");
-    if (at < 0) {
-      const canonical = prefixFor.get("");
-      return canonical ? `${canonical}:${name}` : name;
+  // Canonicalise namespace prefixes in scope: each element's own
+  // xmlns declarations extend or rebind the map for its subtree (a
+  // gate declaring `xmlns:g` and using `g:RectangleGate` resolves
+  // there, not only against the root's declarations). The default
+  // namespace applies to element names, never to unprefixed
+  // attributes — XML's own rule.
+  const CANONICAL_NS = new Map<string, string>([
+    [GATING_NS, "gating"],
+    [TRANSFORMS_NS, "transforms"],
+    [DATATYPE_NS, "data-type"],
+    [TITER_NS, "titer"],
+  ]);
+  const walk = (el: XmlElement, scope: Map<string, string>) => {
+    const local = new Map(scope);
+    for (const [name, uri] of Object.entries(el.attrs)) {
+      const canonical = CANONICAL_NS.get(uri);
+      if (!canonical) continue;
+      if (name === "xmlns") local.set("", canonical);
+      else if (name.startsWith("xmlns:")) local.set(name.slice("xmlns:".length), canonical);
     }
-    const canonical = prefixFor.get(name.slice(0, at));
-    return canonical ? `${canonical}:${name.slice(at + 1)}` : name;
-  };
-  const walk = (el: XmlElement) => {
-    el.tag = canonicalName(el.tag);
+    const elementName = (name: string): string => {
+      const at = name.indexOf(":");
+      if (at < 0) {
+        const canonical = local.get("");
+        return canonical ? `${canonical}:${name}` : name;
+      }
+      const canonical = local.get(name.slice(0, at));
+      return canonical ? `${canonical}:${name.slice(at + 1)}` : name;
+    };
+    const attributeName = (name: string): string => {
+      const at = name.indexOf(":");
+      if (at < 0) return name;
+      const canonical = local.get(name.slice(0, at));
+      return canonical ? `${canonical}:${name.slice(at + 1)}` : name;
+    };
+    el.tag = elementName(el.tag);
     el.attrs = Object.fromEntries(
-      Object.entries(el.attrs).map(([k, v]) => [k.startsWith("xmlns") ? k : canonicalName(k), v]),
+      Object.entries(el.attrs).map(([k, v]) => [k.startsWith("xmlns") ? k : attributeName(k), v]),
     );
-    el.children.forEach(walk);
+    el.children.forEach((child) => walk(child, local));
   };
-  walk(gating);
+  walk(gating, new Map());
   if (gating.tag !== "gating:Gating-ML") {
     throw new Error("Not a Gating-ML document: no gating:Gating-ML root element.");
   }
@@ -743,6 +834,11 @@ interface ImportContext {
   matrixDefs: Map<string, MatrixDefinition>;
   /** Readable parameter → compensation kind its gates assume. */
   paramComp: Map<string, "uncompensated" | "fcs" | "matrix">;
+  /** Whether any dimension named a compensation-ref explicitly. An
+   *  omitted ref still registers as raw below (compatibility), but an
+   *  all-legacy file — no explicit ref anywhere — keeps reporting
+   *  `unspecified` compensation. */
+  explicitComp: boolean;
   /** Readable parameter → transform key, or "none" when gated raw. */
   paramTransform: Map<string, string>;
   transformsByParam: Map<string, FlowTransformRef>;
@@ -967,11 +1063,20 @@ function readDimension(ctx: ImportContext, el: XmlElement, gateId: string): Dime
   const compRef = attr(el, "gating:compensation-ref");
   let param = rawName;
   let compKind: "uncompensated" | "fcs" | "matrix" | undefined;
+  if (compRef !== undefined) ctx.explicitComp = true;
   if (compRef === "uncompensated") {
     compKind = "uncompensated";
   } else if (compRef === "FCS") {
     compKind = "fcs";
-  } else if (compRef !== undefined) {
+  } else if (compRef === undefined) {
+    // Legacy dimension with no compensation-ref: it gates in raw
+    // space, so register it as uncompensated for the compatibility
+    // checks — a second gate mapping the same parameter through a
+    // matrix must conflict exactly as it would against an explicit
+    // `uncompensated`. (The file-level choice still reports
+    // `unspecified` when no dimension in it names a ref.)
+    compKind = "uncompensated";
+  } else {
     const matrix = ctx.matrixDefs.get(compRef);
     if (!matrix) throw new Error(`Gate "${gateId}" references unknown compensation matrix "${compRef}".`);
     const at = matrix.fluorochromes.indexOf(rawName);
@@ -1064,6 +1169,31 @@ function syntheticId(ctx: ImportContext, derivation: string, base: string): stri
   return id;
 }
 
+/** The next representable double toward +∞ (one ULP): a rectangle's
+ *  inclusive finite max, carried into a half-open range predicate,
+ *  stays inclusive at exactly that max. The WSP importer applies the
+ *  same widening (wsp-reader.ts's `nextUp`). */
+function nextUp(x: number): number {
+  if (Number.isNaN(x) || x === Infinity) return x;
+  if (x === 0) return Number.MIN_VALUE;
+  const buf = new DataView(new ArrayBuffer(8));
+  buf.setFloat64(0, x);
+  let hi = buf.getUint32(0);
+  let lo = buf.getUint32(4);
+  if (x > 0) {
+    lo++;
+    if (lo === 0) hi++;
+  } else if (lo === 0) {
+    hi--;
+    lo = 0xffffffff;
+  } else {
+    lo--;
+  }
+  buf.setUint32(0, hi);
+  buf.setUint32(4, lo);
+  return buf.getFloat64(0);
+}
+
 function readGate(ctx: ImportContext, el: XmlElement): void {
   const id = attr(el, "gating:id");
   if (!id) throw new Error(`A Gating-ML ${el.tag.replace("gating:", "")} names no gating:id.`);
@@ -1097,7 +1227,15 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
           id,
           name,
           parentId,
-          predicate: { kind: "range", param: d.param, ...(d.min !== undefined ? { min: d.min } : {}), ...(d.max !== undefined ? { max: d.max } : {}) },
+          // A RectangleGate max is inclusive where a range max is
+          // half-open: widen one ULP so events exactly on the max
+          // stay in. A RangeGate's own max already reads half-open.
+          predicate: {
+            kind: "range",
+            param: d.param,
+            ...(d.min !== undefined ? { min: d.min } : {}),
+            ...(d.max !== undefined ? { max: el.tag === "gating:RectangleGate" ? nextUp(d.max) : d.max } : {}),
+          },
         });
         return;
       }
@@ -1112,14 +1250,20 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
         return;
       }
       // Open or hyper-rectangular: a boolean AND of per-dimension range
-      // populations — exact, half-open bounds included.
+      // populations. Rectangle maxima are inclusive where range maxima
+      // are half-open, so each finite max widens one ULP.
       const operandIds = dimensions.map((d, i) => {
         const operandId = syntheticId(ctx, `rect-dim:${id}:${i}`, `${id}__dim${i + 1}`);
         ctx.populations.push({
           id: operandId,
           name: `${name} (${d.param})`,
           parentId: null,
-          predicate: { kind: "range", param: d.param, ...(d.min !== undefined ? { min: d.min } : {}), ...(d.max !== undefined ? { max: d.max } : {}) },
+          predicate: {
+            kind: "range",
+            param: d.param,
+            ...(d.min !== undefined ? { min: d.min } : {}),
+            ...(d.max !== undefined ? { max: nextUp(d.max) } : {}),
+          },
         });
         return operandId;
       });
@@ -1190,8 +1334,15 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
       // ellipse with ry > rx round-trips as itself instead of as
       // rx/ry swapped at 90° (same geometry, different predicate).
       let rotation = (0.5 * Math.atan2(2 * cxy, cxx - cyy) * 180) / Math.PI;
+      // Radii as sqrt(λ·d) overflow the product before the root when
+      // d is huge (λ=2, d=1e308 → ∞) though the radius itself is
+      // finite. Fall back to √λ·√d only on overflow, so ordinary
+      // radii keep their exact values; a genuinely non-finite radius
+      // still refuses below.
       let rx = Math.sqrt(l1 * distanceSquare);
+      if (!Number.isFinite(rx)) rx = Math.sqrt(l1) * Math.sqrt(distanceSquare);
       let ry = Math.sqrt(l2 * distanceSquare);
+      if (!Number.isFinite(ry)) ry = Math.sqrt(l2) * Math.sqrt(distanceSquare);
       if (rotation > 45) {
         [rx, ry] = [ry, rx];
         rotation -= 90;
@@ -1225,7 +1376,10 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
     }
     case "gating:QuadrantGate": {
       const dividers = childrenOf(el, "gating:divider");
-      if (dividers.length < 2) throw new Error(`QuadrantGate "${id}" needs at least two dividers.`);
+      // One divider is standard (Gating-ML 2.0 §5.4.2): its single
+      // band below converts to a plain range. The legacy dialect
+      // branch further down still requires exactly two.
+      if (dividers.length < 1) throw new Error(`QuadrantGate "${id}" needs at least one divider.`);
       const axes = dividers.map((divider) => {
         const dimension = readDimension(ctx, divider, id);
         const valueEls = childrenOf(divider, "gating:value");
@@ -1358,10 +1512,13 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
         const ref = attr(r, "gating:ref");
         if (!ref) throw new Error(`BooleanGate "${id}" has a reference naming no gate.`);
         const complement = attr(r, "gating:use-as-complement");
-        if (complement !== undefined && complement !== "true" && complement !== "false") {
-          throw new Error(`BooleanGate "${id}" reference "${ref}" has gating:use-as-complement="${complement}" — expected true or false.`);
+        // XML Schema booleans: "1"/"0" spell the same values as
+        // "true"/"false" and valid files use them.
+        const complementIsTrue = complement === "true" || complement === "1";
+        if (complement !== undefined && !complementIsTrue && complement !== "false" && complement !== "0") {
+          throw new Error(`BooleanGate "${id}" reference "${ref}" has gating:use-as-complement="${complement}" — expected true, false, 1 or 0.`);
         }
-        if (complement !== "true") return ref;
+        if (!complementIsTrue) return ref;
         const operandId = syntheticId(ctx, `complement:${ref}`, `${ref}__complement`);
         if (!ctx.populations.some((p) => p.id === operandId)) {
           ctx.populations.push({
@@ -1416,6 +1573,7 @@ export function importGatingMl(xml: string): GatingMlImport {
     transformDefs: new Map(),
     matrixDefs: new Map(),
     paramComp: new Map(),
+    explicitComp: false,
     paramTransform: new Map(),
     transformsByParam: new Map(),
     usedMatrices: new Set(),
@@ -1470,13 +1628,29 @@ export function importGatingMl(xml: string): GatingMlImport {
       if (quadrantId) ctx.reservedIds.add(quadrantId);
     }
   }
+  // Tree-only populations too: a synthetic minted while reading an
+  // early gate must not claim the id of a predicate-less population
+  // the titer:tree block restores afterwards (the restore would then
+  // attach that population's name/parent to the synthetic operand).
+  const treeBlock = childrenOf(root, "titer:tree")[0];
+  if (treeBlock) {
+    for (const entry of childrenOf(treeBlock, "titer:population")) {
+      const entryId = attr(entry, "titer:id");
+      if (entryId) ctx.reservedIds.add(entryId);
+    }
+  }
   for (const gate of gates) readGate(ctx, gate);
   const populations = ctx.populations;
 
   // The compensation choice, resolved once every dimension is read.
+  // No explicit compensation-ref anywhere (all-legacy file): the
+  // raw registrations above only fed compatibility checks — the
+  // file's own space stays unspecified.
   const compKinds = new Set(ctx.paramComp.values());
   let compensation: GatingMlCompensation;
-  if (compKinds.has("matrix") && compKinds.has("fcs")) {
+  if (!ctx.explicitComp) {
+    compensation = { kind: "unspecified" };
+  } else if (compKinds.has("matrix") && compKinds.has("fcs")) {
     throw new Error(
       "This file gates some parameters under a spectrumMatrix and others under the FCS file's compensation — one readable space cannot apply both. Refused, never half-read.",
     );

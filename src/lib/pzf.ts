@@ -73,7 +73,7 @@
 import type { ProjectFilePayload } from "./project-file";
 import type { ProjectNode, TableData } from "../store/types";
 import { newConstantId, readInfoConstants } from "./info-sheets";
-import { cleanTitle, type PzfxImport, type PzfxIssue } from "./pzfx";
+import { MAX_PZFX_VALUES, cleanTitle, type PzfxImport, type PzfxIssue } from "./pzfx";
 
 /** A titled block (`0x000a`): a table, an info sheet, a results sheet, a graph… */
 interface PzfBlock {
@@ -320,7 +320,11 @@ function scanConstants(
 
 function importTable(block: PzfBlock, columns: PzfColumn[], issues: PzfxIssue[]): ProjectNode | null {
   const name = cleanTitle(block.title) === "" ? "Imported table" : cleanTitle(block.title);
-  const rowCount = Math.max(0, ...columns.map((c) => c.values.length));
+  // A plain loop, not `Math.max(...lengths)`: spreading a hostile
+  // column count onto the call stack throws RangeError (the same trap
+  // rowsToTable avoids in tabular-import.ts).
+  let rowCount = 0;
+  for (const c of columns) if (c.values.length > rowCount) rowCount = c.values.length;
   if (rowCount === 0 || columns.length === 0) {
     issues.push({ severity: "warning", message: `${name} holds no data. It was left out.` });
     return null;
@@ -398,6 +402,20 @@ export function parsePzf(bytes: Uint8Array): PzfxImport {
       return fail("This .pzf file looks damaged (a data column ends mid-way) — it couldn't be imported.");
     }
     if (columns.length > 0) {
+      // Bound the expanded table before importTable pads short columns
+      // into rows: one long column beside thousands of empty ones
+      // describes rows × columns slots (~10⁹ from ~1.4 MB of accepted
+      // bytes) that no row loop should ever allocate. The budget is
+      // the .pzfx data-value cap, counted in expanded cells (padding
+      // included), so ordinary short-column padding is untouched.
+      let expandedRows = 0;
+      for (const c of columns) if (c.values.length > expandedRows) expandedRows = c.values.length;
+      const expandedCells = expandedRows * (columns.length + 1);
+      if (expandedCells > MAX_PZFX_VALUES) {
+        return fail(
+          `This .pzf file's table “${cleanTitle(block.title) || "Imported table"}” would expand to ${expandedCells.toLocaleString()} cells (${expandedRows.toLocaleString()} rows × ${columns.length} columns) — over the ${MAX_PZFX_VALUES.toLocaleString()}-cell limit Titer imports safely. Split the table in Prism, or export the data as CSV/XLSX and import that instead.`,
+        );
+      }
       const node = importTable(block, columns, issues);
       if (!node) continue;
       nodes[node.id] = node;

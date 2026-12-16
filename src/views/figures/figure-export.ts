@@ -5,6 +5,7 @@
 // subplot figure — the per-graph renderers are not subplot-compatible.
 import { joinFilePath, parentDir } from "../../lib/paths";
 import { alert, handoffPngToKeynote, pickSavePath, writeFile } from "../../native";
+import { dialogGate } from "../../lib/dialog-gate";
 import {
   DEFAULT_LOCATIONS_CHANGED_EVENT,
   defaultFontFamily,
@@ -240,6 +241,23 @@ export async function renderFigureRaster(
   colorMode: ColorMode = "color",
   opts: FigureRenderOptions = {},
   depth: ColorDepth = "24bit",
+) {
+  // Busy span (seq 750): no native dialog presents over this render's
+  // layer commits. The span covers the render only — the caller's
+  // alerts and save panel run after it ends.
+  return dialogGate.withRender("figure-raster", () =>
+    renderFigureRasterInner(figure, nodes, format, dpi, colorMode, opts, depth),
+  );
+}
+
+async function renderFigureRasterInner(
+  figure: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  format: "png" | "jpeg" | "pdf" | "tiff" | "bmp",
+  dpi: Resolution,
+  colorMode: ColorMode = "color",
+  opts: FigureRenderOptions = {},
+  depth: ColorDepth = "24bit",
 ): Promise<{
   blob: Blob;
   missing: number;
@@ -430,6 +448,17 @@ export async function renderFigureSvg(
   dpi: Resolution,
   colorMode: ColorMode = "color",
   opts: FigureRenderOptions = {},
+) {
+  // Busy span (seq 750), as renderFigureRaster.
+  return dialogGate.withRender("figure-svg", () => renderFigureSvgInner(figure, nodes, dpi, colorMode, opts));
+}
+
+async function renderFigureSvgInner(
+  figure: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  dpi: Resolution,
+  colorMode: ColorMode = "color",
+  opts: FigureRenderOptions = {},
 ): Promise<{ svg: string; missing: number; width: number; height: number; overlays: GraphOverlayStatus[] }> {
   figure = await withLinkedImagesEmbedded(figure, opts.projectPath);
   const g = geometry(figure, dpi);
@@ -503,6 +532,18 @@ export async function renderFigureSvg(
  *  reuses this for the clipboard, so a copied figure is the same PDF an
  *  exported file is. */
 export async function renderFigurePdf(
+  figure: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  dpi: Resolution,
+  colorMode: ColorMode = "color",
+  opts: FigureRenderOptions = {},
+) {
+  // Busy span (seq 750), as renderFigureRaster. The inner SVG/raster
+  // renders open their own nested spans; the counter handles both.
+  return dialogGate.withRender("figure-pdf", () => renderFigurePdfInner(figure, nodes, dpi, colorMode, opts));
+}
+
+async function renderFigurePdfInner(
   figure: ProjectNode,
   nodes: Record<string, ProjectNode>,
   dpi: Resolution,

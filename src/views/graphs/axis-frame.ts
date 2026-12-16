@@ -16,7 +16,7 @@
 // table's rows. Every field omitted: the figure is untouched.
 import { clamp, GRAPH_LIMITS, type GraphOptions } from "../../store/types";
 import { num } from "../../lib/format";
-import { INK } from "./plot-helpers";
+import { INK, isSemanticCategoryAxis } from "./plot-helpers";
 import type { GraphFigure } from ".";
 
 export interface AxisFrameContext {
@@ -27,6 +27,10 @@ export interface AxisFrameContext {
   rowTitles?: (string | null)[];
   /** The X column's value per row, in row order (seq 408). */
   rowXs?: (number | null)[];
+  /** The X axis drew date/elapsed labels (`applyDateAxis`): its listed
+   *  ticks are dates, not categories or row positions, so the category
+   *  thinning and row-title labelling leave them alone. */
+  dateX?: boolean;
 }
 
 type AxisLayout = Record<string, unknown> & {
@@ -81,7 +85,9 @@ function applyRowTitleLabels(fig: GraphFigure, options: GraphOptions, ctx: AxisF
   const { rowTitles, rowXs } = ctx;
   if (!rowTitles?.length || !rowXs?.length) return;
   const axis = axisOf(fig, "xaxis");
+  if (ctx.dateX) return; // date/elapsed labels stand (their axis type stays linear)
   if (!axis || axis.type === "log" || axis.type === "category" || axis.type === "date") return;
+  if (isSemanticCategoryAxis(axis)) return;
   if (options.xBreak) return; // the break owns this axis's ticks
   if (options.xTicks?.length) return; // user-added ticks (seq 402) win over row titles
   const tickvals: number[] = [];
@@ -108,13 +114,17 @@ function applyRowTitleLabels(fig: GraphFigure, options: GraphOptions, ctx: AxisF
 /** Seq 414: category tick thinning and rotation, on axes whose ticks are
  *  listed with text labels (categories' positions). Log power axes keep
  *  their powers whatever is set. */
-function applyCategoryTicks(fig: GraphFigure, options: GraphOptions): void {
+function applyCategoryTicks(fig: GraphFigure, options: GraphOptions, ctx: AxisFrameContext): void {
   const skip = finite(options.catTickSkip) ? Math.max(1, Math.floor(clamp(options.catTickSkip, GRAPH_LIMITS.catTickSkip))) : 1;
   const rotate = finite(options.catTickRotate) ? clamp(options.catTickRotate, GRAPH_LIMITS.catTickRotate) : undefined;
   if (skip <= 1 && rotate === undefined) return;
   for (const key of ["xaxis", "yaxis", "yaxis2"]) {
+    if (ctx.dateX && key === "xaxis") continue;
     const axis = axisOf(fig, key);
     if (!axis || axis.type === "log") continue;
+    // Category labels only: a numeric axis's hand-listed ticks (ticktext
+    // equal to their values) keep every tick the user listed.
+    if (!isSemanticCategoryAxis(axis)) continue;
     if (axis.tickmode !== "array" || !Array.isArray(axis.ticktext) || !axis.ticktext.every((t) => typeof t === "string")) continue;
     if (skip > 1 && Array.isArray(axis.tickvals)) {
       const kept = axis.tickvals.filter((_, i) => i % skip === 0);
@@ -218,6 +228,8 @@ function applyYTitlePlacement(fig: GraphFigure, options: GraphOptions, horizonta
       showarrow: false,
       xanchor: "middle",
       yanchor: "middle",
+      // Named so click-to-select recognizes the relocated axis title.
+      name: "x-title",
       ...(font ? { font } : {}),
     });
   } else {
@@ -233,6 +245,8 @@ function applyYTitlePlacement(fig: GraphFigure, options: GraphOptions, horizonta
       showarrow: false,
       xanchor: "middle",
       yanchor: "middle",
+      // Named so click-to-select recognizes the relocated axis title.
+      name: "y-title",
       ...(font ? { font } : {}),
     });
   }
@@ -256,8 +270,14 @@ function applyOrigins(fig: GraphFigure, options: GraphOptions, horizontal: boole
   const yAxis = axisOf(fig, horizontal ? "xaxis" : "yaxis");
   const xLook = spineLook(options, "x");
   const yLook = spineLook(options, "y");
+  // An existing, semantically numeric axis: a missing axis, a log or
+  // date axis, and a category axis in numeric dress (listed positions
+  // with category labels, type unset) take no origin lines.
   const numeric = (axis: AxisLayout | undefined) =>
-    axis?.type !== "log" && axis?.type !== "category" && axis?.type !== "date";
+    axis !== undefined &&
+    axis.type !== "log" &&
+    axis.type !== "date" &&
+    !isSemanticCategoryAxis(axis);
   if (finite(options.xOrigin) && numeric(xAxis)) {
     shapes.push(
       horizontal
@@ -344,7 +364,7 @@ export function applyAxisFrame(fig: GraphFigure, options: GraphOptions, ctx: Axi
   }
   applyOrigins(fig, options, !!ctx.horizontal);
   applyYTitlePlacement(fig, options, !!ctx.horizontal);
-  applyCategoryTicks(fig, options);
+  applyCategoryTicks(fig, options, ctx);
   applyRowTitleLabels(fig, options, ctx);
 }
 
