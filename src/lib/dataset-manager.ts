@@ -252,12 +252,71 @@ export function dataSetGraphOptions(
   return { ...base, sets: [setName] };
 }
 
+/** The set names a graph actually plots when it picks its own columns
+ *  (sweep 131, best effort mirror of the graph renderers' column
+ *  choice): null means "every set" (the ordinary unfiltered graph).
+ *  Types that pick a pair/variables — Multiple Variables XY/bubble/
+ *  CIF/histogram-family, volcano columns/groups, ROC/Bland–Altman
+ *  first-two — show only those sets, with or without a `sets` filter
+ *  (the sets-blind types ignore the filter when drawing). Analysis-
+ *  linked graphs (scree, biplot, cluster…) draw from a sibling
+ *  analysis, not directly from sets; they keep the all-sets reading. */
+function plottedSetNames(
+  node: ProjectNode,
+  tableType: TableType,
+  data: TableData | undefined,
+): string[] | null {
+  const opts = node.graphOptions ?? ({} as GraphOptions);
+  const type = node.graphType;
+  if (!type) return opts.sets ?? null;
+  const family = GRAPHS[type]?.family;
+  const numeric = data ? readTable(data).numeric : [];
+  const eligible = numeric.filter((c) => !isLabelVariable(c));
+  if (tableType === "multiple" && data) {
+    if (type === "bubble-plot") {
+      const [x, y] = variablePair(numeric, opts);
+      const size =
+        opts.bubbleSizeVariable ?? eligible.find((c) => c.name !== x?.name && c.name !== y?.name)?.name;
+      return [x?.name, y?.name, size, opts.bubbleColorVariable].filter((n): n is string => Boolean(n));
+    }
+    if (type === "competing-risks-cif") {
+      return [
+        opts.crTimeVariable ?? eligible[0]?.name,
+        opts.crStatusVariable ?? eligible[1]?.name,
+        opts.crGroupVariable,
+      ].filter((n): n is string => Boolean(n));
+    }
+    if (family === "histogram" || type === "density-plot" || type === "ridgeline-plot") {
+      const x = opts.xVariable ?? eligible[0]?.name;
+      return x ? [x] : [];
+    }
+    if (family === "xy") {
+      const [x, y] = variablePair(numeric, opts);
+      return [x?.name, y?.name].filter((n): n is string => Boolean(n));
+    }
+  }
+  if (type === "volcano") {
+    const picked = [opts.volcanoX, opts.volcanoY, opts.volcanoLabel, opts.volcanoGroupA, opts.volcanoGroupB].filter(
+      (n): n is string => Boolean(n),
+    );
+    // No explicit columns/groups: the renderer falls back to table
+    // defaults this mirror does not reproduce — keep all-sets rather
+    // than undercount a graph that does show the set.
+    return picked.length ? picked : null;
+  }
+  if ((type === "roc-curve" || type === "bland-altman") && data) {
+    return dataSetsOf(data, tableType).slice(0, 2).map((s) => s.name);
+  }
+  return opts.sets ?? null;
+}
+
 /** The graphs under a table that show a data set (seq 354): a graph with
  *  a `sets` filter shows only its listed sets. Without one it shows
- *  every set — except a Multiple Variables scatter-family graph, which
- *  plots only its selected X/Y pair (`variablePair`), so only those two
- *  count. In sidebar (child) order. A graph drawing extra source
- *  tables still counts under its own table, where the dialog lives. */
+ *  every set — except graphs that pick their own columns (sweep 131:
+ *  a Multiple Variables scatter/bubble/CIF/histogram, a volcano, a
+ *  ROC/Bland–Altman pair), which show only the sets they plot. In
+ *  sidebar (child) order. A graph drawing extra source tables still
+ *  counts under its own table, where the dialog lives. */
 export function graphsShowingDataSet(
   nodes: Record<string, ProjectNode>,
   childOrder: Record<string, string[]>,
@@ -270,25 +329,8 @@ export function graphsShowingDataSet(
   for (const id of childOrder[tableId] ?? []) {
     const node = nodes[id];
     if (!node || node.type !== "graph") continue;
-    const sets = node.graphOptions?.sets;
-    if (sets) {
-      if (sets.includes(setName)) shown.push(id);
-      continue;
-    }
-    // Unfiltered: a Multiple Variables XY-family graph plots its chosen
-    // pair, not every variable; every other type shows all sets.
-    if (
-      tableType === "multiple" &&
-      node.graphType &&
-      GRAPHS[node.graphType]?.family === "xy" &&
-      node.graphType !== "bubble-plot" &&
-      tableNode?.data
-    ) {
-      const [x, y] = variablePair(readTable(tableNode.data).numeric, node.graphOptions ?? ({} as GraphOptions));
-      if (x?.name === setName || y?.name === setName) shown.push(id);
-      continue;
-    }
-    shown.push(id);
+    const plotted = plottedSetNames(node, tableType, tableNode?.data);
+    if (plotted === null || plotted.includes(setName)) shown.push(id);
   }
   return shown;
 }
