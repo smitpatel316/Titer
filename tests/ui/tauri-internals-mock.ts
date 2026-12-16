@@ -218,7 +218,9 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
     case "plugin:menu|text":
       return "";
     case "plugin:menu|items":
-      return [];
+      // [rid, id, kind] tuples; installMenuBar takes the last two as
+      // the Window and Help submenus.
+      return [[2, "window", "Submenu"], [3, "help", "Submenu"]];
     case "plugin:menu|get":
       return null;
     case "plugin:path|resolve_directory":

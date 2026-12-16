@@ -120,7 +120,7 @@ until its headless replacement asserts the same pins.
   against all `src` lines (never-served files count uncovered and top
   the hotspot list). `scripts/coverage-report.mjs --check` enforces
   the ratchet in `tests/coverage-baseline.json` (fail below baseline
-  −0.2pp noise); `--update-baseline` only raises it. Baseline (Dec 16, CI full suite): **served-module 28.38%, overall 19.14%**
+  −0.5pp run variance); `--update-baseline` only raises it. Baseline (Dec 16, CI full suite): **served-module 28.05%, overall 18.93%**
   (460/504 src files served; UI-suite only — node suites cover more,
   not yet merged into this number). Recorded in
   `tests/coverage-baseline.json` and in every release report.

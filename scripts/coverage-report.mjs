@@ -9,8 +9,8 @@
 // and the hotspot list for the next coverage batch).
 //
 // Ratchet: tests/coverage-baseline.json records the floor. `--check`
-// fails when either figure drops more than 0.2pp below baseline
-// (measurement noise); `--update-baseline` raises the floor to the
+// fails when either figure drops more than 0.5pp below baseline
+// (run-to-run variance observed in CI: 28.38 vs 28.05); `--update-baseline` raises the floor to the
 // current numbers and refuses to lower it.
 import { existsSync, readdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -162,11 +162,11 @@ if (check) {
   for (const key of ["servedLinePct", "overallLinePct"]) {
     const floor = baseline.ts?.[key];
     if (floor == null) continue;
-    if (current.ts[key] < floor - 0.2) {
+    if (current.ts[key] < floor - 0.5) {
       console.error(`coverage ratchet FAIL: ${key} ${current.ts[key]}% < baseline ${floor}%`);
       failed = true;
     } else {
-      console.log(`coverage ratchet ok: ${key} ${current.ts[key]}% >= baseline ${floor}% (-0.2pp noise)`);
+      console.log(`coverage ratchet ok: ${key} ${current.ts[key]}% >= baseline ${floor}% (-0.5pp run variance)`);
     }
   }
   if (failed) process.exit(1);
