@@ -1881,7 +1881,8 @@ impl ServerHandler for TiterMcpServer {
                 titer_cloud_metadata, titer_cloud_revisions. \
                 Mutating tools change the project: create/open/save/import/close projects, open/close/switch tabs, create/write/edit/freeze/ \
                 duplicate/rename/delete/reorder tables, paste a file as a link, refresh linked data, undo/redo, run, re-run and freeze analyses, build/update/clone/unify \
-                graphs, save and apply graph layouts, make figures, info sheets, and floating notes, simulate data, apply methods and the wand, run scripts, \
+                graphs, save and apply graph layouts, make figures, info sheets, and floating notes, simulate data, apply methods and the wand, batch-run an analysis across tables, \
+                run a workflow recipe, run scripts, \
                 export graphs/figures/tables, and use Box cloud storage. titer_send_feedback is the one mutating tool that does not touch the project: \
                 it saves the report on this machine for the user to review, and sends it to the Titer team only if the user has turned on \
                 feedback sharing in Settings → AI Connections. \

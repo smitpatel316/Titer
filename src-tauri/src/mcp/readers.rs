@@ -432,11 +432,14 @@ pub(super) fn rough_len(value: &serde_json::Value) -> usize {
 /// One deep-cap pass: arrays and objects keep their first entries
 /// (truncated before recursing, so a huge array or object costs no
 /// walk over the discarded tail), strings are cut to `string_max`
-/// chars. The root object's own keys are never dropped — every
+/// chars. Returns whether anything was cut (sweep 129: a string-only
+/// cut inside the table-values page changed no row/cell count, so
+/// count-based detection left `values.truncated` false). The root
+/// object's own keys are never dropped — every
 /// capped payload is a fixed-shape envelope whose totals and
 /// cursors must survive to describe the cut; the unbounded objects
-/// (a result, an info sheet) sit below the root. `exempt_key`
-/// names one root entry left wholly untouched (the table-values
+/// (a result, an info sheet) sit below the root. `exempt_keys`
+/// names root entries left wholly untouched (the table-values
 /// block, already byte-budgeted by construction — cutting it
 /// again would stale its pagination cursor, sweep 128).
 fn deep_cap(
@@ -445,36 +448,44 @@ fn deep_cap(
     string_max: usize,
     object_max: usize,
     root: bool,
-    exempt_key: Option<&str>,
-) {
+    exempt_keys: &[&str],
+) -> bool {
     match value {
         serde_json::Value::String(s) => {
             if s.chars().count() > string_max {
                 let cut: String = s.chars().take(string_max).collect();
                 *s = format!("{cut}…[truncated]");
+                true
+            } else {
+                false
             }
         }
         serde_json::Value::Array(items) => {
+            let mut cut = items.len() > array_max;
             items.truncate(array_max);
             for item in items {
-                deep_cap(item, array_max, string_max, object_max, false, None);
+                cut |= deep_cap(item, array_max, string_max, object_max, false, &[]);
             }
+            cut
         }
         serde_json::Value::Object(map) => {
+            let mut cut = false;
             if !root && map.len() > object_max {
+                cut = true;
                 let drop_keys: Vec<String> = map.keys().skip(object_max).cloned().collect();
                 for key in drop_keys {
                     map.remove(&key);
                 }
             }
             for (key, item) in map.iter_mut() {
-                if root && exempt_key == Some(key.as_str()) {
+                if root && exempt_keys.contains(&key.as_str()) {
                     continue;
                 }
-                deep_cap(item, array_max, string_max, object_max, false, None);
+                cut |= deep_cap(item, array_max, string_max, object_max, false, &[]);
             }
+            cut
         }
-        _ => {}
+        _ => false,
     }
 }
 
@@ -491,12 +502,37 @@ pub(super) fn cap_tool_payload(value: &mut serde_json::Value) -> bool {
 /// `deep_cap`). The caller guarantees the exempt entry is itself
 /// well within budget, so capping the rest still bounds the whole.
 fn cap_tool_payload_exempt(value: &mut serde_json::Value, exempt_key: Option<&str>) -> bool {
+    cap_tool_payload_watched(value, exempt_key, None).0
+}
+
+/// `cap_tool_payload_exempt`, also reporting whether the cut touched
+/// the `watch_key` root entry itself (sweep 129: the table-values
+/// page must own a string-only cut inside it, but a cut elsewhere in
+/// the envelope must not mark the page truncated).
+fn cap_tool_payload_watched(
+    value: &mut serde_json::Value,
+    exempt_key: Option<&str>,
+    watch_key: Option<&str>,
+) -> (bool, bool) {
     let before = rough_len(value);
     if before <= MAX_TOOL_PAYLOAD_BYTES {
-        return false;
+        return (false, false);
     }
+    let mut watched_cut = false;
     for (array_max, string_max, object_max) in CAP_PASSES {
-        deep_cap(value, array_max, string_max, object_max, true, exempt_key);
+        // The watched entry is cut as its own subtree so its verdict
+        // is separable; the rest of the envelope caps around it. The
+        // root keys are never dropped, so both passes together are
+        // the one whole-payload pass `deep_cap` would have done.
+        if let Some(watch) = watch_key {
+            if exempt_key != Some(watch) {
+                if let Some(entry) = value.get_mut(watch) {
+                    watched_cut |= deep_cap(entry, array_max, string_max, object_max, false, &[]);
+                }
+            }
+        }
+        let exempt: Vec<&str> = [exempt_key, watch_key].into_iter().flatten().collect();
+        deep_cap(value, array_max, string_max, object_max, true, &exempt);
         if rough_len(value) <= PAYLOAD_CAP_TARGET {
             break;
         }
@@ -511,7 +547,7 @@ fn cap_tool_payload_exempt(value: &mut serde_json::Value, exempt_key: Option<&st
         );
         obj.insert("payload_bytes_before".to_string(), serde_json::json!(before));
     }
-    true
+    (true, watched_cut)
 }
 
 /// The `titer_search` answer: at most `SEARCH_MAX_RESULTS` matches,
@@ -575,6 +611,23 @@ pub(super) fn activity_payload(lines: Vec<String>) -> serde_json::Value {
 /// (sweep 128: 500 entries with 8000-char stacks shipped whole).
 pub(super) fn error_log_payload(entries: Vec<serde_json::Value>, total_entries: usize) -> serde_json::Value {
     let mut out = serde_json::json!({ "entries": entries, "total_entries": total_entries });
+    cap_tool_payload(&mut out);
+    out
+}
+
+/// The `titer_draft_workflow` answer, payload-capped like every other
+/// read (sweep 129: it was the one read-only tool returning its job
+/// result whole — the serialised `file` and the `issues` list are
+/// both caller-sized and unbounded). `total_issues` counts every
+/// issue, so a capped list still says how many there were; a capped
+/// `file` carries the usual `truncated` flag and cut marker rather
+/// than silently passing a partial workflow off as canonical.
+pub(super) fn draft_workflow_payload(mut out: serde_json::Value) -> serde_json::Value {
+    if let Some(total) = out.get("issues").and_then(|i| i.as_array()).map(|i| i.len()) {
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("total_issues".to_string(), serde_json::json!(total));
+        }
+    }
     cap_tool_payload(&mut out);
     out
 }
@@ -1144,7 +1197,9 @@ pub(super) fn table_summary_at(
     let exempt_values = out
         .get("values")
         .is_some_and(|v| rough_len(v) <= VALUES_BYTE_BUDGET + 4096);
-    if cap_tool_payload_exempt(&mut out, exempt_values.then_some("values")) {
+    let (payload_capped, values_cut) =
+        cap_tool_payload_watched(&mut out, exempt_values.then_some("values"), Some("values"));
+    if payload_capped {
         if let (Some((start, total, shown, cells_before, capped)), Some(vals)) =
             (values_page, out.get_mut("values").and_then(|v| v.as_object_mut()))
         {
@@ -1157,7 +1212,9 @@ pub(super) fn table_summary_at(
                         .sum()
                 })
                 .unwrap_or(0);
-            let cut = kept < shown || cells_kept < cells_before;
+            // `values_cut` covers the string-only cut (one huge cell
+            // shortened, counts unchanged) the count checks miss.
+            let cut = values_cut || kept < shown || cells_kept < cells_before;
             let rows_missing = kept_rows.is_none();
             if rows_missing {
                 vals.insert("rows".to_string(), serde_json::json!([]));
@@ -1170,6 +1227,8 @@ pub(super) fn table_summary_at(
             if start + kept < total {
                 let cells_note = if cells_kept < cells_before {
                     " Each returned row's cells were also cut to fit."
+                } else if values_cut {
+                    " Some returned cell contents were also cut to fit."
                 } else {
                     ""
                 };
@@ -1185,14 +1244,15 @@ pub(super) fn table_summary_at(
                     )),
                 );
             } else if cut {
-                // Every row is here; only cells were cut, so there
-                // is no next page to point at.
+                // Every row is here; only cells (or a long cell's
+                // contents) were cut, so there is no next page to
+                // point at.
                 vals.insert("truncated".to_string(), serde_json::Value::Bool(true));
                 vals.remove("next_offset");
                 vals.insert(
                     "truncation_note".to_string(),
                     serde_json::json!(
-                        "Every row in this page is shown, but each row's cells were cut to fit the tool size limit. The column counts and ranges above cover every row and column. Ask for the summary alone (include_values=false) or a narrower table read for the cut cells."
+                        "Every row in this page is shown, but some cell contents were cut to fit the tool size limit. The column counts and ranges above cover every row and column. Ask for the summary alone (include_values=false) or a narrower table read for the cut cells."
                     ),
                 );
             }

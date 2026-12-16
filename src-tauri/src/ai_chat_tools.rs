@@ -221,9 +221,10 @@ pub fn tier_for(name: &str, annotations: Option<&rmcp::model::ToolAnnotations>) 
 /// silently.
 ///
 /// NOTE (Dec 2, 2026): historical baseline was 29 default tools (26 read-only
-/// and 3 analysis), then 30 with titer_recommend_tests, now 30 read-only
-/// and 3 analysis = 32 default tools (titer_check_table_compatibility joins with plane5). The
-/// computed set is authoritative.
+/// and 3 analysis), then 30 with titer_recommend_tests, 31 with
+/// titer_read_floating_notes, 32 with titer_draft_workflow, now 33
+/// default tools with titer_check_table_compatibility. The computed
+/// set is authoritative.
 pub fn chat_default_tool_names(server: &TiterMcpServer) -> Vec<String> {
     let mut names: Vec<String> = server
         .tool_router()
