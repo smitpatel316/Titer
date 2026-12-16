@@ -37,6 +37,8 @@ const cell = (v: number | null | undefined): string | null =>
 interface TitledRow {
   row: string;
   x?: number | null;
+  /** 0-based source row; absent on results saved before it existed. */
+  sourceIndex?: number;
 }
 
 /** `base`, numbered (`base 2`, `base 3`…) until no header already taken
@@ -56,14 +58,33 @@ function titled<R extends TitledRow>(
   columnName: string,
   rows: readonly R[],
   values: (r: R) => (number | null | undefined)[],
+  sourceRows?: number,
 ): MaterializedTable {
   const hasX = rows.some((r) => r.x !== undefined);
   const fixed = hasX ? ["Title", "X"] : [""];
+  // Sparse runners list only rows holding values; the created table keeps
+  // every source position (blank where the runner produced no row), so a
+  // row-indexed read lines up with the source. Results saved before
+  // sourceIndex existed keep their listed order (enumerate positions).
+  const present = new Map<number, R>(rows.map((r, i) => [r.sourceIndex ?? i, r]));
+  let lastPresent = -1;
+  for (const i of present.keys()) if (i > lastPresent) lastPresent = i;
+  const total = rows.length ? Math.max(sourceRows ?? 0, lastPresent + 1) : 0;
+  const width = rows.length ? values(rows[0]).length : 0;
+  const out: (string | null)[][] = [];
+  for (let i = 0; i < total; i++) {
+    const r = present.get(i);
+    out.push(
+      r
+        ? [r.row, ...(hasX ? [cell(r.x)] : []), ...values(r).map(cell)]
+        : [null, ...(hasX ? [null] : []), ...Array<string | null>(width).fill(null)],
+    );
+  }
   return {
     tableType: hasX ? "xy" : "column",
     table: {
       columns: [...fixed, uniqueHeader(columnName, fixed)],
-      rows: rows.map((r) => [r.row, ...(hasX ? [cell(r.x)] : []), ...values(r).map(cell)]),
+      rows: out,
     },
   };
 }
@@ -99,22 +120,23 @@ export function materializeConverted(c: ConvertedColumn): MaterializedTable {
 
 /** "normalize": the rescaled values of one column. */
 export function materializeNormalized(n: NormalizedColumn): MaterializedTable {
-  return titled(n.column, n.rows, (r) => [r.normalized]);
+  return titled(n.column, n.rows, (r) => [r.normalized], n.sourceRows);
 }
 
 /** "remove-baseline": the baseline-subtracted values of one column. */
 export function materializeBaselineRemoved(b: BaselineRemovedColumn): MaterializedTable {
-  return titled(b.column, b.rows, (r) => [r.subtracted]);
+  return titled(b.column, b.rows, (r) => [r.subtracted], b.sourceRows);
 }
 
 /** "fraction-of-total": the divided values of one column — plus, in "all"
  *  mode, the row-total and grand-total fractions the result also carries. */
 export function materializeFractionsOfTotal(f: FractionOfTotalColumn): MaterializedTable {
   const withExtras = f.rows.some((r) => r.rowValue !== undefined || r.grandValue !== undefined);
-  const base = titled(f.column, f.rows, (r) => [r.value]);
+  const base = titled(f.column, f.rows, (r) => [r.value], f.sourceRows);
   if (!withExtras) return base;
+  // Extras follow the same source positions as the padded base rows.
   const extra = (key: "rowValue" | "grandValue") =>
-    f.rows.map((r) => cell(r[key]));
+    new Map(f.rows.map((r, i) => [r.sourceIndex ?? i, cell(r[key])]));
   const perRow = extra("rowValue");
   const perGrand = extra("grandValue");
   return {
@@ -122,7 +144,7 @@ export function materializeFractionsOfTotal(f: FractionOfTotalColumn): Materiali
     table: {
       ...base.table,
       columns: [...base.table.columns, `${f.column} (row)`, `${f.column} (grand)`],
-      rows: base.table.rows.map((row, i) => [...row, perRow[i], perGrand[i]]),
+      rows: base.table.rows.map((row, i) => [...row, perRow.get(i) ?? null, perGrand.get(i) ?? null]),
     },
   };
 }
@@ -131,7 +153,7 @@ export function materializeFractionsOfTotal(f: FractionOfTotalColumn): Materiali
  *  results sheet names it ("Y − C"). */
 export function materializeColumnMath(m: ColumnMathResult): MaterializedTable {
   const symbol = { subtract: "−", divide: "/", multiply: "×", add: "+" }[m.operation];
-  return titled(`${m.a} ${symbol} ${m.b}`, m.rows, (r) => [r.result]);
+  return titled(`${m.a} ${symbol} ${m.b}`, m.rows, (r) => [r.result], m.sourceRows);
 }
 
 /** `base`, or `base 2`, `base 3`… when a name already in the table has it

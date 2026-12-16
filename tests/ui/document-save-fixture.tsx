@@ -30,10 +30,11 @@ setTauriInvokeHandler((command: string, args?: unknown) => {
       reportPending({ label: "Choosing move folder", finish: () => resolve("/example/moved") });
     });
   }
-  if (command === "plugin:dialog|message") {
+  if (command === "plugin:dialog|message" || command === "dialog_message") {
     // The Revert confirm's OK button reads "Revert"; alerts ignore the answer.
     return Promise.resolve("Revert");
   }
+  if (command.startsWith("dialog_gate_")) return Promise.resolve(undefined);
   if (command === "plugin:app|version") return Promise.resolve("2.0.30");
   if (command === "plugin:event|listen") return Promise.resolve(1);
   if (command === "plugin:event|unlisten") return Promise.resolve(undefined);

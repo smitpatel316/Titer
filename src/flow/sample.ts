@@ -62,11 +62,23 @@ export interface FlowTransformRef {
  *  reader drops an unknown kind, never trusts it. Bounds are INCLUSIVE on
  *  both ends for the 2-D kinds (rect / polygon / ellipse / quadrant) —
  *  the plot shows the boundary inside the gate, so the gate must select
- *  it. Boolean gates combine sibling populations: `and` / `or` over two
+ *  it — except a rect carrying `upperExclusive`, which the FlowJo .wsp
+ *  importer stamps on rectangles it reads (FlowJo rectangle maxima are
+ *  exclusive, Low41) and which both evaluators honor with `<` maxima.
+ *  Boolean gates combine sibling populations: `and` / `or` over two
  *  or more ids, `not` over exactly one. */
 export type FlowPopulationPredicate =
   | { kind: "range"; param: string; min?: number; max?: number }
-  | { kind: "rect"; xParam: string; yParam: string; xMin: number; xMax: number; yMin: number; yMax: number }
+  | {
+      kind: "rect";
+      xParam: string;
+      yParam: string;
+      xMin: number;
+      xMax: number;
+      yMin: number;
+      yMax: number;
+      upperExclusive?: boolean;
+    }
   | { kind: "polygon"; xParam: string; yParam: string; vertices: [number, number][] }
   | { kind: "ellipse"; xParam: string; yParam: string; cx: number; cy: number; rx: number; ry: number; rotation?: number }
   | { kind: "quadrant"; xParam: string; yParam: string; xThreshold: number; yThreshold: number; quadrant: "Q1" | "Q2" | "Q3" | "Q4" }
@@ -217,7 +229,16 @@ export function readFlowPredicate(raw: unknown): FlowPopulationPredicate | undef
       const yMax = isFiniteNumber(raw.yMax) ? (raw.yMax as number) : undefined;
       if (xMin === undefined || xMax === undefined || yMin === undefined || yMax === undefined) return undefined;
       if (xMin > xMax || yMin > yMax) return undefined;
-      return { kind: "rect" as const, xParam, yParam, xMin, xMax, yMin, yMax };
+      return defined({
+        kind: "rect" as const,
+        xParam,
+        yParam,
+        xMin,
+        xMax,
+        yMin,
+        yMax,
+        upperExclusive: raw.upperExclusive === true ? true : undefined,
+      });
     }
     case "polygon": {
       const xParam = nonEmptyString(raw.xParam);

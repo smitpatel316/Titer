@@ -112,6 +112,32 @@ const escAttr = (s: string): string =>
 const escText = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+/** The next representable double toward +∞ (one ULP). An inclusive
+ *  rectangle max written to .wsp widens by one ULP (Low41): FlowJo
+ *  rectangle maxima read back exclusive, and no representable value
+ *  sits between a max and its nextUp, so events exactly on the max
+ *  stay inside through the round trip. Same helper as gating.ts's. */
+function nextUp(x: number): number {
+  if (Number.isNaN(x) || x === Infinity) return x;
+  if (x === 0) return Number.MIN_VALUE;
+  const buf = new DataView(new ArrayBuffer(8));
+  buf.setFloat64(0, x);
+  let hi = buf.getUint32(0);
+  let lo = buf.getUint32(4);
+  if (x > 0) {
+    lo++;
+    if (lo === 0) hi++;
+  } else if (lo === 0) {
+    hi--;
+    lo = 0xffffffff;
+  } else {
+    lo--;
+  }
+  buf.setUint32(0, hi);
+  buf.setUint32(4, lo);
+  return buf.getFloat64(0);
+}
+
 /** Shortest round-trip form for a double: parseFloat(String(n)) === n. */
 const fmt = (n: number): string => {
   if (!Number.isFinite(n)) throw new Error(`Cannot write a non-finite number (${n}) to a .wsp file.`);
@@ -328,8 +354,13 @@ function writeGateElement(
       return;
     case "rect":
       el("gating:RectangleGate", `eventsInside="1" percentX="0" percentY="0" ${idAttrs}`, depth, () => {
-        writeDimension(el, depth + 1, dim(predicate.xParam), predicate.xMin === undefined ? undefined : dataValue(state, predicate.xParam, predicate.xMin), predicate.xMax === undefined ? undefined : dataValue(state, predicate.xParam, predicate.xMax));
-        writeDimension(el, depth + 1, dim(predicate.yParam), predicate.yMin === undefined ? undefined : dataValue(state, predicate.yParam, predicate.yMin), predicate.yMax === undefined ? undefined : dataValue(state, predicate.yParam, predicate.yMax));
+        // Inclusive maxima widen one ULP in display space (Low41) so
+        // the exclusive-maxima reimport keeps boundary events inside;
+        // exclusive rects write their maxima exactly.
+        const xMax = predicate.upperExclusive ? predicate.xMax : nextUp(predicate.xMax);
+        const yMax = predicate.upperExclusive ? predicate.yMax : nextUp(predicate.yMax);
+        writeDimension(el, depth + 1, dim(predicate.xParam), predicate.xMin === undefined ? undefined : dataValue(state, predicate.xParam, predicate.xMin), predicate.xMax === undefined ? undefined : dataValue(state, predicate.xParam, xMax));
+        writeDimension(el, depth + 1, dim(predicate.yParam), predicate.yMin === undefined ? undefined : dataValue(state, predicate.yParam, predicate.yMin), predicate.yMax === undefined ? undefined : dataValue(state, predicate.yParam, yMax));
       });
       return;
     case "polygon":

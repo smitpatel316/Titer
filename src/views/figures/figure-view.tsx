@@ -513,6 +513,9 @@ export function FigureView({ node }: { node: ProjectNode }) {
     );
   };
 
+  // A Locate that picks the same file must still retry the read
+  // (Low#52): the per-panel retry count is part of the reload key below.
+  const [locateRetries, setLocateRetries] = React.useState<Record<string, number>>({});
   const locateImage = async (panel: FigurePanel) => {
     const path = await pickImageFile("Locate the linked image");
     if (!path) return;
@@ -527,6 +530,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
     // picker was opened from may have been recreated by a concurrent
     // edit, and the render-time array would overwrite that edit.
     const key = panelKey(panel);
+    setLocateRetries((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
     setPanels(
       panelsRef.current.map((p) =>
         panelKey(p) === key ? { ...p, image: ref, imageName: pathBasename(path), imageData: undefined } : p,
@@ -560,7 +564,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const [linkedImages, setLinkedImages] = React.useState<Record<string, { url?: string; error?: string }>>({});
   const linkedKey = panels
     .filter((panel) => panel.kind === "image" && panel.image && !panel.imageData)
-    .map((panel) => `${panelKey(panel)}:${panel.image!.path}`)
+    .map((panel) => `${panelKey(panel)}:${panel.image!.path}:${locateRetries[panelKey(panel)] ?? 0}`)
     .join("|");
   React.useEffect(() => {
     let live = true;
@@ -1206,7 +1210,10 @@ export function FigureView({ node }: { node: ProjectNode }) {
             if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable]")) return;
             e.preventDefault();
             if (action === "in") setExplicitZoom(zoomInStep(zoomRef.current));
-            else if (action === "out") setExplicitZoom(zoomOutStep(zoomRef.current));
+            // At or below the floor (a fit under 25%) zoom-out would zoom IN
+            // to the floor; the zoom-out button is disabled there too.
+            else if (action === "out" && zoomRef.current > ZOOM_LIMITS.min)
+              setExplicitZoom(zoomOutStep(zoomRef.current));
             else setExplicitZoom(null);
           }}
           onClick={(e) => {

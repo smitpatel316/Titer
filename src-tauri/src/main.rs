@@ -419,11 +419,28 @@ async fn new_project(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn choose_project(app: AppHandle, window: WebviewWindow) {
     let into = window.label().to_string();
-    app.dialog().file().set_title("Open Project").add_filter("Titer Project", &["hlx", "pzt"]).pick_file(move |file| {
-        if let Some(path) = file.and_then(|file| file.into_path().ok()) {
-            let _ = open(&app, Some(into), opening_for(&path.to_string_lossy()));
-        }
-    });
+    // Process dialog gate (seq 750 round 13): the panel presents only
+    // when no window has a render span in flight and no other native
+    // dialog is showing process-wide; the pick callback frees the slot.
+    let gate_window = into.clone();
+    app.clone()
+        .state::<dialog_gate::DialogGateState>()
+        .enqueue_picker(&gate_window, "chooseProject", Box::new(move || {
+            let callback_app = app.clone();
+            let callback_into = into.clone();
+            app.dialog()
+                .file()
+                .set_title("Open Project")
+                .add_filter("Titer Project", &["hlx", "pzt"])
+                .pick_file(move |file| {
+                    callback_app
+                        .state::<dialog_gate::DialogGateState>()
+                        .picker_done(&callback_into, "chooseProject");
+                    if let Some(path) = file.and_then(|file| file.into_path().ok()) {
+                        let _ = open(&callback_app, Some(callback_into), opening_for(&path.to_string_lossy()));
+                    }
+                });
+        }));
 }
 
 /// File ▸ Import Prism File…: the Open panel for a Prism file (`.pzfx`,
@@ -438,20 +455,31 @@ fn choose_project(app: AppHandle, window: WebviewWindow) {
 #[tauri::command]
 fn choose_prism_file(app: AppHandle, window: WebviewWindow, folder: Option<String>) {
     let label = window.label().to_string();
-    let mut builder = app
-        .dialog()
-        .file()
-        .set_title("Import Prism File")
-        .add_filter("GraphPad Prism File", &["pzfx", "prism", "pzf"]);
-    // The projects folder from Preferences (seq 225 remainder L14): the
-    // panel starts there when one is set and still exists.
-    if let Some(folder) = folder.filter(|f| !f.trim().is_empty() && std::path::Path::new(f).is_dir()) {
-        builder = builder.set_directory(folder);
-    }
-    builder.pick_file(move |file| {
-        let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
-        let _ = app.emit_to(label.as_str(), "prism-file-picked", picked);
-    });
+    // Process dialog gate (seq 750 round 13), as choose_project.
+    let gate_window = label.clone();
+    app.clone()
+        .state::<dialog_gate::DialogGateState>()
+        .enqueue_picker(&gate_window, "choosePrismFile", Box::new(move || {
+            let callback_app = app.clone();
+            let callback_label = label.clone();
+            let mut builder = app
+                .dialog()
+                .file()
+                .set_title("Import Prism File")
+                .add_filter("GraphPad Prism File", &["pzfx", "prism", "pzf"]);
+            // The projects folder from Preferences (seq 225 remainder L14): the
+            // panel starts there when one is set and still exists.
+            if let Some(folder) = folder.filter(|f| !f.trim().is_empty() && std::path::Path::new(f).is_dir()) {
+                builder = builder.set_directory(folder);
+            }
+            builder.pick_file(move |file| {
+                callback_app
+                    .state::<dialog_gate::DialogGateState>()
+                    .picker_done(&callback_label, "choosePrismFile");
+                let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
+                let _ = callback_app.emit_to(callback_label.as_str(), "prism-file-picked", picked);
+            });
+        }));
 }
 
 /// File ▸ Import Data File…: the Open panel for a data file (`.csv`,
@@ -462,20 +490,31 @@ fn choose_prism_file(app: AppHandle, window: WebviewWindow, folder: Option<Strin
 #[tauri::command]
 fn choose_data_file(app: AppHandle, window: WebviewWindow, folder: Option<String>) {
     let label = window.label().to_string();
-    let mut builder = app
-        .dialog()
-        .file()
-        .set_title("Import Data File")
-        .add_filter("Data File", &["csv", "tsv", "txt", "dat", "prn", "xlsx"]);
-    // The imports folder from Preferences (seq 225 remainder L14): the
-    // panel starts there when one is set and still exists.
-    if let Some(folder) = folder.filter(|f| !f.trim().is_empty() && std::path::Path::new(f).is_dir()) {
-        builder = builder.set_directory(folder);
-    }
-    builder.pick_file(move |file| {
-        let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
-        let _ = app.emit_to(label.as_str(), "data-file-picked", picked);
-    });
+    // Process dialog gate (seq 750 round 13), as choose_project.
+    let gate_window = label.clone();
+    app.clone()
+        .state::<dialog_gate::DialogGateState>()
+        .enqueue_picker(&gate_window, "chooseDataFile", Box::new(move || {
+            let callback_app = app.clone();
+            let callback_label = label.clone();
+            let mut builder = app
+                .dialog()
+                .file()
+                .set_title("Import Data File")
+                .add_filter("Data File", &["csv", "tsv", "txt", "dat", "prn", "xlsx"]);
+            // The imports folder from Preferences (seq 225 remainder L14): the
+            // panel starts there when one is set and still exists.
+            if let Some(folder) = folder.filter(|f| !f.trim().is_empty() && std::path::Path::new(f).is_dir()) {
+                builder = builder.set_directory(folder);
+            }
+            builder.pick_file(move |file| {
+                callback_app
+                    .state::<dialog_gate::DialogGateState>()
+                    .picker_done(&callback_label, "chooseDataFile");
+                let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
+                let _ = callback_app.emit_to(callback_label.as_str(), "data-file-picked", picked);
+            });
+        }));
 }
 
 /// The project windows, lowest label first ("project-2" before "project-10"),
@@ -551,12 +590,26 @@ fn close_next_for_close_all(app: &AppHandle) -> bool {
 #[tauri::command]
 fn choose_method_file(app: AppHandle, window: WebviewWindow) {
     let label = window.label().to_string();
-    app.dialog().file().set_title("Apply Method").add_filter("Titer Method File", &["pzm"]).pick_file(
-        move |file| {
-            let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
-            let _ = app.emit_to(label.as_str(), "method-file-picked", picked);
-        },
-    );
+    // Process dialog gate (seq 750 round 13), as choose_project.
+    let gate_window = label.clone();
+    app.clone()
+        .state::<dialog_gate::DialogGateState>()
+        .enqueue_picker(&gate_window, "chooseMethodFile", Box::new(move || {
+            let callback_app = app.clone();
+            let callback_label = label.clone();
+            app.dialog()
+                .file()
+                .set_title("Apply Method")
+                .add_filter("Titer Method File", &["pzm"])
+                .pick_file(move |file| {
+                    callback_app
+                        .state::<dialog_gate::DialogGateState>()
+                        .picker_done(&callback_label, "chooseMethodFile");
+                    let picked =
+                        file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
+                    let _ = callback_app.emit_to(callback_label.as_str(), "method-file-picked", picked);
+                });
+        }));
 }
 
 /// File ▸ Merge…: the Open panel for a project file (`.hlx`, `.pzt`,
@@ -567,15 +620,27 @@ fn choose_method_file(app: AppHandle, window: WebviewWindow) {
 #[tauri::command]
 fn choose_merge_file(app: AppHandle, window: WebviewWindow) {
     let label = window.label().to_string();
-    app.dialog()
-        .file()
-        .set_title("Merge Project")
-        .add_filter("Titer Project", &["hlx", "pzt"])
-        .add_filter("GraphPad Prism File", &["pzfx", "prism", "pzf"])
-        .pick_file(move |file| {
-            let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
-            let _ = app.emit_to(label.as_str(), "merge-file-picked", picked);
-        });
+    // Process dialog gate (seq 750 round 13), as choose_project.
+    let gate_window = label.clone();
+    app.clone()
+        .state::<dialog_gate::DialogGateState>()
+        .enqueue_picker(&gate_window, "chooseMergeFile", Box::new(move || {
+            let callback_app = app.clone();
+            let callback_label = label.clone();
+            app.dialog()
+                .file()
+                .set_title("Merge Project")
+                .add_filter("Titer Project", &["hlx", "pzt"])
+                .add_filter("GraphPad Prism File", &["pzfx", "prism", "pzf"])
+                .pick_file(move |file| {
+                    callback_app
+                        .state::<dialog_gate::DialogGateState>()
+                        .picker_done(&callback_label, "chooseMergeFile");
+                    let picked =
+                        file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
+                    let _ = callback_app.emit_to(callback_label.as_str(), "merge-file-picked", picked);
+                });
+        }));
 }
 
 /// A window refused to close (its user chose Cancel): Titer doesn't quit after all.
@@ -654,6 +719,7 @@ fn quit_app(app: AppHandle) {
 
 mod clipboard;
 mod cloud_commands;
+mod dialog_gate;
 mod file_io;
 mod platform;
 mod r_engine;
@@ -681,6 +747,7 @@ fn main() {
                 .build(),
         )
         .manage(Projects::default())
+        .manage(dialog_gate::DialogGateState::default())
         .manage(REngine::default())
         .manage(cloud::MockProvider::new())
         .manage(flow_store::FlowStore::default())
@@ -759,6 +826,11 @@ fn main() {
             choose_data_file,
             choose_method_file,
             choose_merge_file,
+            dialog_gate::dialog_gate_begin,
+            dialog_gate::dialog_gate_end,
+            dialog_gate::dialog_gate_acquire,
+            dialog_gate::dialog_gate_release,
+            dialog_gate::dialog_message,
             cancel_quit,
             close_all,
             quit_app,
@@ -905,6 +977,10 @@ fn main() {
             }
             RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if is_project(&label) => {
                 ai::forget_window(&label);
+                // Seq 750 round 13: the dead window's render spans and
+                // queued/showing dialogs leave the process gate with
+                // it, so they cannot wedge every other window.
+                app.state::<dialog_gate::DialogGateState>().forget_window(&label);
                 let state = app.state::<Projects>();
                 let mut projects = state.lock();
                 projects.documents.remove(&label);

@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.6.2",
+    title: "Titer 2.6.2 \u2014 dialogs serialize across every window, telemetry counts exactly once",
+    items: [
+      "Native dialogs and file panels now serialize process-wide across all project windows behind figure/graph rendering, closing the cross-window path behind a rare macOS crash during export. Every transition is logged.",
+      "Anonymous telemetry (opt-in, off by default) now counts each day exactly once even after offline stretches, a queued payload can only be deleted as itself, and turning a kind off mid-send stops further sends immediately.",
+      "A third CodeRabbit review sweep landed: calc-variable incremental parity, sparse-row handling, multifactor residuals, Dunnett control selection, graph/export caps and paste fidelity, FlowJo compensation honesty, and UI dialog replay, splitter and keyboard fixes.",
+      "Import, export and figure edge cases tightened further: composed-figure shape caps, drawing-object paste sizes, axis tick limits, and disclosure text that matches what the app actually does.",
+    ],
+  },
+  {
     version: "2.6.1",
     title: "Titer 2.6.1 \u2014 native dialogs no longer race figure export, plus a deep review-fix sweep",
     items: [

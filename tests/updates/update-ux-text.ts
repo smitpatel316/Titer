@@ -210,12 +210,14 @@ function makeDeps(over: Partial<UpdateDeps> = {}): Harness {
 }
 
 // Preferences frequency claim vs code: checkForUpdatesDaily fetches the
-// manifest on launches while an offer is outstanding (version-aware
-// bypass), so "once a day" alone understates the requests; the Off
-// claim (no fetch at all) is exact from the early return.
+// manifest on later same-day launches whenever a version was recorded —
+// an up-to-date check records one too, with no offer outstanding
+// (version-aware bypass) — so "once a day" alone understates the
+// requests; the Off claim (no fetch at all) is exact from the early return.
 {
   const prefs = read("src/components/preferences-dialog.tsx");
-  ok(prefs.includes("while an update offer is outstanding"), "the preference admits the per-launch small check");
+  ok(prefs.includes("launches later the same day"), "the preference admits the per-launch small check");
+  ok(!prefs.includes("while an update offer is outstanding"), "the preference does not tie the small check to an outstanding offer");
   ok(prefs.includes("no network request"), "the Off claim stays: no automatic network request");
   ok(prefs.includes("Check for Updates… in the Titer menu still works"), "the manual-check recovery stays named");
   const updates = read("src/updates.ts");

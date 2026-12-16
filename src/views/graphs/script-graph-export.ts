@@ -31,6 +31,7 @@ import {
   withoutDenseNote,
 } from "./plot-helpers";
 import type { ExportFormat } from "../../lib/prism-script";
+import { dialogGate } from "../../lib/dialog-gate";
 
 const WHITE = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
 const CLEAR_BG = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" };
@@ -288,6 +289,23 @@ export async function renderScriptGraph(
   mode: "rgbhi" | "rgblow" | "gray" | "mono" | undefined,
   projectPath?: string | null,
 ): Promise<{ bytes: Uint8Array; vector: boolean }> {
+  // Busy span (seq 750 round 13): the graph path below drew with
+  // react/toImage and no span (the figure path already nested inside
+  // figure-export's spans), so a native dialog could present over it.
+  return dialogGate.withRender("script-graph", () =>
+    renderScriptGraphInner(node, nodes, format, dpi, clear, mode, projectPath),
+  );
+}
+
+async function renderScriptGraphInner(
+  node: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  format: ExportFormat,
+  dpi: number,
+  clear: boolean,
+  mode: "rgbhi" | "rgblow" | "gray" | "mono" | undefined,
+  projectPath?: string | null,
+): Promise<{ bytes: Uint8Array; vector: boolean }> {
   if (node.type === "figure") return renderFigure(node, nodes, format, dpi, clear, mode, projectPath);
   return renderGraph(node, nodes, format, dpi, clear, mode);
 }
@@ -298,6 +316,18 @@ export async function renderScriptGraph(
  *  the converter can draw it, a raster page when it cannot (an image or
  *  gradient fill), never a silently dropped drawing. */
 export async function renderScriptGraphPage(
+  node: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  dpi: number,
+  projectPath?: string | null,
+): Promise<{ fragment: PdfPageFragment; vector: boolean }> {
+  // Busy span (seq 750 round 13), as renderScriptGraph.
+  return dialogGate.withRender("script-graph-page", () =>
+    renderScriptGraphPageInner(node, nodes, dpi, projectPath),
+  );
+}
+
+async function renderScriptGraphPageInner(
   node: ProjectNode,
   nodes: Record<string, ProjectNode>,
   dpi: number,

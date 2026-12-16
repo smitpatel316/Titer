@@ -556,6 +556,10 @@ export function parseTicksText(text: string): number[] {
   ].sort((a, b) => a - b);
 }
 
+/** The persisted tick-list cap (project-file's MAX_EXTRA_TICKS): an edit
+ *  past it would save whole and silently lose its tail on reopen. */
+export const MAX_TICKS = 500;
+
 /** A comma-separated list of tick positions (seq 402), committed on blur
  *  like NumRow — the text stays as typed while editing, and Reset/Undo
  *  (a new value) re-keys the field. Blank clears the list. */
@@ -584,6 +588,12 @@ export function TicksRow({
           const typed = e.currentTarget.value;
           if (typed === shown) return;
           const parsed = parseTicksText(typed);
+          // Past the persisted cap the edit would lose its tail on
+          // reopen (Low#220): refuse it and restore the committed text.
+          if (parsed.length > MAX_TICKS) {
+            e.currentTarget.value = shown;
+            return;
+          }
           onChange(parsed.length ? parsed : undefined);
         }}
       />

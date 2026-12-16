@@ -248,7 +248,19 @@ pub fn build_fcs_bytes(
             // plus $TIMESTEP, as the source file did.
             let value = match time_step {
                 Some(step) if param.name.eq_ignore_ascii_case("time") && column[event].is_finite() => {
-                    (column[event] as f64 / step) as f32
+                    let converted = (column[event] as f64 / step) as f32;
+                    // Low29 (export half): a finite stored value must not
+                    // silently become infinity (overflow past f32) or
+                    // zero (underflow) on the way back to ticks — refuse
+                    // the export instead of writing destroyed data. The
+                    // import side guards symmetrically (flow.rs).
+                    if !converted.is_finite() || (column[event] != 0.0 && converted == 0.0) {
+                        return Err(format!(
+                            "An FCS export Time value would not survive conversion back to ticks at $TIMESTEP {step}: {} seconds becomes {converted}. Refused rather than writing infinity or zero.",
+                            column[event]
+                        ));
+                    }
+                    converted
                 }
                 _ => column[event],
             };
@@ -717,6 +729,26 @@ mod tests {
         // An unusable timestep refuses rather than writing junk.
         assert!(build_fcs_bytes(&params, &columns, None, "time.fcs", None, Some(0.0)).is_err());
         assert!(build_fcs_bytes(&params, &columns, None, "time.fcs", None, Some(f64::NAN)).is_err());
+    }
+
+    #[test]
+    fn low29_export_time_conversion_refuses_unrepresentable_ticks() {
+        // 1 s at $TIMESTEP 1e-40 is 1e40 ticks — past f32::MAX, so the
+        // old unchecked cast wrote infinity silently.
+        let params = vec![
+            ExportParameter { name: "FSC-A".to_string(), range: Some(262144.0), stain: None },
+            ExportParameter { name: "Time".to_string(), range: Some(262144.0), stain: None },
+        ];
+        let overflow = vec![vec![100.0], vec![1.0]];
+        assert!(build_fcs_bytes(&params, &overflow, None, "t.fcs", None, Some(1e-40)).is_err());
+        // Underflow: 1e-30 s at $TIMESTEP 1e40 is 1e-70 ticks — f32 zero,
+        // the value erased rather than written.
+        let underflow = vec![vec![100.0], vec![1e-30]];
+        assert!(build_fcs_bytes(&params, &underflow, None, "t.fcs", None, Some(1e40)).is_err());
+        // Already-non-finite stored values pass through untouched, as
+        // before (the guard only covers finite conversions).
+        let passthrough = vec![vec![100.0], vec![f32::INFINITY]];
+        assert!(build_fcs_bytes(&params, &passthrough, None, "t.fcs", None, Some(1e-40)).is_ok());
     }
 
     #[test]

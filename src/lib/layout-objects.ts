@@ -137,7 +137,10 @@ export function distributeObjects(
   const last = sorted[sorted.length - 1];
   const span = pos(last) + size(last) - pos(first);
   const total = sorted.reduce((a, o) => a + size(o), 0);
-  const gap = (span - total) / (sorted.length - 1);
+  // Overlapping objects can make the even gap negative (Low#331);
+  // distributing then packs them from the first instead of pushing
+  // later ones to negative coordinates.
+  const gap = Math.max(0, (span - total) / (sorted.length - 1));
   let cursor = pos(first);
   for (const o of sorted) {
     if (Math.abs(cursor - pos(o)) > 0.001)
@@ -181,6 +184,39 @@ export function nudgePatches(
   return out;
 }
 
+/** Whether two convex polygons overlap (separating-axis test): the
+ *  marquee hit test runs on the rotated quad, not the object's
+ *  axis-aligned box (Low#332), so a rotated object's vacated corners
+ *  do not select and its swung-out tips do. */
+function polygonsOverlap(a: { x: number; y: number }[], b: { x: number; y: number }[]): boolean {
+  const axes: { x: number; y: number }[] = [];
+  for (const poly of [a, b])
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i]!;
+      const q = poly[(i + 1) % poly.length]!;
+      const ex = q.x - p.x;
+      const ey = q.y - p.y;
+      const len = Math.hypot(ex, ey);
+      if (len > 0) axes.push({ x: -ey / len, y: ex / len });
+    }
+  for (const axis of axes) {
+    let [aMin, aMax] = [Infinity, -Infinity];
+    let [bMin, bMax] = [Infinity, -Infinity];
+    for (const p of a) {
+      const d = p.x * axis.x + p.y * axis.y;
+      aMin = Math.min(aMin, d);
+      aMax = Math.max(aMax, d);
+    }
+    for (const p of b) {
+      const d = p.x * axis.x + p.y * axis.y;
+      bMin = Math.min(bMin, d);
+      bMax = Math.max(bMax, d);
+    }
+    if (aMax <= bMin || bMax <= aMin) return false;
+  }
+  return true;
+}
+
 /** A marquee rectangle's selection: every object it overlaps (locked
  *  objects included — lock stops moves, not selection). The rect may be
  *  given with negative width/height (drawn up/left); it is normalized. */
@@ -192,9 +228,13 @@ export function objectsInMarquee(
   const x1 = Math.max(rect.x, rect.x + rect.width);
   const y0 = Math.min(rect.y, rect.y + rect.height);
   const y1 = Math.max(rect.y, rect.y + rect.height);
-  return objects
-    .filter((o) => o.x < x1 && o.x + o.width > x0 && o.y < y1 && o.y + o.height > y0)
-    .map((o) => o.id);
+  const rectPoly = [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ];
+  return objects.filter((o) => polygonsOverlap(rotatedCorners(o), rectPoly)).map((o) => o.id);
 }
 
 /** A drag constrained to one axis (Shift while dragging): the dominant
@@ -326,7 +366,16 @@ export function normalizeCrop(raw: unknown): PictureCrop | undefined {
   const width = clamp01(num((raw as PictureCrop).width, 1 - left), 0.01, 1 - left);
   const height = clamp01(num((raw as PictureCrop).height, 1 - top), 0.01, 1 - top);
   const round = (v: number) => Math.round(v * 10000) / 10000;
-  const crop = { left: round(left), top: round(top), width: round(width), height: round(height) };
+  // Rounding each edge independently can push left+width past 1
+  // (Low#333): size the rounded crop inside the already-rounded origin.
+  const rLeft = round(left);
+  const rTop = round(top);
+  const crop = {
+    left: rLeft,
+    top: rTop,
+    width: Math.min(round(width), round(1 - rLeft)),
+    height: Math.min(round(height), round(1 - rTop)),
+  };
   return crop.left === 0 && crop.top === 0 && crop.width >= 1 && crop.height >= 1 ? undefined : crop;
 }
 
@@ -408,8 +457,11 @@ export function parseDrawingTransfer(text: string, freshId: () => string): Drawi
       kind,
       x: Math.min(MAX_GEOMETRY, Math.max(0, x)),
       y: Math.min(MAX_GEOMETRY, Math.max(0, y)),
-      width: Math.min(MAX_GEOMETRY, Math.max(MIN_OBJECT_SIZE, width)),
-      height: Math.min(MAX_GEOMETRY, Math.max(MIN_OBJECT_SIZE, height)),
+      // Positive dimensions that passed validation survive the paste
+      // (Low#334): the drag minimum belongs to the editing controls,
+      // not to reconstructing an existing object.
+      width: Math.min(MAX_GEOMETRY, width),
+      height: Math.min(MAX_GEOMETRY, height),
     };
     if (typeof e.text === "string") object.text = e.text.slice(0, 10_000);
     if (num(e.fontSize) !== undefined) object.fontSize = Math.max(6, Math.min(200, num(e.fontSize)!));

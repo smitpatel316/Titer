@@ -1,9 +1,13 @@
 # Telemetry ingest server — spec (Round 10, Lane E)
 
-Status: **spec + reference implementation only. Nothing here is deployed.**
-The reference validator/aggregator lives in `src/lib/telemetry-ingest.ts`
-(pure TypeScript, conformance-tested by `tests/plane10/ingest.ts`); the
-production worker port must match it behavior-for-behavior.
+Status: **deployed.** `POST /channel/telemetry` is live on the channel
+worker (allowlist validation, no IP/UA storage, k>=10 aggregate
+suppression, 30-day purge; verified live 2026-12-16 — an invalid
+payload answers 400, not 404). The reference validator/aggregator in
+`src/lib/telemetry-ingest.ts` (pure TypeScript, conformance-tested by
+`tests/plane10/ingest.ts`) remains the behavior contract the worker
+port must match. The sections below are the original spec, kept as
+that contract.
 
 ## Where production server code must live, and who deploys it
 
@@ -57,11 +61,15 @@ Implemented by `validateTelemetryPayload` — the worker port keeps these:
    `analysesRunByType` from the 62-type `AnalysisType` union,
    `graphsCreatedByType` from the `GraphType` union, fixed format/bucket
    sets for the rest, `errorClasses` from the error-log taxonomy
-   (`uncaught-exception`, `unhandled-rejection`, `other`). Values are
+   (`uncaught-exception`, `unhandled-rejection`, `rust-panic`, `other`). Values are
    integers 0–1,000,000. Strings, floats, negatives, and huge counts
    reject. There is no free-text field anywhere in the schema, so names,
    paths, prompts, and data values have nowhere to enter.
 4. Payloads over 16,384 bytes reject before JSON parsing.
+5. Duplicate JSON keys in the raw body reject before parsing
+   (`findDuplicateJsonKeys` in `telemetry-audit.ts`): `JSON.parse`
+   silently keeps the last value, so a smuggled first `v`/`day` would
+   otherwise pass unseen.
 
 ## Rate limiting — and the honest tension
 

@@ -81,6 +81,7 @@ import {
   type OfficeTarget,
 } from "../lib/office-export";
 import { isMacOs } from "../lib/channel";
+import { dialogGate } from "../lib/dialog-gate";
 import JSZip from "jszip";
 import { writePzfx } from "../lib/pzfx-write";
 import { version as appVersion } from "../../package.json";
@@ -419,6 +420,45 @@ const CLEAR = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" };
  *  background) — it never combines with `whiteBg`. `format` / `dpi`
  *  size the drawing, as the export does. */
 async function withDrawnGraphImage<T>(
+  graph: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  format: ExportFormat,
+  dpi: Resolution,
+  size96: { width: number; height: number },
+  run: AnalysisRunner | undefined,
+  colorMode: ColorMode,
+  rootOrder: string[] | undefined,
+  whiteBg: boolean,
+  transparentBg: boolean,
+  fn: (
+    Plotly: Awaited<ReturnType<typeof loadPlotly>>,
+    figure: { data: unknown[]; layout: object },
+    draw96: { width: number; height: number },
+    dims: { widthPx: number; heightPx: number; capped: boolean; reason?: string },
+  ) => Promise<T>,
+): Promise<{ value: T; overlays: GraphOverlayStatus[] }> {
+  // Busy span (seq 750 round 13): this offscreen MCP/gallery render
+  // churned Plotly layer commits with no span registered, so a dialog
+  // in any window could present over it. The span covers the react +
+  // toImage work below, exactly like the GUI exporter's.
+  return dialogGate.withRender("mcp-graph", () =>
+    withDrawnGraphImageInner(
+      graph,
+      nodes,
+      format,
+      dpi,
+      size96,
+      run,
+      colorMode,
+      rootOrder,
+      whiteBg,
+      transparentBg,
+      fn,
+    ),
+  );
+}
+
+async function withDrawnGraphImageInner<T>(
   graph: ProjectNode,
   nodes: Record<string, ProjectNode>,
   format: ExportFormat,

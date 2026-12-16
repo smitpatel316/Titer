@@ -115,6 +115,7 @@ async function runColumnMath(
       a: av,
       b: bv,
       result,
+      sourceIndex: r,
     });
   }
   if (!rows.length)
@@ -153,7 +154,7 @@ async function runColumnMath(
     stats,
     groups,
     notes,
-    columnMath: { a: aName, b: bName, operation, rows },
+    columnMath: { a: aName, b: bName, operation, rows, sourceRows: rowCount },
   };
 }
 
@@ -227,7 +228,9 @@ export async function runRemoveBaseline(
         original: col.byRow[r]!,
         baseline,
         subtracted: col.byRow[r]! - baseline,
+        sourceIndex: r,
       })),
+      sourceRows: col.byRow.length,
     });
   }
 
