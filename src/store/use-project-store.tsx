@@ -3306,6 +3306,92 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: "createTable", id, tableType, data, name });
       return id;
     };
+    // Tab-bound builders shared by the active-tab actions and runWorkflow:
+    // a workflow run captures its originating tab and routes every host
+    // read and write there, so activating another tab during an awaited
+    // step can't send later writes into the wrong project. `read` sees the
+    // one tab's state; `send` applies one project action to that same tab.
+    const createGraphIn =
+      (read: () => ProjectState, send: (action: Action) => void): ProjectActions["createGraph"] =>
+      (parentId, graphType, graphOptions, sourceTableIds, name) => {
+        // Create-with-name (762): refuse a sibling-name collision BEFORE
+        // creating anything, so the caller hears about it instead of
+        // getting a silently misnamed graph.
+        if (name !== undefined) {
+          const taken = Object.values(read().nodes).some(
+            (n) => (n.parentId ?? null) === (parentId ?? null) && n.name === name,
+          );
+          if (taken) throw new Error(`“${name}” is already used by another node under the same parent — pick a different name.`);
+        }
+        // A new graph inherits its table's error format: an SD-formatted
+        // table's graphs default to SD error bars (a table with no format
+        // recorded reads as SEM, the default, as before).
+        const parent = read().nodes[parentId];
+        // Autocomplete titles (seq 225 remainder L5): a new graph's title
+        // is suggested from its source table, unless the caller set one.
+        let options =
+          graphOptions ??
+          (loadAutocompleteTitles() && parent
+            ? { ...newGraphOptions(graphType, parent?.data?.errorFormat), title: parent.name }
+            : newGraphOptions(graphType, parent?.data?.errorFormat));
+        // FlowJo (seq 450): a flow graph made from its sample starts
+        // plotted — the sample named, its first parameters picked — so the
+        // new graph draws at once instead of empty axes. Only the missing
+        // picks fill in; a caller that named them keeps theirs.
+        if (graphType.startsWith("flow-") && parent?.type === "sample") {
+          const params = readFlowSample(parent.flowSample)?.parameters.map((p) => p.name) ?? [];
+          options = {
+            ...options,
+            flowSampleId: options.flowSampleId ?? parent.id,
+            flowXParam: options.flowXParam ?? params[0],
+            ...(graphType === "flow-histogram"
+              ? {}
+              : { flowYParam: options.flowYParam ?? params[1] }),
+          };
+        }
+        const id = genId("graph");
+        send({
+          type: "create",
+          node: {
+            id,
+            type: "graph",
+            name: name ?? GRAPHS[graphType].label,
+            parentId,
+            graphType,
+            graphOptions: options,
+            ...(sourceTableIds?.length ? { sourceTableIds: [...sourceTableIds] } : {}),
+          },
+        });
+        return id;
+      };
+    const createFigureIn =
+      (read: () => ProjectState, send: (action: Action) => void): ProjectActions["createFigure"] =>
+      (graphIds = []) => {
+        const names: Record<string, string> = {};
+        for (const id of graphIds) {
+          const graph = read().nodes[id];
+          if (graph) names[id] = graph.name;
+        }
+        const { panels, grid } = newFigurePanels(graphIds, names);
+        const id = genId("figure");
+        send({
+          type: "create",
+          node: {
+            id,
+            type: "figure",
+            name: "Figure",
+            parentId: null,
+            panels,
+            grid,
+            figureSize: { ...DEFAULT_FIGURE_SIZE },
+            labelStyle: { ...DEFAULT_LABEL_STYLE },
+            figureTitle: "",
+            sharedLegend: "none",
+            dpi: DEFAULT_FIGURE_DPI,
+          },
+        });
+        return id;
+      };
     // `self` so an action can compose sibling actions (runWorkflow's host
     // delegates to them) — every method runs after construction.
     const self: ProjectActions = {
@@ -3414,57 +3500,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         });
         return id;
       },
-      createGraph: (parentId, graphType, graphOptions, sourceTableIds, name) => {
-        // Create-with-name (762): refuse a sibling-name collision BEFORE
-        // creating anything, so the caller hears about it instead of
-        // getting a silently misnamed graph.
-        if (name !== undefined) {
-          const taken = Object.values(activeNow().nodes).some(
-            (n) => (n.parentId ?? null) === (parentId ?? null) && n.name === name,
-          );
-          if (taken) throw new Error(`“${name}” is already used by another node under the same parent — pick a different name.`);
-        }
-        // A new graph inherits its table's error format: an SD-formatted
-        // table's graphs default to SD error bars (a table with no format
-        // recorded reads as SEM, the default, as before).
-        const parent = activeNow().nodes[parentId];
-        // Autocomplete titles (seq 225 remainder L5): a new graph's title
-        // is suggested from its source table, unless the caller set one.
-        let options =
-          graphOptions ??
-          (loadAutocompleteTitles() && parent
-            ? { ...newGraphOptions(graphType, parent?.data?.errorFormat), title: parent.name }
-            : newGraphOptions(graphType, parent?.data?.errorFormat));
-        // FlowJo (seq 450): a flow graph made from its sample starts
-        // plotted — the sample named, its first parameters picked — so the
-        // new graph draws at once instead of empty axes. Only the missing
-        // picks fill in; a caller that named them keeps theirs.
-        if (graphType.startsWith("flow-") && parent?.type === "sample") {
-          const params = readFlowSample(parent.flowSample)?.parameters.map((p) => p.name) ?? [];
-          options = {
-            ...options,
-            flowSampleId: options.flowSampleId ?? parent.id,
-            flowXParam: options.flowXParam ?? params[0],
-            ...(graphType === "flow-histogram"
-              ? {}
-              : { flowYParam: options.flowYParam ?? params[1] }),
-          };
-        }
-        const id = genId("graph");
-        dispatch({
-          type: "create",
-          node: {
-            id,
-            type: "graph",
-            name: name ?? GRAPHS[graphType].label,
-            parentId,
-            graphType,
-            graphOptions: options,
-            ...(sourceTableIds?.length ? { sourceTableIds: [...sourceTableIds] } : {}),
-          },
-        });
-        return id;
-      },
+      createGraph: createGraphIn(activeNow, dispatch),
       setGraphSources: (id, sourceTableIds) =>
         dispatch({ type: "setGraphSources", id, sourceTableIds, at: Date.now() }),
       applyWand: (exampleId, targetIds, prefix) => {
@@ -3500,24 +3536,59 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         }
         return result.report;
       },
-      runWorkflow: (workflow, inputs, exportFile) =>
-        runWorkflowEngine(
+      runWorkflow: (workflow, inputs, exportFile) => {
+        // The originating tab is captured when the run starts: host
+        // callbacks fire across awaits (an analysis runs in between), and
+        // the user may activate another tab meanwhile. Every read and
+        // write below is routed to the origin tab, never the active one —
+        // a graph written into the wrong tab would reference a parent that
+        // exists only in the origin. If the origin tab closes mid-run,
+        // writes throw (the engine fails the step and stops writing
+        // anywhere) instead of landing in whatever tab is active then.
+        const originTabId = latest.current.activeId;
+        const originState = (): ProjectState => {
+          const tab = latest.current.tabs[originTabId];
+          if (!tab) throw new Error("The tab this workflow started in has closed, so the run was stopped — nothing more was written.");
+          return tab;
+        };
+        const sendToOrigin = (action: Action): void => {
+          originState();
+          dispatch({ type: "applyToTab", tabId: originTabId, action });
+        };
+        return runWorkflowEngine(
           workflow,
           createProductionWorkflowHost({
-            createTableWithData: self.createTableWithData,
-            getNode: (id) => activeNow().nodes[id],
-            updateTable: (id, data, label) => self.updateTable(id, data, label),
-            createAnalysis: (parentId, analysisType, params) =>
-              self.createAnalysis(parentId, analysisType, params),
-            renameNode: (id, name) => self.renameNode(id, name),
-            createGraph: (parentId, graphType, graphOptions) =>
-              self.createGraph(parentId, graphType, graphOptions),
-            createFigure: (graphIds) => self.createFigure(graphIds),
-            updateFigure: (id, patch) => self.updateFigure(id, patch),
+            createTableWithData: (tableType, data, name) => {
+              const id = genId("table");
+              sendToOrigin({ type: "createTable", id, tableType, data, name });
+              return id;
+            },
+            getNode: (id) => latest.current.tabs[originTabId]?.nodes[id],
+            updateTable: (id, data, label) => sendToOrigin({ type: "updateTable", id, data, label }),
+            createAnalysis: (parentId, analysisType, analysisParams) => {
+              const id = genId("analysis");
+              sendToOrigin({
+                type: "create",
+                node: {
+                  id,
+                  type: "analysis",
+                  name: analysisTitle(analysisType, analysisParams),
+                  parentId,
+                  analysisType,
+                  analysisParams,
+                },
+              });
+              return id;
+            },
+            renameNode: (id, name) => sendToOrigin({ type: "rename", id, name }),
+            createGraph: createGraphIn(originState, sendToOrigin),
+            createFigure: createFigureIn(originState, sendToOrigin),
+            updateFigure: (id, patch) => sendToOrigin({ type: "updateFigure", id, patch, at: Date.now() }),
             exportFile,
           }),
           { inputs },
-        ),
+        );
+      },
       duplicateGalleryGraphs: (ids) => {
         const result = galleryBatchDuplicate(activeNow(), ids);
         if ("plan" in result) dispatch({ type: "cloneGraph", plan: result.plan });
@@ -3530,32 +3601,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         return planned.plan.activeNodeId;
       },
       mergeProject: (doc) => dispatch({ type: "mergeProject", ...doc }),
-      createFigure: (graphIds = []) => {
-        const names: Record<string, string> = {};
-        for (const id of graphIds) {
-          const graph = activeNow().nodes[id];
-          if (graph) names[id] = graph.name;
-        }
-        const { panels, grid } = newFigurePanels(graphIds, names);
-        const id = genId("figure");
-        dispatch({
-          type: "create",
-          node: {
-            id,
-            type: "figure",
-            name: "Figure",
-            parentId: null,
-            panels,
-            grid,
-            figureSize: { ...DEFAULT_FIGURE_SIZE },
-            labelStyle: { ...DEFAULT_LABEL_STYLE },
-            figureTitle: "",
-            sharedLegend: "none",
-            dpi: DEFAULT_FIGURE_DPI,
-          },
-        });
-        return id;
-      },
+      createFigure: createFigureIn(activeNow, dispatch),
       createInfoSheet: (linkedTableId = null) => {
         const id = genId("info");
         dispatch({
