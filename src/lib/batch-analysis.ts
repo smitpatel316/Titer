@@ -7,7 +7,8 @@
 import { ANALYSES, analysisTitle, runAnalysis } from "../stats";
 import type { AnalysisOutcome, AnalysisParams, AnalysisType } from "../stats/types";
 import { readTable } from "./dataset";
-import { validateAnalysisParams } from "./project-file";
+import { PARAM_CHOICES } from "./param-choices";
+import { PARAMS, PARAM_DEFAULTS, PARAM_KEYS_BY_ANALYSIS, validateAnalysisParams } from "./project-file-params";
 import { analysisOffered } from "./wand";
 import type { ProjectNode, TableData } from "../store/types";
 
@@ -186,6 +187,82 @@ export async function collectBatchOutcomes(
     }
   }
   return outcomes;
+}
+
+/** One scalar, table-independent parameter the batch dialog can edit:
+ *  a choice list, a yes/no, or a (possibly bounded) number — the wizard
+ *  question kinds (`choice` / `number`) that mean the same thing on
+ *  every target table. Dataset-naming params (`sets`, `y`, `groupBy`,
+ *  column lists, equations…) are deliberately absent: they name columns
+ *  of ONE table, so sharing one across targets would silently pick the
+ *  wrong columns (or none) on the others. Those stay per-table
+ *  defaults here and remain editable on each created analysis. */
+export interface BatchParamField {
+  key: string;
+  label: string;
+  kind: "choice" | "yesno" | "number";
+  choices?: readonly string[];
+  min?: number;
+  max?: number;
+  defaultValue?: string | number | boolean;
+}
+
+const PARAM_LABELS: Record<string, string> = {
+  posthoc: "Post-hoc test",
+  tails: "Tails",
+  correction: "Correction",
+  method: "Method",
+  mode: "Mode",
+  model: "Model",
+  test: "Test",
+  paired: "Paired",
+  gaussian: "Assume Gaussian distribution",
+  equalVariance: "Assume equal variances",
+  effectSizes: "Effect sizes",
+  dfMethod: "Denominator degrees of freedom",
+  weights: "Weights",
+  curveTest: "Curve test",
+  design: "Design",
+};
+
+const paramLabel = (key: string): string =>
+  PARAM_LABELS[key] ??
+  key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .toLowerCase();
+
+/** The editable scalar fields for one test type, in the order the
+ *  analysis declares its params. Choice lists are narrowed per type
+ *  (`PARAM_CHOICES`) exactly as the MCP validator narrows them, so an
+ *  offered value can never be refused by `planBatchAnalysis` for being
+ *  another family's — and a value the dialog cannot offer (typed past
+ *  a bound, a stale param) still refuses loudly in the preview. */
+export function batchParamFields(analysisType: AnalysisType): BatchParamField[] {
+  const keys = PARAM_KEYS_BY_ANALYSIS[analysisType] ?? [];
+  const narrowed = PARAM_CHOICES[analysisType] ?? {};
+  const defaults = PARAM_DEFAULTS[analysisType] ?? {};
+  const fields: BatchParamField[] = [];
+  for (const key of keys) {
+    const kind = PARAMS[key];
+    const label = paramLabel(key);
+    const dflt = defaults[key];
+    const defaultValue =
+      typeof dflt === "string" || typeof dflt === "number" || typeof dflt === "boolean" ? dflt : undefined;
+    if (kind === "yes/no") {
+      fields.push({ key, label, kind: "yesno", defaultValue });
+    } else if (Array.isArray(kind)) {
+      fields.push({ key, label, kind: "choice", choices: narrowed[key] ?? kind, defaultValue });
+    } else if (kind === "number") {
+      fields.push({ key, label, kind: "number", defaultValue });
+    } else if (typeof kind === "object" && kind !== null && !Array.isArray(kind)) {
+      const limits = kind as { min: number; max: number };
+      fields.push({ key, label, kind: "number", min: limits.min, max: limits.max, defaultValue });
+    }
+    // Every other kind names columns, lists, equations or transforms
+    // of one table's data — not a shared batch setting (see above).
+  }
+  return fields;
 }
 
 /** The dialog/MCP summary: what landed where, and every skip with its reason. */
