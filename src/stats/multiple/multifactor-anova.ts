@@ -140,6 +140,14 @@ async function runPosthoc(
   let control = -1;
   if (method === "dunnett") {
     control = cells.findIndex((c) => c.label === controlLabel);
+    if (control < 0 && controlLabel !== undefined) {
+      // A saved control may spell a pooled-away case variant ("a" for the
+      // canonical "A", incl. combination labels): resolve it against the
+      // canonical cell labels, but only when the match is unique.
+      const wanted = controlLabel.trim().toLowerCase();
+      const matches = cells.flatMap((c, i) => (c.label.trim().toLowerCase() === wanted ? [i] : []));
+      if (matches.length === 1) control = matches[0];
+    }
     if (control < 0) {
       return {
         error:

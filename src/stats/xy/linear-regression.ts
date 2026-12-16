@@ -15,6 +15,21 @@ import { lineEquation } from "../../lib/format";
 
 const DEFAULTS: LinearRegressionParams = { forceOrigin: false };
 
+/** Seq 706 coordinates must be finite wherever they are consumed — the
+ *  spec's check refuses them, and runners that never pass through check()
+ *  (the summary fit) refuse them here instead of silently dropping the
+ *  constraint/interpolation via fixedPointOf/lineExtras. */
+const finiteCoordinateProblem = (params: LinearRegressionParams | undefined): string | undefined => {
+  if (params?.fixedPoint !== undefined &&
+      !(Number.isFinite(params.fixedPoint.x) && Number.isFinite(params.fixedPoint.y)))
+    return "The fixed point needs finite X and Y values.";
+  if (params?.interpolateX !== undefined && !Number.isFinite(params.interpolateX))
+    return "The X value to interpolate at must be a finite number.";
+  if (params?.interpolateY !== undefined && !Number.isFinite(params.interpolateY))
+    return "The Y value to interpolate at must be a finite number.";
+  return undefined;
+};
+
 /** Seq 706: the fixed point the line is constrained through, if any —
  *  `fixedPoint` wins over `forceOrigin` (the origin is its {0, 0} case).
  *  A malformed point (from a file or a direct call) is no constraint;
@@ -227,13 +242,8 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
   check: (columns, params) => {
     // Seq 706: a malformed fixed point / interpolation value (a file or
     // a direct call) is refused, never silently dropped to a plain fit.
-    if (params?.fixedPoint !== undefined &&
-        !(Number.isFinite(params.fixedPoint.x) && Number.isFinite(params.fixedPoint.y)))
-      return "The fixed point needs finite X and Y values.";
-    if (params?.interpolateX !== undefined && !Number.isFinite(params.interpolateX))
-      return "The X value to interpolate at must be a finite number.";
-    if (params?.interpolateY !== undefined && !Number.isFinite(params.interpolateY))
-      return "The Y value to interpolate at must be a finite number.";
+    const coordProblem = finiteCoordinateProblem(params);
+    if (coordProblem) return coordProblem;
     if (params?.x !== undefined) {
       const empty = [params.x, params.y].map((n) => columns.find((c) => c.name === n)).find((c) => c && !c.values.length);
       return empty && `“${empty.name}” holds no numbers yet.`;
@@ -510,6 +520,10 @@ export async function runLineOfSummaries(
   columns: Column[],
   params: LinearRegressionParams | undefined,
 ): Promise<AnalysisOutcome> {
+  // This runner never passes through the spec's check(), so the seq-706
+  // finite-coordinate refusal lives here too (Low#48).
+  const coordProblem = finiteCoordinateProblem(params);
+  if (coordProblem) return { error: coordProblem };
   const fp = fixedPointOf(params);
   const origin = fp !== undefined && fp.x === 0 && fp.y === 0;
   const read = lines(columns, [params?.y], origin, params);

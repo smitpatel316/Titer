@@ -502,10 +502,12 @@ function correctedPosthoc(
   const rMethod: Method = method === "fdr" ? "lsd" : method;
   // With its t (`t`) and standard error (`s`): its difference, its P, and its 95% CI, the
   // difference ± the t at which its corrected P is 0.05.
+  const rowPairCount = pairIndices(rowNames.length).length;
+  const groupPairCount = pairIndices(groupNames.length).length;
   const totalComparisons =
     target === "rows"
-      ? groupNames.length * pairIndices(rowNames.length).length
-      : rowNames.length * pairIndices(groupNames.length).length;
+      ? groupNames.length * rowPairCount
+      : rowNames.length * groupPairCount;
   const ci = (diff: string, means: number, df: string, familyComparisons: number) =>
     `{dd<-${diff};h<-crit(function(x)${ciP(rMethod, means, df, singleFamily ? totalComparisons : familyComparisons)})*s;c(dd,${pOf(rMethod, "t", means, df)},dd-h,dd+h)}`;
   if (target === "rows") {
@@ -518,7 +520,7 @@ function correctedPosthoc(
         ]);
         parts.push(
           `{a<-Y[gs==${rStr(g)},${i + 1}];b<-Y[gs==${rStr(g)},${j + 1}];d<-a-b;n<-length(d);` +
-            `s<-sd(d)/sqrt(n);t<-abs(mean(d))/s;${ci("mean(a)-mean(b)", rowNames.length, "n-1", pairIndices(rowNames.length).length)}}`,
+            `s<-sd(d)/sqrt(n);t<-abs(mean(d))/s;${ci("mean(a)-mean(b)", rowNames.length, "n-1", rowPairCount)}}`,
         );
         family.push(singleFamily ? 0 : groupNames.indexOf(g));
       }
@@ -534,7 +536,7 @@ function correctedPosthoc(
         parts.push(
           `{e<-Y[,${r + 1}];m<-tapply(e,gs,mean);k<-tapply(e,gs,length);dfe<-length(e)-nlevels(gs);` +
             `mse<-sum((e-m[gs])^2)/dfe;s<-sqrt(mse*(1/k[[${rStr(a)}]]+1/k[[${rStr(b)}]]));` +
-            `t<-abs(m[[${rStr(a)}]]-m[[${rStr(b)}]])/s;${ci(`m[[${rStr(a)}]]-m[[${rStr(b)}]]`, groupNames.length, "dfe", pairIndices(groupNames.length).length)}}`,
+            `t<-abs(m[[${rStr(a)}]]-m[[${rStr(b)}]])/s;${ci(`m[[${rStr(a)}]]-m[[${rStr(b)}]]`, groupNames.length, "dfe", groupPairCount)}}`,
         );
         family.push(singleFamily ? 0 : r);
       }

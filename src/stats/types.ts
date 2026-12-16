@@ -2542,6 +2542,9 @@ export interface BaselineRemovedRow {
   original: number;
   baseline: number;
   subtracted: number;
+  /** 0-based source row, so materializing keeps blank source rows at
+   *  their positions. Absent on results saved before it existed. */
+  sourceIndex?: number;
 }
 
 /** One column's baseline-subtracted values ("remove-baseline"): the
@@ -2552,6 +2555,9 @@ export interface BaselineRemovedColumn {
   baseline: number;
   method: string;
   rows: BaselineRemovedRow[];
+  /** Source table row count (materializing pads trailing blank rows).
+   *  Absent on results saved before it existed. */
+  sourceRows?: number;
 }
 
 /** One row of a column-math result ("remove-baseline"): the row title (or
@@ -2565,6 +2571,9 @@ export interface ColumnMathRow {
   a: number;
   b: number;
   result: number | null;
+  /** 0-based source row, so materializing keeps skipped rows at their
+   *  positions. Absent on results saved before it existed. */
+  sourceIndex?: number;
 }
 
 /** A column-math result ("remove-baseline"): the two columns combined, the
@@ -2574,6 +2583,9 @@ export interface ColumnMathResult {
   b: string;
   operation: ColumnMathOperation;
   rows: ColumnMathRow[];
+  /** Source table row count (materializing pads trailing blank rows).
+   *  Absent on results saved before it existed. */
+  sourceRows?: number;
 }
 /** One kept or pruned row ("prune-rows"): the row title (or row number),
  *  the X value at that row (XY tables only), and the value held in each
@@ -2632,6 +2644,9 @@ export interface FractionOfTotalRow {
   grandTotal?: number | null;
   /** The original as a fraction of the grand total ("all" mode only). */
   grandValue?: number | null;
+  /** 0-based source row, so materializing keeps blank source rows at
+   *  their positions. Absent on results saved before it existed. */
+  sourceIndex?: number;
 }
 
 /** One column's divided values ("fraction-of-total"): the total divided by
@@ -2650,6 +2665,9 @@ export interface FractionOfTotalColumn {
   format: FractionOfTotalFormat;
   ci: FractionOfTotalCI;
   rows: FractionOfTotalRow[];
+  /** Source table row count (materializing pads trailing blank rows).
+   *  Absent on results saved before it existed. */
+  sourceRows?: number;
 }
 
 /** How "row-means-totals" groups the values: `pooled` is one summary per row
@@ -2821,6 +2839,9 @@ export interface NormalizedRow {
   x?: number | null;
   original: number;
   normalized: number | null;
+  /** 0-based source row, so materializing keeps blank source rows at
+   *  their positions. Absent on results saved before it existed. */
+  sourceIndex?: number;
 }
 
 /** One column's normalized values ("normalize"): the scale used for the
@@ -2837,6 +2858,9 @@ export interface NormalizedColumn {
   /** The scale as written in the notes, e.g. "Largest value: 16". */
   referenceDescription: string;
   rows: NormalizedRow[];
+  /** Source table row count (materializing pads trailing blank rows).
+   *  Absent on results saved before it existed. */
+  sourceRows?: number;
 }
 /** The extracted table ("extract-rearrange" / "select-transform"): the new
  *  table's type and its data — a real table the user can create (via

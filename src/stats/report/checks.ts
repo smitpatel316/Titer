@@ -3,7 +3,7 @@
 // expected counts of a chi-square, a Cox model's proportional hazards. A check never stops a
 // test: it says whether a condition holds and, when it doesn't, what to consider instead.
 import { num, pText } from "../../lib/format";
-import { dataGroups, pairedGroups, rVec, type Group } from "../column/base";
+import { dataGroups, pairedGroups, rStr, rVec, type Group } from "../column/base";
 import { flattenGrouped, flattenThreeWay, rowGroupBands } from "../grouped/base";
 import { nestedMeans } from "../nested/base";
 import { canonicalLevelOf, levelsOf, pairUp, splitXY, xyPoints } from "../../lib/dataset";
@@ -343,8 +343,9 @@ export async function checksOf(
       break;
     }
     case "multifactor-anova": {
-      // The complete rows the runner fit (response + every factor level),
-      // their residuals from the full-factor cell means.
+      // The complete rows the runner fit (response + every factor level):
+      // Shapiro-Wilk on the fitted model's residuals below, Brown-Forsythe
+      // still grouped by full-factor cell.
       const byName = new Map(columns.map((c) => [c.name, c]));
       const response =
         typeof p?.response === "string" ? byName.get(p.response) : dataGroups(columns)[0];
@@ -364,6 +365,7 @@ export async function checksOf(
       const factorLevels = factors.map((f) => levelsOf(f!));
       const values: number[] = [];
       const cell: string[] = [];
+      const at: string[][] = factors.map(() => []);
       for (let r = 0; r < response.byRow.length; r++) {
         const v = response.byRow[r];
         if (v == null) continue;
@@ -371,15 +373,27 @@ export async function checksOf(
         if (lv.some((l) => !l)) continue;
         values.push(v);
         cell.push(lv.join("\u0000"));
+        lv.forEach((l, i) => at[i].push(l!));
       }
       if (values.length < 3) break;
       const codes = [...new Set(cell)];
       const kVec = rVec(cell.map((c) => codes.indexOf(c)));
+      // Shapiro-Wilk tests the FITTED model's residuals (Med#49): the
+      // runner's ^3 scope, refit here on the same complete rows. Cell-mean
+      // residuals are the model residuals only for a saturated ≤3-factor
+      // design; with 4+ factors the omitted higher contrasts stay in the
+      // fitted residuals, where cell residuals would read all-zero on a
+      // one-per-cell design. Extreme magnitudes get the runner's
+      // center/scale guard (Shapiro-Wilk is scale-invariant). Fitted
+      // values do not depend on contrast coding, so lm() matches aov().
+      const formula =
+        factors.length === 1 ? "v~F1" : `v~(${factors.map((_, i) => `F${i + 1}`).join("+")})^3`;
+      const factorR = factors.map((_, i) => `F${i + 1}<-factor(c(${at[i].map(rStr).join(",")}))`).join(";");
       normality = {
         parts: [
           {
             name: "the residuals",
-            r: `{v<-${rVec(values)};k<-${kVec};v-ave(v,k)}`,
+            r: `{v<-${rVec(values)};vc<-v-mean(v);sc<-max(abs(vc));if(sc>1e100||(sc>0&&sc<1e-100))v<-vc/sc;${factorR};resid(lm(${formula}))}`,
           },
         ],
         what: "of the residuals",
