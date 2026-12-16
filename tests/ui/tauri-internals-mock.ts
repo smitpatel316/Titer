@@ -207,6 +207,16 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return { x: 0, y: 0 };
     case "plugin:window|theme":
       return "light";
+    case "plugin:window|get_all_windows":
+      return ["main"];
+    case "plugin:menu|new":
+    case "plugin:menu|create_default":
+      return command.endsWith("create_default") ? [1, "main-menu"] : 1;
+    case "plugin:menu|is_enabled":
+    case "plugin:menu|is_checked":
+      return true;
+    case "plugin:menu|text":
+      return "";
     case "plugin:path|resolve_directory":
       return "/mock/home";
     case "plugin:path|join":
