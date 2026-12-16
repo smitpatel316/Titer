@@ -66,7 +66,14 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
       // undecided (#242) and blanks keep the paired-points assignment.
       const singleStrand = strands.size === 1 ? [...strands.values()][0] : undefined;
       if (singleStrand) {
-        const gaps = xCol.rows.filter((r) => set.columns.every((c) => c.byRow[r] == null));
+        // A blank row at an X that already has a drawn point is not a
+        // gap in the line (sweep 132 M2): inserting a null there broke
+        // the segment past a present point (and a blank beside a
+        // valued duplicate may be a second strand, undecided above).
+        const drawnX = new Set(pts.x);
+        const gaps = xCol.rows.filter(
+          (r) => !drawnX.has(xCol.byRow[r]!) && set.columns.every((c) => c.byRow[r] == null),
+        );
         const entries = [
           ...singleStrand.map((k) => ({ sx: pts.x[k]!, x: xs[k]!, y: ysv[k]! as number | null })),
           ...gaps.map((r) => ({ sx: xCol.byRow[r]!, x: xCol.byRow[r]!, y: null as number | null })),
@@ -163,7 +170,13 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
             set.columns.find((c) => c.spread))
           : undefined;
       const gapCols = meanCol ? [meanCol] : set.columns;
-      const gaps = xCol.rows.filter((r) => gapCols.every((c) => c.byRow[r] == null));
+      // A blank row at an X with a drawn point (a blank replicate
+      // beside a valued one, whose center stands) is not a gap
+      // (sweep 132 M2): the null broke the line past a present point.
+      const drawnX = new Set(d.x);
+      const gaps = xCol.rows.filter(
+        (r) => !drawnX.has(xCol.byRow[r]!) && gapCols.every((c) => c.byRow[r] == null),
+      );
       if (gaps.length) {
         dx = [...d.x, ...gaps.map((r) => xCol.byRow[r]!)];
         dy = [...d.y, ...gaps.map(() => null)];
@@ -218,9 +231,14 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
       hoverinfo: "x+y",
     };
     // The band under its line/points (seq 721); X errors stay whiskers.
+    // With connectGaps the line joins across a blank, so the band
+    // takes the gap-free arrays and joins too (sweep 132 L1); a
+    // present point with no error still breaks it (its NaN stays).
+    const bandAt = options.connectGaps ? px.map((_, k) => k).filter((k) => py[k] != null) : null;
+    const bandPick = <T,>(v: T[] | undefined) => (bandAt && v ? bandAt.map((k) => v[k]) : v);
     return band && perr
       ? [
-          ...errorBandTraces(paint, options, set.name, i, px, py, perr, perrm, {
+          ...errorBandTraces(paint, options, set.name, i, bandPick(px)!, bandPick(py)!, bandPick(perr)!, bandPick(perrm), {
             ...(set.name === right ? { yaxis: "y2" } : {}),
             legendgroup: set.name,
           }),

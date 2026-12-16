@@ -139,6 +139,11 @@ export function withDrawingObjects<T extends object>(
           // sheet's own CSS rotation direction, so the angle passes through
           // unchanged. Rotated text anchors at the box centre, the pivot
           // the sheet rotates about; unrotated placement is untouched.
+          // The sheet's text stands at its box's top-left, so the
+          // annotation box takes the sheet box's height with the text
+          // at its top (sweep 132 L7): without a height, Plotly centred
+          // the text's own height on the centre, displacing a short
+          // label in a tall box from where the sheet puts it.
           ...(() => {
             const deg = normalizeRotationDeg(o.rotation);
             return deg
@@ -147,6 +152,8 @@ export function withDrawingObjects<T extends object>(
                   y: py(o.y + o.height / 2),
                   xanchor: "center",
                   yanchor: "middle",
+                  height: o.height * scale,
+                  valign: "top",
                   textangle: deg,
                 }
               : {};

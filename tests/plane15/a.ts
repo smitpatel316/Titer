@@ -4,7 +4,7 @@
 // #242 verdicts re-verified on 63e5e290: the MCP surface rejects <8px on
 // add AND update, so the thread's silent-clamp scenario no longer exists;
 // pinned here at the update path the thread names) and Low#319 spaghetti
-// sub-scope (PR153 r4938033386; normal branch fixed by open #242, cited
+// sub-scope (PR153 r4938033386; normal branch fixed by #242, cited
 // not redone — the single-strand blank case is fixed here, the
 // multi-strand assignment stays undecided and PIN-STILL documents it),
 // plus the next unclaimed PR151–154 cluster rows Low#304/#305/#306/#307/
@@ -12,7 +12,7 @@
 // there by sweeps/#218/#228-staging — pinned as controls, not re-fixed).
 // Standalone: node --import tsx tests/plane15/a.ts
 // FIX checks fail on base, PASS on head; CONTROL/PIN-STILL pass on both.
-// test:plane15 wiring into `npm test` is deferred to the drain (Atlas).
+// Runs under `npm test` via test:plane15.
 import { readFileSync } from "node:fs";
 import { deepStrictEqual, ok, strictEqual, throws } from "node:assert/strict";
 import { readTable } from "../../src/lib/dataset";
@@ -254,7 +254,7 @@ check("Low305+Low306 CONTROL: grand stats pool drawn Y only (bubble size, X-erro
   ok(grand.includes("xErrorName"), "X-error column excluded by name");
   ok(grand.includes('type === "waterfall"'), "waterfall pools its drawn set, not a blind slice");
   const fig = src("views/graphs/graph-figure.ts");
-  ok(fig.includes("grandStatValues(type, columns, buildOptions, dataset.summary)"), "figure grand lines read the same pool");
+  ok(fig.includes("grandStatValues(type, columns, buildOptions, dataset.summary, parent.tableType)"), "figure grand lines read the same pool");
 });
 check("Low307 CONTROL: point Reset clears styles and nudges in one store update", () => {
   const view = src("views/graphs/graph-view.tsx");

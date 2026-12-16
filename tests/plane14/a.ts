@@ -9,7 +9,7 @@
 // the #216 table minus #217–#237 dispositions, re-verified on 6458ce43.
 // Standalone: node --import tsx tests/plane14/a.ts
 // FIX checks fail on base, PASS on head; CONTROL/PIN-STILL pass on both.
-// test:plane14 wiring into `npm test` is deferred to the drain (Atlas).
+// Runs under `npm test` via test:plane14.
 import { readFileSync } from "node:fs";
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { readTable } from "../../src/lib/dataset";

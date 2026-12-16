@@ -1411,6 +1411,10 @@ export function GraphView({ node }: { node: ProjectNode }) {
         if (hclustResult) addGapPlot(fig, hclustResult, paint);
         else unlinked("gap-plot");
       }
+      // Bar hover before the capture below, so the inset copies built
+      // from preMaskData carry it too (sweep 132 L8); the pass after
+      // pointsOverAxes is idempotent and covers anything added since.
+      applyBarHover(fig);
       // Kept for the inset copies below: pointsOverAxes nulls the main
       // panel's out-of-range points, but an inset window may contain them.
       const preMaskData = fig.data;
@@ -1442,7 +1446,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
           fig,
           grandStatParts(
             curOptions,
-            grandStatValues(type, curColumns, curOptions, curDrawDataset?.summary),
+            grandStatValues(type, curColumns, curOptions, curDrawDataset?.summary, curParent?.tableType),
             !!curHorizontal,
             type,
           ),
@@ -2077,6 +2081,10 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       // the minimum, zoomOutStep's fallback would jump UP to
                       // the minimum instead of stepping down.
                       else if (action === "out" && zoomRef.current > ZOOM_LIMITS.min) setExplicitZoom(zoomOutStep(zoomRef.current));
+                      // At/below the minimum, zooming out is a no-op like
+                      // the disabled button (sweep 132 M1) — it must not
+                      // fall through to the reset branch and jump up to fit.
+                      else if (action === "out") {}
                       else resetZoomFit();
                     }}
                   >

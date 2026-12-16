@@ -1914,8 +1914,15 @@ export function computedMinorTickvals(
       // window around the anchor.
       const tick0 = typeof axis.tick0 === "number" && Number.isFinite(axis.tick0) ? axis.tick0 : 0;
       if (extent && extent.every((v) => Number.isFinite(v))) {
-        const lo = Math.min(extent[0], extent[1]) - dtick;
-        const hi = Math.max(extent[0], extent[1]) + dtick;
+        // Pad past the data (sweep 132 L4): Plotly's autorange shows
+        // roughly 5% of span beyond the data at each end, and an
+        // overlay can extend the axis further, so a one-dtick window
+        // left the edge major intervals bare. 10% of span (at least
+        // one dtick) covers the padding; the 1000-major cap below
+        // still bounds the count.
+        const pad = Math.max(dtick, Math.abs(extent[1] - extent[0]) * 0.1);
+        const lo = Math.min(extent[0], extent[1]) - pad;
+        const hi = Math.max(extent[0], extent[1]) + pad;
         const first = Math.ceil((lo - tick0) / dtick - 1e-9);
         const last = Math.floor((hi - tick0) / dtick + 1e-9);
         if (last - first + 1 <= 1000)
@@ -2270,9 +2277,33 @@ interface MarkersTrace {
   showlegend?: boolean;
   hoverinfo?: string;
   marker?: unknown;
+  orientation?: string;
   error_y?: { array?: unknown[] };
   error_x?: { array?: unknown[] };
   meta?: { denseAux?: string; denseFullErrors?: MarkersTrace; denseFullPoints?: MarkersTrace };
+}
+
+/** Whether `t` is `prev`'s caps twin (`withCaps`): it follows its
+ *  carrier directly, tagged `denseAux: "caps"` for a dense carrier and
+ *  told by its zero-length error bars + transparent markers otherwise.
+ *  Shared by `pointsOverAxes` (masking) and `applyPlotOrder` (the pair
+ *  moves as one unit, sweep 132 L3). */
+function isCapsTwin(t: MarkersTrace, prev: MarkersTrace | undefined): boolean {
+  if (!prev || prev.type !== t.type) return false;
+  if (t.meta?.denseAux === "caps") return true;
+  const err = t.error_y ?? t.error_x;
+  const marker = t.marker as { color?: unknown } | undefined;
+  return (
+    t.showlegend === false &&
+    t.hoverinfo === "skip" &&
+    t.xaxis === prev.xaxis &&
+    t.yaxis === prev.yaxis &&
+    Array.isArray(err?.array) &&
+    err.array.length > 0 &&
+    err.array.every((v) => v === 0) &&
+    marker?.color === "rgba(0,0,0,0)" &&
+    t.x?.length === prev.x?.length
+  );
 }
 
 /** `fig` with its points drawn whole over the axes, as a figure shows them: a point at an
@@ -2317,29 +2348,26 @@ export function pointsOverAxes(fig: { data: unknown[]; layout: Record<string, un
   // A caps twin (`withCaps`) draws each cap at its tip, so its own values
   // can sit inside the range while the point they cap is hidden outside
   // it: a floating cap with no bar. The twin follows its carrier directly
-  // (the `withCaps` flatMap order, preserved by the stable plot-order
-  // partition), tagged `denseAux: "caps"` for a dense carrier and told by
-  // its zero-length error bars + transparent markers otherwise. Its caps
-  // hide wherever the carrier's points hide, on screen and in the stored
+  // (the `withCaps` flatMap order; `applyPlotOrder` moves the pair as
+  // one unit, sweep 132 L3, so the adjacency holds). Its caps hide
+  // wherever the carrier's points hide, on screen and in the stored
   // full arrays alike.
   const capSourceMask = (t: MarkersTrace, prev: MarkersTrace | undefined): boolean[] | undefined => {
-    if (!prev || prev.type !== t.type) return undefined;
-    const err = t.error_y ?? t.error_x;
-    const marker = t.marker as { color?: unknown } | undefined;
-    const shaped =
-      t.meta?.denseAux === "caps" ||
-      (t.showlegend === false &&
-        t.hoverinfo === "skip" &&
-        t.xaxis === prev.xaxis &&
-        t.yaxis === prev.yaxis &&
-        Array.isArray(err?.array) &&
-        err.array.length > 0 &&
-        err.array.every((v) => v === 0) &&
-        marker?.color === "rgba(0,0,0,0)" &&
-        t.x?.length === prev.x?.length);
-    if (!shaped) return undefined;
-    const mask = keptMask(prev);
+    if (!isCapsTwin(t, prev)) return undefined;
+    const mask = keptMask(prev!);
     return mask && t.y && mask.length === t.y.length ? mask : undefined;
+  };
+  // A bar caps twin's mask (sweep 132 L2): the carrier's value-axis
+  // entries against that axis's typed range alone — the category axis
+  // carries names/places a range check would misread, and a cap at a
+  // clipped category is clipped with its bar anyway.
+  const barCapMask = (
+    carrier: MarkersTrace,
+    along: "x" | "y",
+  ): boolean[] | undefined => {
+    const inRange = limits(axisKey(carrier[along === "x" ? "xaxis" : "yaxis"], along));
+    if (!inRange) return undefined;
+    return (carrier[along] ?? []).map((v) => typeof v !== "number" || inRange(v));
   };
   // A shared full-points restore (seq 371) filters once: every screen
   // part carries the same object, and vectorTraces restores it whole —
@@ -2367,7 +2395,40 @@ export function pointsOverAxes(fig: { data: unknown[]; layout: Record<string, un
       // the export restorer dedupes by identity and draws it twice.
       const fp = t.meta?.denseFullPoints;
       const fy = fp ? nulledFullPointsY(t, fp) : undefined;
-      return fp && fy ? { ...t, meta: { ...t.meta, denseFullPoints: wrappedFullPoints(fp, fy) } } : t;
+      const withFp = fp && fy ? { ...t, meta: { ...t.meta, denseFullPoints: wrappedFullPoints(fp, fy) } } : t;
+      // A bar's caps twin is a bar with no mode, so it landed here
+      // unmasked (sweep 132 L2): its cap floated over a bar the typed
+      // range clipped away. Null its value-axis entries wherever the
+      // carrier bar stands outside that range (horizontal twins'
+      // error_x likewise), in the stored full twin alike.
+      const prev = traces[idx - 1];
+      if (t.type !== "bar" || !isCapsTwin(t, prev)) return withFp;
+      const along = t.error_y ? "y" : "x";
+      const mask = barCapMask(prev!, along);
+      const values = t[along];
+      const masked =
+        mask?.some((k) => !k) && values && mask.length === values.length
+          ? values.map((v, i) => (mask[i] ? v : null))
+          : undefined;
+      const full = t.meta?.denseFullErrors;
+      const srcFull = prev!.meta?.denseFullErrors;
+      let fullMasked: (number | null)[] | undefined;
+      if (full?.[along] && srcFull) {
+        const srcMask = barCapMask(
+          { ...srcFull, xaxis: srcFull.xaxis ?? prev!.xaxis, yaxis: srcFull.yaxis ?? prev!.yaxis },
+          along,
+        );
+        if (srcMask?.some((k) => !k) && srcMask.length === full[along]!.length)
+          fullMasked = full[along]!.map((v, i) => (srcMask[i] ? v : null));
+      }
+      if (!masked && !fullMasked) return withFp;
+      return {
+        ...withFp,
+        ...(masked ? { [along]: masked } : {}),
+        ...(fullMasked
+          ? { meta: { ...withFp.meta, denseFullErrors: { ...full, [along]: fullMasked } } }
+          : {}),
+      };
     }
     const prev = traces[idx - 1];
     const hideWhere = (mask: boolean[] | undefined, values: (number | null)[] | undefined) =>
@@ -2624,7 +2685,11 @@ export function pointOffsetOf(options: GraphOptions, key: string | undefined): P
  *  keep the array-order behavior only. A `tonexty`/`tonextx` band trace pairs
  *  with the trace before it (Plotly fills to the preceding trace): the pair
  *  moves as one unit, classified by the upper trace's kind, or a non-default
- *  order would fill the band against the wrong curve — or none at all. */
+ *  order would fill the band against the wrong curve — or none at all. A caps
+ *  twin likewise pairs with its carrier, classified by the carrier's kind
+ *  (sweep 132 L3): a lines-only carrier's markers twin otherwise parted from
+ *  it under lines-on-top, and `pointsOverAxes`' adjacency masking of the
+ *  twin's caps silently stopped (or read an unrelated trace's mask). */
 export function applyPlotOrder(fig: GraphFigure, options: GraphOptions): void {
   const order = options.plotOrder;
   if (!order || order === "default" || fig.data.length < 2) return;
@@ -2644,10 +2709,15 @@ export function applyPlotOrder(fig: GraphFigure, options: GraphOptions): void {
   const units: Unit[] = [];
   for (const t of traces) {
     const fill = typeof t.fill === "string" ? t.fill : "";
+    const prev = units.length ? units[units.length - 1]!.traces[units[units.length - 1]!.traces.length - 1] : undefined;
     if ((fill === "tonexty" || fill === "tonextx") && units.length) {
       const unit = units[units.length - 1]!;
       unit.traces.push(t);
       unit.kind = kindOf(t);
+    } else if (units.length && isCapsTwin(t as MarkersTrace, prev as MarkersTrace | undefined)) {
+      // The carrier's kind stands: the twin is its caps, not a
+      // points trace of its own.
+      units[units.length - 1]!.traces.push(t);
     } else units.push({ traces: [t], kind: kindOf(t) });
   }
   const ordered = [...units.filter((u) => u.kind !== want), ...units.filter((u) => u.kind === want)];
