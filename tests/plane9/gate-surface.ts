@@ -48,7 +48,7 @@ function check(name: string, cond: boolean, detail = ""): void {
 }
 
 // --- the audit's wiring decision (base c122cf5d) ---------------------------
-// 32 standalone plane-era suites that PASS on c122cf5d and were silent-dead
+// Standalone plane-era suites that PASS on c122cf5d and were silent-dead
 // (header run-commands only; never in `npm test`, CI, or the scoped gate).
 const WIRED = [
   "tests/linux-smoke.ts",
@@ -83,18 +83,16 @@ const WIRED = [
   "tests/plane5/ole2-pzm.ts",
   "tests/plane5/ux-remainders.ts",
   "tests/plane5/ytitle-paper.ts",
+  // Formerly BLOCKED stale pins, fixed in the 2.5.0 drain (dfMethod
+  // "auto" pin, #199 create-with-name mock, registry counts) and wired.
+  "tests/parity-mediums/parity-mediums.ts",
+  "tests/plane/equiv-staleness.ts",
+  "tests/plane3/remainders-round12.ts",
 ] as const;
 
 // Stale pins: FAIL on c122cf5d for pin-drift reasons (evidence in PR body).
 // Wiring any of these reds `npm test`; fix the pin first, then move it here.
-const BLOCKED: Record<string, string> = {
-  "tests/parity-mediums/parity-mediums.ts":
-    "rm-anova dfMethod enum pin expects 3 methods; schema ships 4 with \"auto\" (src/lib/project-file-params.ts) — stale pin",
-  "tests/plane/equiv-staleness.ts":
-    "761 createGraph mock ignores shipped create-with-name; fix owned by open PR #199 — stale pin",
-  "tests/plane3/remainders-round12.ts":
-    "registry-count pins expect 63 graphs / README 60+5; registry ships 66 — stale count pins",
-};
+const BLOCKED: Record<string, string> = {};
 
 // Intentionally standalone (own script, live environment): never in npm test.
 const CLASSIFIED_STANDALONE: Record<string, string> = {
