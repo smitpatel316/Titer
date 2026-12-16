@@ -296,6 +296,16 @@ for (const [params, pattern] of bad) {
   const mcp = readRustMcpSource();
   ok(mcp.includes('name = "titer_sample_size_power"'), "Rust must register titer_sample_size_power");
   ok(mcp.includes("pub struct SampleSizePowerArgs"), "Rust must take sample-size-power args");
+  // Sweep 129: the arg-schema docs an MCP client reads name
+  // two-proportions too (the tool description already did).
+  const argsRs = readFileSync("src-tauri/src/mcp/args.rs", "utf8");
+  ok(
+    argsRs.includes("two-proportions or chi-square") &&
+      argsRs.includes("h (one or") &&
+      argsRs.includes("per-group n (t tests, ANOVA, two proportions)") &&
+      !argsRs.includes("one-proportion or chi-square"),
+    "SampleSizePowerArgs docs name two-proportions (test/effect/n)",
+  );
   ok(mcp.includes('"sample-size-power"'), "Rust must enqueue the sample-size-power job");
   ok(mcp.includes('"titer_sample_size_power",'), "the analyses allowlist group must include the new tool");
   ok(mcp.includes("assert_eq!(all.len(), 111,"), "the inventory pin must count 111 tools");
@@ -306,7 +316,7 @@ for (const [params, pattern] of bad) {
   const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
   ok(coverage.includes("EXPECTED_TOOL_COUNT = 111"), "the coverage gate must expect 111 tools");
   // The contract's two claims are already pinned from code above (the tool
-  // is registered in mcp.rs, the 108-tool inventory pins) — the remaining
+  // is registered in mcp.rs, the 111-tool inventory pins) — the remaining
   // inventory fact is the tool's group home, read from the allowlist.
   const analysesGroup = (mcp.match(/id:\s*"analyses",[\s\S]*?tools:\s*&\[([\s\S]*?)\]/) ?? ["", ""])[1];
   ok(analysesGroup.includes('"titer_sample_size_power"'), "the analyses allowlist group must include the new tool");

@@ -296,5 +296,41 @@ await check("CR: grouped run names an all-censored group; .hlx round-trip keeps 
   deepStrictEqual(node.analysisParams, { time: "Time", status: "Status", groupBy: "Group" });
 });
 
+await check("CR sweep129: case-variant group spellings pool into the first-seen level", async () => {
+  // Control (1,1)(2,2) + control (3,0) is the grouped fixture's A cell
+  // (CIF1 = CIF2 = 1/3, 3 subjects) under two spellings; a raw-text
+  // compare dropped the lowercase subject from every group.
+  const data: TableData = {
+    columns: ["Title", "Time", "Status", "Group"],
+    rows: [
+      ["s1", "1", "1", "Control"], ["s2", "2", "2", "Control"], ["s3", "3", "0", "control"],
+      ["s4", "1", "0", "Other"], ["s5", "2", "0", "Other"],
+    ],
+  } as TableData;
+  const out = await runAnalysis("competing-risks" as never, data, {
+    time: "Time",
+    status: "Status",
+    groupBy: "Group",
+  } as never);
+  ok(!("error" in out), JSON.stringify(out));
+  if ("error" in out) return;
+  const control = out.survivalGroups?.find((g) => g.group === "Control");
+  strictEqual(control?.subjects, 3, JSON.stringify(out.survivalGroups));
+  strictEqual(control?.events, 2, JSON.stringify(out.survivalGroups));
+  ok(Math.abs(crStat(out, "Cumulative incidence, cause 1 (Control)")! - 1 / 3) < 1e-12, "CIF1 Control pooled");
+  ok(Math.abs(crStat(out, "Cumulative incidence, cause 2 (Control)")! - 1 / 3) < 1e-12, "CIF2 Control pooled");
+  // A bad cause code on a variant-spelling row is validated, not dropped.
+  const bad: TableData = {
+    columns: ["Title", "Time", "Status", "Group"],
+    rows: [["s1", "1", "1", "Control"], ["s2", "2", "1.5", "control"]],
+  } as TableData;
+  const badOut = await runAnalysis("competing-risks" as never, bad, {
+    time: "Time",
+    status: "Status",
+    groupBy: "Group",
+  } as never);
+  ok("error" in badOut && /cause code/.test(badOut.error ?? ""), JSON.stringify(badOut));
+});
+
 console.log(`format-remainders: ${passed} checks passed${process.exitCode ? " (FAILURES above)" : ""}`);
 if (process.exitCode) process.exit(1);

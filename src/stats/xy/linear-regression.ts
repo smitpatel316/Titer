@@ -94,11 +94,11 @@ a<-cf[[k]];sa<-sqrt(V[k,k]);v<-c(slope=a,slopeSe=sa,slo=a-q*sa,shi=a+q*sa,b=0,bl
 if(fixed){b<-fy-a*fx;sb<-abs(fx)*sa;cv<--fx*sa^2}else{b<-cf[[1]]+my-a*mx;sb<-sqrt(V[1,1]+mx^2*V[2,2]);cv<--mx*V[2,2]}
 v[c("b","blo","bhi","interceptSe")]<-c(b,b-q*sb,b+q*sb,sb)
 va<-sa^2;vb<-sb^2;xi<-if(a==0)NA else -b/a;fA<-a^2-q^2*va;fB<-2*(a*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC
-v[c("xIntercept","xInterceptCiLo","xInterceptCiHi")]<-c(xi,if(fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA,if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA)
+v[c("xIntercept","xInterceptCiLo","xInterceptCiHi")]<-c(xi,if(is.finite(fA)&&is.finite(fD)&&fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA,if(is.finite(fA)&&is.finite(fD)&&fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA)
 if(!fixed)v[["r"]]<-sum(w*(x-mx)*(y-my))/sqrt(sum(w*(x-mx)^2)*ty)
 if(!is.na(ix)){yh<-b+a*ix;seh<-sqrt(max(vb+2*ix*cv+ix^2*va,0));v[c("yAtX","yAtXSe","yAtXCiLo","yAtXCiHi")]<-c(yh,seh,yh-q*seh,yh+q*seh)}
 if(!is.na(iy)){gB<-2*(a*(b-iy)-q^2*cv);gC<-(b-iy)^2-q^2*vb;gD<-gB^2-4*fA*gC
-v[c("xAtY","xAtYCiLo","xAtYCiHi")]<-c(if(a==0)NA else (iy-b)/a,if(fA>0&&gD>=0)(-gB-sqrt(gD))/(2*fA) else NA,if(fA>0&&gD>=0)(-gB+sqrt(gD))/(2*fA) else NA)}
+v[c("xAtY","xAtYCiLo","xAtYCiHi")]<-c(if(a==0)NA else (iy-b)/a,if(is.finite(fA)&&is.finite(gD)&&fA>0&&gD>=0)(-gB-sqrt(gD))/(2*fA) else NA,if(is.finite(fA)&&is.finite(gD)&&fA>0&&gD>=0)(-gB+sqrt(gD))/(2*fA) else NA)}
 if(runs){o<-order(x);sg<-sign((y-(b+a*x))[o]);sg<-sg[sg!=0];n1<-sum(sg>0);n2<-sum(sg<0);nr<-if(length(sg))1+sum(sg[-1]!=sg[-length(sg)]) else 0
 pmf<-function(R){if(R%%2==0){k<-R/2;exp(log(2)+lchoose(n1-1,k-1)+lchoose(n2-1,k-1)-lchoose(n1+n2,n1))}else{k<-(R-1)/2;exp(lchoose(n1-1,k)+lchoose(n2-1,k-1)-lchoose(n1+n2,n1))+exp(lchoose(n1-1,k-1)+lchoose(n2-1,k)-lchoose(n1+n2,n1))}}
 v[c("runsAbove","runsBelow","runsCount","runsP")]<-c(n1,n2,nr,if(n1>0&&n2>0)sum(sapply(2:nr,pmf)) else NA)}
@@ -302,7 +302,10 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
     // X-intercept quadratic shifted), and the runs test on residuals in
     // X order (exact P for so few runs — Prism's departure-from-
     // linearity test; seq701 fixture: 5 above, 5 below, 7 runs,
-    // P = P(R ≤ 7) = 0.8333).
+    // P = P(R ≤ 7) = 0.8333). The interpolate-Y Fieller bounds carry the
+    // X-intercept's is.finite guard (sweep 129): at ~1e200 the
+    // discriminant overflows to NaN and the unguarded if errored the
+    // whole fit instead of reporting NA bounds.
     const extras =
       `yAtX<-NA;yAtXSe<-NA;yAtXCiLo<-NA;yAtXCiHi<-NA;xAtY<-NA;xAtYCiLo<-NA;xAtYCiHi<-NA;` +
       `runsAbove<-NA;runsBelow<-NA;runsCount<-NA;runsP<-NA;` +
@@ -313,7 +316,7 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       (params?.interpolateY !== undefined
         ? `gB<-2*(a*(b-(${params.interpolateY}))-q^2*cv);gC<-(b-(${params.interpolateY}))^2-q^2*vb;gD<-gB^2-4*fA*gC;` +
           `xAtY<-if(a==0)NA else ((${params.interpolateY})-b)/a;` +
-          `xAtYCiLo<-if(fA>0&&gD>=0)(-gB-sqrt(gD))/(2*fA) else NA;xAtYCiHi<-if(fA>0&&gD>=0)(-gB+sqrt(gD))/(2*fA) else NA;`
+          `xAtYCiLo<-if(is.finite(fA)&&is.finite(gD)&&fA>0&&gD>=0)(-gB-sqrt(gD))/(2*fA) else NA;xAtYCiHi<-if(is.finite(fA)&&is.finite(gD)&&fA>0&&gD>=0)(-gB+sqrt(gD))/(2*fA) else NA;`
         : "") +
       (params?.runsTest
         ? `o<-order(x);sg<-sign((y-(b+a*x))[o]);sg<-sg[sg!=0];n1<-sum(sg>0);n2<-sum(sg<0);` +
