@@ -116,6 +116,7 @@ console.log("sha256 known answers:");
     .map((b) => b.toString(16).padStart(2, "0")).join("");
   att("sha256 long input matches WebCrypto", sha256HexSync(long) === subtleHex);
   att("production pin decodes to RSA-2048", b64uDecode(PINNED_PUBLISHER_KEYS.titer[0].n).length === 256 && PINNED_PUBLISHER_KEYS.titer[0].e === "AQAB");
+  att("production pin is the Dec 16 ceremony key titer-2026-2", PINNED_PUBLISHER_KEYS.titer.length === 1 && PINNED_PUBLISHER_KEYS.titer[0].keyId === "titer-2026-2");
 }
 
 // ── 755: legitimate signed reserved package end to end ──
