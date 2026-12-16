@@ -27981,7 +27981,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     "the stock Playwright config must collect tests/ui",
   );
   deepStrictEqual(
-    readdirSync(".").filter((name) => /^playwright\..*\.config\.ts$/.test(name)),
+    readdirSync(".").filter((name) => /^playwright(\..*)?\.config\.ts$/.test(name)),
     ["playwright.config.ts"],
     "only the stock playwright.config.ts may exist — lane configs run the specs via the stock config instead",
   );
