@@ -194,6 +194,39 @@ check("density-plot on XY: one curve per Y set, X excluded, values pooled from Y
   near(nums(traces[1].y)[64], 0.24875131998962124, "B f(mid)");
   ok(!notesOf(fig).includes("fewer than 2"), "no series wrongly skipped");
 });
+check("density-plot on XY with replicate sub-columns: replicates pooled per Y set", () => {
+  // Probe-found contract: pooling follows Titer's own set reading — a plain
+  // A/A_2 naming reads as two sets everywhere (xy-scatter included); only
+  // grouped-metadata sub-columns (A:Y1/A:Y2 under groups×replicates) form
+  // one set, and then the density pools them, peak at the pooled KDE.
+  const table: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "XY",
+    parentId: null,
+    tableType: "xy",
+    data: {
+      columns: ["Title", "X", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+      groups: 2,
+      replicates: 2,
+      rows: [
+        ["", "10", "1", "2", "0.5", "9"],
+        ["", "20", "2", "3", "1.5", "9"],
+        ["", "30", "2", "4", "2.5", "9"],
+        ["", "40", "3", null, "3.5", "9"],
+        ["", "50", "4", null, null, "9"],
+        ["", "60", "5", null, null, "9"],
+        ["", "70", "9", null, null, "9"],
+      ],
+    },
+  };
+  const graph = graphNode("density-plot");
+  const fig = buildBaseFigure(graph, { t1: table, g1: graph });
+  const traces = tracesOf(fig);
+  strictEqual(traces.map((t) => t.name).join("|"), "A|B", "one curve per Y set");
+  const pooledA = [1, 2, 2, 3, 4, 5, 9, 2, 3, 4];
+  near(Math.max(...nums(traces[0].y)), Math.max(...gaussianKde(pooledA, silvermanBandwidth(pooledA), 128).y), "A peak is the pooled peak");
+});
 check("ridgeline-plot on XY: one ridge per Y set, slots named by set", () => {
   const graph = graphNode("ridgeline-plot");
   const fig = buildBaseFigure(graph, { t1: xyTable(), g1: graph });
