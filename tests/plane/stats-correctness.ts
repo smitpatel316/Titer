@@ -5,7 +5,10 @@
 // cases labelled ORACLE pin already-correct edge behaviour per family so a
 // fix elsewhere cannot silently regress it. Package-backed cases (survival,
 // multiple regression) need webr-repo/ served over localhost, as in
-// tests/reference.ts; without it they print a labelled SKIP.
+// tests/reference.ts; without it the file exits 2 (UNTESTABLE, matching
+// tests/parity2/curve-fitting.ts) so the skipped pins cannot green the
+// gate — set TITER_ALLOW_WEBR_SKIP=1 only where webR genuinely cannot
+// run, to run the pure pins alone (sweep 129).
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
@@ -73,7 +76,11 @@ if (repoReady) {
     allowCdnFallback: false,
   });
 } else {
-  console.log("SKIP webr-repo/ not built — survival and multiple-regression pins skipped (not a pass).");
+  console.log(
+    process.env.TITER_ALLOW_WEBR_SKIP === "1"
+      ? "SKIP webr-repo/ not built (TITER_ALLOW_WEBR_SKIP=1) — survival and multiple-regression pins skipped (not a pass)."
+      : "UNTESTABLE: webr-repo/ not built — survival and multiple-regression pins did not run; exiting 2 after the pure pins. Set TITER_ALLOW_WEBR_SKIP=1 only where webR genuinely cannot run.",
+  );
 }
 const run = (type: AnalysisType, data: TableData, params?: AnalysisParams) =>
   runAnalysis(type, data, params as never);
@@ -260,4 +267,4 @@ if (repoReady) {
 }
 
 console.log(`\nstats-correctness: ${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+process.exit(fail ? 1 : !repoReady && process.env.TITER_ALLOW_WEBR_SKIP !== "1" ? 2 : 0);
