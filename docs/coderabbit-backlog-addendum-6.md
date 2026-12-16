@@ -251,6 +251,16 @@ Trigger comments: #239
 #264
 [7784684670](https://github.com/smitpatel316/Titer/pull/264#issuecomment-7784684670).
 
+This lane's own addendum PR [#267](https://github.com/smitpatel316/Titer/pull/267)
+was triggered once at 21:14:02Z
+([7785994315](https://github.com/smitpatel316/Titer/pull/267#issuecomment-7785994315)),
+fired deliberately after the 21:14:01Z reset as single owner; no bot reply
+within the 25 s settle = accepted-pending. The PR-open auto-review had
+already posted a review-limit notice at 21:05:00Z
+([7785750351](https://github.com/smitpatel316/Titer/pull/267#issuecomment-7785750351));
+#267 still had 0 formal bot reviews and 0 inline bot comments at 21:14:33Z.
+Any late landing on #267 belongs to the next addendum by `submitted_at`.
+
 ## Refusals, this run (verbatim)
 
 First Round 16 lane refusal (#258 received
