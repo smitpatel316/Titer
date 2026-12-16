@@ -106,10 +106,15 @@ export interface PinnedPublisherKey {
 
 /** The pinned trust root: publisher name → its pinned keys. Ships in
  *  the app; updating it is an app release. The `titer` publisher key
- *  below is the LabForge publisher keypair generated for seq 755 —
- *  the private half is held offline by the publisher and is NOT in
- *  this repo; packages for `titer.labforge` signed with it verify,
- *  everything else claiming that id fails loud. */
+ *  below (titer-2026-2) was generated on Smit's Mac at the Dec 16,
+ *  2026 key ceremony, replacing titer-2026-1 whose private half was
+ *  destroyed Dec 15 — that keyId is revoked by its absence here.
+ *  The private half is held only on Smit's Mac (~/.titer/, 600) and
+ *  his offline backup, never in this repo. SHA-256 fingerprint of
+ *  the DER public key:
+ *  e491c4e8b1548e2f960dd679b7269d4e9419f06469894c9fcb868188893868e6.
+ *  Packages for `titer.labforge` signed with it verify, everything
+ *  else claiming that id fails loud. */
 export const PINNED_PUBLISHER_KEYS: Readonly<Record<string, readonly PinnedPublisherKey[]>> = {
   titer: [
     {
