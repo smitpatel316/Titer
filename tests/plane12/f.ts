@@ -229,3 +229,4 @@ await check("Med31: declared-origin redirects followed via hop transport; undecl
 });
 
 console.log(`\nPASS: plane12/f.ts (${n} checks)`);
+process.exit(0); // R/webr session would otherwise hold the event loop

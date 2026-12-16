@@ -136,3 +136,4 @@ check(!rowsFull.some((r) => r.label.startsWith("Achieved")), "Med52 no achieved 
 }
 
 console.log(`plane12/a: ${checks} checks passed`);
+process.exit(0); // R/webr session would otherwise hold the event loop
