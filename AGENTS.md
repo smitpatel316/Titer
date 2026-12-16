@@ -46,6 +46,16 @@ the version label; the updater compares the version string. No
 retroactive renumbering. The minor-vs-patch call is made at batch
 freeze.
 
+## Automated E2E first (Smit, Dec 16, 2026)
+
+Most gating is automated end-to-end tests in a framework — one command
+(`npm run test:e2e:headless`), mocked app/bridge, no Mac or agent manual
+testing; Mac proof only for native-only legs (DMG, in-place update, real
+dialogs, coalition — full checklist in `docs/headless-e2e.md`). Every bug
+fix and feature ships new unit + E2E tests as part of the code; a lane PR
+without tests is incomplete. Coverage (TS + Rust separately) is measured
+and ratcheted — it never drops release over release.
+
 ## Mac gate etiquette (Smit, Dec 14, 2026)
 
 The Mac is Smit's machine first, a gate runner second:

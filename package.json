@@ -45,7 +45,10 @@
     "test:plane14": "node --import tsx tests/plane14/crash750.ts && node --import tsx tests/plane14/a.ts && node --import tsx tests/plane14/b.ts && node --import tsx tests/plane14/c.ts && node --import tsx tests/plane14/d.ts && node --import tsx tests/plane14/f.ts",
     "test:plane15": "node --import tsx tests/plane15/crash750.ts && node --import tsx tests/plane15/a.ts && node --import tsx tests/plane15/b.ts && node --import tsx tests/plane15/c.ts && node --import tsx tests/plane15/d.ts && node --import tsx tests/plane15/f.ts && node --import tsx tests/plane15/contract.ts",
     "test:sweep131": "node --import tsx tests/sweep131/views.ts && node --import tsx tests/sweep131/stats-lib.ts && node --import tsx tests/sweep131/flow.ts && node --import tsx tests/sweep131/ui-dialogs.ts",
-    "test:gate-surface": "node --import tsx tests/plane9/gate-surface.ts"
+    "test:gate-surface": "node --import tsx tests/plane9/gate-surface.ts",
+    "test:e2e:headless": "node scripts/run-headless-e2e.mjs",
+    "test:e2e:headless:all": "node scripts/run-headless-e2e.mjs --all",
+    "test:coverage": "node scripts/run-headless-e2e.mjs --all --coverage"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",
