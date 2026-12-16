@@ -124,10 +124,14 @@ export function UniversalModal<T extends string>({
             // Its detail's row stays gray while a control beside it has the focus, as macOS
             // grays a list's selection.
             className={cn(
-              "w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-on-accent",
+              "w-full rounded-md px-2 py-1.5 text-left text-regular outline-none hover:bg-accent hover:text-on-accent focus:bg-accent focus:text-on-accent",
               detail && opt.value === current && "bg-control",
             )}
-            onMouseMove={(e) => e.currentTarget.focus()}
+            // Hover highlights (the detail follows) without taking focus:
+            // focusing on mousemove stole keystrokes — any pointer drift
+            // over the list while typing in the filter moved focus to a
+            // row, and the next characters went nowhere useful.
+            onMouseEnter={() => setShown(opt.value)}
             onFocus={() => setShown(opt.value)}
             onKeyDown={moveFocus}
             onClick={() => onSelect(opt.value)}

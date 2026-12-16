@@ -1094,7 +1094,17 @@ async function quiesceBeforeClose(): Promise<void> {
 export function onCloseRequested(canClose: () => Promise<boolean>) {
   if (!isNative) return () => {};
   const off = win().onCloseRequested(async (event) => {
-    if (await canClose()) {
+    // Fail closed: a rejected save question (an IPC failure inside
+    // canClose) must hold the window open, never destroy it unsaved —
+    // without this catch the rejection settled the handler with no
+    // preventDefault, and Tauri closed the window anyway.
+    let allowed = false;
+    try {
+      allowed = await canClose();
+    } catch {
+      allowed = false;
+    }
+    if (allowed) {
       await quiesceBeforeClose();
       return;
     }
@@ -1928,6 +1938,8 @@ type FallbackMenu = {
   invoker: Element | null;
   resolve: () => void;
   onOutside: (e: PointerEvent) => void;
+  onKeys: (e: KeyboardEvent) => void;
+  onResize: () => void;
 };
 let fallbackMenu: FallbackMenu | null = null;
 let lastPointer = { x: 16, y: 16 };
@@ -1951,6 +1963,8 @@ function closeFallback(restoreFocus: boolean, resolveIt = true) {
   if (!menu) return;
   fallbackMenu = null;
   document.removeEventListener("pointerdown", menu.onOutside, true);
+  document.removeEventListener("keydown", menu.onKeys, true);
+  window.removeEventListener("resize", menu.onResize);
   menu.el.remove();
   if (restoreFocus && menu.invoker instanceof HTMLElement && menu.invoker.isConnected) menu.invoker.focus();
   if (resolveIt) menu.resolve();
@@ -1963,6 +1977,10 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }): Pro
   return new Promise<void>((resolve) => {
     const el = document.createElement("div");
     el.setAttribute("role", "menu");
+    // Focusable container: a menu with no enabled item (empty, separators
+    // only, every item disabled) still needs a focus home, or keyboard
+    // dismissal never reaches it (see onKeys below).
+    el.tabIndex = -1;
     el.style.cssText = MENU_CSS.el;
     el.style.left = `${Math.max(0, Math.min(at.x, window.innerWidth - 230))}px`;
     el.style.top = `${Math.max(0, Math.min(at.y, window.innerHeight - 320))}px`;
@@ -2066,20 +2084,46 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }): Pro
     const onOutside = (e: PointerEvent) => {
       if (!el.contains(e.target as Node)) closeFallback(false);
     };
+    // Dismissal keys at document capture, not only on the menu element:
+    // the element handler below never fires when focus is outside the
+    // menu — a menu with no focusable item, or focus moved away while it
+    // stood — and Escape/Tab must still close it. A native modal dialog
+    // over the menu owns the keyboard (the sheets' guard).
+    const onKeys = (e: KeyboardEvent) => {
+      if (fallbackMenu?.el !== el || document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeFallback(true);
+      } else if (e.key === "Tab") closeFallback(false);
+    };
+    // Keep the whole menu inside the viewport once measured — at open
+    // and again on resize/zoom, which otherwise strands the fixed menu
+    // clipped off-viewport while it stands.
+    const clampIntoViewport = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom > window.innerHeight) el.style.top = `${Math.max(0, window.innerHeight - rect.height - 4)}px`;
+      if (rect.right > window.innerWidth) el.style.left = `${Math.max(0, window.innerWidth - rect.width - 4)}px`;
+      if (rect.left < 0) el.style.left = "0px";
+      if (rect.top < 0) el.style.top = "0px";
+    };
+    const onResize = () => clampIntoViewport();
     fallbackMenu = {
       el,
       buttons,
       invoker: document.activeElement,
       resolve,
       onOutside,
+      onKeys,
+      onResize,
     };
     document.addEventListener("pointerdown", onOutside, true);
+    document.addEventListener("keydown", onKeys, true);
+    window.addEventListener("resize", onResize);
     document.body.appendChild(el);
-    // Keep the whole menu inside the viewport once measured.
-    const rect = el.getBoundingClientRect();
-    if (rect.bottom > window.innerHeight) el.style.top = `${Math.max(0, window.innerHeight - rect.height - 4)}px`;
-    if (rect.right > window.innerWidth) el.style.left = `${Math.max(0, window.innerWidth - rect.width - 4)}px`;
-    focusable()[0]?.focus();
+    clampIntoViewport();
+    const first = focusable()[0];
+    if (first) first.focus();
+    else el.focus();
   });
 }
 

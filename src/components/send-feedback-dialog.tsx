@@ -82,7 +82,10 @@ export function SendFeedbackDialog() {
   return (
     <Dialog
       open={open}
-      onClose={() => setOpen(false)}
+      // No dismiss while a send is in flight (the Export All contract):
+      // closing here lost the outcome — the settle landed on a closed
+      // dialog and reopening wiped the typed report with its verdict.
+      onClose={busy ? undefined : () => setOpen(false)}
       title="Send Feedback"
       description="Tell the Titer team what's missing or broken. Only the text below, plus the app version and operating system, is ever shared — along with the report type you chose — no project data, no file contents, no personal information."
       footer={

@@ -124,7 +124,10 @@ export function CrashReportDialog() {
   return (
     <Dialog
       open={open && granted}
-      onClose={dismiss}
+      // No dismiss while a flush is in flight: the buttons already refuse
+      // it (disabled while busy); Escape and the Dialog's own Cancel must
+      // refuse it too, or the settle's verdict lands on a closed dialog.
+      onClose={busy ? undefined : dismiss}
       title="Unsent error reports from a previous run"
       description={`Titer found ${pending} unsent error report${pending === 1 ? "" : "s"} from a previous run. Send them to help fix it?`}
       start={
