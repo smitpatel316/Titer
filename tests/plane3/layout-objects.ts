@@ -264,7 +264,11 @@ function stateWithGraph() {
   eq("417 rotated rect exports as an exact-corner path", rectShape?.type, "path");
   check("417 rotated rect path is closed", typeof rectShape?.path === "string" && (rectShape.path as string).endsWith("Z") && (rectShape.path as string).startsWith("M"));
   const textAnn = rotated.annotations?.find((a) => a.name === "drawing-object:t");
-  eq("417 text exports its rotation as (negated) textangle", textAnn?.textangle, -30);
+  // Plotly applies textangle directly as a clockwise SVG rotate (bundled
+  // 4.1.2, headless-verified), matching the sheet's CSS rotation: the
+  // angle passes through. (This pin required the negated sign until the
+  // Low#328 fix; it pinned the bug.)
+  eq("417 text exports its rotation as textangle", textAnn?.textangle, 30);
   const lineShape = rotated.shapes?.find((s) => s.name === "drawing-object:l") as { x0?: number; y0?: number; x1?: number; y1?: number };
   // Line box 0,0 100x0 rotated 90° about (50,0): tail (2,2)->(48,-48)?? sheet px: dx=-48,dy=2 -> rot90 cw: x=50-2=48? computed in test run; pin the shape exists with rotated ends differing from unrotated.
   check("417 rotated line endpoints move", lineShape !== undefined && typeof lineShape.x0 === "number" && Math.abs((lineShape.x0 ?? 0) - 2 / 400) > 0.01, JSON.stringify(lineShape));

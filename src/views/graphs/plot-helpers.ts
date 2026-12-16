@@ -2203,6 +2203,11 @@ interface MarkersTrace {
   xaxis?: string;
   yaxis?: string;
   cliponaxis?: boolean;
+  showlegend?: boolean;
+  hoverinfo?: string;
+  marker?: unknown;
+  error_y?: { array?: unknown[] };
+  error_x?: { array?: unknown[] };
   meta?: { denseAux?: string; denseFullErrors?: MarkersTrace; denseFullPoints?: MarkersTrace };
 }
 
@@ -2233,14 +2238,44 @@ export function pointsOverAxes(fig: { data: unknown[]; layout: Record<string, un
   const axisKey = (ref: string | undefined, letter: "x" | "y") => `${letter}axis${(ref ?? letter).slice(1)}`;
   // A trace's y with the points outside its axes' typed ranges nulled,
   // or undefined when none fall outside.
-  const nulledY = (t: MarkersTrace): (number | null)[] | undefined => {
+  const keptMask = (t: MarkersTrace): boolean[] | undefined => {
     const [inX, inY] = [limits(axisKey(t.xaxis, "x")), limits(axisKey(t.yaxis, "y"))];
     if (!inX && !inY) return undefined;
-    const kept = (i: number) => {
+    return (t.y ?? []).map((_, i) => {
       const [x, y] = [t.x?.[i], t.y?.[i]];
       return (x == null || !inX || inX(x)) && (y == null || !inY || inY(y));
-    };
-    return (t.y ?? []).some((_, i) => !kept(i)) ? t.y!.map((y, i) => (kept(i) ? y : null)) : undefined;
+    });
+  };
+  const nulledY = (t: MarkersTrace): (number | null)[] | undefined => {
+    const mask = keptMask(t);
+    return mask?.some((k) => !k) ? t.y!.map((y, i) => (mask[i] ? y : null)) : undefined;
+  };
+  // A caps twin (`withCaps`) draws each cap at its tip, so its own values
+  // can sit inside the range while the point they cap is hidden outside
+  // it: a floating cap with no bar. The twin follows its carrier directly
+  // (the `withCaps` flatMap order, preserved by the stable plot-order
+  // partition), tagged `denseAux: "caps"` for a dense carrier and told by
+  // its zero-length error bars + transparent markers otherwise. Its caps
+  // hide wherever the carrier's points hide, on screen and in the stored
+  // full arrays alike.
+  const capSourceMask = (t: MarkersTrace, prev: MarkersTrace | undefined): boolean[] | undefined => {
+    if (!prev || prev.type !== t.type) return undefined;
+    const err = t.error_y ?? t.error_x;
+    const marker = t.marker as { color?: unknown } | undefined;
+    const shaped =
+      t.meta?.denseAux === "caps" ||
+      (t.showlegend === false &&
+        t.hoverinfo === "skip" &&
+        t.xaxis === prev.xaxis &&
+        t.yaxis === prev.yaxis &&
+        Array.isArray(err?.array) &&
+        err.array.length > 0 &&
+        err.array.every((v) => v === 0) &&
+        marker?.color === "rgba(0,0,0,0)" &&
+        t.x?.length === prev.x?.length);
+    if (!shaped) return undefined;
+    const mask = keptMask(prev);
+    return mask && t.y && mask.length === t.y.length ? mask : undefined;
   };
   // A shared full-points restore (seq 371) filters once: every screen
   // part carries the same object, and vectorTraces restores it whole —
@@ -2252,11 +2287,20 @@ export function pointsOverAxes(fig: { data: unknown[]; layout: Record<string, un
       fullPointsY.set(full, nulledY({ ...full, xaxis: full.xaxis ?? t.xaxis, yaxis: full.yaxis ?? t.yaxis }));
     return fullPointsY.get(full);
   };
-  fig.data = traces.map((t) => {
+  fig.data = traces.map((t, idx) => {
     if ((t.type !== "scatter" && t.type !== "scattergl") || !t.mode?.includes("markers")) return t;
-    const y = nulledY(t);
+    const prev = traces[idx - 1];
+    const hideWhere = (mask: boolean[] | undefined, values: (number | null)[] | undefined) =>
+      mask?.some((k) => !k) && values ? values.map((v, i) => (mask[i] ? v : null)) : values;
+    const y = hideWhere(capSourceMask(t, prev), nulledY(t) ?? t.y);
     const full = t.meta?.denseFullErrors;
-    const fullY = full ? nulledY({ ...full, xaxis: full.xaxis ?? t.xaxis, yaxis: full.yaxis ?? t.yaxis }) : undefined;
+    let fullY = full ? nulledY({ ...full, xaxis: full.xaxis ?? t.xaxis, yaxis: full.yaxis ?? t.yaxis }) : undefined;
+    if (full && prev?.meta?.denseFullErrors && full.y) {
+      const srcFull = prev.meta.denseFullErrors;
+      const srcMask = keptMask({ ...srcFull, xaxis: srcFull.xaxis ?? prev.xaxis, yaxis: srcFull.yaxis ?? prev.yaxis });
+      if (srcMask && srcMask.length === full.y.length && capSourceMask(t, prev))
+        fullY = hideWhere(srcMask, fullY ?? full.y);
+    }
     const fullPoints = t.meta?.denseFullPoints;
     const fullPointsFilteredY = fullPoints ? nulledFullPointsY(t, fullPoints) : undefined;
     const meta = { ...t.meta };
@@ -2457,7 +2501,20 @@ export function pointOffsetOf(options: GraphOptions, key: string | undefined): P
  *  from the kinds moved. Absent/"default": untouched. Only the base chart's traces
  *  are reordered (the callers apply it before analysis overlays are appended, and
  *  overlays stay on top). A filled scatter (an error band, an area) counts as a
- *  fill; a lines+markers trace counts as points. */
+ *  fill; a lines+markers trace counts as points.
+ *
+ *  Array order alone does not settle cross-type layering: Plotly draws each
+ *  trace type in its own layer (bars before scatter), so a moved bar still sat
+ *  under the points. Bar traces accept `zorder` in Plotly 4.1.2 (verified in
+ *  the bundled schema: BarData/BoxData/ViolinData/ScatterData all carry it,
+ *  and a headless render puts a higher-zorder bar layer over scatter), so the
+ *  moved kind gets zorder -1 and the rest -2: the moved kind wins across
+ *  layers, and overlays appended later (no zorder, i.e. 0) still draw over
+ *  every base trace. WebGL (`scattergl`) traces take no zorder there, so they
+ *  keep the array-order behavior only. A `tonexty`/`tonextx` band trace pairs
+ *  with the trace before it (Plotly fills to the preceding trace): the pair
+ *  moves as one unit, classified by the upper trace's kind, or a non-default
+ *  order would fill the band against the wrong curve — or none at all. */
 export function applyPlotOrder(fig: GraphFigure, options: GraphOptions): void {
   const order = options.plotOrder;
   if (!order || order === "default" || fig.data.length < 2) return;
@@ -2473,7 +2530,23 @@ export function applyPlotOrder(fig: GraphFigure, options: GraphOptions): void {
   };
   const want = order === "points-on-top" ? "points" : order === "bars-on-top" ? "fill" : "lines";
   const traces = fig.data as Record<string, unknown>[];
-  fig.data = [...traces.filter((t) => kindOf(t) !== want), ...traces.filter((t) => kindOf(t) === want)];
+  type Unit = { traces: Record<string, unknown>[]; kind: ReturnType<typeof kindOf> };
+  const units: Unit[] = [];
+  for (const t of traces) {
+    const fill = typeof t.fill === "string" ? t.fill : "";
+    if ((fill === "tonexty" || fill === "tonextx") && units.length) {
+      const unit = units[units.length - 1]!;
+      unit.traces.push(t);
+      unit.kind = kindOf(t);
+    } else units.push({ traces: [t], kind: kindOf(t) });
+  }
+  const ordered = [...units.filter((u) => u.kind !== want), ...units.filter((u) => u.kind === want)];
+  fig.data = ordered.flatMap((u) => u.traces);
+  const zorderTypes = new Set(["bar", "box", "violin", "scatter"]);
+  for (const u of ordered) {
+    if (!zorderTypes.has(u.traces[0]?.type as string)) continue;
+    for (const t of u.traces) if (zorderTypes.has(t.type as string)) t.zorder = u.kind === want ? -1 : -2;
+  }
 }
 
 /** Grand mean / median reference lines (seq 369): dashed lines across the plot at the

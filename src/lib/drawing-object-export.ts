@@ -134,11 +134,22 @@ export function withDrawingObjects<T extends object>(
             size: fontSize(o) * scale,
             color: ink(o),
           },
-          // Plotly's textangle runs counter-clockwise on screen, so a
-          // clockwise sheet rotation (seq 417) negates it.
+          // Plotly applies textangle directly as an SVG rotate (clockwise
+          // on screen, y down — verified against the bundled 4.1.2), the
+          // sheet's own CSS rotation direction, so the angle passes through
+          // unchanged. Rotated text anchors at the box centre, the pivot
+          // the sheet rotates about; unrotated placement is untouched.
           ...(() => {
             const deg = normalizeRotationDeg(o.rotation);
-            return deg ? { textangle: -deg } : {};
+            return deg
+              ? {
+                  x: px(o.x + o.width / 2),
+                  y: py(o.y + o.height / 2),
+                  xanchor: "center",
+                  yanchor: "middle",
+                  textangle: deg,
+                }
+              : {};
           })(),
         });
         break;
