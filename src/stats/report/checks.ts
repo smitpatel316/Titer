@@ -38,7 +38,10 @@ type Params = Record<string, unknown> | undefined;
  *  values vary, and Shapiro-Wilk is scale-invariant, so extreme scales are
  *  normalized by max|x| first. Ordinary magnitudes take the same path. */
 const R_SW =
-  "sw<-function(x){x<-x[is.finite(x)];if(length(x)<3||length(x)>5000||all(x==x[1]))NA else {s<-max(abs(x));if(s>0&&(s<1e-100||s>1e100))x<-x/s;shapiro.test(x)$p.value}}";
+  // Sweep 132: scale by a power of two (exact — dividing by max|x| can
+  // round 1-ulp-distinct values to identical, and shapiro.test then
+  // errors, losing every check); tryCatch is the backstop to NA.
+  "sw<-function(x){x<-x[is.finite(x)];if(length(x)<3||length(x)>5000||all(x==x[1]))NA else {s<-max(abs(x));if(s>0&&(s<1e-100||s>1e100))x<-x/2^floor(log2(s));tryCatch(shapiro.test(x)$p.value,error=function(e)NA)}}";
 
 /** What to test for normality, each named, and the test that doesn't assume it. */
 interface Normality {
