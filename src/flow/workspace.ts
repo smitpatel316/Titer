@@ -2,9 +2,9 @@
 //
 // Single-group, experimental. The writer serializes `FlowSampleRef` +
 // `FlowGatingRef` + per-population stats to the XML FlowJo v10 writes —
-// the community-documented structure, never decompiled FlowJo. There is
-// NO product `.wsp` reader in scope: the round-trip check lives in the
-// test (a test-only parser in tests/checks.ts).
+// the community-documented structure, never decompiled FlowJo. The
+// product `.wsp` reader is src/flow/wsp-reader.ts; writer/reader
+// round-trips are pinned in tests (e.g. tests/sweep131/flow.ts).
 //
 // ── Sources ─────────────────────────────────────────────────────────────
 // * FlowKit's `.wsp` parser + exporter
@@ -701,6 +701,20 @@ function writeSample(
             `Sample "${sample.name}": transform on "${t.parameter}" omitted (${e instanceof Error ? e.message : String(e)}).`,
           );
           continue;
+        }
+        // Sweep 132: the log offset T·base^(−M) can underflow to 0
+        // (log has no M cap: T=1e6, M=400) — written as offset="0" the
+        // reader re-bases T to its default, silently changing the
+        // transform. Omit the declaration with a warning, like
+        // hyperlog below, instead of writing an unrepresentable one.
+        if (resolved.kind === "log") {
+          const offset = resolved.T * Math.pow(resolved.base, -resolved.M);
+          if (!(offset > 0) || !Number.isFinite(offset)) {
+            warnings.push(
+              `Sample "${sample.name}": log transform on "${t.parameter}" has no representable .wsp offset (T·base^(−M) underflows for T=${resolved.T}, M=${resolved.M}, base=${resolved.base}), so the transform declaration was omitted (gate coordinates are inverse-transformed and written in data space; re-apply the transform in FlowJo if needed).`,
+            );
+            continue;
+          }
         }
         const names = [t.parameter];
         if (compensated && !isScatterOrTime(t.parameter)) names.push(`${compPrefix}${t.parameter}`);
