@@ -2070,7 +2070,10 @@ export function GraphView({ node }: { node: ProjectNode }) {
                         return;
                       e.preventDefault();
                       if (action === "in") setExplicitZoom(zoomInStep(zoomRef.current));
-                      else if (action === "out") setExplicitZoom(zoomOutStep(zoomRef.current));
+                      // The zoom-out button's minimum guard: at a fit below
+                      // the minimum, zoomOutStep's fallback would jump UP to
+                      // the minimum instead of stepping down.
+                      else if (action === "out" && zoomRef.current > ZOOM_LIMITS.min) setExplicitZoom(zoomOutStep(zoomRef.current));
                       else resetZoomFit();
                     }}
                   >

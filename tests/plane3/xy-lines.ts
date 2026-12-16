@@ -91,6 +91,10 @@ check("367: by default a data gap breaks the connecting line", () => {
   const fig = GRAPHS["xy-scatter"].build(ds.columns, options, paintOf(options, 2), ds.titles);
   const a = (fig.data as Trace[]).find((t) => t.name === "A")!;
   strictEqual(a.connectgaps, undefined, "Plotly default (break) untouched");
+  // The blank-Y row (X=2) reaches the trace as a missing entry, so the
+  // default break actually breaks there (Low#319).
+  deepStrictEqual(a.x, [1, 2, 3, 4]);
+  deepStrictEqual(a.y, [10, null, 30, 40]);
 });
 
 check("367: connectGaps joins across the gap, in X order", () => {
@@ -99,7 +103,9 @@ check("367: connectGaps joins across the gap, in X order", () => {
   const fig = GRAPHS["xy-scatter"].build(ds.columns, options, paintOf(options, 2), ds.titles);
   const a = (fig.data as Trace[]).find((t) => t.name === "A")!;
   strictEqual(a.connectgaps, true);
-  deepStrictEqual(a.x, [1, 3, 4]);
+  // Same gap entry, joined across by the flag (Low#319).
+  deepStrictEqual(a.x, [1, 2, 3, 4]);
+  deepStrictEqual(a.y, [10, null, 30, 40]);
   const dumped = vectorTraces(fig.data) as Trace[];
   strictEqual(dumped.find((t) => t.name === "A")!.connectgaps, true, "export keeps the join");
 });
