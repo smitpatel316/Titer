@@ -257,14 +257,17 @@ const wspPops = (xml: string) => parseFlowWorkspace(xml).samples[0].sample.gatin
     JSON.stringify(r.issues),
   );
   ok("L5 pzfx element with 10k attributes refused");
-  // REGRESSION: an ordinary root is not refused for attributes (the
-  // only error is the pre-existing no-tables one).
-  const clean = parsePzfx(`<GraphPadPrismFile/>`);
-  assert.ok(
-    !clean.issues.some((i) => /attributes/.test(i.message)),
-    JSON.stringify(clean.issues),
+  // REGRESSION: an ordinary one-table file still reads without an
+  // error issue. (An empty root is NOT clean — it errors "No tables
+  // in this file could be imported" on base c122cf5d too, pre-existing
+  // pzfx.ts behaviour the L5 cap does not touch; corrected fixture.)
+  const clean = parsePzfx(
+    `<GraphPadPrismFile PrismXMLVersion="5.00">` +
+      `<Table ID="Table0" XFormat="none" TableType="OneWay"><Title>T</Title>` +
+      `<YColumn Subcolumns="1"><Title>Y</Title><Subcolumn><d>1</d><d>2</d></Subcolumn></YColumn></Table></GraphPadPrismFile>`,
   );
-  ok("REGRESSION empty pzfx root not refused for attributes");
+  assert.ok(!clean.issues.some((i) => i.severity === "error"), JSON.stringify(clean.issues));
+  ok("REGRESSION ordinary one-table pzfx reads without error");
 }
 
 // ── L6: flow XML depth ───────────────────────────────────────────────
@@ -375,17 +378,19 @@ const wspPops = (xml: string) => parseFlowWorkspace(xml).samples[0].sample.gatin
 
 // ── L9: frozen figure stat rows ──────────────────────────────────────
 {
+  // A readable table must ride along: a figure-only file is rejected
+  // ("no readable data tables") before frozen-result validation runs.
   const figure = (frozenResultsByAnalysis: unknown) => ({
     app: "titer",
     project: {
       nodes: {
-        tab1: {
-          id: "tab1",
+        t1: {
+          id: "t1",
           type: "table",
-          name: "Data",
+          name: "T",
           parentId: null,
           tableType: "xy",
-          data: { columns: ["Title", "X"], rows: [["", "1"]] },
+          data: { columns: ["Title", "X", "Y"], rows: [[null, "1", "2"]] },
         },
         fig1: {
           id: "fig1",
@@ -397,7 +402,7 @@ const wspPops = (xml: string) => parseFlowWorkspace(xml).samples[0].sample.gatin
           frozenResultsByAnalysis,
         },
       },
-      rootOrder: ["tab1", "fig1"],
+      rootOrder: ["t1", "fig1"],
       childOrder: {},
     },
   });
