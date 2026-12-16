@@ -11,7 +11,7 @@ import { Image } from "@tauri-apps/api/image";
 import { CheckMenuItem, Menu, Submenu, type MenuOptions } from "@tauri-apps/api/menu";
 import { emit, listen } from "@tauri-apps/api/event";
 import { message, open, save } from "@tauri-apps/plugin-dialog";
-import { dialogGate } from "./lib/dialog-gate";
+import { dialogGate, type ProcessGateBackend } from "./lib/dialog-gate";
 import type { RVector } from "./stats/webr";
 import type { BinVectorPayload } from "./stats/binary-vectors";
 import { cancelActiveEvals, interruptR, resetR, type EngineBootStatus } from "./stats/webr";
@@ -57,8 +57,67 @@ const win = () => getCurrentWindow();
 // export churn is the didCommitLayerTree crash. Wording is unchanged;
 // only the showing is serialized. See src/lib/dialog-gate.ts.
 
-const showMessage = (label: string, detail: string, opts: Parameters<typeof message>[1]) =>
-  dialogGate.runDialog(label, () => message(detail, opts));
+// ── Process-wide dialog gate (seq 750 round 13) ──────────────────────
+// The JS gate above is per-window: each project window is its own
+// webview, so window B's dialog presented over window A's export
+// (the 2.6.1 crash repro). The Rust DialogGateState
+// (src-tauri/src/dialog_gate.rs) is the one process-wide gate; this
+// backend registers every span and slot from this window with it.
+// Attached once at module init (the engine window attaches too —
+// its label just never opens a dialog). Rust takes the calling
+// window's label from the command's window, never from JS.
+const processGateBackend: ProcessGateBackend = {
+  beginRender: (_window, label) => invoke<void>("dialog_gate_begin", { label }),
+  endRender: (_window, label) => invoke<void>("dialog_gate_end", { label }),
+  acquireDialog: (_window, label) => invoke<void>("dialog_gate_acquire", { label }),
+  releaseDialog: (_window, label) => invoke<void>("dialog_gate_release", { label }),
+};
+if (isNative) dialogGate.setProcessGate(processGateBackend, windowLabel() ?? "window");
+
+// The plugin guest's buttonsToRust (dist-js), mirrored so the Rust
+// dialog_message command receives the same MessageDialogButtons enum
+// the plugin's message command received: custom labels ride through
+// and come back as the exact strings the callers compare against.
+const messageButtonsToRust = (buttons: unknown): unknown => {
+  if (buttons === undefined) return undefined;
+  if (typeof buttons === "string") return buttons;
+  if (typeof buttons === "object" && buttons !== null) {
+    const b = buttons as { ok?: string; cancel?: string; yes?: string; no?: string };
+    if (b.ok !== undefined && b.cancel !== undefined) return { OkCancelCustom: [b.ok, b.cancel] };
+    if (b.yes !== undefined && b.no !== undefined && b.cancel !== undefined) {
+      return { YesNoCancelCustom: [b.yes, b.no, b.cancel] };
+    }
+    if (b.ok !== undefined) return { OkCustom: b.ok };
+  }
+  return undefined;
+};
+
+// Native message dialogs present INSIDE the Rust process gate
+// (dialog_message: acquire, blocking_show_with_result, release in one
+// command), so the busy check and the sheet presentation are atomic
+// across windows — skipProcessAcquire keeps the JS gate from taking a
+// second slot around it. The per-window FIFO still runs first. File
+// panels (save/open below, and the plugin host's save) present
+// through the plugin and take the process slot via the backend
+// acquire/release in runDialog. Outside the shell the
+// plugin call remains, exactly as before.
+type MessageDialogOpts = Exclude<Parameters<typeof message>[1], string>;
+
+const showMessage = (label: string, detail: string, opts: MessageDialogOpts) =>
+  isNative
+    ? dialogGate.runDialog(
+        label,
+        () =>
+          invoke<string>("dialog_message", {
+            label,
+            title: opts?.title ?? null,
+            message: detail,
+            kind: opts?.kind ?? null,
+            buttons: messageButtonsToRust(opts?.buttons),
+          }),
+        { skipProcessAcquire: true },
+      )
+    : dialogGate.runDialog(label, () => message(detail, opts));
 
 /** Native alert: `title` in bold, `detail` below it. */
 export async function alert(title: string, detail = "", kind: "info" | "warning" | "error" = "warning") {
@@ -2175,11 +2234,17 @@ export async function popupMenu(items: PopupItem[], event?: { clientX: number; c
     : lastPointer;
   return inTurn(async () => {
     const menu = await Menu.new({ items: await withImages(items) });
+    // Seq 750 round 13: a native menu popup is a presentation like a
+    // dialog sheet — it goes through the gate, so it never presents
+    // over this window's render churn or while another window's
+    // dialog holds the process slot (and vice versa: the popup holds
+    // the slot while open). Busy spans are finite Plotly work, so a
+    // right-click during an export waits for the menu, not forever.
     if (event) {
       const x = Math.min(Math.max(event.clientX, 0), window.innerWidth - 1);
       const y = Math.min(Math.max(event.clientY, 0), window.innerHeight - 1);
-      await menu.popup(new LogicalPosition(x, y), getCurrentWindow());
-    } else await menu.popup();
+      await dialogGate.runDialog("contextMenu", () => menu.popup(new LogicalPosition(x, y), getCurrentWindow()));
+    } else await dialogGate.runDialog("contextMenu", () => menu.popup());
     await menu.close();
     for (const image of images) void image.close();
   }).catch(() => openFallbackMenu(snapshot, at));
