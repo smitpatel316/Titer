@@ -186,7 +186,11 @@ export function RemotePickerDialog({
           ) : error ? (
             <p className="text-regular text-secondary">{error}</p>
           ) : visible.length === 0 ? (
-            <p className="text-regular text-secondary">This folder is empty.</p>
+            <p className="text-regular text-secondary">
+              {entries.length === 0
+                ? "This folder is empty."
+                : "No .hlx, .prism or .pzfx files here — binary .pzf files open from a local copy instead."}
+            </p>
           ) : (
             <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto">
               {visible.map((entry) => (
