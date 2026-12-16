@@ -47,7 +47,15 @@ export function finiteRange(values: Float32Array): [number, number] {
 export function linearEdges(lo: number, hi: number, bins: number): number[] {
   const [a, b] = hi > lo ? [lo, hi] : [lo - 0.5, hi + 0.5];
   const edges: number[] = [];
-  for (let i = 0; i <= bins; i++) edges.push(a + ((b - a) * i) / bins);
+  const span = b - a;
+  // A span past the finite range (e.g. [-1e308, 1e308]) makes `b - a`
+  // Infinity and the naive form NaN at every interior edge; the
+  // weighted form stays finite. Finite spans keep the exact naive
+  // arithmetic, so ordinary edges are bit-identical to before.
+  for (let i = 0; i <= bins; i++) {
+    const t = i / bins;
+    edges.push(Number.isFinite(span) ? a + (span * i) / bins : a * (1 - t) + b * t);
+  }
   return edges;
 }
 
@@ -195,7 +203,12 @@ export function pointDensities(
       out[r] = 0;
       continue;
     }
-    out[r] = at((xv - xLo) / xWidth - 0.5, (yv - yLo) / yWidth - 0.5) / peak;
+    const fx = (xv - xLo) / xWidth - 0.5;
+    const fy = (yv - yLo) / yWidth - 0.5;
+    // Degenerate edges (zero/NaN width from a foreign grid) make fx/fy
+    // non-finite; score 0 like a non-finite coordinate instead of
+    // indexing the grid at NaN (which threw / propagated NaN).
+    out[r] = Number.isFinite(fx) && Number.isFinite(fy) ? at(fx, fy) / peak : 0;
   }
   return out;
 }

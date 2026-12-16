@@ -177,6 +177,16 @@ export function resolveTransform(
     if (A < -W || A > M - 2 * W) {
       throw new Error(`Transform parameter “A” must lie in [−W, M−2W] = [${-W}, ${M - 2 * W}] (got ${A}).`);
     }
+    // Bug 127, same class as the arcsinh guard below: both coefficient
+    // solves exponentiate b = (M+A)·ln10 (exp(b), exp(b·x0), exp(b·x1)
+    // with x0, x1 ≤ 1), so past ~700 those overflow to Infinity, `a`
+    // collapses to 0 and every event maps to one constant display
+    // value whose inverse is 0 — silent data loss.
+    if ((M + A) * LN10 > 700) {
+      throw new Error(
+        `Transform parameters “M + A” must keep (M+A)·ln10 at or below 700 for ${kind} (exp overflow in the coefficient solve; got M=${M}, A=${A}).`,
+      );
+    }
   }
   if (kind === "linear" && T + A <= 0) {
     throw new Error(`Transform parameters “T + A” must be positive for linear (got T=${T}, A=${A}).`);
