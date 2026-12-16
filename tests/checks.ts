@@ -74366,7 +74366,7 @@ check("mcp-readonly-split: 30 read-only / 82 mutating / 112 tools agree everywhe
   const mcp = readRustMcpSource();
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
-  strictEqual(trueCount, 29, `mcp.rs must mark 29 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(trueCount, 30, `mcp.rs must mark 30 tools read_only_hint = true, found ${trueCount}`);
   strictEqual(falseCount, 82, `mcp.rs must mark 82 tools read_only_hint = false, found ${falseCount}`);
   strictEqual(trueCount + falseCount, 112, "every tool must carry exactly one read_only_hint");
   strictEqual(
@@ -74388,7 +74388,7 @@ check("mcp-readonly-split: 30 read-only / 82 mutating / 112 tools agree everywhe
     "titer_list_layouts", "titer_list_tabs",
     "titer_sample_size_power", "titer_recommend_tests", "titer_cloud_status", "titer_cloud_list",
     "titer_cloud_metadata", "titer_cloud_revisions", "titer_draft_workflow",
-    "titer_cloud_metadata", "titer_cloud_revisions", "titer_check_table_compatibility",
+    "titer_check_table_compatibility",
   ];
   const found: string[] = [];
   for (const m of mcp.matchAll(/read_only_hint = true/g)) {
@@ -74398,7 +74398,7 @@ check("mcp-readonly-split: 30 read-only / 82 mutating / 112 tools agree everywhe
     ok(name, "every read_only_hint = true must sit in a named tool attribute");
     found.push(name!);
   }
-  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 29 pinned here");
+  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 30 pinned here");
   // Header comment + server instructions (both in mcp.rs).
   ok(mcp.includes("112 tools: 30 read-only"), "mcp.rs header must say 112 tools: 30 read-only");
   ok(
