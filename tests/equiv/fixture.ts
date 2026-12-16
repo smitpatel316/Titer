@@ -21,45 +21,62 @@
 //
 // Deterministic: Y values come from the known 4PL truth plus a seeded
 // LCG jitter. No Math.random, no dates. Two calls return deeply equal
-// payloads built from fresh arrays (mutating one never affects another).
+// payloads built from fresh arrays (mutating one never affects another):
+// the exported truth constants are frozen and each build returns copies
+// of the unknown-truth objects and the excluded point (Low #72 — the
+// shared references previously let one lane's mutation rewrite another
+// lane's generated cells).
+//
+// Y1/Y2 are deliberately two separate series datasets, NOT `Y:1`/`Y:2`
+// replicates (Low #71, dispositioned invalid-by-design): every equiv
+// lane pins single-series fits selected on Y1 (l1/l2 PARAMS), the graph
+// lanes plot both series, and l0/l2 pin the [Title, X, Y1, Y2] column
+// shape. Encoding replicates would silently change every lane's fit
+// (the default fit would average both replicates instead of selecting
+// Y1) — re-pin all lanes deliberately if that ever changes.
 
 import type { TableData } from "../../src/store/types";
 
-/** The known 4PL truth the fixture data is generated from. */
-export const EXPECTED_4PL = {
+/** The known 4PL truth the fixture data is generated from. Frozen:
+ *  `as const` is type-level only, and a lane mutating the shared truth
+ *  would silently rewrite every other lane's generated cells. */
+export const EXPECTED_4PL = Object.freeze({
   bottom: 0.05,
   top: 2.5,
   ec50: 3.0,
   hillSlope: 1.1,
-} as const;
+});
 
 /** Standard concentrations (ng/mL), 2 replicates each. */
-export const STANDARD_CONCENTRATIONS: readonly number[] = [0, 0.1, 0.3, 1, 3, 10, 30, 100, 300, 1000];
+export const STANDARD_CONCENTRATIONS: readonly number[] = Object.freeze(
+  [0, 0.1, 0.3, 1, 3, 10, 30, 100, 300, 1000],
+);
 
-/** The four unknowns and the true concentrations (ng/mL) behind them. */
-export const UNKNOWN_TRUTH: readonly { name: string; concentration: number }[] = [
-  { name: "U1", concentration: 0.6 },
-  { name: "U2", concentration: 2.5 },
-  { name: "U3", concentration: 9 },
-  { name: "U4", concentration: 45 },
-];
+/** The four unknowns and the true concentrations (ng/mL) behind them.
+ *  Frozen array of frozen objects; builds return per-call copies. */
+export const UNKNOWN_TRUTH: readonly { name: string; concentration: number }[] = Object.freeze([
+  Object.freeze({ name: "U1", concentration: 0.6 }),
+  Object.freeze({ name: "U2", concentration: 2.5 }),
+  Object.freeze({ name: "U3", concentration: 9 }),
+  Object.freeze({ name: "U4", concentration: 45 }),
+]);
 
 /** The one excluded point: the Y1 replicate of the 3 ng/mL standard.
  *  Row 4 is the 3 ng/mL standard in `tableData`; column 2 is Y1 in
  *  full-grid coordinates (0 = Title, 1 = X, 2 = Y1, 3 = Y2). */
-export const EXCLUDED_POINT = {
+export const EXCLUDED_POINT = Object.freeze({
   row: 4,
   col: 2,
   key: "4,2",
   column: "Y1",
   concentration: 3,
-} as const;
+});
 
 /** Fixed LCG seed (Numerical Recipes constants). Never Math.random. */
 export const FIXTURE_SEED = 123456789;
 
 export const FIXTURE_TABLE_NAME = "ELISA fixture";
-export const FIXTURE_COLUMNS: readonly string[] = ["Title", "X", "Y1", "Y2"];
+export const FIXTURE_COLUMNS: readonly string[] = Object.freeze(["Title", "X", "Y1", "Y2"]);
 
 /** The pure 4PL response (no jitter): logistic in log10(concentration).
  *  x = 0 maps to Bottom, matching a sigmoidal-4pl-logx curve's floor. */
@@ -156,7 +173,10 @@ export function buildElisaFixture(options: BuildElisaFixtureOptions = {}): Elisa
       ...(includeExclusion ? { excluded: [EXCLUDED_POINT.key] } : {}),
     },
     workflowHostArgs: { tableType: "xy", data: buildTableData(), name: FIXTURE_TABLE_NAME },
-    excludedPoint: EXCLUDED_POINT,
-    unknownTruth: UNKNOWN_TRUTH,
+    // Per-call copies (Low #72): handing out the shared constants let a
+    // lane's mutation (`fx.unknownTruth[0].concentration = 99`)
+    // contaminate the next build's generated unknown cells.
+    excludedPoint: { ...EXCLUDED_POINT },
+    unknownTruth: UNKNOWN_TRUTH.map((u) => ({ ...u })),
   };
 }

@@ -1,0 +1,30 @@
+	
+"Table Analyzed"	"Data 1"
+	
+"Group B"	Treated
+vs.	vs.
+"Group A"	Control
+	
+"Unpaired t test"	
+"    P value"	<0.0001
+"    P value summary"	****
+"    Significantly different (P < 0.05)?"	Yes
+"    One- or two-tailed P value?"	Two-tailed
+"    t, df"	"t=8.108, df=14"
+	
+"How large is the effect?"	
+"    Mean of group A"	10.35
+"    Mean of group B"	12.08
+"    Difference between means (B - A) ± SEM"	"1.725 ± 0.2128"
+"    95% confidence interval"	"1.269 to 2.181"
+"    R squared (eta squared)"	0.8244
+	
+"F test to compare variances"	
+"    F, DFn, Dfd"	"1.195, 7, 7"
+"    P value"	0.8204
+"    P value summary"	ns
+"    Significantly different (P < 0.05)?"	No
+	
+"Data analyzed"	
+"    Sample size, group A"	8
+"    Sample size, group B"	8

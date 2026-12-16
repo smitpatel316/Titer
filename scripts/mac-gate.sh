@@ -225,8 +225,28 @@ if [ "$FREE_GB" -ge 5 ]; then
     PROOF_BACKUP="$WT/mac-dmg-proof-discovery-backup.json"
     PROOF_BACKUP_PRESENT=0
     PROOF_BACKUP_FAILED=0
-    rm -f "$PROOF_BACKUP"
-    if [ -f "$LIVE_DISCOVERY" ]; then
+    PROOF_BACKUP_PRESERVE_FAILED=0
+    # Low #6: a leftover backup means a previous run ended before its
+    # restore (proof app still alive / killed mid-leg). Preserve it
+    # under a timestamped name instead of clobbering the only copy of
+    # the pre-proof profile; the fresh backup below then snapshots the
+    # current live file as usual.
+    if [ -f "$PROOF_BACKUP" ]; then
+      if mv "$PROOF_BACKUP" "$PROOF_BACKUP.prev-$(date +%Y%m%d%H%M%S)"; then
+        echo "DMG_PROOF_BACKUP_PRESERVED previous unresolved backup moved aside"
+      else
+        # N7: the move did not preserve the backup, so the rm and the
+        # fresh snapshot below would both destroy the only copy. Keep
+        # it, skip the snapshot, and abort the leg at the check below.
+        PROOF_BACKUP_PRESERVE_FAILED=1
+        echo "DMG_PROOF_BACKUP_PRESERVE_FAIL previous unresolved backup kept in place"
+        leg_fail 1
+      fi
+    fi
+    if [ "$PROOF_BACKUP_PRESERVE_FAILED" != "1" ]; then
+      rm -f "$PROOF_BACKUP"
+    fi
+    if [ "$PROOF_BACKUP_PRESERVE_FAILED" != "1" ] && [ -f "$LIVE_DISCOVERY" ]; then
       if cp "$LIVE_DISCOVERY" "$PROOF_BACKUP"; then
         PROOF_BACKUP_PRESENT=1
         echo "LIVE_PROFILE_BACKED_UP $LIVE_DISCOVERY"
@@ -241,8 +261,8 @@ if [ "$FREE_GB" -ge 5 ]; then
     # but there is no copy to restore from. Abort this leg now, before
     # the proof app can clobber the live profile, and leave the live
     # file untouched.
-    if [ "$PROOF_BACKUP_FAILED" = "1" ]; then
-      echo "DMG_PROOF_ABORTED backup failed, live profile untouched"
+    if [ "$PROOF_BACKUP_FAILED" = "1" ] || [ "$PROOF_BACKUP_PRESERVE_FAILED" = "1" ]; then
+      echo "DMG_PROOF_ABORTED backup failed or unresolved backup unpreserved, live profile untouched"
       leg_fail 1
     else
       open "$PROOF_DIR/Titer.app"
