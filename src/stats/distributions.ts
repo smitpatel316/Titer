@@ -245,6 +245,24 @@ export function normalQuantile(p: number): number {
 export function centralTCdf(t: number, df: number): number {
   if (!Number.isFinite(t) || !Number.isFinite(df) || df <= 0) return NaN;
   if (t === 0) return 0.5;
+  if (df > 1e8) {
+    // Large df (entered sample sizes reach here: df = n − 1 in sample-size
+    // power): the incomplete beta's logΓ(a+b) cancellation first rounds
+    // the CDF toward 0.5, then NaNs it (df 1e15 gave 0.572 at t = 0.5).
+    // Edgeworth expansion about Φ instead — at df > 1e8 its first omitted
+    // term is O(df^-3), far below double resolution beside the kept ones.
+    // Past |t| = 40 both φ and the correction underflow doubles, so Φ
+    // alone (already far-tail exact) is the value.
+    const z = normalCdf(t);
+    if (Math.abs(t) > 40) return z;
+    const t2 = t * t;
+    const corr =
+      normalPdf(t, 0, 1) *
+      ((t2 * t + t) / (4 * df) +
+        (5 * t2 * t2 * t + 16 * t2 * t + 3 * t) / (96 * df * df) +
+        (3 * t2 * t2 * t2 * t + 19 * t2 * t2 * t + 17 * t2 * t - 15 * t) / (384 * df * df * df));
+    return Math.min(1, Math.max(0, z - corr));
+  }
   const x = df / (df + t * t);
   const ib = regularizedIncompleteBeta(x, df / 2, 0.5);
   return t > 0 ? 1 - 0.5 * ib : 0.5 * ib;
@@ -255,6 +273,18 @@ export function centralTCdf(t: number, df: number): number {
 export function centralFCdf(x: number, df1: number, df2: number): number {
   if (!Number.isFinite(x) || !Number.isFinite(df1) || !Number.isFinite(df2) || df1 <= 0 || df2 <= 0) return NaN;
   if (x <= 0) return 0;
+  if (df2 > 1e8 && df1 <= 1e8) {
+    // Large denominator df (entered n in sample-size power): the beta
+    // factor NaNs past df2 ≈ 1e10. χ² limit instead — the denominator
+    // mean square → 1, so F ≈ χ²(df1)/df1 (error O(1/df2) ≤ 1e-8 here).
+    const y = x * df1;
+    return Number.isFinite(y) ? centralChiSquareCdf(y, df1) : 1;
+  }
+  if (df1 > 1e8 && df2 <= 1e8) {
+    // Mirror limit: F ≈ df2/χ²(df2), so P(F ≤ x) = 1 − P(χ² ≤ df2/x).
+    const y = df2 / x;
+    return Number.isFinite(y) ? 1 - centralChiSquareCdf(y, df2) : 0;
+  }
   return regularizedIncompleteBeta((df1 * x) / (df2 + df1 * x), df1 / 2, df2 / 2);
 }
 
@@ -330,6 +360,19 @@ export function centralChiSquareQuantile(p: number, df: number): number {
 export function noncentralTCdf(t: number, df: number, delta: number): number {
   if (!Number.isFinite(t) || !Number.isFinite(df) || !Number.isFinite(delta) || df <= 0) return NaN;
   if (delta === 0) return centralTCdf(t, df);
+  if (df > 1e8) {
+    // Large df (entered n in sample-size power): AS 243's beta factors
+    // NaN (df 1e308 gave NaN at t = 2, δ = 5; df 1e15 gave 0.148). Normal
+    // limit Φ(t − δ) with the O(1/df) Edgeworth correction from expanding
+    // E[Φ(t·s − δ)] over s = √(χ²/df) — at δ = 0 it reduces to the central
+    // expansion's first term. Past |t| or |t − δ| = 40, φ underflows and
+    // Φ alone is the value (huge entered δ reads 0/1, as it should).
+    const u = t - delta;
+    const z = normalCdf(u);
+    if (Math.abs(u) > 40 || Math.abs(t) > 40) return z;
+    const corr = (normalPdf(u, 0, 1) * u * (1 + t * t)) / (4 * df);
+    return Math.min(1, Math.max(0, z - corr));
+  }
   let tt = t;
   let del = delta;
   let negdel = false;
