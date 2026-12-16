@@ -6,8 +6,11 @@
 // null-separated trace, the before-and-after plot's dense rule — the same
 // lines and points, one trace); an item holding only one condition draws
 // its lone point and label. Endpoint labels are the one deliberate limit:
-// past 500 items they would print over each other, so they are left off
-// and the figure says so — the lines still all draw. Further data sets
+// past 500 items — or whenever a side's endpoints pack tighter than a
+// label height (plane6 visual proof: 100 items clustered into a few
+// values) — they would print over each other, so they are de-overlapped
+// where they fit and left off where they do not, and the figure says so
+// — the lines still all draw. Further data sets
 // beyond the two conditions are named on the figure, never silently
 // dropped.
 import type { GraphOptions } from "../../store/types";
@@ -174,12 +177,59 @@ function build(
 
   const shown = legendShown(options, true);
   const base = marginsFor(options);
-  const labelled = items.length <= LABEL_LIMIT;
+  // Endpoint labels (plane6 visual proof): a count limit alone does not
+  // keep them readable — 100 items clustered into a few values print
+  // straight over each other, and even two tied endpoints collide.
+  // Labels are de-overlapped per side instead: sorted by value, each is
+  // nudged just enough (in data units, from the font size over the
+  // plot height) to clear its neighbour. When the side cannot fit at
+  // that spacing inside the axis range, the labels are omitted whole
+  // and the figure says so — the >500 rule above, by density rather
+  // than count. A log value axis keeps the plain at-value labels (the
+  // spacing maths is linear).
+  const labelYs = new Map<string, number>();
+  let labelled = items.length <= LABEL_LIMIT;
+  if (labelled && options.yScale === "linear" && items.length) {
+    const values = items.flatMap((it) => it.pts.map((p) => p.v));
+    const dataLo = Math.min(...values);
+    const dataHi = Math.max(...values);
+    const span = dataHi - dataLo || 1;
+    const rangeLo = options.yMin ?? dataLo - span * 0.1;
+    const rangeHi = options.yMax ?? dataHi + span * 0.1;
+    const range = rangeHi - rangeLo;
+    const plotH = Math.max(60, options.height - 110);
+    const minGap = (range * options.fontSize * 1.3) / plotH;
+    for (const ci of [0, 1]) {
+      const side = items
+        .flatMap((it) => it.pts.filter((p) => p.ci === ci).map((p) => ({ v: p.v, row: it.row })))
+        .sort((a, b) => a.v - b.v);
+      if (side.length < 2) {
+        for (const s of side) labelYs.set(`${s.row}:${ci}`, s.v);
+        continue;
+      }
+      if ((side.length - 1) * minGap > range) {
+        labelled = false;
+        break;
+      }
+      const ys = side.map((s) => s.v);
+      for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] + minGap);
+      if (ys[ys.length - 1] > rangeHi) {
+        ys[ys.length - 1] = Math.min(ys[ys.length - 1], rangeHi);
+        for (let i = ys.length - 2; i >= 0; i--) ys[i] = Math.min(ys[i], ys[i + 1] - minGap);
+        if (ys[0] < rangeLo) {
+          labelled = false;
+          break;
+        }
+      }
+      side.forEach((s, i) => labelYs.set(`${s.row}:${ci}`, ys[i]));
+    }
+    if (!labelled) labelYs.clear();
+  }
   const annotations = labelled
     ? items.flatMap((it) =>
         it.pts.map((p) => ({
           x: p.ci,
-          y: p.v,
+          y: labelYs.get(`${it.row}:${p.ci}`) ?? p.v,
           xref: "x",
           yref: "y",
           text: it.name,

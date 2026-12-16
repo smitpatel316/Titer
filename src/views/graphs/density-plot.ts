@@ -193,7 +193,14 @@ function buildRidgeline(
   yaxis.tickmode = "array";
   yaxis.tickvals = names.map((_, i) => ready.length - 1 - i);
   yaxis.ticktext = names;
-  yaxis.range = [-0.5, ready.length - 0.5];
+  // The top ridge rises `overlap` above its slot (every ridge is scaled
+  // to that peak), so the range top must clear slot + overlap — at the
+  // old half-unit pad the top ridge's crown was clipped flat at every
+  // overlap past 0.5, including the 1.4 default (plane6 visual proof).
+  yaxis.range = [
+    -0.5,
+    ready.length ? Math.max(ready.length - 0.5, ready.length - 1 + overlap + 0.05) : ready.length - 0.5,
+  ];
   yaxis.autorange = false;
   if (skipped.length) addNote(fig, skipped.join(" "), options);
   return fig;
