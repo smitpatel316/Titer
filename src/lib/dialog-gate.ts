@@ -153,8 +153,10 @@ export class SharedProcessGate implements ProcessGateBackend {
   forgetWindow(window: string): void {
     const busy = this.busyByWindow.get(window) ?? 0;
     if (busy > 0) this.busyByWindow.delete(window);
+    let noted = busy > 0;
     for (let i = this.queue.length - 1; i >= 0; i--) {
       if (this.queue[i].window === window) {
+        noted = true;
         const [gone] = this.queue.splice(i, 1);
         this.log(`xwindow forget queued "${gone.label}" (window=${window}: window gone)`);
         gone.reject(new Error(`window ${window} closed while "${gone.label}" was queued`));
@@ -163,8 +165,10 @@ export class SharedProcessGate implements ProcessGateBackend {
     if (this.showing && this.showing.window === window) {
       this.log(`xwindow forget showing "${this.showing.label}" (window=${window}: window gone)`);
       this.showing = null;
+      noted = true;
     }
     if (busy > 0) this.log(`xwindow forget busy=${busy} (window=${window}: window gone)`);
+    if (!noted) this.log(`xwindow forget (window=${window}: window gone)`);
     this.grant();
   }
 
