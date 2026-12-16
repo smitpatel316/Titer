@@ -1104,6 +1104,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     data,
     dataset,
     demingParams,
+    drawColumns,
     drawDataset,
     drawings,
     family,
@@ -1132,6 +1133,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     data,
     dataset,
     demingParams,
+    drawColumns,
     drawDataset,
     drawings,
     family,
@@ -1164,6 +1166,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       data: curData,
       dataset: curDataset,
       demingParams: curDemingParams,
+      drawColumns: curDrawColumns,
       drawDataset: curDrawDataset,
       drawings: curDrawings,
       family: curFamily,
@@ -1401,7 +1404,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       applyAxisFrame(fig, curBuildOptions, {
         horizontal: !!curHorizontal,
         rowTitles: curDrawDataset?.titles,
-        rowXs: splitXY(curColumns).x?.byRow,
+        rowXs: splitXY(curDrawColumns).x?.byRow,
       });
       // The inset panel (parity/graph-inset-zoom): copies of the built
       // traces (base chart and overlays alike) inside the zoom window,

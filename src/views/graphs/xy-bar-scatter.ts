@@ -9,7 +9,7 @@ import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import { splitXY, type Column } from "../../lib/dataset";
 import type { SummaryFormat } from "../../lib/summary-format";
-import { barBaseOf, barLabelParts, pointOffsetOf, type Paint, rightYDataset, seriesMarker, seriesPoints, XY_AXES, xyDrawn, xyLayout } from "./plot-helpers";
+import { barBaseOf, barLabelParts, barValuesOf, pointOffsetOf, type Paint, rightYDataset, seriesMarker, seriesPoints, XY_AXES, xyDrawn, xyLayout } from "./plot-helpers";
 import { densify } from "./dense-points";
 
 function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?: (string | null)[], summary?: SummaryFormat): GraphFigure {
@@ -35,7 +35,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
         type: "bar",
         name: set.name,
         x: bars.x,
-        y: bars.y,
+        y: barValuesOf(options, bars.y),
         ...(set.name === right ? { yaxis: "y2" } : {}),
         marker: paint.bars(set.name, i),
         ...(bars.errors ? { error_y: paint.errorBars(set.name, i, bars.errors, bars.errorMinus) } : {}),

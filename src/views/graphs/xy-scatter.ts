@@ -50,7 +50,9 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
       pts.x.forEach((xv, k) => {
         const occ = seen.get(xv) ?? 0;
         seen.set(xv, occ + 1);
-        strands.set(occ, [...(strands.get(occ) ?? []), k]);
+        const strand = strands.get(occ) ?? [];
+        strand.push(k);
+        strands.set(occ, strand);
       });
       const lineX: (number | null)[] = [];
       const lineY: (number | null)[] = [];
