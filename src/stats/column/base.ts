@@ -273,9 +273,9 @@ export const R_PTUKEY =
  *  caller, which must pass the non-NA count (e.g. `sum(!is.na(ps))`), not the family's
  *  length, or the CIs come out too wide by the same miscount. */
 export const R_ADJUST = `adj<-function(p,how){idx<-which(!is.na(p));q<-p[idx];m<-length(q);if(how=="fisher")return(p);if(how=="bonferroni"){r<-p;r[idx]<-pmin(1,m*q);return(r)}
-if(how=="sidak"){r<-p;r[idx]<-1-(1-q)^m;return(r)};o<-order(q);if(how=="fdr"){a<-rev(cummin(rev(m/seq_len(m)*q[o])));r<-p;r[idx[o]]<-pmin(1,a);return(r)}
-a<-cummax(1-(1-q[o])^(m-seq_len(m)+1));r<-p;r[idx[o]]<-pmin(1,a);r}
-pa<-function(t,df,how,m){p<-2*pt(-abs(t),df);switch(how,fisher=p,bonferroni=pmin(1,m*p),sidak=1-(1-p)^m,NA)}`;
+if(how=="sidak"){r<-p;r[idx]<--expm1(m*log1p(-q));return(r)};o<-order(q);if(how=="fdr"){a<-rev(cummin(rev(m/seq_len(m)*q[o])));r<-p;r[idx[o]]<-pmin(1,a);return(r)}
+a<-cummax(-expm1((m-seq_len(m)+1)*log1p(-q[o])));r<-p;r[idx[o]]<-pmin(1,a);r}
+pa<-function(t,df,how,m){p<-2*pt(-abs(t),df);switch(how,fisher=p,bonferroni=pmin(1,m*p),sidak=-expm1(m*log1p(-p)),NA)}`;
 
 /** The pairs a test compares: every pair, or those `compared` names (`pairKey`, either way
  *  round), in the order of every pair. */
@@ -386,8 +386,11 @@ export function adjustPValues(ps: (number | null)[], method: PAdjustment): (numb
   ps = nullNaNs(ps);
   // m is the count of non-null P values (R's p.adjust drops NAs).
   const m = ps.filter((p) => p != null).length;
+  // Low#189: `-expm1(m·log1p(−p))` is `1−(1−p)^m` without the cancellation
+  // that rounds tiny positive P values (p < 2⁻⁵³) to exactly 0.
+  const sidak1 = (p: number, k: number) => Math.min(1, -Math.expm1(k * Math.log1p(-p)));
   if (method === "sidak") {
-    return ps.map((p) => (p == null ? null : Math.min(1, 1 - (1 - p) ** m)));
+    return ps.map((p) => (p == null ? null : sidak1(p, m)));
   }
   // Holm–Šídák: sort the non-null values, adjust step-down, then unsort.
   const indexed = ps.map((p, i) => [p, i] as const).filter(([p]) => p != null);
@@ -395,7 +398,7 @@ export function adjustPValues(ps: (number | null)[], method: PAdjustment): (numb
   const out: (number | null)[] = ps.map(() => null);
   let runningMax = 0;
   sorted.forEach(([p, i], rank) => {
-    runningMax = Math.max(runningMax, Math.min(1, 1 - (1 - p!) ** (m - rank)));
+    runningMax = Math.max(runningMax, sidak1(p!, m - rank));
     out[i] = runningMax;
   });
   return ps.map((p, i) => (p == null ? null : out[i]));

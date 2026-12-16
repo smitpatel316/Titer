@@ -345,6 +345,10 @@ export interface ModelSpec {
   fit: string;
   /** Coefficient display names, in the order lm/nls reports them (positional extraction). */
   terms: string[];
+  /** Parameters estimated by profiling that never appear in `terms`
+   *  (the segmental breakpoint X0, Med#50): they still count as fitted
+   *  parameters for AICc and nested degrees of freedom. */
+  profiled?: number;
   /** Detect data and constraints that cannot determine the fitted parameters. */
   fitProblem?: (xs: number[], ys: number[], options: FitOptions) => string | undefined;
   /** Derived quantities computed from the fit's named coefficients (`cf[["Name"]]`). */
@@ -737,6 +741,7 @@ export function modelSpec(
         kind: "lm",
         fit: "brk<-optimize(function(v)sum(residuals(lm(y~x+I(pmax(x-v,0))))^2),c(min(x),max(x)))$minimum;m<-lm(y~x+I(pmax(x-brk,0)))",
         terms: ["B0", "B1", "B2"],
+        profiled: 1,
         derived: [
           { label: "Breakpoint (X0)", expr: "brk" },
           {

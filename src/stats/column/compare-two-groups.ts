@@ -91,9 +91,9 @@ function rCode(groups: Group[], p: CompareTwoGroupsParams): string {
       `${decl};w<-suppressWarnings(${p.paired ? "wilcox.test(g0,g1,paired=TRUE" : "wilcox.test(g0,g1"},${alt},conf.int=TRUE));` +
       (p.paired
         ? `d<-g0-g1;z<-d[d!=0];rk<-rank(abs(z));rb<-(sum(rk[z>0])-sum(rk[z<0]))/sum(rk);` +
-          `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),hlLo=w$conf.int[1],hlHi=w$conf.int[2],mdn=median(g0)-median(g1),rb=rb)`
+          `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),hlLo=w$conf.int[1],hlHi=w$conf.int[2],al=attr(w$conf.int,"conf.level"),mdn=median(g0)-median(g1),rb=rb)`
         : `ra<-rank(c(g0,g1));sa<-sum(ra[seq_along(g0)]);` +
-          `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),hlLo=w$conf.int[1],hlHi=w$conf.int[2],mdn=median(g0)-median(g1),sa=sa,sb=sum(ra)-sa)`)
+          `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),hlLo=w$conf.int[1],hlHi=w$conf.int[2],al=attr(w$conf.int,"conf.level"),mdn=median(g0)-median(g1),sa=sa,sb=sum(ra)-sa)`)
     );
   }
   if (p.paired && p.ratio) {
@@ -319,6 +319,13 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
         { label: "Median difference", value: v.mdn },
         { label: "Hodges-Lehmann difference", value: v.hl },
         ...ciRows(p.tails, v.hlLo ?? null, v.hlHi ?? null, "Hodges-Lehmann difference "),
+        // Med#52: on small discrete samples R's exact interval may not
+        // reach the requested 95% — it reports the achieved level in the
+        // conf.int attribute; surface it only then, so ordinary rows are
+        // unchanged.
+        ...(v.al != null && v.al < 0.95
+          ? [{ label: "Achieved confidence level (Hodges-Lehmann interval)", value: v.al }]
+          : []),
       ];
       if (!p.paired) {
         rows.splice(

@@ -41,7 +41,14 @@ const sum = (values: number[]) => values.reduce((s, v) => s + v, 0);
  *  unchanged whenever it is finite. */
 const mean = (values: number[]): number => {
   const m = sum(values) / values.length;
-  return Number.isFinite(m) ? m : values.reduce((s, v) => s + v / values.length, 0);
+  if (Number.isFinite(m)) return m;
+  // Low#123: the pre-divided sum overflows again when |v|/n stays huge
+  // (n copies of ~MAX_VALUE). An incremental mean never forms the sum.
+  let acc = 0;
+  values.forEach((v, i) => {
+    acc += (v - acc) / (i + 1);
+  });
+  return acc;
 };
 
 /** How each method is written in the results (and in the wizard's labels). */
