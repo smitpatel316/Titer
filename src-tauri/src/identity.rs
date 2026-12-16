@@ -278,9 +278,11 @@ mod tests {
         assert_eq!(APP_IDENTIFIER, "net.smitpatel.titer");
         assert_eq!(LEGACY_IDENTIFIER, "net.smitpatel.helix");
         let dir = Path::new("/x/Library/Application Support/net.smitpatel.titer");
-        assert_eq!(legacy_app_data_dir(dir).unwrap(), Path::new("/x/Library/Application Support/net.smitpatel.helix"));
+        assert_eq!(
+            legacy_app_data_dir(dir).unwrap(),
+            Path::new("/x/Library/Application Support/net.smitpatel.helix")
+        );
     }
-
     #[test]
     fn done_marker_skips_the_rewalk() {
         let root = temp_root("marker");
