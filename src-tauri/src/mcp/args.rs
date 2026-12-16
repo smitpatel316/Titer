@@ -1062,7 +1062,8 @@ pub struct EditTableArgs {
     /// The table's id, as shown by titer_list_tables.
     pub table_id: String,
     /// The grid-menu op: insert-rows, delete-rows, insert-columns,
-    /// delete-columns, rename-column, rename-group, exclude-cells,
+    /// delete-columns, rename-column, rename-group, rename-subgroup,
+    /// paste-names, exclude-cells,
     /// include-cells, set-cell-background, freeze-title,
     /// convert-comma-decimals, set-summary-format, set-x-format, add-calculated-variable,
     /// set-calculated-variable, remove-calculated-variable,
@@ -1078,11 +1079,13 @@ pub struct EditTableArgs {
     /// insert/delete-rows, insert/delete-columns: how many (default 1).
     #[serde(default)]
     pub count: Option<usize>,
-    /// rename-column / rename-group: the column's index (same as `at`).
+    /// rename-column / rename-group / rename-subgroup: the column's
+    /// index (same as `at`); rename-subgroup and paste-names take any
+    /// sub-column of the subgroup at `column`.
     /// paste-link: the 0-based column to anchor the block at (default 0).
     #[serde(default)]
     pub column: Option<usize>,
-    /// rename-column / rename-group: the new name.
+    /// rename-column / rename-group / rename-subgroup: the new name.
     #[serde(default)]
     pub name: Option<String>,
     /// exclude-cells / include-cells: the cells, as "row,col" strings.
@@ -1102,6 +1105,11 @@ pub struct EditTableArgs {
     /// (with or without its leading `=`), e.g. `=Dose * 2`.
     #[serde(default)]
     pub formula: Option<String>,
+    /// paste-names: the clipboard block of names (a tab-separated row
+    /// or one name per row), pasted from `column` rightwards as
+    /// column, group or data-set names — the grid menu's Paste Names.
+    #[serde(default)]
+    pub text: Option<String>,
     /// paste-transposed: the clipboard block, rows of strings, numbers or
     /// null; it lands with rows and columns swapped.
     #[serde(default)]

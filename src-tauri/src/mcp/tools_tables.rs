@@ -219,7 +219,7 @@ impl TiterMcpServer {
     /// file as a link, or break that link.
     #[tool(
         name = "titer_edit_table",
-        description = "Edit a table with one grid-menu op: insert-rows, delete-rows, insert-columns, delete-columns, rename-column, rename-group, exclude-cells, include-cells, set-cell-background, freeze-title, convert-comma-decimals, set-summary-format, set-x-format, add-calculated-variable, set-calculated-variable, remove-calculated-variable, set-variable-type, set-level-order, set-decimal-places, paste-link, remove-link, generate-series or paste-transposed, add-data-set, reorder-data-set or remove-data-set. Rows and columns are 0-based; column 0 holds the row titles. set-cell-background { at_row, at_col, color } paints one cell with one of Prism's 8 cell colors (yellow, red, blue, green, purple, orange, tan, gray), or null to clear it; the value stays, and an empty cell or a row title can be painted too. The calculated-variable ops only work on Multiple Variables tables: add-calculated-variable { name, formula } makes a new column from a whole-variable formula (e.g. `=Dose * 2`), set-calculated-variable { name, formula } changes its formula, remove-calculated-variable { name } deletes it with its column. set-variable-type { column, variable_type } sets a Multiple Variables column's type by hand — categorical, continuous or label — and auto-detect never overwrites a hand-set type; read the types back from titer_read_table_summary's variable_type fields. set-level-order { column, level_order } sets a Multiple Variables categorical column's level order — its levels in display order, as a list of level names — and a new level typed into the column later appends at the end; read the order back from titer_read_table_summary's level_order fields. set-decimal-places { column, places } sets a data column's decimal places — 0–6, or null to clear back to Default (full precision); read the setting back from titer_read_table_summary's decimals fields. paste-transposed { rows, at_row, at_col } pastes the block with rows and columns swapped, as Edit ▸ Paste Transposed does. paste-link { source_path, row?, column?, auto_update? } pastes a data file (.csv, .tsv, .txt or .xlsx) as a link at (row, column) — the values land and stay linked, so titer_refresh_linked_data re-reads the file into the same region later; auto_update (default true) refreshes the link when the project opens. remove-link { } keeps the values and drops the link. generate-series { column, at, count, first, mode, step } fills a column with an arithmetic series (add step, default) or a geometric one (multiply by step): column defaults to the X column (1) on XY and Survival tables, at defaults to row 0, count to the table's stored rows, first to 0, step to 1; at most 10,000 values. set-summary-format { format } changes a grouped, xy or nested table's sub-column format between raw replicates and pre-calculated summaries (mean-sd-n, mean-sem-n, mean-sd, mean-sem, mean-cv-n, mean-cv, mean-plus-minus, mean-upper-lower, or replicates); values stay in their group's slot. set-x-format { x_format, x_units?, x_start_date?, x_day_first? } changes an XY table's X format between numbers, dates and elapsed times, with the unit dates/elapsed times convert to (seconds, minutes, hours, days, weeks or years; default days) and the start date dates count from (YYYY-MM-DD; default the earliest date in the column); x_day_first reads ambiguous slash dates day-first. The cells keep their typed text; a cell that can't be read shows \"?\" and counts as missing. add-data-set { } appends a new empty data set (a column, or a group on grouped / nested / XY-with-replicates tables). reorder-data-set { name, at } moves the named data set to data-set position at (0-based); graphs built from the table follow the new order. remove-data-set { name, confirm? } removes the named data set with its values — the last set is refused; when an analysis runs on the set the removal is refused until confirm: true is passed, and then that analysis becomes orphaned (frozen results, re-pointable).",
+        description = "Edit a table with one grid-menu op: insert-rows, delete-rows, insert-columns, delete-columns, rename-column, rename-group, rename-subgroup, paste-names, exclude-cells, include-cells, set-cell-background, freeze-title, convert-comma-decimals, set-summary-format, set-x-format, add-calculated-variable, set-calculated-variable, remove-calculated-variable, set-variable-type, set-level-order, set-decimal-places, paste-link, remove-link, generate-series or paste-transposed, add-data-set, reorder-data-set or remove-data-set. Rows and columns are 0-based; column 0 holds the row titles. set-cell-background { at_row, at_col, color } paints one cell with one of Prism's 8 cell colors (yellow, red, blue, green, purple, orange, tan, gray), or null to clear it; the value stays, and an empty cell or a row title can be painted too. The calculated-variable ops only work on Multiple Variables tables: add-calculated-variable { name, formula } makes a new column from a whole-variable formula (e.g. `=Dose * 2`), set-calculated-variable { name, formula } changes its formula, remove-calculated-variable { name } deletes it with its column. set-variable-type { column, variable_type } sets a Multiple Variables column's type by hand — categorical, continuous or label — and auto-detect never overwrites a hand-set type; read the types back from titer_read_table_summary's variable_type fields. set-level-order { column, level_order } sets a Multiple Variables categorical column's level order — its levels in display order, as a list of level names — and a new level typed into the column later appends at the end; read the order back from titer_read_table_summary's level_order fields. set-decimal-places { column, places } sets a data column's decimal places — 0–6, or null to clear back to Default (full precision); read the setting back from titer_read_table_summary's decimals fields. paste-transposed { rows, at_row, at_col } pastes the block with rows and columns swapped, as Edit ▸ Paste Transposed does. paste-link { source_path, row?, column?, auto_update? } pastes a data file (.csv, .tsv, .txt or .xlsx) as a link at (row, column) — the values land and stay linked, so titer_refresh_linked_data re-reads the file into the same region later; auto_update (default true) refreshes the link when the project opens. remove-link { } keeps the values and drops the link. generate-series { column, at, count, first, mode, step } fills a column with an arithmetic series (add step, default) or a geometric one (multiply by step): column defaults to the X column (1) on XY and Survival tables, at defaults to row 0, count to the table's stored rows, first to 0, step to 1; at most 10,000 values. set-summary-format { format } changes a grouped, xy or nested table's sub-column format between raw replicates and pre-calculated summaries (mean-sd-n, mean-sem-n, mean-sd, mean-sem, mean-cv-n, mean-cv, mean-plus-minus, mean-upper-lower, or replicates); values stay in their group's slot. set-x-format { x_format, x_units?, x_start_date?, x_day_first? } changes an XY table's X format between numbers, dates and elapsed times, with the unit dates/elapsed times convert to (seconds, minutes, hours, days, weeks or years; default days) and the start date dates count from (YYYY-MM-DD; default the earliest date in the column); x_day_first reads ambiguous slash dates day-first. The cells keep their typed text; a cell that can't be read shows \"?\" and counts as missing. add-data-set { } appends a new empty data set (a column, or a group on grouped / nested / XY-with-replicates tables). reorder-data-set { name, at } moves the named data set to data-set position at (0-based); graphs built from the table follow the new order. remove-data-set { name, confirm? } removes the named data set with its values — the last set is refused; when an analysis runs on the set the removal is refused until confirm: true is passed, and then that analysis becomes orphaned (frozen results, re-pointable). rename-subgroup { column, name } renames one subgroup of one group of a nested table — the subgroup of the sub-column at `column` — within that group only, as the grid's inline subgroup edit does. paste-names { column, text } pastes the names in `text` (a tab-separated row or one name per row) from `column` rightwards, as column, group or data-set names, as the grid menu's Paste Names does; names that do not fit are reported back as unplaced_names.",
         annotations(
             title = "Edit table",
             read_only_hint = false,
@@ -242,6 +242,7 @@ impl TiterMcpServer {
             "count": args.count,
             "column": args.column,
             "name": args.name,
+            "text": args.text.as_ref().map(|t| t.len()),
             "cells": args.cells.as_ref().map(|c| c.len()),
             "color": match &args.color {
                 None => serde_json::Value::Null,
@@ -286,6 +287,8 @@ impl TiterMcpServer {
                 "delete-columns",
                 "rename-column",
                 "rename-group",
+                "rename-subgroup",
+                "paste-names",
                 "exclude-cells",
                 "include-cells",
                 "set-cell-background",
@@ -318,13 +321,22 @@ impl TiterMcpServer {
                         return Err(format!("op {} needs at (the 0-based row or column).", args.op));
                     }
                 }
-                "rename-column" | "rename-group" => {
+                "rename-column" | "rename-group" | "rename-subgroup" => {
                     if args.column.is_none() {
                         return Err(format!("op {} needs column (the column's index).", args.op));
                     }
                     match &args.name {
                         Some(n) if !n.trim().is_empty() => {}
                         _ => return Err(format!("op {} needs a non-empty name.", args.op)),
+                    }
+                }
+                "paste-names" => {
+                    if args.column.is_none() {
+                        return Err("op paste-names needs column (the column to paste names at).".into());
+                    }
+                    match &args.text {
+                        Some(t) if !t.trim().is_empty() => {}
+                        _ => return Err("op paste-names needs text (the clipboard block of names).".into()),
                     }
                 }
                 "exclude-cells" | "include-cells" => match &args.cells {
@@ -525,6 +537,7 @@ impl TiterMcpServer {
                     "count": args.count,
                     "column": args.column,
                     "name": args.name,
+                    "text": args.text,
                     "cells": args.cells,
                     "color": match &args.color {
                         None => serde_json::Value::Null,
