@@ -894,7 +894,7 @@ function parseXml(xml: string): XmlElement {
     // check in tokenisation, never silently keep the last value.
     const canonicalAttrs: Record<string, string> = {};
     for (const [k, v] of Object.entries(el.attrs)) {
-      const name = k.startsWith("xmlns") ? k : attributeName(k);
+      const name = k === "xmlns" || k.startsWith("xmlns:") ? k : attributeName(k);
       if (Object.hasOwn(canonicalAttrs, name)) {
         throw new Error(
           `Duplicate attribute "${name}" on <${el.tag}> in Gating-ML — refused, never half-read.`,
