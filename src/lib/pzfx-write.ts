@@ -423,7 +423,9 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
     // whichever part is set instead of letting it vanish silently.
     if (tableType === "xy" && (data.xFormat === "date" || data.xFormat === "elapsed")) {
       const convBits: string[] = [];
-      if (data.xFormat === "elapsed") convBits.push("its elapsed-time format");
+      // Sweep 131: always name the format itself — a plain date X with
+      // no conversion details used to drop silently (convBits empty).
+      convBits.push(data.xFormat === "elapsed" ? "its elapsed-time format" : "its date X format");
       if (data.xConversion && data.xConversion.units !== "days") convBits.push(`its conversion units (${data.xConversion.units})`);
       if (data.xConversion?.startDate) convBits.push(`its conversion start date (${data.xConversion.startDate})`);
       if (data.xConversion?.dayFirst === true) convBits.push("its day-first reading");
