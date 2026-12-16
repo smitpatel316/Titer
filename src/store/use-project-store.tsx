@@ -99,6 +99,7 @@ type Selector =
   | { kind: "re-analysis"; tableId: string; testType: AnalysisPickerValue; forGraph?: ForGraph }
   | { kind: "new-graph"; tableId: string }
   | { kind: "wand"; tableId: string }
+  | { kind: "batch-analyze"; tableId: string }
   | { kind: "clone-graph"; graphId: string }
   // Saved layouts (seq 634): the layout manager for one graph — list the
   // project's saved layouts, apply one, save this graph's style as one,

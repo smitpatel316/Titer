@@ -485,6 +485,7 @@ export function ProjectSidebar() {
       { text: "New Analysis…", action: () => openSelector({ kind: "new-analysis", tableId: table.id }) },
       { text: "Simulate data…", action: () => openSelector({ kind: "simulate-data", tableId: table.id }) },
       { text: "Use Wand…", action: () => openSelector({ kind: "wand", tableId: table.id }) },
+      { text: "Batch Analyze…", action: () => openSelector({ kind: "batch-analyze", tableId: table.id }) },
       { text: "New Graph…", action: () => openSelector({ kind: "new-graph", tableId: table.id }) },
       // Add as a source table without dragging (seq 316): the keyboard
       // equivalent of dropping this table on a graph — same-type graphs

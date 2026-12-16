@@ -4,7 +4,7 @@
 // no example). Pure planner, mirroring wand.ts: offered/minColumns per
 // table, every skip named in the report; the store's `batchRunAnalysis`
 // action swaps the returned content in as one undo step.
-import { ANALYSES, analysisTitle } from "../stats";
+import { ANALYSES, analysisTitle, runAnalysis } from "../stats";
 import type { AnalysisOutcome, AnalysisParams, AnalysisType } from "../stats/types";
 import { readTable } from "./dataset";
 import { validateAnalysisParams } from "./project-file";
@@ -147,6 +147,45 @@ export function batchResultsTableData(
     return [null, c.tableName, c.analysisName, status, pValues === "" ? null : pValues];
   });
   return { columns: ["Title", "Table", "Analysis", "Status", "P values"], rows };
+}
+
+/** How the async collector finds each created analysis's inputs: the
+ *  table's current data (read at collect time, so edits made while the
+ *  batch runs are the ones that count), its type and the params it was
+ *  created with — or the reason it can no longer run. */
+export type BatchCollectResolve = (
+  created: BatchReport["created"][number],
+) => { data: TableData; analysisType: AnalysisType; params: AnalysisParams } | { error: string };
+
+/**
+ * Runs every created analysis to completion, sequentially (the stats
+ * engine is one runner shared by the whole app), and collects one
+ * outcome per created analysis for `batchResultsTableData`. A failure
+ * — the runner throwing, an error outcome, a vanished table — becomes
+ * that row's `error:` status; it never aborts the rest of the batch.
+ */
+export async function collectBatchOutcomes(
+  report: BatchReport,
+  deps: {
+    resolve: BatchCollectResolve;
+    run?: (type: AnalysisType, data: TableData, params: AnalysisParams) => Promise<AnalysisOutcome>;
+  },
+): Promise<Map<string, BatchOutcomeInput>> {
+  const run = deps.run ?? runAnalysis;
+  const outcomes = new Map<string, BatchOutcomeInput>();
+  for (const created of report.created) {
+    const resolved = deps.resolve(created);
+    if ("error" in resolved) {
+      outcomes.set(created.analysisId, { error: resolved.error });
+      continue;
+    }
+    try {
+      outcomes.set(created.analysisId, await run(resolved.analysisType, resolved.data, resolved.params));
+    } catch (err) {
+      outcomes.set(created.analysisId, { error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return outcomes;
 }
 
 /** The dialog/MCP summary: what landed where, and every skip with its reason. */
