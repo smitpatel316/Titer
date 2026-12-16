@@ -43782,9 +43782,10 @@ check("telemetry: the update check carries version and platform", () => {
   strictEqual(currentPlatform(), "linux");
   // And the production fetch actually uses the parameterized URL: the
   // shell validates the params before curl runs, so a bare fetch is
-  // gone from the default path.
+  // gone from the default path. (Lane B adds the arch param, a=arm64|x64,
+  // when known; the literal below tracks the production call shape.)
   const channel = readFileSync(fileURLToPath(new URL("../src/lib/channel.ts", import.meta.url)), "utf8");
-  ok(channel.includes("fetchChannelManifestText(updateCheckUrl(await appVersion(), currentPlatform()))"));
+  ok(channel.includes("fetchChannelManifestText(updateCheckUrl(await appVersion(), currentPlatform(), await currentArch()))"));
   const updater = readFileSync(fileURLToPath(new URL("../src-tauri/src/updater.rs", import.meta.url)), "utf8");
   ok(updater.includes("fn update_check_url()"), "the shell builds the same URL for the download path");
   ok(updater.includes("fn is_manifest_fetch_url(url: &str) -> bool"), "the shell validates the params before curl runs");
@@ -44728,7 +44729,7 @@ check("the channel manifest is fetched through the shell, the GitHub fallback th
   // curl answered 200 (P0, Nov 19 2026). No fetch at all is left in
   // channel.ts, and the shell command is registered. The production
   // fetch carries the version + platform params (telemetry, Dec 2026).
-  ok(channel.includes("fetchChannelManifestText(updateCheckUrl(await appVersion(), currentPlatform()))"));
+  ok(channel.includes("fetchChannelManifestText(updateCheckUrl(await appVersion(), currentPlatform(), await currentArch()))"));
   ok(!/await fetch\(/.test(channel), "no fetch left in channel.ts");
   ok(native.includes('invoke<string>("fetch_channel_manifest"'));
   ok(main.includes("updater::fetch_channel_manifest"), "the command is registered");
