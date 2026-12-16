@@ -99,6 +99,12 @@ export interface UpdateDeps {
   openLink: (link: "releases") => void;
   alert: (title: string, message: string, kind?: "info" | "warning" | "error") => Promise<void>;
   quitApp: () => Promise<unknown>;
+  /** How long after a forced quit is requested (or a forced dialog
+   *  fails to present) before the forced dialog is presented again
+   *  (sweep 132). Optional so older fakes keep compiling; absent
+   *  means the production delay. The tests pass ~0 so the re-prompt
+   *  is observable without waiting it out. */
+  forcedRepromptDelayMs?: number;
 }
 
 const defaultDeps: UpdateDeps = {
@@ -287,23 +293,111 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
   // launch dialog either. A manual check takes no turn.
   const releaseTurn = deps.launchTurn ? await deps.launchTurn(quiet) : () => {};
   try {
-    if (!(await deps.askToUpdate(state.version, state.kind === "forced", deps.isMacOs() && manifest.update !== undefined))) {
-      // Declined — or the dialog was closed with the window X, which
-      // resolves the same false (Dec 16 2026, XPS: a forced dialog on
-      // 2.0.23 closed via WM_CLOSE and Titer kept running, on the
-      // platform with no in-place install to fall back on). A forced
-      // update has no usable app state without it, so declining quits
-      // — the same end state as accepting off macOS (open the releases
-      // page, then quit) and as declining the Mac install-failure
-      // Retry. The dialog copy says closing quits, before it happens.
-      // An optional offer's Later keeps running, as before.
-      if (state.kind === "forced") await deps.quitApp();
+    if (state.kind === "forced") {
+      await presentForcedUpdate(state.version, manifest, deps);
       return;
     }
-    await installUpdate(state.version, manifest, state.kind === "forced", deps);
+    if (!(await deps.askToUpdate(state.version, false, deps.isMacOs() && manifest.update !== undefined))) {
+      // An optional offer's Later keeps running, as before.
+      return;
+    }
+    await installUpdate(state.version, manifest, false, deps);
   } finally {
     releaseTurn();
   }
+}
+
+/** The forced floor's presentation loop (sweep 132). Declining — or
+ *  closing the dialog with the window X, which resolves the same
+ *  false (Dec 16 2026, XPS: a forced dialog on 2.0.23 closed via
+ *  WM_CLOSE and Titer kept running) — quits, as bc8844f6 made it.
+ *  But quitApp is the NORMAL quit flow: each dirty window asks
+ *  Save/Don't Save/Cancel, and Cancel cleared the quit and left the
+ *  must-not-run version usable for the whole session, one dialog
+ *  later. quit_app returns at once and JS cannot observe the
+ *  cancellation, so enforcement is by re-presentation: after asking
+ *  for the quit, present the forced dialog again on a delay. If the
+ *  quit completes, the process (or this window) is gone before the
+ *  delay lands and nothing presents; if a save prompt is still up,
+ *  the dialog gate queues the re-prompt behind it; if the user
+ *  cancelled that prompt, the re-prompt is what they see next —
+ *  update, or quit for real. The accept/install paths end in the
+ *  same cancellable quit, so installUpdate schedules the same
+ *  re-prompt after its forced quits. (Residual: if THIS window
+ *  saved and closed and a LATER window cancels, the re-prompt died
+ *  with this window; the next launch's floor bypass re-enforces.)
+ *
+ *  A dialog that fails to PRESENT (gate refusal, IPC failure) used
+ *  to throw out of the check and, on the quiet launch check, defeat
+ *  the floor silently for the session. Now: a window-gone refusal
+ *  is benign (this window is closing; another window or the next
+ *  launch re-checks) and stops; any other failure retries the
+ *  presentation once, then alerts, quits, and schedules the
+ *  re-prompt like a decline. */
+let forcedRepromptPending = false;
+
+function scheduleForcedReprompt(version: string, manifest: ChannelManifest, deps: UpdateDeps): void {
+  if (forcedRepromptPending) return;
+  forcedRepromptPending = true;
+  const timer = setTimeout(() => {
+    forcedRepromptPending = false;
+    void presentForcedUpdate(version, manifest, deps).catch(() => {
+      // presentForcedUpdate handles its own presentation failures;
+      // anything escaping it (an install error it did not own) must
+      // not become an unhandled rejection from a timer.
+    });
+  }, deps.forcedRepromptDelayMs ?? 5000) as unknown as { unref?: () => void };
+  // In the tests the timer must not hold the process open; in the
+  // webview setTimeout returns a number and there is no unref.
+  timer.unref?.();
+}
+
+async function presentForcedUpdate(version: string, manifest: ChannelManifest, deps: UpdateDeps): Promise<void> {
+  const installable = deps.isMacOs() && manifest.update !== undefined;
+  let accepted: boolean;
+  try {
+    accepted = await deps.askToUpdate(version, true, installable);
+  } catch (firstErr) {
+    if (isWindowGone(firstErr)) return;
+    // One retry, after the re-prompt delay: a transient gate/IPC
+    // failure may clear; an immediate retry would meet the same one.
+    await new Promise((resolve) => setTimeout(resolve, deps.forcedRepromptDelayMs ?? 5000));
+    try {
+      accepted = await deps.askToUpdate(version, true, installable);
+    } catch (err) {
+      if (isWindowGone(err)) return;
+      // The floor cannot even be shown: say so (best effort — the
+      // alert rides the same presentation path), quit, and
+      // re-present on the delay if that quit is cancelled too.
+      await deps
+        .alert(
+          "Update Required",
+          `Titer ${version} is required, but the update dialog could not be shown (${String(err)}). Titer will quit; reopen it to try the update again.`,
+          "error",
+        )
+        .catch(() => {});
+      await deps.quitApp().catch(() => {});
+      scheduleForcedReprompt(version, manifest, deps);
+      return;
+    }
+  }
+  if (accepted) {
+    await installUpdate(version, manifest, true, deps);
+    return;
+  }
+  // Declined/closed: quit — and re-present if that quit is
+  // cancelled at a save prompt (see the loop comment above).
+  await deps.quitApp().catch(() => {});
+  scheduleForcedReprompt(version, manifest, deps);
+}
+
+/** The dialog gate's refusal for a window destroyed while its
+ *  dialog was queued (dialog-gate.ts / dialog_gate.rs, same words):
+ *  the benign presentation failure — nothing to enforce from a
+ *  window that no longer exists. */
+function isWindowGone(err: unknown): boolean {
+  const text = err instanceof Error ? err.message : String(err);
+  return text.includes("closed while") && text.includes("was queued");
 }
 
 /** Downloads the release, checks it, and restarts into it. A failure
@@ -319,7 +413,12 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
   // the update, so it quits after opening the releases page.
   if (!deps.isMacOs()) {
     deps.openLink("releases");
-    if (forced) await deps.quitApp();
+    if (forced) {
+      await deps.quitApp();
+      // Sweep 132: that quit is cancellable at a save prompt;
+      // re-present the forced dialog if Titer is still running.
+      scheduleForcedReprompt(version, manifest, deps);
+    }
     return;
   }
   const asset = manifest.update;
@@ -336,7 +435,10 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
       deps.openLink("releases");
     }
     // A forced update has no usable app state without the update.
-    if (forced) await deps.quitApp();
+    if (forced) {
+      await deps.quitApp();
+      scheduleForcedReprompt(version, manifest, deps);
+    }
     return;
   }
   // Reliability telemetry (Round 10 Lane C): the stage currently in
@@ -392,6 +494,12 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     // the helper — indistinguishable without new shell plumbing, so
     // this counts "quit requested", the closest observable proxy.
     deps.noteUpdateStage?.("relaunch", "ok");
+    // Sweep 132: a forced install whose quit is cancelled at the
+    // save prompt disarms the helper and leaves the must-not-run
+    // version up; re-present the forced dialog (accepting again
+    // re-stages the update). Optional installs keep the old
+    // run-Check-for-Updates-again behaviour the alert describes.
+    if (forced) scheduleForcedReprompt(version, manifest, deps);
   } catch (err) {
     const detail = String(err);
     // Another window is already on this update (lane L7): the shell
@@ -423,7 +531,10 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
         `Titer ${version} is already staged in another window. Titer will restart to install it when it quits.`,
         "info",
       );
-      if (forced) await deps.quitApp();
+      if (forced) {
+        await deps.quitApp();
+        scheduleForcedReprompt(version, manifest, deps);
+      }
       return;
     }
     deps.noteUpdateStage?.(updatePhase, "fail");
@@ -436,6 +547,7 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
       // not opened — and then the app quits, as a forced update must.
       if (await deps.askToDownloadManually(version, detail)) deps.openLink("releases");
       await deps.quitApp();
+      scheduleForcedReprompt(version, manifest, deps);
       return;
     }
     // A failed install no longer opens GitHub on its own (2.0.3: the
