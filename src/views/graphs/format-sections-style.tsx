@@ -31,6 +31,7 @@ export function styleControls(context: SectionContext): React.ReactNode {
       {lines}
       {errors}
       {plotOrderGroup(context)}
+      {screenGroup(context)}
       {legendGroup(context)}
     </>
   );
@@ -76,6 +77,10 @@ function fitGroup({ graphType, options, set }: SectionContext) {
       <p className="text-small text-secondary">
         The dash applies to every fit line; until chosen, a linear regression draws dashed and other fits solid.
       </p>
+    </Group>
+  );
+}
+
 /** Plotting order (seq 363): which trace kind draws last, on top. Default
  *  keeps the order the graph builds its traces in. */
 function plotOrderGroup({ options, set }: SectionContext) {
@@ -91,6 +96,24 @@ function plotOrderGroup({ options, set }: SectionContext) {
           { value: "bars-on-top", label: "Bars and boxes" },
           { value: "lines-on-top", label: "Lines" },
         ]}
+      />
+    </Group>
+  );
+}
+
+/** The screen-only point cap (seq 371): past it the screen stride-thins
+ *  points and says so on the figure; every export draws all of them.
+ *  0 (the default reading) draws every point on screen too. */
+function screenGroup({ graphType, options, set }: SectionContext) {
+  if (!GRAPHS[graphType].points?.(options)) return null;
+  return (
+    <Group title="Screen rendering">
+      <Stepper
+        label="Point cap on screen (0 = all)"
+        value={options.screenPointCap ?? 0}
+        {...GRAPH_LIMITS.screenPointCap}
+        step={250}
+        onChange={(screenPointCap) => set({ screenPointCap: screenPointCap > 0 ? screenPointCap : undefined })}
       />
     </Group>
   );
@@ -210,6 +233,13 @@ function linesGroup({ graphType, options, set }: SectionContext) {
         onChange={(lineWidth) => set({ lineWidth })}
       />
       <DashRow value={options.lineDash} onChange={(lineDash) => set({ lineDash })} />
+      {graphType === "xy-scatter" && (
+        <Toggle
+          label="Connect lines across gaps"
+          checked={options.connectGaps ?? false}
+          onChange={(connectGaps) => set({ connectGaps })}
+        />
+      )}
       {(graphType === "before-after" || graphType === "grouped-before-after") && (
         <Toggle
           label="Show arrows on lines"
@@ -313,6 +343,7 @@ function errorsGroup({ graphType, options, set, replicates, allNames }: SectionC
   const bandCapable =
     bars &&
     ((graphType === "xy-scatter" && replicates && options.xyReplicates === "mean") ||
+      graphType === "xy-area" ||
       graphType === "grouped-lines" ||
       (graphType === "mean-error" && options.shape === "line"));
   const band = bandCapable && options.errorStyle === "band";

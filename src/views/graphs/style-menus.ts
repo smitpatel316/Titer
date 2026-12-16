@@ -437,6 +437,53 @@ export const chooseCenter = (
     })),
   ]);
 
+/** Short words for an XY series' draw mode (seq 368). */
+export const XY_STYLE_SHORT: Record<string, string> = {
+  points: "Points",
+  line: "Line",
+  "points+line": "Points+line",
+};
+
+/** A series' XY draw-mode override: Default (the graph's), then the three modes. */
+export const chooseXyStyle = (
+  current: GraphOptions["xyStyle"] | undefined,
+  graphDefault: GraphOptions["xyStyle"],
+  pick: (xyStyle: GraphOptions["xyStyle"] | undefined) => void,
+) =>
+  popupMenu([
+    {
+      text: `Default (${XY_STYLE_SHORT[graphDefault]})`,
+      checked: current === undefined,
+      action: () => pick(undefined),
+    },
+    separator,
+    ...GRAPH_CHOICES.xyStyle.map((xyStyle) => ({
+      text: XY_STYLE_SHORT[xyStyle],
+      checked: current === xyStyle,
+      action: () => pick(xyStyle),
+    })),
+  ]);
+
+/** A series' line-width override (seq 367): Default (the graph's), then steps. */
+export const chooseLineWidth = (
+  current: number | undefined,
+  graphDefault: number,
+  pick: (lineWidth: number | undefined) => void,
+) =>
+  popupMenu([
+    {
+      text: `Default (${graphDefault}px)`,
+      checked: current === undefined,
+      action: () => pick(undefined),
+    },
+    separator,
+    ...[0.5, 1, 1.5, 2, 3, 4, 6].map((width) => ({
+      text: `${width}px`,
+      checked: current === width,
+      action: () => pick(width),
+    })),
+  ]);
+
 /** A series' error override: Default (the graph's choice), then the eight kinds. */
 export const chooseError = (
   current: GraphOptions["error"] | undefined,

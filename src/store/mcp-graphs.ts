@@ -311,6 +311,7 @@ const NUMBER_FORMAT_FIELDS = ["xNumberFormat", "yNumberFormat", "y2NumberFormat"
 
 /** Boolean fields. */
 const BOOLEAN_FIELDS = [
+  "connectGaps",
   "bars",
   "showPoints",
   "estimationViolin",
@@ -517,10 +518,10 @@ function validatedSeries(job: McpJob, value: unknown): Record<string, unknown> {
   if (!isPlainObject(value)) throw jobErr(job, `“series” must be an object keyed by series name.`);
   const out: Record<string, unknown> = {};
   for (const [name, style] of Object.entries(value)) {
-    if (!isPlainObject(style)) throw jobErr(job, `“series.${name}” must be an object { color?, shape?, dash?, pattern?, center?, error? }.`);
+    if (!isPlainObject(style)) throw jobErr(job, `“series.${name}” must be an object { color?, shape?, dash?, pattern?, center?, error?, lineWidth?, xyStyle? }.`);
     for (const key of Object.keys(style))
-      if (!["color", "shape", "dash", "pattern", "center", "error"].includes(key))
-        throw jobErr(job, `unknown series style “${key}” on “${name}” — use color, shape, dash, pattern, center or error.`);
+      if (!["color", "shape", "dash", "pattern", "center", "error", "lineWidth", "xyStyle"].includes(key))
+        throw jobErr(job, `unknown series style “${key}” on “${name}” — use color, shape, dash, pattern, center, error, lineWidth or xyStyle.`);
     if (style.color !== undefined && typeof style.color !== "string")
       throw jobErr(job, `“series.${name}.color” must be a color string.`);
     if (style.shape !== undefined && !((GRAPH_CHOICES.pointShape as readonly string[]).includes(style.shape as string)))
@@ -533,6 +534,10 @@ function validatedSeries(job: McpJob, value: unknown): Record<string, unknown> {
       throw jobErr(job, `“series.${name}.center” must be one of: ${GRAPH_CHOICES.center.join(", ")}.`);
     if (style.error !== undefined && !((GRAPH_CHOICES.error as readonly string[]).includes(style.error as string)))
       throw jobErr(job, `“series.${name}.error” must be one of: ${GRAPH_CHOICES.error.join(", ")}.`);
+    if (style.lineWidth !== undefined && !(typeof style.lineWidth === "number" && Number.isFinite(style.lineWidth) && style.lineWidth >= GRAPH_LIMITS.lineWidth.min && style.lineWidth <= GRAPH_LIMITS.lineWidth.max))
+      throw jobErr(job, `“series.${name}.lineWidth” must be a number between ${GRAPH_LIMITS.lineWidth.min} and ${GRAPH_LIMITS.lineWidth.max}.`);
+    if (style.xyStyle !== undefined && !((GRAPH_CHOICES.xyStyle as readonly string[]).includes(style.xyStyle as string)))
+      throw jobErr(job, `“series.${name}.xyStyle” must be one of: ${GRAPH_CHOICES.xyStyle.join(", ")}.`);
     out[name] = style;
   }
   return out;

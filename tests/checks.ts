@@ -87542,13 +87542,13 @@ check("fuzz L8: a 60k-point dense series exports whole — points, line and asym
   deepStrictEqual(capLens, [n, n]);
 });
 
-check("fuzz L8 FINDING (pinned-only): the bubble plot's export carries its stride-thinned points, disclosed by its note", () => {
-  // FINDING (data loss, disclosed): the bubble builder stride-thins at build
-  // time (its per-point sizes / numeric colourscale cannot scalarize onto
-  // the dense layer), so screen and export alike hold 3,000 of 6,000 points.
-  // The in-file note discloses the thinning, so it is not silent — but the
-  // exported file still lacks the dropped points. Fixing it means a dense
-  // split for bubble traces (large); pinned at the exact lossy behaviour.
+check("fuzz L8 (fixed, seq 371): the bubble plot's export carries every point; only the screen thins, loudly", () => {
+  // Was a pinned FINDING (data loss, disclosed): the bubble builder
+  // stride-thinned at build time, so screen and export alike held 3,000
+  // of 6,000 points. Seq 371 fixes it the dense layer's way: the screen
+  // trace carries the full trace in meta.denseFullPoints, vectorTraces
+  // restores it whole at export, and the cap note is tagged screen-only
+  // (stripped at export) instead of riding into the file.
   const opts = newGraphOptions("bubble-plot");
   const rows = Array.from({ length: 6000 }, (_, i) => [null, String(i), String(i % 100), String(1 + (i % 10))]);
   const table = readTable({ columns: ["Title", "X", "Y", "Size"], rows });
@@ -87556,10 +87556,12 @@ check("fuzz L8 FINDING (pinned-only): the bubble plot's export carries its strid
   const onScreen = (fig.data[0] as { x: number[] }).x.length;
   const exported = (vectorTraces(fig.data)[0] as { x: number[] }).x.length;
   strictEqual(onScreen, 3000);
-  strictEqual(exported, 3000);
-  const notes = (withoutDenseNote(fig.layout) as { annotations?: { name?: string; text?: string }[] }).annotations ?? [];
-  const note = notes.find((a) => a.name === "note");
-  ok(note && (note.text ?? "").includes("3000 of 6000"), JSON.stringify(notes));
+  strictEqual(exported, 6000);
+  const screenNotes = (fig.layout as { annotations?: { name?: string; text?: string }[] }).annotations ?? [];
+  const note = screenNotes.find((a) => a.name === DENSE_NOTE_NAME);
+  ok(note && (note.text ?? "").includes("3000 of 6000"), JSON.stringify(screenNotes));
+  const exportedNotes = (withoutDenseNote(fig.layout) as { annotations?: { name?: string }[] }).annotations ?? [];
+  ok(!exportedNotes.some((a) => a.name === DENSE_NOTE_NAME), "the screen-only note stays out of exports");
 });
 
 check("fuzz L8: SVG to PDF/EPS keeps every segment of every series and every text run", () => {

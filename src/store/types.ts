@@ -239,6 +239,10 @@ export const GRAPH_LIMITS = {
   catTickRotate: { min: -90, max: 90 },
   errorCaps: { min: 0, max: 20 },
   errorBandOpacity: { min: 0, max: 1 },
+  /** Screen-only point cap (seq 371): 0 = draw every point. Above it the
+   *  screen stride-thins points (saying so on the figure); exports always
+   *  draw the full data. */
+  screenPointCap: { min: 0, max: 1_000_000 },
   sigWidth: { min: 0.5, max: 6 },
   whiskerWidth: { min: 0, max: 1 },
   guideWidth: { min: 0.5, max: 6 },
@@ -776,6 +780,15 @@ export interface GraphOptions {
   // Every series line's thickness (px) and dashes; a series' dashes win.
   lineWidth: number;
   lineDash: LineDash;
+  // Connecting lines join across missing values instead of breaking at
+  // each gap (seq 367). Absent/false keeps the break — old files draw
+  // identically.
+  connectGaps?: boolean;
+  // Screen-only point decimation cap (seq 371): past this many points the
+  // screen draws a stride-thinned subset (named on the figure, like the
+  // dense layer's error-bar thinning) while every export draws all of
+  // them. Absent/0 = no decimation.
+  screenPointCap?: number;
   // The data sets it shows (columns, a grouped table's groups, an XY table's Y data sets),
   // by name; none: all of them. One table, many graphs of some of its data sets.
   sets?: string[];
@@ -1317,6 +1330,11 @@ export interface SeriesStyle {
   pattern?: FillPattern;
   center?: Choice<"center">;
   error?: Choice<"error">;
+  /** This series' connecting-line thickness (px, seq 367); unset: the graph's. */
+  lineWidth?: number;
+  /** This series' XY draw mode (seq 368): points, line, or both, mixed
+   *  within one XY scatter graph; unset: the graph's `xyStyle`. */
+  xyStyle?: Choice<"xyStyle">;
 }
 
 /** How one point is drawn, over its series' and the graph's style; `label`: it shows

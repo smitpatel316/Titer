@@ -285,6 +285,8 @@ const OPTIONAL_OPTIONS = {
   sigEndLength: "number", sigLabelPosition: "sigLabelPosition", sigLabelColor: "color",
   survivalBandColor: "color",
   censorSymbol: "censorSymbol", survivalAtRiskSize: "number",
+  // Seq 367/371: join lines across gaps; the screen-only point cap.
+  connectGaps: "boolean", screenPointCap: "number",
   // One text element's own style (2.0.19 F13): the graph title's, each axis
   // title's, the legend's, the fit note's.
   titleStyle: "textStyle", xLabelStyle: "textStyle", yLabelStyle: "textStyle", y2LabelStyle: "textStyle", legendStyle: "textStyle", noteStyle: "textStyle",
@@ -442,15 +444,21 @@ function readStyles(v: unknown): Record<string, SeriesStyle> | undefined {
   const out = Object.entries(v)
     .filter((e): e is [string, Obj] => isObj(e[1]))
     .map(([key, raw]) => {
-      const style = canonical(raw, ["color", "shape", "dash", "pattern", "center", "error"]);
+      const style = canonical(raw, ["color", "shape", "dash", "pattern", "center", "error", "lineWidth", "xyStyle"]);
       const shape = oneOf(GRAPH_CHOICES.pointShape, style.shape);
       const dash = oneOf(GRAPH_CHOICES.lineDash, style.dash);
       const pattern = oneOf(FILL_PATTERNS, style.pattern);
       const center = oneOf(GRAPH_CHOICES.center, style.center);
       const error = oneOf(GRAPH_CHOICES.error, style.error);
+      // Seq 367/368: a series' line width (clamped to the graph limit) and
+      // its XY draw mode; junk reads as no override.
+      const lineWidth = isFiniteNumber(style.lineWidth)
+        ? Math.min(GRAPH_LIMITS.lineWidth.max, Math.max(GRAPH_LIMITS.lineWidth.min, style.lineWidth as number))
+        : undefined;
+      const xyStyle = oneOf(GRAPH_CHOICES.xyStyle, style.xyStyle);
       return [
         key,
-        defined({ ...style, color: isHex(style.color) ? style.color : undefined, shape, dash, pattern, center, error }),
+        defined({ ...style, color: isHex(style.color) ? style.color : undefined, shape, dash, pattern, center, error, lineWidth, xyStyle }),
       ] as const;
     })
     .filter(([, style]) => Object.keys(style).length);

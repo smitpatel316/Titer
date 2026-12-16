@@ -37,7 +37,9 @@ import {
 } from "./plot-helpers";
 import { densify } from "./dense-points";
 
-/** One subject's line: its points in column/group order, each with its own style. */
+/** One subject's line: its points in column/group order, each with its own style.
+ *  One present value only (seq 368): markers alone — the subject has no pair
+ *  to connect, but its point is data and is plotted, now as always. */
 function subjectTrace(
   name: string,
   xs: number[],
@@ -48,7 +50,7 @@ function subjectTrace(
 ): Record<string, unknown> {
   return {
     type: "scatter",
-    mode: "lines+markers",
+    mode: xs.length < 2 ? "markers" : "lines+markers",
     name,
     x: xs,
     y: ys,
@@ -237,9 +239,10 @@ function subjectTraces(
       const v = c.byRow[r];
       return v == null ? [] : [{ i, v }];
     });
-    // One value only is nothing to connect; a missing middle value just
-    // spans the gap (only the present values are plotted, in column order).
-    if (pts.length < 2) continue;
+    // One value only is nothing to connect, but the point still plots
+    // (seq 368); a missing middle value just spans the gap (only the
+    // present values are plotted, in column order).
+    if (pts.length < 1) continue;
     subjects.push({
       name: titles?.[r]?.trim() || `Subject ${r + 1}`,
       xs: pts.map((p) => p.i),
@@ -312,7 +315,7 @@ function buildGroupedBeforeAfter(
         const v = c?.byRow[r];
         return v == null || c == null ? [] : [{ gi, c, v }];
       });
-      if (pts.length < 2) continue;
+      if (pts.length < 1) continue;
       subjects.push({
         name: `${labels[r]} — rep ${j + 1}`,
         xs: pts.map((p) => basePos(p.gi, r)),

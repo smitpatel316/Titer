@@ -102,13 +102,16 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
     );
   }
 
-  const mode = options.xyStyle === "line" ? "lines" : options.xyStyle === "points+line" ? "lines+markers" : "markers";
   // Replicates as their center (or each value) per `xyReplicates`.
   const drawn = ys.map((set) => xyDrawn(xCol, set, options, summary, xErr));
   const right = rightYDataset(options, ys.map((y) => y.name));
   const band = options.errorStyle === "band";
   const data = ys.flatMap((set, i) => {
     const d = drawn[i];
+    // A series' own draw mode (seq 368) mixes points/line/both within one
+    // graph; unset, the graph's `xyStyle` governs every series alike.
+    const style = options.series?.[set.name]?.xyStyle ?? options.xyStyle;
+    const mode = style === "line" ? "lines" : style === "points+line" ? "lines+markers" : "markers";
     // Sort by X only when the mode draws a line: the line must follow the
     // trend, not the table's row order. Markers-only has no connecting line,
     // so the points keep table row order (the reference golden for Height vs
@@ -145,6 +148,8 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
           : { marker: seriesMarker(paint, set.name, i) }
         : {}),
       ...(mode !== "markers" ? { line: paint.line(set.name, i) } : {}),
+      // Join across missing values (seq 367); absent keeps Plotly's break.
+      ...(options.connectGaps && mode !== "markers" ? { connectgaps: true } : {}),
       ...(perr && !band ? { error_y: paint.errorBars(set.name, i, perr, perrm) } : {}),
       ...(pxerr ? { error_x: paint.errorBars(set.name, i, pxerr) } : {}),
       hoverinfo: "x+y",

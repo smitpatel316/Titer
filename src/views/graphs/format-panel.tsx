@@ -353,6 +353,10 @@ export function FormatPanel(props: Props) {
     pattern: module.patterns?.(options),
     center: module.summarizes?.(options),
     error: module.summarizes?.(options),
+    // A series' own line width wherever it offers dashes (seq 367), and
+    // its XY draw mode on the XY scatter (seq 368).
+    lineWidth: module.lines?.(options) && family !== "column",
+    xyStyle: graphType === "xy-scatter",
   };
   const statistics = statisticsControls(props);
   const data = dataControls(props);
@@ -428,6 +432,8 @@ export function FormatPanel(props: Props) {
                 offer={offer}
                 center={options.center}
                 error={options.error}
+                lineWidth={options.lineWidth}
+                xyStyle={options.xyStyle}
                 own={own}
                 onChange={(style) => setSeriesStyle(name, style)}
               />

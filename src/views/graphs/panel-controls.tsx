@@ -12,6 +12,9 @@ import {
   chooseColor,
   chooseDash,
   chooseError,
+  chooseLineWidth,
+  chooseXyStyle,
+  XY_STYLE_SHORT,
   choosePalette,
   choosePattern,
   chooseShape,
@@ -151,6 +154,8 @@ interface SeriesOffer {
   pattern?: boolean;
   center?: boolean;
   error?: boolean;
+  lineWidth?: boolean;
+  xyStyle?: boolean;
 }
 
 // The columns of the series' rows, in order, and what heads each. The picture
@@ -165,6 +170,8 @@ const COLUMNS = [
 const TEXT_COLUMNS = [
   ["center", "Center"],
   ["error", "Error"],
+  ["lineWidth", "Line"],
+  ["xyStyle", "Draw"],
 ] as const;
 const CELL = "flex shrink-0 justify-center";
 // Where the series' 1, 2 or 3 picture columns sit, on a stepper's columns: the first
@@ -234,6 +241,8 @@ export function SeriesRow({
   offer,
   center,
   error,
+  lineWidth = 2,
+  xyStyle = "points",
   own,
   onChange,
 }: {
@@ -244,6 +253,9 @@ export function SeriesRow({
   /** The graph's Center / Error bars choices — what Default means for this series. */
   center: GraphOptions["center"];
   error: GraphOptions["error"];
+  /** The graph's line width / XY draw mode — what Default means here (seq 367/368). */
+  lineWidth?: number;
+  xyStyle?: GraphOptions["xyStyle"];
   /** This series' own overrides, if any (undefined = all Default). */
   own?: SeriesStyle;
   onChange: (style: SeriesStyle) => void;
@@ -306,6 +318,30 @@ export function SeriesRow({
             onClick={() => void chooseError(own?.error, error, (e) => onChange({ error: e }))}
           >
             {errorText}
+          </button>,
+        )}
+      {offer.lineWidth &&
+        cell(
+          <button
+            type="button"
+            aria-label={`${label} line width: ${own?.lineWidth ?? `Default (${lineWidth}px)`}`}
+            title={own?.lineWidth !== undefined ? `${own.lineWidth}px` : `Default (${lineWidth}px)`}
+            className="w-24 truncate text-small text-secondary"
+            onClick={() => void chooseLineWidth(own?.lineWidth, lineWidth, (w) => onChange({ lineWidth: w }))}
+          >
+            {own?.lineWidth !== undefined ? `${own.lineWidth}px` : `Default (${lineWidth}px)`}
+          </button>,
+        )}
+      {offer.xyStyle &&
+        cell(
+          <button
+            type="button"
+            aria-label={`${label} draw: ${own?.xyStyle ? XY_STYLE_SHORT[own.xyStyle] : `Default (${XY_STYLE_SHORT[xyStyle]})`}`}
+            title={own?.xyStyle ? XY_STYLE_SHORT[own.xyStyle] : `Default (${XY_STYLE_SHORT[xyStyle]})`}
+            className="w-24 truncate text-small text-secondary"
+            onClick={() => void chooseXyStyle(own?.xyStyle, xyStyle, (s) => onChange({ xyStyle: s }))}
+          >
+            {own?.xyStyle ? XY_STYLE_SHORT[own.xyStyle] : `Default (${XY_STYLE_SHORT[xyStyle]})`}
           </button>,
         )}
     </div>

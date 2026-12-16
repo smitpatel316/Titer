@@ -121,6 +121,8 @@ function insetCopy(trace: InsetTrace, keep: number[], xId: string, yId: string):
     const meta = { ...trace.meta };
     delete meta.denseAux;
     delete meta.denseFullErrors;
+    // Seq 371: the full-points restore would draw outside the inset window.
+    delete meta.denseFullPoints;
     if (Object.keys(meta).length) copy.meta = meta;
     else delete copy.meta;
   }
