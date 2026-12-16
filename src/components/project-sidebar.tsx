@@ -205,6 +205,10 @@ export function ProjectSidebar() {
       graph,
       graph.parentId ? ns[graph.parentId] : undefined,
       ...(graph.sourceTableIds ?? []).map((sid) => ns[sid]),
+      // A constant hook / {{Name}} label resolves from every info sheet
+      // in project order (first name wins), so any info edit can change
+      // the drawn value — track them all or the thumbnail goes stale.
+      ...Object.values(ns).filter((n) => n.type === "info"),
     ].filter(Boolean);
     let cancelled = false;
     void thumbCache.current
@@ -419,6 +423,13 @@ export function ProjectSidebar() {
       else next.add(t);
     }
     setCollapsed(next);
+    // Collapsing the active row's parent unmounts the active child, so
+    // aria-activedescendant would point at a row that no longer exists.
+    // Resolve the selection to the parent row being folded instead.
+    if (!open) {
+      const parent = [...tables, ...samples].find((t) => t.children.some((c) => c.id === activeNodeId));
+      if (parent && (all || parent.id === id)) setActiveNode(parent.id);
+    }
   };
   // An analysis or graph that comes to show (a new one, one brought back by Undo) is
   // never hidden in its folded table.
@@ -809,6 +820,8 @@ export function ProjectSidebar() {
           if (table) return tableMenu(table);
           const sample = samples.find((s) => s.id === activeNodeId);
           if (sample) return sampleMenu(sample);
+          const child = [...tables, ...samples].flatMap((t) => t.children).find((c) => c.id === activeNodeId);
+          if (child) return childMenu(child);
           const node = [...infos, ...figures, ...orphaned].find((n) => n.id === activeNodeId);
           if (node) childMenu(node);
         }}

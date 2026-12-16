@@ -14,7 +14,7 @@ import type { TableMove } from "../../store/references";
 import { CELL_BACKGROUND_HEX, cellBackgroundKey, isCellBackgroundColor, type CellBackgroundColor } from "../../lib/cell-colors";
 import { GROUPED_LIMITS, tableErrorFormat } from "../../store/types";
 import { isXColumnFormat, sameConversion, type XColumnFormat, type XConversion } from "../../lib/date-time";
-import { renameCalculatedReferences, renameCalculatedReferencesMany } from "../../lib/calcvars";
+import { isCalculatedColumn, renameCalculatedReferences, renameCalculatedReferencesMany } from "../../lib/calcvars";
 import {
   commaDecimalCells,
   formatDecimalCell,
@@ -680,8 +680,18 @@ export const isIntegralEntry = (value: string): boolean => {
   // value; an integer column holds decimal entries (hardening #139).
   if (/^[+-]?0[xXbBoO]/.test(t)) return false;
   if (isIntegerText(t)) return true;
-  const n = Number(t);
-  return t !== "" && Number.isFinite(n) && Number.isInteger(n);
+  // Validate the decimal/exponent text itself, never the rounded float:
+  // Number("1e-324") is 0 and Number("1.0000000000000001") is 1, but the
+  // stored text is a fraction either way. The value is
+  // digits × 10^(exponent − fractionDigits); it is whole when that power
+  // is non-negative, or the digits carry enough trailing zeros.
+  const m = /^[+-]?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(t);
+  if (!m || (m[1] === "" && !m[2])) return false;
+  const digits = (m[1] + (m[2] ?? "")).replace(/^0+/, "");
+  if (digits === "") return true; // zero in any notation (0.0, 0e5, -0…10k)
+  const shift = (m[3] ? Number(m[3]) : 0) - (m[2]?.length ?? 0);
+  if (shift >= 0) return Number.isFinite(10 ** shift);
+  return -shift < digits.length && /^0+$/.test(digits.slice(digits.length + shift));
 };
 
 /** The loud problem with entering `value` in column `c`, or null when the
@@ -706,7 +716,16 @@ export function integerBlockProblems(
   block.forEach((row, i) =>
     row.forEach((value, j) => {
       const c = c0 + j;
-      if (value !== null && value !== "" && isIntegerColumn(data, c) && !isIntegralEntry(value))
+      // A whitespace-only cell is a blank (typing it succeeds), and a
+      // calculated column's pasted value is recomputed away — neither
+      // is refused here, mirroring `integerEntryProblem` + `finishEdit`.
+      if (
+        value !== null &&
+        value.trim() !== "" &&
+        isIntegerColumn(data, c) &&
+        !isCalculatedColumn(data, data.columns[c] ?? "") &&
+        !isIntegralEntry(value)
+      )
         out.push({ r: r0 + i, c, value, column: data.columns[c]! });
     }),
   );
@@ -2145,6 +2164,11 @@ export function parseTiterCellsFull(payload: string | null): TiterCellsParsed | 
     for (const [key, color] of Object.entries(o.backgrounds)) {
       const [r, c] = key.split(",").map(Number);
       if (!Number.isInteger(r) || !Number.isInteger(c) || !inBlock(r, c) || !isCellBackgroundColor(color)) return null;
+      // The stored key must be the producer's exact `${r},${c}` form:
+      // "0,0,1" or "00,0" destructure to the same numbers but never
+      // match the `${r},${c}` keys readers look up, so the fill would
+      // silently land nowhere. Refuse so the caller falls back to text.
+      if (key !== `${r},${c}`) return null;
       backgrounds[key] = color;
     }
   }
@@ -2450,6 +2474,10 @@ const transposedTitle = (row: Cell[], r: number): string => {
 export function canTransposeTable(data: TableData, type: TableType): boolean {
   if (type !== "column" && type !== "xy") return false;
   if (data.columns.length < 2 || data.rows.length === 0 || data.rows.length > MAX_TRANSPOSE_ROWS) return false;
+  // The transposed rows are the data columns (the second-transpose
+  // guarantee): a wider table would transpose into more rows than the
+  // guard allows back, so refuse the first transpose instead.
+  if (data.columns.length - 1 > MAX_TRANSPOSE_ROWS) return false;
   if (data.groups || data.replicates || data.subgroups || data.summaryFormat || data.summary) return false;
   if (data.rowGroups?.length || data.calculated?.length || data.linkedPaste) return false;
   if (type === "xy" && data.xFormat && data.xFormat !== "numbers") return false;
@@ -2858,7 +2886,9 @@ export function checkTableCompatibility(data: TableData, type: TableType, tableN
     const odd = data.columns.filter((name) => {
       if (!name.includes(":")) return false;
       const suffix = name.slice(name.lastIndexOf(":") + 1);
-      if (isNested(data)) return !/^R\d+$/.test(suffix);
+      // A nested summary table's suffixes are the format's own
+      // (Mean/SD/N…); the R pattern is only for nested raw replicates.
+      if (isNested(data)) return standard.length ? !standard.includes(suffix) : !/^R\d+$/.test(suffix);
       return standard.length ? !standard.includes(suffix) : !/^Y\d+$/.test(suffix);
     });
     if (odd.length)

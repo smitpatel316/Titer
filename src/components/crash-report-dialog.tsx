@@ -147,7 +147,8 @@ export function CrashReportDialog() {
           <>
             <p className="text-regular text-primary">
               Only the error reports are sent — error type, scrubbed message and stack, app version and operating
-              system, and what was open. No file paths, no file contents, no user data.
+              system, and what was open. No file paths beyond the relative ones a crash stack carries (absolute
+              paths are scrubbed), no file contents, no user data.
             </p>
             <p className="text-regular text-secondary">
               These may be from a crash — or from a run where error sharing was off or a send failed. Titer can&apos;t

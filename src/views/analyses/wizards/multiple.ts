@@ -99,7 +99,28 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       // Dunnett's control choices: the followed-up term's level combinations,
       // labelled as the comparisons table labels them.
       const termName = (a.posthocTerm as string | undefined) ?? (a.factors as string[] | undefined)?.[0];
-      const termFactors = termName ? termName.split(":") : [];
+      // Resolve the term to its factors by subset (the runner's term
+      // order), never by splitting its label: a factor named
+      // "Treatment:Type" would split into two columns that do not exist
+      // and the control question would vanish.
+      const termFactors = (() => {
+        const factors = (a.factors as string[] | undefined) ?? [];
+        if (!termName || factors.length === 0) return termName ? termName.split(":") : [];
+        const subsets: string[][] = [];
+        const pick = (start: number, chosen: string[], order: number) => {
+          if (chosen.length === order) {
+            subsets.push([...chosen]);
+            return;
+          }
+          for (let i = start; i < factors.length; i++) {
+            chosen.push(factors[i]!);
+            pick(i + 1, chosen, order);
+            chosen.pop();
+          }
+        };
+        for (let order = 1; order <= Math.min(3, factors.length); order++) pick(0, [], order);
+        return subsets.find((s) => s.join(":") === termName) ?? termName.split(":");
+      })();
       const controlOptions =
         a.posthoc === "dunnett" && termFactors.length > 0 && termFactors.every((f) => byName.has(f))
           ? termFactors.map((f) => levelsOf(byName.get(f)!)).reduce<string[][]>(
@@ -618,7 +639,10 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       choice(
         "groupBy",
         "Which variable defines the groups (optional)?",
-        names(groupingNames(table, [a.time as string | undefined, a.status as string | undefined])),
+        // "None" first (the file's optional-pick pattern): with no grouping
+        // variable the question still has an answer, so Next is never
+        // locked out, and an ungrouped analysis reopens on None.
+        [["none", "None — all subjects"], ...names(groupingNames(table, [a.time as string | undefined, a.status as string | undefined]))],
         false,
         "No variable has two or more levels yet — omit the grouping to compute one set of incidences for all subjects.",
       ),
@@ -628,7 +652,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       params: {
         ...(a.time !== undefined ? { time: a.time as string } : {}),
         ...(a.status !== undefined ? { status: a.status as string } : {}),
-        ...(a.groupBy !== undefined ? { groupBy: a.groupBy as string } : {}),
+        ...(a.groupBy !== undefined && a.groupBy !== "none" ? { groupBy: a.groupBy as string } : {}),
       },
     }),
   },

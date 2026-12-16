@@ -691,9 +691,11 @@ export function Grid({
     else if (e.key === "F2" && e.shiftKey) startRename(active.c);
     else if (e.key === "F2") startEdit(active.r, active.c);
     // Esc closes Paste Special even when focus is back on the grid (it
-    // wins over collapsing the selection to the active cell).
-    else if (e.key === "Escape" && pasteOffer) setPasteOffer(null);
-    else if (e.key === "Escape") setSel({ anchor: active, focus: active });
+    // wins over collapsing the selection to the active cell). An Escape
+    // another control already handled (Find, say) is theirs — it must
+    // not also discard the paste offer or collapse the selection.
+    else if (e.key === "Escape" && pasteOffer && !e.defaultPrevented) setPasteOffer(null);
+    else if (e.key === "Escape" && !e.defaultPrevented) setSel({ anchor: active, focus: active });
     else if (e.key === " " && e.shiftKey) setSel({ anchor: { r: range.r0, c: 0 }, focus: { r: range.r1, c: lastCol } });
     else if (e.key === " " && e.ctrlKey) setSel({ anchor: { r: 0, c: range.c0 }, focus: { r: lastRow, c: range.c1 } });
     else return; // other keys type into the input, which starts editing

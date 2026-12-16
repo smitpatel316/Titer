@@ -12,7 +12,7 @@ import { Dialog } from "../ui/dialog";
 import type { GraphType, ProjectNode } from "../store/types";
 import { useProjectActions, useProjectStore } from "../store/use-project-store";
 import { confirmDelete } from "../native";
-import { addDataSet, dataSetsOf, dependentAnalyses, graphsShowingDataSet, removeDataSet, reorderColumnOrder, reorderDataSet, setValueCount } from "../lib/dataset-manager";
+import { addDataSet, dataSetGraphOptions, dataSetsOf, dependentAnalyses, graphsShowingDataSet, removeDataSet, reorderColumnOrder, reorderDataSet, setValueCount } from "../lib/dataset-manager";
 import { GRAPH_OPTIONS_BY_TABLE, newGraphOptions } from "../views/graphs";
 
 export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: ProjectNode; onClose: () => void }) {
@@ -23,8 +23,14 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
   const sets = dataSetsOf(data, type);
   const [selected, setSelected] = React.useState(0);
   // The graph type a one-graph-per-data-set creation starts from (seq 354):
-  // the first type this table offers, changed in the footer picker.
-  const offered = GRAPH_OPTIONS_BY_TABLE[type] ?? [];
+  // the first type this table offers, changed in the footer picker. Types
+  // that cannot show one set alone (they pick their own columns, or a
+  // Multiple Variables scatter whose pair the `sets` filter never
+  // reaches) are not offered here — `dataSetGraphOptions` initializes
+  // the selectors those types actually read instead.
+  const offered = (GRAPH_OPTIONS_BY_TABLE[type] ?? []).filter(
+    (o) => dataSetGraphOptions(o.value, type, data, sets[Math.min(selected, sets.length - 1)]?.name ?? "", {} as never) !== null,
+  );
   const [pickedType, setGraphType] = React.useState<GraphType | undefined>(undefined);
   // The pick sticks only while this table offers it (the dialog outlives a
   // table switch); otherwise the first offered type stands in.
@@ -90,7 +96,9 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
   const graphThisSet = () => {
     const set = sets[at];
     if (frozen || !set || !graphType) return;
-    createGraph(node.id, graphType, { ...newGraphOptions(graphType, data.errorFormat), sets: [set.name] });
+    const options = dataSetGraphOptions(graphType, type, data, set.name, newGraphOptions(graphType, data.errorFormat));
+    if (!options) return; // the type cannot show this set alone (filtered out above)
+    createGraph(node.id, graphType, options);
     onClose();
   };
   return (

@@ -182,7 +182,7 @@ function AutosaveSection() {
       <p className="text-small text-secondary">
         {enabled
           ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after your last edit, when you switch sheets, and when you quit — only for projects that already have a file or cloud location.`
-          : "Off — nothing is saved until you save it yourself (File → Save). Titer will still ask about unsaved changes when you close the window."}
+          : "Off — while you work, nothing is saved until you save it yourself (File → Save). On close, Titer saves dirty local projects without asking, and asks about the rest."}
       </p>
     </Section>
   );
