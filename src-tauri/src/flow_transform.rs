@@ -109,8 +109,8 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
     let floor = param_number(params, "floor")?.unwrap_or(DEFAULT_FLOOR);
     let convention = match param_number(params, "convention")? {
         None => 1,
-        Some(c) if c == 1.0 => 1,
-        Some(c) if c == 2.0 => 2,
+        Some(1.0) => 1,
+        Some(2.0) => 2,
         Some(c) => {
             return Err(format!(
                 "Transform parameter “convention” must be 1 (legacy) or 2 (current) (got {c})."

@@ -154,8 +154,6 @@ pub struct FlowSampleStats {
     pub params: Vec<FlowParamStats>,
 }
 
-pub(crate) type FlowExportSnapshot = (Vec<String>, Vec<Vec<f32>>, usize, FlowCompensationState);
-
 /// An export snapshot plus the named READABLE columns captured under
 /// the same lock — the export's gate mask must evaluate over exactly
 /// the sample state the writer writes, never a second read that a
@@ -727,25 +725,7 @@ impl FlowStore {
         Ok(result)
     }
 
-    /// The sample's EXPORT snapshot (seq 635, FCS export): the BASE
-    /// columns — compensated when a matrix is applied, else raw — cloned
-    /// out with the parameter names, the event count and the compensation
-    /// state. The export writer writes exactly these values: a display
-    /// transform (logicle / biexponential / arcsinh / Hyperlog) is a
-    /// display-layer copy that is NEVER baked into an exported file, so
-    /// a re-imported export reads back the same events the source file
-    /// held (compensated when applied). `pub(crate)`: the export command
-    /// (`flow_export.rs`) is the only caller.
-    pub(crate) fn export_snapshot(
-        &self,
-        sample_id: &str,
-    ) -> Result<FlowExportSnapshot, String> {
-        let (names, columns, event_count, compensation, _readable) =
-            self.export_snapshot_with_readable(sample_id, &[])?;
-        Ok((names, columns, event_count, compensation))
-    }
-
-    /// `export_snapshot` plus the named readable columns, all cloned
+    /// The sample's EXPORT snapshot plus the named readable columns, all cloned
     /// under ONE lock acquisition: the base columns the writer writes
     /// and the readable columns the gate mask evaluates over are the
     /// same sample state, so a compensation applied concurrently

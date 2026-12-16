@@ -6,9 +6,9 @@
 //! transform (logicle / biexponential / arcsinh / Hyperlog) is a
 //! display-layer copy for the plot only; baking it into an export would
 //! make the re-imported file disagree with the source file, so the
-//! writer reads `FlowStore::export_snapshot`, never the readable
+//! writer reads `FlowStore::export_snapshot_with_readable`, never the readable
 //! (transformed) columns. The gate that selects the population still
-//! evaluates on the readable columns (`population_mask`): a gate drawn
+//! evaluates on the readable columns (`population_mask_from_columns`): a gate drawn
 //! on a logicle axis selects exactly the events the plot shows inside
 //! it — the mask selects, the base columns supply the values.
 //!

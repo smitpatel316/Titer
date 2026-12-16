@@ -18,18 +18,57 @@ const BOTH = {
   v: 1, day: "2026-12-13", platform: "macos", arch: "arm64", appVersion: "2.4.0", osMajor: 15,
   usage: { flowJoUsedDays: 3 }, reliability: { sessionsStarted: 1 },
 };
-const SEEDED_ROLLUPS = {
-  usage: { analysesRunByType: { anova: 7 }, flowJoUsedDays: 2 },
-  reliability: { sessionsStarted: 3 },
-};
-
 async function seed(page: Page): Promise<void> {
   await page.addInitScript(
-    ([queueKey, rollupsKey, queue, rollups]) => {
-      localStorage.setItem(queueKey, JSON.stringify(queue));
-      localStorage.setItem(rollupsKey, JSON.stringify(rollups));
+    ([usageOnly, both]) => {
+      if (!sessionStorage.getItem("titer.telemetry-spec-seeded")) {
+        sessionStorage.setItem("titer.telemetry-spec-seeded", "1");
+        localStorage.removeItem("titer.telemetry.asked");
+      }
+      localStorage.setItem(
+        "titer.telemetry-queue-v1",
+        JSON.stringify({ v: 1, lastSentDay: null, payloads: [usageOnly, both] }),
+      );
+      localStorage.setItem(
+        "titer.telemetry-usage-v1",
+        JSON.stringify({
+          v: 1,
+          analysesRunByType: { anova: 7 },
+          graphsCreatedByType: {},
+          importsByFormat: {},
+          exportsByFormat: {},
+          tableSizeBuckets: {},
+          aiLastDayByClass: {},
+          aiCountsByClass: {},
+          mcpDistinctCount: 0,
+          flowLastDay: null,
+          flowJoUsedDays: 2,
+        }),
+      );
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const now = new Date();
+      const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      localStorage.setItem(
+        "titer.telemetry-reliability-v1",
+        JSON.stringify({
+          v: 1,
+          pendingDay: null,
+          days: {
+            [today]: {
+              sessionsStarted: 3,
+              cleanExits: 0,
+              crashes: 0,
+              errorClasses: {},
+              coldStartBucket: {},
+              largeOpenBuckets: {},
+              updateStages: {},
+              refusedLaunches: 0,
+            },
+          },
+        }),
+      );
     },
-    ["titer.telemetry.queue.v1", "titer.telemetry.rollups.v1", [USAGE_ONLY, BOTH], SEEDED_ROLLUPS] as const,
+    [USAGE_ONLY, BOTH] as const,
   );
 }
 
@@ -84,7 +123,7 @@ test("turning usage off discards queued usage at once; queue viewer deletes per-
   await expect(usageSwitch(page)).not.toBeChecked();
   await expect(page.getByText("2026-12-12 — usage")).toBeHidden();
   await expect(page.getByText("2026-12-13 — reliability")).toBeVisible();
-  const stored = await page.evaluate(() => localStorage.getItem("titer.telemetry.queue.v1"));
+  const stored = await page.evaluate(() => localStorage.getItem("titer.telemetry-queue-v1"));
   expect(stored).not.toContain("flowJoUsedDays");
   // Per-item delete, then delete-all to the honest empty state.
   await page.getByRole("button", { name: "Delete queued payload for 2026-12-13" }).click();
@@ -97,11 +136,17 @@ test("delete-all empties a seeded queue from the container", async ({ page }) =>
   await page.getByRole("button", { name: "Not now", exact: true }).click();
   await page.getByRole("button", { name: "Delete all queued payloads" }).click();
   await expect(page.getByText("Nothing is queued.")).toBeVisible();
-  const stored = await page.evaluate(() => localStorage.getItem("titer.telemetry.queue.v1"));
-  expect(stored).toBe("[]");
+  const stored = await page.evaluate(() => localStorage.getItem("titer.telemetry-queue-v1"));
+  expect(stored).toBeNull();
 });
 
 test("Escape on the first-run ask counts as Not now and persists", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("titer.telemetry-spec-seeded")) {
+      sessionStorage.setItem("titer.telemetry-spec-seeded", "1");
+      localStorage.removeItem("titer.telemetry.asked");
+    }
+  });
   await page.goto("/tests/ui/telemetry-consent10.html");
   const dialog = page.getByRole("dialog", { name: "Help improve Titer, anonymously?" });
   await expect(dialog).toBeVisible();

@@ -27948,7 +27948,6 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     ["tests/prism-layout-spec.ts", "independent expectation builder imported by tests/prism.ts; no assertions of its own"],
     ["tests/release-channel.ts", "live-network release verification run at publish via test:release-channel with version arguments, never in npm test"],
     ["tests/sample-project.ts", "sample-project generator (npm run sample writes the .hlx); its analyses are verified by checks/reference"],
-    ["tests/plane11/fc.ts", "Round 11 lane FC CodeRabbit-fix pins (standalone: node --import tsx tests/plane11/fc.ts); test:plane11 wiring lands when the plane11 lanes stack"],
   ]);
   // Directory pin suites: tests/<dir>/*.ts run via test:<dir>, which npm
   // test chains and the scoped gate offers as the <dir> leg.
@@ -27968,6 +27967,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane7: "test:plane7",
     plane8: "test:plane8",
     plane9: "test:plane9",
+    plane10: "test:plane10",
     plane11: "test:plane11",
   };
   for (const [dir, script] of Object.entries(dirScripts)) {

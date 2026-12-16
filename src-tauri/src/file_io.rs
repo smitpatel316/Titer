@@ -216,12 +216,6 @@ pub(crate) fn read_capped_bytes_with_cap(
     Ok(bytes)
 }
 
-/// The oversize refusal, in the JS import cap's shape
-/// (`MAX_IMPORT_CHARS` in `src/lib/tabular-import.ts`).
-pub(crate) fn oversize_read_error() -> String {
-    oversize_read_error_cap(MAX_READ_BYTES)
-}
-
 pub(crate) fn oversize_read_error_cap(cap: u64) -> String {
     format!("This file is too large to read — over {cap} bytes. Split it or trim it, then try again.")
 }
@@ -710,7 +704,7 @@ mod fd_lane_tests {
 
     #[test]
     fn project_cap_exceeds_data_cap_and_with_cap_refuses() {
-        assert!(MAX_PROJECT_READ_BYTES > MAX_READ_BYTES);
+        const { assert!(MAX_PROJECT_READ_BYTES > MAX_READ_BYTES) };
         let path = std::env::temp_dir().join(format!("titer-fd-cap-{}", std::process::id()));
         fs::write(&path, b"12345678").unwrap();
         let refused = read_capped_bytes_with_cap(&path, "cap-test", 4).unwrap_err();

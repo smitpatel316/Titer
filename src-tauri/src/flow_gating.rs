@@ -480,6 +480,7 @@ fn tree_params(populations: &[GatePopulation]) -> Vec<String> {
 /// panicking or silently exporting the wrong population. `pub(crate)`:
 /// the export command (`flow_export.rs`) is the only caller, and the
 /// unit tests below.
+#[cfg(test)]
 pub fn population_mask(
     store: &FlowStore,
     sample_id: &str,

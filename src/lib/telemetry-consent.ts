@@ -164,8 +164,8 @@ export function buildTelemetryPreview(): TelemetryPreview {
     const consent = loadTelemetryConsent();
     const real = buildTelemetryPayload(
       {
-        usage: buildUsageRollup() ?? undefined,
-        reliability: getReliabilityRollup(),
+        usage: consent.usage ? (buildUsageRollup() ?? undefined) : undefined,
+        reliability: consent.reliability ? getReliabilityRollup() : undefined,
       },
       currentTelemetryContext(),
       { consent, lastSentDay: loadTelemetryLastSentDay() },
