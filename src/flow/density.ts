@@ -61,13 +61,34 @@ export function linearEdges(lo: number, hi: number, bins: number): number[] {
 
 export function binCenters(edges: number[]): number[] {
   const centers: number[] = [];
-  for (let i = 0; i + 1 < edges.length; i++) centers.push((edges[i] + edges[i + 1]) / 2);
+  for (let i = 0; i + 1 < edges.length; i++) {
+    const sum = edges[i] + edges[i + 1];
+    // Adjacent edges near ±1e308 sum to Infinity; the halved form
+    // stays finite. Finite sums keep the exact naive arithmetic.
+    centers.push(Number.isFinite(sum) ? sum / 2 : edges[i] / 2 + edges[i + 1] / 2);
+  }
   return centers;
 }
 
-const binIndex = (v: number, lo: number, width: number, bins: number): number => {
-  const i = Math.floor((v - lo) / width);
-  return i < 0 ? 0 : i >= bins ? bins - 1 : i;
+/** Fractional bin position of v over [lo, hi] split into `bins`.
+ *  A span past the finite range (linearEdges' [-1e308, 1e308] case)
+ *  makes the width Infinity: every event collapsed to bin 0 (and a
+ *  NaN index at the endpoint), destroying the distribution the
+ *  finite edges were computed to preserve. The scaled form divides
+ *  by `bins` first, so no intermediate overflows; finite spans keep
+ *  the exact naive arithmetic, so ordinary positions are unchanged. */
+const binPosition = (v: number, lo: number, hi: number, bins: number): number => {
+  const width = (hi - lo) / bins;
+  return Number.isFinite(width)
+    ? (v - lo) / width
+    : (v / bins - lo / bins) / ((hi / bins - lo / bins) / bins);
+};
+
+const binIndex = (v: number, lo: number, hi: number, bins: number): number => {
+  const i = Math.floor(binPosition(v, lo, hi, bins));
+  // !(i >= 0) also catches NaN (degenerate foreign range): the event
+  // still lands in a bin, so total == sum of counts holds.
+  return !(i >= 0) ? 0 : i >= bins ? bins - 1 : i;
 };
 
 export interface Bin2DResult {
@@ -102,8 +123,6 @@ export function bin2D(
   const [yLo, yHi] = yRange ?? finiteRange(y);
   const xEdges = linearEdges(xLo, xHi, bx);
   const yEdges = linearEdges(yLo, yHi, by);
-  const xWidth = (xEdges[bx] - xEdges[0]) / bx;
-  const yWidth = (yEdges[by] - yEdges[0]) / by;
   const counts: number[][] = Array.from({ length: by }, () => new Array<number>(bx).fill(0));
   let total = 0;
   let skipped = 0;
@@ -114,7 +133,7 @@ export function bin2D(
       skipped++;
       continue;
     }
-    counts[binIndex(yv, yEdges[0], yWidth, by)][binIndex(xv, xEdges[0], xWidth, bx)]++;
+    counts[binIndex(yv, yEdges[0], yEdges[by], by)][binIndex(xv, xEdges[0], xEdges[bx], bx)]++;
     total++;
   }
   return { counts, xEdges, yEdges, total, skipped };
@@ -189,9 +208,9 @@ export function pointDensities(
   for (const row of smoothed) for (const v of row) if (v > peak) peak = v;
   if (peak <= 0) return out;
   const xLo = xEdges[0];
-  const xWidth = (xEdges[xEdges.length - 1] - xLo) / cols;
+  const xHi = xEdges[xEdges.length - 1];
   const yLo = yEdges[0];
-  const yWidth = (yEdges[yEdges.length - 1] - yLo) / rows;
+  const yHi = yEdges[yEdges.length - 1];
   const at = (fx: number, fy: number): number => {
     const x0 = Math.max(0, Math.min(cols - 1, Math.floor(fx)));
     const y0 = Math.max(0, Math.min(rows - 1, Math.floor(fy)));
@@ -210,9 +229,9 @@ export function pointDensities(
       out[r] = 0;
       continue;
     }
-    const fx = (xv - xLo) / xWidth - 0.5;
-    const fy = (yv - yLo) / yWidth - 0.5;
-    // Degenerate edges (zero/NaN width from a foreign grid) make fx/fy
+    const fx = binPosition(xv, xLo, xHi, cols) - 0.5;
+    const fy = binPosition(yv, yLo, yHi, rows) - 0.5;
+    // Degenerate edges (zero/NaN span from a foreign grid) make fx/fy
     // non-finite; score 0 like a non-finite coordinate instead of
     // indexing the grid at NaN (which threw / propagated NaN).
     out[r] = Number.isFinite(fx) && Number.isFinite(fy) ? at(fx, fy) / peak : 0;
@@ -248,13 +267,12 @@ export function histogram1D(values: Float32Array, binCount: number, range?: [num
   const bins = boundedFlowCount(binCount, FLOW_BIN_LIMITS) ?? 32;
   const [lo, hi] = range ?? finiteRange(values);
   const edges = linearEdges(lo, hi, bins);
-  const width = (edges[bins] - edges[0]) / bins;
   const counts = new Array<number>(bins).fill(0);
   let total = 0;
   for (let r = 0; r < values.length; r++) {
     const v = values[r];
     if (!Number.isFinite(v)) continue;
-    counts[binIndex(v, edges[0], width, bins)]++;
+    counts[binIndex(v, edges[0], edges[bins], bins)]++;
     total++;
   }
   return { edges, counts, total };
