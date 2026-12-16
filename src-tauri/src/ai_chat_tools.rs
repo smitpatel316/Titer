@@ -1101,9 +1101,8 @@ mod tests {
         // titer_send_feedback, plus the three analysis-run tools. A new
         // read-only tool joins automatically — this pin fails loudly
         // when the set widens, so the widening is a decision, not an
-        // accident. (Design §2 says 28; the source has 27 read-only
-        // tools, so the computed default is 29 — see the note on
-        // chat_default_tool_names.)
+        // accident. (2.4.0: titer_draft_workflow joined with the
+        // batch/workflow tools — 32 names below.)
         let names = chat_default_tool_names(&server());
         assert_eq!(
             names,
