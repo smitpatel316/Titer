@@ -1472,6 +1472,31 @@ export interface DrawingObject {
   src?: string;
   /** Objects in a group share this id (Arrange > Group); omitted when ungrouped. */
   groupId?: string;
+  /** Placement (seq 416/417): clockwise rotation in degrees about the
+   *  object's centre, normalized to [0, 360); omitted reads as 0. */
+  rotation?: number;
+  /** Placement (seq 419): a locked object cannot be moved, resized,
+   *  rotated, aligned or nudged — it stays selectable and deletable. */
+  locked?: boolean;
+  /** Pictures only (seq 425): the visible crop as fractions of the source
+   *  image (left/top/width/height, each 0–1); omitted shows the whole
+   *  picture. A picture's border is its `strokeWidth` + `color`. */
+  crop?: PictureCrop;
+}
+
+/** A picture object's visible crop (seq 425): fractions of the source. */
+export interface PictureCrop {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Ruler guides on a graph or figure sheet (seq 420): vertical guide
+ *  x positions and horizontal guide y positions, in sheet px. */
+export interface DrawingGuides {
+  x: number[];
+  y: number[];
 }
 
 /** What Arrange does to the selected drawing objects (seq 238): reorder
@@ -1486,7 +1511,17 @@ export type ArrangeOp =
   | "duplicate"
   | "group"
   | "ungroup"
-  | "delete";
+  | "delete"
+  | "align-left"
+  | "align-center"
+  | "align-right"
+  | "align-top"
+  | "align-middle"
+  | "align-bottom"
+  | "distribute-horizontal"
+  | "distribute-vertical"
+  | "lock"
+  | "unlock";
 
 /** A sheet's highlight color in the Navigator: Prism lets a sheet be highlighted
  *  in a color of the user's choice, to mark it for review or draw a colleague's
@@ -1826,6 +1861,12 @@ export interface ProjectNode {
   /** Graph and figure nodes only: the text/drawing/picture objects on the
    *  sheet (seq 238), in stacking order. Omitted when the sheet has none. */
   drawingObjects?: DrawingObject[];
+  /** Graph/figure sheets only (seq 420): ruler guide positions in sheet
+   *  px. Omitted when the sheet has no guides. */
+  drawingGuides?: DrawingGuides;
+  /** Graph/figure sheets only (seq 420): whether drags snap to guides
+   *  and other objects' edges/centres. Omitted reads as on. */
+  drawingSnap?: boolean;
   /** Analysis nodes only: orphaned — the source table was deleted, so the
    *  results stay as they were and the analysis parameters cannot be changed
    *  (Prism's orphaned results). The node lives at the project root. */

@@ -28,6 +28,7 @@
 // `src/lib/multi-table.ts`), and `titer_update_graph` takes them to
 // change a graph's sources.
 import { GRAPH_OPTIONS_BY_TABLE, FLOW_GRAPH_OPTIONS, newGraphOptions } from "../views/graphs";
+import { normalizeCrop, normalizeRotationDeg } from "../lib/layout-objects";
 import { sanitizeAxisBreak } from "../views/graphs/axis-breaks";
 import { isFlowGraphType } from "../views/graphs/flow-plots";
 import { isFlowEnabled } from "../flow/feature-flag";
@@ -1835,6 +1836,16 @@ const ARRANGE_OPS: ArrangeOp[] = [
   "group",
   "ungroup",
   "delete",
+  "align-left",
+  "align-center",
+  "align-right",
+  "align-top",
+  "align-middle",
+  "align-bottom",
+  "distribute-horizontal",
+  "distribute-vertical",
+  "lock",
+  "unlock",
 ];
 
 /** A graph or figure node, or a plain error naming what was asked for. */
@@ -2089,6 +2100,24 @@ function validateDrawingObject(job: McpJob, raw: unknown): DrawingObject {
       throw jobErr(job, `“object.groupId” must be a non-empty string.`);
     object.groupId = raw.groupId;
   }
+  // Placement (seq 416–421, 425): rotation in degrees (stored normalized,
+  // 0 omitted), lock, and a picture's crop as source fractions.
+  if (raw.rotation !== undefined) {
+    if (typeof raw.rotation !== "number" || !Number.isFinite(raw.rotation))
+      throw jobErr(job, `“object.rotation” must be a finite number of degrees.`);
+    const rotation = normalizeRotationDeg(raw.rotation);
+    if (rotation !== 0) object.rotation = rotation;
+  }
+  if (raw.locked !== undefined) {
+    if (typeof raw.locked !== "boolean") throw jobErr(job, `“object.locked” must be true or false.`);
+    if (raw.locked) object.locked = true;
+  }
+  if (raw.crop !== undefined) {
+    if (typeof raw.crop !== "object" || raw.crop === null)
+      throw jobErr(job, `“object.crop” must be an object { left, top, width, height } of fractions.`);
+    const crop = normalizeCrop(raw.crop);
+    if (crop) object.crop = crop;
+  }
   return object;
 }
 
@@ -2111,7 +2140,7 @@ export function executeAddDrawingObject(job: McpJob, deps: GraphJobDeps): GraphJ
 /** The patch fields `titer_update_drawing_object` accepts, and their
  *  validation — the same rules as the add, minus kind (which never
  *  changes) and id. */
-const DRAWING_PATCH_FIELDS = ["x", "y", "width", "height", "text", "fontSize", "color", "fill", "strokeWidth", "flip", "src", "groupId"] as const;
+const DRAWING_PATCH_FIELDS = ["x", "y", "width", "height", "text", "fontSize", "color", "fill", "strokeWidth", "flip", "src", "groupId", "rotation", "locked", "crop"] as const;
 
 function validateDrawingPatch(job: McpJob, raw: unknown): Partial<Omit<DrawingObject, "id" | "kind">> {
   if (!isPlainObject(raw)) throw jobErr(job, `“patch” must be an object { ...fields to change }.`);
@@ -2146,7 +2175,13 @@ export function executeUpdateDrawingObject(job: McpJob, deps: GraphJobDeps): Gra
   if (!Object.keys(patch).length) throw jobErr(job, `“patch” changes nothing — pass a field to change.`);
   const state = deps.getState();
   const node = drawingSheet(job, state, nodeId);
-  drawingObject(job, node, objectId);
+  const object = drawingObject(job, node, objectId);
+  // A locked object (seq 419) refuses placement changes outright here, so
+  // an agent hears it cannot move instead of a silent no-op.
+  if (object.locked && ["x", "y", "width", "height", "rotation"].some((k) => k in patch))
+    throw jobErr(job, `drawing object “${objectId}” is locked — unlock it (arrange op “unlock”) before moving, resizing or rotating it.`);
+  if (patch.crop && object.kind !== "picture")
+    throw jobErr(job, `only a picture object can be cropped — “${objectId}” is a ${object.kind}.`);
   need(job, deps.updateDrawingObject, "update a drawing object")(nodeId, objectId, patch);
   return { result: { project_id: job.project_id, node_id: nodeId, object_id: objectId } };
 }

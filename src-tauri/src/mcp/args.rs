@@ -1699,9 +1699,12 @@ pub struct AddDrawingObjectArgs {
     /// The graph or figure node's id, as shown by titer_list_projects.
     pub node_id: String,
     /// The object: { kind, x, y, width, height, text?, fontSize?,
-    /// color?, fill?, strokeWidth?, src? }. kind is text, rect, ellipse,
-    /// line, arrow or picture; x/y/width/height are sheet px; a picture
-    /// needs src as an image data URL under 5 MB.
+    /// color?, fill?, strokeWidth?, src?, rotation?, locked?, crop? }.
+    /// kind is text, rect, ellipse, line, arrow or picture; x/y/width/
+    /// height are sheet px; rotation is clockwise degrees about the
+    /// centre; crop is a picture's visible region as source fractions
+    /// { left, top, width, height }; a picture needs src as an image
+    /// data URL under 5 MB.
     pub object: serde_json::Value,
 }
 
@@ -1715,7 +1718,8 @@ pub struct UpdateDrawingObjectArgs {
     /// The drawing object's id, as shown by titer_add_drawing_object.
     pub object_id: String,
     /// The fields to change (x, y, width, height, text, fontSize, color,
-    /// fill, strokeWidth, src, groupId).
+    /// fill, strokeWidth, src, groupId, rotation, locked, crop). A locked
+    /// object refuses placement changes until unlocked.
     pub patch: serde_json::Value,
 }
 
@@ -1738,7 +1742,9 @@ pub struct ArrangeDrawingObjectsArgs {
     /// The graph or figure node's id, as shown by titer_list_projects.
     pub node_id: String,
     /// What to do: bring-to-front, send-to-back, bring-forward,
-    /// send-backward, duplicate, group, ungroup or delete.
+    /// send-backward, duplicate, group, ungroup, delete,
+    /// align-left/center/right/top/middle/bottom,
+    /// distribute-horizontal/vertical, or lock/unlock.
     pub op: String,
     /// The drawing object ids to act on.
     pub object_ids: Vec<String>,

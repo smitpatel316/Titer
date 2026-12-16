@@ -8,6 +8,7 @@ import {
   DEFAULT_GRAPH_OPTIONS,
   NODE_NAMES,
   type ArrangeOp,
+  type DrawingGuides,
   type DrawingObject,
   type FloatingNote,
   type InfoSheetData,
@@ -36,6 +37,16 @@ import {
   type TabsState,
 } from "./project-tabs";
 import { TRANSFORM_NAMES, transformTable } from "../lib/transform";
+import {
+  alignObjects,
+  clampPlacementPatch,
+  distributeObjects,
+  lockPatches,
+  normalizeCrop,
+  normalizeGuides,
+  storedRotation,
+  type AlignEdge,
+} from "../lib/layout-objects";
 import { recomputeCalculated } from "../lib/calcvars";
 import { evictVariableTypeCaches, refreshLevelOrder, refreshVariableTypes } from "../lib/variable-types";
 import { evictTableDataset } from "../lib/dataset";
@@ -647,6 +658,11 @@ export type Action =
     }
   | { type: "deleteDrawingObject"; nodeId: string; objectId: string }
   | { type: "arrangeDrawingObjects"; nodeId: string; op: ArrangeOp; objectIds: string[] }
+  /** Placement (seq 415/420): paste copied objects in as one undo step,
+   *  set a sheet's ruler guides, or turn its snap on/off. */
+  | { type: "addDrawingObjects"; nodeId: string; objects: DrawingObject[] }
+  | { type: "setDrawingGuides"; nodeId: string; guides: DrawingGuides | undefined }
+  | { type: "setDrawingSnap"; nodeId: string; snap: boolean }
   /** A copy of an item, after it: `copies` gives each item copied its copy's id (a table's
    *  analyses and graphs too, when they are copied with it). */
   | { type: "duplicate"; id: string; copies: Record<string, string> }
@@ -1673,8 +1689,43 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       const objects = node.drawingObjects ?? [];
       const idx = objects.findIndex((o) => o.id === action.objectId);
       if (idx === -1) return state;
+      // Placement guards (seq 416–421, 425): a locked object takes no
+      // geometry or rotation change (its text, style, crop and lock may
+      // still change — unlock it first to move it); typed geometry is
+      // clamped as a drag would clamp it; rotation/crop/lock normalize
+      // to their stored forms (0 rotation, full crop and unlocked all
+      // omit the field).
+      const patch: Partial<DrawingObject> = { ...action.patch };
+      if (objects[idx].locked) {
+        delete patch.x;
+        delete patch.y;
+        delete patch.width;
+        delete patch.height;
+        delete patch.rotation;
+      }
+      const clamped = clampPlacementPatch(patch);
+      for (const key of ["x", "y", "width", "height"] as const) if (!(key in clamped)) delete patch[key];
+      Object.assign(patch, clamped);
+      const remove: (keyof DrawingObject)[] = [];
+      if ("rotation" in patch) {
+        const rotation = storedRotation(patch.rotation);
+        if (rotation === undefined) remove.push("rotation");
+        else patch.rotation = rotation;
+      }
+      if ("crop" in patch) {
+        const crop = normalizeCrop(patch.crop);
+        if (crop === undefined) remove.push("crop");
+        else patch.crop = crop;
+      }
+      if ("locked" in patch) {
+        if (patch.locked === true) patch.locked = true;
+        else remove.push("locked");
+      }
+      if (!Object.keys(patch).length) return state;
+      const merged: DrawingObject = { ...objects[idx], ...patch };
+      for (const key of remove) delete merged[key];
       const next = [...objects];
-      next[idx] = { ...objects[idx], ...action.patch };
+      next[idx] = merged;
       return {
         ...state,
         nodes: { ...state.nodes, [action.nodeId]: { ...node, drawingObjects: next } },
@@ -1749,12 +1800,86 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         case "delete":
           next = objects.filter((o) => !selectedSet.has(o.id));
           break;
+        case "align-left":
+        case "align-center":
+        case "align-right":
+        case "align-top":
+        case "align-middle":
+        case "align-bottom": {
+          // Align (seq 419): locked objects neither move nor set the box.
+          const edge = action.op.slice("align-".length) as AlignEdge;
+          const patches = alignObjects(objects, selectedSet, edge);
+          next = objects.map((o) => {
+            const p = patches.get(o.id);
+            return p ? { ...o, ...p } : o;
+          });
+          break;
+        }
+        case "distribute-horizontal":
+        case "distribute-vertical": {
+          const patches = distributeObjects(
+            objects,
+            selectedSet,
+            action.op === "distribute-horizontal" ? "horizontal" : "vertical",
+          );
+          next = objects.map((o) => {
+            const p = patches.get(o.id);
+            return p ? { ...o, ...p } : o;
+          });
+          break;
+        }
+        case "lock":
+        case "unlock": {
+          const patches = lockPatches(objects, selectedSet, action.op === "lock");
+          next = objects.map((o) => {
+            if (!patches.has(o.id)) return o;
+            if (action.op === "lock") return { ...o, locked: true };
+            const { locked: _locked, ...rest } = o;
+            return rest;
+          });
+          break;
+        }
       }
       if (next.length === objects.length && next.every((o, i) => o === objects[i])) return state;
       const out: ProjectNode = { ...node };
       if (next.length) out.drawingObjects = next;
       else delete out.drawingObjects;
       return { ...state, nodes: { ...state.nodes, [action.nodeId]: out }, isDirty: true };
+    }
+    case "addDrawingObjects": {
+      // A paste (seq 415): every object lands in one undo step; ids that
+      // collide with the sheet's are skipped rather than duplicated.
+      const node = state.nodes[action.nodeId];
+      if (!node || (node.type !== "graph" && node.type !== "figure") || !action.objects.length) return state;
+      const existing = new Set((node.drawingObjects ?? []).map((o) => o.id));
+      const fresh = action.objects.filter((o) => !existing.has(o.id));
+      if (!fresh.length) return state;
+      return {
+        ...state,
+        nodes: {
+          ...state.nodes,
+          [action.nodeId]: { ...node, drawingObjects: [...(node.drawingObjects ?? []), ...fresh] },
+        },
+        isDirty: true,
+      };
+    }
+    case "setDrawingGuides": {
+      const node = state.nodes[action.nodeId];
+      if (!node || (node.type !== "graph" && node.type !== "figure")) return state;
+      const guides = normalizeGuides(action.guides);
+      const next: ProjectNode = { ...node };
+      if (guides) next.drawingGuides = guides;
+      else delete next.drawingGuides;
+      return { ...state, nodes: { ...state.nodes, [action.nodeId]: next }, isDirty: true };
+    }
+    case "setDrawingSnap": {
+      const node = state.nodes[action.nodeId];
+      if (!node || (node.type !== "graph" && node.type !== "figure")) return state;
+      const next: ProjectNode = { ...node };
+      // On is the default: only the off choice is stored.
+      if (action.snap) delete next.drawingSnap;
+      else next.drawingSnap = false;
+      return { ...state, nodes: { ...state.nodes, [action.nodeId]: next }, isDirty: true };
     }
     case "updateTable": {
       const node = state.nodes[action.id];
@@ -2503,7 +2628,7 @@ const UNDOABLE = new Set<Action["type"]>([
   "addDrawingObject",
   "updateDrawingObject",
   "deleteDrawingObject",
-  "arrangeDrawingObjects",  "duplicate",
+  "arrangeDrawingObjects",  "addDrawingObjects", "setDrawingGuides", "setDrawingSnap",  "duplicate",
 
   "updateTable",
   "removeDataSet",
@@ -2598,7 +2723,22 @@ function changeName(action: Action): string {
             ? "Duplicate Objects"
             : action.op === "delete"
               ? "Delete Objects"
-              : "Arrange Objects";    case "duplicate":
+              : action.op === "lock"
+                ? "Lock Objects"
+                : action.op === "unlock"
+                  ? "Unlock Objects"
+                  : action.op.startsWith("align-")
+                    ? "Align Objects"
+                    : action.op.startsWith("distribute-")
+                      ? "Distribute Objects"
+                      : "Arrange Objects";
+    case "addDrawingObjects":
+      return "Paste Objects";
+    case "setDrawingGuides":
+      return "Ruler Guides";
+    case "setDrawingSnap":
+      return "Snap to Guides";
+    case "duplicate":
       return "Duplicate";
 
     case "updateTable":
@@ -2919,6 +3059,12 @@ interface ProjectActions {
   deleteDrawingObject: (nodeId: string, objectId: string) => void;
   /** Rearrange drawing objects: stacking order, copy, group/ungroup, delete. */
   arrangeDrawingObjects: (nodeId: string, op: ArrangeOp, objectIds: string[]) => void;
+  /** Paste copied drawing objects onto a sheet in one step (seq 415). */
+  addDrawingObjects: (nodeId: string, objects: DrawingObject[]) => void;
+  /** Set a sheet's ruler guides (seq 420); undefined clears them. */
+  setDrawingGuides: (nodeId: string, guides: DrawingGuides | undefined) => void;
+  /** Turn a sheet's snap-to-guides/objects on or off (seq 420). */
+  setDrawingSnap: (nodeId: string, snap: boolean) => void;
   /** `label` names the edit for Undo ("Paste"); `move`: the columns or groups it renamed
    *  and the rows it moved, which the table's analyses and graphs then follow. */
   updateTable: (id: string, data: TableData, label: string, move?: TableMove) => void;
@@ -3409,6 +3555,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       deleteDrawingObject: (nodeId, objectId) => dispatch({ type: "deleteDrawingObject", nodeId, objectId }),
       arrangeDrawingObjects: (nodeId, op, objectIds) =>
         dispatch({ type: "arrangeDrawingObjects", nodeId, op, objectIds }),
+      addDrawingObjects: (nodeId, objects) => dispatch({ type: "addDrawingObjects", nodeId, objects }),
+      setDrawingGuides: (nodeId, guides) => dispatch({ type: "setDrawingGuides", nodeId, guides }),
+      setDrawingSnap: (nodeId, snap) => dispatch({ type: "setDrawingSnap", nodeId, snap }),
       updateTable: (id, data, label, move) => dispatch({ type: "updateTable", id, data, label, move }),
       updateTableInTab: (tabId, id, data, label) =>
         dispatch({ type: "applyToTab", tabId, action: { type: "updateTable", id, data, label } }),

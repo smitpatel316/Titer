@@ -82,6 +82,7 @@ import { sanitizeAxisBreak } from "../views/graphs/axis-breaks";
 import { validGraphInset } from "../views/graphs/graph-inset";
 import { ANALYSES } from "../stats";
 import { parsePluginAnalysisId, type PluginParamValues } from "../plugins";
+import { normalizeCrop, normalizeGuides, storedRotation } from "./layout-objects";
 import { isGrouped, isNested } from "./dataset";
 import { isSummaryFormatValue, summarySubcolumns } from "./summary-format";
 import { isDateUnit, isoDateOf, parseDateCell, type XColumnFormat, type XConversion } from "./date-time";
@@ -245,7 +246,7 @@ const NODE_KEYS = Object.keys({
   id: 1, type: 1, name: 1, parentId: 1, floatingNotes: 1, highlight: 1, tableType: 1, data: 1, transform: 1, notes: 1, tags: 1,
   analysisType: 1, analysisParams: 1, pluginAnalysisId: 1, pluginAnalysisParams: 1, cachedResult: 1, resultCellBackgrounds: 1, frozen: 1, orphaned: 1, sourceTableName: 1, orphanedDataSet: 1, graphType: 1, graphOptions: 1, unifyGroup: 1,
   sourceTableIds: 1,
-  frozenData: 1, frozenDataByGraph: 1, frozenDataByTable: 1, drawingObjects: 1,
+  frozenData: 1, frozenDataByGraph: 1, frozenDataByTable: 1, drawingObjects: 1, drawingGuides: 1, drawingSnap: 1,
   panels: 1, grid: 1, figureSize: 1, labelStyle: 1, figureTitle: 1, figureTitleStyle: 1, sharedLegend: 1, figureBackground: 1, dpi: 1,
   info: 1, flowSample: 1, flowSourceSampleIds: 1,
 } satisfies Record<keyof ProjectNode, 1>);
@@ -1429,6 +1430,11 @@ function readDrawingObjects(raw: unknown, label: string, issues: ProjectIssue[])
         flip: entry.flip === true ? true : undefined,
         src: typeof entry.src === "string" ? (entry.src as string) : undefined,
         groupId: typeof entry.groupId === "string" && entry.groupId !== "" ? (entry.groupId as string) : undefined,
+        // Placement (seq 416–421, 425): rotation normalized (0 omitted),
+        // lock only when true, a picture's crop clamped inside the source.
+        rotation: storedRotation(entry.rotation),
+        locked: entry.locked === true ? true : undefined,
+        crop: kind === "picture" ? normalizeCrop(entry.crop) : undefined,
       }) as DrawingObject,
     );
   }
@@ -1978,6 +1984,19 @@ function readNode(
     const graphObjects = readDrawingObjects(n.drawingObjects, node.name, issues);
     if (graphObjects) node.drawingObjects = graphObjects;
     else delete node.drawingObjects;
+  }
+  // Ruler guides and snap (seq 420) live on graph/figure sheets alone:
+  // guides as sanitized sheet px, snap only when explicitly off (the
+  // stored form omits the on default).
+  if (type === "graph" || type === "figure") {
+    const guides = normalizeGuides(n.drawingGuides);
+    if (guides) node.drawingGuides = guides;
+    else delete node.drawingGuides;
+    if (n.drawingSnap === false) node.drawingSnap = false;
+    else delete node.drawingSnap;
+  } else {
+    delete node.drawingGuides;
+    delete node.drawingSnap;
   }
   // A flow-derived node names the samples it came from: ids only,
   // de-duplicated — anything else is a hand edit, dropped rather than
