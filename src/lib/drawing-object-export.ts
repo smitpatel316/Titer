@@ -310,6 +310,10 @@ export async function prepareDrawingObjects(
     try {
       const blob = await (await fetch(o.src)).blob();
       const bitmap = await createImageBitmap(blob);
+      // A decode-size guard: past ~64MP the canvas bake risks seconds of
+      // jank and hundreds of MB for a sheet picture — keep the object
+      // whole/unrotated instead (the documented fallback).
+      if (bitmap.width * bitmap.height > 64_000_000) throw new Error("picture too large to bake");
       const crop = o.crop;
       const sx = crop ? Math.min(Math.max(crop.left, 0), 1) * bitmap.width : 0;
       const sy = crop ? Math.min(Math.max(crop.top, 0), 1) * bitmap.height : 0;
