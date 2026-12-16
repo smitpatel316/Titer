@@ -22608,10 +22608,10 @@ check("remove-baseline combines two columns row by row (seq 206)", async () => {
     b: "Y2",
     operation: "subtract",
     rows: [
-      { row: "Row 1", x: 0, a: 10, b: 5, result: 5 },
-      { row: "Row 2", x: 1, a: 12, b: 7, result: 5 },
-      { row: "Row 3", x: 2, a: 14, b: 0, result: 14 },
-      { row: "Row 4", x: 3, a: 16, b: 8, result: 8 },
+      { row: "Row 1", sourceIndex: 0, x: 0, a: 10, b: 5, result: 5 },
+      { row: "Row 2", sourceIndex: 1, x: 1, a: 12, b: 7, result: 5 },
+      { row: "Row 3", sourceIndex: 2, x: 2, a: 14, b: 0, result: 14 },
+      { row: "Row 4", sourceIndex: 3, x: 3, a: 16, b: 8, result: 8 },
     ],
   });
   deepStrictEqual(

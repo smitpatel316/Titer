@@ -384,6 +384,7 @@ pub(crate) fn dialog_gate_release(window: WebviewWindow, gate: State<'_, DialogG
 /// no span starting in another window can slip between them. Returns
 /// the clicked button's label, exactly like the plugin's message().
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // IPC shape mirrors the plugin message command
 pub(crate) async fn dialog_message(
     window: WebviewWindow,
     app: AppHandle,
