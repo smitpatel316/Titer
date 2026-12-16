@@ -7,8 +7,8 @@
 // xdg-open equivalents so the same commands keep their signatures.
 mod cloud;
 // App identity + legacy app-data/keychain migration (2.5.0).
-mod cloud_box;
 mod identity;
+mod cloud_box;
 // FlowJo track, seq 440 (F0): FCS reading via the `flow-fcs` crate —
 // see src/flow.rs. Test-only for now:
 // the smoke test pins the ADOPT; Phase 1 owns the import surface.
@@ -34,8 +34,9 @@ use std::{
     sync::Mutex,
 };
 use tauri::{
-    utils::config::WindowConfig, webview::NewWindowResponse, AppHandle, Emitter, LogicalPosition, Manager, RunEvent,
-    State, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    utils::config::WindowConfig,
+    webview::NewWindowResponse,
+    AppHandle, Emitter, LogicalPosition, Manager, RunEvent, State, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_dialog::DialogExt;
 
@@ -285,7 +286,9 @@ pub(crate) fn open(app: &AppHandle, into: Option<String>, opening: Opening) -> t
     let path = opening.file();
     let path_key = path.map(|p| project_path_key(p));
     if let Some((label, _)) = projects.documents.iter().find(|(_, d)| {
-        path_key.as_deref().is_some_and(|key| d.path.as_ref().is_some_and(|held| project_path_key(held) == key))
+        path_key
+            .as_deref()
+            .is_some_and(|key| d.path.as_ref().is_some_and(|held| project_path_key(held) == key))
     }) {
         // Open already: its window comes forward, or, still being made, shows itself.
         let label = label.clone();
@@ -420,28 +423,24 @@ fn choose_project(app: AppHandle, window: WebviewWindow) {
     // when no window has a render span in flight and no other native
     // dialog is showing process-wide; the pick callback frees the slot.
     let gate_window = into.clone();
-    app.clone().state::<dialog_gate::DialogGateState>().enqueue_picker(
-        &gate_window,
-        "chooseProject",
-        move |picker_id| {
-            Box::new(move || {
-                let callback_app = app.clone();
-                let callback_into = into.clone();
-                app.dialog().file().set_title("Open Project").add_filter("Titer Project", &["hlx", "pzt"]).pick_file(
-                    move |file| {
-                        callback_app.state::<dialog_gate::DialogGateState>().picker_done(
-                            picker_id,
-                            &callback_into,
-                            "chooseProject",
-                        );
-                        if let Some(path) = file.and_then(|file| file.into_path().ok()) {
-                            let _ = open(&callback_app, Some(callback_into), opening_for(&path.to_string_lossy()));
-                        }
-                    },
-                );
-            })
-        },
-    );
+    app.clone()
+        .state::<dialog_gate::DialogGateState>()
+        .enqueue_picker(&gate_window, "chooseProject", move |picker_id| Box::new(move || {
+            let callback_app = app.clone();
+            let callback_into = into.clone();
+            app.dialog()
+                .file()
+                .set_title("Open Project")
+                .add_filter("Titer Project", &["hlx", "pzt"])
+                .pick_file(move |file| {
+                    callback_app
+                        .state::<dialog_gate::DialogGateState>()
+                        .picker_done(picker_id, &callback_into, "chooseProject");
+                    if let Some(path) = file.and_then(|file| file.into_path().ok()) {
+                        let _ = open(&callback_app, Some(callback_into), opening_for(&path.to_string_lossy()));
+                    }
+                });
+        }));
 }
 
 /// File ▸ Import Prism File…: the Open panel for a Prism file (`.pzfx`,
@@ -458,36 +457,29 @@ fn choose_prism_file(app: AppHandle, window: WebviewWindow, folder: Option<Strin
     let label = window.label().to_string();
     // Process dialog gate (seq 750 round 13), as choose_project.
     let gate_window = label.clone();
-    app.clone().state::<dialog_gate::DialogGateState>().enqueue_picker(
-        &gate_window,
-        "choosePrismFile",
-        move |picker_id| {
-            Box::new(move || {
-                let callback_app = app.clone();
-                let callback_label = label.clone();
-                let mut builder = app
-                    .dialog()
-                    .file()
-                    .set_title("Import Prism File")
-                    .add_filter("GraphPad Prism File", &["pzfx", "prism", "pzf"]);
-                // The projects folder from Preferences (seq 225 remainder L14): the
-                // panel starts there when one is set and still exists.
-                if let Some(folder) = folder.filter(|f| !f.trim().is_empty() && std::path::Path::new(f).is_dir()) {
-                    builder = builder.set_directory(folder);
-                }
-                builder.pick_file(move |file| {
-                    callback_app.state::<dialog_gate::DialogGateState>().picker_done(
-                        picker_id,
-                        &callback_label,
-                        "choosePrismFile",
-                    );
-                    let picked =
-                        file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
-                    let _ = callback_app.emit_to(callback_label.as_str(), "prism-file-picked", picked);
-                });
-            })
-        },
-    );
+    app.clone()
+        .state::<dialog_gate::DialogGateState>()
+        .enqueue_picker(&gate_window, "choosePrismFile", move |picker_id| Box::new(move || {
+            let callback_app = app.clone();
+            let callback_label = label.clone();
+            let mut builder = app
+                .dialog()
+                .file()
+                .set_title("Import Prism File")
+                .add_filter("GraphPad Prism File", &["pzfx", "prism", "pzf"]);
+            // The projects folder from Preferences (seq 225 remainder L14): the
+            // panel starts there when one is set and still exists.
+            if let Some(folder) = folder.filter(|f| !f.trim().is_empty() && std::path::Path::new(f).is_dir()) {
+                builder = builder.set_directory(folder);
+            }
+            builder.pick_file(move |file| {
+                callback_app
+                    .state::<dialog_gate::DialogGateState>()
+                    .picker_done(picker_id, &callback_label, "choosePrismFile");
+                let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
+                let _ = callback_app.emit_to(callback_label.as_str(), "prism-file-picked", picked);
+            });
+        }));
 }
 
 /// File ▸ Import Data File…: the Open panel for a data file (`.csv`,
@@ -500,42 +492,40 @@ fn choose_data_file(app: AppHandle, window: WebviewWindow, folder: Option<String
     let label = window.label().to_string();
     // Process dialog gate (seq 750 round 13), as choose_project.
     let gate_window = label.clone();
-    app.clone().state::<dialog_gate::DialogGateState>().enqueue_picker(
-        &gate_window,
-        "chooseDataFile",
-        move |picker_id| {
-            Box::new(move || {
-                let callback_app = app.clone();
-                let callback_label = label.clone();
-                let mut builder = app
-                    .dialog()
-                    .file()
-                    .set_title("Import Data File")
-                    .add_filter("Data File", &["csv", "tsv", "txt", "dat", "prn", "xlsx"]);
-                // The imports folder from Preferences (seq 225 remainder L14): the
-                // panel starts there when one is set and still exists.
-                if let Some(folder) = folder.filter(|f| !f.trim().is_empty() && std::path::Path::new(f).is_dir()) {
-                    builder = builder.set_directory(folder);
-                }
-                builder.pick_file(move |file| {
-                    callback_app.state::<dialog_gate::DialogGateState>().picker_done(
-                        picker_id,
-                        &callback_label,
-                        "chooseDataFile",
-                    );
-                    let picked =
-                        file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
-                    let _ = callback_app.emit_to(callback_label.as_str(), "data-file-picked", picked);
-                });
-            })
-        },
-    );
+    app.clone()
+        .state::<dialog_gate::DialogGateState>()
+        .enqueue_picker(&gate_window, "chooseDataFile", move |picker_id| Box::new(move || {
+            let callback_app = app.clone();
+            let callback_label = label.clone();
+            let mut builder = app
+                .dialog()
+                .file()
+                .set_title("Import Data File")
+                .add_filter("Data File", &["csv", "tsv", "txt", "dat", "prn", "xlsx"]);
+            // The imports folder from Preferences (seq 225 remainder L14): the
+            // panel starts there when one is set and still exists.
+            if let Some(folder) = folder.filter(|f| !f.trim().is_empty() && std::path::Path::new(f).is_dir()) {
+                builder = builder.set_directory(folder);
+            }
+            builder.pick_file(move |file| {
+                callback_app
+                    .state::<dialog_gate::DialogGateState>()
+                    .picker_done(picker_id, &callback_label, "chooseDataFile");
+                let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
+                let _ = callback_app.emit_to(callback_label.as_str(), "data-file-picked", picked);
+            });
+        }));
 }
 
 /// The project windows, lowest label first ("project-2" before "project-10"),
 /// as `save_session` orders them.
 pub(crate) fn project_labels(app: &AppHandle) -> Vec<String> {
-    let mut labels: Vec<_> = app.webview_windows().keys().filter(|l| is_project(l)).cloned().collect();
+    let mut labels: Vec<_> = app
+        .webview_windows()
+        .keys()
+        .filter(|l| is_project(l))
+        .cloned()
+        .collect();
     labels.sort_by_key(|l| l.trim_start_matches("project-").parse::<u32>().unwrap_or(0));
     labels
 }
@@ -602,28 +592,24 @@ fn choose_method_file(app: AppHandle, window: WebviewWindow) {
     let label = window.label().to_string();
     // Process dialog gate (seq 750 round 13), as choose_project.
     let gate_window = label.clone();
-    app.clone().state::<dialog_gate::DialogGateState>().enqueue_picker(
-        &gate_window,
-        "chooseMethodFile",
-        move |picker_id| {
-            Box::new(move || {
-                let callback_app = app.clone();
-                let callback_label = label.clone();
-                app.dialog().file().set_title("Apply Method").add_filter("Titer Method File", &["pzm"]).pick_file(
-                    move |file| {
-                        callback_app.state::<dialog_gate::DialogGateState>().picker_done(
-                            picker_id,
-                            &callback_label,
-                            "chooseMethodFile",
-                        );
-                        let picked =
-                            file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
-                        let _ = callback_app.emit_to(callback_label.as_str(), "method-file-picked", picked);
-                    },
-                );
-            })
-        },
-    );
+    app.clone()
+        .state::<dialog_gate::DialogGateState>()
+        .enqueue_picker(&gate_window, "chooseMethodFile", move |picker_id| Box::new(move || {
+            let callback_app = app.clone();
+            let callback_label = label.clone();
+            app.dialog()
+                .file()
+                .set_title("Apply Method")
+                .add_filter("Titer Method File", &["pzm"])
+                .pick_file(move |file| {
+                    callback_app
+                        .state::<dialog_gate::DialogGateState>()
+                        .picker_done(picker_id, &callback_label, "chooseMethodFile");
+                    let picked =
+                        file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
+                    let _ = callback_app.emit_to(callback_label.as_str(), "method-file-picked", picked);
+                });
+        }));
 }
 
 /// File ▸ Merge…: the Open panel for a project file (`.hlx`, `.pzt`,
@@ -636,31 +622,25 @@ fn choose_merge_file(app: AppHandle, window: WebviewWindow) {
     let label = window.label().to_string();
     // Process dialog gate (seq 750 round 13), as choose_project.
     let gate_window = label.clone();
-    app.clone().state::<dialog_gate::DialogGateState>().enqueue_picker(
-        &gate_window,
-        "chooseMergeFile",
-        move |picker_id| {
-            Box::new(move || {
-                let callback_app = app.clone();
-                let callback_label = label.clone();
-                app.dialog()
-                    .file()
-                    .set_title("Merge Project")
-                    .add_filter("Titer Project", &["hlx", "pzt"])
-                    .add_filter("GraphPad Prism File", &["pzfx", "prism", "pzf"])
-                    .pick_file(move |file| {
-                        callback_app.state::<dialog_gate::DialogGateState>().picker_done(
-                            picker_id,
-                            &callback_label,
-                            "chooseMergeFile",
-                        );
-                        let picked =
-                            file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
-                        let _ = callback_app.emit_to(callback_label.as_str(), "merge-file-picked", picked);
-                    });
-            })
-        },
-    );
+    app.clone()
+        .state::<dialog_gate::DialogGateState>()
+        .enqueue_picker(&gate_window, "chooseMergeFile", move |picker_id| Box::new(move || {
+            let callback_app = app.clone();
+            let callback_label = label.clone();
+            app.dialog()
+                .file()
+                .set_title("Merge Project")
+                .add_filter("Titer Project", &["hlx", "pzt"])
+                .add_filter("GraphPad Prism File", &["pzfx", "prism", "pzf"])
+                .pick_file(move |file| {
+                    callback_app
+                        .state::<dialog_gate::DialogGateState>()
+                        .picker_done(picker_id, &callback_label, "chooseMergeFile");
+                    let picked =
+                        file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
+                    let _ = callback_app.emit_to(callback_label.as_str(), "merge-file-picked", picked);
+                });
+        }));
 }
 
 /// A window refused to close (its user chose Cancel): Titer doesn't quit after all.
@@ -736,20 +716,21 @@ fn quit_app(app: AppHandle) {
     }
 }
 
+
 mod clipboard;
 mod cloud_commands;
 mod dialog_gate;
 mod file_io;
-#[cfg(test)]
-mod main_tests;
 mod platform;
 mod r_engine;
 mod session;
+#[cfg(test)]
+mod main_tests;
 
 use clipboard::*;
 use cloud_commands::*;
+pub(crate) use file_io::{is_prism_container, sync_parent_dir, unique_tmp_path, write_atomically, check_extension};
 use file_io::*;
-pub(crate) use file_io::{check_extension, is_prism_container, sync_parent_dir, unique_tmp_path, write_atomically};
 use platform::*;
 use r_engine::*;
 use session::*;
@@ -779,9 +760,7 @@ fn main() {
             // discovery or consent. Copy-missing only, old dir kept.
             if let Ok(dir) = app.handle().path().app_data_dir() {
                 match identity::migrate_app_data(&dir) {
-                    Ok(n) if n > 0 => {
-                        eprintln!("identity migration: adopted {n} file(s) from the legacy app-data directory")
-                    }
+                    Ok(n) if n > 0 => eprintln!("identity migration: adopted {n} file(s) from the legacy app-data directory"),
                     Ok(_) => {}
                     Err(e) => eprintln!("identity migration failed (legacy data left in place): {e}"),
                 }
@@ -1079,3 +1058,4 @@ fn main() {
             _ => {}
         });
 }
+
