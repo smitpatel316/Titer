@@ -64,6 +64,10 @@ const state = {
 };
 
 const gate = new SharedProcessGate(() => {});
+// Mock native menu tree: rid -> child item specs, so menu.items()
+// returns the same shape installMenuBar built (Window/Help last).
+const menuChildren = new Map<number, unknown[]>();
+let nextMenuRid = 100;
 
 // Mock Rust flow event store: flow_import_fcs parses the FCS bytes the
 // spec seeded in the mock FS (FCS 3.x, float32/int, little/big endian —
@@ -209,18 +213,33 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return "light";
     case "plugin:window|get_all_windows":
       return ["main"];
-    case "plugin:menu|new":
-    case "plugin:menu|create_default":
-      return [1, "mock-menu"];
+    case "plugin:menu|new": {
+      const rid = nextMenuRid++;
+      const opts = (a.options ?? {}) as { items?: unknown[] };
+      menuChildren.set(rid, opts.items ?? []);
+      return [rid, `mock-menu-${rid}`];
+    }
+    case "plugin:menu|create_default": {
+      const rid = nextMenuRid++;
+      menuChildren.set(rid, [{ text: "Window", items: [] }, { text: "Help", items: [] }]);
+      return [rid, "mock-menu-default"];
+    }
     case "plugin:menu|is_enabled":
     case "plugin:menu|is_checked":
       return true;
     case "plugin:menu|text":
       return "";
-    case "plugin:menu|items":
-      // [rid, id, kind] tuples; installMenuBar takes the last two as
-      // the Window and Help submenus.
-      return [[2, "window", "Submenu"], [3, "help", "Submenu"]];
+    case "plugin:menu|items": {
+      const children = menuChildren.get(a.rid as number) ?? [];
+      return children.map((child) => {
+        if (Array.isArray(child)) return [child[0], `mock-item-${child[0]}`, child[1]];
+        const spec = child as { items?: unknown[]; checked?: boolean; item?: unknown };
+        const rid = nextMenuRid++;
+        menuChildren.set(rid, spec.items ?? []);
+        const kind = spec.items ? "Submenu" : spec.checked !== undefined ? "Check" : spec.item !== undefined ? "Predefined" : "MenuItem";
+        return [rid, `mock-item-${rid}`, kind];
+      });
+    }
     case "plugin:menu|get":
       return null;
     case "plugin:path|resolve_directory":
