@@ -368,12 +368,24 @@ const sanitizeXmlPart = (xml: string): string => {
   let cdata = xml.indexOf("<![CDATA[");
   let pi = xml.indexOf("<?");
   // No comment/CDATA marker anywhere (a marker inside a PI still counts
-  // here): nothing to sanitize, and the common part passes untouched.
-  if (comment < 0 && cdata < 0) return xml;
+  // here): nothing to sanitize, and the common part passes untouched —
+  // unless a processing instruction is unterminated, which refuses
+  // below; PIs alone never need the copy.
+  if (comment < 0 && cdata < 0) {
+    for (let at = pi; at >= 0; ) {
+      const end = xml.indexOf("?>", at + 2);
+      if (end < 0) throw new Error("This file isn't a valid .xlsx workbook — a processing instruction in one of its parts is unterminated.");
+      at = xml.indexOf("<?", end + 2);
+    }
+    return xml;
+  }
   // Index-of scan, not a regex: a part full of unterminated comment
   // markers must not make the sanitizer quadratic on crafted input.
-  // An unterminated comment/CDATA/PI leaves the rest raw — the part is
-  // truncated and the completeness/count checks refuse it as before.
+  // An unterminated comment/CDATA/PI refuses the workbook by name:
+  // leaving the rest raw (the previous behaviour) let the scans below
+  // read the trailing markup as real rows — a phantom row out of a
+  // comment the file never closed, with matched and declared counts
+  // agreeing because both scans saw the same unsanitized text.
   // A processing instruction is copied verbatim: a comment marker in
   // its data (`<?p <!-- ?>`) is PI text, not a comment start — reading
   // it as one would strip through the next real comment's end and
@@ -383,7 +395,7 @@ const sanitizeXmlPart = (xml: string): string => {
   for (;;) {
     if (pi >= 0 && (comment < 0 || pi < comment) && (cdata < 0 || pi < cdata)) {
       const end = xml.indexOf("?>", pi + 2);
-      if (end < 0) break;
+      if (end < 0) throw new Error("This file isn't a valid .xlsx workbook — a processing instruction in one of its parts is unterminated.");
       out += xml.slice(i, end + 2);
       i = end + 2;
       pi = xml.indexOf("<?", i);
@@ -391,7 +403,7 @@ const sanitizeXmlPart = (xml: string): string => {
       if (cdata >= 0 && cdata < i) cdata = xml.indexOf("<![CDATA[", i);
     } else if (comment >= 0 && (cdata < 0 || comment < cdata)) {
       const end = xml.indexOf("-->", comment + 4);
-      if (end < 0) break;
+      if (end < 0) throw new Error("This file isn't a valid .xlsx workbook — an XML comment in one of its parts is unterminated.");
       out += xml.slice(i, comment);
       i = end + 3;
       comment = xml.indexOf("<!--", i);
@@ -399,7 +411,7 @@ const sanitizeXmlPart = (xml: string): string => {
       if (pi >= 0 && pi < i) pi = xml.indexOf("<?", i);
     } else if (cdata >= 0) {
       const end = xml.indexOf("]]>", cdata + 9);
-      if (end < 0) break;
+      if (end < 0) throw new Error("This file isn't a valid .xlsx workbook — a CDATA section in one of its parts is unterminated.");
       out +=
         xml.slice(i, cdata) +
         xml
