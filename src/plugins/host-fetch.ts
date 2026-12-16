@@ -179,6 +179,20 @@ function plainError(message: string): Error {
   return new Error(message);
 }
 
+/** Whether a caller-supplied header key names `expected`, across the
+ *  spellings a transport would normalise to it. The broker's strips
+ *  (cross-origin Authorization, 303 Content-Type/Content-Length, the
+ *  multipart/JSON Content-Type guards) must not depend on the exact
+ *  key spelling surviving validation: the Rust hop transport trims
+ *  header names before sending (`plugin_fetch.rs` lowercases
+ *  `name.trim()`), so `"authorization "` would reach the next origin
+ *  intact while an exact comparison let it through. Trim + lowercase
+ *  is a superset of both transports' normalisation, so nothing a
+ *  transport accepts as that header escapes the strip. */
+function headerKeyIs(name: string, expected: string): boolean {
+  return name.trim().toLowerCase() === expected;
+}
+
 /** A multipart part's name, filename or content type must not carry
  *  characters that would break out of its header line (`"` starts a
  *  quoted-string, CR/LF starts a new header). */
@@ -385,7 +399,7 @@ export function validateHostFetchArgs(args: unknown): {
       // boundary lives in the Content-Type the host sets, so a
       // caller-supplied Content-Type would disagree with the wire
       // body and is rejected instead of silently overridden.
-      if (Object.keys(headers).some((h) => h.toLowerCase() === "content-type")) {
+      if (Object.keys(headers).some((h) => headerKeyIs(h, "content-type"))) {
         throw plainError("titer.fetch sets the multipart Content-Type itself — do not set one on a multipart upload.");
       }
       const encoded = encodeMultipartBody(a.body);
@@ -397,7 +411,7 @@ export function validateHostFetchArgs(args: unknown): {
       } catch {
         throw plainError("titer.fetch body could not be sent as JSON.");
       }
-      if (!Object.keys(headers).some((h) => h.toLowerCase() === "content-type")) {
+      if (!Object.keys(headers).some((h) => headerKeyIs(h, "content-type"))) {
         headers["Content-Type"] = "application/json";
       }
     }
@@ -675,7 +689,7 @@ export function createHostFetchHandler(options: HostFetchOptions): PluginHostHan
         }
         if (nextOrigin !== origin) {
           for (const name of Object.keys(currentHeaders)) {
-            if (name.toLowerCase() === "authorization") delete currentHeaders[name];
+            if (headerKeyIs(name, "authorization")) delete currentHeaders[name];
           }
         }
         if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === "POST")) {
@@ -683,8 +697,7 @@ export function createHostFetchHandler(options: HostFetchOptions): PluginHostHan
             currentMethod = "GET";
             currentBody = undefined;
             for (const name of Object.keys(currentHeaders)) {
-              const lower = name.toLowerCase();
-              if (lower === "content-type" || lower === "content-length") delete currentHeaders[name];
+              if (headerKeyIs(name, "content-type") || headerKeyIs(name, "content-length")) delete currentHeaders[name];
             }
           }
         }
