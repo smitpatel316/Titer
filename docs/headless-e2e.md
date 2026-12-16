@@ -1,0 +1,133 @@
+# Headless E2E — gating without a Mac
+
+Standing rule (Smit, Dec 16 2026): most gating is automated end-to-end
+tests in a framework — one command, mocked app/bridge, no Mac or agent
+manual testing. Mac proof is only for native-only legs. **Every bug fix
+and feature ships new unit + E2E tests as part of the code; a lane PR
+without tests is incomplete.** Test cases expand as bugs/features land,
+and coverage (TS + Rust, separately) is measured and ratcheted — it
+never drops release over release.
+
+## One command
+
+```sh
+npm run test:e2e:headless          # headless batch (mocked Tauri bridge)
+npm run test:e2e:headless:all      # whole Playwright UI suite, headless
+npm run test:coverage              # whole suite + TS coverage + ratchet check
+npm run test:e2e:headless -- --coverage   # batch + coverage report
+```
+
+Runs on Hatch, XPS, macOS, and CI (`.github/workflows/ui-smoke.yml`
+already runs the full Playwright suite on every PR, which includes the
+`headless-*.spec.ts` batch). No GUI session, no disposable HOME, no
+discovery.json. Deterministic: scripted dialog answers, in-memory FS,
+no network (telemetry POSTs are faked in-spec), parallel-safe
+(Playwright workers; each test gets a fresh page/profile).
+
+## The mock app
+
+- `tests/ui/tauri-internals-mock.ts` — the mocked Tauri bridge. Must be
+  a fixture's **first import** (the app reads `isNative` at load).
+  Routes `invoke` for the commands the app calls: file read/write/move
+  on an in-memory FS, native dialogs from a scripted answer queue, the
+  seq-750 process dialog gate backed by the real `SharedProcessGate`
+  (cross-window pins run production gate logic), clipboard, updater
+  channel/download/apply, MCP bookkeeping, backups, and the event
+  system (`plugin:event|listen` + `emitEvent` into the app). Unknown
+  commands are recorded in `mock.unhandled` and warned — new native
+  surface must teach the mock and add a case.
+- `tests/ui/headless-app-fixture.tsx` / `headless-app.html` — the real
+  `AppShell` (same tree `src/main.tsx` mounts) on the mock bridge,
+  exposing `window.__TITER_E2E_APP__` driver handles (native dialog
+  fns, dialog gate, project-file serializer, telemetry consent/flush).
+- `tests/ui/headless-helpers.ts` — `openHeadlessApp(page)` + `e2e(page,
+  fn)` evaluate driver. **Adding a case is trivial:** copy a
+  `headless-*.spec.ts`, drive DOM locators for user flows or `e2e()`
+  for bridge scenarios, expose one more handle in the fixture if
+  needed. Per-lane spec files only — never a shared `tests/checks.ts`.
+
+## Audit: the 102 Mac GUI E2E/MCP cases (Dec 16, main 63e5e2906)
+
+Suite: `e2e/mcp/suite.py` (11 core) + `cases_numeric.py` (68) +
+`cases_state.py` (21) + `cases_plotly_determinism.py` (2) = **102**.
+Classification: **A** runs headless today · **B** runs headless with
+the mocked bridge (this harness) · **C** truly needs native Mac.
+
+| Group | Cases | A | B | C | Notes |
+|---|---:|---:|---:|---:|---|
+| Core (import/round-trip/negative/invalid/tools/CLI) | 11 | 1 | 9 | 1 | `tools_list` already covered by cargo MCP tests (A). `state_q77_cli_arg` is a native launch-arg path (C; its parse logic is unit-testable in cargo). Import/round-trip/negative/invalid are format logic + bridge FS (B). |
+| Numeric analyses | 68 | 0 | 68 | 0 | MCP dispatch + webR run in Chromium; value pins largely duplicate node reference/parity suites, but the case-as-flow needs the bridge mock + dispatch harness (B). Largest migration batch. |
+| State/dialog | 21 | 1 | 18 | 2 | `state_q34_hlx_schema` is pure format (A-adjacent, counted A). `state_q42_clean_quit` + `state_q76_launch_isolation` are real quit/launch behavior (C). `state_m10_open_dedupe`, `state_m11_closed_window_jobs`, `state_u02_first_launch` are B with a native half kept as Mac smoke. Rest: cancel paths, table types, batch/duplicate/clone/summary/error-format/search — all B. |
+| Plotly determinism | 2 | 0 | 2 | 0 | Chromium Plotly export; the native save-dialog half is the seq-750 Mac leg. |
+| **Total** | **102** | **2** | **97** | **3** | **99/102 (97%) headless-able; 3 cases stay Mac.** |
+
+Gate legs beyond the 102: node checks/plane suites — headless today;
+Playwright UI suite — headless today (CI); cargo check/test — headless
+on Linux/XPS (Mac cargo only proves macOS `cfg` paths); Windows
+installer — native XPS build, download-only, never a gate; Linux
+AppImage — CI. The only legs that inherently need the Mac are the
+native-only checklist below.
+
+## Migrated so far (batch 1, this harness)
+
+| Spec | Cases | Mac original |
+|---|---:|---|
+| `headless-dialogs.spec.ts` | 5 | seq-750 dialog serialization/cross-window (was GUI-only crash repro; gate logic now pinned headless, incl. another window's render span blocking this window's dialog, FIFO, forgetWindow, save-picker extension) |
+| `headless-telemetry.spec.ts` | 3 | telemetry consent/queue/flush (default OFF posts nothing; opted-in flush drains once; failed POST keeps payload queued) |
+| `headless-project.spec.ts` | 4 | `roundtrip_hlx_demo` shape (duplicate table names kept, cell-identical), `negative_control_truncated`, `invalid_file_rejects`, `move_file` collision |
+| `headless-updater.spec.ts` | 2 | updater prompt wording, macOS installable + Windows manual-download (.exe/SmartScreen; Windows is the biggest user base) |
+| `headless-flow.spec.ts` | 1 | the whole FlowJo flow in one test: mock-Fortessa FCS import → compensation → gating → population stats (known 30/20/10% recovered) → stats table → Plotly graph SVG → Gating-ML export; fixture generated by `scripts/generate-flow-e2e-fcs.py` (no usable public Fortessa/comp-controls set; real-instrument quirks remain the residual gap) |
+| `headless-app.spec.ts` | 2 | app shell mounts on the bridge; unhandled-command guard; clipboard round-trip |
+
+17 headless cases. Assertions preserved vs the Mac originals for the
+project cases (duplicate-name multiset, truncation rejection, foreign
+file rejection); dialog/telemetry pins are new headless coverage for
+paths that previously had only GUI repro + source pins. Sweep-131 bug
+paths: dialog FIFO/destroy + telemetry consent/queue are the class-B
+(cross-window/state) shapes from the sweep-131 gate RCA; the
+remaining sweep-131 pins land with their fix PRs (#251–#255) and must
+each add a headless case here when the path is bridge-visible.
+
+## Reduced Mac checklist (native-only legs)
+
+Mac proof shrinks to what only a real Mac can prove. Everything else
+must be a headless case first:
+
+1. DMG build + install + launch from the mounted image (coalition /
+   bundle id `net.smitpatel.titer`, Gatekeeper posture).
+2. In-place update from the prior version (download → quit → swap →
+   relaunch; cancelled quit keeps the old version).
+3. Real native dialog presentation (sheet over export churn — the
+   seq-750 crash shape; one figure-export + dialog pass per release).
+4. Keychain access (AI provider keys, legacy fallback) and the
+   session gate (managed-Mac launch).
+5. First-launch identity migration from the legacy bundle id.
+6. Native menus, TCC folder prompts, quit/close-all with unsaved
+   windows, CLI/Finder file-open (`state_q77_cli_arg`,
+   `state_q76_launch_isolation`, `state_q42_clean_quit`).
+7. macOS-`cfg` cargo verdict when Rust platform code changed.
+
+The 102-case MCP suite stays as the migration source of truth until
+each case is migrated or explicitly kept; do not delete a Mac case
+until its headless replacement asserts the same pins.
+
+## Coverage
+
+- **TS:** `npm run test:coverage` collects Chromium JS coverage across
+  the whole Playwright suite (`TITER_COVERAGE=1`, wired in
+  `tests/ui/fixtures.ts`), maps served `src/**` modules back through
+  Vite sourcemaps, and reports served-module line % plus overall %
+  against all `src` lines (never-served files count uncovered and top
+  the hotspot list). `scripts/coverage-report.mjs --check` enforces
+  the ratchet in `tests/coverage-baseline.json` (fail below baseline
+  −0.2pp noise); `--update-baseline` only raises it. Baseline numbers
+  are recorded in the release report each release.
+- **Rust:** `cargo llvm-cov` (cargo-llvm-cov + llvm-tools) on XPS/Mac
+  where the toolchain lives; Hatch has `llvm-cov`/`llvm-profdata` in
+  the 1.99 toolchain but no cargo-llvm-cov wrapper and cargo runs go
+  through the shared claim. Rust baseline + ratchet land with the
+  first XPS/Mac coverage run (Plane-tracked); the baseline file's
+  `rust` block is the record.
+- Hotspots first: dialog/telemetry/flow/stats paths from sweep 131,
+  then the report's top-uncovered list. Coverage bought with
+  source-string pins does not count — cases must execute the code.

@@ -1,4 +1,12 @@
 #!/bin/bash
+# REDUCED MAC CHECKLIST (Dec 16, 2026): Mac proof is native-only legs —
+# DMG install/launch + coalition, in-place update, real native dialog
+# presentation (seq-750 shape), keychain, session gate, identity
+# migration, native menus/TCC/quit, CLI/Finder open, macOS-cfg cargo.
+# Everything else gates headless: npm run test:e2e:headless
+# (docs/headless-e2e.md). This script still runs the full historical
+# leg set until the 102 MCP cases finish migrating; shrink it leg by
+# leg as headless replacements land, never ahead of them.
 # Titer Mac release gate — full leg: npm ci, cargo check/test, vite build,
 # debug build, Playwright, GUI E2E MCP suite (wrapper .app + open), aarch64
 # DMG + launch proof.

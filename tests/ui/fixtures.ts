@@ -12,6 +12,13 @@
 // is expected in a scenario is a bug in the fixture or the app, and
 // waiving it here would recreate the overclaim.
 import { expect, test as base, type Page } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+// Coverage (docs/headless-e2e.md): with TITER_COVERAGE=1 each test's
+// Chromium JS coverage is written to coverage/raw/ for
+// scripts/coverage-report.mjs. Off by default — zero cost in the gate.
+let coverageSeq = 0;
 
 export const test = base.extend<{ zeroErrors: void }>({
   zeroErrors: [
@@ -28,7 +35,21 @@ export const test = base.extend<{ zeroErrors: void }>({
       page.on("console", (msg) => {
         if (msg.type() === "error") consoleErrors.push(msg.text());
       });
+      const collectCoverage = process.env.TITER_COVERAGE === "1";
+      if (collectCoverage) {
+        await page.coverage.startJSCoverage({ resetOnNavigation: false }).catch(() => {});
+      }
       await use();
+      if (collectCoverage) {
+        const entries = await page.coverage.stopJSCoverage().catch(() => []);
+        if (entries.length > 0) {
+          mkdirSync(join(process.cwd(), "coverage", "raw"), { recursive: true });
+          writeFileSync(
+            join(process.cwd(), "coverage", "raw", `cov-${process.pid}-${coverageSeq++}.json`),
+            JSON.stringify(entries),
+          );
+        }
+      }
       expect(pageErrors, "zero pageerror exceptions").toEqual([]);
       expect(consoleErrors, "zero console.error messages").toEqual([]);
     },

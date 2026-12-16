@@ -1,0 +1,169 @@
+// TS coverage from the headless E2E suite (docs/headless-e2e.md).
+//
+// Input: coverage/raw/*.json written by tests/ui/fixtures.ts when
+// TITER_COVERAGE=1 (Chromium JS coverage per Playwright test).
+// Output: line coverage of src/** modules the suite actually served,
+// mapped back through Vite's inline sourcemaps to original TS lines
+// when present, plus an overall figure against every src line (files
+// never served count as uncovered — that is the honest denominator
+// and the hotspot list for the next coverage batch).
+//
+// Ratchet: tests/coverage-baseline.json records the floor. `--check`
+// fails when either figure drops more than 0.2pp below baseline
+// (measurement noise); `--update-baseline` raises the floor to the
+// current numbers and refuses to lower it.
+import { existsSync, readdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+
+const root = process.cwd();
+const rawDir = join(root, "coverage", "raw");
+const baselinePath = join(root, "tests", "coverage-baseline.json");
+const check = process.argv.includes("--check");
+const update = process.argv.includes("--update-baseline");
+
+function srcFiles(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) srcFiles(path, out);
+    else if (/\.(ts|tsx)$/.test(name)) out.push(relative(root, path));
+  }
+  return out;
+}
+
+if (!existsSync(rawDir) || readdirSync(rawDir).length === 0) {
+  console.error("coverage: no raw data — run: npm run test:e2e:headless -- --coverage");
+  process.exit(2);
+}
+
+// Union covered byte ranges per served module.
+const modules = new Map(); // path -> { source, ranges: [start,end][] }
+for (const file of readdirSync(rawDir)) {
+  if (!file.endsWith(".json")) continue;
+  const entries = JSON.parse(readFileSync(join(rawDir, file), "utf8"));
+  for (const entry of entries) {
+    const match = /\/src\/([^?]+)/.exec(entry.url ?? "");
+    if (!match || !entry.source) continue;
+    const path = `src/${match[1]}`;
+    if (!/\.(ts|tsx)$/.test(path)) continue;
+    const mod = modules.get(path) ?? { source: entry.source, ranges: [] };
+    for (const fn of entry.functions ?? []) {
+      for (const range of fn.ranges ?? []) {
+        if (range.count > 0) mod.ranges.push([range.startOffset, range.endOffset]);
+      }
+    }
+    modules.set(path, mod);
+  }
+}
+
+let SourceMapConsumer = null;
+try {
+  ({ SourceMapConsumer } = await import("source-map-js"));
+} catch {
+  // Generated-line fallback below; still a consistent ratchet metric.
+}
+
+const perFile = new Map(); // path -> { covered, total }
+for (const [path, mod] of modules) {
+  const lines = mod.source.split("\n");
+  const lineStarts = [];
+  let offset = 0;
+  for (const line of lines) {
+    lineStarts.push(offset);
+    offset += line.length + 1;
+  }
+  const coveredGenLines = new Set();
+  for (const [start, end] of mod.ranges) {
+    let lo = 0, hi = lineStarts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (lineStarts[mid] <= start) lo = mid; else hi = mid - 1;
+    }
+    for (let i = lo; i < lines.length && lineStarts[i] < end; i++) {
+      if (lines[i].trim().length > 0) coveredGenLines.add(i + 1);
+    }
+  }
+  const mapMatch = /sourceMappingURL=data:application\/json;base64,([A-Za-z0-9+/=]+)/.exec(mod.source);
+  if (SourceMapConsumer && mapMatch) {
+    try {
+      const rawMap = JSON.parse(Buffer.from(mapMatch[1], "base64").toString("utf8"));
+      const consumer = new SourceMapConsumer(rawMap);
+      const mappedLines = new Set();
+      const coveredOrigLines = new Set();
+      consumer.eachMapping((m) => {
+        if (m.originalLine == null) return;
+        mappedLines.add(m.originalLine);
+        if (coveredGenLines.has(m.generatedLine)) coveredOrigLines.add(m.originalLine);
+      });
+      if (mappedLines.size > 0) {
+        perFile.set(path, { covered: coveredOrigLines.size, total: mappedLines.size, mapped: true });
+        continue;
+      }
+    } catch {
+      // fall through to generated lines
+    }
+  }
+  const total = lines.filter((l) => l.trim().length > 0).length;
+  perFile.set(path, { covered: coveredGenLines.size, total, mapped: false });
+}
+
+const allSrc = srcFiles(join(root, "src"));
+let servedCovered = 0, servedTotal = 0, allLines = 0;
+const hotspots = [];
+for (const path of allSrc) {
+  const lineCount = readFileSync(join(root, path), "utf8").split("\n").filter((l) => l.trim().length > 0).length;
+  allLines += lineCount;
+  const cov = perFile.get(path);
+  if (cov) {
+    servedCovered += cov.covered;
+    servedTotal += cov.total;
+    hotspots.push({ path, uncovered: cov.total - cov.covered, pct: cov.total ? (100 * cov.covered) / cov.total : 100 });
+  } else {
+    hotspots.push({ path, uncovered: lineCount, pct: 0, neverServed: true });
+  }
+}
+const servedPct = servedTotal ? (100 * servedCovered) / servedTotal : 0;
+const overallPct = allLines ? (100 * servedCovered) / allLines : 0;
+const mappedCount = [...perFile.values()].filter((v) => v.mapped).length;
+
+console.log(`TS coverage (headless E2E, Chromium JS coverage${mappedCount ? `, ${mappedCount}/${perFile.size} modules sourcemap-mapped` : ""}):`);
+console.log(`  served modules: ${perFile.size}/${allSrc.length} src files, line coverage ${servedPct.toFixed(2)}% (${servedCovered}/${servedTotal})`);
+console.log(`  overall vs all src lines: ${overallPct.toFixed(2)}% (${servedCovered}/${allLines})`);
+console.log("  top uncovered hotspots:");
+for (const h of hotspots.sort((a, b) => b.uncovered - a.uncovered).slice(0, 15)) {
+  console.log(`    ${h.path} — ${h.uncovered} uncovered lines (${h.pct.toFixed(1)}%${h.neverServed ? ", never served" : ""})`);
+}
+
+const current = {
+  ts: { servedLinePct: Number(servedPct.toFixed(2)), overallLinePct: Number(overallPct.toFixed(2)) },
+};
+if (update) {
+  const prev = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, "utf8")) : {};
+  for (const key of ["servedLinePct", "overallLinePct"]) {
+    if (prev.ts?.[key] != null && current.ts[key] < prev.ts[key]) {
+      console.error(`coverage ratchet: refusing to lower ${key} ${prev.ts[key]} -> ${current.ts[key]}`);
+      process.exit(1);
+    }
+  }
+  const next = { ...prev, ts: { ...(prev.ts ?? {}), ...current.ts }, updated: new Date().toISOString().slice(0, 10) };
+  writeFileSync(baselinePath, `${JSON.stringify(next, null, 2)}\n`);
+  console.log(`coverage baseline raised: ${JSON.stringify(next.ts)}`);
+}
+if (check) {
+  if (!existsSync(baselinePath)) {
+    console.error("coverage ratchet: no baseline — run with --update-baseline first");
+    process.exit(1);
+  }
+  const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
+  let failed = false;
+  for (const key of ["servedLinePct", "overallLinePct"]) {
+    const floor = baseline.ts?.[key];
+    if (floor == null) continue;
+    if (current.ts[key] < floor - 0.2) {
+      console.error(`coverage ratchet FAIL: ${key} ${current.ts[key]}% < baseline ${floor}%`);
+      failed = true;
+    } else {
+      console.log(`coverage ratchet ok: ${key} ${current.ts[key]}% >= baseline ${floor}% (-0.2pp noise)`);
+    }
+  }
+  if (failed) process.exit(1);
+}

@@ -34,6 +34,15 @@ export default async function globalSetup(config: FullConfig) {
     await page.waitForFunction(() => document.querySelector('[role="grid"]') !== null, { timeout: 120000 });
     // eslint-disable-next-line no-console
     console.log("globalSetup: Vite server warmed (grid-a11y grid rendered).");
+    // Same for the headless app-shell fixture: the full AppShell graph
+    // is the heaviest transform in the suite.
+    await page.goto(`${baseURL}/tests/ui/headless-app.html`);
+    await page.waitForFunction(
+      () => (window as unknown as { __TITER_E2E_APP__?: unknown }).__TITER_E2E_APP__ !== undefined,
+      { timeout: 120000 },
+    );
+    // eslint-disable-next-line no-console
+    console.log("globalSetup: Vite server warmed (headless app shell mounted).");
   } catch (err) {
     // eslint-disable-next-line no-console
     console.warn(
