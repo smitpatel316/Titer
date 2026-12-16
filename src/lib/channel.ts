@@ -426,14 +426,16 @@ export function assetForArch(manifest: ChannelManifest, arch: ArchLabel): Select
 }
 
 /** The pinned publisher public key (base64 Ed25519, raw 32 bytes).
- *  EMPTY until the key ceremony (Lane B scope): Smit generates the
- *  publisher keypair offline — the private key never enters this repo
- *  or any build — and sets this constant in the release that first
- *  ships signed manifests. Until then a signed manifest fails loud
- *  (see `verifyAssetSignature`): those bytes cannot be checked, and
- *  silently skipping the check would pretend they were. The failed
- *  #132 ceremony's destroyed key is NOT reused or regenerated here. */
-export const PUBLISHER_PUBLIC_KEY_B64 = "";
+ *  Pinned at the Dec 16, 2026 key ceremony: generated on Smit's Mac,
+ *  private half held only there (~/.titer/, 600) and backed up by
+ *  Smit offline — it never enters this repo or any build. SHA-256
+ *  fingerprint of the DER public key:
+ *  b6c81ee5b31fbb11b2ce8d98a0a4c0530566bbc922606205ca42758c415d5ef9.
+ *  A signed manifest that does not verify against this key fails
+ *  loud (see `verifyAssetSignature`). REQUIRE_MANIFEST_SIGNATURE
+ *  stays false until this key has shipped in a release and the live
+ *  channel is verified to sign every asset. */
+export const PUBLISHER_PUBLIC_KEY_B64 = "QIg4pUjDLWfw2ZohSfZcNfZWeGUgLlEIGPw1CHJM9f0=";
 
 /** Whether an unsigned manifest is refused outright. FALSE during the
  *  compat window: manifests published before signing existed carry no
