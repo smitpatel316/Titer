@@ -4,6 +4,9 @@ import { missingNodeMessage } from "../lib/missing-node";
 import { importTabularFile } from "../lib/tabular-import";
 import { defaultDocumentIo, readFileWithTimeout } from "./mcp-document";
 import { type McpJob } from "../native";
+import { listSavedWorkflows } from "../lib/workflow-library";
+import { runWorkflowsOnImport } from "./workflow-host";
+import { workflowHostDeps } from "./mcp-dispatch-project";
 import type { ProjectNode, TableData } from "./types";
 import type { TableMove } from "./references";
 import { isGrouped, isNested, leadOf } from "../lib/dataset";
@@ -171,6 +174,21 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
     throw jobErr(job, "imported the file but its table id could not be read back — ask titer_list_tables for the new table.");
   }
   const created = after.nodes[createdId]!;
+  // Saved-workflow library hookup (seq 94 remainder): every saved
+  // workflow whose on-import trigger matches this import runs against
+  // the imported table, in saved order. An empty library (the common
+  // case) changes nothing; reports ride in the result so a failed
+  // step is never silent.
+  const savedWorkflows = listSavedWorkflows();
+  const workflowReports =
+    savedWorkflows.length > 0 && deps.actions
+      ? await runWorkflowsOnImport(
+          workflowHostDeps(job, deps),
+          savedWorkflows,
+          table.tableType,
+          created.data ?? table.data,
+        )
+      : undefined;
   return {
     result: {
       project_id: job.project_id,
@@ -180,6 +198,7 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
       rows: created.data?.rows.length ?? 0,
       data_columns: (created.data?.columns.length ?? 1) - 1,
       notes: table.notes,
+      ...(workflowReports ? { workflow_reports: workflowReports } : {}),
     },
     created: { table_id: createdId },
   };

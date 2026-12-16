@@ -22,8 +22,11 @@ import { TEMPLATES, planTemplateApply, templateById } from "../lib/templates";
 import { runScript } from "../lib/prism-script";
 import { type McpJob } from "../native";
 import { missingNodeMessage } from "../lib/missing-node";
-import type { ProjectNode } from "./types";
+import type { ProjectNode, TableData, TableType } from "./types";
 import { TABLES } from "../views/tables/index";
+import { runWorkflow, serializeWorkflow, validateWorkflow, type Workflow } from "../workflows";
+import type { WorkflowHostDeps } from "./workflow-host";
+import { createProductionWorkflowHost } from "./workflow-host";
 
 import type { JobCompletion, JobDeps } from "./mcp-dispatch-types";
 import {
@@ -332,6 +335,99 @@ export async function executeBatchRunAnalysis(job: McpJob, deps: JobDeps): Promi
       },
     },
     created: { analysis_ids: report.created.map((c) => c.analysisId) },
+  };
+}
+
+/** The store-shaped host deps for a workflow run, from the job's
+ *  injected actions. Absent actions, there is no host — the run refuses
+ *  plainly instead of half-creating nodes. `createTableWithData`'s
+ *  declared job-deps type says void; the real store action returns the
+ *  new id, and the host needs it, so the id is read back through the
+ *  return value when present (the settle-then-read pattern guards the
+ *  rest). Export steps fail loudly: no export writer is connected on
+ *  the MCP path (the host's pinned behaviour). */
+export function workflowHostDeps(job: McpJob, deps: JobDeps): WorkflowHostDeps {
+  const actions = deps.actions;
+  if (!actions) throw jobErr(job, "this window can't run workflows (no store actions).");
+  const createWithData = actions.createTableWithData as unknown as (
+    t: TableType,
+    d: TableData,
+    n: string,
+  ) => string;
+  return {
+    createTableWithData: (tableType, data, name) => createWithData(tableType, data, name),
+    getNode: (id) => deps.getState().nodes[id],
+    updateTable: (id, data, label) => actions.updateTable(id, data, label),
+    createAnalysis: (parentId, analysisType, params) =>
+      (deps.createAnalysis ?? (() => { throw new Error("This window can't create analyses (no createAnalysis)."); }))(
+        parentId,
+        analysisType,
+        params,
+      ),
+    renameNode: (id, name) => (deps.renameNode ?? actions.renameNode)(id, name),
+    createGraph: (parentId, graphType, options) => actions.createGraph(parentId, graphType, options),
+    createFigure: (graphIds) => actions.createFigure(graphIds),
+    updateFigure: (id, patch) => actions.updateFigure(id, patch),
+    // An injected runner (tests) replaces the real one; production
+    // dispatch omits it and the host defaults to stats' runAnalysis.
+    ...(deps.run ? { runAnalysis: deps.run } : {}),
+  };
+}
+
+function workflowArg(job: McpJob): Workflow {
+  const raw = (job.args as { workflow?: unknown } | null)?.workflow;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw jobErr(job, "“workflow” must be a workflow object (id, name, steps) — draft one with titer_draft_workflow first.");
+  }
+  return raw as Workflow;
+}
+
+export async function executeDraftWorkflow(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
+  // Draft a workflow (seq 94): validate the recipe and hand back its
+  // canonical `.titer-workflow` file text. Nothing is created or saved —
+  // drafting is pure, so an invalid draft reports its issues instead of
+  // throwing (the caller fixes and re-drafts).
+  void deps;
+  const workflow = workflowArg(job);
+  const issues = validateWorkflow(workflow);
+  if (issues.length) {
+    return {
+      result: {
+        project_id: job.project_id,
+        valid: false,
+        workflow_id: typeof workflow.id === "string" ? workflow.id : null,
+        issues: issues.map((i) => ({ path: i.path, message: i.message })),
+      },
+    };
+  }
+  return {
+    result: {
+      project_id: job.project_id,
+      valid: true,
+      workflow_id: workflow.id,
+      name: workflow.name,
+      file: serializeWorkflow(workflow),
+    },
+  };
+}
+
+export async function executeRunWorkflow(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
+  // Run a saved workflow against run-input tables (seq 94): the
+  // production host creates real nodes through the store, one visible
+  // step at a time. `inputs` are whole tables ({columns, rows, …});
+  // an import step consumes them in order. The run report names every
+  // failed/skipped step — completed-with-failures is a reported
+  // outcome, not a job error.
+  const workflow = workflowArg(job);
+  const rawInputs = (job.args as { inputs?: unknown } | null)?.inputs;
+  const inputs: TableData[] = Array.isArray(rawInputs) ? (rawInputs as TableData[]) : [];
+  const host = createProductionWorkflowHost(workflowHostDeps(job, deps));
+  const report = await runWorkflow(workflow, host, { inputs });
+  return {
+    result: { project_id: job.project_id, report },
+    created: {
+      nodes: report.steps.filter((s) => s.nodeId).map((s) => s.nodeId),
+    },
   };
 }
 

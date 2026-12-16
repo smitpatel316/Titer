@@ -1923,6 +1923,46 @@ pub struct ApplyWandArgs {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct BatchRunAnalysisArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// One concrete analysis type to run on every target table (never a
+    /// picker meta-type such as "compare-many-groups" — name the test).
+    pub analysis_type: String,
+    /// The tables to analyse, as shown by titer_list_tables.
+    pub table_ids: Vec<String>,
+    /// Params for that analysis; omit for the defaults.
+    #[serde(default)]
+    pub params: Option<serde_json::Value>,
+    /// Display name for the created analyses; omit for the test's own name.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct RunWorkflowArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The workflow recipe ({ id, name, steps }) to run.
+    pub workflow: serde_json::Value,
+    /// Run-input tables ({ columns, rows, … }), consumed by import steps
+    /// in order. Omit when the workflow needs no new data.
+    #[serde(default)]
+    pub inputs: Vec<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DraftWorkflowArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The workflow recipe ({ id, name, steps }) to validate.
+    pub workflow: serde_json::Value,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct RecommendTestsArgs {
     /// Window label of the project ("project-1"); omit for the front project.
     #[serde(default)]

@@ -1684,7 +1684,7 @@ check("ai-connections-copy: detailed permissions and loopback setup stay in thei
   const source = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
   const permissions = source.match(/<Disclosure label="Permissions"[\s\S]*?<\/Disclosure>/)?.[0] ?? "";
   const manualSetup = source.match(/<Disclosure label="Manual setup"[\s\S]*?<\/Disclosure>/)?.[0] ?? "";
-  ok(permissions.includes("28 read-only and 80 that"), "permission details belong with the tool groups");
+  ok(permissions.includes("29 read-only and 82 that"), "permission details belong with the tool groups");
   ok(manualSetup.includes("127.0.0.1"), "local-address details belong with the token");
   ok(!source.includes("never sends data anywhere"), "connected apps can read project data");
 });
@@ -72517,7 +72517,7 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("108 tools"), "mcp.rs header must count 108 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763");
+  ok(mcp.includes("111 tools"), "mcp.rs header must count 111 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readMcpDispatchSource();
@@ -72528,8 +72528,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 108"),
-    "mcp-coverage-180.ts must expect 108 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 111"),
+    "mcp-coverage-180.ts must expect 111 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB",
   );
 });
 
@@ -74008,8 +74008,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 108;"),
-    "the MCP coverage pin must expect 108 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 111;"),
+    "the MCP coverage pin must expect 111 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -74233,26 +74233,26 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (28 read-only, 80 mutating, 108 tools).
+// every user-facing count must agree (29 read-only, 82 mutating, 111 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog and the README, or this pin fails. (History: the docs claimed 22 read-only / 62 mutating
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhere", () => {
+check("mcp-readonly-split: 29 read-only / 82 mutating / 111 tools agree everywhere", () => {
   const mcp = readRustMcpSource();
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
-  strictEqual(trueCount, 28, `mcp.rs must mark 28 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 80, `mcp.rs must mark 80 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 108, "every tool must carry exactly one read_only_hint");
+  strictEqual(trueCount, 29, `mcp.rs must mark 29 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(falseCount, 82, `mcp.rs must mark 82 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 111, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     12,
     "mcp.rs must mark 12 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout, titer_arrange_drawing_objects and, since seq 744, titer_delete_floating_note)",
   );
-  // The 28 read-only tools — a flip, rename, or new tool fails here
+  // The 29 read-only tools — a flip, rename, or new tool fails here
   // until the docs below are updated to match. (Sorted so modularizing
   // `mcp.rs` into domain submodules doesn't break set equality.)
   const expectedReadOnly = [
@@ -74265,7 +74265,7 @@ check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhe
     "titer_list_plugin_analyses", "titer_list_regenerable_graphs",
     "titer_list_layouts", "titer_list_tabs",
     "titer_sample_size_power", "titer_recommend_tests", "titer_cloud_status", "titer_cloud_list",
-    "titer_cloud_metadata", "titer_cloud_revisions",
+    "titer_cloud_metadata", "titer_cloud_revisions", "titer_draft_workflow",
   ];
   const found: string[] = [];
   for (const m of mcp.matchAll(/read_only_hint = true/g)) {
@@ -74275,16 +74275,16 @@ check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhe
     ok(name, "every read_only_hint = true must sit in a named tool attribute");
     found.push(name!);
   }
-  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 28 pinned here");
+  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 29 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("108 tools: 28 read-only"), "mcp.rs header must say 108 tools: 28 read-only");
+  ok(mcp.includes("111 tools: 29 read-only"), "mcp.rs header must say 111 tools: 29 read-only");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("28 of the 108 are read-only and 80 are not"),
-    "server instructions must say 28 of the 108 are read-only and 80 are not",
+    mcp.includes("29 of the 111 are read-only and 82 are not"),
+    "server instructions must say 29 of the 111 are read-only and 82 are not",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -74293,14 +74293,14 @@ check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhe
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("28 read-only and 80 that"),
-    "AI Connections dialog must say 28 read-only and 80 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("29 read-only and 82 that"),
+    "AI Connections dialog must say 29 read-only and 82 that change your project",
   );
   // The README advertises the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
-    readFileSync("README.md", "utf8").includes("28 only read, 80 can change"),
-    "README must say 108 tools: 28 only read, 80 can change your project",
+    readFileSync("README.md", "utf8").includes("29 only read, 82 can change"),
+    "README must say 111 tools: 29 only read, 82 can change your project",
   );
   // Inventory (§6 / §10 / §12 in the old contract doc) now read from the
   // allowlist groups and the per-tool annotations in mcp.rs — the same
@@ -74329,7 +74329,7 @@ check("mcp-readonly-split: 28 read-only / 80 mutating / 108 tools agree everywhe
     ok(ann.includes("open_world_hint = false"), `${tool} must be annotated open_world_hint = false`);
   }
   // §10: the rollup totals are the counts already pinned above (28
-  // read-only, 80 mutating, 108 total, 12 destructive since seq 744) —
+  // read-only, 82 mutating, 111 total, 12 destructive since seq 744) —
   // and the destructive tools the rollup named must each carry the hint.
   for (const tool of ["titer_refresh_linked_data", "titer_close_tab", "titer_delete_layout", "titer_arrange_drawing_objects", "titer_delete_floating_note"])
     ok(
@@ -74903,7 +74903,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"'),
     "the flow allowlist group must hold all nine flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 108;"), "the MCP coverage pin must expect 108 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 111;"), "the MCP coverage pin must expect 111 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
@@ -76232,8 +76232,8 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
   );
   ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 108;"),
-    "the MCP coverage pin must expect 108 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 111;"),
+    "the MCP coverage pin must expect 111 tools",
   );
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeExportFlowFcs === "function", "src/store/mcp-flow.ts must export executeExportFlowFcs");
