@@ -84,6 +84,7 @@ import { GRAPHS } from "../graphs";
 import { DEFAULT_GRAPH_OPTIONS, clamp, type FigurePanel, type ProjectNode, type Resolution } from "../../store/types";
 import { PanelPlot } from "./panel-plot";
 import { frozenFigureNodes } from "./panel-figure";
+import { resultsPanelResult, resultsPanelTable } from "./results-panel";
 import { DrawingObjectsLayer } from "../../components/drawing-objects";
 import { AddFloatingNoteButton, FloatingNotesLayer } from "../../components/floating-notes";
 import { graphDrawingObjectsExport } from "../../lib/drawing-object-export";
@@ -305,6 +306,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
       );
   };
   const [addGraphId, setAddGraphId] = React.useState("");
+  const [addAnalysisId, setAddAnalysisId] = React.useState("");
   // Panels a preset dropped from the grid (seq 308): their graphs are still
   // in the project, just unassigned — listed below the preset picker until
   // they are added back (here, or through "Add a graph…").
@@ -368,6 +370,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
   }, [setExplicitZoom]);
 
   const graphs = Object.values(nodes).filter((n) => n.type === "graph");
+  const analyses = Object.values(nodes).filter((n) => n.type === "analysis");
   const available = graphs.filter((g) => !panels.some((p) => p.graphId === g.id));
   const missing = missingPanels(panels, figureNodes);
   const legend = sharedLegendCheck(panels, figureNodes);
@@ -402,6 +405,30 @@ export function FigureView({ node }: { node: ProjectNode }) {
       at,
     );
     setAddGraphId("");
+  };
+
+  // A results panel (seq 324): bound to an analysis node by id, drawing
+  // its live results table — never a copy, so a recompute moves it.
+  const addResultsPanel = (analysisId: string, at?: { row: number; col: number }) => {
+    const analysis = nodes[analysisId];
+    if (!analysis) return;
+    setError(null);
+    insertPanel(
+      {
+        graphId: "",
+        kind: "results",
+        analysisId,
+        analysisName: analysis.name,
+        label: "",
+        title: "",
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+      },
+      at,
+    );
+    setAddAnalysisId("");
   };
 
   const addBlankPanel = (at?: { row: number; col: number }) => {
@@ -551,7 +578,11 @@ export function FigureView({ node }: { node: ProjectNode }) {
     if (id.startsWith("add-graph:")) {
       const graphId = id.slice("add-graph:".length);
       if (graphId !== "none") addPanel(graphId, at);
+    } else if (id.startsWith("add-results:")) {
+      const analysisId = id.slice("add-results:".length);
+      if (analysisId !== "none") addResultsPanel(analysisId, at);
     } else if (id === "open-graph" && panel) setActiveNode(panel.graphId);
+    else if (id === "open-analysis" && panel?.analysisId) setActiveNode(panel.analysisId);
     else if (id === "locate-image" && panel) void locateImage(panel);
     else if (id === "add-image") {
       imageTargetRef.current = at;
@@ -591,14 +622,27 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const panelMenu = (panel: FigurePanel, event: { clientX: number; clientY: number }) => {
     setSelectedKey(panelKey(panel));
     showMenu(
-      figurePanelMenu(panel, available, nodes[panel.graphId]?.name),
+      figurePanelMenu(
+        panel,
+        available,
+        nodes[panel.graphId]?.name,
+        analyses.map((a) => ({ id: a.id, name: a.name })),
+      ),
       panel,
       undefined,
       event,
     );
   };
   const cellMenu = (row: number, col: number, event: { clientX: number; clientY: number }) =>
-    showMenu(figureCellMenu(available), undefined, { row, col }, event);
+    showMenu(
+      figureCellMenu(
+        available,
+        analyses.map((a) => ({ id: a.id, name: a.name })),
+      ),
+      undefined,
+      { row, col },
+      event,
+    );
   const menuKey = (open: (event: { clientX: number; clientY: number }) => void) => (e: React.KeyboardEvent) => {
     if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
       e.preventDefault();
@@ -783,11 +827,24 @@ export function FigureView({ node }: { node: ProjectNode }) {
           <Button variant="ghost" onClick={() => void linkImage()}>
             Link Image Panel…
           </Button>
+          <Select
+            value={addAnalysisId}
+            onChange={(v) => setAddAnalysisId(v)}
+            placeholder={analyses.length ? "Add a results panel…" : "No analyses in this project yet"}
+            options={analyses.map((a) => ({
+              value: a.id,
+              label: `${nodes[a.parentId ?? ""]?.name ?? "—"} — ${a.name}`,
+            }))}
+          />
+          <Button disabled={!addAnalysisId} onClick={() => addAnalysisId && addResultsPanel(addAnalysisId)}>
+            Add Results Panel
+          </Button>
           <p className="text-small text-secondary">
             A graph can appear in a figure only once — to use it twice, duplicate the graph first (or right-click
             its panel and Duplicate Panel). A blank panel is an empty cell for layout; an image panel embeds a
             picture (a gel, blot or photo) beside the graphs, or links the file by path when it is too large to
-            embed — the export embeds it either way. Or drag a graph from the sidebar onto a panel — or drag a
+            embed — the export embeds it either way. A results panel shows a bound analysis&apos;s live results table:
+            it updates when the analysis recomputes, and freezing the figure pins it like the graphs. Or drag a graph from the sidebar onto a panel — or drag a
             panel onto another — to arrange the figure. Right-click a panel or an empty cell for its menu.
           </p>
           {error && <p className="text-small text-support-red">{error}</p>}
@@ -1209,6 +1266,11 @@ export function FigureView({ node }: { node: ProjectNode }) {
                     // The cell this panel's drop target covers, highlighted while a drag hovers it.
                     const dropHovered =
                       dropTarget !== null && dropTarget.row === panel.row && dropTarget.col === panel.col;
+                    const boundAnalysis =
+                      panel.kind === "results" && panel.analysisId ? nodes[panel.analysisId] : undefined;
+                    const resultsResult =
+                      panel.kind === "results" ? resultsPanelResult(panel, node, nodes) : undefined;
+                    const resultsTable = resultsResult ? resultsPanelTable(resultsResult) : null;
                     return (
                       <div
                         key={panelKey(panel)}
@@ -1254,7 +1316,10 @@ export function FigureView({ node }: { node: ProjectNode }) {
                             });
                           else clearSelectedText();
                         }}
-                        onDoubleClick={() => graph && setActiveNode(graph.id)}
+                        onDoubleClick={() => {
+                          if (graph) setActiveNode(graph.id);
+                          else if (boundAnalysis) setActiveNode(boundAnalysis.id);
+                        }}
                         onPointerDown={(e) => startPanelDrag(e, panel)}
                       >
                         {!isGraph && panel.kind === "blank" ? (
@@ -1320,6 +1385,65 @@ export function FigureView({ node }: { node: ProjectNode }) {
                             >
                               {panel.title}
                             </span>
+                            )}
+                          </>
+                        ) : !isGraph && panel.kind === "results" ? (
+                          <>
+                            {resultsTable && resultsTable.rows.length ? (
+                              <div className="h-full w-full overflow-auto bg-white px-2 py-1">
+                                <table className="w-full text-small">
+                                  <thead>
+                                    <tr>
+                                      {resultsTable.header.map((h, i) => (
+                                        <th key={i} className={`font-normal text-secondary ${i === 0 ? "text-left" : "text-right"}`}>
+                                          {h}
+                                        </th>
+                                      ))}
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {resultsTable.rows.map((r, ri) => (
+                                      <tr key={ri}>
+                                        <td className="text-secondary">{r[0]}</td>
+                                        <td className="text-right">{r[1]}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            ) : (
+                              <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-white px-2 text-center">
+                                <p className="text-small text-secondary">
+                                  {!boundAnalysis
+                                    ? panel.analysisName
+                                      ? `Analysis “${panel.analysisName}” is missing.`
+                                      : "The analysis this panel showed is gone."
+                                    : resultsResult
+                                      ? "This result has no Statistic rows to show in a panel."
+                                      : node.frozen
+                                        ? "No result was computed when the figure was frozen."
+                                        : "Not computed yet — run the analysis to fill this panel."}
+                                </p>
+                                {!boundAnalysis && (
+                                  <Button variant="ghost" onClick={() => removePanel(panel)}>
+                                    Remove Panel
+                                  </Button>
+                                )}
+                              </div>
+                            )}
+                            <span
+                              data-text-element="labels"
+                              className={`absolute top-1 left-2 text-regular font-bold${textRing("labels")}`}
+                            >
+                              {panel.label}
+                            </span>
+                            {panel.title && (
+                              <span
+                                data-text-element="panelTitle"
+                                className={`absolute top-1 left-1/2 -translate-x-1/2 text-small font-bold${textRing("panelTitle", panelKey(panel))}`}
+                              >
+                                {panel.title}
+                              </span>
                             )}
                           </>
                         ) : !graph ? (

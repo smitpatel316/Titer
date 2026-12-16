@@ -1633,6 +1633,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
           if (Object.keys(extraByTable).length) next.frozenDataByTable = extraByTable;
           else delete next.frozenDataByTable;
           delete next.frozenDataByGraph;
+          delete next.frozenResultsByAnalysis;
         } else {
           const byGraph: Record<string, TableData> = {};
           const byTable: Record<string, TableData> = {};
@@ -1658,9 +1659,22 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
               if (extra) byTable[id] = JSON.parse(JSON.stringify(extra));
             }
           }
-          if (!Object.keys(byGraph).length) return state; // nothing to freeze from
+          // Results panels (seq 324) snapshot beside the graphs: each
+          // bound analysis's cached result as it is now (an already-
+          // frozen analysis keeps its own — its cachedResult IS its
+          // frozen result). A panel whose analysis has not computed
+          // snapshots nothing and follows the live result on unfreeze.
+          const byResults: Record<string, AnalysisResult> = {};
+          for (const panel of node.panels ?? []) {
+            if (panel.kind !== "results" || !panel.analysisId) continue;
+            const cached = state.nodes[panel.analysisId]?.cachedResult;
+            if (cached && "stats" in cached) byResults[panel.analysisId] = JSON.parse(JSON.stringify(cached));
+          }
+          if (!Object.keys(byGraph).length && !Object.keys(byResults).length) return state; // nothing to freeze from
           next.frozen = true;
           next.frozenDataByGraph = byGraph;
+          if (Object.keys(byResults).length) next.frozenResultsByAnalysis = byResults;
+          else delete next.frozenResultsByAnalysis;
           if (Object.keys(byTable).length) next.frozenDataByTable = byTable;
           else delete next.frozenDataByTable;
           delete next.frozenData;
@@ -1670,6 +1684,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         delete next.frozenData;
         delete next.frozenDataByGraph;
         delete next.frozenDataByTable;
+        delete next.frozenResultsByAnalysis;
       }
       return { ...state, nodes: { ...state.nodes, [action.id]: next }, isDirty: true };
     }

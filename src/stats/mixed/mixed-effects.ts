@@ -387,6 +387,16 @@ export async function runMixedEffects(
     `s<-summary(m);co<-s$coefficients;nc<-ncol(co);ix<-match(c(${coefNames.map(rStr).join(",")}),rownames(co));` +
     krSetup +
     `vc<-as.data.frame(lme4::VarCorr(m));` +
+    // Nakagawa (2017) variance decomposition + residual diagnostics
+    // (plane3 lane H, #140 pinned remainder): vf is the sample variance
+    // of the fixed-effect predictions over the observed rows, vr the
+    // summed random-effect variances; the marginal/conditional R² are
+    // formed in TS from vf/vr/ve. Every piece is tryCatch-guarded to NA
+    // so a diagnostics failure (a perfect fit's constant residuals make
+    // shapiro.test error) can never break a fit that worked before.
+    `dg<-tryCatch({rs<-residuals(m);fs<-fitted(m);sw<-stats::shapiro.test(rs);c(sd=stats::sd(rs),w=unname(sw$statistic),p=sw$p.value,cor=stats::cor(fs,rs))},error=function(e)c(sd=NA_real_,w=NA_real_,p=NA_real_,cor=NA_real_));` +
+    `nakvf<-tryCatch(stats::var(as.numeric(stats::model.matrix(m)%*%lme4::fixef(m))),error=function(e)NA_real_);` +
+    `nakvr<-sum(vc$vcov[vc$grp!="Residual"]);` +
     `c(${coefKeys.join(",")},` +
     `sv=vc$vcov[vc$grp=="subj"],ssd=vc$sdcor[vc$grp=="subj"],` +
     `rv=vc$vcov[vc$grp=="Residual"],rsd=vc$sdcor[vc$grp=="Residual"],` +
@@ -395,7 +405,8 @@ export async function runMixedEffects(
     `singular=as.numeric(lme4::isSingular(m)),nwarn=length(warns),` +
     `conv=as.numeric(any(grepl("failed to converge",warns))),` +
     `unident=as.numeric(any(grepl("unidentifiable",warns))),` +
-    `bound=as.numeric(any(grepl("singular|boundary",warns)))` +
+    `bound=as.numeric(any(grepl("singular|boundary",warns))),` +
+    `nakVf=nakvf,nakVr=nakvr,dgSd=unname(dg["sd"]),dgW=unname(dg["w"]),dgP=unname(dg["p"]),dgCor=unname(dg["cor"])` +
     `${useKr ? ",krOk=kr$ok" : ""}${dfMethod === "auto" ? ",sattOk=as.numeric(nc>=5)" : ""})`;
 
   let v: Awaited<ReturnType<typeof evalNamedVector>>;
@@ -430,6 +441,24 @@ export async function runMixedEffects(
     { label: "BIC", value: v.bic ?? null },
     { label: "Log-likelihood", value: v.ll ?? null },
     { label: "REML criterion", value: v.reml ?? null },
+    // Nakagawa et al. (2017): marginal R² = σ²f/(σ²f+σ²r+σ²e),
+    // conditional = (σ²f+σ²r)/(denominator). Null when any variance is
+    // unavailable or the denominator is not positive (a constant fit).
+    ...(() => {
+      const vf = v.nakVf ?? null;
+      const vr = v.nakVr ?? null;
+      const ve = v.rv ?? null;
+      const denom = vf != null && vr != null && ve != null ? vf + vr + ve : null;
+      const usable = vf != null && vr != null && ve != null && denom != null && denom > 0;
+      return [
+        { label: "Marginal R² (Nakagawa)", value: usable ? vf / denom : null },
+        { label: "Conditional R² (Nakagawa)", value: usable ? (vf + vr) / denom : null },
+      ];
+    })(),
+    { label: "Residuals Shapiro-Wilk W", value: v.dgW ?? null },
+    { label: "Residuals Shapiro-Wilk P", value: v.dgP ?? null },
+    { label: "Residual SD", value: v.dgSd ?? null },
+    { label: "Fitted-residual correlation", value: v.dgCor ?? null },
     { label: "Observations used", value: v.nobs ?? obs.length },
     { label: "Observations in table", value: total },
     { label: "Observations dropped as missing", value: dropped },

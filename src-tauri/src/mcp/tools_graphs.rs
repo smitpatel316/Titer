@@ -1136,14 +1136,16 @@ impl TiterMcpServer {
     /// of the 9 arrangement presets ("1x1" through "3x3") — it re-grids
     /// the figure and never deletes a graph (graphs that no longer fit
     /// are reported as unplaced). A panel is a graph
-    /// ({ graphId }), a blank cell ({ kind: "blank" }) for layout, or a
+    /// ({ graphId }), a blank cell ({ kind: "blank" }) for layout, a
     /// picture ({ kind: "image", imageData or a linked image { path },
-    /// imageName? }); preserved compat fields from a read (image,
+    /// imageName? }), or a live results table
+    /// ({ kind: "results", analysisId }) bound to an analysis node;
+    /// preserved compat fields from a read (image,
     /// unknownKind, graph, x/y/width/height) may be sent back and are
     /// kept (sweep 117).
     #[tool(
         name = "titer_update_figure",
-        description = "Change a figure: layout is the figure fields to change — panels, grid, preset (one of the 9 arrangement presets, \"1x1\" through \"3x3\" — re-grids the figure, never deletes a graph; graphs that no longer fit are reported as unplaced), figureSize, labelStyle, figureTitle, sharedLegend, backgroundColor (#rrggbb page colour), dpi. Panels are graphs ({ graphId }), blank cells ({ kind: \"blank\" }), or pictures ({ kind: \"image\", imageData or a linked image { path }, imageName? }); preserved compat fields from a read (image, unknownKind, graph, x/y/width/height) may be sent back and are kept.",
+        description = "Change a figure: layout is the figure fields to change — panels, grid, preset (one of the 9 arrangement presets, \"1x1\" through \"3x3\" — re-grids the figure, never deletes a graph; graphs that no longer fit are reported as unplaced), figureSize, labelStyle, figureTitle, sharedLegend, backgroundColor (#rrggbb page colour), dpi. Panels are graphs ({ graphId }), blank cells ({ kind: \"blank\" }), or pictures ({ kind: \"image\", imageData or a linked image { path }, imageName? }), or live results tables ({ kind: \\\"results\\\", analysisId }) bound to an analysis node; preserved compat fields from a read (image, unknownKind, graph, x/y/width/height, analysisId on results panels) may be sent back and are kept.",
         annotations(
             title = "Update figure",
             read_only_hint = false,

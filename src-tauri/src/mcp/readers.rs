@@ -1516,6 +1516,8 @@ pub(super) fn read_figure(project_id: &str, snapshot: &serde_json::Value, figure
                 .map(|p| {
                     serde_json::json!({
                         "graph_id": p.get("graphId").and_then(|v| v.as_str()),
+                        "kind": p.get("kind").and_then(|v| v.as_str()).unwrap_or("graph"),
+                        "analysis_id": p.get("analysisId").and_then(|v| v.as_str()),
                         "rect": {
                             "row": p.get("row").and_then(|v| v.as_u64()).unwrap_or(0),
                             "col": p.get("col").and_then(|v| v.as_u64()).unwrap_or(0),

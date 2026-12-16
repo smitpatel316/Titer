@@ -959,8 +959,8 @@ function validateFigureLayout(
       const col = reqInt(job, `panel ${i} “col”`, p.col, 0);
       const existing = panels.find((q) => q.row === row && q.col === col);
       const kind = p.kind ?? "graph";
-      if (kind !== "graph" && kind !== "blank" && kind !== "image")
-        throw jobErr(job, `panel ${i} “kind” must be one of: graph, blank, image — got ${JSON.stringify(kind)}.`);
+      if (kind !== "graph" && kind !== "blank" && kind !== "image" && kind !== "results")
+        throw jobErr(job, `panel ${i} “kind” must be one of: graph, blank, image, results — got ${JSON.stringify(kind)}.`);
       if (kind === "graph") {
         const graphId = p.graphId;
         if (typeof graphId !== "string" || !graphId) throw jobErr(job, `panel ${i} needs a “graphId”.`);
@@ -973,6 +973,25 @@ function validateFigureLayout(
         (existing.kind ?? "graph") === kind &&
         (kind !== "graph" || existing.graphId === p.graphId);
       const carried = samePanel ? existing : undefined;
+      // A results panel (seq 324) binds an analysis node by id: it must
+      // name one (or carry one over from the panel it replaces), and the
+      // node must be an analysis — a table or graph id is named back.
+      let analysisId: string | undefined;
+      let analysisName: string | undefined;
+      if (kind === "results") {
+        const raw = p.analysisId ?? p.analysis_id ?? carried?.analysisId;
+        if (typeof raw !== "string" || !raw)
+          throw jobErr(job, `panel ${i} needs an “analysisId” — the analysis whose live results it draws.`);
+        const analysis = state.nodes[raw];
+        if (!analysis)
+          throw jobErr(job, `panel ${i} names no analysis with id “${raw}” in this project. Run titer_list_projects to see the analyses.`);
+        if (analysis.type !== "analysis")
+          throw jobErr(job, `panel ${i} names “${analysis.name}”, a ${analysis.type}, not an analysis.`);
+        analysisId = raw;
+        analysisName = analysis.name;
+      }
+      if (p.analysisName !== undefined && typeof p.analysisName !== "string")
+        throw jobErr(job, `panel ${i} “analysisName” must be a string.`);
       // A linked-image reference (seq 720): { path, relative?,
       // width?, height? }, kept verbatim.
       let image: FigurePanel["image"];
@@ -1005,7 +1024,7 @@ function validateFigureLayout(
       // Fields this version doesn't know ride along from the existing
       // panel (the file reader preserves them the same way).
       const KNOWN_PANEL_KEYS = new Set([
-        "graphId", "kind", "imageData", "imageName", "image", "graph",
+        "graphId", "kind", "imageData", "imageName", "image", "graph", "analysisId", "analysisName",
         "unknownKind", "x", "y", "width", "height", "graphName", "label",
         "labelManual", "title", "titleStyle", "row", "col", "rowSpan", "colSpan",
       ]);
@@ -1067,6 +1086,7 @@ function validateFigureLayout(
           ? { imageName: (p.imageName ?? carried?.imageName) as string }
           : {}),
         ...(image ? { image } : {}),
+        ...(kind === "results" ? { analysisId, analysisName } : {}),
         ...(graphRefRaw ? { graph: graphRefRaw as string } : {}),
         ...(unknownKindRaw ? { unknownKind: unknownKindRaw as string } : {}),
         ...geometry,
@@ -1262,6 +1282,7 @@ const publicPanel = (p: FigurePanel) => ({
   kind: p.kind ?? "graph",
   ...(p.imageName ? { image_name: p.imageName } : {}),
   ...(p.kind === "image" ? { has_image: Boolean(p.imageData) } : {}),
+  ...(p.kind === "results" ? { analysis_id: p.analysisId, analysis_name: p.analysisName } : {}),
   // Seq-720 compat payload, exposed so a read-modify-write can send
   // it back instead of destroying it (sweep 117): a linked image
   // read as kind "image" with has_image false and no way to re-send
