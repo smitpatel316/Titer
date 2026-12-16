@@ -10,8 +10,11 @@ test("rotated + cropped picture exports turned, in its bounding box", async ({ p
 
   const result = await page.evaluate(async () => {
     const w = window as unknown as { __picSrc: string; __prep?: unknown };
-    const m = await import("/src/lib/drawing-object-export.ts");
-    const p = await import("/src/views/graphs/plotly.ts");
+    // Variable specifiers: Vite serves these src modules in dev; a literal
+    // would also have to satisfy tsc's extension rules.
+    const dyn = (s: string) => import(/* @vite-ignore */ s);
+    const m = await dyn("../../src/lib/drawing-object-export.ts");
+    const p = await dyn("../../src/views/graphs/plotly.ts");
     const Plotly = await p.loadPlotly();
     const pic = {
       id: "p1",
