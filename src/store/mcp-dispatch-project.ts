@@ -1,5 +1,6 @@
 // Undo/redo, simulation, method/template/wand, script, and sample-size/power job handlers for MCP dispatch.
-import { SIMULATION_DISTRIBUTIONS, type SimulationDistribution, type SimulationSpec } from "../stats/types";
+import { ANALYSES } from "../stats";
+import { SIMULATION_DISTRIBUTIONS, type AnalysisParams, type AnalysisType, type SimulationDistribution, type SimulationSpec } from "../stats/types";
 import { simulateTableData, validateSimulationSpec } from "../stats/simulation/simulate";
 import { solveSampleSizePower, validateSampleSizeParams } from "../stats/sample-size-power";
 import {
@@ -30,6 +31,7 @@ import {
   argOptNumber,
   argOptString,
   argString,
+  argStringArray,
   jobErr,
   settleAfterDispatch,
   tableActions,
@@ -296,6 +298,40 @@ export async function executeApplyWand(job: McpJob, deps: JobDeps): Promise<JobC
       report,
     },
     created: { table_id: tableId },
+  };
+}
+
+export async function executeBatchRunAnalysis(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
+  // Batch analyze: one analysis definition on every matching table, as one
+  // undo step (the store's `batchRunAnalysis`). The definition must name a
+  // concrete test — a picker meta-entry ("compare-many-groups") resolves
+  // per table in the UI, so it is refused here instead of guessed.
+  const analysisType = argString(job, job.args, "analysis_type") as AnalysisType;
+  if (!Object.hasOwn(ANALYSES, analysisType))
+    throw new Error(`unknown analysis_type “${analysisType}” — name a concrete test (titer_get_analysis_params lists them).`);
+  const tableIds = argStringArray(job, job.args, "table_ids");
+  const args = job.args as { params?: unknown; name?: unknown };
+  if (args.params !== undefined && (typeof args.params !== "object" || args.params === null || Array.isArray(args.params)))
+    throw new Error("“params” must be an object of the analysis's parameters.");
+  const params = (args.params ?? {}) as AnalysisParams;
+  const name = argOptString(job, job.args, "name");
+  const beforeRevision = deps.getState().revision;
+  const run =
+    deps.batchRunAnalysis ??
+    (() => {
+      throw new Error("This window can't batch-analyze (no batchRunAnalysis).");
+    });
+  const report = run(analysisType, params, tableIds, name);
+  await settleAfterDispatch(deps, beforeRevision);
+  return {
+    result: {
+      project_id: job.project_id,
+      report,
+      created: {
+        analyses: report.created.map((c) => c.analysisId),
+      },
+    },
+    created: { analysis_ids: report.created.map((c) => c.analysisId) },
   };
 }
 

@@ -132,6 +132,8 @@ export interface GraphJobDeps {
     graphType: GraphType,
     graphOptions?: GraphOptions,
     sourceTableIds?: string[],
+    /** Create-with-name (762): one undo step, loud on a sibling collision. */
+    name?: string,
   ) => string;
   updateGraph?: (id: string, options: GraphOptions) => void;
   /** A graph's extra source tables (#48), in order; empty clears them. */
@@ -1295,8 +1297,7 @@ export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
       clash,
     );
     const createGraph = need(job, deps.createGraph, "create a graph");
-    const graphId = createGraph(tableId, graphType as GraphType, merged);
-    if (name !== undefined) need(job, deps.renameNode, "rename a graph")(graphId, name);
+    const graphId = createGraph(tableId, graphType as GraphType, merged, undefined, name);
     const result: Record<string, unknown> = { project_id: job.project_id, graph_id: graphId, graph_type: graphType };
     if (warnings.length) result.warnings = warnings;
     return { result, created: { graph_id: graphId } };
@@ -1333,8 +1334,7 @@ export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
     clash,
   );
   const createGraph = need(job, deps.createGraph, "create a graph");
-  const graphId = createGraph(tableId, graphType as GraphType, merged, sourceTableIds);
-  if (name !== undefined) need(job, deps.renameNode, "rename a graph")(graphId, name);
+  const graphId = createGraph(tableId, graphType as GraphType, merged, sourceTableIds, name);
   const result: Record<string, unknown> = { project_id: job.project_id, graph_id: graphId, graph_type: graphType };
   if (sourceTableIds?.length) result.source_table_ids = sourceTableIds;
   if (warnings.length) result.warnings = warnings;

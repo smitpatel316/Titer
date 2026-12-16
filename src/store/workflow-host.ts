@@ -1,0 +1,92 @@
+// The production WorkflowHost (seq 94 Phase 3 core): adapts the project
+// store's own actions to the workflow engine's host surface, so a workflow
+// run creates real nodes through the same dispatches the UI uses — visible
+// in the sidebar and undoable step by step like work done by hand.
+// Analyses run through the same runAnalysis() the UI launcher uses (the
+// results view recomputes/caches on open as usual). File export is the one
+// capability the store doesn't own headlessly, so the caller injects the
+// writer; without one an export step fails loudly in the run report.
+import { runAnalysis } from "../stats";
+import type { AnalysisOutcome, AnalysisParams, AnalysisType } from "../stats/types";
+import { runWorkflow, workflowsForImport, type WorkflowHost } from "../workflows";
+import type { ExportRequest, Workflow, WorkflowRunReport } from "../workflows/types";
+import type { GraphOptions, GraphType, ProjectNode, Resolution, TableData, TableType } from "./types";
+
+/** The store-shaped surface the host needs. The project store's actions
+ *  satisfy it directly; tests supply an in-memory equivalent. */
+export interface WorkflowHostDeps {
+  createTableWithData(tableType: TableType, data: TableData, name: string): string;
+  getNode(id: string): ProjectNode | undefined;
+  updateTable(id: string, data: TableData, label: string): void;
+  createAnalysis(parentId: string, analysisType: AnalysisType, params?: AnalysisParams): string;
+  renameNode(id: string, name: string): void;
+  createGraph(parentId: string, graphType: GraphType, graphOptions?: GraphOptions): string;
+  createFigure(graphIds?: string[]): string;
+  updateFigure(id: string, patch: Partial<{ figureTitle: string; dpi: Resolution }>): void;
+  /** Writes one export step's file. Absent, an export step fails clearly. */
+  exportFile?: (req: ExportRequest) => Promise<{ path: string }>;
+  /** The analysis runner (default: stats' runAnalysis). */
+  runAnalysis?: (type: AnalysisType, data: TableData, params: AnalysisParams) => Promise<AnalysisOutcome>;
+}
+
+export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHost {
+  const run = deps.runAnalysis ?? runAnalysis;
+  const actualName = (nodeId: string, fallback: string) => deps.getNode(nodeId)?.name ?? fallback;
+  return {
+    createTable: async (tableType, data, name) => {
+      const nodeId = deps.createTableWithData(tableType, data, name ?? "Imported data");
+      return { nodeId, name: actualName(nodeId, name ?? "Imported data") };
+    },
+    updateTable: async (nodeId, data) => {
+      deps.updateTable(nodeId, data, "Workflow clean");
+    },
+    createAnalysis: async (tableNodeId, analysisType, params, name) => {
+      const nodeId = deps.createAnalysis(tableNodeId, analysisType, params);
+      // The step's recorded name wins when the node's test-title differs;
+      // the name read back is the node's real name (a refused rename —
+      // a sibling already has it — reports the name it kept).
+      if (name !== undefined && actualName(nodeId, name) !== name) deps.renameNode(nodeId, name);
+      const table = deps.getNode(tableNodeId);
+      const outcome: AnalysisOutcome = table?.data
+        ? await run(analysisType, table.data, params)
+        : { error: `table “${tableNodeId}” has no data to analyze.` };
+      return { nodeId, name: actualName(nodeId, name ?? analysisType), outcome };
+    },
+    createGraph: async (tableNodeId, graphType, options) => {
+      const nodeId = deps.createGraph(tableNodeId, graphType, options);
+      return { nodeId, name: actualName(nodeId, graphType) };
+    },
+    createFigure: async (graphNodeIds, opts) => {
+      const nodeId = deps.createFigure(graphNodeIds);
+      const patch: Partial<{ figureTitle: string; dpi: Resolution }> = {};
+      if (opts.title !== undefined) patch.figureTitle = opts.title;
+      if (opts.dpi !== undefined) patch.dpi = opts.dpi;
+      if (patch.figureTitle !== undefined || patch.dpi !== undefined) deps.updateFigure(nodeId, patch);
+      return { nodeId, name: actualName(nodeId, nodeId) };
+    },
+    exportFile: async (req) => {
+      if (!deps.exportFile) throw new Error(`no export writer is connected — “${req.fileName}” was not written.`);
+      return deps.exportFile(req);
+    },
+  };
+}
+
+/**
+ * The on-import trigger, wired: runs every saved workflow whose
+ * on-import trigger matches the imported table, in saved order, each with
+ * the imported data as its (single) import input. Non-matching workflows
+ * don't run — matchesOnImport is the engine's predicate.
+ */
+export async function runWorkflowsOnImport(
+  deps: WorkflowHostDeps,
+  workflows: readonly Workflow[],
+  tableType: TableType,
+  data: TableData,
+): Promise<WorkflowRunReport[]> {
+  const host = createProductionWorkflowHost(deps);
+  const reports: WorkflowRunReport[] = [];
+  for (const workflow of workflowsForImport([...workflows], tableType, data)) {
+    reports.push(await runWorkflow(workflow, host, { inputs: [data] }));
+  }
+  return reports;
+}

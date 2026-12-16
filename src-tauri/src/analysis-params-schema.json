@@ -3087,7 +3087,8 @@
         "enum": [
           "legacy",
           "satterthwaite",
-          "kenward-roger"
+          "kenward-roger",
+          "auto"
         ],
         "required": false,
         "description": "Denominator degrees of freedom for the mixed-effects model. Defaults to Kenward-Roger. \"auto\" tries Kenward-Roger, then Satterthwaite, then Legacy, with the result notes naming the method used. (\"auto\" is accepted by validation and the engine; it is listed in the mixed-effects analysis's dfMethod.)"
