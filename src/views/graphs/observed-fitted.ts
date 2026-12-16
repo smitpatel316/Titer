@@ -31,14 +31,28 @@ export interface FittedPoint {
  *  categorical term (`Variable[Level]`, how the multiple-logistic runner
  *  names its coefficients) reads 1 where the cell text is that level and 0
  *  where it holds another, blank where the cell is blank. */
-function predictorByRow(columns: Column[], term: string): (number | null)[] | null {
+function predictorByRow(
+  columns: Column[],
+  term: string,
+  predictors?: string[],
+): (number | null)[] | null {
+  const dummy = /^(.+)\[(.+)\]$/.exec(term);
+  const dummyValues = (): (number | null)[] | null => {
+    if (!dummy) return null;
+    const base = columns.find((c) => c.name === dummy[1]);
+    if (!base) return null;
+    return base.cells.map((c) => (c == null || c.trim() === "" ? null : c.trim() === dummy[2] ? 1 : 0));
+  };
+  // A selected categorical predictor's dummy term resolves from that
+  // predictor even when an unselected numeric column happens to share
+  // the term's name (`Group[1]` the column vs `Group[1]` the dummy).
+  if (dummy && predictors?.includes(dummy[1])) {
+    const values = dummyValues();
+    if (values) return values;
+  }
   const direct = columns.find((c) => c.name === term);
   if (direct) return direct.byRow;
-  const dummy = /^(.+)\[(.+)\]$/.exec(term);
-  if (!dummy) return null;
-  const base = columns.find((c) => c.name === dummy[1]);
-  if (!base) return null;
-  return base.cells.map((c) => (c == null || c.trim() === "" ? null : c.trim() === dummy[2] ? 1 : 0));
+  return dummyValues();
 }
 
 /** The linear predictor (b0 + Σ b·x) of every complete row of a result — the
@@ -50,7 +64,7 @@ function predictorByRow(columns: Column[], term: string): (number | null)[] | nu
 function linearPredictorPoints(
   columns: Column[],
   outcome: AnalysisResult,
-  params: { dependent?: string } | undefined,
+  params: { dependent?: string; predictors?: string[] } | undefined,
 ): { observed: number; eta: number }[] | null {
   const coefficients = outcome.coefficients ?? [];
   const byTerm = new Map(coefficients.map((c) => [c.term, c.estimate]));
@@ -61,7 +75,7 @@ function linearPredictorPoints(
   if (!depName || !predNames.length) return null;
   const dep = columns.find((c) => c.name === depName);
   if (!dep) return null;
-  const preds = predNames.map((name) => predictorByRow(columns, name));
+  const preds = predNames.map((name) => predictorByRow(columns, name, params.predictors));
   if (preds.some((c) => !c)) return null;
   const bs = predNames.map((name) => byTerm.get(name));
   if (bs.some((b) => b == null || !Number.isFinite(b))) return null;
@@ -150,6 +164,15 @@ export function addObservedFittedLogistic(
   options: GraphOptions,
 ) {
   drawFittedPoints(fig, fittedProbabilities(columns, outcome, params), paint, options, false);
+  // The base builder's count titles would mislabel probabilities: swap
+  // the defaults for probability titles, leaving any typed or hidden
+  // title (anything but the exact defaults) untouched.
+  const retitle = (axis: "xaxis" | "yaxis", from: string, to: string) => {
+    const a = fig.layout[axis] as { title?: { text?: string } } | undefined;
+    if (a?.title?.text === from) a.title = { ...a.title, text: to };
+  };
+  retitle("xaxis", "Observed count", "Observed");
+  retitle("yaxis", "Fitted count", "Fitted probability");
 }
 
 function drawFittedPoints(

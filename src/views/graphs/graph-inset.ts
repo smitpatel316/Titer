@@ -69,12 +69,6 @@ function duplicable(trace: InsetTrace): trace is InsetTrace & { x: unknown[]; y:
   return Array.isArray(trace.x) && Array.isArray(trace.y) && trace.x.length === trace.y.length;
 }
 
-/** The values of `arr` at `keep`, when `arr` is a per-point array of the
- *  trace's length; otherwise `arr` itself (a scalar style, shared as-is). */
-function filtered<T>(arr: T, keep: number[]): T {
-  return Array.isArray(arr) ? (keep.map((i) => arr[i]) as T) : arr;
-}
-
 /** One inset copy of `trace`: its per-point arrays restricted to `keep`,
  *  repointed at the inset axes and out of the legend. The dense layer's
  *  screen bookkeeping (`denseAux`/`denseFullErrors`) does not ride along:
@@ -82,19 +76,47 @@ function filtered<T>(arr: T, keep: number[]): T {
  *  in-window subset at export. */
 function insetCopy(trace: InsetTrace, keep: number[], xId: string, yId: string): Record<string, unknown> {
   const copy: Record<string, unknown> = { ...trace, xaxis: xId, yaxis: yId, showlegend: false };
-  copy.x = keep.map((i) => (trace.x as unknown[])[i]);
-  copy.y = keep.map((i) => (trace.y as unknown[])[i]);
-  for (const key of ["customdata", "text", "ids"] as const) {
-    if (Array.isArray(trace[key]) && (trace[key] as unknown[]).length === (trace.x as unknown[]).length)
-      copy[key] = filtered(trace[key], keep);
+  // A `connectgaps: false` trace breaks its line at missing points; the
+  // copy must keep that break between retained runs (a null separator
+  // where the source points between two kept indices were missing), not
+  // join across it. Separator slots (-1) read null in the coordinates,
+  // 0 in error arrays, and the previous point's value in style/text
+  // arrays (the slot draws nothing, so its style is never seen).
+  const slots: number[] = [];
+  let prevKept = -1;
+  for (const i of keep) {
+    if (trace.connectgaps === false && prevKept >= 0 && i > prevKept + 1) slots.push(-1);
+    slots.push(i);
+    prevKept = i;
   }
+  const pickSlots = (arr: unknown[], sep: unknown): unknown[] => {
+    let last = keep[0] ?? 0;
+    return slots.map((i) => {
+      if (i >= 0) {
+        last = i;
+        return arr[i];
+      }
+      return sep === "prev" ? arr[last] : sep;
+    });
+  };
+  const xs = trace.x as unknown[];
+  copy.x = pickSlots(xs, null);
+  copy.y = pickSlots(trace.y as unknown[], null);
+  for (const key of ["customdata", "text", "ids"] as const) {
+    if (Array.isArray(trace[key]) && (trace[key] as unknown[]).length === xs.length)
+      copy[key] = pickSlots(trace[key] as unknown[], null);
+  }
+  // Per-point text positions (a PCA biplot's labels) filter with the
+  // coordinates, scalars shared as-is.
+  if (Array.isArray(trace.textposition) && (trace.textposition as unknown[]).length === xs.length)
+    copy.textposition = pickSlots(trace.textposition as unknown[], "prev");
   for (const key of ["error_x", "error_y"] as const) {
     const err = trace[key] as Record<string, unknown> | undefined;
     if (err && typeof err === "object") {
       const next = { ...err };
       for (const side of ["array", "arrayminus"] as const) {
-        if (Array.isArray(err[side]) && (err[side] as unknown[]).length === (trace.x as unknown[]).length)
-          next[side] = filtered(err[side], keep);
+        if (Array.isArray(err[side]) && (err[side] as unknown[]).length === xs.length)
+          next[side] = pickSlots(err[side] as unknown[], 0);
       }
       copy[key] = next;
     }
@@ -103,15 +125,15 @@ function insetCopy(trace: InsetTrace, keep: number[], xId: string, yId: string):
   if (marker && typeof marker === "object") {
     const next = { ...marker };
     for (const key of ["color", "size", "symbol"] as const) {
-      if (Array.isArray(marker[key]) && (marker[key] as unknown[]).length === (trace.x as unknown[]).length)
-        next[key] = filtered(marker[key], keep);
+      if (Array.isArray(marker[key]) && (marker[key] as unknown[]).length === xs.length)
+        next[key] = pickSlots(marker[key] as unknown[], "prev");
     }
     const line = marker.line as Record<string, unknown> | undefined;
     if (line && typeof line === "object") {
       const nextLine = { ...line };
       for (const key of ["color", "width"] as const) {
-        if (Array.isArray(line[key]) && (line[key] as unknown[]).length === (trace.x as unknown[]).length)
-          nextLine[key] = filtered(line[key], keep);
+        if (Array.isArray(line[key]) && (line[key] as unknown[]).length === xs.length)
+          nextLine[key] = pickSlots(line[key] as unknown[], "prev");
       }
       next.line = nextLine;
     }

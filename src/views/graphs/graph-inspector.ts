@@ -27,6 +27,10 @@ export interface GraphInspectorInput {
   drawnStyleOf: (key: string) => { color: string; size: number; shape: string; fill: number; outline: number } | undefined;
   /** The picked drawing, when one is picked. */
   pickedDrawing?: Drawing;
+  /** The X axis drew date/elapsed labels, so row-title labels never applied. */
+  dateX?: boolean;
+  /** A horizontal graph (its row-title labels draw on the Y settings' axis). */
+  horizontal?: boolean;
 }
 
 const row = (rows: InspectorRow[], label: string, value: string) => rows.push({ label, value });
@@ -36,7 +40,7 @@ const row = (rows: InspectorRow[], label: string, value: string) => rows.push({ 
  *  active element); with neither, the graph's own resolved frame and
  *  axes are reported. */
 export function graphInspectorGroups(input: GraphInspectorInput): InspectorGroup[] {
-  const { options, selectedKeys, drawnStyleOf, pickedDrawing } = input;
+  const { options, selectedKeys, drawnStyleOf, pickedDrawing, dateX, horizontal } = input;
   if (pickedDrawing) {
     const d = pickedDrawing;
     const rows: InspectorRow[] = [];
@@ -109,7 +113,18 @@ export function graphInspectorGroups(input: GraphInspectorInput): InspectorGroup
     ? `, turned ${clamp(options.catTickRotate, GRAPH_LIMITS.catTickRotate)}°`
     : "";
   row(axes, "Category labels", `every ${skip}${turned}`);
-  if (options.xRowTitleLabels) row(axes, "X tick labels", "row titles");
+  if (options.xRowTitleLabels) {
+    // As the frame pass applies them: a break, a log scale, hand-listed
+    // X ticks, a date axis or a horizontal graph each leave the option
+    // set but undrawn — report that rather than claiming row titles.
+    const applied =
+      !dateX &&
+      !horizontal &&
+      !options.xBreak &&
+      options.xScale === "linear" &&
+      !options.xTicks?.length;
+    row(axes, "X tick labels", applied ? "row titles" : "row titles (option set, not drawn)");
+  }
   const hidden = [
     options.xHidden ? "X" : null,
     options.yHidden ? "Y" : null,

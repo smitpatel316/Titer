@@ -84,6 +84,9 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
           y: ysv,
           ...(set.name === right ? { yaxis: "y2" } : {}),
           ...seriesPoints(paint, set.name, i, keys),
+          // X error bars ride the points in spaghetti too, as in the
+          // normal branch; the X-error column stays out of the series.
+          ...(xErr ? { error_x: paint.errorBars(set.name, i, pts.rows.map((r) => xErr.byRow[r] ?? 0)) } : {}),
           hoverinfo: "x+y",
           showlegend: false,
         },
@@ -184,12 +187,35 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
   return densify(fig, options);
 }
 
+/** The graph options with every series' own draw mode removed: the
+ *  fitted-curve wrappers force `xyStyle: "points"` for their raw
+ *  observations, and a loaded series override must not replace that. */
+export function withoutSeriesXyStyle(options: GraphOptions): GraphOptions {
+  if (!options.series) return options;
+  return {
+    ...options,
+    series: Object.fromEntries(
+      Object.entries(options.series).map(([k, v]) => [k, { ...v, xyStyle: undefined }]),
+    ),
+  };
+}
+
+const seriesXyStyles = (options: GraphOptions) =>
+  Object.values(options.series ?? {}).map((s) => s?.xyStyle);
+
 export const xyScatter: GraphModule = {
   label: "Scatter or line",
   family: "xy",
   axes: XY_AXES,
-  points: (options) => options.xyStyle !== "line",
-  lines: (options) => options.xyStyle !== "points",
+  // A series' own draw mode can draw what the graph's forbids (seq 368),
+  // so the capability predicates read the effective modes, not just the
+  // graph's: a "line" series under a points graph still offers Lines.
+  points: (options) =>
+    options.xyStyle !== "line" ||
+    seriesXyStyles(options).some((s) => s === "points" || s === "points+line" || s === "spaghetti"),
+  lines: (options) =>
+    options.xyStyle !== "points" ||
+    seriesXyStyles(options).some((s) => s === "line" || s === "points+line"),
   // Replicates are summarized only when shown as their center (spaghetti
   // strands each value, so it never summarizes).
   summarizes: (options) => options.xyReplicates === "mean" && options.xyStyle !== "spaghetti",

@@ -11,7 +11,13 @@
 // body, resizes from its corner, edits text on double-click, and deletes
 // with the Delete key. Clicking one member of a group selects the group.
 import * as React from "react";
-import { MAX_PICTURE_BYTES, type DrawingObject, type DrawingObjectKind, type ProjectNode } from "../store/types";
+import {
+  MAX_PICTURE_BYTES,
+  type DrawingGuides,
+  type DrawingObject,
+  type DrawingObjectKind,
+  type ProjectNode,
+} from "../store/types";
 import { useProjectActions } from "../store/use-project-store";
 import {
   clearDrawingSelection,
@@ -109,11 +115,16 @@ function PlacementField({
   disabled?: boolean;
   onCommit: (value: number) => void;
 }) {
+  // Re-keyed by value AND by a commit epoch: a commit the reducer
+  // normalizes back to the same value (e.g. −1 → 0) leaves `value`
+  // unchanged, so the value key alone never remounts and the typed
+  // text would stay on screen disagreeing with the stored number.
+  const [epoch, setEpoch] = React.useState(0);
   return (
     <label className="flex items-center justify-between gap-2">
       <span>{label}</span>
       <input
-        key={value}
+        key={`${value}:${epoch}`}
         type="number"
         aria-label={label}
         disabled={disabled}
@@ -122,6 +133,7 @@ function PlacementField({
         onBlur={(e) => {
           const v = Number(e.currentTarget.value);
           if (Number.isFinite(v) && v !== value) onCommit(v);
+          setEpoch((n) => n + 1);
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
@@ -157,6 +169,10 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
   // Marquee selection (seq 421) in sheet px, and the rulers (seq 420,
   // screen-only visibility; the guides themselves persist on the node).
   const [marquee, setMarquee] = React.useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  // A guide drag in flight: the guides as previewed at the pointer, over
+  // the stored ones — committed once on release, so one drag is one undo
+  // step (like an object drag), not one entry per pointermove.
+  const [guidePreview, setGuidePreview] = React.useState<DrawingGuides | null>(null);
   const [showRulers, setShowRulers] = React.useState(false);
   // Marquee mode (seq 421): only while on does the layer itself take
   // pointer events over the sheet — off (the default) the chart beneath
@@ -209,6 +225,9 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     const startX = e.clientX;
     const startY = e.clientY;
     const moved = { ids, dx: 0, dy: 0, dw: 0, dh: 0 };
+    // The axis a Shift-constrained drag is locked to, once it engages:
+    // snapping must not reintroduce motion on the other axis.
+    let constrainedAxis: "x" | "y" | null = null;
     const onMove = (ev: PointerEvent) => {
       if (resize) {
         moved.dw = ev.clientX - startX;
@@ -218,6 +237,7 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
         // dominant axis.
         const raw = { dx: ev.clientX - startX, dy: ev.clientY - startY };
         const constrained = ev.shiftKey ? constrainToAxis(raw.dx, raw.dy) : raw;
+        if (ev.shiftKey) constrainedAxis = Math.abs(raw.dx) >= Math.abs(raw.dy) ? "x" : "y";
         moved.dx = constrained.dx;
         moved.dy = constrained.dy;
       }
@@ -231,10 +251,31 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
         for (const id of moved.ids) {
           const o = objects.find((x) => x.id === id);
           if (!o) continue;
-          updateDrawingObject(node.id, id, {
-            width: Math.max(MIN_OBJECT_SIZE, Math.round(o.width + moved.dw / zoom)),
-            height: Math.max(MIN_OBJECT_SIZE, Math.round(o.height + moved.dh / zoom)),
-          });
+          // Resize in the object's own axes: the pointer delta rotates
+          // into local coordinates, and the centre shifts so the
+          // opposite (top-left) corner stays fixed on screen. At zero
+          // rotation this is exactly the old screen-delta resize.
+          const rad = (normalizeRotationDeg(o.rotation) * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          const dw = (moved.dw * cos + moved.dh * sin) / zoom;
+          const dh = (-moved.dw * sin + moved.dh * cos) / zoom;
+          const width = Math.max(MIN_OBJECT_SIZE, Math.round(o.width + dw));
+          const height = Math.max(MIN_OBJECT_SIZE, Math.round(o.height + dh));
+          if (rad === 0) {
+            updateDrawingObject(node.id, id, { width, height });
+          } else {
+            const hdx = (width - o.width) / 2;
+            const hdy = (height - o.height) / 2;
+            const cx = o.x + o.width / 2 + (hdx * cos - hdy * sin);
+            const cy = o.y + o.height / 2 + (hdx * sin + hdy * cos);
+            updateDrawingObject(node.id, id, {
+              width,
+              height,
+              x: Math.round(cx - width / 2),
+              y: Math.round(cy - height / 2),
+            });
+          }
         }
         return;
       }
@@ -259,6 +300,10 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
         );
         adjustX = snapped.x - (minX + moved.dx / zoom);
         adjustY = snapped.y - (minY + moved.dy / zoom);
+        // A Shift-locked axis stays locked through the snap: the
+        // perpendicular adjustment would move the object off its axis.
+        if (constrainedAxis === "x") adjustY = 0;
+        if (constrainedAxis === "y") adjustX = 0;
       }
       for (const o of mine)
         updateDrawingObject(node.id, o.id, {
@@ -295,15 +340,28 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       setMarquee(null);
+      // A marquee hit selects the object's whole group, like a click —
+      // moving one member alone would tear the group apart.
       const hits = objectsInMarquee(objects, box);
-      select(additive ? [...before, ...hits] : hits);
+      const expanded = [
+        ...new Set(
+          hits.flatMap((id) => {
+            const o = objects.find((x) => x.id === id);
+            return o?.groupId ? objects.filter((x) => x.groupId === o.groupId).map((x) => x.id) : [id];
+          }),
+        ),
+      ];
+      select(additive ? [...before, ...expanded] : expanded);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
   };
 
   // Ruler guides (seq 420): press on a ruler (or drag a guide line) to
-  // place/move a guide; release it past the sheet's edge and it goes.
+  // place/move a guide; release it past the sheet's edge and it goes. The
+  // drag previews in local state and commits once on release — one undo
+  // step per drag, and a drag that ends where it started (or a new guide
+  // dragged straight off the sheet) never enters history at all.
   const startGuideDrag = (e: React.PointerEvent, axis: "x" | "y", from: number | null) => {
     e.stopPropagation();
     e.preventDefault();
@@ -316,19 +374,34 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
           : (ev.clientY - rect.top) / zoom
         : 0;
     const limit = rect ? (axis === "x" ? rect.width / zoom : rect.height / zoom) : 0;
-    let current = from ?? Math.max(0, Math.round(at(e)));
-    if (from === null) setDrawingGuides(node.id, withGuide(guidesRef.current, axis, current));
+    const base = guidesRef.current;
+    const previewAt = (pos: number): DrawingGuides | undefined =>
+      from === null ? withGuide(base, axis, pos) : (moveGuide(base, axis, from, pos) ?? base);
+    if (from === null) setGuidePreview(withGuide(base, axis, Math.max(0, Math.round(at(e)))));
     const onMove = (ev: PointerEvent) => {
       const p = Math.round(at(ev));
       if (p < 0 || p > limit) return;
-      setDrawingGuides(node.id, moveGuide(guidesRef.current, axis, current, p));
-      current = p;
+      const preview = previewAt(p);
+      if (preview) setGuidePreview(preview);
     };
     const onUp = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      setGuidePreview(null);
       const p = at(ev);
-      if (p < 0 || p > limit) setDrawingGuides(node.id, moveGuide(guidesRef.current, axis, current, null));
+      // Past the sheet's edge a dragged guide goes; a guide still being
+      // placed was never stored, so it simply never lands (no commit —
+      // distinct from removing the last stored guide, which commits
+      // `undefined` and clears the guides).
+      let final: DrawingGuides | undefined;
+      let commit = true;
+      if (p < 0 || p > limit) {
+        if (from === null) commit = false;
+        else final = moveGuide(base, axis, from, null);
+      } else final = previewAt(Math.round(p));
+      const same = (a: DrawingGuides | undefined, b: DrawingGuides | undefined) =>
+        (a?.x ?? []).join() === (b?.x ?? []).join() && (a?.y ?? []).join() === (b?.y ?? []).join();
+      if (commit && !same(final, base)) setDrawingGuides(node.id, final);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -345,12 +418,24 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
         const pasted = parseDrawingTransfer(text, newDrawingId);
         if (!pasted?.length) return;
         addDrawingObjects(node.id, pasted);
-        select(pasted.map((o) => o.id));
+        // A read that resolves after this layer unmounted (or the sheet
+        // changed) must not steal the new sheet's selection ownership:
+        // the pasted objects land, but only a still-active layer selects.
+        if (aliveRef.current && nodeIdRef.current === node.id) select(pasted.map((o) => o.id));
       })
       .catch(() => undefined);
   };
   const pasteRef = React.useRef(pasteFromClipboard);
   pasteRef.current = pasteFromClipboard;
+  const aliveRef = React.useRef(true);
+  const nodeIdRef = React.useRef(node.id);
+  nodeIdRef.current = node.id;
+  React.useEffect(
+    () => () => {
+      aliveRef.current = false;
+    },
+    [],
+  );
   const objectsRef = React.useRef(objects);
   objectsRef.current = objects;
 
@@ -512,6 +597,9 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
             }}
             onPointerDown={(e) => {
               if (editing || e.button !== 0) return;
+              // Focus now (the drag's preventDefault would suppress the
+              // click focus): arrow-key nudges need the object focused.
+              e.currentTarget.focus();
               startDrag(e, object, false);
             }}
           >
@@ -657,7 +745,7 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
           />
         </>
       )}
-      {guides?.x.map((g) => (
+      {(guidePreview ?? guides)?.x.map((g) => (
         <div
           key={`gx${g}`}
           role="presentation"
@@ -667,7 +755,7 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
           onPointerDown={(e) => startGuideDrag(e, "x", g)}
         />
       ))}
-      {guides?.y.map((g) => (
+      {(guidePreview ?? guides)?.y.map((g) => (
         <div
           key={`gy${g}`}
           role="presentation"

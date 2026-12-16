@@ -12,7 +12,7 @@ import type { AnalysisOutcome, AnalysisResult, RegressionCoefficient } from "../
 import { extent, type Paint, XY_AXES } from "./plot-helpers";
 import { pairUp, type Column } from "../../lib/dataset";
 import type { GraphFigure, GraphModule } from ".";
-import { xyScatter } from "./xy-scatter";
+import { withoutSeriesXyStyle, xyScatter } from "./xy-scatter";
 
 function coef(coefficients: RegressionCoefficient[], term: string): number {
   return coefficients.find((c) => c.term === term)?.estimate ?? NaN;
@@ -85,7 +85,11 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
   // values really are 0/1; otherwise the scatter keeps its autoranged Y, so
   // a continuous outcome (a dose-response table, say) stays visible instead
   // of falling outside a fixed 0–1 range with no explanation (F-02).
-  const fig = xyScatter.build(xCol && ySeries[0] ? [xCol, ySeries[0]] : columns, { ...options, xyStyle: "points" }, paint);
+  const fig = xyScatter.build(
+    xCol && ySeries[0] ? [xCol, ySeries[0]] : columns,
+    { ...withoutSeriesXyStyle(options), xyStyle: "points" },
+    paint,
+  );
   const plottedY = xCol && ySeries[0] ? pairUp(xCol, ySeries[0]).y : [];
   const binary = plottedY.length > 0 && plottedY.every((v) => v === 0 || v === 1);
   if (!binary) return fig;

@@ -92,7 +92,11 @@ export function atRiskLogTicks(lo: number, hi: number, scale: string): number[] 
     if (p > hi * base) break;
     for (const m of mantissas) {
       const v = m * p;
-      if (v >= lo && v <= hi) full.push(Number(v.toPrecision(12)));
+      // log10 ticks keep the 12-digit cleanup; ln/log2 powers stay raw —
+      // toPrecision(12) rounds e^k and 2^-18 across the [lo, hi] bounds
+      // (and across a subject sitting exactly on the tick), which the
+      // closed-interval contract and the at-risk counts rely on.
+      if (v >= lo && v <= hi) full.push(base === 10 ? Number(v.toPrecision(12)) : v);
     }
   }
   let stride = 1;

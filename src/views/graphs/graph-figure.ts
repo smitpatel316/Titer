@@ -324,7 +324,7 @@ export function buildBaseFigure(
     applyAxisFrame(fig, options, { horizontal: GRAPHS[type].horizontal });
     applyMinorTicks(fig, options, GRAPHS[type].horizontal);
     applyAxisReversal(fig, options, GRAPHS[type].horizontal);
-    applyAxisLabelExtras(fig, options, GRAPHS[type].horizontal);
+    // Label extras run in buildGraphFigure, after the breaks (below).
     const formatted = formatFigureLabels(fig);
     return opts.hideLegend ? { ...formatted, layout: { ...formatted.layout, showlegend: false } } : formatted;
   }
@@ -370,7 +370,11 @@ export function buildBaseFigure(
   applyAxisFrame(fig, buildOptions, {
     horizontal: GRAPHS[type].horizontal,
     rowTitles: drawDataset.titles,
-    rowXs: splitXY(drawColumns).x?.byRow,
+    // Row positions only mean table X values on a table-X graph: a
+    // residuals graph in a predicted mode plots fitted values on X.
+    rowXs: hasTableXAxis(type, buildOptions) ? splitXY(drawColumns).x?.byRow : undefined,
+    dateX:
+      hasTableXAxis(type, buildOptions) && (primaryData.xFormat === "date" || primaryData.xFormat === "elapsed"),
   });
   // Seq 403-407 axis passes, as the graph view draws them, so an export
   // shows what the screen shows.
@@ -379,10 +383,8 @@ export function buildBaseFigure(
       hasTableXAxis(type, buildOptions) && (primaryData.xFormat === "date" || primaryData.xFormat === "elapsed"),
   });
   applyAxisReversal(fig, buildOptions, GRAPHS[type].horizontal);
-  applyAxisLabelExtras(fig, buildOptions, GRAPHS[type].horizontal, {
-    dateX:
-      hasTableXAxis(type, buildOptions) && (primaryData.xFormat === "date" || primaryData.xFormat === "elapsed"),
-  });
+  // Label extras run in buildGraphFigure, after the overlays and breaks
+  // that replace the axis labels/angles they decorate.
   fig.data = withCaps(fig.data, buildOptions);
   // Plotting order (seq 363) over the base chart's traces, as the view
   // applies it; analysis overlays appended later stay on top.
@@ -475,7 +477,10 @@ export async function buildGraphFigure(
   // figure is its base chart.
   if (graph.type === "graph" && graph.graphType && isFlowGraphType(graph.graphType)) {
     const figure = buildBaseFigure(graph, nodes, { rootOrder, hideLegend: opts.hideLegend });
-    if (figure) applyAxisBreaks(figure, { ...DEFAULT_GRAPH_OPTIONS, ...graph.graphOptions }, GRAPHS[graph.graphType].horizontal);
+    if (figure) {
+      applyAxisBreaks(figure, { ...DEFAULT_GRAPH_OPTIONS, ...graph.graphOptions }, GRAPHS[graph.graphType].horizontal);
+      applyAxisLabelExtras(figure, { ...DEFAULT_GRAPH_OPTIONS, ...graph.graphOptions }, GRAPHS[graph.graphType].horizontal);
+    }
     return {
       figure,
       overlays: [],
@@ -846,21 +851,28 @@ export async function buildGraphFigure(
     }
   }
   if (type === "observed-fitted") {
+    // The overlays read the analysis's source table by column name (a
+    // categorical predictor resolves through its cells), so they get the
+    // primary dataset's full columns, not the numeric-only plot columns.
     if (poissonResult) {
       apply(
         "observed-fitted",
-        () => addObservedFitted(fig, columns, poissonResult, poissonParams, paint, buildOptions),
+        () => addObservedFitted(fig, dataset.columns, poissonResult, poissonParams, paint, buildOptions),
         "The Poisson fit has no fitted counts to draw.",
       );
     } else if (multiLogisticResult) {
       apply(
         "observed-fitted",
         () =>
-          addObservedFittedLogistic(fig, columns, multiLogisticResult, multiLogisticParams, paint, buildOptions),
+          addObservedFittedLogistic(fig, dataset.columns, multiLogisticResult, multiLogisticParams, paint, buildOptions),
         "The logistic fit has no fitted probabilities to draw.",
       );
     } else if (poissonResolved.error) {
       record("observed-fitted", "error", poissonResolved.error);
+    } else if (multiLogisticResolved.error) {
+      // A linked logistic analysis that errored must say so here, not
+      // fall through to the missing-analysis fallback below.
+      record("observed-fitted", "error", multiLogisticResolved.error);
     } else {
       unlinked("observed-fitted");
     }
@@ -957,6 +969,9 @@ export async function buildGraphFigure(
 
   // Points whole over the axes, as the view draws them: a point exactly on
   // a typed axis bound must not be clipped at the plot edge in an export.
+  // The pre-mask traces are kept for the inset copies below: a point the
+  // main panel's typed range hides may still sit inside the inset window.
+  const preMaskData = fig.data;
   pointsOverAxes(fig);
   // The axes as drawn, as the view resolves them — which of them is a value
   // scale (so a category axis stays linear even with a stale stored log
@@ -1007,14 +1022,31 @@ export async function buildGraphFigure(
   // What was drawn by hand, over everything else, as the view draws it — an
   // export that dropped the drawings showed a different graph than the screen.
   if (axes.x || axes.y) addDrawings(fig, options, logDrawn);
+  // Axis hiding reapplies to the final layout: an overlay that replaces
+  // fig.layout (the covariance heatmap) would otherwise resurrect axes
+  // the base pass hid. Idempotent where nothing replaced the layout.
+  applyAxisVisibility(fig, buildOptions, horizontal);
   // The inset panel (parity/graph-inset-zoom): copies of the built traces
   // (base chart and overlays alike) inside the zoom window, added before
   // the breaks so their remap — main axes only — leaves the copies on true
-  // data coordinates.
-  withInset(fig, buildOptions);
+  // data coordinates. Built from the pre-mask traces so a point the main
+  // panel's typed range hid still reaches an inset window containing it.
+  {
+    const maskedData = fig.data;
+    fig.data = preMaskData;
+    withInset(fig, buildOptions);
+    const copies = fig.data.slice(preMaskData.length);
+    fig.data = [...maskedData, ...copies];
+  }
   // B17: the breaks draw last, over the base chart and every overlay, so
   // the traces, brackets, curves and reference lines all remap together.
   applyAxisBreaks(fig, buildOptions, horizontal);
+  // Label extras last of all: they decorate the final tick labels and
+  // angles (a break installs its own ticktext, a dendrogram overlay its
+  // own angle — either would overwrite an earlier decoration).
+  applyAxisLabelExtras(fig, buildOptions, horizontal, {
+    dateX: hasTableXAxis(type, buildOptions) && (data.xFormat === "date" || data.xFormat === "elapsed"),
+  });
   applyShowLegend(fig, buildOptions);
   return { figure: formatFigureLabels(fig), overlays };
 }
