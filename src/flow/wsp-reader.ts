@@ -242,8 +242,17 @@ const num = (v: string | undefined): number | undefined => {
 function sourcePathFromUri(uri: string | undefined): string {
   if (!uri) return "";
   let path = uri;
-  if (path.startsWith("file://")) path = path.slice("file://".length);
-  else if (path.startsWith("file:")) path = path.slice("file:".length);
+  if (path.startsWith("file://")) {
+    // `file://server/share/x.fcs` names a network share: the authority
+    // is part of the path (`//server/share/x.fcs`), not disposable
+    // scheme noise. An empty authority (`file:///x`) and `localhost`
+    // both mean the local root path that follows.
+    const rest = path.slice("file://".length);
+    const slash = rest.indexOf("/");
+    const authority = slash >= 0 ? rest.slice(0, slash) : rest;
+    const tail = slash >= 0 ? rest.slice(slash) : "";
+    path = authority === "" || authority === "localhost" ? tail : `//${authority}${tail}`;
+  } else if (path.startsWith("file:")) path = path.slice("file:".length);
   try {
     path = decodeURIComponent(path);
   } catch {
@@ -333,23 +342,54 @@ function readCompensation(node: XmlNode | undefined, warnings: string[], sampleN
 interface SampleReadState {
   sampleName: string;
   parameters: FlowParameterMeta[];
+  /** Matrix fluorochrome names, known before `parameters` is inferred:
+   *  the alias lookup must resolve Comp- names while transforms are
+   *  read, when a keyword-less sample has no parameter list yet. */
+  compNames: string[];
   compPrefix: string;
   transformsByParam: Map<string, ResolvedFlowTransform>;
   warnings: string[];
 }
 
 /** Comp-CD4 / Comp1-CD4 → CD4 when the prefix is this sample's matrix
- *  prefix (or a Comp<N>- spelling) and the bare name is a parameter. */
+ *  prefix (or a Comp<N>- spelling) and the bare name is a parameter —
+ *  or a matrix fluorochrome, before the parameter list exists. */
 function bareParam(state: SampleReadState, name: string): string {
   const names = new Set(state.parameters.map((p) => p.name));
-  if (names.has(name)) return name;
+  const known = (n: string): boolean => names.has(n) || state.compNames.includes(n);
+  if (known(name) && names.has(name)) return name;
   if (state.compPrefix && name.startsWith(state.compPrefix)) {
     const bare = name.slice(state.compPrefix.length);
-    if (names.has(bare)) return bare;
+    if (known(bare)) return bare;
   }
   const m = /^Comp\d*-(.+)$/.exec(name);
-  if (m && names.has(m[1])) return m[1];
+  if (m && known(m[1])) return m[1];
   return name;
+}
+
+/** The next representable double toward +∞ (one ULP): a rectangle's
+ *  inclusive finite max, carried into a half-open range predicate,
+ *  stays inclusive at exactly that max. The gating importer applies
+ *  the same widening (gating.ts's `nextUp`). */
+function nextUp(x: number): number {
+  if (Number.isNaN(x) || x === Infinity) return x;
+  if (x === 0) return Number.MIN_VALUE;
+  const buf = new DataView(new ArrayBuffer(8));
+  buf.setFloat64(0, x);
+  let hi = buf.getUint32(0);
+  let lo = buf.getUint32(4);
+  if (x > 0) {
+    lo++;
+    if (lo === 0) hi++;
+  } else if (lo === 0) {
+    hi--;
+    lo = 0xffffffff;
+  } else {
+    lo--;
+  }
+  buf.setUint32(0, hi);
+  buf.setUint32(4, lo);
+  return buf.getFloat64(0);
 }
 
 /** Data-space gate coordinate → readable/display space. */
@@ -492,7 +532,9 @@ function readGatePredicate(
           kind: "range",
           param: d.param,
           ...(d.min !== undefined ? { min: d.min } : {}),
-          ...(d.max !== undefined ? { max: d.max } : {}),
+          // A rectangle max is inclusive; a range max is half-open.
+          // One ULP keeps events exactly on the max inside.
+          ...(d.max !== undefined ? { max: nextUp(d.max) } : {}),
         };
       }
       if (dims.length === 2) {
@@ -513,9 +555,9 @@ function readGatePredicate(
         // Open rectangle: ±Infinity rect bounds would JSON-persist as
         // null and the predicate would drop on reload, widening the
         // population to everything. Expand into a boolean AND of range
-        // populations instead, as the Gating-ML importer does (the one
-        // boundary difference: a range max is half-open, a rect max
-        // inclusive, so events exactly on a finite max drop out).
+        // populations instead, as the Gating-ML importer does. A range
+        // max is half-open where a rect max is inclusive, so each
+        // finite max widens one ULP — events exactly on the max stay in.
         const bounded = [x, y].filter((d) => d.min !== undefined || d.max !== undefined);
         if (!bounded.length) return dropGate("has no bounds on either dimension");
         const ranges = bounded.map(
@@ -523,7 +565,7 @@ function readGatePredicate(
             kind: "range",
             param: d.param,
             ...(d.min !== undefined ? { min: d.min } : {}),
-            ...(d.max !== undefined ? { max: d.max } : {}),
+            ...(d.max !== undefined ? { max: nextUp(d.max) } : {}),
           }),
         );
         if (ranges.length === 1) return ranges[0];
@@ -660,6 +702,10 @@ function readGatePredicate(
 interface TreeReadState {
   state: SampleReadState;
   rootId: string;
+  /** Every original root-child name, reserved before the tree reads so
+   *  synthetic root operands can be uniquified against all of them —
+   *  including root children declared after the gate that mints. */
+  reservedRootNames: Set<string>;
   populations: FlowPopulationRef[];
   counts: Record<string, number>;
   /** Slash path from the root (excluding root) → population id. */
@@ -698,7 +744,15 @@ function readPopulationNode(
       // and stay out of idByPath so Dependent paths cannot name them.
       const registerSynthetic = (syntheticName: string, predicate: FlowPopulationPredicate): string => {
         const syntheticId = `wsp-pop-${++tree.counter}`;
-        tree.populations.push({ id: syntheticId, name: syntheticName, parentId: tree.rootId, predicate });
+        // Sibling names under the root must be unique or the tree
+        // refuses to validate — two expansions can mint the same
+        // operand name, and an original root child can already carry
+        // it. Number the collisions ("R (CD4) 2", …) against every
+        // reserved original and every synthetic minted so far.
+        let uniqueName = syntheticName;
+        for (let n = 2; tree.reservedRootNames.has(uniqueName); n++) uniqueName = `${syntheticName} ${n}`;
+        tree.reservedRootNames.add(uniqueName);
+        tree.populations.push({ id: syntheticId, name: uniqueName, parentId: tree.rootId, predicate });
         return syntheticId;
       };
       const predicate = readGatePredicate(tree.state, gateEl, name, registerSynthetic);
@@ -777,14 +831,18 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
     }
     const matrixEl = childOf(sampleEl, "spilloverMatrix");
     const compPrefix = matrixEl?.attrs.prefix ?? "";
+    // Compensation reads first: its fluorochrome names seed the alias
+    // lookup `readTransforms` resolves Comp- names against, before a
+    // keyword-less sample's parameter list is inferred below.
+    const compensation = readCompensation(matrixEl, warnings, name);
     const state: SampleReadState = {
       sampleName: name,
       parameters,
+      compNames: compensation?.fluorochromes ?? [],
       compPrefix,
       transformsByParam: new Map(),
       warnings,
     };
-    const compensation = readCompensation(matrixEl, warnings, name);
     const transforms = readTransforms(sampleEl, state);
     if (!parameters.length) {
       // Fall back to the transform/compensation parameter names so the
@@ -800,9 +858,19 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
     }
     // Population tree under SampleNode/Subpopulations, with a root.
     const rootId = `wsp-pop-root-${index + 1}`;
+    // Reserve every original root-child name up front (the same
+    // `(unnamed)` fallback readPopulationNode applies), so a
+    // synthetic minted early cannot collide with a later original.
+    const rootSubs = sampleNode ? childOf(sampleNode, "Subpopulations") : undefined;
+    const reservedRootNames = new Set(
+      (rootSubs?.children ?? [])
+        .filter((c) => ["Population", "AndNode", "OrNode", "NotNode"].includes(c.tag))
+        .map((c) => c.attrs.name ?? "(unnamed)"),
+    );
     const tree: TreeReadState = {
       state,
       rootId,
+      reservedRootNames,
       populations: [{ id: rootId, name: "root", parentId: null }],
       counts: {},
       idByPath: new Map(),
@@ -863,22 +931,59 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
       const inCycle = new Set<string>();
       const visiting: string[] = [];
       const done = new Set<string>();
-      const visit = (id: string): void => {
-        if (done.has(id)) return;
-        const at = visiting.indexOf(id);
-        if (at >= 0) {
-          visiting.slice(at).forEach((cycleId) => inCycle.add(cycleId));
-          return;
-        }
+      // Iterative form of the recursive DFS below: a shallow workspace
+      // can chain sibling NOT gates B1 → B2 → … → Bn → L, and one call
+      // frame per dependency overflows the stack (RangeError) where
+      // the file is valid. The explicit stack visits in the same
+      // order (parent first, then boolean operands in order) with the
+      // same visiting-stack cycle marking, so verdicts are identical.
+      const childrenOfId = (id: string): string[] => {
         const pop = byId.get(id);
-        if (!pop) return;
-        visiting.push(id);
-        if (pop.parentId !== null) visit(pop.parentId);
-        if (pop.predicate?.kind === "boolean") pop.predicate.populationIds.forEach(visit);
-        visiting.pop();
-        done.add(id);
+        if (!pop) return [];
+        const kids: string[] = [];
+        if (pop.parentId !== null) kids.push(pop.parentId);
+        if (pop.predicate?.kind === "boolean") kids.push(...pop.predicate.populationIds);
+        return kids;
       };
-      tree.populations.forEach((p) => visit(p.id));
+      interface VisitFrame {
+        id: string;
+        kids: string[];
+        next: number;
+        entered: boolean;
+      }
+      for (const p of tree.populations) {
+        if (done.has(p.id)) continue;
+        const stack: VisitFrame[] = [{ id: p.id, kids: childrenOfId(p.id), next: 0, entered: false }];
+        while (stack.length) {
+          const frame = stack[stack.length - 1];
+          if (!frame.entered) {
+            frame.entered = true;
+            if (done.has(frame.id)) {
+              stack.pop();
+              continue;
+            }
+            const at = visiting.indexOf(frame.id);
+            if (at >= 0) {
+              visiting.slice(at).forEach((cycleId) => inCycle.add(cycleId));
+              stack.pop();
+              continue;
+            }
+            if (!byId.get(frame.id)) {
+              stack.pop();
+              continue;
+            }
+            visiting.push(frame.id);
+          }
+          if (frame.next < frame.kids.length) {
+            const kid = frame.kids[frame.next++];
+            stack.push({ id: kid, kids: childrenOfId(kid), next: 0, entered: false });
+          } else {
+            stack.pop();
+            visiting.pop();
+            done.add(frame.id);
+          }
+        }
+      }
       for (const pop of tree.populations) {
         if (inCycle.has(pop.id) && pop.predicate?.kind === "boolean") {
           warnings.push(

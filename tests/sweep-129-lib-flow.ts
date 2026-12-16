@@ -434,8 +434,13 @@ const wspPops = (xml: string) => parseFlowWorkspace(xml).samples[0].sample.gatin
 }
 
 // ── L10: empty-quoted-field concatenation ────────────────────────────
-throwsWith(() => parseDelimited('"" "b"', " "), /characters after a closing quote/, "tabular whitespace merge");
-ok('L10 tabular `"" "b"` (whitespace delimiter) refused instead of merging to b');
+// Round 12 Low210 refinement: the whitespace separator now ends the
+// quoted field (`"" 1 2` in a .dat is valid), so `"" "b"` reads as the
+// two fields it is — `""` and `b` — instead of refusing. The L10 harm
+// (silently merging into the single field `b`) stays pinned: the
+// result must be two fields, never one merged `b`.
+assert.deepEqual(parseDelimited('"" "b"', " "), [["", "b"]], "tabular whitespace merge");
+ok('L10 tabular `"" "b"` (whitespace delimiter) reads as two fields instead of merging to b');
 // REGRESSION: `"""b"""` is a valid escaped-quote field, and ordinary
 // quoted fields still parse in both readers.
 assert.deepEqual(parseCsv('"""b"""'), [['"b"']]);
