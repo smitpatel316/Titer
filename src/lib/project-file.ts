@@ -252,7 +252,7 @@ const NODE_KEYS = Object.keys({
 // prettier-ignore
 const DATA_KEYS = Object.keys({
   columns: 1, rowTitleHeader: 1, rows: 1, groups: 1, replicates: 1, summary: 1, subgroups: 1, rowGroups: 1, excluded: 1, cellBackgrounds: 1,
-  widths: 1, decimals: 1, freezeTitle: 1, notes: 1, summaryFormat: 1, errorFormat: 1, calculated: 1, linkedPaste: 1, simulation: 1, variableTypes: 1, labelVariable: 1, xFormat: 1, xConversion: 1, levelOrder: 1,
+  widths: 1, decimals: 1, freezeTitle: 1, hideRowTitles: 1, integerColumns: 1, notes: 1, summaryFormat: 1, errorFormat: 1, calculated: 1, linkedPaste: 1, simulation: 1, variableTypes: 1, labelVariable: 1, xFormat: 1, xConversion: 1, levelOrder: 1,
 } satisfies Record<keyof TableData, 1>);
 
 // Graph options without a default, by the kind of value they hold.
