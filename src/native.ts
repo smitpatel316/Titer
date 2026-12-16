@@ -1940,7 +1940,7 @@ if (!isNative && typeof window !== "undefined") {
 }
 
 const MENU_CSS = {
-  el: "position:fixed;z-index:9999;min-width:210px;max-width:min(340px,92vw);background:var(--surface,#fcfcfc);color:var(--fg,#000);border:1px solid var(--color-separator,rgba(0,0,0,.15));border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.25);padding:4px;font:13px system-ui,sans-serif;",
+  el: "position:fixed;z-index:9999;min-width:210px;max-width:min(340px,92vw);max-height:min(70vh,calc(100vh - 16px));overflow-y:auto;background:var(--surface,#fcfcfc);color:var(--fg,#000);border:1px solid var(--color-separator,rgba(0,0,0,.15));border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.25);padding:4px;font:13px system-ui,sans-serif;",
   item: "display:flex;align-items:center;gap:16px;width:100%;text-align:left;padding:4px 8px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer;white-space:nowrap;",
   hint: "margin-left:auto;opacity:.55;font-size:12px;",
   sep: "border-top:1px solid var(--color-separator,rgba(0,0,0,.12));margin:4px 8px;",
@@ -1956,9 +1956,51 @@ function closeFallback(restoreFocus: boolean, resolveIt = true) {
   if (resolveIt) menu.resolve();
 }
 
+/** Runs a predefined clipboard command (Low#228) for the fallback menus,
+ *  where no OS editing command exists. Focus returns to the invoker first
+ *  (the caller restored it): a bubbling copy/cut/paste ClipboardEvent lets
+ *  the invoker's own handler build the payload (the grid's onCopy/onPaste),
+ *  and execCommand covers plain text selections. Paste reads the clipboard
+ *  text itself (a synthetic event carries none) and hands it over the same
+ *  way; without clipboard-read permission it falls back to execCommand. */
+function runPredefinedClipboard(kind: "Cut" | "Copy" | "Paste", invoker: Element | null) {
+  const target = (invoker instanceof HTMLElement && invoker.isConnected ? invoker : document.activeElement) as Element | null;
+  if (!target) return;
+  if (kind === "Paste") {
+    const pasteWith = (text: string | null) => {
+      if (text === null) {
+        document.execCommand("paste");
+        return;
+      }
+      const ev = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, "clipboardData", {
+        value: {
+          getData: (mime: string) => (mime === "text/plain" ? text : ""),
+          setData: () => {},
+          types: ["text/plain"],
+          files: [],
+          items: [],
+        },
+      });
+      target.dispatchEvent(ev);
+    };
+    if (navigator.clipboard?.readText) void navigator.clipboard.readText().then(pasteWith, () => pasteWith(null));
+    else pasteWith(null);
+    return;
+  }
+  const ev = new ClipboardEvent(kind.toLowerCase(), { bubbles: true, cancelable: true });
+  target.dispatchEvent(ev);
+  document.execCommand(kind.toLowerCase());
+}
+
 /** The fallback popup at (x, y); resolves when it closes. Submenu items
- *  reopen it with their own items (the parent promise resolves after). */
-function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }): Promise<void> {
+ *  reopen it with their own items (the parent promise resolves after).
+ *  `invoker` overrides the focus-restore target: a submenu passes the
+ *  ORIGINAL invoker, captured before the parent menu closed (Low#230) —
+ *  after removal, document.activeElement is whatever survived, not the
+ *  element that opened the first menu. */
+function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }, invokerOverride?: Element | null): Promise<void> {
+  const invoker = invokerOverride ?? fallbackMenu?.invoker ?? document.activeElement;
   closeFallback(false);
   return new Promise<void>((resolve) => {
     const el = document.createElement("div");
@@ -1967,14 +2009,23 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }): Pro
     el.style.left = `${Math.max(0, Math.min(at.x, window.innerWidth - 230))}px`;
     el.style.top = `${Math.max(0, Math.min(at.y, window.innerHeight - 320))}px`;
     const buttons: HTMLButtonElement[] = [];
+    let pictureCount = 0;
     const buttonFor = (item: PopupItem): HTMLButtonElement | null => {
-      if ("item" in item && item.item !== undefined) {
+      // Only `item: "Separator"` is a separator (Low#228): the predefined
+      // clipboard commands Cut/Copy/Paste and the other predefined items
+      // (Services, Hide, Quit…) are commands, not rules — they render as
+      // labeled buttons (the clipboard three run their action; the rest
+      // are inert in a web fallback and render disabled, named).
+      const predefined = "item" in item && item.item !== undefined ? (item as { item: unknown }).item : undefined;
+      if (predefined === "Separator") {
         const sep = document.createElement("div");
         sep.setAttribute("role", "separator");
         sep.style.cssText = MENU_CSS.sep;
         el.appendChild(sep);
         return null;
       }
+      const clipboardKind =
+        predefined === "Cut" || predefined === "Copy" || predefined === "Paste" ? predefined : null;
       const spec = item as { text?: string; action?: () => void; enabled?: boolean; checked?: boolean; accelerator?: string; items?: PopupItem[] };
       const btn = document.createElement("button");
       btn.type = "button";
@@ -1984,15 +2035,34 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }): Pro
       if (checked) btn.setAttribute("aria-checked", String(spec.checked === true));
       const submenu = Array.isArray(spec.items);
       if (submenu) btn.setAttribute("aria-haspopup", "menu");
-      if (spec.enabled === false) {
+      if (spec.enabled === false || (predefined !== undefined && !clipboardKind)) {
         btn.disabled = true;
         btn.setAttribute("aria-disabled", "true");
         btn.style.opacity = "0.45";
         btn.style.cursor = "default";
       }
       const [label, hint] = (spec.text ?? "").split("\t");
+      // A picture-only choice (Low#229): render the picture itself and give
+      // the button a distinguishing accessible name — an empty text span
+      // names nothing, and every dash choice would announce identically.
+      const icon = (item as { icon?: unknown }).icon;
+      if (isPicture(icon)) {
+        pictureCount++;
+        const canvas = document.createElement("canvas");
+        canvas.width = icon.width;
+        canvas.height = icon.height;
+        canvas.style.cssText = "height:18px;width:auto;flex:none;";
+        canvas.setAttribute("aria-hidden", "true");
+        try {
+          canvas.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(icon.rgba), icon.width, icon.height), 0, 0);
+        } catch {
+          // A picture that cannot be painted still leaves the named button.
+        }
+        btn.appendChild(canvas);
+        if (!label) btn.setAttribute("aria-label", `Picture choice ${pictureCount}`);
+      }
       const text = document.createElement("span");
-      text.textContent = label;
+      text.textContent = clipboardKind ?? (label || (predefined !== undefined && typeof predefined === "string" ? predefined : ""));
       btn.appendChild(text);
       const tail = document.createElement("span");
       tail.style.cssText = MENU_CSS.hint;
@@ -2007,11 +2077,19 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }): Pro
       btn.addEventListener("click", () => {
         if (btn.disabled) return;
         const rect = btn.getBoundingClientRect();
+        // Capture the ORIGINAL invoker before the parent menu closes
+        // (Low#230): after removal the child would record whatever has
+        // focus then, and its Escape would restore focus there instead
+        // of to the element that opened this menu.
+        const originalInvoker = fallbackMenu?.invoker ?? document.activeElement;
         // Detach without resolving: a submenu's promise resolves the
         // parent when IT closes; a leaf action resolves it right away.
-        closeFallback(false, false);
-        if (submenu) {
-          void openFallbackMenu(spec.items!, { x: rect.right - 8, y: rect.top - 4 }).then(resolve, resolve);
+        closeFallback(clipboardKind !== null, false);
+        if (clipboardKind) {
+          runPredefinedClipboard(clipboardKind, originalInvoker);
+          resolve();
+        } else if (submenu) {
+          void openFallbackMenu(spec.items!, { x: rect.right - 8, y: rect.top - 4 }, originalInvoker).then(resolve, resolve);
         } else {
           spec.action?.();
           resolve();
@@ -2069,7 +2147,7 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }): Pro
     fallbackMenu = {
       el,
       buttons,
-      invoker: document.activeElement,
+      invoker,
       resolve,
       onOutside,
     };
@@ -2184,12 +2262,29 @@ function installFallbackMenuBar(menus: MenuItems, windowItems: MenuItems, helpIt
   if (focusIndex >= 0) topButtons[focusIndex]?.focus();
 }
 
-export async function popupMenu(items: PopupItem[], event?: { clientX: number; clientY: number }) {
+/** Shows a popup menu. `onDismiss` fires exactly once when the menu is
+ *  gone — the dismissal signal for callers that carry aria-expanded while
+ *  the menu is up (Low#134): the native popup command blocks until the
+ *  menu closes on every platform (muda's modal tracking on macOS/Windows,
+ *  its nested main loop on Linux/GTK — tauri 2.12.5 `popup_inner` waits on
+ *  the main-thread result), and the fallback resolves at close, so both
+ *  paths fire it at dismissal, never at show. It also fires when the menu
+ *  never appeared (native path refused before showing), so a caller never
+ *  waits forever on a menu that isn't there. */
+export function popupMenu(items: PopupItem[], event?: { clientX: number; clientY: number }): Promise<void>;
+export function popupMenu(items: PopupItem[], event: { clientX: number; clientY: number }, onDismiss: () => void): Promise<void>;
+export async function popupMenu(items: PopupItem[], event?: { clientX: number; clientY: number }, onDismiss?: () => void) {
+  let dismissed = false;
+  const fireDismissed = () => {
+    if (dismissed) return;
+    dismissed = true;
+    onDismiss?.();
+  };
   if (!isNative) {
     const at = event
       ? { x: Math.min(Math.max(event.clientX, 0), window.innerWidth - 1), y: Math.min(Math.max(event.clientY, 0), window.innerHeight - 1) }
       : lastPointer;
-    return openFallbackMenu(items, at);
+    return openFallbackMenu(items, at).then(() => fireDismissed());
   }
   const images: Image[] = [];
   // Each picture becomes an image the menu can show, freed once it has closed; in a menu
@@ -2240,12 +2335,24 @@ export async function popupMenu(items: PopupItem[], event?: { clientX: number; c
     // dialog holds the process slot (and vice versa: the popup holds
     // the slot while open). Busy spans are finite Plotly work, so a
     // right-click during an export waits for the menu, not forever.
-    if (event) {
-      const x = Math.min(Math.max(event.clientX, 0), window.innerWidth - 1);
-      const y = Math.min(Math.max(event.clientY, 0), window.innerHeight - 1);
-      await dialogGate.runDialog("contextMenu", () => menu.popup(new LogicalPosition(x, y), getCurrentWindow()));
-    } else await dialogGate.runDialog("contextMenu", () => menu.popup());
-    await menu.close();
-    for (const image of images) void image.close();
-  }).catch(() => openFallbackMenu(snapshot, at));
+    try {
+      if (event) {
+        const x = Math.min(Math.max(event.clientX, 0), window.innerWidth - 1);
+        const y = Math.min(Math.max(event.clientY, 0), window.innerHeight - 1);
+        await dialogGate.runDialog("contextMenu", () => menu.popup(new LogicalPosition(x, y), getCurrentWindow()));
+      } else await dialogGate.runDialog("contextMenu", () => menu.popup());
+    } finally {
+      await menu.close().catch(() => {});
+      for (const image of images) void image.close();
+    }
+    // Reached only when the popup settled at dismissal: a throw above
+    // propagates to the fallback below, whose close fires instead — so
+    // the signal never fires while a menu (native or fallback) is up.
+    fireDismissed();
+  }).catch(() =>
+    openFallbackMenu(snapshot, at).then(
+      () => fireDismissed(),
+      () => fireDismissed(),
+    ),
+  );
 }
