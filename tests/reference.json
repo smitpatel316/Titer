@@ -1415,7 +1415,11 @@
     "partialEta2Lo": 0.03441037262,
     "partialEta2Hi": 0.5783426835,
     "omega2": 0.3164476135,
-    "partialOmega2": 0.3164476135
+    "partialOmega2": 0.3164476135,
+    "omega2Lo": 0.03441037262,
+    "omega2Hi": 0.5783426835,
+    "partialOmega2Lo": 0.03441037262,
+    "partialOmega2Hi": 0.5783426835
    }
   ],
   "groups": [
@@ -1526,7 +1530,11 @@
     "partialEta2Lo": 0.03441037262,
     "partialEta2Hi": 0.5783426835,
     "omega2": 0.3164476135,
-    "partialOmega2": 0.3164476135
+    "partialOmega2": 0.3164476135,
+    "omega2Lo": 0.03441037262,
+    "omega2Hi": 0.5783426835,
+    "partialOmega2Lo": 0.03441037262,
+    "partialOmega2Hi": 0.5783426835
    }
   ],
   "groups": [
@@ -1688,7 +1696,11 @@
     "partialEta2Lo": 0.03441037262,
     "partialEta2Hi": 0.5783426835,
     "omega2": 0.3164476135,
-    "partialOmega2": 0.3164476135
+    "partialOmega2": 0.3164476135,
+    "omega2Lo": 0.03441037262,
+    "omega2Hi": 0.5783426835,
+    "partialOmega2Lo": 0.03441037262,
+    "partialOmega2Hi": 0.5783426835
    }
   ],
   "groups": [
@@ -1850,7 +1862,11 @@
     "partialEta2Lo": 0.03441037262,
     "partialEta2Hi": 0.5783426835,
     "omega2": 0.3164476135,
-    "partialOmega2": 0.3164476135
+    "partialOmega2": 0.3164476135,
+    "omega2Lo": 0.03441037262,
+    "omega2Hi": 0.5783426835,
+    "partialOmega2Lo": 0.03441037262,
+    "partialOmega2Hi": 0.5783426835
    }
   ],
   "groups": [
@@ -1988,7 +2004,11 @@
     "partialEta2Lo": 0.03441037262,
     "partialEta2Hi": 0.5783426835,
     "omega2": 0.3164476135,
-    "partialOmega2": 0.3164476135
+    "partialOmega2": 0.3164476135,
+    "omega2Lo": 0.03441037262,
+    "omega2Hi": 0.5783426835,
+    "partialOmega2Lo": 0.03441037262,
+    "partialOmega2Hi": 0.5783426835
    }
   ],
   "groups": [
@@ -2150,7 +2170,11 @@
     "partialEta2Lo": 0.03441037262,
     "partialEta2Hi": 0.5783426835,
     "omega2": 0.3164476135,
-    "partialOmega2": 0.3164476135
+    "partialOmega2": 0.3164476135,
+    "omega2Lo": 0.03441037262,
+    "omega2Hi": 0.5783426835,
+    "partialOmega2Lo": 0.03441037262,
+    "partialOmega2Hi": 0.5783426835
    }
   ],
   "groups": [
@@ -2300,7 +2324,11 @@
     "partialEta2Lo": 0.03441037262,
     "partialEta2Hi": 0.5783426835,
     "omega2": 0.3164476135,
-    "partialOmega2": 0.3164476135
+    "partialOmega2": 0.3164476135,
+    "omega2Lo": 0.03441037262,
+    "omega2Hi": 0.5783426835,
+    "partialOmega2Lo": 0.03441037262,
+    "partialOmega2Hi": 0.5783426835
    }
   ],
   "groups": [
@@ -2478,7 +2506,11 @@
     "partialEta2Lo": 0.1555200478,
     "partialEta2Hi": 0.6789068775,
     "omega2": 0.467333221,
-    "partialOmega2": 0.467333221
+    "partialOmega2": 0.467333221,
+    "omega2Lo": 0.1555200478,
+    "omega2Hi": 0.6789068775,
+    "partialOmega2Lo": 0.1555200478,
+    "partialOmega2Hi": 0.6789068775
    }
   ],
   "groups": [
@@ -2657,7 +2689,11 @@
     "partialEta2Lo": 0.1555200478,
     "partialEta2Hi": 0.6789068775,
     "omega2": 0.467333221,
-    "partialOmega2": 0.467333221
+    "partialOmega2": 0.467333221,
+    "omega2Lo": 0.1555200478,
+    "omega2Hi": 0.6789068775,
+    "partialOmega2Lo": 0.1555200478,
+    "partialOmega2Hi": 0.6789068775
    }
   ],
   "groups": [
@@ -2972,7 +3008,11 @@
     "partialEta2Lo": 0.03441037262,
     "partialEta2Hi": 0.5783426835,
     "omega2": 0.3164476135,
-    "partialOmega2": 0.3164476135
+    "partialOmega2": 0.3164476135,
+    "omega2Lo": 0.03441037262,
+    "omega2Hi": 0.5783426835,
+    "partialOmega2Lo": 0.03441037262,
+    "partialOmega2Hi": 0.5783426835
    }
   ],
   "groups": [
@@ -3336,7 +3376,11 @@
     "partialEta2Lo": 0.440924817,
     "partialEta2Hi": 0.9819532847,
     "omega2": 0.9477718165,
-    "partialOmega2": 0.9506994879
+    "partialOmega2": 0.9506994879,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.440924817,
+    "partialOmega2Hi": 0.9819532847
    },
    {
     "effect": "Matching (subjects)",
@@ -3346,7 +3390,11 @@
     "partialEta2Lo": null,
     "partialEta2Hi": null,
     "omega2": null,
-    "partialOmega2": null
+    "partialOmega2": null,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": null,
+    "partialOmega2Hi": null
    }
   ],
   "groups": [
@@ -3501,7 +3549,11 @@
     "partialEta2Lo": 0.440924817,
     "partialEta2Hi": 0.9819532847,
     "omega2": 0.9477718165,
-    "partialOmega2": 0.9506994879
+    "partialOmega2": 0.9506994879,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.440924817,
+    "partialOmega2Hi": 0.9819532847
    },
    {
     "effect": "Matching (subjects)",
@@ -3511,7 +3563,11 @@
     "partialEta2Lo": null,
     "partialEta2Hi": null,
     "omega2": null,
-    "partialOmega2": null
+    "partialOmega2": null,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": null,
+    "partialOmega2Hi": null
    }
   ],
   "groups": [
@@ -3654,7 +3710,11 @@
     "partialEta2Lo": 0.440924817,
     "partialEta2Hi": 0.9819532847,
     "omega2": 0.9477718165,
-    "partialOmega2": 0.9506994879
+    "partialOmega2": 0.9506994879,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.440924817,
+    "partialOmega2Hi": 0.9819532847
    },
    {
     "effect": "Matching (subjects)",
@@ -3664,7 +3724,11 @@
     "partialEta2Lo": null,
     "partialEta2Hi": null,
     "omega2": null,
-    "partialOmega2": null
+    "partialOmega2": null,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": null,
+    "partialOmega2Hi": null
    }
   ],
   "groups": [
@@ -4491,7 +4555,11 @@
     "partialEta2Lo": 0.9599036533,
     "partialEta2Hi": 0.9648126933,
     "omega2": 0.9624771761,
-    "partialOmega2": 0.9624771761
+    "partialOmega2": 0.9624771761,
+    "omega2Lo": 0.9599036533,
+    "omega2Hi": 0.9648126933,
+    "partialOmega2Lo": 0.9599036533,
+    "partialOmega2Hi": 0.9648126933
    }
   ],
   "groups": [
@@ -4662,7 +4730,11 @@
     "partialEta2Lo": 0.6837325229,
     "partialEta2Hi": 0.9359303969,
     "omega2": 0.8750303117,
-    "partialOmega2": 0.8750303117
+    "partialOmega2": 0.8750303117,
+    "omega2Lo": 0.6837325229,
+    "omega2Hi": 0.9359303969,
+    "partialOmega2Lo": 0.6837325229,
+    "partialOmega2Hi": 0.9359303969
    }
   ],
   "groups": [
@@ -6693,7 +6765,11 @@
     "partialEta2Lo": 0.9599036533,
     "partialEta2Hi": 0.9648126933,
     "omega2": 0.9624771761,
-    "partialOmega2": 0.9624771761
+    "partialOmega2": 0.9624771761,
+    "omega2Lo": 0.9599036533,
+    "omega2Hi": 0.9648126933,
+    "partialOmega2Lo": 0.9599036533,
+    "partialOmega2Hi": 0.9648126933
    }
   ],
   "groups": [
@@ -7155,7 +7231,11 @@
     "partialEta2Lo": 0.6837325229,
     "partialEta2Hi": 0.9359303969,
     "omega2": 0.8750303117,
-    "partialOmega2": 0.8750303117
+    "partialOmega2": 0.8750303117,
+    "omega2Lo": 0.6837325229,
+    "omega2Hi": 0.9359303969,
+    "partialOmega2Lo": 0.6837325229,
+    "partialOmega2Hi": 0.9359303969
    }
   ],
   "groups": [
@@ -7281,7 +7361,11 @@
     "partialEta2Lo": 0.03441037262,
     "partialEta2Hi": 0.5783426835,
     "omega2": 0.3164476135,
-    "partialOmega2": 0.3164476135
+    "partialOmega2": 0.3164476135,
+    "omega2Lo": 0.03441037262,
+    "omega2Hi": 0.5783426835,
+    "partialOmega2Lo": 0.03441037262,
+    "partialOmega2Hi": 0.5783426835
    }
   ],
   "groups": [
@@ -7578,7 +7662,11 @@
     "partialEta2Lo": 0.03441037262,
     "partialEta2Hi": 0.5783426835,
     "omega2": 0.3164476135,
-    "partialOmega2": 0.3164476135
+    "partialOmega2": 0.3164476135,
+    "omega2Lo": 0.03441037262,
+    "omega2Hi": 0.5783426835,
+    "partialOmega2Lo": 0.03441037262,
+    "partialOmega2Hi": 0.5783426835
    }
   ],
   "groups": [
@@ -7849,7 +7937,11 @@
     "partialEta2Lo": 0.03441037262,
     "partialEta2Hi": 0.5783426835,
     "omega2": 0.3164476135,
-    "partialOmega2": 0.3164476135
+    "partialOmega2": 0.3164476135,
+    "omega2Lo": 0.03441037262,
+    "omega2Hi": 0.5783426835,
+    "partialOmega2Lo": 0.03441037262,
+    "partialOmega2Hi": 0.5783426835
    }
   ],
   "groups": [
@@ -8075,7 +8167,11 @@
     "partialEta2Lo": 0.440924817,
     "partialEta2Hi": 0.9819532847,
     "omega2": 0.9477718165,
-    "partialOmega2": 0.9506994879
+    "partialOmega2": 0.9506994879,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.440924817,
+    "partialOmega2Hi": 0.9819532847
    },
    {
     "effect": "Matching (subjects)",
@@ -8085,7 +8181,11 @@
     "partialEta2Lo": null,
     "partialEta2Hi": null,
     "omega2": null,
-    "partialOmega2": null
+    "partialOmega2": null,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": null,
+    "partialOmega2Hi": null
    }
   ],
   "groups": [
@@ -8189,7 +8289,11 @@
     "partialEta2Lo": 0.440924817,
     "partialEta2Hi": 0.9819532847,
     "omega2": 0.9477718165,
-    "partialOmega2": 0.9506994879
+    "partialOmega2": 0.9506994879,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.440924817,
+    "partialOmega2Hi": 0.9819532847
    },
    {
     "effect": "Matching (subjects)",
@@ -8199,7 +8303,11 @@
     "partialEta2Lo": null,
     "partialEta2Hi": null,
     "omega2": null,
-    "partialOmega2": null
+    "partialOmega2": null,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": null,
+    "partialOmega2Hi": null
    }
   ],
   "groups": [
@@ -8354,7 +8462,11 @@
     "partialEta2Lo": 0.440924817,
     "partialEta2Hi": 0.9819532847,
     "omega2": 0.9477718165,
-    "partialOmega2": 0.9506994879
+    "partialOmega2": 0.9506994879,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.440924817,
+    "partialOmega2Hi": 0.9819532847
    },
    {
     "effect": "Matching (subjects)",
@@ -8364,7 +8476,11 @@
     "partialEta2Lo": null,
     "partialEta2Hi": null,
     "omega2": null,
-    "partialOmega2": null
+    "partialOmega2": null,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": null,
+    "partialOmega2Hi": null
    }
   ],
   "groups": [
@@ -8640,7 +8756,11 @@
     "partialEta2Lo": 0.3266226574,
     "partialEta2Hi": 0.8466430909,
     "omega2": 0.6436676056,
-    "partialOmega2": 0.7623164257
+    "partialOmega2": 0.7623164257,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.3266226574,
+    "partialOmega2Hi": 0.8466430909
    },
    {
     "effect": "Matching (subjects)",
@@ -8650,7 +8770,11 @@
     "partialEta2Lo": null,
     "partialEta2Hi": null,
     "omega2": null,
-    "partialOmega2": null
+    "partialOmega2": null,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": null,
+    "partialOmega2Hi": null
    }
   ],
   "groups": [
@@ -8746,7 +8870,11 @@
     "partialEta2Lo": 0.07503331522,
     "partialEta2Hi": 0.7831256475,
     "omega2": 0.6436676056,
-    "partialOmega2": 0.7623164257
+    "partialOmega2": 0.7623164257,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.07503331522,
+    "partialOmega2Hi": 0.7831256475
    },
    {
     "effect": "Matching (subjects)",
@@ -8756,7 +8884,11 @@
     "partialEta2Lo": null,
     "partialEta2Hi": null,
     "omega2": null,
-    "partialOmega2": null
+    "partialOmega2": null,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": null,
+    "partialOmega2Hi": null
    }
   ],
   "groups": [
@@ -8883,7 +9015,11 @@
     "partialEta2Lo": 0.07503331522,
     "partialEta2Hi": 0.7831256475,
     "omega2": 0.6436676056,
-    "partialOmega2": 0.7623164257
+    "partialOmega2": 0.7623164257,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.07503331522,
+    "partialOmega2Hi": 0.7831256475
    },
    {
     "effect": "Matching (subjects)",
@@ -8893,7 +9029,11 @@
     "partialEta2Lo": null,
     "partialEta2Hi": null,
     "omega2": null,
-    "partialOmega2": null
+    "partialOmega2": null,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": null,
+    "partialOmega2Hi": null
    }
   ],
   "groups": [
@@ -35936,7 +36076,11 @@
     "partialEta2Lo": 0.8913048163,
     "partialEta2Hi": 0.96086275,
     "omega2": 0.506158212,
-    "partialOmega2": 0.9545914561
+    "partialOmega2": 0.9545914561,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8913048163,
+    "partialOmega2Hi": 0.96086275
    },
    {
     "effect": "Row",
@@ -35946,7 +36090,11 @@
     "partialEta2Lo": 0.8518638746,
     "partialEta2Hi": 0.9463551604,
     "omega2": 0.3605675397,
-    "partialOmega2": 0.9337509452
+    "partialOmega2": 0.9337509452,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8518638746,
+    "partialOmega2Hi": 0.9463551604
    },
    {
     "effect": "Interaction",
@@ -35956,7 +36104,11 @@
     "partialEta2Lo": 0.5814325169,
     "partialEta2Hi": 0.8405529993,
     "omega2": 0.1001680724,
-    "partialOmega2": 0.7779454141
+    "partialOmega2": 0.7779454141,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5814325169,
+    "partialOmega2Hi": 0.8405529993
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -36074,7 +36226,11 @@
     "partialEta2Lo": 0.8913048163,
     "partialEta2Hi": 0.96086275,
     "omega2": 0.506158212,
-    "partialOmega2": 0.9545914561
+    "partialOmega2": 0.9545914561,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8913048163,
+    "partialOmega2Hi": 0.96086275
    },
    {
     "effect": "Row",
@@ -36084,7 +36240,11 @@
     "partialEta2Lo": 0.8518638746,
     "partialEta2Hi": 0.9463551604,
     "omega2": 0.3605675397,
-    "partialOmega2": 0.9337509452
+    "partialOmega2": 0.9337509452,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8518638746,
+    "partialOmega2Hi": 0.9463551604
    },
    {
     "effect": "Interaction",
@@ -36094,7 +36254,11 @@
     "partialEta2Lo": 0.5814325169,
     "partialEta2Hi": 0.8405529993,
     "omega2": 0.1001680724,
-    "partialOmega2": 0.7779454141
+    "partialOmega2": 0.7779454141,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5814325169,
+    "partialOmega2Hi": 0.8405529993
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -36485,7 +36649,11 @@
     "partialEta2Lo": 0.8913048163,
     "partialEta2Hi": 0.96086275,
     "omega2": 0.506158212,
-    "partialOmega2": 0.9545914561
+    "partialOmega2": 0.9545914561,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8913048163,
+    "partialOmega2Hi": 0.96086275
    },
    {
     "effect": "Row",
@@ -36495,7 +36663,11 @@
     "partialEta2Lo": 0.8518638746,
     "partialEta2Hi": 0.9463551604,
     "omega2": 0.3605675397,
-    "partialOmega2": 0.9337509452
+    "partialOmega2": 0.9337509452,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8518638746,
+    "partialOmega2Hi": 0.9463551604
    },
    {
     "effect": "Interaction",
@@ -36505,7 +36677,11 @@
     "partialEta2Lo": 0.5814325169,
     "partialEta2Hi": 0.8405529993,
     "omega2": 0.1001680724,
-    "partialOmega2": 0.7779454141
+    "partialOmega2": 0.7779454141,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5814325169,
+    "partialOmega2Hi": 0.8405529993
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -37166,7 +37342,11 @@
     "partialEta2Lo": 0.8913048163,
     "partialEta2Hi": 0.96086275,
     "omega2": 0.506158212,
-    "partialOmega2": 0.9545914561
+    "partialOmega2": 0.9545914561,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8913048163,
+    "partialOmega2Hi": 0.96086275
    },
    {
     "effect": "Row",
@@ -37176,7 +37356,11 @@
     "partialEta2Lo": 0.8518638746,
     "partialEta2Hi": 0.9463551604,
     "omega2": 0.3605675397,
-    "partialOmega2": 0.9337509452
+    "partialOmega2": 0.9337509452,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8518638746,
+    "partialOmega2Hi": 0.9463551604
    },
    {
     "effect": "Interaction",
@@ -37186,7 +37370,11 @@
     "partialEta2Lo": 0.5814325169,
     "partialEta2Hi": 0.8405529993,
     "omega2": 0.1001680724,
-    "partialOmega2": 0.7779454141
+    "partialOmega2": 0.7779454141,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5814325169,
+    "partialOmega2Hi": 0.8405529993
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -37577,7 +37765,11 @@
     "partialEta2Lo": 0.8913048163,
     "partialEta2Hi": 0.96086275,
     "omega2": 0.506158212,
-    "partialOmega2": 0.9545914561
+    "partialOmega2": 0.9545914561,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8913048163,
+    "partialOmega2Hi": 0.96086275
    },
    {
     "effect": "Row",
@@ -37587,7 +37779,11 @@
     "partialEta2Lo": 0.8518638746,
     "partialEta2Hi": 0.9463551604,
     "omega2": 0.3605675397,
-    "partialOmega2": 0.9337509452
+    "partialOmega2": 0.9337509452,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8518638746,
+    "partialOmega2Hi": 0.9463551604
    },
    {
     "effect": "Interaction",
@@ -37597,7 +37793,11 @@
     "partialEta2Lo": 0.5814325169,
     "partialEta2Hi": 0.8405529993,
     "omega2": 0.1001680724,
-    "partialOmega2": 0.7779454141
+    "partialOmega2": 0.7779454141,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5814325169,
+    "partialOmega2Hi": 0.8405529993
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -38258,7 +38458,11 @@
     "partialEta2Lo": 0.8913048163,
     "partialEta2Hi": 0.96086275,
     "omega2": 0.506158212,
-    "partialOmega2": 0.9545914561
+    "partialOmega2": 0.9545914561,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8913048163,
+    "partialOmega2Hi": 0.96086275
    },
    {
     "effect": "Row",
@@ -38268,7 +38472,11 @@
     "partialEta2Lo": 0.8518638746,
     "partialEta2Hi": 0.9463551604,
     "omega2": 0.3605675397,
-    "partialOmega2": 0.9337509452
+    "partialOmega2": 0.9337509452,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8518638746,
+    "partialOmega2Hi": 0.9463551604
    },
    {
     "effect": "Interaction",
@@ -38278,7 +38486,11 @@
     "partialEta2Lo": 0.5814325169,
     "partialEta2Hi": 0.8405529993,
     "omega2": 0.1001680724,
-    "partialOmega2": 0.7779454141
+    "partialOmega2": 0.7779454141,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5814325169,
+    "partialOmega2Hi": 0.8405529993
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -38669,7 +38881,11 @@
     "partialEta2Lo": 0.8913048163,
     "partialEta2Hi": 0.96086275,
     "omega2": 0.506158212,
-    "partialOmega2": 0.9545914561
+    "partialOmega2": 0.9545914561,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8913048163,
+    "partialOmega2Hi": 0.96086275
    },
    {
     "effect": "Row",
@@ -38679,7 +38895,11 @@
     "partialEta2Lo": 0.8518638746,
     "partialEta2Hi": 0.9463551604,
     "omega2": 0.3605675397,
-    "partialOmega2": 0.9337509452
+    "partialOmega2": 0.9337509452,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8518638746,
+    "partialOmega2Hi": 0.9463551604
    },
    {
     "effect": "Interaction",
@@ -38689,7 +38909,11 @@
     "partialEta2Lo": 0.5814325169,
     "partialEta2Hi": 0.8405529993,
     "omega2": 0.1001680724,
-    "partialOmega2": 0.7779454141
+    "partialOmega2": 0.7779454141,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5814325169,
+    "partialOmega2Hi": 0.8405529993
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). FDR approach (Benjamini-Hochberg, Q = 5%): 13 of 15 comparisons are discoveries (adjusted P < 0.05). The P values are FDR-adjusted.",
@@ -39080,7 +39304,11 @@
     "partialEta2Lo": 0.8913048163,
     "partialEta2Hi": 0.96086275,
     "omega2": 0.506158212,
-    "partialOmega2": 0.9545914561
+    "partialOmega2": 0.9545914561,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8913048163,
+    "partialOmega2Hi": 0.96086275
    },
    {
     "effect": "Row",
@@ -39090,7 +39318,11 @@
     "partialEta2Lo": 0.8518638746,
     "partialEta2Hi": 0.9463551604,
     "omega2": 0.3605675397,
-    "partialOmega2": 0.9337509452
+    "partialOmega2": 0.9337509452,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8518638746,
+    "partialOmega2Hi": 0.9463551604
    },
    {
     "effect": "Interaction",
@@ -39100,7 +39332,11 @@
     "partialEta2Lo": 0.5814325169,
     "partialEta2Hi": 0.8405529993,
     "omega2": 0.1001680724,
-    "partialOmega2": 0.7779454141
+    "partialOmega2": 0.7779454141,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5814325169,
+    "partialOmega2Hi": 0.8405529993
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). FDR approach (Benjamini-Krieger-Yekutieli (two-stage), Q = 10%): 14 of 15 comparisons are discoveries (adjusted P < 0.1). The P values are FDR-adjusted.",
@@ -39491,7 +39727,11 @@
     "partialEta2Lo": 0.8913048163,
     "partialEta2Hi": 0.96086275,
     "omega2": 0.506158212,
-    "partialOmega2": 0.9545914561
+    "partialOmega2": 0.9545914561,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8913048163,
+    "partialOmega2Hi": 0.96086275
    },
    {
     "effect": "Row",
@@ -39501,7 +39741,11 @@
     "partialEta2Lo": 0.8518638746,
     "partialEta2Hi": 0.9463551604,
     "omega2": 0.3605675397,
-    "partialOmega2": 0.9337509452
+    "partialOmega2": 0.9337509452,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8518638746,
+    "partialOmega2Hi": 0.9463551604
    },
    {
     "effect": "Interaction",
@@ -39511,7 +39755,11 @@
     "partialEta2Lo": 0.5814325169,
     "partialEta2Hi": 0.8405529993,
     "omega2": 0.1001680724,
-    "partialOmega2": 0.7779454141
+    "partialOmega2": 0.7779454141,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5814325169,
+    "partialOmega2Hi": 0.8405529993
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). FDR approach (Benjamini-Yekutieli, Q = 5%): 20 of 30 comparisons are discoveries (adjusted P < 0.05). The P values are FDR-adjusted.",
@@ -40172,7 +40420,11 @@
     "partialEta2Lo": 0.8913048163,
     "partialEta2Hi": 0.96086275,
     "omega2": 0.506158212,
-    "partialOmega2": 0.9545914561
+    "partialOmega2": 0.9545914561,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8913048163,
+    "partialOmega2Hi": 0.96086275
    },
    {
     "effect": "Row",
@@ -40182,7 +40434,11 @@
     "partialEta2Lo": 0.8518638746,
     "partialEta2Hi": 0.9463551604,
     "omega2": 0.3605675397,
-    "partialOmega2": 0.9337509452
+    "partialOmega2": 0.9337509452,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8518638746,
+    "partialOmega2Hi": 0.9463551604
    },
    {
     "effect": "Interaction",
@@ -40192,7 +40448,11 @@
     "partialEta2Lo": 0.5814325169,
     "partialEta2Hi": 0.8405529993,
     "omega2": 0.1001680724,
-    "partialOmega2": 0.7779454141
+    "partialOmega2": 0.7779454141,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5814325169,
+    "partialOmega2Hi": 0.8405529993
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -42203,7 +42463,11 @@
     "partialEta2Lo": 0.8913048163,
     "partialEta2Hi": 0.96086275,
     "omega2": 0.506158212,
-    "partialOmega2": 0.9545914561
+    "partialOmega2": 0.9545914561,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8913048163,
+    "partialOmega2Hi": 0.96086275
    },
    {
     "effect": "Row",
@@ -42213,7 +42477,11 @@
     "partialEta2Lo": 0.8518638746,
     "partialEta2Hi": 0.9463551604,
     "omega2": 0.3605675397,
-    "partialOmega2": 0.9337509452
+    "partialOmega2": 0.9337509452,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8518638746,
+    "partialOmega2Hi": 0.9463551604
    },
    {
     "effect": "Interaction",
@@ -42223,7 +42491,11 @@
     "partialEta2Lo": 0.5814325169,
     "partialEta2Hi": 0.8405529993,
     "omega2": 0.1001680724,
-    "partialOmega2": 0.7779454141
+    "partialOmega2": 0.7779454141,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5814325169,
+    "partialOmega2Hi": 0.8405529993
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -42596,7 +42868,11 @@
     "partialEta2Lo": 0.8913048163,
     "partialEta2Hi": 0.96086275,
     "omega2": 0.506158212,
-    "partialOmega2": 0.9545914561
+    "partialOmega2": 0.9545914561,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8913048163,
+    "partialOmega2Hi": 0.96086275
    },
    {
     "effect": "Row",
@@ -42606,7 +42882,11 @@
     "partialEta2Lo": 0.8518638746,
     "partialEta2Hi": 0.9463551604,
     "omega2": 0.3605675397,
-    "partialOmega2": 0.9337509452
+    "partialOmega2": 0.9337509452,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8518638746,
+    "partialOmega2Hi": 0.9463551604
    },
    {
     "effect": "Interaction",
@@ -42616,7 +42896,11 @@
     "partialEta2Lo": 0.5814325169,
     "partialEta2Hi": 0.8405529993,
     "omega2": 0.1001680724,
-    "partialOmega2": 0.7779454141
+    "partialOmega2": 0.7779454141,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5814325169,
+    "partialOmega2Hi": 0.8405529993
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -42761,7 +43045,11 @@
     "partialEta2Lo": 0.8913048163,
     "partialEta2Hi": 0.96086275,
     "omega2": 0.506158212,
-    "partialOmega2": 0.9545914561
+    "partialOmega2": 0.9545914561,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8913048163,
+    "partialOmega2Hi": 0.96086275
    },
    {
     "effect": "Row",
@@ -42771,7 +43059,11 @@
     "partialEta2Lo": 0.8518638746,
     "partialEta2Hi": 0.9463551604,
     "omega2": 0.3605675397,
-    "partialOmega2": 0.9337509452
+    "partialOmega2": 0.9337509452,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8518638746,
+    "partialOmega2Hi": 0.9463551604
    },
    {
     "effect": "Interaction",
@@ -42781,7 +43073,11 @@
     "partialEta2Lo": 0.5814325169,
     "partialEta2Hi": 0.8405529993,
     "omega2": 0.1001680724,
-    "partialOmega2": 0.7779454141
+    "partialOmega2": 0.7779454141,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5814325169,
+    "partialOmega2Hi": 0.8405529993
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -43076,7 +43372,11 @@
     "partialEta2Lo": 0.5381469783,
     "partialEta2Hi": 0.9518111893,
     "omega2": 0.4741667049,
-    "partialOmega2": 0.9742598953
+    "partialOmega2": 0.9742598953,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5381469783,
+    "partialOmega2Hi": 0.9518111893
    },
    {
     "effect": "Row",
@@ -43086,7 +43386,11 @@
     "partialEta2Lo": 0.5889930618,
     "partialEta2Hi": 0.9285860424,
     "omega2": 0.4035924423,
-    "partialOmega2": 0.958905986
+    "partialOmega2": 0.958905986,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5889930618,
+    "partialOmega2Hi": 0.9285860424
    },
    {
     "effect": "Interaction",
@@ -43096,7 +43400,11 @@
     "partialEta2Lo": 0.1744421734,
     "partialEta2Hi": 0.7581689027,
     "omega2": 0.08802380441,
-    "partialOmega2": 0.8143780004
+    "partialOmega2": 0.8143780004,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.1744421734,
+    "partialOmega2Hi": 0.7581689027
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects (the uncorrected degrees of freedom and P values are reported alongside), and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row). FDR approach (Benjamini-Hochberg, Q = 5%): 12 of 15 comparisons are discoveries (adjusted P < 0.05). The P values are FDR-adjusted.",
@@ -43577,7 +43885,11 @@
     "partialEta2Lo": 0.5381469783,
     "partialEta2Hi": 0.9518111893,
     "omega2": 0.4741667049,
-    "partialOmega2": 0.9742598953
+    "partialOmega2": 0.9742598953,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5381469783,
+    "partialOmega2Hi": 0.9518111893
    },
    {
     "effect": "Row",
@@ -43587,7 +43899,11 @@
     "partialEta2Lo": 0.5889930618,
     "partialEta2Hi": 0.9285860424,
     "omega2": 0.4035924423,
-    "partialOmega2": 0.958905986
+    "partialOmega2": 0.958905986,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5889930618,
+    "partialOmega2Hi": 0.9285860424
    },
    {
     "effect": "Interaction",
@@ -43597,7 +43913,11 @@
     "partialEta2Lo": 0.1744421734,
     "partialEta2Hi": 0.7581689027,
     "omega2": 0.08802380441,
-    "partialOmega2": 0.8143780004
+    "partialOmega2": 0.8143780004,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.1744421734,
+    "partialOmega2Hi": 0.7581689027
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects (the uncorrected degrees of freedom and P values are reported alongside), and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
@@ -44040,7 +44360,11 @@
     "partialEta2Lo": 0.5381469783,
     "partialEta2Hi": 0.9518111893,
     "omega2": 0.4741667049,
-    "partialOmega2": 0.9742598953
+    "partialOmega2": 0.9742598953,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5381469783,
+    "partialOmega2Hi": 0.9518111893
    },
    {
     "effect": "Row",
@@ -44050,7 +44374,11 @@
     "partialEta2Lo": 0.8707876847,
     "partialEta2Hi": 0.9621029648,
     "omega2": 0.4035924423,
-    "partialOmega2": 0.958905986
+    "partialOmega2": 0.958905986,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8707876847,
+    "partialOmega2Hi": 0.9621029648
    },
    {
     "effect": "Interaction",
@@ -44060,7 +44388,11 @@
     "partialEta2Lo": 0.5549017579,
     "partialEta2Hi": 0.8563150194,
     "omega2": 0.08802380441,
-    "partialOmega2": 0.8143780004
+    "partialOmega2": 0.8143780004,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5549017579,
+    "partialOmega2Hi": 0.8563150194
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Assumes sphericity (no Geisser-Greenhouse correction). 1 replicate column excluded (missing a value in at least one row).",
@@ -44535,7 +44867,11 @@
     "partialEta2Lo": 0.5381469783,
     "partialEta2Hi": 0.9518111893,
     "omega2": 0.4741667049,
-    "partialOmega2": 0.9742598953
+    "partialOmega2": 0.9742598953,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5381469783,
+    "partialOmega2Hi": 0.9518111893
    },
    {
     "effect": "Row",
@@ -44545,7 +44881,11 @@
     "partialEta2Lo": 0.5889930618,
     "partialEta2Hi": 0.9285860424,
     "omega2": 0.4035924423,
-    "partialOmega2": 0.958905986
+    "partialOmega2": 0.958905986,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5889930618,
+    "partialOmega2Hi": 0.9285860424
    },
    {
     "effect": "Interaction",
@@ -44555,7 +44895,11 @@
     "partialEta2Lo": 0.1744421734,
     "partialEta2Hi": 0.7581689027,
     "omega2": 0.08802380441,
-    "partialOmega2": 0.8143780004
+    "partialOmega2": 0.8143780004,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.1744421734,
+    "partialOmega2Hi": 0.7581689027
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects (the uncorrected degrees of freedom and P values are reported alongside), and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
@@ -45036,7 +45380,11 @@
     "partialEta2Lo": 0.5381469783,
     "partialEta2Hi": 0.9518111893,
     "omega2": 0.4741667049,
-    "partialOmega2": 0.9742598953
+    "partialOmega2": 0.9742598953,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5381469783,
+    "partialOmega2Hi": 0.9518111893
    },
    {
     "effect": "Row",
@@ -45046,7 +45394,11 @@
     "partialEta2Lo": 0.5889930618,
     "partialEta2Hi": 0.9285860424,
     "omega2": 0.4035924423,
-    "partialOmega2": 0.958905986
+    "partialOmega2": 0.958905986,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5889930618,
+    "partialOmega2Hi": 0.9285860424
    },
    {
     "effect": "Interaction",
@@ -45056,7 +45408,11 @@
     "partialEta2Lo": 0.1744421734,
     "partialEta2Hi": 0.7581689027,
     "omega2": 0.08802380441,
-    "partialOmega2": 0.8143780004
+    "partialOmega2": 0.8143780004,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.1744421734,
+    "partialOmega2Hi": 0.7581689027
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects (the uncorrected degrees of freedom and P values are reported alongside), and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
@@ -45805,7 +46161,11 @@
     "partialEta2Lo": 0.6719426079,
     "partialEta2Hi": 0.8867404746,
     "omega2": 0.456911428,
-    "partialOmega2": 0.8563111559
+    "partialOmega2": 0.8563111559,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6719426079,
+    "partialOmega2Hi": 0.8867404746
    },
    {
     "effect": "Row",
@@ -45815,7 +46175,11 @@
     "partialEta2Lo": 0.6557644454,
     "partialEta2Hi": 0.8812919869,
     "omega2": 0.4306570725,
-    "partialOmega2": 0.8441503117
+    "partialOmega2": 0.8441503117,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6557644454,
+    "partialOmega2Hi": 0.8812919869
    },
    {
     "effect": "Interaction",
@@ -45825,7 +46189,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.3679247709,
     "omega2": 0.01020530212,
-    "partialOmega2": 0.1038882947
+    "partialOmega2": 0.1038882947,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.3679247709
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -46009,7 +46377,11 @@
     "partialEta2Lo": 0.4040823377,
     "partialEta2Hi": 0.9057185632,
     "omega2": 0.4557782768,
-    "partialOmega2": 0.9388316292
+    "partialOmega2": 0.9388316292,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.4040823377,
+    "partialOmega2Hi": 0.9057185632
    },
    {
     "effect": "Row",
@@ -46019,7 +46391,11 @@
     "partialEta2Lo": 0.6430984229,
     "partialEta2Hi": 0.8923584009,
     "omega2": 0.4311848144,
-    "partialOmega2": 0.8794633993
+    "partialOmega2": 0.8794633993,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6430984229,
+    "partialOmega2Hi": 0.8923584009
    },
    {
     "effect": "Interaction",
@@ -46029,7 +46405,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.3861445199,
     "omega2": 0.01112985886,
-    "partialOmega2": 0.1421702722
+    "partialOmega2": 0.1421702722,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.3861445199
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Assumes sphericity (no Geisser-Greenhouse correction).",
@@ -47843,7 +48223,11 @@
     "partialEta2Lo": 0.6640316715,
     "partialEta2Hi": 0.9096974095,
     "omega2": 0.2385927713,
-    "partialOmega2": 0.8747182312
+    "partialOmega2": 0.8747182312,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6640316715,
+    "partialOmega2Hi": 0.9096974095
    },
    {
     "effect": "B — Row",
@@ -47853,7 +48237,11 @@
     "partialEta2Lo": 0.7770534815,
     "partialEta2Hi": 0.9426450454,
     "omega2": 0.3991860343,
-    "partialOmega2": 0.9211449324
+    "partialOmega2": 0.9211449324,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.7770534815,
+    "partialOmega2Hi": 0.9426450454
    },
    {
     "effect": "C — Row group",
@@ -47863,7 +48251,11 @@
     "partialEta2Lo": 0.2748026272,
     "partialEta2Hi": 0.7567437684,
     "omega2": 0.06358108995,
-    "partialOmega2": 0.6504219266
+    "partialOmega2": 0.6504219266,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2748026272,
+    "partialOmega2Hi": 0.7567437684
    },
    {
     "effect": "A:B",
@@ -47873,7 +48265,11 @@
     "partialEta2Lo": 0.2341296956,
     "partialEta2Hi": 0.733995626,
     "omega2": 0.05486090601,
-    "partialOmega2": 0.6161832669
+    "partialOmega2": 0.6161832669,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2341296956,
+    "partialOmega2Hi": 0.733995626
    },
    {
     "effect": "A:C",
@@ -47883,7 +48279,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.3613534298,
     "omega2": 0.003376483051,
-    "partialOmega2": 0.08992204759
+    "partialOmega2": 0.08992204759,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.3613534298
    },
    {
     "effect": "B:C",
@@ -47893,7 +48293,11 @@
     "partialEta2Lo": 0.5885987067,
     "partialEta2Hi": 0.8857209821,
     "omega2": 0.1800104335,
-    "partialOmega2": 0.8404517368
+    "partialOmega2": 0.8404517368,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5885987067,
+    "partialOmega2Hi": 0.8857209821
    },
    {
     "effect": "A:B:C",
@@ -47903,7 +48307,11 @@
     "partialEta2Lo": 0.02065595025,
     "partialEta2Hi": 0.5241424911,
     "omega2": 0.01482892472,
-    "partialOmega2": 0.3026222072
+    "partialOmega2": 0.3026222072,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.02065595025,
+    "partialOmega2Hi": 0.5241424911
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells.",
@@ -48046,7 +48454,11 @@
     "partialEta2Lo": 0.6640316715,
     "partialEta2Hi": 0.9096974095,
     "omega2": 0.2385927713,
-    "partialOmega2": 0.8747182312
+    "partialOmega2": 0.8747182312,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6640316715,
+    "partialOmega2Hi": 0.9096974095
    },
    {
     "effect": "B — Row",
@@ -48056,7 +48468,11 @@
     "partialEta2Lo": 0.7770534815,
     "partialEta2Hi": 0.9426450454,
     "omega2": 0.3991860343,
-    "partialOmega2": 0.9211449324
+    "partialOmega2": 0.9211449324,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.7770534815,
+    "partialOmega2Hi": 0.9426450454
    },
    {
     "effect": "C — Row group",
@@ -48066,7 +48482,11 @@
     "partialEta2Lo": 0.2748026272,
     "partialEta2Hi": 0.7567437684,
     "omega2": 0.06358108995,
-    "partialOmega2": 0.6504219266
+    "partialOmega2": 0.6504219266,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2748026272,
+    "partialOmega2Hi": 0.7567437684
    },
    {
     "effect": "A:B",
@@ -48076,7 +48496,11 @@
     "partialEta2Lo": 0.2341296956,
     "partialEta2Hi": 0.733995626,
     "omega2": 0.05486090601,
-    "partialOmega2": 0.6161832669
+    "partialOmega2": 0.6161832669,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2341296956,
+    "partialOmega2Hi": 0.733995626
    },
    {
     "effect": "A:C",
@@ -48086,7 +48510,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.3613534298,
     "omega2": 0.003376483051,
-    "partialOmega2": 0.08992204759
+    "partialOmega2": 0.08992204759,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.3613534298
    },
    {
     "effect": "B:C",
@@ -48096,7 +48524,11 @@
     "partialEta2Lo": 0.5885987067,
     "partialEta2Hi": 0.8857209821,
     "omega2": 0.1800104335,
-    "partialOmega2": 0.8404517368
+    "partialOmega2": 0.8404517368,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5885987067,
+    "partialOmega2Hi": 0.8857209821
    },
    {
     "effect": "A:B:C",
@@ -48106,7 +48538,11 @@
     "partialEta2Lo": 0.02065595025,
     "partialEta2Hi": 0.5241424911,
     "omega2": 0.01482892472,
-    "partialOmega2": 0.3026222072
+    "partialOmega2": 0.3026222072,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.02065595025,
+    "partialOmega2Hi": 0.5241424911
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B term (A:B cell means).",
@@ -48300,7 +48736,11 @@
     "partialEta2Lo": 0.6640316715,
     "partialEta2Hi": 0.9096974095,
     "omega2": 0.2385927713,
-    "partialOmega2": 0.8747182312
+    "partialOmega2": 0.8747182312,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6640316715,
+    "partialOmega2Hi": 0.9096974095
    },
    {
     "effect": "B — Row",
@@ -48310,7 +48750,11 @@
     "partialEta2Lo": 0.7770534815,
     "partialEta2Hi": 0.9426450454,
     "omega2": 0.3991860343,
-    "partialOmega2": 0.9211449324
+    "partialOmega2": 0.9211449324,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.7770534815,
+    "partialOmega2Hi": 0.9426450454
    },
    {
     "effect": "C — Row group",
@@ -48320,7 +48764,11 @@
     "partialEta2Lo": 0.2748026272,
     "partialEta2Hi": 0.7567437684,
     "omega2": 0.06358108995,
-    "partialOmega2": 0.6504219266
+    "partialOmega2": 0.6504219266,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2748026272,
+    "partialOmega2Hi": 0.7567437684
    },
    {
     "effect": "A:B",
@@ -48330,7 +48778,11 @@
     "partialEta2Lo": 0.2341296956,
     "partialEta2Hi": 0.733995626,
     "omega2": 0.05486090601,
-    "partialOmega2": 0.6161832669
+    "partialOmega2": 0.6161832669,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2341296956,
+    "partialOmega2Hi": 0.733995626
    },
    {
     "effect": "A:C",
@@ -48340,7 +48792,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.3613534298,
     "omega2": 0.003376483051,
-    "partialOmega2": 0.08992204759
+    "partialOmega2": 0.08992204759,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.3613534298
    },
    {
     "effect": "B:C",
@@ -48350,7 +48806,11 @@
     "partialEta2Lo": 0.5885987067,
     "partialEta2Hi": 0.8857209821,
     "omega2": 0.1800104335,
-    "partialOmega2": 0.8404517368
+    "partialOmega2": 0.8404517368,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5885987067,
+    "partialOmega2Hi": 0.8857209821
    },
    {
     "effect": "A:B:C",
@@ -48360,7 +48820,11 @@
     "partialEta2Lo": 0.02065595025,
     "partialEta2Hi": 0.5241424911,
     "omega2": 0.01482892472,
-    "partialOmega2": 0.3026222072
+    "partialOmega2": 0.3026222072,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.02065595025,
+    "partialOmega2Hi": 0.5241424911
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B:C term (A:B:C cell means).",
@@ -48730,7 +49194,11 @@
     "partialEta2Lo": 0.6640316715,
     "partialEta2Hi": 0.9096974095,
     "omega2": 0.2385927713,
-    "partialOmega2": 0.8747182312
+    "partialOmega2": 0.8747182312,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6640316715,
+    "partialOmega2Hi": 0.9096974095
    },
    {
     "effect": "B — Row",
@@ -48740,7 +49208,11 @@
     "partialEta2Lo": 0.7770534815,
     "partialEta2Hi": 0.9426450454,
     "omega2": 0.3991860343,
-    "partialOmega2": 0.9211449324
+    "partialOmega2": 0.9211449324,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.7770534815,
+    "partialOmega2Hi": 0.9426450454
    },
    {
     "effect": "C — Row group",
@@ -48750,7 +49222,11 @@
     "partialEta2Lo": 0.2748026272,
     "partialEta2Hi": 0.7567437684,
     "omega2": 0.06358108995,
-    "partialOmega2": 0.6504219266
+    "partialOmega2": 0.6504219266,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2748026272,
+    "partialOmega2Hi": 0.7567437684
    },
    {
     "effect": "A:B",
@@ -48760,7 +49236,11 @@
     "partialEta2Lo": 0.2341296956,
     "partialEta2Hi": 0.733995626,
     "omega2": 0.05486090601,
-    "partialOmega2": 0.6161832669
+    "partialOmega2": 0.6161832669,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2341296956,
+    "partialOmega2Hi": 0.733995626
    },
    {
     "effect": "A:C",
@@ -48770,7 +49250,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.3613534298,
     "omega2": 0.003376483051,
-    "partialOmega2": 0.08992204759
+    "partialOmega2": 0.08992204759,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.3613534298
    },
    {
     "effect": "B:C",
@@ -48780,7 +49264,11 @@
     "partialEta2Lo": 0.5885987067,
     "partialEta2Hi": 0.8857209821,
     "omega2": 0.1800104335,
-    "partialOmega2": 0.8404517368
+    "partialOmega2": 0.8404517368,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5885987067,
+    "partialOmega2Hi": 0.8857209821
    },
    {
     "effect": "A:B:C",
@@ -48790,7 +49278,11 @@
     "partialEta2Lo": 0.02065595025,
     "partialEta2Hi": 0.5241424911,
     "omega2": 0.01482892472,
-    "partialOmega2": 0.3026222072
+    "partialOmega2": 0.3026222072,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.02065595025,
+    "partialOmega2Hi": 0.5241424911
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B term (A:B cell means).",
@@ -48984,7 +49476,11 @@
     "partialEta2Lo": 0.6640316715,
     "partialEta2Hi": 0.9096974095,
     "omega2": 0.2385927713,
-    "partialOmega2": 0.8747182312
+    "partialOmega2": 0.8747182312,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6640316715,
+    "partialOmega2Hi": 0.9096974095
    },
    {
     "effect": "B — Row",
@@ -48994,7 +49490,11 @@
     "partialEta2Lo": 0.7770534815,
     "partialEta2Hi": 0.9426450454,
     "omega2": 0.3991860343,
-    "partialOmega2": 0.9211449324
+    "partialOmega2": 0.9211449324,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.7770534815,
+    "partialOmega2Hi": 0.9426450454
    },
    {
     "effect": "C — Row group",
@@ -49004,7 +49504,11 @@
     "partialEta2Lo": 0.2748026272,
     "partialEta2Hi": 0.7567437684,
     "omega2": 0.06358108995,
-    "partialOmega2": 0.6504219266
+    "partialOmega2": 0.6504219266,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2748026272,
+    "partialOmega2Hi": 0.7567437684
    },
    {
     "effect": "A:B",
@@ -49014,7 +49518,11 @@
     "partialEta2Lo": 0.2341296956,
     "partialEta2Hi": 0.733995626,
     "omega2": 0.05486090601,
-    "partialOmega2": 0.6161832669
+    "partialOmega2": 0.6161832669,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2341296956,
+    "partialOmega2Hi": 0.733995626
    },
    {
     "effect": "A:C",
@@ -49024,7 +49532,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.3613534298,
     "omega2": 0.003376483051,
-    "partialOmega2": 0.08992204759
+    "partialOmega2": 0.08992204759,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.3613534298
    },
    {
     "effect": "B:C",
@@ -49034,7 +49546,11 @@
     "partialEta2Lo": 0.5885987067,
     "partialEta2Hi": 0.8857209821,
     "omega2": 0.1800104335,
-    "partialOmega2": 0.8404517368
+    "partialOmega2": 0.8404517368,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5885987067,
+    "partialOmega2Hi": 0.8857209821
    },
    {
     "effect": "A:B:C",
@@ -49044,7 +49560,11 @@
     "partialEta2Lo": 0.02065595025,
     "partialEta2Hi": 0.5241424911,
     "omega2": 0.01482892472,
-    "partialOmega2": 0.3026222072
+    "partialOmega2": 0.3026222072,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.02065595025,
+    "partialOmega2Hi": 0.5241424911
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A term (A means). No multiplicity-adjusted confidence interval exists for this method, so the comparisons carry none.",
@@ -49198,7 +49718,11 @@
     "partialEta2Lo": 0.6640316715,
     "partialEta2Hi": 0.9096974095,
     "omega2": 0.2385927713,
-    "partialOmega2": 0.8747182312
+    "partialOmega2": 0.8747182312,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6640316715,
+    "partialOmega2Hi": 0.9096974095
    },
    {
     "effect": "B — Row",
@@ -49208,7 +49732,11 @@
     "partialEta2Lo": 0.7770534815,
     "partialEta2Hi": 0.9426450454,
     "omega2": 0.3991860343,
-    "partialOmega2": 0.9211449324
+    "partialOmega2": 0.9211449324,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.7770534815,
+    "partialOmega2Hi": 0.9426450454
    },
    {
     "effect": "C — Row group",
@@ -49218,7 +49746,11 @@
     "partialEta2Lo": 0.2748026272,
     "partialEta2Hi": 0.7567437684,
     "omega2": 0.06358108995,
-    "partialOmega2": 0.6504219266
+    "partialOmega2": 0.6504219266,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2748026272,
+    "partialOmega2Hi": 0.7567437684
    },
    {
     "effect": "A:B",
@@ -49228,7 +49760,11 @@
     "partialEta2Lo": 0.2341296956,
     "partialEta2Hi": 0.733995626,
     "omega2": 0.05486090601,
-    "partialOmega2": 0.6161832669
+    "partialOmega2": 0.6161832669,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2341296956,
+    "partialOmega2Hi": 0.733995626
    },
    {
     "effect": "A:C",
@@ -49238,7 +49774,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.3613534298,
     "omega2": 0.003376483051,
-    "partialOmega2": 0.08992204759
+    "partialOmega2": 0.08992204759,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.3613534298
    },
    {
     "effect": "B:C",
@@ -49248,7 +49788,11 @@
     "partialEta2Lo": 0.5885987067,
     "partialEta2Hi": 0.8857209821,
     "omega2": 0.1800104335,
-    "partialOmega2": 0.8404517368
+    "partialOmega2": 0.8404517368,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5885987067,
+    "partialOmega2Hi": 0.8857209821
    },
    {
     "effect": "A:B:C",
@@ -49258,7 +49802,11 @@
     "partialEta2Lo": 0.02065595025,
     "partialEta2Hi": 0.5241424911,
     "omega2": 0.01482892472,
-    "partialOmega2": 0.3026222072
+    "partialOmega2": 0.3026222072,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.02065595025,
+    "partialOmega2Hi": 0.5241424911
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B:C term (A:B:C cell means).",
@@ -49628,7 +50176,11 @@
     "partialEta2Lo": 0.6640316715,
     "partialEta2Hi": 0.9096974095,
     "omega2": 0.2385927713,
-    "partialOmega2": 0.8747182312
+    "partialOmega2": 0.8747182312,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6640316715,
+    "partialOmega2Hi": 0.9096974095
    },
    {
     "effect": "B — Row",
@@ -49638,7 +50190,11 @@
     "partialEta2Lo": 0.7770534815,
     "partialEta2Hi": 0.9426450454,
     "omega2": 0.3991860343,
-    "partialOmega2": 0.9211449324
+    "partialOmega2": 0.9211449324,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.7770534815,
+    "partialOmega2Hi": 0.9426450454
    },
    {
     "effect": "C — Row group",
@@ -49648,7 +50204,11 @@
     "partialEta2Lo": 0.2748026272,
     "partialEta2Hi": 0.7567437684,
     "omega2": 0.06358108995,
-    "partialOmega2": 0.6504219266
+    "partialOmega2": 0.6504219266,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2748026272,
+    "partialOmega2Hi": 0.7567437684
    },
    {
     "effect": "A:B",
@@ -49658,7 +50218,11 @@
     "partialEta2Lo": 0.2341296956,
     "partialEta2Hi": 0.733995626,
     "omega2": 0.05486090601,
-    "partialOmega2": 0.6161832669
+    "partialOmega2": 0.6161832669,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2341296956,
+    "partialOmega2Hi": 0.733995626
    },
    {
     "effect": "A:C",
@@ -49668,7 +50232,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.3613534298,
     "omega2": 0.003376483051,
-    "partialOmega2": 0.08992204759
+    "partialOmega2": 0.08992204759,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.3613534298
    },
    {
     "effect": "B:C",
@@ -49678,7 +50246,11 @@
     "partialEta2Lo": 0.5885987067,
     "partialEta2Hi": 0.8857209821,
     "omega2": 0.1800104335,
-    "partialOmega2": 0.8404517368
+    "partialOmega2": 0.8404517368,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5885987067,
+    "partialOmega2Hi": 0.8857209821
    },
    {
     "effect": "A:B:C",
@@ -49688,7 +50260,11 @@
     "partialEta2Lo": 0.02065595025,
     "partialEta2Hi": 0.5241424911,
     "omega2": 0.01482892472,
-    "partialOmega2": 0.3026222072
+    "partialOmega2": 0.3026222072,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.02065595025,
+    "partialOmega2Hi": 0.5241424911
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A term (A means).",
@@ -49842,7 +50418,11 @@
     "partialEta2Lo": 0.6640316715,
     "partialEta2Hi": 0.9096974095,
     "omega2": 0.2385927713,
-    "partialOmega2": 0.8747182312
+    "partialOmega2": 0.8747182312,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6640316715,
+    "partialOmega2Hi": 0.9096974095
    },
    {
     "effect": "B — Row",
@@ -49852,7 +50432,11 @@
     "partialEta2Lo": 0.7770534815,
     "partialEta2Hi": 0.9426450454,
     "omega2": 0.3991860343,
-    "partialOmega2": 0.9211449324
+    "partialOmega2": 0.9211449324,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.7770534815,
+    "partialOmega2Hi": 0.9426450454
    },
    {
     "effect": "C — Row group",
@@ -49862,7 +50446,11 @@
     "partialEta2Lo": 0.2748026272,
     "partialEta2Hi": 0.7567437684,
     "omega2": 0.06358108995,
-    "partialOmega2": 0.6504219266
+    "partialOmega2": 0.6504219266,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2748026272,
+    "partialOmega2Hi": 0.7567437684
    },
    {
     "effect": "A:B",
@@ -49872,7 +50460,11 @@
     "partialEta2Lo": 0.2341296956,
     "partialEta2Hi": 0.733995626,
     "omega2": 0.05486090601,
-    "partialOmega2": 0.6161832669
+    "partialOmega2": 0.6161832669,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2341296956,
+    "partialOmega2Hi": 0.733995626
    },
    {
     "effect": "A:C",
@@ -49882,7 +50474,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.3613534298,
     "omega2": 0.003376483051,
-    "partialOmega2": 0.08992204759
+    "partialOmega2": 0.08992204759,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.3613534298
    },
    {
     "effect": "B:C",
@@ -49892,7 +50488,11 @@
     "partialEta2Lo": 0.5885987067,
     "partialEta2Hi": 0.8857209821,
     "omega2": 0.1800104335,
-    "partialOmega2": 0.8404517368
+    "partialOmega2": 0.8404517368,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5885987067,
+    "partialOmega2Hi": 0.8857209821
    },
    {
     "effect": "A:B:C",
@@ -49902,7 +50502,11 @@
     "partialEta2Lo": 0.02065595025,
     "partialEta2Hi": 0.5241424911,
     "omega2": 0.01482892472,
-    "partialOmega2": 0.3026222072
+    "partialOmega2": 0.3026222072,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.02065595025,
+    "partialOmega2Hi": 0.5241424911
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B term (A:B cell means).",
@@ -50096,7 +50700,11 @@
     "partialEta2Lo": 0.6640316715,
     "partialEta2Hi": 0.9096974095,
     "omega2": 0.2385927713,
-    "partialOmega2": 0.8747182312
+    "partialOmega2": 0.8747182312,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6640316715,
+    "partialOmega2Hi": 0.9096974095
    },
    {
     "effect": "B — Row",
@@ -50106,7 +50714,11 @@
     "partialEta2Lo": 0.7770534815,
     "partialEta2Hi": 0.9426450454,
     "omega2": 0.3991860343,
-    "partialOmega2": 0.9211449324
+    "partialOmega2": 0.9211449324,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.7770534815,
+    "partialOmega2Hi": 0.9426450454
    },
    {
     "effect": "C — Row group",
@@ -50116,7 +50728,11 @@
     "partialEta2Lo": 0.2748026272,
     "partialEta2Hi": 0.7567437684,
     "omega2": 0.06358108995,
-    "partialOmega2": 0.6504219266
+    "partialOmega2": 0.6504219266,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2748026272,
+    "partialOmega2Hi": 0.7567437684
    },
    {
     "effect": "A:B",
@@ -50126,7 +50742,11 @@
     "partialEta2Lo": 0.2341296956,
     "partialEta2Hi": 0.733995626,
     "omega2": 0.05486090601,
-    "partialOmega2": 0.6161832669
+    "partialOmega2": 0.6161832669,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2341296956,
+    "partialOmega2Hi": 0.733995626
    },
    {
     "effect": "A:C",
@@ -50136,7 +50756,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.3613534298,
     "omega2": 0.003376483051,
-    "partialOmega2": 0.08992204759
+    "partialOmega2": 0.08992204759,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.3613534298
    },
    {
     "effect": "B:C",
@@ -50146,7 +50770,11 @@
     "partialEta2Lo": 0.5885987067,
     "partialEta2Hi": 0.8857209821,
     "omega2": 0.1800104335,
-    "partialOmega2": 0.8404517368
+    "partialOmega2": 0.8404517368,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5885987067,
+    "partialOmega2Hi": 0.8857209821
    },
    {
     "effect": "A:B:C",
@@ -50156,7 +50784,11 @@
     "partialEta2Lo": 0.02065595025,
     "partialEta2Hi": 0.5241424911,
     "omega2": 0.01482892472,
-    "partialOmega2": 0.3026222072
+    "partialOmega2": 0.3026222072,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.02065595025,
+    "partialOmega2Hi": 0.5241424911
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B term (A:B cell means). No multiplicity-adjusted confidence interval exists for this method, so the comparisons carry none. FDR approach (Benjamini-Hochberg, Q = 5%): 6 of 6 comparisons are discoveries (adjusted P < 0.05). The P values are FDR-adjusted.",
@@ -50350,7 +50982,11 @@
     "partialEta2Lo": 0.6640316715,
     "partialEta2Hi": 0.9096974095,
     "omega2": 0.2385927713,
-    "partialOmega2": 0.8747182312
+    "partialOmega2": 0.8747182312,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6640316715,
+    "partialOmega2Hi": 0.9096974095
    },
    {
     "effect": "B — Row",
@@ -50360,7 +50996,11 @@
     "partialEta2Lo": 0.7770534815,
     "partialEta2Hi": 0.9426450454,
     "omega2": 0.3991860343,
-    "partialOmega2": 0.9211449324
+    "partialOmega2": 0.9211449324,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.7770534815,
+    "partialOmega2Hi": 0.9426450454
    },
    {
     "effect": "C — Row group",
@@ -50370,7 +51010,11 @@
     "partialEta2Lo": 0.2748026272,
     "partialEta2Hi": 0.7567437684,
     "omega2": 0.06358108995,
-    "partialOmega2": 0.6504219266
+    "partialOmega2": 0.6504219266,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2748026272,
+    "partialOmega2Hi": 0.7567437684
    },
    {
     "effect": "A:B",
@@ -50380,7 +51024,11 @@
     "partialEta2Lo": 0.2341296956,
     "partialEta2Hi": 0.733995626,
     "omega2": 0.05486090601,
-    "partialOmega2": 0.6161832669
+    "partialOmega2": 0.6161832669,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2341296956,
+    "partialOmega2Hi": 0.733995626
    },
    {
     "effect": "A:C",
@@ -50390,7 +51038,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.3613534298,
     "omega2": 0.003376483051,
-    "partialOmega2": 0.08992204759
+    "partialOmega2": 0.08992204759,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.3613534298
    },
    {
     "effect": "B:C",
@@ -50400,7 +51052,11 @@
     "partialEta2Lo": 0.5885987067,
     "partialEta2Hi": 0.8857209821,
     "omega2": 0.1800104335,
-    "partialOmega2": 0.8404517368
+    "partialOmega2": 0.8404517368,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5885987067,
+    "partialOmega2Hi": 0.8857209821
    },
    {
     "effect": "A:B:C",
@@ -50410,7 +51066,11 @@
     "partialEta2Lo": 0.02065595025,
     "partialEta2Hi": 0.5241424911,
     "omega2": 0.01482892472,
-    "partialOmega2": 0.3026222072
+    "partialOmega2": 0.3026222072,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.02065595025,
+    "partialOmega2Hi": 0.5241424911
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B term (simple effects (the first factor's levels within each B level)).",
@@ -50572,7 +51232,11 @@
     "partialEta2Lo": 0.6640316715,
     "partialEta2Hi": 0.9096974095,
     "omega2": 0.2385927713,
-    "partialOmega2": 0.8747182312
+    "partialOmega2": 0.8747182312,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6640316715,
+    "partialOmega2Hi": 0.9096974095
    },
    {
     "effect": "B — Row",
@@ -50582,7 +51246,11 @@
     "partialEta2Lo": 0.7770534815,
     "partialEta2Hi": 0.9426450454,
     "omega2": 0.3991860343,
-    "partialOmega2": 0.9211449324
+    "partialOmega2": 0.9211449324,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.7770534815,
+    "partialOmega2Hi": 0.9426450454
    },
    {
     "effect": "C — Row group",
@@ -50592,7 +51260,11 @@
     "partialEta2Lo": 0.2748026272,
     "partialEta2Hi": 0.7567437684,
     "omega2": 0.06358108995,
-    "partialOmega2": 0.6504219266
+    "partialOmega2": 0.6504219266,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2748026272,
+    "partialOmega2Hi": 0.7567437684
    },
    {
     "effect": "A:B",
@@ -50602,7 +51274,11 @@
     "partialEta2Lo": 0.2341296956,
     "partialEta2Hi": 0.733995626,
     "omega2": 0.05486090601,
-    "partialOmega2": 0.6161832669
+    "partialOmega2": 0.6161832669,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2341296956,
+    "partialOmega2Hi": 0.733995626
    },
    {
     "effect": "A:C",
@@ -50612,7 +51288,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.3613534298,
     "omega2": 0.003376483051,
-    "partialOmega2": 0.08992204759
+    "partialOmega2": 0.08992204759,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.3613534298
    },
    {
     "effect": "B:C",
@@ -50622,7 +51302,11 @@
     "partialEta2Lo": 0.5885987067,
     "partialEta2Hi": 0.8857209821,
     "omega2": 0.1800104335,
-    "partialOmega2": 0.8404517368
+    "partialOmega2": 0.8404517368,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5885987067,
+    "partialOmega2Hi": 0.8857209821
    },
    {
     "effect": "A:B:C",
@@ -50632,7 +51316,11 @@
     "partialEta2Lo": 0.02065595025,
     "partialEta2Hi": 0.5241424911,
     "omega2": 0.01482892472,
-    "partialOmega2": 0.3026222072
+    "partialOmega2": 0.3026222072,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.02065595025,
+    "partialOmega2Hi": 0.5241424911
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells. Multiple comparisons follow the A:B:C term (simple effects (the first factor's levels within each C level)).",
@@ -50774,7 +51462,11 @@
     "partialEta2Lo": 0.6640316715,
     "partialEta2Hi": 0.9096974095,
     "omega2": 0.2385927713,
-    "partialOmega2": 0.8747182312
+    "partialOmega2": 0.8747182312,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6640316715,
+    "partialOmega2Hi": 0.9096974095
    },
    {
     "effect": "Row",
@@ -50784,7 +51476,11 @@
     "partialEta2Lo": 0.8516333871,
     "partialEta2Hi": 0.963159218,
     "omega2": 0.6427775577,
-    "partialOmega2": 0.944223826
+    "partialOmega2": 0.944223826,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8516333871,
+    "partialOmega2Hi": 0.963159218
    },
    {
     "effect": "Interaction",
@@ -50794,7 +51490,11 @@
     "partialEta2Lo": 0.2966992721,
     "partialEta2Hi": 0.7804204859,
     "omega2": 0.07306631378,
-    "partialOmega2": 0.6580429751
+    "partialOmega2": 0.6580429751,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2966992721,
+    "partialOmega2Hi": 0.7804204859
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
@@ -50952,7 +51652,11 @@
     "partialEta2Lo": 0.8304137012,
     "partialEta2Hi": 0.9571830639,
     "omega2": 0.521396642,
-    "partialOmega2": 0.9413748131
+    "partialOmega2": 0.9413748131,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8304137012,
+    "partialOmega2Hi": 0.9571830639
    },
    {
     "effect": "B — Row",
@@ -50962,7 +51666,11 @@
     "partialEta2Lo": 0.6622057092,
     "partialEta2Hi": 0.9091376661,
     "omega2": 0.2250744841,
-    "partialOmega2": 0.8739227627
+    "partialOmega2": 0.8739227627,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6622057092,
+    "partialOmega2Hi": 0.9091376661
    },
    {
     "effect": "C — Row group",
@@ -50972,7 +51680,11 @@
     "partialEta2Lo": 0.6041345298,
     "partialEta2Hi": 0.8908096029,
     "omega2": 0.1808102913,
-    "partialOmega2": 0.8477567619
+    "partialOmega2": 0.8477567619,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6041345298,
+    "partialOmega2Hi": 0.8908096029
    },
    {
     "effect": "A:B",
@@ -50982,7 +51694,11 @@
     "partialEta2Lo": 0.00811614718,
     "partialEta2Hi": 0.4924718224,
     "omega2": 0.01127443159,
-    "partialOmega2": 0.2577307464
+    "partialOmega2": 0.2577307464,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.00811614718,
+    "partialOmega2Hi": 0.4924718224
    },
    {
     "effect": "A:C",
@@ -50992,7 +51708,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.2852604407,
     "omega2": 0.0004381886357,
-    "partialOmega2": 0.01331525924
+    "partialOmega2": 0.01331525924,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.2852604407
    },
    {
     "effect": "B:C",
@@ -51002,7 +51722,11 @@
     "partialEta2Lo": 0.04051836751,
     "partialEta2Hi": 0.5613548685,
     "omega2": 0.01800566013,
-    "partialOmega2": 0.3567156369
+    "partialOmega2": 0.3567156369,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.04051836751,
+    "partialOmega2Hi": 0.5613548685
    },
    {
     "effect": "A:B:C",
@@ -51012,7 +51736,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.2574410865,
     "omega2": -0.0002937893434,
-    "partialOmega2": -0.009130476974
+    "partialOmega2": -0.009130476974,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.2574410865
    }
   ],
   "notes": "A = Group (A, B); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells.",
@@ -51086,6 +51814,14 @@
     "value": 0.9867508891
    },
    {
+    "label": "Treatment partial omega squared 95% CI lower",
+    "value": 0.8824597554
+   },
+   {
+    "label": "Treatment partial omega squared 95% CI upper",
+    "value": 0.9867508891
+   },
+   {
     "label": "Treatment Cohen's f",
     "value": 8.315218406
    },
@@ -51128,6 +51864,14 @@
    },
    {
     "label": "Time partial eta squared 95% CI upper",
+    "value": 0.9867508891
+   },
+   {
+    "label": "Time partial omega squared 95% CI lower",
+    "value": 0.8824597554
+   },
+   {
+    "label": "Time partial omega squared 95% CI upper",
     "value": 0.9867508891
    },
    {
@@ -51176,6 +51920,14 @@
     "value": 0.949345462
    },
    {
+    "label": "Genotype partial omega squared 95% CI lower",
+    "value": 0.6215698524
+   },
+   {
+    "label": "Genotype partial omega squared 95% CI upper",
+    "value": 0.949345462
+   },
+   {
     "label": "Genotype Cohen's f",
     "value": 4.115613151
    },
@@ -51218,6 +51970,14 @@
    },
    {
     "label": "Treatment:Time partial eta squared 95% CI upper",
+    "value": 0.8746857598
+   },
+   {
+    "label": "Treatment:Time partial omega squared 95% CI lower",
+    "value": 0.3034078283
+   },
+   {
+    "label": "Treatment:Time partial omega squared 95% CI upper",
     "value": 0.8746857598
    },
    {
@@ -51266,6 +52026,14 @@
     "value": 0.2063628584
    },
    {
+    "label": "Treatment:Genotype partial omega squared 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Treatment:Genotype partial omega squared 95% CI upper",
+    "value": 0.2063628584
+   },
+   {
     "label": "Treatment:Genotype Cohen's f",
     "value": 0.08399210511
    },
@@ -51311,6 +52079,14 @@
     "value": 0.7696925782
    },
    {
+    "label": "Time:Genotype partial omega squared 95% CI lower",
+    "value": 0.09259680417
+   },
+   {
+    "label": "Time:Genotype partial omega squared 95% CI upper",
+    "value": 0.7696925782
+   },
+   {
     "label": "Time:Genotype Cohen's f",
     "value": 1.595849997
    },
@@ -51353,6 +52129,14 @@
    },
    {
     "label": "Treatment:Time:Genotype partial eta squared 95% CI upper",
+    "value": 0.5355176858
+   },
+   {
+    "label": "Treatment:Time:Genotype partial omega squared 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Treatment:Time:Genotype partial omega squared 95% CI upper",
     "value": 0.5355176858
    },
    {
@@ -51496,6 +52280,14 @@
     "value": 0.9867508891
    },
    {
+    "label": "Treatment partial omega squared 95% CI lower",
+    "value": 0.8824597554
+   },
+   {
+    "label": "Treatment partial omega squared 95% CI upper",
+    "value": 0.9867508891
+   },
+   {
     "label": "Treatment Cohen's f",
     "value": 8.315218406
    },
@@ -51538,6 +52330,14 @@
    },
    {
     "label": "Time partial eta squared 95% CI upper",
+    "value": 0.9867508891
+   },
+   {
+    "label": "Time partial omega squared 95% CI lower",
+    "value": 0.8824597554
+   },
+   {
+    "label": "Time partial omega squared 95% CI upper",
     "value": 0.9867508891
    },
    {
@@ -51586,6 +52386,14 @@
     "value": 0.949345462
    },
    {
+    "label": "Genotype partial omega squared 95% CI lower",
+    "value": 0.6215698524
+   },
+   {
+    "label": "Genotype partial omega squared 95% CI upper",
+    "value": 0.949345462
+   },
+   {
     "label": "Genotype Cohen's f",
     "value": 4.115613151
    },
@@ -51628,6 +52436,14 @@
    },
    {
     "label": "Treatment:Time partial eta squared 95% CI upper",
+    "value": 0.8746857598
+   },
+   {
+    "label": "Treatment:Time partial omega squared 95% CI lower",
+    "value": 0.3034078283
+   },
+   {
+    "label": "Treatment:Time partial omega squared 95% CI upper",
     "value": 0.8746857598
    },
    {
@@ -51676,6 +52492,14 @@
     "value": 0.2063628584
    },
    {
+    "label": "Treatment:Genotype partial omega squared 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Treatment:Genotype partial omega squared 95% CI upper",
+    "value": 0.2063628584
+   },
+   {
     "label": "Treatment:Genotype Cohen's f",
     "value": 0.08399210511
    },
@@ -51721,6 +52545,14 @@
     "value": 0.7696925782
    },
    {
+    "label": "Time:Genotype partial omega squared 95% CI lower",
+    "value": 0.09259680417
+   },
+   {
+    "label": "Time:Genotype partial omega squared 95% CI upper",
+    "value": 0.7696925782
+   },
+   {
     "label": "Time:Genotype Cohen's f",
     "value": 1.595849997
    },
@@ -51763,6 +52595,14 @@
    },
    {
     "label": "Treatment:Time:Genotype partial eta squared 95% CI upper",
+    "value": 0.5355176858
+   },
+   {
+    "label": "Treatment:Time:Genotype partial omega squared 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Treatment:Time:Genotype partial omega squared 95% CI upper",
     "value": 0.5355176858
    },
    {
@@ -51945,6 +52785,14 @@
     "value": 0.9867508891
    },
    {
+    "label": "Treatment partial omega squared 95% CI lower",
+    "value": 0.8824597554
+   },
+   {
+    "label": "Treatment partial omega squared 95% CI upper",
+    "value": 0.9867508891
+   },
+   {
     "label": "Treatment Cohen's f",
     "value": 8.315218406
    },
@@ -51987,6 +52835,14 @@
    },
    {
     "label": "Time partial eta squared 95% CI upper",
+    "value": 0.9867508891
+   },
+   {
+    "label": "Time partial omega squared 95% CI lower",
+    "value": 0.8824597554
+   },
+   {
+    "label": "Time partial omega squared 95% CI upper",
     "value": 0.9867508891
    },
    {
@@ -52035,6 +52891,14 @@
     "value": 0.949345462
    },
    {
+    "label": "Genotype partial omega squared 95% CI lower",
+    "value": 0.6215698524
+   },
+   {
+    "label": "Genotype partial omega squared 95% CI upper",
+    "value": 0.949345462
+   },
+   {
     "label": "Genotype Cohen's f",
     "value": 4.115613151
    },
@@ -52077,6 +52941,14 @@
    },
    {
     "label": "Treatment:Time partial eta squared 95% CI upper",
+    "value": 0.8746857598
+   },
+   {
+    "label": "Treatment:Time partial omega squared 95% CI lower",
+    "value": 0.3034078283
+   },
+   {
+    "label": "Treatment:Time partial omega squared 95% CI upper",
     "value": 0.8746857598
    },
    {
@@ -52125,6 +52997,14 @@
     "value": 0.2063628584
    },
    {
+    "label": "Treatment:Genotype partial omega squared 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Treatment:Genotype partial omega squared 95% CI upper",
+    "value": 0.2063628584
+   },
+   {
     "label": "Treatment:Genotype Cohen's f",
     "value": 0.08399210511
    },
@@ -52170,6 +53050,14 @@
     "value": 0.7696925782
    },
    {
+    "label": "Time:Genotype partial omega squared 95% CI lower",
+    "value": 0.09259680417
+   },
+   {
+    "label": "Time:Genotype partial omega squared 95% CI upper",
+    "value": 0.7696925782
+   },
+   {
     "label": "Time:Genotype Cohen's f",
     "value": 1.595849997
    },
@@ -52212,6 +53100,14 @@
    },
    {
     "label": "Treatment:Time:Genotype partial eta squared 95% CI upper",
+    "value": 0.5355176858
+   },
+   {
+    "label": "Treatment:Time:Genotype partial omega squared 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Treatment:Time:Genotype partial omega squared 95% CI upper",
     "value": 0.5355176858
    },
    {
@@ -52526,6 +53422,14 @@
     "value": 0.9421939599
    },
    {
+    "label": "Treatment partial omega squared 95% CI lower",
+    "value": 0.7802413751
+   },
+   {
+    "label": "Treatment partial omega squared 95% CI upper",
+    "value": 0.9421939599
+   },
+   {
     "label": "Treatment Cohen's f",
     "value": 4.128472405
    },
@@ -52568,6 +53472,14 @@
    },
    {
     "label": "Time partial eta squared 95% CI upper",
+    "value": 0.9647657361
+   },
+   {
+    "label": "Time partial omega squared 95% CI lower",
+    "value": 0.8610787893
+   },
+   {
+    "label": "Time partial omega squared 95% CI upper",
     "value": 0.9647657361
    },
    {
@@ -52616,6 +53528,14 @@
     "value": 0.6659890704
    },
    {
+    "label": "Genotype partial omega squared 95% CI lower",
+    "value": 0.1720198197
+   },
+   {
+    "label": "Genotype partial omega squared 95% CI upper",
+    "value": 0.6659890704
+   },
+   {
     "label": "Genotype Cohen's f",
     "value": 1.311093823
    },
@@ -52658,6 +53578,14 @@
    },
    {
     "label": "Sex partial eta squared 95% CI upper",
+    "value": 0.1158936821
+   },
+   {
+    "label": "Sex partial omega squared 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Sex partial omega squared 95% CI upper",
     "value": 0.1158936821
    },
    {
@@ -52706,6 +53634,14 @@
     "value": 0.741169876
    },
    {
+    "label": "Treatment:Time partial omega squared 95% CI lower",
+    "value": 0.2812047064
+   },
+   {
+    "label": "Treatment:Time partial omega squared 95% CI upper",
+    "value": 0.741169876
+   },
+   {
     "label": "Treatment:Time Cohen's f",
     "value": 1.624135888
    },
@@ -52748,6 +53684,14 @@
    },
    {
     "label": "Treatment:Genotype partial eta squared 95% CI upper",
+    "value": 0.4344409713
+   },
+   {
+    "label": "Treatment:Genotype partial omega squared 95% CI lower",
+    "value": 0.007818316205
+   },
+   {
+    "label": "Treatment:Genotype partial omega squared 95% CI upper",
     "value": 0.4344409713
    },
    {
@@ -52796,6 +53740,14 @@
     "value": 0.1158936821
    },
    {
+    "label": "Treatment:Sex partial omega squared 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Treatment:Sex partial omega squared 95% CI upper",
+    "value": 0.1158936821
+   },
+   {
     "label": "Treatment:Sex Cohen's f",
     "value": 0.0589255651
    },
@@ -52838,6 +53790,14 @@
    },
    {
     "label": "Time:Genotype partial eta squared 95% CI upper",
+    "value": 0.4344409713
+   },
+   {
+    "label": "Time:Genotype partial omega squared 95% CI lower",
+    "value": 0.007818316205
+   },
+   {
+    "label": "Time:Genotype partial omega squared 95% CI upper",
     "value": 0.4344409713
    },
    {
@@ -52886,6 +53846,14 @@
     "value": 0.1158936821
    },
    {
+    "label": "Time:Sex partial omega squared 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Time:Sex partial omega squared 95% CI upper",
+    "value": 0.1158936821
+   },
+   {
     "label": "Time:Sex Cohen's f",
     "value": 0.0589255651
    },
@@ -52928,6 +53896,14 @@
    },
    {
     "label": "Genotype:Sex partial eta squared 95% CI upper",
+    "value": 0.3787732221
+   },
+   {
+    "label": "Genotype:Sex partial omega squared 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Genotype:Sex partial omega squared 95% CI upper",
     "value": 0.3787732221
    },
    {
@@ -52976,6 +53952,14 @@
     "value": 0.4344409713
    },
    {
+    "label": "Treatment:Time:Genotype partial omega squared 95% CI lower",
+    "value": 0.007818316205
+   },
+   {
+    "label": "Treatment:Time:Genotype partial omega squared 95% CI upper",
+    "value": 0.4344409713
+   },
+   {
     "label": "Treatment:Time:Genotype Cohen's f",
     "value": 0.6850096943
    },
@@ -53018,6 +54002,14 @@
    },
    {
     "label": "Treatment:Time:Sex partial eta squared 95% CI upper",
+    "value": 0.1158936821
+   },
+   {
+    "label": "Treatment:Time:Sex partial omega squared 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Treatment:Time:Sex partial omega squared 95% CI upper",
     "value": 0.1158936821
    },
    {
@@ -53066,6 +54058,14 @@
     "value": 0.1158936821
    },
    {
+    "label": "Treatment:Genotype:Sex partial omega squared 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Treatment:Genotype:Sex partial omega squared 95% CI upper",
+    "value": 0.1158936821
+   },
+   {
     "label": "Treatment:Genotype:Sex Cohen's f",
     "value": 0.0589255651
    },
@@ -53108,6 +54108,14 @@
    },
    {
     "label": "Time:Genotype:Sex partial eta squared 95% CI upper",
+    "value": 0.1158936821
+   },
+   {
+    "label": "Time:Genotype:Sex partial omega squared 95% CI lower",
+    "value": 0
+   },
+   {
+    "label": "Time:Genotype:Sex partial omega squared 95% CI upper",
     "value": 0.1158936821
    },
    {
@@ -53315,6 +54323,14 @@
     "value": 0.989106593
    },
    {
+    "label": "Treatment partial omega squared 95% CI lower",
+    "value": 0.7770568698
+   },
+   {
+    "label": "Treatment partial omega squared 95% CI upper",
+    "value": 0.989106593
+   },
+   {
     "label": "Treatment Cohen's f",
     "value": 6.93982595
    },
@@ -53451,7 +54467,11 @@
     "partialEta2Lo": 0.6961433035,
     "partialEta2Hi": 0.9709751165,
     "omega2": 0.929991357,
-    "partialOmega2": 0.929991357
+    "partialOmega2": 0.929991357,
+    "omega2Lo": 0.6961433035,
+    "omega2Hi": 0.9709751165,
+    "partialOmega2Lo": 0.6961433035,
+    "partialOmega2Hi": 0.9709751165
    }
   ],
   "stats": [
@@ -53543,7 +54563,11 @@
     "partialEta2Lo": 0.6961433035,
     "partialEta2Hi": 0.9709751165,
     "omega2": 0.929991357,
-    "partialOmega2": 0.929991357
+    "partialOmega2": 0.929991357,
+    "omega2Lo": 0.6961433035,
+    "omega2Hi": 0.9709751165,
+    "partialOmega2Lo": 0.6961433035,
+    "partialOmega2Hi": 0.9709751165
    }
   ],
   "stats": [
@@ -53656,7 +54680,11 @@
     "partialEta2Lo": 0.6961433035,
     "partialEta2Hi": 0.9709751165,
     "omega2": 0.929991357,
-    "partialOmega2": 0.929991357
+    "partialOmega2": 0.929991357,
+    "omega2Lo": 0.6961433035,
+    "omega2Hi": 0.9709751165,
+    "partialOmega2Lo": 0.6961433035,
+    "partialOmega2Hi": 0.9709751165
    }
   ],
   "stats": [
@@ -53769,7 +54797,11 @@
     "partialEta2Lo": 0.7270004055,
     "partialEta2Hi": 0.9742564185,
     "omega2": 0.9379148268,
-    "partialOmega2": 0.9379148268
+    "partialOmega2": 0.9379148268,
+    "omega2Lo": 0.7270004055,
+    "omega2Hi": 0.9742564185,
+    "partialOmega2Lo": 0.7270004055,
+    "partialOmega2Hi": 0.9742564185
    }
   ],
   "stats": [
@@ -53861,7 +54893,11 @@
     "partialEta2Lo": 0.7270004055,
     "partialEta2Hi": 0.9742564185,
     "omega2": 0.9379148268,
-    "partialOmega2": 0.9379148268
+    "partialOmega2": 0.9379148268,
+    "omega2Lo": 0.7270004055,
+    "omega2Hi": 0.9742564185,
+    "partialOmega2Lo": 0.7270004055,
+    "partialOmega2Hi": 0.9742564185
    }
   ],
   "stats": [
@@ -53974,7 +55010,11 @@
     "partialEta2Lo": 0.7270004055,
     "partialEta2Hi": 0.9742564185,
     "omega2": 0.9379148268,
-    "partialOmega2": 0.9379148268
+    "partialOmega2": 0.9379148268,
+    "omega2Lo": 0.7270004055,
+    "omega2Hi": 0.9742564185,
+    "partialOmega2Lo": 0.7270004055,
+    "partialOmega2Hi": 0.9742564185
    }
   ],
   "stats": [
@@ -60883,7 +61923,11 @@
     "partialEta2Lo": 0.5381469783,
     "partialEta2Hi": 0.9518111893,
     "omega2": 0.4741667049,
-    "partialOmega2": 0.9742598953
+    "partialOmega2": 0.9742598953,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5381469783,
+    "partialOmega2Hi": 0.9518111893
    },
    {
     "effect": "Row",
@@ -60893,7 +61937,11 @@
     "partialEta2Lo": 0.8707876847,
     "partialEta2Hi": 0.9621029648,
     "omega2": 0.4035924423,
-    "partialOmega2": 0.958905986
+    "partialOmega2": 0.958905986,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.8707876847,
+    "partialOmega2Hi": 0.9621029648
    },
    {
     "effect": "Interaction",
@@ -60903,7 +61951,11 @@
     "partialEta2Lo": 0.5549017579,
     "partialEta2Hi": 0.8563150194,
     "omega2": 0.08802380441,
-    "partialOmega2": 0.8143780004
+    "partialOmega2": 0.8143780004,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5549017579,
+    "partialOmega2Hi": 0.8563150194
    }
   ],
   "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Assumes sphericity (no Geisser-Greenhouse correction). 1 replicate column excluded (missing a value in at least one row).",
@@ -60990,7 +62042,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.7067801905,
     "omega2": 0.1139240506,
-    "partialOmega2": 0.2432432432
+    "partialOmega2": 0.2432432432,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.7067801905
    },
    {
     "effect": "Row",
@@ -61000,7 +62056,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.8193292361,
     "omega2": 0.3544303797,
-    "partialOmega2": 0.4444444444
+    "partialOmega2": 0.4444444444,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.8193292361
    }
   ],
   "notes": "One value per cell (no replicates): the interaction can't be told apart from random scatter, so the model assumes there is none and tests the group and row effects only; if there is an interaction, their P values mean little. Comparisons within rows or groups need replicates. Assumes normal distributions with equal variances.",
@@ -62484,7 +63544,11 @@
     "partialEta2Lo": 0,
     "partialEta2Hi": 0.4971360018,
     "omega2": 0.1836274242,
-    "partialOmega2": 0.1836274242
+    "partialOmega2": 0.1836274242,
+    "omega2Lo": 0,
+    "omega2Hi": 0.4971360018,
+    "partialOmega2Lo": 0,
+    "partialOmega2Hi": 0.4971360018
    }
   ],
   "groups": [
@@ -62648,7 +63712,11 @@
     "partialEta2Lo": 0.5373595454,
     "partialEta2Hi": 0.8518108693,
     "omega2": 0.2886860205,
-    "partialOmega2": 0.8060713526
+    "partialOmega2": 0.8060713526,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.5373595454,
+    "partialOmega2Hi": 0.8518108693
    },
    {
     "effect": "Row",
@@ -62658,7 +63726,11 @@
     "partialEta2Lo": 0.6872432286,
     "partialEta2Hi": 0.9083168234,
     "omega2": 0.5147146095,
-    "partialOmega2": 0.8663915582
+    "partialOmega2": 0.8663915582,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.6872432286,
+    "partialOmega2Hi": 0.9083168234
    },
    {
     "effect": "Interaction",
@@ -62668,7 +63740,11 @@
     "partialEta2Lo": 0.2010476277,
     "partialEta2Hi": 0.7052088807,
     "omega2": 0.1006873719,
-    "partialOmega2": 0.559179139
+    "partialOmega2": 0.559179139,
+    "omega2Lo": null,
+    "omega2Hi": null,
+    "partialOmega2Lo": 0.2010476277,
+    "partialOmega2Hi": 0.7052088807
    }
   ],
   "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
