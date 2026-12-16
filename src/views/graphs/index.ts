@@ -25,6 +25,7 @@ import { boxViolin } from "./box-violin";
 import { meanError } from "./mean-error";
 import { columnHbars } from "./column-hbars";
 import { xyScatter } from "./xy-scatter";
+import { xyBox } from "./xy-box";
 import { bubblePlot } from "./bubble-plot";
 import { xyBar } from "./xy-bar";
 import { xyArea } from "./xy-area";
@@ -190,6 +191,7 @@ export const GRAPHS: Record<GraphType, GraphModule> = {
   "mean-error": meanError,
   "column-hbars": columnHbars,
   "xy-scatter": xyScatter,
+  "xy-box": xyBox,
   "bubble-plot": bubblePlot,
   "xy-bar": xyBar,
   "xy-area": xyArea,
@@ -562,6 +564,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
   ]),
   xy: optionsFor([
     "xy-scatter",
+    "xy-box",
     "xy-bar",
     "xy-area",
     "xy-spikes",
@@ -663,6 +666,7 @@ export function graphGlyph(type: GraphType, options: Partial<GraphOptions> = {})
       return "hbars";
     case "box-violin":
     case "grouped-box":
+    case "xy-box":
       return "box";
     case "pie":
     case "donut":

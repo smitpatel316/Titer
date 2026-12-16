@@ -13,6 +13,7 @@ import {
   type PointShape,
   type PointStyle,
   type RefLabelPlace,
+  type RefLine,
   type ScaleBar,
   type SeriesStyle,
   type TextStyle,
@@ -2180,6 +2181,84 @@ export function refLineParts(
         ...labelAt(l.labelPlace ?? "top-right", onAxis(l.value, yScale), horizontal),
       })),
   };
+}
+
+/** Bar value annotations (seq 360): each bar's value as its Plotly text — written as
+ *  the axes write numbers (`num`), outside or inside the bar per `barLabels`. Empty
+ *  when labels are off/absent, so an ordinary bar trace is unchanged. A missing bar
+ *  (null center) gets empty text. Inside labels take white ink (they stand on the
+ *  fill); outside labels take the graph ink. */
+export function barLabelParts(
+  options: GraphOptions,
+  values: readonly (number | null | undefined)[],
+): { text: string[]; textposition: "outside" | "inside"; textfont: { family: string; size: number; color: string } } | Record<string, never> {
+  const where = options.barLabels;
+  if (where !== "outside" && where !== "inside") return {};
+  return {
+    text: values.map((v) => (v == null || Number.isNaN(v) ? "" : num(v))),
+    textposition: where,
+    textfont: { family: graphFontFamily(), size: options.fontSize, color: where === "inside" ? "#ffffff" : INK },
+  };
+}
+
+/** Bars' baseline (seq 364) as Plotly's `base`: present only when `barBaseline` is
+ *  set and non-zero, so an ordinary bar trace is unchanged. */
+export function barBaseOf(options: GraphOptions): { base: number } | Record<string, never> {
+  return options.barBaseline ? { base: options.barBaseline } : {};
+}
+
+/** A point's hand nudge (seq 365), in data units, or undefined when it stands at its
+ *  value. XY scatter builders apply it to the keyed points' x/y. */
+export function pointOffsetOf(options: GraphOptions, key: string | undefined): Place | undefined {
+  return key ? options.pointOffsets?.[key] : undefined;
+}
+
+/** Plotting order (seq 363): the trace kind drawn last (on top), stably — traces of
+ *  other kinds keep their relative order, so a legend grouping stays intact apart
+ *  from the kinds moved. Absent/"default": untouched. Only the base chart's traces
+ *  are reordered (the callers apply it before analysis overlays are appended, and
+ *  overlays stay on top). A filled scatter (an error band, an area) counts as a
+ *  fill; a lines+markers trace counts as points. */
+export function applyPlotOrder(fig: GraphFigure, options: GraphOptions): void {
+  const order = options.plotOrder;
+  if (!order || order === "default" || fig.data.length < 2) return;
+  const kindOf = (t: Record<string, unknown>): "fill" | "points" | "lines" | "other" => {
+    if (t.type === "bar" || t.type === "box" || t.type === "violin" || t.type === "pie") return "fill";
+    if (t.type === "scatter" || t.type === "scattergl") {
+      const mode = typeof t.mode === "string" ? t.mode : "";
+      if (mode.includes("markers")) return "points";
+      if (mode.includes("lines")) return t.fill && t.fill !== "none" ? "fill" : "lines";
+      if (t.fill && t.fill !== "none") return "fill";
+    }
+    return "other";
+  };
+  const want = order === "points-on-top" ? "points" : order === "bars-on-top" ? "fill" : "lines";
+  const traces = fig.data as Record<string, unknown>[];
+  fig.data = [...traces.filter((t) => kindOf(t) !== want), ...traces.filter((t) => kindOf(t) === want)];
+}
+
+/** Grand mean / median reference lines (seq 369): dashed lines across the plot at the
+ *  mean (and/or median) of `values` (every drawn value, pooled), each labelled with
+ *  its value — drawn through `refLineParts`, so they take the reference lines' log
+ *  handling and label places. Empty when neither toggle is on or no value stands. */
+export function grandStatParts(
+  options: GraphOptions,
+  values: number[],
+  horizontal: boolean,
+  graphType?: GraphType,
+): { shapes: unknown[]; annotations: unknown[] } {
+  const lines: RefLine[] = [];
+  const style = { dash: "dash" as LineDash, width: options.guideWidth ?? 1.5, color: options.guideColor };
+  if (options.grandMean && values.length) {
+    const value = mean(values);
+    lines.push({ ...style, value, label: `Grand mean: ${num(value)}` });
+  }
+  if (options.grandMedian && values.length) {
+    const value = median(values);
+    lines.push({ ...style, value, label: `Grand median: ${num(value)}` });
+  }
+  if (!lines.length) return { shapes: [], annotations: [] };
+  return refLineParts({ ...options, refLines: lines }, horizontal, graphType);
 }
 
 /** Common white publication-style layout; numeric x with column-name ticks (Column family). */

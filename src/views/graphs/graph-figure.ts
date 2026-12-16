@@ -120,6 +120,8 @@ import {
   applyAdditionalTicks,
   applyAxisLabelExtras,
   applyAxisReversal,
+  applyPlotOrder,
+  grandStatParts,
   applyAxisVisibility,
   applyMinorTicks,
   applyScaleBars,
@@ -381,6 +383,9 @@ export function buildBaseFigure(
       hasTableXAxis(type, buildOptions) && (primaryData.xFormat === "date" || primaryData.xFormat === "elapsed"),
   });
   fig.data = withCaps(fig.data, buildOptions);
+  // Plotting order (seq 363) over the base chart's traces, as the view
+  // applies it; analysis overlays appended later stay on top.
+  applyPlotOrder(fig, buildOptions);
   // Labels render with super/subscripts (seq 548): the base chart is
   // formatted here, and the full figure again after its overlays (the
   // overlay annotations are built from raw titles) — formatting is
@@ -982,6 +987,19 @@ export async function buildGraphFigure(
   if (labels.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...labels];
   if (graphHasValueAxis(type, buildOptions) && options.refLines?.length) {
     const { shapes, annotations } = refLineParts(buildOptions, !!horizontal, type);
+    fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
+    fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
+  }
+  // Grand mean/median lines (seq 369) over every drawn value (the shown
+  // sets' columns; an XY family's first column is X, not a drawn value).
+  if (graphHasValueAxis(type, buildOptions) && (options.grandMean || options.grandMedian)) {
+    const valueCols = family === "xy" ? columns.slice(1) : columns;
+    const { shapes, annotations } = grandStatParts(
+      buildOptions,
+      valueCols.flatMap((c) => c.values),
+      !!horizontal,
+      type,
+    );
     fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
     fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
   }
