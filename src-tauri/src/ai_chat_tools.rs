@@ -52,7 +52,8 @@ pub const CHAT_TOOL_CONFIRM_TIMEOUT_SECS: u64 = 60;
 
 /// The three analysis-run tools: in the default set, but every call is
 /// confirmed (Tier 2).
-pub const CHAT_ANALYSIS_TOOLS: &[&str] = &["titer_run_analysis", "titer_rerun_analysis", "titer_run_plugin_analysis"];
+pub const CHAT_ANALYSIS_TOOLS: &[&str] =
+    &["titer_run_analysis", "titer_rerun_analysis", "titer_run_plugin_analysis"];
 
 /// Never offered to the chat, even when its group is enabled: arbitrary
 /// code execution by the model is out of scope.
@@ -65,7 +66,8 @@ pub const CHAT_EXCLUDED_FROM_DEFAULT: &[&str] = &["titer_send_feedback"];
 
 /// Cloud writes leave the machine; always Tier 4 even when not
 /// annotated destructive.
-const CHAT_CLOUD_WRITE_TOOLS: &[&str] = &["titer_cloud_upload_new", "titer_cloud_create_folder", "titer_cloud_move"];
+const CHAT_CLOUD_WRITE_TOOLS: &[&str] =
+    &["titer_cloud_upload_new", "titer_cloud_create_folder", "titer_cloud_move"];
 
 /// The persisted chat-tool record: which allowlist groups the user
 /// enabled for the chat (Tier 3/4 tools). Lives next to the MCP
@@ -102,7 +104,11 @@ const CHAT_MIGRATION_GROUPS: &[&str] = &["tables", "graphs", "tabs", "flow"];
 /// The external-MCP allowlist keeps the single `flow` group as
 /// before — this split is chat-only.
 const CHAT_FLOW_FILES_GROUP: &str = "flow_files";
-const CHAT_FLOW_FILE_TOOLS: &[&str] = &["titer_import_fcs", "titer_export_flow_workspace", "titer_export_flow_fcs"];
+const CHAT_FLOW_FILE_TOOLS: &[&str] = &[
+    "titer_import_fcs",
+    "titer_export_flow_workspace",
+    "titer_export_flow_fcs",
+];
 
 /// The chat tool groups a fresh install starts with (seq 719: tools
 /// available to the AI chat by default, always). Read, analyses and
@@ -128,8 +134,16 @@ const CHAT_FLOW_FILE_TOOLS: &[&str] = &["titer_import_fcs", "titer_export_flow_w
 /// project open/save/close tools, and flow files (FCS import
 /// and the flow exports — see the `flow` split above). Only an
 /// explicit Settings choice enables any of them.
-pub const CHAT_DEFAULT_GROUPS: &[&str] =
-    &["read", "read_more", "discovery", "analyses", "tables", "graphs", "tabs", "flow"];
+pub const CHAT_DEFAULT_GROUPS: &[&str] = &[
+    "read",
+    "read_more",
+    "discovery",
+    "analyses",
+    "tables",
+    "graphs",
+    "tabs",
+    "flow",
+];
 
 /// Whether `id` is a group the chat record may hold: a shared
 /// allowlist group, or the chat-only `flow_files` split.
@@ -146,9 +160,12 @@ fn chat_group_tools(id: &str) -> Vec<&'static str> {
         return CHAT_FLOW_FILE_TOOLS.to_vec();
     }
     match ALLOWLIST_GROUPS.iter().find(|g| g.id == id) {
-        Some(group) if id == "flow" => {
-            group.tools.iter().copied().filter(|tool| !CHAT_FLOW_FILE_TOOLS.contains(tool)).collect()
-        }
+        Some(group) if id == "flow" => group
+            .tools
+            .iter()
+            .copied()
+            .filter(|tool| !CHAT_FLOW_FILE_TOOLS.contains(tool))
+            .collect(),
         Some(group) => group.tools.to_vec(),
         None => Vec::new(),
     }
@@ -228,7 +245,10 @@ pub fn chat_default_tool_names(server: &TiterMcpServer) -> Vec<String> {
 /// The tools the chat offers on this turn: the default set plus every
 /// tool in the groups the user enabled, minus `titer_run_script`
 /// (never offered). Sorted.
-pub fn chat_offered_tool_names(server: &TiterMcpServer, enabled_groups: &HashSet<String>) -> Vec<String> {
+pub fn chat_offered_tool_names(
+    server: &TiterMcpServer,
+    enabled_groups: &HashSet<String>,
+) -> Vec<String> {
     let mut offered: HashSet<String> = chat_default_tool_names(server).into_iter().collect();
     for id in enabled_groups {
         for tool in chat_group_tools(id) {
@@ -263,8 +283,11 @@ pub fn chat_tools_for_request(
             let mut genai_tool = GenaiTool::new(tool.name.to_string());
             genai_tool.description = tool.description.map(|d| d.to_string());
             let schema = serde_json::Value::Object((*tool.input_schema).clone());
-            genai_tool.schema =
-                Some(if provider == AiProvider::Gemini { sanitize_schema_for_gemini(&schema) } else { schema });
+            genai_tool.schema = Some(if provider == AiProvider::Gemini {
+                sanitize_schema_for_gemini(&schema)
+            } else {
+                schema
+            });
             genai_tool
         })
         .collect()
@@ -335,10 +358,12 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
         "titer_read_info_sheet" => {
             format!("Read info sheet {}", arg_str(args, "info_sheet_id").unwrap_or(""))
         }
-        "titer_read_floating_notes" => match arg_str(args, "node_id") {
-            Some(id) => format!("Read floating notes on {id}"),
-            None => "Read all floating notes".to_string(),
-        },
+        "titer_read_floating_notes" => {
+            match arg_str(args, "node_id") {
+                Some(id) => format!("Read floating notes on {id}"),
+                None => "Read all floating notes".to_string(),
+            }
+        }
         "titer_add_floating_note" => {
             format!("Add floating note on {}", arg_str(args, "node_id").unwrap_or("sheet"))
         }
@@ -379,14 +404,18 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
         // is also the confirmation row, so two graph types on the same
         // table must be distinguishable before the user approves one.
         "titer_build_graph" => match arg_str(args, "graph_type") {
-            Some(graph_type) => format!("Build {graph_type} graph on {}", arg_str(args, "table_id").unwrap_or("table")),
+            Some(graph_type) => format!(
+                "Build {graph_type} graph on {}",
+                arg_str(args, "table_id").unwrap_or("table")
+            ),
             None => format!("Build graph on {}", arg_str(args, "table_id").unwrap_or("table")),
         },
         // Alias of titer_build_graph (seq 763): same plain label shape.
         "titer_create_graph" => match arg_str(args, "graph_type") {
-            Some(graph_type) => {
-                format!("Create {graph_type} graph on {}", arg_str(args, "table_id").unwrap_or("table"))
-            }
+            Some(graph_type) => format!(
+                "Create {graph_type} graph on {}",
+                arg_str(args, "table_id").unwrap_or("table")
+            ),
             None => format!("Create graph on {}", arg_str(args, "table_id").unwrap_or("table")),
         },
         "titer_cloud_status" => "Check cloud status".to_string(),
@@ -395,11 +424,7 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
         "titer_cloud_revisions" => "List cloud file revisions".to_string(),
         _ => {
             let display = name.strip_prefix("titer_").unwrap_or(name).replace('_', " ");
-            if key_args.is_empty() {
-                display
-            } else {
-                format!("{display} ({key_args})")
-            }
+            if key_args.is_empty() { display } else { format!("{display} ({key_args})") }
         }
     };
     (summary, key_args)
@@ -414,7 +439,10 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
 fn object_attention_summary(value: &serde_json::Value) -> Option<String> {
     let error = value
         .get("error")
-        .and_then(|v| v.as_str().or_else(|| v.get("message").and_then(|m| m.as_str())))
+        .and_then(|v| {
+            v.as_str()
+                .or_else(|| v.get("message").and_then(|m| m.as_str()))
+        })
         .map(str::trim)
         .filter(|e| !e.is_empty());
     let mut parts: Vec<String> = Vec::new();
@@ -430,9 +458,12 @@ fn object_attention_summary(value: &serde_json::Value) -> Option<String> {
         parts.push(format!("Error: {error}"));
     }
     let warnings: Vec<&str> = match value.get("warnings") {
-        Some(serde_json::Value::Array(items)) => {
-            items.iter().filter_map(|w| w.as_str()).map(str::trim).filter(|w| !w.is_empty()).collect()
-        }
+        Some(serde_json::Value::Array(items)) => items
+            .iter()
+            .filter_map(|w| w.as_str())
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+            .collect(),
         Some(serde_json::Value::String(warning)) if !warning.trim().is_empty() => {
             vec![warning.trim()]
         }
@@ -440,7 +471,11 @@ fn object_attention_summary(value: &serde_json::Value) -> Option<String> {
     };
     if let Some(first) = warnings.first() {
         let label = if warnings.len() == 1 { "Warning" } else { "Warnings" };
-        let more = if warnings.len() > 1 { format!(" (+{} more)", warnings.len() - 1) } else { String::new() };
+        let more = if warnings.len() > 1 {
+            format!(" (+{} more)", warnings.len() - 1)
+        } else {
+            String::new()
+        };
         parts.push(format!("{label}: {first}{more}"));
     }
     if parts.is_empty() {
@@ -462,7 +497,11 @@ pub fn summarize_tool_result(name: &str, ok: bool, text: &str) -> String {
         return truncate_str(&format!("Failed: {error}"), 120);
     }
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(text) {
-        let attention = if value.is_object() { object_attention_summary(&value) } else { None };
+        let attention = if value.is_object() {
+            object_attention_summary(&value)
+        } else {
+            None
+        };
         let base = if name == "titer_read_table_summary" {
             let rows = value.get("rows").and_then(|v| v.as_u64());
             let cols = value.get("columns").and_then(|v| v.as_array()).map(|a| a.len());
@@ -480,7 +519,12 @@ pub fn summarize_tool_result(name: &str, ok: bool, text: &str) -> String {
             })
         })
         .or_else(|| value.as_array().map(|items| format!("{} items", items.len())))
-        .or_else(|| value.get("count").and_then(|v| v.as_u64()).map(|count| format!("{count} items")))
+        .or_else(|| {
+            value
+                .get("count")
+                .and_then(|v| v.as_u64())
+                .map(|count| format!("{count} items"))
+        })
         // A JSON object with no plain outcome above: the row says
         // "Done" and the raw JSON rides the expandable detail instead
         // of leaking into the activity row (seq 763).
@@ -493,11 +537,7 @@ pub fn summarize_tool_result(name: &str, ok: bool, text: &str) -> String {
             };
         }
     }
-    if first_line.is_empty() {
-        "Done".to_string()
-    } else {
-        truncate_str(first_line, 120)
-    }
+    if first_line.is_empty() { "Done".to_string() } else { truncate_str(first_line, 120) }
 }
 
 fn truncate_str(text: &str, max_chars: usize) -> String {
@@ -549,9 +589,16 @@ fn truncate_table_page(text: &str) -> Option<String> {
             return None;
         }
         let offset = values.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-        let rows_total =
-            values.get("rows_total").and_then(|v| v.as_u64()).map(|n| n as usize).unwrap_or(offset + shown);
-        let prior_note = values.get("truncation_note").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let rows_total = values
+            .get("rows_total")
+            .and_then(|v| v.as_u64())
+            .map(|n| n as usize)
+            .unwrap_or(offset + shown);
+        let prior_note = values
+            .get("truncation_note")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
         let mut reduced = false;
         if let Some(cols) = obj.get_mut("columns").and_then(|c| c.as_array_mut()) {
             for col in cols.iter_mut() {
@@ -604,7 +651,11 @@ fn truncate_table_page(text: &str) -> Option<String> {
             break;
         }
         if let Some(rows) = path(&mut value) {
-            if let Some(cells) = rows.first_mut().and_then(|r| r.get_mut("cells")).and_then(|c| c.as_array_mut()) {
+            if let Some(cells) = rows
+                .first_mut()
+                .and_then(|r| r.get_mut("cells"))
+                .and_then(|c| c.as_array_mut())
+            {
                 for cell in cells.iter_mut() {
                     if let serde_json::Value::String(s) = cell {
                         if s.chars().count() > max {
@@ -635,7 +686,12 @@ fn truncate_table_page(text: &str) -> Option<String> {
         let cells_kept = path(&mut value)
             .map(|rows| {
                 rows.iter()
-                    .map(|row| row.get("cells").and_then(|c| c.as_array()).map(|a| a.len()).unwrap_or(0))
+                    .map(|row| {
+                        row.get("cells")
+                            .and_then(|c| c.as_array())
+                            .map(|a| a.len())
+                            .unwrap_or(0)
+                    })
                     .sum::<usize>()
             })
             .unwrap_or(0);
@@ -677,7 +733,10 @@ fn truncate_table_page(text: &str) -> Option<String> {
                     note = format!("{prior_note} {note}");
                 }
                 if !note.is_empty() {
-                    map.insert("truncation_note".to_string(), serde_json::Value::String(note.trim().to_string()));
+                    map.insert(
+                        "truncation_note".to_string(),
+                        serde_json::Value::String(note.trim().to_string()),
+                    );
                 }
             }
         }
@@ -777,8 +836,11 @@ pub struct ChatToolRunner {
 impl ChatToolRunner {
     pub fn new(state: McpState) -> Self {
         let (transport, peer_io) = tokio::io::duplex(4096);
-        let running =
-            rmcp::service::serve_directly::<RoleServer, _, _, _, _>(TiterMcpServer::new(state), transport, None);
+        let running = rmcp::service::serve_directly::<RoleServer, _, _, _, _>(
+            TiterMcpServer::new(state),
+            transport,
+            None,
+        );
         Self { running, _peer_io: peer_io, next_request_id: 1 }
     }
 
@@ -808,7 +870,9 @@ impl ChatToolRunner {
             request = request.with_arguments(arguments);
         }
         match server.tool_router().call(ToolCallContext::new(server, request, context)).await {
-            Ok(CallToolResponse::Complete(result)) => (result.is_error != Some(true), tool_result_text(&result)),
+            Ok(CallToolResponse::Complete(result)) => {
+                (result.is_error != Some(true), tool_result_text(&result))
+            }
             Ok(_) => (false, "The tool returned an incomplete result.".to_string()),
             Err(err) => (false, err.to_string()),
         }
@@ -938,7 +1002,8 @@ fn pending_confirmations() -> usize {
 /// group, file tools included, so it gains `flow_files` to keep
 /// exactly the tools it already offered under the chat split.
 fn migrate_chat_tool_groups(groups: HashSet<String>) -> HashSet<String> {
-    let old_default: HashSet<String> = CHAT_OLD_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
+    let old_default: HashSet<String> =
+        CHAT_OLD_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
     if groups == old_default {
         let mut migrated = groups;
         migrated.extend(CHAT_MIGRATION_GROUPS.iter().map(|g| g.to_string()));
@@ -972,8 +1037,12 @@ fn chat_tools_guard() -> std::sync::MutexGuard<'static, ()> {
 fn parse_chat_tool_record(text: &str) -> Option<(HashSet<String>, bool)> {
     let value = serde_json::from_str::<serde_json::Value>(text).ok()?;
     let groups = value.get("groups").and_then(|v| v.as_array())?;
-    let groups: HashSet<String> =
-        groups.iter().filter_map(|v| v.as_str()).filter(|id| is_chat_tool_group(id)).map(str::to_string).collect();
+    let groups: HashSet<String> = groups
+        .iter()
+        .filter_map(|v| v.as_str())
+        .filter(|id| is_chat_tool_group(id))
+        .map(str::to_string)
+        .collect();
     let needs_migration = match value.get("version") {
         None => true,
         Some(version) => matches!(version.as_u64(), Some(v) if v < CHAT_TOOLS_VERSION),
@@ -1072,7 +1141,10 @@ fn read_chat_tool_groups(dir: &Path) -> HashSet<String> {
 fn write_chat_tool_groups(dir: &Path, groups: &HashSet<String>) -> Result<(), String> {
     let mut sorted: Vec<&String> = groups.iter().collect();
     sorted.sort();
-    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     let record = serde_json::json!({ "groups": sorted, "ts": ts, "version": CHAT_TOOLS_VERSION });
     let text = serde_json::to_string(&record).map_err(|e| e.to_string())?;
     write_private_record(&dir.join(CHAT_TOOLS_FILE), text.as_bytes()).map_err(|e| e.to_string())
@@ -1132,16 +1204,14 @@ fn chat_tool_groups_for_settings(enabled: &HashSet<String>) -> Vec<ChatToolGroup
             groups.push(ChatToolGroup {
                 id: "flow".to_string(),
                 label: "Flow cytometry gating (FlowJo)".to_string(),
-                description: "Compensate spillover, transform and gate populations, and compute statistics."
-                    .to_string(),
+                description: "Compensate spillover, transform and gate populations, and compute statistics.".to_string(),
                 tools: chat_group_tools("flow").iter().map(|t| t.to_string()).collect(),
                 enabled: enabled.contains("flow"),
             });
             groups.push(ChatToolGroup {
                 id: CHAT_FLOW_FILES_GROUP.to_string(),
                 label: "Flow files (import and export)".to_string(),
-                description: "Import FCS files as flow samples, and export FlowJo workspaces and FCS files to disk."
-                    .to_string(),
+                description: "Import FCS files as flow samples, and export FlowJo workspaces and FCS files to disk.".to_string(),
                 tools: chat_group_tools(CHAT_FLOW_FILES_GROUP).iter().map(|t| t.to_string()).collect(),
                 enabled: enabled.contains(CHAT_FLOW_FILES_GROUP),
             });
@@ -1186,7 +1256,10 @@ pub fn ai_chat_tools_set_groups(
     groups: Vec<String>,
 ) -> Result<ChatToolSettings, String> {
     let dir = state.ensure_dir(&app)?;
-    let enabled: HashSet<String> = groups.into_iter().filter(|id| is_chat_tool_group(id)).collect();
+    let enabled: HashSet<String> = groups
+        .into_iter()
+        .filter(|id| is_chat_tool_group(id))
+        .collect();
     set_chat_tool_groups(&dir, &enabled)?;
     ai_chat_tools_settings(app, state)
 }
@@ -1266,11 +1339,7 @@ mod tests {
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);
-        assert_eq!(
-            tools.len(),
-            33,
-            "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight)"
-        );
+        assert_eq!(tools.len(), 33, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight)");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
@@ -1301,7 +1370,9 @@ mod tests {
                         // literally named `format` (titer_edit_table)
                         // is not the format keyword. Recurse into the
                         // subschemas only, mirroring the sanitizer.
-                        if ["properties", "patternProperties", "$defs", "definitions"].contains(&key.as_str()) {
+                        if ["properties", "patternProperties", "$defs", "definitions"]
+                            .contains(&key.as_str())
+                        {
                             if let serde_json::Value::Object(named) = inner {
                                 for subschema in named.values() {
                                     assert_gemini_clean(subschema, tool);
@@ -1326,7 +1397,10 @@ mod tests {
                             let nullable_pair = inner.as_array().is_some_and(|types| {
                                 types.len() == 2 && types.iter().any(|t| t.as_str() == Some("null"))
                             });
-                            assert!(!nullable_pair, "{tool}: nullable type pair must collapse for Gemini, got {inner}");
+                            assert!(
+                                !nullable_pair,
+                                "{tool}: nullable type pair must collapse for Gemini, got {inner}"
+                            );
                         }
                         if !["default", "const", "enum", "examples"].contains(&key.as_str()) {
                             assert_gemini_clean(inner, tool);
@@ -1341,8 +1415,11 @@ mod tests {
                 _ => {}
             }
         }
-        let all_groups: HashSet<String> =
-            ALLOWLIST_GROUPS.iter().map(|g| g.id.to_string()).chain([CHAT_FLOW_FILES_GROUP.to_string()]).collect();
+        let all_groups: HashSet<String> = ALLOWLIST_GROUPS
+            .iter()
+            .map(|g| g.id.to_string())
+            .chain([CHAT_FLOW_FILES_GROUP.to_string()])
+            .collect();
         let tools = chat_tools_for_request(&server(), &all_groups, AiProvider::Gemini);
         assert_eq!(tools.len(), 111, "every offered tool converts for Gemini");
         for tool in &tools {
@@ -1367,8 +1444,11 @@ mod tests {
 
     #[test]
     fn run_script_is_never_offered_even_with_every_group_enabled() {
-        let all_groups: HashSet<String> =
-            ALLOWLIST_GROUPS.iter().map(|g| g.id.to_string()).chain([CHAT_FLOW_FILES_GROUP.to_string()]).collect();
+        let all_groups: HashSet<String> = ALLOWLIST_GROUPS
+            .iter()
+            .map(|g| g.id.to_string())
+            .chain([CHAT_FLOW_FILES_GROUP.to_string()])
+            .collect();
         let offered = chat_offered_tool_names(&server(), &all_groups);
         assert!(!offered.contains(&"titer_run_script".to_string()), "run_script must never be offered");
         assert_eq!(offered.len(), 111, "every other tool is offered with all groups on");
@@ -1394,10 +1474,7 @@ mod tests {
         let fresh = read_chat_tool_groups(&dir);
         assert_eq!(
             fresh,
-            ["read", "read_more", "discovery", "analyses", "tables", "graphs", "tabs", "flow"]
-                .iter()
-                .map(|g| g.to_string())
-                .collect::<HashSet<_>>(),
+            ["read", "read_more", "discovery", "analyses", "tables", "graphs", "tabs", "flow"].iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
             "fresh install defaults in-app tool groups on"
         );
         for opt_in in ["destructive", "export", "cloud", "feedback", "project", "flow_files"] {
@@ -1474,7 +1551,11 @@ mod tests {
         {
             for name in group.tools {
                 if !default_set.contains(*name) {
-                    assert!(!offered.contains(&name.to_string()), "{name} ({}) must stay opt-in", group.id);
+                    assert!(
+                        !offered.contains(&name.to_string()),
+                        "{name} ({}) must stay opt-in",
+                        group.id
+                    );
                 }
             }
         }
@@ -1492,8 +1573,11 @@ mod tests {
         // the Settings tabs description (pinned below). A ninth
         // Tier 4 tool offered fresh fails this pin and needs its own
         // recorded decision, not a silent widening.
-        let mut tier4_offered: Vec<&str> =
-            offered.iter().map(String::as_str).filter(|name| tiers[*name] == ChatToolTier::Destructive).collect();
+        let mut tier4_offered: Vec<&str> = offered
+            .iter()
+            .map(String::as_str)
+            .filter(|name| tiers[*name] == ChatToolTier::Destructive)
+            .collect();
         tier4_offered.sort_unstable();
         assert_eq!(
             tier4_offered,
@@ -1521,7 +1605,10 @@ mod tests {
         std::fs::write(dir.join(CHAT_TOOLS_FILE), r#"{"groups":[],"ts":1}"#).expect("write record");
         assert!(read_chat_tool_groups(&dir).is_empty(), "explicit empty stays off");
         std::fs::write(dir.join(CHAT_TOOLS_FILE), r#"{"groups":["destructive"],"ts":1}"#).expect("write record");
-        assert_eq!(read_chat_tool_groups(&dir), ["destructive".to_string()].into_iter().collect::<HashSet<_>>());
+        assert_eq!(
+            read_chat_tool_groups(&dir),
+            ["destructive".to_string()].into_iter().collect::<HashSet<_>>()
+        );
         std::fs::write(dir.join(CHAT_TOOLS_FILE), "not json").expect("write record");
         assert!(read_chat_tool_groups(&dir).is_empty(), "malformed record reads empty, never wider");
         // Sweep 117: a record that exists but cannot be read (here a
@@ -1553,8 +1640,11 @@ mod tests {
         };
 
         // Old-default record (no version): merged once, stamped.
-        std::fs::write(&record_path, r#"{"groups":["read","read_more","discovery","analyses"],"ts":1}"#)
-            .expect("old record");
+        std::fs::write(
+            &record_path,
+            r#"{"groups":["read","read_more","discovery","analyses"],"ts":1}"#,
+        )
+        .expect("old record");
         let migrated = read_chat_tool_groups(&dir);
         assert_eq!(
             migrated,
@@ -1635,13 +1725,16 @@ mod tests {
         let preserved = read_chat_tool_groups(&dir);
         assert_eq!(
             preserved,
-            ["export".to_string(), "flow".to_string(), "flow_files".to_string()].into_iter().collect::<HashSet<_>>(),
+            ["export".to_string(), "flow".to_string(), "flow_files".to_string()]
+                .into_iter()
+                .collect::<HashSet<_>>(),
             "explicit flow opt-in keeps its file tools, nothing else merged"
         );
         let offered = chat_offered_tool_names(&server(), &preserved);
         assert!(offered.contains(&"titer_export_flow_fcs".to_string()));
         assert!(offered.contains(&"titer_import_fcs".to_string()));
-        let gating_only: HashSet<String> = ["export".to_string(), "flow".to_string()].into_iter().collect();
+        let gating_only: HashSet<String> =
+            ["export".to_string(), "flow".to_string()].into_iter().collect();
         write_chat_tool_groups(&dir, &gating_only).expect("flow-files opt-out");
         assert_eq!(read_chat_tool_groups(&dir), gating_only);
         let offered = chat_offered_tool_names(&server(), &gating_only);
@@ -1660,7 +1753,10 @@ mod tests {
         }
         let flow_files = settings.iter().find(|g| g.id == "flow_files").expect("flow_files group");
         assert!(!flow_files.enabled);
-        assert_eq!(flow_files.tools, CHAT_FLOW_FILE_TOOLS.iter().map(|t| t.to_string()).collect::<Vec<_>>());
+        assert_eq!(
+            flow_files.tools,
+            CHAT_FLOW_FILE_TOOLS.iter().map(|t| t.to_string()).collect::<Vec<_>>()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1712,8 +1808,11 @@ mod tests {
         // order is fine, but the opt-out must be what survives.
         let opt_out: HashSet<String> = ["read".to_string()].into_iter().collect();
         for _ in 0..20 {
-            std::fs::write(&record_path, r#"{"groups":["read","read_more","discovery","analyses"],"ts":1}"#)
-                .expect("old record");
+            std::fs::write(
+                &record_path,
+                r#"{"groups":["read","read_more","discovery","analyses"],"ts":1}"#,
+            )
+            .expect("old record");
             let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
             let reader = {
                 let dir = dir.clone();
@@ -1735,10 +1834,15 @@ mod tests {
             writer.join().expect("writer thread");
             assert!(
                 read_groups == opt_out
-                    || read_groups == CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
+                    || read_groups
+                        == CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
                 "reader sees the migrated set or the opt-out, never a torn mix: {read_groups:?}"
             );
-            assert_eq!(read_chat_tool_groups(&dir), opt_out, "the Settings opt-out survives a concurrent migration");
+            assert_eq!(
+                read_chat_tool_groups(&dir),
+                opt_out,
+                "the Settings opt-out survives a concurrent migration"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1804,7 +1908,10 @@ mod tests {
             &serde_json::json!({ "table_id": "table-1", "analysis_type": "one-way-anova" }),
         );
         assert_eq!(summary, "Run one way anova on table-1");
-        let (summary, key) = summarize_tool_call("titer_search", &serde_json::json!({ "query": "dose" }));
+        let (summary, key) = summarize_tool_call(
+            "titer_search",
+            &serde_json::json!({ "query": "dose" }),
+        );
         assert_eq!(summary, "Search for “dose”");
         assert_eq!(key, "dose");
         let (summary, _) = summarize_tool_call("titer_list_projects", &serde_json::json!({}));
@@ -1812,17 +1919,24 @@ mod tests {
         // Close tab's save mode writes the project file: the
         // confirmation label must name the save (or the discard),
         // never hide it behind a plain "close tab".
-        let (summary, _) =
-            summarize_tool_call("titer_close_tab", &serde_json::json!({ "tab_id": "tab-1", "save": "save" }));
+        let (summary, _) = summarize_tool_call(
+            "titer_close_tab",
+            &serde_json::json!({ "tab_id": "tab-1", "save": "save" }),
+        );
         assert_eq!(summary, "Save the project and close tab tab-1");
-        let (summary, _) =
-            summarize_tool_call("titer_close_tab", &serde_json::json!({ "tab_id": "tab-1", "save": "discard" }));
+        let (summary, _) = summarize_tool_call(
+            "titer_close_tab",
+            &serde_json::json!({ "tab_id": "tab-1", "save": "discard" }),
+        );
         assert_eq!(summary, "Close tab tab-1 and discard unsaved changes");
-        let (summary, _) = summarize_tool_call("titer_close_tab", &serde_json::json!({ "tab_id": "tab-1" }));
+        let (summary, _) =
+            summarize_tool_call("titer_close_tab", &serde_json::json!({ "tab_id": "tab-1" }));
         assert_eq!(summary, "Close tab tab-1");
         // And the Settings tabs toggle says closing can save.
-        let tabs =
-            chat_tool_groups_for_settings(&HashSet::new()).into_iter().find(|g| g.id == "tabs").expect("tabs group");
+        let tabs = chat_tool_groups_for_settings(&HashSet::new())
+            .into_iter()
+            .find(|g| g.id == "tabs")
+            .expect("tabs group");
         assert!(
             tabs.description.contains("save its project to its file"),
             "tabs description must disclose the close-tab save: {}",
@@ -1830,8 +1944,10 @@ mod tests {
         );
         // Seq 744 secondary: the floating-note writes summarise by name,
         // not the generic fallback.
-        let (summary, _) =
-            summarize_tool_call("titer_add_floating_note", &serde_json::json!({ "node_id": "g1", "text": "check" }));
+        let (summary, _) = summarize_tool_call(
+            "titer_add_floating_note",
+            &serde_json::json!({ "node_id": "g1", "text": "check" }),
+        );
         assert_eq!(summary, "Add floating note on g1");
         let (summary, _) = summarize_tool_call(
             "titer_update_floating_note",
@@ -1858,9 +1974,13 @@ mod tests {
             &serde_json::json!({ "table_id": "t1", "graph_type": "column-bar" }),
         );
         assert_eq!(summary, "Create column-bar graph on t1");
-        let (summary, _) = summarize_tool_call("titer_build_graph", &serde_json::json!({ "table_id": "t1" }));
+        let (summary, _) =
+            summarize_tool_call("titer_build_graph", &serde_json::json!({ "table_id": "t1" }));
         assert_eq!(summary, "Build graph on t1");
-        let (summary, _) = summarize_tool_call("titer_read_graph", &serde_json::json!({ "graph_id": "g-viab" }));
+        let (summary, _) = summarize_tool_call(
+            "titer_read_graph",
+            &serde_json::json!({ "graph_id": "g-viab" }),
+        );
         assert_eq!(summary, "Read g-viab graph");
     }
 
@@ -1899,7 +2019,10 @@ mod tests {
             "Done"
         );
         // Plain-text results keep their first line.
-        assert_eq!(summarize_tool_result("titer_build_graph", true, "Built graph g1\nmore"), "Built graph g1");
+        assert_eq!(
+            summarize_tool_result("titer_build_graph", true, "Built graph g1\nmore"),
+            "Built graph g1"
+        );
         // PR #95 review: a partial outcome never flattens to "Done" —
         // feedback saved locally but not sent keeps its error, the
         // sharing-off shape says so, and graph/import warnings ride
@@ -2012,7 +2135,11 @@ mod tests {
         assert!(!kept.is_empty(), "{out}");
         assert_eq!(parsed["columns"][0]["name"], "Column 0", "{out}");
         assert!(parsed["columns"][0].get("range").is_none(), "summaries reduced: {out}");
-        assert_eq!(parsed["values"]["rows_returned"].as_u64().unwrap() as usize, kept.len(), "{out}");
+        assert_eq!(
+            parsed["values"]["rows_returned"].as_u64().unwrap() as usize,
+            kept.len(),
+            "{out}"
+        );
         assert_eq!(
             parsed["values"]["next_offset"].as_u64().unwrap() as usize,
             kept.len(),
@@ -2020,7 +2147,11 @@ mod tests {
         );
         // CR on #229: cells_returned is recomputed from the retained
         // rows (3 cells each), never the producer's stale count.
-        assert_eq!(parsed["values"]["cells_returned"].as_u64().unwrap() as usize, kept.len() * 3, "{out}");
+        assert_eq!(
+            parsed["values"]["cells_returned"].as_u64().unwrap() as usize,
+            kept.len() * 3,
+            "{out}"
+        );
     }
 
     #[test]
@@ -2090,15 +2221,17 @@ mod tests {
         assert!(text.contains("Dose-response fit"), "{text}");
         // The call is pinned to the chat window: a project_id naming
         // another window is overridden, never acted on.
-        let (ok, text) =
-            runner.call("titer_list_tables", serde_json::json!({ "project_id": "project-2" }), "project-1").await;
+        let (ok, text) = runner
+            .call("titer_list_tables", serde_json::json!({ "project_id": "project-2" }), "project-1")
+            .await;
         assert!(ok, "{text}");
         assert!(text.contains("Dose"), "{text}");
         // A read against a table id returns its shape. The leading ""
         // column is the row-label column, not a data column, so a
         // 3-wide table reads as 2 columns.
-        let (ok, text) =
-            runner.call("titer_read_table_summary", serde_json::json!({ "table_id": "t1" }), "project-1").await;
+        let (ok, text) = runner
+            .call("titer_read_table_summary", serde_json::json!({ "table_id": "t1" }), "project-1")
+            .await;
         assert!(ok, "{text}");
         assert_eq!(summarize_tool_result("titer_read_table_summary", ok, &text), "3 rows × 2 columns");
         // An unknown tool is a tool-level error, never a dispatch.
@@ -2156,7 +2289,8 @@ mod tests {
         assert_eq!(pending_confirmations(), 0);
         // Dropping a waiter (task abandoned) also removes the entry.
         let cancel = CancellationToken::new();
-        let waiter = tokio::spawn(async move { wait_for_tool_confirm("req-2b", "call-2b", &cancel).await });
+        let waiter =
+            tokio::spawn(async move { wait_for_tool_confirm("req-2b", "call-2b", &cancel).await });
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(pending_confirmations(), 1);
         waiter.abort();
