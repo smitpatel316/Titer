@@ -943,11 +943,16 @@ export function renameGroup(data: TableData, oldKey: string, newKey: string): Ta
   const widths = data.widths && Object.fromEntries(Object.entries(data.widths).map(([n, w]) => [rename(n), w]));
   const decimals =
     data.decimals && Object.fromEntries(Object.entries(data.decimals).map(([n, d]) => [rename(n), d]));
+  // The integer declaration follows the new full names too (plane6 lane G):
+  // leaving it keyed by the old names silently disarmed the guard.
+  const integerColumns =
+    data.integerColumns && Object.fromEntries(Object.entries(data.integerColumns).map(([n, v]) => [rename(n), v]));
   return {
     ...data,
     columns: data.columns.map(rename),
     widths,
     decimals,
+    integerColumns,
   };
 }
 
@@ -969,11 +974,15 @@ export function renameSubgroup(data: TableData, groupKey: string, oldSub: string
   const widths = data.widths && Object.fromEntries(Object.entries(data.widths).map(([n, w]) => [rename(n), w]));
   const decimals =
     data.decimals && Object.fromEntries(Object.entries(data.decimals).map(([n, d]) => [rename(n), d]));
+  // The integer declaration follows the new full names too (plane6 lane G).
+  const integerColumns =
+    data.integerColumns && Object.fromEntries(Object.entries(data.integerColumns).map(([n, v]) => [rename(n), v]));
   return {
     ...data,
     columns: data.columns.map(rename),
     widths,
     decimals,
+    integerColumns,
   };
 }
 
