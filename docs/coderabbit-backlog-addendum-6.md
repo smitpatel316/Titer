@@ -29,7 +29,37 @@ PR/bot link) for Atlas to apply in Plane.
 
 ## Headline outcome
 
-TBD-POLL
+- **Trigger run (20:14:03–20:27:11Z, single firing owner): 24 attempted — 24
+  accepted (all silent), 0 refused; queue completed with no refusal
+  batch.** This is the first clean full-queue completion in the lineage
+  (Rounds 13–15 each stopped at a refusal batch): #238–#250 minus the two
+  reviewed-head skips (#238, #245), then the spill 7 (195 first
+  acceptance ever), then Round 16 #258–#264 (all six lane fires had been
+  chat-refused in the 19:14 window). 24/25 seats used; the held seat was
+  not spent on a pending re-fire (choice in Method).
+  **Formal reviews landed in this run's poll: 1** — #258 at 20:32:17Z
+  (keys N4–N9 below; the first formal review on a watched PR since #231).
+  Partition bot reviews remain **0/95 ever** (#258 is a Round 16 PR,
+  outside the partition). Lane R's five verdict replies on #258's threads
+  each drew a chat-refusal reply (reset **21:14:01 UTC**) — thread
+  replies consume chat too (see Findings).
+
+- **Baseline (19:46:44–19:47:01Z): 0 of the 115 checked PRs had a bot
+  review landed since addendum 5's final sweep (18:59:32Z); partition
+  0/95, Rounds 14–15 0/13, Round 16 0/6 formal reviews.** All six Round
+  16 lane triggers were chat-refused in the 19:14 window (first refusal
+  19:34:01Z on #258 quoting reset 20:14:01 UTC) after only one accepted
+  chat (#256's own trigger, 19:14:06Z) on the checked set; the balance of
+  that window sits outside the sweep (bounded gap, as in addenda 4–5).
+
+- **Backlog totals updated for the one landed review:** 422 STILL EXISTS
+  (High 6, Med 75, Low 336, +5 new Round-16 keys), 118 ALREADY FIXED,
+  3 INVALID/BY-DESIGN, 4 STALE. No follow-up fix PR: every still-real
+  finding (N4, N6, N7, N8 urgent; N9 Low backlog; N5 invalid) sits inside
+  #258's own diff, so the zero-overlap condition fails by construction —
+  Lane F owns the fixes in its stack. Partition trigger state:
+  pending 95 / refused 0 / never 0 / held 1 — every partition PR except
+  held #185 has now been accepted at least once.
 
 ## Method and budgets (stated before firing)
 
@@ -146,7 +176,80 @@ covers its sole head commit `f01c31f8` (17:26:21Z, before the walkthrough);
 
 ## Trigger log (Lane R run, 2026-12-16 UTC)
 
-TBD-TRIGGER
+All 24 `gh pr comment` calls exited 0. Batch order follows the Method
+section; "silent" = no new bot reply within the 25 s settle (the
+accepted-pending signature — refusal replies, when they come, land in
+~5 s). Check-first before each fire re-read that PR's bot reviews and
+this-window owner triggers; no PR was skipped by check-first (no review
+had landed anywhere, and no lane had re-fired inside the window), so the
+only skips are the two stated walkthrough skips (#238, #245).
+
+| batch | step | PRs | fired (UTC) | outcome at batch check |
+|---|---|---|---|---|
+| 1 | (1) #238–#250 | 239, 240, 241, 242, 243 | 20:14:03–20:15:01 | silent ×5 |
+| 2 | (1) #238–#250 | 244, 246, 247, 248, 249 | 20:17:03–20:17:59 | silent ×5 (#244's first accepted trigger ever — its Round 14 lane fire was chat-refused) |
+| 3 | (1)+(2) spill | 250, 195, 197, 105, 100 | 20:20:03–20:20:59 | silent ×5 |
+| 4 | (2)+(3) spill+R16 | 192, 193, 194, 258, 259 | 20:23:02–20:23:59 | silent ×5 |
+| 5 | (3) R16 | 261, 262, 263, 264 | 20:26:03–20:26:44 | silent ×4 |
+
+Batch starts are ≥3 min apart (20:14:03, 20:17:03, 20:20:03, 20:23:02,
+20:26:03); intra-batch spacing ~14 s. Run completed 20:27:11Z with **no
+refusal batch** — the first clean full-queue completion in this lineage
+(Rounds 13–15 each stopped at a refusal batch). 24 of 25 window seats
+used by this lane; the held 25th seat was not spent on a pending-88
+re-fire (choice stated in Method). Skipped with reasons in
+step (1): #238, #245 (reviewed heads — see walkthrough outcomes). Not
+attempted: pending-88 (recheck-only; baseline + final sweep). Held,
+never triggered this lane: #185 (parent hold); #132 likewise untouched.
+
+Trigger comments: #239
+[7784301948](https://github.com/smitpatel316/Titer/pull/239#issuecomment-7784301948),
+#240
+[7784309486](https://github.com/smitpatel316/Titer/pull/240#issuecomment-7784309486),
+#241
+[7784316401](https://github.com/smitpatel316/Titer/pull/241#issuecomment-7784316401),
+#242
+[7784323656](https://github.com/smitpatel316/Titer/pull/242#issuecomment-7784323656),
+#243
+[7784331278](https://github.com/smitpatel316/Titer/pull/243#issuecomment-7784331278),
+#244
+[7784394676](https://github.com/smitpatel316/Titer/pull/244#issuecomment-7784394676),
+#246
+[7784401898](https://github.com/smitpatel316/Titer/pull/246#issuecomment-7784401898),
+#247
+[7784408772](https://github.com/smitpatel316/Titer/pull/247#issuecomment-7784408772),
+#248
+[7784415769](https://github.com/smitpatel316/Titer/pull/248#issuecomment-7784415769),
+#249
+[7784422892](https://github.com/smitpatel316/Titer/pull/249#issuecomment-7784422892),
+#250
+[7784485393](https://github.com/smitpatel316/Titer/pull/250#issuecomment-7784485393),
+#195
+[7784492476](https://github.com/smitpatel316/Titer/pull/195#issuecomment-7784492476),
+#197
+[7784499481](https://github.com/smitpatel316/Titer/pull/197#issuecomment-7784499481),
+#105
+[7784506472](https://github.com/smitpatel316/Titer/pull/105#issuecomment-7784506472),
+#100
+[7784513142](https://github.com/smitpatel316/Titer/pull/100#issuecomment-7784513142),
+#192
+[7784574296](https://github.com/smitpatel316/Titer/pull/192#issuecomment-7784574296),
+#193
+[7784581325](https://github.com/smitpatel316/Titer/pull/193#issuecomment-7784581325),
+#194
+[7784588378](https://github.com/smitpatel316/Titer/pull/194#issuecomment-7784588378),
+#258
+[7784595176](https://github.com/smitpatel316/Titer/pull/258#issuecomment-7784595176),
+#259
+[7784602145](https://github.com/smitpatel316/Titer/pull/259#issuecomment-7784602145),
+#261
+[7784663599](https://github.com/smitpatel316/Titer/pull/261#issuecomment-7784663599),
+#262
+[7784670685](https://github.com/smitpatel316/Titer/pull/262#issuecomment-7784670685),
+#263
+[7784677683](https://github.com/smitpatel316/Titer/pull/263#issuecomment-7784677683),
+#264
+[7784684670](https://github.com/smitpatel316/Titer/pull/264#issuecomment-7784684670).
 
 ## Refusals, this run (verbatim)
 
@@ -168,25 +271,132 @@ The other lane refusals (#259 19:34:36Z, #261 19:39:25Z, #262 19:40:25Z,
 #262/#263/#264) are identical in form, each quoting the same
 **2026-12-16 20:14:01 UTC** reset.
 
-TBD-REFUSALS
+This lane's own 20:14-window run drew **no chat refusals** (24/25 seats,
+all silent at batch checks — see Trigger log), so there is no own-run
+refusal to quote verbatim and no reset from this run. The only refusals
+quoted in this addendum are the Round 16 lane refusals above (reset
+**2026-12-16 20:14:01 UTC**), which this lane waited out before firing.
 
 ## Poll result
 
-TBD-POLL
+Cycles every ~110 s, **20:27:16–21:03:59Z (20 cycles against
+the stated 35-minute budget — the budget check runs at cycle start, so
+the final cycle and the closing sweep completed past 35 minutes; no
+cycle was started after the budget; total elapsed 36m51s)** over the 24
+fired PRs plus #238/#245 (26 PRs watched; #238/#245 watch-only). One
+formal bot review landed: #258 at 20:32:17Z (first seen in the
+20:32:46Z cycle), with 5 inline comments at 20:32:18Z. The five later
+#258 hits in cycle output (20:32:56Z ×2, 20:32:58Z ×2, 20:33:00Z) are
+not reviews of content: they are the bot's chat-refusal replies to this
+lane's five verdict replies on #258's inline threads (empty review
+bodies; inline refusals quoting reset **21:14:01 UTC** — see Findings).
+No other watched PR produced bot output in the poll. The poll spanned
+the free-OSS review slot quoted on #258's PR-open notice (~20:21:29Z)
+and the slot #258's own trigger converted at 20:32:17Z ("0 remain after
+this review" — next included slot ~21:32Z, after this poll).
+
+Final corroboration sweep (**21:03:59Z**, reviews-only over all 95
+partition PRs + #238–#250 + #256 + Round 16 #258–#264 = 115 PRs): hits
+only on #258 (the 20:32:17Z formal review + five refusal-reply reviews);
+partition hits **0** in both groups (pending-88-origin 0,
+spill-7-origin 0); Rounds 14–15 hits **0** (#238–#250); Round 16 hits
+**1 of 6** (#258). Any bot review on a watched PR with `submitted_at`
+after 21:03:59Z is a late landing for the next addendum (next review
+slot ~21:32Z may land on still-pending PRs).
 
 ## New findings verdicts
 
-TBD-FINDINGS
+One formal bot review landed this run — the first on any watched PR
+since #231 (13:42:47Z, addendum 3): [#258](https://github.com/smitpatel316/Titer/pull/258)
+review [6379826791](https://github.com/smitpatel316/Titer/pull/258#pullrequestreview-6379826791)
+(COMMENTED, 20:32:17Z, head `cb4ccdb5`) with 5 inline comments
+(20:32:18Z) and 2 architecture rows in the review body. It consumed the
+hour's included review slot ("0 remain after this review" — next slot
+~21:32Z, after this poll ends; any further landing is a late landing for
+the next addendum). Every bot comment on every fired PR was read
+(inventory at 20:32:33Z and final inventory at poll end over all 24
+fired PRs: #258 is the only PR with bot output since 20:14:01Z —
+0 reviews/inline/replies on the other 23; #258's later items are the
+five refusal replies below, read in full). Verdicts against the reviewed
+head `cb4ccdb5` (all seven findings sit in PR258's own 10-file diff, so
+the zero-overlap condition for a Lane R follow-up fix PR fails by
+construction — **no `plane16/cr-newfindings` PR**; valid items are
+tabled urgent/backlog for Lane F, each answered on its original thread):
+
+| key | sev (bot) | location | verdict | evidence |
+|---|---|---|---|---|
+| N4 | Minor | `qa/prism-11/README.md:5` [4952780594](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952780594) | STILL-REAL | Head promises "re-capture locally to reproduce byte-for-byte" while `one-way-reml.tsv` et al. are uncommitted with no contents/hash recorded. Reply [4952788523](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952788523). **Urgent (Lane F).** |
+| N5 | Minor | `qa/prism-11/README.md:45` [4952780609](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952780609) | INVALID (already addressed in head) | Line 45 already states "(repository root; no committed VALIDATION.md exists)" — the requested unavailable-document statement is present. Reply [4952788764](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952788764). |
+| N6 | Minor | `anova-twoway-mc.utf8.txt:8` [4952780623](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952780623) | STILL-REAL | Original bytes `3f 92 64 87 6b` decode Mac Roman "?ídák's" (verified locally `[b\"?\\x92d\\x87k's…\"].decode('mac_roman')`); committed copy holds the cp1252 decode "?'d‡k's" and `tests/plane16/f.ts:170,193` pins ‡. **Urgent (Lane F).** Reply [4952789055](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952789055). |
+| N7 | Minor (+ Trivial arch-context row, same issue) | `scripts/mac-gate.sh:226` [4952780633](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952780633) | STILL-REAL | Head: `mv … || leg_fail 1` (line ~225) then unconditional `rm -f "$PROOF_BACKUP"`; `leg_fail` only sets FAIL. Failed move still deletes the unresolved backup. **Urgent (Lane F).** Reply [4952789277](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952789277). |
+| N8 | Minor | `tests/plane16/f.ts:225` [4952780645](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952780645) | STILL-REAL | Pin asserts only `clear > keep` ordering (lines 220–225), which passes on N7's destructive path. **Urgent (Lane F, with N7).** Reply [4952789523](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952789523). |
+| N9 | Trivial (architecture) | `scripts/mac-gate.sh` backup lifecycle (review body) | STILL-REAL (Low) | Timestamped `.prev-` archives accumulate with no cleanup/retention bound; copies hold live discovery data. Backlog Low for Lane F; summary comment [7784869055](https://github.com/smitpatel316/Titer/pull/258#issuecomment-7784869055). |
+
+The bot's five follow-up replies to the verdict replies above
+([4952789827](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952789827),
+[4952789833](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952789833),
+[4952790319](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952790319),
+[4952790362](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952790362),
+[4952790656](https://github.com/smitpatel316/Titer/pull/258#discussion_r4952790656),
+20:32:56–20:33:00Z, empty review bodies) are chat refusals — first
+verbatim (#258 received 4952789827, 2026-12-16T20:32:18Z inline):
+
+> ### Rate Limit Exceeded
+>
+> `@smitpatel316` have exceeded the limit for the number of chat messages per hour. Please wait **41 minutes and 4 seconds** before sending another message.
+>
+> CodeRabbit didn't process this message and won't process it later. Send it again after **2026-12-16 21:14:01 UTC**.
+
+Replying on a bot inline thread consumes chat even without a mention:
+this lane's 24 queue fires plus outside-window consumption exhausted
+the 20:14 allowance before the first verdict reply (20:32:51Z). The
+verdicts stand on the evidence above regardless — the bot did not
+process the replies, and no finding changed on reply. Lane F should
+expect the same if it answers these threads before 21:14:01Z.
+
+Severity mapping note: bot Minor/Trivial badges are recorded verbatim;
+for the cumulative totals they enter as 4 Minor + 1 Trivial STILL-REAL
+(N4, N6, N7, N8, N9) and 1 INVALID (N5) — no forced mapping onto the
+#216 High/Med/Low scale. Updated backlog totals: **422 STILL EXISTS**
+(High 6, Med 75, Low 336, +5 new), 118 ALREADY FIXED, 3 INVALID/BY-DESIGN
+(2 prior + N5), 4 STALE. #231's N1–N3 (addendum 3) remain Lane F/Atlas-owned
+and excluded here, untouched. No follow-up fix PR (zero-overlap, above);
+no High/Medium-band findings to table beyond the urgent Lane F rows
+N4/N6/N7/N8.
 
 ## Updated cumulative totals (96-PR trigger set + R14/R15/R16)
 
-TBD-TOTALS
+| category | count | PRs |
+|---|---|---|
+| partition review landed after triggering (any run) | 0 | — |
+| accepted, still pending (95) | 95 | Round 15 pending-88 (173–178, 179, 180, 181, 182, 183, 184, 186, 187, 189, 190, 191, 196, 198, 203, 209–214, 199, 200, 201, 202, 204, 205, 206, 207, 208, 188, 171, 170, 169, 168, 167, 166, 165, 164, 163, 162, 161, 160, 159, 158, 157, 99, 97, 92, 91, 82, 74, 64, 63, 54, 40, 39, 37, 36, 35, 30, 29, 28, 27, 26, 19, 11, 10, 9, 7, 5, 4, 3, 2, 1, 18, 17, 15, 13, 12, 156, 155, 114) + this run's spill 7 (195, 197, 105, 100, 192, 193, 194 — all accepted silently, first acceptance for 195/197) |
+| latest attempt chat-refused, never accepted (0) | 0 | — (spill cleared this run) |
+| never triggered in any run (0) | 0 | — |
+| held, excluded (parent hold) | 1 | 185 |
+| **96-PR trigger-set total** | **96** | |
+| Round 14 PRs reviewed (formal) | 0 of 7 | — (#238 walkthrough only; #239–#244 re-fired/first-fired this run, 0 in poll) |
+| Round 14 PRs accepted, awaiting bot | 7 of 7 | 238 (already-reviewed reply R15; skipped this run), 239, 240, 241, 242, 243 (re-fired silently 20:14:03–20:15:01Z), 244 (first accepted trigger 20:17:03Z) |
+| Round 14 PRs never accepted | 0 of 7 | — (#244 cleared this run) |
+| Round 15 PRs reviewed (formal) | 0 of 6 | — (#245 walkthrough summary only) |
+| Round 15 PRs accepted, awaiting bot | 6 of 6 | 245 (walkthrough/no-actionable; skipped this run), 246–250 (re-fired silently 20:17:17–20:20:03Z) |
+| Round 16 PRs reviewed (formal) | 1 of 6 | #258 (review 6379826791, 20:32:17Z — see Findings; keys N4–N9) |
+| Round 16 PRs accepted, awaiting bot | 6 of 6 | 258, 259 (20:23:45–20:23:59Z), 261–264 (20:26:03–20:26:44Z), all silent |
+
+Cross-checks: 95 + 0 + 0 + 1 = 96 ✓. Partition bot reviews = 0/95 checked
+(the held #185 unchecked by design) at baseline, poll cycles, and final
+sweep ✓ (poll/final-sweep outcomes in the Poll result section). This
+run's partition queue was the spill 7: fired 7, accepted 7, refused 0,
+not-attempted 0. Latest-refused 7 − 7 accepted = 0 ✓. Every partition PR
+except held #185 has now been accepted at least once. Chat-refused unique
+partition PRs across all runs remains 20 (unchanged set; no new refusals
+this run).
 
 Cross-check target: pending + refused + never + held = 96, with held #185
-unchecked by design. Backlog findings totals from
-[coderabbit-backlog-report.md](coderabbit-backlog-report.md) stand unless
-new findings landed this run (see Findings): 417 STILL EXISTS (High 6, Med
-75, Low 336), 118 ALREADY FIXED, 2 INVALID/BY-DESIGN, 4 STALE. The Plane
+unchecked by design. Backlog findings totals updated for this run's one landed review
+(see Findings): **422 STILL EXISTS** (High 6, Med 75, Low 336, +5 new
+Round-16 keys N4/N6/N7/N8 Minor + N9 Trivial), 118 ALREADY FIXED,
+3 INVALID/BY-DESIGN (2 prior + N5), 4 STALE. Pre-run totals were the
+#216 figures (417/118/2/4). The Plane
 close-out derivation below is an overlay on the 417 (dispositions claimed
 in #217–#264), not a recount of those verdicts.
 
@@ -288,7 +498,59 @@ Low#319 closes on #259 merge for its wide multi-strand sub-case; its long-format
 
 ## Interpretation (bounded) and next-window guidance
 
-TBD-INTERP
+A clean window at last, with the usual shape underneath it: delayed to
+the quoted :14:01 reset and run as a single paced owner, the 20:14
+window attributed 24/24 silent accepts and completed the full queue for
+the first time in this lineage — no refusal batch, spill cleared,
+#244's and #195/#197's first acceptances recorded. The binding
+constraint for formal reviews remains the free-OSS review quota, not
+chat: one included review per hour, taken by #258 at 20:32:17Z (~18
+minutes after its 20:23:45Z retrigger, ~11 minutes after the ~20:21:29Z
+slot its PR-open notice quoted), with the other 25 watched PRs still
+pending at poll end. Two refinements to the standing model: (1) replying
+on a bot inline thread consumes chat allowance (five verdict replies
+refused at 20:32:51Z onward — budget thread replies inside the window
+seat count, or post verdicts after the reset); (2) a fresh-window
+single-owner run attributed every seat exactly again, while the
+preceding multi-lane window (19:14) burned its allowance unattributably
+outside the checked set — refusals began after one accepted chat on the
+115 checked PRs. The 19:14 attribution gap is stated openly as in
+addenda 4–5; no seat in the 20:14 window is unattributed on the checked
+set beyond the ≥1 outside consumption implied by the 20:32:51Z refusal
+(24 fired here + 5 replies attempted = 29 attempts against 25 seats
+owner-wide).
+
+This lane followed the Round 16 brief's order literally: #238–#250
+check-first with the two reviewed-head skips stated (#238, #245), then
+the spill 7 in addendum-5 order, then the six Round 16 lane-refused
+PRs. Consequence vs addendum 5: the refused/never sets are now empty —
+the partition has no queue left except optional pending-95 re-fires,
+which this lane declined (recheck-only choice, Method). #238's
+`full review` question stays open for the parent (bot-suggested rerun;
+two plain retriggers have now drawn "already reviewed" / silence). The
+one landed review also reframes the queue's value: open PRs with recent
+heads convert when a review slot frees (#258 did, 18 min after firing);
+the 95 partition PRs are all closed, and whether closed-PR triggers ever
+convert remains unobserved (0/95 across five rounds of windows) — future
+seats are better spent on open PRs (Rounds 14–16 stacks, sweep-131 when
+its lanes fire) than on partition re-fires, if the parent wants reviews
+rather than trigger bookkeeping.
+
+Next window (reset quoted **2026-12-16 21:14:01 UTC**): keep a **single
+coordinated firing owner**, delayed to the :14:01 reset if the window is
+already exhausted. Order: **(0)** recheck the 95 pending + #238–#264
+first (do not re-fire blind; check for late landings — next review slot
+~21:32Z may land on still-pending open PRs); **(1)** any new-round open
+PRs whose lane triggers were chat-refused and any parent-directed fires
+(e.g. #238 `full review`, docs-stack PRs #230/#237/#244/#256 and this
+addendum's PR); **(2)** pending-95 re-fires only if quota remains after
+(0)–(1) with still 0 reviews on closed PRs — choice to state in the next
+addendum (this lane's choice was recheck-only). Lane F owns N4/N6/N7/N8
+fixes in the #258 stack (urgent table above) and N9 as Low backlog;
+held #185 (and #132) stay excluded until the parent lifts the hold.
+Expect the free-OSS review quota (1/hr included), not chat, to bind
+open-PR reviews; closed-PR triggers consume the same chat allowance
+regardless.
 
 ## Reproduction
 
