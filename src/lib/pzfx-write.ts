@@ -353,6 +353,22 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
             : `${displayName} is a Multiple variables table — .pzfx has no separate table format for it in Titer's verified file corpus, so it was written as a OneWay (Column) table with all values and column names preserved; re-create it as a Multiple Variables table in Prism.`,
       });
     }
+    // Editing/display state a .pzfx table cannot carry is named, never
+    // dropped silently (mirroring the .prism writer): integer-only
+    // column declarations and hidden row titles have no .pzfx home —
+    // every value is written. (The round-trip audit's find: both used
+    // to vanish unnamed.)
+    const droppedTableBits: string[] = [];
+    if (data.integerColumns && Object.keys(data.integerColumns).length > 0) {
+      droppedTableBits.push(`its integer-only columns (${Object.keys(data.integerColumns).join(", ")})`);
+    }
+    if (data.hideRowTitles) droppedTableBits.push("its hidden row titles");
+    if (droppedTableBits.length) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} has ${droppedTableBits.join("; ")} — not written to .pzfx; every value is written.`,
+      });
+    }
     const rowCount = data.rows.length;
     if (rowCount === 0) {
       // Re-import would drop it ("holds no data"), so don't write a table
