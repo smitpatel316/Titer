@@ -501,8 +501,13 @@ fn recover_session(
     // Consume the body so the connection is released, then complete the
     // handshake the spec requires after initialize.
     let _ = resp.text();
-    let initialized_ok = match post_once(client, cfg, &Some(new_sid.clone()), protocol_version, &initialized_message())
-    {
+    let initialized_ok = match post_once(
+        client,
+        cfg,
+        &Some(new_sid.clone()),
+        protocol_version,
+        &initialized_message(),
+    ) {
         Ok(r) => r.status().is_success(),
         Err(_) => false,
     };
@@ -1085,7 +1090,9 @@ mod tests {
     /// Read one HTTP request off a fake-server connection: headers +
     /// Content-Length body. Returns the headers and the body text.
     /// None on EOF or a malformed read.
-    fn read_fake_request(stream: &mut std::net::TcpStream) -> Option<(Vec<(String, String)>, String)> {
+    fn read_fake_request(
+        stream: &mut std::net::TcpStream,
+    ) -> Option<(Vec<(String, String)>, String)> {
         use std::io::Read;
         let mut header_buf = Vec::new();
         let mut byte = [0u8; 1];
@@ -1198,7 +1205,8 @@ mod tests {
         std::env::remove_var("TITER_MCP_URL");
         std::env::remove_var("TITER_MCP_TOKEN");
         std::env::remove_var("TITER_MCP_DISCOVERY");
-        let path = std::env::temp_dir().join(format!("titer-bridge-fake-discovery-{tag}-{}", std::process::id()));
+        let path = std::env::temp_dir()
+            .join(format!("titer-bridge-fake-discovery-{tag}-{}", std::process::id()));
         let text = serde_json::json!({ "endpoint": url, "token": "test-token" }).to_string();
         std::fs::write(&path, text).expect("fake discovery");
         path
@@ -1293,9 +1301,13 @@ mod tests {
         match outcome {
             ForwardOutcome::Messages(messages) => {
                 assert_eq!(messages.len(), 1, "the 404 error is passed through once");
-                let v: Value = serde_json::from_str(&messages[0]).expect("passed-through error is JSON");
+                let v: Value =
+                    serde_json::from_str(&messages[0]).expect("passed-through error is JSON");
                 assert_eq!(v["error"]["code"], -32000, "server error code preserved");
-                assert!(v["error"]["message"].as_str().unwrap_or("").contains("Not found"));
+                assert!(v["error"]["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("Not found"));
             }
             other => panic!("expected the 404 error passed through, got {other:?}"),
         }
@@ -1311,8 +1323,11 @@ mod tests {
         // old socket refuses connections. The bridge must re-read
         // discovery.json and retry at the new endpoint instead of failing
         // the request with the server-off message.
-        let (url, seen) =
-            run_fake_server(vec![(200, vec![], r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[]}}"#.to_string())]);
+        let (url, seen) = run_fake_server(vec![(
+            200,
+            vec![],
+            r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[]}}"#.to_string(),
+        )]);
         let client = Client::builder().timeout(Duration::from_secs(10)).build().expect("client");
         // A port nothing listens on: bind one, then drop it.
         let dead_port = {
@@ -1506,7 +1521,6 @@ mod tests {
         assert_eq!(cfg.url, "http://127.0.0.1:18741/mcp");
         let _ = std::fs::remove_file(&discovery);
     }
-
     #[test]
     fn stale_first_discovery_falls_through_to_second() {
         // Sweep 131 Low #13: a stale first candidate (invalid JSON,
