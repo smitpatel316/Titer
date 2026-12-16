@@ -133,7 +133,7 @@ And a spreadsheet that feels like one:
 
 ### Analyses
 
-**62 analyses**, together covering the analyses in GraphPad Prism 10's catalogue —
+**62 analyses**, together covering the analyses in GraphPad Prism 10's catalogue,
 and Titer adds a few of its own, like K-means clustering. The numbers themselves are checked against
 Prism's own saved results and against reference values: the main test suite
 alone runs over 2,100 checks — alongside Prism-format, Prism-write,
@@ -287,14 +287,14 @@ without retyping data.
 - **Honest beta notes:** saving back to `.prism` carries data tables, analysis parameters
   and info sheets, but not graphs, layouts or fitted results. Written files open in real
   Prism 11.2.0 — the crash-causing omissions found in testing (notably the required
-  `selectedCellsRange` on info sheets) are fixed. Prism 11 parity stands at 452 of 470 tracked items (96.2%).
+  `selectedCellsRange` on info sheets) are fixed. Prism 11 parity is 452 of 470 tracked items (96.2%).
 - **Titer's own format** is plain JSON (`.hlx`), so your data are never locked in.
 
 ### Automation and organization
 
 - **Prism scripts:** automate Titer without programming, using Prism-script commands
-  (ExportTIF/BMP/CSV/TXT are supported; Windows-only and legacy Prism commands are
-  documented as unsupported)
+  (ExportTIF and ExportBMP are supported, and ExportTable writes the current table
+  as CSV; Windows-only and legacy Prism commands are documented as unsupported)
 - **Info sheets:** hold project constants that analyses and fits read live — edit a
   constant and the fit re-runs
 - **Templates:** save a project or a method as a reusable template (`.pzt` / `.pzm`),
