@@ -30,7 +30,8 @@ import { binEdges as libBinEdges } from "../../lib/histogram";
 
 /** Sturges' rule: the number of bins R's `nclass.Sturges` asks for. */
 export function sturgesCount(n: number): number {
-  return Math.ceil(Math.log2(n)) + 1;
+  // n <= 0 (or NaN) asked for -Infinity/NaN bins; one bin is the floor.
+  return Math.ceil(Math.log2(Math.max(n, 1))) + 1;
 }
 
 /**
@@ -44,6 +45,16 @@ export function sturgesCount(n: number): number {
  * R's behaviour, not a bug.
  */
 export function prettyBreaks(lo: number, hi: number, n: number): number[] {
+  // Degenerate ranges (empty span, reversed, or non-finite ends) made the
+  // step NaN/0 below and returned no breaks at all — violating the
+  // "never fewer than two breaks" invariant stated at the end of this
+  // function, and handing callers an empty edge list. Return a unit
+  // span around the finite end instead; ordinary ranges never reach here.
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi < lo) {
+    const c = Number.isFinite(lo) ? lo : Number.isFinite(hi) ? hi : 0;
+    return hi === lo && Number.isFinite(lo) ? [clean(c - 1), clean(c + 1)] : [clean(c), clean(c + 1)];
+  }
+  if (hi === lo) return [clean(lo - 1), clean(lo + 1)];
   const target = (hi - lo) / Math.max(n, 1);
   const base = 10 ** Math.floor(Math.log10(target));
   const step = [1, 2, 5, 10].map((m) => m * base).find((s) => target <= 1.4 * s) ?? 10 * base;
@@ -181,6 +192,15 @@ export function computeFrequencyBins(
   params: FrequencyDistributionParams | undefined,
 ): { bins: FrequencyBinRow[]; binWidth: number; requestedBins?: number; edges: number[] } {
   const p = { binMode: "auto", ...params } as FrequencyDistributionParams;
+  // No finite values (empty column, or a generated column of NaN/Infinity):
+  // there is nothing to bin. Previously min/max over [] made the edge
+  // count negative and `new Array(negative)` threw a RangeError, and a
+  // NaN value was silently lost from the counts while still inflating
+  // the denominator. The runner refuses empty columns earlier; this
+  // keeps the shared graph-facing function total.
+  const finite = values.filter((v) => Number.isFinite(v));
+  if (finite.length === 0) return { bins: [], binWidth: 0, edges: [] };
+  values = finite;
   const n = values.length;
   const { edges, binWidth, requestedBins } = binEdges(values, p);
   const width = edges.length > 1 ? edges[1] - edges[0] : 0;
@@ -252,23 +272,25 @@ export async function runFrequencyDistribution(
   if (groups.length < 1) {
     return { error: "This needs at least 1 column containing numeric data." };
   }
-  const perColumn: { column: Column; bins: FrequencyBins; binWidth: number; requestedBins?: number; edges: number[]; skipped: number }[] = [];
+  const perColumn: { column: Column; values: number[]; bins: FrequencyBins; binWidth: number; requestedBins?: number; edges: number[]; skipped: number }[] = [];
   for (const column of groups) {
-    if (column.values.length < 2) {
+    // Non-finite values (generated columns) are not data: exclude them
+    // from the count, the range checks and the stats, not just the bins.
+    const finiteValues = column.values.filter((v) => Number.isFinite(v));
+    if (finiteValues.length < 2) {
       return { error: "Frequency distribution needs at least 2 values." };
     }
     if (
       p.binMode === "width" &&
-      (maxOf(column.values) - Math.min(p.startAt ?? Infinity, minOf(column.values))) / p.binWidth! > 10000
+      (maxOf(finiteValues) - Math.min(p.startAt ?? Infinity, minOf(finiteValues))) / p.binWidth! > 10000
     ) {
       return { error: "Bin width is too small for this range (more than 10,000 bins)." };
     }
-    const { bins, binWidth, requestedBins, edges } = computeFrequencyBins(column.values, p);
-    perColumn.push({ column, bins: { column: column.name, bins }, binWidth, requestedBins, edges, skipped: skippedCells(column) });
+    const { bins, binWidth, requestedBins, edges } = computeFrequencyBins(finiteValues, p);
+    perColumn.push({ column, values: finiteValues, bins: { column: column.name, bins }, binWidth, requestedBins, edges, skipped: skippedCells(column) });
   }
 
-  const stats: StatRow[] = perColumn.flatMap(({ column, bins, binWidth }) => {
-    const values = column.values;
+  const stats: StatRow[] = perColumn.flatMap(({ column, values, bins, binWidth }) => {
     return [
       { label: `${column.name} — N`, value: values.length },
       { label: `${column.name} — Number of bins`, value: bins.bins.length },
@@ -283,9 +305,9 @@ export async function runFrequencyDistribution(
     ...(requestedBins !== undefined && requestedBins > 100
       ? [`Requested ${requestedBins} bins; clamped to the plan maximum of 100.`]
       : []),
-    ...perColumn.map(({ column, bins, binWidth, requestedBins, edges, skipped }) => {
-      const min = minOf(column.values);
-      const max = maxOf(column.values);
+    ...perColumn.map(({ column, values, bins, binWidth, requestedBins, edges, skipped }) => {
+      const min = minOf(values);
+      const max = maxOf(values);
       const parts: string[] = [];
       if (min === max) {
         parts.push(`“${column.name}”: all values are ${fmt(min)}, so there is a single bin.`);
