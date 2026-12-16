@@ -1,6 +1,6 @@
 // MCP tools in the in-app AI chat (2.0.20).
 //
-// The chat backend offers a subset of the 111 MCP tools to the model and
+// The chat backend offers a subset of the 112 MCP tools to the model and
 // executes the model's calls in-process against the shared `McpState` —
 // no HTTP round-trip to the MCP server. The dispatch question from the
 // design (MCP-TOOLS-IN-CHAT-DESIGN.md §3, "the one implementation
@@ -221,9 +221,10 @@ pub fn tier_for(name: &str, annotations: Option<&rmcp::model::ToolAnnotations>) 
 /// silently.
 ///
 /// NOTE (Dec 2, 2026): historical baseline was 29 default tools (26 read-only
-/// and 3 analysis), then 30 with titer_recommend_tests, now 28 read-only
-/// and 3 analysis = 31 default tools with titer_read_floating_notes. The
-/// computed set is authoritative.
+/// and 3 analysis), then 30 with titer_recommend_tests, 31 with
+/// titer_read_floating_notes, 32 with titer_draft_workflow, now 33
+/// default tools with titer_check_table_compatibility. The computed
+/// set is authoritative.
 pub fn chat_default_tool_names(server: &TiterMcpServer) -> Vec<String> {
     let mut names: Vec<String> = server
         .tool_router()
@@ -1108,6 +1109,7 @@ mod tests {
             names,
             vec![
                 "titer_apply_flow_gates",
+                "titer_check_table_compatibility",
                 "titer_cloud_list",
                 "titer_cloud_metadata",
                 "titer_cloud_revisions",
@@ -1145,18 +1147,18 @@ mod tests {
 
     #[test]
     fn all_router_tools_convert_to_typed_genai_tools() {
-        // Every one of the 111 converts, and every converted schema is
+        // Every one of the 112 converts, and every converted schema is
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);
-        assert_eq!(tools.len(), 32, "the default set converts whole (plane4 lane B adds the read-only titer_draft_workflow)");
+        assert_eq!(tools.len(), 33, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight)");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
         }
         // The full router converts too, not just the default set.
         let all = server().tool_router().list_all();
-        assert_eq!(all.len(), 111, "the router still carries 111 tools");
+        assert_eq!(all.len(), 112, "the router still carries 112 tools");
         for tool in &all {
             assert!(tool.input_schema.get("type").and_then(|v| v.as_str()) == Some("object"), "{}", tool.name);
         }
@@ -1231,7 +1233,7 @@ mod tests {
             .chain([CHAT_FLOW_FILES_GROUP.to_string()])
             .collect();
         let tools = chat_tools_for_request(&server(), &all_groups, AiProvider::Gemini);
-        assert_eq!(tools.len(), 110, "every offered tool converts for Gemini");
+        assert_eq!(tools.len(), 111, "every offered tool converts for Gemini");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
@@ -1261,7 +1263,7 @@ mod tests {
             .collect();
         let offered = chat_offered_tool_names(&server(), &all_groups);
         assert!(!offered.contains(&"titer_run_script".to_string()), "run_script must never be offered");
-        assert_eq!(offered.len(), 110, "every other tool is offered with all groups on");
+        assert_eq!(offered.len(), 111, "every other tool is offered with all groups on");
         // And the default set never contains it either.
         assert!(!chat_default_tool_names(&server()).contains(&"titer_run_script".to_string()));
     }

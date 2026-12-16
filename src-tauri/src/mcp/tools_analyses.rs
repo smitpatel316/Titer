@@ -1258,13 +1258,17 @@ impl TiterMcpServer {
 
     /// Validate a workflow recipe and return its canonical
     /// `.titer-workflow` file text (seq 94 draft). Nothing is created or
-    /// saved: drafting is pure. An invalid recipe returns valid: false
-    /// with its issues (path + message), never a tool error — fix and
-    /// re-draft. A valid draft returns file (the serialised workflow)
-    /// ready to save to the library or run with titer_run_workflow.
+    /// saved: drafting is pure. A project must be open (validation runs
+    /// as a job in a project window). An invalid recipe returns
+    /// valid: false with its issues (path + message; total_issues
+    /// counts them all), never a tool error — fix and re-draft. A valid
+    /// draft returns file (the serialised workflow) ready to save to
+    /// the library or run with titer_run_workflow. Like every read, the
+    /// answer is capped at the tool size limit (truncated: true past
+    /// it), so a huge recipe's file/issues come back cut, not whole.
     #[tool(
         name = "titer_draft_workflow",
-        description = "Validate a workflow recipe and return its canonical .titer-workflow file text (seq 94 draft). Nothing is created or saved: drafting is pure. An invalid recipe returns valid: false with its issues (path + message), never a tool error — fix and re-draft. A valid draft returns file (the serialised workflow) ready to save to the library or run with titer_run_workflow.",
+        description = "Validate a workflow recipe and return its canonical .titer-workflow file text (seq 94 draft). Nothing is created or saved: drafting is pure. A project must be open (the validation runs as a job in a project window). An invalid recipe returns valid: false with its issues (path + message; total_issues counts them all), never a tool error — fix and re-draft. A valid draft returns file (the serialised workflow) ready to save to the library or run with titer_run_workflow. Like every read, the answer is capped at the tool size limit (truncated: true past it), so a huge recipe's file/issues come back cut, not whole.",
         annotations(
             title = "Draft workflow",
             read_only_hint = true,
@@ -1287,7 +1291,7 @@ impl TiterMcpServer {
         match result {
             Ok(out) => {
                 self.state.log_call("titer_draft_workflow", log_args, true, None);
-                Ok(Json(out))
+                Ok(Json(draft_workflow_payload(out)))
             }
             Err(e) => {
                 self.state.log_call("titer_draft_workflow", log_args, false, Some(&e));

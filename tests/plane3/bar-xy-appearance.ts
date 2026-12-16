@@ -217,6 +217,48 @@ const xyCols = readTable(xyTable).columns;
   check("369 DEFAULT no grand lines", plainShapes.length === 0, JSON.stringify(plainShapes));
 }
 
+// ── sweep 129 M6: grand lines only where the axis is the data values ──
+{
+  const table: ProjectNode = {
+    id: "t1", type: "table", name: "T", parentId: null, tableType: "column",
+    data: { columns: ["Title", "A"], rows: [["r1", "10"], ["r2", "20"], ["r3", "30"]] },
+  };
+  const graph: ProjectNode = {
+    id: "g1", type: "graph", name: "G", parentId: "t1", graphType: "density-plot",
+    graphOptions: { ...newGraphOptions("density-plot"), grandMean: true, grandMedian: true } as GraphOptions,
+  };
+  const { figure } = await buildGraphFigure(graph, { t1: table, g1: graph }, { run: noRun });
+  const annotations = (figure?.layout.annotations as { text?: string }[] | undefined) ?? [];
+  check(
+    "sweep129 M6 density draws no grand line on its Density axis",
+    !annotations.some((a) => (a.text ?? "").includes("Grand")),
+    JSON.stringify(annotations.map((a) => a.text)),
+  );
+}
+{
+  const table: ProjectNode = {
+    id: "t1", type: "table", name: "T", parentId: null, tableType: "xy",
+    data: {
+      columns: ["Title", "X", "X error", "A", "B"],
+      rows: [["r1", "1", "0.1", "10", "1000"], ["r2", "2", "0.2", "20", "2000"]],
+    },
+  };
+  const graph: ProjectNode = {
+    id: "g1", type: "graph", name: "G", parentId: "t1", graphType: "xy-scatter",
+    graphOptions: {
+      ...newGraphOptions("xy-scatter"), grandMean: true, xError: true, rightYDataset: "B",
+    } as GraphOptions,
+  };
+  const { figure } = await buildGraphFigure(graph, { t1: table, g1: graph }, { run: noRun });
+  const shapes = ((figure?.layout.shapes as { y0?: number }[] | undefined) ?? []).filter((s) => s.y0 !== undefined);
+  const annotations = (figure?.layout.annotations as { text?: string }[] | undefined) ?? [];
+  check(
+    "sweep129 M6 grand mean pools left-axis Y only (no X error, no right-Y set)",
+    shapes.some((s) => s.y0 === 15) && annotations.some((a) => (a.text ?? "").includes("Grand mean: 15")),
+    JSON.stringify({ shapes, annotations: annotations.map((a) => a.text) }),
+  );
+}
+
 // ── .hlx round-trip: new options survive save/open; bogus ones drop ───────
 {
   const table: ProjectNode = {

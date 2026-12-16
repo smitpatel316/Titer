@@ -554,19 +554,35 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         message: `${displayName} has ${breakCount} value${breakCount === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back. The breaks were written as-is.`,
       });
     }
+    // A day-first date X reading has no .prism home: the dates are written
+    // verbatim and the units/zero date ARE carried (dateTimeConversion
+    // below), but an ambiguous slash date re-reads month-first on open.
+    if (tableType === "xy" && data.xFormat === "date" && data.xConversion?.dayFirst === true) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} reads its date X day-first — that reading is not written to .prism, so ambiguous slash dates may read month-first when the file is opened; the units and zero date are written.`,
+      });
+    }
     // Remaining Titer-only table state with no .prism home: a linked
     // paste's live link (values written static), a simulation spec and
     // provenance note, custom column widths, a frozen title column, an
     // SD error format (SEM is the default on open) and a custom
     // row-title heading; a computed (transform) table is written with
     // its current values as a static table. Every value is written —
-    // name whichever is present so nothing vanishes unnamed.
+    // name whichever is present so nothing vanishes unnamed. (Integer-
+    // only columns and hidden row titles joined the list in the
+    // round-trip audit: both editing/display state the .prism shape
+    // cannot carry, and both used to vanish unnamed.)
     const droppedTableBits: string[] = [];
     if (data.linkedPaste) droppedTableBits.push("its linked-paste link (values are written as static values)");
     if (data.simulation) droppedTableBits.push("its simulation spec");
     if (data.notes) droppedTableBits.push("its provenance note");
     if (data.widths && Object.keys(data.widths).length > 0) droppedTableBits.push("custom column widths");
     if (data.freezeTitle) droppedTableBits.push("its frozen title column");
+    if (data.integerColumns && Object.keys(data.integerColumns).length > 0) {
+      droppedTableBits.push(`its integer-only columns (${Object.keys(data.integerColumns).join(", ")})`);
+    }
+    if (data.hideRowTitles) droppedTableBits.push("its hidden row titles");
     if (data.errorFormat === "sd") droppedTableBits.push("its SD error format (the SEM default applies on open)");
     if (data.rowTitleHeader && data.rowTitleHeader !== data.columns[0]) {
       droppedTableBits.push(`its row-title heading “${data.rowTitleHeader}”`);
@@ -654,6 +670,15 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           (ci, k) => yColumns[ci].name.slice(yColumns[ci].name.lastIndexOf(":") + 1) === def.subcolumns[k],
         );
       const summaryDataFormat = suffixesMatch ? (def!.dataFormat ?? "y_replicates") : "y_replicates";
+      if (def !== null && !suffixesMatch) {
+        // The declared summary format's subcolumns are not what the columns
+        // hold, so the table writes as replicates — name the fallback
+        // instead of letting the declared format vanish silently.
+        issues.push({
+          severity: "warning",
+          message: `${displayName} declares the ${data.summaryFormat} summary format, but its columns do not hold ${def.subcolumns.join("/")} — it was written as replicates (y_replicates) with all values preserved; the declared format itself is not carried.`,
+        });
+      }
       sets = groups.map(({ title, columns: cols }) => ({
         title,
         columns: cols,
@@ -1091,6 +1116,50 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         setJson(`analyses/${analysisUid}/constants.json`, { "@class": "AnalysisConstants", version: "0.0.0" });
         report.analyses.push(node.name);
         writtenAnalysisIds.add(node.id);
+        // The written .prism analysis carries the model, its input data and
+        // (seq 705) the CI method only — every other wizard setting the
+        // user chose is dropped. Name the non-default ones present so a
+        // "written" analysis never silently loses its fitting choices.
+        const nlregBits: string[] = [];
+        if (typeof params.x === "string") nlregBits.push(`its X variable “${params.x}”`);
+        if (Array.isArray(params.ys) && params.ys.length) nlregBits.push("its extra Y data sets");
+        if (typeof params.compareWith === "string") nlregBits.push(`its comparison with “${params.compareWith}”`);
+        if (typeof params.compare === "string") nlregBits.push("its curve comparison");
+        if (params.interpolate === true) nlregBits.push("its interpolate-unknowns setting");
+        if (typeof params.weights === "string" && params.weights !== "none") nlregBits.push(`its weights (${params.weights})`);
+        if (params.weightExponent !== undefined) nlregBits.push(`its weight exponent (${String(params.weightExponent)})`);
+        if (params.maxIterations !== undefined) nlregBits.push(`its maximum iterations (${String(params.maxIterations)})`);
+        if (typeof params.convergence === "string" && params.convergence !== "medium") nlregBits.push(`its convergence criterion (${params.convergence})`);
+        if (params.replicates === "means") nlregBits.push("its fit-replicates-as-means setting");
+        if (params.cleanedData === true) nlregBits.push("its cleaned-data table setting");
+        if (params.dontFit === true) nlregBits.push("its don't-fit setting");
+        if (params.fitXMin !== undefined || params.fitXMax !== undefined) nlregBits.push("its fit X-range restriction");
+        if (params.fixed && typeof params.fixed === "object" && Object.keys(params.fixed).length) nlregBits.push(`its fixed parameters (${Object.keys(params.fixed).join(", ")})`);
+        if (params.bounds && typeof params.bounds === "object" && Object.keys(params.bounds).length) nlregBits.push(`its bounds (${Object.keys(params.bounds).join(", ")})`);
+        if (params.fixedConstants && typeof params.fixedConstants === "object" && Object.keys(params.fixedConstants).length) nlregBits.push("its fixed-parameter info-constant hooks");
+        if (params.boundsConstants && typeof params.boundsConstants === "object" && Object.keys(params.boundsConstants).length) nlregBits.push("its bounds info-constant hooks");
+        if (typeof params.compareModel === "string") nlregBits.push("its model comparison");
+        if (Array.isArray(params.compareModels) && params.compareModels.length) nlregBits.push("its model comparisons");
+        if (params.centered === true) nlregBits.push("its centered-polynomial setting");
+        if (typeof params.fitMethod === "string" && params.fitMethod !== "least-squares") nlregBits.push(`its fit method (${params.fitMethod})`);
+        if (typeof params.difficultFitHandling === "string" && params.difficultFitHandling !== "unstable") nlregBits.push(`its difficult-fit handling (${params.difficultFitHandling})`);
+        if (params.reportDependency === true) nlregBits.push("its parameter-dependency reporting");
+        if (Array.isArray(params.globalY) && params.globalY.length) nlregBits.push("its shared (global) fit series");
+        if (Array.isArray(params.sharedParams)) nlregBits.push("its shared-parameter choice");
+        if (params.ligandConcentration !== undefined) nlregBits.push(`its ligand concentration (${String(params.ligandConcentration)})`);
+        if (params.ligandKd !== undefined) nlregBits.push(`its ligand Kd (${String(params.ligandKd)})`);
+        if (typeof params.ligandConcentrationConstant === "string") nlregBits.push("its ligand-concentration constant hook");
+        if (typeof params.ligandKdConstant === "string") nlregBits.push("its ligand-Kd constant hook");
+        if (params.fitKi === true) nlregBits.push("its Ki reporting");
+        if (params.rout === true) nlregBits.push(params.q !== undefined ? `its ROUT outlier removal (q=${String(params.q)}%)` : "its ROUT outlier removal");
+        if (params.ecx !== undefined) nlregBits.push(`its ECx reporting (${String(params.ecx)}%)`);
+        if (typeof params.customEquation === "string") nlregBits.push("its user-defined equation text");
+        if (nlregBits.length) {
+          issues.push({
+            severity: "warning",
+            message: `“${node.name}” was written without ${nlregBits.join("; ")} — the .prism analysis carries the model and its input data only, so those settings are not written; re-apply them in Prism.`,
+          });
+        }
       } else if (node.analysisType === "survival") {
         const analysisUid = crypto.randomUUID().toUpperCase();
         analysisUids.push(analysisUid);
@@ -1144,6 +1213,23 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         setJson(`analyses/${analysisUid}/constants.json`, { "@class": "AnalysisConstants", version: "0.0.0" });
         report.analyses.push(node.name);
         writtenAnalysisIds.add(node.id);
+        // The written survival analysis enables every survival test with
+        // Prism's own defaults — the Titer wizard's curve-test and
+        // correction choices (and any Multiple Variables time/status/group
+        // variables) are not carried. Name them so the widening is never
+        // silent.
+        const survBits: string[] = [];
+        if (typeof params.curveTest === "string") survBits.push(`its curve-test choice (${params.curveTest})`);
+        if (typeof params.correction === "string") survBits.push(`its correction choice (${params.correction})`);
+        if (typeof params.time === "string") survBits.push(`its follow-up-time variable “${params.time}”`);
+        if (typeof params.status === "string") survBits.push(`its event-status variable “${params.status}”`);
+        if (typeof params.groupBy === "string") survBits.push(`its grouping variable “${params.groupBy}”`);
+        if (survBits.length) {
+          issues.push({
+            severity: "warning",
+            message: `“${node.name}” was written with every survival test enabled — ${survBits.join("; ")} ${survBits.length === 1 ? "is" : "are"} not written to .prism, so Prism applies its own defaults on open.`,
+          });
+        }
       } else if (node.analysisType === "multiple-t-tests") {
         // Multiple t tests → MULTIPLE_TWO_SAMPLE_TESTS, params-only like
         // NLREG/survival: isCalculated false, resultSheets [], no
@@ -1271,6 +1357,12 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         else bkyWritten.push(node.name);
         report.analyses.push(node.name);
         writtenAnalysisIds.add(node.id);
+        if (params.q !== undefined) {
+          issues.push({
+            severity: "warning",
+            message: `“${node.name}” was written without its desired FDR q (${String(params.q)}%) — the .prism file carries the corpus discovery level instead, and Prism recomputes the q-values on open.`,
+          });
+        }
       } else {
         // Plugin analyses carry no analysisType — name the plugin id, not
         // "undefined", so the registry entry says what was dropped.
@@ -1423,6 +1515,28 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       message: `Project scripts not written (${project.scripts.length}): ${project.scripts.map((s) => s.name).join("; ")} — .prism does not carry Titer scripts.`,
     });
   }
+  // Project-level blocks with no .prism home — the template envelope, the
+  // project name and any forward-compat unknown keys — are named too, so
+  // exporting never silently strips them.
+  if (project.template) {
+    issues.push({
+      severity: "warning",
+      message: `Template details not written: “${project.template.name ?? "(unnamed)"}” (${project.template.kind}) — a .prism file carries no template block, so the sheets were written as a plain project.`,
+    });
+  }
+  if (project.projectName) {
+    issues.push({
+      severity: "warning",
+      message: `Project name not written: “${project.projectName}” — a .prism file carries no project name in Titer's verified file corpus.`,
+    });
+  }
+  const unknownKeys = [...Object.keys(project.fileUnknowns ?? {}), ...Object.keys(project.projectUnknowns ?? {})];
+  if (unknownKeys.length) {
+    issues.push({
+      severity: "warning",
+      message: `Unknown file/project keys not written (${unknownKeys.length}): ${unknownKeys.join(", ")} — future-version data a .prism file cannot carry.`,
+    });
+  }
 
   // Info sheets: one `info/<uid>/sheet.json` each, listed in document.json's
   // sheets.info — the shape the importer reads (an InfoSheet with title,
@@ -1451,6 +1565,16 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     // an invented field into a .prism file risks Prism rejecting or
     // silently discarding it. Name the constants instead of dropping
     // their notes silently; names, values and the sheet notes are written.
+    // A nameless constant can't be hooked by name and Titer's own importer
+    // drops it on open — leave it out here (mirroring .pzfx) and name the
+    // loss, instead of writing a constant that vanishes on the way back.
+    const blankConstants = (infoNode.info?.constants ?? []).filter((c) => c.name.trim() === "");
+    if (blankConstants.length) {
+      issues.push({
+        severity: "warning",
+        message: `“${infoNode.name}” has ${blankConstants.length} info constant${blankConstants.length === 1 ? "" : "s"} with no name — left out of the .prism file; a nameless constant can't be referenced or re-imported.`,
+      });
+    }
     const notedConstants = (infoNode.info?.constants ?? []).filter((c) => c.notes);
     if (notedConstants.length) {
       issues.push({
@@ -1475,7 +1599,9 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       // Name + value only — the verified Prism constant shape. A
       // constant's own notes are warned about above, never written as an
       // invented `notes` field Prism has not been verified to accept.
-      constants: (infoNode.info?.constants ?? []).map((c) => ({ name: c.name, value: c.value })),
+      constants: (infoNode.info?.constants ?? [])
+        .filter((c) => c.name.trim() !== "")
+        .map((c) => ({ name: c.name, value: c.value })),
     });
     report.infoSheets.push(infoNode.name);
   }

@@ -44,6 +44,7 @@ import {
   applySummaryFormatNested,
   applySummaryFormatXY,
   changeXFormat,
+  checkTableCompatibility,
   columnsDeleted,
   columnsInserted,
   convertCommaDecimals,
@@ -53,8 +54,18 @@ import {
   hasCommaDecimals,
   insertColumns,
   insertRows,
+  integerBlockProblems,
+  isIntegerColumn,
+  isIntegralEntry,
+  pasteNames,
   renameColumn,
   renameGroup,
+  renameSubgroup,
+  renameSubcolumn,
+  rowOrderForSort,
+  rowsSortedMove,
+  setIntegerColumn,
+  sortRowsByColumn,
   rowsDeleted,
   rowsInserted,
   setCellBackground,
@@ -89,6 +100,30 @@ import {
   tableActions,
   tableNode,
 } from "./mcp-dispatch-types";
+
+/** Every non-integer entry sitting in an integer-declared column of `data`
+ *  (seq 337 guard, the MCP write-path surface): the grid refuses such entry
+ *  cell by cell; a whole-table write is refused whole, naming the cells. */
+function integerDataProblems(data: TableData): { r: number; c: number; value: string; column: string }[] {
+  const out: { r: number; c: number; value: string; column: string }[] = [];
+  data.columns.forEach((name, c) => {
+    if (c === 0 || !isIntegerColumn(data, c)) return;
+    data.rows.forEach((row, r) => {
+      const value = row[c];
+      if (value != null && value !== "" && !isIntegralEntry(value)) out.push({ r, c, value, column: name });
+    });
+  });
+  return out;
+}
+
+function integerProblemMessage(problems: { r: number; c: number; value: string; column: string }[]): string {
+  const named = problems
+    .slice(0, 5)
+    .map((p) => `“${p.value}” at row ${p.r}, column ${p.c} (“${p.column}”)`)
+    .join(", ");
+  const more = problems.length > 5 ? `, and ${problems.length - 5} more` : "";
+  return `would write non-integer entries into integer-only columns: ${named}${more} — integer columns take whole numbers only and are never silently rounded. Clear a column's integer setting with titer_edit_table set-integer-column first if the values should stand.`;
+}
 
 export async function executeFreezeTable(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
   // `setTableFrozen` — a frozen table can't be edited until unfrozen
@@ -284,6 +319,14 @@ export async function executeWriteTable(job: McpJob, deps: JobDeps): Promise<Job
   const rowGroups = (job.args as Record<string, unknown> | null | undefined)?.row_groups;
   const cellBackgrounds = (job.args as Record<string, unknown> | null | undefined)?.cell_backgrounds;
   const data = buildTableData(job, type, columns, rows, node.data, excluded, rowGroups, cellBackgrounds);
+  // Integer-only columns (seq 337) refuse a write that would put a
+  // fraction in them — whole write refused, cells named, never rounded.
+  // Declarations carry over the replace (buildTableData), keyed by name.
+  // A fraction already sitting in the same cell before this write is
+  // pre-existing data (the column may have been declared around it, as
+  // the grid allows) — only offenders this write introduces refuse it.
+  const intProblems = integerDataProblems(data).filter((p) => node.data?.rows[p.r]?.[p.c] !== p.value);
+  if (intProblems.length) throw jobErr(job, integerProblemMessage(intProblems));
   if (JSON.stringify(data) === JSON.stringify(node.data)) {
     // The same table back: no undo step, no dirty flag.
     return {
@@ -325,6 +368,7 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
   // is a helper refusing the op — a plain error, never a silent no-op
   // dispatch (which would still cost an undo step).
   let next: TableData | null = null;
+  let unplacedNames = 0;
   let label = "";
   let move: TableMove | undefined;
   switch (op) {
@@ -436,6 +480,67 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
       move = { renamed: { [oldKey]: name } };
       next = renameGroup(data, oldKey, name);
       if (next === data) throw jobErr(job, `cannot rename group “${oldKey}” to “${name}”.`);
+      break;
+    }
+    case "rename-subgroup": {
+      // Nested tables only: the subgroup's name within its group (the
+      // grid's inline subgroup edit). `column` picks any of the
+      // subgroup's sub-columns; the group and old subgroup come from
+      // its "Group:Subgroup:Replicate" name, as in the UI edit.
+      if (!isNested(data)) {
+        throw jobErr(job, "cannot rename a subgroup — only nested tables have subgroups.");
+      }
+      const column = argInt(job, job.args, "column");
+      const name = argString(job, job.args, "name");
+      if (column < leadOf(data) || column >= data.columns.length) {
+        throw jobErr(job, `has no subgroup at column ${column} — the subgroups start at column ${leadOf(data)}.`);
+      }
+      const parts = data.columns[column].split(":");
+      if (parts.length !== 3) {
+        throw jobErr(job, `column ${column} (“${data.columns[column]}”) is not a subgroup sub-column.`);
+      }
+      const [groupKey, oldSub] = parts as [string, string, string];
+      if (name === oldSub) break; // already that name: no-op success
+      if (!name.trim() || name.includes(":")) {
+        throw jobErr(job, "needs a non-empty subgroup name without a “:” in it.");
+      }
+      if (data.columns.some((n) => {
+        const p = n.split(":");
+        return p.length === 3 && p[0] === groupKey && p[1] === name;
+      })) {
+        throw jobErr(job, `group “${groupKey}” already has a subgroup named “${name}”.`);
+      }
+      label = "Rename Subgroup";
+      next = renameSubgroup(data, groupKey, oldSub, name);
+      if (next === data) throw jobErr(job, `cannot rename subgroup “${oldSub}” of group “${groupKey}” to “${name}”.`);
+      // The grid passes the renamed columns through so per-point styles
+      // follow the rename (grid.tsx subgroup edit).
+      move = {
+        renamed: Object.fromEntries(
+          data.columns
+            .map((n, i) => [n, next!.columns[i]] as const)
+            .filter(([from, to]) => from !== to),
+        ),
+      };
+      break;
+    }
+    case "paste-names": {
+      // The grid's "Paste Column/Group/Data Set Names": `text` is the
+      // clipboard block (a row or a column of names), pasted from
+      // `column` rightwards — the helper parses, validates and reports
+      // names that did not fit, exactly as the menu action does.
+      const column = argInt(job, job.args, "column");
+      const text = argString(job, job.args, "text");
+      if (column >= data.columns.length) {
+        throw jobErr(job, `has no column ${column} to paste names at — the table has ${data.columns.length} columns (0 is the row titles).`);
+      }
+      const pasted = pasteNames(data, type, column, text);
+      if ("problem" in pasted) throw jobErr(job, pasted.problem);
+      unplacedNames = pasted.unplaced;
+      if (pasted.data === data) break; // nothing renamed: no-op success, no undo step
+      label = "Paste Names";
+      move = { renamed: pasted.renamed };
+      next = pasted.data;
       break;
     }
     case "exclude-cells":
@@ -803,8 +908,13 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
           `has no cell (${atRow}, ${atCol}) to paste at — the table holds ${data.rows.length} rows and ${data.columns.length} columns.`,
         );
       }
+      // Integer-only columns (seq 337): the transposed block refuses whole
+      // if it would write a fraction into one — the grid paste rule.
+      const landed = transposeBlock(block);
+      const pasteProblems = integerBlockProblems(data, atRow, atCol, landed);
+      if (pasteProblems.length) throw jobErr(job, integerProblemMessage(pasteProblems));
       label = "Paste Transposed";
-      next = writeBlock(data, atRow, atCol, transposeBlock(block), type);
+      next = writeBlock(data, atRow, atCol, landed, type);
       break;
     }
     case "generate-series": {
@@ -838,8 +948,18 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
       };
       const problem = validateSeriesSpec(spec);
       if (problem) throw jobErr(job, problem);
+      // Integer-only columns (seq 337): a fractional series refuses whole,
+      // the grid's Create Series rule — never rounded into the column.
+      const series = generateSeries(spec);
+      const seriesProblems = integerBlockProblems(
+        data,
+        at,
+        column,
+        series.map((v) => [String(v)]),
+      );
+      if (seriesProblems.length) throw jobErr(job, integerProblemMessage(seriesProblems));
       label = "Create Series";
-      next = fillSeries(data, column, at, generateSeries(spec));
+      next = fillSeries(data, column, at, series);
       break;
     }
     case "add-data-set": {
@@ -917,10 +1037,86 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
         },
       };
     }
+    case "sort-rows": {
+      // Seq 334: sort the rows by one data column (stable; numbers before
+      // text, blanks last both ways). Refused over row bands — they tile
+      // the rows and must stay together; the grid alerts the same way.
+      const column = argInt(job, job.args, "column");
+      const directionRaw = argOptString(job, job.args, "direction") ?? "asc";
+      if (directionRaw !== "asc" && directionRaw !== "desc") {
+        throw jobErr(job, `needs direction to be “asc” or “desc”, not “${directionRaw}”.`);
+      }
+      if (column < 1 || column >= data.columns.length) {
+        throw jobErr(job, `has no column ${column} to sort by — data columns run 1 to ${data.columns.length - 1} (column 0 is the row titles).`);
+      }
+      if (data.rowGroups?.length) {
+        throw jobErr(job, "cannot sort rows — the table's rows are in bands (a third factor) that must stay together. Remove the bands, then sort.");
+      }
+      const order = rowOrderForSort(data, column, directionRaw);
+      if (!order) throw jobErr(job, `cannot sort rows by column ${column}.`);
+      if (order.every((old, i) => old === i)) break; // already sorted: no-op success
+      label = directionRaw === "asc" ? "Sort Rows Ascending" : "Sort Rows Descending";
+      move = rowsSortedMove(data, column, directionRaw);
+      next = sortRowsByColumn(data, column, directionRaw);
+      break;
+    }
+    case "rename-subcolumn": {
+      // Seq 335: rename the part after the last “:” of one column (the
+      // error/summary subcolumn title on grouped/nested tables). Blank,
+      // colon-bearing and duplicate titles refuse by name.
+      const column = argInt(job, job.args, "column");
+      const name = argString(job, job.args, "name");
+      if (column < 0 || column >= data.columns.length) {
+        throw jobErr(job, `has no column ${column} — the table has ${data.columns.length} columns (0 is the row titles).`);
+      }
+      const old = data.columns[column];
+      if (!old.includes(":")) {
+        throw jobErr(job, `column ${column} (“${old}”) has no subcolumn title to rename — grouped and nested tables name their subcolumns “Group:Suffix”.`);
+      }
+      const clean = name.trim();
+      if (!clean || clean.includes(":")) {
+        throw jobErr(job, "needs a non-empty subcolumn title without a “:” in it.");
+      }
+      const suffix = old.slice(old.lastIndexOf(":") + 1);
+      if (clean === suffix) break; // already that title: no-op success
+      const nextName = old.slice(0, old.lastIndexOf(":") + 1) + clean;
+      if (data.columns.includes(nextName)) {
+        throw jobErr(job, `has a column named “${nextName}” already — the renamed subcolumn would collide with it.`);
+      }
+      label = "Rename Subcolumn";
+      move = { renamed: { [old]: nextName } };
+      next = renameSubcolumn(data, column, name);
+      if (next === data) throw jobErr(job, `cannot rename the subcolumn of column ${column} to “${name}”.`);
+      break;
+    }
+    case "set-integer-column": {
+      // Seq 337: declare (or clear) whole-number-only entry on one column.
+      // Existing values stand either way (the grid toggle is the same);
+      // the guard bites on later writes, which refuse fractions by name.
+      const column = argInt(job, job.args, "column");
+      const integer = argBool(job, job.args, "integer");
+      if (column < 1 || column >= data.columns.length) {
+        throw jobErr(job, `has no column ${column} — data columns run 1 to ${data.columns.length - 1} (column 0 is the row titles).`);
+      }
+      if (isIntegerColumn(data, column) === integer) break; // already that way: no-op success
+      label = integer ? "Integer Entries Only" : "Allow Non-Integer Entries";
+      next = setIntegerColumn(data, data.columns[column], integer);
+      if (next === data) throw jobErr(job, `cannot ${integer ? "set" : "clear"} the integer setting on column ${column}.`);
+      break;
+    }
+    case "set-row-titles-hidden": {
+      // Seq 338: show or hide the row-title column (display only; the
+      // stored titles, analyses and exports are unchanged).
+      const hidden = argBool(job, job.args, "hidden");
+      if (Boolean(data.hideRowTitles) === hidden) break; // already that way: no-op success
+      label = hidden ? "Hide Row Titles" : "Show Row Titles";
+      next = { ...data, hideRowTitles: hidden ? true : undefined };
+      break;
+    }
     default:
       throw jobErr(
         job,
-        `has no edit op “${op}” — the ops are insert-rows, delete-rows, insert-columns, delete-columns, rename-column, rename-group, exclude-cells, include-cells, set-cell-background, freeze-title, convert-comma-decimals, add-calculated-variable, set-calculated-variable, remove-calculated-variable, set-variable-type, set-level-order, set-decimal-places, set-summary-format, set-x-format, paste-link, remove-link, generate-series, paste-transposed, add-data-set, reorder-data-set, remove-data-set.`,
+        `has no edit op “${op}” — the ops are insert-rows, delete-rows, insert-columns, delete-columns, rename-column, rename-group, rename-subgroup, paste-names, exclude-cells, include-cells, set-cell-background, freeze-title, convert-comma-decimals, add-calculated-variable, set-calculated-variable, remove-calculated-variable, set-variable-type, set-level-order, set-decimal-places, set-summary-format, set-x-format, paste-link, remove-link, generate-series, paste-transposed, add-data-set, reorder-data-set, remove-data-set, sort-rows, rename-subcolumn, set-integer-column, set-row-titles-hidden.`,
       );
   }
   if (next === null) {
@@ -939,6 +1135,7 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
         ...(op === "set-x-format"
           ? { x_format: xFormatOf(data), x_conversion: data.xConversion ?? null }
           : {}),
+        ...(op === "paste-names" && unplacedNames > 0 ? { unplaced_names: unplacedNames } : {}),
       },
     };
   }
@@ -960,6 +1157,7 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
         ? { data_sets: dataSetsOf(next, type).map((s) => s.name) }
         : {}),
       ...(op === "set-x-format" ? { x_format: xFormatOf(next), x_conversion: next.xConversion ?? null } : {}),
+      ...(op === "paste-names" && unplacedNames > 0 ? { unplaced_names: unplacedNames } : {}),
     },
   };
 }
@@ -1131,6 +1329,35 @@ export async function executeConvertNestedImport(job: McpJob, deps: JobDeps): Pr
       replicates: data.replicates ?? 0,
       rows: data.rows.length,
       data_columns: (data.columns.length ?? 1) - 1,
+    },
+  };
+}
+
+/** Prism-compatibility preflight for one table (seq 328): the same
+ *  deterministic checker the grid's Check Prism Compatibility menu runs,
+ *  plus this node's floating-notes finding (screen-only, never exported).
+ *  Read-only: nothing is written; findings ride back verbatim. */
+export async function executeCheckTableCompatibility(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
+  const tableId = argString(job, job.args, "table_id");
+  const node = tableNode(job, deps.getState(), tableId);
+  const type = node.tableType ?? "column";
+  const findings = checkTableCompatibility(node.data ?? { columns: ["Title"], rows: [] }, type, node.name);
+  if (node.floatingNotes?.length) {
+    findings.push({
+      code: "floating-notes-not-exported",
+      severity: "info",
+      table: node.name,
+      message: `“${node.name}” carries ${node.floatingNotes.length} floating note${node.floatingNotes.length === 1 ? "" : "s"}: shown on screen, never printed or exported.`,
+    });
+  }
+  return {
+    result: {
+      project_id: job.project_id,
+      table_id: tableId,
+      table_name: node.name,
+      findings,
+      error_count: findings.filter((f) => f.severity === "error").length,
+      warning_count: findings.filter((f) => f.severity === "warn").length,
     },
   };
 }

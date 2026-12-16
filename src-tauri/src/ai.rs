@@ -446,7 +446,8 @@ fn stored_connection_path(app: &AppHandle) -> Option<PathBuf> {
 /// The OS-keychain entry holding the hosted API key (one per
 /// installation, like the single stored connection). Same pattern as
 /// the cloud tokens in `cloud.rs`, under this app's own service name.
-const HOSTED_KEYCHAIN_SERVICE: &str = "net.smitpatel.helix.ai-hosted";
+const HOSTED_KEYCHAIN_SERVICE: &str = "net.smitpatel.titer.ai-hosted";
+const HOSTED_KEYCHAIN_SERVICE_LEGACY: &str = "net.smitpatel.helix.ai-hosted";
 const HOSTED_KEYCHAIN_ACCOUNT: &str = "api-key";
 
 fn hosted_keychain_entry() -> Result<keyring::Entry, String> {
@@ -464,21 +465,22 @@ fn save_api_key_to_keychain(api_key: &str) -> Result<(), String> {
 /// stored there or the keychain refused — the caller treats both as
 /// "no usable key". Never logs the key.
 fn load_api_key_from_keychain() -> Option<String> {
-    match hosted_keychain_entry().ok()?.get_password() {
-        Ok(key) => Some(key),
-        Err(keyring::Error::NoEntry) => None,
-        Err(_) => {
-            eprintln!("ai hosted connection: the OS keychain refused to read the API key");
-            None
-        }
-    }
+    // Identity migration (2.5.0): a key stored under the legacy
+    // service is adopted (read + re-stored under the new service).
+    crate::identity::keychain_load_with_legacy(
+        HOSTED_KEYCHAIN_SERVICE,
+        HOSTED_KEYCHAIN_SERVICE_LEGACY,
+        HOSTED_KEYCHAIN_ACCOUNT,
+    )
 }
 
 /// Delete the hosted API key from the OS keychain. Best-effort.
 fn delete_api_key_from_keychain() {
-    if let Ok(entry) = hosted_keychain_entry() {
-        let _ = entry.delete_credential();
-    }
+    crate::identity::keychain_delete_both(
+        HOSTED_KEYCHAIN_SERVICE,
+        HOSTED_KEYCHAIN_SERVICE_LEGACY,
+        HOSTED_KEYCHAIN_ACCOUNT,
+    );
 }
 
 fn is_valid_api_key(key: &str) -> bool {

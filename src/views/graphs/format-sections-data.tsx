@@ -377,7 +377,9 @@ function dataOptions(c: SectionContext): React.ReactNode {
           <NumRow
             label="Bandwidth ×"
             value={options.densityBandwidth}
-            onChange={(densityBandwidth) => set({ densityBandwidth })}
+            onChange={(v) =>
+              set({ densityBandwidth: v === undefined ? undefined : clamp(v, GRAPH_LIMITS.densityBandwidth) })
+            }
           />
           <p className="text-small text-secondary">
             A half-violin (one side of the Gaussian kernel density, drawn on a fixed 128-point grid with every

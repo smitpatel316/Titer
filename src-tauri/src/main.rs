@@ -6,6 +6,8 @@
 // Linux build (dev/test only — the Mac DMG stays the release) gets no-op or
 // xdg-open equivalents so the same commands keep their signatures.
 mod cloud;
+// App identity + legacy app-data/keychain migration (2.5.0).
+mod identity;
 mod cloud_box;
 // FlowJo track, seq 440 (F0): FCS reading via the `flow-fcs` crate —
 // see src/flow.rs. Test-only for now:
@@ -682,6 +684,17 @@ fn main() {
         .manage(mcp::McpState::default())
         .manage(terminal::TerminalState::default())
         .setup(|app| {
+            // Identity migration (2.5.0): adopt the legacy
+            // net.smitpatel.helix app-data directory into
+            // net.smitpatel.titer before anything reads prefs,
+            // discovery or consent. Copy-missing only, old dir kept.
+            if let Ok(dir) = app.handle().path().app_data_dir() {
+                match identity::migrate_app_data(&dir) {
+                    Ok(n) if n > 0 => eprintln!("identity migration: adopted {n} file(s) from the legacy app-data directory"),
+                    Ok(_) => {}
+                    Err(e) => eprintln!("identity migration failed (legacy data left in place): {e}"),
+                }
+            }
             // The `titer` command tool (2.0.22): `--help` / `--version`
             // print and exit, `convert` / `export` run headless — all
             // before any window opens. A CLI exit returns here, so no
@@ -828,6 +841,7 @@ fn main() {
             mcp::mcp_set_allowlist,
             mcp::mcp_publish_snapshot,
             mcp::mcp_publish_result,
+            mcp::mcp_withdraw_result,
             mcp::mcp_take_jobs,
             mcp::mcp_complete_job,
             ai::ai_status,

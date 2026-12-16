@@ -692,7 +692,17 @@ fn check_offsets(header: &HeaderView, pairs: &[(String, String)], index: usize) 
 /// Condition 3 (+ histogram mode): refuse data the crate cannot decode,
 /// with a clear error naming the keyword — never a crash, never a
 /// silent misread.
-fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String> {
+///
+/// Version gating (Plane 7 Lane A): per-parameter `$PnDATATYPE` is
+/// defined by FCS 3.2; before 3.2 the global `$DATATYPE` governs. The
+/// crate honours `$PnDATATYPE` at every version, so a pre-3.2 file whose
+/// `$PnDATATYPE` disagrees with `$DATATYPE` is ambiguous — spec readers
+/// and lenient readers decode different bytes — and is refused naming
+/// the parameter. Pinned interpretations where exactly one decoding
+/// exists (no ambiguity, no width coercion): `$PnDATATYPE` equal to the
+/// global pre-3.2, `$PnDATATYPE` with no global at any version, and a
+/// declared F/D under an FCS 2.0 header all read as declared.
+fn check_datatype(pairs: &[(String, String)], index: usize, version: &str) -> Result<(), String> {
     if lookup(pairs, "$MODE").map(|v| v.trim().eq_ignore_ascii_case("C")).unwrap_or(false) {
         return Err(format!(
             "Dataset {index} is histogram-mode ($MODE C), which is unsupported — list-mode ($MODE L) only"
@@ -767,7 +777,36 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
             type_by_n.insert(n, (exact, value.trim().to_ascii_uppercase()));
         }
     }
+    // Plane 7 Lane A: pre-3.2, a $PnDATATYPE that disagrees with the
+    // global is ambiguous (see the doc comment) — refuse before any
+    // width validation that would bless one reading.
+    let (major, minor) = version
+        .strip_prefix("FCS")
+        .and_then(|v| v.split_once('.'))
+        .map(|(maj, min)| {
+            (
+                maj.trim().parse::<u32>().unwrap_or(0),
+                min.trim().parse::<u32>().unwrap_or(0),
+            )
+        })
+        .unwrap_or((0, 0));
+    if (major, minor) < (3, 2) {
+        if let Some(global) = datatype.as_deref() {
+            for (n, (_, t)) in &type_by_n {
+                if t != global {
+                    return Err(format!(
+                        "Dataset {index} has $P{n}DATATYPE {t:?} disagreeing with $DATATYPE {global:?} \
+                         in a {version} file — per-parameter datatypes ($PnDATATYPE) are defined by \
+                         FCS 3.2+, before which the global $DATATYPE governs; refusing to guess which \
+                         declaration describes the stored bytes (expected $P{n}DATATYPE {global} or an \
+                         FCS 3.2 header)"
+                    ));
+                }
+            }
+        }
+    }
     for (n, (_, value)) in bits_by_n {
+        let per_channel = type_by_n.contains_key(&n);
         let effective = type_by_n
             .get(&n)
             .map(|(_, t)| t.as_str())
@@ -775,32 +814,53 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
         let Some(effective) = effective else {
             continue; // No datatype anywhere for this channel: the crate reports it.
         };
-        if effective == "A" && !type_by_n.contains_key(&n) {
+        let source = if per_channel {
+            format!("$P{n}DATATYPE")
+        } else {
+            "$DATATYPE".to_string()
+        };
+        if effective == "A" && !per_channel {
             return Err(format!(
                 "Dataset {index} uses ASCII data ($DATATYPE A), which is unsupported — integer, float and double data only"
             ));
         }
         if !matches!(effective, "I" | "F" | "D") {
             return Err(format!(
-                "Dataset {index} has unsupported $P{n}DATATYPE {effective:?} — expected I, F or D"
+                "Dataset {index} has unsupported {source} {effective:?} — expected I, F or D"
             ));
         }
         let bits = value.trim().parse::<usize>().map_err(|_| {
             format!("TEXT keyword $P{n}B has a non-numeric value {value:?}")
         })?;
         if bits % 8 != 0 {
-            continue; // Bit-packed widths take the crate's MSB-first path.
+            // Bit-packed widths take the crate's MSB-first path, which
+            // is integer-only: a float/double bit field has no defined
+            // decoding, so refuse here naming the parameter instead of
+            // falling through to a downstream decode error.
+            if effective != "I" {
+                return Err(format!(
+                    "Dataset {index} has unsupported data: bit-packed $P{n}B {bits} under {source} {effective} — \
+                     only integer (I) data may be bit-packed; expected $P{n}B 32 for F, 64 for D"
+                ));
+            }
+            if bits > 64 {
+                return Err(format!(
+                    "Dataset {index} has unsupported data: bit-packed $P{n}B {bits} under {source} {effective} — \
+                     widths past 64 bits cannot be decoded"
+                ));
+            }
+            continue;
         }
         let ok = match effective {
             "I" => matches!(bits, 16 | 32),
-            "F" => matches!(bits, 32 | 64),
+            "F" => bits == 32,
             "D" => bits == 64,
             _ => false,
         };
         if !ok {
             return Err(format!(
-                "Dataset {index} has unsupported data: $DATATYPE {effective} with $P{n}B {bits} — \
-                 Titer reads 16/32-bit integers, 32/64-bit floats and 64-bit doubles only"
+                "Dataset {index} has unsupported data: {source} {effective} with $P{n}B {bits} — \
+                 Titer reads 16/32-bit integers, 32-bit floats and 64-bit doubles only"
             ));
         }
     }
@@ -853,7 +913,7 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
             &header.version,
         )?;
         check_offsets(&header, &pairs, datasets.len())?;
-        check_datatype(&pairs, datasets.len())?;
+        check_datatype(&pairs, datasets.len(), &header.version)?;
         let nextdata = lookup_usize(&pairs, "$NEXTDATA")?.unwrap_or(0);
         let span_end = if nextdata == 0 {
             bytes.len()
@@ -902,6 +962,33 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
     Ok(datasets)
 }
 
+/// The canonical exact spelling of a `$P<n><suffix>` parameter keyword
+/// ("$p1r" → "$P1R", " $P12B " → "$P12B"), or `None` when `key` is not
+/// one. FCS keywords are case-insensitive (Bug #124), but the crate's
+/// keyword map is exact-key, so a lone variant spelling must be
+/// canonicalised in the staged copy or the crate cannot open the file
+/// at all (`$PnB`/`$PnN`) or reads the value as missing (`$PnR`).
+/// Leading-zero spellings ("$P01B") and `$P0*` junk stay
+/// uncanonicalised: no parameter 01 or 0 exists, and the crate's loud
+/// refusal stands.
+fn canonical_param_key(key: &str) -> Option<String> {
+    let rest = key.trim().strip_prefix('$')?;
+    let rest = rest.strip_prefix(['P', 'p'])?;
+    let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+    if digits == 0 || digits == rest.len() {
+        return None;
+    }
+    let (num, suffix) = rest.split_at(digits);
+    if num.len() > 1 && num.starts_with('0') {
+        return None;
+    }
+    let n: usize = num.parse().ok()?;
+    if n == 0 {
+        return None;
+    }
+    Some(format!("$P{n}{}", suffix.to_ascii_uppercase()))
+}
+
 /// The normalisations one dataset's TEXT needs (conditions 5 + bare
 /// `SPILL`), applied to a copy of its pairs. Returns the new pairs plus
 /// a note per change.
@@ -940,6 +1027,25 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
             "Dropped case/space-variant duplicate keyword(s) beside the exact spelling"
                 .to_string(),
         );
+    }
+    // Plane 7B: a LONE case/space variant of a $P<n>* keyword (no exact
+    // twin survived above) is canonicalised to the exact spelling the
+    // crate's exact-key map reads — otherwise variant $PnB/$PnN files
+    // refuse to open and variant $PnR reads as missing in the staged
+    // copy (zeroing the range, blocking $PnE linearisation).
+    let mut renamed = 0;
+    for (k, _) in out.iter_mut() {
+        if let Some(canonical) = canonical_param_key(k) {
+            if *k != canonical {
+                *k = canonical;
+                renamed += 1;
+            }
+        }
+    }
+    if renamed > 0 {
+        notes.push(format!(
+            "Canonicalised {renamed} parameter keyword spelling(s) to the exact $Pn* form the reader requires"
+        ));
     }
     for (k, v) in out.iter_mut() {
         // $BYTEORD keyword and value are case-insensitive / space-padded (Bug #124).
@@ -1708,10 +1814,6 @@ fn default_sample_id(path: &Path) -> String {
     id
 }
 
-fn keyword(fcs: &Fcs, key: &str) -> Option<String> {
-    fcs.get_keyword_string_value(key).ok().map(|v| v.into_owned())
-}
-
 /// The dataset's $TIMESTEP (seconds per Time tick, seq 715), read from
 /// the parsed TEXT pairs so case/space keyword variants count (the
 /// crate's keyword map is exact-key). An absent keyword is `None` with
@@ -1940,13 +2042,36 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
         let mut legacy_notes: Vec<String> = Vec::new();
         for (i, name) in names.iter().enumerate() {
             let n = i + 1;
-            let bits = keyword(&fcs, &format!("$P{n}B"))
-                .and_then(|v| v.trim().parse::<usize>().ok())
-                .unwrap_or(0);
-            let range = keyword(&fcs, &format!("$P{n}R"))
-                .and_then(|v| v.trim().parse::<usize>().ok())
-                .unwrap_or(0);
-            let stain = keyword(&fcs, &format!("$P{n}S")).filter(|s| !s.is_empty());
+            // $PnB/$PnR/$PnS come from the dataset's TEXT pairs via
+            // `lookup` (case/space-folded, exact spelling wins), like
+            // $PnE/$PnG below — never the crate's exact-key map, which
+            // silently zeroes a variant-spelled $PnR (and with it the
+            // $PnE linearisation over it) on files it can still open.
+            // A present-but-unparseable $PnB/$PnR warns by name instead
+            // of reading as a silent zero.
+            let bits_key = format!("$P{n}B");
+            let bits = match lookup(&selected_pairs, &bits_key) {
+                Some(v) => v.trim().parse::<usize>().unwrap_or_else(|_| {
+                    warnings.push(format!(
+                        "Parameter {name}: TEXT keyword {bits_key} has a non-numeric value {v:?}, so its bit width was left unknown"
+                    ));
+                    0
+                }),
+                None => 0,
+            };
+            let range_key = format!("$P{n}R");
+            let range = match lookup(&selected_pairs, &range_key) {
+                Some(v) => v.trim().parse::<usize>().unwrap_or_else(|_| {
+                    warnings.push(format!(
+                        "Parameter {name}: TEXT keyword {range_key} has a non-numeric value {v:?}, so its range was left unknown"
+                    ));
+                    0
+                }),
+                None => 0,
+            };
+            let stain = lookup(&selected_pairs, &format!("$P{n}S"))
+                .map(|v| v.trim().to_string())
+                .filter(|s| !s.is_empty());
             parameters.push(FcsParameterMeta { name: name.clone(), bits, range, stain });
             let slice = fcs
                 .get_parameter_events_slice(name)
@@ -2057,7 +2182,11 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
                 None
             }
         };
-        let name = keyword(&fcs, "$FIL")
+        // $FIL/$CYT read from the TEXT pairs like $PnB/$PnR/$PnS above:
+        // a variant spelling ($fil) must not silently fall back to the
+        // file stem (or drop the instrument) on a file that names both.
+        let name = lookup(&selected_pairs, "$FIL")
+            .map(|v| v.trim().to_string())
             .filter(|s| !s.is_empty())
             .or_else(|| {
                 original_path
@@ -2070,7 +2199,9 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
             version: staged_version,
             dataset,
             name,
-            instrument: keyword(&fcs, "$CYT").filter(|s| !s.is_empty()),
+            instrument: lookup(&selected_pairs, "$CYT")
+                .map(|v| v.trim().to_string())
+                .filter(|s| !s.is_empty()),
             parameters,
             columns,
             event_count,
@@ -3088,13 +3219,13 @@ mod tests {
             ("$PAR".to_string(), "18446744073709551615".to_string()),
             ("$P1B".to_string(), "16".to_string()),
         ];
-        assert!(check_datatype(&ok_pairs, 0).is_ok(), "huge $PAR with a valid $P1B passes");
+        assert!(check_datatype(&ok_pairs, 0, "FCS3.1").is_ok(), "huge $PAR with a valid $P1B passes");
         let bad_pairs = vec![
             ("$DATATYPE".to_string(), "I".to_string()),
             ("$PAR".to_string(), "18446744073709551615".to_string()),
             ("$P1B".to_string(), "8".to_string()),
         ];
-        let err = check_datatype(&bad_pairs, 0).expect_err("8-bit int data must still be refused");
+        let err = check_datatype(&bad_pairs, 0, "FCS3.1").expect_err("8-bit int data must still be refused");
         assert!(err.contains("$P1B"), "refusal must name $P1B: {err}");
         // A `$P<n>B` beyond `$PAR` was never checked by the old loop and
         // still is not.
@@ -3104,7 +3235,7 @@ mod tests {
             ("$P1B".to_string(), "16".to_string()),
             ("$P2B".to_string(), "8".to_string()),
         ];
-        assert!(check_datatype(&beyond_pairs, 0).is_ok(), "$P2B beyond $PAR=1 is ignored");
+        assert!(check_datatype(&beyond_pairs, 0, "FCS3.1").is_ok(), "$P2B beyond $PAR=1 is ignored");
     }
     // ── Bug #124: case-insensitive FCS keyword matching ──────────────────
     // FCS 2.0–3.2 keywords are case-insensitive and vendor values are
@@ -3173,37 +3304,37 @@ mod tests {
             ("$p1b", "16"),
         ]);
         let err =
-            check_datatype(&mode_c, 0).expect_err("lowercase $mode c must be refused");
+            check_datatype(&mode_c, 0, "FCS3.1").expect_err("lowercase $mode c must be refused");
         assert!(err.contains("histogram"), "histogram refusal: {err}");
         // Padded uppercase $MODE " C " likewise.
         let mode_padded = bug124_pairs(&[("$MODE", " C "), ("$DATATYPE", "I")]);
         assert!(
-            check_datatype(&mode_padded, 0).is_err(),
+            check_datatype(&mode_padded, 0, "FCS3.1").is_err(),
             "padded $MODE C must be refused"
         );
         // Lowercase ASCII $DATATYPE bypassed the guard pre-fix (Ok).
         let ascii_lower = bug124_pairs(&[("$datatype", "a")]);
-        let err = check_datatype(&ascii_lower, 0)
+        let err = check_datatype(&ascii_lower, 0, "FCS3.1")
             .expect_err("lowercase $datatype a must be refused");
         assert!(err.contains("ASCII"), "ASCII refusal must name ASCII: {err}");
         // Padded ASCII $DATATYPE: pre-fix this errored as "unsupported
         // $DATATYPE \" A \"" without naming ASCII.
         let ascii_padded = bug124_pairs(&[("$DATATYPE", " A ")]);
-        let err = check_datatype(&ascii_padded, 0)
+        let err = check_datatype(&ascii_padded, 0, "FCS3.1")
             .expect_err("padded $DATATYPE A must be refused");
         assert!(err.contains("ASCII"), "ASCII refusal must name ASCII: {err}");
         // Lowercase $datatype "i" + lowercase 24-bit $p1b: pre-fix the
         // $p1b lookup missed, so the 24-bit data passed the guard (Ok).
         let i24_lower =
             bug124_pairs(&[("$datatype", "i"), ("$par", "1"), ("$p1b", "24")]);
-        let err = check_datatype(&i24_lower, 0)
+        let err = check_datatype(&i24_lower, 0, "FCS3.1")
             .expect_err("lowercase 24-bit $p1b must be refused");
         assert!(err.contains("$P1B"), "24-bit refusal must name $P1B: {err}");
         // And valid lowercase data passes: $datatype "i", $p1b 16.
         let ok_pairs =
             bug124_pairs(&[("$datatype", "i"), ("$par", "1"), ("$p1b", "16")]);
         assert!(
-            check_datatype(&ok_pairs, 0).is_ok(),
+            check_datatype(&ok_pairs, 0, "FCS3.1").is_ok(),
             "lowercase valid $DATATYPE I must pass"
         );
     }
@@ -3701,7 +3832,10 @@ mod tests {
         // toward the stride but is never masked (pre-fix its bit
         // pattern was ANDed with the $PnR mask: 100.0 became a
         // denormal). Global F with an integer channel: the integer
-        // channel is masked (pre-fix no plan at all).
+        // channel is masked (pre-fix no plan at all). Fixtures are
+        // FCS 3.2 (Plane 7 Lane A): mixed per-parameter datatypes are
+        // defined there; the same files under a pre-3.2 header are
+        // now refused as ambiguous at inspect time.
         let base = vec![
             ("$BYTEORD", "1,2,3,4"),
             ("$MODE", "L"),
@@ -3722,7 +3856,7 @@ mod tests {
         let mut pairs = base.clone();
         pairs.push(("$DATATYPE", "I"));
         pairs.push(("$P2DATATYPE", "F"));
-        let bytes = synth_raw_fcs("FCS3.1", &pairs, &[0u8; 8], &[], false);
+        let bytes = synth_raw_fcs("FCS3.2", &pairs, &[0u8; 8], &[], false);
         let datasets = inspect_chain(&bytes).expect("mixed global-I file inspects");
         let plan = integer_mask_plan(&datasets[0])
             .expect("plan must not refuse")
@@ -3734,7 +3868,7 @@ mod tests {
         let mut pairs = base;
         pairs.push(("$DATATYPE", "F"));
         pairs.push(("$P1DATATYPE", "I"));
-        let bytes = synth_raw_fcs("FCS3.1", &pairs, &[0u8; 8], &[], false);
+        let bytes = synth_raw_fcs("FCS3.2", &pairs, &[0u8; 8], &[], false);
         let datasets = inspect_chain(&bytes).expect("mixed global-F file inspects");
         let plan = integer_mask_plan(&datasets[0])
             .expect("plan must not refuse")
@@ -3920,17 +4054,19 @@ mod tests {
             ("$P1B", "64"),
             ("$p1b", "32"),
         ]);
-        assert!(check_datatype(&pairs, 0).is_err());
+        assert!(check_datatype(&pairs, 0, "FCS3.1").is_err());
     }
 
     #[test]
     fn sweep118_per_channel_datatype_governs_without_global() {
         // Missing global, per-channel types present: validated per
-        // channel (the mask plan already honoured this shape).
+        // channel (the mask plan already honoured this shape). Tested
+        // at FCS 3.2, where $PnDATATYPE is defined (Plane 7 Lane A);
+        // pre-3.2 disagreement with a present global is refused there.
         let pairs = bug124_pairs(&[("$PAR", "1"), ("$P1B", "32"), ("$P1DATATYPE", "F")]);
-        assert!(check_datatype(&pairs, 0).is_ok());
+        assert!(check_datatype(&pairs, 0, "FCS3.2").is_ok());
         let pairs = bug124_pairs(&[("$PAR", "1"), ("$P1B", "8"), ("$P1DATATYPE", "A")]);
-        assert!(check_datatype(&pairs, 0).is_err());
+        assert!(check_datatype(&pairs, 0, "FCS3.2").is_err());
         // ASCII global with every channel overridden: the override governs.
         let pairs = bug124_pairs(&[
             ("$DATATYPE", "A"),
@@ -3938,6 +4074,458 @@ mod tests {
             ("$P1B", "32"),
             ("$P1DATATYPE", "F"),
         ]);
-        assert!(check_datatype(&pairs, 0).is_ok());
+        assert!(check_datatype(&pairs, 0, "FCS3.2").is_ok());
     }
-}
+
+    // ── Plane 7 Lane A: $PnDATATYPE version gating ─────────────────────
+    // Synthetic FCS bytes only (seeded, generated truth read back exact).
+    // Per-parameter $PnDATATYPE is an FCS 3.2 keyword; before 3.2 the
+    // global $DATATYPE governs. Where the two disagree pre-3.2 the stored
+    // bytes are ambiguous — refuse loud, never guess. Where exactly one
+    // decoding exists (equal declarations, $Pn-only, global F on an
+    // FCS 2.0 header) current behaviour is pinned and documented.
+
+    fn plane7_pairs() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("$BYTEORD", "1,2,3,4"),
+            ("$MODE", "L"),
+            ("$BEGINANALYSIS", "0"),
+            ("$ENDANALYSIS", "0"),
+            ("$BEGINSTEXT", "0"),
+            ("$ENDSTEXT", "0"),
+            ("$NEXTDATA", "0"),
+        ]
+    }
+
+    fn plane7_f32_data(values: &[f32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn plane7_flow_datatype_pre32_mismatch_refused() {
+        // Global I + $P1DATATYPE F (data written as f32) under a pre-3.2
+        // header: spec readers decode per global, lenient readers per
+        // $PnDATATYPE — refuse naming parameter and expected-vs-found.
+        for version in ["FCS2.0", "FCS3.0", "FCS3.1"] {
+            let mut pairs = plane7_pairs();
+            pairs.extend([
+                ("$DATATYPE", "I"),
+                ("$PAR", "1"),
+                ("$TOT", "2"),
+                ("$P1B", "32"),
+                ("$P1DATATYPE", "F"),
+                ("$P1E", "0,0"),
+                ("$P1N", "FS"),
+                ("$P1R", "262144"),
+            ]);
+            let bytes = synth_raw_fcs(version, &pairs, &plane7_f32_data(&[100.5, 200.5]), &[], false);
+            let err = read_synth("plane7-pre32-mismatch", &bytes)
+                .expect_err("pre-3.2 $PnDATATYPE disagreeing with $DATATYPE must be refused");
+            assert!(err.contains("$P1DATATYPE"), "{version} refusal must name $P1DATATYPE: {err}");
+            assert!(err.contains(version), "{version} refusal must name the version: {err}");
+            assert!(err.contains("\"F\"") && err.contains("\"I\""), "{version} refusal must name expected-vs-found: {err}");
+        }
+    }
+
+    #[test]
+    fn plane7_flow_datatype_pre32_equal_global_reads() {
+        // $PnDATATYPE == global pre-3.2: both readings decode identically.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "32"),
+            ("$P1DATATYPE", "F"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &plane7_f32_data(&[100.5, 200.5]), &[], false);
+        let sample = read_synth("plane7-pre32-equal", &bytes).expect("equal $PnDATATYPE must read");
+        assert_eq!(sample.columns[0], vec![100.5, 200.5]);
+    }
+
+    #[test]
+    fn plane7_flow_datatype_32_mixed_reads_exact() {
+        // FCS 3.2 mixed per-parameter types: I16 + F32 + D64 under a
+        // global F default — each column read back exact vs generated truth.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "3"),
+            ("$TOT", "2"),
+            ("$P1B", "16"), ("$P1DATATYPE", "I"), ("$P1E", "0,0"), ("$P1N", "FS"), ("$P1R", "65535"),
+            ("$P2B", "32"), ("$P2DATATYPE", "F"), ("$P2E", "0,0"), ("$P2N", "FL1"), ("$P2R", "262144"),
+            ("$P3B", "64"), ("$P3DATATYPE", "D"), ("$P3E", "0,0"), ("$P3N", "FL2"), ("$P3R", "262144"),
+            ("$CYT", "TiterSynthetic"),
+        ]);
+        let mut data = Vec::new();
+        for (i, f, d) in [(7i16, 1.5f32, 100.25f64), (8i16, 2.5f32, 200.75f64)] {
+            data.extend_from_slice(&i.to_le_bytes());
+            data.extend_from_slice(&f.to_le_bytes());
+            data.extend_from_slice(&d.to_le_bytes());
+        }
+        let bytes = synth_raw_fcs("FCS3.2", &pairs, &data, &[], false);
+        let sample = read_synth("plane7-32-mixed", &bytes).expect("FCS 3.2 mixed datatypes must read");
+        assert_eq!(sample.version, "FCS3.2");
+        assert_eq!(sample.columns[0], vec![7.0, 8.0]);
+        assert_eq!(sample.columns[1], vec![1.5, 2.5]);
+        assert_eq!(sample.columns[2], vec![100.25, 200.75]);
+    }
+
+    #[test]
+    fn plane7_flow_datatype_global_float_on_fcs20_pinned() {
+        // Pinned interpretation: FCS 2.0 defines only I/A $DATATYPE, but a
+        // declared F with $P1B 32 has exactly one decoding (the crate and
+        // Titer agree, no width coercion) — reads exact, header aside.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "32"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let bytes = synth_raw_fcs("FCS2.0", &pairs, &plane7_f32_data(&[100.5, 200.5]), &[], false);
+        let sample = read_synth("plane7-20-float", &bytes).expect("declared F on FCS2.0 reads (pinned)");
+        assert_eq!(sample.columns[0], vec![100.5, 200.5]);
+    }
+
+    #[test]
+    fn plane7_flow_datatype_f64_bits_under_f_refused() {
+        // $DATATYPE F with $P1B 64: F is float32 by definition (64-bit
+        // floats are D) — refuse naming $P1B, never coerce the width.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "64"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let data: Vec<u8> = [100.5f64, 200.5].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &data, &[], false);
+        let err = read_synth("plane7-f64-under-f", &bytes)
+            .expect_err("F with $P1B 64 must be refused");
+        assert!(err.contains("unsupported data") && err.contains("$P1B") && err.contains("64"), "gate refusal must name $P1B 64: {err}");
+    }
+
+    #[test]
+    fn plane7_flow_datatype_bitpacked_float_refused_named() {
+        // Bit-packed widths are integer-only: F with $P1B 10 must be
+        // refused by Titer's gate naming the parameter, not fall through
+        // to a downstream decode error.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "10"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "1024"),
+        ]);
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &[0xFF, 0x80], &[], false);
+        let err = read_synth("plane7-bitpacked-f", &bytes)
+            .expect_err("bit-packed float data must be refused");
+        assert!(err.contains("bit-packed $P1B"), "gate refusal must name bit-packed $P1B: {err}");
+    }
+
+    #[test]
+    fn plane7_flow_datatype_lying_width_refused_32() {
+        // Regression pin: FCS 3.2 $P1DATATYPE D with $P1B 32 (a lying
+        // width) is refused naming the parameter — never coerced to 64.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "I"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "32"),
+            ("$P1DATATYPE", "D"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let bytes = synth_raw_fcs("FCS3.2", &pairs, &plane7_f32_data(&[100.5, 200.5]), &[], false);
+        let err = read_synth("plane7-lying-width", &bytes)
+            .expect_err("D with $P1B 32 must be refused");
+        assert!(err.contains("$P1B") && err.contains("32"), "refusal must name $P1B 32: {err}");
+        assert!(err.contains("$P1DATATYPE"), "refusal must name $P1DATATYPE: {err}");
+    }
+
+    #[test]
+    fn plane7_flow_datatype_truncated_data_refused() {
+        // Pinned: $TOT 2 but DATA holds 1.5 f32 events — the crate
+        // refuses loud with exact byte counts (base behaviour, kept).
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "32"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let mut data = plane7_f32_data(&[100.5]);
+        data.extend_from_slice(&[0x00, 0x00]);
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &data, &[], false);
+        let err = read_synth("plane7-truncated", &bytes)
+            .expect_err("DATA shorter than $TOT × width must be refused");
+        assert!(err.contains("Insufficient data"), "refusal must name the shortfall: {err}");
+    }
+
+    // ── Plane 7 Lane B: $PnB/$PnR/$PnS exact-key retrieval ─────────────
+    //
+    // FCS keywords are case-insensitive and often space-padded (Bug
+    // #124), so $P<n>B/$P<n>R/$P<n>S must resolve by exact parameter
+    // number under the same folded matching every other reader path
+    // uses (`lookup`: exact spelling wins, last occurrence wins within
+    // a spelling class) — never the crate's exact-key map alone, which
+    // silently zeroes variant-spelled ranges (breaking $PnE
+    // linearisation over a present $p1r) and, for $PnB/$PnN, refuses
+    // spec-valid files outright. Synthetic files only, generated truth.
+
+    fn p7_base_pairs() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("$BYTEORD", "1,2,3,4"), ("$DATATYPE", "F"), ("$MODE", "L"), ("$PAR", "1"),
+            ("$TOT", "2"), ("$P1B", "32"), ("$P1N", "FS"), ("$P1R", "262144"),
+            ("$P1S", "FITC"), ("$FIL", "probe.fcs"), ("$CYT", "ProbeCyt"),
+            ("$BEGINANALYSIS", "0"), ("$ENDANALYSIS", "0"), ("$BEGINSTEXT", "0"),
+            ("$ENDSTEXT", "0"), ("$NEXTDATA", "0"),
+        ]
+    }
+
+    fn p7_swap<'a>(
+        pairs: &[(&'a str, &'a str)],
+        from: &str,
+        key: &'a str,
+        val: &'a str,
+    ) -> Vec<(&'a str, &'a str)> {
+        pairs.iter().map(|(k, v)| if *k == from { (key, val) } else { (*k, *v) }).collect()
+    }
+
+    fn p7_dropk<'a>(pairs: &[(&'a str, &'a str)], key: &str) -> Vec<(&'a str, &'a str)> {
+        pairs.iter().filter(|(k, _)| *k != key).cloned().collect()
+    }
+
+    fn p7_float_data(values: &[f32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    fn p7_read(
+        name: &str,
+        pairs: &[(&str, &str)],
+        data: &[u8],
+    ) -> Result<ReadFcsSample, String> {
+        read_synth(name, &synth_raw_fcs("FCS3.1", pairs, data, &[], false))
+    }
+
+    #[test]
+    fn plane7_variant_param_keywords_read_exact_values() {
+        // Lowercase suffix spellings ($P1b/$p1R/$P1s) with an exact
+        // $P1N: the file must open and report ITS OWN bits/range/stain.
+        // Base: the crate refuses the file (exact-key $PnB lookup).
+        let pairs = p7_swap(&p7_base_pairs(), "$P1B", "$P1b", "32");
+        let pairs = p7_swap(&pairs, "$P1R", "$p1R", "262144");
+        let pairs = p7_swap(&pairs, "$P1S", "$P1s", "FITC");
+        let sample = p7_read("p7-variant", &pairs, &p7_float_data(&[100.0, 200.0]))
+            .expect("variant-spelled $PnB/$PnR/$PnS must open");
+        assert_eq!(sample.parameters.len(), 1);
+        let p = &sample.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 262144, Some("FITC")));
+        assert_eq!(sample.columns[0], vec![100.0, 200.0]);
+    }
+
+    #[test]
+    fn plane7_padded_param_keyword_names_read_exact_values() {
+        // Space-padded keyword NAMES (vendor sloppiness, Bug #124).
+        let pairs = p7_swap(&p7_base_pairs(), "$P1B", "$P1B ", "32");
+        let pairs = p7_swap(&pairs, "$P1R", " $P1R", "262144");
+        let pairs = p7_swap(&pairs, "$P1S", "$P1S ", "FITC");
+        let sample = p7_read("p7-padded-keys", &pairs, &p7_float_data(&[100.0, 200.0]))
+            .expect("space-padded $Pn keyword names must open");
+        let p = &sample.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 262144, Some("FITC")));
+    }
+
+    #[test]
+    fn plane7_lowercase_p1n_reads() {
+        let pairs = p7_swap(&p7_base_pairs(), "$P1N", "$p1n", "FS");
+        let sample = p7_read("p7-lower-n", &pairs, &p7_float_data(&[100.0, 200.0]))
+            .expect("lowercase $p1n must open");
+        assert_eq!(sample.parameters[0].name, "FS");
+        assert_eq!(sample.parameters[0].range, 262144);
+    }
+
+    #[test]
+    fn plane7_pne_linearises_over_lowercase_pnr() {
+        // $PnE linearisation needs $PnR; a present-but-variant $p1r must
+        // supply it. Base kept the raw column (510) with a "cannot
+        // linearise without a usable $PnR" warning over a file that
+        // DOES carry $PnR — wrong data, silently.
+        let pairs = p7_swap(&p7_base_pairs(), "$P1R", "$p1r", "1024");
+        let mut pairs = pairs;
+        pairs.push(("$P1E", "4,0.1024"));
+        let sample = p7_read("p7-pne", &pairs, &p7_float_data(&[510.0, 0.0]))
+            .expect("the $PnE file must open");
+        assert_eq!(sample.parameters[0].range, 1024);
+        let expected = 0.1024f64 * 10f64.powf(4.0 * 510.0 / 1024.0);
+        let got = sample.columns[0][0] as f64;
+        assert!((got - expected).abs() < 0.01, "linearised {got} must equal generated truth {expected}");
+        assert!(
+            !sample.warnings.iter().any(|w| w.contains("cannot linearise")),
+            "no linearisation refusal may stand over a present $PnR: {:?}",
+            sample.warnings
+        );
+    }
+
+    #[test]
+    fn plane7_lowercase_fil_cyt_resolve() {
+        // $FIL/$CYT variant spellings must not silently fall back to the
+        // file stem / no instrument.
+        let pairs = p7_swap(&p7_base_pairs(), "$FIL", "$fil", "Dated Sample.fcs");
+        let pairs = p7_swap(&pairs, "$CYT", "$cyt", "ProbeCyt");
+        let sample = p7_read("p7-filcase", &pairs, &p7_float_data(&[100.0, 200.0]))
+            .expect("the $fil/$cyt file must open");
+        assert_eq!(sample.name, "Dated Sample.fcs");
+        assert_eq!(sample.instrument.as_deref(), Some("ProbeCyt"));
+    }
+    #[test]
+    fn plane7_exact_spelling_wins_over_variant() {
+        // Regression pins (pass on base, must keep passing): an exact
+        // spelling beats a case variant in either order, and duplicate
+        // exact spellings read last-wins — the `lookup` contract.
+        let data = p7_float_data(&[100.0, 200.0]);
+        let mut g2 = p7_swap(&p7_base_pairs(), "$P1R", "$P1R", "200");
+        g2.push(("$p1r", "100"));
+        let s = p7_read("p7-g2", &g2, &data).expect("opens");
+        assert_eq!(s.parameters[0].range, 200, "exact before variant must win");
+
+        let mut g3 = p7_swap(&p7_base_pairs(), "$P1R", "$p1r", "100");
+        g3.push(("$P1R", "200"));
+        let s = p7_read("p7-g3", &g3, &data).expect("opens");
+        assert_eq!(s.parameters[0].range, 200, "exact after variant must win");
+
+        let mut f = p7_base_pairs();
+        f.push(("$P1R", "200"));
+        let s = p7_read("p7-f", &f, &data).expect("opens");
+        assert_eq!(s.parameters[0].range, 200, "duplicate exact must read last-wins");
+    }
+
+    #[test]
+    fn plane7_28_params_keep_own_keywords() {
+        // Alignment guard: 28 parameters, each with its OWN range/stain
+        // (1000+n / S{n}) — no $P1-vs-$P12 bleed, no off-by-one.
+        let mut pairs: Vec<(String, String)> = vec![
+            ("$BYTEORD".into(), "1,2,3,4".into()),
+            ("$DATATYPE".into(), "F".into()),
+            ("$MODE".into(), "L".into()),
+            ("$PAR".into(), "28".into()),
+            ("$TOT".into(), "2".into()),
+        ];
+        for n in 1..=28 {
+            pairs.push((format!("$P{n}B"), "32".into()));
+            pairs.push((format!("$P{n}N"), format!("Param{n}")));
+            pairs.push((format!("$P{n}R"), format!("{}", 1000 + n)));
+            pairs.push((format!("$P{n}S"), format!("S{n}")));
+        }
+        for k in ["$BEGINANALYSIS", "$ENDANALYSIS", "$BEGINSTEXT", "$ENDSTEXT"] {
+            pairs.push((k.into(), "0".into()));
+        }
+        pairs.push(("$NEXTDATA".into(), "0".into()));
+        let borrowed: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let values: Vec<f32> = (0..56).map(|k| k as f32).collect();
+        let sample = p7_read("p7-28", &borrowed, &p7_float_data(&values)).expect("28-param file opens");
+        assert_eq!(sample.parameters.len(), 28);
+        for (i, p) in sample.parameters.iter().enumerate() {
+            let n = i + 1;
+            assert_eq!(p.name, format!("Param{n}"), "parameter {n} name");
+            assert_eq!((p.bits, p.range), (32, 1000 + n), "parameter {n} bits/range");
+            assert_eq!(p.stain.as_deref(), Some(format!("S{n}").as_str()), "parameter {n} stain");
+        }
+    }
+
+    #[test]
+    fn plane7_escaped_and_nonascii_stains_survive() {
+        // Regression pins: doubled-delimiter escaping (FCS 3.1) and
+        // non-ASCII UTF-8 in values read back verbatim.
+        let data = p7_float_data(&[100.0, 200.0]);
+        let pairs = p7_swap(&p7_base_pairs(), "$P1S", "$P1S", "A/B");
+        let s = p7_read("p7-esc", &pairs, &data).expect("opens");
+        assert_eq!(s.parameters[0].stain.as_deref(), Some("A/B"));
+
+        let pairs = p7_swap(&p7_base_pairs(), "$P1S", "$P1S", "PE-Cy7™");
+        let s = p7_read("p7-uni", &pairs, &data).expect("opens");
+        assert_eq!(s.parameters[0].stain.as_deref(), Some("PE-Cy7™"));
+
+        let pairs = p7_swap(&p7_base_pairs(), "$P1N", "$P1N", "FLÜ1");
+        let s = p7_read("p7-unin", &pairs, &data).expect("opens");
+        assert_eq!(s.parameters[0].name, "FLÜ1");
+    }
+
+    #[test]
+    fn plane7_missing_p2n_is_loud() {
+        // A $PAR=2 file with no $P2N must refuse naming $P2N — never
+        // shift $P2's keywords onto a neighbouring parameter.
+        let pairs: Vec<(&str, &str)> = vec![
+            ("$BYTEORD", "1,2,3,4"), ("$DATATYPE", "F"), ("$MODE", "L"), ("$PAR", "2"),
+            ("$TOT", "2"), ("$P1B", "32"), ("$P1N", "FS"), ("$P1R", "111"),
+            ("$P2B", "32"), ("$P2R", "222"), ("$BEGINANALYSIS", "0"), ("$ENDANALYSIS", "0"),
+            ("$BEGINSTEXT", "0"), ("$ENDSTEXT", "0"), ("$NEXTDATA", "0"),
+        ];
+        let err = p7_read("p7-gap", &pairs, &p7_float_data(&[1.0, 2.0, 3.0, 4.0]))
+            .expect_err("a missing $P2N must be refused");
+        assert!(err.contains("$P2N"), "refusal must name $P2N: {err}");
+    }
+
+    #[test]
+    fn plane7_nonnumeric_pnr_warns() {
+        // Present-but-unparseable $PnR: range reads unknown (0, dropped
+        // downstream) WITH a warning naming the keyword and value —
+        // never a silent zero.
+        let pairs = p7_swap(&p7_base_pairs(), "$P1R", "$P1R", "big");
+        let s = p7_read("p7-bad-r", &pairs, &p7_float_data(&[100.0, 200.0])).expect("opens");
+        assert_eq!(s.parameters[0].range, 0);
+        assert!(
+            s.warnings.iter().any(|w| w.contains("$P1R") && w.contains("big")),
+            "the $P1R warning must name keyword and value: {:?}",
+            s.warnings
+        );
+    }
+
+    #[test]
+    fn plane7_padded_values_whitespace_stain_and_missing() {
+        // Regression pins: space-padded VALUES trim-read; a
+        // whitespace-only stain is no stain; missing $PnR/$PnS read
+        // unknown without inventing values; junk $P0 keywords never
+        // land on parameter 1.
+        let data = p7_float_data(&[100.0, 200.0]);
+
+        let pairs = p7_swap(&p7_base_pairs(), "$P1B", "$P1B", " 32 ");
+        let pairs = p7_swap(&pairs, "$P1R", "$P1R", " 262144");
+        let pairs = p7_swap(&pairs, "$P1S", "$P1S", " FITC ");
+        let s = p7_read("p7-padval", &pairs, &data).expect("opens");
+        let p = &s.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 262144, Some("FITC")));
+
+        let pairs = p7_swap(&p7_base_pairs(), "$P1S", "$P1S", "   ");
+        let s = p7_read("p7-ws", &pairs, &data).expect("opens");
+        assert_eq!(s.parameters[0].stain, None);
+
+        let pairs = p7_dropk(&p7_dropk(&p7_base_pairs(), "$P1R"), "$P1S");
+        let s = p7_read("p7-miss", &pairs, &data).expect("opens");
+        let p = &s.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 0, None));
+
+        let mut pairs = vec![("$P0B", "8"), ("$P0R", "999")];
+        pairs.extend(p7_base_pairs());
+        let s = p7_read("p7-junk0", &pairs, &data).expect("opens");
+        let p = &s.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 262144, Some("FITC")));
+    }}

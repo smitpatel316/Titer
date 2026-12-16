@@ -4,10 +4,8 @@
 // times the graph's `densityBandwidth` factor. These are estimates, not
 // counts: the curve is evaluated on a fixed grid (128 points a series for
 // the overlay, 256 shared points for the ridgeline) and every data point
-// contributes to it, so nothing is thinned or sampled away — for large
-// series lib/kde.ts bins the values and convolves (within ~0.1% of the
-// exact sum) instead of evaluating every value at every grid point. The
-// grid is the resolution limit, and the Format panel says so.
+// contributes to it, so nothing is thinned or sampled away — the grid is
+// the only resolution limit, and the Format panel says so.
 import type { GraphOptions, TableType } from "../../store/types";
 import type { GraphFigure, GraphModule } from ".";
 import { groupsOf, type Column } from "../../lib/dataset";
@@ -96,7 +94,6 @@ function buildDensity(
       return;
     }
     const { x, y } = gaussianKde(s.values, h, 128);
-    const over = paint.pattern(s.name, i);
     data.push({
       type: "scatter",
       mode: "lines",
@@ -105,7 +102,7 @@ function buildDensity(
       y,
       fill: "tozeroy",
       fillcolor: paint.fill(s.name, i),
-      ...(over && { fillpattern: over }),
+      ...(paint.pattern(s.name, i) ? { fillpattern: paint.pattern(s.name, i) } : {}),
       line: paint.line(s.name, i),
       hoverinfo: "x+y",
     });
@@ -135,13 +132,10 @@ function buildRidgeline(
 ): GraphFigure {
   const series = densitySeries(columns, tableType);
   const xName = series.length === 1 ? series[0].name : "Value";
-  // No legend, ever: every ridge trace opts out (the y tick labels name
-  // the ridges), so a legend margin would reserve width for a legend
-  // that can never appear and the legend toggle would do nothing
-  // (sweep 128). Forcing showLegend off + a single-series count keeps
-  // the margin at the no-legend width whatever the options say.
+  // Ridges are named on the Y axis; no legend (seriesCount 1 keeps
+  // xyLayout from reserving a phantom legend margin, sweep 128).
   const layout = () =>
-    xyLayout({ ...options, xLabel: options.xLabel || xName, showLegend: false }, xName, 1, {
+    xyLayout({ ...options, xLabel: options.xLabel || xName }, xName, 1, {
       seriesNames: series.map((s) => s.name),
     });
   if (summary && summary !== "replicates") {
@@ -158,17 +152,10 @@ function buildRidgeline(
   const data: unknown[] = [];
   if (ready.length) {
     // One shared grid, so ridges line up: the widest reach of any series'
-    // own cut=3 grid, 256 points. Clamped to the finite range: at
-    // extreme magnitudes min - 3h / max + 3h overflow to ±Infinity and
-    // the grid (and curve) would be NaN (sweep 128; gaussianKde clamps
-    // its own grid the same way).
-    const lo = Math.max(-Number.MAX_VALUE, Math.min(...ready.map((r) => minOf(r.s.values) - 3 * r.h!)));
-    const hi = Math.min(Number.MAX_VALUE, Math.max(...ready.map((r) => maxOf(r.s.values) + 3 * r.h!)));
-    const grid = Array.from({ length: 256 }, (_, i) =>
-      // hi - lo itself overflows when the clamped ends are opposite
-      // extremes; the weighted form stays finite there.
-      Number.isFinite(hi - lo) ? lo + (i * (hi - lo)) / 255 : lo * (1 - i / 255) + hi * (i / 255),
-    );
+    // own cut=3 grid, 256 points.
+    const lo = Math.min(...ready.map((r) => minOf(r.s.values) - 3 * r.h!));
+    const hi = Math.max(...ready.map((r) => maxOf(r.s.values) + 3 * r.h!));
+    const grid = Array.from({ length: 256 }, (_, i) => lo + (i * (hi - lo)) / 255);
     // The first series sits on top; draw bottom-first so each ridge's fill
     // covers the overlap of the one below it.
     const n = ready.length;
@@ -176,23 +163,17 @@ function buildRidgeline(
       const slot = n - 1 - ready.findIndex((r) => r.s === s);
       const density = kdeOnGrid(s.values, h!, grid);
       const peak = maxOf(density);
-      const over = paint.pattern(s.name, i);
+      const scale = peak > 0 ? overlap / peak : 0;
       data.push({
         type: "scatter",
         mode: "lines",
         name: s.name,
         // A closed polygon: the curve forward, the baseline back.
-        // Normalized by the peak before scaling (not d * overlap/peak):
-        // at extreme magnitudes the peak is subnormal and the ratio
-        // overflows, though every drawn height is <= overlap.
         x: [...grid, ...[...grid].reverse()],
-        y: [
-          ...density.map((d) => slot + (peak > 0 ? (d / peak) * overlap : 0)),
-          ...density.map(() => slot).reverse(),
-        ],
+        y: [...density.map((d) => slot + d * scale), ...density.map(() => slot).reverse()],
         fill: "toself",
         fillcolor: paint.fill(s.name, i),
-        ...(over && { fillpattern: over }),
+        ...(paint.pattern(s.name, i) ? { fillpattern: paint.pattern(s.name, i) } : {}),
         line: paint.line(s.name, i),
         hoverinfo: "x+y",
         showlegend: false,
@@ -216,12 +197,18 @@ function buildRidgeline(
   yaxis.tickmode = "array";
   yaxis.tickvals = names.map((_, i) => ready.length - 1 - i);
   yaxis.ticktext = names;
-  // The top ridge's peak stands at (top slot + overlap); the range top
-  // must clear it (with the same 0.5 padding as the bottom), or Plotly
-  // clips the peak flat — at the default overlap of 1.4 the old fixed
-  // top already cut the top ridge off (plane4 lane D screenshot).
-  yaxis.range = [-0.5, Math.max(ready.length - 0.5, ready.length - 1 + overlap + 0.5)];
+  // The top ridge rises `overlap` above its slot (every ridge is scaled
+  // to that peak), so the range top must clear slot + overlap — at the
+  // old half-unit pad the top ridge's crown was clipped flat at every
+  // overlap past 0.5, including the 1.4 default (plane6 visual proof).
+  yaxis.range = [
+    -0.5,
+    ready.length ? Math.max(ready.length - 0.5, ready.length - 1 + overlap + 0.05) : ready.length - 0.5,
+  ];
   yaxis.autorange = false;
+  // Ridges are named on the Y axis and every trace hides its legend
+  // entry — no legend, and no phantom legend margin (sweep 128).
+  fig.layout.showlegend = false;
   if (skipped.length) addNote(fig, skipped.join(" "), options);
   return fig;
 }

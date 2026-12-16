@@ -36,7 +36,8 @@ pub const PROVIDER_BOX: &str = "box";
 pub const PROVIDER_MOCK: &str = "mock";
 
 /// Keychain service for every cloud entry (tokens and BYO credentials alike).
-const KEYCHAIN_SERVICE: &str = "net.smitpatel.helix.cloud";
+const KEYCHAIN_SERVICE: &str = "net.smitpatel.titer.cloud";
+const KEYCHAIN_SERVICE_LEGACY: &str = "net.smitpatel.helix.cloud";
 
 /// What a cloud failure is, in the frontend's terms. Serialized to the page
 /// as `{ kind, ... }`; the page never sees a token, a status code, or a
@@ -286,14 +287,26 @@ pub fn save_tokens(provider: &str, account_id: &str, tokens: &TokenSet) -> Resul
 }
 
 pub fn load_tokens(provider: &str, account_id: &str) -> Result<TokenSet, CloudError> {
-    let json = keychain_entry(&token_account(provider, account_id))
-        .and_then(|entry| entry.get_password().map_err(keychain_error))?;
+    // Identity migration (2.5.0): adopt legacy-service tokens on a miss.
+    let json = crate::identity::keychain_load_with_legacy(
+        KEYCHAIN_SERVICE,
+        KEYCHAIN_SERVICE_LEGACY,
+        &token_account(provider, account_id),
+    )
+    .ok_or_else(|| CloudError::NotAuthenticated {
+        message: "No saved sign-in for this cloud account.".into(),
+    })?;
     serde_json::from_str(&json).map_err(|_| CloudError::NotAuthenticated {
         message: "The saved sign-in is damaged. Reconnect the cloud account.".into(),
     })
 }
 
 pub fn delete_tokens(provider: &str, account_id: &str) -> Result<(), CloudError> {
+    crate::identity::keychain_delete_both(
+        KEYCHAIN_SERVICE,
+        KEYCHAIN_SERVICE_LEGACY,
+        &token_account(provider, account_id),
+    );
     match keychain_entry(&token_account(provider, account_id))
         .and_then(|entry| entry.delete_credential().map_err(keychain_error))
     {
@@ -318,13 +331,15 @@ pub fn save_byo_credentials(provider: &str, creds: &ByoCredentials) -> Result<()
 }
 
 pub fn load_byo_credentials(provider: &str) -> Result<Option<ByoCredentials>, CloudError> {
-    match keychain_entry(&credentials_account(provider)).and_then(|entry| entry.get_password().map_err(keychain_error))
-    {
-        Ok(json) => serde_json::from_str(&json)
+    match crate::identity::keychain_load_with_legacy(
+        KEYCHAIN_SERVICE,
+        KEYCHAIN_SERVICE_LEGACY,
+        &credentials_account(provider),
+    ) {
+        Some(json) => serde_json::from_str(&json)
             .map(Some)
             .map_err(|_| CloudError::provider("The saved Box credentials are damaged. Re-enter them in Settings.")),
-        Err(CloudError::NotAuthenticated { .. }) => Ok(None),
-        Err(e) => Err(e),
+        None => Ok(None),
     }
 }
 
@@ -1065,7 +1080,8 @@ impl MockProvider {
 
 /// Keychain service for plugin storage entries (separate from the cloud
 /// service: plugin entries must never be mistaken for cloud accounts).
-const PLUGIN_KEYCHAIN_SERVICE: &str = "net.smitpatel.helix.plugin-storage";
+const PLUGIN_KEYCHAIN_SERVICE: &str = "net.smitpatel.titer.plugin-storage";
+const PLUGIN_KEYCHAIN_SERVICE_LEGACY: &str = "net.smitpatel.helix.plugin-storage";
 
 /// Largest value the host will store (64 KB — a token is ~100 chars).
 const PLUGIN_SECURE_MAX_VALUE_CHARS: usize = 65536;
@@ -1122,12 +1138,11 @@ pub fn plugin_secure_get(plugin_id: String, key: String) -> Result<Option<String
     if !plugin_secure_valid_id(&plugin_id) || !plugin_secure_valid_key(&key) {
         return Err("Secure storage needs a valid plugin id and key.".to_string());
     }
-    let entry = plugin_secure_entry(&plugin_id, &key)?;
-    match entry.get_password() {
-        Ok(value) => Ok(Some(value)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(_) => Err("Secure storage could not read — the OS keychain refused.".to_string()),
-    }
+    Ok(crate::identity::keychain_load_with_legacy(
+        PLUGIN_KEYCHAIN_SERVICE,
+        PLUGIN_KEYCHAIN_SERVICE_LEGACY,
+        &plugin_secure_account(&plugin_id, &key),
+    ))
 }
 
 /// Delete a plugin's secret from the OS keychain. Returns whether
@@ -1137,12 +1152,18 @@ pub fn plugin_secure_delete(plugin_id: String, key: String) -> Result<bool, Stri
     if !plugin_secure_valid_id(&plugin_id) || !plugin_secure_valid_key(&key) {
         return Err("Secure storage needs a valid plugin id and key.".to_string());
     }
-    let entry = plugin_secure_entry(&plugin_id, &key)?;
-    match entry.delete_credential() {
-        Ok(()) => Ok(true),
-        Err(keyring::Error::NoEntry) => Ok(false),
-        Err(_) => Err("Secure storage could not delete — the OS keychain refused.".to_string()),
-    }
+    let existed = crate::identity::keychain_load_with_legacy(
+        PLUGIN_KEYCHAIN_SERVICE,
+        PLUGIN_KEYCHAIN_SERVICE_LEGACY,
+        &plugin_secure_account(&plugin_id, &key),
+    )
+    .is_some();
+    crate::identity::keychain_delete_both(
+        PLUGIN_KEYCHAIN_SERVICE,
+        PLUGIN_KEYCHAIN_SERVICE_LEGACY,
+        &plugin_secure_account(&plugin_id, &key),
+    );
+    Ok(existed)
 }
 
 #[cfg(test)]

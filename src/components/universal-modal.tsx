@@ -89,10 +89,26 @@ export function UniversalModal<T extends string>({
         aria-label="Filter options"
         placeholder="Filter…"
         onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          // Sweep 129 L6: the filter takes focus first, so it must
+          // hand the keyboard to the list — ArrowDown focuses the
+          // first match, Enter picks the current one — instead of
+          // stranding the user at type → Tab → arrows.
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            e.currentTarget
+              .closest("dialog")
+              ?.querySelector<HTMLButtonElement>("ul button")
+              ?.focus();
+          } else if (e.key === "Enter" && current !== undefined) {
+            e.preventDefault();
+            onSelect(current);
+          }
+        }}
         className="w-full rounded-md border border-separator bg-control px-2 py-1.5 text-regular outline-none"
       />
       {query.trim() && (
-        <p className="mt-1 text-small text-secondary">
+        <p role="status" className="mt-1 text-small text-secondary">
           {visible.length} of {options.length} matches
           {visible.length === 0 ? " — no option contains that text" : ""}
         </p>

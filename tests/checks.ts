@@ -1686,7 +1686,7 @@ check("ai-connections-copy: detailed permissions and loopback setup stay in thei
   const source = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
   const permissions = source.match(/<Disclosure label="Permissions"[\s\S]*?<\/Disclosure>/)?.[0] ?? "";
   const manualSetup = source.match(/<Disclosure label="Manual setup"[\s\S]*?<\/Disclosure>/)?.[0] ?? "";
-  ok(permissions.includes("29 read-only and 82 that"), "permission details belong with the tool groups");
+  ok(permissions.includes("30 read-only and 82 that"), "permission details belong with the tool groups");
   ok(manualSetup.includes("127.0.0.1"), "local-address details belong with the token");
   ok(!source.includes("never sends data anywhere"), "connected apps can read project data");
 });
@@ -27869,6 +27869,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     "checks",
     "cloud",
     "prism",
+    "prism-regen",
     "prism-write",
     "pzfx-write",
     "reference",
@@ -27876,12 +27877,23 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     "packages",
     "mcp-coverage",
     "sample-size",
+    "sweep-128-lib-import",
+    "a11y-docs-truth",
+    "seq758-mcp-stale",
     "workflows",
     "equiv",
     "converter",
     "updates",
     "parity2",
     "stress",
+    "plane",
+    "plane2",
+    "plane3",
+    "plane4",
+    "plane5",
+    "parity-mediums",
+    "sweep127",
+    "browser",
     "cargo-check",
     "cargo-test",
   ])
@@ -27909,42 +27921,108 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
   ok(gate.includes("reused a passing result"), "a reused leg must say so");
   const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { scripts?: Record<string, string> };
   strictEqual(pkg.scripts?.["gate:scope"], "node scripts/scoped-gate.mjs");
-  // The cross-route equivalence lanes must actually execute in the
-  // gate: `npm test` chains test:equiv, and test:equiv runs every lane.
-  ok(pkg.scripts?.test?.includes("npm run test:equiv"), "npm test must run the equivalence lanes");
-  for (const lane of ["l0-smoke", "l1-4pl", "l2-mutation", "l3-graph", "l4-failures", "l5-stale", "l6-export"])
-    ok(pkg.scripts?.["test:equiv"]?.includes(`tests/equiv/${lane}.ts`), `test:equiv must run ${lane}`);
-  // Updater regression pins (tests/updates/*.ts) must stay wired: every
-  // file chained in test:updates, and test:updates part of npm test, so
-  // the suite cannot go inert again (sweep 127).
-  ok(pkg.scripts?.test?.includes("npm run test:updates"), "npm test must run the updater pins via test:updates");
-  for (const file of [
-    "channel-manifest",
-    "concurrent-update-guards",
-    "first-launch-migration",
-    "offline-proxy-handling",
-    "platform-install-paths",
-    "swap-apply-slow-quit",
-    "update-ux-text",
-  ])
+  // Every standalone pin file must actually execute in the gate (sweeps
+  // 125/127/128 wired equiv/updates/parity2/stress; sweep 129 found 34
+  // more orphaned plane*/a11y/parity-mediums/seq758/sweep127 pins that
+  // the narrower pin below could not see). So glob ALL of tests/ — every
+  // subdirectory and every top-level file — against the wiring: a pin is
+  // wired iff npm test runs it directly, a test:<dir> script npm test
+  // chains runs it, checks.ts imports it (register-style suites such as
+  // tests/checks/* and tests/plane3/axis-frame-inspector.ts), or it is a
+  // Playwright spec under tests/ui. Anything else must be named in the
+  // exclusion map with its reason, so a future lane cannot land a pin
+  // file that nothing executes while the gate stays green.
+  const scripts = pkg.scripts ?? {};
+  const checksSource = readFileSync("tests/checks.ts", "utf8");
+  const importedByChecks = (rel: string) => checksSource.includes(`from "./${rel.replace(/\.ts$/, "")}"`);
+  const excluded = new Map<string, string>([
+    ["tests/checks/types.ts", "shared CheckRegistrar type imported by the tests/checks/* registrars; no assertions"],
+    ["tests/equiv/fixture.ts", "equivalence harness helper imported by the tests/equiv/l*-*.ts lanes"],
+    ["tests/equiv/harness.ts", "equivalence harness helper imported by the tests/equiv/l*-*.ts lanes"],
+    ["tests/equiv/normalize.ts", "equivalence harness helper imported by the tests/equiv/l*-*.ts lanes"],
+    ["tests/ui/fixtures.ts", "Playwright fixture/helper imported by tests/ui/*.spec.ts"],
+    ["tests/ui/global-setup.ts", "Playwright global setup named by playwright.config.ts, not a spec"],
+    ["tests/ui/mock-ai-transport.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
+    ["tests/ui/tauri-internals-mock.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
+    ["tests/linux-smoke.ts", "manual Linux QA smoke (qa/QA-LOG-LINUX.md); falls back to the CDN when webr-repo/ is unbuilt, so it is not a gate pin"],
+    ["tests/prism-layout-spec.ts", "independent expectation builder imported by tests/prism.ts; no assertions of its own"],
+    ["tests/release-channel.ts", "live-network release verification run at publish via test:release-channel with version arguments, never in npm test"],
+    ["tests/sample-project.ts", "sample-project generator (npm run sample writes the .hlx); its analyses are verified by checks/reference"],
+  ]);
+  // Directory pin suites: tests/<dir>/*.ts run via test:<dir>, which npm
+  // test chains and the scoped gate offers as the <dir> leg.
+  const dirScripts: Record<string, string> = {
+    equiv: "test:equiv",
+    updates: "test:updates",
+    parity2: "test:parity2",
+    stress: "test:stress",
+    plane: "test:plane",
+    plane2: "test:plane2",
+    plane3: "test:plane3",
+    plane4: "test:plane4",
+    plane5: "test:plane5",
+    plane6: "test:plane6",
+    "parity-mediums": "test:parity-mediums",
+    sweep127: "test:sweep127",
+    plane7: "test:plane7",
+    plane8: "test:plane8",
+    plane9: "test:plane9",
+  };
+  for (const [dir, script] of Object.entries(dirScripts)) {
+    ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
     ok(
-      pkg.scripts?.["test:updates"]?.includes(`node --import tsx tests/updates/${file}.ts`),
-      `test:updates must run tests/updates/${file}.ts`,
+      gate.includes(`["${dir}", [npm, "run", "${script}"]]`),
+      `the scoped gate must offer the ${dir} leg running ${script}`,
     );
-  // Parity2/stress regression pins (tests/parity2/*.ts, tests/stress/*.ts)
-  // must stay wired: glob the directories against the scripts, so a pin
-  // file added by a future lane cannot land orphaned — executed by
-  // nothing while the gate stays green (sweep 128; the 2.2.0 parity2 and
-  // stress suites shipped exactly that way).
-  for (const dir of ["parity2", "stress"]) {
-    ok(pkg.scripts?.test?.includes(`npm run test:${dir}`), `npm test must run the ${dir} pins via test:${dir}`);
-    const files = readdirSync(`tests/${dir}`).filter((name) => name.endsWith(".ts"));
-    ok(files.length > 0, `tests/${dir} must contain pin files for this wiring pin to mean anything`);
-    for (const file of files)
+  }
+  // Playwright specs are wired by the stock config's testDir; lane-local
+  // playwright.*.config.ts copies (alt ports, whole-suite testMatch gaps,
+  // port collisions — sweep 129) must not come back.
+  strictEqual(scripts["test:ui"], "playwright test");
+  ok(
+    readFileSync("playwright.config.ts", "utf8").includes('testDir: "./tests/ui"'),
+    "the stock Playwright config must collect tests/ui",
+  );
+  deepStrictEqual(
+    readdirSync(".").filter((name) => /^playwright(\..*)?\.config\.ts$/.test(name)),
+    ["playwright.config.ts"],
+    "only the stock playwright.config.ts may exist — lane configs run the specs via the stock config instead",
+  );
+  for (const entry of readdirSync("tests", { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const dir = entry.name;
+    for (const file of readdirSync(`tests/${dir}`).filter((name) => name.endsWith(".ts"))) {
+      const rel = `${dir}/${file}`;
+      if (excluded.has(`tests/${rel}`) || importedByChecks(rel)) continue;
+      if (dir === "ui") {
+        ok(
+          file.endsWith(".spec.ts"),
+          `tests/${rel} is neither a Playwright spec nor an excluded helper — name it in the seq-551 exclusion map with its reason`,
+        );
+        continue;
+      }
+      const script = dirScripts[dir];
       ok(
-        pkg.scripts?.[`test:${dir}`]?.includes(`node --import tsx tests/${dir}/${file}`),
-        `test:${dir} must run tests/${dir}/${file} — wire it in package.json (and keep the ${dir} scoped-gate leg)`,
+        script,
+        `tests/${rel} sits in a directory with no wiring script — add test:${dir} (chained in npm test, with a scoped-gate leg) or exclude it in the seq-551 map with its reason`,
       );
+      if (script)
+        ok(
+          scripts[script]?.includes(`node --import tsx tests/${rel}`),
+          `${script} must run tests/${rel} — wire it in package.json (and keep the ${dir} scoped-gate leg)`,
+        );
+    }
+  }
+  const chainedScripts = Object.entries(scripts)
+    .filter(([name]) => name.startsWith("test:") && scripts.test?.includes(`npm run ${name}`))
+    .map(([, value]) => value);
+  for (const file of readdirSync("tests").filter((name) => name.endsWith(".ts"))) {
+    if (excluded.has(`tests/${file}`) || importedByChecks(file)) continue;
+    ok(
+      scripts.test?.includes(`node --import tsx tests/${file}`) ||
+        chainedScripts.some((value) => value.includes(`node --import tsx tests/${file}`)),
+      `npm test must run tests/${file} directly or via a chained test:* script — wire it in package.json or exclude it in the seq-551 map with its reason`,
+    );
   }
 });
 
@@ -37175,7 +37253,7 @@ check("contingency edges: 2x2 default is Fisher at every expected count; Yates a
   // 5 or more. Literals are R's fisher.test / chisq.test(correct=TRUE/FALSE)
   // on the same tables, run directly in webR.
   for (const [rows, fisherP, yatesX, yatesP, pearsonX, pearsonP] of [
-    [[[8, 2], [2, 8]], 0.02301413756522111, 5, 0.025347318677468304, 7.2, 0.007290358091535635],
+    [[[8, 2], [2, 8]], 0.02301413756522112, 5, 0.025347318677468304, 7.2, 0.007290358091535635],
     [[[10, 2], [2, 10]], 0.003328949957029107, 8.166666666666666, 0.004266724822176136, 10.666666666666666, 0.001090835176125298],
   ] as const) {
     const table = contEdgeTable(rows.map((r) => r.map(String)));
@@ -72639,7 +72717,7 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("111 tools"), "mcp.rs header must count 111 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB");
+  ok(mcp.includes("112 tools"), "mcp.rs header must count 112 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB+plane5-compat");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readMcpDispatchSource();
@@ -72650,8 +72728,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 111"),
-    "mcp-coverage-180.ts must expect 111 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 112"),
+    "mcp-coverage-180.ts must expect 112 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB+plane5-compat",
   );
 });
 
@@ -73309,50 +73387,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.4.0", "2.3.0", "2.2.0"],
+    ["2.5.0", "2.4.0", "2.3.0"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.4.0", "2.3.0", "2.2.0"],
+    ["2.5.0", "2.4.0", "2.3.0"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.4.0", "2.3.0", "2.2.0"],
+    ["2.5.0", "2.4.0", "2.3.0"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.4.0", "2.3.0", "2.2.0"],
+    ["2.5.0", "2.4.0", "2.3.0"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.4.0", "2.3.0", "2.2.0"],
+    ["2.5.0", "2.4.0", "2.3.0"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.4.0", "2.3.0", "2.2.0"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.5.0", "2.4.0", "2.3.0"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.3.0")), ["2.4.0"], "prev 2.3.0 sees only the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.4.0")), ["2.5.0"], "prev 2.4.0 sees only the new entry");
   deepStrictEqual(
-    shownVersions(visibleWhatsNewEntries("2.2.0")),
-    ["2.4.0", "2.3.0"],
-    "prev 2.2.0 sees the two newer entries",
+    shownVersions(visibleWhatsNewEntries("2.3.0")),
+    ["2.5.0", "2.4.0"],
+    "prev 2.3.0 sees the two newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.4.0")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.4.0"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.5.0")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.5.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.4.0"],
+    ["2.5.0"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -74130,8 +74208,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 111;"),
-    "the MCP coverage pin must expect 111 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 112;"),
+    "the MCP coverage pin must expect 112 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -74355,26 +74433,26 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (29 read-only, 82 mutating, 111 tools).
+// every user-facing count must agree (30 read-only, 82 mutating, 112 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog and the README, or this pin fails. (History: the docs claimed 22 read-only / 62 mutating
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 29 read-only / 82 mutating / 111 tools agree everywhere", () => {
+check("mcp-readonly-split: 30 read-only / 82 mutating / 112 tools agree everywhere", () => {
   const mcp = readRustMcpSource();
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
-  strictEqual(trueCount, 29, `mcp.rs must mark 29 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(trueCount, 30, `mcp.rs must mark 30 tools read_only_hint = true, found ${trueCount}`);
   strictEqual(falseCount, 82, `mcp.rs must mark 82 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 111, "every tool must carry exactly one read_only_hint");
+  strictEqual(trueCount + falseCount, 112, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     12,
     "mcp.rs must mark 12 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout, titer_arrange_drawing_objects and, since seq 744, titer_delete_floating_note)",
   );
-  // The 29 read-only tools — a flip, rename, or new tool fails here
+  // The 30 read-only tools — a flip, rename, or new tool fails here
   // until the docs below are updated to match. (Sorted so modularizing
   // `mcp.rs` into domain submodules doesn't break set equality.)
   const expectedReadOnly = [
@@ -74388,6 +74466,7 @@ check("mcp-readonly-split: 29 read-only / 82 mutating / 111 tools agree everywhe
     "titer_list_layouts", "titer_list_tabs",
     "titer_sample_size_power", "titer_recommend_tests", "titer_cloud_status", "titer_cloud_list",
     "titer_cloud_metadata", "titer_cloud_revisions", "titer_draft_workflow",
+    "titer_check_table_compatibility",
   ];
   const found: string[] = [];
   for (const m of mcp.matchAll(/read_only_hint = true/g)) {
@@ -74397,16 +74476,16 @@ check("mcp-readonly-split: 29 read-only / 82 mutating / 111 tools agree everywhe
     ok(name, "every read_only_hint = true must sit in a named tool attribute");
     found.push(name!);
   }
-  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 29 pinned here");
+  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 30 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("111 tools: 29 read-only"), "mcp.rs header must say 111 tools: 29 read-only");
+  ok(mcp.includes("112 tools: 30 read-only"), "mcp.rs header must say 112 tools: 30 read-only");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("29 of the 111 are read-only and 82 are not"),
-    "server instructions must say 29 of the 111 are read-only and 82 are not",
+    mcp.includes("30 of the 112 are read-only and 82 are not"),
+    "server instructions must say 30 of the 112 are read-only and 82 are not",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -74415,14 +74494,14 @@ check("mcp-readonly-split: 29 read-only / 82 mutating / 111 tools agree everywhe
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("29 read-only and 82 that"),
-    "AI Connections dialog must say 29 read-only and 82 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("30 read-only and 82 that"),
+    "AI Connections dialog must say 30 read-only and 82 that change your project",
   );
   // The README advertises the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
-    readFileSync("README.md", "utf8").includes("29 only read, 82 can change"),
-    "README must say 111 tools: 29 only read, 82 can change your project",
+    readFileSync("README.md", "utf8").includes("30 only read, 82 can change"),
+    "README must say 112 tools: 30 only read, 82 can change your project",
   );
   // Inventory (§6 / §10 / §12 in the old contract doc) now read from the
   // allowlist groups and the per-tool annotations in mcp.rs — the same
@@ -75025,7 +75104,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"'),
     "the flow allowlist group must hold all nine flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 111;"), "the MCP coverage pin must expect 111 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 112;"), "the MCP coverage pin must expect 112 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
@@ -76354,8 +76433,8 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
   );
   ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 111;"),
-    "the MCP coverage pin must expect 111 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 112;"),
+    "the MCP coverage pin must expect 112 tools",
   );
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeExportFlowFcs === "function", "src/store/mcp-flow.ts must export executeExportFlowFcs");
@@ -81899,6 +81978,34 @@ check("sweep127 linear fixed point at extreme magnitudes (single and multi-Y)", 
   const slopes = mout.fit?.rows.find((r) => r.label === "Slope")?.values ?? [];
   ok(Math.abs((slopes[0] ?? NaN) - 2.0035714285714286) < 1e-9, `multi fixed slope A: ${slopes[0]}`);
   ok(Math.abs((slopes[1] ?? NaN) - 1.0007142857142857) < 1e-9, `multi fixed slope B: ${slopes[1]}`);
+});
+
+// Sweep 129: the interpolate-Y Fieller extra carries the X-intercept's
+// is.finite guard — at a 1e200 fixed point its discriminant overflows to
+// NaN, and the unguarded if errored the whole fit instead of reporting
+// NA bounds (the slope and the interpolated X still read).
+check("sweep129 linear interpolate-Y Fieller bounds NA at 1e200, fit succeeds", async () => {
+  const data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [
+      [null, "1e200", "2e200"],
+      [null, "2e200", "4.1e200"],
+      [null, "3e200", "5.9e200"],
+      [null, "4e200", "8.05e200"],
+    ],
+  };
+  const out = await runAnalysis("linear-regression", data, {
+    y: "Y", forceOrigin: false, fixedPoint: { x: 1e200, y: 2e200 }, interpolateY: 5e200,
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const stat = (label: string) => out.stats.find((s) => s.label === label)?.value;
+  ok(Math.abs((stat("Slope") ?? NaN) - 2.0035714285714286) < 1e-9, `slope: ${stat("Slope")}`);
+  const xAtY = out.stats.find((s) => s.label.startsWith("X value when Y =") && !s.label.includes("CI"));
+  ok(xAtY?.value != null && Number.isFinite(xAtY.value), `xAtY finite: ${JSON.stringify(xAtY)}`);
+  const lo = out.stats.find((s) => s.label.includes("95% CI lower") && s.label.startsWith("X value"));
+  const hi = out.stats.find((s) => s.label.includes("95% CI upper") && s.label.startsWith("X value"));
+  strictEqual(lo?.value, null, `xAtY CI lower NA: ${JSON.stringify(lo)}`);
+  strictEqual(hi?.value, null, `xAtY CI upper NA: ${JSON.stringify(hi)}`);
 });
 
 // Sweep 127: RM two-way with a flat between-subjects stratum (each

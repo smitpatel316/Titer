@@ -445,6 +445,66 @@ const mfP = (out: AnalysisResult, g1: string, g2: string) => {
   );
   ok(Number.isFinite(mfP(gh, "lo", "hi")), "MF Games-Howell lo-hi p is finite");
   console.log("ok - multifactor omega rows + post-hoc suite (LSD/Bonferroni/Šídák/Holm–Šídák/Dunnett/FDR/Games-Howell)");
+
+  // Sweep 129 siblings: the same Welch-df overflow/underflow in the
+  // three-way, two-way (values path) and one-way Games-Howell formulas.
+  // P is scale-invariant, so scaled runs read the unscaled P values.
+  // (One-way scales its setup past 1e100, so its unguarded window is
+  // ×1e90 / ×1e-90; the grouped paths rescue only when the raw MSE is
+  // unrepresentable, so ×1e120 / ×1e-120 reach the df unscaled.)
+  const ghPs = async (type: AnalysisType, data: TableData, params: Record<string, unknown>, what: string) => {
+    const out = succeed(await runAnalysis(type, data, params as never), what);
+    ok(
+      !!out.comparisons?.length && out.comparisons.every((c) => c.p != null && Number.isFinite(c.p)),
+      `${what}: every Games-Howell P finite: ${JSON.stringify(out.comparisons)}`,
+    );
+    return out.comparisons!.map((c) => c.p!);
+  };
+  const scaledRows = (data: TableData, factor: number): TableData => ({
+    ...data,
+    rows: data.rows.map((r) => r.map((c, i) => (i === 0 || c == null ? c : String(Number(c) * factor)))),
+  });
+  for (const [type, data, params, factors] of [
+    ["three-way-anova", threeWayData, { posthoc: "games-howell", posthocTerm: "A" }, [1e120, 1e-120]],
+    [
+      "two-way-anova",
+      twoWayData,
+      { design: "ordinary", posthoc: "games-howell", posthocTarget: "groups" },
+      [1e120, 1e-120],
+    ],
+    [
+      "anova",
+      {
+        columns: ["Title", "A", "B", "C"],
+        rows: [
+          [null, "1", "2", "10"],
+          [null, "2", "3", "12"],
+          [null, "3", "4", "11"],
+          [null, "4", "9", "13"],
+        ],
+      } as TableData,
+      { posthoc: "games-howell", equalSd: false },
+      [1e90, 1e-90],
+    ],
+  ] as const) {
+    const basePs = await ghPs(type, data, params, `${type} GH unscaled`);
+    for (const factor of factors) {
+      const ps = await ghPs(type, scaledRows(data, factor), params, `${type} GH ×${factor}`);
+      ok(
+        ps.length === basePs.length && ps.every((p, i) => Math.abs(p - basePs[i]) < 1e-6),
+        `${type} GH P scale-invariant at ×${factor}: ${ps} vs ${basePs}`,
+      );
+    }
+  }
+  // The two-way summarized-cells GH site carries the same ratio form
+  // (its fixture needs a summary table; pin the formula shape).
+  const twoWaySrc = readFileSync("src/stats/grouped/two-way-anova.ts", "utf8");
+  ok(
+    !twoWaySrc.includes("(va+vb)^2/(va^2") &&
+      twoWaySrc.split("r<-va/(va+vb);w<-1/(r^2/").length === 3,
+    "two-way GH Welch df is the ratio form at both sites",
+  );
+  console.log("ok - sweep129 Games-Howell Welch df scale-invariant (multifactor siblings)");
 }
 
 // ── 9. Assumption diagnostics (checks.ts) ─────────────────────────────
@@ -514,6 +574,26 @@ const mfP = (out: AnalysisResult, g1: string, g2: string) => {
   );
   ok(mc.some((c) => /Normality of the residuals/.test(c.text)), `multifactor residual normality check present: ${JSON.stringify(mc)}`);
   ok(mc.some((c) => /Equal SDs across cells \(Brown-Forsythe/.test(c.text)), `multifactor Brown-Forsythe check present: ${JSON.stringify(mc)}`);
+
+  // Sweep 129: case-variant factor spellings pool in the diagnostics as
+  // they do in the runner — split pseudo-cells (2 + 1) once flipped
+  // Brown-Forsythe to "not tested" and centred residuals on split means.
+  // The pooled checks read exactly as the single-spelling table's.
+  const multifactorVariant: TableData = {
+    columns: multifactorDiag.columns,
+    rows: multifactorDiag.rows.map((r, i) =>
+      i % 3 === 1 ? [r[0], r[1], r[2], String(r[3]).toLowerCase()] : r,
+    ),
+  };
+  const mcVar = await runChecks(
+    "multifactor-anova",
+    multifactorVariant,
+    mfParams({ posthoc: "none" }) as never,
+  );
+  ok(
+    JSON.stringify(mcVar) === JSON.stringify(mc),
+    `multifactor checks pool case-variant cells: ${JSON.stringify(mcVar)} vs ${JSON.stringify(mc)}`,
+  );
 
   // Ordinary two-way: a wild cell makes a check fail (not silently pass).
   const skewed: TableData = {

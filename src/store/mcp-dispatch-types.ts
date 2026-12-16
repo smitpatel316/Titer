@@ -64,6 +64,10 @@ export interface JobDeps {
   isJobCancelled?: (jobId: string) => boolean;
   /** Publish an analysis outcome for `titer_read_results` (default: the real one). */
   publishResult?: (analysisId: string, outcome: unknown) => void;
+  /** Withdraw a just-published outcome that turned stale/frozen during
+   *  the publish await (sweep 129 M3; default: the real one). Only the
+   *  exact outcome is withdrawn — a fresher publish stands. */
+  withdrawResult?: (analysisId: string, outcome: unknown) => void | Promise<void>;
   /** Run an analysis (default: the real `runAnalysis`). */
   run?: typeof runAnalysis;
   /** Run a plugin analysis on a table (default: the cached `runPluginAnalysisOnTable`). */
@@ -842,6 +846,16 @@ export function buildTableData(
     const decimals = Object.fromEntries(Object.entries(base.decimals).filter(([name]) => columns.includes(name)));
     if (Object.keys(decimals).length) data.decimals = decimals;
   }
+  // Integer-only declarations (seq 337) carry over the same way: keyed by
+  // column name, clipped to surviving columns — a replace must not silently
+  // drop the entry guard (the write path below refuses non-integers).
+  if (base.integerColumns) {
+    const integerColumns = Object.fromEntries(
+      Object.entries(base.integerColumns).filter(([name]) => columns.includes(name)),
+    );
+    if (Object.keys(integerColumns).length) data.integerColumns = integerColumns;
+  }
+  if (base.hideRowTitles) data.hideRowTitles = true;
   if (base.errorFormat) data.errorFormat = base.errorFormat;
   if (base.freezeTitle) data.freezeTitle = true;
   if (base.notes) data.notes = base.notes;

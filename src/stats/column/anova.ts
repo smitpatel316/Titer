@@ -153,13 +153,16 @@ function comparisons(groups: Group[], p: AnovaParams, hsd = true): { setup: stri
     return {
       setup:
         `${R_ADJUST};` +
-        `wt<-function(i,j){e<-s2[i]/n[i]+s2[j]/n[j];c((m[i]-m[j])/sqrt(e),e^2/((s2[i]/n[i])^2/(n[i]-1)+(s2[j]/n[j])^2/(n[j]-1)),sqrt(e))};` +
+        `wt<-function(i,j){u<-s2[i]/n[i];e<-u+s2[j]/n[j];r<-u/e;c((m[i]-m[j])/sqrt(e),1/(r^2/(n[i]-1)+(1-r)^2/(n[j]-1)),sqrt(e))};` +
         `ps<-adj(c(${chosen.map(raw).join(",")}),"fdr")`,
       values: chosen.map(([i, j], q) => `p_${i}_${j}=ps[${q + 1}]`).join(","),
     };
   }
-  // Games-Howell and Dunnett's T3: each pair's Welch t and df; the first against the
-  // studentized range, the second against the largest of all the pairs' t, on the exact
+  // Games-Howell and Dunnett's T3: each pair's Welch t and df (the df in
+  // scale-invariant ratio form, sweep 129 — squared variances overflow/
+  // underflow at extreme magnitudes and blanked the P as NaN); the first
+  // against the studentized range, the second against the largest of all
+  // the pairs' t, on the exact
   // fractional Welch df — Prism 6+ computes the P value on the fractional df (GraphPad
   // FAQ 1883: "Prism 6 can compute the P value using a df that is fractional"), as R
   // does; rounding to whole df is Prism 5-era only.
@@ -168,7 +171,7 @@ function comparisons(groups: Group[], p: AnovaParams, hsd = true): { setup: stri
   return {
     setup:
       `${p.posthoc === "t3" ? R_MAXIMUM_T : R_PTUKEY}\n${R_CRIT};` +
-      `wt<-function(i,j){e<-s2[i]/n[i]+s2[j]/n[j];c((m[i]-m[j])/sqrt(e),e^2/((s2[i]/n[i])^2/(n[i]-1)+(s2[j]/n[j])^2/(n[j]-1)),sqrt(e))}`,
+      `wt<-function(i,j){u<-s2[i]/n[i];e<-u+s2[j]/n[j];r<-u/e;c((m[i]-m[j])/sqrt(e),1/(r^2/(n[i]-1)+(1-r)^2/(n[j]-1)),sqrt(e))}`,
     values: pairs
       .flatMap(([i, j]) => [
         `p_${i}_${j}={w<-wt(${at(i)},${at(j)});${test("w[1]", "w[2]")}}`,
@@ -406,7 +409,7 @@ export const anovaSpec: ColumnTestSpec<AnovaParams> = {
             (v.ssBSc ?? v.ssB ?? 0) + (v.ssESc ?? v.ssE ?? 0),
             v.pLo,
             v.pHi,
-            { dfEffect: v.dfn, dfError: v.dfd },
+            { dfEffect: v.dfn, dfError: v.dfd, totalEqualsPartial: true },
           ),
         ],
   ratios: lognormal,

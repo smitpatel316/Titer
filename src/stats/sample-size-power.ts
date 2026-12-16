@@ -55,10 +55,11 @@ export type SolveFor = "n" | "power" | "effect";
 export type SampleSizeAlternative = "two-sided" | "one-sided";
 
 /** Parameters for one sample-size/power computation. `n` is per-group n
- *  for the t tests and one-way ANOVA, plain n for correlation and one
- *  proportion, and total N for chi-square. `effect` is d (t tests), f
- *  (ANOVA), r (correlation), h (one proportion) or w (chi-square); a
- *  one-proportion effect can also be given as the proportions p0/p1, from
+ *  for the t tests, one-way ANOVA and two proportions, plain n for
+ *  correlation and one proportion, and total N for chi-square. `effect`
+ *  is d (t tests), f (ANOVA), r (correlation), h (one or two
+ *  proportions) or w (chi-square); a proportion effect can also be
+ *  given as the proportions p0/p1, from
  *  which h = 2·asin√p1 − 2·asin√p0 is derived. */
 export interface SampleSizeParams {
   test: SampleSizeTest;

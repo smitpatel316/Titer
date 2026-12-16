@@ -690,6 +690,25 @@ fn job_tombstone_rearms_at_claim_not_enqueue() {
 }
 
 #[test]
+fn withdraw_result_drops_only_the_exact_outcome() {
+    // Sweep 129 M3: a publish that turned stale/frozen during its
+    // await is withdrawn — but only the exact outcome, so a fresher
+    // publish from another run is never withdrawn by a stale job,
+    // and no tombstone blocks the next legitimate publish.
+    let state = job_state();
+    let key = ("project-1".to_string(), "a1".to_string());
+    state.lock().results.insert(key.clone(), json!({ "fp": 1 }));
+    state.withdraw_result("project-1", "a1", &json!({ "fp": 2 }));
+    assert!(state.lock().results.contains_key(&key), "a different outcome stands");
+    state.withdraw_result("project-1", "a1", &json!({ "fp": 1 }));
+    assert!(!state.lock().results.contains_key(&key), "the exact outcome is withdrawn");
+    assert!(
+        !state.lock().cancelled_results.contains(&key),
+        "withdraw leaves no tombstone"
+    );
+}
+
+#[test]
 fn job_close_window_cancels_live_jobs() {
     let state = job_state();
     let first = state.enqueue_job("project-1", "noop", json!({}), json!({})).expect("enqueue");
@@ -935,3 +954,40 @@ fn job_retention_read_then_briefly_then_gone() {
     assert_eq!(state.list_jobs(Some("project-1"))[0].job_id, live.job_id);
 }
 
+#[test]
+fn update_figure_description_has_no_over_escaped_quotes() {
+    // Pre-fix FAIL pin (sweep 129): the results-panel kind shipped
+    // with a literal backslash-quote (three backslashes in source)
+    // where every sibling kind has a plain quote, so clients saw
+    // ({ kind: \"results\", analysisId }).
+    let tools = TiterMcpServer::new(job_state()).tool_router.list_all();
+    let desc_of = |name: &str| {
+        tools
+            .iter()
+            .find(|t| t.name.as_ref() == name)
+            .and_then(|t| t.description.as_deref())
+            .unwrap_or("")
+            .to_string()
+    };
+    let desc = desc_of("titer_update_figure");
+    assert!(desc.contains("{ kind: \"results\", analysisId }"), "{desc}");
+    assert!(desc.contains("{ kind: \"blank\" }"), "{desc}");
+    assert!(!desc.contains("\\\""), "no literal backslash-quote: {desc}");
+    // Sweep 129 stale-prose bundle: drafting dispatches as a job in a
+    // project window, and its description must say a project must be
+    // open (as titer_sample_size_power already did).
+    let draft = desc_of("titer_draft_workflow");
+    assert!(draft.contains("A project must be open"), "{draft}");
+    // rm-anova lists "auto" in its own dfMethod enum now; the schema
+    // description must not claim it is only listed under
+    // mixed-effects.
+    let schema = serde_json::from_str::<serde_json::Value>(ANALYSIS_PARAMS_SCHEMA_JSON)
+        .expect("analysis-params-schema.json parses");
+    let df = schema["rm-anova"]["params"]
+        .as_array()
+        .and_then(|params| params.iter().find(|p| p["name"] == "dfMethod"))
+        .expect("rm-anova dfMethod");
+    assert!(df["enum"].as_array().is_some_and(|e| e.iter().any(|v| v == "auto")), "{df}");
+    let df_desc = df["description"].as_str().unwrap_or("");
+    assert!(!df_desc.contains("listed in the mixed-effects"), "{df_desc}");
+}

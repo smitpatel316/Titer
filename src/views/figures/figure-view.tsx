@@ -1529,7 +1529,20 @@ export function FigureView({ node }: { node: ProjectNode }) {
                         role="button"
                         tabIndex={0}
                         aria-label={`Empty cell, row ${row + 1}, column ${col + 1}`}
-                        onKeyDown={menuKey((event) => cellMenu(row, col, event))}
+                        onKeyDown={(e) => {
+                          // A role=button stop owes Enter/Space activation:
+                          // open the cell menu here, as the filled panels
+                          // activate on Enter/Space. Shift+F10/ContextMenu
+                          // (menuKey) still opens it for discoverability
+                          // parity with the panels.
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            cellMenu(row, col, { clientX: rect.left + 24, clientY: rect.top + 24 });
+                          } else {
+                            menuKey((event) => cellMenu(row, col, event))(e);
+                          }
+                        }}
                         onContextMenu={(e) => {
                           e.preventDefault();
                           cellMenu(row, col, e);

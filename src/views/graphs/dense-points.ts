@@ -483,13 +483,19 @@ export function densify(fig: GraphFigure, options: GraphOptions): GraphFigure {
     (sum, t) => sum + (eligible(t) || lineErrorEligible(t) ? t.x!.length : 0),
     0,
   );
+  // The points the screen cap can thin: eligible marker traces only. A
+  // line-only error trace's values are never decimated (its line draws
+  // whole), so counting them in the cap — and in the note's total —
+  // thinned the points far past the cap and understated what is shown
+  // (sweep 129 L7).
+  const pointTotal = traces.reduce((sum, t) => sum + (eligible(t) ? t.x!.length : 0), 0);
   // The user's screen cap (seq 371) engages the layer below the dense
   // threshold too: absent/0 changes nothing, past the cap the screen
   // stride-thins points (saying so) and exports restore them whole.
   const cap = options.screenPointCap;
-  const decimating = cap !== undefined && cap > 0 && total > cap;
+  const decimating = cap !== undefined && cap > 0 && pointTotal > cap;
   if (total <= DENSE_POINTS && !decimating) return fig;
-  const stride = decimating ? Math.ceil(total / cap) : 1;
+  const stride = decimating ? Math.ceil(pointTotal / cap) : 1;
   const shown = { n: 0 };
   const budget: ErrorBudget = { left: DENSE_ERROR_BARS, shown: 0, total: 0 };
   fig.data = traces.flatMap((t, i) => {
@@ -504,7 +510,7 @@ export function densify(fig: GraphFigure, options: GraphOptions): GraphFigure {
   if (decimating)
     addNote(
       fig,
-      `Screen point cap: showing ${shown.n} of ${total} points on screen (an export draws every point).`,
+      `Screen point cap: showing ${shown.n} of ${pointTotal} points on screen (an export draws every point).`,
       options,
       DENSE_NOTE_NAME,
     );

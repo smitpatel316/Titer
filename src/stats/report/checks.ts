@@ -6,7 +6,7 @@ import { num, pText } from "../../lib/format";
 import { dataGroups, pairedGroups, rVec, type Group } from "../column/base";
 import { flattenGrouped, flattenThreeWay, rowGroupBands } from "../grouped/base";
 import { nestedMeans } from "../nested/base";
-import { levelsOf, pairUp, splitXY, xyPoints } from "../../lib/dataset";
+import { canonicalLevelOf, levelsOf, pairUp, splitXY, xyPoints } from "../../lib/dataset";
 import type { RowGroup } from "../../store/types";
 import { evalNamedVector } from "../webr";
 import { summarizedGroups } from "../column/summaries";
@@ -357,12 +357,17 @@ export async function checksOf(
               .map((c) => c.name);
       const factors = factorNames.map((n) => byName.get(n));
       if (!factors.length || factors.some((f) => f === undefined)) break;
+      // Cells as the runner pools them (seq 359): case-variant spellings
+      // resolve to the first-seen level, or the diagnostics split cells
+      // the fit pooled — wrong residual means, wrong Brown-Forsythe
+      // partition (sweep 129).
+      const factorLevels = factors.map((f) => levelsOf(f!));
       const values: number[] = [];
       const cell: string[] = [];
       for (let r = 0; r < response.byRow.length; r++) {
         const v = response.byRow[r];
         if (v == null) continue;
-        const lv = factors.map((f) => f!.cells[r]?.trim());
+        const lv = factors.map((f, i) => canonicalLevelOf(factorLevels[i], f!.cells[r]));
         if (lv.some((l) => !l)) continue;
         values.push(v);
         cell.push(lv.join("\u0000"));

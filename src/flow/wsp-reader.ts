@@ -103,7 +103,13 @@ function parseXml(xml: string): XmlNode {
   const fail = (msg: string): never => {
     throw new Error(`Cannot read .wsp workspace: ${msg} (at offset ${i}).`);
   };
-  function parseElement(): XmlNode {
+  function parseElement(depth = 0): XmlNode {
+    // Depth cap (sweep 129, mirroring pzfx's 200): this parser
+    // recurses per nesting level, so a wrapper nested tens of
+    // thousands deep must refuse by name, not overflow the stack
+    // with a raw RangeError. Real workspaces nest a few dozen deep
+    // (population trees included).
+    if (depth > 200) fail("XML nested deeper than 200 levels");
     // xml[i] === '<', not a PI/comment/CDATA (handled by caller).
     i++; // '<'
     const tagStart = i;
@@ -175,7 +181,7 @@ function parseXml(xml: string): XmlNode {
         continue;
       }
       if (xml[i] === "<") {
-        node.children.push(parseElement());
+        node.children.push(parseElement(depth + 1));
         continue;
       }
       const textStart = i;
@@ -254,6 +260,16 @@ function readCompensation(node: XmlNode | undefined, warnings: string[], sampleN
     .filter((name): name is string => !!name);
   if (!fluorochromes.length) {
     warnings.push(`Sample "${sampleName}": spillover matrix declares no parameters — compensation skipped.`);
+    return undefined;
+  }
+  // Parameter cap before the n² allocation below (sweep 129): a
+  // crafted file naming tens of thousands of parameters would force
+  // ~10⁹ cells from the name list alone, before any coefficient is
+  // read. Real matrices are <100 parameters.
+  if (fluorochromes.length > 512) {
+    warnings.push(
+      `Sample "${sampleName}": spillover matrix names ${fluorochromes.length} parameters — over the 512-parameter limit Titer reads; compensation skipped.`,
+    );
     return undefined;
   }
   // The matrix must be complete and unambiguous: zero-filling a
@@ -534,6 +550,13 @@ function readGatePredicate(
         }
         vertices.push([displayValue(state, xParam, coords[0]), displayValue(state, yParam, coords[1])]);
       }
+      // A finite vertex can transform non-finite (sweep 129): it would
+      // JSON-persist as null and the predicate would drop on reload,
+      // silently widening the population — drop it loudly instead,
+      // as the rectangle bounds above do.
+      if (vertices.some(([vx, vy]) => !Number.isFinite(vx) || !Number.isFinite(vy))) {
+        return dropGate("has a non-finite vertex after the display transform");
+      }
       if (vertices.length >= 3) return { kind: "polygon", xParam, yParam, vertices };
       break;
     }
@@ -575,6 +598,13 @@ function readGatePredicate(
       const cy = displayValue(state, yParam, cyData);
       const rx = Math.abs(displayValue(state, xParam, cxData + rxData) - cx) || rxData;
       const ry = Math.abs(displayValue(state, yParam, cyData + ryData) - cy) || ryData;
+      // Finite covariance entries can overflow the eigen math (diag
+      // 1e308 → Infinity radii) and a finite centre can transform
+      // non-finite (sweep 129) — either JSON-persists as null and
+      // drops on reload, widening the population. Drop loudly.
+      if (![cx, cy, rx, ry, rotation].every(Number.isFinite)) {
+        return dropGate("has a non-finite centre or radius");
+      }
       return { kind: "ellipse", xParam, yParam, cx, cy, rx, ry, ...(rotation ? { rotation } : {}) };
     }
     case "QuadrantGate": {
@@ -602,12 +632,19 @@ function readGatePredicate(
       const yAbove = side(dividerInfo[1]);
       if (xAbove === undefined || yAbove === undefined || dividerInfo[0].value === undefined || dividerInfo[1].value === undefined) break;
       const quadrant = xAbove ? (yAbove ? "Q1" : "Q4") : yAbove ? "Q2" : "Q3";
+      const xThreshold = displayValue(state, dividerInfo[0].param, dividerInfo[0].value);
+      const yThreshold = displayValue(state, dividerInfo[1].param, dividerInfo[1].value);
+      // A finite divider can transform non-finite (sweep 129) and
+      // would drop on reload, widening the population — drop loudly.
+      if (!Number.isFinite(xThreshold) || !Number.isFinite(yThreshold)) {
+        return dropGate("has a non-finite divider threshold after the display transform");
+      }
       return {
         kind: "quadrant",
         xParam: dividerInfo[0].param,
         yParam: dividerInfo[1].param,
-        xThreshold: displayValue(state, dividerInfo[0].param, dividerInfo[0].value),
-        yThreshold: displayValue(state, dividerInfo[1].param, dividerInfo[1].value),
+        xThreshold,
+        yThreshold,
         quadrant,
       };
     }
@@ -703,22 +740,32 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
       sampleNode?.attrs.name ||
       sourcePath.split(/[\\/]/).pop() ||
       `Sample ${index + 1}`;
-    // Keywords: $PnN/$PnS/$PnR/$PnB, $TOT, $CYT, $TIMESTEP.
+    // Keywords: $PnN/$PnS/$PnR/$PnB, $TOT, $CYT, $TIMESTEP. Names match
+    // case-insensitively and ignore surrounding space, like FCS TEXT keys.
     const keywords = new Map<string, string>();
     const keywordsEl = childOf(sampleEl, "Keywords");
     if (keywordsEl) {
       for (const kw of childrenOf(keywordsEl, "Keyword")) {
-        if (kw.attrs.name) keywords.set(kw.attrs.name.toUpperCase(), kw.attrs.value ?? "");
+        if (kw.attrs.name) keywords.set(kw.attrs.name.trim().toUpperCase(), kw.attrs.value ?? "");
       }
     }
     const parameters: FlowParameterMeta[] = [];
     // $PAR bounds the list: FlowJo appends Comp- parameters past it
-    // ($P16N..$P23N in the 8-color ICS workspace, $PAR=15).
+    // ($P16N..$P23N in the 8-color ICS workspace, $PAR=15). A missing
+    // $PnN inside the bound skips that number only — breaking there
+    // silently truncates every later parameter. The walk never exceeds
+    // the highest $PnN present, so a hostile $PAR cannot spin it.
     const parCount = num(keywords.get("$PAR"));
-    for (let nParam = 1; parCount === undefined || nParam <= parCount; nParam++) {
+    let maxNamed = 0;
+    for (const key of keywords.keys()) {
+      const m = /^\$P(\d+)N$/.exec(key);
+      if (m) maxNamed = Math.max(maxNamed, Number(m[1]));
+    }
+    const bound = Math.min(parCount ?? maxNamed, maxNamed);
+    for (let nParam = 1; nParam <= bound; nParam++) {
       const paramName = keywords.get(`$P${nParam}N`);
-      if (!paramName) break;
-      const stain = keywords.get(`$P${nParam}S`);
+      if (!paramName) continue;
+      const stain = keywords.get(`$P${nParam}S`)?.trim() || undefined;
       const range = num(keywords.get(`$P${nParam}R`));
       const bits = num(keywords.get(`$P${nParam}B`));
       parameters.push({

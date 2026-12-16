@@ -93,7 +93,7 @@ The **Open Anyway** button only appears after a blocked launch attempt, and only
 
 This is a first-open step for macOS 13.3 (Ventura) and later, the minimum Titer supports — you may need to repeat it after an update. Only do it for the official download (the releases page or titer.smitpatel.net); never override macOS security for a copy from anywhere else.
 
-The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.4.0/Titer-2.4.0-x64.dmg) is v2.4.0.
+The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.5.0/Titer-2.5.0-x64.dmg) is v2.5.0.
 
 When a new version is out, Titer tells you (Titer › Check for Updates…). On a Mac
 it downloads, verifies and installs the update for you, then relaunches with your
@@ -133,9 +133,8 @@ And a spreadsheet that feels like one:
 
 ### Analyses
 
-**61 analyses**, together covering all 56 analyses in GraphPad Prism 10's catalogue —
-every test, fit, and model Prism lists has an equivalent here — and Titer adds a few of
-its own, like K-means clustering. The numbers themselves are checked against
+**62 analyses**, together covering the analyses in GraphPad Prism 10's catalogue,
+and Titer adds a few of its own, like K-means clustering. The numbers themselves are checked against
 Prism's own saved results and against reference values: the main test suite
 alone runs over 2,100 checks — alongside Prism-format, Prism-write,
 reference-result, parity and package suites — and is green.
@@ -288,14 +287,14 @@ without retyping data.
 - **Honest beta notes:** saving back to `.prism` carries data tables, analysis parameters
   and info sheets, but not graphs, layouts or fitted results. Written files open in real
   Prism 11.2.0 — the crash-causing omissions found in testing (notably the required
-  `selectedCellsRange` on info sheets) are fixed. Prism coverage is 94.5% and climbing.
+  `selectedCellsRange` on info sheets) are fixed. Prism 11 parity is 452 of 470 tracked items (96.2%).
 - **Titer's own format** is plain JSON (`.hlx`), so your data are never locked in.
 
 ### Automation and organization
 
 - **Prism scripts:** automate Titer without programming, using Prism-script commands
-  (ExportTIF/BMP/CSV/TXT are supported; Windows-only and legacy Prism commands are
-  documented as unsupported)
+  (ExportTIF and ExportBMP are supported, and ExportTable writes the current table
+  as CSV; Windows-only and legacy Prism commands are documented as unsupported)
 - **Info sheets:** hold project constants that analyses and fits read live — edit a
   constant and the fit re-runs
 - **Templates:** save a project or a method as a reusable template (`.pzt` / `.pzm`),
@@ -418,7 +417,7 @@ to a small server that runs only on your machine.
 
 **Good to know:** the server only listens on your own machine (`127.0.0.1`) and never sends your
 data anywhere. It uses a private token — keep it private, and if you regenerate it in Settings,
-reconnect your assistant. It offers 111 tools: 29 only read, 82 can change your project (run an
+reconnect your assistant. It offers 112 tools: 30 only read, 82 can change your project (run an
 analysis, build a graph, export, save, delete) — your AI tool's own approval settings decide
 when it asks first. Box cloud tools need a Box account connected in Settings → Connected
 Storage; without one they tell you to connect first.

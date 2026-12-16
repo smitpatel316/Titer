@@ -87,7 +87,11 @@ export function graphSourceCandidates(
     if (n.type !== "graph" || !n.parentId) return false;
     const parent = nodes[n.parentId];
     return (
-      parent?.tableType === self.tableType &&
+      // The primary must be a table (sweep 129): an orphan graph
+      // whose parent is missing/a non-table matched a legacy untyped
+      // table on `undefined === undefined` tableType.
+      parent?.type === "table" &&
+      parent.tableType === self.tableType &&
       n.parentId !== tableId &&
       !(n.sourceTableIds ?? []).includes(tableId)
     );
@@ -112,24 +116,43 @@ export function createThumbnailCache(
   },
 ) {
   const entries = new Map<string, { refs: unknown[]; url: string }>();
-  const pending = new Map<string, Promise<string>>();
+  const pending = new Map<string, { refs: unknown[]; promise: Promise<string> }>();
   const generations = new Map<string, number>();
   let disposed = false;
   const sameRefs = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((r, i) => r === b[i]);
   const generationOf = (key: string) => generations.get(key) ?? 0;
-  return {
+  const cache = {
     get(key: string, refs: unknown[]): Promise<string> {
       const hit = entries.get(key);
       if (hit && sameRefs(hit.refs, refs)) return Promise.resolve(hit.url);
       const running = pending.get(key);
-      if (running) return running;
+      if (running) {
+        if (sameRefs(running.refs, refs)) return running.promise;
+        // Sweep 129 L2: refs moved under an in-flight load — chain a
+        // fresh load behind it instead of handing back the stale
+        // picture (which then cached under the old refs). An evict
+        // or dispose meanwhile cancels the chain rather than
+        // resurrecting a dead graph's render.
+        const generation = generationOf(key);
+        return running.promise
+          .catch(() => undefined)
+          .then(() => {
+            if (disposed || generationOf(key) !== generation) throw new Error("thumbnail evicted");
+            return cache.get(key, refs);
+          });
+      }
       const generation = generationOf(key);
       const self: { promise: Promise<string> | null } = { promise: null };
       const promise = load(key)
         .then((url) => {
           if (disposed || generationOf(key) !== generation) {
+            // Evicted/disposed mid-load (sweep 129): the URL is
+            // revoked as it lands, so never hand it out — resolving
+            // with it displayed a broken image. Reject instead; the
+            // sidebar's catch leaves the card's facts standing.
+            // (Stale-refs pending loads are the store-ui lane's facet.)
             revoke(url);
-            return url;
+            throw new Error(`thumbnail for "${key}" was evicted while loading`);
           }
           const prev = entries.get(key);
           entries.set(key, { refs, url });
@@ -137,10 +160,10 @@ export function createThumbnailCache(
           return url;
         })
         .finally(() => {
-          if (pending.get(key) === self.promise) pending.delete(key);
+          if (pending.get(key)?.promise === self.promise) pending.delete(key);
         });
       self.promise = promise;
-      pending.set(key, promise);
+      pending.set(key, { refs, promise });
       return promise;
     },
     /** Free one key's cached URL. True when an entry was evicted. A
@@ -154,9 +177,12 @@ export function createThumbnailCache(
       revoke(hit.url);
       return true;
     },
-    /** The cached keys (0 or 1 entry per graph id). */
+    /** The cached keys (0 or 1 entry per graph id), plus keys whose
+     *  load is still in flight — the sidebar's prune evicts by this
+     *  list, and a graph deleted mid-render must be evicted too or
+     *  its URL lands cached for a dead graph (sweep 129 L2). */
     keys(): string[] {
-      return [...entries.keys()];
+      return [...new Set([...entries.keys(), ...pending.keys()])];
     },
     /** Revoke every cached URL and refuse further caching. Idempotent. */
     dispose(): void {
@@ -170,4 +196,5 @@ export function createThumbnailCache(
       return entries.size;
     },
   };
+  return cache;
 }

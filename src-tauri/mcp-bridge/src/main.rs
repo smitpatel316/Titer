@@ -66,7 +66,10 @@ use std::{
 
 /// Titer's Tauri bundle identifier — the app-data directory is derived from
 /// it, exactly as the app's own `app.path().app_data_dir()` does.
-const APP_IDENTIFIER: &str = "net.smitpatel.helix";
+const APP_IDENTIFIER: &str = "net.smitpatel.titer";
+/// Pre-2.5.0 identifier: discovery fallback until the migrated app has
+/// written under the new directory.
+const LEGACY_IDENTIFIER: &str = "net.smitpatel.helix";
 
 /// Name of the discovery-file directory inside the app-data directory, and
 /// of the file itself. Written by the app (v3/mcp-server lane); read by this
@@ -170,7 +173,20 @@ fn discovery_path(explicit: Option<&Path>) -> Option<PathBuf> {
             return Some(PathBuf::from(p));
         }
     }
-    default_app_data_dir().map(|d| d.join(DISCOVERY_DIR).join(DISCOVERY_FILE))
+    let dir = default_app_data_dir()?;
+    let path = dir.join(DISCOVERY_DIR).join(DISCOVERY_FILE);
+    if path.exists() {
+        return Some(path);
+    }
+    // Identity migration fallback: the pre-2.5.0 app wrote discovery
+    // under the legacy identifier; use it until the new app writes.
+    if let Some(parent) = dir.parent() {
+        let legacy = parent.join(LEGACY_IDENTIFIER).join(DISCOVERY_DIR).join(DISCOVERY_FILE);
+        if legacy.exists() {
+            return Some(legacy);
+        }
+    }
+    Some(path)
 }
 
 /// Load the config. Env vars override individual fields of the discovery

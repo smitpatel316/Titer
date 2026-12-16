@@ -121,13 +121,17 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
     seriesNames,
   });
   const data: unknown[] = [];
-  let seriesIndex = 0;
+  // Paint by the union-of-causes position `competingRisksSeries` lists
+  // for the panel: a group lacking a cause must not shift the colours
+  // of every band after it (sweep 129 L4).
+  const unionCauses = [...new Set(groups.flatMap((g) => g.cif?.causes ?? []))].sort((a, b) => a - b);
   groups.forEach((g, gi) => {
     if (!g.cif) return;
     const stackgroup = ySeries.length > 1 ? `competing-risks-${gi}` : "competing-risks";
     const yaxis = `y${gi + 1 === 1 ? "" : gi + 1}`;
     g.cif.causes.forEach((cause, k) => {
       const name = competingRisksSeriesName(g.name, cause, ySeries.length);
+      const seriesIndex = gi * unionCauses.length + unionCauses.indexOf(cause);
       const color = paint.color(name, seriesIndex);
       data.push({
         type: "scatter",
@@ -136,20 +140,28 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
         legendgroup: name,
         xaxis: "x",
         yaxis,
-        x: g.cif!.t,
-        y: g.cif!.cif[k],
+        // The bands start at the origin: incidence is 0 until the
+        // first event, not undefined before it (sweep 129 L4).
+        x: [0, ...g.cif!.t],
+        y: [0, ...g.cif!.cif[k]],
         stackgroup,
         fillcolor: withOpacity(color, 0.35),
         line: { ...paint.line(name, seriesIndex), shape: "hv" },
         hoverinfo: "x+y",
         showlegend: true,
       });
-      seriesIndex++;
     });
   });
   // One row per group: equal domains down the plot area, first group on
   // top, each row's axis titled with the group and ranged 0–1 (a
-  // cumulative incidence is a proportion).
+  // cumulative incidence is a proportion) — unless the user set Y
+  // limits or a log Y scale, which `xyLayout` already honoured and
+  // this pass must not override: forcing [0, 1] over a log axis reads
+  // as data 1–10 and the bands vanish (sweep 129 L4). An explicit
+  // limit replaces its own end of the 0–1 range; the other end keeps
+  // the proportion bound.
+  const yRange =
+    options.yScale === "linear" ? [options.yMin ?? 0, options.yMax ?? 1] : undefined;
   if (ySeries.length > 1) {
     const share = 1 / ySeries.length;
     const base = layout.yaxis as Record<string, unknown>;
@@ -158,12 +170,17 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
       layout[key] = {
         ...base,
         domain: [1 - (gi + 1) * share, 1 - gi * share],
-        range: [0, 1],
+        ...(yRange ? { range: [...yRange], autorange: false } : {}),
         title: { text: y.name },
+        anchor: "x",
       };
     });
-  } else if (data.length) {
-    layout.yaxis = { ...(layout.yaxis as Record<string, unknown>), range: [0, 1] };
+    // The shared time axis belongs to the bottom row (sweep 129 M5):
+    // unanchored, Plotly defaults it to "y" — the top row — and draws
+    // its line, tick labels and title across the second panel.
+    (layout.xaxis as Record<string, unknown>).anchor = `y${ySeries.length}`;
+  } else if (data.length && yRange) {
+    layout.yaxis = { ...(layout.yaxis as Record<string, unknown>), range: yRange, autorange: false };
   }
   const fig: GraphFigure = { data, layout };
   if (notes.length) addNote(fig, notes.join(" "), options);

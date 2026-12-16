@@ -31,22 +31,39 @@ export function defaultWorkflowLibraryStorage(): WorkflowLibraryStorage {
   return ls ?? memoryStorage();
 }
 
-function readAll(storage: WorkflowLibraryStorage): Workflow[] {
+/** The store's raw entries, valid or not. `unreadable` means something
+ *  is stored but it is not a JSON array (corrupt / hand-mangled): a
+ *  write must refuse rather than overwrite it blind (sweep 129). */
+function readEntries(storage: WorkflowLibraryStorage): { entries: unknown[]; unreadable: boolean } {
   try {
     const raw = storage.getItem(WORKFLOW_LIBRARY_KEY);
-    if (!raw) return [];
+    if (!raw) return { entries: [], unreadable: false };
     const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (w): w is Workflow => validateWorkflow(w).length === 0,
-    );
+    if (!Array.isArray(parsed)) return { entries: [], unreadable: true };
+    return { entries: parsed, unreadable: false };
   } catch {
-    return [];
+    return { entries: [], unreadable: true };
   }
 }
 
-function writeAll(storage: WorkflowLibraryStorage, workflows: readonly Workflow[]): void {
-  storage.setItem(WORKFLOW_LIBRARY_KEY, JSON.stringify(workflows));
+function readAll(storage: WorkflowLibraryStorage): Workflow[] {
+  return readEntries(storage).entries.filter(
+    (w): w is Workflow => validateWorkflow(w).length === 0,
+  );
+}
+
+const entryId = (entry: unknown): string | undefined =>
+  typeof entry === "object" && entry !== null && typeof (entry as { id?: unknown }).id === "string"
+    ? (entry as { id: string }).id
+    : undefined;
+
+/** Persist entries verbatim — including ones that no longer validate,
+ *  which a save/remove of another workflow must not silently delete
+ *  (sweep 129: the old read-filter-write destroyed hand-edited /
+ *  older-schema entries). Throws on a storage failure (quota); the
+ *  callers turn that into their {ok} / boolean contract. */
+function writeEntries(storage: WorkflowLibraryStorage, entries: readonly unknown[]): void {
+  storage.setItem(WORKFLOW_LIBRARY_KEY, JSON.stringify(entries));
 }
 
 /** Every saved workflow, in saved order. Entries that no longer
@@ -71,9 +88,36 @@ export function saveSavedWorkflow(
 ): { ok: true; workflow: Workflow } | { ok: false; issues: ReturnType<typeof validateWorkflow> } {
   const issues = validateWorkflow(workflow);
   if (issues.length) return { ok: false, issues };
-  const all = readAll(storage).filter((w) => w.id !== workflow.id);
-  all.push(workflow);
-  writeAll(storage, all);
+  const { entries, unreadable } = readEntries(storage);
+  if (unreadable) {
+    return {
+      ok: false,
+      issues: [
+        {
+          path: "library",
+          message: "The saved-workflow store can't be read as saved — refusing to overwrite it. Fix or clear it, then save again.",
+        },
+      ],
+    };
+  }
+  // Replace this id (valid entry or a hand-edited one carrying it);
+  // every other entry rides along verbatim, valid or not.
+  const next = entries.filter((entry) => entryId(entry) !== workflow.id);
+  next.push(workflow);
+  try {
+    writeEntries(storage, next);
+  } catch (e) {
+    // A quota throw must not escape the {ok} contract (sweep 129).
+    return {
+      ok: false,
+      issues: [
+        {
+          path: "library",
+          message: `The workflow couldn't be saved (${e instanceof Error ? e.message : String(e)}).`,
+        },
+      ],
+    };
+  }
   return { ok: true, workflow };
 }
 
@@ -82,10 +126,17 @@ export function removeSavedWorkflow(
   id: string,
   storage: WorkflowLibraryStorage = defaultWorkflowLibraryStorage(),
 ): boolean {
-  const all = readAll(storage);
-  const next = all.filter((w) => w.id !== id);
-  if (next.length === all.length) return false;
-  writeAll(storage, next);
+  const { entries, unreadable } = readEntries(storage);
+  if (unreadable) return false;
+  // An explicit remove deletes the entry carrying the id, valid or
+  // not; every other entry rides along verbatim (sweep 129).
+  const next = entries.filter((entry) => entryId(entry) !== id);
+  if (next.length === entries.length) return false;
+  try {
+    writeEntries(storage, next);
+  } catch {
+    return false; // not removed — a quota throw never escapes
+  }
   return true;
 }
 

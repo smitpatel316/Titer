@@ -38,6 +38,20 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.5.0",
+    title: "Titer 2.5.0 — Batch Analyze dialog, omega-squared intervals, table tools for assistants",
+    items: [
+      "Batch Analyze gets a real dialog: pick the tests, set per-test settings, and collect the results into one async results node.",
+      "Omega-squared now carries 95% confidence intervals (noncentral-F bounds) across the ANOVA family, with the total-omega interval pinned by design where it is unbounded.",
+      "Assistants can drive the new table features over MCP — sort rows, rename subcolumns, integer-only columns, row titles — plus a read-only Prism-compatibility preflight that names risks before you export or save.",
+      "More edit ops for assistants: paste-names and rename-subgroup join the table edit tool, matching the grid menu.",
+      "Format honesty: the .prism/.pzfx writers now name every construct they drop, and OLE2 (.pzm/.pzt) refusals explain the Prism 10+ remedy.",
+      "Graph fixes: the ridgeline top ridge no longer clips, slopegraph labels stop crowding, Number at Risk ticks honour a natural-log scale, and picture crop/rotation baking is pixel-exact.",
+      "Sweep 129: 62 fixes from a full-codebase audit — raster exports draw every point again, canonical pooling in competing-risks and multifactor checks, scale-invariant Games-Howell, and store/UI/MCP freshness guards.",
+      "Hardening throughout: linked-paste blocks tear safely on structural edits, group renames keep integer-only declarations, relocated Y titles stay on the sheet, and the docs counts are derived from the registries so they cannot drift.",
+    ],
+  },
+  {
     version: "2.4.0",
     title: "Titer 2.4.0 — new graph types, axis and layout control, analysis surface",
     items: [

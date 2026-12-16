@@ -430,9 +430,19 @@ async function test761(): Promise<void> {
   const deps = mcpDeps(store);
   deps.actions = {
     ...(deps.actions as object),
-    createGraph: (_p: string, _t: string, options: { title?: string }) => {
+    // Create-with-name (762 remainder, shipped on main): the name rides
+    // the create as its 5th arg and the node takes it in the same undo
+    // step — there is no follow-up renameNode call to observe. The mock
+    // honours the 5th arg and really creates the node, mirroring the
+    // store action (plane8 lane B follow-up to the stale 3-arg mock).
+    createGraph: (p: string, t: string, options: { title?: string }, _src?: unknown, name?: string) => {
       createdOptions.push(options ?? {});
-      return store.gen("graph");
+      const id = store.gen("graph");
+      store.dispatch({
+        type: "create",
+        node: { id, type: "graph", name: name ?? "Graph", parentId: p, graphType: t, graphOptions: options ?? ({} as never) } as never,
+      });
+      return id;
     },
     renameNode: (id: string, name: string) => {
       renamed.push([id, name]);
@@ -451,7 +461,7 @@ async function test761(): Promise<void> {
   check("761 explicit title wins over the suggestion", createdOptions[1]?.title === "Mine", `got ${JSON.stringify(createdOptions[1]?.title)}`);
 
   await executeJob(job("build-graph", { table_id: tableId, graph_type: "xy-scatter", name: "My Graph" }), deps);
-  check("761 name: node renamed", renamed.some(([, n]) => n === "My Graph"));
+  check("761 name: node takes the requested name at create (one undo step, no rename follow-up)", Object.values(store.state().nodes).some((n) => n.name === "My Graph") && renamed.length === 0);
   check("761 name: title follows the requested name", createdOptions[2]?.title === "My Graph", `got ${JSON.stringify(createdOptions[2]?.title)}`);
 
   const createsBefore = createdOptions.length;

@@ -4,7 +4,7 @@
 // compact table per part of the result, the descriptive statistics, and the
 // notes. Numbers keep same-width digits so columns line up; everything is selectable.
 import type * as React from "react";
-import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useId, useRef, useState } from "react";
 import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import type { Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
 import { KMEANS_CONSENSUS_LABELS } from "../../stats/multiple/kmeans-consensus";
@@ -714,9 +714,8 @@ export function AnalysisResultsView({
 
       {result.transformed &&
         result.transformed.map((t) => (
-          <>
+          <Fragment key={t.column}>
           <Table tab={`transformed-${t.column}`}
-            key={t.column}
             title={
               result.transformed!.length > 1
                 ? `Transformed values — ${t.column}`
@@ -749,7 +748,7 @@ export function AnalysisResultsView({
               </Button>
             </div>
           )}
-          </>
+          </Fragment>
         ))}
 
       {/* The equation is its own wrapping block, not a row of the stats table:
@@ -786,6 +785,8 @@ export function AnalysisResultsView({
             { label: "Partial omega squared", numeric: true },
             { label: "Cohen's f", numeric: true },
             { label: "Partial eta squared 95% CI", numeric: true },
+            { label: "Partial omega squared 95% CI", numeric: true },
+            { label: "Omega squared 95% CI", numeric: true },
           ]}
           rows={result.effectSizes.map((e) => [
             e.effect,
@@ -797,6 +798,12 @@ export function AnalysisResultsView({
             e.partialEta2Lo == null && e.partialEta2Hi == null
               ? "—"
               : `${num(e.partialEta2Lo)} to ${num(e.partialEta2Hi)}`,
+            e.partialOmega2Lo == null && e.partialOmega2Hi == null
+              ? "—"
+              : `${num(e.partialOmega2Lo)} to ${num(e.partialOmega2Hi)}`,
+            e.omega2Lo == null && e.omega2Hi == null
+              ? "—"
+              : `${num(e.omega2Lo)} to ${num(e.omega2Hi)}`,
           ])}
         />
       )}
@@ -1000,9 +1007,8 @@ export function AnalysisResultsView({
 
       {result.convertedColumns &&
         result.convertedColumns.map((c) => (
-          <>
+          <Fragment key={c.column}>
           <Table tab={`converted-${c.column}`}
-            key={c.column}
             title={`Converted concentrations — ${c.column} (${c.fromUnit} → ${c.toUnit})`}
             columns={[
               { label: "Row", numeric: true },
@@ -1021,7 +1027,7 @@ export function AnalysisResultsView({
               </Button>
             </div>
           )}
-          </>
+          </Fragment>
         ))}
 
       {result.prunedRows && (
@@ -1080,10 +1086,9 @@ export function AnalysisResultsView({
         const all = col.totalBy === "all";
         const unit = col.format === "percent" ? "Percent" : "Fraction";
         return (
-          <>
+          <Fragment key={col.column}>
           <Table
             tab={`fraction-${col.column}`}
-            key={col.column}
             title={fractionTabTitle(col)}
             columns={[
               { label: "Row" },
@@ -1129,7 +1134,7 @@ export function AnalysisResultsView({
               </Button>
             </div>
           )}
-          </>
+          </Fragment>
         );
       })}
 
@@ -1683,9 +1688,8 @@ export function AnalysisResultsView({
       {result.baselineRemoved?.map((col) => {
         const hasX = col.rows.some((r) => r.x !== undefined);
         return (
-          <>
+          <Fragment key={col.column}>
           <Table tab={`baseline-${col.column}`}
-            key={col.column}
             title={`Baseline removed — ${col.column}`}
             columns={[
               { label: "Row" },
@@ -1712,7 +1716,7 @@ export function AnalysisResultsView({
               </Button>
             </div>
           )}
-        </>
+          </Fragment>
         );
       })}
 
@@ -1781,9 +1785,8 @@ export function AnalysisResultsView({
         const hasX = col.rows.some((r) => r.x !== undefined);
         const zeroToHundred = col.hundred !== undefined;
         return (
-          <>
+          <Fragment key={col.column}>
           <Table tab={`normalized-${col.column}`}
-            key={col.column}
             title={`Normalized — ${col.column}`}
             columns={[
               { label: "Row" },
@@ -1815,7 +1818,7 @@ export function AnalysisResultsView({
               </Button>
             </div>
           )}
-          </>
+          </Fragment>
         );
       })}
 

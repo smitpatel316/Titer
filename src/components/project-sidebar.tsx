@@ -127,7 +127,10 @@ export function ProjectSidebar() {
   // Whether the list holds the keyboard: while it does, the preview
   // follows the active row (the keyboard equivalent of hover, seq 327).
   const [listHot, setListHot] = React.useState(false);
-  const [previewThumb, setPreviewThumb] = React.useState<string | null>(null);
+  // Keyed by preview id (sweep 129 L1): a thumbnail only ever shows
+  // under its own graph's name — keyboard navigation to another row
+  // must not keep the previous graph's picture on the card.
+  const [previewThumb, setPreviewThumb] = React.useState<{ id: string; url: string } | null>(null);
   const previewTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const thumbCache = React.useRef<ReturnType<typeof createThumbnailCache> | null>(null);
   if (thumbCache.current === null) thumbCache.current = createThumbnailCache(async (key: string) => {
@@ -207,7 +210,7 @@ export function ProjectSidebar() {
     void thumbCache.current
       ?.get(graph.id, refs)
       .then((url) => {
-        if (!cancelled) setPreviewThumb(url);
+        if (!cancelled) setPreviewThumb({ id: graph.id, url });
       })
       .catch(() => {
         if (!cancelled) setPreviewThumb(null);
@@ -305,7 +308,13 @@ export function ProjectSidebar() {
       const gs = getGraphSourceDrag();
       if (gs.source && gs.targetGraphId) {
         const message = getGraphSourceDropHandler()?.(gs.source, gs.targetGraphId);
-        if (message) setAnnounce(message);
+        if (message) {
+          // Sweep 129 L7: an identical repeat outcome must announce
+          // again — clear first, then set on the next frame, or the
+          // live region's text never changes and SRs stay silent.
+          setAnnounce("");
+          requestAnimationFrame(() => setAnnounce(message));
+        }
       } else {
         // Dropped on a figure panel: the figure view's handler applies
         // the drop (asking first when it would replace something).
@@ -381,11 +390,19 @@ export function ProjectSidebar() {
     // store contract is unchanged (rename still refuses a duplicate
     // sibling name); only the surface speaks.
     if (siblingTaken) {
+      // Sweep 129 L7: the editor stays mounted, but it committed on
+      // blur — after the alert nothing held focus, so Escape/editing
+      // needed a click back in. Refocus (and select) once the alert
+      // dismisses.
       void alert(
         "That name is already taken",
         `Another sheet here is already called “${trimmed}”. Choose a different name — the rename was not applied.`,
         "error",
-      );
+      ).then(() => {
+        const input = listRef.current?.querySelector<HTMLInputElement>('input[aria-label="Name"]');
+        input?.focus();
+        input?.select();
+      });
       return;
     }
     if (trimmed && trimmed !== node.name) renameNode(node.id, trimmed);
@@ -442,7 +459,52 @@ export function ProjectSidebar() {
       ...figures,
       ...orphaned,
     ].find((n) => n.id === activeNodeId);
-    if (!node || e.metaKey || e.altKey || e.ctrlKey) return;
+    if (!node || e.metaKey || e.ctrlKey) return;
+    // Alt+ArrowUp/Down: the keyboard equivalent of dragging the row —
+    // move it one place among its siblings (tables among tables,
+    // children among their siblings) and announce the move, so the
+    // pointer-only reorder is reachable without a pointer.
+    if (e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      const dir = e.key === "ArrowDown" ? 1 : -1;
+      if (node.parentId) {
+        const order = get().childOrder[node.parentId] ?? [];
+        const at = order.indexOf(node.id);
+        const to = at + dir;
+        if (at < 0 || to < 0 || to >= order.length) return;
+        const next = [...order];
+        [next[at], next[to]] = [next[to]!, next[at]!];
+        reorderChildren(node.parentId, next);
+        setAnnounce(`${node.name} moved ${dir > 0 ? "down" : "up"}, ${to + 1} of ${order.length} in its group`);
+      } else {
+        // Root rows reorder only among their own section (tables among
+        // tables, as a drag does): swap places in rootOrder with the
+        // next sibling in the same section, or do nothing at the edge.
+        const section =
+          tables.some((t) => t.id === node.id)
+            ? tables
+            : samples.some((s) => s.id === node.id)
+              ? samples
+              : infos.some((f) => f.id === node.id)
+                ? infos
+                : figures.some((f) => f.id === node.id)
+                  ? figures
+                  : orphaned;
+        const ids = section.map((n) => n.id);
+        const at = ids.indexOf(node.id);
+        const to = at + dir;
+        if (at < 0 || to < 0 || to >= ids.length) return;
+        const next = [...get().rootOrder];
+        const a = next.indexOf(ids[at]!);
+        const b = next.indexOf(ids[to]!);
+        if (a < 0 || b < 0) return;
+        [next[a], next[b]] = [next[b]!, next[a]!];
+        reorderTables(next);
+        setAnnounce(`${node.name} moved ${dir > 0 ? "down" : "up"}, ${to + 1} of ${ids.length}`);
+      }
+      return;
+    }
+    if (e.altKey) return;
     const rows = [
       ...tables.flatMap((t) => [t.id, ...(collapsed.has(t.id) ? [] : t.children.map((c) => c.id))]),
       ...samples.flatMap((s) => [s.id, ...(collapsed.has(s.id) ? [] : s.children.map((c) => c.id))]),
@@ -458,6 +520,11 @@ export function ProjectSidebar() {
       else setOpen(node.id, false);
     }
     else if (e.key === "ArrowRight") setOpen(node.id, true);
+    else if (e.key === "Home") {
+      if (rows.length) select(rows[0]!);
+    } else if (e.key === "End") {
+      if (rows.length) select(rows[rows.length - 1]!);
+    }
     else if (e.key === "Enter") setRenaming(node.id);
     else return;
     e.preventDefault();
@@ -485,6 +552,7 @@ export function ProjectSidebar() {
       { text: "New Analysis…", action: () => openSelector({ kind: "new-analysis", tableId: table.id }) },
       { text: "Simulate data…", action: () => openSelector({ kind: "simulate-data", tableId: table.id }) },
       { text: "Use Wand…", action: () => openSelector({ kind: "wand", tableId: table.id }) },
+      { text: "Batch Analyze…", action: () => openSelector({ kind: "batch-analyze", tableId: table.id }) },
       { text: "New Graph…", action: () => openSelector({ kind: "new-graph", tableId: table.id }) },
       // Add as a source table without dragging (seq 316): the keyboard
       // equivalent of dropping this table on a graph — same-type graphs
@@ -940,8 +1008,8 @@ export function ProjectSidebar() {
             <NodeIcon type={nodes[preview.id].type} />
             <span className="min-w-0 flex-1 truncate text-regular">{nodes[preview.id].name}</span>
           </div>
-          {previewThumb && (
-            <img src={previewThumb} alt="" className="mt-1.5 max-h-28 w-full object-contain" />
+          {previewThumb && previewThumb.id === preview.id && (
+            <img src={previewThumb.url} alt="" className="mt-1.5 max-h-28 w-full object-contain" />
           )}
           {sidebarPreviewLines(nodes[preview.id], {
             parentName: nodes[preview.id].parentId ? (nodes[nodes[preview.id].parentId!]?.name ?? null) : null,

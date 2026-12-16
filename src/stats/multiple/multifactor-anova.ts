@@ -178,7 +178,13 @@ async function runPosthoc(
       const va = variance(vi) / vi.length;
       const vb = variance(vj) / vj.length;
       const se = Math.sqrt(va + vb);
-      const df = (va + vb) ** 2 / (va ** 2 / (vi.length - 1) + vb ** 2 / (vj.length - 1));
+      // Welch df in scale-invariant ratio form (sweep 129): va²/vb²
+      // overflow (Y×1e120) or underflow (Y×1e-120) to Inf/0, so the
+      // textbook form read Inf/Inf or 0/0 = NaN and blanked the P —
+      // the scaled-cells rescue does not engage at those magnitudes
+      // (the raw MSE is still representable there).
+      const r = va / (va + vb);
+      const df = 1 / (r * r / (vi.length - 1) + (1 - r) * (1 - r) / (vj.length - 1));
       return { label1: cells[i].label, label2: cells[j].label, diff, t: diff / se, i, j, df };
     }
     const t = diff / Math.sqrt(mse * (1 / vi.length + 1 / vj.length));
@@ -456,7 +462,10 @@ export async function runMultifactorAnova(
       partial == null || !Number.isFinite(partial) || partial >= 1 ? null : Math.sqrt(partial / (1 - partial));
     // Omega squared / partial omega squared (Hays, 1994; Lakens, 2013): the
     // Type III SS with the chance-expected share (df·MSE) removed — as
-    // computed, never clipped. Point estimates only, like the table's.
+    // computed, never clipped. The partial value's 95% CI reuses the
+    // partial eta bounds below (population partial ω² = partial η²,
+    // Steiger 2004 Eqs. 13/16); the total value has no CI here — it
+    // depends on the other terms' noncentralities.
     // Scaled quantities throughout (sweep 128): `ss`, `ssResid` and
     // `sstot` are the scaled copies, so the MSE must be the scaled one
     // too — the raw `v.mse`/`v.sstot` are ×sc² (or NA when sc² itself is
@@ -492,6 +501,14 @@ export async function runMultifactorAnova(
               v[`${keyOf(term.rTerm)}Lo`] ?? null,
               v[`${keyOf(term.rTerm)}Hi`] ?? null,
               `${term.label} partial eta squared `,
+            ),
+            // Partial omega squared's 95% CI: the same λ bounds (see the
+            // omega note above) under its own label.
+            ...ciRows(
+              "two-sided",
+              v[`${keyOf(term.rTerm)}Lo`] ?? null,
+              v[`${keyOf(term.rTerm)}Hi`] ?? null,
+              `${term.label} partial omega squared `,
             ),
             { label: `${term.label} Cohen's f`, value: cohensF },
           ]),

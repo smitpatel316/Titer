@@ -53,6 +53,8 @@ function Harness() {
   const [segment, setSegment] = React.useState("beta");
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [picked, setPicked] = React.useState("");
+  const [filterPickerOpen, setFilterPickerOpen] = React.useState(false);
+  const [filterPicked, setFilterPicked] = React.useState("");
 
   React.useEffect(() => {
     loadProject({
@@ -126,6 +128,9 @@ function Harness() {
         <TabBar
           onRequestCloseTab={(id) => {
             document.getElementById("closed-tab")!.textContent = id;
+            // Sweep 129 L3: actually close, so the focus-after-close
+            // pin drives the real unmount.
+            actions.closeTab(id);
           }}
           onRequestNewTab={() => {}}
         />
@@ -158,6 +163,35 @@ function Harness() {
             setPickerOpen(false);
           }}
           onClose={() => setPickerOpen(false)}
+        />
+      </section>
+
+      {/* Sweep 129 L6: >8 options, so the filter field renders. */}
+      <section data-testid="filter-modal-section">
+        <button type="button" onClick={() => setFilterPickerOpen(true)}>
+          Open filter picker
+        </button>
+        <p data-testid="filter-picked">{filterPicked}</p>
+        <UniversalModal
+          open={filterPickerOpen}
+          title="Pick a fruit"
+          options={[
+            { value: "apple", label: "Apple" },
+            { value: "apricot", label: "Apricot" },
+            { value: "banana", label: "Banana" },
+            { value: "cherry", label: "Cherry" },
+            { value: "grape", label: "Grape" },
+            { value: "kiwi", label: "Kiwi" },
+            { value: "lemon", label: "Lemon" },
+            { value: "mango", label: "Mango" },
+            { value: "peach", label: "Peach" },
+            { value: "pear", label: "Pear" },
+          ]}
+          onSelect={(value) => {
+            setFilterPicked(value);
+            setFilterPickerOpen(false);
+          }}
+          onClose={() => setFilterPickerOpen(false)}
         />
       </section>
 

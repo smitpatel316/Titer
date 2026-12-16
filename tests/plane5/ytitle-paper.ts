@@ -8,6 +8,11 @@
 // Expected placements are computed from the documented estimate (0.6em per
 // character, 1.25em line height, 4px gap) at the defaults W=640, H=460,
 // title font 13 — "My Y Axis Title" is 15 chars: textW=117, textH=16.25.
+// Sweep 129 M11: paper coordinates span the plot area (inside the
+// margins l/r/t/b = 60/16/16/40 here), not the figure, so a centre just
+// inside the figure edge is a negative paper fraction; M10: the
+// option's clockwise rotation negates into Plotly's counter-clockwise
+// textangle.
 import { ok, strictEqual } from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -42,11 +47,15 @@ check("location 0, rotation −90: title shifted inside the sheet, never below i
   const f = fig();
   applyAxisFrame(f, opts({ yTitleLocation: 0, yTitleRotation: -90 }));
   const a = ann(f);
-  // halfW = textH/2 = 8.125 → x = (8.125+4)/640; halfH = textW/2 = 58.5 →
-  // y clamped from 0 to (58.5+4)/460.
-  ok(Math.abs((a.x as number) - 12.125 / 640) < 1e-12, `x inside left edge: ${a.x}`);
-  ok(Math.abs((a.y as number) - 62.5 / 460) < 1e-12, `y shifted up by the title's half-length: ${a.y}`);
-  ok((a.x as number) > 0 && (a.y as number) > 0, "centre on the sheet (base put it off-sheet)");
+  // halfW = textH/2 = 8.125, margin l grows to 69, plotW = 555: the
+  // centre 12.125px from the figure's left edge is paper
+  // (12.125−69)/555, left of the tick labels. halfH = textW/2 = 58.5,
+  // plotH = 404: y clamped from 0 to (62.5−40)/404 so the title's foot
+  // stays on the sheet.
+  ok(Math.abs((a.x as number) - -56.875 / 555) < 1e-12, `x in the reserved strip: ${a.x}`);
+  ok(Math.abs((a.y as number) - 22.5 / 404) < 1e-12, `y shifted up by the title's half-length: ${a.y}`);
+  strictEqual(a.textangle, 90, "rotation −90 (bottom-to-top) is textangle 90");
+  ok((a.x as number) < 0 && (a.y as number) > 0, "centre in the margin strip, on the sheet");
   strictEqual((f.layout.margin as Record<string, unknown>).l, 69, "margin reserves title strip + tick room");
 });
 
@@ -54,10 +63,12 @@ check("location 1, rotation 0: horizontal title kept inside the left edge", () =
   const f = fig();
   applyAxisFrame(f, opts({ yTitleLocation: 1, yTitleRotation: 0 }));
   const a = ann(f);
-  // halfW = 58.5 → x = 62.5/640 (base: centred at −56/640, "My" clipped);
-  // halfH = 8.125 → y clamped from 1 to (460−12.125)/460.
-  ok(Math.abs((a.x as number) - 62.5 / 640) < 1e-12, `x inside: ${a.x}`);
-  ok(Math.abs((a.y as number) - (460 - 12.125) / 460) < 1e-12, `y inside top: ${a.y}`);
+  // halfW = 58.5, margin l grows to 169, plotW = 455: centre 62.5px
+  // from the left edge is paper (62.5−169)/455. At location 1 the
+  // short title's top (444+8.125px) is already inside the sheet, so
+  // y stays at the plot top.
+  ok(Math.abs((a.x as number) - -106.5 / 455) < 1e-12, `x in the reserved strip: ${a.x}`);
+  strictEqual(a.y, 1, `y at the plot top, inside the sheet: ${a.y}`);
   strictEqual((f.layout.margin as Record<string, unknown>).l, 169, "margin reserves the horizontal title + ticks");
 });
 
@@ -77,8 +88,12 @@ check("horizontal graphs: the title sits inside the bottom edge, shifted along X
   ((f.layout.xaxis as Record<string, unknown>).title as Record<string, unknown>).text = "My Y Axis Title";
   applyAxisFrame(f, opts({ yTitleLocation: 0, yTitleRotation: 0 }), { horizontal: true });
   const a = ann(f);
-  ok(Math.abs((a.x as number) - 62.5 / 640) < 1e-12, `x shifted inside: ${a.x}`);
-  ok(Math.abs((a.y as number) - 12.125 / 460) < 1e-12, `y inside bottom: ${a.y}`);
+  // plotW = 564 (l=60, r=16): x clamped from 0 to (62.5−60)/564 so the
+  // title's left end stays on the sheet. Margin b grows to 69,
+  // plotH = 375: centre 12.125px from the bottom edge is paper
+  // (12.125−69)/375, below the tick labels.
+  ok(Math.abs((a.x as number) - 2.5 / 564) < 1e-12, `x shifted inside: ${a.x}`);
+  ok(Math.abs((a.y as number) - -56.875 / 375) < 1e-12, `y in the reserved strip: ${a.y}`);
   ok((f.layout.margin as Record<string, unknown>).b as number >= 68, "bottom margin reserved");
 });
 

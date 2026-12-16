@@ -482,7 +482,15 @@ export function insertRows(data: TableData, at: number, count: number): TableDat
     excluded: remapExcluded(data, (r, c) => [shift(r), c]),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => [shift(r), c]),
     rowGroups: shiftRowGroupsForInsert(data.rowGroups, at, count),
-    linkedPaste: data.linkedPaste ? linkedPasteAfterInsert(data.linkedPaste, "row", at, count) : undefined,
+    // An insert strictly inside the linked block tears it (only the anchor
+    // could follow): the link goes, values stay — the same refusal class
+    // as the multi-row sort refusal. At/above the anchor it shifts whole.
+    linkedPaste:
+      data.linkedPaste && data.linkedPaste.row < at && at < data.linkedPaste.row + data.linkedPaste.rows
+        ? undefined
+        : data.linkedPaste
+          ? linkedPasteAfterInsert(data.linkedPaste, "row", at, count)
+          : undefined,
   };
 }
 
@@ -540,6 +548,10 @@ export function rowOrderForSort(data: TableData, column: number, direction: RowS
 export function sortRowsByColumn(data: TableData, column: number, direction: RowSortDirection): TableData {
   const order = rowOrderForSort(data, column, direction);
   if (!order) return data;
+  // Already sorted (sweep 129 L4): the identity permutation returns
+  // the data itself, so the store's identity guard makes it a no-op
+  // instead of a dirty undo step that drops cached results.
+  if (order.every((r, i) => r === i)) return data;
   const at = new Map(order.map((old, next) => [old, next]));
   return {
     ...data,
@@ -568,7 +580,14 @@ export function deleteRows(data: TableData, at: number, count: number): TableDat
     excluded: remapExcluded(data, (r, c) => (shift(r) === null ? null : [shift(r)!, c])),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => (shift(r) === null ? null : [shift(r)!, c])),
     rowGroups: shiftRowGroupsForDelete(data.rowGroups, at, count),
-    linkedPaste: data.linkedPaste ? linkedPasteAfterDelete(data.linkedPaste, "row", at, count) : undefined,
+    // A deletion starting strictly inside the linked block tears it (the
+    // span would outlive the block by the deleted rows): link goes.
+    linkedPaste:
+      data.linkedPaste && data.linkedPaste.row < at && at < data.linkedPaste.row + data.linkedPaste.rows
+        ? undefined
+        : data.linkedPaste
+          ? linkedPasteAfterDelete(data.linkedPaste, "row", at, count)
+          : undefined,
   };
 }
 
@@ -587,7 +606,13 @@ export function insertColumns(data: TableData, at: number, count: number, type: 
     rows,
     excluded: remapExcluded(data, (r, c) => [r, c >= at ? c + count : c]),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => [r, c >= at ? c + count : c]),
-    linkedPaste: data.linkedPaste ? linkedPasteAfterInsert(data.linkedPaste, "col", at, count) : undefined,
+    // Interior column insert tears the block, as on rows (plane6 lane G).
+    linkedPaste:
+      data.linkedPaste && data.linkedPaste.col < at && at < data.linkedPaste.col + data.linkedPaste.cols
+        ? undefined
+        : data.linkedPaste
+          ? linkedPasteAfterInsert(data.linkedPaste, "col", at, count)
+          : undefined,
   };
 }
 
@@ -735,7 +760,13 @@ export function deleteColumns(data: TableData, at: number, count: number): Table
     // A deleted row-label source goes with its column.
     labelVariable: data.labelVariable !== undefined && columns.includes(data.labelVariable) ? data.labelVariable : undefined,
     levelOrder: levelOrderOfColumns(data.levelOrder, columns),
-    linkedPaste: data.linkedPaste ? linkedPasteAfterDelete(data.linkedPaste, "col", at, n) : undefined,
+    // Interior column delete tears the block, as on rows (plane6 lane G).
+    linkedPaste:
+      data.linkedPaste && data.linkedPaste.col < at && at < data.linkedPaste.col + data.linkedPaste.cols
+        ? undefined
+        : data.linkedPaste
+          ? linkedPasteAfterDelete(data.linkedPaste, "col", at, n)
+          : undefined,
     // A deleted calculated variable goes with its column; a formula that
     // used a deleted source keeps its text and reads as an error until it
     // is edited or removed (the recompute names the missing variable).
@@ -764,7 +795,14 @@ export function permuteColumns(data: TableData, order: number[]): TableData {
     rows: data.rows.map((row) => order.map((c) => row[c] ?? null)),
     excluded: remapExcluded(data, (r, c) => [r, at(c)]),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => [r, at(c)]),
-    linkedPaste: data.linkedPaste ? { ...data.linkedPaste, col: at(data.linkedPaste.col) } : undefined,
+    // The link survives only when the block itself moves whole, in order:
+    // a permutation that scatters or reorders its columns tears the span
+    // (plane6 lane G) — values stay, the link goes.
+    linkedPaste: data.linkedPaste
+      ? Array.from({ length: data.linkedPaste.cols }, (_, i) => at(data.linkedPaste!.col + i) === at(data.linkedPaste!.col) + i).every(Boolean)
+        ? { ...data.linkedPaste, col: at(data.linkedPaste.col) }
+        : undefined
+      : undefined,
   };
 }
 
@@ -803,8 +841,12 @@ export function dropColumns(data: TableData, columns: number[]): TableData {
     // A deleted row-label source goes with its column.
     labelVariable: data.labelVariable !== undefined && nextColumns.includes(data.labelVariable) ? data.labelVariable : undefined,
     levelOrder: levelOrderOfColumns(data.levelOrder, nextColumns),
+    // The link survives only when every block column survives, together
+    // and in order; dropping a non-anchor block column tears the span
+    // (plane6 lane G) — values stay, the link goes.
     linkedPaste: data.linkedPaste
-      ? at(data.linkedPaste.col) < 0
+      ? at(data.linkedPaste.col) < 0 ||
+        !Array.from({ length: data.linkedPaste.cols }, (_, i) => at(data.linkedPaste!.col + i) === at(data.linkedPaste!.col) + i).every(Boolean)
         ? undefined
         : { ...data.linkedPaste, col: at(data.linkedPaste.col) }
       : undefined,
@@ -943,11 +985,16 @@ export function renameGroup(data: TableData, oldKey: string, newKey: string): Ta
   const widths = data.widths && Object.fromEntries(Object.entries(data.widths).map(([n, w]) => [rename(n), w]));
   const decimals =
     data.decimals && Object.fromEntries(Object.entries(data.decimals).map(([n, d]) => [rename(n), d]));
+  // The integer declaration follows the new full names too (plane6 lane G):
+  // leaving it keyed by the old names silently disarmed the guard.
+  const integerColumns =
+    data.integerColumns && Object.fromEntries(Object.entries(data.integerColumns).map(([n, v]) => [rename(n), v]));
   return {
     ...data,
     columns: data.columns.map(rename),
     widths,
     decimals,
+    integerColumns,
   };
 }
 
@@ -969,11 +1016,15 @@ export function renameSubgroup(data: TableData, groupKey: string, oldSub: string
   const widths = data.widths && Object.fromEntries(Object.entries(data.widths).map(([n, w]) => [rename(n), w]));
   const decimals =
     data.decimals && Object.fromEntries(Object.entries(data.decimals).map(([n, d]) => [rename(n), d]));
+  // The integer declaration follows the new full names too (plane6 lane G).
+  const integerColumns =
+    data.integerColumns && Object.fromEntries(Object.entries(data.integerColumns).map(([n, v]) => [rename(n), v]));
   return {
     ...data,
     columns: data.columns.map(rename),
     widths,
     decimals,
+    integerColumns,
   };
 }
 

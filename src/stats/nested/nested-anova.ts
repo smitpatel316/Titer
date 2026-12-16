@@ -168,7 +168,7 @@ export async function runNestedAnova(
             (v.ssbSc ?? v.ssb ?? 0) + (v.sswSc ?? v.ssw ?? 0),
             v.pLo,
             v.pHi,
-            { dfEffect: v.dfn, dfError: v.dfd },
+            { dfEffect: v.dfn, dfError: v.dfd, totalEqualsPartial: true },
           ),
         ];
   return {

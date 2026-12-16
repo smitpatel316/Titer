@@ -34,7 +34,7 @@ import { paletteOf } from "../../lib/palettes";
 import { computeGroupedDEG } from "../../lib/deg";
 import { useAnalysis, useAnalyses } from "../analyses/use-analysis";
 import { infoSheetsOf, resolveGraphOptions } from "../../lib/info-sheets";
-import { addToLayout, axisKind, choosableSets, GRAPHS, graphHasValueAxis, graphSeriesDataset, plotColumns, settingsAxis } from ".";
+import { addToLayout, axisKind, choosableSets, GRAPHS, grandStatValues, graphHasValueAxis, graphSeriesDataset, plotColumns, settingsAxis } from ".";
 import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
 import { listSamples } from "../../flow/store";
 import { readFlowSample, type FlowSampleRef } from "../../flow/sample";
@@ -1378,13 +1378,18 @@ export function GraphView({ node }: { node: ProjectNode }) {
       addToLayout(fig, { annotations: labels });
       if (graphHasValueAxis(type, curOptions, curAtValues) && curOptions.refLines?.length)
         addToLayout(fig, refLineParts(curOptions, !!curHorizontal, type));
-      // Grand mean/median lines (seq 369) over every drawn value, as the
-      // export builder draws them.
-      if (graphHasValueAxis(type, curOptions, curAtValues) && (curOptions.grandMean || curOptions.grandMedian)) {
-        const valueCols = curFamily === "xy" ? curColumns.slice(1) : curColumns;
+      // Grand mean/median lines (seq 369) over the drawn data values
+      // on the left value axis (`grandStatValues` — sweep 129 M6), as
+      // the export builder draws them.
+      if (curOptions.grandMean || curOptions.grandMedian) {
         addToLayout(
           fig,
-          grandStatParts(curOptions, valueCols.flatMap((c) => c.values), !!curHorizontal, type),
+          grandStatParts(
+            curOptions,
+            grandStatValues(type, curColumns, curOptions, curDrawDataset?.summary),
+            !!curHorizontal,
+            type,
+          ),
         );
       }
       // What was drawn by hand, over everything else, on a graph with axes.
@@ -1396,7 +1401,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       applyAxisFrame(fig, curBuildOptions, {
         horizontal: !!curHorizontal,
         rowTitles: curDrawDataset?.titles,
-        rowXs: splitXY(curColumns).x?.values,
+        rowXs: splitXY(curColumns).x?.byRow,
       });
       // The inset panel (parity/graph-inset-zoom): copies of the built
       // traces (base chart and overlays alike) inside the zoom window,
@@ -1790,7 +1795,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
               },
               // Nudging (seq 365) is offered where the drawn points carry
               // keys: the XY scatter family on a numeric axis, and the
-              // grouped points (interleaved scatter, bars with points on).
+              // grouped points (interleaved scatter, bars incl. horizontal with points on).
               // Summarized points carry no keys, so the rows are refused
               // there (XY replicates shown as their mean; a summary grouped
               // table, which draws no individual points at all) instead of
@@ -1801,13 +1806,14 @@ export function GraphView({ node }: { node: ProjectNode }) {
                   ? undefined
                   : type === "grouped-scatter" && dataset?.summary !== "replicates"
                     ? undefined
-                    : type === "grouped-bars" && !(options.showPoints && dataset?.summary === "replicates")
+                    : (type === "grouped-bars" || type === "grouped-hbars") && !(options.showPoints && dataset?.summary === "replicates")
                       ? undefined
                       : type === "xy-scatter" ||
                           type === "xy-bar-scatter" ||
                           type === "grouped-scatter" ||
                           type === "grouped-bars-scatter" ||
-                          type === "grouped-bars"
+                          type === "grouped-bars" ||
+                          type === "grouped-hbars"
                         ? {
                             dx: options.pointOffsets?.[[...selected][0]]?.x ?? 0,
                             dy: options.pointOffsets?.[[...selected][0]]?.y ?? 0,

@@ -306,7 +306,7 @@ case_("pinned-only: swap helper deletes the backup before first launch; no clean
 // ── App-data preservation: the bundle identifier is the data-dir anchor [pin] ──
 case_("app-data dir anchor: tauri identifier unchanged [pin]", () => {
   const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
-  eq(conf.identifier, "net.smitpatel.helix", "identifier names the app-data dir (settings, session, backups, hosted-connection.json live under it; a bundle swap does not move it)");
+  eq(conf.identifier, "net.smitpatel.titer", "identifier names the app-data dir (2.5.0 identity migration adopts net.smitpatel.helix data on first launch)");
 });
 
 console.warn = origWarn;

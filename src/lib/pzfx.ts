@@ -140,6 +140,11 @@ const MAX_XML_DEPTH = 200;
 export const MAX_PZFX_CHARS = 32 * 1024 * 1024;
 export const MAX_PZFX_VALUES = 2_000_000;
 export const MAX_PZFX_ELEMENTS = 2_500_000;
+/** Attributes on one element (sweep 129): the element budget counts
+ *  elements, not attributes, so one element carrying millions of
+ *  distinct attributes allocated a huge attrs object no cap counted.
+ *  A real Prism element carries ≤ ~10. */
+export const MAX_PZFX_ATTRS_PER_ELEMENT = 64;
 
 /** How many `<d…` values `text` holds, stopping once past `cap` (a
  *  crafted giant file must not cost a full scan either). Only `<d>`,
@@ -225,6 +230,7 @@ function parseXml(text: string): XmlNode {
     if (tag === undefined) throw new Error("Not a valid .pzfx file (bad element name).");
     i += tag.length;
     const attrs: Record<string, string> = {};
+    let attrCount = 0;
     for (;;) {
       skipWs();
       if (text.startsWith("/>", i)) {
@@ -252,6 +258,9 @@ function parseXml(text: string): XmlNode {
         if (end < 0) fail("unclosed attribute value");
         value = decodeEntities(text.slice(i, end));
         i = end + 1;
+      }
+      if (++attrCount > MAX_PZFX_ATTRS_PER_ELEMENT) {
+        fail(`<${tag}> carries over ${MAX_PZFX_ATTRS_PER_ELEMENT} attributes`);
       }
       attrs[name] = value;
     }

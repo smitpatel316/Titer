@@ -85,6 +85,6 @@ export async function runTransformConcentrations(
     ],
     groups: (await describe([column])).groups,
     notes,
-    convertedColumns: [{ column: name, fromUnit, toUnit, values }],
+    convertedColumns: [{ column: name, fromUnit, toUnit, values, sourceRows: column.byRow.length }],
   };
 }

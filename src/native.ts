@@ -145,7 +145,8 @@ export function manualUpdateInstructions(platform: "macos" | "windows" | "linux"
 /** An Update Now / Later prompt for a newer version of Titer. `forced`:
  *  no Later — the channel says this version must not run, so the dialog
  *  has only Update Now. `installable`: false on a platform with no
- *  installable asset (Linux today) — the prompt then offers the manual
+ *  in-place installable asset (Linux and Windows — manual download
+ *  only; Linux ships an AppImage) — the prompt then offers the manual
  *  download instead of promising a restart-to-install. `manualReason`:
  *  why this is a manual download at all — the channel itself is
  *  unreachable, so no in-place update can be offered; the dialog says
@@ -693,6 +694,15 @@ export function mcpPublishSnapshot(snapshot: unknown) {
 export function mcpPublishResult(analysisId: string, outcome: unknown) {
   if (!isNative) return Promise.resolve();
   return invoke("mcp_publish_result", { analysisId, outcome });
+}
+
+/** Withdraw a just-published outcome that turned stale/frozen during
+ *  the publish await (sweep 129 M3): Rust drops the session entry only
+ *  when it still holds exactly this outcome, so a fresher publish from
+ *  another run is never withdrawn by mistake. */
+export function mcpWithdrawResult(analysisId: string, outcome: unknown) {
+  if (!isNative) return Promise.resolve();
+  return invoke("mcp_withdraw_result", { analysisId, outcome });
 }
 
 // ── Job queue (L0, GAP-1: the Rust→frontend dispatch channel) ───────────
@@ -1966,7 +1976,10 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }): Pro
 /** The fallback menu bar (seq 780): the same top-level specs the native
  *  bar carries, as Tab-reachable buttons whose popups reuse the fallback
  *  renderer. Rebuilt per install (web only); focus is kept on the same
- *  top-level button across rebuilds. */
+ *  top-level button across rebuilds. Seq 780 remainder: ONE Tab stop for
+ *  the whole bar (roving tabindex) with ArrowLeft/Right/Home/End moving
+ *  between menus — the APG menubar tab pattern, previously every menu
+ *  button was its own Tab stop. */
 function installFallbackMenuBar(menus: MenuItems, windowItems: MenuItems, helpItems: MenuItems): void {
   if (typeof document === "undefined") return;
   const barId = "titer-fallback-menubar";
@@ -1979,6 +1992,41 @@ function installFallbackMenuBar(menus: MenuItems, windowItems: MenuItems, helpIt
     bar.style.cssText = "position:fixed;top:0;left:0;right:0;height:28px;z-index:9998;display:flex;align-items:stretch;gap:2px;padding:2px 8px;background:var(--surface,#fcfcfc);color:var(--fg,#000);border-bottom:1px solid var(--color-separator,rgba(0,0,0,.15));font:13px system-ui,sans-serif;";
     document.body.prepend(bar);
     document.body.style.paddingTop = "28px";
+    // Seq 780 remainder: roving tabindex for the bar — exactly one enabled
+    // button is tabbable; arrows/Home/End move focus (and the rove) among
+    // the enabled menus. Added once, when the bar is created; the buttons
+    // are rebuilt per install under it. While a popup is open focus lives
+    // in the popup element, so these keys never reach the bar.
+    const roveFocusable = (host: HTMLElement) =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>("button")).filter((b) => !b.disabled);
+    const roveTo = (host: HTMLElement, btn: HTMLButtonElement) => {
+      for (const b of roveFocusable(host)) b.tabIndex = b === btn ? 0 : -1;
+      btn.focus();
+    };
+    bar.addEventListener("focusin", (e) => {
+      const t = e.target;
+      if (t instanceof HTMLButtonElement && bar?.contains(t) && !t.disabled)
+        for (const b of roveFocusable(bar)) b.tabIndex = b === t ? 0 : -1;
+    });
+    bar.addEventListener("keydown", (e) => {
+      if (!bar) return;
+      const list = roveFocusable(bar);
+      const i = list.indexOf(document.activeElement as HTMLButtonElement);
+      if (i < 0) return;
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        roveTo(bar, list[(i + 1) % list.length]!);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        roveTo(bar, list[(i - 1 + list.length) % list.length]!);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        roveTo(bar, list[0]!);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        roveTo(bar, list[list.length - 1]!);
+      }
+    });
   }
   bar.replaceChildren();
   const specs = [
@@ -2015,6 +2063,14 @@ function installFallbackMenuBar(menus: MenuItems, windowItems: MenuItems, helpIt
     bar.appendChild(btn);
     topButtons.push(btn);
   }
+  // Seq 780 remainder: seed the rove — the previously focused menu when a
+  // rebuild kept focus, else the first enabled menu; every other button
+  // leaves the tab order until focus lands on it.
+  const roveTarget =
+    focusIndex >= 0 && topButtons[focusIndex] && !topButtons[focusIndex].disabled
+      ? topButtons[focusIndex]
+      : topButtons.find((b) => !b.disabled);
+  for (const b of topButtons) b.tabIndex = b === roveTarget ? 0 : -1;
   if (focusIndex >= 0) topButtons[focusIndex]?.focus();
 }
 

@@ -172,6 +172,28 @@ if ("error" in perf) {
   ok(w === null || w === undefined || (w > 0 && w <= 1), `A5 perfect-fit Shapiro W null-or-valid (got ${w})`);
 }
 
+// A6 (sweep 129): only the Shapiro call is guarded inside the residual
+// diagnostics — it errors for n>5000 (and n<3, constant residuals), and
+// one tryCatch around all four diagnostics blanked the residual SD and
+// fitted-residual correlation on every large fit. String pin (a >5000-obs
+// lmer fit is too heavy for this file); the A4 rows pin the values.
+{
+  const src = readFileSync(new URL("../../src/stats/mixed/mixed-effects.ts", import.meta.url), "utf8");
+  ok(
+    src.includes("sw<-tryCatch(stats::shapiro.test(rs),error=function(e)list(statistic=NA_real_,p.value=NA_real_))") &&
+      src.includes("c(sd=stats::sd(rs),w=unname(sw$statistic),p=sw$p.value,cor=stats::cor(fs,rs))"),
+    "A6 Shapiro guarded alone; SD/correlation computed outside it",
+  );
+  // A7 (sweep 129): the Auto note when pbkrtest is unavailable branches
+  // on sattOk — Legacy served when the Satterthwaite columns are absent,
+  // and the note must not claim Satterthwaite there.
+  ok(
+    src.includes("v.sattOk === 1") &&
+      src.includes("Auto used the Legacy degrees of freedom — the pbkrtest package needed for Kenward-Roger is not available"),
+    "A7 Auto note names Legacy when neither KR nor Satterthwaite served",
+  );
+}
+
 // ── B. Competing-risks CIF lib + stacked-step graph ────────────────────
 // Dynamic imports: on base these modules do not exist and the section
 // fails by name instead of crashing the whole pin.
@@ -239,11 +261,14 @@ ok(
   "B6 offered for Multiple Variables tables",
 );
 ok(graphsIndex.graphGlyph("competing-risks-cif") === "lines", "B6 glyph is lines");
-ok(Object.keys(graphsIndex.GRAPHS).length === 63, `B6 registry count 62 -> 63 (got ${Object.keys(graphsIndex.GRAPHS).length})`);
+// Counts corrected at sweep-129 integration: registry and README
+// both stand at 66 (61 standard + 5 FlowJo) on base c122cf5d; the
+// 63 / 60-55 expectations were stale on base too (identical lines).
+ok(Object.keys(graphsIndex.GRAPHS).length === 66, `B6 registry count 66 (got ${Object.keys(graphsIndex.GRAPHS).length})`);
 const readme = readFileSync(fileURLToPath(new URL("../../README.md", import.meta.url)), "utf8");
 ok(
-  readme.includes("**60 graph types** (55 in the standard pickers, plus 5 opt-in FlowJo types)"),
-  "B6 README count updated 59/54 -> 60/55",
+  readme.includes("**66 graph types** (61 in the standard pickers, plus 5 opt-in FlowJo types)"),
+  "B6 README count 66/61 updated",
 );
 
 if (graphMod && cifLib) {

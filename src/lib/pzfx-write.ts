@@ -324,6 +324,7 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
     throw new Error("This project has no data tables to write — a .pzfx file with no tables isn't a Prism file.");
   }
 
+  const writtenTableIds = new Set<string>();
   const tableXml: string[] = [];
   const tableIds: string[] = [];
 
@@ -352,6 +353,86 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
             ? `${displayName} is a Nested table — no verified .pzfx representation of a nested table exists in Titer's file corpus, so it was written as a OneWay (Column) table with all values and column names preserved; re-create the group/subgroup nesting in Prism.`
             : `${displayName} is a Multiple variables table — .pzfx has no separate table format for it in Titer's verified file corpus, so it was written as a OneWay (Column) table with all values and column names preserved; re-create it as a Multiple Variables table in Prism.`,
       });
+    }
+    // Presentation/metadata a .pzfx table cannot carry is named, never
+    // dropped silently (mirroring the .prism writer): cell colors, display
+    // decimals, factor-C row bands, the MV-only extras, a linked paste's
+    // live link, a simulation spec and provenance note, custom widths, a
+    // frozen title column, an SD error format, a custom row-title heading
+    // and a computed table's transform link. Every value is written.
+    if (tableType === "multiple") {
+      const mvBits: string[] = [];
+      if (data.calculated?.length) {
+        mvBits.push(
+          `calculated variables (${data.calculated.map((c) => c.name).join(", ")}) — their values are written, their formulas are not`,
+        );
+      }
+      if (data.variableTypes && Object.keys(data.variableTypes).length > 0) mvBits.push("per-column variable types");
+      if (data.levelOrder && Object.keys(data.levelOrder).length > 0) mvBits.push("categorical level orders");
+      if (data.labelVariable) mvBits.push(`its label variable “${data.labelVariable}”`);
+      if (mvBits.length) {
+        issues.push({
+          severity: "warning",
+          message: `${displayName} also loses ${mvBits.join("; ")} — not written to .pzfx.`,
+        });
+      }
+    }
+    const cellBackgroundCount = data.cellBackgrounds ? Object.keys(data.cellBackgrounds).length : 0;
+    if (cellBackgroundCount > 0) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} has ${cellBackgroundCount} cell background color${cellBackgroundCount === 1 ? "" : "s"} — cell colors are not written to .pzfx; every value, colored cells included, is written.`,
+      });
+    }
+    if (data.decimals && Object.keys(data.decimals).length > 0) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} has per-column decimal places (${Object.keys(data.decimals).join(", ")}) — display decimals are not written to .pzfx (every column writes Decimals="0"); values are written at full precision.`,
+      });
+    }
+    if (data.rowGroups && data.rowGroups.length > 0) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} has factor-C row bands (${data.rowGroups.map((g) => g.name).join(", ")}) — .pzfx carries no row bands, so the table was written without them; re-create the bands in Prism.`,
+      });
+    }
+    const droppedTableBits: string[] = [];
+    if (data.linkedPaste) droppedTableBits.push("its linked-paste link (values are written as static values)");
+    if (data.simulation) droppedTableBits.push("its simulation spec");
+    if (data.notes) droppedTableBits.push("its provenance note");
+    if (data.widths && Object.keys(data.widths).length > 0) droppedTableBits.push("custom column widths");
+    if (data.freezeTitle) droppedTableBits.push("its frozen title column");
+    if (data.errorFormat === "sd") droppedTableBits.push("its SD error format");
+    if (data.rowTitleHeader && data.rowTitleHeader !== data.columns[0]) {
+      droppedTableBits.push(`its row-title heading “${data.rowTitleHeader}”`);
+    }
+    if (table.transform) droppedTableBits.push("its transform link (written with its current values as a static table)");
+    if (data.integerColumns && Object.keys(data.integerColumns).length > 0) {
+      droppedTableBits.push(`its integer-only columns (${Object.keys(data.integerColumns).join(", ")})`);
+    }
+    if (data.hideRowTitles) droppedTableBits.push("its hidden row titles");
+    if (droppedTableBits.length) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} has ${droppedTableBits.join("; ")} — not written to .pzfx; every value is written.`,
+      });
+    }
+    // A date/elapsed X conversion has no .pzfx home: the values are written
+    // as numbers (years since the first date, or converted elapsed
+    // amounts), so the units/start date/day-first reading is lost. Name
+    // whichever part is set instead of letting it vanish silently.
+    if (tableType === "xy" && (data.xFormat === "date" || data.xFormat === "elapsed")) {
+      const convBits: string[] = [];
+      if (data.xFormat === "elapsed") convBits.push("its elapsed-time format");
+      if (data.xConversion && data.xConversion.units !== "days") convBits.push(`its conversion units (${data.xConversion.units})`);
+      if (data.xConversion?.startDate) convBits.push(`its conversion start date (${data.xConversion.startDate})`);
+      if (data.xConversion?.dayFirst === true) convBits.push("its day-first reading");
+      if (convBits.length) {
+        issues.push({
+          severity: "warning",
+          message: `${displayName} has ${convBits.join("; ")} — the X conversion is not written to .pzfx; the X values are written as numbers.`,
+        });
+      }
     }
     const rowCount = data.rows.length;
     if (rowCount === 0) {
@@ -464,6 +545,18 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
         }
         part.groups.push(groups[gi]);
       });
+      // A declared summary format the columns do not hold writes by the
+      // shape the columns actually have — name the mismatch (mirroring
+      // the .prism writer's grouped fallback warning).
+      if (data.summaryFormat && data.summaryFormat !== "replicates") {
+        const declaredYFormat = GROUPED_SUMMARY_YFORMAT[data.summaryFormat];
+        if (!groupShapes.includes(declaredYFormat)) {
+          issues.push({
+            severity: "warning",
+            message: `${displayName} declares the ${data.summaryFormat} summary format, but its columns do not hold that shape — it was written as ${groupShapes[0] ?? "replicates"} with all values preserved; the declared format itself is not carried.`,
+          });
+        }
+      }
       const splitTitles = partGroups.map((p) => `${name} (${p.label})`);
       if (partGroups.length > 1) {
         issues.push({
@@ -527,6 +620,7 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
           `<${tag} ID="${id}" XFormat="${xFormat}"${yFormat ? ` YFormat="${yFormat}"` : ""}${replicates !== undefined && yFormat === "replicates" ? ` Replicates="${replicates}"` : ""} TableType="${prismTableType}" EVFormat="AsteriskAfterNumber"><Title>${escapeXml(partTitle)}</Title>${emitRowTitles ? `<RowTitlesColumn Width="39"><Subcolumn>${Array.from({ length: rowCount }, (_, r) => { const v = rowTitles[r]; return v === null ? `<d/>` : `<d>${escapeXml(v)}</d>`; }).join("")}</Subcolumn></RowTitlesColumn>` : ""}${yXml}</${tag}>`,
         );
         report.tables.push(partTitle);
+        writtenTableIds.add(table.id);
       }
       continue;
     }
@@ -663,6 +757,7 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
         `<${tag} ID="${id}" XFormat="${xFormat}"${yFormat ? ` YFormat="${yFormat}"` : ""}${replicates !== undefined ? ` Replicates="${replicates}"` : ""} TableType="${prismTableType}" EVFormat="AsteriskAfterNumber"><Title>${escapeXml(partTitle)}</Title>${emitRowTitles ? `<RowTitlesColumn Width="39"><Subcolumn>${Array.from({ length: rowCount }, (_, r) => { const v = rowTitles[r]; return v === null ? `<d/>` : `<d>${escapeXml(v)}</d>`; }).join("")}</Subcolumn></RowTitlesColumn>` : ""}${xXml}${xAdvanced ?? ""}${yXml}</${tag}>`,
       );
       report.tables.push(partTitle);
+      writtenTableIds.add(table.id);
     }
   }
 
@@ -705,6 +800,93 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
       message: `Saved layout style presets not written (${project.savedLayouts.length}): ${project.savedLayouts.map((l) => l.name).join("; ")} — a .pzfx file carries no Titer style presets.`,
     });
   }
+  // Everything else a .pzfx write cannot carry, named the same way the
+  // .prism writer names it: flow samples, project scripts, the template
+  // block, the project name and forward-compat unknown keys.
+  const sampleNames = Object.values(project.nodes)
+    .filter((n) => n.type === "sample")
+    .map((n) => n.name);
+  if (sampleNames.length) {
+    issues.push({
+      severity: "warning",
+      message: `Flow samples not written (${sampleNames.length}): ${sampleNames.join("; ")} — a .pzfx file carries no flow samples.`,
+    });
+  }
+  if (project.scripts?.length) {
+    issues.push({
+      severity: "warning",
+      message: `Project scripts not written (${project.scripts.length}): ${project.scripts.map((s) => s.name).join("; ")} — .pzfx does not carry Titer scripts.`,
+    });
+  }
+  if (project.template) {
+    issues.push({
+      severity: "warning",
+      message: `Template details not written: “${project.template.name ?? "(unnamed)"}” (${project.template.kind}) — a .pzfx file carries no template block, so the sheets were written as a plain project.`,
+    });
+  }
+  if (project.projectName) {
+    issues.push({
+      severity: "warning",
+      message: `Project name not written: “${project.projectName}” — a .pzfx file carries no project name in Titer's verified file corpus.`,
+    });
+  }
+  const unknownKeys = [...Object.keys(project.fileUnknowns ?? {}), ...Object.keys(project.projectUnknowns ?? {})];
+  if (unknownKeys.length) {
+    issues.push({
+      severity: "warning",
+      message: `Unknown file/project keys not written (${unknownKeys.length}): ${unknownKeys.join(", ")} — future-version data a .pzfx file cannot carry.`,
+    });
+  }
+  // Titer-local presentation on a sheet — the user's note, tags, Navigator
+  // highlight, floating sticky notes — has no .pzfx home, on tables,
+  // analyses and info sheets alike (mirroring .prism). Graphs, figures
+  // and flow samples are named above/below, so they are excluded here.
+  for (const node of Object.values(project.nodes)) {
+    if (node.type === "graph" || node.type === "figure" || node.type === "sample") continue;
+    const bits: string[] = [];
+    if (node.notes) bits.push("its note");
+    if (node.tags?.length) bits.push(`its tags (${node.tags.join(", ")})`);
+    if (node.highlight) bits.push("its highlight");
+    if (node.floatingNotes?.length) {
+      bits.push(`${node.floatingNotes.length} floating note${node.floatingNotes.length === 1 ? "" : "s"}`);
+    }
+    if (bits.length) {
+      issues.push({
+        severity: "warning",
+        message: `“${node.name}” has ${bits.join("; ")} — not written to .pzfx.`,
+      });
+    }
+  }
+  // Tables and info sheets the root-order loops never reached (missing
+  // from rootOrder) are left out entirely — name them, like the .prism
+  // writer does, instead of dropping them silently. Frozen written
+  // sheets likewise lose their freeze state, which .pzfx cannot carry.
+  const visitedTableIds = new Set(tables.map((t) => t.id));
+  const infoNodesEarly = project.rootOrder.map((id) => project.nodes[id]).filter((n) => n?.type === "info");
+  const writtenInfoIdsEarly = new Set(infoNodesEarly.map((n) => n.id));
+  for (const node of Object.values(project.nodes)) {
+    if (node.type === "table" && !visitedTableIds.has(node.id)) {
+      issues.push({
+        severity: "warning",
+        message: `“${node.name}” is missing from the project order — the table was left out and not written to .pzfx.`,
+      });
+    }
+    if (node.type === "info" && !writtenInfoIdsEarly.has(node.id)) {
+      issues.push({
+        severity: "warning",
+        message: `“${node.name}” is missing from the project order — the info sheet was left out and not written to .pzfx.`,
+      });
+    }
+  }
+  const frozenWritten: string[] = [];
+  for (const t of tables) if (t.frozen && writtenTableIds.has(t.id)) frozenWritten.push(t.name);
+  for (const infoNode of infoNodesEarly) if (infoNode.frozen) frozenWritten.push(infoNode.name);
+  if (frozenWritten.length) {
+    issues.push({
+      severity: "warning",
+      message: `Frozen sheets were written without their freeze state (${frozenWritten.length}): ${frozenWritten.join("; ")} — a .pzfx file does not carry Titer's freeze state, so these sheets are live again on open.`,
+    });
+  }
 
   // Info sheets: one <Info> per info node (title, notes, name/value
   // constants) + InfoSequence refs — the exact reverse of pzfx.ts:641–667.
@@ -733,6 +915,15 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
       issues.push({
         severity: "warning",
         message: `“${infoNode.name}” is linked to a table, but .pzfx stores no table link for info sheets — the link was not written.`,
+      });
+    }
+    // A constant's own notes are not written (mirroring .prism): no
+    // verified .pzfx file carries a notes field on an info constant.
+    const notedConstants = (infoNode.info?.constants ?? []).filter((c) => c.notes);
+    if (notedConstants.length) {
+      issues.push({
+        severity: "warning",
+        message: `“${infoNode.name}” has notes on ${notedConstants.length} info constant${notedConstants.length === 1 ? "" : "s"} (${notedConstants.map((c) => c.name).join(", ")}) — constant notes are not written to .pzfx, so they stay in Titer; the constant names and values and the sheet notes are written.`,
       });
     }
     report.infoSheets.push(infoNode.name);

@@ -7,6 +7,7 @@
 // a locked object never receives a move patch from any helper here.
 import {
   DRAWING_OBJECT_KINDS,
+  MAX_DRAWINGS,
   MAX_PICTURE_BYTES,
   type DrawingGuides,
   type DrawingObject,
@@ -27,7 +28,11 @@ export type PlacementPatch = { x?: number; y?: number; width?: number; height?: 
 export function normalizeRotationDeg(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return 0;
   const deg = ((value % 360) + 360) % 360;
-  return Math.round(deg * 1000) / 1000;
+  const rounded = Math.round(deg * 1000) / 1000;
+  // 359.9999 rounds to 360 (sweep 129) — outside the stored [0, 360)
+  // form and truthy, so exporters took rotated paths for an
+  // effectively unrotated object. Re-modulo after rounding.
+  return rounded >= 360 ? 0 : rounded;
 }
 
 /** An object's rotation as stored: 0 is omitted, so old files and
@@ -200,6 +205,10 @@ export function constrainToAxis(dx: number, dy: number): { dx: number; dy: numbe
 
 // ── Guides and snap (seq 420) ─────────────────────────────────────────────
 
+/** Guides kept per axis (sweep 129): every snap scans all guides, so
+ *  a crafted file with a million of them made each drag O(1M). */
+export const MAX_GUIDES_PER_AXIS = 1000;
+
 /** Guides as a file holds them: finite, non-negative sheet px, sorted and
  *  de-duplicated per axis; none left reads as no guides. */
 export function normalizeGuides(raw: unknown): DrawingGuides | undefined {
@@ -209,7 +218,7 @@ export function normalizeGuides(raw: unknown): DrawingGuides | undefined {
     const nums = v
       .filter((n): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0)
       .map((n) => Math.round(n * 100) / 100);
-    return [...new Set(nums)].sort((a, b) => a - b);
+    return [...new Set(nums)].sort((a, b) => a - b).slice(0, MAX_GUIDES_PER_AXIS);
   };
   const { x, y } = raw as { x?: unknown; y?: unknown };
   const guides = { x: axis(x), y: axis(y) };
@@ -372,7 +381,13 @@ export function parseDrawingTransfer(text: string, freshId: () => string): Drawi
   if (marker !== DRAWING_TRANSFER_MARKER || !Array.isArray(objects)) return null;
   const groups = new Map<string, string>();
   const out: DrawingObject[] = [];
+  // Caps mirroring project-file validation (sweep 129): a crafted
+  // clipboard payload could carry unbounded objects, megabyte text/
+  // colour strings, 1e308 geometry and stroke widths — none of which
+  // a sheet can hold (MAX_DRAWINGS is the file reader's own cap).
+  const MAX_GEOMETRY = 100_000;
   for (const entry of objects) {
+    if (out.length >= MAX_DRAWINGS) break;
     if (typeof entry !== "object" || entry === null) continue;
     const e = entry as Record<string, unknown>;
     if (typeof e.kind !== "string" || !(DRAWING_OBJECT_KINDS as readonly string[]).includes(e.kind)) continue;
@@ -391,22 +406,24 @@ export function parseDrawingTransfer(text: string, freshId: () => string): Drawi
     const object: DrawingObject = {
       id: freshId(),
       kind,
-      x: Math.max(0, x),
-      y: Math.max(0, y),
-      width: Math.max(MIN_OBJECT_SIZE, width),
-      height: Math.max(MIN_OBJECT_SIZE, height),
+      x: Math.min(MAX_GEOMETRY, Math.max(0, x)),
+      y: Math.min(MAX_GEOMETRY, Math.max(0, y)),
+      width: Math.min(MAX_GEOMETRY, Math.max(MIN_OBJECT_SIZE, width)),
+      height: Math.min(MAX_GEOMETRY, Math.max(MIN_OBJECT_SIZE, height)),
     };
-    if (typeof e.text === "string") object.text = e.text;
+    if (typeof e.text === "string") object.text = e.text.slice(0, 10_000);
     if (num(e.fontSize) !== undefined) object.fontSize = Math.max(6, Math.min(200, num(e.fontSize)!));
-    if (typeof e.color === "string") object.color = e.color;
-    if (typeof e.fill === "string") object.fill = e.fill;
-    if (num(e.strokeWidth) !== undefined) object.strokeWidth = Math.max(0.5, num(e.strokeWidth)!);
+    if (typeof e.color === "string" && e.color.length <= 64) object.color = e.color;
+    if (typeof e.fill === "string" && e.fill.length <= 64) object.fill = e.fill;
+    if (num(e.strokeWidth) !== undefined) object.strokeWidth = Math.max(0.5, Math.min(100, num(e.strokeWidth)!));
     if (e.flip === true) object.flip = true;
     if (typeof e.src === "string" && kind === "picture") object.src = e.src;
     const rotation = storedRotation(e.rotation);
     if (rotation !== undefined) object.rotation = rotation;
     if (e.locked === true) object.locked = true;
-    const crop = normalizeCrop(e.crop);
+    // Crop is a picture field (the project-file reader keeps it so);
+    // on any other kind it is a crafted extra, dropped.
+    const crop = kind === "picture" ? normalizeCrop(e.crop) : undefined;
     if (crop) object.crop = crop;
     if (typeof e.groupId === "string" && e.groupId !== "") {
       let group = groups.get(e.groupId);

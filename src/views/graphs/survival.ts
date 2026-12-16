@@ -74,14 +74,20 @@ export function atRiskTicks(lo: number, hi: number, step?: number): number[] {
 
 /** The ticks the Number at Risk table tabulates at on a log time axis
  *  (seq 423): 1/2/5 ×10ᵏ on a log10 axis, powers of two on a log2 axis,
- *  within [lo, hi] — every nth tick when the range is wide, so the table
- *  keeps at most eight columns. Empty when the range holds no tick. */
-function atRiskLogTicks(lo: number, hi: number, scale: string): number[] {
+ *  powers of e on an ln axis (plane5 lane B: the ln axis ticks at eᵏ —
+ *  PR #149 — so the table tabulates there too, never at misaligned
+ *  1/2/5×10ᵏ), within [lo, hi] — every nth tick when the range is wide,
+ *  so the table keeps at most eight columns. Empty when the range holds
+ *  no tick. Exported for the lane pins, like `atRiskTicks`. */
+export function atRiskLogTicks(lo: number, hi: number, scale: string): number[] {
   if (!(lo > 0) || !(hi >= lo) || !Number.isFinite(hi)) return [];
-  const base = scale === "log2" ? 2 : 10;
-  const mantissas = base === 2 ? [1] : [1, 2, 5];
+  const base = scale === "log2" ? 2 : scale === "ln" ? Math.E : 10;
+  const mantissas = base === 10 ? [1, 2, 5] : [1];
   const full: number[] = [];
-  for (let k = Math.floor(Math.log(lo) / Math.log(base)) - 1; k <= 400; k++) {
+  // The cap only bounds the loop: eᵏ needs k to ~709 for the full finite
+  // range (10ᵏ stops at ~308, 2ᵏ at ~1024 — all break on p > hi·base,
+  // and base**k overflows to Infinity past the finite range).
+  for (let k = Math.floor(Math.log(lo) / Math.log(base)) - 1; k <= 1200; k++) {
     const p = base ** k;
     if (p > hi * base) break;
     for (const m of mantissas) {
@@ -335,7 +341,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
   const fig: GraphFigure = { data, layout: { ...layout, legend: { ...(layout.legend as object), traceorder: "normal" } } };
   // The Number at Risk table under the curve, at the X-axis major ticks:
   // nice linear steps on a linear axis (the user's step when set), and
-  // 1/2/5 (×10ᵏ, or 2ᵏ on log2) ticks on a log axis (seq 423) — from the
+  // 1/2/5 (×10ᵏ, 2ᵏ on log2, eᵏ on ln) ticks on a log axis (seq 423) — from the
   // axis limit when set, else the smallest positive time followed.
   if (options.survivalShowAtRisk && tableGroups.length) {
     const tickList =

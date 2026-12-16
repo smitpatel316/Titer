@@ -1063,13 +1063,16 @@ pub struct EditTableArgs {
     /// The table's id, as shown by titer_list_tables.
     pub table_id: String,
     /// The grid-menu op: insert-rows, delete-rows, insert-columns,
-    /// delete-columns, rename-column, rename-group, exclude-cells,
+    /// delete-columns, rename-column, rename-group, rename-subgroup,
+    /// paste-names, exclude-cells,
     /// include-cells, set-cell-background, freeze-title,
     /// convert-comma-decimals, set-summary-format, set-x-format, add-calculated-variable,
     /// set-calculated-variable, remove-calculated-variable,
     /// set-variable-type, set-level-order, set-decimal-places, paste-link,
     /// remove-link, generate-series, paste-transposed (seq 230),
-    /// add-data-set, reorder-data-set or remove-data-set (seq 309).
+    /// add-data-set, reorder-data-set or remove-data-set (seq 309),
+    /// sort-rows, rename-subcolumn, set-integer-column or
+    /// set-row-titles-hidden (seq 334/335/337/338).
     pub op: String,
     /// insert/delete-rows, insert/delete-columns: the 0-based row or
     /// column to act at (rows and columns are 0-based; column 0 holds the
@@ -1079,11 +1082,13 @@ pub struct EditTableArgs {
     /// insert/delete-rows, insert/delete-columns: how many (default 1).
     #[serde(default)]
     pub count: Option<usize>,
-    /// rename-column / rename-group: the column's index (same as `at`).
+    /// rename-column / rename-group / rename-subgroup: the column's
+    /// index (same as `at`); rename-subgroup and paste-names take any
+    /// sub-column of the subgroup at `column`.
     /// paste-link: the 0-based column to anchor the block at (default 0).
     #[serde(default)]
     pub column: Option<usize>,
-    /// rename-column / rename-group: the new name.
+    /// rename-column / rename-group / rename-subgroup: the new name.
     #[serde(default)]
     pub name: Option<String>,
     /// exclude-cells / include-cells: the cells, as "row,col" strings.
@@ -1103,6 +1108,11 @@ pub struct EditTableArgs {
     /// (with or without its leading `=`), e.g. `=Dose * 2`.
     #[serde(default)]
     pub formula: Option<String>,
+    /// paste-names: the clipboard block of names (a tab-separated row
+    /// or one name per row), pasted from `column` rightwards as
+    /// column, group or data-set names — the grid menu's Paste Names.
+    #[serde(default)]
+    pub text: Option<String>,
     /// paste-transposed: the clipboard block, rows of strings, numbers or
     /// null; it lands with rows and columns swapped.
     #[serde(default)]
@@ -1175,6 +1185,28 @@ pub struct EditTableArgs {
     /// None.)
     #[serde(default)]
     pub places: Option<Option<i64>>,
+    /// sort-rows: the sort direction — "asc" (default) or "desc".
+    #[serde(default)]
+    pub direction: Option<String>,
+    /// set-integer-column: whether the column takes whole numbers only
+    /// (seq 337). The field must be present for the op.
+    #[serde(default)]
+    pub integer: Option<bool>,
+    /// set-row-titles-hidden: whether the row-title column is hidden
+    /// (seq 338, display only). The field must be present for the op.
+    #[serde(default)]
+    pub hidden: Option<bool>,
+}
+
+/// Args for `titer_check_table_compatibility`: the table to preflight
+/// (seq 328).
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct CheckTableCompatibilityArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The table's id, as shown by titer_list_tables.
+    pub table_id: String,
 }
 
 /// Args for `titer_refresh_linked_data`: the table whose linked source file
@@ -1277,7 +1309,7 @@ pub struct RunAnalysisArgs {
     pub project_id: Option<String>,
     /// The table to analyse, as shown by titer_list_tables.
     pub table_id: String,
-    /// One of the 61 analysis types — never "compare-many-groups" or
+    /// One of the 62 analysis types — never "compare-many-groups" or
     /// "interpolate" (pass a concrete type instead; see the tool text).
     pub analysis_type: String,
     /// Params for that analysis (the AnalysisParams member for the type);
@@ -1365,7 +1397,7 @@ pub struct RerunAnalysisArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct GetAnalysisParamsArgs {
-    /// One of the 61 analysis types — never "compare-many-groups" or
+    /// One of the 62 analysis types — never "compare-many-groups" or
     /// "interpolate" (pass a concrete type instead; see the tool text).
     pub analysis_type: String,
     /// Window label of the project ("project-1"); omit for the front project.
@@ -1861,7 +1893,8 @@ pub struct SampleSizePowerArgs {
     #[serde(default)]
     pub project_id: Option<String>,
     /// The test: one-sample-t, two-sample-t, welch-t, paired-t,
-    /// one-way-anova, pearson-correlation, one-proportion or chi-square.
+    /// one-way-anova, pearson-correlation, one-proportion,
+    /// two-proportions or chi-square.
     pub test: String,
     /// What to solve for: n, power or effect.
     pub solve_for: String,
@@ -1872,13 +1905,13 @@ pub struct SampleSizePowerArgs {
     /// upper-tail tests, so the alternative does not change their power.
     #[serde(default)]
     pub alternative: Option<String>,
-    /// Effect size: d (t tests), f (ANOVA), r (correlation), h (one
-    /// proportion) or w (chi-square). Omit when solving for the effect —
-    /// or pass p0/p1 instead for one proportion.
+    /// Effect size: d (t tests), f (ANOVA), r (correlation), h (one or
+    /// two proportions) or w (chi-square). Omit when solving for the
+    /// effect — or pass p0/p1 instead, from which h is derived.
     #[serde(default)]
     pub effect: Option<f64>,
-    /// Sample size: per-group n (t tests, ANOVA), n (correlation, one
-    /// proportion), total N (chi-square).
+    /// Sample size: per-group n (t tests, ANOVA, two proportions), n
+    /// (correlation, one proportion), total N (chi-square).
     #[serde(default)]
     pub n: Option<f64>,
     /// Target power (0-1).
@@ -1896,10 +1929,10 @@ pub struct SampleSizePowerArgs {
     /// Welch SD ratio (group 1 / group 2; default 1).
     #[serde(default)]
     pub sd_ratio: Option<f64>,
-    /// One-proportion null proportion (with p1, derives h).
+    /// First proportion (with p1, derives Cohen's h).
     #[serde(default)]
     pub p0: Option<f64>,
-    /// One-proportion alternative proportion (with p0, derives h).
+    /// Second proportion (with p0, derives Cohen's h).
     #[serde(default)]
     pub p1: Option<f64>,
 }

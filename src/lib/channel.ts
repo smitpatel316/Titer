@@ -34,8 +34,10 @@ export interface ChannelManifest {
   build?: number;
   notes?: string;
   released?: string;
-  /** The installable asset (macOS: a zip of Titer.app). Absent on a
-   *  platform with no shipped artifact yet — Linux today. */
+  /** The installable asset (macOS: a zip of Titer.app). In-place
+   *  install is macOS-only; Linux ships an AppImage and Windows an
+   *  exe, both as manual downloads (the linux platform block's
+   *  updateUrl names the AppImage). */
   update?: ChannelAsset;
   full?: ChannelAsset;
   fullZip?: ChannelAsset;

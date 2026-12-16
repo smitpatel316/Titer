@@ -24,7 +24,7 @@ import os
 import sys
 from pathlib import Path
 
-APP_IDENTIFIER = "net.smitpatel.helix"
+APP_IDENTIFIER = "net.smitpatel.titer"
 
 
 def default_discovery_path() -> Path | None:
