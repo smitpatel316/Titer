@@ -32,17 +32,14 @@
 //! every legitimate update; the manifest hash is the verification that
 //! applies here.
 
-use std::path::PathBuf;
 use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 
 /// Runs a command, returning its stdout on success, or the command's
 /// stderr on failure.
 fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
-    let output = Command::new(cmd)
-        .args(args)
-        .output()
-        .map_err(|e| format!("couldn't run {cmd}: {e}"))?;
+    let output = Command::new(cmd).args(args).output().map_err(|e| format!("couldn't run {cmd}: {e}"))?;
     if !output.status.success() {
         return Err(format!("{cmd} failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
     }
@@ -58,10 +55,8 @@ fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
 /// the channel manifest, and a `..` in it must never escape the temp dir.
 fn staging_dir(purpose: &str) -> PathBuf {
     use rand::distributions::{Alphanumeric, DistString};
-    let safe: String = purpose
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
-        .collect();
+    let safe: String =
+        purpose.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect();
     let random = Alphanumeric.sample_string(&mut rand::thread_rng(), 16);
     std::env::temp_dir().join(format!("titer-update-{safe}-{random}"))
 }
@@ -133,12 +128,7 @@ fn update_check_url() -> String {
     } else {
         "linux"
     };
-    format!(
-        "{}?v={}&p={}",
-        CHANNEL_MANIFEST_URL,
-        env!("CARGO_PKG_VERSION"),
-        platform
-    )
+    format!("{}?v={}&p={}", CHANNEL_MANIFEST_URL, env!("CARGO_PKG_VERSION"), platform)
 }
 
 /// True only for a semver-shaped version: a digits-and-dots core with an
@@ -158,20 +148,12 @@ fn is_semver_shape(version: &str) -> bool {
         None => (version, None),
     };
     !core.is_empty()
-        && core
-            .split('.')
-            .all(|segment| !segment.is_empty() && segment.bytes().all(|b| b.is_ascii_digit()))
+        && core.split('.').all(|segment| !segment.is_empty() && segment.bytes().all(|b| b.is_ascii_digit()))
         && pre.is_none_or(|pre| {
-            !pre.is_empty()
-                && pre
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+            !pre.is_empty() && pre.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
         })
         && build.is_none_or(|build| {
-            !build.is_empty()
-                && build
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+            !build.is_empty() && build.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
         })
 }
 
@@ -226,9 +208,7 @@ fn is_manifest_fetch_url(url: &str) -> bool {
 /// park it — the curl runs on a blocking-pool thread instead.
 #[tauri::command]
 pub async fn fetch_channel_manifest(url: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || fetch_channel_manifest_sync(url))
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || fetch_channel_manifest_sync(url)).await.map_err(|e| e.to_string())?
 }
 
 /// The fetch itself, sync so the tests can drive it without a runtime.
@@ -236,10 +216,7 @@ fn fetch_channel_manifest_sync(url: String) -> Result<String, String> {
     if !is_manifest_fetch_url(&url) {
         return Err("the channel manifest lives at titer.smitpatel.net".to_string());
     }
-    run(
-        "curl",
-        &["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "10", url.as_str()],
-    )
+    run("curl", &["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "10", url.as_str()])
 }
 
 /// The channel host: the only host the updater ever fetches from. The
@@ -302,12 +279,8 @@ fn parse_channel_manifest(text: &str) -> Result<(String, String, String, u64), S
     // The promised version must be a version: normalise a leading "v"
     // to the bare stamp the bundle carries, and refuse anything else —
     // a garbage promise must never reach the version comparisons.
-    let version = doc
-        .version
-        .strip_prefix('v')
-        .or_else(|| doc.version.strip_prefix('V'))
-        .unwrap_or(&doc.version)
-        .to_string();
+    let version =
+        doc.version.strip_prefix('v').or_else(|| doc.version.strip_prefix('V')).unwrap_or(&doc.version).to_string();
     if !is_semver_shape(&version) {
         return Err("channel manifest's version is malformed".to_string());
     }
@@ -329,11 +302,7 @@ fn channel_update_asset() -> Result<(String, String, String, u64), String> {
 /// shared with apply so the staged zip is re-verified against the
 /// manifest before anything is swapped.
 fn sha256_file(path: &str) -> Result<String, String> {
-    let sum = if cfg!(target_os = "macos") {
-        run("shasum", &["-a", "256", path])?
-    } else {
-        run("sha256sum", &[path])?
-    };
+    let sum = if cfg!(target_os = "macos") { run("shasum", &["-a", "256", path])? } else { run("sha256sum", &[path])? };
     Ok(sum.split_whitespace().next().unwrap_or("").to_string())
 }
 
@@ -433,9 +402,7 @@ fn cleanup_staging_dir(dir: &Path) {
 /// downgrade the fetch to plain http mid-flight.
 #[tauri::command]
 pub async fn download_update() -> Result<String, String> {
-    tokio::task::spawn_blocking(download_update_sync)
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(download_update_sync).await.map_err(|e| e.to_string())?
 }
 
 /// The download itself, sync so it can run on a blocking-pool thread:
@@ -457,9 +424,7 @@ static UPDATE_DOWNLOADING: std::sync::Mutex<bool> = std::sync::Mutex::new(false)
 fn claim_update_download() -> Result<(), String> {
     let mut downloading = UPDATE_DOWNLOADING.lock().unwrap_or_else(|e| e.into_inner());
     if *downloading {
-        return Err(
-            "an update is already downloading in another window; wait for it to finish".to_string(),
-        );
+        return Err("an update is already downloading in another window; wait for it to finish".to_string());
     }
     *downloading = true;
     Ok(())
@@ -567,10 +532,7 @@ fn claim_armed_update(marker: PathBuf, download_dir: PathBuf) -> Result<(), Stri
                 .to_string(),
         );
     }
-    *armed = Some(ArmedUpdate {
-        marker,
-        download_dir,
-    });
+    *armed = Some(ArmedUpdate { marker, download_dir });
     Ok(())
 }
 
@@ -593,9 +555,7 @@ fn release_armed_update(marker: &Path) {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn clean_download_unless_armed(download_dir: &Path) {
     let armed = armed_update_lock();
-    let shared = armed
-        .as_ref()
-        .is_some_and(|a| a.download_dir == download_dir);
+    let shared = armed.as_ref().is_some_and(|a| a.download_dir == download_dir);
     if !shared {
         let _ = std::fs::remove_dir_all(download_dir);
     }
@@ -624,10 +584,7 @@ fn arm_update_helper_if_still_claimed(
 ) -> Result<(), String> {
     let armed = armed_update_lock();
     if armed.as_ref().map(|a| a.marker.as_path()) != Some(marker) {
-        return Err(
-            "the update was called off while it was being staged; check for updates again to retry"
-                .to_string(),
-        );
+        return Err("the update was called off while it was being staged; check for updates again to retry".to_string());
     }
     std::fs::write(marker, b"").map_err(|e| format!("couldn't arm the update helper: {e}"))?;
     let outcome = start_helper();
@@ -700,18 +657,12 @@ fn macho_architectures(head: &[u8]) -> Vec<u32> {
             // whose cputype falls outside `head` instead of walking
             // all `n` (a corrupt header claiming billions of archs
             // must fail closed at once, not spin on the apply thread).
-            (0..n)
-                .map_while(|i| u32_at(head, 8 + i as usize * entry, true))
-                .collect()
+            (0..n).map_while(|i| u32_at(head, 8 + i as usize * entry, true)).collect()
         }
         // Thin little-endian (the shipped form on modern Macs).
-        Some([0xcf, 0xfa, 0xed, 0xfe]) | Some([0xce, 0xfa, 0xed, 0xfe]) => {
-            u32_at(head, 4, false).into_iter().collect()
-        }
+        Some([0xcf, 0xfa, 0xed, 0xfe]) | Some([0xce, 0xfa, 0xed, 0xfe]) => u32_at(head, 4, false).into_iter().collect(),
         // Thin big-endian.
-        Some([0xfe, 0xed, 0xfa, 0xcf]) | Some([0xfe, 0xed, 0xfa, 0xce]) => {
-            u32_at(head, 4, true).into_iter().collect()
-        }
+        Some([0xfe, 0xed, 0xfa, 0xcf]) | Some([0xfe, 0xed, 0xfa, 0xce]) => u32_at(head, 4, true).into_iter().collect(),
         _ => Vec::new(),
     }
 }
@@ -825,9 +776,7 @@ fn staged_bundle_arch_error(head: &[u8], host: u32) -> Option<String> {
 #[cfg(target_os = "macos")]
 #[tauri::command]
 pub async fn apply_update(path: String, version: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || apply_update_sync(path, version))
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || apply_update_sync(path, version)).await.map_err(|e| e.to_string())?
 }
 
 /// Builds the detached swap helper's script: wait for the app PID to
@@ -891,7 +840,7 @@ fn swap_helper_script(pid: u32, stage: &Path, download_dir: &Path, bundle: &Path
          # Titer update helper: swap the bundle once the old app has exited,\n\
          # unless the quit was cancelled (the still-wanted marker is gone).\n\
          while kill -0 {pid} 2>/dev/null; do sleep 1; done\n\
-         if [ ! -f {marker} ]; then rm -rf {stage}; exit 0; fi\n\
+         if [ ! -f {marker} ]; then rm -rf {stage}; rm -rf {download_dir}; exit 0; fi\n\
          OLD={bundle}\n\
          BACKUP=\"$OLD.titer-update-backup\"\n\
          if [ ! -d \"$OLD\" ] && [ -d \"$BACKUP\" ]; then if mv \"$BACKUP\" \"$OLD\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1; fi\n\
@@ -949,31 +898,46 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     // The zip has done its job once staging settles — success or
     // failure — and nothing else removes its ~137 MB staging dir (the
     // download step only cleans up after its own failures), so every
-    // exit below cleans it. The helper script removes it again on its
-    // success exit, covering a crash between arming and the clean here.
-    let clean_download = || {
-        let _ = std::fs::remove_dir_all(download_dir);
-    };
+    // exit below cleans it. Sweep 131 Low #9: EVERY clean goes
+    // through `clean_download_unless_armed`, including the pre-claim
+    // exits — two applies racing on the same downloaded asset share
+    // one download dir, and a pre-claim failure (manifest/sha/bundle
+    // checks) in the loser must not delete the winner's zip from
+    // under its staging. On success this apply IS the armed winner,
+    // so the clean is a no-op and the helper script removes the
+    // download dir on its swap / called-off exits.
+    let clean_download = || clean_download_unless_armed(download_dir);
     // The channel's word on this version: the manifest must promise this
     // version, and the file must hash to the manifest's sha256.
-    let (manifest_version, _url, sha256, _size) =
-        channel_update_asset().inspect_err(|_| clean_download())?;
+    let (manifest_version, _url, sha256, _size) = channel_update_asset().inspect_err(|_| clean_download())?;
     if manifest_version != version {
         clean_download();
         return Err(format!("channel manifest promises {manifest_version}, not {version}"));
     }
-    let asset_str = asset.to_str().ok_or_else(|| { clean_download(); "asset path isn't UTF-8" })?;
+    let asset_str = asset.to_str().ok_or_else(|| {
+        clean_download();
+        "asset path isn't UTF-8"
+    })?;
     let actual_sha = sha256_file(asset_str).inspect_err(|_| clean_download())?;
     if !actual_sha.eq_ignore_ascii_case(&sha256) {
         clean_download();
         return Err("update asset's sha256 doesn't match the channel manifest".to_string());
     }
     let bundle = current_bundle().inspect_err(|_| clean_download())?;
-    let parent = bundle.parent().ok_or_else(|| { clean_download(); "Titer isn't in a folder" })?.to_path_buf();
+    let parent = bundle
+        .parent()
+        .ok_or_else(|| {
+            clean_download();
+            "Titer isn't in a folder"
+        })?
+        .to_path_buf();
     // The swap needs to write beside the running bundle: prove it now, so
     // a read-only /Applications fails here, before anything is staged.
     let probe = parent.join(".titer-update-write-test");
-    std::fs::write(&probe, b"").map_err(|e| { clean_download(); format!("can't write beside Titer ({parent:?}): {e}") })?;
+    std::fs::write(&probe, b"").map_err(|e| {
+        clean_download();
+        format!("can't write beside Titer ({parent:?}): {e}")
+    })?;
     let _ = std::fs::remove_file(&probe);
 
     let stage = create_staging_dir(&version).inspect_err(|_| clean_download())?;
@@ -1019,16 +983,12 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         // released, current app untouched, manual download offered.
         {
             use std::io::Read;
-            let bin = new_bundle
-                .join("Contents")
-                .join("MacOS")
-                .join("titer");
+            let bin = new_bundle.join("Contents").join("MacOS").join("titer");
             let mut file = std::fs::File::open(&bin)
                 .map_err(|e| format!("couldn't read the staged app binary to verify it: {e}"))?;
             let mut head = vec![0u8; 8192];
-            let n = file
-                .read(&mut head)
-                .map_err(|e| format!("couldn't read the staged app binary to verify it: {e}"))?;
+            let n =
+                file.read(&mut head).map_err(|e| format!("couldn't read the staged app binary to verify it: {e}"))?;
             head.truncate(n);
             if let Some(err) = staged_bundle_arch_error(&head, host_cpu_type()) {
                 return Err(err);
@@ -1048,8 +1008,7 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         arm_update_helper_if_still_claimed(&marker, || {
             let helper = stage.join("swap.sh");
             let script = swap_helper_script(std::process::id(), &stage, download_dir, &bundle, &new_bundle);
-            std::fs::write(&helper, script)
-                .map_err(|e| format!("couldn't write the update helper: {e}"))?;
+            std::fs::write(&helper, script).map_err(|e| format!("couldn't write the update helper: {e}"))?;
             std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755))
                 .map_err(|e| format!("couldn't make the update helper executable: {e}"))?;
             Command::new("/bin/sh")
@@ -1073,8 +1032,10 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         release_armed_update(&marker);
         cleanup_staging_dir(&stage);
     }
-    // Success needs the zip gone too: extraction is done and the
-    // helper works from the stage dir, never the zip.
+    // Failure: reclaim the zip (the claim was just released, unless a
+    // racing winner now owns this same download dir). Success: this
+    // apply is the armed winner, so `clean_download` leaves the zip
+    // for the helper script's exits to remove (sweep 131 Low #9).
     clean_download();
     outcome
 }
@@ -1150,14 +1111,8 @@ mod tests {
     #[test]
     fn is_manifest_fetch_url_accepts_bare_and_parameterized() {
         assert!(is_manifest_fetch_url(CHANNEL_MANIFEST_URL));
-        assert!(is_manifest_fetch_url(&format!(
-            "{}?v=2.0.20&p=macos",
-            CHANNEL_MANIFEST_URL
-        )));
-        assert!(is_manifest_fetch_url(&format!(
-            "{}?p=windows&v=2.0.21-rc.1",
-            CHANNEL_MANIFEST_URL
-        )));
+        assert!(is_manifest_fetch_url(&format!("{}?v=2.0.20&p=macos", CHANNEL_MANIFEST_URL)));
+        assert!(is_manifest_fetch_url(&format!("{}?p=windows&v=2.0.21-rc.1", CHANNEL_MANIFEST_URL)));
     }
 
     // Sweep cycle 77: `is_semver_shape` rejected `+build` metadata, so
@@ -1172,37 +1127,21 @@ mod tests {
     fn is_manifest_fetch_url_accepts_build_metadata_versions() {
         // The shape `update_check_url` would build for a `+build`
         // version: the running version with build metadata appended.
-        let url = format!(
-            "{}?v={}+build&p=macos",
-            CHANNEL_MANIFEST_URL,
-            env!("CARGO_PKG_VERSION")
-        );
+        let url = format!("{}?v={}+build&p=macos", CHANNEL_MANIFEST_URL, env!("CARGO_PKG_VERSION"));
         assert!(is_manifest_fetch_url(&url), "{url}");
         assert!(is_semver_shape("2.0.22+build"));
         assert!(is_semver_shape("2.0.22-rc.1+build.5"));
         assert!(is_semver_shape("2.0.22+20261203"));
-        assert!(is_manifest_fetch_url(&format!(
-            "{}?v=2.0.22+build&p=macos",
-            CHANNEL_MANIFEST_URL
-        )));
-        assert!(is_manifest_fetch_url(&format!(
-            "{}?v=2.0.22-rc.1+build.5&p=linux",
-            CHANNEL_MANIFEST_URL
-        )));
+        assert!(is_manifest_fetch_url(&format!("{}?v=2.0.22+build&p=macos", CHANNEL_MANIFEST_URL)));
+        assert!(is_manifest_fetch_url(&format!("{}?v=2.0.22-rc.1+build.5&p=linux", CHANNEL_MANIFEST_URL)));
         // Malformed build metadata is still refused: empty, a second
         // `+`, or a `&` smuggling a second parameter.
         assert!(!is_semver_shape("2.0.22+"));
         assert!(!is_semver_shape("2.0.22+build+more"));
         assert!(!is_semver_shape("2.0.22++build"));
         assert!(!is_semver_shape("+build"));
-        assert!(!is_manifest_fetch_url(&format!(
-            "{}?v=2.0.22+&p=macos",
-            CHANNEL_MANIFEST_URL
-        )));
-        assert!(!is_manifest_fetch_url(&format!(
-            "{}?v=2.0.22+build%26x=1&p=macos",
-            CHANNEL_MANIFEST_URL
-        )));
+        assert!(!is_manifest_fetch_url(&format!("{}?v=2.0.22+&p=macos", CHANNEL_MANIFEST_URL)));
+        assert!(!is_manifest_fetch_url(&format!("{}?v=2.0.22+build%26x=1&p=macos", CHANNEL_MANIFEST_URL)));
     }
 
     #[test]
@@ -1224,9 +1163,7 @@ mod tests {
         }
         // A parameterized bad URL is refused before curl runs, like any
         // other non-manifest URL.
-        let err =
-            fetch_channel_manifest_sync(format!("{}?v=abc&p=macos", CHANNEL_MANIFEST_URL))
-                .unwrap_err();
+        let err = fetch_channel_manifest_sync(format!("{}?v=abc&p=macos", CHANNEL_MANIFEST_URL)).unwrap_err();
         assert!(err.contains("titer.smitpatel.net"), "{err}");
     }
 
@@ -1236,9 +1173,7 @@ mod tests {
     // a different authority and must be refused.
     #[test]
     fn is_channel_host_url_allows_only_the_channel_host() {
-        assert!(is_channel_host_url(
-            "https://titer.smitpatel.net/downloads/Titer-2.0.0.zip"
-        ));
+        assert!(is_channel_host_url("https://titer.smitpatel.net/downloads/Titer-2.0.0.zip"));
         assert!(is_channel_host_url("https://titer.smitpatel.net/channel/version.json"));
         for url in [
             "http://titer.smitpatel.net/downloads/Titer-2.0.0.zip",
@@ -1261,10 +1196,7 @@ mod tests {
         let (version, url, sha, size) = parse_channel_manifest(text).unwrap();
         assert_eq!(version, "2.0.0");
         assert_eq!(url, "https://titer.smitpatel.net/downloads/Titer-2.0.0.zip");
-        assert_eq!(
-            sha,
-            "b04cbff806def5a34b2304ff2a5b6c5a76228366f7582be9959721d0e3af7875"
-        );
+        assert_eq!(sha, "b04cbff806def5a34b2304ff2a5b6c5a76228366f7582be9959721d0e3af7875");
         assert_eq!(size, 137190059);
     }
 
@@ -1296,10 +1228,7 @@ mod tests {
             "http://titer.smitpatel.net/downloads/x.zip",
             "https://titer.smitpatel.net@evil.com/x.zip",
         ] {
-            let text = base(&format!(
-                r#"{{"url":"{url}","sha256":"{}","size":1}}"#,
-                "a".repeat(64)
-            ));
+            let text = base(&format!(r#"{{"url":"{url}","sha256":"{}","size":1}}"#, "a".repeat(64)));
             assert!(parse_channel_manifest(&text).is_err(), "{url}");
         }
         let text = base(&format!(
@@ -1307,9 +1236,7 @@ mod tests {
             "z".repeat(64)
         ));
         assert!(parse_channel_manifest(&text).is_err());
-        let text = base(
-            r#"{"url":"https://titer.smitpatel.net/downloads/x.zip","sha256":"aabb","size":1}"#,
-        );
+        let text = base(r#"{"url":"https://titer.smitpatel.net/downloads/x.zip","sha256":"aabb","size":1}"#);
         assert!(parse_channel_manifest(&text).is_err());
         let text = base(&format!(
             r#"{{"url":"https://titer.smitpatel.net/downloads/x.zip","sha256":"{}","size":0}}"#,
@@ -1432,10 +1359,7 @@ mod tests {
         let new_bundle = stage.join("Titer.app");
         let script = swap_helper_script(12345, stage, download_dir, bundle, &new_bundle);
         // Unbounded wait for the app PID: no counter, no cap.
-        assert!(
-            script.contains("while kill -0 12345 2>/dev/null; do sleep 1; done"),
-            "{script}"
-        );
+        assert!(script.contains("while kill -0 12345 2>/dev/null; do sleep 1; done"), "{script}");
         assert!(!script.contains("-lt"), "{script}");
         // No timeout branch: the only early exit is the seq-692
         // cancelled-quit marker check (pinned in detail below). The
@@ -1445,13 +1369,7 @@ mod tests {
         // none reachable while the app is still running. A slow quit
         // reaches none of them early: it waits, marker in place.
         assert_eq!(script.matches("exit 0").count(), 1, "{script}");
-        assert_eq!(
-            script
-                .matches("rm -rf \"/tmp/titer-update-2.0.32-abcdefghijklmnop\"")
-                .count(),
-            5,
-            "{script}"
-        );
+        assert_eq!(script.matches("rm -rf \"/tmp/titer-update-2.0.32-abcdefghijklmnop\"").count(), 5, "{script}");
         // Backup lifecycle: the old bundle is moved aside, restored if
         // the new bundle cannot be moved in, and removed only after a
         // good swap; the new app is opened. Lane L2: the restore first
@@ -1483,11 +1401,7 @@ mod tests {
             ),
             "{script}"
         );
-        assert_eq!(
-            script.matches("rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"").count(),
-            4,
-            "{script}"
-        );
+        assert_eq!(script.matches("rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"").count(), 4, "{script}");
         assert!(script.contains("open \"$OLD\""), "{script}");
     }
 
@@ -1510,10 +1424,7 @@ mod tests {
         let new_bundle = stage.join("Titer.app");
         let script = swap_helper_script(12345, stage, download_dir, bundle, &new_bundle);
         // Still unbounded: a slow quit is not a cancelled quit.
-        assert!(
-            script.contains("while kill -0 12345 2>/dev/null; do sleep 1; done"),
-            "{script}"
-        );
+        assert!(script.contains("while kill -0 12345 2>/dev/null; do sleep 1; done"), "{script}");
         // After the PID exits, before the bundle is touched: no marker,
         // no swap — the stage is cleaned up and the helper exits.
         let marker_check = "if [ ! -f \"/tmp/titer-update-2.0.36-abcdefghijklmnop/still-wanted\" ]; then rm -rf \"/tmp/titer-update-2.0.36-abcdefghijklmnop\"; exit 0; fi";
@@ -1547,7 +1458,8 @@ mod tests {
         // The cancelled quit: marker gone, slot free, re-apply allowed.
         disarm_armed_update();
         assert!(!marker.exists(), "disarm removes the marker the helper checks");
-        claim_armed_update(marker.clone(), dir.join("winner-download")).expect("re-apply after a cancelled quit arms again");
+        claim_armed_update(marker.clone(), dir.join("winner-download"))
+            .expect("re-apply after a cancelled quit arms again");
         disarm_armed_update();
         // Sweep 113: the claim is taken before extraction and stamp
         // verification, but the marker is only written when the helper
@@ -1575,7 +1487,8 @@ mod tests {
         claim_armed_update(marker.clone(), dir.join("winner-download")).expect("first apply claims the slot");
         disarm_armed_update();
         let replacement = dir.join("replacement-still-wanted");
-        claim_armed_update(replacement.clone(), dir.join("replacement-download")).expect("second apply claims the freed slot");
+        claim_armed_update(replacement.clone(), dir.join("replacement-download"))
+            .expect("second apply claims the freed slot");
         let err = arm_update_helper_if_still_claimed(&marker, || {
             helper_started = true;
             Ok(())
@@ -1608,11 +1521,7 @@ mod tests {
         std::fs::create_dir_all(&loser_download).unwrap();
         std::fs::write(winner_download.join("Titer-update.zip"), b"zip").unwrap();
         std::fs::write(loser_download.join("Titer-update.zip"), b"zip").unwrap();
-        claim_armed_update(
-            base.join("still-wanted"),
-            winner_download.clone(),
-        )
-        .expect("winner claims the slot");
+        claim_armed_update(base.join("still-wanted"), winner_download.clone()).expect("winner claims the slot");
         // Shared path: hands off the winner's archive.
         clean_download_unless_armed(&winner_download);
         assert!(winner_download.exists(), "the shared download must survive the loser's cleanup");
@@ -1700,12 +1609,7 @@ mod tests {
         }
         // A file that vanishes between curl and verify is refused, not
         // treated as an empty match.
-        assert!(verify_downloaded_asset(
-            dir.join("vanished.zip").to_str().unwrap(),
-            good_size,
-            &good_sha
-        )
-        .is_err());
+        assert!(verify_downloaded_asset(dir.join("vanished.zip").to_str().unwrap(), good_size, &good_sha).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1783,8 +1687,8 @@ mod tests {
         assert!(staged_bundle_arch_error(&thin(ARM64), ARM64).is_none());
         // Foreign arch: refused, naming the built-for arch, with the
         // recovery (nothing changed; the manual download is the way).
-        let err = staged_bundle_arch_error(&thin(ARM64), INTEL)
-            .expect("an arm64 bundle must not swap onto an Intel Mac");
+        let err =
+            staged_bundle_arch_error(&thin(ARM64), INTEL).expect("an arm64 bundle must not swap onto an Intel Mac");
         assert!(err.contains("Apple Silicon"), "{err}");
         assert!(err.contains("nothing was changed"), "{err}");
         let err = staged_bundle_arch_error(&thin(INTEL), ARM64)
