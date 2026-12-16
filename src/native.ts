@@ -145,7 +145,8 @@ export function manualUpdateInstructions(platform: "macos" | "windows" | "linux"
 /** An Update Now / Later prompt for a newer version of Titer. `forced`:
  *  no Later — the channel says this version must not run, so the dialog
  *  has only Update Now. `installable`: false on a platform with no
- *  installable asset (Linux today) — the prompt then offers the manual
+ *  in-place installable asset (Linux and Windows — manual download
+ *  only; Linux ships an AppImage) — the prompt then offers the manual
  *  download instead of promising a restart-to-install. `manualReason`:
  *  why this is a manual download at all — the channel itself is
  *  unreachable, so no in-place update can be offered; the dialog says
