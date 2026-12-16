@@ -831,6 +831,9 @@ export interface GraphOptions {
   guideWidth?: number;
   guideDash?: LineDash;
   survivalBandFill?: number;
+  // Seq 398 remainder: the band's own color (none: the series color at
+  // survivalBandFill's opacity, as before).
+  survivalBandColor?: string;
   censorSize?: number;
   censorWidth?: number;
   whiskerWidth?: number;
@@ -1142,6 +1145,9 @@ export interface GraphLayoutStyle {
   guideWidth?: number;
   guideDash?: LineDash;
   survivalBandFill?: number;
+  // Seq 398 remainder: the band's own color (none: the series color at
+  // survivalBandFill's opacity, as before).
+  survivalBandColor?: string;
   censorSize?: number;
   censorWidth?: number;
   whiskerWidth?: number;

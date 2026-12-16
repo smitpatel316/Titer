@@ -249,12 +249,21 @@ function linesGroup({ graphType, options, set }: SectionContext) {
             onChange={(survivalShowBand) => set({ survivalShowBand })}
           />
           {options.survivalShowBand && (
-            <PercentRow
-              label="Band fill"
-              value={options.survivalBandFill ?? 0.2}
-              limits={GRAPH_LIMITS.survivalBandFill}
-              onChange={(survivalBandFill) => set({ survivalBandFill })}
-            />
+            <>
+              <PercentRow
+                label="Band fill"
+                value={options.survivalBandFill ?? 0.2}
+                limits={GRAPH_LIMITS.survivalBandFill}
+                onChange={(survivalBandFill) => set({ survivalBandFill })}
+              />
+              <ColorRow
+                label="Band color"
+                palette={paletteOf(options)}
+                color={options.survivalBandColor}
+                same="Same as Series"
+                onChange={(color) => set({ survivalBandColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            </>
           )}
           {options.survivalShowCensors && (
             <>

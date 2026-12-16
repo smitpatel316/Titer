@@ -784,7 +784,7 @@ export async function buildGraphFigure(
   if (type === "xy-scatter" && plotFunctionResult?.generatedCurves) {
     apply(
       "generated-curves",
-      () => addGeneratedCurves(fig, plotFunctionResult, paint, seriesNames.length),
+      () => addGeneratedCurves(fig, plotFunctionResult, paint, seriesNames.length, buildOptions),
       "The plot-a-function analysis generated no curves.",
     );
   } else if (type === "xy-scatter" && inputs.plotFunctionAnalysis) {

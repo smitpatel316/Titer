@@ -21,6 +21,7 @@ import {
   ciRows,
   dataGroups,
   describe,
+  identical,
   missingColumn,
   pairIndices,
   pRow,
@@ -117,6 +118,16 @@ const FDR_LABEL: Record<FdrMethod, string> = {
 };
 const fdrLabel = (method: FdrMethod, q: number) => `FDR approach (${FDR_LABEL[method]}, Q = ${q}%)`;
 
+/** A sample variance (n − 1), for Games-Howell's per-pair Welch statistics.
+ *  Double-centered, as in the three-way ANOVA: the shift by values[0] is
+ *  exact by Sterbenz, so the variance is relative to the spread, not to a
+ *  large common offset. Module-local, used only by the GH branch below. */
+const variance = (values: number[]) => {
+  const centered = values.map((v) => v - values[0]);
+  const m = mean(centered);
+  return centered.reduce((s, v) => s + (v - m) ** 2, 0) / (values.length - 1);
+};
+
 async function runPosthoc(
   cells: TermCell[],
   method: MultifactorAnovaParams["posthoc"],
@@ -136,10 +147,25 @@ async function runPosthoc(
       };
     }
   }
+  // Games-Howell (seq 181 remainder): each pair on its two cells' own
+  // variances, the three-way ANOVA's stability rule — a cell compared needs
+  // 2 values or more that vary. Tiny cells (n = 2, one degree of freedom for
+  // the variance) still compute: that is the method's stated territory, and
+  // the Welch df carries the uncertainty instead of a refusal inventing a
+  // minimum the sibling ANOVAs do not impose.
   const pairIdx: [number, number][] =
     method === "dunnett"
       ? cells.map((_, i): [number, number] => [i, control]).filter(([i]) => i !== control)
       : pairIndices(cells.length);
+  if (method === "games-howell" && pairIdx.length) {
+    const compared = cells.filter((_, idx) => pairIdx.some(([i, j]) => i === idx || j === idx));
+    if (compared.some((c) => c.values.length < 2 || identical(c.values))) {
+      return {
+        error:
+          "Games-Howell compares each cell on its own scatter: every cell compared needs 2 values or more that vary.",
+      };
+    }
+  }
   const pairs = pairIdx.map(([i, j]) => {
     const vi = cells[i].values;
     const vj = cells[j].values;
@@ -148,8 +174,15 @@ async function runPosthoc(
     // opposite-sign extremes.
     const m0 = vi[0];
     const diff = mean(vi.map((v) => v - m0)) - mean(vj.map((v) => v - m0));
+    if (method === "games-howell") {
+      const va = variance(vi) / vi.length;
+      const vb = variance(vj) / vj.length;
+      const se = Math.sqrt(va + vb);
+      const df = (va + vb) ** 2 / (va ** 2 / (vi.length - 1) + vb ** 2 / (vj.length - 1));
+      return { label1: cells[i].label, label2: cells[j].label, diff, t: diff / se, i, j, df };
+    }
     const t = diff / Math.sqrt(mse * (1 / vi.length + 1 / vj.length));
-    return { label1: cells[i].label, label2: cells[j].label, diff, t, i, j };
+    return { label1: cells[i].label, label2: cells[j].label, diff, t, i, j, df: dfResid };
   });
   if (pairs.length === 0) return undefined;
   const m = pairs.length;
@@ -162,8 +195,10 @@ async function runPosthoc(
       return Math.sqrt(ni / (ni + nc));
     });
   const rCode =
-    method === "tukey"
-      ? `${R_PTUKEY};c(${pairs.map((c, k) => `p${k}=ptk(${Math.abs(c.t) * Math.SQRT2},${cells.length},${dfResid})`).join(",")})`
+    method === "games-howell"
+      ? `${R_PTUKEY};c(${pairs.map((c, k) => `p${k}=ptk(${Math.abs(c.t) * Math.SQRT2},${cells.length},${c.df})`).join(",")})`
+      : method === "tukey"
+        ? `${R_PTUKEY};c(${pairs.map((c, k) => `p${k}=ptk(${Math.abs(c.t) * Math.SQRT2},${cells.length},${dfResid})`).join(",")})`
       : method === "dunnett"
         ? `${R_MAXIMUM_T};l<-c(${dunnettL().join(",")});c(${pairs.map((c, k) => `p${k}=dun(${c.t},l,${dfResid})`).join(",")})`
         : `c(${pairs.map((c, k) => `p${k}=2*pt(${-Math.abs(c.t)},${dfResid})`).join(",")})`;
@@ -328,7 +363,7 @@ export async function runMultifactorAnova(
     return {
       error:
         `“${posthoc}” multiple comparisons are not available for multifactor ANOVA — ` +
-        `choose Tukey, Bonferroni, Šídák, Holm–Šídák, Fisher's LSD, Dunnett or the FDR approach.`,
+        `choose Tukey, Bonferroni, Šídák, Holm–Šídák, Fisher's LSD, Dunnett, Games-Howell or the FDR approach.`,
     };
   }
   if (posthoc === "fdr") {
@@ -516,6 +551,8 @@ export async function runMultifactorAnova(
               ? "Fisher's LSD (uncorrected)"
               : posthoc === "dunnett"
                 ? `Dunnett's (vs. ${params?.control})`
+                : posthoc === "games-howell"
+                  ? "Games-Howell"
                 : fdrLabel(params?.fdrMethod ?? "bh", params?.fdrQ ?? 5);
   const cellCount = cellOrder.length;
   const tested =

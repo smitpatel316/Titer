@@ -1631,6 +1631,7 @@
           "holm-sidak",
           "lsd",
           "dunnett",
+          "games-howell",
           "fdr"
         ],
         "default": "none",

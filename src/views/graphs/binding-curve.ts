@@ -29,6 +29,18 @@ import { addNote, extent, type Paint } from "./plot-helpers";
 type BindingModel = BindingSaturationModel | BindingKineticsModel;
 type BindingParams = BindingSaturationParams | BindingKineticsParams;
 
+/** A fit line's Plotly line object (seq 399): the graph's fit style when
+ *  set (color, width, dash — the same options every XY fit overlay reads),
+ *  else the series color at the historical 1.5px, solid unless this branch
+ *  has its own dash (the nonspecific branch). Bit-identical when unset. */
+function fitLine(options: GraphOptions, color: string, fallbackDash?: "dash") {
+  return {
+    color: options.fitColor ?? color,
+    width: options.fitWidth ?? 1.5,
+    ...(options.fitDash ? { dash: options.fitDash } : fallbackDash ? { dash: fallbackDash } : {}),
+  };
+}
+
 function coef(coefficients: RegressionCoefficient[], term: string): number {
   return coefficients.find((c) => c.term === term)?.estimate ?? NaN;
 }
@@ -167,7 +179,7 @@ export function addBindingCurve(
       mode: "lines",
       x: curve.x,
       y: curve.y,
-      line: { color, width: 1.5 },
+      line: fitLine(options, color),
       hoverinfo: "skip",
       showlegend: false,
     },
@@ -185,7 +197,7 @@ export function addBindingCurve(
         mode: "lines",
         x: nsCurve.x,
         y: nsCurve.y,
-        line: { color: paint.color(y2.name, ys.indexOf(y2)), width: 1.5, dash: "dash" },
+        line: fitLine(options, paint.color(y2.name, ys.indexOf(y2)), "dash"),
         hoverinfo: "skip",
         showlegend: false,
       });
@@ -266,7 +278,7 @@ export function addEnzymeInhibitionCurve(
       mode: "lines",
       x: curve.x,
       y: curve.y,
-      line: { color: paint.color(set.name, ys.indexOf(set)), width: 1.5 },
+      line: fitLine(options, paint.color(set.name, ys.indexOf(set))),
       hoverinfo: "skip",
       showlegend: false,
     });
@@ -368,7 +380,7 @@ export function addDoseResponseSpecialCurve(
       mode: "lines",
       x: curve.x,
       y: curve.y,
-      line: { color: paint.color(set.name, ys.indexOf(set)), width: 1.5 },
+      line: fitLine(options, paint.color(set.name, ys.indexOf(set))),
       hoverinfo: "skip",
       showlegend: false,
     });

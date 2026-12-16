@@ -1334,10 +1334,10 @@ export interface ThreeWayAnovaParams {
 
 /** A multifactor ANOVA's comparisons: the full pooled-MSE suite — Tukey,
  *  Bonferroni, Šídák, Holm–Šídák, Fisher's LSD, Dunnett (each term mean
- *  against `control`), or the FDR approach (`fdrMethod` / `fdrQ`) — on the
- *  means of one term. Games-Howell is not offered: term cells are often
- *  tiny, and its per-cell variances would be noise. */
-export const MULTIFACTOR_POSTHOCS = [...POSTHOCS, "dunnett", "fdr"] as const;
+ *  against `control`), Games-Howell (each pair on its two cells' own
+ *  variances, seq 181 remainder), or the FDR approach (`fdrMethod` /
+ *  `fdrQ`) — on the means of one term. */
+export const MULTIFACTOR_POSTHOCS = [...POSTHOCS, "dunnett", "games-howell", "fdr"] as const;
 
 /** Params for "multifactor-anova" on a Multiple Variables table: one numeric
  *  response column and 1–5 categorical factor columns (text levels, or numeric
