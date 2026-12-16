@@ -1,7 +1,9 @@
 // The remote file picker (cloud storage, v2 item 75): in-app folder
 // browsing of a connected account. The native OS dialog can't browse cloud
 // locations, so this lists folders here instead — same dialog styling as
-// the rest of the app. Only `.hlx` / `.prism` / `.pzfx` / `.pzf` files open; folders navigate.
+// the rest of the app. Only `.hlx` / `.prism` / `.pzfx` files open here; folders navigate.
+// (A binary `.pzf` opens from a local copy, but the remote load path
+// reads project text — offering it here would only fail.)
 import * as React from "react";
 import { Button } from "../ui/controls";
 import { Dialog } from "../ui/dialog";
@@ -12,8 +14,7 @@ import { cloudErrorMessage, remoteHandle, type FileHandle, type RemoteEntry } fr
 const OPENABLE = (name: string) =>
   name.toLowerCase().endsWith(".hlx") ||
   name.toLowerCase().endsWith(".prism") ||
-  name.toLowerCase().endsWith(".pzfx") ||
-  name.toLowerCase().endsWith(".pzf");
+  name.toLowerCase().endsWith(".pzfx");
 
 interface Crumb {
   id: string;
@@ -132,7 +133,7 @@ export function RemotePickerDialog({
       description={
         accounts.length === 0
           ? "No cloud account is connected yet."
-          : `Browsing ${accounts.find((a) => a.id === accountId)?.name ?? "Box"} — only .hlx, .prism, .pzfx and .pzf files open.`
+          : `Browsing ${accounts.find((a) => a.id === accountId)?.name ?? "Box"} — only .hlx, .prism and .pzfx files open.`
       }
       footer={
         accounts.length === 0 ? (

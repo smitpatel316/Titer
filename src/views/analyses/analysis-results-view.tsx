@@ -476,16 +476,49 @@ export function AnalysisResultsView({
   const multiTab = tabs.length > 1;
   /** Whether a non-table part of the result renders beside the active tab. */
   const show = (id: string) => !multiTab || activeTab?.id === id;
+  const tabStripRef = useRef<HTMLDivElement>(null);
+  /** Focus the tab button carrying this raw id — matched by dataset, never
+   *  interpolated into a selector (a transformed column named `Dose "A"`
+   *  makes an id no CSS string can quote). */
+  const focusTab = (id: string) => {
+    for (const el of tabStripRef.current?.querySelectorAll<HTMLElement>("[data-result-tab]") ?? []) {
+      if (el.dataset.resultTab === id) {
+        el.focus();
+        return;
+      }
+    }
+  };
+  /** Select a tab and move keyboard focus to it, so selection and focus
+   *  never diverge (a focused tab whose tabIndex just became -1 would be
+   *  skipped by the next arrow press). */
+  const showTab = (id: string) => {
+    setActiveTabId(id);
+    focusTab(id);
+  };
   const cycleVisibleTab = (direction: 1 | -1) => {
     if (visibleTabs.length === 0) return;
     const index = visibleTabs.findIndex((t) => t.id === activeTab?.id);
-    setActiveTabId(visibleTabs[cycleTabIndex(index < 0 ? 0 : index, visibleTabs.length, direction)]!.id);
+    showTab(visibleTabs[cycleTabIndex(index < 0 ? 0 : index, visibleTabs.length, direction)]!.id);
   };
   const tabsChecklistId = useId().replace(/:/g, "");
-  const tabStripRef = useRef<HTMLDivElement>(null);
-  /** ←/→ move between tabs and show the one landed on (Home/End: the ends);
+  /** The cycling shortcuts, shared by the tab buttons and their Hide/Tabs
+   *  siblings (so they work from wherever focus sits in the strip):
    *  Ctrl+Tab / Ctrl+Shift+Tab cycles the tabs on any platform; Cmd+[
    *  / Cmd+] does the same on macOS (Prism's Go to Results Tab). */
+  const onTabCycleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.ctrlKey && e.key === "Tab") {
+      e.preventDefault();
+      cycleVisibleTab(e.shiftKey ? -1 : 1);
+    } else if (e.metaKey && e.key === "[") {
+      e.preventDefault();
+      cycleVisibleTab(-1);
+    } else if (e.metaKey && e.key === "]") {
+      e.preventDefault();
+      cycleVisibleTab(1);
+    }
+  };
+  /** The tab buttons' keyboard: ←/→ move between tabs and show the one
+   *  landed on (Home/End: the ends), plus the cycling shortcuts. */
   const onTabStripKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Home" || e.key === "End") {
       if (visibleTabs.length === 0) return;
@@ -497,18 +530,9 @@ export function AnalysisResultsView({
           : e.key === "End"
             ? visibleTabs.length - 1
             : cycleTabIndex(index < 0 ? 0 : index, visibleTabs.length, e.key === "ArrowRight" ? 1 : -1);
-      const id = visibleTabs[next]!.id;
-      setActiveTabId(id);
-      tabStripRef.current?.querySelector<HTMLElement>(`[data-result-tab="${id}"]`)?.focus();
-    } else if (e.ctrlKey && e.key === "Tab") {
-      e.preventDefault();
-      cycleVisibleTab(e.shiftKey ? -1 : 1);
-    } else if (e.metaKey && e.key === "[") {
-      e.preventDefault();
-      cycleVisibleTab(-1);
-    } else if (e.metaKey && e.key === "]") {
-      e.preventDefault();
-      cycleVisibleTab(1);
+      showTab(visibleTabs[next]!.id);
+    } else {
+      onTabCycleKeyDown(e);
     }
   };
 
@@ -583,6 +607,7 @@ export function AnalysisResultsView({
                 data-hide-tab={t.id}
                 aria-label={`Hide tab ${t.title}`}
                 title={`Hide tab ${t.title}`}
+                onKeyDown={onTabCycleKeyDown}
                 onClick={() => setHiddenTabIds(toggleHiddenTab(hiddenTabIds, t.id))}
                 className="rounded px-1 text-small text-secondary hover:text-primary"
               >
@@ -594,6 +619,7 @@ export function AnalysisResultsView({
             data-tabs-menu
             aria-expanded={tabsMenuOpen}
             aria-controls={tabsChecklistId}
+            onKeyDown={onTabCycleKeyDown}
             onClick={() => setTabsMenuOpen((open) => !open)}
             className="rounded-md border border-separator px-2.5 py-1 text-small-strong text-secondary"
           >

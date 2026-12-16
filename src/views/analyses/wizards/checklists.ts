@@ -1025,7 +1025,7 @@ export const CHECKLISTS: Record<ChecklistKey, AnalysisChecklist> = {
       },
       {
         assumption:
-          "Each predictor's effect is straight on the log-odds of the event — doubling a predictor adds a constant to the log-odds, wherever it starts.",
+          "Each predictor's effect is straight on the log-odds of the event — increasing a numeric predictor by one unit adds a constant to the log-odds, wherever it starts.",
         ifNot: "Strongly curved effects need a transformed predictor or categories; plot the event rate across each predictor's range to check.",
       },
       {
