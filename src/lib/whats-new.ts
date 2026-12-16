@@ -47,6 +47,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
       "More edit ops for assistants: paste-names and rename-subgroup join the table edit tool, matching the grid menu.",
       "Format honesty: the .prism/.pzfx writers now name every construct they drop, and OLE2 (.pzm/.pzt) refusals explain the Prism 10+ remedy.",
       "Graph fixes: the ridgeline top ridge no longer clips, slopegraph labels stop crowding, Number at Risk ticks honour a natural-log scale, and picture crop/rotation baking is pixel-exact.",
+      "Sweep 129: 62 fixes from a full-codebase audit — raster exports draw every point again, canonical pooling in competing-risks and multifactor checks, scale-invariant Games-Howell, and store/UI/MCP freshness guards.",
       "Hardening throughout: linked-paste blocks tear safely on structural edits, group renames keep integer-only declarations, relocated Y titles stay on the sheet, and the docs counts are derived from the registries so they cannot drift.",
     ],
   },
