@@ -72,9 +72,26 @@ export function createCsvImportSession(identity: PluginHostIdentity, host: CsvHo
     const args = raw as Record<string, unknown>;
     if (args.action === "target") {
       active = { id: crypto.randomUUID(), destination: projectId(host.get()), expires: now() + TTL, phase: "started" };
-      return { operationId: active.id, maxBytes: MAX_IMPORT_CSV_BYTES };
+      return { operationId: active.id, maxBytes: MAX_IMPORT_CSV_BYTES, recoverable: true };
     }
     const intent = active;
+    // A reopened project may settle a pending operation. Require the
+    // original plugin, exact release and a single matching table. Never
+    // use project data to authorize a new write or disclose other tables.
+    if (args.action === "status" && args.releaseSource !== undefined) {
+      const wanted = releaseReference(args.releaseSource, identity.id);
+      if (!wanted || !identity.networkHosts?.includes(wanted.origin) || typeof args.operationId !== "string") {
+        return { status: "unresolved" };
+      }
+      const matches = Object.values(host.get().nodes).filter(node =>
+        node.type === "table" && node.releaseSource?.importOperationId === args.operationId);
+      const source = matches[0]?.releaseSource;
+      if (matches.length !== 1 || !source ||
+          !Object.entries(wanted).every(([key, value]) => source[key as keyof ReleaseReference] === value)) {
+        return { status: "unresolved" };
+      }
+      return { status: "imported", table_id: matches[0].id, release_source: source };
+    }
     if (args.action === "status") {
       if (!intent || intent.id !== args.operationId || now() >= intent.expires) return { status: "unresolved" };
       if (intent.phase === "stopped") return { status: "stopped" };
@@ -113,7 +130,7 @@ export function createCsvImportSession(identity: PluginHostIdentity, host: CsvHo
       if (await sha256(bytes) !== source.csvSha256) throw new Error("The CSV differs from the approved release.");
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       const { tableType, data } = await importTabularFile("release.csv", text);
-      const release = { ...source, tableSha256: await tableDigest(tableType, data) };
+      const release = { ...source, importOperationId: intent.id, tableSha256: await tableDigest(tableType, data) };
       const expected = validate(intent);
       dispatched = true;
       const tableId = host.create(expected, tableType, data, name, release);

@@ -77139,7 +77139,7 @@ async function directCsvHarness() {
   });
   const { operationId } = await session.handle({ action: "target" }) as { operationId: string };
   return {
-    control, session, get,
+    control, session, get, source, identity, operationId,
     confirm: (override = {}) => session.handle({ action: "confirm", operationId, name: "Results",
       releaseSource: { ...source, pluginId: "spoof", ...override } }),
     commit: (dataBase64 = btoa(text)) => session.handle({ action: "commit", operationId, dataBase64 }),
@@ -77166,6 +77166,41 @@ check("labforge direct CSV: a lost reply resolves to the one linked table and un
   deepStrictEqual(await h.status(), { status: "unresolved" });
   await rejects(h.commit(), /fresh confirmation/);
   strictEqual(h.get().rootOrder.length, before);
+});
+
+check("labforge direct CSV: recover only a unique matching saved table after a host restart", async () => {
+  const { createCsvImportSession } = await import("../src/plugins/host-import-csv");
+  const { releaseForPlugin } = await import("../src/lib/release-source");
+  const h = await directCsvHarness();
+  await h.confirm({ importOperationId: "plugin-supplied" });
+  await h.commit();
+  h.session.reset();
+  const saved = read(serializeProjectFile(h.get())).project;
+  const current = reducer(makeInitialState(), { type: "load", ...saved, filePath: null });
+  strictEqual(current.nodes.fresh.releaseSource?.importOperationId, h.operationId);
+  const columns = await releaseForPlugin(current.nodes.fresh, h.identity);
+  ok(!("importOperationId" in columns.releaseSource!));
+  const status = async (id: string, operationId: string, source = h.source) => {
+    const session = createCsvImportSession({ ...h.identity, id }, {
+      get: () => current, title: () => "Reopened", confirm: async () => false,
+      create() { throw new Error("recovery must never create a table"); },
+    });
+    return session.handle({ action: "status", operationId, releaseSource: source });
+  };
+  strictEqual((await status(h.identity.id, h.operationId) as { status: string }).status, "imported");
+  for (const lookup of [
+    status("another.plugin", h.operationId), status(h.identity.id, "unknown"),
+    status(h.identity.id, h.operationId, { ...h.source, packageId: "different" }),
+    status(h.identity.id, h.operationId, { ...h.source, csvSha256: "0".repeat(64) }),
+  ]) deepStrictEqual(await lookup, { status: "unresolved" });
+  const duplicate = { ...current.nodes.fresh, id: "duplicate" };
+  const copy = { ...current, nodes: { ...current.nodes, duplicate } };
+  const ambiguous = createCsvImportSession(h.identity, {
+    get: () => copy, title: () => "Duplicate", confirm: async () => false,
+    create() { throw new Error("must not create a table"); },
+  });
+  deepStrictEqual(await ambiguous.handle({ action: "status", operationId: h.operationId, releaseSource: h.source }),
+    { status: "unresolved" });
 });
 
 check("labforge direct CSV: reject cancellation, altered bytes, missing grants, expired and replaced targets", async () => {

@@ -14,6 +14,8 @@ export interface ReleaseReference {
 
 export interface ReleaseSource extends ReleaseReference {
   readonly tableSha256: string;
+  /** Minted at direct import only. A project never stores the account or token. */
+  readonly importOperationId?: string;
 }
 
 const identifier = (v: unknown): v is string => typeof v === "string" && /^[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,255}$/.test(v);
@@ -33,9 +35,13 @@ export function releaseReference(raw: unknown, pluginId: unknown): ReleaseRefere
 
 export function readReleaseSource(raw: unknown): ReleaseSource | undefined {
   if (!raw || typeof raw !== "object") return;
-  const { pluginId, tableSha256 } = raw as Record<string, unknown>;
+  const { pluginId, tableSha256, importOperationId } = raw as Record<string, unknown>;
   const ref = releaseReference(raw, pluginId);
-  if (ref && digest(tableSha256)) return { ...ref, tableSha256 };
+  if (ref && digest(tableSha256)) {
+    const validOperation = typeof importOperationId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(importOperationId);
+    return { ...ref, tableSha256, ...(validOperation && { importOperationId }) };
+  }
 }
 
 export async function sha256(bytes: Uint8Array): Promise<string> {
@@ -55,6 +61,6 @@ export async function releaseForPlugin(node: ProjectNode, plugin: { id: string; 
   const source = node.releaseSource;
   if (!source || !node.data || !node.tableType || source.pluginId !== plugin.id ||
       !plugin.networkHosts?.includes(source.origin)) return {};
-  const { tableSha256, ...reference } = source;
+  const { tableSha256, importOperationId: _local, ...reference } = source;
   return { releaseSource: { ...reference, modified: await tableDigest(node.tableType, node.data) !== tableSha256 } };
 }
