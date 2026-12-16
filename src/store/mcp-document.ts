@@ -24,7 +24,7 @@ import { formatWriteReport, type PrismWriteIssue, type PrismWriteReport } from "
 import { version as packageVersion } from "../../package.json";
 import { formatPzfxWriteReport, writePzfx } from "../lib/pzfx-write";
 import { parseProjectText, serializeProjectFile } from "../lib/project-file";
-import { rebaseLinkedImageNodes } from "../lib/linked-image";
+import { isAbsolutePath, normalizePath, rebaseLinkedImageNodes } from "../lib/linked-image";
 import { formatMergeReport, mergeProjects } from "../lib/project-merge";
 import { foreignTemplateMessage, prismTemplateReadMessage } from "../lib/template";
 import { fileName, fileTitle, sameFilePath } from "../lib/paths";
@@ -69,10 +69,14 @@ export interface DocumentIo {
   readDataText: (path: string) => Promise<string>;
   /** A data file's (`.xlsx`) bytes, for import — a ZIP, so text won't do. */
   readDataBytes: (path: string) => Promise<Uint8Array>;
+  /** The shell's working directory, to resolve a relative save target
+   *  against the folder the native writer would use. */
+  currentDir?: () => Promise<string>;
 }
 
 export const defaultDocumentIo: DocumentIo = {
   writeFile: native.writeFile,
+  currentDir: native.currentDir,
   appVersion: native.appVersion,
   readText: native.readText,
   readPrismText: native.readPrismText,
@@ -148,6 +152,7 @@ export function resolveSaveTarget(
   currentFile: string | null,
   pathArg: string | undefined,
   formatArg: SaveFormat | undefined,
+  cwd?: string | null,
 ): { target: string; format: SaveFormat } {
   const target = pathArg ?? currentFile;
   if (!target) {
@@ -168,7 +173,25 @@ export function resolveSaveTarget(
       `“${fileName(target)}” ends in .${pathExt}, not .${format} — pass a "path" ending in .${format} to save as ${format}, or save with format "${pathExt}".`,
     );
   }
-  return { target: pathExt ? target : `${target}.${format}`, format };
+  const withExt = pathExt ? target : `${target}.${format}`;
+  // A relative target resolves against the writer's working directory
+  // (the caller supplies it): rebasing linked refs and marking the
+  // project saved must use that absolute path, or the save reports
+  // success while relative links silently point beside the copy. The
+  // result is normalized (`..` folded) either way — the folder the
+  // writer actually uses. `cwd` distinguishes "not supplied" (undefined:
+  // a harness with no shell cwd keeps the relative spelling) from
+  // "supplied but unavailable" (null: refuse loudly, never guess).
+  if (!isAbsolutePath(withExt)) {
+    if (cwd === null) {
+      throw new Error(
+        `“${fileName(withExt)}” is a relative path and Titer's working directory isn't available to resolve it against — pass an absolute path.`,
+      );
+    }
+    if (cwd) return { target: normalizePath(`${cwd.replace(/[\\/]+$/, "")}/${withExt}`), format };
+    return { target: normalizePath(withExt), format };
+  }
+  return { target: normalizePath(withExt), format };
 }
 
 /** The write report as `titer_save_project` returns it (Mansi P0 #6, MCP
@@ -268,7 +291,20 @@ export async function executeSaveProject(
 ): Promise<{ result: unknown }> {
   const formatArg = args.format === undefined ? undefined : parseSaveFormat(args.format);
   const state = deps.getState();
-  const { target, format } = resolveSaveTarget(state.filePath, args.path, formatArg);
+  // A relative save target resolves against the shell's working
+  // directory (what the native writer would use) before any rebasing.
+  // No cwd source in the io deps (a test harness), or one that fails
+  // (the native wrapper outside the shell), leaves the target relative
+  // — the pre-fix behaviour — rather than refusing a save outright.
+  const targetMayBeRelative =
+    (args.path !== undefined && !isAbsolutePath(args.path)) ||
+    (state.filePath !== null && !isAbsolutePath(state.filePath));
+  const cwd = targetMayBeRelative
+    ? deps.io.currentDir
+      ? await deps.io.currentDir().catch(() => undefined)
+      : undefined
+    : undefined;
+  const { target, format } = resolveSaveTarget(state.filePath, args.path, formatArg, cwd);
   const version = await deps.io.appVersion().catch(() => packageVersion);
   const revision = state.revision;
   // Read the project only now, after the format is settled: bytes are

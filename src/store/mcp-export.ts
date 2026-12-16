@@ -32,6 +32,7 @@
 import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "../views/graphs/graph-figure";
 import { renderFigureRaster, renderFigureSvg } from "../views/figures/figure-export";
 import { loadPlotly, normalizePlotlySvg } from "../views/graphs/plotly";
+import { revealDrawingsAfterReact } from "../views/graphs/drawings/drawings";
 import { withoutSelection } from "../views/graphs/selection";
 import {
   exportShapeCount,
@@ -449,6 +450,7 @@ async function withDrawnGraphImage<T>(
   try {
     const Plotly = await loadPlotly();
     await Plotly.react(el, fig.data, { ...fig.layout, ...draw96 }, { displayModeBar: false, scrollZoom: false, doubleClick: false });
+    await revealDrawingsAfterReact(el, Plotly);
     const drawn = el as unknown as { data: unknown[]; layout: object };
     const bgLayout = transparentBg ? { ...drawn.layout, ...CLEAR } : whiteBg ? { ...drawn.layout, ...WHITE } : drawn.layout;
     // The sheet's drawing objects (seq 418) merge into the export layout,
@@ -1516,6 +1518,7 @@ export type CopyGraphImageRenderer = (
   nodes: Record<string, ProjectNode>,
   run?: AnalysisRunner,
   rootOrder?: string[],
+  projectPath?: string | null,
 ) => Promise<CopyRenderOut>;
 
 /** The real copy renderer: a graph through the headless graph render, a
@@ -1528,6 +1531,7 @@ async function defaultCopyRender(
   nodes: Record<string, ProjectNode>,
   run?: AnalysisRunner,
   rootOrder?: string[],
+  projectPath?: string | null,
 ): Promise<CopyRenderOut> {
   if (target.kind === "graph") {
     const size96 = graphDrawSize(target.node);
@@ -1541,7 +1545,7 @@ async function defaultCopyRender(
       overlays: out.overlays,
     };
   }
-  const out = await renderFigureRaster(target.node, nodes, "png", dpi, colorMode, { run, rootOrder });
+  const out = await renderFigureRaster(target.node, nodes, "png", dpi, colorMode, { run, rootOrder, projectPath });
   return {
     bytes: new Uint8Array(await out.blob.arrayBuffer()),
     widthPx: out.width,
@@ -1615,7 +1619,7 @@ export async function executeCopyGraphImage(job: McpJob, deps: ExportJobDeps): P
   // graph with nothing plotted (or a figure that cannot draw) leaves the
   // clipboard exactly as it was.
   const render = deps.copyRender ?? defaultCopyRender;
-  const out = await render(target, dpi, colorMode, state.nodes, deps.run, state.rootOrder);
+  const out = await render(target, dpi, colorMode, state.nodes, deps.run, state.rootOrder, state.filePath);
   const clipboard = deps.clipboard ?? defaultClipboardIo;
   await clipboard.writePng(out.bytes);
   const result: Record<string, unknown> = {

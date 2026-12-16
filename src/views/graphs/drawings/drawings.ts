@@ -138,6 +138,31 @@ export function drawingsShown(
   return update;
 }
 
+/** Reveal a just-drawn plot's hidden drawings (the export two-pass): the
+ *  plot was drawn with drawings hidden so they could not widen the axes;
+ *  now that Plotly has resolved the ranges, show the drawings and pin
+ *  those ranges, so the capture carries the drawings at the drawn axes.
+ *  No-op when the plot holds no drawings. `plotly` is the loaded Plotly
+ *  module (its `relayout` takes the update `drawingsShown` builds). */
+export async function revealDrawingsAfterReact(
+  el: HTMLElement,
+  plotly: { relayout: (el: HTMLElement, update: Record<string, unknown>) => Promise<unknown> | unknown },
+): Promise<void> {
+  const layout = (
+    el as unknown as {
+      layout?: {
+        shapes?: { name?: string }[];
+        annotations?: { name?: string }[];
+        xaxis?: { range?: number[] };
+        yaxis?: { range?: number[] };
+      };
+    }
+  ).layout;
+  if (!layout) return;
+  const update = drawingsShown(layout, { x: layout.xaxis?.range, y: layout.yaxis?.range });
+  if (Object.keys(update).length) await plotly.relayout(el, update);
+}
+
 /** Where a drag puts drawing `k`, now `d`, on a plot already drawn (its `layout`): only its
  *  shape's and its annotation's places, which Plotly redraws alone, the rest of the plot
  *  untouched (a drag's live preview, as `relayout` takes it). */

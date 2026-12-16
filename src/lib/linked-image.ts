@@ -17,6 +17,11 @@ export interface LinkedImageRef {
   relative?: boolean;
   width?: number;
   height?: number;
+  /** True only when the user picked this (absolute) file in Titer's own
+   *  Link/Locate dialog — their consent to read it. A project-supplied
+   *  absolute ref never carries it, and the native read refuses those
+   *  outside the project folder (the containment boundary). */
+  approvedAbsolute?: boolean;
 }
 
 /** A path split into its root and the segments under it. The root is
@@ -33,8 +38,32 @@ interface ParsedPath {
   windows: boolean;
 }
 
-/** Split into segments on either separator, dropping "" and ".". */
-const segments = (path: string): string[] => path.split(/[\\/]+/).filter((s) => s !== "" && s !== ".");
+/** Split into segments on either separator, dropping "" and ".", and
+ *  folding ".." lexically against the segment before it (a leading ".."
+ *  on a relative path is kept — it climbs whatever it later resolves
+ *  against). Folding here means a destination spelled
+ *  `/lab/stage/../copy.hlx` counts as `/lab` when links rebase to it,
+ *  instead of the spurious extra folder level the raw spelling gave. */
+const segments = (path: string): string[] => {
+  const out: string[] = [];
+  for (const s of path.split(/[\\/]+/)) {
+    if (s === "" || s === ".") continue;
+    if (s === "..") {
+      if (out.length && out[out.length - 1] !== "..") out.pop();
+      else out.push("..");
+    } else out.push(s);
+  }
+  return out;
+};
+
+/** An absolute path's segments with any leading ".." (which survived the
+ *  relative fold) clamped at the root: `/../a.png` is `/a.png`. */
+const rootedSegments = (path: string): string[] => {
+  const segs = segments(path);
+  let i = 0;
+  while (i < segs.length && segs[i] === "..") i++;
+  return segs.slice(i);
+};
 
 function parsePath(path: string): ParsedPath {
   const sep = path.includes("\\") && !path.includes("/") ? "\\" : "/";
@@ -43,13 +72,13 @@ function parsePath(path: string): ParsedPath {
   const unc = /^(\\\\|\/\/)([^\\/]+)[\\/]+([^\\/]+)(?:[\\/]+(.*))?$/.exec(path);
   if (unc && (unc[1] === "\\\\" || unc[4] !== undefined)) {
     const root = `${unc[1]}${unc[2]}${sep}${unc[3]}${sep}`;
-    return { root, segments: segments(unc[4] ?? ""), sep, absolute: true, windows: true };
+    return { root, segments: rootedSegments(unc[4] ?? ""), sep, absolute: true, windows: true };
   }
   const drive = /^([A-Za-z]:)([\\/]+)(.*)$/.exec(path);
   if (drive)
     return {
       root: `${drive[1]}${drive[2].includes("\\") ? "\\" : "/"}`,
-      segments: segments(drive[3]),
+      segments: rootedSegments(drive[3]),
       sep,
       absolute: true,
       windows: true,
@@ -61,11 +90,27 @@ function parsePath(path: string): ParsedPath {
     return { root: driveRelative[1], segments: segments(driveRelative[2]), sep, absolute: true, windows: true };
   if (path.startsWith("\\\\"))
     return { root: path.endsWith("\\") ? path : `${path}\\`, segments: [], sep, absolute: true, windows: true };
-  if (path.startsWith("/")) return { root: "/", segments: segments(path), sep: "/", absolute: true, windows: false };
+  if (path.startsWith("/")) return { root: "/", segments: rootedSegments(path), sep: "/", absolute: true, windows: false };
   return { root: "", segments: segments(path), sep, absolute: false, windows: false };
 }
 
 const isAbsolute = (path: string): boolean => parsePath(path).absolute;
+
+/** Whether `path` is absolute under the same root rules the linked-image
+ *  algebra uses (POSIX `/`, a Windows drive, a UNC share). */
+export const isAbsolutePath = (path: string): boolean => parsePath(path).absolute;
+
+/** The path with its spelling folded: "." dropped, ".." resolved
+ *  lexically against the segment before it (clamped at the root of an
+ *  absolute path, kept leading on a relative one). A save target spelled
+ *  `/lab/stage/../copy.hlx` normalizes to `/lab/copy.hlx`, so the folder
+ *  links rebase against and the live project path are the folder the
+ *  writer actually uses. */
+export function normalizePath(path: string): string {
+  const parsed = parsePath(path);
+  if (!parsed.segments.length) return parsed.root || ".";
+  return parsed.root + parsed.segments.join(parsed.sep);
+}
 
 /** Roots compared for "same place": Windows roots fold case. */
 const rootKey = (parsed: ParsedPath): string => (parsed.windows ? parsed.root.toLowerCase() : parsed.root);

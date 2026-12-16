@@ -31,7 +31,7 @@ import type {
   FlowTransformRef,
 } from "./sample";
 import { pointInPolygon } from "./stats";
-import { resolveTransform } from "./transforms";
+import { resolveTransform, stampCurrentTransformConvention, transformFromRef } from "./transforms";
 
 /** One event against one predicate, on the readable columns. Boolean
  *  predicates are evaluated over populations, not single events — use
@@ -374,7 +374,7 @@ function exportSetup(sample: FlowSampleRef): ExportSetup {
   // collide (1.5 vs 1_5), so uniquify against this set.
   const usedIds = new Set<string>(["TiterCompensation"]);
   for (const ref of sample.transforms ?? []) {
-    const t = resolveTransform(ref.kind, ref.params ?? {});
+    const t = transformFromRef(ref);
     const key = [t.kind, t.T, t.W, t.M, t.A, t.base, t.floor].join("|");
     let id = idByKey.get(key);
     if (!id) {
@@ -907,7 +907,12 @@ function readDimension(ctx: ImportContext, el: XmlElement, gateId: string): Dime
     }
     ctx.paramTransform.set(param, key);
     if (!ctx.transformsByParam.has(param)) {
-      ctx.transformsByParam.set(param, { parameter: param, kind: def.kind, params: def.params });
+      // Imported now: stamp the current convention (bounds are
+      // converted under it below), so the ref never reads back legacy.
+      ctx.transformsByParam.set(
+        param,
+        stampCurrentTransformConvention({ parameter: param, kind: def.kind, params: def.params }),
+      );
     }
   } else if (ctx.paramTransform.has(param) && ctx.paramTransform.get(param) !== "none") {
     throw new Error(

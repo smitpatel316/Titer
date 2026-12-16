@@ -74156,7 +74156,9 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   storeMod.loadSample("f2b", [Float32Array.from(xs)], ["FL1-A"], { fileName: "f2b.fcs" });
   const before = storeMod.sampleStats("f2b").params[0];
   ok(before.min === -100000 && before.max === 500000, `pre-transform range must be the x grid: ${JSON.stringify(before)}`);
-  storeMod.applyTransform("f2b", "FL1-A", { parameter: "FL1-A", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } });
+  // convention: 2 — a freshly applied transform is current-convention
+  // (creation sites stamp it; an unmarked ref is a persisted legacy one).
+  storeMod.applyTransform("f2b", "FL1-A", { parameter: "FL1-A", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0, convention: 2 } });
   const got = storeMod.getColumn("f2b", "FL1-A");
   const want = goldens.values.logicle.default;
   for (let i = 0; i < xs.length; i++) {
@@ -75246,8 +75248,9 @@ check("flow-seq714-715: Gating-ML standard dialect imports with setup, unreprese
     deepStrictEqual(matrix.compensation.compensation.spillover, [[1, 0.02], [0.11, 1]]);
   }
   deepStrictEqual(
+    // convention: 2 — an imported transform is stamped current at import.
     matrix.transforms,
-    [{ parameter: "FL2-H", kind: "logicle", params: { T: 10000, W: 0.5, M: 4.5, A: 0 } }],
+    [{ parameter: "FL2-H", kind: "logicle", params: { T: 10000, W: 0.5, M: 4.5, A: 0, convention: 2 } }],
     "the transformation-ref returns as the per-parameter transform setup",
   );
   // The open FSC-H side decomposes the rectangle into a boolean AND of
@@ -75313,7 +75316,8 @@ check("flow-seq714-715: Gating-ML standard dialect imports with setup, unreprese
     parameters: [{ name: "CD4" }, { name: "CD8" }, { name: "Time" }],
     timeStep: 0.01,
     compensation: { fluorochromes: ["CD4", "CD8"], spillover: [[1, 0.02], [0.11, 1]], source: "file", applied: true },
-    transforms: [{ parameter: "CD4", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } }],
+    // convention: 2 — a current-convention sample transform (import stamps it).
+    transforms: [{ parameter: "CD4", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0, convention: 2 } }],
     gating: {
       populations: [
         { id: "root", name: "All events", parentId: null },

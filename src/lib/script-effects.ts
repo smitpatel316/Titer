@@ -29,7 +29,7 @@ export async function executeEffect(
     case "export-graph": {
       const node = nodes[effect.graphId];
       if (!node) throw new Error("the graph is gone");
-      const out = await renderScriptGraph(node, nodes, effect.format, effect.dpi, effect.clear, effect.mode);
+      const out = await renderScriptGraph(node, nodes, effect.format, effect.dpi, effect.clear, effect.mode, doc.filePath);
       await writeFile(effect.path, out.bytes);
       if (effect.format === "pdf" && !out.vector)
         return `“${node.name}” has content that can't be drawn as vectors (an image or gradient fill), so it was exported as a raster PDF instead of a vector one.`;
@@ -54,7 +54,7 @@ export async function executeEffect(
           continue;
         }
         try {
-          const page = await renderScriptGraphPage(node, nodes, effect.dpi);
+          const page = await renderScriptGraphPage(node, nodes, effect.dpi, doc.filePath);
           fragments.push(page.fragment);
           if (!page.vector)
             warnings.push(
