@@ -692,9 +692,39 @@ fn macho_architectures(head: &[u8]) -> Vec<u32> {
 /// path is macOS-only, whose builds are always one of the two.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn host_cpu_type() -> u32 {
-    match std::env::consts::ARCH {
+    cpu_type_for(std::env::consts::ARCH, running_translated())
+}
+
+/// Whether this process runs translated (Rosetta) on Apple Silicon:
+/// an x86_64 build there still reports `ARCH = "x86_64"`, but the Mac
+/// is arm64 and must be offered the arm64 update (Low #159). Any probe
+/// failure reads as not translated — the pre-existing behaviour.
+#[cfg(target_os = "macos")]
+fn running_translated() -> bool {
+    std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "sysctl.proc_translated"])
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim() == "1")
+        .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "macos"))]
+#[allow(dead_code)]
+fn running_translated() -> bool {
+    false
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn cpu_type_for(arch: &str, translated: bool) -> u32 {
+    match arch {
         "aarch64" => 0x0100_000c,
-        "x86_64" => 0x0100_0007,
+        "x86_64" => {
+            if translated {
+                0x0100_000c
+            } else {
+                0x0100_0007
+            }
+        }
         _ => 0,
     }
 }
@@ -924,9 +954,11 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     // success until `cancel_quit` disarms it or the process exits.
     let marker = armed_marker_path(&stage);
     if let Err(e) = claim_armed_update(marker.clone()) {
+        // Low #160: the loser removes only its OWN staging dir (unique
+        // per apply) — never the download dir: two applies racing on
+        // the same downloaded asset share it, and deleting it here
+        // would pull the winner's zip out from under its staging.
         cleanup_staging_dir(&stage);
-        let _ = std::fs::remove_dir_all(&stage);
-        clean_download();
         return Err(e);
     }
     let outcome = (|| -> Result<String, String> {
@@ -1028,6 +1060,16 @@ pub async fn apply_update(_path: String, _version: String) -> Result<String, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpu_type_detects_rosetta_on_apple_silicon() {
+        // Low #159: an x86_64 process translated on Apple Silicon is an
+        // arm64 Mac for update purposes; a real Intel Mac stays Intel.
+        assert_eq!(cpu_type_for("x86_64", true), 0x0100_000c);
+        assert_eq!(cpu_type_for("x86_64", false), 0x0100_0007);
+        assert_eq!(cpu_type_for("aarch64", false), 0x0100_000c);
+        assert_eq!(cpu_type_for("riscv64", true), 0);
+    }
 
     // The allowlist is the whole point of taking a URL at all: the shell
     // must never fetch an arbitrary host for the page. No network is

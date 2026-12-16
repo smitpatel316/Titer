@@ -26,6 +26,7 @@ import { seriesKeyOf } from "../lib/columns";
 import { getMarketplaceStore } from "../marketplace/wiring";
 import type { MarketplaceStore } from "../marketplace/store";
 import { buildPluginHostRouterFor, type PluginHostDeps, type PluginHostIdentity } from "./plugin-host";
+import { createInvokeFetchHopTransport } from "./host-fetch";
 import type { PluginDispatchFn } from "./host-import";
 import { getPluginWebview, type PluginHostHandler } from "./isolation";
 import { PluginIsolationNotice, PluginIsolationWebview } from "./isolation-view";
@@ -154,6 +155,9 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
     readColumns,
     saveFile,
     openLink,
+    // Med #31: WKWebView hides manual-redirect responses, so the fetch
+    // broker's hops go through the Rust single-hop transport.
+    fetchHopTransport: createInvokeFetchHopTransport(),
   };
   return buildPluginHostRouterFor(identity, deps);
 }

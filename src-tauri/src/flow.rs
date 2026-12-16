@@ -1865,12 +1865,18 @@ fn linearise_legacy_scaling(
     // column untouched and report failure.
     fn apply_checked(column: &mut [f32], f: impl Fn(f64) -> f64) -> bool {
         let candidate: Vec<f32> = column.iter().map(|v| f(*v as f64) as f32).collect();
+        // Low #198: the zeroing half checks only the candidates paired
+        // with finite inputs — a NaN/inf companion is not 0.0 and must
+        // not mask a gain that zeroes every usable event.
         let destroys = column
             .iter()
             .zip(&candidate)
             .any(|(v, out)| v.is_finite() && !out.is_finite())
             || (column.iter().any(|v| v.is_finite() && *v != 0.0)
-                && candidate.iter().all(|out| *out == 0.0));
+                && column
+                    .iter()
+                    .zip(&candidate)
+                    .all(|(v, out)| !v.is_finite() || *out == 0.0));
         if destroys {
             return false;
         }
@@ -2005,6 +2011,11 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
     let staged_version = staged.version.clone();
     let staged_normalisations = staged.normalisations.clone();
     let staged_has_nextdata = staged.has_nextdata;
+    // Low #28: the chain walk stops before a headerless chained dataset,
+    // but the crate still imports it — remember whether the selected
+    // dataset came from the walk so $TIMESTEP can fall back to the
+    // decoded dataset below instead of dropping to raw ticks silently.
+    let chain_has_dataset = chain.get(dataset).is_some();
     // The crate mmaps the file; drop it before removing a staged copy.
     let read = (|| -> Result<ReadFcsSample, String> {
         // Dataset 0 keeps the cheaper single open; a later dataset needs
@@ -2022,6 +2033,21 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
                     s = if count == 1 { "" } else { "s" }
                 )
             })?
+        };
+        // Low #28 fallback: no chain entry for this dataset (headerless
+        // chained dataset) — read $TIMESTEP from the decoded dataset the
+        // crate imported, trying the canonical and folded spellings.
+        let (time_step, timestep_warning) = if chain_has_dataset {
+            (time_step, timestep_warning)
+        } else {
+            let mut resolved = (time_step, timestep_warning);
+            for spelling in ["$TIMESTEP", "$Timestep", "$timestep"] {
+                if let Ok(raw) = fcs.get_keyword_string_value(spelling) {
+                    resolved = parse_timestep(&[(spelling.to_string(), raw.into_owned())]);
+                    break;
+                }
+            }
+            resolved
         };
         let par = *fcs
             .get_number_of_parameters()
@@ -2425,6 +2451,18 @@ mod tests {
             assert_eq!(col, vec![42.0, 252.0], "malformed {pne:?}/{png:?} must not apply");
             assert!(note.is_none(), "malformed {pne:?}/{png:?} records no normalisation");
             assert_eq!(warnings.len(), 1, "malformed {pne:?}/{png:?} must warn: {warnings:?}");
+        }
+        // Low #198: an absurd gain that zeroes the finite events must be
+        // refused even when a NaN/inf companion would have masked the
+        // old all-zero check; the raw column (companion included) stands.
+        for companion in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut col = vec![42.0f32, companion];
+            let (note, warnings) =
+                linearise_legacy_scaling(&mut col, None, Some("1e308"), 1024);
+            assert!(note.is_none(), "zeroing gain must not apply beside {companion}");
+            assert_eq!(warnings.len(), 1, "zeroing gain must warn beside {companion}: {warnings:?}");
+            assert_eq!(col[0], 42.0, "raw column kept beside {companion}");
+            assert!(col[1].is_nan() == companion.is_nan() && col[1].is_infinite() == companion.is_infinite());
         }
         // A malformed PnE does not block a valid PnG (and vice versa).
         let mut col = vec![258.0f32];

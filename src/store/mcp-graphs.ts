@@ -409,6 +409,30 @@ const STRING_FIELDS = [
   "y2TickSuffix",
 ];
 
+/** String options persisted as `#rrggbb` colours (the project reader
+ *  drops anything else on reload — Lows #283/#303): validated here so a
+ *  malformed value is refused at the tool boundary instead of silently
+ *  vanishing (or, for `bandColor`, being misread as hex downstream). */
+const COLOUR_FIELDS = [
+  "outlineColor",
+  "pointOutlineColor",
+  "errorColor",
+  "errorFill",
+  "lineColor",
+  "sigColor",
+  "sigLabelColor",
+  "fitColor",
+  "bandColor",
+  "survivalBandColor",
+  "guideColor",
+  "lettersColor",
+  "paperColor",
+  "plotColor",
+  "xSpineColor",
+  "ySpineColor",
+  "y2SpineColor",
+];
+
 /** The options that name a sibling analysis (see `GraphOptions`): the
  *  graph draws its brackets / lines / curves from that analysis's cached
  *  result. All twelve — the same twelve `clone-graph`'s
@@ -697,10 +721,15 @@ function checkLink(
   if (linked.type !== "analysis")
     throw jobErr(job, `“${value}” for option “${key}” is a ${linked.type}, not an analysis.`);
   // Not for `sigAnalysisIds`: a multi-source significance list names copy
-  // tables by design, so another table is the normal case, not a warning.
+  // tables by design, so another table is the normal case there. For the
+  // single-link fields a cross-table link is refused (Low #260): export
+  // fits the linked analysis's PARAMETERS on this graph's table (only a
+  // frozen/orphaned analysis renders its cached result), so accepting it
+  // would silently show a model fitted to the wrong data.
   if (key !== "sigAnalysisIds" && tableId && linked.parentId !== tableId)
-    warnings.push(
-      `Linked analysis “${linked.name}” (${key}) belongs to another table — the graph reads its cached result as-is.`,
+    throw jobErr(
+      job,
+      `option “${key}” links analysis “${linked.name}” from another table — link an analysis of this graph's table, or omit the link.`,
     );
   if (!linked.cachedResult)
     warnings.push(
@@ -711,10 +740,11 @@ function checkLink(
 /**
  * A partial `GraphOptions` as the tool spells it, validated field by
  * field. Unknown keys are rejected (the error names the valid fields);
- * a linked analysis that doesn't exist is an error; a linked analysis
- * that isn't a child of the source table, or isn't computed yet, is a
- * warning (the graph still builds — it shows the link as missing until
- * the analysis is run). `baseOptions` is what the patch merges over — a
+ * a linked analysis that doesn't exist is an error; a single-link field
+ * naming an analysis of another table is an error (Low #260; the
+ * multi-source `sigAnalysisIds` list is exempt); a linked analysis that
+ * isn't computed yet is a warning (the graph still builds — it shows
+ * the link as missing until the analysis is run). `baseOptions` is what the patch merges over — a
  * new graph's defaults on build, the graph's stored options on update —
  * and checks that pair two options (seq 365) read the effective value:
  * patch, else base, else the factory default.
@@ -770,6 +800,8 @@ function validateGraphOptions(
       options[key] = value;
     } else if (STRING_FIELDS.includes(key)) {
       if (typeof value !== "string") throw jobErr(job, `option “${key}” must be a string — got ${JSON.stringify(value)}.`);
+      if (COLOUR_FIELDS.includes(key) && !/^#[0-9a-fA-F]{6}$/.test(value))
+        throw jobErr(job, `option “${key}” must be a #rrggbb colour — got ${JSON.stringify(value)}.`);
       options[key] = value;
     } else if (LINK_FIELDS.includes(key)) {
       if (typeof value !== "string" || !value) throw jobErr(job, `option “${key}” must be an analysis id.`);
@@ -807,7 +839,10 @@ function validateGraphOptions(
     } else if (NUMBER_LIST_FIELDS.includes(key)) {
       options[key] = validatedTickList(job, key, value);
     } else if (SCALE_BAR_FIELDS.includes(key)) {
-      options[key] = validatedScaleBar(job, key, value);
+      // Explicit clear (Low #213): null or {} removes the bar on update
+      // (omitting the key preserves it, as before).
+      if (value === null || (isPlainObject(value) && Object.keys(value).length === 0)) clears.push(key);
+      else options[key] = validatedScaleBar(job, key, value);
     } else if (key === "palette") {
       options[key] = validatedPalette(job, value);
     } else if (key === "series") {

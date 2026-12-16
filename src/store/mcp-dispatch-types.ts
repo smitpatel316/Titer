@@ -779,10 +779,20 @@ export function buildTableData(
         throw jobErr(job, `has an excluded cell “${key}” holding no value — only cells with a value can be excluded.`);
       }
     }
-    if ((excludedIn as string[]).length) data.excluded = [...(excludedIn as string[])];
+    // Store keys canonical ("0,1"): a supplied "00,01" passes the
+    // bounds checks above but no consumer ever looks it up (Low #82).
+    if ((excludedIn as string[]).length)
+      data.excluded = (excludedIn as string[]).map((key) => {
+        const [r, c] = key.split(",").map(Number);
+        return `${r},${c}`;
+      });
   } else if (base?.excluded) {
     const kept = base.excluded.filter(onCell);
-    if (kept.length) data.excluded = kept;
+    if (kept.length)
+      data.excluded = kept.map((key) => {
+        const [r, c] = key.split(",").map(Number);
+        return `${r},${c}`;
+      });
   }
   // Cell background colors (seq 325), the same convention as `excluded`:
   // when the call passes a map it replaces the table's colors (an empty map
@@ -814,11 +824,20 @@ export function buildTableData(
           `has a cell background “${key}” naming “${String(value)}” — the colors are ${CELL_BACKGROUND_COLORS.join(", ")}.`,
         );
       }
-      colors[key] = value;
+      // Canonical key, as for `excluded` above (Low #82).
+      const [cr, cc] = key.split(",").map(Number);
+      colors[`${cr},${cc}`] = value;
     }
     if (Object.keys(colors).length) data.cellBackgrounds = colors;
   } else if (base?.cellBackgrounds) {
-    const kept = Object.fromEntries(Object.entries(base.cellBackgrounds).filter(([k]) => onColorCell(k)));
+    const kept = Object.fromEntries(
+      Object.entries(base.cellBackgrounds)
+        .filter(([k]) => onColorCell(k))
+        .map(([k, v]) => {
+          const [r, c] = k.split(",").map(Number);
+          return [`${r},${c}`, v] as const;
+        }),
+    );
     if (Object.keys(kept).length) data.cellBackgrounds = kept;
   }
   // Everything below is replace-only carry-over from the base table.

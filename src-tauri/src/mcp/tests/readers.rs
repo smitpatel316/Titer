@@ -470,6 +470,40 @@ fn project_listing_follows_root_and_child_order() {
 
 
 #[test]
+fn undo_notice_reaches_discovery_payloads() {
+    // Low #175: the publish undo notice rides both discovery
+    // projections; absent/null/empty leaves the payload unchanged.
+    let mut snap = two_table_snapshot();
+    snap["undoNotice"] = json!("History was shortened to 50 steps.");
+    let mut snapshots = HashMap::new();
+    snapshots.insert("project-1".to_string(), snap);
+    let listed = project_listing(&snapshots);
+    assert_eq!(listed["projects"][0]["undo_notice"], "History was shortened to 50 steps.", "{listed}");
+    let summed = project_summary(&snapshots);
+    assert_eq!(summed["projects"][0]["undo_notice"], "History was shortened to 50 steps.", "{summed}");
+
+    let mut plain = HashMap::new();
+    plain.insert("project-1".to_string(), two_table_snapshot());
+    let listed = project_listing(&plain);
+    assert!(listed["projects"][0].get("undo_notice").is_none(), "{listed}");
+}
+
+#[test]
+fn activity_line_truncation_stays_valid_json() {
+    // Low #174: a long JSONL entry cut at 4,000 chars must still parse.
+    let line = json!({ "tool": "titer_run_analysis", "error": "e".repeat(9000), "ok": false }).to_string();
+    assert!(line.chars().count() > 4000);
+    let out = truncate_activity_line(&line);
+    assert!(out.chars().count() <= 4000, "{} chars", out.chars().count());
+    let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+    assert_eq!(parsed["tool"], "titer_run_analysis", "{out}");
+    // Short and non-JSON lines pass through the plain behaviour.
+    assert_eq!(truncate_activity_line("short"), "short");
+    let plain = "x".repeat(5000);
+    assert!(truncate_activity_line(&plain).starts_with("xxxx"));
+}
+
+#[test]
 fn list_tables_many_tables_follow_root_order_at_scale() {
     // L6 stress: 1000 tables whose rootOrder reverses name/insertion
     // order, plus one table missing from rootOrder. At this scale
@@ -893,11 +927,25 @@ fn search_jobs_activity_error_log_payloads_cap_with_totals() {
             finished_ts: None,
         })
         .collect();
-    let out = jobs_payload(&jobs);
+    let out = jobs_payload(&jobs, 0);
     assert!(payload_bytes(&out) <= 64 * 1024, "payload {} bytes", payload_bytes(&out));
     assert_eq!(out["truncated"], true, "{out}");
     assert_eq!(out["total_jobs"], 2000, "{out}");
     assert!(out["jobs"].as_array().map(|a| a.len()).unwrap_or(usize::MAX) < 2000);
+    // Med #67: the omitted tail is reachable by paging — jobs_shown is
+    // the post-cap count actually returned, so offset + jobs_shown
+    // lands exactly on the first omitted job, and the last page holds
+    // the newest job.
+    let shown = out["jobs_shown"].as_u64().expect("jobs_shown") as usize;
+    assert_eq!(shown, out["jobs"].as_array().unwrap().len(), "{out}");
+    let page2 = jobs_payload(&jobs, shown);
+    assert_eq!(page2["offset"], shown, "{page2}");
+    assert_eq!(page2["jobs"][0]["job_id"], format!("job-{shown}"), "{page2}");
+    let tail = jobs_payload(&jobs, 1999);
+    assert_eq!(tail["jobs"].as_array().unwrap().len(), 1, "{tail}");
+    assert_eq!(tail["jobs"][0]["job_id"], "job-1999", "{tail}");
+    assert_eq!(tail["jobs_shown"], 1, "{tail}");
+    assert_eq!(jobs_payload(&jobs, 5000)["jobs"].as_array().unwrap().len(), 0);
 
     // Activity keeps the newest end of the log tail, in stored order.
     let lines: Vec<String> =
