@@ -1861,7 +1861,8 @@ pub struct SampleSizePowerArgs {
     #[serde(default)]
     pub project_id: Option<String>,
     /// The test: one-sample-t, two-sample-t, welch-t, paired-t,
-    /// one-way-anova, pearson-correlation, one-proportion or chi-square.
+    /// one-way-anova, pearson-correlation, one-proportion,
+    /// two-proportions or chi-square.
     pub test: String,
     /// What to solve for: n, power or effect.
     pub solve_for: String,
@@ -1872,13 +1873,13 @@ pub struct SampleSizePowerArgs {
     /// upper-tail tests, so the alternative does not change their power.
     #[serde(default)]
     pub alternative: Option<String>,
-    /// Effect size: d (t tests), f (ANOVA), r (correlation), h (one
-    /// proportion) or w (chi-square). Omit when solving for the effect —
-    /// or pass p0/p1 instead for one proportion.
+    /// Effect size: d (t tests), f (ANOVA), r (correlation), h (one or
+    /// two proportions) or w (chi-square). Omit when solving for the
+    /// effect — or pass p0/p1 instead, from which h is derived.
     #[serde(default)]
     pub effect: Option<f64>,
-    /// Sample size: per-group n (t tests, ANOVA), n (correlation, one
-    /// proportion), total N (chi-square).
+    /// Sample size: per-group n (t tests, ANOVA, two proportions), n
+    /// (correlation, one proportion), total N (chi-square).
     #[serde(default)]
     pub n: Option<f64>,
     /// Target power (0-1).
@@ -1896,10 +1897,10 @@ pub struct SampleSizePowerArgs {
     /// Welch SD ratio (group 1 / group 2; default 1).
     #[serde(default)]
     pub sd_ratio: Option<f64>,
-    /// One-proportion null proportion (with p1, derives h).
+    /// First proportion (with p1, derives Cohen's h).
     #[serde(default)]
     pub p0: Option<f64>,
-    /// One-proportion alternative proportion (with p0, derives h).
+    /// Second proportion (with p0, derives Cohen's h).
     #[serde(default)]
     pub p1: Option<f64>,
 }

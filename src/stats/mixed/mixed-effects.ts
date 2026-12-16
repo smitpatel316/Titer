@@ -392,9 +392,12 @@ export async function runMixedEffects(
     // of the fixed-effect predictions over the observed rows, vr the
     // summed random-effect variances; the marginal/conditional R² are
     // formed in TS from vf/vr/ve. Every piece is tryCatch-guarded to NA
-    // so a diagnostics failure (a perfect fit's constant residuals make
-    // shapiro.test error) can never break a fit that worked before.
-    `dg<-tryCatch({rs<-residuals(m);fs<-fitted(m);sw<-stats::shapiro.test(rs);c(sd=stats::sd(rs),w=unname(sw$statistic),p=sw$p.value,cor=stats::cor(fs,rs))},error=function(e)c(sd=NA_real_,w=NA_real_,p=NA_real_,cor=NA_real_));` +
+    // so a diagnostics failure can never break a fit that worked before.
+    // Only the Shapiro call is guarded inside (sweep 129): it errors for
+    // n>5000 (and n<3, constant residuals), and wrapping all four
+    // diagnostics in one tryCatch blanked the residual SD and the
+    // fitted-residual correlation on every large fit too.
+    `dg<-tryCatch({rs<-residuals(m);fs<-fitted(m);sw<-tryCatch(stats::shapiro.test(rs),error=function(e)list(statistic=NA_real_,p.value=NA_real_));c(sd=stats::sd(rs),w=unname(sw$statistic),p=sw$p.value,cor=stats::cor(fs,rs))},error=function(e)c(sd=NA_real_,w=NA_real_,p=NA_real_,cor=NA_real_));` +
     `nakvf<-tryCatch(stats::var(as.numeric(stats::model.matrix(m)%*%lme4::fixef(m))),error=function(e)NA_real_);` +
     `nakvr<-sum(vc$vcov[vc$grp!="Residual"]);` +
     `c(${coefKeys.join(",")},` +
@@ -494,8 +497,13 @@ export async function runMixedEffects(
     // Which leg of the Auto rule served this fit (see dfNote): the
     // pbkrtest package, the KR correction, or Satterthwaite itself.
     if (!krAttempted) {
+      // pbkrtest unavailable: Satterthwaite served only if its DF columns
+      // exist (sattOk) — otherwise the extraction fell to Legacy, and the
+      // note must name Legacy, not Satterthwaite (sweep 129).
       notesParts.push(
-        "Auto used Satterthwaite — the pbkrtest package needed for Kenward-Roger is not available in this build.",
+        v.sattOk === 1
+          ? "Auto used Satterthwaite — the pbkrtest package needed for Kenward-Roger is not available in this build."
+          : "Auto used the Legacy degrees of freedom — the pbkrtest package needed for Kenward-Roger is not available in this build, and Satterthwaite could not be computed for this fit.",
       );
     } else if (v.krOk === 1) {
       notesParts.push("Auto used Kenward-Roger, which could be computed for this fit.");

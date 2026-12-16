@@ -151,7 +151,11 @@ async function runPosthoc(
         const va = variance(vi) / vi.length;
         const vb = variance(vj) / vj.length;
         const se = Math.sqrt(va + vb);
-        const df = (va + vb) ** 2 / (va ** 2 / (vi.length - 1) + vb ** 2 / (vj.length - 1));
+        // Welch df in scale-invariant ratio form (sweep 129): va²/vb²
+        // overflow (Y×1e120) or underflow (Y×1e-120) to Inf/0, so the
+        // textbook form read Inf/Inf or 0/0 = NaN and blanked the P.
+        const r = va / (va + vb);
+        const df = 1 / (r * r / (vi.length - 1) + (1 - r) * (1 - r) / (vj.length - 1));
         pairs.push({
           label1: members[i].label,
           label2: members[j].label,

@@ -18,7 +18,7 @@
 // groups subjects and names its notes/errors.
 import type { AnalysisOutcome, Column, StatRow, SurvivalGroupRow } from "../types";
 import { cumulativeIncidenceAtLastEvent } from "../../lib/competing-risks-cif";
-import { levelsOf } from "../../lib/dataset";
+import { canonicalLevelOf, levelsOf } from "../../lib/dataset";
 import { missingColumn } from "../column/base";
 import { labelPredictorError } from "../multiple/predictors";
 import { num } from "../../lib/format";
@@ -67,16 +67,19 @@ function competingRisksGroups(
     if (groupCol.variableType === "label")
       return { error: labelPredictorError(groupBy, "grouping variable") };
   }
+  const levels = groupCol ? levelsOf(groupCol) : [""];
   const rowsOf = (level?: string): CrSubject[] => {
     const out: CrSubject[] = [];
     for (const r of timeCol.rows) {
       if (statusCol.byRow[r] == null) continue;
-      if (level !== undefined && groupCol!.cells[r]?.trim() !== level) continue;
+      // Case-variant spellings pool into the first-seen level (seq 359),
+      // as every sibling grouping site reads them — a raw-text compare
+      // dropped those subjects from every group (sweep 129).
+      if (level !== undefined && canonicalLevelOf(levels, groupCol!.cells[r]) !== level) continue;
       out.push({ time: timeCol.byRow[r]!, status: statusCol.byRow[r]! });
     }
     return out;
   };
-  const levels = groupCol ? levelsOf(groupCol) : [""];
   if (groupCol && levels.length === 0)
     return { error: `“${groupBy}” holds no values — a grouping variable needs at least one level.` };
   const groups = levels
