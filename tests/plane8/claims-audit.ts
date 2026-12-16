@@ -201,8 +201,9 @@ check("ROADMAP module sizes match wc -l today", () => {
     ["src-tauri/src/mcp/tests/allowlist_and_settings.rs", "allowlist_and_settings.rs"],
     ["tests/checks.ts", "checks.ts"],
   ];
+  const roadmapPlain = roadmap.replace(/`/g, "");
   for (const [rel] of sized) {
-    ok(roadmap.includes(`${fmt(lineCount(rel))} L`) || roadmap.includes(`${fmt(lineCount(rel))} lines`), `ROADMAP must state ${rel} at ${fmt(lineCount(rel))} lines`);
+    ok(roadmapPlain.includes(`${fmt(lineCount(rel))} L`) || roadmapPlain.includes(`${fmt(lineCount(rel))} lines`), `ROADMAP must state ${rel} at ${fmt(lineCount(rel))} lines`);
   }
   const dispatch = [
     "src/store/mcp-dispatch.ts",
