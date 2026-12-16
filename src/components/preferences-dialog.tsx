@@ -337,7 +337,7 @@ export function PreferencesDialog() {
             </label>
             <p id={autoUpdateDescriptionId} className="text-small text-secondary">
               On — Titer quietly checks whether a newer version is out, about once a day (with a small check on
-              launches while an update offer is outstanding, so a newer release can still prompt the same day).
+              launches later the same day, so a newer release can still prompt the same day).
               Off — no automatic check and no network request; Check for Updates… in the Titer menu still works
               whenever you ask.
             </p>

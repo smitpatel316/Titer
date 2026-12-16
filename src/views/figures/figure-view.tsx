@@ -1206,7 +1206,10 @@ export function FigureView({ node }: { node: ProjectNode }) {
             if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable]")) return;
             e.preventDefault();
             if (action === "in") setExplicitZoom(zoomInStep(zoomRef.current));
-            else if (action === "out") setExplicitZoom(zoomOutStep(zoomRef.current));
+            // At or below the floor (a fit under 25%) zoom-out would zoom IN
+            // to the floor; the zoom-out button is disabled there too.
+            else if (action === "out" && zoomRef.current > ZOOM_LIMITS.min)
+              setExplicitZoom(zoomOutStep(zoomRef.current));
             else setExplicitZoom(null);
           }}
           onClick={(e) => {

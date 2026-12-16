@@ -120,13 +120,13 @@ async function panelImage(
   hideLegend: boolean,
   colorMode: ColorMode = "color",
   opts: FigureRenderOptions = {},
-): Promise<{ image: Blob | null; overlays: GraphOverlayStatus[] }> {
+): Promise<{ image: Blob | null; overlays: GraphOverlayStatus[]; shapes: number }> {
   const { figure: rawFig, overlays } = await buildGraphFigure(graph, nodes, {
     hideLegend,
     run: opts.run,
     rootOrder: opts.rootOrder,
   });
-  if (!rawFig) return { image: null, overlays };
+  if (!rawFig) return { image: null, overlays, shapes: 0 };
   return drawFigureImage(rawFig, size, format, dpi, colorMode, overlays);
 }
 
@@ -141,7 +141,7 @@ async function drawFigureImage(
   dpi: Resolution,
   colorMode: ColorMode,
   overlays: GraphOverlayStatus[],
-): Promise<{ image: Blob | null; overlays: GraphOverlayStatus[] }> {
+): Promise<{ image: Blob | null; overlays: GraphOverlayStatus[]; shapes: number }> {
   const fig = recolorFigure(rawFig, colorMode);
   const el = document.createElement("div");
   el.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;";
@@ -195,6 +195,7 @@ async function drawFigureImage(
           ? new Blob([svgStamped(await image.text())], { type: "image/svg+xml" })
           : stamped(new Uint8Array(await image.arrayBuffer()), rasterFormat, Number(dpi)),
       overlays,
+      shapes,
     };
   } finally {
     void loadPlotly().then((Plotly) => Plotly.purge(el));
@@ -469,6 +470,16 @@ async function renderFigureSvgInner(
     figure.sharedLegend === "shared" ? sharedLegendCheck(g.panels, exportNodes) : { ok: false as const };
   const composed: { panel: FigurePanel; svg: string }[] = [];
   const panelOverlays: GraphOverlayStatus[][] = [];
+  // The cap counts the composed figure, not each panel alone: every panel
+  // writes into one SVG, so two under-cap panels can still compose an
+  // over-cap file. Refuse as soon as the running total crosses it (the
+  // figure PDF path turns this refusal into its raster fallback).
+  let totalShapes = 0;
+  const addShapes = (shapes: number) => {
+    totalShapes += shapes;
+    if (totalShapes > VECTOR_EXPORT_SHAPE_CAP)
+      throw new VectorExportError(vectorExportTooLarge(totalShapes, "SVG"));
+  };
   for (const [i, rect] of g.rects.entries()) {
     const graph = exportNodes[rect.panel.graphId];
     if (!graph && rect.panel.kind !== "results") continue;
@@ -477,7 +488,7 @@ async function renderFigureSvgInner(
       // like a graph panel's; no result counts missing in the compose.
       const result = resultsPanelResult(rect.panel, figure, exportNodes);
       if (!result || !resultsPanelTable(result).rows.length) continue;
-      const { image } = await drawFigureImage(
+      const { image, shapes } = await drawFigureImage(
         resultsPanelFigure(result, { width: rect.width, height: rect.height }),
         { width: rect.width, height: rect.height },
         "svg",
@@ -485,10 +496,12 @@ async function renderFigureSvgInner(
         colorMode,
         [],
       );
+      addShapes(shapes);
       if (image) composed.push({ panel: rect.panel, svg: normalizePlotlySvg(await image.text(), `p${i}`) });
       continue;
     }
-    const { image, overlays } = await panelImage(graph, exportNodes, { width: rect.width, height: rect.height }, "svg", dpi, legend.ok, colorMode, opts);
+    const { image, overlays, shapes } = await panelImage(graph, exportNodes, { width: rect.width, height: rect.height }, "svg", dpi, legend.ok, colorMode, opts);
+    addShapes(shapes);
     panelOverlays.push(overlays);
     // Each panel gets its own id scope (`p0`, `p1`, …): the panels are
     // composed into ONE svg, so normalizing every panel to the same token

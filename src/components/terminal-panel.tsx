@@ -263,10 +263,18 @@ export function TerminalPanel({
         role="separator"
         aria-orientation="horizontal"
         aria-label="Resize terminal"
+        aria-valuemin={MIN_HEIGHT}
+        aria-valuemax={MAX_HEIGHT}
+        aria-valuenow={height}
         tabIndex={0}
         onKeyDown={(e) => {
           const step = e.key === "ArrowUp" ? 8 : e.key === "ArrowDown" ? -8 : 0;
-          if (!step) return;
+          if (!step) {
+            // Consume the orthogonal arrows: unconsumed, they reach the
+            // graph view's window handler and nudge a selected drawing.
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.preventDefault();
+            return;
+          }
           e.preventDefault();
           onHeightChange(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, height + step)));
         }}

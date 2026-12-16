@@ -40,6 +40,7 @@ export function SidePanel({
   open,
   width,
   minWidth,
+  maxWidth,
   onResize,
   header,
   footer,
@@ -51,6 +52,7 @@ export function SidePanel({
   open: boolean;
   width: number;
   minWidth: number;
+  maxWidth: number;
   onResize: (width: number, open: boolean) => void;
   header: React.ReactNode;
   footer?: React.ReactNode;
@@ -108,10 +110,18 @@ export function SidePanel({
         role="separator"
         aria-orientation="vertical"
         aria-label={side === "left" ? "Resize sidebar" : "Resize inspector"}
+        aria-valuemin={minWidth}
+        aria-valuemax={maxWidth}
+        aria-valuenow={Math.min(maxWidth, Math.max(minWidth, width))}
         tabIndex={0}
         onKeyDown={(e) => {
           const step = e.key === "ArrowRight" ? 8 : e.key === "ArrowLeft" ? -8 : 0;
-          if (!step) return;
+          if (!step) {
+            // Consume the orthogonal arrows: unconsumed, they reach the
+            // graph view's window handler and nudge a selected drawing.
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();
+            return;
+          }
           e.preventDefault();
           // → widens a left panel and narrows a right one, toward the sheet.
           onResize(width + (side === "left" ? step : -step), true);

@@ -102,6 +102,7 @@ export function WithInspector({
         open={open}
         width={inspectorWidth}
         minWidth={INSPECTOR_WIDTH.min}
+        maxWidth={INSPECTOR_WIDTH.max}
         onResize={(width, open) => setLayout({ inspector: open, inspectorWidth: clampWidth(width, INSPECTOR_WIDTH) })}
         header={buttons}
       >
