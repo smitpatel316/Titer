@@ -93,7 +93,7 @@ The **Open Anyway** button only appears after a blocked launch attempt, and only
 
 This is a first-open step for macOS 13.3 (Ventura) and later, the minimum Titer supports — you may need to repeat it after an update. Only do it for the official download (the releases page or titer.smitpatel.net); never override macOS security for a copy from anywhere else.
 
-The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.3.0/Titer-2.3.0-x64.dmg) is v2.3.0.
+The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.4.0/Titer-2.4.0-x64.dmg) is v2.4.0.
 
 When a new version is out, Titer tells you (Titer › Check for Updates…). On a Mac
 it downloads, verifies and installs the update for you, then relaunches with your
@@ -199,7 +199,7 @@ reference-result, parity and package suites — and is green.
 
 ### Graphs
 
-**60 graph types** (55 in the standard pickers, plus 5 opt-in FlowJo types), all drawn from your tables and analyses:
+**66 graph types** (61 in the standard pickers, plus 5 opt-in FlowJo types), all drawn from your tables and analyses:
 
 - **Column and grouped data:** dot plots, before-and-after plots, box and violin plots,
   mean-with-error plots, grouped bars, grouped scatter, grouped before-and-after,

@@ -83029,15 +83029,15 @@ check("L2 help texts: autosave, frozen updates, guide paths and platform wording
 });
 
 // README/docs audit (lane L3): the counts and licence badge in the public
-// docs must match the code — 60 registered graph types (55 picker + 5 FlowJo),
+// docs must match the code — 66 registered graph types (61 picker + 5 FlowJo),
 // the full export format/DPI lists, the GPL-3.0-or-later grant, the Intel
 // DMG release, the main-suite check count, and the vendored webR package table.
 check("README and repo docs state counts, formats and licence that match the code", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const readme = readFileSync(join(root, "README.md"), "utf8");
   ok(
-    readme.includes("**60 graph types** (55 in the standard pickers, plus 5 opt-in FlowJo types)"),
-    "README graph-type count must match GRAPHS in src/views/graphs/index.ts (60)",
+    readme.includes("**66 graph types** (61 in the standard pickers, plus 5 opt-in FlowJo types)"),
+    "README graph-type count must match GRAPHS in src/views/graphs/index.ts (66)",
   );
   ok(
     readme.includes("EPS or BMP at 100, 150, 300, 600, 900 or 1200 DPI"),
