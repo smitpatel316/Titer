@@ -27,6 +27,7 @@ import {
   modelSpec,
   parseFit,
   prepareFit,
+  residualRetry,
   startExpressions,
   withNlsControl,
   type DerivedRow,
@@ -164,6 +165,36 @@ export function comparisonRCode(
   );
 }
 
+/** Low#195: the single-fit retry sequence (primary, each `retryFits` entry,
+ *  then the residual rescue) inside one R call, so a comparison cannot fail
+ *  on a model the single fit succeeds on. `capture` (R assigning the fit's
+ *  entries) runs inside the try, after the fit statements. A spec with no
+ *  retries keeps the bare statements — byte-identical R, same errors. On
+ *  total failure the LAST attempt's error message is re-raised. */
+function fitAttemptChain(
+  xs: number[],
+  ys: number[],
+  spec: ModelSpec,
+  wAssign: string,
+  weighted: boolean,
+  capture: string,
+): string {
+  const rescue = residualRetry(spec, weighted);
+  const fits: (string | undefined)[] = [
+    undefined,
+    ...(spec.retryFits ?? []).filter((a) => !a.compareResiduals).map((a) => a.fit),
+    ...(rescue ? [rescue.fit] : []),
+  ];
+  if (fits.length < 2) return `${fitStatementsForSpec(xs, ys, spec, undefined, wAssign, weighted)}${capture}`;
+  const blocks = fits
+    .map(
+      (fit, j) =>
+        `${j === 0 ? "okI<-FALSE;emI<-\"\";" : "if(!okI)"}tryCatch({${fitStatementsForSpec(xs, ys, spec, fit, wAssign, weighted)}${capture}okI<-TRUE},error=function(e){emI<<-conditionMessage(e);NULL});`,
+    )
+    .join("");
+  return `${blocks}if(!okI)stop(emI);`;
+}
+
 /** R fitting two models to the same points and comparing them: each fit's
  *  entries (prefixed `a_`/`b_`), then the extra-sum-of-squares F test (only
  *  when the pair is nested — `nested` says which fit is simpler and by how
@@ -178,15 +209,15 @@ export function compareModelsRCode(
 ): string {
   const wAssign = weights ? `w<-${rVec(weights)};` : "";
   const weighted = !!weights;
-  const codeA = fitStatementsForSpec(xs, ys, specA, undefined, wAssign, weighted);
-  const codeB = fitStatementsForSpec(xs, ys, specB, undefined, wAssign, weighted);
+  const codeA = fitAttemptChain(xs, ys, specA, wAssign, weighted, "ssA<-ss;dfA<-df;vA<-c(" + fitEntries(specA, "a_") + ");");
+  const codeB = fitAttemptChain(xs, ys, specB, wAssign, weighted, "ssB<-ss;dfB<-df;vB<-c(" + fitEntries(specB, "b_") + ");");
   const fTest = nested
     ? `ssS<-ss${nested.simplerIsA ? "A" : "B"};ssC<-ss${nested.simplerIsA ? "B" : "A"};dfC<-df${nested.simplerIsA ? "B" : "A"};` +
       `Fc<-((ssS-ssC)/${nested.dfn})/(ssC/dfC);p<-pf(Fc,${nested.dfn},dfC,lower.tail=FALSE);`
     : `Fc<-NA_real_;p<-NA_real_;dfC<-NA_real_;`;
   return (
-    `${codeA}ssA<-ss;dfA<-df;vA<-c(${fitEntries(specA, "a_")});` +
-    `${codeB}ssB<-ss;dfB<-df;vB<-c(${fitEntries(specB, "b_")});` +
+    `${codeA}` +
+    `${codeB}` +
     `n<-length(x);` +
     // AICc counts the residual variance (k = p + 1, matching AIC(m) —
     // Round 2 Issue 62), and a log-Y model fits log(y), so its AICc is
@@ -395,9 +426,8 @@ export function compareManyModelsRCode(
 ): string {
   const wAssign = weights ? `w<-${rVec(weights)};` : "";
   const weighted = !!weights;
-  const blocks = specs.map(
-    (s, i) =>
-      `${fitStatementsForSpec(xs, ys, s, undefined, wAssign, weighted)}ss${i}<-ss;v${i}<-c(${fitEntries(s, `p${i}_`)});`,
+  const blocks = specs.map((s, i) =>
+    fitAttemptChain(xs, ys, s, wAssign, weighted, `ss${i}<-ss;v${i}<-c(${fitEntries(s, `p${i}_`)});`),
   );
   return (
     blocks.join("") +

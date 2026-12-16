@@ -302,11 +302,21 @@ export function conclusionOf(
         const best = rows.reduce((a, b) => (b.value! < a.value! ? b : a));
         const bestLabel = best.label.slice("AICc (".length, -1);
         const w = stat(`Akaike weight (${bestLabel})`);
+        // Low#194: models whose AICc is null (too few points for the
+        // correction) are candidates that cannot be ranked — count them
+        // separately instead of shrinking "models compared" to the ranked
+        // subset and crowning a winner over all of them.
+        const candidates = result.stats.filter((s) => s.label.startsWith("AICc ("));
+        const excluded = candidates.length - rows.length;
+        const scope =
+          excluded > 0
+            ? `of the ${candidates.length} models compared, ${rows.length} ha${rows.length === 1 ? "s" : "ve"} a valid AICc and can be ranked (the other${excluded === 1 ? "" : "s"} cannot — too few points for the correction)`
+            : `of the ${rows.length} models compared`;
         // A perfect fit (SS = 0) has AICc = −∞ and wins outright (sweep
         // 128) — say that, not "within ΔAICc = 2" of a −∞.
         if (best.value === -Infinity)
-          return `On ${q(setName)}, of the ${rows.length} models compared, the ${q(bestLabel)} fits the points exactly (sum of squares 0), so its AICc is −∞ and it wins the comparison${w != null ? ` (Akaike weight ${num(w)})` : ""}; every imperfect model is infinitely behind.`;
-        return `On ${q(setName)}, of the ${rows.length} models compared, the ${q(bestLabel)} fits best by AICc (AICc = ${num(best.value)}${w != null ? `; Akaike weight ${num(w)}` : ""}). Models within ΔAICc = 2 of it have substantial support.`;
+          return `On ${q(setName)}, ${scope}, the ${q(bestLabel)} fits the points exactly (sum of squares 0), so its AICc is −∞ and it wins the comparison${w != null ? ` (Akaike weight ${num(w)})` : ""}; every imperfect model is infinitely behind.`;
+        return `On ${q(setName)}, ${scope}, the ${q(bestLabel)} fits best by AICc${excluded > 0 ? " among the rankable models" : ""} (AICc = ${num(best.value)}${w != null ? `; Akaike weight ${num(w)}` : ""}). Models within ΔAICc = 2 of it have substantial support.`;
       }
       if (p?.compareModel) {
         const setName = fit.sets[0] ?? (p?.y as string | undefined) ?? "the data";

@@ -10,6 +10,7 @@ import { canonicalLevelOf, levelsOf, pairUp, splitXY, xyPoints } from "../../lib
 import type { RowGroup } from "../../store/types";
 import { evalNamedVector } from "../webr";
 import { summarizedGroups } from "../column/summaries";
+import type { SummaryFormat } from "../../lib/summary-format";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Check, Column, LinearRegressionParams } from "../types";
 
 /** X and the chosen Y series, as `xy/linear-regression`'s `pickXY` (upstream imports it;
@@ -31,9 +32,13 @@ function pickXY(columns: Column[], params: LinearRegressionParams | undefined): 
 
 type Params = Record<string, unknown> | undefined;
 
-/** R: `sw(x)`, Shapiro-Wilk's P, none (NA) outside 3 to 5000 values or for values all alike. */
+/** R: `sw(x)`, Shapiro-Wilk's P, none (NA) outside 3 to 5000 values or for values all alike.
+ *  Low#205: the all-alike test is exact equality, not var(x)==0 — squared
+ *  deviations of tiny scaled residuals underflow to var 0 although the
+ *  values vary, and Shapiro-Wilk is scale-invariant, so extreme scales are
+ *  normalized by max|x| first. Ordinary magnitudes take the same path. */
 const R_SW =
-  "sw<-function(x){x<-x[is.finite(x)];if(length(x)<3||length(x)>5000||var(x)==0)NA else shapiro.test(x)$p.value}";
+  "sw<-function(x){x<-x[is.finite(x)];if(length(x)<3||length(x)>5000||all(x==x[1]))NA else {s<-max(abs(x));if(s>0&&(s<1e-100||s>1e100))x<-x/s;shapiro.test(x)$p.value}}";
 
 /** What to test for normality, each named, and the test that doesn't assume it. */
 interface Normality {
@@ -78,6 +83,7 @@ export async function checksOf(
   columns: Column[],
   result: AnalysisResult,
   rowGroups?: RowGroup[],
+  summaryFormat?: SummaryFormat,
 ): Promise<Check[]> {
   const p = params as Params;
   const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
@@ -99,6 +105,12 @@ export async function checksOf(
   // least two cells/groups exist to compare); otherwise the check says
   // "not tested" instead of inventing a verdict.
   const bfTestable = (sizes: number[]) => sizes.length >= 2 && sizes.every((n) => n >= 3);
+  // Low#191: center values by the first before cell medians/means — at a
+  // large common offset a cell median halfway between two doubles rounds
+  // before subtraction and flips the Brown-Forsythe verdict. The shift
+  // cancels in every deviation; if it overflows (opposite extremes) the
+  // raw values stand, as before.
+  const ctr = "r0<-v[1];vc<-v-r0;if(all(is.finite(vc)))v<-vc;";
   const bfNotTested = (sizes: number[], per: string) =>
     sizes.length < 2
       ? "Brown-Forsythe needs at least two of them to compare."
@@ -201,7 +213,7 @@ export async function checksOf(
           `,{G<-${log ? "lapply(" : ""}list(${gs.map((g) => rVec(g.values)).join(",")})${log ? ",log)" : ""};v<-unlist(G);gr<-factor(rep(seq_along(G),lengths(G)));` +
           (bfOmitted
             ? ""
-            : "d<-abs(v-ave(v,gr,FUN=median));") +
+            : ctr + "d<-abs(v-ave(v,gr,FUN=median));") +
           `c(${bfOmitted ? "" : "bf=tryCatch(oneway.test(d~gr,var.equal=TRUE)$p.value,error=function(e)NA),"}bt=tryCatch(bartlett.test(v,gr)$p.value,error=function(e)NA))}`;
       }
       after = (v) => {
@@ -265,7 +277,10 @@ export async function checksOf(
               `Sphericity: not assumed. The Geisser-Greenhouse epsilon (${num(eps)}) corrects the degrees ` +
               `of freedom of the row and interaction effects${eps < 0.75 ? ": the rows' differences vary in scatter from pair to pair" : ""}.`,
           });
-        break;
+        // Low#190: this branch has no normality/extra R to run — return the
+        // sphericity check directly instead of spending (and possibly
+        // losing it to) a pointless c(none=NA) evaluation below.
+        return checks;
       }
       if (summaries) break;
       const { values, group, row } = flattenGrouped(columns);
@@ -276,7 +291,7 @@ export async function checksOf(
         parts: [
           {
             name: "the residuals",
-            r: `{v<-${rVec(values)};k<-${kVec};v-ave(v,k)}`,
+            r: `{v<-${rVec(values)};${ctr}k<-${kVec};v-ave(v,k)}`,
           },
         ],
         what: "of the residuals",
@@ -287,7 +302,7 @@ export async function checksOf(
       // term assumes. Guarded at ≥3 values/cell (see bfTestable).
       const sizes = cellSizes(cell);
       extra = bfTestable(sizes)
-        ? `,{v<-${rVec(values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
+        ? `,{v<-${rVec(values)};${ctr}k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
           "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}"
         : "";
       after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.", sizes, "values in every cell");
@@ -306,20 +321,24 @@ export async function checksOf(
         parts: [
           {
             name: "the residuals",
-            r: `{v<-${rVec(flat.values)};k<-${kVec};v-ave(v,k)}`,
+            r: `{v<-${rVec(flat.values)};${ctr}k<-${kVec};v-ave(v,k)}`,
           },
         ],
         what: "of the residuals",
       };
       const sizes = cellSizes(cell);
       extra = bfTestable(sizes)
-        ? `,{v<-${rVec(flat.values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
+        ? `,{v<-${rVec(flat.values)};${ctr}k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
           "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}"
         : "";
       after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.", sizes, "values in every cell");
       break;
     }
     case "nested-anova": {
+      // Low#192: on a summary-format table nestedMeans would pool the
+      // Mean/SD/N subcolumns as if replicates — the verdict would describe
+      // mixed summary values, not subgroup means. Skip diagnostics there.
+      if (summaryFormat !== undefined && summaryFormat !== "replicates") return [];
       // The assumption sits on the subcolumn means (one per subgroup): their
       // normality within each group, and their SDs across groups.
       const gs = nestedMeans(columns).groups.filter((g) => analyzedNames.has(g.name) && g.means.length > 0);
@@ -332,6 +351,7 @@ export async function checksOf(
       const sizes = gs.map((g) => g.means.length);
       extra = bfTestable(sizes)
         ? `,{G<-list(${gs.map((g) => rVec(g.means)).join(",")});v<-unlist(G);gr<-factor(rep(seq_along(G),lengths(G)));` +
+          ctr +
           "d<-abs(v-ave(v,gr,FUN=median));c(bfx=tryCatch(oneway.test(d~gr,var.equal=TRUE)$p.value,error=function(e)NA))}"
         : "";
       after = equalSdAcross(
@@ -400,7 +420,7 @@ export async function checksOf(
       };
       const sizes = cellSizes(cell);
       extra = bfTestable(sizes)
-        ? `,{v<-${rVec(values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
+        ? `,{v<-${rVec(values)};${ctr}k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
           "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}"
         : "";
       after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.", sizes, "values in every cell");

@@ -513,7 +513,13 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
             ? ` The probability of superiority's 95% CI is Hanley–McNeil's closed-form interval (no bootstrap is run).`
             : "") +
         (pooledTies(groups)
-          ? ` Tied values present — the P value uses the normal approximation with tie correction, not the exact distribution.`
+          ? groups.reduce((s, g) => s + g.values.length, 0) < 50
+            ? // Low#196: R's wilcox.test default computes the exact
+              // conditional P value for fewer than 50 finite values even
+              // with ties (verified against the bundled R in the lane pin);
+              // the normal approximation takes over only at 50+.
+              ` Tied values present — the P value uses the exact conditional distribution, not the normal approximation.`
+            : ` Tied values present — the P value uses the normal approximation with tie correction, not the exact distribution.`
           : "")
       );
     })();
