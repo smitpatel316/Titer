@@ -126,6 +126,13 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const { nodes, rootOrder, childOrder, updateFigure, setActiveNode, duplicateNode, filePath } = useProjectStore();
   const panels = React.useMemo(() => node.panels ?? [], [node.panels]);
   const grid = React.useMemo(() => node.grid ?? { rows: 1, cols: 1 }, [node.grid]);
+  // Latest panels/grid for the async paths (Med #28): Link/Locate await a
+  // native picker, and edits landing meanwhile must not be overwritten
+  // by the render-time snapshot the closure captured.
+  const panelsRef = React.useRef(panels);
+  panelsRef.current = panels;
+  const gridRef = React.useRef(grid);
+  gridRef.current = grid;
   const figureSize = node.figureSize ?? { ...DEFAULT_FIGURE_SIZE };
   const labelStyle = node.labelStyle ?? { ...DEFAULT_LABEL_STYLE };
   const figureTitle = node.figureTitle ?? "";
@@ -382,6 +389,8 @@ export function FigureView({ node }: { node: ProjectNode }) {
   // 2×1 panel in a nearly full 2×2 used to take the first free cell
   // and overlap its neighbour.
   const insertPanel = (panel: FigurePanel, at?: { row: number; col: number }) => {
+    const panels = panelsRef.current;
+    const grid = gridRef.current;
     const { panel: placed, grid: nextGrid } = placeFigurePanel(panels, grid, panel, at);
     const next = assignLabels([...panels, placed]);
     set({ panels: next, grid: nextGrid });
@@ -510,9 +519,13 @@ export function FigureView({ node }: { node: ProjectNode }) {
         ? `Linked by its full path (${path}) — that path is stored in the project and names this disk.`
         : null,
     );
+    // Match by panel key in the LATEST panels (Med #28): the object the
+    // picker was opened from may have been recreated by a concurrent
+    // edit, and the render-time array would overwrite that edit.
+    const key = panelKey(panel);
     setPanels(
-      panels.map((p) =>
-        p === panel ? { ...p, image: ref, imageName: pathBasename(path), imageData: undefined } : p,
+      panelsRef.current.map((p) =>
+        panelKey(p) === key ? { ...p, image: ref, imageName: pathBasename(path), imageData: undefined } : p,
       ),
     );
   };

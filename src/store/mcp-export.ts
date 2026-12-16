@@ -1675,7 +1675,7 @@ export async function executeCopyTable(job: McpJob, deps: ExportJobDeps): Promis
     throw jobErr(
       job,
       `That selection holds ${copyCells.toLocaleString()} cells — over the ${COPY_CELL_LIMIT.toLocaleString()}-cell ` +
-        "copy limit. Select a smaller range and copy again.",
+        "copy limit. Select a smaller range and copy again. (This action always copies the whole table, so retrying it hits the same limit — copy the smaller range in the grid instead.)",
     );
   }
   // The same forms the grid copy writes: TSV primary, HTML table
@@ -1791,7 +1791,7 @@ const neutralizeFormula = (cell: string): string => {
   const first = trimmed[0];
   if (first === "=" || first === "@") return `'${cell}`;
   if (first === "+" || first === "-") {
-    const numeric = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed.replace(",", "."));
+    const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed.replace(",", "."));
     if (!numeric) return `'${cell}`;
   }
   return cell;
@@ -1900,7 +1900,10 @@ export function colLetter(n: number): string {
 /** A sheet name Excel accepts: the table name without `[]:*?/\`,
  *  at most 31 UTF-16 code units. */
 export function sheetName(name: string): string {
-  const clean = name.replace(/[[\]:*?/\\]/g, "").trim();
+  // Invalid XML chars strip BEFORE the 31-unit cut (Low #90): truncating
+  // first can leave only control chars, which escapeXmlAttr then empties
+  // into name=""; the "Table" fallback judges the sanitized name.
+  const clean = stripInvalidXmlChars(name.replace(/[[\]:*?/\\]/g, "")).trim();
   if (!clean) return "Table";
   // Excel's 31-character limit counts UTF-16 code units (its native
   // string), not code points: 31 astral characters are 62 units and

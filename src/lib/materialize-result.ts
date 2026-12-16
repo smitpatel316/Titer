@@ -39,18 +39,30 @@ interface TitledRow {
   x?: number | null;
 }
 
+/** `base`, numbered (`base 2`, `base 3`…) until no header already taken
+ *  has it — column names are treated as unique everywhere downstream. */
+const uniqueHeader = (base: string, taken: readonly string[]): string => {
+  let name = base;
+  for (let i = 2; taken.includes(name); i++) name = `${base} ${i}`;
+  return name;
+};
+
 /** Title | value for Column sources, Title | X | value for XY ones — the
- *  shape an extracted XY table already uses (see extract-rearrange). */
+ *  shape an extracted XY table already uses (see extract-rearrange). The
+ *  value column's name is uniquified against the fixed headers (Low
+ *  #257): a Y result literally named "X" (or "Title") must not produce
+ *  two headers with the same name. */
 function titled<R extends TitledRow>(
   columnName: string,
   rows: readonly R[],
   values: (r: R) => (number | null | undefined)[],
 ): MaterializedTable {
   const hasX = rows.some((r) => r.x !== undefined);
+  const fixed = hasX ? ["Title", "X"] : [""];
   return {
     tableType: hasX ? "xy" : "column",
     table: {
-      columns: hasX ? ["Title", "X", columnName] : ["", columnName],
+      columns: [...fixed, uniqueHeader(columnName, fixed)],
       rows: rows.map((r) => [r.row, ...(hasX ? [cell(r.x)] : []), ...values(r).map(cell)]),
     },
   };

@@ -60,6 +60,10 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
     },
     createAnalysis: async (tableNodeId, analysisType, params, name) => {
       const nodeId = deps.createAnalysis(tableNodeId, analysisType, params);
+      // The rename decision below reads the node back; the production
+      // store commits it only after React renders, so settle first or
+      // the lookup misses and the requested name is skipped (Low #245).
+      await settleCommit();
       // The step's recorded name wins when the node's test-title differs;
       // the name read back is the node's real name (a refused rename —
       // a sibling already has it — reports the name it kept).
@@ -72,10 +76,12 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
     },
     createGraph: async (tableNodeId, graphType, options) => {
       const nodeId = deps.createGraph(tableNodeId, graphType, options);
+      await settleCommit();
       return { nodeId, name: actualName(nodeId, graphType) };
     },
     createFigure: async (graphNodeIds, opts) => {
       const nodeId = deps.createFigure(graphNodeIds);
+      await settleCommit();
       const patch: Partial<{ figureTitle: string; dpi: Resolution }> = {};
       if (opts.title !== undefined) patch.figureTitle = opts.title;
       if (opts.dpi !== undefined) patch.dpi = opts.dpi;

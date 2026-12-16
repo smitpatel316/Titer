@@ -33,8 +33,13 @@ interface ParsedPath {
   windows: boolean;
 }
 
-/** Split into segments on either separator, dropping "" and ".". */
-const segments = (path: string): string[] => path.split(/[\\/]+/).filter((s) => s !== "" && s !== ".");
+/** Split into segments, dropping "" and ".". Windows paths split on
+ *  either separator; a POSIX path splits on "/" only — on POSIX a
+ *  backslash is a literal filename character (`/lab/gel\x.png` is one
+ *  file, not a folder), and splitting it would link a different file
+ *  (Low #50). */
+const segments = (path: string, windows = true): string[] =>
+  path.split(windows ? /[\\/]+/ : /\/+/).filter((s) => s !== "" && s !== ".");
 
 function parsePath(path: string): ParsedPath {
   const sep = path.includes("\\") && !path.includes("/") ? "\\" : "/";
@@ -61,7 +66,7 @@ function parsePath(path: string): ParsedPath {
     return { root: driveRelative[1], segments: segments(driveRelative[2]), sep, absolute: true, windows: true };
   if (path.startsWith("\\\\"))
     return { root: path.endsWith("\\") ? path : `${path}\\`, segments: [], sep, absolute: true, windows: true };
-  if (path.startsWith("/")) return { root: "/", segments: segments(path), sep: "/", absolute: true, windows: false };
+  if (path.startsWith("/")) return { root: "/", segments: segments(path, false), sep: "/", absolute: true, windows: false };
   return { root: "", segments: segments(path), sep, absolute: false, windows: false };
 }
 
@@ -73,9 +78,13 @@ const rootKey = (parsed: ParsedPath): string => (parsed.windows ? parsed.root.to
 const segmentEqual = (a: string, b: string, windows: boolean): boolean =>
   windows ? a.toLowerCase() === b.toLowerCase() : a === b;
 
-/** A path's last segment. */
+/** A path's last segment. A POSIX-absolute path basenames on "/" alone
+ *  (a backslash there is filename text, Low #50); other spellings keep
+ *  the either-separator rule. */
 export const pathBasename = (path: string): string =>
-  path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+  path.startsWith("/") && !path.startsWith("//")
+    ? path.slice(path.lastIndexOf("/") + 1)
+    : path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
 
 /**
  * The file a linked image names: an absolute path as stored, a relative
@@ -90,7 +99,9 @@ export function resolveLinkedPath(projectPath: string | null | undefined, image:
   if (!projectPath) return null;
   const project = parsePath(projectPath);
   const parts = project.segments.slice(0, -1);
-  for (const seg of segments(image.path)) {
+  // The ref's segments split by the project's own path kind (Low #50):
+  // a POSIX project's relative ref keeps a literal backslash in a name.
+  for (const seg of segments(image.path, project.windows)) {
     if (seg === "..") {
       if (parts.length && parts[parts.length - 1] !== "..") parts.pop();
       else if (!project.absolute) parts.push("..");
@@ -219,6 +230,115 @@ const crc32 = (bytes: Uint8Array, from: number, to: number): number => {
   return (c ^ 0xffffffff) >>> 0;
 };
 
+/** Whether `text` scans as one balanced XML document rooted at <svg>:
+ *  tags nest and close in order, comments/CDATA/PIs terminate, quotes
+ *  close, and nothing but whitespace sits outside the root. Linear scan;
+ *  attribute grammar beyond quote/tag termination is not judged. */
+const isWellFormedSvg = (text: string): boolean => {
+  const stack: string[] = [];
+  let rootSeen = false;
+  let rootClosed = false;
+  let i = 0;
+  const nameRe = /[A-Za-z_][^\s/>]*/y;
+  const nameAt = (at: number): string | null => {
+    nameRe.lastIndex = at;
+    const m = nameRe.exec(text);
+    return m ? m[0] : null;
+  };
+  while (i < text.length) {
+    const lt = text.indexOf("<", i);
+    const chunk = lt < 0 ? text.slice(i) : text.slice(i, lt);
+    if (/\S/.test(chunk) && (!rootSeen || rootClosed)) return false;
+    if (lt < 0) break;
+    if (text.startsWith("<!--", lt)) {
+      const end = text.indexOf("-->", lt + 4);
+      if (end < 0) return false;
+      i = end + 3;
+      continue;
+    }
+    if (text.startsWith("<![CDATA[", lt)) {
+      if (!stack.length) return false;
+      const end = text.indexOf("]]>", lt + 9);
+      if (end < 0) return false;
+      i = end + 3;
+      continue;
+    }
+    if (text.startsWith("<?", lt)) {
+      const end = text.indexOf("?>", lt + 2);
+      if (end < 0) return false;
+      i = end + 2;
+      continue;
+    }
+    if (text.startsWith("<!", lt)) {
+      if (rootSeen) return false;
+      let depth = 0;
+      let quote = "";
+      let j = lt + 2;
+      let closed = false;
+      while (j < text.length) {
+        const ch = text[j];
+        if (quote) {
+          if (ch === quote) quote = "";
+        } else if (ch === '"' || ch === "'") quote = ch;
+        else if (ch === "[") depth++;
+        else if (ch === "]") depth--;
+        else if (ch === ">" && depth <= 0) {
+          closed = true;
+          break;
+        }
+        j++;
+      }
+      if (!closed) return false;
+      i = j + 1;
+      continue;
+    }
+    if (text.startsWith("</", lt)) {
+      const name = nameAt(lt + 2);
+      if (!name) return false;
+      let j = lt + 2 + name.length;
+      while (j < text.length && /\s/.test(text[j])) j++;
+      if (text[j] !== ">") return false;
+      if (stack.pop() !== name) return false;
+      if (!stack.length) rootClosed = true;
+      i = j + 1;
+      continue;
+    }
+    const name = nameAt(lt + 1);
+    if (!name) return false;
+    let j = lt + 1 + name.length;
+    let quote = "";
+    let selfClose = false;
+    let closed = false;
+    while (j < text.length) {
+      const ch = text[j];
+      if (quote) {
+        if (ch === quote) quote = "";
+      } else if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === "<") return false;
+      else if (ch === "/" && text[j + 1] === ">") {
+        selfClose = true;
+        closed = true;
+        j += 2;
+        break;
+      } else if (ch === ">") {
+        closed = true;
+        j++;
+        break;
+      }
+      j++;
+    }
+    if (!closed) return false;
+    if (!stack.length) {
+      if (rootSeen || name !== "svg") return false;
+      rootSeen = true;
+      if (selfClose) rootClosed = true;
+      else stack.push(name);
+    } else if (!selfClose) stack.push(name);
+    i = j;
+  }
+  return rootSeen && rootClosed && !stack.length;
+};
+
 /**
  * The mime of a linked image's CONTENTS, validated structurally — the
  * extension is never trusted. A file that is not a readable picture
@@ -342,7 +462,10 @@ export function linkedImageMimeForBytes(name: string, bytes: Uint8Array): string
     return "image/bmp";
   }
   // SVG: XML text whose root element is <svg> (an HTML page renamed
-  // .svg, or a script-only fragment, is not a picture).
+  // .svg, or a script-only fragment, is not a picture). Marker checks
+  // alone pass mismatched markup (`<svg><rect></svg>`), which the loader
+  // then embeds unreadable — the whole document must scan as balanced
+  // XML with an <svg> root (Low #51). No intrinsic-size requirement.
   const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes.subarray(0, 1_000_000));
   const head = text.replace(/^\uFEFF/, "").trimStart();
   if (
@@ -351,7 +474,7 @@ export function linkedImageMimeForBytes(name: string, bytes: Uint8Array): string
     !/<html[\s>]/i.test(head)
   ) {
     const whole = bytes.length <= 1_000_000 ? text : new TextDecoder().decode(bytes);
-    if (/<\/svg\s*>/.test(whole) || /<svg[^>]*\/>/.test(whole)) return "image/svg+xml";
+    if (isWellFormedSvg(whole)) return "image/svg+xml";
   }
   return fail();
 }
