@@ -257,10 +257,14 @@ const wspPops = (xml: string) => parseFlowWorkspace(xml).samples[0].sample.gatin
     JSON.stringify(r.issues),
   );
   ok("L5 pzfx element with 10k attributes refused");
-  // REGRESSION: an ordinary root still reads without an error issue.
+  // REGRESSION: an ordinary root is not refused for attributes (the
+  // only error is the pre-existing no-tables one).
   const clean = parsePzfx(`<GraphPadPrismFile/>`);
-  assert.ok(!clean.issues.some((i) => i.severity === "error"), JSON.stringify(clean.issues));
-  ok("REGRESSION empty pzfx root reads without error");
+  assert.ok(
+    !clean.issues.some((i) => /attributes/.test(i.message)),
+    JSON.stringify(clean.issues),
+  );
+  ok("REGRESSION empty pzfx root not refused for attributes");
 }
 
 // ── L6: flow XML depth ───────────────────────────────────────────────
@@ -375,6 +379,14 @@ const wspPops = (xml: string) => parseFlowWorkspace(xml).samples[0].sample.gatin
     app: "titer",
     project: {
       nodes: {
+        tab1: {
+          id: "tab1",
+          type: "table",
+          name: "Data",
+          parentId: null,
+          tableType: "xy",
+          data: { columns: ["Title", "X"], rows: [["", "1"]] },
+        },
         fig1: {
           id: "fig1",
           type: "figure",
@@ -385,7 +397,7 @@ const wspPops = (xml: string) => parseFlowWorkspace(xml).samples[0].sample.gatin
           frozenResultsByAnalysis,
         },
       },
-      rootOrder: ["fig1"],
+      rootOrder: ["tab1", "fig1"],
       childOrder: {},
     },
   });
