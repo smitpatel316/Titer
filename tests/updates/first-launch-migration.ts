@@ -290,17 +290,28 @@ case_("rust: undecodable hosted-connection file is Malformed (loud reconnect), n
   ok(/StoredConnectionRead::Malformed => \{\s*return Err\(/.test(restore), "Malformed restore returns Err (the frontend shows a loud reconnect message)");
 });
 
-// ── Crash-on-open loop: no rollback/clean-launch detection exists [pinned-only] ──
-case_("pinned-only: swap helper deletes the backup before first launch; no clean-launch rollback exists [pin]", () => {
+// ── Crash-on-open loop: clean-launch probation + rollback (Lane B closes the old pin) ──
+// Pre-Lane B this case was pinned-only (the helper deleted the backup before
+// first launch and no rollback existed). Lane B keeps the backup until the
+// new app confirms a clean launch, writes a pending marker at swap time,
+// and offers a crash-loop rollback — flip with the feature, disclosed here:
+// the gap is now implemented and pinned in tests/plane6/updater-hardening.ts
+// and updater.rs tests.
+case_("swap helper keeps the backup past first open; clean-launch rollback exists [pin]", () => {
   const updater = readFileSync("src-tauri/src/updater.rs", "utf8");
   const helper = updater.slice(updater.indexOf("fn swap_helper_script"), updater.indexOf("#[cfg(target_os = \"macos\")]", updater.indexOf("fn swap_helper_script")));
-  const backupDelete = helper.lastIndexOf('rm -rf \\"$BACKUP\\"');
+  const mvInAt = helper.indexOf('if ! mv {new_bundle}');
   const openAt = helper.indexOf('open \\"$OLD\\"');
-  ok(backupDelete > 0 && openAt > backupDelete, "helper removes the backup immediately before open (no proven-launch restore point kept)");
+  ok(mvInAt > 0 && openAt > mvInAt, "helper still swaps the new bundle in before opening it");
+  const afterSwap = helper.slice(mvInAt, openAt);
+  ok(!afterSwap.includes('rm -rf \\"$BACKUP\\"'), "helper no longer deletes the backup before first launch (Lane B: kept until clean-launch confirmation)");
+  ok(helper.includes("printf") && helper.includes("pending"), "helper writes the pending-confirmation marker beside the bundle");
+  ok(updater.includes(".titer-update-pending"), "pending marker path is the beside-bundle sibling the helper writes");
   const main = readFileSync("src-tauri/src/main.rs", "utf8");
   const uid = readFileSync("src/updates.ts", "utf8");
   const all = `${updater}\n${main}\n${uid}`;
-  ok(!all.includes("clean-launch") && !all.includes("clean_exit") && !all.includes("launch-ok") && !all.includes("rollback"), "no clean-launch marker / rollback path exists to pin (documented finding, not built here)");
+  ok(all.includes("rollback"), "rollback path exists (Lane B)");
+  ok(updater.includes("update_mark_clean_launch") && updater.includes("rollback_update"), "shell exposes clean-launch confirmation + rollback commands");
 });
 
 // ── App-data preservation: the bundle identifier is the data-dir anchor [pin] ──
