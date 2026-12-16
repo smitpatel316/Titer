@@ -302,6 +302,10 @@ export function conclusionOf(
         const best = rows.reduce((a, b) => (b.value! < a.value! ? b : a));
         const bestLabel = best.label.slice("AICc (".length, -1);
         const w = stat(`Akaike weight (${bestLabel})`);
+        // A perfect fit (SS = 0) has AICc = −∞ and wins outright (sweep
+        // 128) — say that, not "within ΔAICc = 2" of a −∞.
+        if (best.value === -Infinity)
+          return `On ${q(setName)}, of the ${rows.length} models compared, the ${q(bestLabel)} fits the points exactly (sum of squares 0), so its AICc is −∞ and it wins the comparison${w != null ? ` (Akaike weight ${num(w)})` : ""}; every imperfect model is infinitely behind.`;
         return `On ${q(setName)}, of the ${rows.length} models compared, the ${q(bestLabel)} fits best by AICc (AICc = ${num(best.value)}${w != null ? `; Akaike weight ${num(w)}` : ""}). Models within ΔAICc = 2 of it have substantial support.`;
       }
       if (p?.compareModel) {

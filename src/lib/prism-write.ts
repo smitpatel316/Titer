@@ -1393,28 +1393,17 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     unwrittenGraphNames(project),
   );
   if (graphsWarning) issues.push(graphsWarning);
-  // Name what the generic warning covers, item by item, when the project
-  // holds it: graphs, layouts, flow samples, saved layout style presets
-  // and project scripts are none of them written, and none of them may
-  // vanish unnamed. Naming follows seq 289 / PR #42: a Titer figure node
-  // is a Prism "layout" (its `layoutsNotWritten`), while `savedLayouts`
-  // are Titer's own graph-style presets — never just "layouts", so the
-  // two are not conflated when both warnings appear.
+  // The graphs/layouts warning above already names every graph and
+  // figure once (its labelled detail list) — no per-kind restatement
+  // here, or each is named two to three times in one report. What it
+  // does not cover still gets named item by item: flow samples, saved
+  // layout style presets and project scripts are none of them written,
+  // and none of them may vanish unnamed. Naming follows seq 289 /
+  // PR #42: a Titer figure node is a Prism "layout" (its
+  // `layoutsNotWritten`), while `savedLayouts` are Titer's own
+  // graph-style presets — never just "layouts", so the two are not
+  // conflated when both warnings appear.
   const allNodes = Object.values(project.nodes);
-  const graphNames = allNodes.filter((n) => n.type === "graph").map((n) => n.name);
-  if (graphNames.length) {
-    issues.push({
-      severity: "warning",
-      message: `Graphs not written (${graphNames.length}): ${graphNames.join("; ")} — re-create them in Prism from the tables.`,
-    });
-  }
-  const layoutNames = allNodes.filter((n) => n.type === "figure").map((n) => n.name);
-  if (layoutNames.length) {
-    issues.push({
-      severity: "warning",
-      message: `Layouts not written (${layoutNames.length}): ${layoutNames.join("; ")} — a layout's panels and any pictures in them are not written; re-create the layout in Prism from the tables.`,
-    });
-  }
   const sampleNames = allNodes.filter((n) => n.type === "sample").map((n) => n.name);
   if (sampleNames.length) {
     issues.push({

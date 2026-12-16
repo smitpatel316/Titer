@@ -122,19 +122,24 @@ function decodeEntities(s: string): string {
  *  (and rawChildText below) with a stack-overflow RangeError. */
 const MAX_XML_DEPTH = 200;
 
-/** The largest .pzfx import attempted at all: characters of XML, and
- *  `<d>` data values in it. The reader builds one XmlNode per value,
- *  so memory grows ~35× the file size (L5 measured: a 63 MB / 3M-value
- *  file peaked at 2.2 GB RSS and blocked 5.7 s; 31 MB / 1.5M values
- *  peaked at 1.2 GB) — in the webview that is an OOM kill or a frozen
- *  window with no progress, where the delimited importer refuses its
- *  64 MB ceiling loudly before parsing (tabular-import.ts). Past
- *  either cap the import refuses with an error naming the limit
- *  instead of attempting the parse: a loud refusal beats a crash,
- *  and the data still exports/imports as CSV or XLSX. A 500k-row ×
- *  3-column table (~31 MB, 1.5M values) stays well inside. */
+/** The largest .pzfx import attempted at all: characters of XML, `<d>`
+ *  data values in it, and XML elements overall. The reader builds one
+ *  XmlNode per element (values included), so memory grows ~35× the
+ *  file size (L5 measured: a 63 MB / 3M-value file peaked at 2.2 GB
+ *  RSS and blocked 5.7 s; 31 MB / 1.5M values peaked at 1.2 GB) — in
+ *  the webview that is an OOM kill or a frozen window with no
+ *  progress, where the delimited importer refuses its 64 MB ceiling
+ *  loudly before parsing (tabular-import.ts). The element budget
+ *  closes the bypass the value cap left: millions of empty non-`<d>`
+ *  elements (`<a/>`, `<Subcolumn/>`, …) carry no values yet each
+ *  still allocates a node. Past any cap the import refuses with an
+ *  error naming the limit instead of attempting the parse: a loud
+ *  refusal beats a crash, and the data still exports/imports as CSV
+ *  or XLSX. A 500k-row × 3-column table (~31 MB, 1.5M values, ~1.51M
+ *  elements) stays well inside every cap. */
 export const MAX_PZFX_CHARS = 32 * 1024 * 1024;
 export const MAX_PZFX_VALUES = 2_000_000;
+export const MAX_PZFX_ELEMENTS = 2_500_000;
 
 /** How many `<d…` values `text` holds, stopping once past `cap` (a
  *  crafted giant file must not cost a full scan either). Only `<d>`,
@@ -149,6 +154,25 @@ function countPzfxValues(text: string, cap: number): number {
     at = text.indexOf("<d", at + 2);
   }
   return values;
+}
+
+/** How many elements `text` opens, stopping once past `cap` (same
+ *  pre-scan shape as countPzfxValues, refusing before parseXml
+ *  allocates a node per element). An opening tag is `<` followed by
+ *  a name-start character — the same `[A-Za-z_]` parseXml's NAME_RE
+ *  accepts — so closing tags, comments, CDATA, processing
+ *  instructions and escaped text (`&lt;a`) never count. Tag-shaped
+ *  text inside a comment or CDATA would count, but only a file
+ *  carrying millions of such literals reaches the cap that way. */
+function countPzfxElements(text: string, cap: number): number {
+  let elements = 0;
+  let at = text.indexOf("<");
+  while (at >= 0 && elements <= cap) {
+    const code = text.charCodeAt(at + 1);
+    if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95) elements++;
+    at = text.indexOf("<", at + 1);
+  }
+  return elements;
 }
 
 /** Shared empty child/segment lists for leaf elements: a `<d>` value
@@ -905,9 +929,13 @@ const PRISM_XML_NS = "http://graphpad.com/prism/Prism.htm";
 
 export function parsePzfx(text: string): PzfxImport {
   // Refuse an oversized file before the XML reader builds a node per
-  // value (see MAX_PZFX_CHARS): the refusal is an error issue in the
+  // element (see MAX_PZFX_CHARS): the refusal is an error issue in the
   // usual shape, never a partial import.
-  if (text.length > MAX_PZFX_CHARS || countPzfxValues(text, MAX_PZFX_VALUES) > MAX_PZFX_VALUES) {
+  if (
+    text.length > MAX_PZFX_CHARS ||
+    countPzfxValues(text, MAX_PZFX_VALUES) > MAX_PZFX_VALUES ||
+    countPzfxElements(text, MAX_PZFX_ELEMENTS) > MAX_PZFX_ELEMENTS
+  ) {
     return {
       project: { nodes: {}, rootOrder: [], childOrder: {}, activeNodeId: null },
       tables: [],
@@ -915,7 +943,7 @@ export function parsePzfx(text: string): PzfxImport {
       issues: [
         {
           severity: "error",
-          message: `This .pzfx file is too large to import safely — over ${MAX_PZFX_VALUES.toLocaleString()} data values (or ${Math.round(MAX_PZFX_CHARS / (1024 * 1024))} MB of XML). Split the table in Prism, or export the data as CSV/XLSX and import that instead.`,
+          message: `This .pzfx file is too large to import safely — over ${MAX_PZFX_VALUES.toLocaleString()} data values or ${MAX_PZFX_ELEMENTS.toLocaleString()} XML elements (or ${Math.round(MAX_PZFX_CHARS / (1024 * 1024))} MB of XML). Split the table in Prism, or export the data as CSV/XLSX and import that instead.`,
         },
       ],
     };

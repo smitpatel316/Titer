@@ -15,8 +15,11 @@
 //
 // Run: node --import tsx tests/parity2/curve-fitting.ts
 // On the base commit this pin FAILS (compareModels / aiccComparisonTable
-// do not exist); on the lane head it passes. The webR section reports an
-// honest SKIP line and still passes the pure pins if webR cannot boot.
+// do not exist); on the lane head it passes. If webR cannot boot the file
+// exits 2 (UNTESTABLE, matching tests/stress/analyses-ceiling.ts) so a
+// webR boot regression cannot green the gate; set TITER_ALLOW_WEBR_SKIP=1
+// only in an environment that genuinely has no webR, to run the pure
+// pins alone (sweep 128).
 import { ok, strictEqual } from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { aiccComparisonTable } from "../../src/stats/xy/nonlinear-regression";
@@ -66,6 +69,40 @@ strictEqual(thin[0].aicc, null, "thin-sample AICc must be null");
 strictEqual(thin[0].weight, null, "thin-sample weight must be null");
 relClose(thin[1].weight, 1, "sole defined model takes all weight");
 
+// Sweep 128: a perfect fit (SS = 0) has AICc = −∞ and wins the table —
+// it was mapped to null (no AICc, no Δ, no weight), so an exactly-fitting
+// candidate lost to an imperfect one.
+const perfect = aiccComparisonTable([
+  { ss: 0, n: 20, p: 2 },
+  { ss: 40, n: 20, p: 4 },
+]);
+strictEqual(perfect[0].aicc, -Infinity, "perfect fit AICc is −∞");
+strictEqual(perfect[0].delta, 0, "perfect fit Δ = 0");
+strictEqual(perfect[0].weight, 1, "perfect fit takes all the weight");
+strictEqual(perfect[1].delta, Infinity, "imperfect model is infinitely behind a perfect fit");
+strictEqual(perfect[1].weight, 0, "imperfect model weight 0 behind a perfect fit");
+// Two perfect fits tie and split the weight; a log-Y adjustment cannot
+// move −∞.
+const perfectPair = aiccComparisonTable([
+  { ss: 0, n: 20, p: 2 },
+  { ss: 0, n: 20, p: 4, aiccAdjust: 12.5 },
+  { ss: 40, n: 20, p: 4 },
+]);
+strictEqual(perfectPair[0].delta, 0, "tied perfect fit Δ = 0 (first)");
+strictEqual(perfectPair[1].aicc, -Infinity, "log-Y perfect fit AICc stays −∞");
+strictEqual(perfectPair[1].delta, 0, "tied perfect fit Δ = 0 (second)");
+relClose(perfectPair[0].weight, 0.5, "tied perfect fits split the weight (first)");
+relClose(perfectPair[1].weight, 0.5, "tied perfect fits split the weight (second)");
+strictEqual(perfectPair[2].weight, 0, "imperfect model weight 0 behind tied perfect fits");
+// …but the undefined-correction null behaviour is kept even at SS = 0.
+const perfectThin = aiccComparisonTable([
+  { ss: 0, n: 4, p: 3 },
+  { ss: 40, n: 20, p: 4 },
+]);
+strictEqual(perfectThin[0].aicc, null, "perfect fit with n − K − 1 ≤ 0 keeps null AICc");
+strictEqual(perfectThin[0].weight, null, "perfect fit with n − K − 1 ≤ 0 keeps null weight");
+relClose(perfectThin[1].weight, 1, "sole defined model takes all weight (perfect-thin)");
+
 // ── Persistence surface: the param survives file/MCP validation ──────────
 ok(
   PARAM_KEYS_BY_ANALYSIS["nonlinear-regression"].includes("compareModels"),
@@ -113,6 +150,13 @@ await expectError(
   "can't be a comparison model",
   "user-defined candidate refused",
 );
+// Sweep 128: profile CIs + the several-model comparison refused loudly,
+// like the pairwise compareModel path — not silently downgraded to Wald.
+await expectError(
+  { y: "Y", model: "quadratic", compareModels: ["line"], ciMethod: "profile" },
+  "Profile-likelihood",
+  "profile CI + compareModels refused",
+);
 
 // ── R-backed fit: seeded quadratic truth, three candidate models ─────────
 // Deterministic noise (LCG) so the fixture is stable across runs.
@@ -140,7 +184,16 @@ try {
   ]);
   rRan = true;
 } catch (err) {
-  console.log(`SKIP webR section (webR did not boot in this environment): ${err instanceof Error ? err.message : err}`);
+  const why = err instanceof Error ? err.message : err;
+  if (process.env.TITER_ALLOW_WEBR_SKIP === "1") {
+    console.log(`SKIP webR section (TITER_ALLOW_WEBR_SKIP=1; webR did not boot): ${why}`);
+  } else {
+    console.error(
+      `UNTESTABLE in this environment: webR did not boot (${why}) — the R-backed compareModels pins did not run. ` +
+        "Set TITER_ALLOW_WEBR_SKIP=1 only where webR genuinely cannot run.",
+    );
+    process.exit(2);
+  }
 }
 
 if (rRan) {

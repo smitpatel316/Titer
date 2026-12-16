@@ -75,7 +75,12 @@ export function collectGraphsLayoutsNotWritten(project: {
 /** The one graphs/layouts warning, naming every graph and layout not
  *  written — or null when the project has none, so a graphless save does
  *  not warn about graphs it never had (seq 289). `reason` is the writer's
- *  own explanation (the .prism binary blob, the empty .pzfx Template). */
+ *  own explanation (the .prism binary blob, the empty .pzfx Template).
+ *  Each dropped item is named once: when the labelled `detail` list is
+ *  present it carries the names and the subject stays bare; without a
+ *  detail the subject names them itself. (Naming in both, plus the
+ *  writers' old per-kind issues, named every graph/layout two to
+ *  three times in one report.) */
 export function graphsLayoutsWarning(
   report: Pick<PrismWriteReport, "graphsNotWritten" | "layoutsNotWritten">,
   reason: string,
@@ -85,12 +90,17 @@ export function graphsLayoutsWarning(
   const layouts = report.layoutsNotWritten ?? [];
   if (graphs.length === 0 && layouts.length === 0) return null;
   const quoted = (names: string[]) => names.map((n) => `“${n}”`).join(", ");
-  const subject =
+  const bare =
     graphs.length && layouts.length
-      ? `Graphs and layouts are not written (graphs: ${quoted(graphs)}; layouts: ${quoted(layouts)})`
+      ? "Graphs and layouts are not written"
       : graphs.length
-        ? `Graphs are not written (${quoted(graphs)})`
-        : `Layouts are not written (${quoted(layouts)})`;
+        ? "Graphs are not written"
+        : "Layouts are not written";
+  const subject = detail?.length
+    ? bare
+    : graphs.length && layouts.length
+      ? `${bare} (graphs: ${quoted(graphs)}; layouts: ${quoted(layouts)})`
+      : `${bare} (${quoted(graphs.length ? graphs : layouts)})`;
   return {
     severity: "warning",
     message: `${subject} — ${reason}${detail?.length ? ` Not written: ${detail.join("; ")}.` : ""} Re-create them in Prism from the tables.`,
@@ -100,7 +110,11 @@ export function graphsLayoutsWarning(
 /** Every graph and figure in the project, named with where it lives —
  *  the list a `.prism`/`.pzfx` export cannot write. Sidebar order first
  *  (figures at the root, graphs under their table), then any graph whose
- *  parent table is gone, so nothing is missed silently. */
+ *  parent table is gone, so nothing is missed silently. Saved layout
+ *  style presets are deliberately absent: both writers warn those
+ *  separately (they are Titer presets, not something to "re-create in
+ *  Prism from the tables"), and listing them here named each preset
+ *  twice. Their report field (`savedLayoutsNotWritten`) is unchanged. */
 export function unwrittenGraphNames(project: ProjectFilePayload): string[] {
   const names: string[] = [];
   const seen = new Set<string>();
@@ -127,11 +141,6 @@ export function unwrittenGraphNames(project: ProjectFilePayload): string[] {
       const parent = node.parentId ? project.nodes[node.parentId] : undefined;
       push(node.id, parent ? `“${node.name}” (graph on “${parent.name}”)` : `“${node.name}” (graph)`);
     }
-  }
-  // Saved layout presets live outside the node tree and are just as
-  // unwritable — name them too, under their own label.
-  for (const layout of project.savedLayouts ?? []) {
-    push(`saved-layout:${layout.id}`, `“${layout.name}” (saved layout)`);
   }
   return names;
 }

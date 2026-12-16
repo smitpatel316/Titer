@@ -329,6 +329,55 @@ const countTags = (xml: string, re: RegExp): number => {
   return n;
 };
 
+/** One XML part with comments stripped and CDATA sections replaced by
+ *  their entity-escaped text, so every scan below (matched and declared
+ *  alike, see countTags) sees the same document. Tag-shaped text inside
+ *  a comment or CDATA (`<t><![CDATA[<si>]]></t>`, `<!-- <row> -->`) is
+ *  character data, not markup: counted raw it inflated the declared
+ *  row/cell/string counts and a valid workbook hard-refused as
+ *  "truncated or corrupt", while a comment holding a whole
+ *  `<row>…</row>` imported as a phantom row. Escaping (not stripping)
+ *  CDATA keeps its text: the `<t>` reads decode the entities back to
+ *  the literal, fixing the garbled CDATA text too. One left-to-right
+ *  pass, so a comment marker inside CDATA (or vice versa) stays text.
+ *  Parts without either marker (Excel-written files) pass through
+ *  untouched — no copy of a large sheet. */
+const sanitizeXmlPart = (xml: string): string => {
+  let comment = xml.indexOf("<!--");
+  let cdata = xml.indexOf("<![CDATA[");
+  if (comment < 0 && cdata < 0) return xml;
+  // Index-of scan, not a regex: a part full of unterminated comment
+  // markers must not make the sanitizer quadratic on crafted input.
+  // An unterminated comment/CDATA leaves the rest raw — the part is
+  // truncated and the completeness/count checks refuse it as before.
+  let out = "";
+  let i = 0;
+  for (;;) {
+    if (comment >= 0 && (cdata < 0 || comment < cdata)) {
+      const end = xml.indexOf("-->", comment + 4);
+      if (end < 0) break;
+      out += xml.slice(i, comment);
+      i = end + 3;
+      comment = xml.indexOf("<!--", i);
+      if (cdata >= 0 && cdata < i) cdata = xml.indexOf("<![CDATA[", i);
+    } else if (cdata >= 0) {
+      const end = xml.indexOf("]]>", cdata + 9);
+      if (end < 0) break;
+      out +=
+        xml.slice(i, cdata) +
+        xml
+          .slice(cdata + 9, end)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      i = end + 3;
+      cdata = xml.indexOf("<![CDATA[", i);
+      if (comment >= 0 && comment < i) comment = xml.indexOf("<!--", i);
+    } else break;
+  }
+  return out + xml.slice(i);
+};
+
 /** "B3" → { col: 1, row: 2 } (0-based). Cell refs are uppercase in
  *  Excel-written files; lowercase ones (some generators) name the same
  *  column, so they are read at their column too instead of falling back
@@ -450,7 +499,14 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   } catch {
     throw new Error("This file isn't a valid .xlsx workbook.");
   }
-  const readPart = (path: string): Promise<string | null> => readZipPartText(zip, path);
+  // Every part is sanitized once, here, before any scan reads it
+  // (completeness, matched and declared counts alike — see
+  // sanitizeXmlPart). Attribute values cannot hold comments or CDATA,
+  // so no part loses information the scans below use.
+  const readPart = async (path: string): Promise<string | null> => {
+    const text = await readZipPartText(zip, path);
+    return text === null ? null : sanitizeXmlPart(text);
+  };
   const workbook = await readPart("xl/workbook.xml");
   if (workbook === null) throw new Error("This file isn't a valid .xlsx workbook — it has no workbook.");
   if (/<workbook[\s>]/.test(workbook) && !xmlPartComplete(workbook, "workbook"))
