@@ -34,6 +34,7 @@ import { isFlowGraphType } from "../views/graphs/flow-plots";
 import { isFlowEnabled } from "../flow/feature-flag";
 import { readFlowSample, type FlowSampleRef } from "../flow/sample";
 import { validateGraphSources } from "../lib/multi-table";
+import { summaryFormatOf } from "../lib/summary-format";
 import { missingNodeJobMessage } from "../lib/missing-node";
 import { loadAutocompleteTitles } from "../lib/preferences";
 import { PALETTES, paletteNamed, savedPalette } from "../lib/palettes";
@@ -849,6 +850,34 @@ function validateGraphOptions(
             job,
             `option “pointOffsets” needs individual points — xyReplicates “mean” draws keyless summarized points nothing would move.`,
           );
+        if (graphType === "grouped-bars" && raw.showPoints === false)
+          throw jobErr(
+            job,
+            `option “pointOffsets” needs the points overlay — a “grouped-bars” graph without “showPoints” draws bars only, so no points carry keys to nudge (the Format panel refuses the nudge rows there too).`,
+          );
+        // Seq 365 summary path (mirrors the Format panel's gate in
+        // graph-view.tsx): on a summary-format grouped table the grouped
+        // builders draw no individual points at all — grouped-scatter
+        // skips its points trace and the bars points overlay requires
+        // replicates — so keyed offsets would store and move nothing.
+        // The primary table's format governs (multi-table graphs refuse
+        // mixed formats in validateGraphSources).
+        if (
+          graphType !== undefined &&
+          (graphType === "grouped-scatter" || graphType === "grouped-bars-scatter" || graphType === "grouped-bars") &&
+          tableId !== undefined
+        ) {
+          const tableNode = state.nodes[tableId];
+          const data = tableNode?.type === "table" ? tableNode.data : undefined;
+          if (data) {
+            const summary = summaryFormatOf(data);
+            if (summary !== "replicates")
+              throw jobErr(
+                job,
+                `option “pointOffsets” needs individual points — a “${graphType}” graph over a summary-format table (“${summary}”) draws stored centers, no points carry keys to nudge; the Format panel does not offer nudges there either.`,
+              );
+          }
+        }
       }
       options[key] = out;
     } else if (TEXT_STYLE_FIELDS.includes(key)) {
