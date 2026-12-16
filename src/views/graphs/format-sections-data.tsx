@@ -340,6 +340,14 @@ function dataOptions(c: SectionContext): React.ReactNode {
     case "ridgeline-plot":
       return (
         <>
+          {c.tableType === "multiple" && (
+            <ColumnSelectRow
+              label="Variable"
+              value={options.xVariable ?? c.numericNames[0]}
+              names={c.numericNames}
+              onChange={(xVariable) => set({ xVariable })}
+            />
+          )}
           <NumRow
             label="Bandwidth ×"
             value={options.densityBandwidth}
@@ -362,6 +370,29 @@ function dataOptions(c: SectionContext): React.ReactNode {
             with every value contributing (large sets are binned for speed); nothing is sampled or thinned.
           </p>
         </>
+      );
+    case "raincloud-plot":
+      return (
+        <>
+          <NumRow
+            label="Bandwidth ×"
+            value={options.densityBandwidth}
+            onChange={(densityBandwidth) => set({ densityBandwidth })}
+          />
+          <p className="text-small text-secondary">
+            A half-violin (one side of the Gaussian kernel density, drawn on a fixed 128-point grid with every
+            value contributing), its box, and every individual value jittered over the box. The bandwidth is
+            Silverman's rule of thumb (as in R's bw.nrd0) times the factor above — 1 is the rule itself.
+          </p>
+        </>
+      );
+    case "slopegraph":
+      return (
+        <p className="text-small text-secondary">
+          The first two data sets are the two conditions (left and right); each row is one item, joined by a
+          line and labelled at both ends. Further data sets are named on the figure, not drawn. Past 500 items
+          the endpoint labels are left off (the figure says so) so they stay readable.
+        </p>
       );
     case "pie":
     case "donut":

@@ -61,6 +61,8 @@ import { dendrogram, DENDROGRAM_SERIES } from "./dendrogram";
 import { elbowPlot, gapPlot, silhouettePlot, ELBOW_SERIES, GAP_SERIES, SILHOUETTE_SERIES } from "./choosing-k";
 import { histogram } from "./histogram";
 import { densityPlot, ridgelinePlot } from "./density-plot";
+import { raincloudPlot } from "./raincloud-plot";
+import { slopegraph } from "./slopegraph";
 import { waterfall, waterfallDrawn } from "./waterfall";
 import { flowContourPlot, flowDensityPlot, flowDotPlot, flowHistogramPlot, flowPseudocolorPlot } from "./flow-plots";
 import {
@@ -233,6 +235,8 @@ export const GRAPHS: Record<GraphType, GraphModule> = {
   histogram,
   "density-plot": densityPlot,
   "ridgeline-plot": ridgelinePlot,
+  "raincloud-plot": raincloudPlot,
+  slopegraph,
   waterfall,
   "monte-carlo-histogram": monteCarloHistogram,
   "qq-plot": qqPlot,
@@ -352,6 +356,20 @@ export function plotColumns(
     const x = variablePair(numeric, options)[0];
     return x ? [x] : [];
   }
+  // A density / ridgeline on an XY table: one curve per Y data set, its
+  // replicates pooled by the builder — the X column is the independent
+  // variable, not a series, and the generic branch below would hand it to
+  // the builder as one.
+  if ((type === "density-plot" || type === "ridgeline-plot") && tableType === "xy") {
+    const { ys } = splitXY(allColumns);
+    return ys.flatMap((s) => s.columns).filter(keep);
+  }
+  // A density / ridgeline on a Multiple Variables table: the one chosen
+  // variable's curve (the histogram's rule), picked with `xVariable`.
+  if ((type === "density-plot" || type === "ridgeline-plot") && tableType === "multiple") {
+    const x = variablePair(numeric, options)[0];
+    return x ? [x] : [];
+  }
   // A grouped graph on an XY table plots the Y data sets across the rows
   // (Prism's grouped reading of XY data): the X column is the independent
   // variable, not a group, and the rows are spaced by row number — handing
@@ -388,7 +406,8 @@ export function choosableSets(type: GraphType, table: Dataset, tableType: TableT
     type === "roc-curve" ||
     type === "bland-altman" ||
     type === "bubble-plot" ||
-    (tableType === "multiple" && (family === "xy" || family === "histogram"))
+    (tableType === "multiple" &&
+      (family === "xy" || family === "histogram" || type === "density-plot" || type === "ridgeline-plot"))
   )
     return [];
   return table.sets
@@ -468,6 +487,10 @@ export function graphSeriesDataset(
     return y ? [y.name] : [];
   }
   if (family === "histogram" && tableType === "multiple") {
+    const x = variablePair(dataset.numeric, options)[0];
+    return x ? [x.name] : [];
+  }
+  if ((type === "density-plot" || type === "ridgeline-plot") && tableType === "multiple") {
     const x = variablePair(dataset.numeric, options)[0];
     return x ? [x.name] : [];
   }
@@ -565,6 +588,8 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "histogram",
     "density-plot",
     "ridgeline-plot",
+    "raincloud-plot",
+    "slopegraph",
     "waterfall",
     "qq-plot",
     "pie",
@@ -590,6 +615,8 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "volcano",
     "bland-altman",
     "roc-curve",
+    "density-plot",
+    "ridgeline-plot",
     "waterfall",
     "monte-carlo-histogram",
     // Seq 210: an XY table also plots as grouped — its Y data sets are the
@@ -615,6 +642,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "volcano",
     "density-plot",
     "ridgeline-plot",
+    "raincloud-plot",
     "monte-carlo-histogram",
     // Seq 212: one bar per row × group, spanning the cell's min to max.
     "floating-bars",
@@ -627,7 +655,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
   // columns of a nested summary table; see mean-error.ts).
   // Seq 212: floating bars — one bar per row × group × subgroup cell.
   nested: optionsFor(["grouped-bars", "grouped-bars-scatter", "grouped-scatter", "grouped-lines", "mean-error", "floating-bars"]),
-  multiple: optionsFor(["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif"]),
+  multiple: optionsFor(["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "density-plot", "ridgeline-plot", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif"]),
   // Outcomes as series across the row categories, as Prism graphs contingency tables.
   // Seq 210: scatter and box-and-violin too (one value per cell: a box from a
   // single value is degenerate, a line — but that is what Prism offers).
@@ -671,7 +699,10 @@ export function graphGlyph(type: GraphType, options: Partial<GraphOptions> = {})
     case "density-plot":
     case "ridgeline-plot":
     case "competing-risks-cif":
+    case "slopegraph":
       return "lines";
+    case "raincloud-plot":
+      return "box";
     case "grouped-lines":
     case "xy-area":
       return "lines";

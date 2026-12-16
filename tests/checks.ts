@@ -37900,11 +37900,12 @@ check("the Cox wizard asks time, status, covariates, stratifier, ties and interv
   // QQ plot, the forest plot, the observed-vs-fitted graph, the covariance
   // heatmap (seq 198 remainder), the scree plot, the scores
   // biplot, the cluster scatter, the dendrogram, the Elbow, Silhouette and Gap plots,
-  // the bubble plot, survival curves, and the cumulative-incidence
-  // (competing risks) stacked-step graph (plane3 lane H).
+  // the bubble plot, survival curves, the cumulative-incidence
+  // (competing risks) stacked-step graph (plane3 lane H), and the
+  // density and ridgeline plots (plane5).
   deepStrictEqual(
     GRAPH_OPTIONS_BY_TABLE["multiple"].map((o) => o.value),
-    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif"],
+    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "density-plot", "ridgeline-plot", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif"],
   );
   // Renaming a column follows the Cox analysis's params.
   const renamed = followTable(
