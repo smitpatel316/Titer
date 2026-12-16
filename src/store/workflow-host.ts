@@ -29,16 +29,33 @@ export interface WorkflowHostDeps {
   runAnalysis?: (type: AnalysisType, data: TableData, params: AnalysisParams) => Promise<AnalysisOutcome>;
 }
 
+/** One macrotask turn so a dispatch's React commit (and the store's
+ *  layout-effect state ref behind `getNode`) lands before the engine
+ *  reads the write back through `readTableData`. Without it the
+ *  verification reads can still see the pre-write state. */
+const settleCommit = (): Promise<void> => new Promise<void>((r) => setTimeout(r, 0));
+
 export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHost {
   const run = deps.runAnalysis ?? runAnalysis;
   const actualName = (nodeId: string, fallback: string) => deps.getNode(nodeId)?.name ?? fallback;
   return {
     createTable: async (tableType, data, name) => {
       const nodeId = deps.createTableWithData(tableType, data, name ?? "Imported data");
+      await settleCommit();
       return { nodeId, name: actualName(nodeId, name ?? "Imported data") };
     },
-    updateTable: async (nodeId, data) => {
-      deps.updateTable(nodeId, data, "Workflow clean");
+    updateTable: async (nodeId, data, label) => {
+      deps.updateTable(nodeId, data, label ?? "Workflow clean");
+      await settleCommit();
+    },
+    // Seq 759 verification surface: the engine only discards a stale
+    // outcome / refuses a phantom create or unapplied clean when the
+    // host offers readTableData — the production host must offer it,
+    // or the real workflow routes keep the legacy trust-the-return
+    // behaviour the UI identity guard exists to prevent.
+    readTableData: (nodeId) => {
+      const node = deps.getNode(nodeId);
+      return node?.type === "table" ? node.data : undefined;
     },
     createAnalysis: async (tableNodeId, analysisType, params, name) => {
       const nodeId = deps.createAnalysis(tableNodeId, analysisType, params);
