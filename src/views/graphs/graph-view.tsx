@@ -23,7 +23,9 @@ import type { BindingKineticsParams, BindingSaturationParams, DoseResponseSpecia
 import { distinctTruthValues } from "../../stats/column/roc-curve";
 import { useProjectStore } from "../../store/use-project-store";
 import { useFound } from "../../store/use-search";
-import { useZoom, ZOOM_LIMITS } from "../../store/use-zoom";
+import { useZoom, ZOOM_LIMITS, zoomInStep, zoomOutStep } from "../../store/use-zoom";
+import { graphSourceDropDecision, zoomKeyAction } from "../../lib/navigator-zoom";
+import { registerGraphSourceDropHandler, useGraphSourceDrag } from "../../lib/graph-source-drag";
 import { groupsOf, isGrouped, readTable, splitXY, variableObjectsOf, xyProblem, type Column } from "../../lib/dataset";
 import { xZeroMs } from "../../lib/date-time";
 import { mergedGraphData, overlayAnalysisData } from "../../lib/multi-table";
@@ -145,7 +147,8 @@ type Size = { width: number; height: number };
 type Margins = { l: number; r: number; t: number; b: number };
 
 export function GraphView({ node }: { node: ProjectNode }) {
-  const { nodes, rootOrder, childOrder, updateGraph, updateTable, setGraphSources, openSelector } = useProjectStore();
+  const { nodes, rootOrder, childOrder, updateGraph, updateTable, setGraphSources, setActiveNode, openSelector } =
+    useProjectStore();
   const type = node.graphType!;
   const family = GRAPHS[type].family;
   // A flow graph reads its events from the event store, not a table.
@@ -273,6 +276,27 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const { zoom, explicit: explicitZoom, fit, setFit, setExplicit: setExplicitZoom } = useZoom(node.id);
   const zoomRef = React.useRef(zoom);
   zoomRef.current = zoom;
+  // A table dragged from the sidebar (seq 316) can land here as a source
+  // table: this view registers the drop handler (apply + announce), and
+  // rings its canvas while the drag hovers it.
+  const sourceDrag = useGraphSourceDrag();
+  React.useEffect(() => {
+    registerGraphSourceDropHandler((source, graphId) => {
+      if (graphId !== node.id) return "";
+      const decision = graphSourceDropDecision({
+        dragged: source,
+        graphId: node.id,
+        graphName: node.name,
+        primaryTableId: parent?.id ?? null,
+        primaryTableType: parent?.tableType,
+        currentSourceIds: node.sourceTableIds ?? [],
+      });
+      if (!decision.ok) return decision.reason;
+      setGraphSources(node.id, [...(node.sourceTableIds ?? []), source.tableId]);
+      return `${source.tableName} added as a source table of ${node.name}.`;
+    });
+    return () => registerGraphSourceDropHandler(null);
+  }, [node, parent, setGraphSources]);
   // The margins Plotly drew, which grow for long labels and place the resize grab
   // zones on the real axes.
   const [margins, setMargins] = React.useState<Margins | null>(null);
@@ -1621,6 +1645,23 @@ export function GraphView({ node }: { node: ProjectNode }) {
       node={node}
       actions={
         <>
+          {/* The source table (seq 318): what this graph derives from,
+              named on the button and in its tooltip (extra source
+              tables listed), opening the table on click. */}
+          {parent && (
+            <Button
+              size="small"
+              title={`Source table: ${parent.name}${
+                (node.sourceTableIds ?? []).length
+                  ? ` (also: ${(node.sourceTableIds ?? []).map((id) => nodes[id]?.name ?? id).join(", ")})`
+                  : ""
+              } — click to open`}
+              aria-label={`Source table ${parent.name}. Open it.`}
+              onClick={() => setActiveNode(parent.id)}
+            >
+              {parent.name}
+            </Button>
+          )}
           {/* Saved layouts (seq 634): the project's named style presets
               (seq 459) for this graph — apply one, or save this graph's
               style as a new one. The sidebar's graph menu offers the same. */}
@@ -1787,7 +1828,15 @@ export function GraphView({ node }: { node: ProjectNode }) {
     >
       {/* The desk scrolls; the zoom level stays in its corner, over it. */}
       <div className="relative min-h-0 flex-1">
-        <div ref={canvasRef} className="absolute inset-0 overflow-auto bg-desk">
+        <div
+          ref={canvasRef}
+          data-graph-source-drop="1"
+          data-graph-id={node.id}
+          className={cn(
+            "absolute inset-0 overflow-auto bg-desk",
+            sourceDrag.targetGraphId === node.id && "shadow-[inset_0_0_0_2px_var(--color-accent)]",
+          )}
+        >
           {hasData ? (
             <div className="flex min-h-full w-max min-w-full items-center p-12">
               {/* The sheet: exactly the exported image, white or checked (transparent). Zoomed, it
@@ -1816,14 +1865,29 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       canvas's semantics (L5 a11y): a focusable image named for the graph, its
                       type, series and rows, pointing at the description below — Plotly's own
                       element stays untouched for the pointer handlers. */}
-                  {/* eslint-disable jsx-a11y/no-noninteractive-tabindex -- a chart's summary image is deliberately focusable so keyboard users land on it and hear its name */}
+                  {/* eslint-disable jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions -- a chart's summary image is deliberately focusable so keyboard users land on it, hear its name, and zoom it by keyboard */}
                   <div
                     role="img"
                     tabIndex={0}
-                    aria-label={graphSummary}
+                    aria-label={`${graphSummary} Press + to zoom in, - to zoom out, 0 to reset the zoom.`}
                     aria-describedby={graphDescId}
                     className="focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
                     style={{ width: size.width, height: size.height }}
+                    onKeyDown={(e) => {
+                      // Keyboard zoom (seq 319): the gesture's equivalent
+                      // on the plot itself, ignored inside fields.
+                      const action = zoomKeyAction(e.key);
+                      if (!action) return;
+                      if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable]"))
+                        return;
+                      e.preventDefault();
+                      if (action === "in") setExplicitZoom(zoomInStep(zoomRef.current));
+                      else if (action === "out") setExplicitZoom(zoomOutStep(zoomRef.current));
+                      else {
+                        resetScroll.current = true;
+                        setExplicitZoom(null);
+                      }
+                    }}
                   >
                   <div
                     ref={containerRef}
@@ -2132,26 +2196,56 @@ export function GraphView({ node }: { node: ProjectNode }) {
             )}
           </div>
         )}
-        {explicitZoom !== null && (
+        {/* The zoom cluster (seq 319): − and + beside the level, which
+            resets to the fit once the user has zoomed by hand. Always
+            shown, so the keyboard and pointer equivalents of the pinch
+            are visible, not only discoverable. */}
+        <div className="absolute right-3 bottom-3 z-20 flex items-center gap-1">
           <button
             type="button"
-            onClick={() => {
-              // The layout effect above re-centres once the fit re-renders; if
-              // the zoom is already the fit, no re-render follows, so re-centre now.
-              resetScroll.current = true;
-              setExplicitZoom(null);
-              if (explicitZoom === fit && canvasRef.current) {
-                canvasRef.current.scrollLeft = 0;
-                canvasRef.current.scrollTop = 0;
-              }
-            }}
-            title="Reset zoom to fit"
-            aria-label={`Reset zoom to fit, current zoom ${Math.round(zoom * 100)} percent`}
-            className="absolute right-3 bottom-3 z-20 rounded-full bg-black/70 px-2.5 py-1 text-small text-white hover:bg-black/80"
+            onClick={() => setExplicitZoom(zoomOutStep(zoomRef.current))}
+            disabled={zoom <= ZOOM_LIMITS.min}
+            title="Zoom out (-)"
+            aria-label={`Zoom out, current zoom ${Math.round(zoom * 100)} percent`}
+            className="rounded-full bg-black/70 px-2 py-1 text-small text-white hover:bg-black/80 disabled:opacity-40"
           >
-            {Math.round(zoom * 100)}%
+            −
           </button>
-        )}
+          {explicitZoom !== null ? (
+            <button
+              type="button"
+              onClick={() => {
+                // The layout effect above re-centres once the fit re-renders; if
+                // the zoom is already the fit, no re-render follows, so re-centre now.
+                resetScroll.current = true;
+                setExplicitZoom(null);
+                if (explicitZoom === fit && canvasRef.current) {
+                  canvasRef.current.scrollLeft = 0;
+                  canvasRef.current.scrollTop = 0;
+                }
+              }}
+              title="Reset zoom to fit"
+              aria-label={`Reset zoom to fit, current zoom ${Math.round(zoom * 100)} percent`}
+              className="rounded-full bg-black/70 px-2.5 py-1 text-small text-white hover:bg-black/80"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+          ) : (
+            <span aria-hidden="true" className="rounded-full bg-black/70 px-2.5 py-1 text-small text-white">
+              {Math.round(zoom * 100)}%
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setExplicitZoom(zoomInStep(zoomRef.current))}
+            disabled={zoom >= ZOOM_LIMITS.max}
+            title="Zoom in (+)"
+            aria-label={`Zoom in, current zoom ${Math.round(zoom * 100)} percent`}
+            className="rounded-full bg-black/70 px-2 py-1 text-small text-white hover:bg-black/80 disabled:opacity-40"
+          >
+            +
+          </button>
+        </div>
         {/* Selected Text (2.0.20 F13): the dialog for the text element picked
             on this graph — one store update, one Undo step, via `set`. */}
         {textSelection && selectedText.dialogOpen && (

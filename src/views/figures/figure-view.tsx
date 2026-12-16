@@ -77,7 +77,8 @@ import {
 } from "../graphs/selected-text";
 import { SelectedTextDialog } from "../graphs/selected-text-dialog";
 import type { FigureTextElement, TextStyle } from "../../store/types";
-import { useZoom, ZOOM_LIMITS } from "../../store/use-zoom";
+import { useZoom, ZOOM_LIMITS, zoomInStep, zoomOutStep } from "../../store/use-zoom";
+import { zoomKeyAction } from "../../lib/navigator-zoom";
 import { fitZoom } from "../../store/use-layout";
 import { GRAPHS } from "../graphs";
 import { DEFAULT_GRAPH_OPTIONS, clamp, type FigurePanel, type ProjectNode, type Resolution } from "../../store/types";
@@ -1116,10 +1117,24 @@ export function FigureView({ node }: { node: ProjectNode }) {
       settings={inspector}
     >
       <div className="relative min-h-0 flex-1">
+        {/* eslint-disable jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions -- the figure's scroll canvas is deliberately focusable so keyboard users land on it, hear its name, and zoom it by keyboard; its panels keep their own semantics */}
         <div
           ref={canvasRef}
-          role="presentation"
-          className="absolute inset-0 overflow-auto bg-desk"
+          role="region"
+          tabIndex={0}
+          aria-label="Figure canvas. Press + to zoom in, - to zoom out, 0 to reset the zoom."
+          className="absolute inset-0 overflow-auto bg-desk focus-visible:shadow-[inset_0_0_0_2px_var(--color-accent)] focus-visible:outline-none"
+          onKeyDown={(e) => {
+            // Keyboard zoom (seq 319): the pinch's equivalent on the
+            // canvas itself, ignored inside fields.
+            const action = zoomKeyAction(e.key);
+            if (!action) return;
+            if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable]")) return;
+            e.preventDefault();
+            if (action === "in") setExplicitZoom(zoomInStep(zoomRef.current));
+            else if (action === "out") setExplicitZoom(zoomOutStep(zoomRef.current));
+            else setExplicitZoom(null);
+          }}
           onClick={(e) => {
             // Selected Text (2.0.20 F13): a click on the desk, outside the
             // panels and their text, clears the picked text (panel clicks
@@ -1432,16 +1447,45 @@ export function FigureView({ node }: { node: ProjectNode }) {
             the zoom/scroll); the exporters render the figure only, so
             they never reach an exported image. */}
         <FloatingNotesLayer node={node} />
-        {explicitZoom !== null && (
+        {/* The zoom cluster (seq 319), as in the graph view: − and +
+            always shown; the level resets to the fit once zoomed. */}
+        <div className="absolute right-3 bottom-3 z-20 flex items-center gap-1">
           <button
             type="button"
-            onClick={() => setExplicitZoom(null)}
-            title="Reset zoom to fit"
-            className="absolute right-3 bottom-3 z-20 rounded-full bg-black/70 px-2.5 py-1 text-small text-white hover:bg-black/80"
+            onClick={() => setExplicitZoom(zoomOutStep(zoomRef.current))}
+            disabled={zoom <= ZOOM_LIMITS.min}
+            title="Zoom out (-)"
+            aria-label={`Zoom out, current zoom ${Math.round(zoom * 100)} percent`}
+            className="rounded-full bg-black/70 px-2 py-1 text-small text-white hover:bg-black/80 disabled:opacity-40"
           >
-            {Math.round(zoom * 100)}%
+            −
           </button>
-        )}
+          {explicitZoom !== null ? (
+            <button
+              type="button"
+              onClick={() => setExplicitZoom(null)}
+              title="Reset zoom to fit"
+              aria-label={`Reset zoom to fit, current zoom ${Math.round(zoom * 100)} percent`}
+              className="rounded-full bg-black/70 px-2.5 py-1 text-small text-white hover:bg-black/80"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+          ) : (
+            <span aria-hidden="true" className="rounded-full bg-black/70 px-2.5 py-1 text-small text-white">
+              {Math.round(zoom * 100)}%
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setExplicitZoom(zoomInStep(zoomRef.current))}
+            disabled={zoom >= ZOOM_LIMITS.max}
+            title="Zoom in (+)"
+            aria-label={`Zoom in, current zoom ${Math.round(zoom * 100)} percent`}
+            className="rounded-full bg-black/70 px-2 py-1 text-small text-white hover:bg-black/80 disabled:opacity-40"
+          >
+            +
+          </button>
+        </div>
         {/* Selected Text (2.0.20 F13): the dialog for the text element picked
             on this figure — one store update, one Undo step. */}
         {figureSelection && selectedText.dialogOpen && (

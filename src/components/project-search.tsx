@@ -158,6 +158,16 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
     setTimeout(done); // once the items are back
   };
 
+  // The count the results list shows, mirrored into a live region below:
+  // typed filters and chips change the list without focus moving, so a
+  // screen reader hears how many results remain (seq 317). At the cap
+  // the announcement keeps the list's honest "or more".
+  const countSummary = !hits.length
+    ? "No results"
+    : hits.length >= MAX_HITS
+      ? `${MAX_HITS} results or more`
+      : `${hits.length} ${hits.length === 1 ? "result" : "results"}`;
+
   // Edit ▸ Find, Find Next, Find Previous; the sidebar shows first when hidden.
   // The menu dispatches "titer:edit" — the grid listens to it too, and owns
   // Find while a table shows (its in-grid find bar); the search owns it
@@ -218,6 +228,33 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
             </button>
           )}
         </div>
+        {/* The typed "#t…" filters as touchable chips (seq 317): the
+            funnel's native menu and typed tokens stay, but these are
+            ordinary buttons — reachable by keyboard, pressed state
+            announced — and they toggle the same tokens. */}
+        {query.trim() && (
+          <div className="flex flex-wrap gap-1 px-0.5 pt-1.5" aria-label="Search filters">
+            {(["t", "a", "g", "f", "n", "c"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                aria-pressed={filters.includes(f)}
+                onClick={() => toggle(f)}
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-small",
+                  filters.includes(f)
+                    ? "bg-accent text-on-accent"
+                    : "bg-control text-secondary hover:text-primary",
+                )}
+              >
+                {FILTERS[f]}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div role="status" aria-live="polite" data-testid="search-count" className="sr-only">
+        {query.trim() ? countSummary : ""}
       </div>
       {/* The field stays in sight: only what is under it scrolls. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
