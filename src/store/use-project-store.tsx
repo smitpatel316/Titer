@@ -2531,11 +2531,17 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         ? applyBuiltInLayout(node.graphOptions ?? DEFAULT_GRAPH_OPTIONS, builtIn)
         : applyLayoutStyle(node.graphOptions ?? DEFAULT_GRAPH_OPTIONS, layout!.style);
       if (JSON.stringify(options) === JSON.stringify(node.graphOptions ?? {})) return state;
-      return {
-        ...state,
-        nodes: { ...state.nodes, [action.graphId]: { ...node, graphOptions: options } },
-        isDirty: true,
-      };
+      // A unified graph's layout applies to its group too (Low #178):
+      // the changed style keys propagate to the peers in this same undo
+      // step, exactly as an updateGraph edit does — otherwise the group
+      // silently stops sharing one style.
+      const nodes = propagateUnifyStyle(
+        { ...state.nodes, [action.graphId]: { ...node, graphOptions: options } },
+        action.graphId,
+        node.graphOptions ?? options,
+        options,
+      );
+      return { ...state, nodes, isDirty: true };
     }
     case "renameLayout": {
       const name = action.name.trim();

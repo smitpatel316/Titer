@@ -28,7 +28,7 @@
 // `src/lib/multi-table.ts`), and `titer_update_graph` takes them to
 // change a graph's sources.
 import { GRAPH_OPTIONS_BY_TABLE, FLOW_GRAPH_OPTIONS, newGraphOptions } from "../views/graphs";
-import { normalizeCrop, normalizeRotationDeg } from "../lib/layout-objects";
+import { MIN_OBJECT_SIZE, normalizeCrop, normalizeRotationDeg } from "../lib/layout-objects";
 import { sanitizeAxisBreak } from "../views/graphs/axis-breaks";
 import { isFlowGraphType } from "../views/graphs/flow-plots";
 import { isFlowEnabled } from "../flow/feature-flag";
@@ -351,6 +351,27 @@ const BOOLEAN_FIELDS = [
   "xReversed",
   "yReversed",
   "y2Reversed",
+];
+
+/** Colour fields the file reader keeps only as #rrggbb (the "color"
+ *  option kind): named colours would store here and vanish on reload. */
+const HEX_COLOR_FIELDS = [
+  "paperColor",
+  "plotColor",
+  "xSpineColor",
+  "ySpineColor",
+  "y2SpineColor",
+  "fitColor",
+  "sigLabelColor",
+  "bandColor",
+  "outlineColor",
+  "pointOutlineColor",
+  "errorColor",
+  "errorFill",
+  "lineColor",
+  "sigColor",
+  "guideColor",
+  "survivalBandColor",
 ];
 
 /** Plain string fields. */
@@ -696,6 +717,16 @@ function checkLink(
   if (!linked) throw jobErr(job, `${missingNodeJobMessage("analysis", value)} for option “${key}”. Run titer_list_projects to see the analyses.`);
   if (linked.type !== "analysis")
     throw jobErr(job, `“${value}” for option “${key}” is a ${linked.type}, not an analysis.`);
+  // Poisson / multiple-logistic overlays fit the LINKED model's
+  // parameters on THIS graph's table (graph-figure.ts), so a cross-table
+  // link draws another analysis's fit on the wrong data while the
+  // warning below claims the cached result is read — refuse it instead
+  // (Low #260). Same-table links keep the warning path.
+  if ((key === "poissonAnalysisId" || key === "multiLogisticAnalysisId") && tableId && linked.parentId !== tableId)
+    throw jobErr(
+      job,
+      `option “${key}” links analysis “${linked.name}”, which belongs to another table — this overlay is fitted with the linked model's parameters on this graph's table, so link an analysis of this graph's table instead.`,
+    );
   // Not for `sigAnalysisIds`: a multi-source significance list names copy
   // tables by design, so another table is the normal case, not a warning.
   if (key !== "sigAnalysisIds" && tableId && linked.parentId !== tableId)
@@ -768,6 +799,13 @@ function validateGraphOptions(
     } else if (BOOLEAN_FIELDS.includes(key)) {
       if (typeof value !== "boolean") throw jobErr(job, `option “${key}” must be a boolean — got ${JSON.stringify(value)}.`);
       options[key] = value;
+    } else if (HEX_COLOR_FIELDS.includes(key)) {
+      // The file reader keeps a graph colour only as #rrggbb (Low
+      // #283/#303): anything else stores here and silently vanishes on
+      // reload, so refuse it at the boundary instead.
+      if (typeof value !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value))
+        throw jobErr(job, `option “${key}” must be a #rrggbb colour — got ${JSON.stringify(value)}.`);
+      options[key] = value;
     } else if (STRING_FIELDS.includes(key)) {
       if (typeof value !== "string") throw jobErr(job, `option “${key}” must be a string — got ${JSON.stringify(value)}.`);
       options[key] = value;
@@ -807,7 +845,10 @@ function validateGraphOptions(
     } else if (NUMBER_LIST_FIELDS.includes(key)) {
       options[key] = validatedTickList(job, key, value);
     } else if (SCALE_BAR_FIELDS.includes(key)) {
-      options[key] = validatedScaleBar(job, key, value);
+      // null (or an empty object) clears the bar (Low #213): omitting the
+      // key preserves it, so a client needs an explicit clear value.
+      if (value === null || (isPlainObject(value) && Object.keys(value).length === 0)) clears.push(key);
+      else options[key] = validatedScaleBar(job, key, value);
     } else if (key === "palette") {
       options[key] = validatedPalette(job, value);
     } else if (key === "series") {
@@ -2128,8 +2169,11 @@ function validateDrawingObject(job: McpJob, raw: unknown): DrawingObject {
   };
   const x = num("x");
   const y = num("y");
-  const width = num("width", 1);
-  const height = num("height", 1);
+  // The store's placement clamp holds width/height at MIN_OBJECT_SIZE
+  // (Low #335): validate to that same minimum here, so an accepted call
+  // stores exactly what was asked instead of a silently clamped size.
+  const width = num("width", MIN_OBJECT_SIZE);
+  const height = num("height", MIN_OBJECT_SIZE);
   const object: DrawingObject = { id: newDrawingId(), kind: kind as DrawingObject["kind"], x, y, width, height };
   if (raw.text !== undefined) {
     if (typeof raw.text !== "string") throw jobErr(job, `“object.text” must be a string.`);
@@ -2224,8 +2268,8 @@ function validateDrawingPatch(job: McpJob, raw: unknown): Partial<Omit<DrawingOb
     kind: "rect",
     x: 0,
     y: 0,
-    width: 1,
-    height: 1,
+    width: MIN_OBJECT_SIZE,
+    height: MIN_OBJECT_SIZE,
     ...raw,
   });
   const patch: Partial<Omit<DrawingObject, "id" | "kind">> = {};

@@ -499,7 +499,7 @@ function readRefLines(v: unknown, issues?: ProjectIssue[], label?: string, capCu
   if (valid.length > MAX_REF_LINES) {
     const extra = valid.length - MAX_REF_LINES;
     if (capCut) capCut.count = extra;
-    if (issues && label) issues.push({
+    if (issues && label !== undefined) issues.push({
       severity: "warning",
       message: `Graph “${label}” had ${extra} reference ${extra === 1 ? "line" : "lines"} past the ${MAX_REF_LINES} Titer keeps; the ${extra === 1 ? "extra was" : "extras were"} left out.`,
     });
@@ -564,7 +564,7 @@ function readDrawings(v: unknown, issues?: ProjectIssue[], label?: string, capCu
   if (out.length > MAX_DRAWINGS) {
     const extra = out.length - MAX_DRAWINGS;
     if (capCut) capCut.count = extra;
-    if (issues && label) issues.push({
+    if (issues && label !== undefined) issues.push({
       severity: "warning",
       message: `Graph “${label}” had ${extra} drawing${extra === 1 ? "" : "s"} past the ${MAX_DRAWINGS} Titer keeps; the ${extra === 1 ? "extra was" : "extras were"} left out.`,
     });
@@ -882,21 +882,22 @@ function readData(
   } as TableData);
   const regroupDroppedNames: string[] = [];
   const tableKind = lead === 2 ? "xy" : "grouped";
-  // A summary format survives only when it fits its columns: a known format,
-  // whose width is the table's sub-column count, with every group's suffixes
-  // in its order ("A:Mean", "A:SD", "A:N" — a nested table's "A:S1:Mean"…).
-  // Anything else is a stale or hand-edited value — dropped, so the columns
-  // read as plain replicates and the load-time rebuild below can put the
-  // names straight. The suffix is the part after the LAST ":" (a nested
-  // sub-column's middle part is its subgroup, not its format).
+  // A summary format survives when it is a known format whose width is
+  // the table's sub-column count. The suffixes themselves are display
+  // text, not the format's identity (Med #55): a subcolumn the user
+  // renamed ("A:Mean" → "A:Average") keeps its stored format across a
+  // reload instead of silently becoming raw replicates. The one shape
+  // that never was a summary table — every suffix still the canonical
+  // replicate name (Y1… grouped, R1… nested) — keeps the old rejection:
+  // a stale or hand-edited format marker on a replicates table drops.
   if ((isGrouped(data) || isNested(data)) && data.summaryFormat !== undefined) {
     const format = data.summaryFormat;
     const subs = isSummaryFormatValue(format) ? summarySubcolumns(format) : [];
-    const fits =
-      subs.length === data.replicates &&
-      columns
-        .slice(lead)
-        .every((name, i) => name.slice(name.lastIndexOf(":") + 1) === subs[i % subs.length]);
+    const reps = data.replicates!;
+    const replicateNamed = columns
+      .slice(lead)
+      .every((name, i) => name.slice(name.lastIndexOf(":") + 1) === `${isNested(data) ? "R" : "Y"}${(i % reps) + 1}`);
+    const fits = subs.length === reps && !replicateNamed;
     if (!fits) data = defined({ ...data, summaryFormat: undefined });
   // A table of summaries' sub-columns are rebuilt from their names, so a missing
   // one is put back empty (see FILE-FORMAT.md). Other tables keep the run-based
