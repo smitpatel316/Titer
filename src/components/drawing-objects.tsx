@@ -425,9 +425,18 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
   const pasteFromClipboard = () => {
     if (pasteInFlightRef.current) return;
     if (Date.now() - pasteAtRef.current < 300) return;
+    // Sweep 132: no async Clipboard API, no paste — and no wedge.
+    // The flag used to be set before `navigator.clipboard?.readText()`,
+    // whose optional chain short-circuits the WHOLE chain (finally
+    // included) when clipboard is undefined, leaving the flag true
+    // for the layer's lifetime: paste dead after one attempt. The
+    // Promise.resolve() wrap likewise routes a synchronous readText
+    // throw into the catch/finally instead of wedging the flag.
+    const clipboard = navigator.clipboard;
+    if (!clipboard?.readText) return;
     pasteInFlightRef.current = true;
-    void navigator.clipboard
-      ?.readText()
+    void Promise.resolve()
+      .then(() => clipboard.readText())
       .then((text) => {
         const pasted = parseDrawingTransfer(text, newDrawingId);
         if (!pasted?.length) return;
@@ -466,9 +475,15 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     if (!ids.length) return;
     const now = Date.now();
     if (now - copyAtRef.current < 300) return;
+    // Sweep 132, the copy half of the paste wedge: with no async
+    // Clipboard API the stamp was kept for a write that never
+    // happened, eating retries for 300 ms; a synchronous writeText
+    // throw escaped with the stamp kept too.
+    const clipboard = navigator.clipboard;
+    if (!clipboard?.writeText) return;
     copyAtRef.current = now;
-    void navigator.clipboard
-      ?.writeText(serializeDrawingTransfer(current, ids))
+    void Promise.resolve()
+      .then(() => clipboard.writeText(serializeDrawingTransfer(current, ids)))
       .catch(() => {
         // The write never landed: un-stamp, so a retry is not eaten
         // by a transfer that didn't happen.
