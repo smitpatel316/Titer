@@ -43,7 +43,7 @@ type Trace = Record<string, any>;
 check("M1: '-' at the explicit minimum does not fall through to reset", () => {
   const s = src("views/graphs/graph-view.tsx");
   const guard = s.indexOf('action === "out" && zoomRef.current > ZOOM_LIMITS.min');
-  const noop = s.indexOf('else if (action === "out") {}');
+  const noop = s.indexOf('else if (action === "out") return;');
   const reset = s.indexOf("else resetZoomFit();", guard);
   ok(guard >= 0 && noop > guard && reset > noop, "out-at-minimum branch sits between the guard and reset");
 });
