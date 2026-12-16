@@ -779,7 +779,13 @@ export function buildTableData(
         throw jobErr(job, `has an excluded cell “${key}” holding no value — only cells with a value can be excluded.`);
       }
     }
-    if ((excludedIn as string[]).length) data.excluded = [...(excludedIn as string[])];
+    // Keys store normalized ("0,1", never "00,01"): consumers look marks
+    // up by the canonical `${r},${c}` (Low #82).
+    if ((excludedIn as string[]).length)
+      data.excluded = (excludedIn as string[]).map((key) => {
+        const [r, c] = key.split(",").map(Number);
+        return `${r},${c}`;
+      });
   } else if (base?.excluded) {
     const kept = base.excluded.filter(onCell);
     if (kept.length) data.excluded = kept;
@@ -814,7 +820,8 @@ export function buildTableData(
           `has a cell background “${key}” naming “${String(value)}” — the colors are ${CELL_BACKGROUND_COLORS.join(", ")}.`,
         );
       }
-      colors[key] = value;
+      const [r, c] = key.split(",").map(Number);
+      colors[`${r},${c}`] = value;
     }
     if (Object.keys(colors).length) data.cellBackgrounds = colors;
   } else if (base?.cellBackgrounds) {

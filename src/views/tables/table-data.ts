@@ -1160,10 +1160,28 @@ export function regroupTable(
   const keys = groupRunKeys(data.columns, lead).slice(0, groups);
   // A new group takes the letter of its place (C for the third), or the next free one.
   for (let i = keys.length; keys.length < groups; i++) if (!keys.includes(columnLetter(i))) keys.push(columnLetter(i));
-  const columns = [
+  const rebuilt = [
     ...data.columns.slice(0, lead),
     ...subColumns(keys, subs, data.summary ? (data.summary === "sd" ? "mean-sd-n" : "mean-sem-n") : summaryFormatOf(data)),
   ];
+  // Renamed display suffixes survive the rebuild (Med #55): the slot at
+  // the same group-run index and sub-column index keeps its old name
+  // when the run keeps its key — its values then map by name below
+  // instead of dropping, and the user's title ("A:Average") is not
+  // silently reset to "A:Mean". (Absolute-position reuse would misname
+  // slots when the sub-column count changes.)
+  // Summary formats only: a replicates table's canonical Y-names ARE the
+  // slot identity, and a gapped name ("A:Y3" with no "A:Y2") must still
+  // drop-and-warn on rebuild rather than ride into the Y2 slot.
+  const runs = groupRuns(data.columns.slice(lead));
+  const keepDisplay = data.summary !== undefined || summaryFormatOf(data) !== "replicates";
+  const columns = rebuilt.map((name, c) => {
+    if (c < lead || !keepDisplay) return name;
+    const run = runs[Math.floor((c - lead) / subs)];
+    if (!run || run.name !== seriesKeyOf(name)) return name;
+    const oldIdx = run.columns[(c - lead) % subs];
+    return oldIdx !== undefined ? (data.columns[lead + oldIdx] ?? name) : name;
+  });
   // Occurrence-aware mapping: the n-th column of a name maps to the n-th
   // column of that name in the old table (and back), so duplicate-named
   // groups keep their own values instead of both reading the first group's.
@@ -1522,7 +1540,7 @@ export function renestTable(data: TableData, groups: number, subgroups: number, 
     for (let i = subs.length; subs.length < subgroups; i++) if (!subs.includes(`S${i + 1}`)) subs.push(`S${i + 1}`);
     return subs;
   };
-  const columns = [
+  const rebuiltNested = [
     "Title",
     ...keys.flatMap((key) =>
       // A summary table's subgroups keep their summary names ("A:S1:Mean"…),
@@ -1535,6 +1553,36 @@ export function renestTable(data: TableData, groups: number, subgroups: number, 
       ),
     ),
   ];
+  // Renamed display suffixes survive the rebuild (Med #55), as in
+  // regroupTable: the same (group, subgroup, slot) keeps its old name.
+  // Slot identity counts within each (group, subgroup) pair in both the
+  // old and rebuilt lists, so a count change cannot misname a slot.
+  const slotKey = (name: string) =>
+    `${seriesKeyOf(name)}|${name.split(":")[1] ?? ""}`;
+  const oldBySlot = new Map<string, string>();
+  {
+    const seen = new Map<string, number>();
+    for (const name of data.columns.slice(1)) {
+      const k = slotKey(name);
+      const slot = seen.get(k) ?? 0;
+      seen.set(k, slot + 1);
+      if (!oldBySlot.has(`${k}|${slot}`)) oldBySlot.set(`${k}|${slot}`, name);
+    }
+  }
+  const columns = (() => {
+    // Summary formats only, as in regroupTable: canonical R-names are
+    // the slot identity on a replicates table (a gapped "R3" must drop
+    // and warn, not ride into the R2 slot).
+    if (summaryFormatOf(data) === "replicates") return rebuiltNested;
+    const seen = new Map<string, number>();
+    return rebuiltNested.map((name, c) => {
+      if (c < 1) return name;
+      const k = slotKey(name);
+      const slot = seen.get(k) ?? 0;
+      seen.set(k, slot + 1);
+      return oldBySlot.get(`${k}|${slot}`) ?? name;
+    });
+  })();
   // First occurrence by name, indexed once: `indexOf` per column made a
   // wide table's rebuild quadratic in its column count.
   const firstIndex = (names: string[]): Map<string, number> => {
@@ -2662,6 +2710,14 @@ export function parseClipboardHTML(html: string, manyDigits: boolean): Cell[][] 
   };
   // Columns still covered by a rowspan from an earlier row: col → rows left.
   const covered = new Map<number, number>();
+  // Cumulative expanded-cell budget (Med #56): the per-span cap (1000)
+  // does not bound the total — 1000 cells at colspan=1000, rowspan=1000
+  // would expand toward a billion slots from ~50 KB of HTML. Each master
+  // cell is charged colspan×rowspan slots before anything is filled for
+  // it, at the copy ceiling the grid already uses; past it the parse
+  // refuses (no block) instead of allocating the expansion.
+  const EXPANDED_CELL_LIMIT = COPY_CELL_LIMIT;
+  let expanded = 0;
   const rowRe = /<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/gi;
   let rowMatch: RegExpExecArray | null;
   while ((rowMatch = rowRe.exec(body)) !== null) {
@@ -2695,6 +2751,8 @@ export function parseClipboardHTML(html: string, manyDigits: boolean): Cell[][] 
       const shown = htmlCellText(cellMatch[2]);
       const raw = manyDigits && full ? (full[1] ?? full[2] ?? "") : shown;
       const value = raw === null ? null : raw.trim();
+      expanded += colspan * rowspan;
+      if (expanded > EXPANDED_CELL_LIMIT) return [];
       row[col] = value === null || value === "" ? null : value;
       for (let k = 1; k < colspan; k++) row[col + k] = null;
       if (rowspan > 1)
