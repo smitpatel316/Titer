@@ -207,6 +207,19 @@ export function resolveTransform(
           `Hyperlog parameters collapse in the coefficient solve (got T=${T}, W=${W}, M=${M}, A=${A}) — W is too small for ca = exp(b·x0)/(W/(M+A)) to stay finite.`,
         );
       }
+    // Plane16b-C seed 2: the solved coefficient `a` is proportional
+    // to T (a = T/denominator, denominator ≈3.2e4 for the defaults),
+    // so a subnormal-tiny T (≤~1e-320) underflows `a` to exactly 0 —
+    // every coefficient collapses and every event maps to one
+    // constant display value. A tiny W overflows `ca` instead and
+    // `a` comes out NaN. Refuse both by name, like the overflow
+    // guards above; the T≥1e-200 solver-tolerance class is open
+    // PR #262's BUG16-C3, cited not duplicated here.
+    const solvedA = kind === "logicle" ? logicleCoeffs(T, W, M, A).a : hyperlogCoeffs(T, W, M, A).a;
+    if (!Number.isFinite(solvedA) || solvedA <= 0) {
+      throw new Error(
+        `Transform parameters “T”, “W”, “M” and “A” must keep the solved ${kind} coefficient “a” positive and finite (got T=${T}, W=${W}, M=${M}, A=${A}) — a tiny T underflows it to 0 and a tiny W overflows the solve, and every event would map to a constant display value.`,
+      );
     }
   }
   // Bug16-C2: T + A itself can overflow to Infinity (T=A=1e308 passes
@@ -217,6 +230,28 @@ export function resolveTransform(
   }
   if (kind === "log" && base <= 1) {
     throw new Error(`Transform parameter “base” must be above 1 (got ${base}).`);
+  }
+  if (kind === "log") {
+    // Plane16b-C seed 1: the inverse is T·base^(M·(y−1)) and the
+    // forward map divides the log-distance by M, so past
+    // M·ln(base) ≈ 700 the display step per decade (1/M) vanishes
+    // under f64 resolution near 1 — at M=1e308 every positive event
+    // maps to display exactly 1 and inverts to T. Same 700 bound
+    // the sibling kinds carry (their exp/sinh overflow point).
+    if (M * Math.log(base) > 700) {
+      throw new Error(
+        `Transform parameters “M” and “base” must keep M·ln(base) at or below 700 for log (display collapse in the forward map and pow overflow in the inverse; got M=${M}, base=${base}).`,
+      );
+    }
+    // The pile-up threshold T·base^(M·(floor−1)) reaches T itself
+    // at floor=1 (the top of scale): every event at or below T
+    // piles at the floor and inverts to 0 — a constant map. A
+    // floor below 1 piles only the bottom decades, by design.
+    if (floor >= 1) {
+      throw new Error(
+        `Transform parameter “floor” must be below 1 for log (got ${floor}) — at or past the top of scale every event piles at the floor and the map is constant.`,
+      );
+    }
   }
   if (kind === "arcsinh") {
     // Bug 127: the Stanford identity divides by (M + A)·ln10 and takes

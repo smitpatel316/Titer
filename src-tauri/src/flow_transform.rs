@@ -171,6 +171,23 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
                     "Hyperlog parameters collapse in the coefficient solve (got T={t}, W={w}, M={m}, A={a}) — W is too small for ca = exp(b·x0)/(W/(M+A)) to stay finite."
                 ));
             }
+        // Plane16b-C seed 2: the solved coefficient `a` is
+        // proportional to T (a = T/denominator), so a
+        // subnormal-tiny T underflows it to exactly 0 and every
+        // event maps to one constant display value; a tiny W
+        // overflows `ca` and `a` comes out NaN. Refuse both by
+        // name (mirrors the TS guard). The T≥1e-200
+        // solver-tolerance class is open PR #262's BUG16-C3.
+        let solved_a = if kind == TransformKind::Logicle {
+            logicle_coeffs(t, w, m, a).a
+        } else {
+            hyperlog_coeffs(t, w, m, a).a
+        };
+        if !solved_a.is_finite() || solved_a <= 0.0 {
+            return Err(format!(
+                "Transform parameters “T”, “W”, “M” and “A” must keep the solved {} coefficient “a” positive and finite (got T={t}, W={w}, M={m}, A={a}) — a tiny T underflows it to 0 and a tiny W overflows the solve, and every event would map to a constant display value.",
+                kind.as_str()
+            ));
         }
     }
     // Bug16-C2: T + A itself can overflow to Infinity (T=A=1e308),
@@ -182,6 +199,26 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
     }
     if kind == TransformKind::Log && base <= 1.0 {
         return Err(format!("Transform parameter “base” must be above 1 (got {base})."));
+    }
+    if kind == TransformKind::Log {
+        // Plane16b-C seed 1: past M·ln(base) ≈ 700 the display
+        // step per decade (1/M) vanishes under f64 resolution
+        // near 1 — at M=1e308 every positive event maps to
+        // display exactly 1 and inverts to T. Same 700 bound
+        // the sibling kinds carry.
+        if m * base.ln() > 700.0 {
+            return Err(format!(
+                "Transform parameters “M” and “base” must keep M·ln(base) at or below 700 for log (display collapse in the forward map and pow overflow in the inverse; got M={m}, base={base})."
+            ));
+        }
+        // The pile-up threshold T·base^(M·(floor−1)) reaches T
+        // itself at floor=1: every event piles at the floor
+        // and inverts to 0 — a constant map.
+        if floor >= 1.0 {
+            return Err(format!(
+                "Transform parameter “floor” must be below 1 for log (got {floor}) — at or past the top of scale every event piles at the floor and the map is constant."
+            ));
+        }
     }
     if kind == TransformKind::Arcsinh {
         // Bug 127: the Stanford identity divides by (M + A)·ln10 and
@@ -613,6 +650,42 @@ mod tests {
         assert_eq!(transform_value(&t, 0.0), 0.0, "log(0) piles at the floor");
         assert_eq!(transform_value(&t, 1.0), 0.0, "log(1) piles at the floor (below the 8.29 threshold)");
         assert!(transform_value(&t, 10.0) > 0.0, "log(10) stays above the floor");
+    }
+
+    #[test]
+    fn plane16b_c_log_and_tiny_t_guards() {
+        // Seed 1: M·ln(base) past ~700 collapses the log display
+        // (M=1e308 maps every positive event to exactly 1, inverting
+        // to T) — same 700 bound as the sibling kinds.
+        assert!(resolve_transform("log", &serde_json::json!({ "T": 262144, "M": 1e308, "base": 10 })).is_err());
+        assert!(resolve_transform("log", &serde_json::json!({ "T": 262144, "M": 400, "base": 10 })).is_err());
+        assert!(resolve_transform("log", &serde_json::json!({ "T": 262144, "M": 4.5, "base": 1e308 })).is_err());
+        let t = resolve_transform("log", &serde_json::json!({ "T": 262144, "M": 300, "base": 10 })).unwrap();
+        assert!((transform_value(&t, 262144.0) - 1.0).abs() < 1e-9, "log M=300 must still map T -> 1");
+        // floor >= 1 (the top of scale) makes the whole map constant.
+        assert!(resolve_transform("log", &serde_json::json!({ "T": 262144, "M": 4.5, "floor": 1 })).is_err());
+        assert!(resolve_transform("log", &serde_json::json!({ "T": 262144, "M": 4.5, "floor": 2 })).is_err());
+        assert!(resolve_transform("log", &serde_json::json!({ "T": 262144, "M": 4.5, "floor": 0.5 })).is_ok());
+        assert!(resolve_transform("log", &serde_json::json!({ "T": 262144, "M": 4.5, "floor": -1e308 })).is_ok());
+        // Seed 2: subnormal-tiny T underflows the solved coefficient
+        // `a` to exactly 0 (a = T/denominator ≈ T/3.2e4 at the
+        // defaults), collapsing every event to a constant display.
+        for kind in ["logicle", "hyperlog"] {
+            assert!(
+                resolve_transform(kind, &serde_json::json!({ "T": 1e-320, "W": 0.5, "M": 4.5, "A": 0 })).is_err(),
+                "{kind} T=1e-320 must be refused (coefficient underflow)"
+            );
+            assert!(
+                resolve_transform(kind, &serde_json::json!({ "T": 5e-324, "W": 0.5, "M": 4.5, "A": 0 })).is_err(),
+                "{kind} T=5e-324 must be refused"
+            );
+            assert!(
+                resolve_transform(kind, &serde_json::json!({ "T": 1e-300, "W": 0.5, "M": 4.5, "A": 0 })).is_ok(),
+                "{kind} T=1e-300 still resolves (a stays normal)"
+            );
+            let t = resolve_transform(kind, &serde_json::json!({ "T": 262144, "W": 0.5, "M": 4.5, "A": 0 })).unwrap();
+            assert!((transform_value(&t, 262144.0) - 1.0).abs() < 1e-9, "{kind} defaults must still map T -> 1");
+        }
     }
 
     #[test]
