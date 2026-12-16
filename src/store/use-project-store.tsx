@@ -3180,6 +3180,12 @@ interface ProjectActions {
    *  and the rows it moved, which the table's analyses and graphs then follow. */
   updateTable: (id: string, data: TableData, label: string, move?: TableMove) => void;
   updateTableInTab: (tabId: string, id: string, data: TableData, label: string) => void;
+  /** createTableWithData aimed at one named tab (sweep 131): an async
+   *  completion (batch-analyze's collected results) lands in the tab it
+   *  started in, even if another tab is active when it finishes.
+   *  Throws when that tab has closed, so the caller can say so instead
+   *  of the table landing in whatever tab is active. */
+  createTableWithDataInTab: (tabId: string, tableType: TableType, data: TableData, name: string) => string;
   /** Remove one data set from a table (seq 309): `data` is the table after
    *  the removal, `setName` the removed set — the analyses that ran on it
    *  become orphaned, in the same undo step. */
@@ -3737,6 +3743,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       updateTable: (id, data, label, move) => dispatch({ type: "updateTable", id, data, label, move }),
       updateTableInTab: (tabId, id, data, label) =>
         dispatch({ type: "applyToTab", tabId, action: { type: "updateTable", id, data, label } }),
+      createTableWithDataInTab: (tabId, tableType, data, name) => {
+        if (!latest.current.tabs[tabId])
+          throw new Error("The tab this started in has closed, so nothing was written.");
+        const id = genId("table");
+        dispatch({ type: "applyToTab", tabId, action: { type: "createTable", id, tableType, data, name } });
+        return id;
+      },
       removeDataSet: (id, data, setName, label) => dispatch({ type: "removeDataSet", id, data, setName, label }),
       convertTableToNested: (id, spec) => {
         const node = activeNow().nodes[id];

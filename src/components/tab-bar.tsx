@@ -24,7 +24,9 @@ export function TabBar({
   onRequestCloseTab,
   onRequestNewTab,
 }: {
-  onRequestCloseTab: (tabId: string) => void;
+  /** Ask the shell to close a tab; resolves when the ask-to-save flow
+   *  settles (closed, or cancelled and the tab stays). */
+  onRequestCloseTab: (tabId: string) => void | Promise<void>;
   onRequestNewTab: () => void;
 }) {
   const store = useProjectStore();
@@ -34,7 +36,7 @@ export function TabBar({
   // Seq 783 remainder: the polite announcement for a keyboard reorder
   // (Alt+Arrow below), mirroring the sidebar announcer's contract.
   const [moveNote, setMoveNote] = React.useState("");
-  const tabRefs = React.useRef<Record<string, HTMLDivElement | null>>({});
+  const tabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
   // Sweep 129 L3: a keyboard close unmounts the focused tab and focus
   // fell to <body>. Remember which tab the keyboard asked to close
   // (and where it sat); when it actually leaves the bar — the
@@ -44,6 +46,9 @@ export function TabBar({
   const tabs = store.tabs;
   const activeTabId = store.activeTabId;
 
+  const tabsRef = React.useRef(tabs);
+  tabsRef.current = tabs;
+
   React.useEffect(() => {
     const pending = keyboardClose.current;
     if (!pending || tabs.some((t) => t.id === pending.id)) return;
@@ -51,6 +56,27 @@ export function TabBar({
     const replacement = tabs[Math.min(pending.index, tabs.length - 1)];
     if (replacement) tabRefs.current[replacement.id]?.focus();
   }, [tabs]);
+
+  // Keyboard close (sweep 131): when the shell's ask-to-save flow
+  // settles with the tab still here, the close was cancelled — clear
+  // the pending record (a stale one would steal focus on some later,
+  // unrelated close) and put focus back on the tab. When the tab did
+  // close, the effect above already cleared it and focused the
+  // replacement, so this is a no-op.
+  const requestKeyboardClose = (tab: (typeof tabs)[number], index: number) => {
+    keyboardClose.current = { id: tab.id, index };
+    const settle = () => {
+      if (keyboardClose.current?.id !== tab.id) return;
+      if (!tabsRef.current.some((t) => t.id === tab.id)) return;
+      keyboardClose.current = null;
+      tabRefs.current[tab.id]?.focus();
+    };
+    try {
+      void Promise.resolve(onRequestCloseTab(tab.id)).then(settle, settle);
+    } catch {
+      settle();
+    }
+  };
 
   const focusAndActivate = (targetIndex: number) => {
     const target = tabs[targetIndex];
@@ -87,58 +113,6 @@ export function TabBar({
           return (
             <div
               key={tab.id}
-              ref={(el) => {
-                if (el) tabRefs.current[tab.id] = el;
-                else delete tabRefs.current[tab.id];
-              }}
-              role="tab"
-              aria-selected={active}
-              aria-keyshortcuts="Delete"
-              tabIndex={active ? 0 : -1}
-              onKeyDown={(e) => {
-                // The close button handles its own keys; a key pressed on
-                // it must not also activate the tab.
-                if (e.target !== e.currentTarget) return;
-                // Seq 783: Delete closes the focused tab (the close button
-                // itself is a mouse target, out of the tab order — see
-                // tabIndex={-1} below). The shell's ask-to-save flow runs
-                // either way, through onRequestCloseTab.
-                if (e.key === "Delete" || e.key === "Backspace") {
-                  e.preventDefault();
-                  keyboardClose.current = { id: tab.id, index };
-                  onRequestCloseTab(tab.id);
-                } else if (e.altKey && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
-                  // Seq 783 remainder: Alt+Arrow is the keyboard equivalent
-                  // of dragging the tab — moveTab swaps with the neighbour
-                  // (clamped at the ends, no wrap), focus stays on the
-                  // moved tab, and the move is announced.
-                  e.preventDefault();
-                  const target =
-                    e.key === "ArrowRight"
-                      ? Math.min(index + 1, tabs.length - 1)
-                      : Math.max(index - 1, 0);
-                  if (target !== index) {
-                    actions.moveTab(tab.id, target);
-                    tabRefs.current[tab.id]?.focus();
-                    setMoveNote(`${tab.title} moved to position ${target + 1} of ${tabs.length}`);
-                  }
-                } else if ((e.key === "Enter" || e.key === " ") && !active) {
-                  e.preventDefault();
-                  actions.activateTab(tab.id);
-                } else if (e.key === "ArrowRight" && tabs.length > 1) {
-                  e.preventDefault();
-                  focusAndActivate((index + 1) % tabs.length);
-                } else if (e.key === "ArrowLeft" && tabs.length > 1) {
-                  e.preventDefault();
-                  focusAndActivate((index - 1 + tabs.length) % tabs.length);
-                } else if (e.key === "Home" && tabs.length > 0) {
-                  e.preventDefault();
-                  focusAndActivate(0);
-                } else if (e.key === "End" && tabs.length > 0) {
-                  e.preventDefault();
-                  focusAndActivate(tabs.length - 1);
-                }
-              }}
               draggable
               onDragStart={(e) => {
                 setDragId(tab.id);
@@ -189,17 +163,76 @@ export function TabBar({
                   onRequestCloseTab(tab.id);
                 }
               }}
-              onClick={() => {
-                if (!active) actions.activateTab(tab.id);
-              }}
               title={tab.filePath ?? tab.title}
-              className={`group flex min-w-0 max-w-56 flex-1 cursor-default items-center gap-1.5 border-r border-separator px-2.5 text-regular focus-visible:ring-2 focus-visible:ring-accent focus-visible:rounded-md ${
+              className={`group flex min-w-0 max-w-56 flex-1 cursor-default items-center gap-1.5 border-r border-separator px-2.5 text-regular ${
                 active ? "bg-surface text-primary" : "text-secondary hover:bg-control hover:text-primary"
               } ${dropLine || (active ? "shadow-[inset_0_2px_0_0_var(--color-accent)]" : "")} ${
                 dragging ? "opacity-50" : ""
               }`}
             >
-              <span className="min-w-0 flex-1 truncate">{tab.title}</span>
+              {/* Sweep 131: the tab and its close button are SIBLINGS.
+                  The close button used to nest inside role="tab" —
+                  nested interactive content, which assistive tech
+                  cannot present sanely. */}
+              <button
+                type="button"
+                ref={(el) => {
+                  if (el) tabRefs.current[tab.id] = el;
+                  else delete tabRefs.current[tab.id];
+                }}
+                role="tab"
+                aria-selected={active}
+                aria-keyshortcuts="Delete"
+                tabIndex={active ? 0 : -1}
+                onKeyDown={(e) => {
+                  // Seq 783: Delete closes the focused tab (the close button
+                  // itself is a mouse target, out of the tab order — see
+                  // tabIndex={-1} below). The shell's ask-to-save flow runs
+                  // either way, through onRequestCloseTab.
+                  if (e.key === "Delete" || e.key === "Backspace") {
+                    e.preventDefault();
+                    requestKeyboardClose(tab, index);
+                  } else if (e.altKey && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+                    // Seq 783 remainder: Alt+Arrow is the keyboard equivalent
+                    // of dragging the tab — moveTab swaps with the neighbour
+                    // (clamped at the ends, no wrap), focus stays on the
+                    // moved tab, and the move is announced.
+                    e.preventDefault();
+                    const target =
+                      e.key === "ArrowRight"
+                        ? Math.min(index + 1, tabs.length - 1)
+                        : Math.max(index - 1, 0);
+                    if (target !== index) {
+                      actions.moveTab(tab.id, target);
+                      tabRefs.current[tab.id]?.focus();
+                      setMoveNote(`${tab.title} moved to position ${target + 1} of ${tabs.length}`);
+                    }
+                  } else if (e.key === "Enter" || e.key === " ") {
+                    // The tab is a real button now; keep its native
+                    // activation from double-firing with this handler.
+                    e.preventDefault();
+                    if (!active) actions.activateTab(tab.id);
+                  } else if (e.key === "ArrowRight" && tabs.length > 1) {
+                    e.preventDefault();
+                    focusAndActivate((index + 1) % tabs.length);
+                  } else if (e.key === "ArrowLeft" && tabs.length > 1) {
+                    e.preventDefault();
+                    focusAndActivate((index - 1 + tabs.length) % tabs.length);
+                  } else if (e.key === "Home" && tabs.length > 0) {
+                    e.preventDefault();
+                    focusAndActivate(0);
+                  } else if (e.key === "End" && tabs.length > 0) {
+                    e.preventDefault();
+                    focusAndActivate(tabs.length - 1);
+                  }
+                }}
+                onClick={() => {
+                  if (!active) actions.activateTab(tab.id);
+                }}
+                className="flex min-w-0 flex-1 cursor-default items-center self-stretch rounded-md text-left focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <span className="min-w-0 flex-1 truncate">{tab.title}</span>
+              </button>
               {tab.isDirty ? (
                 // Seq 783: tabIndex={-1} — the close targets are mouse
                 // affordances, not tab stops; the roving tabindex belongs

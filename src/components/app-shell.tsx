@@ -331,7 +331,7 @@ export function AppShell() {
             It sits above the save strip, at the very top of the main pane,
             while the sidebar stays full-height beside it. */}
         <TabBar
-          onRequestCloseTab={(tabId) => void documentActions.closeTab(tabId)}
+          onRequestCloseTab={(tabId) => documentActions.closeTab(tabId)}
           onRequestNewTab={() => openTab()}
         />
         {/* Save button (1.7.3): AppShell owns no toolbar of its own — every view

@@ -412,24 +412,36 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
   // transfer JSON to the system clipboard, Cmd/Ctrl+V pastes it back —
   // in this project or another, the clipboard being the bridge.
   // One gesture, one transfer (Low#326): a menu accelerator and the
-  // keydown path can both fire for a single Cmd/Ctrl+C/V.
-  const transferAtRef = React.useRef(0);
+  // keydown path can both fire for a single Cmd/Ctrl+C/V. Sweep 131:
+  // the dedup is PER DIRECTION and stamps only when a transfer
+  // actually happens — one shared stamp ate a rapid copy-then-paste
+  // (the paste landed inside the copy's 300 ms), and stamping before
+  // validation meant a copy with nothing selected, or a paste of a
+  // clipboard with no drawing payload, blocked the real transfer
+  // that followed it.
+  const copyAtRef = React.useRef(0);
+  const pasteAtRef = React.useRef(0);
+  const pasteInFlightRef = React.useRef(false);
   const pasteFromClipboard = () => {
-    const now = Date.now();
-    if (now - transferAtRef.current < 300) return;
-    transferAtRef.current = now;
+    if (pasteInFlightRef.current) return;
+    if (Date.now() - pasteAtRef.current < 300) return;
+    pasteInFlightRef.current = true;
     void navigator.clipboard
       ?.readText()
       .then((text) => {
         const pasted = parseDrawingTransfer(text, newDrawingId);
         if (!pasted?.length) return;
+        pasteAtRef.current = Date.now();
         addDrawingObjects(node.id, pasted);
         // A read that resolves after this layer unmounted (or the sheet
         // changed) must not steal the new sheet's selection ownership:
         // the pasted objects land, but only a still-active layer selects.
         if (aliveRef.current && nodeIdRef.current === node.id) select(pasted.map((o) => o.id));
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        pasteInFlightRef.current = false;
+      });
   };
   const pasteRef = React.useRef(pasteFromClipboard);
   pasteRef.current = pasteFromClipboard;
@@ -448,14 +460,20 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
   // The copy half of the transfer, shared by the keyboard and the
   // Edit-menu paths (Low#326) so both write the identical payload.
   const copySelectionToClipboard = () => {
-    const now = Date.now();
-    if (now - transferAtRef.current < 300) return;
-    transferAtRef.current = now;
     if (getDrawingSelection().nodeId !== node.id) return;
     const current = objectsRef.current;
     const ids = getDrawingSelection().ids.filter((id) => current.some((o) => o.id === id));
     if (!ids.length) return;
-    void navigator.clipboard?.writeText(serializeDrawingTransfer(current, ids)).catch(() => undefined);
+    const now = Date.now();
+    if (now - copyAtRef.current < 300) return;
+    copyAtRef.current = now;
+    void navigator.clipboard
+      ?.writeText(serializeDrawingTransfer(current, ids))
+      .catch(() => {
+        // The write never landed: un-stamp, so a retry is not eaten
+        // by a transfer that didn't happen.
+        if (copyAtRef.current === now) copyAtRef.current = 0;
+      });
   };
   const copyRef = React.useRef(copySelectionToClipboard);
   copyRef.current = copySelectionToClipboard;
@@ -513,9 +531,10 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     const mod = e.metaKey || e.ctrlKey;
     if (mod && (e.key === "c" || e.key === "C") && selection.size) {
       e.preventDefault();
-      void navigator.clipboard
-        ?.writeText(serializeDrawingTransfer(objects, [...selection]))
-        .catch(() => undefined);
+      // Through the shared copy path (sweep 131): this handler used
+      // to write directly, bypassing the one-gesture dedup, so a
+      // menu echo of the same Cmd/Ctrl+C wrote twice.
+      copySelectionToClipboard();
       return;
     }
     if (mod && (e.key === "v" || e.key === "V")) {

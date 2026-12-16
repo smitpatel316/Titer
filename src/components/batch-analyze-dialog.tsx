@@ -33,7 +33,7 @@ const TESTS = (Object.entries(ANALYSES) as [AnalysisType, { label: string }][]).
 
 export function BatchAnalyzeDialog() {
   const store = useProjectStore();
-  const { selector, closeSelector, batchRunAnalysis, createTableWithData } = store;
+  const { selector, closeSelector, batchRunAnalysis, createTableWithDataInTab, getTabState } = store;
   const { tables } = useOutline();
   const [testType, setTestType] = React.useState<AnalysisType>("descriptive-statistics");
   const [name, setName] = React.useState("");
@@ -54,16 +54,36 @@ export function BatchAnalyzeDialog() {
 
   const open = selector?.kind === "batch-analyze";
   const targetTableId = open ? selector.tableId : "";
-  // Latest nodes for the async collector: reads at collect time see the
-  // tables as they are then, not as they were when Apply was clicked.
+  // Latest nodes for the open-time reset (the origin table's type).
+  // The async collector does NOT read this: it reads the origin tab
+  // by id at collect time (sweep 131), so a tab switch mid-collect
+  // cannot resolve the created analyses against another project.
   const nodesRef = React.useRef(store.nodes);
   nodesRef.current = store.nodes;
 
   // A fresh dialog each time it opens: the menu's table is the (only)
   // pre-checked target, and the test defaults to the first one offered
-  // for that table's type.
+  // for that table's type. Reset ONLY on a fresh open (sweep 131):
+  // the effect used to depend on the outline's `tables`, so any
+  // outline change while the dialog was open (a rename, a new table)
+  // wiped the user's name/settings/targets; and switching tabs away
+  // and back re-ran it too. The session remembers which tab+table
+  // this open belongs to: while that tab's selector still says
+  // batch-analyze, the input is the user's and stays; once it closes
+  // there (or the tab goes), the next open starts fresh.
+  const sessionRef = React.useRef<{ tabId: string; tableId: string } | null>(null);
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      const session = sessionRef.current;
+      if (session) {
+        const origin = getTabState(session.tabId);
+        if (!origin || origin.selector?.kind !== "batch-analyze") sessionRef.current = null;
+      }
+      return;
+    }
+    const tabId = store.activeTabId;
+    if (sessionRef.current?.tabId === tabId && sessionRef.current.tableId === targetTableId) return;
+    sessionRef.current = { tabId, tableId: targetTableId };
     setName("");
     setParamValues({});
     setCollect(true);
@@ -71,7 +91,7 @@ export function BatchAnalyzeDialog() {
     const originType = nodesRef.current[targetTableId]?.tableType ?? "column";
     const first = TESTS.find((t) => analysisOffered(t.value, originType));
     if (first) setTestType(first.value);
-  }, [open, targetTableId, tables]);
+  }, [open, targetTableId, store.activeTabId, getTabState]);
 
   // Live offered/skipped preview: a dry run of the very planner Apply
   // dispatches through, so the preview cannot disagree with the run.
@@ -104,6 +124,12 @@ export function BatchAnalyzeDialog() {
 
   const apply = () => {
     if (!canApply) return;
+    // Capture the origin tab (sweep 131): the collector below is
+    // async, and the user may activate another tab while it runs.
+    // Everything it reads or writes is routed to this tab, never to
+    // whichever tab happens to be active when it finishes.
+    const originTabId = store.activeTabId;
+    const submittedParams = { ...paramValues } as AnalysisParams;
     let report: BatchReport;
     try {
       report = batchRunAnalysis(testType, paramValues as AnalysisParams, [...targets], name.trim() || undefined);
@@ -127,22 +153,26 @@ export function BatchAnalyzeDialog() {
       try {
         const outcomes = await collectBatchOutcomes(report, {
           resolve: (created) => {
-            const table = nodesRef.current[created.tableId];
+            const originNodes = getTabState(originTabId)?.nodes;
+            if (!originNodes) {
+              return { error: "the tab this batch started in has closed" };
+            }
+            const table = originNodes[created.tableId];
             if (!table?.data) {
               return { error: `table “${created.tableName}” no longer exists` };
             }
             // The params the created node actually carries (stored by
-            // the planner), falling back to this dialog's settings if
+            // the planner), falling back to the submitted settings if
             // the node vanished between creation and collection.
-            const createdNode = nodesRef.current[created.analysisId];
+            const createdNode = originNodes[created.analysisId];
             return {
               data: table.data,
               analysisType: report.analysisType,
-              params: createdNode?.analysisParams ?? (paramValues as AnalysisParams),
+              params: createdNode?.analysisParams ?? submittedParams,
             };
           },
         });
-        createTableWithData("column", batchResultsTableData(report, outcomes), "Batch results");
+        createTableWithDataInTab(originTabId, "column", batchResultsTableData(report, outcomes), "Batch results");
         void alert(
           "Batch analyze",
           `${batchReportMessage(report)}\n\nCollected results are in the “Batch results” table.`,
