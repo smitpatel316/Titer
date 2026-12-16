@@ -703,22 +703,32 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
       sampleNode?.attrs.name ||
       sourcePath.split(/[\\/]/).pop() ||
       `Sample ${index + 1}`;
-    // Keywords: $PnN/$PnS/$PnR/$PnB, $TOT, $CYT, $TIMESTEP.
+    // Keywords: $PnN/$PnS/$PnR/$PnB, $TOT, $CYT, $TIMESTEP. Names match
+    // case-insensitively and ignore surrounding space, like FCS TEXT keys.
     const keywords = new Map<string, string>();
     const keywordsEl = childOf(sampleEl, "Keywords");
     if (keywordsEl) {
       for (const kw of childrenOf(keywordsEl, "Keyword")) {
-        if (kw.attrs.name) keywords.set(kw.attrs.name.toUpperCase(), kw.attrs.value ?? "");
+        if (kw.attrs.name) keywords.set(kw.attrs.name.trim().toUpperCase(), kw.attrs.value ?? "");
       }
     }
     const parameters: FlowParameterMeta[] = [];
     // $PAR bounds the list: FlowJo appends Comp- parameters past it
-    // ($P16N..$P23N in the 8-color ICS workspace, $PAR=15).
+    // ($P16N..$P23N in the 8-color ICS workspace, $PAR=15). A missing
+    // $PnN inside the bound skips that number only — breaking there
+    // silently truncates every later parameter. The walk never exceeds
+    // the highest $PnN present, so a hostile $PAR cannot spin it.
     const parCount = num(keywords.get("$PAR"));
-    for (let nParam = 1; parCount === undefined || nParam <= parCount; nParam++) {
+    let maxNamed = 0;
+    for (const key of keywords.keys()) {
+      const m = /^\$P(\d+)N$/.exec(key);
+      if (m) maxNamed = Math.max(maxNamed, Number(m[1]));
+    }
+    const bound = Math.min(parCount ?? maxNamed, maxNamed);
+    for (let nParam = 1; nParam <= bound; nParam++) {
       const paramName = keywords.get(`$P${nParam}N`);
-      if (!paramName) break;
-      const stain = keywords.get(`$P${nParam}S`);
+      if (!paramName) continue;
+      const stain = keywords.get(`$P${nParam}S`)?.trim() || undefined;
       const range = num(keywords.get(`$P${nParam}R`));
       const bits = num(keywords.get(`$P${nParam}B`));
       parameters.push({
