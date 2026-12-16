@@ -92,7 +92,7 @@ import { readCalculated, recomputeCalculated } from "./calcvars";
 import { readLevelOrder, readVariableTypes } from "./variable-types";
 import { readLinkedPaste } from "./linked-paste";
 import { readSimulationSpec } from "../stats/simulation/simulate";
-import { transformTable } from "./transform";
+import { isKnownTransformKind, transformTable } from "./transform";
 import {
   assignLabels,
   clampPanel,
@@ -219,6 +219,10 @@ function format(value: unknown, indent: string): string {
 interface ProjectIssue {
   severity: "error" | "warning";
   message: string;
+  /** Machine-readable kind for the load-bearing few (`transform-dropped`:
+   *  a computed table's link was dropped, so the load was lossy — a backup
+   *  restore must not retire its snapshot on such a load). */
+  code?: string;
 }
 
 /** `obj` without its empty (undefined) fields. */
@@ -1218,13 +1222,28 @@ function readParams(
 const TRANSFORM_KEYS = ["from", "kind", "control", "within"] satisfies (keyof Transform)[];
 
 /** How a table is computed from another: a known kind, of a table (checked once every
- *  item is read), with the control a percent needs. */
+ *  item is read), with the control a percent needs. A kind this version
+ *  doesn't know (a newer Titer's transform) is kept verbatim — every key —
+ *  so saving writes the definition back instead of destroying it; the
+ *  caller warns, and no recompute path touches its stored values
+ *  (`isKnownTransformKind`). A known kind gone wrong (no source table
+ *  named, a percent with no control) is dropped, as before. */
 function readTransform(raw: unknown): Transform | undefined {
   if (!isObj(raw)) return undefined;
   const t = canonical(raw, TRANSFORM_KEYS);
   const kind = oneOf(TRANSFORMS, t.kind);
   const control = cellText(t.control);
-  if (typeof t.from !== "string" || !kind || (kind === "percent-of-control" && control == null)) return undefined;
+  if (typeof t.from !== "string" || !kind || (kind === "percent-of-control" && control == null)) {
+    if (
+      typeof t.from === "string" &&
+      typeof t.kind === "string" &&
+      t.kind !== "" &&
+      !oneOf(TRANSFORMS, t.kind)
+    ) {
+      return { ...t, from: t.from, kind: t.kind } as Transform;
+    }
+    return undefined;
+  }
   if (kind === "percent-of-control") return { from: t.from, kind, control: control! };
   if (kind === "z-score") return { from: t.from, kind, within: oneOf(Z_WITHIN, t.within) ?? "set" };
   return { from: t.from, kind };
@@ -1810,7 +1829,27 @@ function readNode(
     }
     node.parentId = null;
     node.transform = readTransform(n.transform);
-    if (!node.transform) delete node.transform;
+    if (!node.transform) {
+      delete node.transform;
+      // A defined-but-unreadable transform lost its link here: name it, so
+      // the loss is never silent (and a backup restore can tell — the
+      // `transform-dropped` code below).
+      if (n.transform !== undefined) {
+        issues.push({
+          severity: "warning",
+          code: "transform-dropped",
+          message: `Table “${node.name}” had a transform this version couldn't read; the link to its source table was dropped and its values kept as they were.`,
+        });
+      }
+    } else if (!isKnownTransformKind(node.transform.kind)) {
+      // Preserved verbatim (a newer Titer's transform): the link and its
+      // definition survive a save, but this version can't compute it — the
+      // table keeps its saved values and won't follow its source.
+      issues.push({
+        severity: "warning",
+        message: `Table “${node.name}” was computed from another table by a transform this version doesn't know; its link and values are kept as saved, but it won't follow its source table's changes.`,
+      });
+    }
     // A frozen table stays frozen (seq 165): the flag only ever means
     // anything as `true` — anything else is a hand edit, dropped rather
     // than trusted.
@@ -2503,8 +2542,21 @@ export function parseProjectFile(
     // A frozen transformed table keeps its stored values on load, whatever
     // its source holds now — recomputing would overwrite the freeze.
     if (!node.transform || node.frozen || computed.has(node.id)) return;
+    // A preserved newer transform keeps its saved values (and its link):
+    // recomputing it would blank them — see readTransform.
+    if (!isKnownTransformKind(node.transform.kind)) return;
     const source = nodeOf(node.transform.from);
-    if (source?.type !== "table" || seen.includes(source.id)) return void delete node.transform;
+    if (source?.type !== "table" || seen.includes(source.id)) {
+      // Its source table isn't in the file (or computes in a cycle): the
+      // link goes, the values stay — named, like an unreadable transform.
+      delete node.transform;
+      issues.push({
+        severity: "warning",
+        code: "transform-dropped",
+        message: `Table “${node.name}” was computed from a table that isn't in this file; its link was dropped and its values kept as they were.`,
+      });
+      return;
+    }
     compute(source, [...seen, source.id]);
     node.tableType = source.tableType;
     node.data = transformTable(source.data!, source.tableType!, node.transform, node.data);
