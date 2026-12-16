@@ -11,6 +11,7 @@ import { Image } from "@tauri-apps/api/image";
 import { CheckMenuItem, Menu, Submenu, type MenuOptions } from "@tauri-apps/api/menu";
 import { emit, listen } from "@tauri-apps/api/event";
 import { message, open, save } from "@tauri-apps/plugin-dialog";
+import { dialogGate } from "./lib/dialog-gate";
 import type { RVector } from "./stats/webr";
 import type { BinVectorPayload } from "./stats/binary-vectors";
 import { cancelActiveEvals, interruptR, resetR, type EngineBootStatus } from "./stats/webr";
@@ -50,16 +51,27 @@ export const isMac =
 const win = () => getCurrentWindow();
 
 // ── Dialogs ────────────────────────────────────────────────────────────
+// Every native panel below shows through the dialog gate (seq 750):
+// one at a time, FIFO, never while a render/export span is in flight —
+// a native sheet presented over WebKit layer commits from Plotly
+// export churn is the didCommitLayerTree crash. Wording is unchanged;
+// only the showing is serialized. See src/lib/dialog-gate.ts.
+
+const showMessage = (label: string, detail: string, opts: Parameters<typeof message>[1]) =>
+  dialogGate.runDialog(label, () => message(detail, opts));
 
 /** Native alert: `title` in bold, `detail` below it. */
 export async function alert(title: string, detail = "", kind: "info" | "warning" | "error" = "warning") {
-  if (isNative) await message(detail, { title, kind });
-  else window.alert(`${title}\n\n${detail}`);
+  if (isNative) await showMessage("alert", detail, { title, kind });
+  else
+    await dialogGate.runDialog("alert", async () => {
+      window.alert(`${title}\n\n${detail}`);
+    });
 }
 
 /** The Save / Don't Save / Cancel prompt shown before unsaved work is discarded. */
 export async function askToSave(): Promise<"save" | "discard" | "cancel"> {
-  const answer = await message("Your changes will be lost if you don't save them.", {
+  const answer = await showMessage("askToSave", "Your changes will be lost if you don't save them.", {
     title: "Do you want to save the changes you made to your project?",
     kind: "warning",
     buttons: { yes: "Save", no: "Don't Save", cancel: "Cancel" },
@@ -71,8 +83,8 @@ export async function askToSave(): Promise<"save" | "discard" | "cancel"> {
 
 /** A Delete / Cancel confirmation. */
 export async function confirmDelete(title: string, detail: string): Promise<boolean> {
-  if (!isNative) return window.confirm(`${title}\n\n${detail}`);
-  const answer = await message(detail, { title, kind: "warning", buttons: { ok: "Delete", cancel: "Cancel" } });
+  if (!isNative) return dialogGate.runDialog("confirmDelete", async () => window.confirm(`${title}\n\n${detail}`));
+  const answer = await showMessage("confirmDelete", detail, { title, kind: "warning", buttons: { ok: "Delete", cancel: "Cancel" } });
   return answer === "Delete" || answer === "Ok";
 }
 
@@ -80,8 +92,8 @@ export async function confirmDelete(title: string, detail: string): Promise<bool
  *  the caller passes the title and detail — the plain confirm's wording,
  *  or the externally-changed file's, from src/lib/revert.ts. */
 export async function confirmRevert(title: string, detail: string): Promise<boolean> {
-  if (!isNative) return window.confirm(`${title}\n\n${detail}`);
-  const answer = await message(detail, { title, kind: "warning", buttons: { ok: "Revert", cancel: "Cancel" } });
+  if (!isNative) return dialogGate.runDialog("confirmRevert", async () => window.confirm(`${title}\n\n${detail}`));
+  const answer = await showMessage("confirmRevert", detail, { title, kind: "warning", buttons: { ok: "Revert", cancel: "Cancel" } });
   return answer === "Revert" || answer === "Ok";
 }
 
@@ -89,8 +101,8 @@ export async function confirmRevert(title: string, detail: string): Promise<bool
  *  figure panel (seq 307): the caller passes the title and detail — the
  *  drop plan's, from src/lib/figure.ts. */
 export async function confirmReplace(title: string, detail: string): Promise<boolean> {
-  if (!isNative) return window.confirm(`${title}\n\n${detail}`);
-  const answer = await message(detail, { title, kind: "warning", buttons: { ok: "Replace", cancel: "Cancel" } });
+  if (!isNative) return dialogGate.runDialog("confirmReplace", async () => window.confirm(`${title}\n\n${detail}`));
+  const answer = await showMessage("confirmReplace", detail, { title, kind: "warning", buttons: { ok: "Replace", cancel: "Cancel" } });
   return answer === "Replace" || answer === "Ok";
 }
 
@@ -98,8 +110,8 @@ export async function confirmReplace(title: string, detail: string): Promise<boo
  *  saved run-on-open scripts execute. The caller passes the title and
  *  detail — what will run, named — and only an explicit Run consents. */
 export async function confirmRun(title: string, detail: string): Promise<boolean> {
-  if (!isNative) return window.confirm(`${title}\n\n${detail}`);
-  const answer = await message(detail, { title, kind: "warning", buttons: { ok: "Run", cancel: "Cancel" } });
+  if (!isNative) return dialogGate.runDialog("confirmRun", async () => window.confirm(`${title}\n\n${detail}`));
+  const answer = await showMessage("confirmRun", detail, { title, kind: "warning", buttons: { ok: "Run", cancel: "Cancel" } });
   return answer === "Run" || answer === "Ok";
 }
 
@@ -114,7 +126,7 @@ export async function askTccRecourse(
   detail: string,
 ): Promise<"settings" | "retry" | "cancel"> {
   if (!isNative) return "cancel";
-  const answer = await message(detail, {
+  const answer = await showMessage("askTccRecourse", detail, {
     title,
     kind: "warning",
     buttons: { yes: "Open Privacy Settings", no: "Try Again", cancel: "Cancel" },
@@ -172,7 +184,7 @@ export async function askToUpdate(
       ? "This version can no longer run — update to keep using Titer."
       : "Download it now, and Titer will quit and reopen on the new version to install it. If Titer asks you to save changes before it quits, cancelling that quit keeps this version running instead.";
   const okLabel = installable ? "Update Now" : "Download from GitHub";
-  const answer = await message(detail, {
+  const answer = await showMessage("askToUpdate", detail, {
     title: `Titer ${version} is available`,
     kind: "info",
     buttons: forced ? { ok: okLabel } : { ok: okLabel, cancel: "Later" },
@@ -185,7 +197,8 @@ export async function askToUpdate(
  *  download is offered, never opened on its own — 2.0.3 opened the
  *  releases page after every failed install without asking. */
 export async function askToDownloadManually(version: string, detail: string): Promise<boolean> {
-  const answer = await message(
+  const answer = await showMessage(
+    "askToDownloadManually",
     `Titer ${version} could not be installed automatically: ${detail}\n\n${manualUpdateInstructions(currentPlatform())}`,
     {
       title: "Download Manually Instead?",
@@ -198,7 +211,7 @@ export async function askToDownloadManually(version: string, detail: string): Pr
 
 /** A Retry / Quit prompt when a forced update cannot install. */
 export async function askToRetryUpdate(version: string, detail: string): Promise<boolean> {
-  const answer = await message(`Titer ${version} could not be installed: ${detail}`, {
+  const answer = await showMessage("askToRetryUpdate", `Titer ${version} could not be installed: ${detail}`, {
     title: "Couldn't Install the Update",
     kind: "warning",
     buttons: { ok: "Retry", cancel: "Quit" },
@@ -227,7 +240,7 @@ export async function pickSavePath(
     defaultFolder && !defaultPath.includes("/") && !defaultPath.includes("\\")
       ? `${defaultFolder.replace(/[/\\]+$/, "")}/${defaultPath}`
       : defaultPath;
-  const path = await save({ title, defaultPath: start, filters: [{ name, extensions: [ext] }] });
+  const path = await dialogGate.runDialog("pickSavePath", () => save({ title, defaultPath: start, filters: [{ name, extensions: [ext] }] }));
   return path === null ? null : ensureSaveExtension(path, ext);
 }
 
@@ -263,7 +276,7 @@ export function ensureSaveExtension(path: string, ext: string): string {
 /** A folder picker (File ▸ Move To…): the native dialog, starting in the
  *  given folder. Null when the user cancels. */
 export async function pickFolder(title: string, defaultPath: string) {
-  return open({ title, defaultPath, directory: true, multiple: false });
+  return dialogGate.runDialog("pickFolder", () => open({ title, defaultPath, directory: true, multiple: false }));
 }
 
 /** Moves a file on disk (File ▸ Rename… / Move To…): the shell refuses a
@@ -292,11 +305,13 @@ export const readText = (path: string) => invoke<string>("read_text", { path });
  *  the user cancels (or on the web, where there is no path to link). */
 export async function pickImageFile(title: string) {
   if (!isNative) return null;
-  const path = await open({
-    title,
-    multiple: false,
-    filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff"] }],
-  });
+  const path = await dialogGate.runDialog("pickImageFile", () =>
+    open({
+      title,
+      multiple: false,
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff"] }],
+    }),
+  );
   return typeof path === "string" ? path : null;
 }
 
@@ -1451,8 +1466,12 @@ export async function readLinkedSource(sourcePath: string, kind: "csv" | "xlsx")
  *  so Cancel is not offered — the paste goes ahead by hand. */
 export async function askPasteLink(sourceName: string): Promise<"auto" | "manual" | "cancel"> {
   if (!isNative)
-    return window.confirm(`Update “${sourceName}” automatically when the file changes?`) ? "auto" : "manual";
-  const answer = await message(`“${sourceName}” will stay linked to this table.`, {
+    return (await dialogGate.runDialog("askPasteLink", async () =>
+      window.confirm(`Update “${sourceName}” automatically when the file changes?`),
+    ))
+      ? "auto"
+      : "manual";
+  const answer = await showMessage("askPasteLink", `“${sourceName}” will stay linked to this table.`, {
     title: "Paste Link",
     kind: "info",
     buttons: { yes: "Update Automatically", no: "Update By Hand", cancel: "Cancel" },

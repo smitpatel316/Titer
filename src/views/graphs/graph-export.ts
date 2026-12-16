@@ -1,6 +1,7 @@
 // Saving a graph as an image file, or copying it to the clipboard.
 import { joinFilePath, parentDir } from "../../lib/paths";
 import { alert, copyPdfToClipboard, copyPngToClipboard, handoffPngToKeynote, isNative, pickSavePath, writeFile } from "../../native";
+import { dialogGate } from "../../lib/dialog-gate";
 import { DEFAULT_LOCATIONS_CHANGED_EVENT, defaultSaveFolder } from "../../lib/preferences";
 import { isMacOs } from "../../lib/channel";
 import { buildOfficeDocument, officeDialogTitle, officeDisplayToColorMode, officeExtension, officeLinkName, pngSize, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
@@ -159,6 +160,25 @@ function tooLarge(size: Size, dpi: Resolution) {
  *  re-encoded. Grayscale is drawn gray (the figure is walked before Plotly
  *  draws); CMYK is applied at emit time by the vector/raster encoders. */
 async function toImage(
+  el: HTMLElement,
+  size: Size,
+  format: ExportFormat,
+  dpi: Resolution,
+  colorMode: ColorMode = "color",
+  depth: ColorDepth = "24bit",
+  transparentBackground = false,
+  objects?: DrawingObjectsExport,
+  backgrounds?: { paper_bgcolor: string; plot_bgcolor: string },
+) {
+  // Busy span (seq 750): no native dialog presents over this draw's
+  // layer commits. The span covers the draw only — the caller's
+  // alerts and save panel run after it ends.
+  return dialogGate.withRender("graph-toImage", () =>
+    toImageInner(el, size, format, dpi, colorMode, depth, transparentBackground, objects, backgrounds),
+  );
+}
+
+async function toImageInner(
   el: HTMLElement,
   size: Size,
   format: ExportFormat,
