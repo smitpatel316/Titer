@@ -63774,14 +63774,14 @@ check("seq 331: a numeric-coded categorical dummy-codes, a label never enters a 
   const def = selectPredictors(columns, { dependent: "Y" });
   // The default set is every data-bearing column but the dependent and the
   // labels — Group enters dummy-coded, not as a number.
-  deepStrictEqual(
-    def.design.map((d) => d.term),
-    ["Group[2]", "Sex[Male]", "Sex[female]", "Sex[male]"],
-  );
+  // Seq 359 (Lane F): Sex's case variants pool into the panel's two levels
+  // (Female reference, one Male dummy) — the pin previously asserted the
+  // case-sensitive split the panel never showed.
+  deepStrictEqual(def.design.map((d) => d.term), ["Group[2]", "Sex[Male]"]);
   deepStrictEqual(def.design[0].values, [0, 1, 0, 1, 0, 1, 0, 1]);
   deepStrictEqual(def.categorical, [
     { name: "Group", reference: "1", levels: ["1", "2"] },
-    { name: "Sex", reference: "Female", levels: ["Female", "Male", "female", "male"] },
+    { name: "Sex", reference: "Female", levels: ["Female", "Male"] },
   ]);
   deepStrictEqual(def.predictors, [], "no numeric-kind predictor: Group is a factor, Sex is text");
   deepStrictEqual(def.dropped, []);
@@ -63838,12 +63838,12 @@ check("seq 331: the analysis wizards never offer a label variable (HALF B)", () 
     choiceQ(reg, {}, table, "dependent")?.options.map((o) => o.value),
     ["Y", "Group"],
   );
-  // A t test's grouping variable: Group's two codes qualify; the two-level
-  // label Site does not.
+  // A t test's grouping variable: Group's two codes qualify, and Sex now
+  // pools to its panel two levels (seq 359); the two-level label Site does not.
   const ttest = WIZARDS["compare-two-groups"]!;
   deepStrictEqual(
     choiceQ(ttest, { paired: "unpaired", response: "Y" }, table, "groupBy", "multiple")?.options.map((o) => o.value),
-    ["Group"],
+    ["Group", "Sex"],
   );
   // Multifactor factors: Group and Sex; the labels are not factors.
   const multi = WIZARDS["multifactor-anova"]!;

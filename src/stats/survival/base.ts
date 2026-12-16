@@ -1,7 +1,7 @@
 // What both survival analyses read of a Survival table: each group holding subjects, with
 // their times and codes, checked (1 = event, 0 = censored; times must be positive).
 import type { Column } from "../types";
-import { levelsOf, pairUp, splitXY, xyProblem } from "../../lib/dataset";
+import { canonicalLevelOf, levelsOf, pairUp, splitXY, xyProblem } from "../../lib/dataset";
 import { missingColumn } from "../column/base";
 import { labelPredictorError } from "../multiple/predictors";
 import { num } from "../../lib/format";
@@ -69,7 +69,7 @@ function survivalGroupsByAssignment(
   const at = (r: number) => groupCol.cells[r]?.trim();
   const groups = levels
     .map((level) => {
-      const rows = timeCol.rows.filter((r) => statusCol.byRow[r] != null && at(r) === level);
+      const rows = timeCol.rows.filter((r) => statusCol.byRow[r] != null && canonicalLevelOf(levels, at(r)) === level);
       return { name: level, x: rows.map((r) => timeCol.byRow[r]!), y: rows.map((r) => statusCol.byRow[r]!) };
     })
     .filter((g) => g.y.length > 0);

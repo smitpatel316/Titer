@@ -6,7 +6,7 @@
 import { maxOf } from "../../lib/summary";
 import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
-import type { Column } from "../../lib/dataset";
+import { canonicalLevelOf, type Column } from "../../lib/dataset";
 import { pointKeyOf } from "../../lib/columns";
 import { colorscaleOf, paletteColor, paletteOf, withOpacity } from "../../lib/palettes";
 import { addNote, type Paint, XY_AXES, xyLayout } from "./plot-helpers";
@@ -105,7 +105,13 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
   // where a hand-picked color would break the scale.
   const palette = paletteOf(options);
   const numericColor = !!colorCol && drawn.every((p) => p.colorValue != null);
-  const groups = numericColor ? [] : [...new Set(drawn.map((p) => p.colorText))];
+  // Text groups pool case variants (seq 359, as levelsOf): "Male" and
+  // "male" take one palette color, as they are one level everywhere else.
+  // A blank text keeps its own group, as before.
+  const groups: string[] = [];
+  if (!numericColor)
+    for (const p of drawn)
+      if (!groups.includes(p.colorText) && canonicalLevelOf(groups, p.colorText) === undefined) groups.push(p.colorText);
   const baseColor = paint.dot(yName, 0);
   const baseShape = paint.shape(yName);
   const keys = drawn.map((p) => pointKeyOf(yName, p.row));
@@ -117,7 +123,10 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
     const o = own[i];
     if (o?.color !== undefined && !numericColor) return o.color;
     if (numericColor) return baseColor; // unused: the values array colors it
-    if (colorCol) return paletteColor(palette, groups.indexOf(p.colorText), groups.length);
+    if (colorCol) {
+      const level = canonicalLevelOf(groups, p.colorText);
+      return paletteColor(palette, groups.indexOf(level ?? p.colorText), groups.length);
+    }
     return baseColor;
   };
   const markerColor: unknown = numericColor

@@ -18,7 +18,7 @@
 // source row). A Contingency cell counts its source rows (+count each), and
 // a negative or non-integer count is not used.
 import type { AnalysisOutcome, ExtractRearrangeParams } from "../types";
-import { orderLevels, type Column } from "../../lib/dataset";
+import { canonicalLevelOf, levelsOf, type Column } from "../../lib/dataset";
 import type { TableData } from "../../store/types";
 import { GROUPED_LIMITS } from "../../store/types";
 import { labelPredictorError } from "./predictors";
@@ -36,20 +36,6 @@ const textOf = (cell: string | null | undefined): string | undefined => {
   return t ? t : undefined;
 };
 
-/** Distinct non-blank cell texts, in first-appearance order — or in the
- *  column's stored level order (seq 340) when it has one. */
-function levelsOf(column: Column): string[] {
-  const seen = new Set<string>();
-  const levels: string[] = [];
-  for (const cell of column.cells) {
-    const t = textOf(cell);
-    if (t !== undefined && !seen.has(t)) {
-      seen.add(t);
-      levels.push(t);
-    }
-  }
-  return orderLevels(levels, column.levelOrder);
-}
 
 /** A level inside a column name: ":" would read as a sub-column separator
  *  ("A:Y1"), so it is sanitised to "-". Row titles keep the raw level. */
@@ -108,6 +94,12 @@ export async function runExtractRearrange(
   /** This row's level in a column (undefined: no column, or a blank cell). */
   const at = (r: number, column: Column | undefined): string | undefined =>
     column === undefined ? undefined : textOf(column.cells[r]);
+  /** A row's level index, pooling case variants into the level `levels`
+   *  shows (seq 359); -1 for a blank or unmatched cell, as indexOf read. */
+  const levelIndexOf = (levels: string[], text: string | undefined): number => {
+    const level = canonicalLevelOf(levels, text);
+    return level === undefined ? -1 : levels.indexOf(level);
+  };
   /** A value's text as the new table holds it (the raw text as typed). */
   const valueText = (column: Column, r: number): string => textOf(column.cells[r]) ?? String(column.byRow[r]);
   /** The closing line every result carries: the source table is untouched. */
@@ -167,8 +159,8 @@ export async function runExtractRearrange(
       const v = x.byRow[r];
       const y = response.byRow[r];
       if (v == null || y == null) continue;
-      const di = groupLevels.length ? groupLevels.indexOf(at(r, grouping) ?? "") : 0;
-      const si = subjectLevels.length ? subjectLevels.indexOf(at(r, subject) ?? "") : 0;
+      const di = groupLevels.length ? levelIndexOf(groupLevels, at(r, grouping)) : 0;
+      const si = subjectLevels.length ? levelIndexOf(subjectLevels, at(r, subject)) : 0;
       if (di === -1 || si === -1) continue;
       const key = `${v}|${di}|${si}`;
       if (!valueAt.has(key)) valueAt.set(key, valueText(response, r));
@@ -188,8 +180,8 @@ export async function runExtractRearrange(
     } else {
       // One output row per source row, each value in its own data set / sub-column.
       table.rows = Array.from({ length: rowCount }, (_, r) => {
-        const di = groupLevels.length ? groupLevels.indexOf(at(r, grouping) ?? "") : 0;
-        const si = subjectLevels.length ? subjectLevels.indexOf(at(r, subject) ?? "") : 0;
+        const di = groupLevels.length ? levelIndexOf(groupLevels, at(r, grouping)) : 0;
+        const si = subjectLevels.length ? levelIndexOf(subjectLevels, at(r, subject)) : 0;
         const y = response.byRow[r];
         return [
           rowTitles ? (textOf(rowTitles.cells[r]) ?? "") : "",
@@ -248,8 +240,8 @@ export async function runExtractRearrange(
     for (let r = 0; r < rowCount; r++) {
       const y = response.byRow[r];
       if (y == null) continue;
-      const si = subjectLevels.length ? subjectLevels.indexOf(at(r, subject) ?? "") : 0;
-      const di = groupLevels.length ? groupLevels.indexOf(at(r, grouping) ?? "") : 0;
+      const si = subjectLevels.length ? levelIndexOf(subjectLevels, at(r, subject)) : 0;
+      const di = groupLevels.length ? levelIndexOf(groupLevels, at(r, grouping)) : 0;
       if (si === -1 || di === -1) continue;
       const key = `${si}|${di}`;
       if (!valueAt.has(key)) valueAt.set(key, valueText(response, r));
@@ -274,7 +266,7 @@ export async function runExtractRearrange(
       for (let r = 0; r < rowCount; r++) {
         const y = response.byRow[r];
         if (y == null) continue;
-        const di = groupLevels.length ? groupLevels.indexOf(at(r, grouping) ?? "") : 0;
+        const di = groupLevels.length ? levelIndexOf(groupLevels, at(r, grouping)) : 0;
         if (di === -1) continue;
         stacks[di].push(valueText(response, r));
       }
@@ -283,7 +275,7 @@ export async function runExtractRearrange(
     } else {
       // One output row per source row, each value in its own group column.
       table.rows = Array.from({ length: rowCount }, (_, r) => {
-        const di = groupLevels.length ? groupLevels.indexOf(at(r, grouping) ?? "") : 0;
+        const di = groupLevels.length ? levelIndexOf(groupLevels, at(r, grouping)) : 0;
         const y = response.byRow[r];
         return [
           rowTitles ? (textOf(rowTitles.cells[r]) ?? "") : (at(r, subject) ?? ""),
@@ -349,9 +341,9 @@ export async function runExtractRearrange(
     for (let r = 0; r < rowCount; r++) {
       const y = response.byRow[r];
       if (y == null) continue;
-      const ri = rowLevels.indexOf(at(r, rowFactor) ?? "");
-      const ci = colLevels.indexOf(at(r, columnFactor) ?? "");
-      const si = subjectLevels.length ? subjectLevels.indexOf(at(r, subject) ?? "") : 0;
+      const ri = levelIndexOf(rowLevels, at(r, rowFactor));
+      const ci = levelIndexOf(colLevels, at(r, columnFactor));
+      const si = subjectLevels.length ? levelIndexOf(subjectLevels, at(r, subject)) : 0;
       if (ri === -1 || ci === -1 || si === -1) continue;
       const key = `${ri}|${ci}|${si}`;
       if (!valueAt.has(key)) valueAt.set(key, valueText(response, r));
@@ -410,7 +402,7 @@ export async function runExtractRearrange(
         increment = v;
       }
     }
-    const key = `${rowLevels.indexOf(rl)}|${colLevels.indexOf(ol)}`;
+    const key = `${levelIndexOf(rowLevels, rl)}|${levelIndexOf(colLevels, ol)}`;
     counts.set(key, (counts.get(key) ?? 0) + increment);
   }
   const table: TableData = {
