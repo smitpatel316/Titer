@@ -828,6 +828,7 @@ fn main() {
             mcp::mcp_set_allowlist,
             mcp::mcp_publish_snapshot,
             mcp::mcp_publish_result,
+            mcp::mcp_withdraw_result,
             mcp::mcp_take_jobs,
             mcp::mcp_complete_job,
             ai::ai_status,

@@ -699,6 +699,18 @@ pub fn mcp_publish_result(
     inner.results.insert(key, outcome);
 }
 
+/// Withdraw a just-published outcome that turned stale/frozen during
+/// the publish await (sweep 129 M3) — see `McpState::withdraw_result`.
+#[tauri::command]
+pub fn mcp_withdraw_result(
+    window: tauri::WebviewWindow,
+    state: State<McpState>,
+    analysis_id: String,
+    outcome: serde_json::Value,
+) {
+    state.withdraw_result(window.label(), &analysis_id, &outcome);
+}
+
 // ── Job queue commands (L0, GAP-1) ───────────────────────────────────────
 // The frontend dispatcher (src/store/mcp-dispatch.ts) claims jobs through
 // these; the tools that create jobs live in the MCP server below, and the

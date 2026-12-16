@@ -376,25 +376,37 @@ export async function runWorkflow(
             report(step, "failed", resolved.error);
             break;
           }
-          const cleaned = applyCleanOps(resolved.table.data, step.ops);
-          const changed = cleaned !== resolved.table.data;
+          const before = resolved.table.data;
+          const cleaned = applyCleanOps(before, step.ops);
+          const changed = cleaned !== before;
           if (changed) {
+            const storedBefore = host.readTableData?.(resolved.table.nodeId);
             // Seq 762: the write lands under the engine's label, so
             // Edit ▸ Undo names a workflow clean as such.
             await host.updateTable(resolved.table.nodeId, cleaned, "Workflow clean");
             // Seq 759: success may only be reported once the write
             // has actually applied — a host whose write was refused
             // (frozen/deleted table) must fail the step, not report
-            // "Cleaned" over unchanged data.
-            if (host.readTableData && host.readTableData(resolved.table.nodeId) !== cleaned) {
-              report(
-                step,
-                "failed",
-                `The clean did not apply — table “${resolved.table.name}” still holds its previous data.`,
-              );
-              break;
+            // "Cleaned" over unchanged data. The applied check is
+            // "no longer the previous object", not identity with
+            // `cleaned`: the production store's update funnel may
+            // store a recomputed copy (calculated variables, multiple
+            // variable types), and that copy — not `cleaned` — is
+            // what later steps must read (sweep 129 M2).
+            if (host.readTableData) {
+              const now = host.readTableData(resolved.table.nodeId);
+              if (now === undefined || now === storedBefore) {
+                report(
+                  step,
+                  "failed",
+                  `The clean did not apply — table “${resolved.table.name}” still holds its previous data.`,
+                );
+                break;
+              }
+              resolved.table.data = now;
+            } else {
+              resolved.table.data = cleaned;
             }
-            resolved.table.data = cleaned;
           }
           report(
             step,
@@ -416,7 +428,10 @@ export async function runWorkflow(
             report(step, "failed", bound.error);
             break;
           }
-          const dataAtStart = resolved.table.data;
+          // The snapshot the host will actually run on is the data
+          // the node holds now (a clean step's write may have stored
+          // a recomputed copy of `resolved.table.data` — sweep 129 M2).
+          const dataAtStart = host.readTableData?.(resolved.table.nodeId) ?? resolved.table.data;
           const created = await host.createAnalysis(resolved.table.nodeId, step.analysisType, bound.value, step.name);
           nodeById.set(step.id, created.nodeId);
           nameById.set(step.id, created.name);

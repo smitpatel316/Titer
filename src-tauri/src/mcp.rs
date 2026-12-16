@@ -1175,6 +1175,20 @@ impl McpState {
         self.drop_window(label);
     }
 
+    /// Withdraw one published outcome (sweep 129 M3): the frontend
+    /// published it, then found the run had turned stale/frozen during
+    /// the publish await. The entry drops only when it still holds
+    /// exactly this outcome — a fresher publish from another run (or
+    /// the analysis view) is never withdrawn by a stale job. No
+    /// tombstone: a later legitimate publish must land.
+    pub fn withdraw_result(&self, project_id: &str, analysis_id: &str, outcome: &serde_json::Value) {
+        let mut inner = self.lock();
+        let key = (project_id.to_string(), analysis_id.to_string());
+        if inner.results.get(&key) == Some(outcome) {
+            inner.results.remove(&key);
+        }
+    }
+
     /// Drop the session results of one table's non-frozen child analyses
     /// (Issue 33): the table's data just changed, so the numbers those
     /// analyses were computed from are gone. Frozen children keep their

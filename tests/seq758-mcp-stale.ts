@@ -28,6 +28,11 @@ function harness(opts: {
 }): Harness {
   let data = mkData("1");
   let frozen = false;
+  // Sweep 129 M3: params identity is part of freshness — the real
+  // store keeps the node object until an edit, so the harness must
+  // too (a fresh {} per getState would read as a perpetual edit).
+  const stableParams = {};
+  const stablePluginParams = {};
   const h: Harness = {
     published: [],
     cached: [],
@@ -43,8 +48,8 @@ function harness(opts: {
         table_1: { id: "table_1", type: "table", name: "T", tableType: "xy", data },
         analysis_1: {
           id: "analysis_1", type: "analysis", name: "A", parentId: "table_1",
-          analysisType: "nonlinear-regression", analysisParams: {},
-          ...(opts.plugin ? { pluginAnalysisId: "plugin:x:y", pluginAnalysisParams: {} } : {}),
+          analysisType: "nonlinear-regression", analysisParams: stableParams,
+          ...(opts.plugin ? { pluginAnalysisId: "plugin:x:y", pluginAnalysisParams: stablePluginParams } : {}),
           ...(frozen ? { frozen: true } : {}),
         },
       },
