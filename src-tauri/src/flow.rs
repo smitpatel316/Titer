@@ -902,6 +902,33 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
     Ok(datasets)
 }
 
+/// The canonical exact spelling of a `$P<n><suffix>` parameter keyword
+/// ("$p1r" → "$P1R", " $P12B " → "$P12B"), or `None` when `key` is not
+/// one. FCS keywords are case-insensitive (Bug #124), but the crate's
+/// keyword map is exact-key, so a lone variant spelling must be
+/// canonicalised in the staged copy or the crate cannot open the file
+/// at all (`$PnB`/`$PnN`) or reads the value as missing (`$PnR`).
+/// Leading-zero spellings ("$P01B") and `$P0*` junk stay
+/// uncanonicalised: no parameter 01 or 0 exists, and the crate's loud
+/// refusal stands.
+fn canonical_param_key(key: &str) -> Option<String> {
+    let rest = key.trim().strip_prefix('$')?;
+    let rest = rest.strip_prefix(['P', 'p'])?;
+    let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+    if digits == 0 || digits == rest.len() {
+        return None;
+    }
+    let (num, suffix) = rest.split_at(digits);
+    if num.len() > 1 && num.starts_with('0') {
+        return None;
+    }
+    let n: usize = num.parse().ok()?;
+    if n == 0 {
+        return None;
+    }
+    Some(format!("$P{n}{}", suffix.to_ascii_uppercase()))
+}
+
 /// The normalisations one dataset's TEXT needs (conditions 5 + bare
 /// `SPILL`), applied to a copy of its pairs. Returns the new pairs plus
 /// a note per change.
@@ -940,6 +967,25 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
             "Dropped case/space-variant duplicate keyword(s) beside the exact spelling"
                 .to_string(),
         );
+    }
+    // Plane 7B: a LONE case/space variant of a $P<n>* keyword (no exact
+    // twin survived above) is canonicalised to the exact spelling the
+    // crate's exact-key map reads — otherwise variant $PnB/$PnN files
+    // refuse to open and variant $PnR reads as missing in the staged
+    // copy (zeroing the range, blocking $PnE linearisation).
+    let mut renamed = 0;
+    for (k, _) in out.iter_mut() {
+        if let Some(canonical) = canonical_param_key(k) {
+            if *k != canonical {
+                *k = canonical;
+                renamed += 1;
+            }
+        }
+    }
+    if renamed > 0 {
+        notes.push(format!(
+            "Canonicalised {renamed} parameter keyword spelling(s) to the exact $Pn* form the reader requires"
+        ));
     }
     for (k, v) in out.iter_mut() {
         // $BYTEORD keyword and value are case-insensitive / space-padded (Bug #124).
@@ -1708,10 +1754,6 @@ fn default_sample_id(path: &Path) -> String {
     id
 }
 
-fn keyword(fcs: &Fcs, key: &str) -> Option<String> {
-    fcs.get_keyword_string_value(key).ok().map(|v| v.into_owned())
-}
-
 /// The dataset's $TIMESTEP (seconds per Time tick, seq 715), read from
 /// the parsed TEXT pairs so case/space keyword variants count (the
 /// crate's keyword map is exact-key). An absent keyword is `None` with
@@ -1940,13 +1982,36 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
         let mut legacy_notes: Vec<String> = Vec::new();
         for (i, name) in names.iter().enumerate() {
             let n = i + 1;
-            let bits = keyword(&fcs, &format!("$P{n}B"))
-                .and_then(|v| v.trim().parse::<usize>().ok())
-                .unwrap_or(0);
-            let range = keyword(&fcs, &format!("$P{n}R"))
-                .and_then(|v| v.trim().parse::<usize>().ok())
-                .unwrap_or(0);
-            let stain = keyword(&fcs, &format!("$P{n}S")).filter(|s| !s.is_empty());
+            // $PnB/$PnR/$PnS come from the dataset's TEXT pairs via
+            // `lookup` (case/space-folded, exact spelling wins), like
+            // $PnE/$PnG below — never the crate's exact-key map, which
+            // silently zeroes a variant-spelled $PnR (and with it the
+            // $PnE linearisation over it) on files it can still open.
+            // A present-but-unparseable $PnB/$PnR warns by name instead
+            // of reading as a silent zero.
+            let bits_key = format!("$P{n}B");
+            let bits = match lookup(&selected_pairs, &bits_key) {
+                Some(v) => v.trim().parse::<usize>().unwrap_or_else(|_| {
+                    warnings.push(format!(
+                        "Parameter {name}: TEXT keyword {bits_key} has a non-numeric value {v:?}, so its bit width was left unknown"
+                    ));
+                    0
+                }),
+                None => 0,
+            };
+            let range_key = format!("$P{n}R");
+            let range = match lookup(&selected_pairs, &range_key) {
+                Some(v) => v.trim().parse::<usize>().unwrap_or_else(|_| {
+                    warnings.push(format!(
+                        "Parameter {name}: TEXT keyword {range_key} has a non-numeric value {v:?}, so its range was left unknown"
+                    ));
+                    0
+                }),
+                None => 0,
+            };
+            let stain = lookup(&selected_pairs, &format!("$P{n}S"))
+                .map(|v| v.trim().to_string())
+                .filter(|s| !s.is_empty());
             parameters.push(FcsParameterMeta { name: name.clone(), bits, range, stain });
             let slice = fcs
                 .get_parameter_events_slice(name)
@@ -2057,7 +2122,11 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
                 None
             }
         };
-        let name = keyword(&fcs, "$FIL")
+        // $FIL/$CYT read from the TEXT pairs like $PnB/$PnR/$PnS above:
+        // a variant spelling ($fil) must not silently fall back to the
+        // file stem (or drop the instrument) on a file that names both.
+        let name = lookup(&selected_pairs, "$FIL")
+            .map(|v| v.trim().to_string())
             .filter(|s| !s.is_empty())
             .or_else(|| {
                 original_path
@@ -2070,7 +2139,9 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
             version: staged_version,
             dataset,
             name,
-            instrument: keyword(&fcs, "$CYT").filter(|s| !s.is_empty()),
+            instrument: lookup(&selected_pairs, "$CYT")
+                .map(|v| v.trim().to_string())
+                .filter(|s| !s.is_empty()),
             parameters,
             columns,
             event_count,
@@ -3940,4 +4011,253 @@ mod tests {
         ]);
         assert!(check_datatype(&pairs, 0).is_ok());
     }
-}
+
+    // ── Plane 7 Lane B: $PnB/$PnR/$PnS exact-key retrieval ─────────────
+    //
+    // FCS keywords are case-insensitive and often space-padded (Bug
+    // #124), so $P<n>B/$P<n>R/$P<n>S must resolve by exact parameter
+    // number under the same folded matching every other reader path
+    // uses (`lookup`: exact spelling wins, last occurrence wins within
+    // a spelling class) — never the crate's exact-key map alone, which
+    // silently zeroes variant-spelled ranges (breaking $PnE
+    // linearisation over a present $p1r) and, for $PnB/$PnN, refuses
+    // spec-valid files outright. Synthetic files only, generated truth.
+
+    fn p7_base_pairs() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("$BYTEORD", "1,2,3,4"), ("$DATATYPE", "F"), ("$MODE", "L"), ("$PAR", "1"),
+            ("$TOT", "2"), ("$P1B", "32"), ("$P1N", "FS"), ("$P1R", "262144"),
+            ("$P1S", "FITC"), ("$FIL", "probe.fcs"), ("$CYT", "ProbeCyt"),
+            ("$BEGINANALYSIS", "0"), ("$ENDANALYSIS", "0"), ("$BEGINSTEXT", "0"),
+            ("$ENDSTEXT", "0"), ("$NEXTDATA", "0"),
+        ]
+    }
+
+    fn p7_swap<'a>(
+        pairs: &[(&'a str, &'a str)],
+        from: &str,
+        key: &'a str,
+        val: &'a str,
+    ) -> Vec<(&'a str, &'a str)> {
+        pairs.iter().map(|(k, v)| if *k == from { (key, val) } else { (*k, *v) }).collect()
+    }
+
+    fn p7_dropk<'a>(pairs: &[(&'a str, &'a str)], key: &str) -> Vec<(&'a str, &'a str)> {
+        pairs.iter().filter(|(k, _)| *k != key).cloned().collect()
+    }
+
+    fn p7_float_data(values: &[f32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    fn p7_read(
+        name: &str,
+        pairs: &[(&str, &str)],
+        data: &[u8],
+    ) -> Result<ReadFcsSample, String> {
+        read_synth(name, &synth_raw_fcs("FCS3.1", pairs, data, &[], false))
+    }
+
+    #[test]
+    fn plane7_variant_param_keywords_read_exact_values() {
+        // Lowercase suffix spellings ($P1b/$p1R/$P1s) with an exact
+        // $P1N: the file must open and report ITS OWN bits/range/stain.
+        // Base: the crate refuses the file (exact-key $PnB lookup).
+        let pairs = p7_swap(&p7_base_pairs(), "$P1B", "$P1b", "32");
+        let pairs = p7_swap(&pairs, "$P1R", "$p1R", "262144");
+        let pairs = p7_swap(&pairs, "$P1S", "$P1s", "FITC");
+        let sample = p7_read("p7-variant", &pairs, &p7_float_data(&[100.0, 200.0]))
+            .expect("variant-spelled $PnB/$PnR/$PnS must open");
+        assert_eq!(sample.parameters.len(), 1);
+        let p = &sample.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 262144, Some("FITC")));
+        assert_eq!(sample.columns[0], vec![100.0, 200.0]);
+    }
+
+    #[test]
+    fn plane7_padded_param_keyword_names_read_exact_values() {
+        // Space-padded keyword NAMES (vendor sloppiness, Bug #124).
+        let pairs = p7_swap(&p7_base_pairs(), "$P1B", "$P1B ", "32");
+        let pairs = p7_swap(&pairs, "$P1R", " $P1R", "262144");
+        let pairs = p7_swap(&pairs, "$P1S", "$P1S ", "FITC");
+        let sample = p7_read("p7-padded-keys", &pairs, &p7_float_data(&[100.0, 200.0]))
+            .expect("space-padded $Pn keyword names must open");
+        let p = &sample.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 262144, Some("FITC")));
+    }
+
+    #[test]
+    fn plane7_lowercase_p1n_reads() {
+        let pairs = p7_swap(&p7_base_pairs(), "$P1N", "$p1n", "FS");
+        let sample = p7_read("p7-lower-n", &pairs, &p7_float_data(&[100.0, 200.0]))
+            .expect("lowercase $p1n must open");
+        assert_eq!(sample.parameters[0].name, "FS");
+        assert_eq!(sample.parameters[0].range, 262144);
+    }
+
+    #[test]
+    fn plane7_pne_linearises_over_lowercase_pnr() {
+        // $PnE linearisation needs $PnR; a present-but-variant $p1r must
+        // supply it. Base kept the raw column (510) with a "cannot
+        // linearise without a usable $PnR" warning over a file that
+        // DOES carry $PnR — wrong data, silently.
+        let pairs = p7_swap(&p7_base_pairs(), "$P1R", "$p1r", "1024");
+        let mut pairs = pairs;
+        pairs.push(("$P1E", "4,0.1024"));
+        let sample = p7_read("p7-pne", &pairs, &p7_float_data(&[510.0, 0.0]))
+            .expect("the $PnE file must open");
+        assert_eq!(sample.parameters[0].range, 1024);
+        let expected = 0.1024f64 * 10f64.powf(4.0 * 510.0 / 1024.0);
+        let got = sample.columns[0][0] as f64;
+        assert!((got - expected).abs() < 0.01, "linearised {got} must equal generated truth {expected}");
+        assert!(
+            !sample.warnings.iter().any(|w| w.contains("cannot linearise")),
+            "no linearisation refusal may stand over a present $PnR: {:?}",
+            sample.warnings
+        );
+    }
+
+    #[test]
+    fn plane7_lowercase_fil_cyt_resolve() {
+        // $FIL/$CYT variant spellings must not silently fall back to the
+        // file stem / no instrument.
+        let pairs = p7_swap(&p7_base_pairs(), "$FIL", "$fil", "Dated Sample.fcs");
+        let pairs = p7_swap(&pairs, "$CYT", "$cyt", "ProbeCyt");
+        let sample = p7_read("p7-filcase", &pairs, &p7_float_data(&[100.0, 200.0]))
+            .expect("the $fil/$cyt file must open");
+        assert_eq!(sample.name, "Dated Sample.fcs");
+        assert_eq!(sample.instrument.as_deref(), Some("ProbeCyt"));
+    }
+    #[test]
+    fn plane7_exact_spelling_wins_over_variant() {
+        // Regression pins (pass on base, must keep passing): an exact
+        // spelling beats a case variant in either order, and duplicate
+        // exact spellings read last-wins — the `lookup` contract.
+        let data = p7_float_data(&[100.0, 200.0]);
+        let mut g2 = p7_swap(&p7_base_pairs(), "$P1R", "$P1R", "200");
+        g2.push(("$p1r", "100"));
+        let s = p7_read("p7-g2", &g2, &data).expect("opens");
+        assert_eq!(s.parameters[0].range, 200, "exact before variant must win");
+
+        let mut g3 = p7_swap(&p7_base_pairs(), "$P1R", "$p1r", "100");
+        g3.push(("$P1R", "200"));
+        let s = p7_read("p7-g3", &g3, &data).expect("opens");
+        assert_eq!(s.parameters[0].range, 200, "exact after variant must win");
+
+        let mut f = p7_base_pairs();
+        f.push(("$P1R", "200"));
+        let s = p7_read("p7-f", &f, &data).expect("opens");
+        assert_eq!(s.parameters[0].range, 200, "duplicate exact must read last-wins");
+    }
+
+    #[test]
+    fn plane7_28_params_keep_own_keywords() {
+        // Alignment guard: 28 parameters, each with its OWN range/stain
+        // (1000+n / S{n}) — no $P1-vs-$P12 bleed, no off-by-one.
+        let mut pairs: Vec<(String, String)> = vec![
+            ("$BYTEORD".into(), "1,2,3,4".into()),
+            ("$DATATYPE".into(), "F".into()),
+            ("$MODE".into(), "L".into()),
+            ("$PAR".into(), "28".into()),
+            ("$TOT".into(), "2".into()),
+        ];
+        for n in 1..=28 {
+            pairs.push((format!("$P{n}B"), "32".into()));
+            pairs.push((format!("$P{n}N"), format!("Param{n}")));
+            pairs.push((format!("$P{n}R"), format!("{}", 1000 + n)));
+            pairs.push((format!("$P{n}S"), format!("S{n}")));
+        }
+        for k in ["$BEGINANALYSIS", "$ENDANALYSIS", "$BEGINSTEXT", "$ENDSTEXT"] {
+            pairs.push((k.into(), "0".into()));
+        }
+        pairs.push(("$NEXTDATA".into(), "0".into()));
+        let borrowed: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let values: Vec<f32> = (0..56).map(|k| k as f32).collect();
+        let sample = p7_read("p7-28", &borrowed, &p7_float_data(&values)).expect("28-param file opens");
+        assert_eq!(sample.parameters.len(), 28);
+        for (i, p) in sample.parameters.iter().enumerate() {
+            let n = i + 1;
+            assert_eq!(p.name, format!("Param{n}"), "parameter {n} name");
+            assert_eq!((p.bits, p.range), (32, 1000 + n), "parameter {n} bits/range");
+            assert_eq!(p.stain.as_deref(), Some(format!("S{n}").as_str()), "parameter {n} stain");
+        }
+    }
+
+    #[test]
+    fn plane7_escaped_and_nonascii_stains_survive() {
+        // Regression pins: doubled-delimiter escaping (FCS 3.1) and
+        // non-ASCII UTF-8 in values read back verbatim.
+        let data = p7_float_data(&[100.0, 200.0]);
+        let pairs = p7_swap(&p7_base_pairs(), "$P1S", "$P1S", "A/B");
+        let s = p7_read("p7-esc", &pairs, &data).expect("opens");
+        assert_eq!(s.parameters[0].stain.as_deref(), Some("A/B"));
+
+        let pairs = p7_swap(&p7_base_pairs(), "$P1S", "$P1S", "PE-Cy7™");
+        let s = p7_read("p7-uni", &pairs, &data).expect("opens");
+        assert_eq!(s.parameters[0].stain.as_deref(), Some("PE-Cy7™"));
+
+        let pairs = p7_swap(&p7_base_pairs(), "$P1N", "$P1N", "FLÜ1");
+        let s = p7_read("p7-unin", &pairs, &data).expect("opens");
+        assert_eq!(s.parameters[0].name, "FLÜ1");
+    }
+
+    #[test]
+    fn plane7_missing_p2n_is_loud() {
+        // A $PAR=2 file with no $P2N must refuse naming $P2N — never
+        // shift $P2's keywords onto a neighbouring parameter.
+        let pairs: Vec<(&str, &str)> = vec![
+            ("$BYTEORD", "1,2,3,4"), ("$DATATYPE", "F"), ("$MODE", "L"), ("$PAR", "2"),
+            ("$TOT", "2"), ("$P1B", "32"), ("$P1N", "FS"), ("$P1R", "111"),
+            ("$P2B", "32"), ("$P2R", "222"), ("$BEGINANALYSIS", "0"), ("$ENDANALYSIS", "0"),
+            ("$BEGINSTEXT", "0"), ("$ENDSTEXT", "0"), ("$NEXTDATA", "0"),
+        ];
+        let err = p7_read("p7-gap", &pairs, &p7_float_data(&[1.0, 2.0, 3.0, 4.0]))
+            .expect_err("a missing $P2N must be refused");
+        assert!(err.contains("$P2N"), "refusal must name $P2N: {err}");
+    }
+
+    #[test]
+    fn plane7_nonnumeric_pnr_warns() {
+        // Present-but-unparseable $PnR: range reads unknown (0, dropped
+        // downstream) WITH a warning naming the keyword and value —
+        // never a silent zero.
+        let pairs = p7_swap(&p7_base_pairs(), "$P1R", "$P1R", "big");
+        let s = p7_read("p7-bad-r", &pairs, &p7_float_data(&[100.0, 200.0])).expect("opens");
+        assert_eq!(s.parameters[0].range, 0);
+        assert!(
+            s.warnings.iter().any(|w| w.contains("$P1R") && w.contains("big")),
+            "the $P1R warning must name keyword and value: {:?}",
+            s.warnings
+        );
+    }
+
+    #[test]
+    fn plane7_padded_values_whitespace_stain_and_missing() {
+        // Regression pins: space-padded VALUES trim-read; a
+        // whitespace-only stain is no stain; missing $PnR/$PnS read
+        // unknown without inventing values; junk $P0 keywords never
+        // land on parameter 1.
+        let data = p7_float_data(&[100.0, 200.0]);
+
+        let pairs = p7_swap(&p7_base_pairs(), "$P1B", "$P1B", " 32 ");
+        let pairs = p7_swap(&pairs, "$P1R", "$P1R", " 262144");
+        let pairs = p7_swap(&pairs, "$P1S", "$P1S", " FITC ");
+        let s = p7_read("p7-padval", &pairs, &data).expect("opens");
+        let p = &s.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 262144, Some("FITC")));
+
+        let pairs = p7_swap(&p7_base_pairs(), "$P1S", "$P1S", "   ");
+        let s = p7_read("p7-ws", &pairs, &data).expect("opens");
+        assert_eq!(s.parameters[0].stain, None);
+
+        let pairs = p7_dropk(&p7_dropk(&p7_base_pairs(), "$P1R"), "$P1S");
+        let s = p7_read("p7-miss", &pairs, &data).expect("opens");
+        let p = &s.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 0, None));
+
+        let mut pairs = vec![("$P0B", "8"), ("$P0R", "999")];
+        pairs.extend(p7_base_pairs());
+        let s = p7_read("p7-junk0", &pairs, &data).expect("opens");
+        let p = &s.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 262144, Some("FITC")));
+    }}
