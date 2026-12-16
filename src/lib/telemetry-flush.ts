@@ -11,7 +11,9 @@ import {
   enqueueTelemetryPayload,
   loadTelemetryLastSentDay,
   loadTelemetryQueue,
+  loadTelemetryQueueState,
   markTelemetryDaySent,
+  saveTelemetryQueueState,
 } from "./telemetry-schema";
 import { currentTelemetryContext, loadTelemetryConsent, telemetryToday } from "./telemetry-consent";
 import { buildUsageRollup, resetUsageAfterSuccessfulSend } from "./telemetry-usage";
@@ -39,10 +41,13 @@ function previousDay(day: string): string {
  * payload (yesterday's completed day; today's partial counters stay
  * on-device for the preview and tomorrow's payload), then sends the
  * queue oldest-first, stopping at the first failure so days are never
- * reordered. A sent usage payload resets the usage accumulator (the
- * small same-day delta since enqueue is dropped with it — Lane B's
- * reset seam; the alternative, double-counting, is worse). Never
- * throws.
+ * reordered. Building transfers ownership of the usage counters to
+ * the queued payload: they reset at enqueue, so an offline stretch
+ * cannot duplicate them into the next day's payload (each recorded
+ * run is sent exactly once, from the payload that owns it). A queued
+ * payload the wire gate rejects as invalid is dropped and the flush
+ * continues — keeping it would wedge every later day behind it
+ * forever. Never throws.
  */
 export async function flushTelemetryQueue(deps: TelemetryFlushDeps = {}): Promise<TelemetryFlushOutcome> {
   try {
@@ -60,7 +65,13 @@ export async function flushTelemetryQueue(deps: TelemetryFlushDeps = {}): Promis
         { ...currentTelemetryContext(), day: yesterday },
         { consent, lastSentDay },
       );
-      if (payload) enqueueTelemetryPayload(payload);
+      if (payload && enqueueTelemetryPayload(payload) && payload.usage !== undefined) {
+        // Ownership transfer (see doc comment): the queued payload now
+        // holds these counters; draining the accumulator here is what
+        // stops the next launch from building a second payload out of
+        // the same cumulative counts while this one waits offline.
+        resetUsageAfterSuccessfulSend();
+      }
     }
     const post = deps.post ?? postTelemetryJson;
     let sentAny = false;
@@ -70,6 +81,13 @@ export async function flushTelemetryQueue(deps: TelemetryFlushDeps = {}): Promis
         markTelemetryDaySent(payload.day);
         if (payload.usage !== undefined) resetUsageAfterSuccessfulSend();
         sentAny = true;
+      } else if (outcome === "invalid-payload") {
+        // The wire gate will never accept this payload (schema drift
+        // or a poisoned queue entry). Drop just it and continue with
+        // the next day instead of wedging the queue at this head.
+        const state = loadTelemetryQueueState();
+        state.payloads = state.payloads.filter((p) => p.day !== payload.day);
+        saveTelemetryQueueState(state);
       } else {
         break;
       }
