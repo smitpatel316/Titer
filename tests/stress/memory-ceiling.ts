@@ -7,6 +7,8 @@
 // Base (origin/main) fails: trimUndoPastBytes/undoRetainedBytes do not
 // exist, the reducer never sets undoNotice, and closeTab evicts nothing
 // (hasCachedTableDataset stays true, the stats result promise is reused).
+// Sweep 128 pins (intermediate bytes budget, excluded/background
+// charging, MAX_UNDO silence) fail on f9a5c271 by code reading.
 import { readFileSync } from "node:fs";
 import {
   makeInitialState,
@@ -73,6 +75,45 @@ const labels = (steps: Step[]) => steps.map((s) => s.label).join(",");
   );
   // Live versions never count.
   eq("live version retained is zero", undoRetainedBytes([stepOf("e0", v0)], [], contentOf(v0)), 0);
+
+  // Sweep 128: excluded marks / cell backgrounds only history holds are
+  // charged (an exclude-only edit shares every row array). 1000 marks
+  // at ~40 B, 500 background entries at ~56 B, on top of the outer.
+  const marks = Array.from({ length: 1000 }, (_, i) => `${i},1`);
+  const withMarks: TableData = { columns: v0.columns, rows: v0.rows.slice(), excluded: marks };
+  eq(
+    "excluded-only version charges its marks",
+    undoRetainedBytes([stepOf("e0", withMarks)], [], contentOf(sharesAll)),
+    ROWS * 8 + 1000 * 40,
+  );
+  // The same marks array still live charges nothing.
+  const liveMarks: TableData = { columns: v0.columns, rows: v0.rows.slice(), excluded: marks };
+  eq(
+    "marks shared with live charge nothing",
+    undoRetainedBytes([stepOf("e0", withMarks)], [], contentOf(liveMarks)),
+    ROWS * 8,
+  );
+  // Two retained versions sharing one marks array charge it once.
+  const withMarks2: TableData = { columns: v0.columns, rows: v0.rows.slice(), excluded: marks };
+  eq(
+    "marks shared by retained versions charge once",
+    undoRetainedBytes([stepOf("e0", withMarks), stepOf("e1", withMarks2)], [], contentOf(sharesAll)),
+    ROWS * 8 * 2 + 1000 * 40,
+  );
+  const backgrounds: NonNullable<TableData["cellBackgrounds"]> = {};
+  for (let i = 0; i < 500; i++) backgrounds[`${i},1`] = "yellow";
+  const withBackgrounds: TableData = { columns: v0.columns, rows: v0.rows.slice(), cellBackgrounds: backgrounds };
+  eq(
+    "background-only version charges its entries",
+    undoRetainedBytes([stepOf("e0", withBackgrounds)], [], contentOf(sharesAll)),
+    ROWS * 8 + 500 * 56,
+  );
+  const liveBackgrounds: TableData = { columns: v0.columns, rows: v0.rows.slice(), cellBackgrounds: backgrounds };
+  eq(
+    "backgrounds shared with live charge nothing",
+    undoRetainedBytes([stepOf("e0", withBackgrounds)], [], contentOf(liveBackgrounds)),
+    ROWS * 8,
+  );
 }
 
 // ── 2. Bytes trim: sharing keeps steps, wholesale drops oldest ───────────
@@ -92,6 +133,20 @@ const labels = (steps: Step[]) => steps.map((s) => s.label).join(",");
   check(
     "trimmed wholesale history is within budget or single-step",
     trimmed.length === 1 || undoRetainedBytes(trimmed, [], contentOf(whole[5])) <= ROWS * 8 * 12,
+  );
+  // Sweep 128: an intermediate budget drops only enough oldest steps
+  // to meet it. Every wholesale version costs the same (identical
+  // shape), so a budget of exactly three versions keeps the newest 3.
+  const oneVersion = undoRetainedBytes([stepOf("w4", whole[4])], [], contentOf(whole[5]));
+  eq(
+    "budget fitting exactly 3 wholesale versions keeps newest 3",
+    labels(trimUndoPastBytes(pastWhole, [], contentOf(whole[5]), oneVersion * 3)),
+    "w2,w3,w4",
+  );
+  eq(
+    "budget fitting exactly 4 wholesale versions keeps newest 4",
+    labels(trimUndoPastBytes(pastWhole, [], contentOf(whole[5]), oneVersion * 4)),
+    "w1,w2,w3,w4",
   );
 }
 
@@ -136,6 +191,36 @@ const labels = (steps: Step[]) => steps.map((s) => s.label).join(",");
   });
   eq("load clears the notice", s.undoNotice ?? null, null);
   eq("load clears the stacks", s.past.length + s.future.length, 0);
+}
+
+// ── 3b. Sweep 128: the ordinary 100-step cap does not announce ──────────
+{
+  let s = reducer(makeInitialState(), {
+    type: "load",
+    nodes: {
+      t1: {
+        id: "t1",
+        type: "table",
+        name: "T",
+        parentId: null,
+        tableType: "xy",
+        data: { columns: ["", "X"], rows: [[null, "0"]] },
+      },
+    },
+    rootOrder: ["t1"],
+    childOrder: {},
+    activeNodeId: "t1",
+    filePath: null,
+  });
+  for (let i = 1; i <= 101; i++)
+    s = reducer(s, {
+      type: "updateTable",
+      id: "t1",
+      data: { columns: ["", "X"], rows: [[null, String(i)]] },
+      label: "Edit",
+    });
+  eq("101 small edits cap history at MAX_UNDO", s.past.length, 100);
+  eq("101 small edits raise no memory notice", s.undoNotice ?? null, null);
 }
 
 // ── 4. Closing a tab evicts its derived caches (no load dispatch) ────────

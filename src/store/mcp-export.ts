@@ -102,7 +102,7 @@ import {
 } from "../native";
 import { loadDecimalSeparator, type DecimalSeparator } from "../lib/decimal-format";
 import { parseCell } from "../lib/numeric";
-import { toHTMLTable, toTSV } from "../views/tables/table-data";
+import { COPY_CELL_LIMIT, rangeCellCount, toHTMLTable, toTSV } from "../views/tables/table-data";
 
 /** The project as an export job sees it: the store state, nothing more. */
 export interface ExportJobState {
@@ -1661,10 +1661,23 @@ export async function executeCopyTable(job: McpJob, deps: ExportJobDeps): Promis
     table = active;
   }
   const data = table.data ?? { columns: ["Title"], rows: [] };
+  const range = { r0: 0, r1: data.rows.length - 1, c0: 0, c1: data.columns.length - 1 };
+  // The grid's copy ceiling applies here too: both forms are built
+  // synchronously for the whole table, so past COPY_CELL_LIMIT cells
+  // that build freezes the UI and pins hundreds of MB of strings (plus
+  // the clipboard temp files). Refuse before serializing, with the
+  // grid's wording, leaving the clipboard untouched.
+  const copyCells = rangeCellCount(data, range);
+  if (copyCells > COPY_CELL_LIMIT) {
+    throw jobErr(
+      job,
+      `That selection holds ${copyCells.toLocaleString()} cells — over the ${COPY_CELL_LIMIT.toLocaleString()}-cell ` +
+        "copy limit. Select a smaller range and copy again.",
+    );
+  }
   // The same forms the grid copy writes: TSV primary, HTML table
   // alongside, same separator and clipboard options.
   const separator = loadDecimalSeparator();
-  const range = { r0: 0, r1: data.rows.length - 1, c0: 0, c1: data.columns.length - 1 };
   const tsv = toTSV(data, range, separator);
   const html = toHTMLTable(data, range, separator);
   const clipboard = deps.clipboard ?? defaultClipboardIo;

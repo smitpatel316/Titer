@@ -221,8 +221,9 @@ export const UNDO_CACHED_STEPS = 3;
  *  second, past process death under a heap cap. This budget counts
  *  what history actually retains: each distinct retained version's
  *  outer rows array, plus the row arrays no newer version holds
- *  (successor-diffed positionally, memoized per version pair). 128 MiB
- *  of estimated retained data (the estimate runs ~20% over actual row
+ *  (successor-diffed positionally, memoized per version pair), plus
+ *  excluded-mark arrays / cell-background records only history holds.
+ *  128 MiB of estimated retained data (the estimate runs ~20% over actual row
  *  bytes, and cached datasets for the newest few steps sit beside it)
  *  keeps one to two wholesale 500k-row versions — survivable beside
  *  the live table — while ordinary edits never reach it. */
@@ -391,15 +392,36 @@ function slotVersionsOf(content: Content): Map<string, TableData> {
   return out;
 }
 
+const backgroundEntriesCache = new WeakMap<Record<string, unknown>, number>();
+function backgroundEntries(record: Record<string, unknown>): number {
+  let out = backgroundEntriesCache.get(record);
+  if (out === undefined) backgroundEntriesCache.set(record, (out = Object.keys(record).length));
+  return out;
+}
+
 /** Estimated bytes held only by the undo/redo stacks (L8): each distinct
  *  retained version's outer rows array (rows × 8) plus its rows no newer
- *  version of the slot holds. Versions still live never count. When a
- *  version object appears in two separate chain segments (undo, then a
- *  diverging edit), its successor is the one from its first segment —
- *  the estimate can drift by that edit's diff, never by a whole table
- *  more than the cells budget already tolerates. */
+ *  version of the slot holds, plus each distinct `excluded` array /
+ *  `cellBackgrounds` record only history holds (sweep 128: an
+ *  exclude-only edit shares every row, so without this a 4M-mark version
+ *  charged ~rows×8 while pinning ~200 MB of `"row,col"` strings; each
+ *  mark charges ~40 B — array slot + key string — and each background
+ *  entry ~56 B — key string + record entry). Versions still live never
+ *  count, and a marks array/record the live content also holds (by
+ *  identity) never counts either; one shared by several retained
+ *  versions charges once. When a version object appears in two separate
+ *  chain segments (undo, then a diverging edit), its successor is the
+ *  one from its first segment — the estimate can drift by that edit's
+ *  diff, never by a whole table more than the cells budget already
+ *  tolerates. */
 export function undoRetainedBytes(past: Step[], future: Step[], current: Content): number {
   const live = new Set(slotVersionsOf(current).values());
+  const liveExcluded = new Set<string[]>();
+  const liveBackgrounds = new Set<Record<string, unknown>>();
+  for (const data of live) {
+    if (data.excluded) liveExcluded.add(data.excluded);
+    if (data.cellBackgrounds) liveBackgrounds.add(data.cellBackgrounds);
+  }
   const successor = new Map<TableData, TableData | null>();
   const lastInSlot = new Map<string, TableData>();
   for (const content of [...past.map((s) => s.content), current, ...future.map((s) => s.content)]) {
@@ -414,9 +436,23 @@ export function undoRetainedBytes(past: Step[], future: Step[], current: Content
   for (const step of [...past, ...future])
     for (const data of slotVersionsOf(step.content).values()) if (!live.has(data)) retained.add(data);
   let bytes = 0;
+  const chargedExcluded = new Set<string[]>();
+  const chargedBackgrounds = new Set<Record<string, unknown>>();
   for (const data of retained) {
     bytes += data.rows.length * 8;
     bytes += diffRowsBytes(data, successor.get(data) ?? null);
+    if (data.excluded && !liveExcluded.has(data.excluded) && !chargedExcluded.has(data.excluded)) {
+      chargedExcluded.add(data.excluded);
+      bytes += data.excluded.length * 40;
+    }
+    if (
+      data.cellBackgrounds &&
+      !liveBackgrounds.has(data.cellBackgrounds) &&
+      !chargedBackgrounds.has(data.cellBackgrounds)
+    ) {
+      chargedBackgrounds.add(data.cellBackgrounds);
+      bytes += backgroundEntries(data.cellBackgrounds) * 56;
+    }
   }
   return bytes;
 }
@@ -433,15 +469,26 @@ export function trimUndoPastBytes(
   budget: number = UNDO_RETAINED_BYTES_MAX,
 ): Step[] {
   if (past.length <= 1) return past;
-  if (undoRetainedBytes(past, future, current) <= budget) return past;
+  // Hoist the retained total (sweep 128): recomputing it for `result`
+  // on every candidate doubled the scans, and the freeing loop never
+  // re-checked the budget, so exceeding it by a little dropped every
+  // freeing step instead of just enough oldest steps to meet it.
+  let total = undoRetainedBytes(past, future, current);
+  if (total <= budget) return past;
   let result = [...past];
   let i = 0;
-  while (result.length > 1 && i < result.length - 1) {
+  while (result.length > 1 && i < result.length - 1 && total > budget) {
     const candidate = [...result.slice(0, i), ...result.slice(i + 1)];
-    if (undoRetainedBytes(candidate, future, current) < undoRetainedBytes(result, future, current)) result = candidate;
-    else i++;
+    const candidateTotal = undoRetainedBytes(candidate, future, current);
+    if (candidateTotal < total) {
+      result = candidate;
+      total = candidateTotal;
+    } else i++;
   }
-  while (result.length > 1 && undoRetainedBytes(result, future, current) > budget) result = result.slice(1);
+  while (result.length > 1 && total > budget) {
+    result = result.slice(1);
+    total = undoRetainedBytes(result, future, current);
+  }
   return result;
 }
 
@@ -2655,10 +2702,13 @@ export function reducer(state: ProjectState, action: Action): ProjectState {
   };
   const sliced = merged ? state.past : [...state.past, before].slice(-MAX_UNDO);
   const past = trimUndoPastBytes(trimUndoPast(sliced, [], next), [], next);
-  // Say it when a budget shortened history (L8): silent dropping made
-  // Undo quietly stop short of edits the user had made. Sticky until
-  // the next load, which clears it with the stacks.
-  const dropped = (merged ? state.past.length : state.past.length + 1) - past.length;
+  // Say it when a memory budget shortened history (L8): silent
+  // dropping made Undo quietly stop short of edits the user had made.
+  // Sticky until the next load, which clears it with the stacks. Only
+  // the cells/bytes budgets announce (sweep 128): count against the
+  // post-MAX_UNDO slice, so the ordinary 100-step cap on a small
+  // project does not raise a permanent "large data" warning.
+  const dropped = sliced.length - past.length;
   const undoNotice =
     dropped > 0
       ? `Undo history shortened to ${past.length} step${past.length === 1 ? "" : "s"}: older steps were dropped to limit memory on large data, so Undo won't reach edits before that.`
