@@ -102,6 +102,7 @@ import {
   type McpJob,
 } from "../native";
 import { loadDecimalSeparator, type DecimalSeparator } from "../lib/decimal-format";
+import { recordExport } from "../lib/telemetry-usage";
 import { parseCell } from "../lib/numeric";
 import { COPY_CELL_LIMIT, rangeCellCount, toHTMLTable, toTSV } from "../views/tables/table-data";
 
@@ -2125,6 +2126,9 @@ export async function executeExportTableData(job: McpJob, deps: ExportJobDeps): 
   else bytes = tableToXml(data, table.name, table.tableType ?? "column");
   const io = deps.io ?? defaultExportIo;
   await io.writeFile(ensureSaveExtension(path, format), bytes);
+  // Anonymous usage telemetry (Plane 10, Lane B): a successful
+  // table-data export, by format enum only (txt/xml count as other).
+  recordExport(format);
   return {
     result: {
       project_id: job.project_id,

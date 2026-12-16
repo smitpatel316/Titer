@@ -8,6 +8,7 @@ import {
   type AiProviderId,
 } from "./ai-providers";
 import { threadTitleFor, type AiChatThread, type AiChatThreadMeta } from "./ai-chat-threads";
+import { recordAiChatProviderDay } from "./telemetry-usage";
 import {
   buildChatPayload,
   canSend,
@@ -695,6 +696,11 @@ export class AiChatSession {
         return { role: message.role, content: message.content };
       })
       .filter((message) => message.content.length > 0);
+    // Anonymous usage telemetry (Plane 10, Lane B): the turn is
+    // actually running — mark a distinct chat day for this provider's
+    // coarse class. Only the class is recorded, never the model,
+    // prompts, or responses; consent-gated and fail-silent.
+    recordAiChatProviderDay(this.provider);
     const payload = buildChatPayload(model, history, text, this.attachment?.text ?? null, this.provider);
     this.attachment = null;
     const seq = ++this.requestSeq;
