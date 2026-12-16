@@ -440,7 +440,7 @@ async function test761(): Promise<void> {
       createdIds.push(id);
       store.dispatch({
         type: "create",
-        node: { id, type: "graph", name: name ?? "Graph", parentId, graphType, graphOptions: (options ?? {}) as never },
+        node: { id, type: "graph", name: name ?? "Graph", parentId, graphType: graphType as never, graphOptions: (options ?? {}) as never },
       });
       return id;
     },
