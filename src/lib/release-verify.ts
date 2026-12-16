@@ -64,12 +64,14 @@ function isChannelHostUrl(url: string): boolean {
 }
 
 /** Whether `url` names exactly `version` in a `Titer-<version>` asset
- *  name (sweep 131): a plain substring match let 2.6.1 match a
- *  Titer-2.6.10 / Titer-2.6.1.1 asset. The character after the version
- *  must not continue it (a digit, or a dot followed by a digit). */
+ *  name (sweep 131/132): a plain substring match let 2.6.1 match a
+ *  Titer-2.6.10 asset, and a letter/dot/underscore suffix
+ *  (Titer-2.6.1a-mac.zip, Titer-2.6.1.-mac.zip) still passed. What
+ *  follows must be a real asset delimiter: end, `-` (…-aarch64.dmg),
+ *  an extension dot before a letter (….zip), or a URL boundary. */
 function namesVersion(url: string, version: string): boolean {
   const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`Titer-${escaped}(?![0-9]|\\.[0-9])`).test(url);
+  return new RegExp(`Titer-${escaped}(?=$|[-/?#]|\\.[A-Za-z])`).test(url);
 }
 
 function checkAsset(

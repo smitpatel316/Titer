@@ -404,7 +404,10 @@ const run = async (name: string, fn: () => void | Promise<void>) => {
     ] as never,
     dsBig.columns,
   );
-  check(/normal approximation with tie correction/.test(noteBig), "Low196 large tied note says normal approximation");
+  // Sweep 132: R's exact-conditional threshold is per-group (<50 each),
+  // so this tied 30+30 case is exact — the old total-n expectation here
+  // encoded the wrong threshold.
+  check(/exact conditional/.test(noteBig), "Low196 tied 30+30 note says exact conditional (per-group threshold)");
 }
 
 // Low#205: Shapiro-Wilk guard is scale-safe for tiny scaled residuals.

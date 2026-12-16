@@ -125,7 +125,7 @@ export const TRANSFORM_NAMES: Record<Transform["kind"], string> = {
 
 /** What a computed table holds, said above its grid. */
 export function transformSentence(t: Transform, type: TableType, from: string): string {
-  const how = {
+  const howMap = {
     log10: "each value's logarithm, base 10",
     log2: "each value's logarithm, base 2",
     ln: "each value's natural logarithm",
@@ -136,7 +136,10 @@ export function transformSentence(t: Transform, type: TableType, from: string): 
     normalize: "each data set from 0 % (its smallest value) to 100 % (its largest)",
     "percent-of-control": `each value as a percent of the mean of “${t.control}”${byRow(type) ? " in its row" : ""}`,
     "z-score": `each value's z-score, how many SDs it lies from the mean of its ${t.within === "row" ? "row" : "data set"}`,
-  }[t.kind];
+  };
+  // Sweep 132: hasOwn — a crafted kind "constructor"/"toString" must not
+  // resolve through Object.prototype and splice a function into the header.
+  const how = Object.hasOwn(howMap, t.kind) ? howMap[t.kind] : undefined;
   // Sweep 131: an unknown kind gets its own sentence shape — splicing
   // "a transform this version doesn't know" into the known-kind frame
   // read as a broken fragment.

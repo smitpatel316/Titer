@@ -51,7 +51,13 @@ function acquireFlushLock(): string | null {
     const raw = localStorage.getItem(FLUSH_LOCK_KEY);
     if (raw) {
       const held = JSON.parse(raw) as { at?: unknown };
-      if (typeof held.at === "number" && Date.now() - held.at < FLUSH_LOCK_MS) return null;
+      // Sweep 132: a future stamp (clock moved back, crafted storage) is
+      // expired, not held — age<0 previously wedged every flush until
+      // wall-clock passed at+60s, arbitrarily far away. (The storage
+      // lock is still not atomic across windows; a duplicate POST from
+      // that race is absorbed by the server's already-sent dedup.)
+      const age = typeof held.at === "number" ? Date.now() - held.at : Number.NaN;
+      if (age >= 0 && age < FLUSH_LOCK_MS) return null;
     }
     localStorage.setItem(FLUSH_LOCK_KEY, JSON.stringify({ token, at: Date.now() }));
     // Read back: a racing window that wrote after us owns the queue.

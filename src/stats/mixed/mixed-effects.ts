@@ -49,7 +49,10 @@ export const MIXED_EFFECTS_KR_PACKAGE_ERROR =
 export function isCancellationError(err: unknown): boolean {
   if (err instanceof EvalCancelledError) return true;
   const detail = err instanceof Error ? err.message : String(err);
-  return /cancel/i.test(detail);
+  // Sweep 132: match the wrapped EvalCancelledError phrasing only — any
+  // "cancel" substring (a registry "download cancelled", a path) aborted
+  // the auto fallback instead of degrading to Satterthwaite.
+  return /calculation was cancelled/i.test(detail);
 }
 
 /** One long-format observation: `tm` is the numeric time/condition index

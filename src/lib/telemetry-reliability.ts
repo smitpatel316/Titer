@@ -273,12 +273,20 @@ function sanitizeRollup(value: unknown): ReliabilityRollup {
 
 interface ReliabilityState {
   pendingDay: string | null;
+  /** Sweep 132: the window label owning the pending session, and the
+   *  labels currently open — closing the owner hands the marker to a
+   *  surviving window instead of clearing it (labels only, local-only,
+   *  never sent; null/absent on pre-132 state and outside the shell). */
+  pendingOwner: string | null;
+  openWindows: string[];
   days: Record<string, ReliabilityRollup>;
 }
 
 function emptyState(): ReliabilityState {
-  return { pendingDay: null, days: {} };
+  return { pendingDay: null, pendingOwner: null, openWindows: [], days: {} };
 }
+
+const WINDOW_LABEL_RE = /^project-\d+$/;
 
 function loadState(): ReliabilityState {
   try {
@@ -289,6 +297,10 @@ function loadState(): ReliabilityState {
     const rec = parsed as Record<string, unknown>;
     const state = emptyState();
     if (typeof rec.pendingDay === "string" && DAY_RE.test(rec.pendingDay)) state.pendingDay = rec.pendingDay;
+    if (typeof rec.pendingOwner === "string" && WINDOW_LABEL_RE.test(rec.pendingOwner)) state.pendingOwner = rec.pendingOwner;
+    if (Array.isArray(rec.openWindows)) {
+      state.openWindows = [...new Set(rec.openWindows.filter((w): w is string => typeof w === "string" && WINDOW_LABEL_RE.test(w)))];
+    }
     if (typeof rec.days === "object" && rec.days !== null) {
       for (const [day, rollup] of Object.entries(rec.days as Record<string, unknown>)) {
         if (DAY_RE.test(day)) state.days[day] = sanitizeRollup(rollup);
@@ -315,7 +327,10 @@ function saveState(state: ReliabilityState): void {
       const cutoff = dayAtLeastDaysBefore(newest, MAX_AGE_DAYS);
       for (const day of dayKeys) if (day < cutoff) delete state.days[day];
     }
-    storageOrNull()?.setItem(TELEMETRY_RELIABILITY_KEY, JSON.stringify({ v: 1, pendingDay: state.pendingDay, days: state.days }));
+    storageOrNull()?.setItem(
+      TELEMETRY_RELIABILITY_KEY,
+      JSON.stringify({ v: 1, pendingDay: state.pendingDay, pendingOwner: state.pendingOwner, openWindows: state.openWindows, days: state.days }),
+    );
   } catch {
     // Full/unavailable storage: counts are simply lost (fail-silent).
   }
@@ -344,7 +359,7 @@ function mutate(when: Date | undefined, fn: (rollup: ReliabilityRollup) => void)
 
 // ── Session markers (crash-free ratio inputs) ──────────────────────────
 
-let exitListenersInstalled = false;
+const exitListenerLabels = new Set<string | null>();
 
 /** Mark a clean exit for the pending session day, if any. Wired to
  *  `pagehide`/`beforeunload` by beginTelemetrySession: a clean window
@@ -352,18 +367,37 @@ let exitListenersInstalled = false;
  *  reload's own start is counted next launch) clears the marker; a
  *  crash/kill leaves it for the next launch to count as a crash. */
 export function markCleanExit(windowLabel?: string | null): void {
-  // Sweep 131: only the first project window owns the session marker
-  // (see beginTelemetrySession); a sibling window closing must not
-  // clear it and mask a crash. Null/omitted = outside the shell.
-  if (windowLabel != null && windowLabel !== "project-1") return;
   try {
     if (!loadTelemetryReliabilityConsent()) return;
     const state = loadState();
-    if (!state.pendingDay) return;
+    if (windowLabel != null) state.openWindows = state.openWindows.filter((w) => w !== windowLabel);
+    if (!state.pendingDay) {
+      saveState(state);
+      return;
+    }
+    // Sweep 131/132: only the owning window clears the marker — a
+    // sibling closing must not mask a crash. When the owner closes
+    // with siblings still open, ownership transfers to a survivor
+    // (no clean exit counted yet): clearing here left the surviving
+    // window's session uncounted and its crash invisible. The flush
+    // gate stays project-1-only, so a transferred session's payload
+    // waits for the next project-1 launch.
+    // A pre-132 marker has no owner recorded: it was project-1's.
+    const isOwner = windowLabel == null || (state.pendingOwner ?? "project-1") === windowLabel;
+    if (!isOwner) {
+      saveState(state);
+      return;
+    }
+    if (state.openWindows.length > 0) {
+      state.pendingOwner = state.openWindows[0]!;
+      saveState(state);
+      return;
+    }
     const rollup = state.days[state.pendingDay] ?? emptyReliabilityRollup();
     rollup.cleanExits = Math.min(rollup.cleanExits + 1, MAX_COUNT);
     state.days[state.pendingDay] = rollup;
     state.pendingDay = null;
+    state.pendingOwner = null;
     saveState(state);
   } catch {
     // Fail-silent.
@@ -373,32 +407,44 @@ export function markCleanExit(windowLabel?: string | null): void {
 /** Begin a session: a still-pending marker from an earlier day/session
  *  means that session never exited cleanly → one crash, attributed to
  *  the day it started. Then count this start and set the marker.
- *  Registers the clean-exit listeners once (no ID is stored). Only the
- *  first project window counts or clears the marker (sweep 131), so a
- *  sibling window can neither inflate sessions nor mask a crash. */
+ *  Registers the clean-exit listeners once per label. The first window
+ *  to begin owns the marker (sweep 131/132); siblings register presence
+ *  only, so they can neither inflate sessions nor mask a crash, and the
+ *  owner hands off to a survivor on close. */
 export function beginTelemetrySession(when: Date = new Date(), windowLabel?: string | null): void {
-  // Sweep 131: every project window runs main.tsx, so an ungated begin
-  // counted one session (and re-counted a pending crash) per window
-  // opened. Only the first project window ("project-1", the shell's
-  // creation-order label — the same gate the Welcome dialog uses)
-  // counts; null/omitted (tests, web) keeps the single-window path.
-  if (windowLabel != null && windowLabel !== "project-1") return;
   try {
     if (!loadTelemetryReliabilityConsent()) return;
     const state = loadState();
     const today = telemetryDayOf(when);
-    if (state.pendingDay) {
-      const crashed = state.days[state.pendingDay] ?? emptyReliabilityRollup();
-      crashed.crashes = Math.min(crashed.crashes + 1, MAX_COUNT);
-      state.days[state.pendingDay] = crashed;
+    // Sweep 131/132: every project window runs main.tsx, so an ungated
+    // begin counted one session per window opened. The first window to
+    // begin owns the marker; siblings only register presence (so the
+    // owner can hand off on close, markCleanExit). A begin by the
+    // owner label with a marker still pending is a relaunch after a
+    // crash — count it as before. Null/omitted (tests, web) keeps the
+    // single-window path.
+    if (state.pendingDay && windowLabel != null && (state.pendingOwner ?? "project-1") !== windowLabel) {
+      if (!state.openWindows.includes(windowLabel)) state.openWindows.push(windowLabel);
+      saveState(state);
+    } else {
+      if (state.pendingDay) {
+        const crashed = state.days[state.pendingDay] ?? emptyReliabilityRollup();
+        crashed.crashes = Math.min(crashed.crashes + 1, MAX_COUNT);
+        state.days[state.pendingDay] = crashed;
+      }
+      const rollup = state.days[today] ?? emptyReliabilityRollup();
+      rollup.sessionsStarted = Math.min(rollup.sessionsStarted + 1, MAX_COUNT);
+      state.days[today] = rollup;
+      state.pendingDay = today;
+      state.pendingOwner = windowLabel ?? null;
+      // A counted start supersedes any stale presence list (a crash
+      // leaves labels of windows that no longer exist).
+      state.openWindows = windowLabel != null ? [windowLabel] : [];
+      saveState(state);
     }
-    const rollup = state.days[today] ?? emptyReliabilityRollup();
-    rollup.sessionsStarted = Math.min(rollup.sessionsStarted + 1, MAX_COUNT);
-    state.days[today] = rollup;
-    state.pendingDay = today;
-    saveState(state);
-    if (!exitListenersInstalled && typeof window !== "undefined" && typeof window.addEventListener === "function") {
-      exitListenersInstalled = true;
+    const label = windowLabel ?? null;
+    if (!exitListenerLabels.has(label) && typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      exitListenerLabels.add(label);
       window.addEventListener("pagehide", () => markCleanExit(windowLabel));
       window.addEventListener("beforeunload", () => markCleanExit(windowLabel));
     }

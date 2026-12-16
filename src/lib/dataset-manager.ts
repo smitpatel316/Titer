@@ -330,8 +330,10 @@ export function graphsShowingDataSet(
     const node = nodes[id];
     if (!node || node.type !== "graph") continue;
     const plotted = plottedSetNames(node, tableType, tableNode?.data);
-    const sets = node.graphOptions?.sets ?? [];
-    if (plotted === null || plotted.includes(setName) || sets.includes(setName)) shown.push(id);
+    // Sweep 132: no `sets` OR here — types returning `opts.sets` already
+    // carry it in `plotted`, and sets-blind types ignore the filter when
+    // drawing, so a stale filter must not report them as showing it.
+    if (plotted === null || plotted.includes(setName)) shown.push(id);
   }
   return shown;
 }
