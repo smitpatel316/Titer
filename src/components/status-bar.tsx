@@ -71,23 +71,24 @@ export function StatusBar() {
     getOpeningStatus,
   );
   const linked = activeNode ? linkedSheetIds(activeNode, nodes, childOrder) : [];
-  // The popup resolves when its menu closes, so the button can honestly
-  // carry aria-expanded while the menu is up.
+  // aria-expanded clears on the popup's DISMISSAL signal (Low#134), not
+  // when the popupMenu promise merely settles — the two are the same point
+  // today (the native command blocks until the menu closes, the fallback
+  // resolves at close), but the expanded state now hangs off the named
+  // signal in native.ts, so it cannot go false while a menu is visible
+  // if the settle semantics ever move.
   const [linkedOpen, setLinkedOpen] = React.useState(false);
   const openLinked = async (e: React.MouseEvent) => {
     if (!activeNode || linked.length === 0) return;
     setLinkedOpen(true);
-    try {
-      await popupMenu(
-        linked.map((id) => ({
-          text: nodes[id]?.name ?? id,
-          action: () => setActiveNode(id),
-        })),
-        { clientX: e.clientX, clientY: e.clientY },
-      );
-    } finally {
-      setLinkedOpen(false);
-    }
+    await popupMenu(
+      linked.map((id) => ({
+        text: nodes[id]?.name ?? id,
+        action: () => setActiveNode(id),
+      })),
+      { clientX: e.clientX, clientY: e.clientY },
+      () => setLinkedOpen(false),
+    );
   };
   // Live regions stay mounted (sr-only while empty): a region created
   // together with its content is not announced by several screen
