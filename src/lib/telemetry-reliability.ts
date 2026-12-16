@@ -351,7 +351,11 @@ let exitListenersInstalled = false;
  *  close (or reload — indistinguishable without IDs, and harmless: the
  *  reload's own start is counted next launch) clears the marker; a
  *  crash/kill leaves it for the next launch to count as a crash. */
-export function markCleanExit(): void {
+export function markCleanExit(windowLabel?: string | null): void {
+  // Sweep 131: only the first project window owns the session marker
+  // (see beginTelemetrySession); a sibling window closing must not
+  // clear it and mask a crash. Null/omitted = outside the shell.
+  if (windowLabel != null && windowLabel !== "project-1") return;
   try {
     if (!loadTelemetryReliabilityConsent()) return;
     const state = loadState();
@@ -369,10 +373,16 @@ export function markCleanExit(): void {
 /** Begin a session: a still-pending marker from an earlier day/session
  *  means that session never exited cleanly → one crash, attributed to
  *  the day it started. Then count this start and set the marker.
- *  Registers the clean-exit listeners once (no ID is stored; multiple
- *  windows share the day marker, so a sibling window's clean exit can
- *  mask another's crash — the accepted cost of ID-less counting). */
-export function beginTelemetrySession(when: Date = new Date()): void {
+ *  Registers the clean-exit listeners once (no ID is stored). Only the
+ *  first project window counts or clears the marker (sweep 131), so a
+ *  sibling window can neither inflate sessions nor mask a crash. */
+export function beginTelemetrySession(when: Date = new Date(), windowLabel?: string | null): void {
+  // Sweep 131: every project window runs main.tsx, so an ungated begin
+  // counted one session (and re-counted a pending crash) per window
+  // opened. Only the first project window ("project-1", the shell's
+  // creation-order label — the same gate the Welcome dialog uses)
+  // counts; null/omitted (tests, web) keeps the single-window path.
+  if (windowLabel != null && windowLabel !== "project-1") return;
   try {
     if (!loadTelemetryReliabilityConsent()) return;
     const state = loadState();
@@ -389,8 +399,8 @@ export function beginTelemetrySession(when: Date = new Date()): void {
     saveState(state);
     if (!exitListenersInstalled && typeof window !== "undefined" && typeof window.addEventListener === "function") {
       exitListenersInstalled = true;
-      window.addEventListener("pagehide", () => markCleanExit());
-      window.addEventListener("beforeunload", () => markCleanExit());
+      window.addEventListener("pagehide", () => markCleanExit(windowLabel));
+      window.addEventListener("beforeunload", () => markCleanExit(windowLabel));
     }
   } catch {
     // Fail-silent.
