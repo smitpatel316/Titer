@@ -45,7 +45,11 @@ fn effective_timeout_ms(timeout_ms: Option<u64>) -> u64 {
 const ALLOWED_METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
 /// Headers never forwarded (mirrors `BLOCKED_HEADERS`).
-const BLOCKED_HEADERS: [&str; 9] = [
+/// `accept-encoding` is blocked (sweep 132): decompression is off
+/// (see `client`), so a plugin asking for gzip would get raw
+/// compressed bytes back as if they were the body.
+const BLOCKED_HEADERS: [&str; 10] = [
+    "accept-encoding",
     "host",
     "content-length",
     "connection",
@@ -74,6 +78,36 @@ pub struct PluginFetchHop {
 /// read (see `plugin_fetch_hop`).
 fn is_redirect_status(status: u16) -> bool {
     matches!(status, 301 | 302 | 303 | 307 | 308)
+}
+
+/// Whether a status carries no body (sweep 132): 1xx, 204, 205 and
+/// 304. A 304's Content-Length describes the would-be 200 body
+/// (RFC 9110 section 15.4.5 explicitly allows it), so the declared-length
+/// truncation shortcut must not fire for these — revalidating a
+/// >25 MiB resource is an empty 304, not a size error.
+fn is_bodyless_status(status: u16) -> bool {
+    (100..200).contains(&status) || matches!(status, 204 | 205 | 304)
+}
+
+/// Whether a declared Content-Length truncates without reading:
+/// only when a body is actually expected (not HEAD, not a bodyless
+/// status) and the declared length passes the cap.
+fn declared_length_truncates(is_head: bool, status: u16, content_length: Option<u64>) -> bool {
+    !is_head
+        && !is_bodyless_status(status)
+        && content_length.is_some_and(|len| len > MAX_BODY_BYTES as u64)
+}
+
+/// Whether a Content-Encoding value names a coding this transport
+/// cannot hand back (sweep 132): decompression is off and identity
+/// is forced on the request, but a server/CDN may gzip regardless —
+/// its bytes must be refused, never returned as if they were the
+/// body. `identity` (and an empty value) is the only pass.
+fn unsupported_content_encoding(value: &str) -> bool {
+    value
+        .split(',')
+        .map(|coding| coding.trim())
+        .any(|coding| !coding.is_empty() && !coding.eq_ignore_ascii_case("identity"))
 }
 
 fn client() -> &'static reqwest::Client {
@@ -146,6 +180,10 @@ pub async fn plugin_fetch_hop(
             reqwest::header::HeaderValue::from_str(value).map_err(|_| "plugin fetch: bad header value".to_string())?;
         request = request.header(header_name, header_value);
     }
+    // Identity only (sweep 132): decompression is off on the client,
+    // so say so on the wire — a plugin-supplied Accept-Encoding is
+    // blocked above and can never override this.
+    request = request.header(reqwest::header::ACCEPT_ENCODING, "identity");
     if let Some(encoded) = body_base64 {
         // Cap before decoding: base64 expands ~4/3, so an encoded
         // body past that bound cannot decode within the cap — refuse
@@ -191,10 +229,30 @@ pub async fn plugin_fetch_hop(
         });
     }
 
+    // A body that arrives compressed despite the identity request
+    // (sweep 132) is refused outright: with decompression off its
+    // bytes are not the body, and neither the hop nor the broker
+    // could tell. Bodyless statuses and HEAD read no body, so a
+    // would-be-200 Content-Encoding on a 304 is not refused.
+    if !is_head && !is_bodyless_status(status) {
+        if let Some(encoding) = response.headers().get(reqwest::header::CONTENT_ENCODING) {
+            let unsupported = match encoding.to_str() {
+                Ok(value) => unsupported_content_encoding(value),
+                Err(_) => true,
+            };
+            if unsupported {
+                return Err(
+                    "plugin fetch: server sent a compressed body despite an identity request"
+                        .to_string(),
+                );
+            }
+        }
+    }
+
     // A declared Content-Length past the cap truncates without
     // reading a byte (identity encoding, above, makes the header
     // describe the bytes that would actually arrive).
-    if !is_head && response.content_length().is_some_and(|len| len > MAX_BODY_BYTES as u64) {
+    if declared_length_truncates(is_head, status, response.content_length()) {
         return Ok(PluginFetchHop { status, location, content_type, body_base64: String::new(), body_truncated: true });
     }
     let mut body: Vec<u8> = Vec::new();
@@ -236,6 +294,37 @@ mod tests {
         for status in [200, 300, 304, 404, 500] {
             assert!(!is_redirect_status(status), "{status}");
         }
+    }
+
+    #[test]
+    fn accept_encoding_is_blocked_and_compressed_bodies_refused() {
+        // Sweep 132 Low: with decompression off, a plugin-supplied
+        // Accept-Encoding: gzip (or a server gzipping regardless)
+        // returned raw compressed bytes as the body.
+        assert!(BLOCKED_HEADERS.contains(&"accept-encoding"));
+        assert!(!unsupported_content_encoding("identity"));
+        assert!(!unsupported_content_encoding("Identity"));
+        assert!(!unsupported_content_encoding(""));
+        assert!(unsupported_content_encoding("gzip"));
+        assert!(unsupported_content_encoding("gzip, br"));
+        assert!(unsupported_content_encoding("identity, gzip"));
+    }
+
+    #[test]
+    fn bodyless_statuses_never_truncate_on_declared_length() {
+        // Sweep 132 Low: a 304's Content-Length describes the
+        // would-be 200 body; revalidating a >25 MiB resource must
+        // return the empty 304, not a size truncation. 204/205/1xx
+        // and HEAD likewise; a real over-cap body still truncates.
+        let huge = Some(MAX_BODY_BYTES as u64 + 1);
+        for status in [100, 101, 204, 205, 304] {
+            assert!(is_bodyless_status(status), "{status}");
+            assert!(!declared_length_truncates(false, status, huge), "{status}");
+        }
+        assert!(!declared_length_truncates(true, 200, huge), "HEAD");
+        assert!(declared_length_truncates(false, 200, huge));
+        assert!(!declared_length_truncates(false, 200, Some(12)));
+        assert!(!declared_length_truncates(false, 200, None));
     }
 
     #[test]
