@@ -115,14 +115,13 @@ for (const variant of ["authorization ", " Authorization", "\tauthorization", "a
     ["https://a.example", "https://b.example"],
     { url: "https://a.example/start", headers: { [variant]: "tok", "X-Keep": "1" } },
   );
+  // Combined with #261's validator, whitespace variants are refused
+  // before any hop — stronger than stripping them at redirect time.
+  // The trim-aware strip below remains defence in depth.
   check(
-    `auth variant ${JSON.stringify(variant)} stripped cross-origin (hop transport) and stays stripped`,
-    viaHop.calls.length === 3 &&
-      keyIs(viaHop.calls[0].headers, "authorization") &&
-      !keyIs(viaHop.calls[1].headers, "authorization") &&
-      !keyIs(viaHop.calls[2].headers, "authorization") &&
-      viaHop.calls[1].headers["X-Keep"] === "1",
-    `hop2=${JSON.stringify(viaHop.calls[1]?.headers ?? {})}`,
+    `auth variant ${JSON.stringify(variant)} rejected pre-hop (hop transport)`,
+    viaHop.calls.length === 0 && viaHop.error.includes("not a valid header name"),
+    `calls=${viaHop.calls.length} err=${viaHop.error}`,
   );
 }
 {
@@ -135,9 +134,9 @@ for (const variant of ["authorization ", " Authorization", "\tauthorization", "a
     { url: "https://a.example/start", headers: { "authorization ": "tok" } },
   );
   check(
-    "auth variant stripped cross-origin (fetch transport record)",
-    viaFetch.calls.length === 2 && !keyIs(viaFetch.calls[1].headers, "authorization"),
-    `hop2=${JSON.stringify(viaFetch.calls[1]?.headers ?? {})}`,
+    "auth variant rejected pre-hop (fetch transport)",
+    viaFetch.calls.length === 0 && viaFetch.error.includes("not a valid header name"),
+    `calls=${viaFetch.calls.length} err=${viaFetch.error}`,
   );
   const ct = await runHop(
     [
@@ -148,9 +147,9 @@ for (const variant of ["authorization ", " Authorization", "\tauthorization", "a
     { url: "https://a.example/up", method: "POST", headers: { "content-type ": "text/plain" }, body: { x: 1 } },
   );
   check(
-    "content-type variant stripped on 302 POST->GET",
-    ct.calls.length === 2 && ct.calls[1].method === "GET" && !keyIs(ct.calls[1].headers, "content-type"),
-    `hop2=${JSON.stringify(ct.calls[1]?.headers ?? {})} method=${ct.calls[1]?.method ?? ""}`,
+    "content-type variant rejected pre-hop",
+    ct.calls.length === 0 && ct.error.includes("not a valid header name"),
+    `calls=${ct.calls.length} err=${ct.error}`,
   );
   check(
     "multipart guard rejects content-type variant",
@@ -163,17 +162,16 @@ for (const variant of ["authorization ", " Authorization", "\tauthorization", "a
       }),
     ),
   );
-  const jsonOut = hf.validateHostFetchArgs({
-    url: "https://a.example/up",
-    method: "POST",
-    headers: { "content-type ": "text/plain" },
-    body: { x: 1 },
-  });
-  const ctKeys = Object.keys(jsonOut.headers).filter((k) => k.trim().toLowerCase() === "content-type");
   check(
-    "JSON default does not duplicate a content-type variant header",
-    ctKeys.length === 1 && jsonOut.headers[ctKeys[0]] === "text/plain",
-    `headers=${JSON.stringify(jsonOut.headers)}`,
+    "JSON body with a content-type variant is rejected, not duplicated",
+    throws(() =>
+      hf.validateHostFetchArgs({
+        url: "https://a.example/up",
+        method: "POST",
+        headers: { "content-type ": "text/plain" },
+        body: { x: 1 },
+      }),
+    ),
   );
 }
 
