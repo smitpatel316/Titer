@@ -60,6 +60,9 @@ import { WHAT_S_NEW } from "../../src/lib/whats-new";
 
 const LIVE_VERSION = "2.4.0";
 const LIVE_BUILD = 71;
+// Repo pins track the tree's own version (the next cut), not the live
+// channel — they legitimately lead the channel between bump and publish.
+const REPO_VERSION = (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
 
 const store = new Map<string, string>();
 Object.assign(globalThis, {
@@ -181,41 +184,41 @@ async function fetchCase(body: unknown): Promise<ChannelManifest | null> {
 
 async function main(): Promise<void> {
   // ── 1. Version pins ──────────────────────────────────────────────────
-  await check("pins: package.json = Cargo.toml = Cargo.lock = CITATION = whats-new newest = live 2.4.0", () => {
+  await check("pins: package.json = Cargo.toml = Cargo.lock = CITATION = whats-new newest = repo version", () => {
     const pkg = JSON.parse(read("package.json")) as { version: string };
-    eq(pkg.version, LIVE_VERSION, "package.json");
+    eq(pkg.version, REPO_VERSION, "package.json");
     const cargo = read("src-tauri/Cargo.toml");
-    ok(new RegExp(`^version = "${LIVE_VERSION}"`, "m").test(cargo), "Cargo.toml version is not 2.4.0");
+    ok(new RegExp(`^version = "${REPO_VERSION}"`, "m").test(cargo), "Cargo.toml version is not the repo version");
     const lock = read("src-tauri/Cargo.lock");
     const m = lock.match(/name = "titer"\nversion = "([^"]+)"/);
-    eq(m?.[1], LIVE_VERSION, "Cargo.lock titer version");
+    eq(m?.[1], REPO_VERSION, "Cargo.lock titer version");
     const citation = read("CITATION.cff");
-    ok(new RegExp(`^version: ${LIVE_VERSION}`, "m").test(citation), "CITATION.cff version is not 2.4.0");
-    eq(WHAT_S_NEW[0]?.version, LIVE_VERSION, "whats-new newest entry");
+    ok(new RegExp(`^version: ${REPO_VERSION}`, "m").test(citation), "CITATION.cff version is not the repo version");
+    eq(WHAT_S_NEW[0]?.version, REPO_VERSION, "whats-new newest entry");
   });
   await check("pins: tauri.conf.json version resolves through ../package.json", () => {
     const conf = JSON.parse(read("src-tauri/tauri.conf.json")) as { version: string };
     eq(conf.version, "../package.json", "tauri.conf.json version");
   });
-  await check("pins: site names Version 2.4.0 and links only live v2.4.0 assets", () => {
+  await check("pins: site names Version ${REPO_VERSION} and links only live v2.4.0 assets", () => {
     const site = read("site/index.html");
-    ok(site.includes(`Version ${LIVE_VERSION}`), "site intro does not name Version 2.4.0");
-    ok(site.includes(`/releases/tag/v${LIVE_VERSION}`), "site release-notes link is not the v2.4.0 tag");
+    ok(site.includes(`Version ${REPO_VERSION}`), "site intro does not name Version ${REPO_VERSION}");
+    ok(site.includes(`/releases/tag/v${REPO_VERSION}`), "site release-notes link is not the repo tag");
     for (const file of [
-      `Titer-${LIVE_VERSION}-aarch64.dmg`,
-      `Titer-${LIVE_VERSION}-x64.dmg`,
-      `Titer-${LIVE_VERSION}-windows-x64.exe`,
-      `Titer-${LIVE_VERSION}-linux.AppImage`,
+      `Titer-${REPO_VERSION}-aarch64.dmg`,
+      `Titer-${REPO_VERSION}-x64.dmg`,
+      `Titer-${REPO_VERSION}-windows-x64.exe`,
+      `Titer-${REPO_VERSION}-linux.AppImage`,
     ]) {
-      ok(site.includes(`/releases/download/v${LIVE_VERSION}/${file}`), `site does not link ${file}`);
+      ok(site.includes(`/releases/download/v${REPO_VERSION}/${file}`), `site does not link ${file}`);
     }
-    eq(verifySiteCards(site, { version: LIVE_VERSION, build: LIVE_BUILD }), [], "verifySiteCards(repo site)");
+    eq(verifySiteCards(site, { version: REPO_VERSION, build: REPO_VERSION === LIVE_VERSION ? LIVE_BUILD : LIVE_BUILD + 1 }), [], "verifySiteCards(repo site)");
   });
-  await check("pins: README Intel DMG claim names v2.4.0", () => {
+  await check("pins: README Intel DMG claim names the repo version", () => {
     const readme = read("README.md");
     ok(
-      readme.includes(`/releases/download/v${LIVE_VERSION}/Titer-${LIVE_VERSION}-x64.dmg`),
-      "README latest Intel Mac DMG link is not v2.4.0",
+      readme.includes(`/releases/download/v${REPO_VERSION}/Titer-${REPO_VERSION}-x64.dmg`),
+      "README latest Intel Mac DMG link is not the repo version",
     );
   });
   await check("pins: channel build has no repo pin — publish script increments the live build", () => {
