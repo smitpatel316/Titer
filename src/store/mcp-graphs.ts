@@ -726,9 +726,10 @@ function validatedRefLines(job: McpJob, value: unknown): RefLine[] {
   });
 }
 
-/** One linked analysis id, checked: a missing id, or one naming a non-analysis, is an
- *  error; one from another table, or not computed yet, is a warning (the graph still
- *  builds — it shows the link as missing until the analysis is run). */
+/** One linked analysis id, checked: a missing id, one naming a non-analysis, or a
+ *  single-link field naming another table's analysis is an error (Low #260); one not
+ *  computed yet is a warning (the graph still builds — it shows the link as missing
+ *  until the analysis is run). */
 function checkLink(
   job: McpJob,
   key: string,
