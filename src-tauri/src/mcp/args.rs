@@ -1069,7 +1069,9 @@ pub struct EditTableArgs {
     /// set-calculated-variable, remove-calculated-variable,
     /// set-variable-type, set-level-order, set-decimal-places, paste-link,
     /// remove-link, generate-series, paste-transposed (seq 230),
-    /// add-data-set, reorder-data-set or remove-data-set (seq 309).
+    /// add-data-set, reorder-data-set or remove-data-set (seq 309),
+    /// sort-rows, rename-subcolumn, set-integer-column or
+    /// set-row-titles-hidden (seq 334/335/337/338).
     pub op: String,
     /// insert/delete-rows, insert/delete-columns: the 0-based row or
     /// column to act at (rows and columns are 0-based; column 0 holds the
@@ -1175,6 +1177,28 @@ pub struct EditTableArgs {
     /// None.)
     #[serde(default)]
     pub places: Option<Option<i64>>,
+    /// sort-rows: the sort direction — "asc" (default) or "desc".
+    #[serde(default)]
+    pub direction: Option<String>,
+    /// set-integer-column: whether the column takes whole numbers only
+    /// (seq 337). The field must be present for the op.
+    #[serde(default)]
+    pub integer: Option<bool>,
+    /// set-row-titles-hidden: whether the row-title column is hidden
+    /// (seq 338, display only). The field must be present for the op.
+    #[serde(default)]
+    pub hidden: Option<bool>,
+}
+
+/// Args for `titer_check_table_compatibility`: the table to preflight
+/// (seq 328).
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct CheckTableCompatibilityArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The table's id, as shown by titer_list_tables.
+    pub table_id: String,
 }
 
 /// Args for `titer_refresh_linked_data`: the table whose linked source file

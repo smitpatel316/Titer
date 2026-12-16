@@ -1,6 +1,6 @@
 // MCP tools in the in-app AI chat (2.0.20).
 //
-// The chat backend offers a subset of the 111 MCP tools to the model and
+// The chat backend offers a subset of the 112 MCP tools to the model and
 // executes the model's calls in-process against the shared `McpState` —
 // no HTTP round-trip to the MCP server. The dispatch question from the
 // design (MCP-TOOLS-IN-CHAT-DESIGN.md §3, "the one implementation
@@ -221,8 +221,8 @@ pub fn tier_for(name: &str, annotations: Option<&rmcp::model::ToolAnnotations>) 
 /// silently.
 ///
 /// NOTE (Dec 2, 2026): historical baseline was 29 default tools (26 read-only
-/// and 3 analysis), then 30 with titer_recommend_tests, now 28 read-only
-/// and 3 analysis = 31 default tools with titer_read_floating_notes. The
+/// and 3 analysis), then 30 with titer_recommend_tests, now 30 read-only
+/// and 3 analysis = 32 default tools (titer_check_table_compatibility joins with plane5). The
 /// computed set is authoritative.
 pub fn chat_default_tool_names(server: &TiterMcpServer) -> Vec<String> {
     let mut names: Vec<String> = server
@@ -1108,6 +1108,7 @@ mod tests {
             names,
             vec![
                 "titer_apply_flow_gates",
+                "titer_check_table_compatibility",
                 "titer_cloud_list",
                 "titer_cloud_metadata",
                 "titer_cloud_revisions",
@@ -1145,7 +1146,7 @@ mod tests {
 
     #[test]
     fn all_router_tools_convert_to_typed_genai_tools() {
-        // Every one of the 111 converts, and every converted schema is
+        // Every one of the 112 converts, and every converted schema is
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);
@@ -1156,7 +1157,7 @@ mod tests {
         }
         // The full router converts too, not just the default set.
         let all = server().tool_router().list_all();
-        assert_eq!(all.len(), 111, "the router still carries 111 tools");
+        assert_eq!(all.len(), 112, "the router still carries 112 tools");
         for tool in &all {
             assert!(tool.input_schema.get("type").and_then(|v| v.as_str()) == Some("object"), "{}", tool.name);
         }

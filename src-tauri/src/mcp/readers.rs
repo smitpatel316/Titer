@@ -1034,6 +1034,14 @@ pub(super) fn table_summary_at(
                 .and_then(|d| d.get(header.as_str()))
                 .and_then(|v| v.as_i64())
         );
+        // The column's integer-only declaration (seq 337): present on
+        // every data column, false when the column takes any entry.
+        summary["integer_only"] = serde_json::json!(
+            data.get("integerColumns")
+                .and_then(|d| d.get(header.as_str()))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+        );
         column_summaries.push(summary);
     }
     let mut out = serde_json::json!({
@@ -1045,6 +1053,7 @@ pub(super) fn table_summary_at(
         "data_columns": columns.len().saturating_sub(1),
         "columns": column_summaries,
         "excluded_cells": excluded.len(),
+        "row_titles_hidden": data.get("hideRowTitles").and_then(|v| v.as_bool()).unwrap_or(false),
         "units_note": "Titer tables record no units field; unit_hint is parsed from header brackets (e.g. [nM]) where present.",
         "notes": data.get("notes").and_then(|v| v.as_str()),
     });
