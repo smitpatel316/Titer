@@ -850,6 +850,11 @@ function validateGraphOptions(
             job,
             `option “pointOffsets” needs individual points — xyReplicates “mean” draws keyless summarized points nothing would move.`,
           );
+        if (graphType === "grouped-bars" && raw.showPoints === false)
+          throw jobErr(
+            job,
+            `option “pointOffsets” needs the points overlay — a “grouped-bars” graph without “showPoints” draws bars only, so no points carry keys to nudge (the Format panel refuses the nudge rows there too).`,
+          );
         // Seq 365 summary path (mirrors the Format panel's gate in
         // graph-view.tsx): on a summary-format grouped table the grouped
         // builders draw no individual points at all — grouped-scatter

@@ -99,6 +99,16 @@ for (const gt of ["grouped-scatter", "grouped-bars-scatter", "grouped-bars"]) {
     refused,
   );
 }
+{
+  const refused = outcome(() =>
+    executeBuildGraph(buildJob("grouped-bars", { showPoints: false, ...offsets }), depsFor(groupedReplicates)),
+  );
+  check(
+    "365 FIX MCP refuses pointOffsets on grouped-bars with showPoints off",
+    refused.includes("pointOffsets") && refused.includes("showPoints"),
+    refused,
+  );
+}
 // Positive controls: the same offsets still build over replicates, and a
 // summary graph without offsets still builds (the refusal is nudge-only).
 {
