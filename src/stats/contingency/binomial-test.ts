@@ -33,6 +33,24 @@ export async function runBinomialTest(
   if (observed.some((v) => v < 0)) return { error: "Counts can't be negative." };
   const n = k + other;
   if (n === 0) return { error: `“${column}” is empty (all counts are zero).` };
+  // Counts near 1e308 overflow the trial count: it would reach R as the
+  // literal text "Infinity" and fail there with a meaningless error.
+  if (!Number.isFinite(n))
+    return {
+      error:
+        "The counts are too large: the number of trials overflows (past about 1.8×10^308). " +
+        "Check the entered counts and try again.",
+    };
+  // A finite n can still break R's binom.test: past about 1e9 trials it
+  // builds outcome vectors of that length ("result would be too long a
+  // vector" / allocation failure on a skewed split), and its exact-quantile
+  // interval goes inaccurate or null on huge symmetric splits. Refuse there.
+  if (n > 1e9)
+    return {
+      error:
+        "The counts are too large: the number of trials is past 1×10^9, beyond what R's exact " +
+        "binomial computation can hold. Check the entered counts and try again.",
+    };
 
   const p0 = params?.expectedProportion ?? 0.5;
   if (!Number.isFinite(p0) || p0 < 0 || p0 > 1)

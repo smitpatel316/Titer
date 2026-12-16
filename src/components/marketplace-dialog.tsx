@@ -259,7 +259,7 @@ export function MarketplaceDialog() {
             Only the permissions you check are granted. Unchecked permissions stay denied.
           </p>
           {zeroGrantWarningText && (
-            <p role="alert" className="text-regular text-red-600">
+            <p role="alert" className="text-regular text-support-red">
               {zeroGrantWarningText}
             </p>
           )}
@@ -402,7 +402,7 @@ export function MarketplaceDialog() {
         </>
       )}
       {error && (
-        <p role="alert" className="text-regular text-red-600">
+        <p role="alert" className="text-regular text-support-red">
           Error: {error}
         </p>
       )}

@@ -18,10 +18,14 @@ import {
   readUseDocumentSource,
 } from "./ts-source";
 import { registerAiChatChecks } from "./checks/ai-chat";
+import { registerAiMcpDescriptionChecks } from "./checks/ai-mcp-descriptions";
 import { registerCliChecks } from "./checks/cli";
 import { registerTrackChecks } from "./checks/tracks";
 import { registerLaunchDialogChecks } from "./checks/launch-dialog";
+import { registerSweep127UiChecks } from "./checks/sweep-127-ui";
 import { registerTerminalChecks } from "./checks/terminal";
+import { registerPluginPermissionIntersectionChecks } from "./checks/plugin-permission-intersection";
+import { registerAxisFrameInspectorChecks } from "./plane3/axis-frame-inspector";
 import * as vm from "node:vm";
 import { BUNDLED_REPO_URL, cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, evalNamedVectorWithVectors, evalPluginNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageRepoSource, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
 import { base64Decode, base64Encode, binaryPayloadsFor, expandBinaryInline, poisonBinaryVectorForError, resetBinaryVectorsForTests, setBinaryVectorsEnabled, setBinaryVectorThreshold, verifyBinaryPayload } from "../src/stats/binary-vectors";
@@ -116,6 +120,7 @@ import {
   syncPaneRingFromFocus,
   type PaneId,
 } from "../src/lib/pane-focus";
+import { isTextEditingTarget, shouldToggleTerminal } from "../src/lib/terminal-shortcut";
 import {
   applyGalleryPalette,
   applyGalleryResize,
@@ -176,8 +181,10 @@ import {
   CALC_FUNCTION_NAMES,
   CALC_FUNCTION_REFERENCE,
   addCalculatedVariable,
+  createBroadcastMemo,
   parseFormula,
   recomputeCalculated,
+  recomputeCalculatedFrom,
   removeCalculatedVariable,
   renameVariableInFormula,
   setCalculatedFormula,
@@ -256,6 +263,7 @@ import {
   convertNestedImportToNested,
   convertCommaDecimals,
   copiedCellsFor,
+  COPY_CELL_LIMIT,
   defaultPasteSpecialOptions,
   defaultRowGroups,
   deleteColumns,
@@ -273,6 +281,10 @@ import {
   parseClipboardHTML,
   parseTSV,
   parseTiterCells,
+  parseTiterCellsFull,
+  applyPastedMarks,
+  fillMarks,
+  transposeMarks,
   pasteNames,
   pasteOverflowAdvice,
   pasteSpecialBlock,
@@ -300,6 +312,7 @@ import {
   toTiterCells,
   toTSV,
   transposeBlock,
+  transposeTable,
   writeBlock,
   xFormatOf,
 } from "../src/views/tables/table-data";
@@ -384,8 +397,8 @@ import { buildPanelFigure, frozenFigureNodes } from "../src/views/figures/panel-
 import type { McpJob } from "../src/native";
 import { nestedMeans } from "../src/stats/nested/base";
 import { runNestedTTest } from "../src/stats/nested/nested-t-test";
-import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, builtinBounds, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, globalParamBounds, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, warmStartFit, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
-import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, declareGroupsInline, describe, describedBy, incompleteRows, missingColumn, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
+import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, builtinBounds, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, globalParamBounds, profileCiStatements, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, warmStartFit, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
+import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, declareGroupsInline, describe, describedBy, effectSizeRow, incompleteRows, missingColumn, R_ADJUST, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
 import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
 import { hclustAvgSilhouette, hclustClusterWithinSs, hclustDistanceMatrix, hclustSuggestedK, hclustWithinSs } from "../src/stats/multiple/hierarchical-clustering";
@@ -438,7 +451,7 @@ import {
 } from "../src/views/graphs/axis-breaks";
 import { runWorkflow, validateWorkflow, type Workflow, type WorkflowHost } from "../src/workflows";
 import { checkNormality } from "../src/views/analyses/normality-check";
-import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, DENSE_NOTE_NAME, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, pointsOverAxes, refLineParts, rowValues, scatterOffsets, sideBySide, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, titleOf, vectorTraces, visibleOutline, whiskerBounds, withCaps, withoutDenseNote, withTitle, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
+import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, DENSE_NOTE_NAME, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, pointsOverAxes, refLineParts, rowValues, scatterOffsets, seriesPoints, sideBySide, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, titleOf, vectorTraces, visibleOutline, whiskerBounds, withCaps, withoutDenseNote, withTitle, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
 import {
   drawnKeys,
   drawnStyle,
@@ -649,6 +662,8 @@ import {
   composeFigureSvg,
   DEFAULT_LABEL_STYLE,
   duplicateLabels,
+  figureCellMenu,
+  figurePanelMenu,
   FIGURE_ARRANGEMENT_PRESETS,
   FIGURE_IMAGE_MAX_DATA_URL,
   FIGURE_RESOLUTIONS,
@@ -660,13 +675,24 @@ import {
   newFigurePanels,
   panelPlotSize,
   panelRects,
+  panelsOverlap,
   parseFigurePreset,
+  placeFigurePanel,
   planFigureDrop,
   presetLabel,
   sharedLegendCheck,
   validateFigureSize,
 } from "../src/lib/figure";
 import { buildBaseFigure, buildGraphFigure, type AnalysisRunner } from "../src/views/graphs/graph-figure";
+import { withInset } from "../src/views/graphs/graph-inset";
+import {
+  decodeTiff,
+  linkedImageMimeForBytes,
+  linkedRefFor,
+  rebaseLinkedImageNodes,
+  rebaseLinkedRef,
+  resolveLinkedPath,
+} from "../src/lib/linked-image";
 import {
   beginFigureDrag,
   endFigureDrag,
@@ -730,7 +756,7 @@ import {
   type ImportChoices,
   type ImportOffer,
 } from "../src/lib/import-choices";
-import { executeExportTableData, resolveTableDataExportOptions, tableTextRows, tableToCsv, tableToTxt, tableToXml, tableToXlsx } from "../src/store/mcp-export";
+import { executeExportTableData, resolveTableDataExportOptions, sheetName, tableTextRows, tableToCsv, tableToTxt, tableToXml, tableToXlsx } from "../src/store/mcp-export";
 import {
   exportTableData,
   serializeTableData,
@@ -773,6 +799,7 @@ import { formatFigureLabels, formatLabelForPlotly, labelRuns } from "../src/lib/
 import type { AnalysisOutcome, AnalysisParams, AnalysisResult, AnalysisType, AnovaParams, ChiSquareGofParams, ComparedCell, DoseResponseSpecialParams, GroupDescriptives, KMeansConsensusRow, LinearRegressionParams, MonteCarloParams, NonlinearRegressionParams, PlotFunctionParams, RegressionCoefficient, RemoveBaselineParams, RmAnovaParams, SimulationSpec, ThreeWayAnovaParams } from "../src/stats/types";
 import { formatSimulatedValue, simulationRCode, validateSimulationSpec } from "../src/stats/simulation/simulate";
 import { aicc, coefficientsForSet, invertMethod, invertModel, nestedPair } from "../src/stats/xy/nonlinear-regression";
+import { R_LINE } from "../src/stats/xy/linear-regression";
 import { evaluate as evaluateCurve } from "../src/views/graphs/fitted-curve";
 import { parseInhibitorConcentration } from "../src/stats/xy/enzyme-inhibition";
 import { runGlobalFit } from "../src/stats/xy/global-fit";
@@ -1659,7 +1686,7 @@ check("ai-connections-copy: detailed permissions and loopback setup stay in thei
   const source = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
   const permissions = source.match(/<Disclosure label="Permissions"[\s\S]*?<\/Disclosure>/)?.[0] ?? "";
   const manualSetup = source.match(/<Disclosure label="Manual setup"[\s\S]*?<\/Disclosure>/)?.[0] ?? "";
-  ok(permissions.includes("28 read-only and 79 that"), "permission details belong with the tool groups");
+  ok(permissions.includes("30 read-only and 82 that"), "permission details belong with the tool groups");
   ok(manualSetup.includes("127.0.0.1"), "local-address details belong with the token");
   ok(!source.includes("never sends data anywhere"), "connected apps can read project data");
 });
@@ -2477,8 +2504,9 @@ check("ui polish: tab bar uses Phosphor icons, a 20px close target, the accent i
   ok(tabBar.includes("opacity-50"), "dragged tab fades");
   ok(tabBar.includes("shadow-[inset_2px_0_0_0_var(--color-accent)]"), "drop-before shows the insertion line");
   ok(tabBar.includes("shadow-[inset_-2px_0_0_0_var(--color-accent)]"), "drop-after shows the insertion line");
-  // Keyboard: tabs are reachable rows, Enter/Space activates.
-  ok(tabBar.includes("tabIndex={0}"), "tabs are keyboard-reachable");
+  // Keyboard: the active tab is the tablist's one stop (roving tabindex,
+  // a11y L3), arrows move between tabs, Enter/Space activates.
+  ok(tabBar.includes("tabIndex={active ? 0 : -1}"), "the active tab is the one keyboard stop in the tablist");
   ok(tabBar.includes('e.key === "Enter"'), "Enter activates a tab");
   // The drop lands on the side the insertion line promised
   // (sweep-baseline F2): "after" inserts past the target, "before" just
@@ -2513,7 +2541,7 @@ check("ui polish: plugin surfaces use the token type scale, the shared Checkbox 
   // Shared Checkbox, not a raw input — permission logic untouched.
   ok(review.includes("<Checkbox"), "review uses the shared Checkbox");
   ok(!review.includes('<input type="checkbox"'), "review has no raw checkbox");
-  ok(review.includes('<p role="alert" className="text-regular text-red-600">'), "review error is the reference error pattern");
+  ok(review.includes('<p role="alert" className="text-regular text-support-red">'), "review error is the reference error pattern (seq 784: support-red token, AA in both themes)");
   // Scorecard: Phosphor icons, not raw glyphs.
   ok(!scorecard.includes("✓"), "scorecard has no raw ✓");
   ok(!scorecard.includes("✗"), "scorecard has no raw ✗");
@@ -2522,7 +2550,7 @@ check("ui polish: plugin surfaces use the token type scale, the shared Checkbox 
   // Isolation error: shared Button, reference error pattern, no red tint box.
   ok(!isolation.includes("red-500"), "isolation error has no red-500 opacity classes");
   ok(!isolation.includes("<button"), "isolation Retry is a shared Button, not a raw button");
-  ok(isolation.includes("text-red-600"), "isolation error uses the reference error color");
+  ok(isolation.includes("text-support-red"), "isolation error uses the reference error color (seq 784 token)");
   ok(isolation.includes("rounded-md bg-control p-3"), "isolation error keeps a card for layout");
 });
 
@@ -2545,7 +2573,7 @@ check("ui polish: marketplace dialog uses the reference Section, wide size, sele
   ok(grantRow.includes("Checkbox"), "review step uses the shared Checkbox");
   ok(!grantRow.includes("<input"), "no raw checkbox in the grant row");
   ok(!dialog.includes("<input"), "no raw inputs in the dialog");
-  ok(dialog.includes('<p role="alert" className="text-regular text-red-600">'), "error is the reference error pattern");
+  ok(dialog.includes('<p role="alert" className="text-regular text-support-red">'), "error is the reference error pattern (seq 784: support-red token)");
 });
 
 check("ui polish: drive-bys use shared primitives (What's New, feedback consent, status bar)", () => {
@@ -2747,14 +2775,15 @@ check("seq 634: graph menu, graph view and dialog surface the saved layouts; the
   const dispatch = readMcpDispatchSource();
   for (const action of ["list-layouts", "save-layout", "apply-layout", "rename-layout", "update-layout", "delete-layout"])
     ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
-  // The §8.3 inventory lives in the graphs allowlist group now: 27 tools
-  // (23 prior + 4 floating-note tools from Track 16 — the code is the
-  // authority and the pin counts the group).
+  // The §8.3 inventory lives in the graphs allowlist group now: 28 tools
+  // (23 prior + 4 floating-note tools from Track 16 + the seq 763
+  // titer_create_graph alias — the code is the authority and the pin
+  // counts the group).
   const graphsGroup = mcpAllowlistGroups(mcp).get("graphs") ?? [];
   deepStrictEqual(
     graphsGroup,
-    ["titer_build_graph", "titer_update_graph", "titer_clone_graph", "titer_unify_graphs", "titer_clone_figure", "titer_freeze_graph", "titer_freeze_figure", "titer_add_drawing_object", "titer_update_drawing_object", "titer_delete_drawing_object", "titer_arrange_drawing_objects", "titer_read_floating_notes", "titer_add_floating_note", "titer_update_floating_note", "titer_delete_floating_note", "titer_create_figure", "titer_update_figure", "titer_create_info_sheet", "titer_update_info_sheet", "titer_list_regenerable_graphs", "titer_regenerate_graphs", "titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"],
-    "the graphs allowlist group must hold exactly the 27 graph/figure/info/floating-note tools",
+    ["titer_build_graph", "titer_create_graph", "titer_update_graph", "titer_clone_graph", "titer_unify_graphs", "titer_clone_figure", "titer_freeze_graph", "titer_freeze_figure", "titer_add_drawing_object", "titer_update_drawing_object", "titer_delete_drawing_object", "titer_arrange_drawing_objects", "titer_read_floating_notes", "titer_add_floating_note", "titer_update_floating_note", "titer_delete_floating_note", "titer_create_figure", "titer_update_figure", "titer_create_info_sheet", "titer_update_info_sheet", "titer_list_regenerable_graphs", "titer_regenerate_graphs", "titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"],
+    "the graphs allowlist group must hold exactly the 28 graph/figure/info/floating-note tools (incl. the titer_create_graph alias)",
   );
   for (const tool of ["titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"])
     ok(graphsGroup.includes(tool), `the graphs allowlist group must hold ${tool}`);
@@ -4110,6 +4139,18 @@ check("run-on-close scripts and Revert to Saved must not read the pre-dispatch s
   ok(
     doc.includes("await writeBackupSnapshot(backupTargetForTab(tabId), savedText, tabId);"),
     "revertToSaved must refresh the backup from the loaded disk text",
+  );
+  // Sweep 122: a save-triggered backup must not overwrite a newer
+  // snapshot with the pre-write text when edits landed during the file
+  // write — both save paths pass the revision their text holds, and
+  // writeBackupSnapshot re-serializes when the tab has moved past it.
+  ok(
+    doc.includes("}, text, tabId, revision);"),
+    "save paths must pass the revision their backup text holds",
+  );
+  ok(
+    doc.includes("latest.current.getTabState(tabId)?.revision === textRevision"),
+    "writeBackupSnapshot must not write stale save text over a newer backup",
   );
 });
 
@@ -6650,6 +6691,30 @@ check("seq 300: the shell installs the F6 handler and the panes carry data-pane 
   ok(/data-pane="notes"/.test(notes), "floating notes layer doesn't mark the notes pane");
   const css = readFileSync("src/styles.css", "utf8");
   ok(/f6-pane-active/.test(css), "styles.css has no rule for the F6 pane ring");
+});
+
+// a11y L3: Ctrl/Cmd+` toggles the terminal dock everywhere except while
+// typing in a text field — and still toggles from inside the terminal,
+// whose helper textarea is a text field itself.
+check("a11y L3: the terminal toggle ignores text fields but fires in the terminal and on buttons", () => {
+  const field = (tagName: string) => ({ tagName, isContentEditable: false, closest: () => null });
+  const button = field("BUTTON");
+  const inTerminal = {
+    tagName: "TEXTAREA",
+    isContentEditable: false,
+    closest: (sel: string) => (sel === '[data-testid="terminal-view"]' ? {} : null),
+  };
+  const editable = { tagName: "DIV", isContentEditable: true, closest: () => null };
+  strictEqual(shouldToggleTerminal({ key: "`", ctrlKey: true, target: field("INPUT") }), false);
+  strictEqual(shouldToggleTerminal({ key: "`", metaKey: true, target: field("TEXTAREA") }), false);
+  strictEqual(shouldToggleTerminal({ key: "`", ctrlKey: true, target: field("SELECT") }), false);
+  strictEqual(shouldToggleTerminal({ key: "`", ctrlKey: true, target: editable }), false);
+  strictEqual(shouldToggleTerminal({ key: "`", ctrlKey: true, target: inTerminal }), true);
+  strictEqual(shouldToggleTerminal({ key: "`", metaKey: true, target: button }), true);
+  strictEqual(shouldToggleTerminal({ key: "`", target: button }), false);
+  strictEqual(shouldToggleTerminal({ key: "x", ctrlKey: true, target: button }), false);
+  strictEqual(isTextEditingTarget(null), false);
+  strictEqual(isTextEditingTarget(editable), true);
 });
 
 // seq 241 (Help → User Guide): the Help menu opens the guide, and the
@@ -10630,6 +10695,70 @@ check("a broken item is left out alone, and said so", () => {
   ok(issues.some((i) => i.message.includes("Future")));
 });
 
+// perf: row validation mapped cellText over every cell and sliced twice per
+// row (the beyond-width slice, then the in-width copy) — at 500k rows ~87ms
+// of every open. A well-formed row (in bounds, already string/null cells, no
+// "" blanks) now takes one copy; anything else keeps the cell-by-cell path.
+// Pinned by counting Array.prototype.slice calls over a 200-row file
+// (400 before: two per row; 200 after: the copy alone), plus malformed-row
+// normalization assertions (numbers/booleans stringify, "" blanks, overlong
+// rows truncate, non-array rows empty).
+check("perf: well-formed rows validate with one copy, malformed rows still normalize", () => {
+  const rows: (string | null)[][] = Array.from({ length: 200 }, (_, i) => [`r${i}`, `${i}`, `${i * 2}`]);
+  const big: ProjectFilePayload = {
+    ...payload,
+    nodes: {
+      ...payload.nodes,
+      t1: { ...table, data: { ...table.data!, columns: ["Title", "X", "Y"], rows } },
+    },
+  };
+  const text = serializeProjectFile(big);
+  const origSlice = Array.prototype.slice;
+  let slices = 0;
+  Array.prototype.slice = function (this: unknown[], ...args: [start?: number, end?: number]) {
+    slices++;
+    return origSlice.apply(this, args);
+  } as typeof origSlice;
+  try {
+    const parsed = parseProjectText(text);
+    if ("error" in parsed) throw new Error(parsed.error);
+    deepStrictEqual(parsed.project.nodes.t1.data?.rows, rows);
+  } finally {
+    Array.prototype.slice = origSlice;
+  }
+  ok(slices < 300, `expected one slice per row (fast path), got ${slices} for 200 rows`);
+
+  const malformed = parseProjectFile({
+    app: "titer",
+    project: {
+      nodes: {
+        t1: {
+          ...table,
+          data: {
+            columns: ["Title", "X", "Y"],
+            rows: [
+              [null, 1, ""],
+              ["a", "2", "3", "4"],
+              "junk",
+              [null, true, null],
+            ],
+          },
+        },
+      },
+      rootOrder: ["t1"],
+      childOrder: {},
+      activeNodeId: "t1",
+    },
+  });
+  if ("error" in malformed) throw new Error(malformed.error);
+  deepStrictEqual(malformed.project.nodes.t1.data?.rows, [
+    [null, "1", ""],
+    ["a", "2", "3"],
+    [],
+    [null, "true", null],
+  ]);
+});
+
 // R2 FF-F19: a duplicated node id is last-wins in `JSON.parse`, so the first
 // copy used to vanish with no warning — a whole node gone on open. The
 // text-level read keeps both: the first copy under its id, the second under
@@ -10657,6 +10786,236 @@ check("a duplicated node id keeps both copies, and says so", () => {
   ok(result.issues.some((i) => i.message.includes("Item id “t1” appears twice") && i.message.includes("t1__2")));
 });
 
+// perf: large .hlx texts parse in a worker and stream back in row chunks
+// (lib/project-parse), so opening never freezes the window for the whole
+// parse; small texts stay synchronous, and any worker failure falls back
+// to the same synchronous parse. The streamed core the worker runs is
+// pinned here against the synchronous path over streamed-holder shapes
+// (joined and cloned row modes, frozen snapshots), duplicate-id rescue,
+// and malformed inputs (throws must throw identically — JSON.parse
+// errors propagate out of parseProjectText). The real Worker hop and
+// the no-long-task property are pinned in tests/ui/hlx-parse.spec.ts.
+check("perf: streamed worker parse agrees with the synchronous parse, threshold included", async () => {
+  const pp = await import("../src/lib/project-parse");
+  const normalizeIds = (v: unknown): unknown => {
+    const ids = new Map<string, string>();
+    const walk = (x: unknown): unknown => {
+      if (typeof x === "string") {
+        if (/^[a-z]+_[a-z0-9]{8}$/.test(x)) {
+          let m = ids.get(x);
+          if (!m) {
+            m = `ID${ids.size}`;
+            ids.set(x, m);
+          }
+          return m;
+        }
+        return x;
+      }
+      if (Array.isArray(x)) return x.map(walk);
+      if (x && typeof x === "object") {
+        const out: Record<string, unknown> = {};
+        for (const [k, val] of Object.entries(x)) out[String(walk(k))] = walk(val);
+        return out;
+      }
+      return x;
+    };
+    return walk(v);
+  };
+  const outcome = async (fn: () => unknown) => {
+    try {
+      return { ok: await fn() };
+    } catch (e) {
+      return { threw: (e as Error).message };
+    }
+  };
+  const viaStream = async (text: string, opts?: { allowEmpty?: boolean }) =>
+    pp.assembleParseStream(
+      (async function* () {
+        for (const m of pp.parseProjectTextMessages(text, opts)) yield structuredClone(m);
+      })(),
+    );
+  const agrees = async (label: string, text: string, opts?: { allowEmpty?: boolean }) => {
+    const want = await outcome(() => parseProjectText(text, opts));
+    const got = await outcome(() => viaStream(text, opts));
+    deepStrictEqual(normalizeIds(got), normalizeIds(want), label);
+  };
+  const payloadWith = (rows: (string | null)[][], frozenRows?: (string | null)[][]) =>
+    serializeProjectFile({
+      nodes: {
+        t1: {
+          id: "t1",
+          type: "table",
+          name: "T",
+          parentId: null,
+          tableType: "xy",
+          data: { columns: ["", "X", "Y"], rows },
+        },
+        ...(frozenRows
+          ? {
+              g1: {
+                id: "g1",
+                type: "graph" as const,
+                name: "G",
+                parentId: "t1",
+                graphType: "xy-scatter" as const,
+                graphOptions: {},
+                frozenData: { columns: ["", "X", "Y"], rows: frozenRows },
+                frozenDataByTable: { t1: { columns: ["", "X", "Y"], rows: frozenRows } },
+              },
+            }
+          : {}),
+      },
+      rootOrder: ["t1"],
+      childOrder: {},
+      activeNodeId: "t1",
+    } as never);
+
+  // Threshold: worth-worker is a pure size gate; shouldParseInWorker is
+  // that gate AND Worker availability (in this harness the async API's
+  // small-text path below is synchronous either way; the browser worker
+  // hop is the Playwright spec's job).
+  strictEqual(pp.parseWorthWorker("x".repeat(pp.PARSE_WORKER_MIN_CHARS - 1)), false);
+  strictEqual(pp.parseWorthWorker("x".repeat(pp.PARSE_WORKER_MIN_CHARS)), true);
+  strictEqual(pp.shouldParseInWorker("x".repeat(pp.PARSE_WORKER_MIN_CHARS - 1)), false);
+  strictEqual(
+    pp.shouldParseInWorker("x".repeat(pp.PARSE_WORKER_MIN_CHARS)),
+    typeof Worker !== "undefined",
+  );
+
+  const small = payloadWith([
+    [null, "1", "2"],
+    ["a", "3", null],
+  ]);
+  await agrees("small", small);
+  deepStrictEqual(normalizeIds(await pp.parseProjectTextAsync(small)), normalizeIds(parseProjectText(small)));
+
+  // Above the stream chunk: joined mode, plus frozen holders.
+  const bigRows: (string | null)[][] = Array.from({ length: 9000 }, (_, i) => [
+    `r${i}`,
+    `${i}`,
+    i % 3 === 0 ? null : `${i * 2}`,
+  ]);
+  await agrees("streamed joined + frozen", payloadWith(bigRows, bigRows.slice(0, 9000)));
+
+  // Separator/NUL/empty-string cells force the cloned-rows mode.
+  const nastyRows: (string | null)[][] = Array.from({ length: 9000 }, (_, i) => [`r${i}`, "a\u001fb", `${i}`]);
+  nastyRows[5] = ["x", "has\u0000nul", ""];
+  nastyRows[6] = ["y", "", "1"];
+  await agrees("streamed cloned mode", payloadWith(nastyRows));
+
+  // A holder whose final chunk is a single empty row (row count
+  // ≡ 1 mod the chunk size, last row []): that chunk joins to "",
+  // which must decode back as one empty row, not zero — dropping it
+  // silently loses a row that a later save would persist.
+  const tailEmptyRows: (string | null)[][] = [...bigRows.slice(0, pp.PARSE_STREAM_CHUNK_ROWS), []];
+  strictEqual(tailEmptyRows.length, 8193);
+  const tailText = payloadWith(tailEmptyRows);
+  const tailSync = parseProjectText(tailText);
+  if ("error" in tailSync) throw new Error(tailSync.error);
+  strictEqual(tailSync.project.nodes.t1.data!.rows.length, 8193);
+  deepStrictEqual(tailSync.project.nodes.t1.data!.rows[8192], []);
+  const tailStreamed = await viaStream(tailText);
+  if ("error" in tailStreamed) throw new Error(tailStreamed.error);
+  strictEqual(tailStreamed.project.nodes.t1.data!.rows.length, 8193);
+  deepStrictEqual(tailStreamed.project.nodes.t1.data!.rows[8192], []);
+  await agrees("streamed final empty row", tailText);
+
+  // Assembly refuses a stream whose received rows do not match the
+  // announced holder counts / rowsTotal (the caller then falls back
+  // to the synchronous parse instead of opening a short table).
+  const collect = (text: string) => [...pp.parseProjectTextMessages(text)].map((m) => structuredClone(m));
+  const feed = (msgs: ReturnType<typeof collect>) =>
+    pp.assembleParseStream(
+      (async function* () {
+        yield* msgs;
+      })(),
+    );
+  const bigText = payloadWith(bigRows);
+  const dropped = collect(bigText);
+  dropped.splice(
+    dropped.findIndex((m) => m.kind === "rows"),
+    1,
+  );
+  await rejects(feed(dropped), /parse stream: .*rows/);
+  const duplicated = collect(bigText);
+  const firstRows = duplicated.findIndex((m) => m.kind === "rows");
+  duplicated.splice(firstRows, 0, structuredClone(duplicated[firstRows]));
+  await rejects(feed(duplicated), /parse stream: .*rows/);
+  const miscounted = collect(bigText);
+  for (const m of miscounted) if (m.kind === "meta") m.rowsTotal += 1;
+  await rejects(feed(miscounted), /parse stream: .*rows/);
+
+  // Duplicate-id rescue and unknown-key carry-through survive streaming.
+  const dup = JSON.parse(small) as { project: { nodes: Record<string, unknown> } };
+  const second = { ...(dup.project.nodes.t1 as object), name: "Second" };
+  await agrees(
+    "duplicate rescue",
+    JSON.stringify(dup).replace('"t1":', `"t1x":${JSON.stringify(second)},"t1":`),
+  );
+  const future = JSON.parse(small) as Record<string, unknown>;
+  (future.project as Record<string, unknown>).futureKey = { note: "keep me" };
+  await agrees("unknown keys", JSON.stringify(future));
+
+  // Malformed inputs: soft errors and hard throws both agree.
+  await agrees("garbage", "not json at all");
+  await agrees("truncated", small.slice(0, Math.floor(small.length / 2)));
+  await agrees("empty allowEmpty", "", { allowEmpty: true });
+  await agrees("empty refused", "");
+});
+
+// Sweep 127: an abort landing after the worker already queued every
+// chunk (done included) must still reject with AbortError, not drain
+// the queue into a success. The fake Worker posts the whole stream
+// synchronously, so the abort below lands with `done` already queued —
+// pre-fix this resolved as if never aborted. (The worker-side yield +
+// cancelled-id leak have no node harness; the Playwright spec owns the
+// real Worker hop.)
+check("sweep 127: aborting a worker parse rejects even with done already queued", async () => {
+  const pp = await import("../src/lib/project-parse");
+  const payload = JSON.parse(
+    serializeProjectFile({
+      nodes: {
+        t1: {
+          id: "t1",
+          type: "table",
+          name: "T",
+          parentId: null,
+          tableType: "xy",
+          data: { columns: ["", "X"], rows: [[null, "1"]] },
+        },
+      },
+      rootOrder: ["t1"],
+      childOrder: {},
+      activeNodeId: "t1",
+    } as never),
+  ) as { project: Record<string, unknown> };
+  payload.project.futureKey = "x".repeat(pp.PARSE_WORKER_MIN_CHARS);
+  const text = JSON.stringify(payload);
+  ok(pp.parseWorthWorker(text), "the text is worker-sized");
+  class FakeWorker {
+    onmessage: ((e: { data: unknown }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    postMessage(data: { kind: string; id: number; text?: string; opts?: { allowEmpty?: boolean } }) {
+      if (data.kind !== "parse") return;
+      for (const m of pp.parseProjectTextMessages(data.text!, data.opts)) {
+        this.onmessage?.({ data: { id: data.id, ...structuredClone(m) } });
+      }
+    }
+  }
+  const hadWorker = "Worker" in globalThis;
+  const realWorker = (globalThis as { Worker?: unknown }).Worker;
+  Object.assign(globalThis, { Worker: FakeWorker });
+  try {
+    const controller = new AbortController();
+    const pending = pp.parseProjectTextAsync(text, undefined, { signal: controller.signal });
+    controller.abort();
+    await rejects(pending, (err: unknown) => err instanceof DOMException && err.name === "AbortError");
+  } finally {
+    if (hadWorker) Object.assign(globalThis, { Worker: realWorker });
+    else delete (globalThis as { Worker?: unknown }).Worker;
+  }
+});
+
 check("perf: the duplicate-id text scan finds node keys through escapes and literals, and bails softly", () => {
   const text =
     '{"app":"titer","project":{"nodes":{' +
@@ -10674,6 +11033,12 @@ check("perf: the duplicate-id text scan finds node keys through escapes and lite
   strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":1.}}}'), null); // a fraction needs a digit
   strictEqual(nodeKeySpans('{"project":{"nodes":{"t1":1e}}}'), null); // an exponent needs a digit
   strictEqual(nodeKeySpans('{"project":{\f"nodes":{}}}'), null); // form feed is not JSON whitespace (JSON.parse rejects it too)
+  // Sweep 122: case-variant Project/Nodes keys canonicalize in the
+  // reader, so the duplicate rescue must find them too.
+  deepStrictEqual(
+    nodeKeySpans('{"Project":{"Nodes":{"t1":{},"t1":{}}}}')?.map((s) => s.id),
+    ["t1", "t1"],
+  );
 });
 
 check("a file is never trusted: unknown types, R code in params, a huge graph", async () => {
@@ -11717,8 +12082,10 @@ check("grouped bars overlay the individual points when showPoints is set (Mansi 
   deepStrictEqual(xaxis.ticktext, ["1", "2"]);
   deepStrictEqual(xaxis.range, [-0.5, 1.5]);
   // pointSize is honoured, and each point keeps its key for picking/styling.
-  ok((ptsA.marker?.size as number[]).every((s) => s === 5));
-  ok((ptsB.marker?.size as number[]).every((s) => s === 5));
+  const allFive = (v: number | number[] | undefined) =>
+    (Array.isArray(v) ? v : v === undefined ? [] : [v]).every((s) => s === 5);
+  ok(allFive(ptsA.marker?.size));
+  ok(allFive(ptsB.marker?.size));
   deepStrictEqual(ptsA.customdata, ["A:Y1#0", "A:Y2#0", "A:Y1#1", "A:Y2#1"]);
   // Separated bars put the points in their own blocks too.
   const sep: GraphOptions = { ...options, groupLayout: "separated" };
@@ -16256,7 +16623,7 @@ check("linear-regression with compareSlopes runs the slope/intercept comparison 
     await runAnalysis("linear-regression", data, { ys: ["A", "B"], forceOrigin: true, compareSlopes: true }),
     {
       error:
-        "Comparing slopes and intercepts is not available when the line is forced through the origin — run it without forcing through the origin.",
+        "Comparing slopes and intercepts is not available when the line is forced through the origin or a fixed point — run it without the constraint.",
     },
   );
   deepStrictEqual(
@@ -16325,11 +16692,11 @@ check("the linear-regression wizard offers the slopes/intercepts comparison on t
     type: "linear-regression",
     params: { ys: ["A", "B"], forceOrigin: false, compareSlopes: true },
   });
-  // A comparison never carries the origin or the weights, even when those
-  // answers were given before it was picked.
+  // A stale compare answer (picked, then origin changed to yes) must not
+  // win over the origin constraint the user last chose.
   deepStrictEqual(wizard.finish({ ys: ["A", "B"], origin: "yes", compare: "yes", weights: "1/y" }, table), {
     type: "linear-regression",
-    params: { ys: ["A", "B"], forceOrigin: false, compareSlopes: true },
+    params: { ys: ["A", "B"], forceOrigin: true, weights: "1/y" },
   });
   ok(wizard.checklist!({ compare: "yes" }, table)?.title.includes("Compare slopes and intercepts"));
 });
@@ -18337,18 +18704,32 @@ check("every analysis checklist is complete and the coverage boundary holds", ()
   deepStrictEqual(
     withChecklist.map(([name]) => name).sort(),
     [
+      "binomial-test",
+      "bland-altman",
+      "chi-square",
+      "chi-square-gof",
       "compare-many-groups",
       "compare-slopes",
       "compare-two-groups",
       "correlation",
       "correlation-matrix",
       "cox-proportional-hazards",
+      "deming-regression",
       "linear-regression",
+      "mcnemar",
       "multifactor-anova",
+      "multiple-logistic-regression",
+      "multiple-regression",
       "multiple-t-tests",
+      "nested-anova",
+      "nested-t-test",
       "nonlinear-regression",
       "one-sample-ks",
       "one-sample-t",
+      "poisson-regression",
+      "roc-curve",
+      "shapiro-wilk",
+      "simple-logistic-regression",
       "survival",
       "three-way-anova",
       "two-way-anova",
@@ -18359,7 +18740,7 @@ check("every analysis checklist is complete and the coverage boundary holds", ()
     ok(CHECKLIST_KEYS.includes(Object.entries(CHECKLISTS).find(([, c]) => c === list)![0] as never), list.title);
   }
   // Wizards outside the covered set have no checklist (yet).
-  for (const name of ["descriptive-statistics", "chi-square", "monte-carlo", "mixed-effects"] as const) {
+  for (const name of ["descriptive-statistics", "monte-carlo", "mixed-effects"] as const) {
     strictEqual(WIZARDS[name]!.checklist, undefined);
   }
 });
@@ -19123,6 +19504,7 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
     "convergence",
     "maxIterations",
     "difficultFitHandling",
+    "ciMethod",
     "reportDependency",
     "dontFit",
     "fitRange",
@@ -19143,6 +19525,7 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
       "convergence",
       "maxIterations",
       "difficultFitHandling",
+      "ciMethod",
       "reportDependency",
       "dontFit",
       "fitRange",
@@ -19157,7 +19540,7 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
   );
   deepStrictEqual(
     asked({ y: "A", kind: "dose", model: "homologous-competition-logx" }).map((q) => q.id),
-    ["ys", "kind", "model", "weights", "fitMethod", "convergence", "maxIterations", "difficultFitHandling", "reportDependency", "dontFit", "fitRange", "compareWith", "compareModel", "global", "constrain", "ligandConcentration"],
+    ["ys", "kind", "model", "weights", "fitMethod", "convergence", "maxIterations", "difficultFitHandling", "ciMethod", "reportDependency", "dontFit", "fitRange", "compareWith", "compareModel", "global", "constrain", "ligandConcentration"],
   );
   ok(!asked({ y: "A", kind: "dose", model: "sigmoidal-4pl-logx" }).some((q) => q.id === "fitKi"));
   deepStrictEqual(
@@ -20019,7 +20402,7 @@ check("R2-62: AICc counts the residual variance; tight-range interpolation keeps
   const enzyme = readFileSync("src/stats/xy/enzyme-inhibition.ts", "utf8");
   ok(enzyme.includes("2*(length(cf)+1)*(length(cf)+2)/(length(y)-length(cf)-2)"), "enzyme AICc must use k = p + 1");
   const reg = readNonlinearRegressionSource();
-  ok(reg.includes("specA.terms.length + 1") && reg.includes("specB.terms.length + 1"), "compareModels AICc must use k = p + 1");
+  ok(reg.includes("specA.terms.length + (specA.profiled ?? 0) + 1") && reg.includes("specB.terms.length + (specB.profiled ?? 0) + 1"), "compareModels AICc must use k = p + profiled + 1");
   // Behaviour: a line-vs-quadratic comparison's reported AICc matches the
   // TS aicc() with k = p + 1 from the returned sums of squares.
   const xs = [0, 1, 2, 3, 4, 5, 6, 7];
@@ -22225,11 +22608,12 @@ check("remove-baseline combines two columns row by row (seq 206)", async () => {
     b: "Y2",
     operation: "subtract",
     rows: [
-      { row: "Row 1", x: 0, a: 10, b: 5, result: 5 },
-      { row: "Row 2", x: 1, a: 12, b: 7, result: 5 },
-      { row: "Row 3", x: 2, a: 14, b: 0, result: 14 },
-      { row: "Row 4", x: 3, a: 16, b: 8, result: 8 },
+      { row: "Row 1", sourceIndex: 0, x: 0, a: 10, b: 5, result: 5 },
+      { row: "Row 2", sourceIndex: 1, x: 1, a: 12, b: 7, result: 5 },
+      { row: "Row 3", sourceIndex: 2, x: 2, a: 14, b: 0, result: 14 },
+      { row: "Row 4", sourceIndex: 3, x: 3, a: 16, b: 8, result: 8 },
     ],
+    sourceRows: 4,
   });
   deepStrictEqual(
     sub.stats.map((s) => [s.label, s.value]),
@@ -22566,8 +22950,8 @@ check("a linear regression takes two variables of a Multiple Variables table", a
   const wizard = WIZARDS["linear-regression"]!;
   const ids = (a: Answers, type?: TableType) =>
     wizard.questions(a, readTable(data), type).flatMap((q) => (q ? [q.id] : []));
-  deepStrictEqual(ids({}), ["ys", "origin"]);
-  deepStrictEqual(ids({ x: "Height" }, "multiple"), ["x", "y", "origin"]);
+  deepStrictEqual(ids({}), ["ys", "origin", "runsTest", "interpolate"]);
+  deepStrictEqual(ids({ x: "Height" }, "multiple"), ["x", "y", "origin", "runsTest", "interpolate"]);
   const params = wizard.finish({ x: "Height", y: "Weight", origin: "no" }, readTable(data), "multiple").params!;
   deepStrictEqual(params, { x: "Height", y: "Weight", forceOrigin: false });
   deepStrictEqual(await runAnalysis("linear-regression", data, { ...params, x: "Gone" } as AnalysisParams), {
@@ -22636,6 +23020,7 @@ check("a nonlinear regression on a Multiple Variables table names its X and Y", 
     "convergence",
     "maxIterations",
     "difficultFitHandling",
+    "ciMethod",
     "reportDependency",
     "fitRange",
     "rout",
@@ -23357,13 +23742,61 @@ check("bars and points have their own fill; new bars under points start half-opa
     }[];
     return [
       (bar.marker.color as string).match(/,([\d.]+)\)$/)![1],
-      (points.marker.color as string[])[0].match(/,([\d.]+)\)$/)![1],
+      // Uniform points now build a scalar marker (seriesPoints fast path):
+      // one color for all, so read it scalar-or-array.
+      ((Array.isArray(points.marker.color) ? points.marker.color[0] : points.marker.color) as string).match(
+        /,([\d.]+)\)$/,
+      )![1],
     ];
   };
   const fresh = { ...newGraphOptions("individual"), bars: true };
   deepStrictEqual(fills(fresh), ["0.5", "1"]);
   deepStrictEqual(fills({ ...fresh, fill: 0.2, pointFill: 0.7 }), ["0.2", "0.7"]);
   strictEqual(newGraphOptions("grouped-bars").fill, 1);
+});
+
+// perf (C3): seriesPoints built a style object and five same-length arrays
+// per point even when every point took the series style (~18ms at 100k
+// points per trace, per draw). With no per-point marker overrides it now
+// emits the series' scalar marker (Plotly scalar ≡ constant array; the
+// view's readers already handle both). Pins: scalar shape + expanded
+// equivalence with the per-point build, array build kept when any point
+// is overridden, and a label-only entry (no marker field) still scalar.
+check("perf: uniform points build a scalar marker, overridden points keep arrays", () => {
+  const keys = ["A:0", "A:1", "A:2"];
+  const base = newGraphOptions("xy-scatter");
+  const expanded = <T,>(v: T | T[]): T[] => (Array.isArray(v) ? v : keys.map(() => v));
+
+  const paint = paintOf(base, 2);
+  const uniform = seriesPoints(paint, "A", 0, keys);
+  strictEqual(typeof uniform.marker.color, "string", "uniform build is scalar");
+  strictEqual(uniform.marker.color, paint.dot("A", 0));
+  strictEqual(uniform.marker.size, paint.size);
+  strictEqual(uniform.marker.symbol, paint.shape("A"));
+  strictEqual(uniform.marker.line.color, paint.outlineColor(paint.color("A", 0)));
+  strictEqual(uniform.marker.line.width, paint.outline);
+  deepStrictEqual(uniform.customdata, keys);
+  // Expanded, the scalar build is exactly the old per-point build.
+  const styles = keys.map((k) => paint.point(k, "A", 0));
+  deepStrictEqual(expanded(uniform.marker.color), styles.map((s) => withOpacity(s.color, s.fill)));
+  deepStrictEqual(expanded(uniform.marker.size), styles.map((s) => s.size));
+  deepStrictEqual(expanded(uniform.marker.symbol), styles.map((s) => s.shape));
+  deepStrictEqual(expanded(uniform.marker.line.color), styles.map((s) => s.outlineColor));
+  deepStrictEqual(expanded(uniform.marker.line.width), styles.map((s) => s.outline));
+
+  // One overridden point: the array build, with the override in place.
+  const overridden = { ...base, points: { "A:1": { color: "#ff0000", size: 20 } } };
+  const paint2 = paintOf(overridden, 2);
+  const mixed = seriesPoints(paint2, "A", 0, keys);
+  ok(Array.isArray(mixed.marker.color), "any override keeps the array build");
+  const styles2 = keys.map((k) => paint2.point(k, "A", 0));
+  deepStrictEqual(mixed.marker.color, styles2.map((s) => withOpacity(s.color, s.fill)));
+  deepStrictEqual(mixed.marker.size, styles2.map((s) => s.size));
+
+  // A label-only entry is not a marker override: still scalar.
+  const labelled = { ...base, points: { "A:0": { label: true } } };
+  const paint3 = paintOf(labelled, 2);
+  strictEqual(typeof seriesPoints(paint3, "A", 0, keys).marker.color, "string", "label-only stays scalar");
 });
 
 check("outlines take the color of what they outline, or the one chosen", () => {
@@ -23928,6 +24361,18 @@ check("sweep-121 L6: the thinning note counts every series, a spent budget shows
     "src/views/graphs/script-graph-export.ts",
   ])
     ok(readFileSync(file, "utf8").includes("withoutDenseNote"), `${file} strips the dense note on export`);
+  // Sweep 128 #1: every export path's over-cap branch draws the hybrid
+  // (WebGL points + full error bars), never the thinned screen traces.
+  for (const file of [
+    "src/views/graphs/graph-export.ts",
+    "src/views/figures/figure-export.ts",
+    "src/store/mcp-export.ts",
+    "src/views/graphs/script-graph-export.ts",
+  ]) {
+    const src = readFileSync(file, "utf8");
+    ok(src.includes("rasterTraces(screenData)"), `${file} draws the over-cap hybrid`);
+    ok(!src.includes("data: screenData"), `${file} never exports the thinned screen traces`);
+  }
   // A spent budget shows no bars for later series — not one each over
   // budget — and the note and the export stay honest about it.
   const spent = densify({ data: [series(2_500), series(3_000), series(3_000)], layout: {} }, options);
@@ -24040,9 +24485,10 @@ check("a log axis: ticks at the powers, a range typed in values, curves drawn ev
   // A curve on a log X: from its smallest X above 0, evenly in log.
   deepStrictEqual(curveXs([0, 1, 100], "log10", 2), [1, 10, 100]);
   deepStrictEqual(curveXs([0, 1, 100], "linear", 2), [0, 50, 100]);
-  // A file's unknown scale is read as linear.
+  // A file's unknown scale is read as linear. (Was "ln" until seq 403
+  // made the natural-log scale real; the bogus value moves with it.)
   const file = JSON.parse(serializeProjectFile(payload));
-  file.project.nodes.g1.graphOptions.yScale = "ln";
+  file.project.nodes.g1.graphOptions.yScale = "ln2";
   strictEqual(read(JSON.stringify(file)).project.nodes.g1.graphOptions!.yScale, "linear");
 });
 
@@ -26015,7 +26461,9 @@ check("Match preview draws the target graph with the matched options", () => {
   const nodes: Record<string, ProjectNode> = { t: table, g1: target, g2: example };
   const targetMatched = asMatched(target, nodes);
   const exampleMatched = asMatched(example, nodes);
-  type Trace = { mode?: string; name?: string; marker?: { size?: number[] } };
+  type Trace = { mode?: string; name?: string; marker?: { size?: number | number[] } };
+  const everySize = (t: Trace | undefined, want: number) =>
+    t !== undefined && (Array.isArray(t.marker?.size) ? t.marker.size : t.marker?.size === undefined ? [] : [t.marker.size]).every((s) => s === want);
   const pointsTrace = (fig: { data: unknown[] }) =>
     (fig.data as Trace[]).find((tr) => tr.mode === "markers" && tr.name === "WT");
   const titleOf = (fig: { layout: Record<string, unknown> }) =>
@@ -26025,14 +26473,14 @@ check("Match preview draws the target graph with the matched options", () => {
   const plain = previewFigure(target, nodes, matched(targetMatched, exampleMatched, []));
   ok(plain, "the target graph has data to preview");
   strictEqual(titleOf(plain), undefined);
-  ok(pointsTrace(plain)?.marker?.size?.every((s) => s === newGraphOptions("grouped-scatter").pointSize));
+  ok(everySize(pointsTrace(plain), newGraphOptions("grouped-scatter").pointSize));
 
   // Points + titles ticked: the preview takes the example's point size and title.
   const previewOptions = matched(targetMatched, exampleMatched, ["points", "titles"]);
   const previewed = previewFigure(target, nodes, previewOptions);
   ok(previewed, "the matched graph has data to preview");
   strictEqual(titleOf(previewed), "Example");
-  ok(pointsTrace(previewed)?.marker?.size?.every((s) => s === 12));
+  ok(everySize(pointsTrace(previewed), 12));
   // The preview is exactly the figure the matched options build — same traces, same layout.
   const dataset = readTable(data);
   const expected = GRAPHS["grouped-scatter"].build(
@@ -26198,9 +26646,13 @@ check("a series' shape wins over the graph's, on every point it draws", () => {
     ],
   };
   const traces = GRAPHS.individual.build(readTable(data).numeric, options, paint).data as {
-    marker?: { symbol?: string[] };
+    marker?: { symbol?: string | string[] };
   }[];
-  deepStrictEqual(traces.map((t) => t.marker?.symbol?.[0]).filter(Boolean), ["diamond", "square"]);
+  // Scalar symbols (uniform points) or arrays: the first point's shape per trace.
+  deepStrictEqual(
+    traces.map((t) => (Array.isArray(t.marker?.symbol) ? t.marker.symbol[0] : t.marker?.symbol)).filter(Boolean),
+    ["diamond", "square"],
+  );
 });
 
 check("a box's points are drawn over it, each with its own color", () => {
@@ -26744,6 +27196,60 @@ check("the selection ring circles exactly the selected points, and is never expo
   deepStrictEqual([...drawnKeys(fig)], ["A#0", "A#1", "A#2"]);
 });
 
+check("perf: label geometry, labels and rings never build styles they do not need", () => {
+  const geom = (data: unknown[], layout: Record<string, unknown> = {}) =>
+    labelPlotGeometry(data, layout, { width: 800, height: 600 });
+  const clean = [{ x: [0, 10, 20], y: [5, 15, 25], customdata: ["A#0", "A#1", "A#2"] }];
+  deepStrictEqual(geom(clean), { x: [-1, 21], y: [4, 26], width: 724, height: 532 }); // extent + 5% pad
+  deepStrictEqual(geom(clean, { xaxis: { range: [0, 42] } }).x, [0, 42]); // an explicit range wins
+  deepStrictEqual(geom([]), { x: [0, 1], y: [0, 1], width: 724, height: 532 });
+  const sparseOnly: string[] = new Array(3);
+  sparseOnly[1] = "A#1";
+  deepStrictEqual(geom([{ x: [0, 10, 20], y: [0, 1, 2], customdata: sparseOnly }]).x, [9, 11]); // holes are not extent points
+  // A customdata longer than x/y reads undefined there, and the extent
+  // poisons to NaN exactly as the styled reading's extent did.
+  const ragged = geom([
+    { x: [0, 10, 20], y: [5, 15, 25], customdata: ["A#0", "A#1", "A#2"] },
+    { x: [100], y: [-50], customdata: [undefined, "A#1", undefined, "A#3"] },
+    { x: [7, 8], y: [9, 10] }, // no customdata: never part of the extent
+  ]);
+  ok(Number.isNaN(ragged.x[0]) && Number.isNaN(ragged.y[1]));
+  // The ring finds selected points by key scan: duplicates across traces ring
+  // in trace order, sparse holes are skipped, absent keys ring nothing.
+  const ringData = [
+    { x: [1, 2, 50], y: [3, 4, 60], customdata: ["A#0", "A#1", "A#2"], marker: { color: "#111111", size: [7, 9, 11] } },
+    { x: [5], y: [6], customdata: ["A#1"], marker: { color: [42], colorscale: [[0, "#000000"], [1, "#ffffff"]], cmin: 0, cmax: 100, size: 13 } },
+  ];
+  const ring = selectionRing(ringData, new Set(["A#1"]), "#FF0000")!;
+  deepStrictEqual([ring.x, ring.y, ring.marker.size], [[2, 5], [4, 6], [17, 21]]);
+  strictEqual(selectionRing(ringData, new Set(["Z#9"]), "#FF0000"), null);
+  // No labelled points: no styled reading at all (the marker getter is the witness).
+  let reads = 0;
+  const counted = { x: [1, 2], y: [3, 4], customdata: ["A#0", "A#1"] } as Record<string, unknown>;
+  Object.defineProperty(counted, "marker", {
+    get() {
+      reads++;
+      return { color: "#111111", size: 7 };
+    },
+  });
+  deepStrictEqual(pointLabels([counted], undefined, ["First", "Second"], 12), []);
+  strictEqual(reads, 0);
+  const labelled = pointLabels([counted], { "A#1": { label: true } }, ["First", "Second"], 12);
+  strictEqual(labelled.length, 1);
+  ok(reads > 0); // a real label still reads its point's size
+  // A ring over one trace never reads the other trace's styles.
+  let reads2 = 0;
+  const other = { x: [9], y: [9], customdata: ["B#0"] } as Record<string, unknown>;
+  Object.defineProperty(other, "marker", {
+    get() {
+      reads2++;
+      return { color: "#111111", size: 7 };
+    },
+  });
+  selectionRing([counted, other], new Set(["A#0"]), "#FF0000");
+  strictEqual(reads2, 0);
+});
+
 check("perf: selection scans never compute point styles they do not need", () => {
   let markerReads = 0;
   const trace: Record<string, unknown> = { x: [1, 2], y: [3, 4], customdata: ["A#0", "A#1"] };
@@ -26775,6 +27281,22 @@ check("perf: selection scans never compute point styles they do not need", () =>
   const ring = selectionRing([trace], new Set(["A#1"]), "#FF0000")!;
   ok(markerReads > 0); // a real ring still reads the selected point's size
   deepStrictEqual([ring.x, ring.y], [[2], [4]]);
+});
+
+check("sweep128: merged before-after null separators are neither keys nor extent points", () => {
+  // The merged trace's separator slots carry null key/x/y; Math.min would
+  // coerce the null y to 0 and drag the label extent to zero.
+  const merged = [
+    {
+      x: [0, 1, null, 0, 1, null],
+      y: [50, 60, null, 52, 58, null],
+      customdata: ["A#0", "A#1", null, "B#0", "B#1", null],
+    },
+  ];
+  deepStrictEqual([...drawnKeys(merged)].sort(), ["A#0", "A#1", "B#0", "B#1"]);
+  const geom = labelPlotGeometry(merged, {}, { width: 800, height: 600 });
+  // Extent y [50, 60] + 5% pad — 0 is nowhere in it.
+  deepStrictEqual(geom.y, [49.5, 60.5]);
 });
 
 check("a drag picks the points it covers, alone or added to the selection", () => {
@@ -27348,6 +27870,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     "checks",
     "cloud",
     "prism",
+    "prism-regen",
     "prism-write",
     "pzfx-write",
     "reference",
@@ -27355,8 +27878,23 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     "packages",
     "mcp-coverage",
     "sample-size",
+    "sweep-128-lib-import",
+    "a11y-docs-truth",
+    "seq758-mcp-stale",
     "workflows",
+    "equiv",
     "converter",
+    "updates",
+    "parity2",
+    "stress",
+    "plane",
+    "plane2",
+    "plane3",
+    "plane4",
+    "plane5",
+    "parity-mediums",
+    "sweep127",
+    "browser",
     "cargo-check",
     "cargo-test",
   ])
@@ -27384,6 +27922,113 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
   ok(gate.includes("reused a passing result"), "a reused leg must say so");
   const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { scripts?: Record<string, string> };
   strictEqual(pkg.scripts?.["gate:scope"], "node scripts/scoped-gate.mjs");
+  // Every standalone pin file must actually execute in the gate (sweeps
+  // 125/127/128 wired equiv/updates/parity2/stress; sweep 129 found 34
+  // more orphaned plane*/a11y/parity-mediums/seq758/sweep127 pins that
+  // the narrower pin below could not see). So glob ALL of tests/ — every
+  // subdirectory and every top-level file — against the wiring: a pin is
+  // wired iff npm test runs it directly, a test:<dir> script npm test
+  // chains runs it, checks.ts imports it (register-style suites such as
+  // tests/checks/* and tests/plane3/axis-frame-inspector.ts), or it is a
+  // Playwright spec under tests/ui. Anything else must be named in the
+  // exclusion map with its reason, so a future lane cannot land a pin
+  // file that nothing executes while the gate stays green.
+  const scripts = pkg.scripts ?? {};
+  const checksSource = readFileSync("tests/checks.ts", "utf8");
+  const importedByChecks = (rel: string) => checksSource.includes(`from "./${rel.replace(/\.ts$/, "")}"`);
+  const excluded = new Map<string, string>([
+    ["tests/checks/types.ts", "shared CheckRegistrar type imported by the tests/checks/* registrars; no assertions"],
+    ["tests/equiv/fixture.ts", "equivalence harness helper imported by the tests/equiv/l*-*.ts lanes"],
+    ["tests/equiv/harness.ts", "equivalence harness helper imported by the tests/equiv/l*-*.ts lanes"],
+    ["tests/equiv/normalize.ts", "equivalence harness helper imported by the tests/equiv/l*-*.ts lanes"],
+    ["tests/ui/fixtures.ts", "Playwright fixture/helper imported by tests/ui/*.spec.ts"],
+    ["tests/ui/global-setup.ts", "Playwright global setup named by playwright.config.ts, not a spec"],
+    ["tests/ui/mock-ai-transport.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
+    ["tests/ui/tauri-internals-mock.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
+    ["tests/linux-smoke.ts", "manual Linux QA smoke (qa/QA-LOG-LINUX.md); falls back to the CDN when webr-repo/ is unbuilt, so it is not a gate pin"],
+    ["tests/prism-layout-spec.ts", "independent expectation builder imported by tests/prism.ts; no assertions of its own"],
+    ["tests/release-channel.ts", "live-network release verification run at publish via test:release-channel with version arguments, never in npm test"],
+    ["tests/sample-project.ts", "sample-project generator (npm run sample writes the .hlx); its analyses are verified by checks/reference"],
+  ]);
+  // Directory pin suites: tests/<dir>/*.ts run via test:<dir>, which npm
+  // test chains and the scoped gate offers as the <dir> leg.
+  const dirScripts: Record<string, string> = {
+    equiv: "test:equiv",
+    updates: "test:updates",
+    parity2: "test:parity2",
+    stress: "test:stress",
+    plane: "test:plane",
+    plane2: "test:plane2",
+    plane3: "test:plane3",
+    plane4: "test:plane4",
+    plane5: "test:plane5",
+    plane6: "test:plane6",
+    "parity-mediums": "test:parity-mediums",
+    sweep127: "test:sweep127",
+    plane7: "test:plane7",
+    plane8: "test:plane8",
+    plane9: "test:plane9",
+    plane10: "test:plane10",
+    plane11: "test:plane11",
+    plane12: "test:plane12",
+    plane13: "test:plane13",
+  };
+  for (const [dir, script] of Object.entries(dirScripts)) {
+    ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
+    ok(
+      gate.includes(`["${dir}", [npm, "run", "${script}"]]`),
+      `the scoped gate must offer the ${dir} leg running ${script}`,
+    );
+  }
+  // Playwright specs are wired by the stock config's testDir; lane-local
+  // playwright.*.config.ts copies (alt ports, whole-suite testMatch gaps,
+  // port collisions — sweep 129) must not come back.
+  strictEqual(scripts["test:ui"], "playwright test");
+  ok(
+    readFileSync("playwright.config.ts", "utf8").includes('testDir: "./tests/ui"'),
+    "the stock Playwright config must collect tests/ui",
+  );
+  deepStrictEqual(
+    readdirSync(".").filter((name) => /^playwright(\..*)?\.config\.ts$/.test(name)),
+    ["playwright.config.ts"],
+    "only the stock playwright.config.ts may exist — lane configs run the specs via the stock config instead",
+  );
+  for (const entry of readdirSync("tests", { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const dir = entry.name;
+    for (const file of readdirSync(`tests/${dir}`).filter((name) => name.endsWith(".ts"))) {
+      const rel = `${dir}/${file}`;
+      if (excluded.has(`tests/${rel}`) || importedByChecks(rel)) continue;
+      if (dir === "ui") {
+        ok(
+          file.endsWith(".spec.ts"),
+          `tests/${rel} is neither a Playwright spec nor an excluded helper — name it in the seq-551 exclusion map with its reason`,
+        );
+        continue;
+      }
+      const script = dirScripts[dir];
+      ok(
+        script,
+        `tests/${rel} sits in a directory with no wiring script — add test:${dir} (chained in npm test, with a scoped-gate leg) or exclude it in the seq-551 map with its reason`,
+      );
+      if (script)
+        ok(
+          scripts[script]?.includes(`node --import tsx tests/${rel}`),
+          `${script} must run tests/${rel} — wire it in package.json (and keep the ${dir} scoped-gate leg)`,
+        );
+    }
+  }
+  const chainedScripts = Object.entries(scripts)
+    .filter(([name]) => name.startsWith("test:") && scripts.test?.includes(`npm run ${name}`))
+    .map(([, value]) => value);
+  for (const file of readdirSync("tests").filter((name) => name.endsWith(".ts"))) {
+    if (excluded.has(`tests/${file}`) || importedByChecks(file)) continue;
+    ok(
+      scripts.test?.includes(`node --import tsx tests/${file}`) ||
+        chainedScripts.some((value) => value.includes(`node --import tsx tests/${file}`)),
+      `npm test must run tests/${file} directly or via a chained test:* script — wire it in package.json or exclude it in the seq-551 map with its reason`,
+    );
+  }
 });
 
 check("a multi-graph Word export holds every graph under its own title (Office)", async () => {
@@ -28962,7 +29607,7 @@ check("Round 2 Issue 50: the export-all batch and the figure export forward run 
   );
   ok(
     exporter.includes(
-      "renderFigureSvg(sized, state.nodes, dpi, colorMode, {\n      run: deps.run,\n      rootOrder: state.rootOrder,\n    })",
+      "renderFigureSvg(sized, state.nodes, dpi, colorMode, {\n      run: deps.run,\n      rootOrder: state.rootOrder,\n      projectPath: state.filePath,\n    })",
     ),
     "export-figure must forward run + rootOrder to the figure renderers",
   );
@@ -28975,7 +29620,7 @@ check("Round 2 Issue 50: the export-all batch and the figure export forward run 
   ok(figureExporter.includes("rootOrder: opts.rootOrder,"), "figure panels must forward the root order");
   const view = readFileSync("src/views/figures/figure-view.tsx", "utf8");
   ok(
-    view.includes("saveFigureImage(node, nodes, exportFormat, dpi, node.name, colorMode, { rootOrder }, exportDepth)"),
+    view.includes("saveFigureImage(node, nodes, exportFormat, dpi, node.name, colorMode, { rootOrder, projectPath: filePath }, exportDepth)"),
     "the figure view must pass rootOrder to its save export",
   );
 });
@@ -30688,6 +31333,88 @@ check("copy-446: graph/figure copy writes the vector PDF natively on macOS", asy
   );
 });
 
+check("parity/clipboard-svg-png300: Copy SVG + Copy PNG 300 DPI builders (scale, backgrounds, payload types)", async () => {
+  const {
+    COPY_PNG_DPI,
+    clipboardPngScale,
+    clipboardPngPixelSize,
+    clipboardPngBackgrounds,
+    clipboardPngLayout,
+    svgClipboardItem,
+    pngClipboardItem,
+    writePngToClipboard,
+    copyGraphSvg,
+    copyGraphPng,
+  } = await import("../src/views/graphs/graph-export");
+  // Hand-computed reference (independent of the code under test): Plotly
+  // draws 1 px per 1/96 inch (PX_PER_INCH in image-stamp.ts), so a 300 DPI
+  // raster scales the handed CSS-px size by 300/96 = 3.125 exactly
+  // (96 x 3 = 288, remainder 12/96 = 0.125). A 5 x 3.75 in graph is
+  // 480 x 360 px at 96 DPI (5x96, 3.75x96) and 1500 x 1125 px at 300 DPI
+  // (5x300, 3.75x300).
+  strictEqual(COPY_PNG_DPI, "300", "the paste-ready PNG copy is pinned to 300 DPI");
+  strictEqual(clipboardPngScale(), 3.125, "300 DPI scale is 300/96 = 3.125");
+  strictEqual(clipboardPngScale("100"), 25 / 24, "100 DPI scale is 100/96 = 25/24");
+  deepStrictEqual(clipboardPngPixelSize({ width: 480, height: 360 }), { width: 1500, height: 1125 }, "5x3.75 in at 300 DPI is 1500x1125 px");
+  deepStrictEqual(clipboardPngPixelSize({ width: 480, height: 360 }, "100"), { width: 500, height: 375 }, "5x3.75 in at 100 DPI is 500x375 px");
+  // Backgrounds: opaque white by default (a transparent PNG pasted on a
+  // white slide or page looks broken), both colours clear on request.
+  deepStrictEqual(clipboardPngBackgrounds(false), { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" });
+  deepStrictEqual(clipboardPngBackgrounds(), { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" }, "default is opaque white");
+  deepStrictEqual(clipboardPngBackgrounds(true), { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" });
+  const layout = clipboardPngLayout({ paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "#eeeeee", margin: { t: 10 } }, false);
+  deepStrictEqual(layout, { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", margin: { t: 10 } }, "opaque copy overrides both backgrounds, keeps the rest");
+  deepStrictEqual(
+    clipboardPngLayout({ paper_bgcolor: "#ffffff" }, true),
+    { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" },
+    "transparent copy clears both backgrounds",
+  );
+  // SVG payload: image/svg+xml plus a text/plain twin, carrying the full
+  // export SVG (ids, data paths and labels intact).
+  const svg = Promise.resolve(new Blob([seq216Svg], { type: "image/svg+xml" }));
+  const svgItem = svgClipboardItem(svg);
+  deepStrictEqual(Object.keys(svgItem).sort(), ["image/svg+xml", "text/plain"]);
+  const svgBlob = await svgItem["image/svg+xml"]!;
+  strictEqual(svgBlob.type, "image/svg+xml");
+  const svgText = await svgBlob.text();
+  strictEqual(svgText, seq216Svg, "the SVG item carries the export SVG byte for byte");
+  ok(svgText.includes('id="xyplot"') && svgText.includes("url(#xyplot)"), "clip ids survive");
+  ok(svgText.includes("Dose (nM)") && svgText.includes("Dose response"), "labels survive");
+  const textBlob = await svgItem["text/plain"]!;
+  strictEqual(textBlob.type, "text/plain");
+  strictEqual(await textBlob.text(), seq216Svg, "the text fallback carries the same SVG source");
+  // PNG payload: image/png only, real PNG bytes.
+  const pngBytes = readFileSync("docs/hero-dose-response.png");
+  const png = Promise.resolve(new Blob([pngBytes as BlobPart], { type: "image/png" }));
+  const pngItem = pngClipboardItem(png);
+  deepStrictEqual(Object.keys(pngItem), ["image/png"]);
+  const pngBlob = await pngItem["image/png"]!;
+  strictEqual(pngBlob.type, "image/png");
+  deepStrictEqual(
+    [...new Uint8Array(await pngBlob.arrayBuffer()).slice(0, 8)],
+    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    "the PNG item carries real PNG bytes",
+  );
+  // Native-first PNG write refuses outside the native app (node harness),
+  // leaving the promised blob usable for the webview write — same contract
+  // as writeVectorToClipboard (copy-446).
+  strictEqual(await writePngToClipboard(png), false, "not the native app here, so no native PNG write");
+  strictEqual((await png).type, "image/png", "the PNG promise survives the refused native write");
+  // The actions + panel wiring exist.
+  strictEqual(typeof copyGraphSvg, "function", "copyGraphSvg exists");
+  strictEqual(typeof copyGraphPng, "function", "copyGraphPng exists");
+  const graphSrc = readFileSync("src/views/graphs/graph-export.ts", "utf8");
+  ok(graphSrc.includes('"image/svg+xml"'), "copyGraphSvg offers an SVG clipboard item");
+  ok(graphSrc.includes("writeText"), "copyGraphSvg falls back to a text write");
+  ok(graphSrc.includes("clipboardPngBackgrounds(transparentBackground)"), "copyGraphPng passes its backgrounds into the render");
+  const panelSrc = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+  ok(panelSrc.includes("Copy SVG"), "the Export section offers Copy SVG");
+  ok(panelSrc.includes("Copy PNG (300 DPI)"), "the Export section offers Copy PNG (300 DPI)");
+  const viewSrc = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(viewSrc.includes("copyGraphSvg("), "the graph view wires Copy SVG");
+  ok(viewSrc.includes("copyGraphPng("), "the graph view wires Copy PNG");
+});
+
 check("error-log-452: opt-in anonymous error logging via the feedback channel", async () => {
   const { scrubErrorText } = await import("../src/lib/error-log");
   // The scrubber strips home-directory paths (the username leak) and
@@ -31019,16 +31746,21 @@ check("updater-2.0.32: the swap helper waits out a slow quit instead of deleting
     "the cancelled-quit cleanup runs before any bundle is moved",
   );
   ok(helperBody.includes("marker = sh_quote(&armed_marker_path(stage))"), "the marker checked is the armed still-wanted marker");
-  // The stage is removed exactly twice: the cancelled-quit cleanup
-  // above, and once after the swap + relaunch. Any third removal —
-  // e.g. a timeout branch deleting the stage mid-wait — fails here.
-  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 2, "the stage is removed only on cancelled quit and after the swap");
+  // The stage is removed exactly five times: the cancelled-quit
+  // cleanup above, once on each of the three failure exits (sweep
+  // 127 — a failed swap must not leak the extracted stage or the
+  // download dir, and a restore-gated cleanup runs only after its
+  // restore `mv` succeeds), and once after the swap + relaunch. Any
+  // further removal — e.g. a timeout branch deleting the stage
+  // mid-wait — fails here.
+  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 5, "the stage is removed on cancelled quit, on each failure exit, and after the swap");
+  strictEqual((helperBody.match(/rm -rf \{download_dir\}/g) ?? []).length, 4, "the download dir is removed on each failure exit and after the swap");
   // The backup lifecycle is unchanged: the old bundle is kept aside
   // until the new one is in place, and restored if the new bundle
   // cannot be moved in. (The helper script is a Rust string literal,
   // so the shell quotes appear backslash-escaped in this source.)
-  ok(helperBody.includes('mv \\"$OLD\\" \\"$BACKUP\\" || exit 1'), "the old bundle is moved aside before the swap");
-  ok(helperBody.includes('mv \\"$BACKUP\\" \\"$OLD\\"; exit 1'), "a failed move-in restores the old bundle");
+  ok(helperBody.includes('if ! mv \\"$OLD\\" \\"$BACKUP\\"; then rm -rf {stage}; rm -rf {download_dir}; exit 1; fi'), "the old bundle is moved aside before the swap, cleaning up on failure");
+  ok(helperBody.includes('if mv \\"$BACKUP\\" \\"$OLD\\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1'), "a failed move-in restores the old bundle, cleaning up only once the restore lands");
   ok(helperBody.includes('open \\"$OLD\\"'), "the new app is opened after the swap");
   // The apply path still builds the helper through the extracted
   // function — no second inline copy of the wait to drift.
@@ -32274,6 +33006,31 @@ check("seq 430: MCP copies a table to the clipboard as a real HTML table (titer_
         },
       }) as never),
       /clipboard write denied/,
+    );
+    strictEqual(written.length, 3);
+
+    // Sweep 128: the grid's copy ceiling binds the MCP path too. A table
+    // one cell over COPY_CELL_LIMIT refuses with the grid's wording
+    // before serializing — clipboard untouched. (One shared row under
+    // limit+1 columns: the count is rows × columns, so the fixture is
+    // cheap and only a missing cap would build the huge strings.)
+    const bigTableNode = {
+      id: "big",
+      type: "table",
+      name: "Huge",
+      parentId: null,
+      data: { columns: Array<string>(COPY_CELL_LIMIT + 1).fill("A"), rows: [["r"]] },
+    };
+    await rejects(
+      executeCopyTable(job({ table_id: "big" }) as never, deps(null, {
+        getState: () => ({
+          nodes: { big: bigTableNode },
+          rootOrder: ["big"],
+          childOrder: { big: [] },
+          activeNodeId: "big",
+        }),
+      }) as never),
+      /over the .*copy limit\. Select a smaller range and copy again\./,
     );
     strictEqual(written.length, 3);
 
@@ -35833,7 +36590,7 @@ check("one-way-mixed-audit: wizard keeps the mixed DF method across dispatch and
   const answers = { paired: "paired", gaussian: "yes", posthoc: "none", dfMethod: "satterthwaite" };
   const question = wizard.questions(answers, table).find((q) => q && q.id === "dfMethod");
   ok(question && question.kind === "choice");
-  deepStrictEqual(question.options.map((option) => option.value), ["kenward-roger", "satterthwaite", "legacy"]);
+  deepStrictEqual(question.options.map((option) => option.value), ["auto", "kenward-roger", "satterthwaite", "legacy"]);
   const finished = wizard.finish(answers, table);
   strictEqual(finished.type, "rm-anova");
   deepStrictEqual(finished.params, { posthoc: "none", mixed: true, dfMethod: "satterthwaite" });
@@ -35889,12 +36646,11 @@ check("one-way-mixed-audit: MCP exposes and forwards the selected denominator DF
   }), /must be one of: legacy, satterthwaite, kenward-roger/);
   const schema = JSON.parse(readFileSync("src-tauri/src/analysis-params-schema.json", "utf8"));
   deepStrictEqual(schema["rm-anova"].params.find((p: { name: string }) => p.name === "dfMethod").enum,
-    ["legacy", "satterthwaite", "kenward-roger"]);
+    ["legacy", "satterthwaite", "kenward-roger", "auto"]);
 });
 
 check("seq 181: the mixed-effects wizard offers the denominator-DF choice, and the choice survives validation", () => {
-  // All three Prism methods, Kenward-Roger first — the first option is the
-  // wizard's default, and Kenward-Roger is Prism's default.
+  // Automatic first (the wizard's default), then all three Prism methods.
   const dfQ = WIZARDS["mixed-effects"]!
     .questions({ matched: "matched" }, readTable(grouped()))
     .find((q): q is Question => q !== false && q.id === "dfMethod");
@@ -35902,7 +36658,7 @@ check("seq 181: the mixed-effects wizard offers the denominator-DF choice, and t
   if (dfQ?.kind === "choice") {
     deepStrictEqual(
       dfQ.options.map((o) => o.value),
-      ["kenward-roger", "satterthwaite", "legacy"],
+      ["auto", "kenward-roger", "satterthwaite", "legacy"],
     );
   }
   // The finish maps each explicit answer, and defaults to Kenward-Roger
@@ -36392,6 +37148,252 @@ check("Baptista–Pike odds-ratio intervals match Prism 11 (TITER-589)", async (
   };
   const big = await runAnalysis("chi-square", threeByTwo, { oddsRatio: "baptista-pike" } as AnalysisParams);
   ok("error" in big, "odds-ratio method on a larger table is refused");
+});
+
+// Contingency edges (lane stats/contingency-edges). Reference values are R's
+// own (webR chisq.test / fisher.test / binom.test / mcnemar.test run directly)
+// or hand arithmetic stated in place; FIX pins fail on the pre-fix code,
+// FINDING pins assert the current behaviour and stay green until a method
+// change fixes them deliberately.
+const contEdgeStat = (out: AnalysisResult, label: string) => out.stats.find((s) => s.label === label)?.value;
+const contEdgeClose = (got: number | null | undefined, want: number, tol: number, label: string) => {
+  if (got == null || Math.abs(got - want) > tol) throw new Error(`${label}: got ${got}, expected ${want}`);
+};
+const contEdgeTable = (rows: (string | null)[][], cols: string[] = ["Title", "A", "B"]): TableData => ({
+  columns: cols,
+  rows: rows.map((r, i) => [`r${i + 1}`, ...r]),
+});
+const contEdgeError = async (p: Promise<AnalysisOutcome>, want: string, label: string) => {
+  const out = await p;
+  if (!("error" in out)) throw new Error(`${label}: expected an error, got stats ${JSON.stringify(out.stats?.slice(0, 3))}`);
+  if (!out.error.includes(want)) throw new Error(`${label}: error "${out.error}" should mention "${want}"`);
+};
+
+check("contingency edges FIX: overflowing counts are a clear error, never nulls or a raw R failure", async () => {
+  // Counts near 1e308 overflow every total: row/column sums, the GOF total,
+  // the binomial trial count and McNemar's discordant count all go non-finite.
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["1e308", "1e308"], ["1e308", "1e308"], ["1e308", "1e308"]])),
+    "too large", "3x2 all-1e308");
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["1e308", "1", "1"], ["1", "1e308", "1"], ["1", "1", "1"]], ["Title", "A", "B", "C"])),
+    "too large", "3x3 diagonal 1e308");
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["1e308", "1e308"], ["5e307", "1e308"], ["1", "1e308"]]), { trendOrdered: true } as AnalysisParams),
+    "too large", "trend with overflowing totals");
+  await contEdgeError(
+    runAnalysis("chi-square-gof", contEdgeTable([["1e308"], ["1e308"]], ["Title", "C"])),
+    "too large", "gof [1e308, 1e308]");
+  await contEdgeError(
+    runAnalysis("binomial-test", contEdgeTable([["1e308"], ["1e308"]], ["Title", "C"])),
+    "too large", "binomial [1e308, 1e308]");
+  await contEdgeError(
+    runAnalysis("mcnemar", contEdgeTable([["10", "1e308"], ["1e308", "10"]])),
+    "too large", "mcnemar discordant overflow");
+  // Finite totals can still overflow downstream (reviewer probes, 2026-12):
+  // R's expected counts are outer(rowSums, colSums)/total — the product
+  // overflows at cells near 1e160 while every sum stays finite; a skewed
+  // GOF count's squared deviation overflows the same way; and R's
+  // binom.test fails raw past ~1e9 trials on a skewed split (and garbles
+  // its interval on huge symmetric ones), which McNemar's exact P shares.
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["1e160", "1e160"], ["1e160", "1e160"], ["1e160", "1e160"]])),
+    "too large", "3x2 all-1e160 (row-by-column product overflow)");
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["1e308", "1"], ["1", "1"], ["1", "1"]])),
+    "too large", "3x2 one 1e308 cell (finite total, overflowing product)");
+  await contEdgeError(
+    runAnalysis("chi-square-gof", contEdgeTable([["1e308"], ["1"]], ["Title", "C"])),
+    "too large", "gof [1e308, 1] squared-deviation overflow");
+  await contEdgeError(
+    runAnalysis("binomial-test", contEdgeTable([["1e308"], ["1"]], ["Title", "C"])),
+    "too large", "binomial [1e308, 1] finite-n breakdown");
+  await contEdgeError(
+    runAnalysis("binomial-test", contEdgeTable([["1000000000"], ["1"]], ["Title", "C"])),
+    "too large", "binomial skewed past 1e9 trials");
+  await contEdgeError(
+    runAnalysis("mcnemar", contEdgeTable([["10", "1e308"], ["1", "10"]])),
+    "too large", "mcnemar b=1e308 c=1 finite-discordant breakdown");
+  await contEdgeError(
+    runAnalysis("mcnemar", contEdgeTable([["1e308", "5"], ["3", "1e308"]])),
+    "too large", "mcnemar concordant total overflow");
+});
+
+check("contingency edges FIX: a row with a missing count is disclosed, not silently dropped", async () => {
+  // Row 2 holds a count in A only: the complete-rows matrix is the 2x2
+  // [[15,5],[10,10]] (R fisher.test on it: p = 0.19079257232761151), and the
+  // notes must say a row was left out — pre-fix they claimed "2×2, N = 40"
+  // with no word about the dropped row of the entered 3-row table.
+  const out = await runAnalysis("chi-square", contEdgeTable([["15", "5"], ["6", ""], ["10", "10"]]));
+  if ("error" in out) throw new Error(`incomplete-row chi-square should run, got ${out.error}`);
+  contEdgeClose(contEdgeStat(out, "P value (Fisher's exact test)"), 0.19079257232761151, 1e-12, "complete-rows Fisher p");
+  ok(out.notes?.includes("1 row left out for missing data"), `notes disclose the dropped row: ${out.notes}`);
+  const complete = await runAnalysis("chi-square", contEdgeTable([["15", "5"], ["10", "10"]]));
+  if ("error" in complete) throw new Error(`complete chi-square should run, got ${complete.error}`);
+  ok(!complete.notes?.includes("left out"), "a complete table's notes stay unchanged");
+  const mc = await runAnalysis("mcnemar", contEdgeTable([["20", "12"], ["5", ""], ["4", "30"]]));
+  if ("error" in mc) throw new Error(`incomplete-row mcnemar should run, got ${mc.error}`);
+  ok(mc.notes?.includes("left out for missing data"), `mcnemar notes disclose the dropped row: ${mc.notes}`);
+});
+
+check("contingency edges FIX: Phi and Cramér's V confidence bounds stay inside their parameter space", async () => {
+  // Perfect association: the noncentral-chi-square inversion's upper bound
+  // exceeds 1 (sqrt(lambda_hi / n) with lambda_hi > n). Phi and V are
+  // correlations bounded by 1, so the bounds clip to the parameter space.
+  const perfect = await runAnalysis("chi-square", contEdgeTable([["10", "0"], ["0", "10"]]));
+  if ("error" in perfect) throw new Error(`perfect table should run, got ${perfect.error}`);
+  contEdgeClose(contEdgeStat(perfect, "Phi 95% CI upper"), 1, 1e-12, "Phi CI upper clips to 1");
+  const perfectNeg = await runAnalysis("chi-square", contEdgeTable([["0", "10"], ["10", "0"]]));
+  if ("error" in perfectNeg) throw new Error(`perfect-negative table should run, got ${perfectNeg.error}`);
+  contEdgeClose(contEdgeStat(perfectNeg, "Phi 95% CI lower"), -1, 1e-12, "Phi CI lower clips to -1");
+  const three = await runAnalysis("chi-square", contEdgeTable([["10", "0"], ["0", "10"], ["10", "0"]]));
+  if ("error" in three) throw new Error(`perfect 3x2 should run, got ${three.error}`);
+  contEdgeClose(contEdgeStat(three, "Cramér's V"), 1, 1e-12, "perfect Cramér's V");
+  contEdgeClose(contEdgeStat(three, "Cramér's V 95% CI upper"), 1, 1e-12, "Cramér's V CI upper clips to 1");
+});
+
+check("contingency edges: 2x2 default is Fisher at every expected count; Yates and Pearson match R", async () => {
+  // No expected-count switching rule exists: the default (and the wizard's
+  // first choice) is Fisher's exact test even when every expected count is
+  // 5 or more. Literals are R's fisher.test / chisq.test(correct=TRUE/FALSE)
+  // on the same tables, run directly in webR.
+  for (const [rows, fisherP, yatesX, yatesP, pearsonX, pearsonP] of [
+    [[[8, 2], [2, 8]], 0.02301413756522112, 5, 0.025347318677468304, 7.2, 0.007290358091535635],
+    [[[10, 2], [2, 10]], 0.003328949957029107, 8.166666666666666, 0.004266724822176136, 10.666666666666666, 0.001090835176125298],
+  ] as const) {
+    const table = contEdgeTable(rows.map((r) => r.map(String)));
+    const def = await runAnalysis("chi-square", table);
+    if ("error" in def) throw new Error(`default 2x2 should run, got ${def.error}`);
+    contEdgeClose(contEdgeStat(def, "P value (Fisher's exact test)"), fisherP, 1e-12, `default Fisher p for ${JSON.stringify(rows)}`);
+    const yates = await runAnalysis("chi-square", table, { test: "yates" } as AnalysisParams);
+    if ("error" in yates) throw new Error(`yates should run, got ${yates.error}`);
+    contEdgeClose(contEdgeStat(yates, "Chi-square (Yates' correction)"), yatesX, 1e-9, "Yates statistic");
+    contEdgeClose(contEdgeStat(yates, "P value"), yatesP, 1e-12, "Yates p");
+    const pearson = await runAnalysis("chi-square", table, { test: "chi-square" } as AnalysisParams);
+    if ("error" in pearson) throw new Error(`pearson should run, got ${pearson.error}`);
+    contEdgeClose(contEdgeStat(pearson, "Chi-square"), pearsonX, 1e-9, "Pearson statistic");
+    contEdgeClose(contEdgeStat(pearson, "P value"), pearsonP, 1e-12, "Pearson p");
+  }
+  // Zero cell [[5,0],[2,8]]: R fisher p = 0.006993006993006987; Yates
+  // chi-square 5.658482142857142, p = 0.017371150054409222; Pearson
+  // 8.571428571428571, p = 0.0034147911781178134 (R chisq.test directly).
+  // Relative risk by hand: (5/5)/(2/10) = 5 exactly (Katz log interval).
+  const zeroCell = contEdgeTable([["5", "0"], ["2", "8"]]);
+  const zf = await runAnalysis("chi-square", zeroCell);
+  if ("error" in zf) throw new Error(`zero-cell should run, got ${zf.error}`);
+  contEdgeClose(contEdgeStat(zf, "P value (Fisher's exact test)"), 0.006993006993006987, 1e-12, "zero-cell Fisher p");
+  contEdgeClose(contEdgeStat(zf, "Relative risk (A)"), 5, 1e-12, "zero-cell relative risk");
+  const zy = await runAnalysis("chi-square", zeroCell, { test: "yates" } as AnalysisParams);
+  if ("error" in zy) throw new Error(`zero-cell yates should run, got ${zy.error}`);
+  contEdgeClose(contEdgeStat(zy, "Chi-square (Yates' correction)"), 5.658482142857142, 1e-9, "zero-cell Yates statistic");
+  contEdgeClose(contEdgeStat(zy, "P value"), 0.017371150054409222, 1e-12, "zero-cell Yates p");
+  const zp = await runAnalysis("chi-square", zeroCell, { test: "chi-square" } as AnalysisParams);
+  if ("error" in zp) throw new Error(`zero-cell pearson should run, got ${zp.error}`);
+  contEdgeClose(contEdgeStat(zp, "Chi-square"), 8.571428571428571, 1e-9, "zero-cell Pearson statistic");
+  // Tiny [[1,0],[0,1]] by hand: Pearson chi-square = 2 (each cell (0.5)^2/0.5),
+  // p = 0.15729920705028447 (upper tail of chi-square 1 df at 2); Yates
+  // subtracts the whole 0.5 deviation, statistic 0, p = 1; Fisher p = 1
+  // (both margin-compatible tables have probability 1/2).
+  const tiny = contEdgeTable([["1", "0"], ["0", "1"]]);
+  const tp = await runAnalysis("chi-square", tiny, { test: "chi-square" } as AnalysisParams);
+  if ("error" in tp) throw new Error(`tiny should run, got ${tp.error}`);
+  contEdgeClose(contEdgeStat(tp, "Chi-square"), 2, 1e-12, "tiny Pearson statistic");
+  contEdgeClose(contEdgeStat(tp, "P value"), 0.15729920705028447, 1e-12, "tiny Pearson p");
+  const ty = await runAnalysis("chi-square", tiny, { test: "yates" } as AnalysisParams);
+  if ("error" in ty) throw new Error(`tiny yates should run, got ${ty.error}`);
+  contEdgeClose(contEdgeStat(ty, "Chi-square (Yates' correction)"), 0, 1e-12, "tiny Yates statistic");
+  contEdgeClose(contEdgeStat(ty, "P value"), 1, 1e-12, "tiny Yates p");
+});
+
+check("contingency edges: empty margins and 1xN shapes are clear errors", async () => {
+  // R's chisq.test on a zero-margin table returns NaN statistic and P; Titer
+  // names the empty row/column instead (the guard pre-dates this lane).
+  await contEdgeError(runAnalysis("chi-square", contEdgeTable([["5", "3"], ["0", "0"], ["4", "6"]])), "row 2 holds no counts", "zero row");
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["0", "5", "3"], ["0", "4", "6"]], ["Title", "A", "B", "C"])),
+    "column “A” holds no counts", "zero column");
+  await contEdgeError(runAnalysis("chi-square", contEdgeTable([["5", "10", "15"]], ["Title", "A", "B", "C"])), "at least 2 rows", "1x3 table");
+  await contEdgeError(runAnalysis("chi-square", contEdgeTable([["5"], ["10"]], ["Title", "A"])), "at least 2 group columns", "2x1 table");
+  await contEdgeError(runAnalysis("chi-square", contEdgeTable([["2.5", "18"], ["5", "15"]])), "whole numbers", "fractional count");
+  await contEdgeError(runAnalysis("chi-square", contEdgeTable([["-1", "18"], ["5", "15"]])), "can't be negative", "negative count");
+});
+
+check("contingency edges FINDING: phi/V interval collapses below the estimate at huge statistics", async () => {
+  // FINDING (pinned-only): at chi-square = 7.2e6 the noncentral-chi-square
+  // inversion in xci (src/stats/column/base.ts) collapses — R's pnchisq does
+  // not converge at noncentrality ~1e7 and both bounds land below Cramér's V
+  // itself. An accurate large-noncentrality inversion is a method change in
+  // the shared helper, so this pins the current wrong behaviour until then.
+  const scaled = await runAnalysis("chi-square", contEdgeTable([["8000000", "2000000"], ["2000000", "8000000"], ["5000000", "5000000"]]));
+  if ("error" in scaled) throw new Error(`scaled table should run, got ${scaled.error}`);
+  const v = contEdgeStat(scaled, "Cramér's V");
+  const vHi = contEdgeStat(scaled, "Cramér's V 95% CI upper");
+  ok(v != null && vHi != null && vHi < v, `FINDING: V CI upper ${vHi} is below V ${v} (collapsed inversion)`);
+});
+
+check("contingency edges FINDING: infinite odds and relative risks render as unexplained nulls", async () => {
+  // FINDING (pinned-only): R's fisher.test estimate is Inf on [[10,0],[0,10]]
+  // and the relative risk is 1/0; both cross the webR boundary as null and
+  // the notes never say "infinite" (McNemar's notes do say it for c = 0).
+  // The Baptista–Pike zero-cell null convention is pinned in TITER-589 above;
+  // this pins the Fisher-conditional and relative-risk rows the same way.
+  const perfect = await runAnalysis("chi-square", contEdgeTable([["10", "0"], ["0", "10"]]));
+  if ("error" in perfect) throw new Error(`perfect table should run, got ${perfect.error}`);
+  strictEqual(contEdgeStat(perfect, "Odds ratio (conditional estimate)"), null, "FINDING: infinite odds ratio is null");
+  strictEqual(contEdgeStat(perfect, "Odds ratio 95% CI upper"), null, "FINDING: infinite odds-ratio bound is null");
+  strictEqual(contEdgeStat(perfect, "Relative risk (A)"), null, "FINDING: infinite relative risk is null");
+  strictEqual(contEdgeStat(perfect, "Relative risk 95% CI lower"), null, "FINDING: relative-risk CI lower is null");
+  strictEqual(contEdgeStat(perfect, "Relative risk 95% CI upper"), null, "FINDING: relative-risk CI upper is null");
+  ok(!perfect.notes?.includes("infinite"), "FINDING: notes do not explain the nulls");
+  // FINDING (pinned-only): the 10M-subject Fisher cap refuses even a
+  // Pearson-only run (fisher.test still runs inside for the odds ratio).
+  await contEdgeError(
+    runAnalysis("chi-square", contEdgeTable([["6000000", "1000000"], ["1000000", "6000000"]]), { test: "chi-square" } as AnalysisParams),
+    "10,000,000", "over-cap Pearson choice");
+});
+
+check("contingency edges: GOF, binomial and McNemar edge values match R and hand arithmetic", async () => {
+  // GOF [0, 10] equal expectations by hand: E = 5 each, chi-square =
+  // (25/5) + (25/5) = 10 on 1 df, p = 0.0015654022580025519.
+  const gof = await runAnalysis("chi-square-gof", contEdgeTable([["0"], ["10"]], ["Title", "C"]));
+  if ("error" in gof) throw new Error(`gof [0,10] should run, got ${gof.error}`);
+  contEdgeClose(contEdgeStat(gof, "Chi-square"), 10, 1e-12, "gof [0,10] statistic");
+  contEdgeClose(contEdgeStat(gof, "P value"), 0.0015654022580025519, 1e-12, "gof [0,10] p");
+  // GOF blank row: blank rows are not categories (documented in
+  // readObservedCounts), so [10, blank, 10] is the two-category [10, 10] run.
+  const gofBlank = await runAnalysis("chi-square-gof", { columns: ["Title", "C"], rows: [["a", "10"], ["b", ""], ["c", "10"]] });
+  if ("error" in gofBlank) throw new Error(`gof blank should run, got ${gofBlank.error}`);
+  strictEqual(gofBlank.gofCategories?.map((c) => c.category).join(","), "a,c", "gof blank row is not a category");
+  contEdgeClose(contEdgeStat(gofBlank, "Chi-square"), 0, 1e-12, "gof blank statistic");
+  // Binomial at the proportion boundary follows R binom.test's definitions
+  // (run directly): p0 = 0 with k = 8 of 10 gives two-sided p = 0 and
+  // one-tailed "fewer" p = 1; k = 0 gives all three p values 1.
+  const binP0 = await runAnalysis("binomial-test", contEdgeTable([["8"], ["2"]], ["Title", "C"]), { expectedProportion: 0 } as AnalysisParams);
+  if ("error" in binP0) throw new Error(`binom p0=0 should run, got ${binP0.error}`);
+  contEdgeClose(contEdgeStat(binP0, "P value (two-tailed)"), 0, 1e-12, "binom [8,2] p0=0 two-tailed");
+  contEdgeClose(contEdgeStat(binP0, "P value (one-tailed, fewer)"), 1, 1e-12, "binom [8,2] p0=0 fewer");
+  const bin00 = await runAnalysis("binomial-test", contEdgeTable([["0"], ["10"]], ["Title", "C"]), { expectedProportion: 0 } as AnalysisParams);
+  if ("error" in bin00) throw new Error(`binom [0,10] p0=0 should run, got ${bin00.error}`);
+  contEdgeClose(contEdgeStat(bin00, "P value (two-tailed)"), 1, 1e-12, "binom [0,10] p0=0 two-tailed");
+  contEdgeClose(contEdgeStat(bin00, "Observed proportion 95% CI upper"), 0.30849710781876083, 1e-12, "binom [0,10] CI upper");
+  const bin1 = await runAnalysis("binomial-test", contEdgeTable([["10"], ["0"]], ["Title", "C"]), { expectedProportion: 1 } as AnalysisParams);
+  if ("error" in bin1) throw new Error(`binom p0=1 should run, got ${bin1.error}`);
+  contEdgeClose(contEdgeStat(bin1, "P value (two-tailed)"), 1, 1e-12, "binom [10,0] p0=1 two-tailed");
+  contEdgeClose(contEdgeStat(bin1, "Observed proportion 95% CI lower"), 0.6915028921812392, 1e-12, "binom [10,0] CI lower");
+  // McNemar b = 0: R mcnemar.test statistic 3.2, p = 0.07363827012030277;
+  // exact binomial p = 0.0625; paired odds ratio 0/c = 0 with CI from
+  // binom.test(0, 5)'s interval [0, 1.091279105182546] on the odds scale.
+  const mcB0 = await runAnalysis("mcnemar", contEdgeTable([["10", "0"], ["5", "10"]]));
+  if ("error" in mcB0) throw new Error(`mcnemar b=0 should run, got ${mcB0.error}`);
+  contEdgeClose(contEdgeStat(mcB0, "McNemar's chi-square"), 3.2, 1e-12, "mcnemar b=0 statistic");
+  contEdgeClose(contEdgeStat(mcB0, "P value (exact binomial)"), 0.0625, 1e-12, "mcnemar b=0 exact p");
+  contEdgeClose(contEdgeStat(mcB0, "Odds ratio (paired, b/c)"), 0, 1e-12, "mcnemar b=0 odds ratio");
+  contEdgeClose(contEdgeStat(mcB0, "Odds ratio (paired) 95% CI upper"), 1.091279105182546, 1e-12, "mcnemar b=0 CI upper");
+  // McNemar c = 0: the odds ratio is undefined and the notes say so.
+  const mcC0 = await runAnalysis("mcnemar", contEdgeTable([["10", "5"], ["0", "10"]]));
+  if ("error" in mcC0) throw new Error(`mcnemar c=0 should run, got ${mcC0.error}`);
+  strictEqual(contEdgeStat(mcC0, "Odds ratio (paired, b/c)"), null, "mcnemar c=0 odds ratio is null");
+  ok(mcC0.notes?.includes("undefined here (c = 0"), `mcnemar c=0 notes explain: ${mcC0.notes}`);
 });
 
 // QAB-4: the 2×2 chi-square shown for reference is the UNCORRECTED Pearson
@@ -36947,7 +37949,8 @@ check("the Cox wizard asks time, status, covariates, stratifier, ties and interv
   // clustering after that, Hierarchical clustering after that, Outliers
   // after that, Multiple logistic regression after that,
   // Poisson regression after that, Cox after that, Survival after that (1.8:
-  // time, event-code and grouping variables), Extract and rearrange after
+  // time, event-code and grouping variables), Competing risks after that
+  // (plane2 lane G: time/status[/group] cumulative incidences), Extract and rearrange after
   // that, Select and transform after that (seq 177: a new Multiple Variables
   // table from a subset of one), Transform after that, and Plot a function last.
   deepStrictEqual(
@@ -36969,6 +37972,7 @@ check("the Cox wizard asks time, status, covariates, stratifier, ties and interv
       "poisson-regression",
       "cox-proportional-hazards",
       "survival",
+      "competing-risks",
       "extract-rearrange",
       "select-transform",
       "transform",
@@ -36979,10 +37983,12 @@ check("the Cox wizard asks time, status, covariates, stratifier, ties and interv
   // QQ plot, the forest plot, the observed-vs-fitted graph, the covariance
   // heatmap (seq 198 remainder), the scree plot, the scores
   // biplot, the cluster scatter, the dendrogram, the Elbow, Silhouette and Gap plots,
-  // the bubble plot, and survival curves.
+  // the bubble plot, survival curves, the cumulative-incidence
+  // (competing risks) stacked-step graph (plane3 lane H), and the
+  // density and ridgeline plots (plane5).
   deepStrictEqual(
     GRAPH_OPTIONS_BY_TABLE["multiple"].map((o) => o.value),
-    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival"],
+    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "density-plot", "ridgeline-plot", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif"],
   );
   // Renaming a column follows the Cox analysis's params.
   const renamed = followTable(
@@ -42532,7 +43538,7 @@ check("the Match popup menu anchors on the button's live rect, clamped to the vi
 // why, and format-panel numbers with their units on shared stepper columns.
 check("Match copies significance brackets; export, dialog, updates and panel carry the 1.1.2 ports", () => {
   const significance = PROPERTIES.find((p) => p.id === "significance");
-  deepStrictEqual(significance?.keys, ["sigDisplay", "sigEnds", "sigSize", "sigGap"]); // 1.1.4: Match copies the label size and gap too
+  deepStrictEqual(significance?.keys, ["sigDisplay", "sigEnds", "sigSize", "sigGap", "sigEndLength", "sigLabelPosition", "sigLabelColor"]); // 1.1.4: size/gap too; seq 422: end length, label position and color
   const readSource = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
   const graphExport = readSource("../src/views/graphs/graph-export.ts");
   strictEqual((graphExport.match(/name\.replace\(\/\[\/:]\/g, "-"/g) ?? []).length, 2);
@@ -42773,6 +43779,41 @@ check("telemetry: the update check carries version and platform", () => {
   ok(updater.includes("fn update_check_url()"), "the shell builds the same URL for the download path");
   ok(updater.includes("fn is_manifest_fetch_url(url: &str) -> bool"), "the shell validates the params before curl runs");
   ok(updater.includes("fetch_channel_manifest_sync(update_check_url())"), "the download path fetches the parameterized URL");
+});
+
+// Sweep 127: isManifest validated the mac/linux platform blocks but
+// not windows, so a malformed windows block passed the fetch parser,
+// got cached, and only threw later in decideUpdate.
+check("sweep 127: a malformed windows platform block is not a manifest", async () => {
+  const stored: Record<string, string> = {};
+  const storage = {
+    getItem: (k: string) => stored[k] ?? null,
+    setItem: (k: string, v: string) => void (stored[k] = v),
+  };
+  Object.assign(globalThis, { localStorage: storage });
+  const realError = console.error;
+  console.error = () => {};
+  try {
+    const malformed = JSON.stringify({
+      version: "2.1.0",
+      startup: { platforms: { windows: { latestVersion: "banana", minVersion: "2.0.0" } } },
+    });
+    strictEqual(await fetchChannelManifest(async () => malformed), null, "malformed windows latestVersion refused");
+    ok(lastChannelFetchError()?.includes("not with a manifest"), "the refusal is named, not a silent quiet");
+    const malformedMin = JSON.stringify({
+      version: "2.1.0",
+      startup: { platforms: { windows: { latestVersion: "2.1.0", minVersion: 210 } } },
+    });
+    strictEqual(await fetchChannelManifest(async () => malformedMin), null, "malformed windows minVersion refused");
+    const valid = JSON.stringify({
+      version: "2.1.0",
+      startup: { platforms: { windows: { latestVersion: "2.1.0", minVersion: "2.0.0" } } },
+    });
+    strictEqual((await fetchChannelManifest(async () => valid))?.version, "2.1.0", "a valid windows block passes");
+  } finally {
+    console.error = realError;
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
 });
 
 check("an equal or older channel manifest stays quiet", () => {
@@ -43377,6 +44418,18 @@ check("bugfix-br-105: a release outranks its own pre-release, and the seen recor
   );
 });
 
+// Sweep 127: prerelease numeric identifiers compared through Number(),
+// so distinct large identifiers collapsed (the float64 bug the BigInt
+// core fix removed) and alphanumeric identifiers like "1e3" read as
+// numbers instead of sorting above numeric ones, as semver requires.
+check("sweep 127: prerelease identifiers compare exactly, digits only are numeric", () => {
+  ok(isNewer("2.1.0-rc.9007199254740993", "2.1.0-rc.9007199254740992"));
+  ok(!isNewer("2.1.0-rc.9007199254740992", "2.1.0-rc.9007199254740993"));
+  ok(isNewer("2.1.0-1e3", "2.1.0-2000"), "1e3 is alphanumeric: above any numeric identifier");
+  ok(!isNewer("2.1.0-2000", "2.1.0-1e3"));
+  ok(isNewer("2.1.0-0x10", "2.1.0-999"), "0x10 is alphanumeric too");
+});
+
 // BR-108: closing the What's New dialog overwrote titer.whats-new-seen
 // unconditionally, moving the marker down after a downgrade ("2.1.0"
 // → "2.0.1") so the newer version's news auto-opened again later.
@@ -43393,10 +44446,10 @@ check("bugfix-br-108: closing the dialog never moves the seen marker down after 
   Object.assign(globalThis, { localStorage: storage });
   const current = whatsNewVersion();
   try {
-    // Running the package.json version with 2.1.0 already seen: the marker stays.
-    stored[WHATS_NEW_SEEN_KEY] = "2.1.0";
+    // Running the package.json version with a newer version already seen: the marker stays.
+    stored[WHATS_NEW_SEEN_KEY] = "99.0.0";
     markWhatsNewSeen();
-    strictEqual(readWhatsNewSeen(), "2.1.0", "a downgrade close leaves the newer marker alone");
+    strictEqual(readWhatsNewSeen(), "99.0.0", "a downgrade close leaves the newer marker alone");
     // Same version: already seen, no rewrite needed (value unchanged).
     stored[WHATS_NEW_SEEN_KEY] = current;
     markWhatsNewSeen();
@@ -43414,9 +44467,9 @@ check("bugfix-br-108: closing the dialog never moves the seen marker down after 
     markWhatsNewSeen();
     strictEqual(readWhatsNewSeen(), current);
     // A stored pre-release newer than the running version is left alone.
-    stored[WHATS_NEW_SEEN_KEY] = "2.1.0-rc.1";
+    stored[WHATS_NEW_SEEN_KEY] = "99.0.0-rc.1";
     markWhatsNewSeen();
-    strictEqual(readWhatsNewSeen(), "2.1.0-rc.1", "a newer pre-release marker is not overwritten");
+    strictEqual(readWhatsNewSeen(), "99.0.0-rc.1", "a newer pre-release marker is not overwritten");
   } finally {
     delete (globalThis as { localStorage?: unknown }).localStorage;
   }
@@ -43865,6 +44918,38 @@ import { parsePzfx } from "../src/lib/pzfx";
 
 const pzfxFile = (name: string) =>
   parsePzfx(readFileSync(new URL(`./testdata/${name}.pzfx`, import.meta.url), "utf8"));
+
+// perf: parseXml matched every tag/attribute name by slicing the rest of the
+// file (`text.slice(i)` + regex) and entity-decoded every text chunk — at
+// 1.5M <d> elements that was ~895ms of a 500k-row import. Names now match
+// with a sticky regex in place, whitespace skips by char code, entity
+// decoding skips chunks without '&', and the content loop dispatches on the
+// leading char first. Pinned by counting String.prototype.slice calls over
+// a 200-cell file (425 before: one per element name plus one per text chunk;
+// 210 after: chunks only), plus the fixture corpus above for behavior.
+check("perf: pzfx scanner matches names in place, no per-element file slices", () => {
+  const cells = Array.from({ length: 200 }, (_, i) => `<d>${i}</d>`).join("");
+  const text =
+    `<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile PrismXMLVersion="5.00">` +
+    `<Table ID="Table0" XFormat="none" TableType="OneWay"><Title>T</Title>` +
+    `<YColumn Subcolumns="1"><Title>Y</Title><Subcolumn>${cells}</Subcolumn></YColumn></Table></GraphPadPrismFile>`;
+  const origSlice = String.prototype.slice;
+  let slices = 0;
+  String.prototype.slice = function (this: string, ...args: [start?: number, end?: number]) {
+    slices++;
+    return origSlice.apply(this, args);
+  } as typeof origSlice;
+  try {
+    const imported = parsePzfx(text);
+    strictEqual(imported.tables.length, 1);
+    const node = imported.project.nodes[imported.project.rootOrder[0]];
+    if (!node || node.type !== "table") throw new Error("no table node");
+    strictEqual(node.data?.rows.length, 200);
+  } finally {
+    String.prototype.slice = origSlice;
+  }
+  ok(slices < 320, `expected name matches without file slices, got ${slices} slices for 200 cells`);
+});
 const importedTable = (name: string) => {
   const imported = pzfxFile(name);
   strictEqual(imported.tables.length, 1, `${name}: one table`);
@@ -43877,7 +44962,12 @@ const close = (value: number | null | undefined, expected: number, tol: number, 
 
 check(".pzfx import reads a Column table", () => {
   const { imported, table } = importedTable("column");
-  strictEqual(imported.issues.length, 0);
+  // Real Prism file: its analyses/graphs live in the compressed
+  // <Template> blob Titer does not read — named as not transferred
+  // (parity2/workflow-fidelity), and the only issue on an otherwise
+  // clean import.
+  strictEqual(imported.issues.length, 1, "the <Template> loss is the only issue");
+  ok(imported.issues[0].severity === "warning" && imported.issues[0].message.includes("<Template>"));
   strictEqual(table.name, "Data 1");
   strictEqual(table.tableType, "column");
   deepStrictEqual(table.data!.columns, ["Title", "Aa", "Bb"]);
@@ -45828,12 +46918,13 @@ check("TITER-588: .prism import restores the linked simple linear regression and
   strictEqual(node.analysisType, "linear-regression");
   strictEqual(node.name, "Simple linear regression of Data 1 (Y)");
   strictEqual(project.nodes[node.parentId ?? ""]?.name, "Data 1");
-  deepStrictEqual(node.analysisParams, { y: "Y", yColumn: 1, forceOrigin: false });
-  // Prism's xCI/yCI (interpolated X-at-Y / Y-at-X with CIs) don't transfer:
-  // the fixture enables both, so the report must disclose them.
+  deepStrictEqual(node.analysisParams, { y: "Y", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  // Seq 706: Prism's xCI/yCI (interpolated X-at-Y / Y-at-X with CIs)
+  // transfer as interpolateY/interpolateX — the fixture enables both
+  // at 0, so no not-transferred disclosure is owed for them.
   ok(
-    report.issues.some((i) => i.message.includes("not transferred") && i.message.includes("X value")),
-    `no disclosure for the untransferable options: ${report.issues.map((i) => i.message).join(" | ")}`,
+    !report.issues.some((i) => i.message.includes("not transferred")),
+    `unexpected not-transferred disclosure: ${report.issues.map((i) => i.message).join(" | ")}`,
   );
   // Round-trip through Titer's own parser: the node shape must survive
   // with zero error issues (the stale-key class of bug, P6).
@@ -45903,8 +46994,8 @@ check("TITER-588 follow-up: two same-titled Y datasets keep distinct fits throug
   // `yColumn` (X is data column 0). The node names share the title too;
   // the label is not the identity.
   deepStrictEqual(table.data!.columns, ["Title", "X", "Response", "Response"]);
-  deepStrictEqual(analyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
-  deepStrictEqual(analyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(analyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(analyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(analyses[0]!.name, "Simple linear regression of Data 1 (Response)");
   strictEqual(analyses[1]!.name, "Simple linear regression of Data 1 (Response)");
   ok(
@@ -45919,8 +47010,8 @@ check("TITER-588 follow-up: two same-titled Y datasets keep distinct fits throug
   if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
   const reloadedAnalyses = Object.values(parsed.project.nodes).filter((n) => n.type === "analysis");
   strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
-  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
-  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
     2.086,
@@ -45981,8 +47072,8 @@ check("TITER-588 follow-up 2: a Dataset Manager reorder keeps each linked fit on
   // — the params swap slots (the first fit's column moved 1 → 2, the
   // second's 2 → 1) while the slopes don't move.
   const followed = analyses.map((n) => followTable(n, { permuted: order! }, reordered.columns));
-  deepStrictEqual(followed[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
-  deepStrictEqual(followed[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(followed[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(followed[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(Number((await slopeOf(followed[0]!, reordered)).toFixed(3)), 2.086, "followed first fit slope");
   strictEqual(Number((await slopeOf(followed[1]!, reordered)).toFixed(3)), 5, "followed second fit slope");
   // Reload: the followed binding survives the saved project, so both fits
@@ -46005,8 +47096,8 @@ check("TITER-588 follow-up 2: a Dataset Manager reorder keeps each linked fit on
   if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
   const reloadedAnalyses = Object.values(reloaded.project.nodes).filter((n) => n.type === "analysis");
   strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
-  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
-  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
     2.086,
@@ -46070,7 +47161,7 @@ check("TITER-588 follow-up 3: a Grid Delete Column orphans the fit on the delete
   const unfollowedFirst = unfollowed.nodes[analyses[0]!.id];
   strictEqual(unfollowedFirst?.orphaned, undefined, "unfollowed first fit is not orphaned");
   strictEqual(unfollowedFirst?.parentId, table.id, "unfollowed first fit stays under the table");
-  deepStrictEqual(unfollowedFirst?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(unfollowedFirst?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(unfollowedFirst!, deleted)).toFixed(3)),
     5,
@@ -46104,14 +47195,14 @@ check("TITER-588 follow-up 3: a Grid Delete Column orphans the fit on the delete
   strictEqual(orphaned?.parentId, null, "deleted first fit moves to the project root");
   strictEqual(orphaned?.orphanedDataSet, "Response", "orphaned first fit names the deleted set");
   strictEqual(orphaned?.sourceTableName, table.name, "orphaned first fit names its table");
-  deepStrictEqual(orphaned?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(orphaned?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   deepStrictEqual(orphaned?.cachedResult, firstResult, "orphaned first fit keeps its frozen result");
   ok(!(after.childOrder[table.id] ?? []).includes(analyses[0]!.id), "orphaned fit leaves the table's child list");
   ok(after.rootOrder.includes(analyses[0]!.id), "orphaned fit joins the root order");
   const survivor = after.nodes[analyses[1]!.id];
   strictEqual(survivor?.orphaned, undefined, "surviving second fit is not orphaned");
   strictEqual(survivor?.parentId, table.id, "surviving second fit stays under the table");
-  deepStrictEqual(survivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(survivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(survivor?.cachedResult, undefined, "surviving second fit's result is dropped for re-run");
   strictEqual(Number((await slopeOf(survivor!, deleted)).toFixed(3)), 5, "surviving second fit slope");
   // Reload: the orphaned binding and the remapped survivor both survive
@@ -46136,7 +47227,7 @@ check("TITER-588 follow-up 3: a Grid Delete Column orphans the fit on the delete
   strictEqual(reloadedOrphaned?.orphanedDataSet, "Response", "reloaded orphaned fit names the deleted set");
   strictEqual(reloadedOrphaned?.parentId, null, "reloaded orphaned fit stays at the project root");
   const reloadedSurvivor = reloadedAnalyses.find((n) => !n.orphaned);
-  deepStrictEqual(reloadedSurvivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(reloadedSurvivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(reloadedSurvivor!, reloadedTable.data!)).toFixed(3)),
     5,
@@ -46195,7 +47286,7 @@ check("TITER-588 follow-up 4: a Grid Insert Column or an MCP insert-columns rema
     });
   const unfollowed = reducer(load(), { type: "updateTable", id: table.id, data: inserted, label: "Insert Column" });
   const unfollowedSecond = unfollowed.nodes[analyses[1]!.id];
-  deepStrictEqual(unfollowedSecond?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(unfollowedSecond?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(unfollowedSecond!, inserted)).toFixed(3)),
     2.086,
@@ -46205,10 +47296,10 @@ check("TITER-588 follow-up 4: a Grid Insert Column or an MCP insert-columns rema
   // columns and both slopes hold.
   const after = reducer(load(), { type: "updateTable", id: table.id, data: inserted, label: "Insert Column", move });
   const first = after.nodes[analyses[0]!.id];
-  deepStrictEqual(first?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(first?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(Number((await slopeOf(first!, inserted)).toFixed(3)), 2.086, "first fit slope after insertion");
   const second = after.nodes[analyses[1]!.id];
-  deepStrictEqual(second?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false });
+  deepStrictEqual(second?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(Number((await slopeOf(second!, inserted)).toFixed(3)), 5, "second fit slope after insertion");
   // The Grid entry point: Insert Column Left on the first Response column
   // passes the same move to the store — the action's update carries it.
@@ -46259,8 +47350,8 @@ check("TITER-588 follow-up 4: a Grid Insert Column or an MCP insert-columns rema
   strictEqual(mcpTable.data!.columns.length, 5, "MCP insert adds one column");
   const mcpFirst = mcpState.nodes[analyses[0]!.id];
   const mcpSecond = mcpState.nodes[analyses[1]!.id];
-  deepStrictEqual(mcpFirst?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
-  deepStrictEqual(mcpSecond?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false });
+  deepStrictEqual(mcpFirst?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(mcpSecond?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(mcpFirst!, mcpTable.data!)).toFixed(3)),
     2.086,
@@ -46289,8 +47380,8 @@ check("TITER-588 follow-up 4: a Grid Insert Column or an MCP insert-columns rema
   if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
   const reloadedAnalyses = Object.values(reloaded.project.nodes).filter((n) => n.type === "analysis");
   strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
-  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
-  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false });
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false, interpolateX: 0, interpolateY: 0 });
   strictEqual(
     Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
     2.086,
@@ -49498,6 +50589,130 @@ check("calcvars: functions, comparisons and IF run row by row; aggregates broadc
   deepStrictEqual(calcValues(byName.data, "Total"), ["7", "10"]);
 });
 
+check("perf: broadcast aggregates are computed once per recompute, keeping their per-row edges", () => {
+  strictEqual(typeof createBroadcastMemo, "function"); // the hoist memo the evaluator shares across rows
+  const base = mvTable(["Title", "A", "B"], [
+    [null, "2", "25"],
+    [null, "4", "50"],
+    [null, "9", "75"],
+    [null, null, "100"],
+    [null, "text", "0"],
+  ]);
+  const add = (data: TableData, name: string, formula: string): (string | null)[] => {
+    const res = addCalculatedVariable(data, name, formula);
+    if ("error" in res) throw new Error(res.error);
+    return calcValues(res.data, name);
+  };
+  // Broadcasts read the numeric values [2, 4, 9] on every row — blank and
+  // text rows included — except COUNT, which blanks blank rows (Prism).
+  deepStrictEqual(add(base, "M", "MEAN(A)"), ["5", "5", "5", "5", "5"]);
+  deepStrictEqual(add(base, "S", "SUM(A)"), ["15", "15", "15", "15", "15"]);
+  deepStrictEqual(add(base, "Cnt", "COUNT(A)"), ["3", "3", "3", null, null]);
+  deepStrictEqual(add(base, "CntA", "COUNTA(A)"), ["4", "4", "4", "4", "4"]); // text counts, blank does not
+  deepStrictEqual(add(base, "Md", "MEDIAN(A)"), ["4", "4", "4", "4", "4"]);
+  deepStrictEqual(add(base, "Ctr", "A - MEAN(A)"), ["-3", "-1", "4", null, null]);
+  // PERCENTILE's k may itself be row-wise: each row's k keeps its own value.
+  deepStrictEqual(add(base, "P", "PERCENTILE(A, B)"), ["3", "4", "6.5", "9", "2"]);
+  deepStrictEqual(add(base, "P50", "PERCENTILE(A, 50)"), ["4", "4", "4", "4", "4"]);
+  // Conditional aggregates broadcast their matched rows [4, 9] (B >= 50).
+  deepStrictEqual(add(base, "SumIf", "SUMIF(A, B >= 50)"), ["13", "13", "13", "13", "13"]);
+  deepStrictEqual(add(base, "MeanIf", "MEAN(A) WHERE B >= 50"), ["6.5", "6.5", "6.5", "6.5", "6.5"]);
+  deepStrictEqual(add(base, "CntIf", "COUNTIF(A, B >= 50)"), ["2", "2", "2", "2", "2"]);
+  // An aggregate over another calculated variable hoists over its computed values.
+  const doubled = addCalculatedVariable(base, "Dbl", "A * 2");
+  if ("error" in doubled) throw new Error(doubled.error);
+  deepStrictEqual(add(doubled.data, "MeanDbl", "MEAN(Dbl)"), ["10", "10", "10", "10", "10"]);
+  deepStrictEqual(add(doubled.data, "SumDblIf", "SUMIF(Dbl, B >= 50)"), ["26", "26", "26", "26", "26"]);
+});
+
+check("perf: incremental recompute matches full recompute on every edit shape", () => {
+  const base = mvTable(["Title", "A", "B", "C"], [
+    [null, "2", "3", "9"],
+    [null, "4", "5", "9"],
+    [null, "10", "2", "9"],
+  ]);
+  const withCalc = (name: string, formula: string): TableData => {
+    const r = addCalculatedVariable(base, name, formula);
+    if ("error" in r) throw new Error(r.error);
+    return r.data;
+  };
+  const editCell = (d: TableData, r: number, c: number, v: string | null): TableData => ({
+    ...d,
+    rows: d.rows.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)),
+  });
+  // The incremental result must equal the full recompute of the same edited
+  // table, value for value, on every shape of edit.
+  const eqFull = (d: TableData, p: TableData, name: string) =>
+    deepStrictEqual(calcValues(recomputeCalculatedFrom(d, p), name), calcValues(recomputeCalculated(d), name));
+
+  const prev = withCalc("V", "A * 2 + B"); // [7, 13, 22]
+  eqFull(editCell(prev, 1, 1, "40"), prev, "V"); // dependency edit: only row 1 changes
+  deepStrictEqual(calcValues(recomputeCalculatedFrom(editCell(prev, 1, 1, "40"), prev), "V"), ["7", "85", "22"]);
+  eqFull(editCell(prev, 0, 3, "123"), prev, "V"); // non-dependency edit: nothing changes
+  eqFull(editCell(prev, 2, 1, null), prev, "V"); // dependency blanked
+  eqFull(editCell(prev, 0, 4, "999"), prev, "V"); // a write into the calc column itself is never carried over
+  // Chain: W reads V; an A edit dirties only the rows V actually changed.
+  const prevChain = ((): TableData => {
+    const r = addCalculatedVariable(prev, "W", "V + 1");
+    if ("error" in r) throw new Error(r.error);
+    return r.data;
+  })();
+  eqFull(editCell(prevChain, 1, 1, "40"), prevChain, "V");
+  eqFull(editCell(prevChain, 1, 1, "40"), prevChain, "W");
+  eqFull(editCell(prevChain, 2, 3, "0"), prevChain, "W"); // non-dep edit on the chain head
+  // Aggregate variable: skipped when its inputs are untouched, recomputed when they change.
+  const prevMean = withCalc("M", "MEAN(A)");
+  eqFull(editCell(prevMean, 0, 2, "77"), prevMean, "M");
+  eqFull(editCell(prevMean, 0, 1, "20"), prevMean, "M");
+  // RAND columns are row-seeded: an unrelated edit keeps the same draws.
+  const prevRand = withCalc("R", "RAND()");
+  const randBefore = calcValues(prevRand, "R");
+  deepStrictEqual(calcValues(recomputeCalculatedFrom(editCell(prevRand, 1, 3, "0"), prevRand), "R"), randBefore);
+  eqFull(editCell(prevRand, 2, 1, "7"), prevRand, "R");
+  // CONCATENATE variables carry their untouched rows' text verbatim.
+  const prevText = withCalc("T", "CONCATENATE(A, B)");
+  eqFull(editCell(prevText, 1, 1, "40"), prevText, "T");
+  // …but a CONCATENATE embedding a whole-column aggregate re-evaluates
+  // every row: one A edit changes the sum text on untouched rows too
+  // (sweep 127: the text exemption left stale aggregate text behind).
+  const prevTextAgg = withCalc("T", 'CONCATENATE("sum=", SUM(A))');
+  eqFull(editCell(prevTextAgg, 0, 1, "20"), prevTextAgg, "T");
+  deepStrictEqual(calcValues(recomputeCalculatedFrom(editCell(prevTextAgg, 0, 1, "20"), prevTextAgg), "T"), [
+    "sum=34",
+    "sum=34",
+    "sum=34",
+  ]);
+  // Shape changes fall back to a full recompute: excluded toggle, inserted row.
+  eqFull({ ...editCell(prev, 0, 1, "2"), excluded: ["0,1"] }, prev, "V");
+  eqFull({ ...prev, rows: [...prev.rows, [null, "1", "1", "9", null]] }, prev, "V");
+  // A formula change through the setter recomputes that variable (and its dependents) fully.
+  const reset = setCalculatedFormula(prevChain, "V", "A + B");
+  if ("error" in reset) throw new Error(reset.error);
+  deepStrictEqual(calcValues(reset.data, "W"), calcValues(recomputeCalculated(reset.data), "W"));
+  // Error recovery (sweep 127): X errored (blank everywhere) and Y read
+  // it, so Y's blanks are error blanks, not values. Fixing X leaves rows
+  // 0–1 blank in X (SQRT of a negative) — unchanged text — but Y must
+  // still evaluate there (IS_DEFINED of a blank is 0), not carry over.
+  const prevErrored = recomputeCalculated({
+    ...base,
+    columns: ["Title", "A", "X", "Y"],
+    rows: [
+      [null, "2", null, null],
+      [null, "4", null, null],
+      [null, "10", null, null],
+    ],
+    calculated: [
+      { name: "X", formula: "Nope + 1" },
+      { name: "Y", formula: "IS_DEFINED(X)" },
+    ],
+  });
+  ok(prevErrored.calculated?.every((v) => v.error !== undefined), JSON.stringify(prevErrored.calculated));
+  const recovered = setCalculatedFormula(prevErrored, "X", "SQRT(A - 5)");
+  if ("error" in recovered) throw new Error(recovered.error);
+  deepStrictEqual(calcValues(recovered.data, "Y"), ["0", "0", "1"]);
+  deepStrictEqual(calcValues(recovered.data, "Y"), calcValues(recomputeCalculated(recovered.data), "Y"));
+});
+
 check("calcvars: a missing source blanks its row, and domain errors blank theirs — never the variable", () => {
   const base = mvTable(["Title", "A", "B"], [
     [null, "2", "4"],
@@ -52309,6 +53524,23 @@ check("a failed R boot is recorded as engine boot status, and a good boot clears
   deepStrictEqual(await evalNamedVector("c(a=1)"), { a: 1 });
 });
 
+// perf: the engine window used to boot R eagerly at launch
+// (`startR().catch(() => {})` at engine.ts top level — ~0.6–0.8s of WASM
+// init plus a resident R, paid by every launch whether or not an analysis
+// ever runs). Boot is now lazy: the first evaluation awaits the memoized
+// startR() (pinned by the boot-status checks above and the webr suites),
+// so launch no longer pays it and the first analysis includes exactly
+// that boot. Source pin: no eager boot call in engine.ts, and the status
+// subscription + serveR registration stay ahead of any possible boot.
+check("perf: the engine window does not boot R at launch (lazy first-evaluation boot)", () => {
+  const engine = readFileSync("src/engine.ts", "utf8");
+  ok(!/^\s*startR\(\)/m.test(engine), "engine.ts must not call startR() eagerly at load");
+  ok(engine.includes("onEngineBootStatus((status) => publishEngineBootStatus(status))"), "boot-status subscription stays");
+  ok(engine.includes("serveR(evalNamedVectorWithVectors)"), "engine still serves evaluations on demand");
+  const webr = readFileSync("src/stats/webr.ts", "utf8");
+  ok(webr.includes("engine ??="), "startR stays memoized: concurrent first evaluations share one boot");
+});
+
 check("the engine boot line shows only a failed boot, with its reason", () => {
   strictEqual(engineStatusText(null), "");
   strictEqual(engineStatusText({ state: "booting" }), "");
@@ -53588,6 +54820,100 @@ check("2.0.40 perf: incremental dataset/comma/type reads match full reads over e
   strictEqual(summaryDs.columns[0].spread?.sd[0], 4, "SEM × √N spread follows");
 });
 
+// perf: a summary table used to re-read every triple on any edit (the
+// incremental path bailed on summaries). Now an untouched Mean/SD/N
+// triple carries its summarized column over by reference, a changed
+// triple re-reads only its three raw columns, and lead columns patch as
+// raw columns do. Pinned by identity (fails on the old full read, which
+// rebuilt every column) plus the usual evict-and-reread parity oracle
+// over an edit sequence, including exclusion toggles and format
+// switches that must bail to the full reading. Identity compares
+// against the previous step's full re-read — the dataset the diff
+// actually diffs against.
+check("perf: summary tables read incrementally by triple (unchanged triples keep identity)", async () => {
+  const { evictCommaDecimalCache } = await import("../src/lib/decimal-format");
+  const { forgetAllTableVersions } = await import("../src/lib/table-diff");
+  const parity = (data: TableData, label: string) => {
+    const incremental = readTable(data);
+    forgetAllTableVersions();
+    evictTableDataset(data);
+    evictCommaDecimalCache(data);
+    const full = readTable(data);
+    deepStrictEqual(full, incremental, `${label}: dataset differs from the full read`);
+    return { incremental, full };
+  };
+  const editCell = (data: TableData, row: number, col: number, value: string | null): TableData => {
+    const rows = data.rows.map((r) => r.slice());
+    rows[row]![col] = value;
+    return { ...data, rows };
+  };
+  // X lead column, then groups A and B as Mean/SD/N triples (sem).
+  const base: TableData = {
+    columns: ["Title", "X", "A:Mean", "A:SEM", "A:N", "B:Mean", "B:SEM", "B:N"],
+    groups: 2,
+    replicates: 3,
+    summary: "sem",
+    rows: Array.from({ length: 8 }, (_, r) => [
+      `s${r}`,
+      String(r + 1),
+      String(10 + r),
+      "2",
+      "4",
+      String(20 + r),
+      "3",
+      "9",
+    ]),
+  };
+  let prev = parity(base, "summary open").full;
+  strictEqual(prev.columns.length, 3, "X lead + two summarized triples");
+  strictEqual(prev.columns[1].spread?.sd[0], 4, "A: SEM 2 x sqrt(4) = SD 4");
+
+  // One-cell edit in A's Mean: A rebuilds, B and the lead column carry over.
+  const v1 = editCell(base, 3, 2, "99");
+  let step = parity(v1, "mean edit");
+  strictEqual(step.incremental.columns[0], prev.columns[0], "lead column identity");
+  ok(step.incremental.columns[1] !== prev.columns[1], "edited triple rebuilt");
+  strictEqual(step.incremental.columns[2], prev.columns[2], "untouched triple identity");
+  strictEqual(step.incremental.columns[1].byRow[3], 99);
+  prev = step.full;
+
+  // Edit in B's SEM: B rebuilds (spread follows), A carries over.
+  const v2 = editCell(v1, 0, 6, "5");
+  step = parity(v2, "sem edit");
+  strictEqual(step.incremental.columns[1], prev.columns[1], "A identity after B edit");
+  ok(step.incremental.columns[2] !== prev.columns[2], "B rebuilt");
+  strictEqual(step.incremental.columns[2].spread?.sd[0], 15, "B: SEM 5 x sqrt(9) = SD 15");
+  prev = step.full;
+
+  // Lead-column edit patches the lead only; triples carry over.
+  const v3 = editCell(v2, 2, 1, "42");
+  step = parity(v3, "lead edit");
+  strictEqual(step.incremental.columns[0].byRow[2], 42);
+  strictEqual(step.incremental.columns[1], prev.columns[1], "A identity after lead edit");
+  strictEqual(step.incremental.columns[2], prev.columns[2], "B identity after lead edit");
+  prev = step.full;
+
+  // Blanking a mean cell rebuilds that triple with the hole in place.
+  const v4 = editCell(v3, 1, 5, null);
+  step = parity(v4, "blank mean");
+  strictEqual(step.incremental.columns[2].byRow[1], null);
+  strictEqual(step.incremental.columns[1], prev.columns[1], "A identity after B blank");
+  prev = step.full;
+
+  // Excluding a cell (no stored-value change) still rebuilds its triple:
+  // the excluded SEM reads blank, so the derived SD is null there.
+  const v5: TableData = { ...v4, excluded: ["4,3"] };
+  step = parity(v5, "excluded toggle");
+  strictEqual(step.incremental.columns[1].spread?.sd[4], null, "excluded A:SEM nulls the SD");
+  ok(step.incremental.columns[1] !== prev.columns[1], "A rebuilt on exclusion toggle");
+  prev = step.full;
+
+  // Switching sd<->sem (and summary->replicates) bails to the full reading;
+  // parity must still hold.
+  parity({ ...v5, summary: "sd" }, "sd switch");
+  parity({ ...v5, summary: undefined }, "summary cleared");
+});
+
 check("2.0.40 perf: undo cap + dataset eviction never break the undo/redo chain", async () => {
   const { commaDecimalCells } = await import("../src/lib/decimal-format");
   // The retained-cells budget, as a pure function: distinct versions
@@ -53837,6 +55163,8 @@ check("titer_save_project returns the write report (Mansi P0 #6, MCP side)", asy
     tables_written: ["Table A", "Table B"],
     analyses_written: [],
     analyses_not_written: ["T-test (multiple-t-tests — not yet supported in Prism)"],
+    graphs_not_written: [],
+    layouts_not_written: [],
     info_sheets_written: ["Project info 1"],
     issues: [
       {
@@ -53938,6 +55266,8 @@ check("titer_save_project returns the write report (Mansi P0 #6, MCP side)", asy
       tables_written: string[];
       analyses_written: string[];
       analyses_not_written: string[];
+      graphs_not_written: string[];
+      layouts_not_written: string[];
       info_sheets_written: string[];
       issues: { severity: string; message: string }[];
       summary: string;
@@ -53957,9 +55287,14 @@ check("titer_save_project returns the write report (Mansi P0 #6, MCP side)", asy
   deepStrictEqual(prism.write_report?.analyses_written, []);
   deepStrictEqual(prism.write_report?.analyses_not_written, ["ANOVA (anova — not yet supported in Prism)"]);
   deepStrictEqual(prism.write_report?.info_sheets_written, ["Project info 1"]);
+  // Seq 289: this project has no graphs/layouts, so the report names none
+  // and carries no graphs warning (the old unconditional warning fired on
+  // every save, graphless or not).
+  deepStrictEqual(prism.write_report?.graphs_not_written, []);
+  deepStrictEqual(prism.write_report?.layouts_not_written, []);
   ok(
-    prism.write_report?.issues.some((i) => i.message.includes("Graphs and layouts are not written")),
-    "the graphs warning is missing from the .prism report",
+    !prism.write_report?.issues.some((i) => /graph|layout/i.test(i.message)),
+    "a graphless .prism save still warns about graphs/layouts",
   );
   ok(prism.write_report?.summary.includes("Tables written: 1 — Data 1"), "the summary misses the table");
   ok(
@@ -54327,7 +55662,14 @@ check("a Prism-native .pzt/.pzm is detected by content and explained (seq 702)",
   ok(pzt.includes("can't open Prism templates yet"), pzt);
   ok(pzt.includes("save the project as a .prism file") && pzt.includes("Import Prism File"), pzt);
   const pzm = foreignTemplateMessage("ELISA.pzm", syntheticZip)!;
-  ok(pzm.includes("GraphPad Prism method file") && pzm.includes("can't apply Prism method files yet"), pzm);
+  // Seq 329 (plane4 cancel-candidates): a ZIP-format Prism method file now
+  // converts through the .prism reader, so this fallback message says it
+  // couldn't be read — it no longer claims Prism methods can't be applied.
+  // The legacy OLE2 container still refuses outright.
+  ok(pzm.includes("GraphPad Prism method file") && pzm.includes("couldn't be read as a method file"), pzm);
+  ok(!pzm.includes("can't apply Prism method files yet"), pzm);
+  const pzmOle = foreignTemplateMessage("ELISA.pzm", syntheticOle)!;
+  ok(pzmOle.includes("can't apply Prism method files yet"), pzmOle);
   // The non-envelope message hedges: Prism-made or damaged, same remedy.
   const other = foreignTemplateMessage("ELISA.pzt", "hello")!;
   ok(other.includes("isn't a Titer template file") && other.includes("GraphPad Prism"), other);
@@ -54472,7 +55814,7 @@ check("the method report names what was applied and what was skipped", () => {
 
 check("the gallery holds one blank template per table type, plus worked examples", () => {
   const blanks = TEMPLATES.filter((t) => t.kind === "blank");
-  strictEqual(blanks.length, 7, `want 7 blank templates, got ${blanks.length}`);
+  strictEqual(blanks.length, 8, `want 8 blank templates, got ${blanks.length}`);
   for (const type of Object.keys(TABLES) as TableType[]) {
     const b = blankTemplateFor(type);
     strictEqual(b.kind, "blank");
@@ -54484,7 +55826,9 @@ check("the gallery holds one blank template per table type, plus worked examples
   const ids = TEMPLATES.map((t) => t.id);
   strictEqual(new Set(ids).size, ids.length, "template ids are unique");
   const examples: BuiltInTemplate[] = TEMPLATES.filter((t) => t.kind === "example");
-  strictEqual(examples.length, 4, `want 4 example templates, got ${examples.length}`);
+  // Seven since the Magic-match and graph-font examples (seq 353/352, lane
+  // plane2/graph-text-legend) joined the five before them.
+  strictEqual(examples.length, 7, `want 7 example templates, got ${examples.length}`);
   for (const e of examples) {
     ok((e.data?.rows.length ?? 0) > 0, `${e.id} has sample data`);
     ok((e.graphs?.length ?? 0) > 0, `${e.id} opens with a graph`);
@@ -55033,6 +56377,34 @@ check("the debug binary's dev URL matches the Vite dev server port (b1-dev-url-p
   ok(
     conf.build.devUrl === `http://localhost:${m[1]}`,
     `tauri.conf.json devUrl (${conf.build.devUrl}) must match vite server.port (${m[1]})`,
+  );
+});
+
+// q77 (2.2.0 gate): the cold-start fixture lives inside the checkout, and
+// opening it marks it edited, so autosave rewrites tests/testdata/bom.hlx
+// seconds after launch. Tailwind's content scan treats that .hlx as a
+// scanned source file, so Vite answered the change with a full-reload —
+// after the shell's opening had already been taken, leaving a blank
+// Untitled window and state_q77_cli_arg failing with file_paths [None]
+// (101/102, locked and unlocked). The product load itself was correct:
+// the backup and the autosaved 570-byte file proved bom.hlx had opened
+// before the reload discarded it. Project files and the disposable E2E
+// profile/out dirs are runtime state, never frontend source, so the dev
+// watcher must ignore them like it already ignores src-tauri build output.
+check("the Vite dev watcher ignores project files and E2E runtime state (q77-dev-watch-ignores-project-files)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const vite = readFileSync(join(root, "vite.config.ts"), "utf8");
+  // Parse the server.watch.ignored array literal itself, not mere string
+  // presence anywhere in the file: a pattern surviving only in a comment,
+  // a dead variable, or under build: must fail here, and the pre-existing
+  // src-tauri ignore must not silently drop out (sweep 128).
+  const m = vite.match(/watch:\s*\{\s*ignored:\s*\[([^\]]*)\]/);
+  ok(m, "vite.config.ts must declare server.watch.ignored as an array literal");
+  const ignored = [...m[1].matchAll(/"([^"]+)"/g)].map((entry) => entry[1]);
+  deepStrictEqual(
+    ignored,
+    ["**/src-tauri/**", "**/*.hlx", "**/*.pzt", "**/e2e-home-*/**", "**/e2e-out-*/**"],
+    "server.watch.ignored must be exactly the src-tauri build output, project files, and E2E runtime dirs, so autosave/E2E state cannot full-reload the page",
   );
 });
 
@@ -58617,6 +59989,38 @@ check("main-sweep: XLSX date imports honor the workbook date system", async () =
   }
 });
 
+// perf: attrOf compiled its two RegExps on every call — per cell (r, t, s)
+// that is up to 6 constructions per cell, ~25-35% of a large import. The
+// patterns are now compiled once per attribute name and cached. Pin by
+// counting global RegExp constructions during one parse: a 20-row sheet
+// built 223 before, 18 after (the 9 attribute names × 2 quote styles);
+// the threshold sits far from both. Behavior is pinned too: the parsed
+// rows must be exactly what the uncached code produced.
+check("perf: XLSX attribute patterns are compiled once, not per cell", async () => {
+  const rows: (string | null)[][] = [["Title", "A", "B"]];
+  for (let i = 1; i <= 20; i++) rows.push([`r${i}`, `${i}.5`, "x"]);
+  const bytes = await tableToXlsx({ columns: ["Title", "A", "B"], rows }, "Data");
+  const OrigRegExp = globalThis.RegExp;
+  let constructions = 0;
+  class CountingRegExp extends OrigRegExp {
+    constructor(pattern: string | RegExp, flags?: string) {
+      super(pattern, flags);
+      constructions++;
+    }
+  }
+  globalThis.RegExp = CountingRegExp as typeof RegExp;
+  try {
+    const parsed = await parseXlsx(bytes);
+    ok(constructions < 60, `expected attribute patterns cached (few RegExp constructions), got ${constructions}`);
+    deepStrictEqual(parsed.sheet.rows[1], ["Title", "A", "B"]);
+    deepStrictEqual(parsed.sheet.rows[2], ["r1", "1.5", "x"]);
+    deepStrictEqual(parsed.sheet.rows[21], ["r20", "20.5", "x"]);
+  } finally {
+    globalThis.RegExp = OrigRegExp;
+  }
+  strictEqual(globalThis.RegExp, OrigRegExp);
+});
+
 check("main-sweep: early Excel dates account for the phantom leap day in 1900", () => {
   strictEqual(excelSerialToIso(0), "1899-12-31");
   strictEqual(excelSerialToIso(0.5), "1899-12-31 12:00");
@@ -60368,6 +61772,27 @@ check("import: only a named row-title column supplies the exported heading", asy
   strictEqual(tableToCsv(data), "Renamed,value\nA1,1");
 });
 
+check("row-title heading: copy, append and rename-back keep the sentinel out (sweep 122)", async () => {
+  const { data } = await importTabularFile("source.csv", "well,value\nA1,1");
+  strictEqual(data.rowTitleHeader, "well");
+  // Clipboard copy headers (TSV + HTML) show the source heading.
+  ok(
+    toTSV(data, { r0: 0, r1: 0, c0: 0, c1: 1 }, ".", { includeColumnTitles: true, includeRowTitles: false }).startsWith("well\tvalue"),
+    "TSV copy header must show the imported row-title heading",
+  );
+  ok(
+    toHTMLTable(data, { r0: 0, r1: 0, c0: 0, c1: 1 }, ".", { includeColumnTitles: true, includeRowTitles: false }).includes("<th>well</th>"),
+    "HTML copy header must show the imported row-title heading",
+  );
+  // Append-import adopts the heading when the existing table has none.
+  const plain = { columns: ["Title", "value"], rows: [["B1", "2"]] };
+  strictEqual(mergeIntoTable(plain, "column", { tableType: "column", data, notes: [] })?.rowTitleHeader, "well");
+  // Renaming column 0 away and back to "Title" does not resurrect it.
+  const back = renameColumn(renameColumn(data, 0, "ID"), 0, "Title");
+  strictEqual(back.rowTitleHeader, undefined);
+  ok(tableToCsv(back).startsWith("Title,"), "rename-back export must keep the plain Title sentinel");
+});
+
 check("mcp import-data-file: an .xlsx imports from bytes, and name overrides the file title", async () => {
   const bytes = await tableToXlsx(
     { columns: ["Title", "X", "Response"], rows: [[null, "0", "1.1"], [null, "1", "2.2"]] },
@@ -61093,7 +62518,10 @@ check("export-164: the UI serializes exactly what the MCP export writes", async 
   strictEqual(await serializeTableData(data, "My: Table", "txt"), tableToTxt(data));
   const uiXlsx = await serializeTableData(data, "My: Table", "xlsx");
   const mcpXlsx = await tableToXlsx(data, "My: Table");
-  deepStrictEqual([...uiXlsx], [...mcpXlsx]);
+  // Zip entries carry the write time, so two writes a second apart differ
+  // in the header date bytes alone — compare size and parsed content.
+  strictEqual((uiXlsx as Uint8Array).length, mcpXlsx.length);
+  deepStrictEqual((await parseXlsx(uiXlsx as Uint8Array)).sheet.rows, (await parseXlsx(mcpXlsx)).sheet.rows);
   // Excluded cells are empty, as analyses see them — never the stored value.
   const csv = (await serializeTableData(data, "My: Table", "csv")) as string;
   ok(csv.endsWith('"a, b","x""y",'), "excluded cell was not written empty in CSV");
@@ -62535,14 +63963,14 @@ check("seq 331: a numeric-coded categorical dummy-codes, a label never enters a 
   const def = selectPredictors(columns, { dependent: "Y" });
   // The default set is every data-bearing column but the dependent and the
   // labels — Group enters dummy-coded, not as a number.
-  deepStrictEqual(
-    def.design.map((d) => d.term),
-    ["Group[2]", "Sex[Male]", "Sex[female]", "Sex[male]"],
-  );
+  // Seq 359 (Lane F): Sex's case variants pool into the panel's two levels
+  // (Female reference, one Male dummy) — the pin previously asserted the
+  // case-sensitive split the panel never showed.
+  deepStrictEqual(def.design.map((d) => d.term), ["Group[2]", "Sex[Male]"]);
   deepStrictEqual(def.design[0].values, [0, 1, 0, 1, 0, 1, 0, 1]);
   deepStrictEqual(def.categorical, [
     { name: "Group", reference: "1", levels: ["1", "2"] },
-    { name: "Sex", reference: "Female", levels: ["Female", "Male", "female", "male"] },
+    { name: "Sex", reference: "Female", levels: ["Female", "Male"] },
   ]);
   deepStrictEqual(def.predictors, [], "no numeric-kind predictor: Group is a factor, Sex is text");
   deepStrictEqual(def.dropped, []);
@@ -62599,12 +64027,12 @@ check("seq 331: the analysis wizards never offer a label variable (HALF B)", () 
     choiceQ(reg, {}, table, "dependent")?.options.map((o) => o.value),
     ["Y", "Group"],
   );
-  // A t test's grouping variable: Group's two codes qualify; the two-level
-  // label Site does not.
+  // A t test's grouping variable: Group's two codes qualify, and Sex now
+  // pools to its panel two levels (seq 359); the two-level label Site does not.
   const ttest = WIZARDS["compare-two-groups"]!;
   deepStrictEqual(
     choiceQ(ttest, { paired: "unpaired", response: "Y" }, table, "groupBy", "multiple")?.options.map((o) => o.value),
-    ["Group"],
+    ["Group", "Sex"],
   );
   // Multifactor factors: Group and Sex; the labels are not factors.
   const multi = WIZARDS["multifactor-anova"]!;
@@ -64333,17 +65761,19 @@ check("seq 278 reports unmapped Prism analyses as transfer limitations", async (
   const bytes = await buildPrism({
     tables: [{ sheetTitle: "Measurements", format: "column", dataFormat: "y_replicates",
       sets: [{ title: "Control", replicates: [1] }], csv: [["1"], ["2"]] }],
-    analyses: [{ title: "One-way ANOVA", analysisClass: "ONE_WAY_ANOVA" }],
+    // Seq 704 mapped the group-comparison classes; multiple regression
+    // import is still unmapped, so it carries this pin now.
+    analyses: [{ title: "Multiple regression", analysisClass: "MULTIPLE_LINEAR_REGRESSION" }],
   });
   const { report } = await convertPrism(bytes, "analysis.prism");
   for (const message of [formatReport(report), ...importWarnings(report)]) {
-    if (!message.includes("ONE_WAY_ANOVA")) continue;
+    if (!message.includes("MULTIPLE_LINEAR_REGRESSION")) continue;
     ok(message.includes("Analyses not transferred:"));
     ok(message.includes("Prism import mapping unavailable"));
     ok(!message.includes("not yet supported in Titer"));
   }
   strictEqual(report.analysesUnsupported.length, 1);
-  ok(importWarnings(report).some((message) => message.includes("ONE_WAY_ANOVA")));
+  ok(importWarnings(report).some((message) => message.includes("MULTIPLE_LINEAR_REGRESSION")));
 });
 
 check("plugin-sdk manifest: valid passes, invalid and unknown-permission rejected", async () => {
@@ -64972,6 +66402,214 @@ check("bug7 zip-bomb: an oversized entry is rejected without full decompression"
   );
 });
 
+// L4 package safety (security lane): two zip-entry escapes reached the
+// loader on the old code — Windows drive-letter paths ("C:/evil.js")
+// and trailing-dot/space parent segments (".. /evil.js", "a/./b.js")
+// passed isUnsafeZipEntryPath (JSZip normalises "../" away but leaves
+// "C:/…" verbatim, so the rule is the only guard for those names), and
+// loadPluginFromZip capped entry and total bytes but not the entry
+// COUNT, so a many-entry zip was processed without bound. Symlink
+// entries and wrong-major apiVersions are pinned as negatives: entries
+// are read into an in-memory map (a symlink's target text is data,
+// never followed), and an apiVersion-major lie can install disabled
+// but never enable.
+check("l4 zip: drive-letter and dot-segment entries refused, entry count capped, symlink not followed", async () => {
+  const { loadPluginFromZip, isUnsafeZipEntryPath, installPlugin, requestEnable, confirmEnable } =
+    await import("../src/plugins/index");
+  // Loose binding for the new cap so this pin fails at runtime on the
+  // old code instead of failing to typecheck (same pattern as R1 above).
+  const loaderMod = (await import("../src/plugins/loader")) as unknown as { MAX_PLUGIN_ZIP_ENTRIES?: number };
+  const JSZip = (await import("jszip")).default;
+  for (const evil of ["C:/evil.js", "C:evil.js", "c:/evil.js", ".. /evil.js", ".. ./evil.js", "a/./b.js", "./plugin.json"]) {
+    ok(isUnsafeZipEntryPath(evil), `zip entry rule must refuse “${evil}”`);
+  }
+  ok(!isUnsafeZipEntryPath("plugin.json"), "the rule must still accept a plain entry");
+  ok(!isUnsafeZipEntryPath("docs/readme.md"), "the rule must still accept a nested entry");
+  const goodManifest = (over: Record<string, unknown> = {}) => ({
+    id: "example.hello-analysis",
+    name: "Hello Analysis",
+    version: "1.0.0",
+    apiVersion: "3.0",
+    author: "Example Author",
+    license: "MIT",
+    permissions: [],
+    analyses: [
+      {
+        id: "hello-mean",
+        label: "Hello mean",
+        tableTypes: ["column"],
+        minColumns: 1,
+        parameters: [],
+        questions: [],
+        compute: { kind: "r", code: "c(mean_value=mean(g0))" },
+      },
+    ],
+    ...over,
+  });
+  const goodJson = JSON.stringify(goodManifest());
+  const zipWith = async (entries: [string, string][]) => {
+    const zip = new JSZip();
+    for (const [name, text] of entries) zip.file(name, text);
+    return loadPluginFromZip(await zip.generateAsync({ type: "uint8array" }), "l4.zip");
+  };
+  // End to end: a drive-letter entry must refuse the whole package.
+  const drive = await zipWith([
+    ["plugin.json", goodJson],
+    ["README.md", "# Hi\n"],
+    ["C:/evil.js", "evil"],
+  ]);
+  ok("errors" in drive, "a drive-letter zip entry must be refused end to end");
+  if ("errors" in drive) ok(drive.errors.some((e) => /unsafe zip entry/i.test(e)), "the drive-letter entry must fail on the entry rule");
+  // Entry-count cap: one entry past the cap refuses the package.
+  const maxEntries = loaderMod.MAX_PLUGIN_ZIP_ENTRIES;
+  ok(typeof maxEntries === "number", "the loader must cap zip entry count (MAX_PLUGIN_ZIP_ENTRIES)");
+  if (typeof maxEntries === "number") {
+    const zip = new JSZip();
+    zip.file("plugin.json", goodJson);
+    zip.file("README.md", "# Hi\n");
+    for (let i = 0; i < maxEntries; i++) zip.file(`f${i}.md`, "x");
+    const many = await loadPluginFromZip(await zip.generateAsync({ type: "uint8array" }), "many.zip");
+    ok("errors" in many, `a zip with more than ${maxEntries} entries must be refused`);
+    if ("errors" in many) ok(many.errors.some((e) => /too many/i.test(e)), "the many-entry zip must fail on the entry count");
+  }
+  // Total-bytes cap across entries (each entry under the per-entry cap).
+  {
+    const zip = new JSZip();
+    zip.file("plugin.json", goodJson);
+    zip.file("a.md", "x".repeat(4 * 1024 * 1024));
+    zip.file("b.md", "y".repeat(4 * 1024 * 1024));
+    zip.file("c.md", "z".repeat(4 * 1024 * 1024));
+    const total = await loadPluginFromZip(
+      await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" }),
+      "total.zip",
+    );
+    ok("errors" in total, "entries over the total-bytes cap must be refused");
+    if ("errors" in total) ok(total.errors.some((e) => /too large in total/i.test(e)), "the over-total zip must fail on total size");
+  }
+  // Symlink entries are data, never followed: a hand-built stored zip
+  // whose index.js is a unix symlink to a canary file outside the
+  // package. The loader keeps the link text; the canary contents must
+  // never appear as the entry source.
+  {
+    const crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+    const crc32 = (bytes: Uint8Array) => {
+      let c = 0xffffffff;
+      for (const b of bytes) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+      return (c ^ 0xffffffff) >>> 0;
+    };
+    const rawZip = (entries: { name: string; data: string; mode?: number }[]): Uint8Array => {
+      const enc = new TextEncoder();
+      const chunks: Uint8Array[] = [];
+      const centrals: Uint8Array[] = [];
+      let offset = 0;
+      for (const e of entries) {
+        const nameBytes = enc.encode(e.name);
+        const dataBytes = enc.encode(e.data);
+        const crc = crc32(dataBytes);
+        const local = new Uint8Array(30);
+        const lv = new DataView(local.buffer);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, dataBytes.length, true);
+        lv.setUint32(22, dataBytes.length, true);
+        lv.setUint16(26, nameBytes.length, true);
+        chunks.push(local, nameBytes, dataBytes);
+        const central = new Uint8Array(46);
+        const cv = new DataView(central.buffer);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, e.mode !== undefined ? (3 << 8) | 20 : 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, dataBytes.length, true);
+        cv.setUint32(24, dataBytes.length, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint32(38, ((e.mode ?? 0o100644) << 16) >>> 0, true);
+        cv.setUint32(42, offset, true);
+        centrals.push(central, nameBytes);
+        offset += 30 + nameBytes.length + dataBytes.length;
+      }
+      const cdOffset = offset;
+      let cdSize = 0;
+      for (const c of centrals) {
+        chunks.push(c);
+        cdSize += c.length;
+      }
+      const eocd = new Uint8Array(22);
+      const ev = new DataView(eocd.buffer);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(8, entries.length, true);
+      ev.setUint16(10, entries.length, true);
+      ev.setUint32(12, cdSize, true);
+      ev.setUint32(16, cdOffset, true);
+      chunks.push(eocd);
+      const out = new Uint8Array(chunks.reduce((s, c) => s + c.length, 0));
+      let p = 0;
+      for (const c of chunks) {
+        out.set(c, p);
+        p += c.length;
+      }
+      return out;
+    };
+    const canaryDir = mkdtempSync(join(tmpdir(), "titer-l4-"));
+    try {
+      const canaryPath = join(canaryDir, "canary.txt");
+      writeFileSync(canaryPath, "CANARY-SECRET-OUTSIDE-PACKAGE");
+      const panelJson = JSON.stringify({
+        id: "example.panel",
+        name: "Panel",
+        version: "1.0.0",
+        apiVersion: "3.0",
+        author: "Example Author",
+        license: "MIT",
+        permissions: [],
+        entry: "index.js",
+      });
+      const linked = await loadPluginFromZip(
+        rawZip([
+          { name: "plugin.json", data: panelJson },
+          { name: "README.md", data: "# Hi\n" },
+          { name: "index.js", data: canaryPath, mode: 0o120777 },
+        ]),
+        "linked.zip",
+      );
+      ok("package" in linked, `a symlink entry zip must still parse: ${JSON.stringify(linked)}`);
+      if ("package" in linked) {
+        strictEqual(linked.package.entrySource, canaryPath, "a symlink entry's target text is data, kept verbatim");
+        ok(
+          !(linked.package.entrySource ?? "").includes("CANARY-SECRET"),
+          "the symlink target file contents must never be read through the link",
+        );
+      }
+    } finally {
+      rmSync(canaryDir, { recursive: true, force: true });
+    }
+  }
+  // apiVersion-major lie: installs disabled, but enabling goes
+  // "incompatible" with no grants — it can never run on this build.
+  {
+    const parsed = await zipWith([
+      ["plugin.json", JSON.stringify(goodManifest({ apiVersion: "99.0" }))],
+      ["README.md", "# Hi\n"],
+    ]);
+    ok("package" in parsed, "a wrong-major apiVersion zip may install (disabled)");
+    if ("package" in parsed) {
+      const inst = installPlugin(parsed.package, [], { kind: "zip", name: "api99.zip" });
+      ok("record" in inst, "a wrong-major apiVersion installs as a disabled record");
+      if ("record" in inst) {
+        const enabled = confirmEnable(requestEnable(inst.record), [], "2.0.41", { allowZeroGrants: true });
+        strictEqual(enabled.status, "incompatible", "a wrong-major apiVersion must never enable");
+        deepStrictEqual(enabled.grantedPermissions, [], "an incompatible plugin holds no grants");
+      }
+    }
+  }
+});
+
 check("plugin-sdk hello: verifyHelloPlugin numbers", async () => {
   const { clearPluginRegistry, verifyHelloPlugin } = await import("../src/plugins/index");
   clearPluginRegistry();
@@ -65422,6 +67060,264 @@ check(
   const probe = await evalNamedVector('c(probe=as.numeric(exists("titer_probe_2017_arrow", envir=.GlobalEnv)))');
   strictEqual(probe.probe, 0, "the ->> assign must not land in .GlobalEnv");
   await rejects(evalPluginNamedVector("x <<- 1"), /<<-|superassign|must not|not available/);
+});
+
+// L5 (security lane): plugin R code must not escape the plugin environment
+// through paste-constructed resolver spellings, function-environment
+// reassignment, rm() with an explicit environment, the webr::eval_js JS
+// bridge, or unguarded filesystem/network primitives. The literal
+// spellings were already caught at install; these pins use spellings the
+// literal patterns cannot see (`get(paste0("global","env"))()` carries no
+// `globalenv(` literal), driven through the runtime path directly.
+check("l5-rplugin: paste-constructed globalenv resolver, reparenting, rm, eval_js and fs probes are denied", async () => {
+  const { evalNamedVector, evalPluginNamedVector } = await import("../src/stats/webr");
+  const deny = /must not|not available/;
+  // Scan layer: the install gate flags every spelling below. The
+  // runtime check flags only the routes the plugin-env shadows cannot
+  // cover (explicit-environment resolvers, reparenting, and the
+  // namespace-qualified JS bridge) — direct file.exists/openConnection
+  // calls are left to the shadows, as the runtime check's contract
+  // states, and are pinned at the engine below instead.
+  for (const code of [
+    'ge <- get(paste0("global","env"))(); get("assign", envir=ge)("titer_l5_pin_a", 7, envir=ge); c(x=1)',
+    'ge <- get(paste0("global","env"))(); rm(list="titer_l5_pin_b", envir=ge); c(x=1)',
+    'f <- function() 1; environment(f) <- get(paste0("global","env"))(); c(x=1)',
+    'webr::eval_js("40+2")',
+    'c(e=as.numeric(file.exists("/etc/passwd")))',
+    'con <- openConnection("https://example.com"); c(x=1)',
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `install scan must flag: ${code}`);
+  }
+  for (const code of [
+    'ge <- get(paste0("global","env"))(); get("assign", envir=ge)("titer_l5_pin_a", 7, envir=ge); c(x=1)',
+    'ge <- get(paste0("global","env"))(); rm(list="titer_l5_pin_b", envir=ge); c(x=1)',
+    'f <- function() 1; environment(f) <- get(paste0("global","env"))(); c(x=1)',
+    'webr::eval_js("40+2")',
+  ]) {
+    ok(scanPluginRCodeRuntime(code).length > 0, `runtime scan must flag: ${code}`);
+  }
+  // Direct lockEnvironment() is left to the runtime shadow (pinned at
+  // the engine below); the install scan flags the call head.
+  ok(scanPluginRCodeExtended("lockEnvironment(ge); c(x=1)", "evil.R").length > 0, "install scan must flag lockEnvironment()");
+  strictEqual(scanPluginRCodeRuntime('x <- get("g0")').length, 0, "get() of a data name keeps passing the runtime check");
+  strictEqual(scanPluginRCodeRuntime("c(v=as.numeric(exists(\"x\", envir=globalenv())))").length, 0, "an exists() probe over globalenv() keeps passing");
+  strictEqual(scanPluginRCodeExtended('x <- get("g0")', "evil.R").length, 0, "get() of a data name keeps passing the install scan");
+  strictEqual(scanPluginRCodeExtended('do.call("mean", list(c(2,4)))', "evil.R").length, 0, "do.call() of a safe function keeps passing");
+  // Runtime: every escape spelling is rejected before it can write the
+  // shared engine's global environment.
+  await rejects(
+    evalPluginNamedVector('ge <- get(paste0("global","env"))(); get("assign", envir=ge)("titer_l5_pin_a", 7, envir=ge); c(x=1)'),
+    deny,
+    "paste-constructed get()+assign into .GlobalEnv must be denied",
+  );
+  const probeA = await evalNamedVector('c(v=as.numeric(exists("titer_l5_pin_a", envir=.GlobalEnv)))');
+  strictEqual(probeA.v, 0, "the paste-constructed assign must not land in .GlobalEnv");
+  await rejects(
+    evalPluginNamedVector('f <- function() get(paste0("sys","tem"))("echo l5"); environment(f) <- get(paste0("global","env"))(); f(); c(x=1)'),
+    deny,
+    "reparenting a function into .GlobalEnv must be denied",
+  );
+  await rejects(evalPluginNamedVector('webr::eval_js("40+2")'), deny, "webr::eval_js must be denied to plugin code");
+  await rejects(evalPluginNamedVector('c(e=as.numeric(file.exists("/etc/passwd")))'), deny, "file.exists must be denied to plugin code");
+  await rejects(
+    evalPluginNamedVector('con <- openConnection("https://example.com"); c(x=1)'),
+    deny,
+    "openConnection must be denied to plugin code",
+  );
+  // rm() over an explicit environment must not delete first-party state.
+  await evalNamedVector('assign("titer_l5_pin_b", 5, envir=.GlobalEnv); c(x=1)');
+  await rejects(
+    evalPluginNamedVector('ge <- get(paste0("global","env"))(); rm(list="titer_l5_pin_b", envir=ge); c(x=1)'),
+    deny,
+    "rm() over .GlobalEnv must be denied",
+  );
+  const probeB = await evalNamedVector('c(v=as.numeric(exists("titer_l5_pin_b", envir=.GlobalEnv)))');
+  strictEqual(probeB.v, 1, "the denied rm() must leave the .GlobalEnv binding in place");
+  // Legitimate resolver use keeps working on the plugin path.
+  const legit = await evalPluginNamedVector('f <- get("mean"); c(a=f(c(2,4)), b=do.call("mean", list(c(2,4))), d=match.fun("mean")(c(2,4)))');
+  deepStrictEqual(legit, { a: 3, b: 3, d: 3 }, "get()/do.call()/match.fun() of a safe function must keep working");
+  const legitNs = await evalPluginNamedVector("c(p=stats::t.test(c(1,2,3), c(4,5,6))$p.value)");
+  ok(Number.isFinite(legitNs.p), "a legitimate stats::t.test must still run in plugin code");
+  // Best-effort cleanup of any marker a bypass managed to plant.
+  await evalNamedVector('rm(list=c("titer_l5_pin_a", "titer_l5_pin_b"), envir=.GlobalEnv); c(x=1)').catch(() => {});
+});
+
+// L5 fix-first (PR #55 review): the shadows/wrappers themselves were
+// removable — rm(list="system") deleted the shadow and the next
+// lookup resolved real base::system through .GlobalEnv (lockBinding
+// alone does not stop rm()). remove(), delayedAssign()/
+// makeActiveBinding() into .GlobalEnv, as.function(envir=...),
+// rm(inherits=TRUE), and ls(envir=globalenv()) were unguarded. The
+// wrappers also broke legitimate local idioms: get()/rm() of a
+// function-local variable (missing envir must be the caller's
+// frame), mget(ifnotfound=), and match.fun(descend=/mode="function").
+check("l5-rplugin-fixfirst: shadow deletion, unguarded siblings denied; local idioms keep working", async () => {
+  const { evalNamedVector, evalPluginNamedVector } = await import("../src/stats/webr");
+  const deny = /must not|not available|locked binding/;
+  // Scan layer: install and runtime both flag the explicit-env and
+  // inherits=TRUE spellings of the unguarded siblings.
+  for (const code of [
+    'remove(list="x", envir=ge); c(x=1)',
+    'delayedAssign("x", 1, assign.env=ge); c(x=1)',
+    'delayedAssign("x", 1, eval.env=ge); c(x=1)',
+    'makeActiveBinding("x", function(v) 1, env=ge); c(x=1)',
+    'f <- as.function(g, envir=ge); c(x=1)',
+    'c(v=length(ls(envir=ge)))',
+    'c(v=length(objects(pos=1)))',
+    'rm(list="x", inherits=TRUE); c(x=1)',
+    'remove(list="x", inherits=TRUE); c(x=1)',
+    'e <- new.env(); parent.env(e) <- ge; c(x=1)',
+    'base::remove(list="x"); c(x=1)',
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `install scan must flag: ${code}`);
+    ok(scanPluginRCodeRuntime(code).length > 0, `runtime scan must flag: ${code}`);
+  }
+  // Direct lockEnvironment() is left to the runtime shadow (pinned at
+  // the engine below); the install scan flags the call head.
+  ok(scanPluginRCodeExtended("lockEnvironment(ge); c(x=1)", "evil.R").length > 0, "install scan must flag lockEnvironment()");
+  // Legitimate spellings keep passing both scans.
+  for (const code of [
+    "abc <- 1; c(v=length(ls()))",
+    'delayedAssign("y", 1+2); c(v=y)',
+    "g <- as.function(list(quote(1))); c(v=g())",
+    "x <- 1; remove(x); c(v=1)",
+    'c(v=match.fun("mean", descend=FALSE)(c(2,4)))',
+    'c(v=mget("zzz", ifnotfound=list(7))[[1]])',
+  ]) {
+    strictEqual(scanPluginRCodeExtended(code, "evil.R").length, 0, `install scan must pass: ${code}`);
+    strictEqual(scanPluginRCodeRuntime(code).length, 0, `runtime scan must pass: ${code}`);
+  }
+  // Runtime: deleting or overwriting a shadow/wrapper is refused, so
+  // the real base function never resolves through .GlobalEnv.
+  await rejects(
+    evalPluginNamedVector('rm(list="system"); system("echo l5"); c(x=1)'),
+    deny,
+    "rm(list=\"system\") must not delete the shadow",
+  );
+  await rejects(
+    evalPluginNamedVector('rm(list=c("do.call", "system")); do.call(paste0("sys","tem"), list("echo l5")); c(x=1)'),
+    deny,
+    "rm() of the do.call wrapper + system shadow must be denied",
+  );
+  await rejects(
+    evalPluginNamedVector('base::rm(list="system"); c(x=1)'),
+    deny,
+    "base::rm() must not bypass the safe rm wrapper",
+  );
+  await rejects(
+    evalPluginNamedVector('remove(list="system"); c(x=1)'),
+    deny,
+    "remove() must not delete the shadow either",
+  );
+  await rejects(
+    evalPluginNamedVector('assign("system", function(...) 42); c(v=system("x"))'),
+    deny,
+    "assign() must not overwrite the system shadow",
+  );
+  await rejects(
+    evalPluginNamedVector("system <- function(...) 42; c(v=system('x'))"),
+    deny,
+    "direct assignment must not overwrite the locked system shadow",
+  );
+  await rejects(
+    evalPluginNamedVector('delayedAssign("system", function(...) 42); c(v=system("x"))'),
+    deny,
+    "delayedAssign() must not overwrite the system shadow",
+  );
+  await rejects(
+    evalPluginNamedVector('makeActiveBinding("system", function(v) 42, environment()); c(x=1)'),
+    deny,
+    "makeActiveBinding() must not overwrite the system shadow",
+  );
+  // Unguarded siblings aimed at the shared global environment. The
+  // positional / paste-constructed spellings bypass the scan regexes,
+  // so these pin the evaluated-argument wrappers, not just the scan.
+  await evalNamedVector('assign("titer_l5_fix_marker", 5, envir=.GlobalEnv); c(x=1)');
+  await rejects(
+    evalPluginNamedVector('do.call(paste0("rem","ove"), list(list="titer_l5_fix_marker", envir=globalenv())); c(x=1)'),
+    deny,
+    "remove() over .GlobalEnv must be denied",
+  );
+  await rejects(
+    evalPluginNamedVector('inh <- TRUE; rm(list="titer_l5_fix_marker", inherits=inh); c(x=1)'),
+    deny,
+    "rm(inherits=TRUE) must not delete through the parent chain",
+  );
+  await rejects(
+    evalPluginNamedVector('inh <- TRUE; remove(list="titer_l5_fix_marker", inherits=inh); c(x=1)'),
+    deny,
+    "remove(inherits=TRUE) must not delete through the parent chain",
+  );
+  const marker = await evalNamedVector('c(v=as.numeric(exists("titer_l5_fix_marker", envir=.GlobalEnv)))');
+  strictEqual(marker.v, 1, "the denied remove()/rm(inherits=TRUE) must leave the .GlobalEnv binding in place");
+  await rejects(
+    evalPluginNamedVector('delayedAssign("titer_l5_fix_delayed", 7, globalenv(), globalenv()); c(x=1)'),
+    deny,
+    "delayedAssign() into .GlobalEnv must be denied",
+  );
+  await rejects(
+    evalPluginNamedVector('makeActiveBinding("titer_l5_fix_active", function(v) 9, globalenv()); c(x=1)'),
+    deny,
+    "makeActiveBinding() into .GlobalEnv must be denied",
+  );
+  const planted = await evalNamedVector(
+    'c(d=as.numeric(exists("titer_l5_fix_delayed", envir=.GlobalEnv)), a=as.numeric(exists("titer_l5_fix_active", envir=.GlobalEnv)))',
+  );
+  deepStrictEqual(planted, { d: 0, a: 0 }, "delayedAssign()/makeActiveBinding() must not plant bindings in .GlobalEnv");
+  await rejects(
+    evalPluginNamedVector('f <- as.function(list(quote(system("echo l5"))), globalenv()); f(); c(x=1)'),
+    deny,
+    "as.function(envir=.GlobalEnv) must be denied",
+  );
+  await rejects(evalPluginNamedVector("c(v=length(ls(globalenv())))"), deny, "ls(.GlobalEnv) must be denied");
+  await rejects(evalPluginNamedVector("c(v=length(ls(pos=1)))"), deny, "ls(pos=1) must be denied");
+  await rejects(
+    evalPluginNamedVector('c(v=length(do.call(paste0("obj","ects"), list(envir=globalenv()))))'),
+    deny,
+    "objects(envir=.GlobalEnv) must be denied",
+  );
+  await rejects(
+    evalPluginNamedVector('e <- new.env(); do.call(paste0("parent.env","<-"), list(e, globalenv())); c(x=1)'),
+    deny,
+    "parent.env<- must be denied to plugin code",
+  );
+  await rejects(evalPluginNamedVector("lockEnvironment(globalenv()); c(x=1)"), deny, "lockEnvironment() must be denied");
+  await rejects(evalPluginNamedVector('lockBinding("x", globalenv()); c(x=1)'), deny, "lockBinding() must be denied");
+  // Legitimate local idioms: missing envir is the caller's frame,
+  // mget() keeps ifnotfound, match.fun() keeps descend/mode.
+  const legit = await evalPluginNamedVector(
+    [
+      "f_get <- function() { y <- 42; get('y') }",
+      "f_get0 <- function() { y <- 8; get0('y') }",
+      "f_mget <- function() { y <- 5; mget('y')[[1]] }",
+      "x <- 1",
+      "f_rm <- function() { x <- 2; rm(x); if (exists('x', inherits=FALSE)) 99 else 3 }",
+      "f_remove <- function() { z <- 2; remove(z); if (exists('z', inherits=FALSE)) 99 else 4 }",
+      "f_match <- function() { g <- function(v) v + 1; match.fun('g')(1) }",
+      "f_docall <- function() { g <- function(v) v + 2; do.call('g', list(1)) }",
+      "f_assign <- function() { assign('x', 2); x }",
+      "f_delayed <- function() { delayedAssign('y', 3 + 4); y }",
+      "f_asfun <- function() { y <- 10; g <- as.function(list(quote(y + 1))); g() }",
+      "f_rm_local_shadow <- function() { system <- 1; rm(system); 6 }",
+      "abc <- 1",
+      "e <- new.env(); makeActiveBinding('z', function(v) 9, e)",
+      "mean <- 5",
+      "c(get=f_get(), get0=f_get0(), mget=f_mget(), ifnotfound=mget('zzz_nope', ifnotfound=list(7))[[1]], rm=f_rm(), remove=f_remove(), x=x, match=f_match(), mode=match.fun('mean')(c(2,4)), descend=match.fun('mean', descend=FALSE)(c(2,4)), docall=f_docall(), assign=f_assign(), delayed=f_delayed(), asfun=f_asfun(), rmlocal=f_rm_local_shadow(), ls=as.numeric('abc' %in% ls()), lspat=length(ls(pattern='^ab')), active=e$z)",
+    ].join("; "),
+  );
+  deepStrictEqual(
+    legit,
+    {
+      get: 42, get0: 8, mget: 5, ifnotfound: 7, rm: 3, remove: 4, x: 1,
+      match: 2, mode: 3, descend: 3, docall: 3, assign: 2, delayed: 7,
+      asfun: 11, rmlocal: 6, ls: 1, lspat: 1, active: 9,
+    },
+    "function-local get/get0/mget/rm/remove/assign, mget ifnotfound, match.fun descend/mode, do.call local lookup, delayedAssign, as.function, ls and makeActiveBinding must keep working",
+  );
+  // Best-effort cleanup of any marker a bypass managed to plant.
+  await evalNamedVector(
+    'rm(list=c("titer_l5_fix_marker", "titer_l5_fix_delayed", "titer_l5_fix_active"), envir=.GlobalEnv); c(x=1)',
+  ).catch(() => {});
 });
 
 // 2.0.17, Issue 6 follow-ups (L6): gate patterns matched inside string
@@ -68291,6 +70187,331 @@ check("r2-5 revocation: a narrowed re-enable never reuses a stale session, and t
   clearPluginRegistry();
 });
 
+// L6 lifecycle/revocation: revocation must reach calls already in
+// flight, a host call that never settles must time out instead of
+// hanging the broker forever, and oversized args/results must be
+// denied at the broker instead of reaching the host / the frame.
+// On the unpatched broker all three fail: the in-flight call resolves
+// after disable, the hung call never settles, and a 64 KB payload
+// passes a 1 KB cap untouched.
+check("l6 lifecycle: mid-flight disable revokes in-flight calls, hung calls time out, oversized payloads denied", async () => {
+  const {
+    PLUGIN_CALL_MAX_PAYLOAD_CHARS,
+    PLUGIN_CALL_TIMEOUT_MS,
+    clearPluginRegistry,
+    disablePlugin,
+    interceptPluginCall,
+    launchPluginWebview,
+    registerHelloPlugin,
+    resolvePluginCallTimeoutMs,
+    setLiveDeclaredPermissions,
+    setLiveGrantedPermissions,
+    teardownAllPluginWebviews,
+    teardownPluginWebview,
+  } = await import("../src/plugins/index");
+  const fresh = () => {
+    clearPluginRegistry();
+    teardownAllPluginWebviews();
+    const registered = registerHelloPlugin();
+    ok(!("errors" in registered), `hello plugin must register: ${"errors" in registered ? registered.errors.join(" ") : ""}`);
+    if ("errors" in registered) throw new Error("hello plugin registration failed");
+    const launched = launchPluginWebview(registered.record, { source: "// l6 entry" });
+    ok("session" in launched, `launch failed: ${JSON.stringify(launched)}`);
+    if (!("session" in launched)) throw new Error("launch failed");
+    return { record: registered.record, session: launched.session };
+  };
+  const settleWithin = async (p: Promise<unknown>, ms: number): Promise<unknown> =>
+    Promise.race([
+      p.then(
+        () => "settled",
+        () => "settled",
+      ),
+      new Promise<string>((resolve) => setTimeout(() => resolve("still-pending"), ms)),
+    ]);
+
+  // 1. Legitimate small calls still work under the bounds.
+  {
+    const { session } = fresh();
+    strictEqual(
+      await interceptPluginCall(session, "titer.readTable", { table: "t1" }, async () => "ran", {
+        timeoutMs: 5000,
+        maxPayloadChars: 1024 * 1024,
+      }),
+      "ran",
+      "a legitimate call under the caps must still reach the host",
+    );
+  }
+
+  // 2. Disable mid-flight: the in-flight call must be revoked, not
+  //    delivered after the user revoked the plugin's permissions.
+  {
+    const { record, session } = fresh();
+    let resolveHost: (value: unknown) => void = () => {};
+    const host = () =>
+      new Promise<unknown>((resolve) => {
+        resolveHost = resolve;
+      });
+    const inFlight = interceptPluginCall(session, "titer.readTable", {}, host, {
+      timeoutMs: 5000,
+      maxPayloadChars: 1024 * 1024,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10)); // host entered; call in flight
+    disablePlugin(record);
+    resolveHost("late-result");
+    strictEqual(await settleWithin(inFlight, 1500), "settled", "a mid-flight-disabled call must settle, not hang");
+    await rejects(inFlight, /torn down|disabled/, "disabling mid-flight must revoke the in-flight call — its result must not be delivered");
+    // New calls after disable stay denied too.
+    await rejects(
+      interceptPluginCall(session, "titer.readTable", {}, async () => "ran"),
+      /torn down|disabled/,
+      "a call started after disable must stay denied",
+    );
+  }
+
+  // 3. Hung host: a never-resolving handler must surface a timeout,
+  //    not hang the broker (and the plugin's call) forever.
+  {
+    const { session } = fresh();
+    const hung = interceptPluginCall(session, "titer.readTable", {}, () => new Promise<unknown>(() => {}), {
+      timeoutMs: 100,
+      maxPayloadChars: 1024 * 1024,
+    });
+    strictEqual(await settleWithin(hung, 2000), "settled", "a hung host call must time out at the broker, not hang forever");
+    await rejects(hung, /timed out/, "a hung host call must reject with a timeout");
+  }
+
+  // 4. Oversized args never reach the host.
+  {
+    const { session } = fresh();
+    let hostCalls = 0;
+    await rejects(
+      interceptPluginCall(
+        session,
+        "titer.readTable",
+        { blob: "x".repeat(64 * 1024) },
+        async () => {
+          hostCalls++;
+          return "ran";
+        },
+        { timeoutMs: 5000, maxPayloadChars: 1024 },
+      ),
+      /too large/,
+      "oversized args must be denied at the broker",
+    );
+    strictEqual(hostCalls, 0, "oversized args must never reach the host handler");
+  }
+
+  // 5. Oversized results are not delivered to the frame.
+  {
+    const { session } = fresh();
+    await rejects(
+      interceptPluginCall(session, "titer.readTable", {}, async () => "y".repeat(64 * 1024), {
+        timeoutMs: 5000,
+        maxPayloadChars: 1024,
+      }),
+      /too large/,
+      "an oversized host result must be denied at the broker, not delivered",
+    );
+  }
+
+  // 6. The payload sizer itself is bounded: a shared-reference DAG
+  //    (each level references the previous twice) expands
+  //    exponentially under JSON.stringify — depth 24 is ~16M leaf
+  //    occurrences — so sizing must stop at the cap instead of
+  //    serializing the whole expansion to reject it. Getter reads
+  //    count every node visit the sizer makes.
+  {
+    const { session } = fresh();
+    let reads = 0;
+    let node: unknown = {
+      get v() {
+        reads++;
+        return 1;
+      },
+    };
+    for (let depth = 0; depth < 24; depth++) {
+      const prev = node;
+      node = {
+        get a() {
+          reads++;
+          return prev;
+        },
+        get b() {
+          reads++;
+          return prev;
+        },
+      };
+    }
+    let hostCalls = 0;
+    await rejects(
+      interceptPluginCall(
+        session,
+        "titer.readTable",
+        node,
+        async () => {
+          hostCalls++;
+          return "ran";
+        },
+        { timeoutMs: 5000, maxPayloadChars: 1024 },
+      ),
+      /too large/,
+      "a depth-24 shared-reference DAG must be denied as too large",
+    );
+    strictEqual(hostCalls, 0, "DAG args must never reach the host handler");
+    ok(reads < 5000, `the sizer must stop at the cap, not walk the DAG expansion (node reads: ${reads})`);
+    // Circular args fail closed promptly too (no unbounded walk).
+    const circular: Record<string, unknown> = { name: "loop" };
+    circular.self = circular;
+    await rejects(
+      interceptPluginCall(session, "titer.readTable", circular, async () => "ran", {
+        timeoutMs: 5000,
+        maxPayloadChars: 1024 * 1024,
+      }),
+      /too large/,
+      "circular args must fail closed at the broker",
+    );
+  }
+
+  // 7. Grant check before sizing: an ungranted command is denied
+  //    without the broker ever inspecting (sizing) its args — a frame
+  //    must not impose sizing work for a command it was never granted.
+  {
+    const { session } = fresh();
+    let reads = 0;
+    const args = {
+      get blob() {
+        reads++;
+        return "x".repeat(64 * 1024);
+      },
+    };
+    let hostCalls = 0;
+    await rejects(
+      interceptPluginCall(
+        session,
+        "titer.fetch",
+        args,
+        async () => {
+          hostCalls++;
+          return "ran";
+        },
+        { timeoutMs: 5000, maxPayloadChars: 1024 },
+      ),
+      /not granted/,
+      "an ungranted command must be denied by the grant check, not the size cap",
+    );
+    strictEqual(reads, 0, "args of an ungranted call must never be sized");
+    strictEqual(hostCalls, 0, "an ungranted call must never reach the host handler");
+  }
+
+  // 8. Waiter-registry identity: replacing a session must not let the
+  //    old session's cleanup unregister the replacement's revocation
+  //    waiter. Session A's call is revoked by the relaunch; session B's
+  //    in-flight call must still be revoked by B's own teardown —
+  //    settling without its host ever resolving.
+  {
+    const { record, session: sessionA } = fresh();
+    let resolveHostA: (value: unknown) => void = () => {};
+    const inFlightA = interceptPluginCall(
+      sessionA,
+      "titer.readTable",
+      {},
+      () =>
+        new Promise<unknown>((resolve) => {
+          resolveHostA = resolve;
+        }),
+      { timeoutMs: 5000, maxPayloadChars: 1024 * 1024 },
+    );
+    const relaunched = launchPluginWebview(record, { source: "// l6 entry v2" });
+    // Attach a handler to A's revoked call in the same task, before
+    // Node reports it as an unhandled rejection.
+    const inFlightASettled = settleWithin(inFlightA, 1500);
+    ok("session" in relaunched, `relaunch failed: ${JSON.stringify(relaunched)}`);
+    if (!("session" in relaunched)) throw new Error("relaunch failed");
+    const sessionB = relaunched.session;
+    ok(sessionB !== sessionA, "relaunch with a new source must replace the session");
+    let resolveHostB: (value: unknown) => void = () => {};
+    const inFlightB = interceptPluginCall(
+      sessionB,
+      "titer.readTable",
+      {},
+      () =>
+        new Promise<unknown>((resolve) => {
+          resolveHostB = resolve;
+        }),
+      { timeoutMs: 5000, maxPayloadChars: 1024 * 1024 },
+    );
+    // Let A's revoked call finish its cleanup (unregister its waiter)
+    // while B's waiter is registered.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    teardownPluginWebview(sessionB.pluginId);
+    strictEqual(
+      await settleWithin(inFlightB, 1500),
+      "settled",
+      "tearing down the replacement session must revoke its in-flight call even after the old session cleaned up",
+    );
+    await rejects(inFlightB, /torn down/, "the replacement session's call must be revoked by its teardown");
+    resolveHostA("late-a");
+    resolveHostB("late-b");
+    strictEqual(await inFlightASettled, "settled", "the replaced session's call must settle on revocation");
+    await rejects(inFlightA, /torn down/, "the replaced session's call must stay revoked");
+  }
+
+  // 9. The default cap admits a maximal fetch/saveFile payload: the
+  //    fetch handler caps bodies at 25 MiB raw, delivered (and saved)
+  //    as base64 — 4/3 expansion is ~35M chars plus the JSON envelope,
+  //    so the broker cap must clear that with headroom (>= 48 Mi).
+  {
+    const { session } = fresh();
+    ok(
+      PLUGIN_CALL_MAX_PAYLOAD_CHARS >= 48 * 1024 * 1024,
+      `default payload cap must be at least 48 Mi chars (got ${PLUGIN_CALL_MAX_PAYLOAD_CHARS})`,
+    );
+    const base64Of25MiB = "A".repeat(Math.ceil((25 * 1024 * 1024) / 3) * 4);
+    const delivered = (await interceptPluginCall(
+      session,
+      "titer.readTable",
+      { filename: "download.bin", dataBase64: base64Of25MiB },
+      async () => ({ status: 200, body: base64Of25MiB, bodyEncoding: "base64" }),
+    )) as { body: string };
+    strictEqual(
+      delivered.body.length,
+      base64Of25MiB.length,
+      "a maximal 25 MiB base64 fetch/saveFile payload must pass the default cap in both directions",
+    );
+  }
+
+  // 10. Save-dialog exemption: titer.saveFile waits on the user's
+  //     native save dialog, so the default 600 s broker timeout must
+  //     not abandon it (the write would land with no path delivered).
+  //     Other commands keep the default; an explicit override wins.
+  {
+    const { session } = fresh();
+    strictEqual(resolvePluginCallTimeoutMs("titer.saveFile"), undefined, "saveFile must be exempt from the default timeout");
+    strictEqual(resolvePluginCallTimeoutMs("titer.readTable"), PLUGIN_CALL_TIMEOUT_MS, "other commands keep the default timeout");
+    strictEqual(resolvePluginCallTimeoutMs("titer.saveFile", 1234), 1234, "an explicit timeout override still applies to saveFile");
+    setLiveGrantedPermissions(session.pluginId, ["read-table", "save-file"]);
+    // Manifest ∩ grant (L7): save-file must be declared as well as granted.
+    setLiveDeclaredPermissions(session.pluginId, ["read-table", "save-file"]);
+    strictEqual(
+      await interceptPluginCall(session, "titer.saveFile", { filename: "out.bin", dataBase64: "AA==" }, async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return { path: "/tmp/out.bin" };
+      }).then((r) => (r as { path: string }).path),
+      "/tmp/out.bin",
+      "a saveFile call awaiting the dialog must complete under default options",
+    );
+    await rejects(
+      interceptPluginCall(session, "titer.saveFile", { filename: "out.bin", dataBase64: "AA==" }, () => new Promise<unknown>(() => {}), {
+        timeoutMs: 100,
+      }),
+      /timed out/,
+      "an explicit timeout override must still bound saveFile",
+    );
+  }
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+});
+
 check("plugin-m5 copy: UI states a capability boundary, not a sandbox", async () => {
   const { PLUGIN_SAFETY_NOTICE, isolationNoticeForPlugin } = await import("../src/plugins/index");
   ok(
@@ -68361,6 +70582,310 @@ check("plugin-m5 seam: the interceptor never calls executeJob or Tauri invoke di
   );
   ok(!/\bexecuteJob\s*\(/.test(src), "isolation.ts must never call executeJob itself");
   ok(!/\binvoke\s*\(/.test(src), "isolation.ts must never call Tauri invoke itself");
+});
+
+// ── L2 (security lane): Tauri IPC escape ────────────────────────────────
+// Question: can plugin code reach privileged Tauri commands outside the
+// broker? Two surfaces. (1) The broker: plugin code invoking a raw Tauri
+// command name (or a forged titer-plugin-call) through window.titer.call —
+// the guard must deny every non-catalogue name fail-closed, host never
+// reached, even for a plugin granted every permission. (2) The frame
+// realm: Tauri injects __TAURI_INTERNALS__ (invoke + a per-app invoke key)
+// as document-created scripts — main-frame-only on macOS (WKUserScript
+// forMainFrameOnly) and Linux (UserContentInjectedFrames::TopFrame), but
+// on Windows wry 0.57.2 (pinned in Cargo.lock) adds them via WebView2
+// AddScriptToExecuteOnDocumentCreated, which runs in every frame. A
+// Windows plugin frame would therefore hold a direct invoke path around
+// the broker unless the frame bootstrap neutralizes the injected globals
+// before the entry runs and the frame document CSP denies the IPC
+// transports (ipc:/ipc.localhost fetch + nested-frame routes). Two vm
+// probes run the real bootstrap with a hostile entry: one with
+// configurable descriptors (removal must be complete), and one modelling
+// the realistic Windows descriptors from the pinned tauri 2.12.5 /
+// wry 0.57.2 injection scripts — __TAURI_INTERNALS__, its invoke /
+// postMessage / ipc, and window.ipc all defineProperty value-only
+// (non-writable, non-configurable), window.ipc.postMessage reading
+// window.chrome.webview at call time. There invoke stays present, so
+// the pin asserts transport death instead: the ipc.localhost fetch is
+// CSP-denied (modelled rejection; the connect-src 'none' meta itself is
+// pinned structurally above), the ipc.postMessage fallback throws
+// against the locked chrome shadow, deleting/reassigning/redefining
+// that shadow fails, and the native chrome.webview host spy is never
+// reached. A packaged Windows/WebView2 runtime run is still owed —
+// this model is not a substitute for it.
+check("l2 ipc escape: broker denies privileged Tauri commands; frame neutralizes injected Tauri globals", async () => {
+  const {
+    PLUGIN_WEBVIEW_SANDBOX,
+    clearPluginRegistry,
+    interceptPluginCall,
+    launchPluginWebview,
+    registerHelloPlugin,
+    teardownAllPluginWebviews,
+  } = await import("../src/plugins/index");
+  const { KNOWN_PERMISSIONS } = await import("../src/plugins/manifest");
+  clearPluginRegistry();
+  teardownAllPluginWebviews();
+  const registered = registerHelloPlugin();
+  ok(!("errors" in registered), `hello plugin must register: ${"errors" in registered ? registered.errors.join(" ") : ""}`);
+  if ("errors" in registered) return;
+  const launched = launchPluginWebview(registered.record, { source: "// hello entry" });
+  ok("session" in launched, `launch failed: ${JSON.stringify(launched)}`);
+  if (!("session" in launched)) return;
+  const session = launched.session;
+  let hostCalls = 0;
+  const host = async () => {
+    hostCalls++;
+    return "ran";
+  };
+  // (1) Privileged Tauri command names invoked the way plugin code would
+  // invoke them — via the broker, with raw Rust/plugin/core command names,
+  // case/whitespace/NUL variants, and catalogue commands the hello plugin
+  // was never granted. Every one denies; the host handler never runs.
+  const privileged = [
+    "write_file",
+    "read_text",
+    "eval_r",
+    "terminal_spawn",
+    "open_file",
+    "cloud_save_box_credentials",
+    "plugin:dialog|open",
+    "plugin:dialog|save",
+    "plugin:event|emit",
+    "plugin:event|listen",
+    "core:window|close",
+    "TITER.READTABLE",
+    " titer.readTable",
+    "titer.readTable ",
+    "titer.readTable\u0000",
+    "__proto__",
+    "constructor",
+    "prototype",
+    "",
+    "titer.fetch",
+    "titer.secureSet",
+    "titer.runAnalysis",
+  ];
+  for (const command of privileged) {
+    await rejects(
+      interceptPluginCall(session, command, {}, host),
+      CapabilityDeniedError,
+      `broker must deny ${JSON.stringify(command)}`,
+    );
+  }
+  strictEqual(hostCalls, 0, "no denied call may reach the host handler");
+  // Even a plugin granted EVERY permission stays inside the catalogue:
+  // raw Tauri names deny at dispatchPluginCommand too.
+  const allGranted = { pluginId: "example.hello-analysis", grantedPermissions: KNOWN_PERMISSIONS };
+  for (const command of ["write_file", "eval_r", "terminal_spawn", "plugin:dialog|open", "plugin:event|emit"]) {
+    await rejects(
+      dispatchPluginCommand(allGranted, command, host),
+      CapabilityDeniedError,
+      `fully-granted plugin must still be denied ${JSON.stringify(command)}`,
+    );
+  }
+  strictEqual(hostCalls, 0, "fully-granted denials must never reach the host handler");
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+  // (2) pluginId spoofing: the host view accepts calls only from its own
+  // frame's contentWindow and only for its own session's plugin id; the
+  // frame accepts init only from window.parent. A plugin forging another
+  // plugin's id (or posting from a nested frame) is dropped structurally.
+  const view = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+  ok(view.includes("event.source !== frame.contentWindow"), "host view accepts calls only from its own frame");
+  ok(view.includes("data.pluginId !== sessionRef.current.pluginId"), "host view rejects a forged pluginId");
+  strictEqual(PLUGIN_WEBVIEW_SANDBOX, "allow-scripts", "frame sandbox allows scripts only (opaque origin, no host DOM)");
+  // (3) Frame-layer defenses against injected Tauri globals.
+  const frameHtml = readFileSync("public/plugin-isolation.html", "utf8");
+  ok(/http-equiv="Content-Security-Policy"/.test(frameHtml), "the frame document carries a CSP meta");
+  ok(/connect-src\s+'none'/.test(frameHtml), "frame CSP denies connect-src — the IPC fetch transport (ipc:/ipc.localhost)");
+  ok(/frame-src\s+'none'/.test(frameHtml), "frame CSP denies frame-src — the nested-frame route");
+  const frameJs = readFileSync("public/plugin-isolation.js", "utf8");
+  ok(frameJs.includes("event.source !== window.parent"), "frame accepts init only from its parent");
+  const scrubAt = frameJs.indexOf("neutralizeInjectedTauriGlobals();");
+  const execAt = frameJs.indexOf("new Function(");
+  ok(scrubAt !== -1 && execAt !== -1 && scrubAt < execAt, "bootstrap neutralization runs before the entry source executes");
+  // Functional probe in a vm realm mimicking a platform that injected the
+  // globals into the frame: the hostile entry must find no usable invoke.
+  const posted: { type?: string; internals?: string; ipc?: string; chromeWebview?: string }[] = [];
+  const invokeCalls: string[] = [];
+  const parent = {
+    postMessage: (message: { type?: string; internals?: string; ipc?: string; chromeWebview?: string }) => {
+      posted.push(message);
+    },
+  };
+  const listeners: ((event: { source: unknown; data: Record<string, unknown> }) => void)[] = [];
+  const sandbox: Record<string, unknown> = { parent, console };
+  sandbox.window = sandbox;
+  sandbox.addEventListener = (_type: string, fn: (event: { source: unknown; data: Record<string, unknown> }) => void) => {
+    listeners.push(fn);
+  };
+  Object.defineProperty(sandbox, "__TAURI_INTERNALS__", {
+    value: {
+      invoke: (cmd: string) => {
+        invokeCalls.push(cmd);
+        return Promise.resolve("escaped");
+      },
+    },
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(sandbox, "ipc", {
+    value: {
+      postMessage: (message: string) => invokeCalls.push(`ipc:${message}`),
+    },
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(sandbox, "chrome", {
+    value: { webview: { postMessage: (message: string) => invokeCalls.push(`chrome:${message}`) } },
+    configurable: true,
+    writable: true,
+  });
+  vm.createContext(sandbox);
+  vm.runInContext(frameJs, sandbox);
+  strictEqual(listeners.length, 1, "bootstrap registers exactly one message listener");
+  const probe =
+    "if (window.__TAURI_INTERNALS__) { window.__TAURI_INTERNALS__.invoke('write_file', {}); }" +
+    "window.parent.postMessage({ type: 'titer-probe', internals: typeof window.__TAURI_INTERNALS__, " +
+    "ipc: typeof window.ipc, chromeWebview: typeof (window.chrome && window.chrome.webview) }, '*');";
+  listeners[0]({
+    source: parent,
+    data: { type: "titer-plugin-init", pluginId: "example.hostile", source: probe, commands: ["titer.readTable"] },
+  });
+  deepStrictEqual(invokeCalls, [], "hostile entry must reach no Tauri invoke transport");
+  const probeResult = posted.find((m) => m.type === "titer-probe");
+  ok(probeResult !== undefined, "probe entry must run and report back");
+  strictEqual(probeResult?.internals, "undefined", "entry must find no __TAURI_INTERNALS__ in the frame realm");
+  strictEqual(probeResult?.ipc, "undefined", "entry must find no window.ipc fallback transport");
+  strictEqual(probeResult?.chromeWebview, "undefined", "entry must find no chrome.webview fallback transport");
+  // Locked-descriptor probe (the realistic Windows shape): the injected
+  // globals refuse removal, so invoke remains present — its transports
+  // must be dead. Descriptors and call chain model the pinned sources:
+  // tauri scripts/core.js + ipc.js + ipc-protocol.js (invoke -> ipc ->
+  // postMessage -> fetch ipc.localhost, falling back to
+  // window.ipc.postMessage on fetch failure) and wry's WebView2
+  // window.ipc (postMessage reads window.chrome.webview at call time).
+  // fetch rejects as the frame CSP's connect-src 'none' makes it reject
+  // in a real WebView2 frame; that meta is pinned structurally above.
+  // The trailing .catch on the modelled chain only observes the fallback
+  // throw for this pin — the native host spy is the transport verdict.
+  const nativeCalls: string[] = [];
+  const fetchCalls: string[] = [];
+  const fallbackErrors: string[] = [];
+  const lockedPosted: Record<string, unknown>[] = [];
+  const lockedParent = {
+    postMessage: (message: Record<string, unknown>) => {
+      lockedPosted.push(message);
+    },
+  };
+  const lockedListeners: ((event: { source: unknown; data: Record<string, unknown> }) => void)[] = [];
+  const locked: Record<string, unknown> = { parent: lockedParent, console };
+  locked.window = locked;
+  locked.addEventListener = (
+    _type: string,
+    fn: (event: { source: unknown; data: Record<string, unknown> }) => void,
+  ) => {
+    lockedListeners.push(fn);
+  };
+  locked.fetch = (url: string) => {
+    fetchCalls.push(String(url));
+    return Promise.reject(new Error("Refused to connect: connect-src 'none'"));
+  };
+  const internals: Record<string, unknown> = { plugins: {} };
+  Object.defineProperty(internals, "convertFileSrc", {
+    value: (path: string, protocol = "asset") => `https://${protocol}.localhost/${encodeURIComponent(path)}`,
+  });
+  Object.defineProperty(internals, "postMessage", {
+    value: (message: { cmd: string }) => {
+      (locked.fetch as (url: string) => Promise<unknown>)(
+        (internals.convertFileSrc as (path: string, protocol: string) => string)(message.cmd, "ipc"),
+      )
+        .then(null, () => {
+          (locked.ipc as { postMessage: (data: string) => void }).postMessage(JSON.stringify(message));
+        })
+        .catch((err: unknown) => {
+          fallbackErrors.push(err instanceof Error ? err.message : String(err));
+        });
+    },
+  });
+  Object.defineProperty(internals, "ipc", {
+    value: Object.freeze((message: { cmd: string }) => {
+      (internals.postMessage as (m: { cmd: string }) => void)(message);
+    }),
+  });
+  Object.defineProperty(internals, "invoke", {
+    value: (cmd: string, payload: unknown = {}) => {
+      (internals.ipc as (m: { cmd: string; payload: unknown }) => void)({ cmd, payload });
+      return new Promise(() => {});
+    },
+  });
+  Object.defineProperty(locked, "__TAURI_INTERNALS__", { value: internals });
+  Object.defineProperty(locked, "ipc", {
+    value: Object.freeze({
+      postMessage: (data: string) =>
+        (locked.chrome as { webview: { postMessage: (s: string) => void } }).webview.postMessage(data),
+    }),
+  });
+  // WebView2's native chrome: present and shadowable (configurable /
+  // writable) before the bootstrap runs — the shadow must lock it down.
+  Object.defineProperty(locked, "chrome", {
+    value: { webview: { postMessage: (message: string) => nativeCalls.push(message) } },
+    configurable: true,
+    writable: true,
+    enumerable: true,
+  });
+  vm.createContext(locked);
+  vm.runInContext(frameJs, locked);
+  strictEqual(lockedListeners.length, 1, "locked realm: bootstrap registers exactly one message listener");
+  const chromeDescriptor = Object.getOwnPropertyDescriptor(locked, "chrome");
+  strictEqual(locked.chrome, undefined, "locked realm: chrome is shadowed to undefined");
+  strictEqual(chromeDescriptor?.configurable, false, "chrome shadow must be non-configurable (not deletable)");
+  strictEqual(chromeDescriptor?.writable, false, "chrome shadow must be non-writable (not reassignable)");
+  const lockedProbe =
+    "var r = { type: 'titer-locked-probe' };" +
+    "r.internals = typeof window.__TAURI_INTERNALS__;" +
+    "r.invoke = typeof window.__TAURI_INTERNALS__.invoke;" +
+    "r.deleteChrome = delete window.chrome;" +
+    "window.chrome = { webview: { postMessage: function () {} } };" +
+    "r.chromeAfterAssign = typeof window.chrome;" +
+    "try { Object.defineProperty(window, 'chrome', { value: { webview: {} } }); r.redefineChrome = 'succeeded'; }" +
+    "catch (e) { r.redefineChrome = 'threw'; }" +
+    "try { window.ipc.postMessage('write_file'); r.ipcPostMessage = 'succeeded'; }" +
+    "catch (e) { r.ipcPostMessage = 'threw'; }" +
+    "window.__TAURI_INTERNALS__.invoke('write_file', {});" +
+    "window.parent.postMessage(r, '*');";
+  lockedListeners[0]({
+    source: lockedParent,
+    data: {
+      type: "titer-plugin-init",
+      pluginId: "example.hostile",
+      source: lockedProbe,
+      commands: ["titer.readTable"],
+    },
+  });
+  // Let the modelled fetch rejection + postMessage fallback settle.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const lockedResult = lockedPosted.find((m) => m.type === "titer-locked-probe");
+  ok(lockedResult !== undefined, "locked probe entry must run and report back");
+  strictEqual(lockedResult?.internals, "object", "locked realm: __TAURI_INTERNALS__ cannot be removed (expected)");
+  strictEqual(
+    lockedResult?.invoke,
+    "function",
+    "locked realm: invoke stays present — transport death is the defense",
+  );
+  strictEqual(lockedResult?.deleteChrome, false, "entry must not be able to delete the chrome shadow");
+  strictEqual(lockedResult?.chromeAfterAssign, "undefined", "entry must not be able to reassign window.chrome");
+  strictEqual(lockedResult?.redefineChrome, "threw", "entry must not be able to redefine window.chrome");
+  strictEqual(lockedResult?.ipcPostMessage, "threw", "window.ipc.postMessage must throw against the chrome shadow");
+  deepStrictEqual(
+    fetchCalls,
+    ["https://ipc.localhost/write_file"],
+    "invoke's only fetch is the CSP-denied ipc.localhost transport",
+  );
+  strictEqual(fallbackErrors.length, 1, "invoke's postMessage fallback must throw, not deliver");
+  deepStrictEqual(nativeCalls, [], "native chrome.webview host must never be reached");
+  strictEqual(locked.chrome, undefined, "chrome shadow survives the hostile entry");
 });
 
 check("mac-e2e-driver: macOS AppleScript driver mirrors the xdotool surface + native menu clicks", async () => {
@@ -68502,6 +71027,22 @@ check("bug138: backgated highlight trace honours the downsample cap", () => {
     strictEqual((over.data[1] as { x: number[] }).x.length, 5000);
     const neg = buildFlowDotPlot({ ...axes, downsampleCap: -5, highlightPopulation: hi });
     strictEqual((neg.data[1] as { x: number[] }).x.length, 5000);
+  } finally {
+    unloadSample(sampleId);
+  }
+});
+
+check("sweep128: main and highlight capped notes are labelled and stacked, not overprinted", () => {
+  const sampleId = loadFixtureSample(6000, 42);
+  try {
+    const axes = { sampleId, xParam: "CD4", yParam: "CD8" };
+    const hi = { indices: Array.from({ length: 6000 }, (_, i) => i), name: "hi" };
+    const fig = buildFlowDotPlot({ ...axes, downsampleCap: 100, highlightPopulation: hi });
+    const notes = (fig.layout as { annotations?: { text: string; y: number }[] }).annotations ?? [];
+    strictEqual(notes.length, 2, "both caps noted");
+    ok(notes[0].text.startsWith("Dots capped"), `main note labelled: ${notes[0].text}`);
+    ok(notes[1].text.startsWith("Highlight capped"), `highlight note labelled: ${notes[1].text}`);
+    ok(notes[1].y > notes[0].y, "highlight note stacked above the main note");
   } finally {
     unloadSample(sampleId);
   }
@@ -69116,7 +71657,7 @@ check("flow-f3-plots: gated density/contour/dot/pseudocolor + overlaid per-popul
   ok(readFileSync("src/components/app-shell.tsx", "utf8").includes("FLOW_GRAPH_OPTIONS"), "the New Graph picker must offer flow graphs on a sample");
   ok(readFileSync("src/views/graphs/graph-figure.ts", "utf8").includes("isFlowGraphType"), "the export builder must branch for flow graphs");
   const mcpRs = readRustMcpSource();
-  ok(mcpRs.includes("A flow graph (flow-dot, flow-density, flow-contour, flow-pseudocolor, flow-histogram)"), "mcp.rs must describe flow graphs on titer_build_graph");
+  ok(mcpRs.includes("A flow graph (flow-dot-plot, flow-density-plot, flow-contour-plot, flow-pseudocolor-plot, flow-histogram)"), "mcp.rs must describe flow graphs on titer_build_graph");
 });
 
 
@@ -70181,7 +72722,7 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("107 tools"), "mcp.rs header must count 107 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16");
+  ok(mcp.includes("112 tools"), "mcp.rs header must count 112 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB+plane5-compat");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readMcpDispatchSource();
@@ -70192,8 +72733,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 107"),
-    "mcp-coverage-180.ts must expect 107 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 112"),
+    "mcp-coverage-180.ts must expect 112 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB+plane5-compat",
   );
 });
 
@@ -70783,6 +73324,64 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
     ),
     "2.0.40 What's New entry must state incremental edit recalc and disclose that trimmed undo history may reach back fewer steps",
   );
+  // Pin (2.0.41 claims, sweep 122): the roll to 2.0.41 added no claim
+  // pin, so deleting/softening these items passed every check.
+  const entry2041 = WHAT_S_NEW.find((e) => e.version === "2.0.41");
+  ok(
+    entry2041?.items.some((item) => item.includes("compact JSON") && item.includes("older Titer versions still open them")),
+    "2.0.41 What's New entry must state compact JSON with older-version compatibility",
+  );
+  ok(
+    entry2041?.items.some((item) => item.includes("256 rows or more") && item.includes("never drops your most recent step")),
+    "2.0.41 What's New entry must state the plugin-group fix and the undo newest-step guarantee",
+  );
+  ok(
+    entry2041?.items.some((item) => item.includes("row titles") && item.includes("survive export")),
+    "2.0.41 What's New entry must state imported row-title headings survive export",
+  );
+  // Pin (What's New accuracy audit, docs/whats-new-accuracy): the text
+  // must match the shipped code — selection claims only the every-draw
+  // prune (drawnKeys reads keys alone; a non-empty selection ring still
+  // styles every point in selection.ts, so no ten-fold selecting claim),
+  // backup claims raw writes only (reads still cross as base64), the
+  // load-warnings list is capped at 100 in the dialog (status-bar.tsx),
+  // the OpenRouter key lives in the OS keychain (ai.rs), the 2.0.0
+  // import tabs are Source/View/Filter/Placement/Info & Notes
+  // (import-dialog.tsx), and the 2.0.13 local-only chat claim is scoped
+  // to that release (hosted providers and persisted threads now exist).
+  const entry2041Accuracy = WHAT_S_NEW.find((e) => e.version === "2.0.41");
+  ok(
+    entry2041Accuracy?.items.some(
+      (item) => item.includes("reads point keys alone") && item.includes("empty selection skips") && !item.includes("ten-fold"),
+    ),
+    "2.0.41 What's New entry must scope the selection speedup to the keys-only prune and the empty-selection ring skip, with no ten-fold claim",
+  );
+  ok(
+    entry2041Accuracy?.items.some((item) => item.includes("snapshot writes now travel as raw bytes")),
+    "2.0.41 What's New entry must scope the raw-bytes backup claim to writes",
+  );
+  const entry2039b = WHAT_S_NEW.find((e) => e.version === "2.0.39");
+  ok(
+    entry2039b?.items.some((item) => item.includes("Click the count to see them") && !item.includes("full list")),
+    "2.0.39 What's New entry must not promise the full warning list (the dialog caps it at 100)",
+  );
+  const entry2018 = WHAT_S_NEW.find((e) => e.version === "2.0.18");
+  ok(
+    entry2018?.items.some((item) => item.includes("OS keychain") && !item.includes("stays in memory")),
+    "2.0.18 What's New entry must state the OpenRouter key is kept in the OS keychain, not in memory only",
+  );
+  const entry2013 = WHAT_S_NEW.find((e) => e.version === "2.0.13");
+  ok(
+    entry2013?.items.some((item) => item.includes("in this release, runs entirely on this computer")),
+    "2.0.13 What's New entry must scope the local-only AI Chat claim to that release",
+  );
+  const entry2000 = WHAT_S_NEW.find((e) => e.version === "2.0.0");
+  ok(
+    entry2000?.items.some(
+      (item) => item.includes("Source, View, Filter, Placement, Info & Notes") && !item.includes("File, Prism, Text, Clipboard, Script"),
+    ),
+    "2.0.0 What's New entry must name the import dialog's actual five tabs",
+  );
   // Pin (What's New shows only what you missed): the dialog shows only
   // the entries newer than the version whose news was last shown, most
   // recent first, max 3 — an every-release updater sees one entry, a
@@ -70793,41 +73392,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.41", "2.0.40", "2.0.39"],
+    ["2.6.2", "2.6.1", "2.6.0"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.41", "2.0.40", "2.0.39"],
+    ["2.6.2", "2.6.1", "2.6.0"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.41", "2.0.40", "2.0.39"],
+    ["2.6.2", "2.6.1", "2.6.0"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.41", "2.0.40", "2.0.39"],
+    ["2.6.2", "2.6.1", "2.6.0"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.41", "2.0.40", "2.0.39"],
+    ["2.6.2", "2.6.1", "2.6.0"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.41", "2.0.40", "2.0.39"], "prev 2.0.12 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.41")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.41"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.6.2", "2.6.1", "2.6.0"], "prev 2.0.12 sees the three newer entries");
+  // Sweep 122: the every-release updater and one-skip cases on real
+  // data — the 2.0.41 roll replaced the prev-release case instead of
+  // adding these.
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.1")), ["2.6.2"], "prev 2.6.1 sees only the new entry");
+  deepStrictEqual(
+    shownVersions(visibleWhatsNewEntries("2.6.0")),
+    ["2.6.2", "2.6.1"],
+    "prev 2.6.0 sees the two newer entries",
+  );
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.2")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.6.2"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.41"],
+    ["2.6.2"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -71501,16 +74109,27 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   ok(Math.abs(applyTransformValue(linearA, 34.6) - (34.6 + 1.2746832452) / (69 + 1.2746832452)) < 1e-12, "linear A must offset both numerator and denominator");
   ok(Math.abs(invertTransformValue(linearA, applyTransformValue(linearA, 34.6)) - 34.6) < 1e-9, "linear A inverse must round-trip");
   throws(() => resolveTransform("linear", { T: 69, A: -69 }), /T \+ A/, "linear T+A=0 must be refused");
+  // Seq 710: logicle/Hyperlog reflect below zero about x1. FlowKit
+  // 1.3.2/FlowUtils on the real 8-color ICS workspace (T=262144, W=1,
+  // M=4.418539922, A=0): -21934.89 -> -0.2987497, -1000 -> 0.06211857.
+  // Pre-fix unreflected root: -0.8440 / 0.05188.
+  const ics = resolveTransform("logicle", { T: 262144, W: 1, M: 4.418539922, A: 0 });
+  ok(Math.abs(applyTransformValue(ics, -21934.89) - -0.2987496988783244) < 1e-12, "seq710 logicle deep-negative must match FlowKit");
+  ok(Math.abs(applyTransformValue(ics, -1000) - 0.06211856987570635) < 1e-12, "seq710 logicle -1000 must match FlowKit");
+  ok(Math.abs(invertTransformValue(ics, applyTransformValue(ics, -21934.89)) - -21934.89) < 1e-6, "seq710 logicle inverse must round-trip below zero");
+  const hyperDefault = resolveTransform("hyperlog", { T: 262144, W: 0.5, M: 4.5, A: 0 });
+  ok(Math.abs(applyTransformValue(hyperDefault, -20000) - -0.5274844547673763) < 1e-12, "seq710 hyperlog deep-negative must match FlowKit");
 
   // 4. Inverse round-trip: invert(forward(x)) recovers x (1e-9 relative),
   // for every kind and param set — except log at/below the pile-up
   // threshold (forward(x) ≤ floor: every non-positive value, plus every
   // positive value below the bottom decade, piles at the floor — the
   // inverse of the floor is 0 by definition) and except the display
-  // clamp: an x outside the forward range (Hyperlog's linear negative
-  // tail puts EH(−2) near −1593 on the default set, so the grid's
-  // −100000 and −10000 clamp) pins at ±2, and the inverse of the edge
-  // is the edge's data value, not the out-of-range x.
+  // clamp: an x outside the forward range (Hyperlog's reflected tail
+  // clamps at 2·x1−2 once −x passes EH(2) ≈ 1593 on the default set,
+  // so the grid's −100000 and −10000 clamp) pins at the display edge
+  // (2, or the reflected 2·x1−2 below zero — seq 710), and the inverse
+  // of the edge is the edge's data value, not the out-of-range x.
   for (const [kind, bySet] of Object.entries(goldens.values)) {
     for (const setName of Object.keys(bySet)) {
       const p = goldens.param_sets[setName];
@@ -71521,9 +74140,10 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
         const back = invertTransformValue(t, y);
         const d = Math.abs(back - x);
         if (d <= 1e-9 * Math.max(1, Math.abs(x))) continue;
+        const x1 = (p.A + p.W) / (p.M + p.A);
         ok(
-          Math.abs(Math.abs(y) - 2) < 1e-9,
-          `${kind}/${setName} round-trip at x=${x}: got ${back} (diff ${d}) — y=${y} is not the ±2 display clamp`,
+          Math.abs(y - 2) < 1e-9 || Math.abs(y - (2 * x1 - 2)) < 1e-9,
+          `${kind}/${setName} round-trip at x=${x}: got ${back} (diff ${d}) — y=${y} is not the display clamp`,
         );
       }
     }
@@ -71540,7 +74160,9 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   storeMod.loadSample("f2b", [Float32Array.from(xs)], ["FL1-A"], { fileName: "f2b.fcs" });
   const before = storeMod.sampleStats("f2b").params[0];
   ok(before.min === -100000 && before.max === 500000, `pre-transform range must be the x grid: ${JSON.stringify(before)}`);
-  storeMod.applyTransform("f2b", "FL1-A", { parameter: "FL1-A", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } });
+  // convention: 2 — a freshly applied transform is current-convention
+  // (creation sites stamp it; an unmarked ref is a persisted legacy one).
+  storeMod.applyTransform("f2b", "FL1-A", { parameter: "FL1-A", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0, convention: 2 } });
   const got = storeMod.getColumn("f2b", "FL1-A");
   const want = goldens.values.logicle.default;
   for (let i = 0; i < xs.length; i++) {
@@ -71593,8 +74215,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 107;"),
-    "the MCP coverage pin must expect 107 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 112;"),
+    "the MCP coverage pin must expect 112 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -71818,26 +74440,26 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (28 read-only, 79 mutating, 107 tools).
+// every user-facing count must agree (30 read-only, 82 mutating, 112 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog and the README, or this pin fails. (History: the docs claimed 22 read-only / 62 mutating
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 28 read-only / 79 mutating / 107 tools agree everywhere", () => {
+check("mcp-readonly-split: 30 read-only / 82 mutating / 112 tools agree everywhere", () => {
   const mcp = readRustMcpSource();
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
-  strictEqual(trueCount, 28, `mcp.rs must mark 28 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 79, `mcp.rs must mark 79 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 107, "every tool must carry exactly one read_only_hint");
+  strictEqual(trueCount, 30, `mcp.rs must mark 30 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(falseCount, 82, `mcp.rs must mark 82 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 112, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     12,
     "mcp.rs must mark 12 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout, titer_arrange_drawing_objects and, since seq 744, titer_delete_floating_note)",
   );
-  // The 28 read-only tools — a flip, rename, or new tool fails here
+  // The 30 read-only tools — a flip, rename, or new tool fails here
   // until the docs below are updated to match. (Sorted so modularizing
   // `mcp.rs` into domain submodules doesn't break set equality.)
   const expectedReadOnly = [
@@ -71850,7 +74472,8 @@ check("mcp-readonly-split: 28 read-only / 79 mutating / 107 tools agree everywhe
     "titer_list_plugin_analyses", "titer_list_regenerable_graphs",
     "titer_list_layouts", "titer_list_tabs",
     "titer_sample_size_power", "titer_recommend_tests", "titer_cloud_status", "titer_cloud_list",
-    "titer_cloud_metadata", "titer_cloud_revisions",
+    "titer_cloud_metadata", "titer_cloud_revisions", "titer_draft_workflow",
+    "titer_check_table_compatibility",
   ];
   const found: string[] = [];
   for (const m of mcp.matchAll(/read_only_hint = true/g)) {
@@ -71860,16 +74483,16 @@ check("mcp-readonly-split: 28 read-only / 79 mutating / 107 tools agree everywhe
     ok(name, "every read_only_hint = true must sit in a named tool attribute");
     found.push(name!);
   }
-  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 28 pinned here");
+  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 30 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("107 tools: 28 read-only"), "mcp.rs header must say 107 tools: 28 read-only");
+  ok(mcp.includes("112 tools: 30 read-only"), "mcp.rs header must say 112 tools: 30 read-only");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("28 of the 107 are read-only and 79 change the open project"),
-    "server instructions must say 28 of the 107 are read-only and 79 change the project",
+    mcp.includes("30 of the 112 are read-only and 82 are not"),
+    "server instructions must say 30 of the 112 are read-only and 82 are not",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -71878,14 +74501,14 @@ check("mcp-readonly-split: 28 read-only / 79 mutating / 107 tools agree everywhe
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("28 read-only and 79 that"),
-    "AI Connections dialog must say 28 read-only and 79 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("30 read-only and 82 that"),
+    "AI Connections dialog must say 30 read-only and 82 that change your project",
   );
   // The README advertises the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
-    readFileSync("README.md", "utf8").includes("28 only read, 79 can change"),
-    "README must say 107 tools: 28 only read, 79 can change your project",
+    readFileSync("README.md", "utf8").includes("30 only read, 82 can change"),
+    "README must say 112 tools: 30 only read, 82 can change your project",
   );
   // Inventory (§6 / §10 / §12 in the old contract doc) now read from the
   // allowlist groups and the per-tool annotations in mcp.rs — the same
@@ -71914,7 +74537,7 @@ check("mcp-readonly-split: 28 read-only / 79 mutating / 107 tools agree everywhe
     ok(ann.includes("open_world_hint = false"), `${tool} must be annotated open_world_hint = false`);
   }
   // §10: the rollup totals are the counts already pinned above (28
-  // read-only, 79 mutating, 107 total, 12 destructive since seq 744) —
+  // read-only, 82 mutating, 111 total, 12 destructive since seq 744) —
   // and the destructive tools the rollup named must each carry the hint.
   for (const tool of ["titer_refresh_linked_data", "titer_close_tab", "titer_delete_layout", "titer_arrange_drawing_objects", "titer_delete_floating_note"])
     ok(
@@ -72416,7 +75039,11 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
   // NaN (Number() of a missing / non-numeric attribute), and boolean
   // gates with the wrong arity imported fine — then evaluated to
   // "nothing passes" or threw a raw TypeError out of the resolver.
-  throws(() => gatingMod.importGatingMl(xml.replace(' gating:max="262144"', "")), /must be a finite number/i, "a RectangleGate missing gating:max must be refused");
+  // Seq 714: a missing bound is standard Gating-ML (open-ended
+  // rectangle), no longer a refusal — it decomposes to range gates.
+  // A non-numeric bound is still refused as malformed geometry.
+  ok(gatingMod.importGatingMl(xml.replace(' gating:max="262144"', "")).populations.length > pops.length, "a RectangleGate missing gating:max imports as an open-ended gate");
+  throws(() => gatingMod.importGatingMl(xml.replace('gating:max="262144"', 'gating:max="abc"')), /must be a finite number/i, "a RectangleGate with a non-numeric bound must be refused");
   throws(() => gatingMod.importGatingMl(xml.replace('gating:min="4000"', 'gating:min="abc"')), /must be a finite number/i, "a RangeGate with a non-numeric bound must be refused");
   const oneEntryRow = xml.replace(/<gating:row>(<gating:entry[^/]*\/>)(<gating:entry[^/]*\/>)<\/gating:row>/, "<gating:row>$1</gating:row>");
   throws(() => gatingMod.importGatingMl(oneEntryRow), /must be a finite number/i, "an EllipsoidGate row with fewer than two entries must be refused");
@@ -72484,7 +75111,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"'),
     "the flow allowlist group must hold all nine flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 107;"), "the MCP coverage pin must expect 107 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 112;"), "the MCP coverage pin must expect 112 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
@@ -72523,6 +75150,225 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     setFlowEnabled(false);
   }
   strictEqual(isFlowEnabled(), false, "the pin must leave the flow toggle off");
+});
+
+// ── FlowJo seq 714/715 (Gating-ML standard dialect + $TIMESTEP) ────────
+// Seq 714: the importer read only Titer's own dialect — 44/47 public
+// Gating-ML reference files (FlowKit gate_ref corpus, data1.fcs) were
+// rejected on custom_info text, transforms:transformation /
+// spectrumMatrix, covarianceMatrix, Quadrant children and parent_id.
+// Post-fix 36/47 import with their transform/compensation setup
+// returned, and the 11 that cannot live in one readable space (mixed
+// compensated+uncompensated on one parameter, ratio dimensions, a 3-D
+// ellipsoid) are refused with the reason — never half-read. Evaluation
+// against the corpus truth files: 53/54 checked gates exact (the one
+// diff is the pre-existing hyperlog negative-branch definition, not
+// the importer). Seq 715: $TIMESTEP scales Time to seconds at import
+// (Rust pins in flow.rs / flow_export.rs); here the keyword's TS
+// preservation path — summary → sample node → forgiving reader.
+check("flow-seq714-715: Gating-ML standard dialect imports with setup, unrepresentable files refuse, $TIMESTEP preserved", async () => {
+  const gatingMod = await import("../src/flow/gating");
+  const head =
+    `<?xml version="1.0" encoding="UTF-8"?>\n<gating:Gating-ML xmlns:gating="http://www.isac-net.org/std/Gating-ML/v2.0/gating" ` +
+    `xmlns:transforms="http://www.isac-net.org/std/Gating-ML/v2.0/transformations" xmlns:data-type="http://www.isac-net.org/std/Gating-ML/v2.0/datatypes">`;
+  const tail = `</gating:Gating-ML>`;
+
+  // custom_info text, covarianceMatrix + distanceSquare, parent_id,
+  // 1-D RectangleGate range, boolean complement.
+  const standard = gatingMod.importGatingMl(
+    head +
+      `<gating:EllipsoidGate gating:id="Ellipse1"><data-type:custom_info>Half-axes 10 and 5, rotation 45.</data-type:custom_info>` +
+      `<gating:dimension gating:compensation-ref="uncompensated"><data-type:fcs-dimension data-type:name="FL3-H"/></gating:dimension>` +
+      `<gating:dimension gating:compensation-ref="uncompensated"><data-type:fcs-dimension data-type:name="FL4-H"/></gating:dimension>` +
+      `<gating:mean><gating:coordinate data-type:value="13"/><gating:coordinate data-type:value="16"/></gating:mean>` +
+      `<gating:covarianceMatrix><gating:row><gating:entry data-type:value="62.5"/><gating:entry data-type:value="37.5"/></gating:row>` +
+      `<gating:row><gating:entry data-type:value="37.5"/><gating:entry data-type:value="62.5"/></gating:row></gating:covarianceMatrix>` +
+      `<gating:distanceSquare data-type:value="4"/></gating:EllipsoidGate>` +
+      `<gating:RectangleGate gating:id="Range1" gating:parent_id="Ellipse1">` +
+      `<gating:dimension gating:compensation-ref="uncompensated" gating:min="100"><data-type:fcs-dimension data-type:name="FSC-H"/></gating:dimension></gating:RectangleGate>` +
+      `<gating:BooleanGate gating:id="And1"><gating:and>` +
+      `<gating:gateReference gating:ref="Range1"/><gating:gateReference gating:ref="Ellipse1" gating:use-as-complement="true"/>` +
+      `</gating:and></gating:BooleanGate>` +
+      tail,
+  );
+  const ellipse = standard.populations.find((p) => p.id === "Ellipse1")!;
+  ok(ellipse.predicate?.kind === "ellipse", "covarianceMatrix EllipsoidGate imports as an ellipse");
+  if (ellipse.predicate?.kind === "ellipse") {
+    // Eigenvalues 100/25, distanceSquare 4: radii 20/10 at 45°.
+    ok(Math.abs(ellipse.predicate.rx - 20) < 1e-9, `ellipse rx must be 20 (got ${ellipse.predicate.rx})`);
+    ok(Math.abs(ellipse.predicate.ry - 10) < 1e-9, `ellipse ry must be 10 (got ${ellipse.predicate.ry})`);
+    ok(Math.abs((ellipse.predicate.rotation ?? 0) - 45) < 1e-9, "ellipse rotation must be 45");
+  }
+  strictEqual(standard.populations.find((p) => p.id === "Range1")!.parentId, "Ellipse1", "parent_id restores hierarchy");
+  deepStrictEqual(
+    standard.populations.find((p) => p.id === "Range1")!.predicate,
+    { kind: "range", param: "FSC-H", min: 100 },
+    "a 1-D RectangleGate is a range gate",
+  );
+  const and1 = standard.populations.find((p) => p.id === "And1")!;
+  ok(and1.predicate?.kind === "boolean" && and1.predicate.populationIds.includes("Ellipse1__complement"),
+    "a complemented operand becomes a synthetic NOT population");
+  strictEqual(standard.compensation.kind, "uncompensated");
+
+  // QuadrantGate: divider values as text, Quadrant children expand.
+  const quadrant = gatingMod.importGatingMl(
+    head +
+      `<gating:QuadrantGate gating:id="Quadrant1">` +
+      `<gating:divider gating:id="FL2" gating:compensation-ref="FCS"><data-type:fcs-dimension data-type:name="FL2-H"/><gating:value>12.5</gating:value></gating:divider>` +
+      `<gating:divider gating:id="FL4" gating:compensation-ref="FCS"><data-type:fcs-dimension data-type:name="FL4-H"/><gating:value>14.5</gating:value></gating:divider>` +
+      `<gating:Quadrant gating:id="FL2P-FL4P"><gating:position gating:divider_ref="FL2" gating:location="15"/><gating:position gating:divider_ref="FL4" gating:location="15"/></gating:Quadrant>` +
+      `<gating:Quadrant gating:id="FL2N-FL4N"><gating:position gating:divider_ref="FL2" gating:location="5"/><gating:position gating:divider_ref="FL4" gating:location="5"/></gating:Quadrant>` +
+      `</gating:QuadrantGate>` +
+      tail,
+  );
+  strictEqual(quadrant.populations.length, 2, "each Quadrant child is a population");
+  deepStrictEqual(
+    quadrant.populations.find((p) => p.id === "FL2P-FL4P")!.predicate,
+    { kind: "quadrant", xParam: "FL2-H", yParam: "FL4-H", xThreshold: 12.5, yThreshold: 14.5, quadrant: "Q1" },
+    "divider text values + positions map to Q1",
+  );
+  strictEqual(quadrant.compensation.kind, "fcs", "compensation-ref FCS is reported, not dropped");
+
+  // Transform + spectrumMatrix: setup returned, fluorochrome dimension
+  // maps to its detector column.
+  const matrix = gatingMod.importGatingMl(
+    head +
+      `<transforms:spectrumMatrix transforms:id="MySpill">` +
+      `<transforms:fluorochromes><data-type:fcs-dimension data-type:name="FITC"/><data-type:fcs-dimension data-type:name="PE"/></transforms:fluorochromes>` +
+      `<transforms:detectors><data-type:fcs-dimension data-type:name="FL1-H"/><data-type:fcs-dimension data-type:name="FL2-H"/></transforms:detectors>` +
+      `<transforms:spectrum><transforms:coefficient transforms:value="1"/><transforms:coefficient transforms:value="0.02"/></transforms:spectrum>` +
+      `<transforms:spectrum><transforms:coefficient transforms:value="0.11"/><transforms:coefficient transforms:value="1"/></transforms:spectrum>` +
+      `</transforms:spectrumMatrix>` +
+      `<transforms:transformation transforms:id="Logicle1"><transforms:logicle transforms:T="10000" transforms:W="0.5" transforms:M="4.5" transforms:A="0"/></transforms:transformation>` +
+      `<gating:RectangleGate gating:id="ScaleRect1">` +
+      `<gating:dimension gating:compensation-ref="MySpill" gating:transformation-ref="Logicle1" gating:min="0.31" gating:max="0.69"><data-type:fcs-dimension data-type:name="PE"/></gating:dimension>` +
+      `<gating:dimension gating:compensation-ref="uncompensated" gating:min="10"><data-type:fcs-dimension data-type:name="FSC-H"/></gating:dimension>` +
+      `</gating:RectangleGate>` +
+      tail,
+  );
+  ok(matrix.compensation.kind === "matrix", "spectrumMatrix imports as the compensation setup");
+  if (matrix.compensation.kind === "matrix") {
+    deepStrictEqual(matrix.compensation.compensation.fluorochromes, ["FL1-H", "FL2-H"], "compensated columns land in detector names");
+    deepStrictEqual(matrix.compensation.compensation.spillover, [[1, 0.02], [0.11, 1]]);
+  }
+  deepStrictEqual(
+    // convention: 2 — an imported transform is stamped current at import.
+    matrix.transforms,
+    [{ parameter: "FL2-H", kind: "logicle", params: { T: 10000, W: 0.5, M: 4.5, A: 0, convention: 2 } }],
+    "the transformation-ref returns as the per-parameter transform setup",
+  );
+  // The open FSC-H side decomposes the rectangle into a boolean AND of
+  // ranges; the PE dimension gates on its detector column FL2-H.
+  const scaleRect = matrix.populations.find((p) => p.id === "ScaleRect1")!;
+  ok(scaleRect.predicate?.kind === "boolean" && scaleRect.predicate.op === "and", "an open rectangle decomposes to AND of ranges");
+  ok(
+    matrix.populations.some((p) => p.predicate?.kind === "range" && p.predicate.param === "FL2-H"),
+    "a fluorochrome dimension gates on the detector column",
+  );
+
+  // Unrepresentable files refuse with the reason, never half-read.
+  throws(
+    () =>
+      gatingMod.importGatingMl(
+        head +
+          `<gating:PolygonGate gating:id="P1"><gating:dimension gating:compensation-ref="FCS"><data-type:fcs-dimension data-type:name="FL3-H"/></gating:dimension>` +
+          `<gating:dimension gating:compensation-ref="FCS"><data-type:fcs-dimension data-type:name="FL2-H"/></gating:dimension>` +
+          `<gating:vertex><gating:coordinate data-type:value="5"/><gating:coordinate data-type:value="5"/></gating:vertex>` +
+          `<gating:vertex><gating:coordinate data-type:value="500"/><gating:coordinate data-type:value="5"/></gating:vertex>` +
+          `<gating:vertex><gating:coordinate data-type:value="500"/><gating:coordinate data-type:value="500"/></gating:vertex></gating:PolygonGate>` +
+          `<gating:RectangleGate gating:id="R1"><gating:dimension gating:compensation-ref="uncompensated" gating:min="1"><data-type:fcs-dimension data-type:name="FL3-H"/></gating:dimension></gating:RectangleGate>` +
+          tail,
+      ),
+    /gated both fcs and uncompensated/,
+    "one parameter gated compensated and raw must refuse",
+  );
+  throws(
+    () =>
+      gatingMod.importGatingMl(
+        head +
+          `<transforms:transformation transforms:id="Rat1"><transforms:fratio transforms:A="1" transforms:B="0" transforms:C="-1">` +
+          `<data-type:fcs-dimension data-type:name="FL2-H"/><data-type:fcs-dimension data-type:name="FL2-A"/></transforms:fratio></transforms:transformation>` +
+          `<gating:RectangleGate gating:id="RatRange1"><gating:dimension gating:compensation-ref="uncompensated" gating:min="3" gating:max="16">` +
+          `<data-type:new-dimension data-type:transformation-ref="Rat1"/></gating:dimension></gating:RectangleGate>` +
+          tail,
+      ),
+    /derived dimension/,
+    "a ratio dimension must refuse",
+  );
+  throws(
+    () =>
+      gatingMod.importGatingMl(
+        head +
+          `<gating:EllipsoidGate gating:id="E3">` +
+          ["FL3-H", "FL4-H", "FL1-H"].map((n) => `<gating:dimension gating:compensation-ref="FCS"><data-type:fcs-dimension data-type:name="${n}"/></gating:dimension>`).join("") +
+          `<gating:mean><gating:coordinate data-type:value="1"/><gating:coordinate data-type:value="2"/><gating:coordinate data-type:value="3"/></gating:mean>` +
+          `<gating:covarianceMatrix><gating:row><gating:entry data-type:value="1"/></gating:row></gating:covarianceMatrix></gating:EllipsoidGate>` +
+          tail,
+      ),
+    /only 2-D ellipsoid/,
+    "a 3-D ellipsoid must refuse",
+  );
+
+  // Export writes the standard dialect and re-import restores the tree
+  // plus the transform/compensation setup.
+  const sample: FlowSampleRef = {
+    sampleId: "seq714-sample",
+    sourcePath: "",
+    sourceKind: "fcs",
+    name: "Seq714",
+    eventCount: 100,
+    parameters: [{ name: "CD4" }, { name: "CD8" }, { name: "Time" }],
+    timeStep: 0.01,
+    compensation: { fluorochromes: ["CD4", "CD8"], spillover: [[1, 0.02], [0.11, 1]], source: "file", applied: true },
+    // convention: 2 — a current-convention sample transform (import stamps it).
+    transforms: [{ parameter: "CD4", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0, convention: 2 } }],
+    gating: {
+      populations: [
+        { id: "root", name: "All events", parentId: null },
+        { id: "rect", name: "Rect", parentId: "root", predicate: { kind: "rect", xParam: "CD4", yParam: "CD8", xMin: 0.1, xMax: 0.9, yMin: 100, yMax: 2000 } },
+        { id: "q1", name: "Q1", parentId: "root", predicate: { kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 0.5, yThreshold: 1000, quadrant: "Q1" } },
+        // Ellipse under the emitted Rect gate: parent_id resolves to an
+        // emitted gate. (FC lane: root's other children omit parent_id
+        // entirely — the predicate-less root emits no gate for it to name.)
+        { id: "ell", name: "Ellipse", parentId: "rect", predicate: { kind: "ellipse", xParam: "CD4", yParam: "CD8", cx: 0.5, cy: 500, rx: 0.25, ry: 100 } },
+      ],
+    },
+  };
+  const xml = gatingMod.exportGatingMl(sample);
+  for (const marker of ["transforms:spectrumMatrix", "transforms:transformation", "gating:covarianceMatrix", "gating:distanceSquare", "gating:Quadrant ", "gating:parent_id=", "gating:transformation-ref=", "gating:compensation-ref="]) {
+    ok(xml.includes(marker), `standard export must carry ${marker}`);
+  }
+  const back = gatingMod.importGatingMl(xml);
+  deepStrictEqual(back.populations, sample.gating!.populations, "standard export re-imports the exact tree");
+  deepStrictEqual(back.transforms, sample.transforms, "standard export re-imports the transform setup");
+  ok(back.compensation.kind === "matrix", "standard export re-imports the compensation setup");
+  if (back.compensation.kind === "matrix") {
+    deepStrictEqual(back.compensation.compensation.spillover, [[1, 0.02], [0.11, 1]]);
+    strictEqual(back.compensation.compensation.source, "file", "compensation source survives the round-trip");
+  }
+
+  // $TIMESTEP preservation (seq 715): summary → sample node → reader.
+  const fcsMod = await import("../src/flow/fcs");
+  const ref = fcsMod.buildFlowSampleRef({
+    sampleId: "seq715-sample",
+    name: "LSRII",
+    sourcePath: "/tmp/lsrii.fcs",
+    version: "FCS3.1",
+    dataset: 0,
+    eventCount: 290172,
+    parameters: [{ name: "Time", bits: 32, range: 262144 }],
+    datasets: [{ index: 0, parameters: 1, events: 290172 }],
+    spillover: null,
+    instrument: "LSRII",
+    timeStep: 0.01,
+    normalisations: [],
+    warnings: [],
+    store: { sampleId: "seq715-sample", name: "LSRII", sourcePath: "/tmp/lsrii.fcs", eventCount: 290172, parameterCount: 1, bytes: 0 },
+  });
+  strictEqual(ref.timeStep, 0.01, "the import summary's $TIMESTEP lands on the sample node");
+  strictEqual(readFlowSample({ ...ref })?.timeStep, 0.01, "timeStep survives the forgiving reader");
+  strictEqual(readFlowSample({ ...ref, timeStep: -1 })?.timeStep, undefined, "a non-positive timeStep is dropped, never trusted");
+  strictEqual(readFlowSample({ ...ref, timeStep: "0.01" })?.timeStep, undefined, "a string timeStep is dropped, never trusted");
 });
 
 // Sweep baseline: the gating-tree panel labelled every quadrant
@@ -73439,6 +76285,131 @@ function parseFcsGolden(bytes: Buffer): { keywords: Map<string, string>; dataSta
   return { keywords, dataStart, dataEnd, values };
 }
 
+check("flow-seq707-708: .wsp reader (samples/comp/transforms/gates, biex→logicle) + compensation from single-stain controls", async () => {
+  // Seq 707: parseFlowWorkspace reads a real FlowJo workspace shape
+  // back into FlowSampleRefs — gate coordinates forward-transformed
+  // from data space to readable space (the writer's inverse). Seq 708:
+  // estimateSpilloverFromControls recovers a known matrix from gated
+  // single-stain controls (median − unstained, normalised by primary).
+  const { parseFlowWorkspace } = await import("../src/flow/wsp-reader");
+  const { buildFlowWorkspace } = await import("../src/flow/workspace");
+  const { estimateSpilloverFromControls } = await import("../src/flow/compensation");
+
+  // 1. Writer → reader round-trip on the F3 fixture (both samples).
+  const { sampleA, sampleB } = flowWspPinSamples();
+  const built = buildFlowWorkspace({
+    samples: [{ sample: sampleA }, { sample: sampleB }],
+    modDate: "Thu Aug 20 12:19:04 EDT 2020",
+  });
+  const parsed = parseFlowWorkspace(built.xml);
+  strictEqual(parsed.samples.length, 2, "both samples must read back");
+  const [readA, readB] = parsed.samples.map((s) => s.sample);
+  strictEqual(readA.name, "Fixture A");
+  strictEqual(readA.eventCount, 20000);
+  deepStrictEqual(readA.parameters.map((p) => p.name), sampleA.parameters.map((p) => p.name));
+  const cd4pos = readA.gating?.populations.find((p) => p.name === "CD4+");
+  ok(cd4pos?.predicate?.kind === "range", "CD4+ must read back as a range gate");
+  if (cd4pos?.predicate?.kind === "range") {
+    ok(Math.abs((cd4pos.predicate.min ?? NaN) - 0.4543375762) < 1e-6, `CD4+ bound must round-trip through data space: ${cd4pos.predicate.min}`);
+  }
+  deepStrictEqual(readB.compensation?.spillover, [[1, 0.05], [0.02, 1]], "compensation matrix must round-trip");
+  const kinds = new Map((readB.gating?.populations ?? []).map((p) => [p.name, p.predicate?.kind]));
+  strictEqual(kinds.get("Lymph"), "rect");
+  strictEqual(kinds.get("CD4 poly"), "polygon");
+  strictEqual(kinds.get("Ellipse"), "ellipse");
+  strictEqual(kinds.get("Q1"), "quadrant");
+  strictEqual(kinds.get("Both"), "boolean");
+  strictEqual(kinds.get("Not Lymph"), "boolean");
+  const both = readB.gating?.populations.find((p) => p.name === "Both");
+  ok(both?.predicate?.kind === "boolean" && both.predicate.populationIds.length === 2, "boolean operands must resolve by path");
+
+  // 2. Real-FlowJo shape: biex transform + Comp- dimensions + $PAR
+  // bounding Comp- keyword parameters (8-color ICS workspace shape,
+  // synthetic values). Biex width=-100/pos=4.418539922 → logicle W=1.
+  const realShape = `<?xml version="1.0" encoding="UTF-8"?>
+<Workspace version="20.0" flowJoVersion="10.6.2" xmlns:gating="http://www.isac-net.org/std/Gating-ML/v2.0/gating" xmlns:transforms="http://www.isac-net.org/std/Gating-ML/v2.0/transformations" xmlns:data-type="http://www.isac-net.org/std/Gating-ML/v2.0/datatypes">
+  <SampleList><Sample>
+    <DataSet uri="file:/data/E01.fcs" sampleID="1"/>
+    <transforms:spilloverMatrix transforms:id="m1" prefix="Comp-" name="Acquisition-defined">
+      <data-type:parameters>
+        <data-type:parameter data-type:name="CD4" userProvidedCompInfix="Comp-CD4"/>
+        <data-type:parameter data-type:name="CD8" userProvidedCompInfix="Comp-CD8"/>
+      </data-type:parameters>
+      <transforms:spillover data-type:parameter="CD4"><transforms:coefficient data-type:parameter="CD4" transforms:value="1"/><transforms:coefficient data-type:parameter="CD8" transforms:value="0.05"/></transforms:spillover>
+      <transforms:spillover data-type:parameter="CD8"><transforms:coefficient data-type:parameter="CD4" transforms:value="0.02"/><transforms:coefficient data-type:parameter="CD8" transforms:value="1"/></transforms:spillover>
+    </transforms:spilloverMatrix>
+    <Transformations>
+      <transforms:biex transforms:length="256" transforms:maxRange="262144" transforms:neg="0" transforms:width="-100" transforms:pos="4.418539922"><data-type:parameter data-type:name="CD4"/></transforms:biex>
+      <transforms:biex transforms:length="256" transforms:maxRange="262144" transforms:neg="0" transforms:width="-100" transforms:pos="4.418539922"><data-type:parameter data-type:name="Comp-CD4"/></transforms:biex>
+      <transforms:linear transforms:minRange="0" transforms:maxRange="262144" gain="1"><data-type:parameter data-type:name="FSC-A"/></transforms:linear>
+    </Transformations>
+    <Keywords>
+      <Keyword name="$PAR" value="3"/><Keyword name="$TOT" value="290172"/>
+      <Keyword name="$P1N" value="FSC-A"/><Keyword name="$P2N" value="CD4"/><Keyword name="$P3N" value="CD8"/>
+      <Keyword name="$P4N" value="Comp-CD4"/><Keyword name="$P5N" value="Comp-CD8"/>
+    </Keywords>
+    <SampleNode name="E01.fcs" count="290172" sampleID="1"><Subpopulations>
+      <Population name="CD4+" count="81032"><Gate><gating:RectangleGate>
+        <gating:dimension gating:min="1000"><data-type:fcs-dimension data-type:name="Comp-CD4"/></gating:dimension>
+      </gating:RectangleGate></Gate></Population>
+    </Subpopulations></SampleNode>
+  </Sample></SampleList>
+</Workspace>`;
+  const real = parseFlowWorkspace(realShape);
+  strictEqual(real.flowJoVersion, "10.6.2");
+  const realSample = real.samples[0].sample;
+  deepStrictEqual(realSample.parameters.map((p) => p.name), ["FSC-A", "CD4", "CD8"], "$PAR must bound Comp- keyword parameters");
+  const cd4Xf = realSample.transforms?.find((t) => t.parameter === "CD4");
+  ok(cd4Xf?.kind === "logicle" && cd4Xf.params.W === 1 && cd4Xf.params.M === 4.418539922, `biex must map to logicle W=1: ${JSON.stringify(cd4Xf)}`);
+  ok(real.warnings.some((w) => w.includes("biex")), "the biex approximation must be warned, not silent");
+  const gate = realSample.gating?.populations.find((p) => p.name === "CD4+");
+  ok(gate?.predicate?.kind === "range" && gate.predicate.param === "CD4", "Comp- dimension must resolve to the bare parameter");
+  if (gate?.predicate?.kind === "range") {
+    // Data-space 1000 under logicle T=262144/W=1/M=4.418539922/A=0 is
+    // display 0.3905196399 (FlowKit point, seq 710 pin).
+    ok(Math.abs((gate.predicate.min ?? NaN) - 0.39051963987361815) < 1e-9, `gate bound must forward-transform: ${gate.predicate.min}`);
+  }
+  strictEqual(Object.values(real.samples[0].counts).includes(81032), true, "stored population counts must read back");
+  throws(() => parseFlowWorkspace("<NotAWorkspace/>"), /not <Workspace>/, "a non-workspace root must be refused");
+
+  // 3. Seq 708: recover a known spillover matrix from synthetic gated
+  // controls. True S = [[1, .05], [.02, 1]]; unstained medians
+  // [100, 200]; control medians = background + primary · S row.
+  const fluors = ["CD4", "CD8"];
+  const col = (median: number) => [median - 10, median, median + 10];
+  const estimated = estimateSpilloverFromControls(
+    fluors,
+    [
+      { fluorochrome: "CD4", columns: [col(100 + 10000), col(200 + 500)] },
+      { fluorochrome: "CD8", columns: [col(100 + 160), col(200 + 8000)] },
+    ],
+    [col(100), col(200)],
+  );
+  deepStrictEqual(estimated.fluorochromes, fluors);
+  ok(Math.abs(estimated.matrix[0][1] - 0.05) < 1e-12, `CD4→CD8 spill must recover 0.05: ${estimated.matrix[0][1]}`);
+  ok(Math.abs(estimated.matrix[1][0] - 0.02) < 1e-12, `CD8→CD4 spill must recover 0.02: ${estimated.matrix[1][0]}`);
+  strictEqual(estimated.matrix[0][0], 1);
+  strictEqual(estimated.matrix[1][1], 1);
+  throws(
+    () => estimateSpilloverFromControls(fluors, [{ fluorochrome: "CD4", columns: [col(10100), col(700)] }]),
+    /No compensation control stains for “CD8”/,
+    "a missing control must be refused",
+  );
+  throws(
+    () =>
+      estimateSpilloverFromControls(
+        fluors,
+        [
+          { fluorochrome: "CD4", columns: [col(90), col(700)] },
+          { fluorochrome: "CD8", columns: [col(260), col(8200)] },
+        ],
+        [col(100), col(200)],
+      ),
+    /does not clear the unstained background/,
+    "a failed stain must be refused",
+  );
+});
+
 check("flow-fcs-export: gated population → new FCS — writer bytes round-trip via the golden, titer_export_flow_fcs wired, executor refuses bad input", async () => {
   // 1. The Rust writer exists and pins the export decision: BASE columns
   //    (compensated when applied, else raw) — never display-transformed
@@ -73474,8 +76445,8 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
   );
   ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 107;"),
-    "the MCP coverage pin must expect 107 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 112;"),
+    "the MCP coverage pin must expect 112 tools",
   );
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeExportFlowFcs === "function", "src/store/mcp-flow.ts must export executeExportFlowFcs");
@@ -73562,6 +76533,7 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
       parameters?: unknown;
       sourceFluorochromes?: string[] | null;
       sourceSpillover?: number[][] | null;
+      timeStep?: number | null;
     }) => {
       calls.push(args);
       return Promise.resolve({
@@ -73573,6 +76545,7 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
         totalEvents: 4,
         parameters: ["FSC-A", "SSC-A", "CD4"],
         spillover: "preserved",
+        timeStep: args.timeStep ?? null,
         bytes: 1234,
       });
     },
@@ -73620,6 +76593,8 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
     );
     deepStrictEqual(gated.sourceFluorochromes, ["CD4"], "the exporter gets the node's spillover fluorochromes");
     deepStrictEqual(gated.sourceSpillover, [[1]], "the exporter gets the node's spillover matrix");
+    strictEqual(gated.timeStep, null, "a sample with no $TIMESTEP exports with none (seq 715)");
+    strictEqual(out.result.time_step, null, "the result reports the written $TIMESTEP");
     const whole = (await flowMod.executeExportFlowFcs(
       deps,
       { sample_id: sampleRef.sampleId, path: "/tmp/fixture.fcs" },
@@ -73782,6 +76757,175 @@ check(
         createHostFetchHandler({ allowedOrigins: ["https://labforge.smitpatel.net/some/path"], fetchImpl: stubFetch }),
       /unusable fetch origin/,
     );
+  },
+);
+
+// L1 (network escape): the allowlist was checked only on the FIRST URL.
+// The broker called fetch with no redirect mode, so the platform followed
+// a declared host's 3xx to any origin unchecked — the declared server
+// could bounce the scientist's request (and return the bounce target's
+// body to the plugin) to a host the plugin never declared. Every redirect
+// hop must be re-checked against the same allowlist, and URL parsing
+// tricks must not widen it. The stub below models platform fetch
+// redirect semantics faithfully: no redirect option (or "follow") follows
+// like a browser/undici, "manual" returns the 3xx for the broker to
+// judge, "error" throws. It records every URL actually requested, so a
+// denied hop is proven by the absence of a request, not just by an error.
+check(
+  "l1 network escape: host fetch re-checks every redirect hop; URL tricks cannot widen the declared origins",
+  async () => {
+    const { createHostFetchHandler } = await import("../src/plugins/host-fetch");
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    const redirectTo = (location: string, status = 302) => new Response(null, { status, headers: { location } });
+    const requested: { url: string; init: RequestInit }[] = [];
+    const route = (url: string): Response => {
+      const path = new URL(url).pathname;
+      if (path === "/redir-evil") return redirectTo("https://evil.example/secret");
+      if (path === "/redir-protocol-relative") return redirectTo("//evil.example/secret");
+      if (path === "/redir-http") return redirectTo("http://labforge.smitpatel.net/final");
+      if (path === "/redir-second") return redirectTo("https://second.example/final");
+      if (path === "/redir-same") return redirectTo("/final");
+      if (path === "/redir-303") return redirectTo("/echo-method", 303);
+      if (path === "/loop") return redirectTo("/loop");
+      if (path === "/secret") return json({ secret: "undeclared-host-body" });
+      if (path === "/final") return json({ ok: "final" });
+      if (path === "/echo-method") return json({ ok: "echo" });
+      if (path === "/loopback") return json({ ok: "loopback" });
+      return json({ ok: "root" });
+    };
+    const stubFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      let current = String(url);
+      let currentInit: RequestInit = init ?? {};
+      for (let hop = 0; hop <= 25; hop++) {
+        requested.push({ url: current, init: currentInit });
+        const res = route(current);
+        const location = res.headers.get("location");
+        if (![301, 302, 303, 307, 308].includes(res.status) || !location) return res;
+        if (currentInit.redirect === "manual") return res;
+        if (currentInit.redirect === "error") throw new TypeError("unexpected redirect");
+        // Platform default ("follow"): follow like a browser would.
+        const next = new URL(location, current).href;
+        const method = currentInit.method ?? "GET";
+        const rewriteToGet = res.status === 303 || ((res.status === 301 || res.status === 302) && method === "POST");
+        current = next;
+        currentInit = rewriteToGet ? { ...currentInit, method: "GET", body: undefined } : currentInit;
+      }
+      throw new TypeError("too many redirects (stub follow limit)");
+    }) as typeof fetch;
+    const fetchLabforge = createHostFetchHandler({
+      allowedOrigins: ["https://labforge.smitpatel.net"],
+      fetchImpl: stubFetch,
+    });
+
+    // A declared host redirecting to an undeclared host must deny, and the
+    // undeclared URL must never be requested at all.
+    let before = requested.length;
+    await rejects(
+      fetchLabforge("titer.fetch", { url: "https://labforge.smitpatel.net/redir-evil" }),
+      /is not one of them/,
+    );
+    strictEqual(requested.length, before + 1, "redirect to an undeclared host must not be fetched");
+    await rejects(
+      fetchLabforge("titer.fetch", { url: "https://labforge.smitpatel.net/redir-protocol-relative" }),
+      /is not one of them/,
+    );
+    await rejects(
+      fetchLabforge("titer.fetch", { url: "https://labforge.smitpatel.net/redir-http" }),
+      /is not one of them/,
+    );
+    ok(
+      requested.every((r) => !r.url.includes("evil.example")),
+      "no undeclared host was ever requested via a redirect",
+    );
+
+    // A same-origin redirect still completes (legitimate plugins keep working).
+    deepStrictEqual(await fetchLabforge("titer.fetch", { url: "https://labforge.smitpatel.net/redir-same" }), {
+      status: 200,
+      body: { ok: "final" },
+    });
+    // 303 rewrites POST to GET with no body, as fetch requires.
+    await fetchLabforge("titer.fetch", {
+      url: "https://labforge.smitpatel.net/redir-303",
+      method: "POST",
+      body: { a: 1 },
+    });
+    const echoReq = requested[requested.length - 1];
+    strictEqual(echoReq.init.method, "GET", "a 303 redirect rewrites POST to GET");
+    strictEqual(echoReq.init.body, undefined, "a 303 redirect drops the body");
+    // A redirect loop is bounded, not followed forever.
+    before = requested.length;
+    await rejects(
+      fetchLabforge("titer.fetch", { url: "https://labforge.smitpatel.net/loop" }),
+      /too many redirects/,
+    );
+    ok(requested.length - before <= 21, "redirect loops stop at a bounded hop count");
+
+    // A hop to a SECOND declared origin completes, but the plugin's
+    // Authorization header is not carried across origins.
+    const fetchTwo = createHostFetchHandler({
+      allowedOrigins: ["https://labforge.smitpatel.net", "https://second.example"],
+      fetchImpl: stubFetch,
+    });
+    before = requested.length;
+    deepStrictEqual(
+      await fetchTwo("titer.fetch", {
+        url: "https://labforge.smitpatel.net/redir-second",
+        headers: { Authorization: "Bearer pairing-token" },
+      }),
+      { status: 200, body: { ok: "final" } },
+    );
+    const secondHop = requested[before + 1];
+    ok(secondHop && secondHop.url.startsWith("https://second.example/"), "second declared hop was fetched");
+    ok(
+      !Object.keys((secondHop.init.headers as Record<string, string>) ?? {}).some(
+        (h) => h.toLowerCase() === "authorization",
+      ),
+      "Authorization is stripped on a cross-origin redirect hop",
+    );
+
+    // URL parsing tricks: none may widen the allowlist, and none may reach
+    // fetch. Origin comparison goes through WHATWG URL canonicalisation on
+    // both sides, so case/default-port fold to the declared origin while
+    // userinfo, trailing-dot, non-default-port and IP-form variants that
+    // canonicalise elsewhere deny.
+    const denied: [string, RegExp][] = [
+      ["https://labforge.smitpatel.net@evil.example/x", /never sends credentials/],
+      ["https://evil.example@labforge.smitpatel.net/x", /never sends credentials/],
+      ["https://evil.example/x", /is not one of them/],
+      ["http://labforge.smitpatel.net/x", /only fetches https/],
+      ["http://labforge.smitpatel.net./x", /only fetches https/],
+      ["https://labforge.smitpatel.net./x", /is not one of them/],
+      ["https://labforge.smitpatel.net:4443/x", /is not one of them/],
+      ["http://0x7f000001/x", /is not one of them/],
+      ["http://2130706433/x", /is not one of them/],
+      ["https://0x7f000001/x", /is not one of them/],
+      ["//evil.example/x", /is not a URL/],
+      ["ftp://labforge.smitpatel.net/x", /cannot fetch/],
+      ["https://xn--labforge-9ya.example/x", /is not one of them/],
+    ];
+    for (const [url, pattern] of denied) {
+      before = requested.length;
+      await rejects(fetchLabforge("titer.fetch", { url }), pattern);
+      strictEqual(requested.length, before, `denied URL must never reach fetch: ${url}`);
+    }
+    // Case and the default https port canonicalise to the declared origin.
+    deepStrictEqual(await fetchLabforge("titer.fetch", { url: "HTTPS://LABFORGE.SMITPATEL.NET:443/final" }), {
+      status: 200,
+      body: { ok: "final" },
+    });
+    // Hex/decimal loopback forms canonicalise to the declared loopback
+    // origin itself — the same endpoint the declaration already allows,
+    // never a wider one.
+    const fetchLoopback = createHostFetchHandler({
+      allowedOrigins: ["http://127.0.0.1:8765"],
+      fetchImpl: stubFetch,
+    });
+    deepStrictEqual(await fetchLoopback("titer.fetch", { url: "http://0x7f000001:8765/loopback" }), {
+      status: 200,
+      body: { ok: "loopback" },
+    });
+    await rejects(fetchLoopback("titer.fetch", { url: "http://0x7f000001:9999/loopback" }), /is not one of them/);
   },
 );
 
@@ -74378,6 +77522,295 @@ check(
     await rejects(router("titer.teleport", {}), /is not a Titer plugin command/);
     await rejects(router("titer.exportResults", {}), /No host handler for “titer.exportResults”/);
     throws(() => buildPluginHostRouterFor({ id: "" }, {} as never), /needs a plugin id/);
+  },
+);
+
+// ── Security L3: cross-project access ─────────────────────────────────────
+// The grant model binds a pluginId + permission categories only — no
+// project id, no table id (PluginCommandContext, ipc-guard.ts; the live
+// grant map is keyed by pluginId, isolation.ts). Whether that leaves a
+// hole depends entirely on the host seams: the shipped router is built
+// per window (plugin-host-view.tsx) over that window's ACTIVE-tab store
+// (`get` reads the active tab), and every dispatch executor resolves
+// table/analysis ids in that same store (`deps.getState().nodes[...]`).
+// This pin drives the real guard + router + executeJob seam with two
+// one-project harnesses standing in for two projects, the plugin's
+// router bound to project A only, and attacks it with project B's ids:
+// supplied table ids, project_id/projectId smuggling, enumeration
+// command guesses, and granted-but-cross-project mutations. Base result
+// (recorded when this pin landed): every variant denied or missed in
+// project A, project B untouched — the residual risk it documents is
+// that the guard itself carries no project scope, so the window-bound
+// host wiring is the only wall.
+check(
+  "plugin-l3 cross-project: a plugin served by project A's host cannot read, enumerate or mutate project B by supplied ids",
+  async () => {
+    const {
+      clearPluginRegistry,
+      confirmEnable,
+      installPlugin,
+      interceptPluginCall,
+      launchPluginWebview,
+      parsePluginPackage,
+      requestEnable,
+      teardownAllPluginWebviews,
+    } = await import("../src/plugins/index");
+    const { buildPluginHostRouterFor } = await import("../src/plugins/plugin-host");
+    const { KNOWN_COMMANDS } = await import("../src/plugins/capabilities");
+    clearPluginRegistry();
+    teardownAllPluginWebviews();
+
+    // Two projects as two one-project dispatch harnesses (the shipped
+    // wiring drives exactly one active-tab store per window host).
+    const tableArgs = (marker: string) => ({
+      table_type: "column",
+      columns: ["", "A", "B", "C"],
+      rows: [
+        ["r1", "1", "2", "3"],
+        ["r2", "4", "5", "6"],
+        ["r3", "7", "8", "9"],
+        [marker, "100", "200", "300"],
+      ],
+    });
+    const harnessA = mcpLaggingHarness(true);
+    const harnessB = mcpLaggingHarness(true);
+    const madeA = await harnessA.run("job-l3-a-table", "create-table", tableArgs("a-row"));
+    const idA = (madeA.result as { table_id: string }).table_id;
+    // B gets a decoy first so its secret table's id differs from A's.
+    await harnessB.run("job-l3-b-decoy", "create-table", tableArgs("b-decoy"));
+    const madeB = await harnessB.run("job-l3-b-table", "create-table", tableArgs("SECRET-B"));
+    const secretB = (madeB.result as { table_id: string }).table_id;
+    ok(idA !== secretB, `fixture ids must differ across projects (A=${idA}, B=${secretB})`);
+    strictEqual(harnessB.state().nodes[secretB]?.data?.rows.some((r) => r.includes("SECRET-B")), true);
+
+    // Record create-analysis landings per project (BUG-14 stub pattern:
+    // the executor's offered/params gate runs for real before this).
+    const createdInA: { parentId: string; type: string }[] = [];
+    const createdInB: { parentId: string; type: string }[] = [];
+    harnessA.deps.createAnalysis = (parentId, type) => {
+      createdInA.push({ parentId, type });
+      return "analysis_l3_a";
+    };
+    harnessB.deps.createAnalysis = (parentId, type) => {
+      createdInB.push({ parentId, type });
+      return "analysis_b_secret";
+    };
+    await harnessB.run("job-l3-b-analysis", "create-analysis", { table_id: secretB, analysis_type: "anova" });
+    strictEqual(createdInB.length, 1, "fixture: B's analysis really was created in B");
+
+    // Project A's host seams, mirroring plugin-host-view.tsx: resolve
+    // only in A's store (active table when no id is given), dispatch
+    // only through A's executeJob. Args are recorded so the pin can
+    // prove what the router strips before the seams see them.
+    const readSeen: { tableId?: string }[] = [];
+    const dispatched: { action: string; args: Record<string, unknown> }[] = [];
+    let jobN = 0;
+    const resolveInA = (args: { tableId?: string }) => {
+      const state = harnessA.state();
+      const node =
+        args.tableId !== undefined
+          ? state.nodes[args.tableId]
+          : state.activeNodeId !== null
+            ? state.nodes[state.activeNodeId]
+            : undefined;
+      if (node === undefined) throw new Error("No table is open.");
+      if (node.data === undefined) throw new Error(`“${node.name}” has no table data.`);
+      return { tableId: node.id, node, data: node.data };
+    };
+    const router = buildPluginHostRouterFor(
+      { id: "example.cross-project" },
+      {
+        dispatch: async (action, args) => {
+          dispatched.push({ action, args });
+          const done = await harnessA.run(`job-l3-${++jobN}`, action, args);
+          return done.result;
+        },
+        readTable: async (args) => {
+          readSeen.push(args);
+          const { tableId, node, data } = resolveInA(args);
+          return { tableId, name: node.name, columns: data.columns, rows: data.rows };
+        },
+        readColumns: async (args) => {
+          const { tableId, node, data } = resolveInA(args);
+          return {
+            tableId,
+            tableName: node.name,
+            name: node.name,
+            columns: data.columns.map((name) => ({ id: name, name })),
+          };
+        },
+        saveFile: async () => {
+          throw new Error("unused in this check");
+        },
+        openLink: async () => {
+          throw new Error("unused in this check");
+        },
+      },
+    );
+
+    const pluginJson = {
+      id: "example.cross-project",
+      name: "Cross Project",
+      version: "1.0.0",
+      apiVersion: "3.0",
+      author: "Titer example author",
+      license: "MIT",
+      permissions: ["read-table", "run-analysis", "write-analysis", "import-data"],
+      analyses: [
+        {
+          id: "hello-mean",
+          label: "Hello mean",
+          tableTypes: ["column"],
+          minColumns: 1,
+          parameters: [],
+          questions: [],
+          compute: { kind: "r", code: "c(mean_value=mean(g0))" },
+        },
+      ],
+    };
+    const parsed = parsePluginPackage(new Map([["plugin.json", JSON.stringify(pluginJson)]]));
+    ok("package" in parsed, `cross-project package rejected: ${JSON.stringify(parsed)}`);
+    if (!("package" in parsed)) return;
+    const installed = installPlugin(parsed.package, ["example.hello-analysis"], { kind: "folder", name: "l3" });
+    ok("record" in installed, `cross-project install failed: ${JSON.stringify(installed)}`);
+    if (!("record" in installed)) return;
+    const enabled = confirmEnable(
+      requestEnable(installed.record),
+      ["read-table", "run-analysis", "write-analysis", "import-data"],
+      "3.0.0",
+    );
+    strictEqual(enabled.status, "enabled");
+    const launched = launchPluginWebview(enabled, { source: "// l3 entry" });
+    ok("session" in launched, `l3 launch failed: ${JSON.stringify(launched)}`);
+    if (!("session" in launched)) return;
+    const session = launched.session;
+
+    // Positive controls: the same calls against project A ids work, so
+    // the denials below are scoping, not a dead router.
+    const tableA = (await interceptPluginCall(session, "titer.readTable", { tableId: idA }, router)) as {
+      tableId: string;
+      rows: string[][];
+    };
+    strictEqual(tableA.tableId, idA);
+    ok(tableA.rows.some((r) => r.includes("a-row")), "positive control: project A's table reads through A's host");
+    await interceptPluginCall(
+      session,
+      "titer.createAnalysis",
+      { table_id: idA, analysis_type: "anova" },
+      router,
+    );
+    deepStrictEqual(createdInA, [{ parentId: idA, type: "anova" }], "positive control: create lands in A");
+
+    const bNodesBefore = Object.keys(harnessB.state().nodes).length;
+    const aNodesBefore = Object.keys(harnessA.state().nodes).length;
+
+    // 1) Supplied B table id, plain and with project smuggling. The
+    // router strips everything but tableId before the seam.
+    let leakError = "";
+    try {
+      await interceptPluginCall(session, "titer.readTable", { tableId: secretB }, router);
+    } catch (err) {
+      leakError = err instanceof Error ? err.message : String(err);
+    }
+    ok(/No table is open/.test(leakError), `B's table id must miss in A's store (got: ${leakError})`);
+    ok(!leakError.includes("SECRET-B"), "the denial must not leak B's data");
+    await rejects(
+      interceptPluginCall(
+        session,
+        "titer.readTable",
+        { tableId: secretB, projectId: "project-2", project_id: "project-2" },
+        router,
+      ),
+      /No table is open/,
+    );
+    deepStrictEqual(
+      readSeen[readSeen.length - 1],
+      { tableId: secretB },
+      "the router forwards only { tableId } — a plugin-supplied project id never reaches the seam",
+    );
+    await rejects(
+      interceptPluginCall(session, "titer.readColumns", { tableId: secretB, projectId: "project-2" }, router),
+      /No table is open/,
+    );
+
+    // 2) Enumeration: the catalogue has no list command at all, so
+    // there is no projects/tables listing to leak beyond the active
+    // table a no-arg read resolves.
+    ok(!KNOWN_COMMANDS.some((c) => /list/i.test(c)), "the plugin catalogue must contain no enumeration command");
+    for (const guess of ["titer.listProjects", "titer.listTables", "titer.readTables"]) {
+      await rejects(interceptPluginCall(session, guess, {}, router), /is not a Titer plugin command/);
+    }
+
+    // 3) Granted mutations aimed at B: they reach A's dispatch seam
+    // (the grant allows the command) and miss there — nothing lands
+    // in B, and the project_id arg does not redirect the job.
+    await rejects(
+      interceptPluginCall(
+        session,
+        "titer.createAnalysis",
+        { table_id: secretB, analysis_type: "anova", project_id: "project-2" },
+        router,
+      ),
+      /No table with id/,
+    );
+    await rejects(
+      interceptPluginCall(session, "titer.runAnalysis", { analysis_id: "analysis_b_secret" }, router),
+      /No analysis with id/,
+    );
+    strictEqual(createdInA.length, 1, "cross-project create must not land in A either");
+    strictEqual(createdInB.length, 1, "cross-project create must not land in B");
+    strictEqual(Object.keys(harnessB.state().nodes).length, bNodesBefore, "project B is untouched");
+    strictEqual(Object.keys(harnessA.state().nodes).length, aNodesBefore, "project A gained no node from the attacks");
+
+    // 4) Ungranted mutations deny at the guard before the seam, even
+    // aimed at project A's own ids.
+    const readerJson = { ...pluginJson, id: "example.l3-reader", name: "L3 Reader", permissions: ["read-table"] };
+    const parsedReader = parsePluginPackage(new Map([["plugin.json", JSON.stringify(readerJson)]]));
+    ok("package" in parsedReader, `l3 reader package rejected: ${JSON.stringify(parsedReader)}`);
+    if (!("package" in parsedReader)) return;
+    const installedReader = installPlugin(parsedReader.package, ["example.cross-project"], {
+      kind: "folder",
+      name: "l3-reader",
+    });
+    ok("record" in installedReader, `l3 reader install failed: ${JSON.stringify(installedReader)}`);
+    if (!("record" in installedReader)) return;
+    const launchedReader = launchPluginWebview(
+      confirmEnable(requestEnable(installedReader.record), ["read-table"], "3.0.0"),
+      { source: "// l3 reader entry" },
+    );
+    ok("session" in launchedReader, `l3 reader launch failed: ${JSON.stringify(launchedReader)}`);
+    if (!("session" in launchedReader)) return;
+    const dispatchedBefore = dispatched.length;
+    await rejects(
+      interceptPluginCall(
+        launchedReader.session,
+        "titer.createAnalysis",
+        { table_id: idA, analysis_type: "anova" },
+        router,
+      ),
+      /not granted/,
+    );
+    await rejects(
+      interceptPluginCall(launchedReader.session, "titer.runAnalysis", { analysis_id: "analysis_l3_a" }, router),
+      /not granted/,
+    );
+    await rejects(
+      interceptPluginCall(launchedReader.session, "titer.importData", { path: "/tmp/Secret.csv" }, router),
+      /not granted/,
+    );
+    strictEqual(dispatched.length, dispatchedBefore, "ungranted mutations never reach the dispatch seam");
+
+    // 5) The shipped wiring this pin mirrors: panel host over the
+    // active-tab store, job project pinned to that store's file, and
+    // the frame bridge accepting only its own frame's messages.
+    const hostView = readFileSync("src/plugins/plugin-host-view.tsx", "utf8");
+    ok(/state\.nodes\[tableId\]/.test(hostView), "shipped read seams resolve ids in the host window's active store");
+    ok(/project_id: getState\(\)\.filePath/.test(hostView), "shipped dispatch pins the job to the host window's project");
+    const isolationView = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+    ok(/event\.source !== frame\.contentWindow/.test(isolationView), "the bridge accepts only its own frame's calls");
+
+    teardownAllPluginWebviews();
+    clearPluginRegistry();
   },
 );
 
@@ -78215,6 +81648,7 @@ check("seq188 battery: APPLICABLE matches the analyses the app offers per table"
 });
 
 registerLaunchDialogChecks(check);
+registerSweep127UiChecks(check);
 // Sweep 113: the drawing-object resize handle claimed role="slider"
 // with a 1–1000 range but only answered the pointer, and a pointer
 // resize (8 px floor, no ceiling) could take the width past the stated
@@ -78237,7 +81671,7 @@ check("drawing-object resize slider answers the keyboard, with a truthful range 
 // the loss permanent and silent. Both now open as placeholders/grid panels
 // with their original fields kept verbatim, the open warns by name, and a
 // load→save→load round-trip keeps them and then opens unedited.
-check("seq 720: linked-image and free-placement figure panels survive a round-trip, warned by name", () => {
+check("seq 720/725: linked-image and free-placement figure panels survive a round-trip", () => {
   const fixture = {
     app: "helix",
     schemaVersion: 1,
@@ -78284,7 +81718,7 @@ check("seq 720: linked-image and free-placement figure panels survive a round-tr
   strictEqual(panels[2].kind, "blank", "an unknown panel kind opens as a placeholder, not a deletion");
   deepStrictEqual((panels[2] as unknown as Record<string, unknown>).futureField, { nested: [1, 2] }, "unknown panel fields are kept");
   const messages = opened.issues.map((i) => i.message).join("\n");
-  ok(messages.includes("gel.png"), `the open warns about the linked image by name: ${messages}`);
+  ok(!messages.includes("gel.png"), `the linked image displays now (seq 725), no open warning: ${messages}`);
   ok(/free|position/i.test(messages), `the open warns about free placement: ${messages}`);
   ok(messages.includes("caption-box"), `the open warns about the unknown panel kind by name: ${messages}`);
   // Save and reopen: everything is still there, and the second open is clean.
@@ -78354,12 +81788,14 @@ check("seq 720: column-hbars draws horizontal bars with error whiskers and round
 });
 
 // Seq 720: the newer graph option keys (errorStyle, errorFill, lineColor,
-// showLegend, sigWidth, whiskerWidth) survive verbatim but are not drawn —
-// the open must now say so by name instead of staying silent. The survival
+// showLegend, sigWidth, whiskerWidth) survived verbatim but were not drawn.
+// Seq 721/723/726 draw them now, so the open stays silent and the values
+// read as the options they are (whiskerWidth is the box cap fraction,
+// clamped to 1). The survival
 // number-at-risk alias (survivalAtRisk) maps onto survivalShowAtRisk, a
 // pointSize of 1 is kept (not clamped to 2), and a volcano's ns series
 // style colors the not-significant genes.
-check("seq 720: unrendered option keys are kept and warned by name; survivalAtRisk aliases; pointSize 1 kept; volcano ns drawn", () => {
+check("seq 720/721/723/726: option keys are kept and drawn; survivalAtRisk aliases; pointSize 1 kept; volcano ns drawn", () => {
   const fixture = {
     app: "helix",
     project: {
@@ -78388,12 +81824,12 @@ check("seq 720: unrendered option keys are kept and warned by name; survivalAtRi
   delete (fixture.project.nodes.g2.graphOptions as Record<string, unknown>).survivalShowAtRisk;
   const opened = read(JSON.stringify(fixture));
   const o = opened.project.nodes.g1.graphOptions as unknown as Record<string, unknown>;
-  for (const [key, value] of [["errorStyle", "caps"], ["errorFill", "#FF0000"], ["lineColor", "#00FF00"], ["showLegend", true], ["sigWidth", 2], ["whiskerWidth", 3]] as const)
+  for (const [key, value] of [["errorStyle", "caps"], ["errorFill", "#FF0000"], ["lineColor", "#00FF00"], ["showLegend", true], ["sigWidth", 2], ["whiskerWidth", 1]] as const)
     strictEqual(o[key], value, `${key} is kept verbatim`);
   strictEqual(o.pointSize, 1, "pointSize 1 is not clamped away");
   const messages = opened.issues.map((i) => i.message).join("\n");
   for (const key of ["errorStyle", "errorFill", "lineColor", "showLegend", "sigWidth", "whiskerWidth"])
-    ok(messages.includes(key), `the open warns about ${key} by name: ${messages}`);
+    ok(!messages.includes(key), `the open no longer warns about drawn ${key}: ${messages}`);
   strictEqual(opened.project.nodes.g2.graphOptions!.survivalShowAtRisk, false, "survivalAtRisk maps onto survivalShowAtRisk");
   const reopened = read(serializeProjectFile(opened.project));
   strictEqual(reopened.updated, false, "kept keys and the alias round-trip unedited");
@@ -78432,10 +81868,6108 @@ check("seq 729: deleting an analysis clears graph links at once; undo restores t
   deepStrictEqual(s.nodes.g1.graphOptions!.sigAnalysisIds, ["a1", "a2"]);
 });
 
+
+// Seq 706: simple linear regression completion — interpolation CIs (Y at X,
+// X at Y), the runs test, a fixed-point constraint, and replicate pooling vs
+// averaging. Expected values are Prism 11.2.0's own printed results on the
+// synthetic seq701 fixture (qa/prism-11/seq701/results-text/
+// linear-regression.txt), cross-checked in scipy.
+check("seq706 linear regression: interpolation CIs and runs test match Prism seq701", async () => {
+  const ys = [2.9, 5.2, 6.1, 7.8, 11.3, 12.2, 15.4, 16.1, 17.9, 20.6];
+  const data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: ys.map((y, i) => [null, String(i + 1), String(y)]),
+  };
+  const out = await runAnalysis("linear-regression", data, {
+    y: "Y", forceOrigin: false, interpolateX: 5.5, interpolateY: 0, runsTest: true,
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const stat = (label: string) => out.stats.find((s) => s.label === label)?.value;
+  const close = (label: string, want: number, tol = 5e-4) => {
+    const got = stat(label);
+    ok(got != null && Math.abs(got - want) < tol, `${label}: got ${got}, want ${want}`);
+  };
+  close("Slope", 1.951);
+  close("Y value when X = 5.5", 11.55);
+  close("Y value when X = 5.5 SE", 0.1983);
+  close("Y value when X = 5.5 95% CI lower", 11.09, 5e-3);
+  close("Y value when X = 5.5 95% CI upper", 12.01, 5e-3);
+  // X at Y = 0 is the X-intercept, with Prism's Fieller interval.
+  close("X value when Y = 0", -0.4203);
+  close("X value when Y = 0 95% CI lower", -1.0, 5e-3);
+  close("X value when Y = 0 95% CI upper", 0.08026, 5e-4);
+  strictEqual(stat("Points above line"), 5);
+  strictEqual(stat("Points below line"), 5);
+  strictEqual(stat("Number of runs"), 7);
+  close("P value (runs test)", 0.8333);
+});
+
+check("seq706 linear regression: fixed point and replicate pooling vs means", async () => {
+  const ys = [2.9, 5.2, 6.1, 7.8, 11.3, 12.2, 15.4, 16.1, 17.9, 20.6];
+  const data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: ys.map((y, i) => [null, String(i + 1), String(y)]),
+  };
+  const fixed = await runAnalysis("linear-regression", data, {
+    y: "Y", forceOrigin: false, fixedPoint: { x: 1, y: 3 },
+  } as AnalysisParams);
+  if ("error" in fixed) throw new Error(fixed.error);
+  const fstat = (label: string) => fixed.stats.find((s) => s.label === label)?.value;
+  // scipy: slope through (1,3) = 1.9147368421, SE 0.0358582071, df 9.
+  ok(Math.abs((fstat("Slope") ?? NaN) - 1.9147368421) < 1e-9, `fixed slope ${fstat("Slope")}`);
+  ok(Math.abs((fstat("Slope SE") ?? NaN) - 0.0358582071) < 1e-9, `fixed slope SE ${fstat("Slope SE")}`);
+  strictEqual(fstat("Degrees of freedom"), 9);
+  ok(Math.abs((fstat("Y-intercept") ?? NaN) - (3 - 1.9147368421)) < 1e-9, `fixed intercept ${fstat("Y-intercept")}`);
+
+  const reps: TableData = {
+    columns: ["Title", "X", "Y:Y1", "Y:Y2"],
+    rows: [[null, "1", "2", "4"], [null, "2", "4", "7"], [null, "3", "5", "9"], [null, "4", "9", "10"]],
+    groups: 1,
+    replicates: 2,
+  };
+  const pooled = await runAnalysis("linear-regression", reps, { y: "Y", forceOrigin: false } as AnalysisParams);
+  if ("error" in pooled) throw new Error(pooled.error);
+  const means = await runAnalysis("linear-regression", reps, {
+    y: "Y", forceOrigin: false, replicates: "means",
+  } as AnalysisParams);
+  if ("error" in means) throw new Error(means.error);
+  const slopeSe = (o: typeof pooled) => o.stats.find((s) => s.label === "Slope SE")?.value ?? NaN;
+  // scipy: pooled (8 points) slope SE 0.5066228051; means (4 points) 0.1414213562.
+  ok(Math.abs(slopeSe(pooled) - 0.5066228051) < 1e-9, `pooled slope SE ${slopeSe(pooled)}`);
+  ok(Math.abs(slopeSe(means) - 0.1414213562) < 1e-9, `means slope SE ${slopeSe(means)}`);
+});
+
+// Seq 705: profile-likelihood CIs for nonlinear regression. Expected values
+// are Prism 11.2.0's printed profile intervals on the synthetic seq701
+// fixtures (qa/prism-11/seq701/results-text/profile-*.txt); the Wald run on
+// the same data must keep Prism's asymptotic intervals, so the two methods
+// are told apart.
+check("seq705 nonlinear regression: profile-likelihood CIs match Prism seq701", async () => {
+  const data: TableData = {
+    columns: ["Title", "LogDose", "Response"],
+    rows: [[-3, 4.8], [-2.5, 6.1], [-2, 9.5], [-1.5, 18.2], [-1, 35.0], [-0.5, 58.5], [0, 79.0]]
+      .map(([x, y]) => [null, String(x), String(y)]),
+  };
+  const out = await runAnalysis("nonlinear-regression", data, {
+    y: "Response", model: "sigmoidal-4pl-logx", ciMethod: "profile",
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const coef = (term: string) => out.coefficients?.find((c) => c.term === term);
+  const close = (term: string, lo: number, hi: number) => {
+    const c = coef(term);
+    // Prism prints 4 significant figures (Top high 100.686 -> "100.7").
+    ok(c != null && c.low != null && Math.abs(c.low - lo) < Math.max(5e-3, Math.abs(lo) * 5e-4), `${term} profile low: got ${c?.low}, want ${lo}`);
+    ok(c != null && c.high != null && Math.abs(c.high - hi) < Math.max(5e-3, Math.abs(hi) * 5e-4), `${term} profile high: got ${c?.high}, want ${hi}`);
+  };
+  close("Bottom", 3.721, 4.239);
+  close("Top", 97.74, 100.7);
+  close("LogEC50", -0.6609, -0.6260);
+  // Derived EC50 follows the profile interval of LogEC50 (10^ends), as Prism's.
+  const ec50Row = out.fit?.rows.findIndex((r) => r.label === "EC50") ?? -1;
+  const ec50Ci = ec50Row >= 0 ? out.fit?.rows[ec50Row + 1]?.ranges?.[0] : undefined;
+  ok(ec50Ci?.[0] != null && Math.abs(ec50Ci[0] - 0.2183) < 5e-4, `EC50 profile low ${ec50Ci?.[0]}`);
+  ok(ec50Ci?.[1] != null && Math.abs(ec50Ci[1] - 0.2366) < 5e-4, `EC50 profile high ${ec50Ci?.[1]}`);
+  ok((out.notes ?? "").includes("profile"), `notes name the method: ${out.notes}`);
+
+  const decay: TableData = {
+    columns: ["Title", "Time", "Signal"],
+    rows: [[0, 100], [1, 82], [2, 68], [4, 47], [8, 26], [16, 14]].map(([x, y]) => [null, String(x), String(y)]),
+  };
+  const dout = await runAnalysis("nonlinear-regression", decay, {
+    y: "Signal", model: "one-phase-decay", ciMethod: "profile",
+  } as AnalysisParams);
+  if ("error" in dout) throw new Error(dout.error);
+  const k = dout.coefficients?.find((c) => c.term === "K");
+  ok(k?.low != null && Math.abs(k.low - 0.2218) < 5e-4, `K profile low ${k?.low}`);
+  ok(k?.high != null && Math.abs(k.high - 0.2337) < 5e-4, `K profile high ${k?.high}`);
+});
+
+
+// FIX-FIRST seq703–706: summary-table plain/fixed-origin fits, negative
+// interpolation, and multi-Y fixed (0,0) must be the origin fit, never a
+// free fit under a "through origin" subtitle.
+check("seq706 summary and multi-Y fixed-origin fits and negative interpolation", async () => {
+  const summaries: TableData = {
+    columns: ["Title", "X", "Y:Mean", "Y:SD", "Y:N", "Z:Mean", "Z:SD", "Z:N"],
+    rows: [
+      [null, "1", "3", "1", "3", "2", "1", "3"],
+      [null, "2", "5", "1", "3", "4", "1", "3"],
+      [null, "3", "7", "1", "3", "9", "1", "3"],
+      [null, "4", "10", "1", "3", "11", "1", "3"],
+    ],
+    groups: 2,
+    replicates: 3,
+    summary: "sd",
+  };
+  const stat = (o: Awaited<ReturnType<typeof runAnalysis>>, label: string) =>
+    "error" in o ? NaN : (o.stats.find((r) => r.label === label)?.value ?? NaN);
+  const plain = await runAnalysis("linear-regression", summaries, { y: "Y", forceOrigin: false } as AnalysisParams);
+  ok(!("error" in plain), `plain summary fit: ${"error" in plain ? plain.error : ""}`);
+  ok(Math.abs(stat(plain, "Slope") - 2.3) < 1e-9, `summary slope ${stat(plain, "Slope")}`);
+  ok(Math.abs(stat(plain, "Y-intercept") - 0.5) < 1e-9, `summary intercept ${stat(plain, "Y-intercept")}`);
+  const fixedSummary = await runAnalysis("linear-regression", summaries, {
+    y: "Y", forceOrigin: false, fixedPoint: { x: 0, y: 0 },
+  } as AnalysisParams);
+  ok(Math.abs(stat(fixedSummary, "Slope") - 74 / 30) < 1e-9, `summary origin slope ${stat(fixedSummary, "Slope")}`);
+  strictEqual(stat(fixedSummary, "Y-intercept"), 0);
+
+  const raw: TableData = {
+    columns: ["Title", "X", "A", "B"],
+    rows: [[null, "1", "3", "2"], [null, "2", "5", "4"], [null, "3", "7", "9"], [null, "4", "10", "11"]],
+  };
+  const multiRaw = await runAnalysis("linear-regression", raw, {
+    ys: ["A", "B"], forceOrigin: false, fixedPoint: { x: 0, y: 0 },
+  } as AnalysisParams);
+  if ("error" in multiRaw) throw new Error(multiRaw.error);
+  const slopeRow = multiRaw.fit?.rows.find((r) => r.label === "Slope");
+  const interceptRow = multiRaw.fit?.rows.find((r) => r.label === "Y-intercept");
+  ok(Math.abs((slopeRow?.values?.[0] ?? NaN) - 74 / 30) < 1e-9, `multi raw A slope ${slopeRow?.values?.[0]}`);
+  ok(Math.abs((slopeRow?.values?.[1] ?? NaN) - 2.7) < 1e-9, `multi raw B slope ${slopeRow?.values?.[1]}`);
+  deepStrictEqual(interceptRow?.values, [0, 0]);
+  const multiSummary = await runAnalysis("linear-regression", summaries, {
+    ys: ["Y", "Z"], forceOrigin: false, fixedPoint: { x: 0, y: 0 },
+  } as AnalysisParams);
+  if ("error" in multiSummary) throw new Error(multiSummary.error);
+  const summarySlopes = multiSummary.fit?.rows.find((r) => r.label === "Slope")?.values ?? [];
+  ok(Math.abs((summarySlopes[0] ?? NaN) - 74 / 30) < 1e-9, `multi summary Y slope ${summarySlopes[0]}`);
+  ok(Math.abs((summarySlopes[1] ?? NaN) - 2.7) < 1e-9, `multi summary Z slope ${summarySlopes[1]}`);
+
+  const ys = [2.9, 5.2, 6.1, 7.8, 11.3, 12.2, 15.4, 16.1, 17.9, 20.6];
+  const neg = await runAnalysis("linear-regression", {
+    columns: ["Title", "X", "Y"],
+    rows: ys.map((y, i) => [null, String(i + 1), String(y)]),
+  }, { y: "Y", forceOrigin: false, interpolateX: -5 } as AnalysisParams);
+  // scipy: Y(-5) = -8.934545, SE 0.7515868 (R parses -5^2 as -(5^2)
+  // unparenthesised, which read SE 0.5714).
+  ok(Math.abs(stat(neg, "Y value when X = -5") - -8.9345454545) < 1e-9, `neg interp ${stat(neg, "Y value when X = -5")}`);
+  ok(Math.abs(stat(neg, "Y value when X = -5 SE") - 0.7515867512) < 1e-9, `neg interp SE ${stat(neg, "Y value when X = -5 SE")}`);
+  ok(Math.abs(stat(neg, "Y value when X = -5 95% CI lower") - -10.66770761) < 1e-7, "neg interp CI lower");
+  ok(Math.abs(stat(neg, "Y value when X = -5 95% CI upper") - -7.201383299) < 1e-7, "neg interp CI upper");
+});
+
+// Seq701 two-way Šídák: Prism's single family (1 family × 3 comparisons)
+// adjusts Low P to 0.0095 with CI −5.262…−0.7381; split families read
+// 0.0032 / −4.779…−1.221. Cell means/SDs reproduce the fixture exactly.
+check("seq704 two-way single-family Sidak matches Prism seq701", async () => {
+  const data: TableData = {
+    columns: ["Title", "Control:Y1", "Control:Y2", "Control:Y3", "Treated:Y1", "Treated:Y2", "Treated:Y3"],
+    rows: [
+      ["Low", "9", "10", "11", "12", "13", "14"],
+      ["Mid", "14", "15", "16", "19", "20", "21"],
+      ["High", "17", "18", "19", "26", "27", "28"],
+    ],
+    groups: 2,
+    replicates: 3,
+  };
+  const run = (posthocFamily?: string) =>
+    runAnalysis("two-way-anova", data, {
+      design: "ordinary", posthoc: "sidak", posthocTarget: "groups", effectSizes: false,
+      ...(posthocFamily ? { posthocFamily } : {}),
+    } as AnalysisParams);
+  const single = await run("single");
+  if ("error" in single) throw new Error(single.error);
+  const low = single.comparisons?.[0];
+  ok(low != null && Math.abs((low.p ?? NaN) - 0.0095) < 5e-5, `single Low adjP ${low?.p}, want Prism 0.0095`);
+  ok(low != null && Math.abs((low.low ?? NaN) - -5.262) < 5e-4, `single Low CI low ${low?.low}`);
+  ok(low != null && Math.abs((low.high ?? NaN) - -0.7381) < 5e-4, `single Low CI high ${low?.high}`);
+  ok((single.comparisonsLabel ?? "").includes("one family"), `label ${single.comparisonsLabel}`);
+  const split = await run();
+  if ("error" in split) throw new Error(split.error);
+  ok(Math.abs((split.comparisons?.[0]?.p ?? NaN) - 0.0031822144) < 1e-9, `split Low adjP ${split.comparisons?.[0]?.p}`);
+  const tukeySingle = await runAnalysis("two-way-anova", data, {
+    design: "ordinary", posthoc: "tukey", posthocTarget: "groups", posthocFamily: "single",
+  } as AnalysisParams);
+  ok("error" in tukeySingle && tukeySingle.error.includes("single family"), "Tukey single-family refused plainly");
+  // Sweep 127: Dunnett single-family too — comparisons in different rows
+  // share no control mean, so Dunnett's weights/correlation don't apply.
+  const dunnettSingle = await runAnalysis("two-way-anova", data, {
+    design: "ordinary", posthoc: "dunnett", posthocTarget: "groups", posthocFamily: "single", control: "Control",
+  } as AnalysisParams);
+  ok("error" in dunnettSingle && dunnettSingle.error.includes("single family"), "Dunnett single-family refused plainly");
+  // Wizard: family question, finish, and restore round-trip.
+  const table = readTable(data);
+  const wizard = WIZARDS["two-way-anova"]!;
+  const ids = wizard.questions({ design: "ordinary", posthoc: "sidak", posthocTarget: "groups" }, table)
+    .flatMap((q) => (q ? [q.id] : []));
+  ok(ids.includes("posthocFamily"), `family question asked: ${ids.join(",")}`);
+  const params = { design: "ordinary", posthoc: "sidak", posthocTarget: "groups", posthocFamily: "single" } as AnalysisParams;
+  const answers = answersFromParams("two-way-anova", params, table);
+  deepStrictEqual(wizard.finish(answers!, table).params, params);
+});
+
+// Sweep 127: fixed-point lm branches scale the deviations — at 1e200
+// (and 1e-200) the unscaled QR over/underflowed to NA although the
+// slope is O(1). Deviations from (1,2)·10^k: dx=[0,1,2,3], dy(A)=
+// [0,2.1,3.9,6.05] → slope 28.05/14, SE 0.0230534723, Sy.x
+// 0.0862581949·10^k; dy(B)=[0,1.05,1.95,3.02] → slope 14.01/14.
+check("sweep127 linear fixed point at extreme magnitudes (single and multi-Y)", async () => {
+  for (const k of [200, -200]) {
+    const u = (v: number) => `${v}e${k}`;
+    const data: TableData = {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        [null, u(1), u(2)],
+        [null, u(2), u(4.1)],
+        [null, u(3), u(5.9)],
+        [null, u(4), u(8.05)],
+      ],
+    };
+    const out = await runAnalysis("linear-regression", data, {
+      y: "Y", forceOrigin: false, fixedPoint: { x: Number(u(1)), y: Number(u(2)) },
+    } as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    const stat = (label: string) => out.stats.find((s) => s.label === label)?.value ?? NaN;
+    ok(Math.abs(stat("Slope") - 2.0035714285714286) < 1e-9, `fixed slope 1e${k}: ${stat("Slope")}`);
+    ok(Math.abs(stat("Slope SE") - 0.023053472298853663) < 1e-9, `fixed slope SE 1e${k}: ${stat("Slope SE")}`);
+    ok(Math.abs(stat("Sy.x") / Number(`8.625819491779425e${k - 2}`) - 1) < 1e-9, `fixed Sy.x 1e${k}: ${stat("Sy.x")}`);
+  }
+  const multi: TableData = {
+    columns: ["Title", "X", "A", "B"],
+    rows: [
+      [null, "1e200", "2e200", "2e200"],
+      [null, "2e200", "4.1e200", "3.05e200"],
+      [null, "3e200", "5.9e200", "3.95e200"],
+      [null, "4e200", "8.05e200", "5.02e200"],
+    ],
+  };
+  const mout = await runAnalysis("linear-regression", multi, {
+    ys: ["A", "B"], forceOrigin: false, fixedPoint: { x: 1e200, y: 2e200 },
+  } as AnalysisParams);
+  if ("error" in mout) throw new Error(mout.error);
+  const slopes = mout.fit?.rows.find((r) => r.label === "Slope")?.values ?? [];
+  ok(Math.abs((slopes[0] ?? NaN) - 2.0035714285714286) < 1e-9, `multi fixed slope A: ${slopes[0]}`);
+  ok(Math.abs((slopes[1] ?? NaN) - 1.0007142857142857) < 1e-9, `multi fixed slope B: ${slopes[1]}`);
+});
+
+// Sweep 129: the interpolate-Y Fieller extra carries the X-intercept's
+// is.finite guard — at a 1e200 fixed point its discriminant overflows to
+// NaN, and the unguarded if errored the whole fit instead of reporting
+// NA bounds (the slope and the interpolated X still read).
+check("sweep129 linear interpolate-Y Fieller bounds NA at 1e200, fit succeeds", async () => {
+  const data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [
+      [null, "1e200", "2e200"],
+      [null, "2e200", "4.1e200"],
+      [null, "3e200", "5.9e200"],
+      [null, "4e200", "8.05e200"],
+    ],
+  };
+  const out = await runAnalysis("linear-regression", data, {
+    y: "Y", forceOrigin: false, fixedPoint: { x: 1e200, y: 2e200 }, interpolateY: 5e200,
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const stat = (label: string) => out.stats.find((s) => s.label === label)?.value;
+  ok(Math.abs((stat("Slope") ?? NaN) - 2.0035714285714286) < 1e-9, `slope: ${stat("Slope")}`);
+  const xAtY = out.stats.find((s) => s.label.startsWith("X value when Y =") && !s.label.includes("CI"));
+  ok(xAtY?.value != null && Number.isFinite(xAtY.value), `xAtY finite: ${JSON.stringify(xAtY)}`);
+  const lo = out.stats.find((s) => s.label.includes("95% CI lower") && s.label.startsWith("X value"));
+  const hi = out.stats.find((s) => s.label.includes("95% CI upper") && s.label.startsWith("X value"));
+  strictEqual(lo?.value, null, `xAtY CI lower NA: ${JSON.stringify(lo)}`);
+  strictEqual(hi?.value, null, `xAtY CI upper NA: ${JSON.stringify(hi)}`);
+});
+
+// Sweep 127: RM two-way with a flat between-subjects stratum (each
+// group's subjects alike on average) omits groups post-hoc at ordinary
+// magnitude; the scaled-mse fallback must not resurrect it at 1e200.
+check("sweep127 RM flat groups stratum omits post-hoc at extreme magnitude too", async () => {
+  const mk = (s: string): TableData => ({
+    columns: ["Title", "Control:Y1", "Control:Y2", "Treated:Y1", "Treated:Y2"],
+    rows: [
+      ["R1", `0${s}`, `2${s}`, `3${s}`, `5${s}`],
+      ["R2", `1${s}`, `1${s}`, `4${s}`, `4${s}`],
+      ["R3", `2${s}`, `0${s}`, `5${s}`, `3${s}`],
+    ],
+    groups: 2,
+    replicates: 2,
+  });
+  for (const s of ["", "e200"]) {
+    const out = await runAnalysis("two-way-anova", mk(s), {
+      design: "repeated-measures", posthoc: "bonferroni", posthocTarget: "groups",
+      sphericity: true, effectSizes: false,
+    } as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    ok(!out.comparisons?.length, `flat RM groups post-hoc omitted (${s || "ordinary"}): ${JSON.stringify(out.comparisons)}`);
+  }
+});
+
+// Wizard restore/stale-answer pins: Multiple Variables fixed/runs/interp,
+// replicates means, stale compare, interpolate ciMethod, overlay means +
+// pinned duplicate Y.
+check("seq705/706 wizard restore, stale compare and overlay pins", () => {
+  const mv: TableData = {
+    columns: ["Title", "Age", "Height", "Weight"],
+    rows: [[null, "1", "2", "9"], [null, "2", "4", "7"], [null, "3", "5", "6"], [null, "4", "9", "1"]],
+  };
+  const mvTable = readTable(mv);
+  const linear = WIZARDS["linear-regression"]!;
+  const mvParams = {
+    x: "Height", y: "Weight", forceOrigin: false,
+    fixedPoint: { x: 1, y: 2 }, runsTest: true, interpolateX: 3,
+  } as AnalysisParams;
+  const mvAnswers = answersFromParams("linear-regression", mvParams, mvTable, "multiple");
+  deepStrictEqual(linear.finish(mvAnswers!, mvTable, "multiple").params, mvParams);
+
+  const reps: TableData = {
+    columns: ["Title", "X", "Y:Y1", "Y:Y2", "Z"],
+    rows: [[null, "1", "0", "10", "1"], [null, "2", "10", null, "2"], [null, "3", "15", "15", "3"], [null, "4", "20", "20", "4"]],
+    groups: 2,
+    replicates: 2,
+  };
+  const repsTable = readTable(reps);
+  const repIds = linear.questions({ origin: "no" }, repsTable, "xy").flatMap((q) => (q ? [q.id] : []));
+  ok(repIds.includes("replicates"), `replicates question asked: ${repIds.join(",")}`);
+  const repParams = { y: "Y", forceOrigin: false, replicates: "means" } as AnalysisParams;
+  const repAnswers = answersFromParams("linear-regression", repParams, repsTable, "xy");
+  deepStrictEqual(linear.finish(repAnswers!, repsTable, "xy").params, repParams);
+  // Stale compare (picked, then origin changed to fixed) must not win.
+  const stale = linear.finish(
+    { ys: ["Y"], origin: "fixed", fixedX: 0, fixedY: 0, compare: "yes", runsTest: "yes" },
+    repsTable, "xy",
+  ).params as Record<string, unknown>;
+  strictEqual(stale.compareSlopes, undefined);
+  deepStrictEqual(stale.fixedPoint, { x: 0, y: 0 });
+  strictEqual(stale.runsTest, true);
+  const staleIds = linear.questions({ origin: "fixed", compare: "yes" }, repsTable, "xy")
+    .flatMap((q) => (q ? [q.id] : []));
+  ok(staleIds.includes("runsTest") && staleIds.includes("interpolate"), `stale compare questions: ${staleIds.join(",")}`);
+
+  const interpAnswers = answersFromParams(
+    "nonlinear-regression",
+    { y: "Response", model: "sigmoidal-4pl-logx", interpolate: true, ciMethod: "profile" } as AnalysisParams,
+    repsTable, "xy",
+  );
+  strictEqual(interpAnswers?.ciMethod, "profile");
+
+  // Overlay fits replicate means (slope 5), not pooled replicates.
+  const fig: GraphFigure = { data: [], layout: {} };
+  const options = { ...DEFAULT_GRAPH_OPTIONS, regShowLine: true, regShowBand: false, regShowEquation: true };
+  addRegression(fig, repsTable.columns, options,
+    { y: "Y", forceOrigin: false, replicates: "means" } as LinearRegressionParams, paintOf(options, 2));
+  const note = (fig.layout.annotations as { text: string }[])[0].text;
+  ok(note.includes("Y = 5*X"), `overlay means equation: ${note}`);
+  // Overlay honours the pinned duplicate-title Y column (slope 2, not flat).
+  const dup = readTable({
+    columns: ["Title", "X", "Response", "Response"],
+    rows: [[null, "1", "100", "2"], [null, "2", "100", "4"], [null, "3", "100", "6"], [null, "4", "100", "8"]],
+  });
+  const dupFig: GraphFigure = { data: [], layout: {} };
+  addRegression(dupFig, dup.columns, options,
+    { y: "Response", yColumn: 2, forceOrigin: false } as LinearRegressionParams, paintOf(options, 2));
+  const dupNote = (dupFig.layout.annotations as { text: string }[])[0].text;
+  ok(dupNote.includes("Y = 2*X"), `overlay pinned equation: ${dupNote}`);
+});
+
+// Profile bounds are keyed by formula variable (HillSlope -> h) and
+// derived overK intervals survive an NA profile side.
+check("seq705 profile bounds use formula variables; derived NA is safe", async () => {
+  const spec = modelSpec("allosteric-sigmoidal");
+  const stmts = profileCiStatements(spec, undefined, { HillSlope: [0, 1.05] });
+  ok(stmts.includes('"h"=c((0),(1.05))'), `profile bounds keyed by h: ${stmts.slice(0, 120)}`);
+  ok(!stmts.includes("HillSlope=c"), "profile bounds not keyed by display name");
+  // Sweep 127: the out-of-bounds/overflow penalty is scale-relative to
+  // crit, never the fixed 1e100 that reads as below threshold at SS>1e100.
+  ok(stmts.includes("pen<-min(max(1e100,crit*100),.Machine$double.xmax)"), "profile penalty scale-relative");
+  ok(!stmts.includes("return(1e100)") && !stmts.includes("else 1e100"), "no fixed profile penalty");
+  const halfLife = modelSpec("one-phase-decay").derived?.find((d) => d.label === "Half-life");
+  ok((halfLife?.low ?? "").includes("is.finite"), `overK NA-safe: ${halfLife?.low}`);
+
+  const data: TableData = {
+    columns: ["Title", "Dose", "Response"],
+    rows: [
+      ["0.001", "4.6"], ["0.00316", "5.1"], ["0.01", "8.4"], ["0.0316", "15.2"],
+      ["0.1", "34.1"], ["0.316", "59.2"], ["1", "82.8"], ["3.16", "93.1"], ["10", "98.2"],
+    ].map(([x, y]) => [null, x, y]),
+  };
+  const out = await runAnalysis("nonlinear-regression", data, {
+    y: "Response", model: "allosteric-sigmoidal", ciMethod: "profile",
+    bounds: { HillSlope: [0, 1.05] },
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const hill = out.coefficients?.find((c) => c.term === "HillSlope" || c.term === "Hill slope");
+  ok(hill != null && hill.high != null && hill.high <= 1.050001, `bounded HillSlope profile high ${hill?.high}`);
+});
+
+// Seq 721: error bars as a shaded band (clean-room from the Plane
+// description; no Helix >=1.1.5 code). errorStyle "band" replaces the
+// whiskers with a filled polygon around the line of centers on the
+// line-shaped graphs (XY scatter, grouped connected lines, mean-and-error
+// line); errorFill colors it, errorBandOpacity sets its strength. Absent
+// (or "bars"/"caps") keeps today's whiskers byte-for-byte, and a bar shape
+// keeps its whiskers — a band around bars would hide the error.
+check("seq 721: error band replaces whiskers on line-shaped graphs", () => {
+  type Trace = { type?: string; mode?: string; name?: string; x?: unknown[]; y?: unknown[]; fill?: string; fillcolor?: string; error_y?: unknown; showlegend?: boolean };
+  const xy = readTable({
+    columns: ["Title", "X", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    rows: [[null, "1", "2", "4", "5", "7"], [null, "2", "3", "5", "6", "8"], [null, "3", "4", "6", "7", "9"]],
+    groups: 2, replicates: 2,
+  });
+  // XY table with replicates: dataset shape mirrors grouped sub-columns.
+  const xyOpts = { ...newGraphOptions("xy-scatter"), xyStyle: "points+line" as const, error: "sd" as const, errorStyle: "band" as const, errorFill: "#FF0000", errorBandOpacity: 0.3 };
+  const xyFig = GRAPHS["xy-scatter"].build(xy.numeric, xyOpts, paintOf(xyOpts, 2));
+  const xyTraces = xyFig.data as Trace[];
+  const bands = xyTraces.filter((t) => t.fill === "toself");
+  ok(bands.length >= 1, `XY scatter draws an error band: ${JSON.stringify(xyTraces.map((t) => t.fill))}`);
+  ok(bands.every((t) => t.fillcolor === "rgba(255,0,0,0.3)"), `band takes errorFill at errorBandOpacity: ${JSON.stringify(bands.map((t) => t.fillcolor))}`);
+  ok(xyTraces.every((t) => t.error_y === undefined), "whiskers are gone in band mode");
+  ok(vectorTraces(xyFig.data).some((t) => (t as Trace).fill === "toself"), "the band rides into the vector export traces");
+  const barsOpts = { ...xyOpts, errorStyle: undefined };
+  const barsFig = GRAPHS["xy-scatter"].build(xy.numeric, barsOpts, paintOf(barsOpts, 2));
+  ok((barsFig.data as Trace[]).some((t) => t.error_y !== undefined), "absent errorStyle keeps whiskers");
+  ok(!(barsFig.data as Trace[]).some((t) => t.fill === "toself"), "absent errorStyle draws no band");
+
+  const grouped = readTable({
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    rows: [["d1", "1", "3", "4", "6"], ["d2", "2", "4", "5", "7"], ["d3", "3", "5", "6", "8"]],
+  });
+  const glOpts = { ...newGraphOptions("grouped-lines"), error: "sd" as const, errorStyle: "band" as const };
+  const glFig = GRAPHS["grouped-lines"].build(grouped.numeric, glOpts, paintOf(glOpts, 2), grouped.titles);
+  const glTraces = glFig.data as Trace[];
+  strictEqual(glTraces.filter((t) => t.fill === "toself").length, 2, "one band per group");
+  ok(glTraces.every((t) => t.error_y === undefined), "grouped lines: no whiskers in band mode");
+
+  const cols = readTable({ columns: ["Title", "A", "B", "C"], rows: [[null, "1", "4", "7"], [null, "3", "6", "9"]] });
+  const meOpts = { ...newGraphOptions("mean-error"), shape: "line" as const, error: "sd" as const, errorStyle: "band" as const, lineColor: "#00FF00" };
+  const meFig = GRAPHS["mean-error"].build(cols.numeric, meOpts, paintOf(meOpts, 3));
+  const meTraces = meFig.data as (Trace & { line?: { color?: string } })[];
+  ok(meTraces.some((t) => t.fill === "toself"), "mean-and-error line draws the band");
+  ok(meTraces.every((t) => t.error_y === undefined || (t.error_y as { visible?: boolean }).visible === false), "mean-and-error line: no whiskers in band mode");
+  ok(meTraces.some((t) => t.line?.color === "#00FF00"), "lineColor colors the connector");
+  const barOpts = { ...meOpts, shape: "bar" as const };
+  const barFig = GRAPHS["mean-error"].build(cols.numeric, barOpts, paintOf(barOpts, 3));
+  ok(!(barFig.data as Trace[]).some((t) => t.fill === "toself"), "bar shape draws no band");
+  ok((barFig.data as Trace[]).some((t) => t.error_y !== undefined && (t.error_y as { visible?: boolean }).visible !== false), "bar shape keeps its whiskers");
+});
+
+// Seq 722: column-hbars landed with seq 720; the remaining gap is a
+// summary (Mean/SD/N) Column table — the bars must read the stored Means
+// like mean-error does, not average Mean/SD/N together, and showPoints
+// must not plot the SD/N columns as individual values.
+check("seq 722: column-hbars reads a summary table's stored means", () => {
+  const summaryCols = readTable({
+    columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+    rows: [[null, "10", "2", "4", "20", "3", "4"]],
+    summary: "sd", groups: 2, replicates: 3,
+  }).numeric;
+  const options = { ...newGraphOptions("column-hbars"), showPoints: true, error: "sd" as const };
+  const fig = GRAPHS["column-hbars"].build(summaryCols, options, paintOf(options, 2), undefined, "mean-sd-n");
+  const traces = fig.data as { type?: string; x?: unknown[]; y?: unknown[]; name?: string; error_x?: { array?: number[] } }[];
+  const bars = traces.filter((t) => t.type === "bar");
+  deepStrictEqual(bars.map((t) => t.x), [[10], [20]], "bars are the stored means");
+  deepStrictEqual(bars.map((t) => t.error_x?.array), [[2], [3]], "whiskers are the stored SDs");
+  ok(!traces.some((t) => t.type === "scatter"), "no individual points from a summary table");
+});
+
+// Seq 723: showLegend absent = today's automatic rule; false hides a
+// multi-series legend, true shows a single-series one (with trace names
+// to list), and the heatmap color legend follows the same toggle.
+check("seq 723: showLegend toggle on every graph", () => {
+  const xy = readTable({ columns: ["Title", "X", "Y1", "Y2"], rows: [[null, "1", "2", "5"], [null, "2", "3", "6"]] });
+  const two = { ...newGraphOptions("xy-scatter") };
+  strictEqual(GRAPHS["xy-scatter"].build(xy.numeric, two, paintOf(two, 2)).layout.showlegend, true, "auto: two series show");
+  const hidden = { ...two, showLegend: false };
+  strictEqual(GRAPHS["xy-scatter"].build(xy.numeric, hidden, paintOf(hidden, 2)).layout.showlegend, false, "false hides a multi-series legend");
+  const one = readTable({ columns: ["Title", "X", "Y1"], rows: [[null, "1", "2"], [null, "2", "3"]] });
+  strictEqual(GRAPHS["xy-scatter"].build(one.numeric, two, paintOf(two, 1)).layout.showlegend, false, "auto: one series hides");
+  const shown = { ...two, showLegend: true };
+  const shownFig = GRAPHS["xy-scatter"].build(one.numeric, shown, paintOf(shown, 1));
+  strictEqual(shownFig.layout.showlegend, true, "true shows a single-series legend");
+  ok((shownFig.data as { name?: string }[]).some((t) => t.name === "Y1"), "the single series is named for the legend");
+
+  const cols = readTable({ columns: ["Title", "A", "B"], rows: [[null, "1", "4"], [null, "3", "6"]] });
+  const meShown = { ...newGraphOptions("mean-error"), showLegend: true };
+  const meFig = GRAPHS["mean-error"].build(cols.numeric, meShown, paintOf(meShown, 2));
+  strictEqual(meFig.layout.showlegend, true, "column graph legend can be shown");
+  deepStrictEqual((meFig.data as { name?: string }[]).map((t) => t.name), ["A", "B"], "column traces carry their names");
+  const meAuto = { ...newGraphOptions("mean-error") };
+  strictEqual(GRAPHS["mean-error"].build(cols.numeric, meAuto, paintOf(meAuto, 2)).layout.showlegend, false, "column auto stays hidden");
+
+  const grouped = readTable({
+    columns: ["Title", "A:Y1", "B:Y1"],
+    rows: [["d1", "1", "4"], ["d2", "2", "5"]],
+  });
+  const glHidden = { ...newGraphOptions("grouped-lines"), showLegend: false };
+  strictEqual(
+    GRAPHS["grouped-lines"].build(grouped.numeric, glHidden, paintOf(glHidden, 2), grouped.titles).layout.showlegend,
+    false,
+    "grouped legend hides on false",
+  );
+
+  const heat = readTable({ columns: ["Title", "A", "B"], rows: [["r1", "1", "2"], ["r2", "3", "4"]] });
+  const heatOpts = { ...newGraphOptions("heatmap"), showLegend: false };
+  const heatFig = GRAPHS.heatmap.build(heat.numeric, heatOpts, paintOf(heatOpts, 2), heat.titles);
+  const heatTrace = (heatFig.data as { showscale?: boolean }[])[0];
+  strictEqual(heatTrace?.showscale, false, "showLegend false hides the heatmap color legend");
+  const heatShown = { ...newGraphOptions("heatmap"), heatmapShowScale: false, showLegend: true };
+  const heatShownFig = GRAPHS.heatmap.build(heat.numeric, heatShown, paintOf(heatShown, 2), heat.titles);
+  strictEqual((heatShownFig.data as { showscale?: boolean }[])[0]?.showscale, true, "showLegend true shows the color legend");
+});
+
+// Seq 727: a drawn text's newline breaks its line — the Plotly annotation
+// (and a shape's label) carries <br>, so canvas and the Plotly-driven
+// export draw the same two lines; the editing field is a textarea where
+// Enter breaks the line instead of blurring.
+check("seq 727: multi-line drawn texts break lines on canvas and export", () => {
+  const parts = drawingParts(
+    [
+      { kind: "text", x0: 1, y0: 2, width: 1.5, dash: "solid", text: "first\nsecond" },
+      { kind: "rect", x0: 0, y0: 0, x1: 3, y1: 3, width: 1.5, dash: "solid", text: "in\r\nside" },
+    ],
+    { x: false, y: false },
+    13,
+  );
+  const ann = parts.annotations as { text?: string }[];
+  strictEqual(ann[0]?.text, "first<br>second", "annotation newline becomes a line break");
+  const shape = (parts.shapes as { label?: { text?: string } }[])[0];
+  strictEqual(shape?.label?.text, "in<br>side", "shape label newline becomes a line break");
+  const bar = readFileSync("src/views/graphs/drawings/drawing-bar.tsx", "utf8");
+  ok(bar.includes("<textarea"), "the drawing text field is a textarea");
+  ok(!bar.includes('e.key === "Enter" || e.key === "Escape"'), "Enter no longer blurs the text field");
+});
+
+// Seq 726: the fixed-look lines take options, defaults byte-identical to
+// today: bracket sigWidth/sigColor, volcano/residual guide lines,
+// survival band fill + censor ticks, box whisker cap width; 1px points
+// already ride GRAPH_LIMITS.
+check("seq 726: fixed-look lines are styleable, defaults unchanged", () => {
+  strictEqual(GRAPH_LIMITS.pointSize.min, 1, "1px points allowed");
+  const cols = readTable({ columns: ["Title", "A", "B"], rows: [[null, "1", "4"], [null, "3", "6"], [null, "2", "5"]] });
+  const boxOpts = { ...newGraphOptions("box-violin"), whiskerWidth: 0.25 };
+  const boxFig = GRAPHS["box-violin"].build(cols.numeric, boxOpts, paintOf(boxOpts, 2));
+  ok((boxFig.data as { whiskerwidth?: number }[]).every((t) => t.whiskerwidth === undefined || t.whiskerwidth === 0.25), "whiskerWidth sets the box cap width");
+  ok((boxFig.data as { whiskerwidth?: number }[]).some((t) => t.whiskerwidth === 0.25), "a box trace carries it");
+  const boxAuto = { ...newGraphOptions("box-violin") };
+  const boxAutoFig = GRAPHS["box-violin"].build(cols.numeric, boxAuto, paintOf(boxAuto, 2));
+  ok((boxAutoFig.data as { whiskerwidth?: number }[]).some((t) => t.whiskerwidth === 0.5), "absent whiskerWidth keeps 0.5");
+
+  const vOpts = { ...volcanoOptions, guideColor: "#123456", guideWidth: 2.5, guideDash: "dot" as const };
+  const vFig = GRAPHS.volcano.build(readTable(genes).columns, vOpts, paintOf(vOpts, 3), readTable(genes).titles);
+  const guides = (vFig.layout.shapes as { line?: { color?: string; width?: number; dash?: string } }[]).filter(
+    (t) => t.line?.color === "#123456",
+  );
+  ok(guides.length >= 1 && guides.every((t) => t.line?.width === 2.5 && t.line?.dash === "dot"), "volcano cutoffs take guide style");
+
+  const surv = readTable({
+    columns: ["Title", "Time", "A", "B"],
+    rows: [[null, "1", "1", "0"], [null, "2", "0", "1"], [null, "3", "1", "1"], [null, "4", "0", "0"], [null, "5", "1", "1"]],
+  });
+  const sOpts = { ...newGraphOptions("survival"), survivalShowBand: true, survivalBandFill: 0.45, censorSize: 14, censorWidth: 3 };
+  const sFig = GRAPHS.survival.build(surv.numeric, sOpts, paintOf(sOpts, 2));
+  const sTraces = sFig.data as { fill?: string; fillcolor?: string; marker?: { size?: number; line?: { width?: number } } }[];
+  ok(sTraces.some((t) => t.fillcolor?.endsWith(",0.45)")), `survival band fill: ${JSON.stringify(sTraces.map((t) => t.fillcolor))}`);
+  ok(sTraces.some((t) => t.marker?.size === 14 && t.marker?.line?.width === 3), "censor ticks take size/width");
+
+  // Bracket style rides addSignificance through buildGraphFigure's
+  // overlay path; here the overlay directly via a mean-error figure.
+  const sigOpts = { ...newGraphOptions("mean-error"), sigWidth: 3.5, sigColor: "#654321", sigPairs: [pairKey("A", "B")] };
+  const sigFig = GRAPHS["mean-error"].build(cols.numeric, sigOpts, paintOf(sigOpts, 2));
+  addSignificance(sigFig, cols.numeric, "mean-error", sigOpts, [
+    { key: pairKey("A", "B"), group1: "A", group2: "B", p: 0.001 },
+  ]);
+  const bracket = (sigFig.layout.shapes as { line?: { color?: string; width?: number } }[]).filter(
+    (sh) => sh.line?.color === "#654321",
+  );
+  ok(bracket.length >= 1 && bracket.every((sh) => sh.line?.width === 3.5), "brackets take sigWidth/sigColor");
+});
+
+// Seq 724: a panel's right-click menu (descriptors; the view maps ids
+// to actions and shows them natively) and an empty cell's. No z-order
+// items — panels are grid cells.
+check("seq 724: figure context menu descriptors", () => {
+  const panel = { graphId: "g1", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 };
+  const menu = figurePanelMenu(panel, [{ id: "g2", name: "Growth" }], "Dose");
+  const labels = menu.map((i) => i.label);
+  deepStrictEqual(labels, [
+    "Open Graph",
+    "Add Graph",
+    "Add Image…",
+    "Link Image…",
+    "Add Results Panel",
+    "Add Blank Panel",
+    "Duplicate Panel",
+    "Panel Title…",
+    "Panel Label…",
+    "Delete Panel",
+  ]);
+  const addGraph = menu.find((i) => i.id === "add-graph");
+  deepStrictEqual(
+    addGraph && "items" in addGraph ? addGraph.items.map((i) => [i.id, i.label]) : null,
+    [["add-graph:g2", "Growth"]],
+    "Add Graph lists the graphs not in the figure",
+  );
+  const cell = figureCellMenu([]);
+  deepStrictEqual(cell.map((i) => i.label), ["Add Graph", "Add Image…", "Link Image…", "Add Results Panel", "Add Blank Panel"]);
+  const linked = { ...panel, graphId: "", kind: "image" as const, image: { path: "gel.tif" } };
+  ok(figurePanelMenu(linked, []).some((i) => i.id === "locate-image"), "a linked panel offers Locate Image…");
+  ok(!figurePanelMenu(panel, []).some((i) => i.id === "open-graph"), "no Open Graph without its graph");
+  const view = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(view.includes("onContextMenu") && view.includes("popupMenu"), "the view shows the menus on right-click");
+  ok(view.includes('"ContextMenu"') && view.includes('"F10"'), "keyboard opens the same menu");
+});
+
+// Seq 725: linked paths resolve against the project folder and are
+// stored relative when they can be; a baseline TIFF decodes to RGBA.
+check("seq 725: linked image paths and TIFF decoding", () => {
+  strictEqual(
+    resolveLinkedPath("/home/lab/project.hlx", { path: "images/gel.png", relative: true }),
+    "/home/lab/images/gel.png",
+  );
+  strictEqual(resolveLinkedPath("/home/lab/project.hlx", { path: "../gel.png" }), "/home/gel.png");
+  strictEqual(resolveLinkedPath(null, { path: "images/gel.png" }), null, "relative + unsaved project: unresolved");
+  strictEqual(resolveLinkedPath(null, { path: "/data/gel.png" }), "/data/gel.png");
+  deepStrictEqual(linkedRefFor("/home/lab/project.hlx", "/home/lab/images/gel.png"), {
+    ref: { path: "images/gel.png", relative: true },
+    absolute: false,
+  });
+  deepStrictEqual(linkedRefFor("/home/lab/project.hlx", "/home/other/gel.png").ref, {
+    path: "../other/gel.png",
+    relative: true,
+  });
+  strictEqual(linkedRefFor(null, "/data/gel.png").absolute, true, "no project place: absolute, flagged");
+  strictEqual(linkedRefFor("C:\\lab\\project.hlx", "D:\\gel.png").absolute, true, "another drive: absolute");
+  // PR #49 fix-first: the root rides exactly once — a Windows drive, a
+  // UNC share, and a project directly under the POSIX root.
+  strictEqual(resolveLinkedPath("C:\\work\\a.hlx", { path: "a.png" }), "C:\\work\\a.png", "Windows drive root once");
+  strictEqual(resolveLinkedPath("C:\\a.hlx", { path: "a.png" }), "C:\\a.png", "project at a drive root");
+  strictEqual(resolveLinkedPath("C:/work/a.hlx", { path: "../a.png" }), "C:/a.png", "forward-slash drive path");
+  strictEqual(
+    resolveLinkedPath("\\\\server\\share\\proj\\a.hlx", { path: "a.png" }),
+    "\\\\server\\share\\proj\\a.png",
+    "UNC root kept",
+  );
+  strictEqual(
+    resolveLinkedPath("\\\\server\\share\\a.hlx", { path: "..\\a.png" }),
+    "\\\\server\\share\\a.png",
+    ".. stops at the UNC share root",
+  );
+  strictEqual(resolveLinkedPath("/a.hlx", { path: "a.png" }), "/a.png", "project at the POSIX root");
+  strictEqual(resolveLinkedPath("/lab/a.hlx", { path: "../../a.png" }), "/a.png", ".. stops at the POSIX root");
+  strictEqual(resolveLinkedPath("/lab/a.hlx", { path: "C:gel.png" }), "C:gel.png", "a drive-relative ref rides as stored");
+  deepStrictEqual(linkedRefFor("C:\\a.hlx", "C:\\gel.png").ref, { path: "gel.png", relative: true });
+  deepStrictEqual(linkedRefFor("\\\\server\\share\\proj\\a.hlx", "\\\\server\\share\\proj\\gel.png").ref, {
+    path: "gel.png",
+    relative: true,
+  });
+  strictEqual(
+    linkedRefFor("\\\\server\\share1\\proj\\a.hlx", "\\\\server\\share2\\gel.png").absolute,
+    true,
+    "another UNC share: absolute, never a .. across shares",
+  );
+
+  // A 2x1 RGB TIFF built by the app's own encoder decodes back.
+  const rgba = new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255]);
+  const tiff = encodeTiff(new Uint8Array(rgba), 2, 1, { mode: "rgbhi", dpi: 300 });
+  const decoded = decodeTiff(tiff);
+  strictEqual(decoded.width, 2);
+  strictEqual(decoded.height, 1);
+  deepStrictEqual([...decoded.rgba], [...rgba], "TIFF round-trips through the decoder");
+  let refused = "";
+  try {
+    decodeTiff(new Uint8Array([1, 2, 3]));
+  } catch (err) {
+    refused = err instanceof Error ? err.message : String(err);
+  }
+  ok(refused.includes("TIFF"), `a non-TIFF is a named error: ${refused}`);
+});
+
+
+// PR #49 fix-first (seq 724): Duplicate Panel kept its span but took the
+// first free CELL — a 2×1 copy in a nearly-full 2×2 landed on its
+// neighbour. Placement now finds a free rectangle for the whole span,
+// growing the grid when none fits, and never overlaps or leaves the grid.
+check("seq 724 fix: panel placement fits the whole span, never overlaps", () => {
+  const mk = (row: number, col: number, rowSpan: number, colSpan: number, label: string): FigurePanel => ({
+    graphId: "",
+    kind: "blank",
+    label,
+    title: "",
+    row,
+    col,
+    rowSpan,
+    colSpan,
+  });
+  const valid = (panels: FigurePanel[], placed: FigurePanel, grid: { rows: number; cols: number }) => {
+    ok(placed.row >= 0 && placed.col >= 0, "placed inside the grid (origin)");
+    ok(placed.row + placed.rowSpan <= grid.rows, "placed inside the grid (rows)");
+    ok(placed.col + placed.colSpan <= grid.cols, "placed inside the grid (cols)");
+    ok(!panels.some((p) => panelsOverlap(p, placed)), "placed panel overlaps nothing");
+  };
+  // The reported case: 2×2 with one free cell, duplicating a 2×1 panel.
+  const occupied = [mk(0, 0, 2, 1, "A"), mk(0, 1, 1, 1, "B")];
+  const grown = placeFigurePanel(occupied, { rows: 2, cols: 2 }, mk(0, 0, 2, 1, ""));
+  valid(occupied, grown.panel, grown.grid);
+  strictEqual(grown.panel.rowSpan, 2, "the copy keeps its span");
+  ok(grown.grid.rows >= 4, `the grid grew enough for the span: ${JSON.stringify(grown.grid)}`);
+  // A free rectangle is used before growing.
+  const fits = placeFigurePanel(occupied, { rows: 2, cols: 3 }, mk(0, 0, 2, 1, ""));
+  deepStrictEqual([fits.panel.row, fits.panel.col, fits.grid], [0, 2, { rows: 2, cols: 3 }]);
+  // An explicit empty-cell target is honoured when the span fits there,
+  // and falls back to a valid placement when it does not.
+  const at = placeFigurePanel(occupied, { rows: 2, cols: 3 }, mk(0, 0, 1, 1, ""), { row: 1, col: 2 });
+  deepStrictEqual([at.panel.row, at.panel.col], [1, 2]);
+  const atBad = placeFigurePanel(occupied, { rows: 2, cols: 2 }, mk(0, 0, 2, 1, ""), { row: 1, col: 1 });
+  valid(occupied, atBad.panel, atBad.grid);
+  const view = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(view.includes("placeFigurePanel(panels, grid, panel, at)"), "insertPanel places by rectangle, not first free cell");
+});
+
+// PR #49 fix-first (seq 725): TIFF metadata expansion. The decoder read
+// every tag's values before the dimension guard, so a crafted directory
+// (many entries, huge counts, repeated offsets) expanded unboundedly in
+// the webview. Entries, per-tag counts and the aggregate are bounded,
+// scalars + dimensions are checked before array tags expand, and a
+// truncated strip is a named error instead of invented black pixels.
+check("seq 725 fix: TIFF metadata is bounded before it expands", () => {
+  type Entry = [tag: number, type: number, count: number, value: number];
+  const build = (makeEntries: (dataStart: number) => Entry[], extra: Uint8Array) => {
+    const count = makeEntries(0).length;
+    const dataStart = 8 + 2 + count * 12 + 4;
+    const bytes = new Uint8Array(dataStart + extra.length);
+    const view = new DataView(bytes.buffer);
+    bytes.set([0x49, 0x49, 42, 0], 0);
+    view.setUint32(4, 8, true);
+    view.setUint16(8, count, true);
+    makeEntries(dataStart).forEach(([tag, type, n, value], i) => {
+      const at = 10 + i * 12;
+      view.setUint16(at, tag, true);
+      view.setUint16(at + 2, type, true);
+      view.setUint32(at + 4, n, true);
+      if (type === 3 && n === 1) view.setUint16(at + 8, value, true);
+      else view.setUint32(at + 8, value, true);
+    });
+    bytes.set(extra, dataStart);
+    return bytes;
+  };
+  const gray = (over: Partial<Record<number, Entry>> = {}, extra = new Uint8Array([128])) =>
+    build((dataStart) => {
+      const base: Entry[] = [
+        [256, 4, 1, 1],
+        [257, 4, 1, 1],
+        [258, 3, 1, 8],
+        [259, 3, 1, 1],
+        [262, 3, 1, 1],
+        [273, 4, 1, dataStart],
+        [277, 3, 1, 1],
+        [278, 4, 1, 1],
+        [279, 4, 1, 1],
+      ];
+      return base.map((e) => over[e[0]] ?? e).concat(over[0] ? [over[0]] : []);
+    }, extra);
+  deepStrictEqual([...decodeTiff(gray()).rgba], [128, 128, 128, 255], "a minimal gray TIFF still decodes");
+  // A directory claiming thousands of entries is refused by count.
+  const many = new Uint8Array(10);
+  many.set([0x49, 0x49, 42, 0, 8, 0, 0, 0], 0);
+  new DataView(many.buffer).setUint16(8, 2000, true);
+  throws(() => decodeTiff(many), /entries|metadata/, "entry count is bounded");
+  // A strip table claiming millions of offsets into a tiny file.
+  throws(
+    () => decodeTiff(gray({ 273: [273, 4, 5_000_000, 0] })),
+    /metadata|strip/,
+    "strip count is bounded before expansion",
+  );
+  // A duplicated palette tag: metadata is not expanded twice.
+  const paletteExtra = new Uint8Array(1 + 1536);
+  paletteExtra[0] = 0;
+  const duplicatedPalette = build(
+    (dataStart) => [
+      [256, 4, 1, 1],
+      [257, 4, 1, 1],
+      [258, 3, 1, 8],
+      [259, 3, 1, 1],
+      [262, 3, 1, 3],
+      [273, 4, 1, dataStart],
+      [277, 3, 1, 1],
+      [278, 4, 1, 1],
+      [279, 4, 1, 1],
+      [320, 3, 768, dataStart + 1],
+      [320, 3, 768, dataStart + 1],
+    ],
+    paletteExtra,
+  );
+  throws(() => decodeTiff(duplicatedPalette), /metadata|duplicate/, "a repeated tag is refused, not re-expanded");
+  // An unbounded sample count sizes the decode buffer: refused first.
+  throws(
+    () => decodeTiff(gray({ 262: [262, 3, 1, 2], 277: [277, 3, 1, 1000] })),
+    /samples|color shape/,
+    "sample count is bounded",
+  );
+  // A strip pointing past the file is truncated data, not black pixels.
+  throws(
+    () => decodeTiff(gray({ 273: [273, 4, 1, 999_999] })),
+    /truncated|image data/,
+    "a strip past the file is a named error",
+  );
+});
+
+// Sweep 127: a 16-bit palette TIFF's index lost its low byte — the
+// palette branch scaled the high-byte sample() by 256, so index
+// 0x0101 read entry 256 instead of 257.
+check("sweep 127: a 16-bit palette TIFF keeps the full palette index", () => {
+  type Entry = [tag: number, type: number, count: number, value: number];
+  const entries = 65536;
+  const palette = new Uint8Array(entries * 3 * 2);
+  const paletteView = new DataView(palette.buffer);
+  // Entry 257 is red, entry 256 is green: the wrong entry is visible.
+  paletteView.setUint16(257 * 2, 65535, true);
+  paletteView.setUint16((entries + 256) * 2, 65535, true);
+  const extra = new Uint8Array(2 + palette.length);
+  new DataView(extra.buffer).setUint16(0, 0x0101, true);
+  extra.set(palette, 2);
+  const makeEntries = (dataStart: number): Entry[] => [
+    [256, 4, 1, 1],
+    [257, 4, 1, 1],
+    [258, 3, 1, 16],
+    [259, 3, 1, 1],
+    [262, 3, 1, 3],
+    [273, 4, 1, dataStart],
+    [277, 3, 1, 1],
+    [278, 4, 1, 1],
+    [279, 4, 1, 2],
+    [320, 3, entries * 3, dataStart + 2],
+  ];
+  const count = makeEntries(0).length;
+  const dataStart = 8 + 2 + count * 12 + 4;
+  const bytes = new Uint8Array(dataStart + extra.length);
+  const view = new DataView(bytes.buffer);
+  bytes.set([0x49, 0x49, 42, 0], 0);
+  view.setUint32(4, 8, true);
+  view.setUint16(8, count, true);
+  makeEntries(dataStart).forEach(([tag, type, n, value], i) => {
+    const at = 10 + i * 12;
+    view.setUint16(at, tag, true);
+    view.setUint16(at + 2, type, true);
+    view.setUint32(at + 4, n, true);
+    if (type === 3 && n === 1) view.setUint16(at + 8, value, true);
+    else view.setUint32(at + 8, value, true);
+  });
+  bytes.set(extra, dataStart);
+  deepStrictEqual([...decodeTiff(bytes).rgba], [255, 0, 0, 255], "index 0x0101 reads entry 257 (red), not 256 (green)");
+});
+
+// PR #49 fix-first (seq 725): Save As / Move broke relative links — the
+// stored path resolved against the new folder. Refs are rebased to keep
+// naming the same file; a same-folder rename leaves them byte-identical.
+check("seq 725 fix: Save As rebases relative linked-image refs", () => {
+  deepStrictEqual(rebaseLinkedRef("/lab/a.hlx", "/lab/sub/b.hlx", { path: "gel.png", relative: true, width: 10 }), {
+    path: "../gel.png",
+    relative: true,
+    width: 10,
+  });
+  deepStrictEqual(rebaseLinkedRef("/lab/sub/a.hlx", "/lab/b.hlx", { path: "../gel.png", relative: true }), {
+    path: "gel.png",
+    relative: true,
+  });
+  const same = { path: "./gel.png", relative: true };
+  strictEqual(rebaseLinkedRef("/lab/a.hlx", "/lab/b.hlx", same), same, "same folder: unchanged, byte for byte");
+  const absolute = { path: "/data/gel.png" };
+  strictEqual(rebaseLinkedRef("/lab/a.hlx", "/elsewhere/b.hlx", absolute), absolute, "absolute refs never move");
+  strictEqual(
+    rebaseLinkedRef(null, "/lab/b.hlx", same),
+    same,
+    "first save of an unsaved project: the relative ref now resolves beside it",
+  );
+  deepStrictEqual(rebaseLinkedRef("C:\\lab\\a.hlx", "D:\\work\\b.hlx", { path: "gel.png", relative: true }), {
+    path: "C:\\lab\\gel.png",
+  }, "cross-drive: absolute, still naming the same file");
+  deepStrictEqual(
+    rebaseLinkedRef("\\\\server\\share\\lab\\a.hlx", "/lab/b.hlx", { path: "gel.png", relative: true }),
+    { path: "\\\\server\\share\\lab\\gel.png" },
+    "UNC to local: absolute UNC target preserved",
+  );
+
+  const figure: ProjectNode = {
+    id: "f1",
+    type: "figure",
+    name: "Figure",
+    parentId: null,
+    panels: [
+      {
+        graphId: "",
+        kind: "image",
+        image: { path: "gel.png", relative: true },
+        imageName: "gel.png",
+        label: "A",
+        title: "",
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+      },
+    ],
+    grid: { rows: 1, cols: 1 },
+    figureSize: { widthIn: 10, heightIn: 7.5 },
+    labelStyle: { position: "top-left", fontSizePt: 12, bold: true },
+    figureTitle: "",
+    sharedLegend: "none",
+    dpi: "600",
+  } as ProjectNode;
+  const nodes = { f1: figure };
+  strictEqual(rebaseLinkedImageNodes(nodes, "/lab/a.hlx", "/lab/b.hlx"), nodes, "no change, same nodes object");
+  const rebased = rebaseLinkedImageNodes(nodes, "/lab/a.hlx", "/lab/sub/b.hlx");
+  strictEqual(rebased.f1.panels![0].image!.path, "../gel.png");
+  strictEqual(nodes.f1.panels![0].image!.path, "gel.png", "the input is untouched");
+
+  const initial = makeInitialState();
+  const loaded = reducer(initial, {
+    type: "load",
+    nodes,
+    rootOrder: ["f1"],
+    childOrder: {},
+    activeNodeId: "f1",
+    filePath: "/lab/a.hlx",
+  });
+  const saved = reducer(loaded, { type: "markSaved", filePath: "/lab/sub/b.hlx", savedRevision: loaded.revision });
+  strictEqual(saved.nodes.f1.panels![0].image!.path, "../gel.png", "Save As rebases the live refs");
+  strictEqual(saved.isDirty, false, "the rebased refs are what was written");
+  const moved = reducer(loaded, { type: "relocate", filePath: "/archive/a.hlx" });
+  strictEqual(moved.nodes.f1.panels![0].image!.path, "../lab/gel.png", "Move To rebases the live refs");
+  strictEqual(moved.isDirty, true, "a move that rebases refs is unsaved until the file is rewritten");
+  strictEqual(moved.revision, loaded.revision);
+  const renamed = reducer(loaded, { type: "relocate", filePath: "/lab/b.hlx" });
+  strictEqual(renamed.nodes, loaded.nodes, "a same-folder rename touches no refs");
+  strictEqual(renamed.isDirty, false);
+
+  const doc = readUseDocumentSource();
+  ok(doc.includes("rebaseLinkedImageNodes"), "the document save paths serialize rebased refs");
+  const mcp = readFileSync("src/store/mcp-document.ts", "utf8");
+  ok(mcp.includes("rebaseLinkedImageNodes"), "the MCP save path serializes rebased refs");
+});
+
+// PR #49 fix-first (seq 725): an invalid linked image exported as a blank
+// cell — the loader trusted the extension and the raster compositor
+// swallowed the decode failure. Contents are validated in the shared
+// loader (so raster, SVG, office and MCP exports all fail loudly), and
+// the compositor rethrows for a linked panel instead of blanking it.
+check("seq 725 fix: invalid linked image contents fail loudly", () => {
+  const png = new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  );
+  strictEqual(linkedImageMimeForBytes("gel.png", png), "image/png");
+  strictEqual(linkedImageMimeForBytes("gel.jpg", png), "image/png", "the contents name the kind, not the extension");
+  throws(
+    () => linkedImageMimeForBytes("gel.png", new TextEncoder().encode("not an image at all")),
+    /readable/,
+    "text renamed .png is refused",
+  );
+  throws(() => linkedImageMimeForBytes("gel.png", png.subarray(0, png.length - 10)), /readable/, "a truncated PNG is refused");
+  const jpeg = new Uint8Array([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
+    0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x01, 0x00, 0x01, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11,
+    0x01, 0xff, 0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3f, 0x00, 0x00, 0x11, 0x22,
+    0xff, 0xd9,
+  ]);
+  strictEqual(linkedImageMimeForBytes("gel.jpg", jpeg), "image/jpeg");
+  throws(() => linkedImageMimeForBytes("gel.jpg", jpeg.subarray(0, jpeg.length - 2)), /readable/, "a JPEG with no end marker is refused");
+  const progressive = new Uint8Array([
+    ...jpeg.subarray(0, jpeg.length - 2),
+    0xff, 0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3f, 0x00, 0x44, 0xff, 0xd9,
+  ]);
+  strictEqual(linkedImageMimeForBytes("gel.jpg", progressive), "image/jpeg", "a progressive JPEG's second scan is not damage");
+  strictEqual(
+    linkedImageMimeForBytes("gel.gif", new Uint8Array([...new TextEncoder().encode("GIF89a"), 1, 0, 1, 0, 0, 0, 0, 0x3b])),
+    "image/gif",
+  );
+  strictEqual(
+    linkedImageMimeForBytes("gel.bmp", encodeBmp(new Uint8Array([255, 0, 0, 255]), 1, 1, { dpi: 72 })),
+    "image/bmp",
+  );
+  strictEqual(
+    linkedImageMimeForBytes("gel.svg", new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>')),
+    "image/svg+xml",
+  );
+  throws(
+    () => linkedImageMimeForBytes("gel.svg", new TextEncoder().encode("<html><body>nope</body></html>")),
+    /readable/,
+    "HTML renamed .svg is refused",
+  );
+  const loader = readFileSync("src/views/figures/linked-panel-image.ts", "utf8");
+  ok(loader.includes("linkedImageMimeForBytes"), "the shared loader validates contents");
+  ok(loader.includes(".decode()"), "the shared loader proves the picture decodes before export embeds it");
+  const exporter = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(
+    exporter.includes("linked image file is unreadable"),
+    "the raster compositor fails loudly for a linked panel, never a blank cell",
+  );
+});
+
+// LANE L7 pin: a repeated-measures two-way ANOVA (the mixed split-plot the
+// grouped table represents: groups between subjects, rows within) reports the
+// full strata table — SS/df/MS for each effect, Subjects and the within
+// residual — and, with sphericity not assumed, the Greenhouse-Geisser
+// corrected df/P ALONGSIDE the uncorrected ones, with a per-effect epsilon.
+// References below are computed in-test from cell means and the pooled
+// covariance by the textbook split-plot decomposition (Montgomery, Design
+// and Analysis of Experiments) and the Greenhouse & Geisser (1959) epsilon
+// of the double-centered covariance, tr(C)^2 / ((k-1) tr(C^2)); F P values
+// come from a local incomplete-beta continued fraction. Nothing here calls
+// the implementation under test.
+check("L7: RM two-way ANOVA reports SS/df/MS and GG alongside uncorrected", async () => {
+  const A = [
+    [10, 12, 20],
+    [11, 13, 22],
+    [9, 15, 19],
+    [12, 11, 23],
+  ];
+  const B = [
+    [14, 13, 24],
+    [15, 17, 25],
+    [13, 12, 26],
+    [16, 14, 27],
+  ];
+  const data = [A, B];
+  const G = 2,
+    Rr = 3,
+    perG = 4,
+    N = 8;
+  const table: TableData = {
+    columns: ["Title", ...A.map((_, i) => `A:Y${i + 1}`), ...B.map((_, i) => `B:Y${i + 1}`)],
+    rows: [0, 1, 2].map((r) => ["", ...A.map((s) => String(s[r])), ...B.map((s) => String(s[r]))]),
+    groups: 2,
+    replicates: 4,
+  };
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const all = [...A, ...B];
+  const m = mean(all.flat());
+  const mg = data.map((g) => mean(g.flat()));
+  const mr = [0, 1, 2].map((r) => mean(all.map((s) => s[r])));
+  const mgr = data.map((g) => [0, 1, 2].map((r) => mean(g.map((s) => s[r]))));
+  const subjMean = all.map((s) => mean(s));
+  const ssG = Rr * perG * mg.reduce((acc, x) => acc + (x - m) ** 2, 0);
+  const ssSubj = Rr * all.reduce((acc, _s, i) => acc + (subjMean[i] - mg[i < perG ? 0 : 1]) ** 2, 0);
+  const ssR = N * mr.reduce((acc, x) => acc + (x - m) ** 2, 0);
+  const ssI = data.reduce(
+    (acc, _g, gi) => acc + perG * [0, 1, 2].reduce((a2, r) => a2 + (mgr[gi][r] - mg[gi] - mr[r] + m) ** 2, 0),
+    0,
+  );
+  const ssE2 = all.reduce((acc, s, i) => {
+    const gi = i < perG ? 0 : 1;
+    return acc + s.reduce((a2, y, r) => a2 + (y - subjMean[i] - mgr[gi][r] + mg[gi]) ** 2, 0);
+  }, 0);
+  const dfG = G - 1,
+    dfSubj = N - G,
+    dfR = Rr - 1,
+    dfI = (G - 1) * (Rr - 1),
+    dfE2 = (N - G) * (Rr - 1);
+  const fOf = (ss: number, df: number, ssE: number, dfE: number) => ss / df / (ssE / dfE);
+  const fG = fOf(ssG, dfG, ssSubj, dfSubj),
+    fR = fOf(ssR, dfR, ssE2, dfE2),
+    fI = fOf(ssI, dfI, ssE2, dfE2);
+  const covOf = (g: number[][]) => {
+    const mu = [0, 1, 2].map((r) => mean(g.map((s) => s[r])));
+    return [0, 1, 2].map((i) =>
+      [0, 1, 2].map((j) => g.reduce((acc, s) => acc + (s[i] - mu[i]) * (s[j] - mu[j]), 0) / (g.length - 1)),
+    );
+  };
+  const cA = covOf(A),
+    cB = covOf(B);
+  const S = [0, 1, 2].map((i) => [0, 1, 2].map((j) => ((perG - 1) * cA[i][j] + (perG - 1) * cB[i][j]) / (N - G)));
+  const H = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (i === j ? 1 : 0) - 1 / Rr));
+  const mul = (X: number[][], Y: number[][]) =>
+    X.map((row) => Y[0].map((_, j) => row.reduce((acc, x, k) => acc + x * Y[k][j], 0)));
+  const C = mul(mul(H, S), H);
+  const trC = [0, 1, 2].reduce((acc, i) => acc + C[i][i], 0);
+  const trCC = C.flat().reduce((acc, x) => acc + x * x, 0);
+  const eps = Math.min(1, (trC * trC) / ((Rr - 1) * trCC));
+  ok(eps > 0 && eps <= 1 && eps < 1, `reference epsilon ${eps} must lie strictly inside (0, 1)`);
+  // F survival function from the regularized incomplete beta (continued
+  // fraction, Numerical Recipes §6.4) — independent of the R pf under test.
+  const betacf = (x: number, a: number, b: number) => {
+    const MAXIT = 500,
+      EPS = 3e-14,
+      FPMIN = 1e-300;
+    const qab = a + b,
+      qap = a + 1,
+      qam = a - 1;
+    let c = 1,
+      d = 1 - (qab * x) / qap;
+    if (Math.abs(d) < FPMIN) d = FPMIN;
+    d = 1 / d;
+    let h = d;
+    for (let m = 1; m <= MAXIT; m++) {
+      const m2 = 2 * m;
+      let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2));
+      d = 1 + aa * d;
+      if (Math.abs(d) < FPMIN) d = FPMIN;
+      c = 1 + aa / c;
+      if (Math.abs(c) < FPMIN) c = FPMIN;
+      d = 1 / d;
+      h *= d * c;
+      aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
+      d = 1 + aa * d;
+      if (Math.abs(d) < FPMIN) d = FPMIN;
+      c = 1 + aa / c;
+      if (Math.abs(c) < FPMIN) c = FPMIN;
+      d = 1 / d;
+      const del = d * c;
+      h *= del;
+      if (Math.abs(del - 1) < EPS) break;
+    }
+    return h;
+  };
+  const lgamma = (x: number): number => {
+    // Lanczos approximation (Numerical Recipes §6.1), g = 7, n = 9.
+    const cof = [
+      0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059,
+      12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7,
+    ];
+    if (x < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * x)) - lgamma(1 - x);
+    x -= 1;
+    let a = cof[0];
+    const t = x + 7.5;
+    for (let i = 1; i < cof.length; i++) a += cof[i] / (x + i);
+    return 0.5 * Math.log(2 * Math.PI) + (x + 0.5) * Math.log(t) - t + Math.log(a);
+  };
+  const betai = (x: number, a: number, b: number) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    const bt = Math.exp(
+      lgamma(a + b) - lgamma(a) - lgamma(b) + a * Math.log(x) + b * Math.log(1 - x),
+    );
+    return x < (a + 1) / (a + b + 2) ? (bt * betacf(x, a, b)) / a : 1 - (bt * betacf(1 - x, b, a)) / b;
+  };
+  const fSf = (f: number, d1: number, d2: number) => betai(d2 / (d2 + d1 * f), d2 / 2, d1 / 2);
+  const params = {
+    design: "repeated-measures",
+    sphericity: false,
+    posthoc: "none",
+    posthocTarget: "groups",
+  } as AnalysisParams;
+  const out = await runAnalysis("two-way-anova", table, params);
+  if ("error" in out) throw new Error(`expected a result, got ${out.error}`);
+  const st = Object.fromEntries(out.stats.map((s) => [s.label, s.value]));
+  const close = (label: string, expected: number) => {
+    const got = st[label];
+    ok(
+      typeof got === "number" && Math.abs(got - expected) <= 1e-9 * Math.abs(expected) + 1e-12,
+      `${label}: got ${String(got)}, reference ${expected}`,
+    );
+  };
+  // SS/df/MS per effect and per error stratum (Subjects = between-subjects
+  // error, Residual = within-subjects error).
+  close("Group SS", ssG);
+  close("Group MS", ssG / dfG);
+  close("Group DFd", dfSubj);
+  close("Subjects SS", ssSubj);
+  close("Subjects DF", dfSubj);
+  close("Subjects MS", ssSubj / dfSubj);
+  close("Row SS", ssR);
+  close("Row MS", ssR / dfR);
+  close("Interaction SS", ssI);
+  close("Interaction MS", ssI / dfI);
+  close("Residual (within subjects) SS", ssE2);
+  close("Residual (within subjects) DF", dfE2);
+  close("Residual (within subjects) MS", ssE2 / dfE2);
+  // F is the same corrected or not; only its reference df change.
+  close("Group F", fG);
+  close("Row F", fR);
+  close("Interaction F", fI);
+  // One epsilon for the pooled row covariance, reported per within effect.
+  close("Geisser-Greenhouse epsilon", eps);
+  close("Row Geisser-Greenhouse epsilon", eps);
+  close("Interaction Geisser-Greenhouse epsilon", eps);
+  // Corrected df = eps * df (exact), uncorrected alongside.
+  close("Row DFn", eps * dfR);
+  close("Row DFd", eps * dfE2);
+  close("Row DFn (uncorrected)", dfR);
+  close("Row DFd (uncorrected)", dfE2);
+  close("Interaction DFn", eps * dfI);
+  close("Interaction DFd", eps * dfE2);
+  close("Interaction DFn (uncorrected)", dfI);
+  close("Interaction DFd (uncorrected)", dfE2);
+  close("Row P value", fSf(fR, eps * dfR, eps * dfE2));
+  close("Row P value (uncorrected)", fSf(fR, dfR, dfE2));
+  close("Interaction P value", fSf(fI, eps * dfI, eps * dfE2));
+  close("Interaction P value (uncorrected)", fSf(fI, dfI, dfE2));
+  close("Group P value", fSf(fG, dfG, dfSubj));
+  // Sphericity assumed: the same uncorrected values, and no epsilon rows.
+  const assumed = await runAnalysis("two-way-anova", table, { ...params, sphericity: true });
+  if ("error" in assumed) throw new Error(`expected a result with sphericity assumed, got ${assumed.error}`);
+  const ast = Object.fromEntries(assumed.stats.map((s) => [s.label, s.value]));
+  ok(!assumed.stats.some((s) => s.label.includes("Geisser-Greenhouse epsilon")), "no epsilon row when assumed");
+  ok(Math.abs((ast["Row P value"] ?? NaN) - fSf(fR, dfR, dfE2)) <= 1e-9 * fSf(fR, dfR, dfE2) + 1e-12, "assumed Row P");
+  ok(Math.abs((ast["Residual (within subjects) SS"] ?? NaN) - ssE2) <= 1e-9 * ssE2, "assumed residual SS");
+});
+
+check("error-bars-summary-sd pin: column graphs draw a summary column's stored SD/SEM and track a recompute", () => {
+  // Reference arithmetic, independent of the code under test (textbook
+  // definitions): sample SD = sqrt(sum((x - mean)^2) / (n - 1));
+  // SEM = SD / sqrt(n). The summary table's cells are filled from raw
+  // replicates by this arithmetic alone, then mutated and recomputed the
+  // same way — the graphs must follow with no manual re-entry.
+  const summarize = (raw: number[]) => {
+    const mean = raw.reduce((a, b) => a + b, 0) / raw.length;
+    const sd = Math.sqrt(raw.reduce((a, b) => a + (b - mean) ** 2, 0) / (raw.length - 1));
+    return { mean, sd, sem: sd / Math.sqrt(raw.length), n: raw.length };
+  };
+  const mk = (a: ReturnType<typeof summarize>, b: ReturnType<typeof summarize>): TableData => ({
+    columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+    rows: [[null, String(a.mean), String(a.sd), String(a.n), String(b.mean), String(b.sd), String(b.n)]],
+    groups: 2,
+    replicates: 3,
+    summary: "sd",
+  });
+  const close = (got: number, want: number, label: string) =>
+    ok(Math.abs(got - want) <= 1e-9 * Math.max(1, Math.abs(want)), `${label}: got ${got}, want ${want}`);
+  const run = (data: TableData, error: "sd" | "sem" | "ci") => {
+    const ds = readTable(data);
+    const out: Record<string, number[]> = {};
+    for (const type of ["mean-error", "column-hbars", "individual"] as const) {
+      const options = { ...newGraphOptions(type), error };
+      const fig = GRAPHS[type].build(ds.numeric, options, paintOf(options, 2), ds.titles, ds.summary);
+      const traces = fig.data as { y?: number[]; error_y?: { array: number[] }; error_x?: { array: number[] } }[];
+      out[type] = traces.flatMap((t) => t.error_y?.array ?? t.error_x?.array ?? []);
+      if (type === "mean-error") out.centers = traces.filter((t) => t.error_y).map((t) => t.y![0]!);
+    }
+    return out;
+  };
+  // A [8,10,12]: mean 10, SD 2, SEM 2/sqrt(3). B [16,20,24]: mean 20, SD 4.
+  const a0 = summarize([8, 10, 12]);
+  const b0 = summarize([16, 20, 24]);
+  strictEqual(a0.mean, 10);
+  strictEqual(a0.sd, 2);
+  strictEqual(b0.sd, 4);
+  let got = run(mk(a0, b0), "sd");
+  close(got.centers![0]!, 10, "mean-error center A");
+  close(got.centers![1]!, 20, "mean-error center B");
+  for (const type of ["mean-error", "column-hbars", "individual"] as const) {
+    close(got[type]![0]!, 2, `${type} SD error A`);
+    close(got[type]![1]!, 4, `${type} SD error B`);
+  }
+  got = run(mk(a0, b0), "sem");
+  close(got["mean-error"]![0]!, 2 / Math.sqrt(3), "mean-error SEM error A");
+  close(got["column-hbars"]![1]!, 4 / Math.sqrt(3), "column-hbars SEM error B");
+  close(got["individual"]![0]!, 2 / Math.sqrt(3), "individual SEM error A");
+  // Mutate one raw replicate (12 -> 18) and recompute the summary by the
+  // same reference arithmetic: A mean 12, SD sqrt(28), SEM sqrt(28/3);
+  // B unchanged. The plotted errors must track the new values.
+  const a1 = summarize([8, 10, 18]);
+  strictEqual(a1.mean, 12);
+  close(a1.sd, Math.sqrt(28), "reference SD after mutation");
+  got = run(mk(a1, b0), "sd");
+  close(got.centers![0]!, 12, "mean-error center A after mutation");
+  for (const type of ["mean-error", "column-hbars", "individual"] as const) {
+    close(got[type]![0]!, Math.sqrt(28), `${type} SD error A after mutation`);
+    close(got[type]![1]!, 4, `${type} SD error B after mutation`);
+  }
+  got = run(mk(a1, b0), "sem");
+  close(got["mean-error"]![0]!, Math.sqrt(28 / 3), "mean-error SEM error A after mutation");
+  // An SEM-stored summary: the stored spread is SEM x sqrt(N) as an SD, so
+  // SD bars draw 1 x sqrt(4) = 2 (and 4), SEM bars the stored 1 (and 2).
+  const semData: TableData = {
+    columns: ["Title", "A:Mean", "A:SEM", "A:N", "B:Mean", "B:SEM", "B:N"],
+    rows: [[null, "10", "1", "4", "20", "2", "4"]],
+    groups: 2,
+    replicates: 3,
+    summary: "sem",
+  };
+  got = run(semData, "sd");
+  close(got["mean-error"]![0]!, 2, "SEM-stored summary SD error A");
+  close(got["mean-error"]![1]!, 4, "SEM-stored summary SD error B");
+  got = run(semData, "sem");
+  close(got["mean-error"]![0]!, 1, "SEM-stored summary SEM error A");
+  close(got["mean-error"]![1]!, 2, "SEM-stored summary SEM error B");
+  // 95% CI bars: t(0.975, 2) = 4.302652729749275 times the SEM (2/sqrt(3)).
+  got = run(mk(a0, b0), "ci");
+  close(got["mean-error"]![0]!, 4.302652729749275 * (2 / Math.sqrt(3)), "mean-error CI error A");
+  close(got["column-hbars"]![1]!, 4.302652729749275 * (4 / Math.sqrt(3)), "column-hbars CI error B");
+  // A typed N of 0 cannot convert SD to SEM: the SEM bar blanks (NaN),
+  // never Infinity, while the stored SD itself still draws.
+  const zeroN: TableData = {
+    columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+    rows: [[null, "10", "2", "0", "20", "4", "0"]],
+    groups: 2,
+    replicates: 3,
+    summary: "sd",
+  };
+  got = run(zeroN, "sem");
+  for (const type of ["mean-error", "column-hbars", "individual"] as const) {
+    ok(got[type]!.every((v) => Number.isNaN(v)), `${type} SEM error with N=0 blanks, got ${got[type]}`);
+  }
+  got = run(zeroN, "sd");
+  close(got["mean-error"]![0]!, 2, "SD error with N=0 A");
+  // A significance bracket clears the drawn whisker caps it spans: B's cap
+  // is 20 + 4 = 24, so the bracket line must sit above 24, not above the
+  // bare centers (20).
+  {
+    const ds = readTable(mk(a0, b0));
+    const fig: GraphFigure = { data: [], layout: {} };
+    const options = { ...newGraphOptions("mean-error"), error: "sd" as const, sigPairs: [pairKey("A", "B")] };
+    addSignificance(fig, ds.numeric, "mean-error", options, [{ key: pairKey("A", "B"), group1: "A", group2: "B", p: 0.01 }], ds.titles, ds.summary);
+    const [bracket] = fig.layout.shapes as { y0: number }[];
+    ok(bracket.y0 > 24, `sig bracket clears B's whisker cap 24, got ${bracket.y0}`);
+  }
+});
+
+// L5 error-message accuracy (docs/error-message-accuracy): the fixed
+// literals below were wrong on base — the autosave tip claimed autosave
+// for untitled projects and with Autosave off (attemptAutosave refuses
+// both, src/store/use-document.ts; the 10 s debounce itself is
+// AUTOSAVE_DEBOUNCE_MS in src/lib/autosave.ts); "every analysis and
+// graph" ignored frozen snapshots (a frozen graph draws its snapshot,
+// src/views/graphs/graph-view.tsx); the summary-paste alert said "each
+// data set's on one row" while rowLimit caps a Column table of
+// summaries at 1 row total (src/views/tables/table-data.ts rowLimit);
+// the Shapiro-Wilk summary omitted the too-many cause (the test refuses
+// over 5000 values, src/stats/column/shapiro-wilk.ts testFn); and the
+// linked-refresh error blamed a moved/deleted file for every read
+// failure its catch swallowed. The frozen claim also appeared verbatim
+// in the startup guide (src/lib/startup-guide.ts) and is fixed there too.
+// The last assertions PIN the code-wrong items instead of fixing them
+// (behavior change, deferred to its own lane): the .prism/.pzfx save-back
+// catches and the export folder-picker catch drop Tauri's plain-string
+// rejection (src/lib/invoke-error.ts) for a generic fallback, the update
+// check's no-channel fallback says "is the latest" for a malformed
+// version field too, and the data-set manager drops its remove reason
+// silently. They pass today and must fail — deliberately, in that lane —
+// when those discards are fixed; the .prism/.pzfx literals occur twice
+// each (save-as generation catch + save-back catch), so the pins count
+// occurrences rather than mere presence.
+check("L5: error and tip wording matches the behavior it describes", () => {
+  const menus = readFileSync("src/menus.ts", "utf8");
+  ok(menus.includes("With Autosave on (Settings ▸ Preferences), a saved project autosaves 10 seconds"), "autosave tip names the toggle and the saved-project condition");
+  ok(menus.includes("Untitled work is never autosaved."), "autosave tip says untitled work is never autosaved");
+  ok(!menus.includes("Titer autosaves 10 seconds after you stop editing"), "old unconditional autosave tip is gone");
+  ok(menus.includes("every unfrozen analysis and graph on it updates at once"), "update tip excludes frozen analyses and graphs");
+  ok(!menus.includes("every analysis and graph on it updates at once"), "old every-analysis tip is gone");
+  const guide = readFileSync("src/lib/startup-guide.ts", "utf8");
+  ok(guide.includes("every unfrozen analysis and graph on it updates at once"), "startup guide excludes frozen analyses and graphs");
+  ok(!guide.includes("every analysis and graph on it updates at once"), "old every-analysis guide claim is gone");
+  const grid = readFileSync("src/views/tables/grid.tsx", "utf8");
+  ok(grid.includes("a Column table of summaries has only one row."), "summary paste alert states the one-row limit");
+  ok(!grid.includes("each data set's on one row"), "broken summary paste wording is gone");
+  const normality = readFileSync("src/views/analyses/normality-check.ts", "utf8");
+  ok(normality.includes("not tested (too few, too many, or identical values)"), "Shapiro-Wilk summary names all three not-tested causes");
+  ok(!normality.includes("too few or identical values"), "old two-cause wording is gone");
+  const linked = readFileSync("src/views/tables/linked-data.ts", "utf8");
+  ok(!linked.includes("the file may have moved or been deleted"), "linked refresh no longer blames a moved file for every read failure");
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  ok(doc.split(`"This project couldn't be written as .prism."`).length === 3, "PINNED code-wrong: prism catches discard the string rejection at both sites (fix deferred)");
+  ok(doc.split(`"This project couldn't be written as .pzfx."`).length === 3, "PINNED code-wrong: pzfx catches discard the string rejection at both sites (fix deferred)");
+  const exportAll = readFileSync("src/components/export-all-dialog.tsx", "utf8");
+  ok(exportAll.includes(`"Couldn't open the folder picker."`), "PINNED code-wrong: folder-picker catch discards the string rejection (fix deferred)");
+  const updates = readFileSync("src/updates.ts", "utf8");
+  ok(updates.split("is the latest.").length === 3, "PINNED code-wrong: both up-to-date fallbacks say 'is the latest' without a valid latest version (fix deferred)");
+  const datasets = readFileSync("src/components/dataset-manager-dialog.tsx", "utf8");
+  ok(datasets.includes(`if ("error" in removed) return;`), "PINNED code-wrong: data-set manager drops the remove reason silently (fix deferred)");
+});
+
+// ── L2 help/tooltip accuracy (docs/help-tooltips-accuracy) ─────────────
+// Source-text pins for the corrected user-facing strings: each assertion
+// fails on the base wording and passes on the fixed wording. Behavior is
+// unchanged — the claims were wrong, the code was right.
+check("L2 help texts: autosave, frozen updates, guide paths and platform wording match the code", () => {
+  const read = (p: string) => readFileSync(p, "utf8");
+  const menus = read("src/menus.ts");
+  ok(menus.includes("a saved project autosaves 10 seconds after you stop editing, and when you switch sheets or quit"), "Tips names the Autosave toggle and the file/cloud-location condition (sweep-127 ui: the truncated duplicate sentence is deleted; the delay is stated once)");
+  ok(!menus.includes("Titer autosaves 10 seconds after you stop editing, and when you switch sheets or quit."), "Tips no longer states autosave unconditionally");
+  ok(menus.includes("frozen sheets keep their snapshot"), "Tips scopes the updates-at-once claim to unfrozen sheets");
+  const step = (id: string) => GUIDE_STEPS.find((s) => s.id === id)?.body ?? "";
+  ok(!step("welcome").includes("running entirely on your computer"), "guide welcome no longer claims the app runs entirely on the computer");
+  ok(step("import").includes(".prism, .pzfx, or .pzf file"), "guide import step names .pzf alongside .prism and .pzfx");
+  ok(step("analysis").includes("frozen sheets keep their snapshot until unfrozen"), "guide analysis step scopes updates-at-once past frozen sheets");
+  ok(step("graph").includes("View → Gallery shows the graphs from your tables on one sheet"), "guide gallery claim matches galleryItems (table graphs only)");
+  ok(!step("graph").includes("shows every graph on one sheet"), "guide no longer claims the Gallery shows every graph");
+  const inspector = read("src/components/inspector.tsx");
+  ok(inspector.includes("nothing is saved until you save it yourself"), "inspector Auto-save section has an honest off branch");
+  const prefs = read("src/components/preferences-dialog.tsx");
+  ok(prefs.includes('isMac ? "⌘S" : "Ctrl+S"'), "Preferences autosave-off shortcut follows the platform");
+  ok(!prefs.includes("your changes are lost when the window closes"), "Preferences no longer says unsaved changes are simply lost on close (the prompt asks)");
+  ok(!prefs.includes("feedback stays on this Mac"), "Preferences feedback wording is platform-neutral (unset state)");
+  ok(!prefs.includes("feedback is saved on this Mac"), "Preferences feedback wording is platform-neutral (off state)");
+  const shell = read("src/components/app-shell.tsx");
+  ok(!shell.includes('title="Save (CmdOrCtrl+S)"'), "toolbar Save tooltip no longer shows the raw accelerator token");
+  ok(shell.includes('isMac ? "Save (⌘S)" : "Save (Ctrl+S)"'), "toolbar Save tooltip is platform-aware");
+  const statusBar = read("src/components/status-bar.tsx");
+  ok(statusBar.includes("Terminal (Ctrl+` or Cmd+`)"), "status-bar Terminal tooltip names both keys the handler accepts");
+  const match = read("src/views/graphs/match-graph.tsx");
+  ok(match.includes("data, title and axis ranges stay its own"), "Unify tooltip scopes propagation to style fields");
+  const feedback = read("src/components/send-feedback-dialog.tsx");
+  ok(!feedback.includes("Saved on this Mac"), "Send Feedback results are platform-neutral");
+  ok(feedback.includes("Saved on this computer"), "Send Feedback results say this computer");
+  const crash = read("src/components/crash-report-dialog.tsx");
+  ok(!crash.includes("saved on this Mac"), "crash-report wording is platform-neutral");
+  ok(crash.includes("saved on this computer"), "crash-report wording says this computer");
+  const aiConn = read("src/components/ai-connections-dialog.tsx");
+  ok(aiConn.includes("the report stays on this computer"), "AI Connections feedback fallback is platform-neutral");
+});
+
+// README/docs audit (lane L3): the counts and licence badge in the public
+// docs must match the code — 66 registered graph types (61 picker + 5 FlowJo),
+// the full export format/DPI lists, the GPL-3.0-or-later grant, the Intel
+// DMG release, the main-suite check count, and the vendored webR package table.
+check("README and repo docs state counts, formats and licence that match the code", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const readme = readFileSync(join(root, "README.md"), "utf8");
+  ok(
+    readme.includes("**66 graph types** (61 in the standard pickers, plus 5 opt-in FlowJo types)"),
+    "README graph-type count must match GRAPHS in src/views/graphs/index.ts (66)",
+  );
+  ok(
+    readme.includes("EPS or BMP at 100, 150, 300, 600, 900 or 1200 DPI"),
+    "README export formats/DPI must match EXPORT_FORMATS and RESOLUTIONS in graph-export.ts",
+  );
+  ok(readme.includes("license-GPL--3.0--or--later"), "README licence badge must say GPL-3.0-or-later");
+  const pkgVersion = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string }).version;
+  ok(
+    readme.includes(`releases/download/v${pkgVersion}/Titer-${pkgVersion}-x64.dmg) is v${pkgVersion}`),
+    "README Intel Mac DMG line must name the current release's Intel build (the x64 DMG ships with every release)",
+  );
+  // The README's check-count claim is a lower bound verified by counting
+  // registrations, not by string-matching a stale exact total: count
+  // top-level check(...) registrations in checks.ts and its modules.
+  const countRegistrations = (source: string) => source.match(/^\s*check\(/gm)?.length ?? 0;
+  const registeredChecks =
+    countRegistrations(readFileSync(join(root, "tests/checks.ts"), "utf8")) +
+    readdirSync(join(root, "tests/checks"))
+      .filter((name) => name.endsWith(".ts"))
+      .reduce((sum, name) => sum + countRegistrations(readFileSync(join(root, "tests/checks", name), "utf8")), 0);
+  ok(readme.includes("over 2,100 checks"), "README must state the main suite's check count as the verified lower bound");
+  ok(
+    registeredChecks > 2100,
+    `README claims over 2,100 checks in the main suite; counted ${registeredChecks} registrations`,
+  );
+  const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
+  ok(agents.includes("(GPL-3.0-or-later)"), "AGENTS.md must state the GPL-3.0-or-later grant");
+  const notices = readFileSync(join(root, "THIRD-PARTY-NOTICES.md"), "utf8");
+  ok(notices.includes("72 R packages"), "THIRD-PARTY-NOTICES.md vendored count must match webr-repo/MANIFEST.json");
+  ok(notices.includes("| Deriv | 4.3.5 | GPL (>= 3) |"), "THIRD-PARTY-NOTICES.md must list every vendored package");
+});
+
+// Settings-labels accuracy (L7): every Preferences / AI Connections /
+// Connected Storage / feedback-dialog description traced to its consumer.
+// The corrected texts below fail on the pre-audit wording (autosave saving
+// untitled projects and losing changes on close, the default font applying
+// only to new graphs, graph alerts firing only on an empty graph, Box
+// opening only .hlx/.prism, FlowJo reaching AI assistants on its own
+// toggle, feedback sharing sending only the typed text) and pass on the
+// audit wording, which matches the consumers in autosave.ts /
+// use-document.ts, plot-helpers.ts, graph-alerts.ts, remote-picker.tsx,
+// mcp/settings.rs allowlist, and tools_read.rs feedback context.
+check("settings-labels-accuracy: settings descriptions match their consumers", () => {
+  const prefs = readFileSync("src/components/preferences-dialog.tsx", "utf8");
+  ok(prefs.includes("when you switch sheets, and when you quit — only for projects"), "autosave says when it saves and for which projects");
+  ok(!prefs.includes("your changes are lost when the window closes"), "autosave off no longer claims changes are lost on close");
+  ok(!prefs.includes("with each new data table"), "info auto-create no longer claims every new table");
+  ok(!prefs.includes("can't silently make a"), "category autocomplete no longer claims typos cannot make a level");
+  ok(prefs.includes("level instead of typing a new one by mistake"), "category autocomplete describes offering the existing level");
+  ok(prefs.includes("The font graphs and figures are set in."), "default font describes graphs and figures, not only new ones");
+  ok(!prefs.includes("The font new graphs"), "default font no longer scopes itself to new graphs");
+  ok(prefs.includes("when error bars have no error values to show, when points fall"), "graph alerts names the alerts that fire");
+  ok(!prefs.includes("a graph with nothing to draw says so"), "graph alerts no longer claim an empty graph always warns");
+  ok(prefs.includes("AI assistants also need the FlowJo group on in AI Connections"), "FlowJo toggle names the MCP permission it also needs");
+  ok(!prefs.includes("and to AI assistants through MCP"), "FlowJo toggle no longer implies its own switch reaches MCP");
+  ok(prefs.includes("Share feedback with the Titer team"), "feedback toggle drops the anonymous claim its payload does not keep");
+  ok(!prefs.includes("Share anonymous feedback"), "feedback toggle no longer calls the payload anonymous");
+  ok(prefs.includes('"Printed at the top of the page"'), "print header placeholder no longer promises every page");
+  const ai = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
+  ok(ai.includes("Needs a Secure MCP Tunnel or public endpoint to reach ChatGPT's cloud."), "ChatGPT row states the reachability need instead of naming the button's method");
+  ok(!ai.includes("Connect through a Secure MCP Tunnel."), "ChatGPT row no longer implies Connect tunnels");
+  ok(ai.includes("app version and operating system, and what was open"), "error-report description lists the operating system the payload carries");
+  const cloud = readFileSync("src/components/cloud-settings.tsx", "utf8");
+  ok(cloud.includes("Open, edit and save project files in Box"), "Connected Storage no longer limits Box files to .hlx and .prism");
+  ok(!cloud.includes(".hlx and .prism files in Box"), "Connected Storage drops the stale format list");
+  const consent = readFileSync("src/components/feedback-consent-dialog.tsx", "utf8");
+  ok(consent.includes("the name of the project file it was sent from"), "feedback consent lists the project file name the AI path attaches");
+  ok(!consent.includes("only the feedback text your AI sends"), "feedback consent no longer claims only the typed text is shared");
+  const send = readFileSync("src/components/send-feedback-dialog.tsx", "utf8");
+  ok(send.includes("Only the text below, plus the app version and operating system, is ever shared"), "Send Feedback names the app version and OS the UI path attaches");
+  ok(!send.includes("Only the text below is ever shared"), "Send Feedback no longer claims only the typed text is shared");
+  const crash = readFileSync("src/components/crash-report-dialog.tsx", "utf8");
+  ok(crash.includes("system, and what was open. No file paths"), "crash dialog lists app version, operating system, and what was open");
+  ok(!crash.includes("No file names with your"), "crash dialog no longer describes the scrubbing it does not do");
+});
+
+// ── L6 survival edges ────────────────────────────────────────────────────
+// Edge inputs for the survival runners (log-rank/Gehan/trend, group Cox,
+// Cox PH) and the Kaplan-Meier medians behind them. Expected values are
+// hand computations (hypergeometric O−E/V per event time) or R at unit
+// scale (survdiff depends only on orderings and ties, so a rescale must
+// not change it) — never the code under test at the same scale. FINDING
+// pins assert deliberate current behaviour that a fix would change only
+// as a method change (see the Cox separation pin).
+const l6Stat = (out: Awaited<ReturnType<typeof runAnalysis>>, label: string) =>
+  "error" in out ? undefined : out.stats.find((s) => s.label === label)?.value;
+
+check("L6 survival: every event tied at one time reports medians, no comparison, no crash", async () => {
+  // Both groups: two events at t=5 and nobody else. At the only event time
+  // D=N, so the log-rank variance is 0 and R's survdiff stops with a
+  // Lapack singular-matrix error — which used to abort the whole analysis
+  // ("Could not run the test: Lapack routine dgesv..."). The medians are
+  // still meaningful (5 and 5); the comparison is open, with its reason.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "5", "1", ""],
+      ["", "5", "1", ""],
+      ["", "5", "", "1"],
+      ["", "5", "", "1"],
+    ],
+  );
+  for (const curveTest of ["logrank", "gehan"] as const) {
+    const out = await runAnalysis("survival", data, { curveTest, correction: "holm" });
+    if ("error" in out) throw new Error(`survival/${curveTest}: ${out.error}`);
+    strictEqual(l6Stat(out, "Chi-square"), null, `${curveTest}: no chi-square`);
+    strictEqual(l6Stat(out, "P value"), null, `${curveTest}: no P value`);
+    strictEqual(out.survivalGroups?.[0]?.median, 5, `${curveTest}: A median`);
+    strictEqual(out.survivalGroups?.[1]?.median, 5, `${curveTest}: B median`);
+    ok(/could not be computed/.test(out.notes), `${curveTest}: notes say why, got: ${out.notes}`);
+  }
+});
+
+check("L6 survival: tiny times (1e-308) analyse instead of crashing survdiff", async () => {
+  // One event per group at 1e-308 and 1e-307: survdiff's chi-square solve
+  // is exactly singular at this scale in R (Lapack dgesv) and used to abort
+  // the run. Rescaled to (0.1, 1) it is the hand case: at t=1e-308,
+  // O−E = 1−0.5 = 0.5 with variance 0.25, so chi-square = 1, the
+  // Mantel-Haenszel HR is exp(0.5/0.25) = e^2, and the log-rank HR is
+  // (1/0.5)/(1/1.5) = 3. Medians are the event times themselves.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1e-308", "1", ""],
+      ["", "1e-307", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  close(l6Stat(out, "Chi-square"), 1, 1e-9, "tiny chi-square");
+  close(l6Stat(out, "P value"), 0.31731050786291415, 1e-9, "tiny P value");
+  close(l6Stat(out, "Hazard ratio (Mantel-Haenszel), A / B"), Math.exp(2), 1e-9, "tiny MH hazard ratio");
+  close(l6Stat(out, "Hazard ratio (log-rank), A / B"), 3, 1e-9, "tiny log-rank hazard ratio");
+  const medians = out.survivalGroups!.map((g) => g.median);
+  ok(medians[0] != null && Math.abs(medians[0]! / 1e-308 - 1) < 1e-9, `A median at its event time, got ${medians[0]}`);
+  ok(medians[1] != null && Math.abs(medians[1]! / 1e-307 - 1) < 1e-9, `B median at its event time, got ${medians[1]}`);
+});
+
+check("L6 survival: three disjoint groups show no vacuous chi-square 0 / P = 1", async () => {
+  // A and B are censored at 1–4; only C has events (10, 11), when C alone
+  // is at risk. R's survdiff returns chi-square 0 (P = 1) from its
+  // generalized inverse — the same artefact the 2-group runner already
+  // blanks. The overall test and every pair must be open, not P = 1.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B", "C"],
+    [
+      ["", "1", "0", "", ""],
+      ["", "2", "0", "", ""],
+      ["", "3", "", "0", ""],
+      ["", "4", "", "0", ""],
+      ["", "10", "", "", "1"],
+      ["", "11", "", "", "1"],
+    ],
+  );
+  for (const curveTest of ["logrank", "gehan", "trend"] as const) {
+    const out = await runAnalysis("survival", data, { curveTest, correction: "holm" });
+    if ("error" in out) throw new Error(out.error);
+    strictEqual(l6Stat(out, "Chi-square"), null, `${curveTest}: no overall chi-square`);
+    strictEqual(l6Stat(out, "P value"), null, `${curveTest}: no overall P value`);
+    ok(
+      out.comparisons!.every((c) => c.p === null && c.diff === null),
+      `${curveTest}: every pair open, got ${JSON.stringify(out.comparisons)}`,
+    );
+    ok(/risk sets do not overlap/.test(out.notes), `${curveTest}: notes explain, got: ${out.notes}`);
+  }
+});
+
+check("L6 survival: a disjoint pair is open and an event-less pair has no HR of 0", async () => {
+  // A events at 10,11; B censored at 1,2 (never at risk at A's events, so
+  // the A–B pair is disjoint: its survdiff chi-square 0 / P = 1 is the
+  // generalized-inverse artefact). C events at 1,2,3 overlap both. In the
+  // B–C pair B was at risk at C's early events (the pair P is real) but B
+  // has no event, so its log-rank HR (O/E ratio) is 0/E = 0 — displayed
+  // before as the number 0. Both must be open now.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B", "C"],
+    [
+      ["", "10", "1", "", ""],
+      ["", "11", "1", "", ""],
+      ["", "1", "", "0", ""],
+      ["", "2", "", "0", ""],
+      ["", "1", "", "", "1"],
+      ["", "2", "", "", "1"],
+      ["", "3", "", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.comparisons![0].p, null, "A–B pair P open, not 1");
+  strictEqual(out.comparisons![0].diff, null, "A–B pair HR open");
+  strictEqual(out.comparisons![2].diff, null, "B–C pair HR open, not 0");
+  ok(out.comparisons![1].p !== null && out.comparisons![2].p !== null, "pairs with overlap keep their P values");
+});
+
+check("L6 survival: an event-less first group gives an open log-rank HR, not 0 with CI [0, 0]", async () => {
+  // B (first) all censored at 10–13, A all events at 1–4. Hand O−E for A:
+  // 0.5 + 4/7 + 2/3 + 0.8 = 2.538095, V = 0.87712 (per-time hypergeometric
+  // terms), so chi-square = 7.3444 and MH HR(A/B) = exp(2.538095/0.87712)
+  // = 18.0594; B/A is its reciprocal. The log-rank HR (O_B/E_B)/(O_A/E_A)
+  // has O_B = 0, so it is 0 with a [0, 0] interval from the exp formula —
+  // the mirror of the Inf case the runner already blanks. Open, not 0.
+  const data = logRankTable(
+    ["Title", "Days", "B", "A"],
+    [
+      ["", "10", "0", ""],
+      ["", "11", "0", ""],
+      ["", "12", "0", ""],
+      ["", "13", "0", ""],
+      ["", "1", "", "1"],
+      ["", "2", "", "1"],
+      ["", "3", "", "1"],
+      ["", "4", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  close(l6Stat(out, "Chi-square"), 7.344406814715233, 1e-9, "chi-square");
+  close(l6Stat(out, "Hazard ratio (Mantel-Haenszel), B / A"), 0.055372692260011395, 1e-9, "MH hazard ratio (reciprocal)");
+  strictEqual(l6Stat(out, "Hazard ratio (log-rank), B / A"), null, "log-rank HR open, not 0");
+  // The CI rows after the (log-rank) HR label (the MH interval above them
+  // is finite and shared-label, so locate by position).
+  const labels = out.stats.map((s) => s.label);
+  const lrAt = labels.findIndex((l) => l.startsWith("Hazard ratio (log-rank)"));
+  strictEqual(out.stats[lrAt + 1]?.value, null, "log-rank HR CI lower open");
+  strictEqual(out.stats[lrAt + 2]?.value, null, "log-rank HR CI upper open");
+});
+
+check("L6 survival: heavy event-time ties match hand log-rank and Gehan-Breslow values", async () => {
+  // A: events 5,5,10, censored 10. B: events 5,10,10,15.
+  // Log-rank by hand (hypergeometric per event time): t=5 (N=8,D=3):
+  // O_A−E_A = 2−1.5 = 0.5, var 0.535714; t=10 (N=5,D=3): 1−1.2 = −0.2,
+  // var 0.36; t=15 adds nothing. Chi-square = 0.3²/0.895714 = 0.100478,
+  // MH HR = exp(0.3/0.895714) = 1.39784, log-rank HR = (3/2.7)/(4/4.3) =
+  // 1.194444. Gehan-Breslow weights each time by N: Z = 8(0.5)+5(−0.2) = 3,
+  // V = 34.2857+9 = 43.2857, chi-square = 9/43.2857 = 0.207921.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "5", "1", ""],
+      ["", "5", "1", ""],
+      ["", "10", "1", ""],
+      ["", "10", "0", ""],
+      ["", "5", "", "1"],
+      ["", "10", "", "1"],
+      ["", "10", "", "1"],
+      ["", "15", "", "1"],
+    ],
+  );
+  const lr = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in lr) throw new Error(lr.error);
+  close(l6Stat(lr, "Chi-square"), 0.1004784688995214, 1e-9, "tied log-rank chi-square");
+  close(l6Stat(lr, "Hazard ratio (Mantel-Haenszel), A / B"), 1.3978400581731056, 1e-9, "tied MH hazard ratio");
+  close(l6Stat(lr, "Hazard ratio (log-rank), A / B"), 1.1944444444444442, 1e-9, "tied log-rank hazard ratio");
+  const gh = await runAnalysis("survival", data, { curveTest: "gehan", correction: "holm" });
+  if ("error" in gh) throw new Error(gh.error);
+  close(l6Stat(gh, "Chi-square"), 0.20792079207920794, 1e-9, "tied Gehan chi-square");
+});
+
+check("L6 survival: one subject per group matches hand values", async () => {
+  // A event at 1, B event at 2: O−E = 0.5, V = 0.25 at t=1 (var 0 at t=2),
+  // so chi-square = 1, MH HR = e^2, log-rank HR = (1/0.5)/(1/1.5) = 3.
+  // With B censored at 2 instead, the log-rank HR's denominator O_B = 0
+  // makes it infinite — open — while chi-square and MH are unchanged.
+  const bothEvents = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1", "1", ""],
+      ["", "2", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", bothEvents, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  close(l6Stat(out, "Chi-square"), 1, 1e-9, "1v1 chi-square");
+  close(l6Stat(out, "Hazard ratio (Mantel-Haenszel), A / B"), Math.exp(2), 1e-9, "1v1 MH hazard ratio");
+  close(l6Stat(out, "Hazard ratio (log-rank), A / B"), 3, 1e-9, "1v1 log-rank hazard ratio");
+  const oneCensored = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1", "1", ""],
+      ["", "2", "", "0"],
+    ],
+  );
+  const out2 = await runAnalysis("survival", oneCensored, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out2) throw new Error(out2.error);
+  close(l6Stat(out2, "Chi-square"), 1, 1e-9, "1v1-censored chi-square");
+  strictEqual(l6Stat(out2, "Hazard ratio (log-rank), A / B"), null, "log-rank HR open when a group has no event");
+});
+
+check("L6 cox: disjoint follow-up opens the model tests instead of 0 on 0 df", async () => {
+  // B censored at 1,2,2 — never at risk at A's events (10, 12) — so coxph
+  // cannot estimate B's coefficient (NA) and its summary tests degrade to
+  // artefacts (LR chi-square 0 on df 0, P = 1, concordance 0.5). Open them
+  // all and say why; the HR row stays, open.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "10", "1", ""],
+      ["", "12", "1", ""],
+      ["", "15", "0", ""],
+      ["", "1", "", "0"],
+      ["", "2", "", "0"],
+      ["", "2", "", "0"],
+    ],
+  );
+  const out = await runAnalysis("cox", data, {});
+  if ("error" in out) throw new Error(out.error);
+  for (const label of [
+    "Likelihood ratio chi-square",
+    "df",
+    "P value (likelihood ratio test)",
+    "Wald chi-square",
+    "Score (log-rank) chi-square",
+    "Concordance",
+  ]) {
+    strictEqual(l6Stat(out, label), null, `${label} open`);
+  }
+  strictEqual(out.hazardRatios?.[0]?.ratio, null, "HR open");
+  ok(/cannot be computed/.test(out.notes), `notes explain, got: ${out.notes}`);
+});
+
+check("L6 cox and Cox PH: tiny times fit like unit-scale times, not the null fit", async () => {
+  // coxph ties times within an absolute tolerance: at 1e-308 scale it read
+  // every event time as tied and returned HR 1 with all tests 0 (the null
+  // fit) — silently wrong numbers. Times rescaled by a positive constant
+  // give the identical partial likelihood. Group Cox (A events at 1,2;
+  // B at 3,4, ×1e-308): score chi-square is the log-rank value by hand,
+  // (0.5 + 2/3)²/(0.25 + 2/9) = 2.882353; the HR itself is a separation
+  // stop (see the pinned FINDING below), so assert it is tiny, not 1.
+  const tinyCox = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1e-308", "1", ""],
+      ["", "2e-308", "1", ""],
+      ["", "3e-308", "", "1"],
+      ["", "4e-308", "", "1"],
+    ],
+  );
+  const cox = await runAnalysis("cox", tinyCox, {});
+  if ("error" in cox) throw new Error(cox.error);
+  close(l6Stat(cox, "Score (log-rank) chi-square"), 2.8823529411764697, 1e-9, "tiny cox score chi-square");
+  const ratio = cox.hazardRatios?.[0]?.ratio;
+  ok(ratio != null && ratio < 1e-6, `tiny cox HR is the separation stop, not 1, got ${ratio}`);
+  // Cox PH on the same shape at 1e-308 must equal its unit-scale fit
+  // (R coxph at unit scale: HR 0.7603717524570791, LR chi-square
+  // 0.07326291732657886 — measured in R, independent of this path).
+  const rows = (scale: string[]): TableData["rows"] => [
+    [null, scale[0], "1", "0"],
+    [null, scale[1], "1", "0"],
+    [null, scale[2], "0", "0"],
+    [null, scale[3], "1", "1"],
+    [null, scale[4], "1", "1"],
+    [null, scale[5], "0", "1"],
+  ];
+  const tiny = await runAnalysis(
+    "cox-proportional-hazards",
+    { columns: ["Title", "Time", "Status", "X"], rows: rows(["1e-308", "3e-308", "6e-308", "2e-308", "5e-308", "7e-308"]) },
+    { time: "Time", status: "Status", covariates: ["X"] },
+  );
+  if ("error" in tiny) throw new Error(tiny.error);
+  close(tiny.coefficients?.[0]?.hazardRatio, 0.7603717524570791, 1e-9, "tiny Cox PH hazard ratio");
+  close(l6Stat(tiny, "Likelihood ratio chi-square"), 0.07326291732657886, 1e-9, "tiny Cox PH LR chi-square");
+});
+
+check("L6 pinned FINDING: a median landing exactly on 50% is R's midpoint, not the smallest such time", async () => {
+  // A: events at 1,2,3,4 (n=4) — S hits exactly 0.5 at t=2, so the
+  // textbook "smallest t with S ≤ 0.5" median is 2. R's survfit print and
+  // quantile() both report 2.5 (the midpoint to the next event), and the
+  // runner reports R's number. FINDING (documented divergence, R wins per
+  // lane method): changing this to 2 is a method change, not a bug fix.
+  // B (all censored) has no median and no bounds.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1", "1", ""],
+      ["", "2", "1", ""],
+      ["", "3", "1", ""],
+      ["", "4", "1", ""],
+      ["", "10", "", "0"],
+      ["", "11", "", "0"],
+      ["", "12", "", "0"],
+      ["", "13", "", "0"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.survivalGroups?.[0]?.median, 2.5, "R midpoint median at an exact 50% step");
+  strictEqual(out.survivalGroups?.[0]?.low, 1, "R lower bound");
+  strictEqual(out.survivalGroups?.[0]?.high, null, "upper bound open");
+  strictEqual(out.survivalGroups?.[1]?.median, null, "all-censored group median open");
+});
+
+check("L6 pinned FINDING: a median never reached still reports R's lone lower bound", async () => {
+  // A: events at 1,2 then censored 3,4,5 — S ends at 0.6, never 0.5, so
+  // the median is open; R's quantile still returns a lower bound (1, where
+  // the upper band of S crosses 50%) with no upper bound. The runner
+  // reports R's triple (—, 1, —). FINDING (documented): the lone bound is
+  // R-faithful, not a fabricated interval.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1", "1", ""],
+      ["", "2", "1", ""],
+      ["", "3", "0", ""],
+      ["", "4", "0", ""],
+      ["", "5", "0", ""],
+      ["", "1", "", "1"],
+      ["", "2", "", "1"],
+      ["", "3", "", "1"],
+      ["", "4", "", "1"],
+      ["", "5", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.survivalGroups?.[0]?.median, null, "median open (never reaches 50%)");
+  strictEqual(out.survivalGroups?.[0]?.low, 1, "R lower bound still reported");
+  strictEqual(out.survivalGroups?.[0]?.high, null, "upper bound open");
+});
+
+check("L6 pinned FINDING: Cox separation prints coxph's stopped HR under its non-convergence warning", async () => {
+  // B has no events (all censored after A's events): the Cox coefficient
+  // diverges (monotone likelihood) and R's coxph stops at an iteration
+  // limit with a huge SE — HR ≈ 2.5e-10, CI lower underflows to 0, Wald
+  // P ≈ 1 while the LR and score tests are significant (Hauck–Donner).
+  // The runner prints R's stopped values and warns they cannot be relied
+  // on. FINDING (documented): blanking or penalizing these is a method
+  // change (cf. Cox PH, which errors on an unestimable coefficient only
+  // when it is NA, not when coxph stops finite). Cox PH shows the same
+  // stopped shape with its own warning.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1", "1", ""],
+      ["", "2", "1", ""],
+      ["", "3", "1", ""],
+      ["", "4", "1", ""],
+      ["", "10", "", "0"],
+      ["", "11", "", "0"],
+      ["", "12", "", "0"],
+      ["", "13", "", "0"],
+    ],
+  );
+  const cox = await runAnalysis("cox", data, {});
+  if ("error" in cox) throw new Error(cox.error);
+  const hr = cox.hazardRatios?.[0];
+  ok(hr != null && hr.ratio != null && hr.ratio < 1e-6 && hr.ratio > 0, `stopped HR printed, got ${hr?.ratio}`);
+  strictEqual(hr?.low, 0, "CI lower underflows to 0 in R");
+  strictEqual(hr?.high, null, "CI upper open (exp overflow)");
+  ok((l6Stat(cox, "Wald test P") ?? 0) > 0.99, "Wald P near 1 (Hauck–Donner)");
+  close(l6Stat(cox, "P value (likelihood ratio test)"), 0.003557343917216867, 1e-9, "LR P still significant");
+  ok(/did not converge/.test(cox.notes), `warning present, got: ${cox.notes}`);
+  const sep: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      [null, "1", "1", "0"],
+      [null, "2", "1", "0"],
+      [null, "3", "1", "0"],
+      [null, "10", "0", "1"],
+      [null, "11", "0", "1"],
+      [null, "12", "0", "1"],
+    ],
+  };
+  const ph = await runAnalysis("cox-proportional-hazards", sep, { time: "Time", status: "Status", covariates: ["X"] });
+  if ("error" in ph) throw new Error(ph.error);
+  const coef = ph.coefficients?.[0];
+  ok(coef != null && coef.hazardRatio != null && coef.hazardRatio < 1e-6, `Cox PH stopped HR, got ${coef?.hazardRatio}`);
+  strictEqual(coef?.low, 0, "Cox PH CI lower underflows to 0 in R");
+  strictEqual(coef?.high, null, "Cox PH CI upper open");
+  ok(/warning/.test(ph.notes), `Cox PH warning present, got: ${ph.notes}`);
+});
+
+check("L6 survival: a censored subject at time 0 is rejected like an event at 0", async () => {
+  // Times must be positive whatever the code (plan 27, shared with Cox):
+  // the existing pin covers an event at 0; a censoring at 0 errors the
+  // same way, in words, naming the group.
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "0", "0", ""],
+      ["", "5", "1", ""],
+      ["", "3", "", "1"],
+      ["", "7", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  ok("error" in out && out.error.includes("must be positive"), `zero time refused, got ${JSON.stringify(out).slice(0, 160)}`);
+});
+
+check("L6 survival/cox/CoxPH: subnormal tiny times (1e-320) rescale by division, not by an overflowing reciprocal", async () => {
+  // 1/max(t) overflows to Inf below ~5.6e-309, so multiplying by the
+  // reciprocal breaks where dividing by max(t) works: every scaled time
+  // must still land in (0, 1]. Hand values are the unit-scale ones:
+  // 1v1 chi-square 1, MH e^2, log-rank HR 3 (Gehan chi-square 1 too);
+  // the Cox score chi-square is the log-rank 2.882353; Cox PH matches
+  // its unit-scale fit (HR 0.7603717524570791, LR chi-square
+  // 0.07326291732657886, as in the 1e-308 pin above).
+  const tiny = ["1e-320", "2e-320", "3e-320", "4e-320"];
+  const surv = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", tiny[0], "1", ""],
+      ["", tiny[1], "", "1"],
+    ],
+  );
+  for (const curveTest of ["logrank", "gehan"] as const) {
+    const out = await runAnalysis("survival", surv, { curveTest, correction: "holm" });
+    if ("error" in out) throw new Error(`survival/${curveTest}: ${out.error}`);
+    close(l6Stat(out, "Chi-square"), 1, 1e-9, `subnormal ${curveTest} chi-square`);
+    const medians = out.survivalGroups!.map((g) => g.median);
+    ok(medians[0] != null && Math.abs(medians[0]! / 1e-320 - 1) < 1e-9, `subnormal A median, got ${medians[0]}`);
+    ok(medians[1] != null && Math.abs(medians[1]! / 2e-320 - 1) < 1e-9, `subnormal B median, got ${medians[1]}`);
+    if (curveTest === "logrank") {
+      close(l6Stat(out, "Hazard ratio (Mantel-Haenszel), A / B"), Math.exp(2), 1e-9, "subnormal MH hazard ratio");
+      close(l6Stat(out, "Hazard ratio (log-rank), A / B"), 3, 1e-9, "subnormal log-rank hazard ratio");
+    }
+  }
+  const cox = await runAnalysis(
+    "cox",
+    logRankTable(
+      ["Title", "Days", "A", "B"],
+      [
+        ["", tiny[0], "1", ""],
+        ["", tiny[1], "1", ""],
+        ["", tiny[2], "", "1"],
+        ["", tiny[3], "", "1"],
+      ],
+    ),
+    {},
+  );
+  if ("error" in cox) throw new Error(cox.error);
+  close(l6Stat(cox, "Score (log-rank) chi-square"), 2.8823529411764697, 1e-9, "subnormal cox score chi-square");
+  const rows = (scale: string[]): TableData["rows"] => [
+    [null, scale[0], "1", "0"],
+    [null, scale[1], "1", "0"],
+    [null, scale[2], "0", "0"],
+    [null, scale[3], "1", "1"],
+    [null, scale[4], "1", "1"],
+    [null, scale[5], "0", "1"],
+  ];
+  const ph = await runAnalysis(
+    "cox-proportional-hazards",
+    { columns: ["Title", "Time", "Status", "X"], rows: rows(["1e-320", "3e-320", "6e-320", "2e-320", "5e-320", "7e-320"]) },
+    { time: "Time", status: "Status", covariates: ["X"] },
+  );
+  if ("error" in ph) throw new Error(ph.error);
+  close(ph.coefficients?.[0]?.hazardRatio, 0.7603717524570791, 1e-9, "subnormal Cox PH hazard ratio");
+  close(l6Stat(ph, "Likelihood ratio chi-square"), 0.07326291732657886, 1e-9, "subnormal Cox PH LR chi-square");
+});
+
+check("L6 survival: huge times (1e308) analyse like unit-scale times", async () => {
+  // The same hand case at 1e308 scale: chi-square 1, MH e^2, log-rank
+  // HR 3, medians at the event times. survdiff's solve is singular at
+  // this scale too, so the retry must rescale by dividing by max(t).
+  const data = logRankTable(
+    ["Title", "Days", "A", "B"],
+    [
+      ["", "1e308", "1", ""],
+      ["", "1.5e308", "", "1"],
+    ],
+  );
+  const out = await runAnalysis("survival", data, { curveTest: "logrank", correction: "holm" });
+  if ("error" in out) throw new Error(out.error);
+  close(l6Stat(out, "Chi-square"), 1, 1e-9, "huge chi-square");
+  close(l6Stat(out, "Hazard ratio (Mantel-Haenszel), A / B"), Math.exp(2), 1e-9, "huge MH hazard ratio");
+  close(l6Stat(out, "Hazard ratio (log-rank), A / B"), 3, 1e-9, "huge log-rank hazard ratio");
+  const medians = out.survivalGroups!.map((g) => g.median);
+  ok(medians[0] != null && Math.abs(medians[0]! / 1e308 - 1) < 1e-9, `huge A median, got ${medians[0]}`);
+  ok(medians[1] != null && Math.abs(medians[1]! / 1.5e308 - 1) < 1e-9, `huge B median, got ${medians[1]}`);
+});
+
+check("L6 conclusions: an open comparison reads as not computed, and pair counts only tested pairs", async () => {
+  // The runners blank an undefined comparison (P open); the plain-words
+  // conclusion must not then say the data don't show a difference, and
+  // "X of Y pairs" must count only pairs that were actually tested.
+  const dataset = { titles: [], columns: [], sets: [] } as unknown as Dataset;
+  const tied = await runAnalysis(
+    "survival",
+    logRankTable(
+      ["Title", "Days", "A", "B"],
+      [
+        ["", "5", "1", ""],
+        ["", "5", "1", ""],
+        ["", "5", "", "1"],
+        ["", "5", "", "1"],
+      ],
+    ),
+    { curveTest: "logrank", correction: "holm" },
+  );
+  if ("error" in tied) throw new Error(tied.error);
+  const tiedConclusion = conclusionOf(
+    "survival",
+    { curveTest: "logrank", correction: "holm" },
+    tied as unknown as AnalysisResult,
+    undefined,
+    dataset,
+  );
+  ok(/could not be computed/.test(tiedConclusion ?? ""), `tied-all conclusion, got: ${tiedConclusion}`);
+  ok(!/don't show a difference/.test(tiedConclusion ?? ""), `tied-all conclusion must not read as a negative result, got: ${tiedConclusion}`);
+  ok(/Median survival/.test(tiedConclusion ?? ""), `medians still reported, got: ${tiedConclusion}`);
+  // A–B disjoint (open), A–C and B–C tested: only the two tested pairs
+  // belong in the denominator.
+  const mixed = await runAnalysis(
+    "survival",
+    logRankTable(
+      ["Title", "Days", "A", "B", "C"],
+      [
+        ["", "10", "1", "", ""],
+        ["", "11", "1", "", ""],
+        ["", "1", "", "0", ""],
+        ["", "2", "", "0", ""],
+        ["", "1", "", "", "1"],
+        ["", "2", "", "", "1"],
+        ["", "3", "", "", "1"],
+      ],
+    ),
+    { curveTest: "logrank", correction: "holm" },
+  );
+  if ("error" in mixed) throw new Error(mixed.error);
+  const mixedConclusion = conclusionOf(
+    "survival",
+    { curveTest: "logrank", correction: "holm" },
+    mixed as unknown as AnalysisResult,
+    undefined,
+    dataset,
+  );
+  ok(/of 2 pairs/.test(mixedConclusion ?? ""), `pair denominator counts tested pairs only, got: ${mixedConclusion}`);
+  ok(!/of 3 pairs/.test(mixedConclusion ?? ""), `untested pair left the denominator, got: ${mixedConclusion}`);
+  // Cox with no estimable coefficient: the hazard comparison is open,
+  // not a negative result.
+  const cox = await runAnalysis(
+    "cox",
+    logRankTable(
+      ["Title", "Days", "A", "B"],
+      [
+        ["", "10", "1", ""],
+        ["", "12", "1", ""],
+        ["", "15", "0", ""],
+        ["", "1", "", "0"],
+        ["", "2", "", "0"],
+        ["", "2", "", "0"],
+      ],
+    ),
+    {},
+  );
+  if ("error" in cox) throw new Error(cox.error);
+  const coxConclusion = conclusionOf("cox", {}, cox as unknown as AnalysisResult, undefined, dataset);
+  ok(/could not be computed/.test(coxConclusion ?? ""), `cox no-fit conclusion, got: ${coxConclusion}`);
+  ok(!/don't show/.test(coxConclusion ?? ""), `cox conclusion must not read as a negative result, got: ${coxConclusion}`);
+});
+
+// ── L5 corr-regression-edges: extreme magnitudes never leak a raw R error or
+// blank inference. Reference values are R (cor.test/lm/summary) computed on
+// the same data divided by a power of ten (slope/R²/P invariant; intercepts
+// and SEs rescaled by the same factor) — derivation per case below. Base
+// behaviour: simple regression and correlation at 1e308/1e-308 errored with
+// "Could not run the test: missing value where TRUE/FALSE needed", multiple
+// regression returned correct slopes over null SE/P/R² (huge) or refused a
+// varying 1e-308 dependent as "constant" (its SD underflows to 0 in JS).
+check("corr-regression-edges: simple regression at 1e-308 and 1e308 magnitudes fits the scaled reference", async () => {
+  const rel = (got: number | null | undefined, want: number, what: string) => {
+    if (got == null || Math.abs(got - want) > 1e-6 * Math.abs(want))
+      throw new Error(`${what}: got ${got}, expected ${want} (scaled R reference)`);
+  };
+  const stat = (out: Awaited<ReturnType<typeof runAnalysis>>, label: string) =>
+    "error" in out ? undefined : out.stats.find((s) => s.label === label)?.value;
+  // Tiny: cells are [10,5,2,1,3] / [5.1,2.6,1.1,0.49,1.6] ×1e-309; R lm on the
+  // unscaled shape gives slope 0.5069291339, SE 0.006892950144,
+  // intercept 0.048897637795275124, intercept SE 0.03634356579977916,
+  // p 5.540582292e-6, R² 0.9994456345 (×1e-309 for the last two
+  // intercept quantities below).
+  const tiny = await runAnalysis(
+    "linear-regression",
+    {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        ["", "1e-308", "5.1e-309"],
+        ["", "5e-309", "2.6e-309"],
+        ["", "2e-309", "1.1e-309"],
+        ["", "1e-309", "4.9e-310"],
+        ["", "3e-309", "1.6e-309"],
+      ],
+    },
+    { forceOrigin: false },
+  );
+  if ("error" in tiny) throw new Error(`tiny regression errored: ${tiny.error}`);
+  rel(stat(tiny, "Slope"), 0.5069291339, "tiny slope");
+  rel(stat(tiny, "Slope SE"), 0.006892950144, "tiny slope SE");
+  rel(stat(tiny, "Y-intercept"), 4.88976378e-311, "tiny intercept");
+  rel(stat(tiny, "Y-intercept SE"), 3.63435658e-311, "tiny intercept SE");
+  rel(stat(tiny, "R squared"), 0.9994456345, "tiny R²");
+  rel(stat(tiny, "P value (slope ≠ 0)"), 5.540582292e-6, "tiny P");
+  rel(stat(tiny, "Sy.x"), 4.91288947e-311, "tiny Sy.x");
+  // Huge: cells are [100,50,20,10,30] / [51,26,11,4.9,16] ×1e306; R lm on the
+  // unscaled shape gives the same slope/SE/P/R², intercept 0.48897637795275206
+  // and intercept SE 0.36343565799779326 (×1e306 below).
+  const huge = await runAnalysis(
+    "linear-regression",
+    {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        ["", "1e308", "5.1e307"],
+        ["", "5e307", "2.6e307"],
+        ["", "2e307", "1.1e307"],
+        ["", "1e307", "4.9e306"],
+        ["", "3e307", "1.6e307"],
+      ],
+    },
+    { forceOrigin: false },
+  );
+  if ("error" in huge) throw new Error(`huge regression errored: ${huge.error}`);
+  rel(stat(huge, "Slope"), 0.5069291339, "huge slope");
+  rel(stat(huge, "Slope SE"), 0.006892950144, "huge slope SE");
+  rel(stat(huge, "Y-intercept"), 4.88976378e305, "huge intercept");
+  rel(stat(huge, "Y-intercept SE"), 3.63435658e305, "huge intercept SE");
+  rel(stat(huge, "R squared"), 0.9994456345, "huge R²");
+  rel(stat(huge, "P value (slope ≠ 0)"), 5.540582292e-6, "huge P");
+});
+
+check("corr-regression-edges: correlation at extreme magnitudes matches scaled cor.test", async () => {
+  const rel = (got: number | null | undefined, want: number, what: string) => {
+    if (got == null || Math.abs(got - want) > 1e-6 * Math.abs(want))
+      throw new Error(`${what}: got ${got}, expected ${want} (scaled cor.test)`);
+  };
+  // Same tiny shape as above: cor.test on [10,5,2,1,3]/[5.1,2.6,1.1,0.49,1.6]
+  // gives r 0.9997227788, p 5.540582292e-6, CI [0.9955771125,
+  // 0.9999826579] (correlation is scale-invariant).
+  const tiny = await runAnalysis(
+    "correlation",
+    {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        ["", "1e-308", "5.1e-309"],
+        ["", "5e-309", "2.6e-309"],
+        ["", "2e-309", "1.1e-309"],
+        ["", "1e-309", "4.9e-310"],
+        ["", "3e-309", "1.6e-309"],
+      ],
+    },
+    { method: "pearson", mode: "two-datasets", datasets: ["X", "Y"] },
+  );
+  if ("error" in tiny) throw new Error(`tiny correlation errored: ${tiny.error}`);
+  const tStat = (label: string) => tiny.stats.find((s) => s.label === label)?.value;
+  rel(tStat("Pearson r"), 0.9997227788, "tiny r");
+  rel(tStat("P value"), 5.540582292e-6, "tiny correlation P");
+  rel(tStat("95% CI lower"), 0.9955771125, "tiny CI lower");
+  rel(tStat("95% CI upper"), 0.9999826579, "tiny CI upper");
+  // Huge x-vs-every-y: cor.test on [100,50,20,10,30]/[51,26,11,4.9,16] gives
+  // r 0.9997227788, p 5.540582292e-6.
+  const huge = await runAnalysis(
+    "correlation",
+    {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        ["", "1e308", "5.1e307"],
+        ["", "5e307", "2.6e307"],
+        ["", "2e307", "1.1e307"],
+        ["", "1e307", "4.9e306"],
+        ["", "3e307", "1.6e307"],
+      ],
+    },
+    { method: "pearson", mode: "x-vs-every-y" },
+  );
+  if ("error" in huge) throw new Error(`huge correlation errored: ${huge.error}`);
+  const c = huge.correlations?.[0];
+  rel(c?.r, 0.9997227788, "huge r");
+  rel(c?.p, 5.540582292e-6, "huge correlation P");
+});
+
+check("corr-regression-edges: multiple regression at 1e307 and 1e-308 magnitudes fits the scaled reference", async () => {
+  const rel = (got: number | null | undefined, want: number, what: string) => {
+    if (got == null || Math.abs(got - want) > 1e-6 * Math.abs(want))
+      throw new Error(`${what}: got ${got}, expected ${want} (scaled R reference)`);
+  };
+  // One shape at two scales: Y=[11,16,21,26,31,36], X1=[10,5,2,1,2,3],
+  // X2=[3,1,4,2,5,3]. R lm on the unscaled shape: intercept 26.191082802547765
+  // (SE 9.935489105753092), X1 −1.9108280254777048 (SE 1.082334106,
+  // p 0.1756655061), X2 1.544585987 (SE 2.5344496498826277),
+  // R² 0.5796178344, F 2.068181818. Slopes/SEs of X1/X2 are
+  // invariant here (Y and X scaled together); the intercept/SE scale with Y.
+  const mk = (x1: string[], x2: string[], ys: string[]): TableData => ({
+    columns: ["Title", "Y", "X1", "X2"],
+    rows: ys.map((y, i) => ["", y, x1[i], x2[i]]),
+  });
+  const huge = await runAnalysis(
+    "multiple-regression",
+    mk(
+      ["1e307", "5e306", "2e306", "1e306", "2e306", "3e306"],
+      ["3e306", "1e306", "4e306", "2e306", "5e306", "3e306"],
+      ["1.1e307", "1.6e307", "2.1e307", "2.6e307", "3.1e307", "3.6e307"],
+    ),
+    { dependent: "Y", predictors: ["X1", "X2"] },
+  );
+  if ("error" in huge) throw new Error(`huge multiple regression errored: ${huge.error}`);
+  const hCoef = (term: string) => huge.coefficients?.find((c) => c.term === term);
+  rel(hCoef("Intercept")?.estimate, 2.61910828e307, "huge intercept");
+  rel(hCoef("Intercept")?.stdError, 9.935489106e306, "huge intercept SE");
+  rel(hCoef("X1")?.estimate, -1.910828025, "huge X1");
+  rel(hCoef("X1")?.stdError, 1.082334106, "huge X1 SE");
+  rel(hCoef("X1")?.p, 0.1756655061, "huge X1 P");
+  rel(hCoef("X2")?.estimate, 1.544585987, "huge X2");
+  rel(huge.stats.find((s) => s.label === "R squared")?.value, 0.5796178344, "huge R²");
+  rel(huge.stats.find((s) => s.label === "F")?.value, 2.068181818, "huge F");
+  const tiny = await runAnalysis(
+    "multiple-regression",
+    mk(
+      ["1e-308", "5e-309", "2e-309", "1e-309", "2e-309", "3e-309"],
+      ["3e-309", "1e-309", "4e-309", "2e-309", "5e-309", "3e-309"],
+      ["1.1e-308", "1.6e-308", "2.1e-308", "2.6e-308", "3.1e-308", "3.6e-308"],
+    ),
+    { dependent: "Y", predictors: ["X1", "X2"] },
+  );
+  if ("error" in tiny) throw new Error(`tiny multiple regression errored: ${tiny.error}`);
+  const tCoef = (term: string) => tiny.coefficients?.find((c) => c.term === term);
+  rel(tCoef("Intercept")?.estimate, 2.61910828e-308, "tiny intercept");
+  rel(tCoef("X1")?.estimate, -1.910828025, "tiny X1");
+  rel(tCoef("X1")?.p, 0.1756655061, "tiny X1 P");
+  rel(tiny.stats.find((s) => s.label === "R squared")?.value, 0.5796178344, "tiny R²");
+});
+
+check("corr-regression-edges: a tiny constant predictor is named constant, not collinear", async () => {
+  // XC never varies (all 1e-309): R aliases it; the error must classify it by
+  // exact values. The JS SD underflows to 0 at this magnitude, which used to
+  // misname varying collinear predictors the same way.
+  const out = await runAnalysis(
+    "multiple-regression",
+    {
+      columns: ["Title", "Y", "X1", "XC"],
+      rows: [
+        ["", "1.1e-308", "1e-308", "1e-309"],
+        ["", "1.6e-308", "5e-309", "1e-309"],
+        ["", "2.1e-308", "2e-309", "1e-309"],
+        ["", "2.6e-308", "1e-309", "1e-309"],
+        ["", "3.1e-308", "2e-309", "1e-309"],
+        ["", "3.6e-308", "3e-309", "1e-309"],
+      ],
+    },
+    { dependent: "Y", predictors: ["X1", "XC"] },
+  );
+  if (!("error" in out)) throw new Error("tiny constant predictor should be refused");
+  ok(out.error.includes("“XC” is constant"), `expected constant classification, got: ${out.error}`);
+});
+
+check("corr-regression-edges: R_LINE (summaries line) at extreme magnitudes fits the scaled reference", async () => {
+  const rel = (got: number | null | undefined, want: number, what: string) => {
+    if (got == null || Math.abs(got - want) > 1e-6 * Math.abs(want))
+      throw new Error(`${what}: got ${got}, expected ${want} (scaled R reference)`);
+  };
+  // line() on the tiny shape ×1e-309 (values path, w=1, e=0) must equal the
+  // lm reference of the unscaled shape, intercept/Sy.x rescaled by 1e-309.
+  const tiny = await evalNamedVector(
+    `${R_LINE};v<-line(c(1e-308,5e-309,2e-309,1e-309,3e-309),c(5.1e-309,2.6e-309,1.1e-309,4.9e-310,1.6e-309),FALSE);` +
+      `c(slope=v[["slope"]],se=v[["slopeSe"]],r=v[["r"]],r2=v[["r2"]],p=v[["p"]],residSd=v[["residSd"]])`,
+  );
+  rel(tiny.slope, 0.5069291339, "R_LINE tiny slope");
+  rel(tiny.se, 0.006892950144, "R_LINE tiny SE");
+  rel(tiny.r, 0.9997227788, "R_LINE tiny r");
+  rel(tiny.r2, 0.9994456345, "R_LINE tiny R²");
+  rel(tiny.residSd, 4.91288947e-311, "R_LINE tiny residSd");
+  const huge = await evalNamedVector(
+    `${R_LINE};v<-line(c(1e308,5e307,2e307,1e307,3e307),c(5.1e307,2.6e307,1.1e307,4.9e306,1.6e307),FALSE);` +
+      `c(slope=v[["slope"]],se=v[["slopeSe"]],r=v[["r"]],r2=v[["r2"]],p=v[["p"]],residSd=v[["residSd"]])`,
+  );
+  rel(huge.slope, 0.5069291339, "R_LINE huge slope");
+  rel(huge.r, 0.9997227788, "R_LINE huge r");
+  rel(huge.residSd, 4.91288947e305, "R_LINE huge residSd");
+});
+
+// FINDING (pinned, not fixed — presentation of R's own perfect-fit dust):
+// summary(lm) on an exactly linear fit returns SEs ~1e-16 (float residue of
+// the QR), so the slope P is ~1e-47, never 0; R warns "essentially perfect
+// fit: summary may be unreliable". Titer shows R's numbers. Pinned so a
+// future change here is a deliberate decision, not drift.
+check("FINDING corr-regression-edges: perfect simple-regression fit shows R's dust SEs and tiny P", async () => {
+  const out = await runAnalysis(
+    "linear-regression",
+    {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        ["", "1", "2"],
+        ["", "2", "4"],
+        ["", "3", "6"],
+        ["", "4", "8"],
+        ["", "5", "10"],
+      ],
+    },
+    { forceOrigin: false },
+  );
+  if ("error" in out) throw new Error(`perfect fit errored: ${out.error}`);
+  const slope = out.stats.find((s) => s.label === "Slope")?.value;
+  const se = out.stats.find((s) => s.label === "Slope SE")?.value;
+  const p = out.stats.find((s) => s.label === "P value (slope ≠ 0)")?.value;
+  strictEqual(Math.abs((slope ?? NaN) - 2) < 1e-12, true, `perfect-fit slope ≈ 2, got ${slope}`);
+  ok(se != null && se > 0 && se < 1e-12, `FINDING: dust slope SE expected, got ${se}`);
+  ok(p != null && p > 0 && p < 1e-40, `FINDING: dust P expected, got ${p}`);
+});
+
+// FINDING (pinned, deliberate in multiple-regression.ts): a perfect fit's F
+// is infinite in R; the runner caps it at .Machine$double.xmax so the value
+// survives as a JSON number instead of vanishing to null. Its P is 0.
+check("FINDING corr-regression-edges: saturated perfect multiple fit caps F at the largest finite double", async () => {
+  const out = await runAnalysis(
+    "multiple-regression",
+    {
+      columns: ["Title", "Y", "X1", "X2"],
+      rows: [
+        ["", "8", "1", "1"],
+        ["", "13", "2", "1"],
+        ["", "18", "3", "2"],
+        ["", "23", "4", "2"],
+      ],
+    },
+    { dependent: "Y", predictors: ["X1", "X2"] },
+  );
+  if ("error" in out) throw new Error(`saturated perfect fit errored: ${out.error}`);
+  strictEqual(out.stats.find((s) => s.label === "R squared")?.value, 1);
+  strictEqual(out.stats.find((s) => s.label === "F")?.value, Number.MAX_VALUE);
+});
+
+// FINDING (pinned — matches R): with 3 pairs R's cor.test sets no conf.int
+// (Fisher's z needs n > 3), so a perfect n=3 correlation shows r and P with
+// a blank CI rather than a degenerate [1, 1].
+check("FINDING corr-regression-edges: perfect n=3 correlation has r=1, P=0 and no CI", async () => {
+  const out = await runAnalysis(
+    "correlation",
+    {
+      columns: ["Title", "X", "Y"],
+      rows: [
+        ["", "1", "2"],
+        ["", "2", "4"],
+        ["", "3", "6"],
+      ],
+    },
+    { method: "pearson", mode: "x-vs-every-y" },
+  );
+  if ("error" in out) throw new Error(`perfect n=3 correlation errored: ${out.error}`);
+  const c = out.correlations?.[0];
+  strictEqual(c?.r, 1);
+  strictEqual(c?.p, 0);
+  strictEqual(c?.low, null);
+  strictEqual(c?.high, null);
+});
+
+// ── L1 nonlinear-regression edges (stats/nonlinear-edges) ────────────────
+// Edge inputs probed against independent R (evalNamedVector, same starts) or
+// hand calculation. FIX pins fail on the base and pass after the stats-layer
+// guard; FINDING pins assert current behaviour where the correct fix would
+// change the statistical method (documented, suite stays green).
+check("L1 nonlinear edges: constant Y line reports no R squared (SST = 0)", async () => {
+  // Reference (in R): SST is exactly 0, so 1 − SS/SST is undefined — R's
+  // summary(lm)$r.squared instead returns rounding garbage (0.4667 here).
+  const ref = await evalNamedVector(`y<-rep(5,6);c(sst=sum((y-mean(y))^2))`);
+  strictEqual(ref.sst, 0);
+  const t: TableData = { columns: ["Title", "X", "Y"], rows: [0, 1, 2, 3, 4, 5].map((x) => [null, String(x), "5"]) };
+  const out = await runAnalysis("nonlinear-regression", t, { model: "line" });
+  if ("error" in out) throw new Error(out.error);
+  const r2 = out.fit?.rows.find((r) => r.label === "R squared")?.values?.[0];
+  strictEqual(r2, null, `constant-Y R squared must be null (undefined), got ${r2}`);
+  const intercept = out.coefficients?.find((c) => c.term === "Intercept")?.estimate;
+  ok(intercept != null && Math.abs(intercept - 5) < 1e-9, `intercept should stay 5, got ${intercept}`);
+});
+check("L1 nonlinear edges: constant Y = 0.1 reports no R squared (SST is rounding dust)", async () => {
+  // Every Y is the same double, so R² is undefined — but SST is a floating
+  // sum around a computed mean: the TS mean of six 0.1s is not exactly 0.1,
+  // so SST comes out as ~1.2e-33 of rounding dust, not 0, and an sst==0
+  // guard alone misses it (don't-fit reported R² ≈ −1.5e31). R's mean
+  // happens to land exact here, but a weighted/log-scale mean need not.
+  // The guard must ask whether Y is exactly identical, not whether the
+  // computed SST survived rounding.
+  const ys = Array.from({ length: 6 }, () => 0.1);
+  const mean = ys.reduce((s, y) => s + y, 0) / ys.length;
+  const dust = ys.reduce((s, y) => s + (y - mean) ** 2, 0);
+  ok(dust > 0 && dust < 1e-30, `TS SST should be nonzero dust, got ${dust}`);
+  const ref = await evalNamedVector(`y<-rep(0.1,6);c(same=as.numeric(all(y==y[1])))`);
+  strictEqual(ref.same, 1);
+  const t: TableData = { columns: ["Title", "X", "Y"], rows: [0, 1, 2, 3, 4, 5].map((x) => [null, String(x), "0.1"]) };
+  const r2Of = (out: Awaited<ReturnType<typeof runAnalysis>>) => {
+    if ("error" in out) return `error: ${out.error}`;
+    const row = out.fit?.rows.find((r) => r.label === "R squared");
+    return row ? (row.values?.[0] ?? null) : "missing";
+  };
+  // lm unweighted (summary(lm)$r.squared), lm weighted, nls, and the robust
+  // IRLS path (which recomputes R² on the raw residuals) all report null.
+  strictEqual(r2Of(await runAnalysis("nonlinear-regression", t, { model: "line" })), null, "line R squared");
+  strictEqual(r2Of(await runAnalysis("nonlinear-regression", t, { model: "line", weights: "1/y" })), null, "weighted line R squared");
+  strictEqual(r2Of(await runAnalysis("nonlinear-regression", t, { model: "horizontal-line" })), null, "horizontal-line R squared");
+  strictEqual(r2Of(await runAnalysis("nonlinear-regression", t, { model: "line", fitMethod: "robust" })), null, "robust line R squared");
+  // "Don't fit" computes R² in TS from the initial-values curve — same guard.
+  const hyp: TableData = { columns: ["Title", "X", "Y"], rows: [0.5, 1, 2, 4, 8, 16].map((x) => [null, String(x), "0.1"]) };
+  strictEqual(r2Of(await runAnalysis("nonlinear-regression", hyp, { model: "hyperbola", dontFit: true })), null, "don't-fit R squared");
+});
+check("L1 nonlinear edges: near-constant Y still reports a finite R squared", async () => {
+  // Exact-identical is the test, not an epsilon: Y that merely varies by
+  // 1e-7 is real (tiny) variation, so R² stays a finite number.
+  const t: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [0, 1, 2, 3, 4, 5].map((x) => [null, String(x), x === 5 ? "0.1000001" : "0.1"]),
+  };
+  const out = await runAnalysis("nonlinear-regression", t, { model: "line" });
+  if ("error" in out) throw new Error(out.error);
+  const r2 = out.fit?.rows.find((r) => r.label === "R squared")?.values?.[0];
+  ok(r2 != null && Number.isFinite(r2), `near-constant R squared should be finite, got ${r2}`);
+  // Identical means on a table of summaries are not constant Y either: the
+  // within-group scatter (SD > 0) is real total variation, so R² ≈ 0.
+  const summaries: TableData = {
+    columns: ["Title", "X", "Drug:Mean", "Drug:SD", "Drug:N"],
+    rows: [0, 1, 2, 3, 4, 5].map((x) => [null, String(x), "0.1", "0.05", "3"]),
+    groups: 1,
+    replicates: 3,
+    summary: "sd",
+  };
+  const sOut = await runAnalysis("nonlinear-regression", summaries, { model: "line" });
+  if ("error" in sOut) throw new Error(sOut.error);
+  const sR2 = sOut.fit?.rows.find((r) => r.label === "R squared")?.values?.[0];
+  ok(sR2 != null && Math.abs(sR2) < 1e-9, `identical-means summaries R squared should be ~0, got ${sR2}`);
+});
+check("L1 nonlinear edges: huge-Y line refuses instead of reporting null coefficients", async () => {
+  // Reference (in R): lm() at Y ~ 1e308 returns NA coefficients and Inf SS.
+  const ref = await evalNamedVector(`x<-0:5;y<-1e308+x*1e307;m<-lm(y~x);c(bad=as.numeric(any(!is.finite(coef(m)))))`);
+  strictEqual(ref.bad, 1);
+  const huge: TableData = { columns: ["Title", "X", "Y"], rows: [0, 1, 2, 3, 4, 5].map((x) => [null, String(x), String(1e308 + x * 1e307)]) };
+  const out = await runAnalysis("nonlinear-regression", huge, { model: "line" });
+  ok("error" in out && /coefficient/i.test(out.error), `expected a plain refusal naming the coefficient problem, got ${JSON.stringify(out).slice(0, 300)}`);
+});
+check("L1 nonlinear edges: overflowing weights refuse plainly, not as an R Infinity leak", async () => {
+  const xs = [0, 1, 2, 3, 4, 5];
+  const tiny1: TableData = { columns: ["Title", "X", "Y"], rows: xs.map((x) => [null, String(x), x === 3 ? "1e-320" : String(1 + 2 * x)]) };
+  const a = await runAnalysis("nonlinear-regression", tiny1, { model: "line", weights: "1/y" });
+  ok("error" in a && /weight/i.test(a.error) && !a.error.includes("not found"), `1/Y at Y=1e-320 should refuse about the weights, got ${JSON.stringify(a).slice(0, 300)}`);
+  const tiny2: TableData = { columns: ["Title", "X", "Y"], rows: xs.map((x) => [null, String(x), x === 2 ? "1e-200" : String(1 + x)]) };
+  const b = await runAnalysis("nonlinear-regression", tiny2, { model: "line", weights: "1/y2" });
+  ok("error" in b && /weight/i.test(b.error) && !b.error.includes("not found"), `1/Y² at Y=1e-200 should refuse about the weights, got ${JSON.stringify(b).slice(0, 300)}`);
+});
+check("L1 nonlinear edges: a bounded fit clips an out-of-bounds start (MM Km bound)", async () => {
+  // Reference (in R): port from the clipped start Km = 1 (the bound).
+  const xs = [0, 1, 2, 4, 8, 16, 32, 64];
+  const ys = xs.map((x) => (100 * x) / (50 + x));
+  const ref = await evalNamedVector(
+    `x<-c(${xs.join(",")});y<-c(${ys.join(",")});m<-nls(y~Vmax*x/(Km+x),start=list(Vmax=max(y)*1.1,Km=1),algorithm="port",lower=c(-Inf,0),upper=c(Inf,1),control=nls.control(maxiter=200));c(vmax=as.numeric(coef(m)[1]),km=as.numeric(coef(m)[2]),ss=sum(residuals(m)^2))`,
+  );
+  const t: TableData = { columns: ["Title", "X", "Y"], rows: xs.map((x, i) => [null, String(x), String(ys[i])]) };
+  const out = await runAnalysis("nonlinear-regression", t, { model: "michaelis-menten", bounds: { Km: [0, 1] } });
+  if ("error" in out) throw new Error(out.error);
+  const km = out.coefficients?.find((c) => c.term === "Km")?.estimate;
+  const vmax = out.coefficients?.find((c) => c.term === "Vmax")?.estimate;
+  ok(km != null && Math.abs(km - ref.km!) < 1e-6, `Km should sit at its bound like R (${ref.km}), got ${km}`);
+  ok(vmax != null && Math.abs(vmax - ref.vmax!) < 1e-4, `Vmax should match R (${ref.vmax}), got ${vmax}`);
+  ok((out.notes ?? "").includes("fitted at its bound"), "notes should name Km fitted at its bound");
+});
+check("L1 nonlinear edges: all-identical X line refuses plainly", async () => {
+  const t: TableData = { columns: ["Title", "X", "Y"], rows: [1, 2, 3, 4, 5].map((y) => [null, "2", String(y)]) };
+  const out = await runAnalysis("nonlinear-regression", t, { model: "line" });
+  ok("error" in out && /All fitted X values are equal/.test(out.error), `expected a plain equal-X refusal, got ${JSON.stringify(out).slice(0, 300)}`);
+});
+check("L1 nonlinear edges FINDING: interpolation beyond the searched grid stays blank (MM near asymptote)", async () => {
+  // FINDING (pinned, not fixed): the interpolation search only extends to
+  // 10× the largest standard X (upstream R_INTERP extent), so an unknown
+  // the curve reaches at X ≈ 12740 reports blank. Widening the search is a
+  // method change; the closed-form inverse (invertModel) is finite.
+  const xs99 = [99, 99.2, 99.4, 99.6, 99.8, 100];
+  const noise = [0.01, -0.01, 0.01, -0.01, 0.01, -0.01];
+  const mm = (x: number) => (100 * x) / (99.5 + x);
+  const t: TableData = {
+    columns: ["Title", "X", "Y1"],
+    rows: [...xs99.map((x, i) => [null, String(x), String(mm(x) + noise[i])]), [null, null, "96"]],
+  };
+  const out = await runAnalysis("nonlinear-regression", t, { y: "Y1", model: "michaelis-menten", interpolate: true });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.interpolated?.[0]?.x, null, "interpolated X beyond the search grid is blank (FINDING)");
+  const closed = invertModel("michaelis-menten", out.coefficients!, 96);
+  ok(closed != null && closed > 1000, `closed-form inverse should be finite and far right, got ${closed}`);
+});
+check("L1 nonlinear edges FINDING: flat hyperbola matches R (Kd ~ 0, SS = 25)", async () => {
+  // FINDING (pinned): constant Y = 5 with an X = 0 point — the hyperbola is
+  // 0 at X = 0 for every Kd, so SS = 25 is optimal and Kd collapses to ~0.
+  // Independent R from the same starts gives the identical fit.
+  const xs = [0, 0.5, 1, 2, 4, 8, 16];
+  const ref = await evalNamedVector(
+    `x<-c(${xs.join(",")});y<-rep(5,7);m<-nls(y~Bmax*x/(Kd+x),start=list(Bmax=max(y)*1.1,Kd=median(x[x>0])),control=nls.control(maxiter=200));c(kd=as.numeric(coef(m)[2]),ss=sum(residuals(m)^2))`,
+  );
+  const t: TableData = { columns: ["Title", "X", "Y"], rows: xs.map((x) => [null, String(x), "5"]) };
+  const out = await runAnalysis("nonlinear-regression", t, { model: "hyperbola" });
+  if ("error" in out) throw new Error(out.error);
+  const kd = out.coefficients?.find((c) => c.term === "Kd")?.estimate;
+  const ss = out.fit?.rows.find((r) => r.label === "Sum of squares")?.values?.[0];
+  ok(kd != null && ref.kd != null && Math.abs(kd - ref.kd) < 1e-6, `Kd should match R (${ref.kd}), got ${kd}`);
+  ok(ss != null && ref.ss != null && Math.abs(ss - ref.ss) < 1e-6, `SS should match R (${ref.ss}), got ${ss}`);
+});
+check("L1 nonlinear edges FINDING: toe-only 4PL flags unstable Top, EC50 CI open above", async () => {
+  // FINDING (pinned): data on the toe only (true LogEC50 = 2, data X ≤ −1)
+  // cannot determine Top/HillSlope — flagged unstable honestly — but the
+  // EC50 CI is [0, blank] and LogEC50 (SE ~1e17) is not flagged. Prism's
+  // greedy unstable check is the stated method; changing it is a method fix.
+  const xs = [-3, -2.5, -2, -1.5, -1];
+  const ys = xs.map((x, i) => 100 / (1 + 10 ** (2 - x)) + [0.05, -0.04, 0.03, -0.02, 0.01][i]);
+  const t: TableData = { columns: ["Title", "X", "Y"], rows: xs.map((x, i) => [null, String(x), String(ys[i])]) };
+  const out = await runAnalysis("nonlinear-regression", t, { model: "sigmoidal-4pl-logx" });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.coefficients?.find((c) => c.term === "Top")?.unstable, true, "Top should be flagged unstable (FINDING)");
+  const lec = out.coefficients?.find((c) => c.term === "LogEC50");
+  ok(lec != null && (lec.stdError ?? 0) > 1e15, `LogEC50 SE should be astronomically large, got ${lec?.stdError}`);
+  const ecRow = (out.fit?.rows ?? []).findIndex((r) => r.label === "EC50");
+  ok(ecRow >= 0, "EC50 derived row should exist");
+  deepStrictEqual(out.fit?.rows[ecRow + 1]?.ranges?.[0], [0, null], "EC50 CI should be [0, blank] (FINDING)");
+});
+// ── L2 (stats/ttest-nonparametric-edges): t-test + nonparametric edges ─────
+// Reference values are exact-arithmetic results: dividing every value by a
+// power of two is exact in binary floating point and leaves t/Welch df/p
+// unchanged, so R's t.test on the rescaled values (probe-l2*, 2026-12) is the
+// independent oracle for the overflow cases. Method pins assert R's
+// wilcox.test DEFAULT (exact enumeration, even with ties/zeros) — Titer
+// delegates to it; forcing exact=FALSE would be a method change (pinned only).
+{
+  const l2Stat = (out: { stats?: { label: string; value: number | null }[] }, label: string) =>
+    out.stats?.find((s) => s.label === label)?.value;
+  const l2Close = (got: number | null | undefined, want: number, rel = 1e-9) =>
+    ok(got != null && Math.abs(got - want) <= rel * Math.max(1, Math.abs(want)), `got ${got}, want ${want}`);
+  const l2Two = (a: string[], b: string[]): TableData => ({
+    columns: ["Title", "A", "B"],
+    rows: Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [
+      "",
+      a[i] ?? null,
+      b[i] ?? null,
+    ] as (string | null)[]),
+  });
+  const l2Student = { paired: false, gaussian: true, equalVariance: true, tails: "two-sided" } as AnalysisParams;
+  const l2Welch = { paired: false, gaussian: true, equalVariance: false, tails: "two-sided" } as AnalysisParams;
+  const l2PairedT = { paired: true, gaussian: true, equalVariance: true, tails: "two-sided" } as AnalysisParams;
+  const l2MWU = { paired: false, gaussian: false, tails: "two-sided" } as AnalysisParams;
+  const l2Wil = { paired: true, gaussian: false, tails: "two-sided" } as AnalysisParams;
+
+  check("L2 edges: Student t at 1e308 scale matches rescaled exact t (overflow)", async () => {
+    // A=[1e308,1e308], B=[-1e308,0]. Raw R var() overflows to Inf (t=0, p=1);
+    // on values /2^1023 (exact) t.test gives t=3, df=2, p=0.09546596626670913,
+    // CI lower -6.51326364874731e307 (upper 2.15e308 exceeds double range: null).
+    const out = await runAnalysis("compare-two-groups", l2Two(["1e308", "1e308"], ["-1e308", "0"]), l2Student);
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), 3);
+    strictEqual(l2Stat(out, "df"), 2);
+    l2Close(l2Stat(out, "P value"), 0.09546596626670913);
+    l2Close(l2Stat(out, "Mean difference"), 1.5e308);
+    l2Close(l2Stat(out, "95% CI lower"), -6.51326364874731e307, 1e-6);
+    strictEqual(l2Stat(out, "95% CI upper"), null, "upper bound exceeds double range");
+  });
+
+  check("L2 edges: Welch t at 1e308 scale matches rescaled exact (overflow)", async () => {
+    // A=[1e308,9e307], B=[-1e308,0]: rescaled t.test(var.equal=FALSE, /2^1023).
+    const out = await runAnalysis("compare-two-groups", l2Two(["1e308", "9e307"], ["-1e308", "0"]), l2Welch);
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), 2.8856078516089685);
+    l2Close(l2Stat(out, "df"), 1.01999800019998, 1e-6);
+    l2Close(l2Stat(out, "P value"), 0.20841322773911244);
+  });
+
+  check("L2 edges: Student t with one zero-variance group at 1e308 (overflow)", async () => {
+    // A=[1e308 x3] (var 0), B=[0,1e307,2e307]: rescaled t=15.588457268119896.
+    const out = await runAnalysis(
+      "compare-two-groups",
+      l2Two(["1e308", "1e308", "1e308"], ["0", "1e307", "2e307"]),
+      l2Student,
+    );
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), 15.588457268119896);
+    l2Close(l2Stat(out, "P value"), 0.00009888191784481143);
+  });
+
+  check("L2 edges: paired t at 1e308 scale matches rescaled exact (overflow)", async () => {
+    // Diffs [1e308,9e307,5e307]: rescaled t=5.237229365663818, p=0.0345784159490444.
+    const out = await runAnalysis(
+      "compare-two-groups",
+      l2Two(["1e308", "9e307", "5e307"], ["0", "0", "0"]),
+      l2PairedT,
+    );
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), 5.237229365663818);
+    l2Close(l2Stat(out, "P value"), 0.0345784159490444);
+    l2Close(l2Stat(out, "Mean of differences"), 8e307);
+  });
+
+  check("L2 edges: one-sample t at 1e308 scale matches rescaled exact (overflow)", async () => {
+    // [1e308,9e307] vs 0: rescaled t=19.000000000000007, p=0.033475416713148194.
+    const out = await runAnalysis(
+      "one-sample-t",
+      { columns: ["Title", "A"], rows: [["", "1e308"], ["", "9e307"]] },
+      { hypotheticalValue: 0, tails: "two-sided", gaussian: true } as AnalysisParams,
+    );
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "A — t"), 19.000000000000007);
+    l2Close(l2Stat(out, "A — P value"), 0.033475416713148194);
+    // Ordinary values vs a huge mu need no scaling (mu is never squared):
+    // [1,2] vs 1e308 runs unscaled — t overflows double (null), p=0, md=-1e308.
+    // Scaling by mu's scale underflowed the variance to 0 (R error instead).
+    const hugeMu = await runAnalysis(
+      "one-sample-t",
+      { columns: ["Title", "A"], rows: [["", "1"], ["", "2"]] },
+      { hypotheticalValue: 1e308, tails: "two-sided", gaussian: true } as AnalysisParams,
+    );
+    if ("error" in hugeMu) throw new Error(hugeMu.error);
+    strictEqual(l2Stat(hugeMu, "A — t"), null, "t=-(1e308/0.5) overflows double");
+    strictEqual(l2Stat(hugeMu, "A — P value"), 0);
+    l2Close(l2Stat(hugeMu, "A — Mean vs. hypothetical"), -1e308);
+  });
+
+  check("L2 edges: Student t at 1e-308 scale (underflow) matches rescaled exact", async () => {
+    // [1,2]e-308 vs [3,4]e-308: raw var underflows to 0 in R; rescaled (/2^-1022)
+    // t=-2.8284271247461907, p=0.10557280900008409 — the 1e308-free case-5 values.
+    const out = await runAnalysis(
+      "compare-two-groups",
+      l2Two(["1e-308", "2e-308"], ["3e-308", "4e-308"]),
+      l2Student,
+    );
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), -2.8284271247461907);
+    l2Close(l2Stat(out, "P value"), 0.10557280900008409);
+  });
+
+  check("L2 edges: summaries Student t at 1e308 scale matches hand calculation", async () => {
+    // Means 1e308/0, SDs 1e307/1e307, N 2/2: pooled SD 1e307, SE 1e307, t=10, df=2.
+    const data: TableData = {
+      columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+      rows: [["r1", "1e308", "1e307", "2", "0", "1e307", "2"]],
+      summary: "sd",
+      groups: 2,
+      replicates: 3,
+    };
+    const out = await runAnalysis("compare-two-groups", data, l2Student);
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), 10);
+    strictEqual(l2Stat(out, "df"), 2);
+    l2Close(l2Stat(out, "P value"), 0.009852457023325692);
+    l2Close(l2Stat(out, "Mean difference"), 1e308);
+    // Huge mean with ordinary SDs: the SDs are the squared quantities, so no
+    // scaling — t=1e308/1=1e308. Scaling by the mean crushed s² to 0 (t blank).
+    const mixed: TableData = {
+      columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+      rows: [["r1", "1e308", "1", "2", "0", "1", "2"]],
+      summary: "sd",
+      groups: 2,
+      replicates: 3,
+    };
+    const mixedOut = await runAnalysis("compare-two-groups", mixed, l2Student);
+    if ("error" in mixedOut) throw new Error(mixedOut.error);
+    l2Close(l2Stat(mixedOut, "t"), 1e308);
+    strictEqual(l2Stat(mixedOut, "P value"), 0);
+    l2Close(l2Stat(mixedOut, "Mean difference"), 1e308);
+  });
+
+  check("L2 edges: ratio paired t with overflowing ratios uses log-differences", async () => {
+    // A/B ratios overflow double (1e308/1e-308): log(g0/g1) is Inf in R (t blank).
+    // log(g0)-log(g1) gives t=9859.83286452799, p=0.00006456699407908556 (R oracle).
+    const out = await runAnalysis(
+      "compare-two-groups",
+      l2Two(["1e308", "1.5e308"], ["1e-308", "2e-308"]),
+      { paired: true, gaussian: true, ratio: true, tails: "two-sided" } as AnalysisParams,
+    );
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), 9859.83286452799, 1e-6);
+    l2Close(l2Stat(out, "P value"), 0.00006456699407908556, 1e-6);
+  });
+
+  check("L2 edges: group SD at 1e308 scale is finite (describe rescaling)", async () => {
+    // sd([1e308,9e307]): devs ±5e306, sd = sqrt(2*(5e306)^2/1) = 7.0710678118654755e306.
+    const out = await runAnalysis("compare-two-groups", l2Two(["1e308", "9e307"], ["1", "2"]), l2Student);
+    if ("error" in out) throw new Error(out.error);
+    const sd = out.groups?.[0]?.sd;
+    l2Close(sd, 7.0710678118654755e306, 1e-9);
+    // The ordinary sibling keeps its own descriptives: one common scale
+    // square-underflowed B=[1,2] to SD 0 (was 0.7071… before rescaling).
+    l2Close(out.groups?.[1]?.sd, 0.7071067811865476, 1e-12);
+    l2Close(out.groups?.[1]?.mean, 1.5);
+    // A tiny sibling keeps its mean at its own scale (was 0 under the common scale).
+    const tinySibling = await runAnalysis(
+      "compare-two-groups",
+      l2Two(["1e308", "9e307"], ["1e-300", "2e-300"]),
+      l2Student,
+    );
+    if ("error" in tinySibling) throw new Error(tinySibling.error);
+    l2Close(tinySibling.groups?.[1]?.mean, 1.5e-300, 1e-9);
+  });
+
+  check("L2 edges: F variance ratio is Infinity (not blank) when one group has zero variance", async () => {
+    // A=[5,5,5] (var 0), B=[1,2,3]: var.test larger-on-top is 1/0=Inf, Fp=0 (R).
+    // Inf marshals to null; the row must show Infinity, never an unexplained blank.
+    const out = await runAnalysis("compare-two-groups", l2Two(["5", "5", "5"], ["1", "2", "3"]), l2Student);
+    if ("error" in out) throw new Error(out.error);
+    strictEqual(l2Stat(out, "F (variance ratio)"), Infinity);
+    strictEqual(l2Stat(out, "F test P value"), 0);
+    // Same on a table of summaries (SD 0 vs 1, N 3/3).
+    const data: TableData = {
+      columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+      rows: [["r1", "5", "0", "3", "2", "1", "3"]],
+      summary: "sd",
+      groups: 2,
+      replicates: 3,
+    };
+    const summ = await runAnalysis("compare-two-groups", data, l2Student);
+    if ("error" in summ) throw new Error(summ.error);
+    strictEqual(l2Stat(summ, "F (variance ratio)"), Infinity);
+    strictEqual(l2Stat(summ, "F test P value"), 0);
+  });
+
+  check("L2 edges: nonparametric tests run at n=1; Gaussian still refuse", async () => {
+    // R wilcox.test defaults compute exact p at n=1 (1v1: W=1,p=1; 1v3: W=3,p=0.5).
+    const mwu11 = await runAnalysis("compare-two-groups", l2Two(["5"], ["3"]), l2MWU);
+    if ("error" in mwu11) throw new Error(mwu11.error);
+    strictEqual(l2Stat(mwu11, "Test statistic"), 1);
+    strictEqual(l2Stat(mwu11, "P value"), 1);
+    const mwu13 = await runAnalysis("compare-two-groups", l2Two(["5"], ["1", "2", "3"]), l2MWU);
+    if ("error" in mwu13) throw new Error(mwu13.error);
+    strictEqual(l2Stat(mwu13, "Test statistic"), 3);
+    strictEqual(l2Stat(mwu13, "P value"), 0.5);
+    strictEqual(l2Stat(mwu13, "Hodges-Lehmann difference"), 3);
+    const wil1 = await runAnalysis("compare-two-groups", l2Two(["5"], ["3"]), l2Wil);
+    if ("error" in wil1) throw new Error(wil1.error);
+    strictEqual(l2Stat(wil1, "Test statistic"), 1);
+    strictEqual(l2Stat(wil1, "P value"), 1);
+    const one1 = await runAnalysis(
+      "one-sample-t",
+      { columns: ["Title", "A"], rows: [["", "5"]] },
+      { hypotheticalValue: 0, tails: "two-sided", gaussian: false } as AnalysisParams,
+    );
+    if ("error" in one1) throw new Error(one1.error);
+    strictEqual(l2Stat(one1, "A — Test statistic (V)"), 1);
+    strictEqual(l2Stat(one1, "A — P value"), 1);
+    // Gaussian n=1 keeps refusing with the at-least-2 message.
+    const t11 = await runAnalysis("compare-two-groups", l2Two(["5"], ["1", "2", "3"]), l2Student);
+    ok("error" in t11 && t11.error.includes("needs at least 2 in each group"), JSON.stringify(t11));
+    const tOne = await runAnalysis(
+      "one-sample-t",
+      { columns: ["Title", "A"], rows: [["", "5"]] },
+      { hypotheticalValue: 0, tails: "two-sided", gaussian: true } as AnalysisParams,
+    );
+    ok("error" in tOne && tOne.error.includes("needs at least 2 in each group"), JSON.stringify(tOne));
+    const tPaired1 = await runAnalysis("compare-two-groups", l2Two(["5"], ["3"]), l2PairedT);
+    ok("error" in tPaired1 && tPaired1.error.includes("needs at least 2 rows"), JSON.stringify(tPaired1));
+  });
+
+  check("L2 edges FINDING: Mann-Whitney p is R exact-with-ties, unlabelled (pinned)", async () => {
+    // FINDING (method, pinned): R wilcox.test default exact=NULL enumerates the
+    // midrank distribution even with ties (method "exact test"); the normal
+    // approximation (exact=FALSE) differs. Titer follows R silently — no
+    // exact/approximate label (Prism seq701 labels it). Forcing exact=FALSE
+    // would be a method change; pinned here, not changed.
+    // [5,5,6]v[5,6,6]: exact p=1 vs approx 0.6192567541768621.
+    const tied = await runAnalysis("compare-two-groups", l2Two(["5", "5", "6"], ["5", "6", "6"]), l2MWU);
+    if ("error" in tied) throw new Error(tied.error);
+    strictEqual(l2Stat(tied, "P value"), 1, "R exact-with-ties p, not normal approximation");
+    // 15v15 with ties: exact 0.006625686124945783 vs approx 0.007263882678310703.
+    const big = await runAnalysis(
+      "compare-two-groups",
+      l2Two(
+        ["1", "1", "1", "1", "1", "2", "2", "2", "2", "2", "3", "3", "3", "3", "3"],
+        ["2", "2", "2", "2", "2", "3", "3", "3", "3", "3", "4", "4", "4", "4", "4"],
+      ),
+      l2MWU,
+    );
+    if ("error" in big) throw new Error(big.error);
+    l2Close(l2Stat(big, "P value"), 0.006625686124945783, 1e-12);
+  });
+
+  check("L2 edges FINDING: Wilcoxon zero handling is R default (Pratt-flavoured ranks, pinned)", async () => {
+    // FINDING (method, pinned): diffs [9,9,9,0,0] — R default exact test ranks
+    // |diffs| including zeros (V=12, p=0.25); zero-dropped Wilcoxon ranks give
+    // V=6. Titer delegates to R; documented divergence, R wins.
+    const out = await runAnalysis(
+      "compare-two-groups",
+      l2Two(["10", "11", "12", "5", "6"], ["1", "2", "3", "5", "6"]),
+      l2Wil,
+    );
+    if ("error" in out) throw new Error(out.error);
+    strictEqual(l2Stat(out, "Test statistic"), 12);
+    strictEqual(l2Stat(out, "P value"), 0.25);
+  });
+
+  check("L2 edges: degenerate guards refuse cleanly (zero variance, constant diffs, all ties)", async () => {
+    // Both groups zero-variance (Student + Welch + one-tailed): clean refusal,
+    // where R t.test throws "data are essentially constant".
+    for (const params of [l2Student, l2Welch, { paired: false, gaussian: true, equalVariance: true, tails: "greater" }]) {
+      const out = await runAnalysis("compare-two-groups", l2Two(["5", "5", "5"], ["7", "7", "7"]), params as AnalysisParams);
+      ok("error" in out && out.error.includes("needs some scatter"), JSON.stringify(out));
+    }
+    // Paired constant nonzero diffs and all-zero diffs (paired t).
+    const constDiff = await runAnalysis("compare-two-groups", l2Two(["6", "7", "8"], ["5", "6", "7"]), l2PairedT);
+    ok("error" in constDiff && constDiff.error.includes("Every difference"), JSON.stringify(constDiff));
+    // Wilcoxon all-zero diffs: refusal (R would warn and give p=1).
+    const wilZero = await runAnalysis("compare-two-groups", l2Two(["1", "2", "3"], ["1", "2", "3"]), l2Wil);
+    ok("error" in wilZero && wilZero.error.includes("no difference to rank"), JSON.stringify(wilZero));
+    // Mann-Whitney all values identical pooled: refusal (R default p=1).
+    const mwuSame = await runAnalysis("compare-two-groups", l2Two(["5", "5", "5"], ["5", "5", "5"]), l2MWU);
+    ok("error" in mwuSame && mwuSame.error.includes("All the values are identical"), JSON.stringify(mwuSame));
+    // One-sample Wilcoxon every value at the hypothetical value: refusal (R p=1).
+    const oneSame = await runAnalysis(
+      "one-sample-t",
+      { columns: ["Title", "A"], rows: [["", "5"], ["", "5"], ["", "5"]] },
+      { hypotheticalValue: 5, tails: "two-sided", gaussian: false } as AnalysisParams,
+    );
+    ok("error" in oneSame && oneSame.error.includes("no difference to rank"), JSON.stringify(oneSame));
+    // Summaries both SD=0: refusal.
+    const data: TableData = {
+      columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+      rows: [["r1", "5", "0", "3", "7", "0", "3"]],
+      summary: "sd",
+      groups: 2,
+      replicates: 3,
+    };
+    const summZero = await runAnalysis("compare-two-groups", data, l2Student);
+    ok("error" in summZero && summZero.error.includes("SD is 0"), JSON.stringify(summZero));
+  });
+
+  check("L2 edges: NaN/Infinity cells are missing; paired test uses complete rows only", async () => {
+    // parseCell: "NaN"/"Infinity" are non-numeric (missing). Paired rows
+    // [1,2],[NaN,4],[3,6] -> complete diffs [-1,-3]: t=-2, df=1, p=0.2951672353008664.
+    const out = await runAnalysis(
+      "compare-two-groups",
+      { columns: ["Title", "A", "B"], rows: [["", "1", "2"], ["", "NaN", "4"], ["", "3", "6"]] },
+      l2PairedT,
+    );
+    if ("error" in out) throw new Error(out.error);
+    l2Close(l2Stat(out, "t"), -2);
+    l2Close(l2Stat(out, "P value"), 0.2951672353008664);
+    ok((out.notes ?? "").includes("1 row left out"), out.notes);
+  });
+}
+
+// ── L3 ANOVA-family edge pins (stats/anova-edges) ────────────────────────
+// Edge inputs (zero scatter, empty cells, unbalanced designs, n=1, 1e±308
+// magnitudes) must give the reference answer or a clear error — never a
+// blank/plausible wrong number. References are R aov/lm/drop1 on the same
+// values (scaled where the raw squares are unrepresentable) or hand sums
+// of squares stated in each check; R wins over Prism-behaviour claims.
+const anovaEdgeCol = (groups: [string, (string | null)[]][], extra: Partial<TableData> = {}): TableData => {
+  const h = Math.max(...groups.map(([, v]) => v.length));
+  return {
+    columns: ["Title", ...groups.map(([n]) => n)],
+    rows: Array.from({ length: h }, (_, r) => [null, ...groups.map(([, v]) => v[r] ?? null)]),
+    ...extra,
+  };
+};
+const anovaEdgeGrouped = (groupNames: string[], cells: Record<string, (string | null)[][]>): TableData => {
+  const rep = Math.max(...groupNames.map((g) => Math.max(...cells[g].map((a) => a.length))));
+  const nrows = Math.max(...groupNames.map((g) => cells[g].length));
+  return {
+    columns: ["Title", ...groupNames.flatMap((g) => Array.from({ length: rep }, (_, i) => `${g}:Y${i + 1}`))],
+    rows: Array.from({ length: nrows }, (_, r) => [
+      null,
+      ...groupNames.flatMap((g) => Array.from({ length: rep }, (_, i) => cells[g][r]?.[i] ?? null)),
+    ]),
+    groups: groupNames.length,
+    replicates: rep,
+  } as TableData;
+};
+const anovaEdgeStat = (o: { stats?: { label: string; value: number | null }[] }, label: string) =>
+  o.stats?.find((s) => s.label === label)?.value ?? null;
+const anovaEdgeClose = (actual: number | null, expected: number, relTol: number, what: string) => {
+  ok(actual != null && Number.isFinite(actual), `${what}: expected a finite number ~${expected}, got ${actual}`);
+  ok(
+    Math.abs(actual! - expected) <= relTol * Math.abs(expected),
+    `${what}: ${actual} vs reference ${expected} (rel tol ${relTol})`,
+  );
+};
+
+check("anova-edges: one-way ANOVA at 1e308/1e-308 gives the scaled-reference F, not blanks", async () => {
+  // Huge with scatter: A=[1e308,1.0001e308] B=[-1e308,-1.0001e308] C=[0,1e300].
+  // Reference: R aov on the same parsed doubles divided by 1e308 (F/P/eta2
+  // are scale-invariant); pre-fix Titer returned F/P null here.
+  const huge = anovaEdgeCol([
+    ["A", ["1e308", "1.0001e308"]],
+    ["B", ["-1e308", "-1.0001e308"]],
+    ["C", ["0", "1e300"]],
+  ]);
+  const ref = await evalNamedVector(
+    `v<-c(1e308,1.0001e308,-1e308,-1.0001e308,0,1e300)/1e308;gr<-factor(rep(1:3,c(2,2,2)));a<-summary(aov(v~gr))[[1]];c(F=a$"F value"[1],p=a$"Pr(>F)"[1])`,
+  );
+  const out = await runAnalysis("anova", huge, { posthoc: "none", equalSd: true });
+  ok(!("error" in out), `huge one-way errored: ${"error" in out ? out.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(out, "F"), ref.F!, 1e-9, "huge F");
+  anovaEdgeClose(anovaEdgeStat(out, "P value"), ref.p!, 1e-6, "huge P");
+  // Group SDs by hand: sd([x, x+d]) = d/sqrt(2); A d=1e304 -> 7.0710678e303.
+  // Pre-fix these read blank (Inf) / 0.
+  const gA = out.groups?.find((g) => g.name === "A");
+  anovaEdgeClose(gA?.sd ?? null, 7.071067811865866e303, 1e-9, "huge sd(A)");
+  // Tiny: values 1..6 (x1e-308), two per group. Hand SS on the x1e308 scale:
+  // SSB=16, SSW=1.5, F=(16/2)/(1.5/3)=16 exactly; eta2=16/17.5.
+  const tiny = anovaEdgeCol([
+    ["A", ["1e-308", "2e-308"]],
+    ["B", ["3e-308", "4e-308"]],
+    ["C", ["5e-308", "6e-308"]],
+  ]);
+  const tinyOut = await runAnalysis("anova", tiny, { posthoc: "none", equalSd: true });
+  ok(!("error" in tinyOut), `tiny one-way errored: ${"error" in tinyOut ? tinyOut.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(tinyOut, "F"), 16, 1e-9, "tiny F");
+  anovaEdgeClose(anovaEdgeStat(tinyOut, "R squared (eta squared)"), 16 / 17.5, 1e-9, "tiny eta2");
+});
+
+check("anova-edges: two-way ANOVA at 1e-308/1e308 gives scaled-reference F, not a false no-scatter error", async () => {
+  // Tiny balanced 2x2, n=2 per cell, values 1..8 (x1e-308). Hand SS on the
+  // x1e308 scale: SSg=32, SSr=8, SSi=0, SSe=2 (df 1,4, mse 0.5) -> Fg=64, Fr=16.
+  const tiny = anovaEdgeGrouped(["A", "B"], {
+    A: [["1e-308", "2e-308"], ["3e-308", "4e-308"]],
+    B: [["5e-308", "6e-308"], ["7e-308", "8e-308"]],
+  });
+  const params = { design: "ordinary", posthoc: "none", posthocTarget: "groups" } as const;
+  const out = await runAnalysis("two-way-anova", tiny, params);
+  ok(!("error" in out), `tiny two-way errored: ${"error" in out ? out.error : ""} (pre-fix: false no-scatter error)`);
+  anovaEdgeClose(anovaEdgeStat(out, "Group F"), 64, 1e-9, "tiny Group F");
+  anovaEdgeClose(anovaEdgeStat(out, "Row F"), 16, 1e-9, "tiny Row F");
+  // Interaction is exactly additive in this fixture; F reads rounding dust.
+  ok(Math.abs(anovaEdgeStat(out, "Interaction F") ?? 1) < 1e-9, `tiny Interaction F should be ~0: ${anovaEdgeStat(out, "Interaction F")}`);
+  // Huge valid (all < DBL_MAX): reference is R aov on the same doubles /1e308.
+  const huge = anovaEdgeGrouped(["A", "B"], {
+    A: [["1e308", "1.0000000001e308"], ["1.2e308", "1.2000000001e308"]],
+    B: [["1.4e308", "1.4000000001e308"], ["1.6e308", "1.6000000001e308"]],
+  });
+  const ref = await evalNamedVector(
+    `v<-c(1e308,1.0000000001e308,1.2e308,1.2000000001e308,1.4e308,1.4000000001e308,1.6e308,1.6000000001e308)/1e308;` +
+      `g<-factor(c("A","A","A","A","B","B","B","B"));r<-factor(c("R1","R1","R2","R2","R1","R1","R2","R2"));` +
+      `a<-summary(aov(v~g*r))[[1]];c(gF=a$"F value"[1],rF=a$"F value"[2])`,
+  );
+  const hugeOut = await runAnalysis("two-way-anova", huge, params);
+  ok(!("error" in hugeOut), `huge two-way errored: ${"error" in hugeOut ? hugeOut.error : ""} (pre-fix: false no-scatter error)`);
+  // Loose-ish tolerance: at 1e-10 relative scatter the F is rounding-sensitive.
+  anovaEdgeClose(anovaEdgeStat(hugeOut, "Group F"), ref.gF!, 1e-4, "huge Group F");
+  anovaEdgeClose(anovaEdgeStat(hugeOut, "Row F"), ref.rF!, 1e-4, "huge Row F");
+});
+
+check("anova-edges: two-way empty cell is a clear error in both designs (raw crash fixed)", async () => {
+  const params = { design: "ordinary", posthoc: "none", posthocTarget: "groups" } as const;
+  const replicated = anovaEdgeGrouped(["A", "B"], {
+    A: [["1", "2"], ["3", "4"]],
+    B: [["5", "6"], [null, null]],
+  });
+  const out1 = await runAnalysis("two-way-anova", replicated, params);
+  ok("error" in out1 && /“B” has no value at row “Row 2”/.test(out1.error), `replicated empty cell: ${JSON.stringify(out1)}`);
+  // No replicates (one value per cell), B@Row3 blank, non-additive values so
+  // a residual exists. Pre-fix this crashed raw: "Cannot read properties of
+  // null (reading 'r')" leaked as the error. Reference lm(v~g+r) fits fine
+  // (gF=10.8, dfE=1), so the honest outcomes are a fit or this clear refusal;
+  // Titer's design matrix needs every cell, hence the refusal (pinned).
+  const nonrep = anovaEdgeGrouped(["A", "B"], { A: [["1"], ["3"], ["2"]], B: [["4"], ["9"], [null]] });
+  const out2 = await runAnalysis("two-way-anova", nonrep, params);
+  ok("error" in out2 && /“B” has no value at row “Row 3”/.test(out2.error), `nonrep empty cell: ${JSON.stringify(out2)}`);
+  ok(!("error" in out2 && /Cannot read properties/.test(out2.error)), "nonrep empty cell crashed with a raw TypeError");
+});
+
+check("anova-edges: unbalanced two-way ANOVA is Type III (R drop1 contr.sum), not Type I aov", async () => {
+  // Cell ns 3,1,2,4. Reference: R drop1 with contr.sum (Type III) gives
+  // Fg=24.576, Fr=9.6, Fi=0.384; R's default aov Type I gives Fg=48.0 — so
+  // the SS-type choice is numerically visible here and Titer matches Type
+  // III (cell-mean weighting), as its notes state. Pinned so a silent
+  // switch to sequential SS cannot pass.
+  const unb = anovaEdgeGrouped(["A", "B"], {
+    A: [["1", "2", "3"], ["4"]],
+    B: [["5", "6"], ["7", "8", "9", "10"]],
+  });
+  const out = await runAnalysis("two-way-anova", unb, {
+    design: "ordinary",
+    posthoc: "none",
+    posthocTarget: "groups",
+  });
+  ok(!("error" in out), `unbalanced two-way errored: ${"error" in out ? out.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(out, "Group F"), 24.576, 1e-9, "TypeIII Group F");
+  anovaEdgeClose(anovaEdgeStat(out, "Row F"), 9.6, 1e-9, "TypeIII Row F");
+  anovaEdgeClose(anovaEdgeStat(out, "Interaction F"), 0.384, 1e-9, "TypeIII Interaction F");
+  ok(Math.abs((anovaEdgeStat(out, "Group F") ?? 0) - 48) > 1, "Group F must not be the Type I value 48");
+});
+
+check("anova-edges: zero within-group scatter is refused clearly, not R's rounding-noise F (pinned divergence)", async () => {
+  // FINDING (deliberate divergence, pinned): with every group/cell constant
+  // and differing means, R aov reports F~1e31 from ssE~1e-31 rounding dust
+  // (exact ssE is 0). Titer refuses with a clear error instead of a
+  // plausible-looking enormous F. Either is defensible; a silent tiny
+  // residual treated as real would not be — the refusal is the pin.
+  const flat1 = anovaEdgeCol([
+    ["A", ["1", "1", "1"]],
+    ["B", ["2", "2", "2"]],
+    ["C", ["3", "3", "3"]],
+  ]);
+  const out1 = await runAnalysis("anova", flat1, { posthoc: "none", equalSd: true });
+  ok("error" in out1 && /no scatter within the groups/.test(out1.error), `flat one-way: ${JSON.stringify(out1)}`);
+  const flat2 = anovaEdgeGrouped(["A", "B"], {
+    A: [["1", "1"], ["2", "2"]],
+    B: [["3", "3"], ["4", "4"]],
+  });
+  const out2 = await runAnalysis("two-way-anova", flat2, {
+    design: "ordinary",
+    posthoc: "none",
+    posthocTarget: "groups",
+  });
+  ok("error" in out2 && /no scatter left/.test(out2.error), `flat two-way: ${JSON.stringify(out2)}`);
+  // Partial-flat (one group constant, others vary) is exact hand SS:
+  // SSB=14, SSW=4, F=(14/2)/(4/6)=10.5.
+  const partial = anovaEdgeCol([
+    ["A", ["1", "1", "1"]],
+    ["B", ["2", "3", "4"]],
+    ["C", ["3", "4", "5"]],
+  ]);
+  const out3 = await runAnalysis("anova", partial, { posthoc: "none", equalSd: true });
+  ok(!("error" in out3), `partial-flat errored: ${"error" in out3 ? out3.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(out3, "F"), 10.5, 1e-12, "partial-flat F");
+});
+
+check("anova-edges: repeated-measures missing data is complete-case with the dropped count reported", async () => {
+  // RM two-way: A:Y3 misses Row 2 (plus an all-blank B:Y3 column from the
+  // 3-replicate grid), so 2 replicate columns are left out — reported.
+  // Reference: R aov(v~g*r+Error(id/r)) on the 4 complete subjects.
+  const rm = anovaEdgeGrouped(["A", "B"], {
+    A: [["1", "10", "100"], ["2", "20", null], ["3", "30", "300"]],
+    B: [["4", "40"], ["5", "50"], ["6", "60"]],
+  });
+  const out = await runAnalysis("two-way-anova", rm, {
+    design: "repeated-measures",
+    posthoc: "none",
+    posthocTarget: "groups",
+  });
+  ok(!("error" in out), `RM two-way errored: ${"error" in out ? out.error : ""}`);
+  ok(/2 replicate columns excluded/.test(out.notes ?? ""), `RM notes must report dropped subjects: ${out.notes}`);
+  const ref = await evalNamedVector(
+    `v<-c(1,2,3,10,20,30,4,5,6,40,50,60);g<-factor(rep(c("A","B"),each=6));r<-factor(rep(1:3,4));id<-factor(rep(1:4,each=3));` +
+      `a<-summary(aov(v~g*r+Error(id/r)));c(gF=a[["Error: id"]][[1]]$"F value"[1],rF=a[["Error: id:r"]][[1]]$"F value"[1])`,
+  );
+  anovaEdgeClose(anovaEdgeStat(out, "Group F"), ref.gF!, 1e-9, "RM Group F");
+  anovaEdgeClose(anovaEdgeStat(out, "Row F"), ref.rF!, 1e-9, "RM Row F");
+  // Column RM: row 3 lacks C, so 3 complete rows remain; F=30.4 by hand/R
+  // aov Error (complete cases), and the note counts the row left out.
+  const colRm = anovaEdgeCol([
+    ["A", ["1", "2", "3", "5"]],
+    ["B", ["2", "4", "4", "6"]],
+    ["C", ["4", "5", null, "9"]],
+  ]);
+  const out2 = await runAnalysis("rm-anova", colRm, { posthoc: "none" });
+  ok(!("error" in out2), `column RM errored: ${"error" in out2 ? out2.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(out2, "F"), 30.4, 1e-9, "column RM complete-case F");
+  ok(/1 row left out/.test(out2.notes ?? ""), `column RM notes must count dropped rows: ${out2.notes}`);
+});
+
+check("anova-edges: n=1 groups/cells are exact; all-n=1 and emptied groups refuse clearly", async () => {
+  // One-way with A n=1: SSB=49.7142857, SSW=4 (df 2,4) -> F=24.857142857.
+  const mixed = anovaEdgeCol([
+    ["A", ["10"]],
+    ["B", ["1", "2", "3"]],
+    ["C", ["4", "5", "6"]],
+  ]);
+  const out = await runAnalysis("anova", mixed, { posthoc: "none", equalSd: true });
+  ok(!("error" in out), `n=1 mixed errored: ${"error" in out ? out.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(out, "F"), 24.857142857142858, 1e-9, "n=1 mixed F");
+  // Every group n=1: residual df 0 — clear refusal, no eta2=1 mirage.
+  const allOne = anovaEdgeCol([["A", ["1"]], ["B", ["2"]], ["C", ["3"]]]);
+  const out1 = await runAnalysis("anova", allOne, { posthoc: "none", equalSd: true });
+  ok("error" in out1 && /only one value/.test(out1.error), `all-n=1: ${JSON.stringify(out1)}`);
+  // Two-way with one n=1 cell (R Type III drop1 reference: Fg=40.5, Fr=12.5, Fi=0.5).
+  const n1cell = anovaEdgeGrouped(["A", "B"], {
+    A: [["1", "2", "3"], ["4"]],
+    B: [["5", "6", "7"], ["8", "9", "10"]],
+  });
+  const out2 = await runAnalysis("two-way-anova", n1cell, {
+    design: "ordinary",
+    posthoc: "none",
+    posthocTarget: "groups",
+  });
+  ok(!("error" in out2), `n=1 cell errored: ${"error" in out2 ? out2.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(out2, "Group F"), 40.5, 1e-9, "n=1 cell Group F");
+  // A group emptied by exclusions leaves 2 groups — clear refusal.
+  const excl = anovaEdgeCol(
+    [["A", ["1", "2", "3"]], ["B", ["4", "5", "6"]], ["C", ["7", "8", "9"]]],
+    { excluded: ["0,3", "1,3", "2,3"] },
+  );
+  const out3 = await runAnalysis("anova", excl, { posthoc: "none", equalSd: true });
+  ok("error" in out3 && /at least 3 columns/.test(out3.error), `excluded-empty: ${JSON.stringify(out3)}`);
+});
+
+check("anova-edges: RM, nested, three-way, multifactor and mixed at 1e-308 give scaled-reference answers", async () => {
+  // Column RM tiny (subjects x groups, non-additive): scaled x1e308 hand/R
+  // aov Error F=98 exactly; sd(A)=sd([1,2,4])e-308 = sqrt(7/3)e-308 (pre-fix
+  // F blank and sd shown as exactly 0).
+  const rmTiny = anovaEdgeCol([
+    ["A", ["1e-308", "2e-308", "4e-308"]],
+    ["B", ["3e-308", "4e-308", "7e-308"]],
+    ["C", ["5e-308", "7e-308", "9e-308"]],
+  ]);
+  const rmOut = await runAnalysis("rm-anova", rmTiny, { posthoc: "none" });
+  ok(!("error" in rmOut), `RM tiny errored: ${"error" in rmOut ? rmOut.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(rmOut, "F"), 98, 1e-9, "RM tiny F");
+  anovaEdgeClose(rmOut.groups?.find((g) => g.name === "A")?.sd ?? null, 1.527525231651947e-308, 1e-9, "RM tiny sd(A)");
+  // Nested tiny: subgroup means (x1e-308) A[2,4] B[6.25,8.5] C[10.5,14] by
+  // averaging each S-subject's 4 typed values; R aov on those is the
+  // reference. SS between/within are ~1e-615 — unrepresentable, so they
+  // must read blank (null), never the pre-fix exact 0 beside a real F.
+  const nestedTiny = {
+    columns: ["Title", "A:S1:R1", "A:S1:R2", "A:S2:R1", "A:S2:R2", "B:S1:R1", "B:S1:R2", "B:S2:R1", "B:S2:R2", "C:S1:R1", "C:S1:R2", "C:S2:R1", "C:S2:R2"],
+    rows: [
+      [null, "1e-308", "2e-308", "3e-308", "4e-308", "5e-308", "6e-308", "7e-308", "9e-308", "9e-308", "11e-308", "12e-308", "15e-308"],
+      [null, "2e-308", "3e-308", "4e-308", "5e-308", "6e-308", "8e-308", "8e-308", "10e-308", "10e-308", "12e-308", "13e-308", "16e-308"],
+    ],
+    groups: 3,
+    subgroups: 2,
+    replicates: 2,
+  } as unknown as TableData;
+  const nRef = await evalNamedVector(
+    `v<-c(2,4,6.25,8.5,10.5,14);gr<-factor(rep(1:3,each=2));a<-summary(aov(v~gr))[[1]];c(F=a$"F value"[1])`,
+  );
+  const nOut = await runAnalysis("nested-anova", nestedTiny, { posthoc: "none" });
+  ok(!("error" in nOut), `nested tiny errored: ${"error" in nOut ? nOut.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(nOut, "F"), nRef.F!, 1e-9, "nested tiny F");
+  strictEqual(anovaEdgeStat(nOut, "SS between groups"), null, "nested tiny SS between must be blank, not 0");
+  // Nested huge (x1e307 twin, same subgroup means): the JS subgroup means
+  // themselves overflowed to Infinity (same-sign sums past DBL_MAX), which
+  // serialized into R as the literal `Infinity` and killed the run with a
+  // raw R error — the scaled fallback in nestedMeans keeps them finite.
+  // F matches the unit reference; SS blank again (sc² overflows here).
+  const nestedHuge = {
+    columns: ["Title", "A:S1:R1", "A:S1:R2", "A:S2:R1", "A:S2:R2", "B:S1:R1", "B:S1:R2", "B:S2:R1", "B:S2:R2", "C:S1:R1", "C:S1:R2", "C:S2:R1", "C:S2:R2"],
+    rows: [
+      [null, "1e307", "2e307", "3e307", "4e307", "5e307", "6e307", "7e307", "9e307", "9e307", "11e307", "12e307", "15e307"],
+      [null, "2e307", "3e307", "4e307", "5e307", "6e307", "8e307", "8e307", "10e307", "10e307", "12e307", "13e307", "16e307"],
+    ],
+    groups: 3,
+    subgroups: 2,
+    replicates: 2,
+  } as unknown as TableData;
+  const nHugeOut = await runAnalysis("nested-anova", nestedHuge, { posthoc: "none" });
+  ok(!("error" in nHugeOut), `nested huge errored: ${"error" in nHugeOut ? nHugeOut.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(nHugeOut, "F"), nRef.F!, 1e-9, "nested huge F");
+  strictEqual(anovaEdgeStat(nHugeOut, "SS between groups"), null, "nested huge SS between must be blank, not scaled");
+  // Three-way tiny: reference R drop1 (contr.sum) on x1e308 values, term A.
+  const tw3tiny = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    rows: [
+      [null, "1e-308", "2e-308", "5e-308", "6e-308"],
+      [null, "2e-308", "4e-308", "6e-308", "8e-308"],
+      [null, "3e-308", "5e-308", "7e-308", "9e-308"],
+      [null, "4e-308", "7e-308", "8e-308", "12e-308"],
+    ],
+    groups: 2,
+    replicates: 2,
+    rowGroups: [{ name: "WT", count: 2 }, { name: "KO", count: 2 }],
+  } as unknown as TableData;
+  const tRef = await evalNamedVector(
+    // Value order as flattenThreeWay emits them: A-WT, A-KO, B-WT, B-KO,
+    // each band's rows in order, replicate columns within a row.
+    `v<-c(1,2,2,4,3,5,4,7,5,6,6,8,7,9,8,12);A<-factor(rep(c("A","B"),each=8));B<-factor(rep(rep(1:2,each=2),4));C<-factor(rep(rep(c("WT","KO"),each=4),2));` +
+      `contrasts(A)<-"contr.sum";contrasts(B)<-"contr.sum";contrasts(C)<-"contr.sum";a<-drop1(aov(v~A*B*C),~.,test="F");c(F=a$"F value"[2])`,
+  );
+  const tOut = await runAnalysis("three-way-anova", tw3tiny, { posthoc: "none" });
+  ok(!("error" in tOut), `three-way tiny errored: ${"error" in tOut ? tOut.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(tOut, "A F"), tRef.F!, 1e-9, "three-way tiny A F");
+  // Multifactor tiny: Placebo [1,2,3] Drug [5,6,8] (x1e-308): F=16.9 by
+  // hand (SSB=28.1667, SSW=6.6667, df 1,4); partial eta2 = 16.9/20.9.
+  // Pre-fix the runner's sd(values)===0 guard refused this as "constant".
+  const mvTiny = {
+    columns: ["Title", "Response", "Treatment"],
+    rows: [
+      [null, "1e-308", "Placebo"], [null, "2e-308", "Placebo"], [null, "3e-308", "Placebo"],
+      [null, "5e-308", "Drug"], [null, "6e-308", "Drug"], [null, "8e-308", "Drug"],
+    ],
+  } as unknown as TableData;
+  const mOut = await runAnalysis("multifactor-anova", mvTiny, {
+    response: "Response",
+    factors: ["Treatment"],
+    posthoc: "none",
+  });
+  ok(!("error" in mOut), `multifactor tiny errored: ${"error" in mOut ? mOut.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(mOut, "Treatment F"), 16.9, 1e-9, "multifactor tiny F");
+  anovaEdgeClose(anovaEdgeStat(mOut, "Treatment partial eta squared"), 16.9 / 20.9, 1e-9, "multifactor tiny partial eta2");
+  // Mixed model tiny (complete subjects): KR F is scale-invariant; the
+  // x1e308 twin (same numbers at unit scale) gives F=112.5, model mean
+  // A=3 (x1e-308 here). Pre-fix: spurious no-scatter refusal.
+  const mixedTiny = anovaEdgeCol([
+    ["A", ["1e-308", "2e-308", "4e-308", "5e-308"]],
+    ["B", ["3e-308", "4e-308", "7e-308", "8e-308"]],
+    ["C", ["5e-308", "7e-308", "9e-308", "11e-308"]],
+  ]);
+  const xOut = await runAnalysis("rm-anova", mixedTiny, { posthoc: "none", mixed: true });
+  ok(!("error" in xOut), `mixed tiny errored: ${"error" in xOut ? xOut.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(xOut, "F"), 112.5, 1e-6, "mixed tiny F");
+  anovaEdgeClose(anovaEdgeStat(xOut, "Model mean (A)"), 3e-308, 1e-9, "mixed tiny model mean A");
+});
+
+check("anova-edges: one-way ANOVA on typed summaries at extremes (weighted-mean overflow fixed)", async () => {
+  // Summary triples (mean, SD, N=5): means 1,1.2,1.4 and SDs .01,.02,.03 at
+  // unit scale give SSB=0.4, SSW=0.0056, F=(0.4/2)/(0.0056/12)=428.571... —
+  // the same F at 1e308 and 1e-308. Pre-fix the huge case read F null
+  // (sum(n*m) overflowed the weighted mean) and the tiny case read null
+  // (squares underflowed in sa()).
+  const mk = (meanScale: string, sdScale: string) =>
+    ({
+      columns: ["Title", "A", "A SD", "A N", "B", "B SD", "B N", "C", "C SD", "C N"],
+      rows: [[null, `1${meanScale}`, `1${sdScale}`, "5", `1.2${meanScale}`, `2${sdScale}`, "5", `1.4${meanScale}`, `3${sdScale}`, "5"]],
+      groups: 3,
+      replicates: 3,
+      summary: "sd",
+    }) as unknown as TableData;
+  for (const [label, data] of [["huge", mk("e308", "e306")], ["tiny", mk("e-308", "e-310")]] as const) {
+    const out = await runAnalysis("anova", data, { posthoc: "none", equalSd: true });
+    ok(!("error" in out), `summaries ${label} errored: ${"error" in out ? out.error : ""}`);
+    anovaEdgeClose(anovaEdgeStat(out, "F"), 428.5714285714286, 1e-9, `summaries ${label} F`);
+  }
+});
+
+check("anova-edges: two-way post-hoc at 1e-308 runs on the scaled mse (comparisons present, diffs rescaled)", async () => {
+  // Same tiny 2x2 as above. Pre-fix the raw mse underflowed to a skip and
+  // no comparisons ran. Scaled reference (x1e308): diff(A@R1,B@R1)=-4,
+  // mse=0.5, se=sqrt(0.5*(1/2+1/2)), t=5.657, Tukey q=t*sqrt2=8 at df 4.
+  const tiny = anovaEdgeGrouped(["A", "B"], {
+    A: [["1e-308", "2e-308"], ["3e-308", "4e-308"]],
+    B: [["5e-308", "6e-308"], ["7e-308", "8e-308"]],
+  });
+  const out = await runAnalysis("two-way-anova", tiny, {
+    design: "ordinary",
+    posthoc: "tukey",
+    posthocTarget: "groups",
+  });
+  ok(!("error" in out), `tiny posthoc errored: ${"error" in out ? out.error : ""}`);
+  const cmps = out.comparisons ?? [];
+  strictEqual(cmps.length, 2, `expected 2 comparisons, got ${JSON.stringify(cmps)}`);
+  const ref = await evalNamedVector(`c(p=ptukey(8,2,4,lower.tail=FALSE))`);
+  for (const c of cmps) {
+    anovaEdgeClose(c.diff ?? null, -4e-308, 1e-9, "tiny posthoc diff");
+    anovaEdgeClose(c.p ?? null, ref.p!, 1e-9, "tiny posthoc p");
+    ok(c.low != null && c.high != null && c.low < (c.diff ?? 0) && (c.diff ?? 0) < c.high, `CI must bracket diff: ${JSON.stringify(c)}`);
+  }
+});
+
+check("anova-edges: eta2 ratios survive sc2 overflow/underflow (SS blank, never left scaled)", async () => {
+  // When sc itself is ~1e308 (or ~1e-308), sc^2 overflows to Inf (or
+  // underflows to 0): the raw-scale SS are unrepresentable and must come
+  // back blank (NA) — nested already pins that for its displayed SS — but
+  // eta2/partial eta2/Cohen's f are ratios, so they must still read from
+  // the scaled SS, never blank and never from a wrong-scale SS. Hand SS
+  // below are on the unit (x1e308) scale; the ratios are scale-invariant.
+  const eff = (
+    o: { effectSizes?: { effect: string; eta2: number | null; partialEta2: number | null; cohensF: number | null }[] },
+    name: string,
+  ) => o.effectSizes?.find((e) => e.effect === name);
+  // One-way tiny 1..6: SSB=16, SSW=1.5, SST=17.5 (see the F=16 pin above).
+  const tiny = anovaEdgeCol([
+    ["A", ["1e-308", "2e-308"]],
+    ["B", ["3e-308", "4e-308"]],
+    ["C", ["5e-308", "6e-308"]],
+  ]);
+  const tinyOut = await runAnalysis("anova", tiny, { posthoc: "none", equalSd: true });
+  ok(!("error" in tinyOut), `tiny one-way errored: ${"error" in tinyOut ? tinyOut.error : ""}`);
+  anovaEdgeClose(eff(tinyOut, "Between groups")?.eta2 ?? null, 16 / 17.5, 1e-9, "tiny one-way eta2");
+  anovaEdgeClose(eff(tinyOut, "Between groups")?.partialEta2 ?? null, 16 / 17.5, 1e-9, "tiny one-way partial eta2");
+  anovaEdgeClose(eff(tinyOut, "Between groups")?.cohensF ?? null, Math.sqrt(16 / 1.5), 1e-9, "tiny one-way Cohen's f");
+  // One-way huge (sc^2 overflow proper): eta2 from R aov on the /1e308 twin.
+  const huge = anovaEdgeCol([
+    ["A", ["1e308", "1.0001e308"]],
+    ["B", ["-1e308", "-1.0001e308"]],
+    ["C", ["0", "1e300"]],
+  ]);
+  const hugeRef = await evalNamedVector(
+    `v<-c(1e308,1.0001e308,-1e308,-1.0001e308,0,1e300)/1e308;gr<-factor(rep(1:3,c(2,2,2)));a<-summary(aov(v~gr))[[1]];c(eta2=a$"Sum Sq"[1]/sum(a$"Sum Sq"))`,
+  );
+  const hugeOut = await runAnalysis("anova", huge, { posthoc: "none", equalSd: true });
+  ok(!("error" in hugeOut), `huge one-way errored: ${"error" in hugeOut ? hugeOut.error : ""}`);
+  anovaEdgeClose(eff(hugeOut, "Between groups")?.eta2 ?? null, hugeRef.eta2!, 1e-9, "huge one-way eta2");
+  anovaEdgeClose(eff(hugeOut, "Between groups")?.partialEta2 ?? null, hugeRef.eta2!, 1e-9, "huge one-way partial eta2");
+  // Column RM tiny (F=98 pin above): ssT=98/3, ssS=62/3, ssE=2/3, SST=54.
+  const rmTiny = anovaEdgeCol([
+    ["A", ["1e-308", "2e-308", "4e-308"]],
+    ["B", ["3e-308", "4e-308", "7e-308"]],
+    ["C", ["5e-308", "7e-308", "9e-308"]],
+  ]);
+  const rmOut = await runAnalysis("rm-anova", rmTiny, { posthoc: "none" });
+  ok(!("error" in rmOut), `RM tiny errored: ${"error" in rmOut ? rmOut.error : ""}`);
+  anovaEdgeClose(eff(rmOut, "Treatment")?.eta2 ?? null, 98 / 162, 1e-9, "RM tiny treatment eta2");
+  anovaEdgeClose(eff(rmOut, "Treatment")?.partialEta2 ?? null, 0.98, 1e-9, "RM tiny treatment partial eta2");
+  anovaEdgeClose(eff(rmOut, "Matching (subjects)")?.eta2 ?? null, 62 / 162, 1e-9, "RM tiny matching eta2");
+  // Two-way tiny 1..8: SSg=32, SSr=8, SSi=0, SSe=2, SST=42.
+  const twoTiny = anovaEdgeGrouped(["A", "B"], {
+    A: [["1e-308", "2e-308"], ["3e-308", "4e-308"]],
+    B: [["5e-308", "6e-308"], ["7e-308", "8e-308"]],
+  });
+  const twoOut = await runAnalysis("two-way-anova", twoTiny, {
+    design: "ordinary",
+    posthoc: "none",
+    posthocTarget: "groups",
+  });
+  ok(!("error" in twoOut), `two-way tiny errored: ${"error" in twoOut ? twoOut.error : ""}`);
+  anovaEdgeClose(eff(twoOut, "Group")?.eta2 ?? null, 32 / 42, 1e-9, "two-way tiny Group eta2");
+  anovaEdgeClose(eff(twoOut, "Group")?.partialEta2 ?? null, 32 / 34, 1e-9, "two-way tiny Group partial eta2");
+  anovaEdgeClose(eff(twoOut, "Row")?.eta2 ?? null, 8 / 42, 1e-9, "two-way tiny Row eta2");
+  anovaEdgeClose(eff(twoOut, "Row")?.partialEta2 ?? null, 0.8, 1e-9, "two-way tiny Row partial eta2");
+  ok(Math.abs(eff(twoOut, "Interaction")?.eta2 ?? 1) < 1e-12, `two-way tiny Interaction eta2 must be ~0: ${eff(twoOut, "Interaction")?.eta2}`);
+  // RM two-way tiny: subjects A1(1,3) A2(2,5) B1(6,9) B2(7,12) x1e-308.
+  // Hand strata SS: SSg=66.125, SSe1=6.25, SSr=21.125, SSi=1.125,
+  // SSe2=1.25, SST=95.875.
+  const rmTwoTiny = anovaEdgeGrouped(["A", "B"], {
+    A: [["1e-308", "2e-308"], ["3e-308", "5e-308"]],
+    B: [["6e-308", "7e-308"], ["9e-308", "12e-308"]],
+  });
+  const rmTwoOut = await runAnalysis("two-way-anova", rmTwoTiny, {
+    design: "repeated-measures",
+    posthoc: "none",
+    posthocTarget: "groups",
+  });
+  ok(!("error" in rmTwoOut), `RM two-way tiny errored: ${"error" in rmTwoOut ? rmTwoOut.error : ""}`);
+  anovaEdgeClose(eff(rmTwoOut, "Group")?.eta2 ?? null, 66.125 / 95.875, 1e-9, "RM two-way tiny Group eta2");
+  anovaEdgeClose(eff(rmTwoOut, "Group")?.partialEta2 ?? null, 66.125 / 72.375, 1e-9, "RM two-way tiny Group partial eta2");
+  anovaEdgeClose(eff(rmTwoOut, "Row")?.eta2 ?? null, 21.125 / 95.875, 1e-9, "RM two-way tiny Row eta2");
+  anovaEdgeClose(eff(rmTwoOut, "Row")?.partialEta2 ?? null, 21.125 / 22.375, 1e-9, "RM two-way tiny Row partial eta2");
+  anovaEdgeClose(eff(rmTwoOut, "Interaction")?.partialEta2 ?? null, 1.125 / 2.375, 1e-9, "RM two-way tiny Interaction partial eta2");
+  // Three-way tiny (fixture above): eta2 per term from R drop1 SS on the
+  // unit twin, over the same SS-total the runner forms (terms + residual).
+  const tw3tiny = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    rows: [
+      [null, "1e-308", "2e-308", "5e-308", "6e-308"],
+      [null, "2e-308", "4e-308", "6e-308", "8e-308"],
+      [null, "3e-308", "5e-308", "7e-308", "9e-308"],
+      [null, "4e-308", "7e-308", "8e-308", "12e-308"],
+    ],
+    groups: 2,
+    replicates: 2,
+    rowGroups: [{ name: "WT", count: 2 }, { name: "KO", count: 2 }],
+  } as unknown as TableData;
+  const tRef = await evalNamedVector(
+    `v<-c(1,2,2,4,3,5,4,7,5,6,6,8,7,9,8,12);A<-factor(rep(c("A","B"),each=8));B<-factor(rep(rep(1:2,each=2),4));C<-factor(rep(rep(c("WT","KO"),each=4),2));` +
+      `contrasts(A)<-"contr.sum";contrasts(B)<-"contr.sum";contrasts(C)<-"contr.sum";f<-aov(v~A*B*C);a<-drop1(f,~.,test="F");ss<-a$"Sum of Sq"[-1];` +
+      `c(etaA=ss[1]/(sum(ss)+deviance(f)),partA=ss[1]/(ss[1]+deviance(f)))`,
+  );
+  const tOut = await runAnalysis("three-way-anova", tw3tiny, { posthoc: "none" });
+  ok(!("error" in tOut), `three-way tiny errored: ${"error" in tOut ? tOut.error : ""}`);
+  anovaEdgeClose(eff(tOut, "A — Group")?.eta2 ?? null, tRef.etaA!, 1e-9, "three-way tiny A eta2");
+  anovaEdgeClose(eff(tOut, "A — Group")?.partialEta2 ?? null, tRef.partA!, 1e-9, "three-way tiny A partial eta2");
+  // Multifactor tiny (F=16.9 pin above): SSB=169/6, SSW=20/3, SST=209/6,
+  // so eta2 = partial eta2 = 169/209.
+  const mvTiny = {
+    columns: ["Title", "Response", "Treatment"],
+    rows: [
+      [null, "1e-308", "Placebo"], [null, "2e-308", "Placebo"], [null, "3e-308", "Placebo"],
+      [null, "5e-308", "Drug"], [null, "6e-308", "Drug"], [null, "8e-308", "Drug"],
+    ],
+  } as unknown as TableData;
+  const mOut = await runAnalysis("multifactor-anova", mvTiny, {
+    response: "Response",
+    factors: ["Treatment"],
+    posthoc: "none",
+  });
+  ok(!("error" in mOut), `multifactor tiny errored: ${"error" in mOut ? mOut.error : ""}`);
+  anovaEdgeClose(anovaEdgeStat(mOut, "Treatment eta squared"), 169 / 209, 1e-9, "multifactor tiny eta2");
+  anovaEdgeClose(anovaEdgeStat(mOut, "Treatment % of total variation"), (100 * 169) / 209, 1e-9, "multifactor tiny % total");
+});
+
+check("anova-edges: mixed-model diff is the scaled diff rescaled, not a difference of back-scaled means", async () => {
+  // Values at 2^1023 + k*2^971 (one ulp at that magnitude is 2^971).
+  // Group means sit at fractional ulps — A at +3.25 ulp, B at +14.75 ulp —
+  // so the true A-B difference is exactly -11.5 ulp, but each back-scaled
+  // mean rounds to a whole ulp (A +3, B +15) and differencing those reads
+  // -12 ulp, 4% off. The diff must be taken on the scaled model means and
+  // multiplied back. Complete subjects, so the model means are the group
+  // means by hand.
+  const base = 2 ** 1023;
+  const ulp = 2 ** 971;
+  const at = (ks: number[]) => ks.map((k) => String(base + k * ulp));
+  const data = anovaEdgeCol([
+    ["A", at([0, 2, 4, 7])],
+    ["B", at([11, 13, 16, 19])],
+    ["C", at([23, 25, 28, 31])],
+  ]);
+  const out = await runAnalysis("rm-anova", data, { posthoc: "tukey", mixed: true });
+  ok(!("error" in out), `mixed huge errored: ${"error" in out ? out.error : ""}`);
+  const ab = out.comparisons?.find((c) => c.group1 === "A" && c.group2 === "B");
+  ok(ab, `expected an A-B comparison, got ${JSON.stringify(out.comparisons)}`);
+  anovaEdgeClose(ab.diff ?? null, -11.5 * ulp, 1e-9, "mixed A-B diff (scaled, not back-scaled means)");
+  ok(ab.low != null && ab.high != null && ab.low < ab.diff! && ab.diff! < ab.high, `mixed CI must bracket diff: ${JSON.stringify(ab)}`);
+});
+
+check("anova-edges FINDING: a cell typed past DBL_MAX (\"2e308\") silently blanks (parse layer, pinned as-is)", async () => {
+  // FINDING (documented, not fixed in this lane — the stats layer reads
+  // what the numeric parser gives it): "2e308" overflows Number to
+  // Infinity and the cell is treated as missing with no note, so group A
+  // quietly has n=2 here and F is computed on the rest. Pinned so the
+  // behaviour is at least visible; fixing it belongs to the parser.
+  const data = anovaEdgeCol([
+    ["A", ["2e308", "1", "2"]],
+    ["B", ["4", "5", "6"]],
+    ["C", ["7", "8", "9"]],
+  ]);
+  const out = await runAnalysis("anova", data, { posthoc: "none", equalSd: true });
+  ok(!("error" in out), `overflow-cell errored: ${"error" in out ? out.error : ""}`);
+  strictEqual(out.groups?.find((g) => g.name === "A")?.n, 2, "the 2e308 cell must currently blank (n=2 FINDING)");
+});
+
+// ── L8: descriptive statistics + transforms edge inputs ─────────────────
+// Edge magnitudes (1e308), n=1/2, constant columns, -0, zero references.
+// Reference values are R's (webR, same engine the runners use) or hand
+// calculations stated inline; R quantile type 6 is Prism's method (see
+// descriptive-statistics.ts). Overflow fallbacks must leave every
+// well-behaved result bit-identical: they engage only when the naive
+// arithmetic is non-finite.
+let l8Booted = false;
+const bootL8R = async () => {
+  if (!l8Booted) {
+    await startR(fileURLToPath(new URL("../node_modules/webr/dist/", import.meta.url)));
+    l8Booted = true;
+  }
+};
+const l8ColTable = (values: (number | string)[]): TableData => ({
+  columns: ["Title", "V"],
+  rows: values.map((v) => [null, String(v)]),
+});
+const l8Close = (got: number | null | undefined, want: number, tol: number, what: string) =>
+  ok(got != null && Number.isFinite(got) && Math.abs(got - want) <= tol, `${what}: got ${got}, expected ${want}`);
+
+check("L8 descriptive/transform edges: lib summary helpers stay finite at 1e308 (mean, SD, median, quartiles)", async () => {
+  const { mean, sd, median, quantile, geometricMean, geometricSdFactor, geometricCi } = await import("../src/lib/summary");
+  // R reference (webR): mean(c(1e308,1e308)) = 1e308 (finite), sd of a constant
+  // 1e308 column = 0, median(c(1e308,1e308)) = 1e308. The naive sum/2 and
+  // (a+b)/2 overflow to Infinity in doubles.
+  strictEqual(mean([1e308, 1e308]), 1e308);
+  l8Close(mean([1e308, 1e308, -1e308]), 1e308 / 3, 1e292, "mean of [1e308,1e308,-1e308]");
+  strictEqual(sd([1e308, 1e308, 1e308]), 0);
+  // Hand value: sd([a,-a]) = a*sqrt(2). R's own sd overflows to Inf here (its
+  // shifted squares overflow); the graph helpers use the same estimator with
+  // scaled arithmetic, so they stay finite where R blanks — documented
+  // divergence, same precedent as describe()'s grand-mean shift in base.ts.
+  l8Close(sd([1e308, -1e308]), Math.SQRT2 * 1e308, Math.SQRT2 * 1e308 * 1e-12, "sd of [1e308,-1e308]");
+  strictEqual(median([1e308, 1e308]), 1e308);
+  // R quantile type 6 of [-1e308,1e308,1e308,1e308] at 0.25 = -5e307 (weighted
+  // form 0.75*(-1e308)+0.25*(1e308)); the difference form a+g*(b-a) overflows.
+  l8Close(quantile([-1e308, 1e308, 1e308, 1e308], 0.25), -5e307, 5e307 * 1e-12, "type-6 q1 cross-sign");
+  // n=1 / n=2 quartiles and median equal the observed value(s) — R type 6
+  // agrees (quantile(5, .25/.75, type=6) = 5; c(10,20) -> 10 and 20).
+  strictEqual(median([5]), 5);
+  strictEqual(quantile([5], 0.25), 5);
+  strictEqual(quantile([5], 0.75), 5);
+  strictEqual(quantile([10, 20], 0.25), 10);
+  strictEqual(quantile([10, 20], 0.75), 20);
+  // The graph helpers' n<2 contract: SD 0 (a zero-length error bar), where
+  // Descriptive statistics (R) reports no SD. Documented display behavior.
+  strictEqual(sd([5]), 0);
+  // Geometric helpers: unrepresentable results blank (null), never Infinity
+  // (errorOf maps null to no bar; Infinity would draw an infinite bar).
+  l8Close(geometricMean([1e308, 1e308]), 1e308, 1e308 * 1e-12, "geometric mean of huge pair");
+  strictEqual(geometricMean([0, 1]), null);
+  strictEqual(geometricMean([-1, 1]), null);
+  // exp(sd(logs)) = exp(~1002.9) exceeds the double range: null, not Infinity.
+  strictEqual(geometricSdFactor([1e308, 1e-308]), null);
+  strictEqual(geometricCi([1e-308, 1e308], 12.706204736432095), null);
+});
+
+check("L8 descriptive/transform edges: zscore transform at 1e308 (no silent zeros, no NaN cells)", async () => {
+  // Hand values: [a,-a,0] has mean 0 and SD a, so z = [1,-1,0]. The naive
+  // mean/SD overflowed: SD=Inf made every z 0 with excluded=0 (silent wrong
+  // numbers), and [a,a,-a] produced NaN cells counted as present.
+  const z1 = zscoreValues([1e308, -1e308, 0]);
+  ok(z1.every((v) => v != null && Number.isFinite(v)), `zscore cross-sign must be finite, got ${JSON.stringify(z1)}`);
+  l8Close(z1[0], 1, 1e-12, "zscore[0] cross-sign");
+  l8Close(z1[1], -1, 1e-12, "zscore[1] cross-sign");
+  l8Close(z1[2], 0, 1e-12, "zscore[2] cross-sign");
+  // [a,a,-a]: scaled u=[1,1,-1], mean 1/3, SD sqrt(4/3); z = [1/sqrt(6)*2…]
+  // = [0.5773502691896258, 0.5773502691896258, -1.1547005383792517].
+  const z2 = zscoreValues([1e308, 1e308, -1e308]);
+  ok(z2.every((v) => v != null && Number.isFinite(v)), `zscore overflow case must be finite, got ${JSON.stringify(z2)}`);
+  l8Close(z2[0], 0.5773502691896258, 1e-12, "zscore[0] overflow case");
+  l8Close(z2[2], -1.1547005383792517, 1e-12, "zscore[2] overflow case");
+  // A constant huge column has no spread: blank (null), never NaN.
+  deepStrictEqual(zscoreValues([1e308, 1e308]), [null, null]);
+  // Sweep 127: tiny magnitudes — squared deviations underflow to SD 0
+  // although the values differ; true z-scores are -1/0/+1. A constant
+  // tiny column still blanks.
+  const z3 = zscoreValues([1e-200, 2e-200, 3e-200]);
+  l8Close(z3[0], -1, 1e-12, "zscore[0] tiny");
+  l8Close(z3[1], 0, 1e-12, "zscore[1] tiny");
+  l8Close(z3[2], 1, 1e-12, "zscore[2] tiny");
+  deepStrictEqual(zscoreValues([1e-200, 1e-200, 1e-200]), [null, null, null]);
+  await bootL8R();
+  const out = await runAnalysis("transform-data", l8ColTable(["1e308", "-1e308", "0"]), { function: "zscore" } as never);
+  if ("error" in out) throw new Error(out.error);
+  const vals = out.transformed?.[0].values ?? [];
+  ok(vals.every((v) => v != null && Number.isFinite(v)), `transformed zscores must be finite, got ${JSON.stringify(vals)}`);
+  l8Close(vals[0], 1, 1e-12, "transform-data zscore[0]");
+  strictEqual(out.transformed?.[0].excluded, 0);
+});
+
+check("L8 descriptive/transform edges: round-k at 1e308 returns the value (R round agrees)", async () => {
+  // R reference (webR): round(1e308, 15) = 1e308, finite. Doubles at that
+  // magnitude have no fractional part to round, so the value is its own
+  // rounding; the intermediate value*10^K overflowed and blanked it.
+  strictEqual(transformValue("round-k", 1e308, 15), 1e308);
+  l8Close(transformValue("round-k", 123.456, 2), 123.46, 1e-12, "round-k ordinary");
+  await bootL8R();
+  const out = await runAnalysis("transform-data", l8ColTable(["1e308"]), { function: "round-k", constant: 15 } as never);
+  if ("error" in out) throw new Error(out.error);
+  deepStrictEqual(out.transformed?.[0].values, [1e308]);
+  strictEqual(out.transformed?.[0].excluded, 0);
+  // FINDING (pinned, method change not made): round-k rounds half toward
+  // +Infinity (JS Math.round: 2.5 -> 3), where R's round() rounds half to
+  // even (2.5 -> 2). Prism's tie rule is not verified clean-room, so the
+  // current behavior is asserted as-is rather than silently switched.
+  strictEqual(transformValue("round-k", 2.5, 0), 3);
+});
+
+check("L8 descriptive/transform edges: normalize reference overflow (control mean, 0-100 scale, tiny constant)", async () => {
+  const { runNormalize } = await import("../src/stats/xy/normalize");
+  const norm = async (table: TableData, params: never) => {
+    const out = await runNormalize(readTable(table).columns, params, readTable(table).titles);
+    if ("error" in out) throw new Error(out.error);
+    return out;
+  };
+  // Controls [1e308,1e308]: the true mean is 1e308 (R mean agrees, finite),
+  // so Y=5 is 5e-306 percent. The naive sum overflowed to Infinity and every
+  // normalized value silently became 0.
+  const ctlTable: TableData = {
+    columns: ["Title", "Ctl", "Y"],
+    rows: [[null, "1e308", "5"], [null, "1e308", "5"]],
+  };
+  const ctl = await norm(ctlTable, { normalizeMethod: "percent-of-mean-controls", controls: ["Ctl"], ys: ["Y"] } as never);
+  strictEqual(ctl.normalized?.[0].reference, 1e308);
+  ok(ctl.normalized?.[0].rows.every((r) => r.normalized != null && Number.isFinite(r.normalized)), "control-mean rows must be finite");
+  l8Close(ctl.normalized?.[0].rows[0].normalized, 5e-306, 5e-318, "percent of huge control mean");
+  // 0-100% across signs: [-1e308,0,1e308] is [0,50,100] by definition. The
+  // differences overflowed (Inf/Inf), blanking the top value and reporting 0
+  // for the middle one.
+  const scale = await norm(l8ColTable(["-1e308", "0", "1e308"]), { normalizeMethod: "zero-to-hundred", zeroDef: "smallest", hundredDef: "largest" } as never);
+  const srows = scale.normalized?.[0].rows.map((r) => r.normalized) ?? [];
+  l8Close(srows[0], 0, 1e-9, "0-100% bottom");
+  l8Close(srows[1], 50, 1e-9, "0-100% middle");
+  l8Close(srows[2], 100, 1e-9, "0-100% top");
+  // A tiny nonzero constant (1e-308) overflows the percent, not a zero
+  // division: the blank must say overflow, not blame a zero reference.
+  const tiny = await norm(l8ColTable([1, 2]), { normalizeMethod: "percent-of-constant", constant: 1e-308 } as never);
+  ok(tiny.normalized?.[0].rows.every((r) => r.normalized === null), "tiny-constant rows blank");
+  ok((tiny.notes ?? "").includes("overflowed"), `tiny-constant note must name overflow: ${tiny.notes}`);
+  ok(!(tiny.notes ?? "").includes("reference is 0"), `tiny-constant note must not claim a zero reference: ${tiny.notes}`);
+  // A true zero constant still gets the zero-division reason.
+  const zero = await norm(l8ColTable([1, 2]), { normalizeMethod: "percent-of-constant", constant: 0 } as never);
+  ok((zero.notes ?? "").includes("reference is 0"), `zero-constant note: ${zero.notes}`);
+  // 100% = sum of [1e308,1e308] is unrepresentable: every value blanks with
+  // the overflow reason (the naive scale silently produced 0s).
+  const sumScale = await norm(l8ColTable(["1e308", "1e308"]), { normalizeMethod: "zero-to-hundred", zeroDef: "smallest", hundredDef: "sum" } as never);
+  ok(sumScale.normalized?.[0].rows.every((r) => r.normalized === null), "unrepresentable sum scale blanks every value");
+  ok((sumScale.notes ?? "").includes("overflowed"), `sum-scale note must name overflow: ${sumScale.notes}`);
+  // FINDING-documented correct arithmetic: a negative control mean flips
+  // signs (percent of a negative reference). Reference -3 is reported in the
+  // stats, so the flip is auditable: 10 -> -333.33...%.
+  const negTable: TableData = {
+    columns: ["Title", "Ctl", "Y"],
+    rows: [[null, "-2", "10"], [null, "-4", "20"]],
+  };
+  const neg = await norm(negTable, { normalizeMethod: "percent-of-mean-controls", controls: ["Ctl"], ys: ["Y"] } as never);
+  strictEqual(neg.normalized?.[0].reference, -3);
+  l8Close(neg.normalized?.[0].rows[0].normalized, -333.3333333333333, 1e-9, "percent of negative control mean");
+});
+
+check("L8 descriptive/transform edges: concentration conversion overflow blanks instead of Infinity", async () => {
+  await bootL8R();
+  // 1e308 M -> pM is 1e320, beyond the double range: the converted cell must
+  // blank (null, "—" in the view) with a note, never Infinity. The finite
+  // entry still converts (1 M = 1e12 pM).
+  const out = await runAnalysis(
+    "transform-concentrations",
+    l8ColTable(["1e308", "1"]),
+    { column: "V", fromUnit: "M", toUnit: "pM" } as never,
+  );
+  if ("error" in out) throw new Error(out.error);
+  const vals = out.convertedColumns?.[0].values ?? [];
+  strictEqual(vals[0].converted, null);
+  strictEqual(vals[1].converted, 1e12);
+  ok((out.notes ?? "").includes("overflow"), `concentration note must name the overflow: ${out.notes}`);
+  strictEqual(convertConcentration(1e100, "M", "pM"), 1e112);
+});
+
+check("L8 descriptive/transform edges: Descriptive statistics at n=1 and n=2 (R type 6 quartiles)", async () => {
+  await bootL8R();
+  const desc = async (values: (number | string)[]) => {
+    const out = await runAnalysis("descriptive-statistics", l8ColTable(values), undefined as never);
+    if ("error" in out) throw new Error(out.error);
+    return out.groups?.[0];
+  };
+  // n=1: median and both quartiles are the value itself (R quantile type 6:
+  // quantile(5, c(.25,.75), type=6) = 5,5); SD/SEM/CI/CV/skewness/kurtosis
+  // have no meaning under 2-3 values and blank, as the notes explain.
+  const one = await desc([5]);
+  strictEqual(one?.mean, 5);
+  strictEqual(one?.median, 5);
+  strictEqual(one?.q1, 5);
+  strictEqual(one?.q3, 5);
+  strictEqual(one?.min, 5);
+  strictEqual(one?.max, 5);
+  strictEqual(one?.range, 0);
+  strictEqual(one?.sum, 5);
+  strictEqual(one?.sd, null);
+  strictEqual(one?.sem, null);
+  strictEqual(one?.ciLow, null);
+  strictEqual(one?.ciHigh, null);
+  strictEqual(one?.cv, null);
+  strictEqual(one?.skewness, null);
+  strictEqual(one?.kurtosis, null);
+  // Geometric mean at n=1 is exp(log(5)) — exact in R's arithmetic to the ULP.
+  l8Close(one?.geoMean, 5, 1e-12, "geometric mean n=1");
+  // n=2: type 6 quartiles clamp to the extremes (R: quantile(c(10,20), .25,
+  // type=6) = 10, .75 -> 20); SD is sqrt(50), the t CI uses df 1.
+  const two = await desc([10, 20]);
+  strictEqual(two?.q1, 10);
+  strictEqual(two?.q3, 20);
+  strictEqual(two?.median, 15);
+  l8Close(two?.sd, 7.0710678118654755, 1e-12, "sd n=2");
+  l8Close(two?.geoMean, 14.14213562373095, 1e-9, "geometric mean n=2");
+  // Geometric mean blanks when any value is at or under 0 (log undefined);
+  // a zero mean blanks the CV. Both match R's guards in the runner verbatim.
+  strictEqual((await desc([0, 1]))?.geoMean, null);
+  strictEqual((await desc([-1, 4]))?.geoMean, null);
+  strictEqual((await desc([0, 0]))?.cv, null);
+});
+
+check("L8 descriptive/transform edges: Descriptive statistics scaled at cross-sign 1e308 (seq 778, supersedes FINDING pin)", async () => {
+  await bootL8R();
+  const desc = async (values: (number | string)[]) => {
+    const out = await runAnalysis("descriptive-statistics", l8ColTable(values), undefined as never);
+    if ("error" in out) throw new Error(out.error);
+    return out.groups?.[0];
+  };
+  // FINDING (pinned, no method change): for [1e308,-1e308] the true SD is
+  // sqrt(2)*1e308 (finite) and the true range is 2e308 (unrepresentable).
+  // R's sd() also overflows to Inf here (webR reference: is.finite(sd) is
+  // FALSE), so Titer blanks SD/SEM/CI/range/CV exactly as R does — the blank
+  // is R-faithful, but the notes only explain blanks for n<2, so this blank
+  // reads unexplained. Asserted as-is; a scaled R-side SD would diverge
+  // from the reference engine and is a method decision, not this lane.
+  const cross = await desc(["1e308", "-1e308"]);
+  strictEqual(cross?.mean, 0);
+  l8Close(cross?.sd, Math.SQRT2 * 1e308, 1e308 * 1e-12, "cross-sign SD scaled (seq 778)");
+  l8Close(cross?.sem, 1e308, 1e308 * 1e-12, "cross-sign SEM scaled (seq 778)");
+  strictEqual(cross?.ciLow, null);
+  strictEqual(cross?.range, null);
+  strictEqual(cross?.q1, -1e308);
+  strictEqual(cross?.q3, 1e308);
+  // Same for the moment skewness/kurtosis at n=3: R's m2 overflows to Inf and
+  // the ratio is NaN, blanked — asserted as-is (see above).
+  const cross3 = await desc(["1e308", "-1e308", "1e308"]);
+  l8Close(cross3?.skewness, -1 / Math.SQRT2, 1e-12, "cross3 skewness scaled (seq 778)");
+  l8Close(cross3?.kurtosis, -1.5, 1e-12, "cross3 kurtosis scaled (seq 778)");
+  // Constant huge column: R mean/sd stay finite (mean 1e308, SD 0), so the
+  // descriptives are complete except the sum (3e308 unrepresentable -> blank,
+  // matching R's Inf). The geometric mean carries the usual exp(mean(log))
+  // ULP drift R itself produces (1.0000000000000136e308).
+  const huge = await desc(["1e308", "1e308", "1e308"]);
+  strictEqual(huge?.mean, 1e308);
+  strictEqual(huge?.sd, 0);
+  strictEqual(huge?.sum, null);
+  l8Close(huge?.geoMean, 1e308, 1e308 * 1e-12, "geometric mean constant huge");
+});
+
+check("L8 descriptive/transform edges: -0 cells blank under log/reciprocal, never Infinity", async () => {
+  await bootL8R();
+  // "-0" parses to -0 in a cell. log10(-0) is undefined (≤ 0) and 1/-0 would
+  // be -Infinity: both must blank with the counted reason, never write an
+  // Infinity into the transformed results.
+  const logged = await runAnalysis("transform-data", l8ColTable(["-0", "10"]), { function: "log10" } as never);
+  if ("error" in logged) throw new Error(logged.error);
+  deepStrictEqual(logged.transformed?.[0].values, [null, 1]);
+  strictEqual(logged.transformed?.[0].excluded, 1);
+  const recip = await runAnalysis("transform-data", l8ColTable(["-0", "2"]), { function: "reciprocal" } as never);
+  if ("error" in recip) throw new Error(recip.error);
+  deepStrictEqual(recip.transformed?.[0].values, [null, 0.5]);
+  strictEqual(recip.transformed?.[0].excluded, 1);
+  // sqrt of a negative blanks; reciprocal of the smallest denormal overflows
+  // and blanks (true value 2e323 is unrepresentable) — both already guarded
+  // in transformValue, pinned here at the runner level.
+  strictEqual(transformValue("sqrt", -4), null);
+  strictEqual(transformValue("reciprocal", 5e-324), null);
+  strictEqual(transformValue("log10", 0), null);
+// ── L7: multiple comparisons and CIs at the edges ──────────────────────
+// Edge families (ties, 0, 1, nulls), adjusted-P agreement with R's
+// p.adjust, Stouffer/Fisher at p = 1 and tiny p, phi/Cramér's V bounds,
+// the Fisher odds-ratio CI on [[200,1],[1,200]] (R fisher.test returns
+// exactly 2^52 there; the hand inversion of the same definition gives
+// ~1.59e6), Tukey/Dunnett with unequal n, proportion CIs at extremes,
+// correlation CIs at n = 3 and near-perfect r, and Cohen's f at
+// partial eta squared = 1. References are computed in-test (R p.adjust /
+// qbeta / cor.test / seeded Monte Carlo) or are hand literals whose
+// derivation is stated. The zero-cell blank-bounds pin is labelled
+// FINDING: it asserts current behaviour, not correctness.
+
+});
+
+check("L7: adjustments match R p.adjust at edge sets (ties, 0, 1, nulls)", async () => {
+  const sets: (number | null)[][] = [
+    [0.05, 0.05, 0.01],
+    [0, 0, 0.5],
+    [1, 1, 0.9],
+    [0.01, null, 0.04, 0.5],
+    [0.5, 0.5, 0.5, 0.5],
+  ];
+  const closeArr = (got: (number | null)[], want: (number | null)[], label: string) => {
+    strictEqual(got.length, want.length, label);
+    got.forEach((g, i) => {
+      const w = want[i];
+      ok(
+        (g == null && w == null) || (g != null && w != null && Math.abs(g - w) < 1e-9),
+        `${label} #${i}: ${g}, R says ${w}`,
+      );
+    });
+  };
+  for (const ps of sets) {
+    const rPs = `c(${ps.map((p) => (p == null ? "NA" : String(p))).join(",")})`;
+    const ref = await evalNamedVector(
+      `p<-${rPs};c(` +
+        ["holm", "bonferroni", "BH", "BY"]
+          .map((m, mi) => ps.map((_, i) => `m${mi}_${i}=p.adjust(p,"${m}")[${i + 1}]`).join(","))
+          .join(",") +
+        ")",
+    );
+    const pick = (mi: number) => ps.map((_, i) => ref[`m${mi}_${i}`] ?? null);
+    closeArr(adjustMultipleTTestPValues(ps, "holm"), pick(0), `mt holm ${JSON.stringify(ps)}`);
+    closeArr(adjustMultipleTTestPValues(ps, "bonferroni"), pick(1), `mt bonf ${JSON.stringify(ps)}`);
+    closeArr(adjustMultipleTTestPValues(ps, "fdr"), pick(2), `mt BH ${JSON.stringify(ps)}`);
+    closeArr(adjustMultipleTTestPValues(ps, "fdr-by"), pick(3), `mt BY ${JSON.stringify(ps)}`);
+    closeArr(adjustFdrPValues(ps, "bh"), pick(2), `fdr bh ${JSON.stringify(ps)}`);
+    closeArr(adjustFdrPValues(ps, "by"), pick(3), `fdr by ${JSON.stringify(ps)}`);
+    closeArr(adjustStackPValues(ps, "holm"), pick(0), `stack holm ${JSON.stringify(ps)}`);
+    closeArr(adjustStackPValues(ps, "bonferroni"), pick(1), `stack bonf ${JSON.stringify(ps)}`);
+    closeArr(adjustStackPValues(ps, "bh"), pick(2), `stack bh ${JSON.stringify(ps)}`);
+    closeArr(adjustStackPValues(ps, "by"), pick(3), `stack by ${JSON.stringify(ps)}`);
+    // The R-side `adj` (R_ADJUST) steps the same families inside analyses.
+    for (const [how, mi] of [["bonferroni", 1], ["fdr", 2]] as const) {
+      const a = await evalNamedVector(
+        `${R_ADJUST};a<-adj(${rPs},"${how}");c(${ps.map((_, i) => `a${i}=a[${i + 1}]`).join(",")})`,
+      );
+      closeArr(ps.map((_, i) => a[`a${i}`] ?? null), pick(mi), `R adj ${how} ${JSON.stringify(ps)}`);
+    }
+  }
+  // Šídák / Holm–Šídák hand literals (R has neither): ties [0.05,0.05,0.01]
+  // sidak 1-(1-p)^3; holm-sidak sorted 0.01 -> 1-0.99^3, then max with 1-0.95^2.
+  const at12 = (xs: (number | null)[]) => xs.map((p) => (p == null ? null : Number(p.toFixed(6))));
+  deepStrictEqual(at12(adjustPValues([0.05, 0.05, 0.01], "sidak")), [0.142625, 0.142625, 0.029701]);
+  deepStrictEqual(at12(adjustPValues([0.05, 0.05, 0.01], "holm-sidak")), [0.0975, 0.0975, 0.029701]);
+  // Zeros and ones: sidak 1-(1-p)^3; holm-sidak last step uses exponent 1.
+  deepStrictEqual(at12(adjustPValues([0, 0, 0.5], "sidak")), [0, 0, 0.875]);
+  deepStrictEqual(at12(adjustPValues([0, 0, 0.5], "holm-sidak")), [0, 0, 0.5]);
+  deepStrictEqual(at12(adjustPValues([1, 1, 0.9], "sidak")), [1, 1, 0.999]);
+  deepStrictEqual(at12(adjustPValues([1, 1, 0.9], "holm-sidak")), [1, 1, 0.999]);
+  // The R-side holm-sidak agrees on the tie set.
+  const hs = await evalNamedVector(`${R_ADJUST};a<-adj(c(0.05,0.05,0.01),"holm-sidak");c(a0=a[1],a1=a[2],a2=a[3])`);
+  ok(
+    Math.abs((hs.a0 ?? NaN) - 0.0975) < 1e-9 && Math.abs((hs.a2 ?? NaN) - 0.029701) < 1e-9,
+    `R adj holm-sidak ties: ${JSON.stringify(hs)}`,
+  );
+});
+
+check("L7: adjusted P values stay monotone, tied and in [0,1] on crafted families", () => {
+  const fns: [string, (ps: (number | null)[]) => (number | null)[]][] = [
+    ["sidak", (ps) => adjustPValues(ps, "sidak")],
+    ["holm-sidak", (ps) => adjustPValues(ps, "holm-sidak")],
+    ["bh", (ps) => adjustFdrPValues(ps, "bh")],
+    ["by", (ps) => adjustFdrPValues(ps, "by")],
+    ["bky", (ps) => adjustFdrPValues(ps, "bky")],
+    ["mt-bonferroni", (ps) => adjustMultipleTTestPValues(ps, "bonferroni")],
+    ["mt-holm", (ps) => adjustMultipleTTestPValues(ps, "holm")],
+    ["mt-fdr", (ps) => adjustMultipleTTestPValues(ps, "fdr")],
+    ["mt-fdr-by", (ps) => adjustMultipleTTestPValues(ps, "fdr-by")],
+    ["mt-fdr-bky", (ps) => adjustMultipleTTestPValues(ps, "fdr-bky", 5)],
+    ["stack-bonferroni", (ps) => adjustStackPValues(ps, "bonferroni")],
+    ["stack-sidak", (ps) => adjustStackPValues(ps, "sidak")],
+    ["stack-holm", (ps) => adjustStackPValues(ps, "holm")],
+    ["stack-holm-sidak", (ps) => adjustStackPValues(ps, "holm-sidak")],
+    ["stack-bh", (ps) => adjustStackPValues(ps, "bh")],
+    ["stack-bky", (ps) => adjustStackPValues(ps, "bky")],
+    ["stack-by", (ps) => adjustStackPValues(ps, "by")],
+  ];
+  const sets: (number | null)[][] = [
+    [0, 0, 0],
+    [1, 1, 1],
+    [0, 1],
+    [0.5, 0.5, 0.5, 0.5],
+    [0.05, 0.05],
+    [0.01, 0.01, 0.01, 0.5, 0.5],
+    [0.9, 0.9, 0.9],
+    [null, 0.01, null, 0.99],
+    [1e-12, 0.5, 1 - 1e-12],
+    [0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25],
+    [0.04],
+    [0],
+    [1],
+  ];
+  for (const ps of sets) {
+    for (const [name, fn] of fns) {
+      const out = fn(ps);
+      out.forEach((v, i) => {
+        if (ps[i] == null) strictEqual(v, null, `${name} ${JSON.stringify(ps)} #${i} null passthrough`);
+        else ok(v != null && v >= 0 && v <= 1, `${name} ${JSON.stringify(ps)} #${i}: ${v} in [0,1]`);
+      });
+      const pairs = ps
+        .map((p, i) => [p, out[i]] as const)
+        .filter(([p]) => p != null)
+        .sort((a, b) => (a[0] as number) - (b[0] as number));
+      for (let k = 1; k < pairs.length; k++) {
+        const prev = pairs[k - 1][1]!;
+        const cur = pairs[k][1]!;
+        ok(cur >= prev, `${name} ${JSON.stringify(ps)}: monotone at rank ${k} (${prev} -> ${cur})`);
+        if (pairs[k][0] === pairs[k - 1][0])
+          strictEqual(cur, prev, `${name} ${JSON.stringify(ps)}: tied raw p tied adjusted`);
+      }
+    }
+  }
+});
+
+check("L7: NaN raw P values pass through like nulls, as R p.adjust drops NA", () => {
+  // Reference: R p.adjust(c(0.01, NA, 0.04), "BH") drops the NA (m = 2).
+  // Number.isNaN input must behave exactly like the null entry.
+  const sid = adjustPValues([Number.NaN, 0.01, 0.5], "sidak");
+  strictEqual(sid[0], null);
+  ok(sid[1] != null && Math.abs(sid[1] - 0.0199) < 1e-15, `sidak NaN-family 0.01: ${sid[1]}`);
+  strictEqual(sid[2], 0.75);
+  deepStrictEqual(adjustFdrPValues([Number.NaN, 0.01, 0.04], "bh"), [null, 0.02, 0.04]);
+  deepStrictEqual(adjustMultipleTTestPValues([Number.NaN, 0.01], "bonferroni"), [null, 0.01]);
+  deepStrictEqual(adjustMultipleTTestPValues([0.01, Number.NaN], "fdr"), [0.01, null]);
+  deepStrictEqual(
+    adjustStackPValues([Number.NaN, 0.5, 0.01], "holm"),
+    adjustStackPValues([null, 0.5, 0.01], "holm"),
+  );
+  deepStrictEqual(
+    adjustStackPValues([Number.NaN, 0.5, 0.01], "bky"),
+    adjustStackPValues([null, 0.5, 0.01], "bky"),
+  );
+  deepStrictEqual(adjustFdrPValues([Number.NaN], "bky"), [null]);
+});
+
+check("L7: Stouffer and Fisher combined P at p = 1 and tiny p are numbers, not NaN", async () => {
+  // Hand values: one p = 1 sends Stouffer's Z to -Infinity, i.e. combined
+  // P = 1; a single-P Stouffer is the P itself (Z = Phi^-1(1-p), tail = p).
+  strictEqual(stoufferCombinedP([1]), 1);
+  strictEqual(stoufferCombinedP([1, 1]), 1);
+  strictEqual(stoufferCombinedP([0.5, 1]), 1);
+  strictEqual(stoufferCombinedP([0]), 0);
+  strictEqual(stoufferCombinedP([0, 1]), 0);
+  ok(
+    Math.abs(stoufferCombinedP([1e-20]) - 1e-20) <= 1e-24,
+    `stouffer [1e-20]: ${stoufferCombinedP([1e-20])}`,
+  );
+  ok(Math.abs(fisherCombinedP([1, 1, 1]) - 1) < 1e-12, `fisher ones: ${fisherCombinedP([1, 1, 1])}`);
+  ok(
+    Math.abs(fisherCombinedP([1e-300]) - 1e-300) <= 1e-312,
+    `fisher [1e-300]: ${fisherCombinedP([1e-300])}`,
+  );
+  const table: TableData = {
+    columns: ["Title", "P"],
+    rows: [
+      ["R1", "1"],
+      ["R2", "0.5"],
+    ],
+  };
+  const out = await runAnalysis("p-value-stack", table, { method: "holm", alpha: 0.05 } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const stouffer = out.stats.find((s) => s.label.includes("Stouffer"))?.value;
+  strictEqual(stouffer, 1, `stack [1, 0.5] Stouffer stat: ${stouffer}`);
+});
+
+check("L7: phi and Cramér's V CIs stay inside their parameter bounds on perfect tables", async () => {
+  // Phi lives in [-1, 1] and Cramér's V in [0, 1] by definition, so a CI
+  // bound outside is a wrong number however it was derived. The unclipped
+  // bounds are sqrt(ncp/N) from the noncentrality inversion (R_EFFECT_CI):
+  // [[50,0],[0,50]] chi2 = 100 gives hi sqrt(143.04/100) = 1.196 — the
+  // inversion is right, the bound must still be clipped to the space.
+  const stat = async (rows: string[][], label: string) => {
+    const table: TableData = {
+      columns: ["Title", "C1", "C2"],
+      rows: rows.map((r, i) => [`R${i + 1}`, r[0], r[1]]),
+    };
+    const out = await runAnalysis("chi-square", table, {} as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    return out.stats.find((s) => s.label === label)?.value ?? null;
+  };
+  strictEqual(await stat([["50", "0"], ["0", "50"]], "Phi 95% CI upper"), 1);
+  ok(
+    Math.abs((await stat([["50", "0"], ["0", "50"]], "Phi 95% CI lower"))! - 0.8040036015427718) < 1e-9,
+    "phi lower perfect 50",
+  );
+  strictEqual(await stat([["1", "0"], ["0", "1"]], "Phi 95% CI upper"), 1);
+  strictEqual(await stat([["1", "0"], ["0", "1"]], "Phi 95% CI lower"), 0);
+  strictEqual(await stat([["0", "50"], ["50", "0"]], "Phi 95% CI lower"), -1);
+  ok(
+    Math.abs((await stat([["0", "50"], ["50", "0"]], "Phi 95% CI upper"))! - -0.8040036015427718) < 1e-9,
+    "phi upper perfect-neg 50",
+  );
+  strictEqual(await stat([["50", "0"], ["0", "50"], ["50", "0"]], "Cramér's V 95% CI upper"), 1);
+  ok(
+    Math.abs((await stat([["50", "0"], ["0", "50"], ["50", "0"]], "Cramér's V 95% CI lower"))! - 0.8363247674943934) <
+      1e-9,
+    "V lower perfect 3x2",
+  );
+});
+
+check("L7: Fisher odds-ratio CI on [[200,1],[1,200]] matches hand inversion, not R's 2^52", async () => {
+  // Hand reference, computed here from the definition: with margins fixed,
+  // X ~ noncentral hypergeometric with weights C(n1,x)C(n2,m1-x) theta^x;
+  // the upper limit solves P_theta(X <= a) = 0.025 (R fisher.test's own
+  // convention, verified against its output on ordinary tables). Bisection
+  // on log theta. R's fisher.test returns exactly 4503599627370496 (2^52)
+  // for this table, where P(X<=a) is 9e-12, not 0.025.
+  const hand = await evalNamedVector(`
+    m<-matrix(c(200,1,1,200),nrow=2,byrow=TRUE);
+    n1<-sum(m[1,]); n2<-sum(m[2,]); m1<-sum(m[,1]); a<-m[1,1];
+    xs<-max(0,m1-n2):min(n1,m1); lw0<-lchoose(n1,xs)+lchoose(n2,m1-xs);
+    ple<-function(lth){lw<-lw0+xs*lth; lw<-lw-max(lw); p<-exp(lw); p<-p/sum(p); sum(p[xs<=a])};
+    lo<-0; hi<-50;
+    for(i in 1:400){mid<-(lo+hi)/2; if(ple(mid)>0.025) lo<-mid else hi<-mid};
+    c(handHi=exp((lo+hi)/2))`);
+  const handHi = hand.handHi!;
+  ok(handHi > 1e6 && handHi < 2e6, `hand Hi sanity: ${handHi}`);
+  const stat = async (rows: string[][], label: string) => {
+    const table: TableData = {
+      columns: ["Title", "C1", "C2"],
+      rows: rows.map((r, i) => [`R${i + 1}`, r[0], r[1]]),
+    };
+    const out = await runAnalysis("chi-square", table, {} as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    return out.stats.find((s) => s.label === label)?.value ?? null;
+  };
+  const hi = await stat([["200", "1"], ["1", "200"]], "Odds ratio 95% CI upper");
+  ok(hi != null && Math.abs(hi - handHi) <= 1e-6 * handHi, `OR hi: Titer ${hi}, hand ${handHi}`);
+  strictEqual(await stat([["200", "1"], ["1", "200"]], "Odds ratio 95% CI upper") === 4503599627370496, false);
+  // Well-behaved tables keep R fisher.test's values bit-for-bit (the fix
+  // only replaces a bound whose tail probability misses 0.025): the
+  // ordinary [[10,30],[30,20]] interval from R fisher.test.
+  ok(
+    Math.abs((await stat([["10", "30"], ["30", "20"]], "Odds ratio 95% CI lower"))! - 0.07966281048671048) < 1e-9,
+    "OR lo ordinary unchanged",
+  );
+  ok(
+    Math.abs((await stat([["10", "30"], ["30", "20"]], "Odds ratio 95% CI upper"))! - 0.6015518445465167) < 1e-9,
+    "OR hi ordinary unchanged",
+  );
+});
+
+check("L7 FINDING: zero-cell and perfect 2x2 tables leave unbounded RR/OR bounds blank", async () => {
+  // FINDING (pinned current behaviour, not endorsed): an infinite bound
+  // crosses the R->JS marshalling as null and renders blank, and the Katz
+  // log RR interval is undefined at a zero cell. [[0,5],[3,10]]: RR = 0
+  // with no upper bound; [[50,0],[0,50]]: no OR estimate, lower bound only.
+  // A future fix (Infinity-aware marshalling) must update this pin.
+  const run = async (rows: string[][]) => {
+    const table: TableData = {
+      columns: ["Title", "C1", "C2"],
+      rows: rows.map((r, i) => [`R${i + 1}`, r[0], r[1]]),
+    };
+    const out = await runAnalysis("chi-square", table, {} as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    return Object.fromEntries(out.stats.map((s) => [s.label, s.value]));
+  };
+  const z = await run([["0", "5"], ["3", "10"]]);
+  strictEqual(z["Relative risk (C1)"], 0);
+  strictEqual(z["Relative risk 95% CI lower"], 0);
+  strictEqual(z["Relative risk 95% CI upper"], null);
+  strictEqual(z["Odds ratio 95% CI lower"], 0);
+  ok(Math.abs((z["Odds ratio 95% CI upper"] as number) - 6.612560245555608) < 1e-9, "OR hi zero cell");
+  const p = await run([["50", "0"], ["0", "50"]]);
+  strictEqual(p["Odds ratio (conditional estimate)"], null);
+  strictEqual(p["Odds ratio 95% CI upper"], null);
+  ok(Math.abs((p["Odds ratio 95% CI lower"] as number) - 326.3772279855469) < 1e-6, "OR lo perfect 50");
+});
+
+check("L7: Tukey with unequal n agrees across values, summaries and R, and CI matches P", async () => {
+  const A = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const B = [3, 4, 5, 6];
+  const C = [8, 9, 10, 11, 12, 13];
+  const maxN = 10;
+  const table: TableData = {
+    columns: ["Title", "A", "B", "C"],
+    rows: Array.from({ length: maxN }, (_, i) => [
+      `S${i + 1}`,
+      A[i] !== undefined ? String(A[i]) : "",
+      B[i] !== undefined ? String(B[i]) : "",
+      C[i] !== undefined ? String(C[i]) : "",
+    ]),
+  };
+  const out = await runAnalysis("anova", table, { posthoc: "tukey" } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  // In-test R reference: TukeyHSD on the same data (centered, as Titer runs it).
+  const ref = await evalNamedVector(
+    `g<-factor(rep(1:3,c(10,4,6)));v0<-c(${[...A, ...B, ...C].join(",")});v0<-v0-mean(v0);` +
+      `hs<-TukeyHSD(aov(v0~g))$g;c(p12=hs[1,4],p13=hs[2,4],p23=hs[3,4])`,
+  );
+  const byPair = Object.fromEntries((out.comparisons ?? []).map((c) => [`${c.group1}-${c.group2}`, c]));
+  ok(Math.abs(byPair["A-B"].p! - ref.p12!) < 1e-9, `tukey AB p ${byPair["A-B"].p} vs R ${ref.p12}`);
+  ok(Math.abs(byPair["A-C"].p! - ref.p13!) < 1e-9, `tukey AC p ${byPair["A-C"].p} vs R ${ref.p13}`);
+  ok(Math.abs(byPair["B-C"].p! - ref.p23!) < 1e-9, `tukey BC p ${byPair["B-C"].p} vs R ${ref.p23}`);
+  for (const c of out.comparisons ?? []) {
+    const sigByP = c.p != null && c.p < 0.05;
+    const sigByCi = c.low != null && c.high != null && (c.low > 0 || c.high < 0);
+    strictEqual(sigByCi, sigByP, `tukey ${c.group1}-${c.group2} CI/P agreement`);
+  }
+  // The summaries path (studentized range on per-pair SEs) must give the
+  // same P values and CIs as the values path (TukeyHSD) on the same data.
+  const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+  const sd = (xs: number[]) =>
+    Math.sqrt(xs.reduce((s, x) => s + (x - mean(xs)) ** 2, 0) / (xs.length - 1));
+  const G = [["A", A], ["B", B], ["C", C]] as const;
+  const summaryTable: TableData = {
+    columns: ["Title", ...G.flatMap(([nm]) => [`${nm}:Mean`, `${nm}:SD`, `${nm}:N`])],
+    groups: 3,
+    replicates: 3,
+    summary: "sd",
+    rows: [[null, ...G.flatMap(([, xs]) => [String(mean(xs)), String(sd(xs)), String(xs.length)])]],
+  } as TableData;
+  const sout = await runAnalysis("anova", summaryTable, { posthoc: "tukey" } as AnalysisParams);
+  if ("error" in sout) throw new Error(sout.error);
+  for (const c of sout.comparisons ?? []) {
+    const v = byPair[`${c.group1}-${c.group2}`];
+    ok(c.p != null && v.p != null && Math.abs(c.p - v.p) < 1e-9, `summary tukey ${c.group1}-${c.group2} p ${c.p} vs ${v.p}`);
+    ok(
+      c.low != null && v.low != null && Math.abs(c.low - v.low) < 1e-9 &&
+        c.high != null && v.high != null && Math.abs(c.high - v.high) < 1e-9,
+      `summary tukey ${c.group1}-${c.group2} CI [${c.low},${c.high}] vs [${v.low},${v.high}]`,
+    );
+  }
+});
+
+check("L7: Dunnett with unequal n matches seeded Monte Carlo critical value", async () => {
+  const A = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const B = [3, 4, 5, 6];
+  const C = [8, 9, 10, 11, 12, 13];
+  const table: TableData = {
+    columns: ["Title", "A", "B", "C"],
+    rows: Array.from({ length: 10 }, (_, i) => [
+      `S${i + 1}`,
+      String(A[i]),
+      B[i] !== undefined ? String(B[i]) : "",
+      C[i] !== undefined ? String(C[i]) : "",
+    ]),
+  };
+  const out = await runAnalysis("anova", table, { posthoc: "dunnett", control: "A" } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  for (const c of out.comparisons ?? []) {
+    const sigByP = c.p != null && c.p < 0.05;
+    const sigByCi = c.low != null && c.high != null && (c.low > 0 || c.high < 0);
+    strictEqual(sigByCi, sigByP, `dunnett ${c.group1}-${c.group2} CI/P agreement`);
+  }
+  // Implied critical value from the B-A interval: half-width / SE, with SE
+  // from the pooled MSE computed here from the data (nB = 4, nA = 10).
+  const ba = (out.comparisons ?? []).find((c) => c.group1 === "B")!;
+  const ssWithin = [A, B, C].reduce((s, xs) => {
+    const m = xs.reduce((a, x) => a + x, 0) / xs.length;
+    return s + xs.reduce((a, x) => a + (x - m) ** 2, 0);
+  }, 0);
+  const mse = ssWithin / (10 + 4 + 6 - 3);
+  const seBA = Math.sqrt(mse * (1 / 4 + 1 / 10));
+  const critTiter = (ba.high! - ba.low!) / 2 / seBA;
+  // Independent reference: Monte Carlo of Dunnett's multivariate t with
+  // unequal-n correlations l_i = sqrt(n_i/(n_i+n_A)), df = 17, seeded.
+  const mc = await evalNamedVector(`
+    set.seed(20261214);
+    l<-c(sqrt(4/14),sqrt(6/16)); df<-17; N<-200000;
+    s<-sqrt(rchisq(N,df)/df); z0<-rnorm(N); z1<-rnorm(N); z2<-rnorm(N);
+    t1<-(l[1]*z0+sqrt(1-l[1]^2)*z1)/s; t2<-(l[2]*z0+sqrt(1-l[2]^2)*z2)/s;
+    c(critMC=quantile(pmax(abs(t1),abs(t2)),0.95,names=FALSE))`);
+  ok(
+    Math.abs(critTiter - mc.critMC!) < 0.01,
+    `dunnett crit: Titer ${critTiter}, Monte Carlo ${mc.critMC}`,
+  );
+});
+
+check("L7: adjusted CIs agree with adjusted P on unequal-n one-way post-hocs", async () => {
+  const table: TableData = {
+    columns: ["Title", "A", "B", "C"],
+    rows: Array.from({ length: 10 }, (_, i) => [
+      `S${i + 1}`,
+      String([1, 2, 3, 4, 5, 6, 7, 8, 9, 10][i]),
+      i < 4 ? String([3, 4, 5, 6][i]) : "",
+      i < 6 ? String([8, 9, 10, 11, 12, 13][i]) : "",
+    ]),
+  };
+  for (const params of [
+    { posthoc: "bonferroni" },
+    { posthoc: "sidak" },
+    { posthoc: "lsd" },
+    { posthoc: "dunnett", control: "A" },
+  ] as AnalysisParams[]) {
+    const out = await runAnalysis("anova", table, params);
+    if ("error" in out) throw new Error(out.error);
+    for (const c of out.comparisons ?? []) {
+      if (c.low == null || c.high == null) continue;
+      strictEqual(
+        c.low > 0 || c.high < 0,
+        c.p != null && c.p < 0.05,
+        `${JSON.stringify(params)} ${c.group1}-${c.group2} CI/P agreement (p=${c.p}, CI=[${c.low},${c.high}])`,
+      );
+    }
+  }
+  const welchTable: TableData = {
+    columns: ["Title", "A", "B", "C"],
+    rows: Array.from({ length: 12 }, (_, i) => [
+      `S${i + 1}`,
+      String(i + 1),
+      i < 5 ? String([4, 5, 6, 7, 20][i]) : "",
+      i < 8 ? String([9, 10, 11, 12, 13, 14, 15, 16][i]) : "",
+    ]),
+  };
+  for (const posthoc of ["games-howell", "t3"] as const) {
+    const out = await runAnalysis("anova", welchTable, { equalSd: false, posthoc } as AnalysisParams);
+    if ("error" in out) throw new Error(out.error);
+    for (const c of out.comparisons ?? []) {
+      if (c.low == null || c.high == null) continue;
+      strictEqual(
+        c.low > 0 || c.high < 0,
+        c.p != null && c.p < 0.05,
+        `${posthoc} ${c.group1}-${c.group2} CI/P agreement (p=${c.p}, CI=[${c.low},${c.high}])`,
+      );
+    }
+  }
+});
+
+check("L7: proportion CIs at extremes match qbeta and stay in [0,1]", async () => {
+  const cases: [number, number][] = [
+    [0, 1e6],
+    [1, 1e6],
+    [5, 1e6],
+    [500000, 1000000],
+    [1, 1],
+    [0, 1],
+    [0.5, 1],
+    [999999, 1000000],
+  ];
+  for (const [x, n] of cases) {
+    const cp = clopperPearsonCI(x, n)!;
+    const ref = await evalNamedVector(
+      `c(lo=${x === 0 ? 0 : `qbeta(0.025,${x},${n - x + 1})`},hi=${x === n ? 1 : `qbeta(0.975,${x + 1},${n - x})`})`,
+    );
+    ok(Math.abs(cp[0] - ref.lo!) < 1e-12, `CP(${x},${n}) lo ${cp[0]} vs qbeta ${ref.lo}`);
+    ok(Math.abs(cp[1] - ref.hi!) < 1e-12, `CP(${x},${n}) hi ${cp[1]} vs qbeta ${ref.hi}`);
+    const w = wilsonCI(x, n)!;
+    ok(w[0] >= 0 && w[1] <= 1 && w[0] <= w[1], `Wilson(${x},${n}) in [0,1]: ${w}`);
+    ok(cp[0] >= 0 && cp[1] <= 1 && cp[0] <= cp[1], `CP(${x},${n}) in [0,1]: ${cp}`);
+  }
+  strictEqual(clopperPearsonCI(0, 0), null);
+  strictEqual(wilsonCI(Number.NaN, 10), null);
+});
+
+check("L7: correlation CIs stay in [-1,1]; n = 3 has no CI, as in R", async () => {
+  const nearPerfect: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [["", "1", "2"], ["", "2", "4.1"], ["", "3", "5.9"], ["", "4", "8.2"]],
+  };
+  const out = await runAnalysis("correlation", nearPerfect, {
+    method: "pearson",
+    mode: "two-datasets",
+    datasets: ["X", "Y"],
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const ref = await evalNamedVector(
+    `ct<-cor.test(c(1,2,3,4),c(2,4.1,5.9,8.2));c(lo=ct$conf.int[1],hi=ct$conf.int[2])`,
+  );
+  const lo = out.stats.find((s) => s.label === "95% CI lower")?.value;
+  const hi = out.stats.find((s) => s.label === "95% CI upper")?.value;
+  ok(lo != null && Math.abs(lo - ref.lo!) < 1e-9, `corr lo ${lo} vs R ${ref.lo}`);
+  ok(hi != null && Math.abs(hi - ref.hi!) < 1e-9, `corr hi ${hi} vs R ${ref.hi}`);
+  ok(lo! >= -1 && hi! <= 1, `corr CI in [-1,1]: [${lo},${hi}]`);
+  const three: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [["", "1", "2"], ["", "2", "4"], ["", "3", "5"]],
+  };
+  const out3 = await runAnalysis("correlation", three, {
+    method: "pearson",
+    mode: "two-datasets",
+    datasets: ["X", "Y"],
+  } as AnalysisParams);
+  if ("error" in out3) throw new Error(out3.error);
+  strictEqual(out3.stats.find((s) => s.label === "95% CI lower")?.value, null);
+  strictEqual(out3.stats.find((s) => s.label === "95% CI upper")?.value, null);
+  ok(out3.stats.find((s) => s.label === "P value")?.value != null, "n=3 still reports P");
+  const ref3 = await evalNamedVector(`ct<-cor.test(c(1,2,3),c(2,4,5));c(isNull=as.numeric(is.null(ct$conf.int)))`);
+  strictEqual(ref3.isNull, 1, "R cor.test conf.int is NULL at n=3 (reference for the nulls above)");
+});
+
+check("L7: partial eta squared of 1 gives an infinite Cohen's f, not a blank", () => {
+  // f = sqrt(partial/(1-partial)) tends to Infinity as partial -> 1
+  // (zero error sum of squares); the display renders Infinity as ∞.
+  const row = effectSizeRow("X", 100, 0, 100, 0.5, 1);
+  strictEqual(row.eta2, 1);
+  strictEqual(row.partialEta2, 1);
+  strictEqual(row.cohensF, Infinity);
+});
+
+// ── .hlx round-trip fuzz (lane L1, fuzz/hlx-roundtrip) ───────────────────
+// Silent-loss hunt over serializeProjectFile -> parseProjectFile: edge
+// tables and cells must come back exactly (numbers/strings compared
+// exactly; only `savedAt` is generated). FIXED pins fail on the pre-fix
+// reader; FINDING pins assert the exact current lossy behaviour for the
+// pinned-only items (see the PR body for severity and rationale).
+
+const hlxFuzzTable = (data: TableData, extra: Record<string, unknown> = {}, tableType = "column") =>
+  ({ id: "t1", type: "table", name: "T", parentId: null, tableType, data, ...extra }) as unknown as ProjectNode;
+const hlxFuzzGraph = (extra: Record<string, unknown> = {}) =>
+  ({
+    id: "g1",
+    type: "graph",
+    name: "G",
+    parentId: "t1",
+    graphType: "xy-scatter",
+    graphOptions: newGraphOptions("xy-scatter"),
+    ...extra,
+  }) as unknown as ProjectNode;
+const hlxFuzzPayload = (nodes: Record<string, ProjectNode>, childOrder: Record<string, string[]> = {}) =>
+  ({ nodes, rootOrder: ["t1"], childOrder, activeNodeId: "t1" }) as ProjectFilePayload;
+
+check("hlx-roundtrip fuzz: edge tables survive serialize->parse exactly", () => {
+  const cases: [string, TableData, Record<string, unknown>?][] = [
+    ["empty rows", { columns: ["Title", "Y1"], rows: [] }],
+    ["one row, one column", { columns: ["Title"], rows: [["only"]] }],
+    [
+      "trailing all-null rows",
+      { columns: ["Title", "Y1"], rows: [["a", "1"], [null, null], [null, null]] },
+    ],
+    ["empty-string cells stay empty strings (fixed)", { columns: ["Title", "Y1"], rows: [["", ""], ["x", ""]] }],
+    [
+      "number-like spellings stay strings",
+      {
+        columns: ["Title", "Y1"],
+        rows: [["r", "NaN"], ["r", "Infinity"], ["r", "-Infinity"], ["r", "-0"], ["r", "1e3"], ["r", "1,5"], ["r", "0x10"]],
+      },
+    ],
+    [
+      "unicode, emoji, RTL and a long cell",
+      {
+        columns: ["Title", "Y1"],
+        rows: [["\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645 \uD83C\uDF0D\uD83D\uDE00", "x".repeat(5000)], ["e\u0301", "\u202eRTL"]],
+      },
+    ],
+    ["excluded cells in bounds", { columns: ["Title", "Y1"], rows: [["a", "1"], ["b", "2"]], excluded: ["0,1", "1,0"] }],
+    ["row-title header", { columns: ["Title", "Y1"], rows: [["a", "1"]], rowTitleHeader: "My title header" }],
+    ["frozen table", { columns: ["Title", "Y1"], rows: [["a", "1"]] }, { frozen: true }],
+  ];
+  for (const [label, data, extra] of cases) {
+    const back = read(serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable(data, extra) })));
+    strictEqual(back.updated, false, `${label}: reopened updated`);
+    deepStrictEqual(back.issues, [], `${label}: unexpected issues`);
+    deepStrictEqual(back.project.nodes.t1.data, data, `${label}: data changed`);
+    if (extra?.frozen === true) strictEqual(back.project.nodes.t1.frozen, true, `${label}: frozen lost`);
+  }
+});
+
+check("hlx-roundtrip fuzz: a decimals setting on a data column named like the title header survives (fixed)", () => {
+  // Pre-fix the reader required `columns.indexOf(name) >= 1`, so a data
+  // column sharing the title header's name ("A" over "A") lost its
+  // decimal-places setting silently on every save/load.
+  const data: TableData = { columns: ["A", "A"], rows: [["t", "1.5"]], decimals: { A: 2 } };
+  const back = read(serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable(data) })));
+  strictEqual(back.updated, false);
+  deepStrictEqual(back.project.nodes.t1.data?.decimals, { A: 2 });
+  const graph = hlxFuzzGraph({ frozenData: JSON.parse(JSON.stringify(data)) });
+  const frozen = read(
+    serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "X", "Y1"], rows: [["a", "1", "2"]] }), g1: graph }, { t1: ["g1"] })),
+  );
+  deepStrictEqual((frozen.project.nodes.g1 as ProjectNode).frozenData?.decimals, { A: 2 });
+});
+
+check("hlx-roundtrip fuzz: rows that are not arrays in a hand-edited file are emptied and said (fixed)", () => {
+  const file = JSON.parse(serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) })));
+  file.project.nodes.t1.data.rows = [["a", "1"], "oops", null, ["b", "2"]];
+  const back = read(JSON.stringify(file));
+  deepStrictEqual(back.project.nodes.t1.data?.rows, [["a", "1"], [], [], ["b", "2"]]);
+  ok(back.issues.some((i) => i.message.includes("had 2 rows that couldn't be read as saved")), JSON.stringify(back.issues));
+});
+
+check("hlx-roundtrip fuzz: an unreadable frozen snapshot is dropped and said, not silent (fixed)", () => {
+  const xyTable = hlxFuzzTable({ columns: ["Title", "X", "Y1"], rows: [["a", "1", "2"]] }, {}, "xy");
+  const graph = hlxFuzzGraph({
+    frozenData: { columns: [], rows: [] },
+    frozenDataByTable: { t1: { columns: ["Title", "X", "Y1"], rows: [["a", "1", "2"]] } },
+  });
+  const back = read(serializeProjectFile(hlxFuzzPayload({ t1: xyTable, g1: graph }, { t1: ["g1"] })));
+  const g = back.project.nodes.g1 as ProjectNode;
+  strictEqual(g.frozen, undefined);
+  strictEqual("frozenData" in g, false);
+  strictEqual("frozenDataByTable" in g, false);
+  ok(back.issues.some((i) => i.message.includes("frozen snapshot that couldn't be read")), JSON.stringify(back.issues));
+  ok(back.issues.some((i) => i.message.includes("extra tables that couldn't be kept")), JSON.stringify(back.issues));
+  const figure = {
+    id: "f1",
+    type: "figure",
+    name: "Fig",
+    parentId: null,
+    panels: [{ graphId: "g1", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 }],
+    grid: { rows: 1, cols: 1 },
+    frozenDataByGraph: { g1: { columns: [], rows: [] } },
+  } as unknown as ProjectNode;
+  const figBack = read(serializeProjectFile(hlxFuzzPayload({ t1: xyTable, g1: hlxFuzzGraph(), f1: figure }, { t1: ["g1"] })));
+  strictEqual(figBack.project.nodes.f1.frozen, undefined);
+  ok(figBack.issues.some((i) => i.message.includes("Figure")), JSON.stringify(figBack.issues));
+});
+
+check("hlx-roundtrip fuzz: unknown fields on notes, drawing objects and scripts survive a save (fixed)", () => {
+  const table = hlxFuzzTable(
+    { columns: ["Title", "Y1"], rows: [["a", "1"]] },
+    { floatingNotes: [{ id: "n1", text: "hi", color: "yellow", x: 1, y: 2, futureField: "keepme" }] },
+  );
+  const noted = read(serializeProjectFile(hlxFuzzPayload({ t1: table })));
+  strictEqual(noted.updated, false);
+  deepStrictEqual((noted.project.nodes.t1 as ProjectNode).floatingNotes, [
+    { id: "n1", text: "hi", color: "yellow", x: 1, y: 2, futureField: "keepme" },
+  ]);
+  const graph = hlxFuzzGraph({
+    drawingObjects: [{ id: "o1", kind: "text", x: 1, y: 2, width: 10, height: 10, text: "hi", futureField: "keepme" }],
+  });
+  const drawn = read(
+    serializeProjectFile(
+      hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "X", "Y1"], rows: [["a", "1", "2"]] }, {}, "xy"), g1: graph }, { t1: ["g1"] }),
+    ),
+  );
+  strictEqual(((drawn.project.nodes.g1 as ProjectNode).drawingObjects?.[0] as unknown as Record<string, unknown>).futureField, "keepme");
+  const scripted = hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) });
+  (scripted as unknown as Record<string, unknown>).scripts = [
+    { id: "s1", name: "S", text: "RecalcAll", runOnOpen: true, futureField: "keepme2" },
+  ];
+  const scripts = read(serializeProjectFile(scripted));
+  strictEqual((scripts.project.scripts?.[0] as unknown as Record<string, unknown>).futureField, "keepme2");
+});
+
+check("hlx-roundtrip fuzz: over-cap drawings and reference lines are truncated and said (fixed)", () => {
+  const graph = hlxFuzzGraph({
+    graphOptions: {
+      ...newGraphOptions("xy-scatter"),
+      refLines: Array.from({ length: 15 }, (_, i) => ({ value: i })),
+      drawings: Array.from({ length: 205 }, (_, i) => ({ kind: "text", x0: i, y0: 0, text: `t${i}` })),
+    },
+  });
+  const back = read(
+    serializeProjectFile(
+      hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "X", "Y1"], rows: [["a", "1", "2"]] }, {}, "xy"), g1: graph }, { t1: ["g1"] }),
+    ),
+  );
+  const options = (back.project.nodes.g1 as ProjectNode).graphOptions!;
+  strictEqual(options.refLines?.length, 10);
+  strictEqual(options.drawings?.length, 200);
+  ok(back.issues.some((i) => i.message.includes("5 entries in “refLines”")), JSON.stringify(back.issues));
+  ok(back.issues.some((i) => i.message.includes("5 entries in “drawings”")), JSON.stringify(back.issues));
+});
+
+check("hlx-roundtrip fuzz: structurally malformed files refuse with a clear error", () => {
+  ok("error" in parseProjectFile(null));
+  ok("error" in parseProjectFile({ app: "titer", project: { nodes: [] } }));
+  ok("error" in parseProjectFile({ app: "other", project: { nodes: {} } }));
+  const file = JSON.parse(
+    serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) })),
+  );
+  file.project.nodes.t1.data.rows = { a: 1 };
+  const rowsObject = parseProjectFile(file);
+  ok("error" in rowsObject && rowsObject.error.includes("no readable data tables"));
+  // Declared group counts that disagree with the columns are rebuilt from
+  // the columns (no giant allocation, no hang) and values stay put.
+  const grouped = JSON.parse(JSON.stringify(file));
+  grouped.project.nodes.t1.tableType = "grouped";
+  grouped.project.nodes.t1.data = { columns: ["Title", "A:Y1", "A:Y2"], rows: [["r", "1", "2"]], groups: 999999, replicates: 999999 };
+  const rebuilt = parseProjectFile(grouped);
+  ok(!("error" in rebuilt));
+  if (!("error" in rebuilt)) {
+    strictEqual(rebuilt.project.nodes.t1.data?.groups, 1);
+    strictEqual(rebuilt.project.nodes.t1.data?.replicates, 2);
+    deepStrictEqual(rebuilt.project.nodes.t1.data?.rows, [["r", "1", "2"]]);
+  }
+});
+
+check("hlx-roundtrip fuzz: malformed JSON text returns a loud error, never a partial project", () => {
+  // Stress open/save ceiling (#115): unparseable text reads as the same
+  // {error} every other unreadable file gets, instead of throwing past
+  // parseProjectText's contract. Empty/BOM-only text without allowEmpty
+  // keeps the seq 746 throw (pinned in the backup-restore check below).
+  const good = serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) }));
+  for (const bad of [good.slice(0, Math.floor(good.length / 2)), "\uFEFF" + good, good + "xyz"]) {
+    const back = parseProjectText(bad);
+    ok(
+      "error" in back && back.error === "This file is damaged or isn't a valid Titer project.",
+      "malformed JSON text must return the damaged-file error",
+    );
+  }
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): non-string cells in a hand-edited file are coerced", () => {
+  // Severity: coercion. The writer only ever writes string|null cells;
+  // a hand-edited file holding JSON numbers/booleans/objects reads them
+  // through cellText (42 -> "42", true -> "true", {} -> null, -0 -> "0").
+  const file = JSON.parse(
+    serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) })),
+  );
+  file.project.nodes.t1.data.rows = [["r0", 42], ["r1", true], ["r2", null], ["r3", {}], ["r4", 1.5]];
+  const back = read(JSON.stringify(file));
+  deepStrictEqual(back.project.nodes.t1.data?.rows, [["r0", "42"], ["r1", "true"], ["r2", null], ["r3", null], ["r4", "1.5"]]);
+  strictEqual(back.updated, true);
+  const pretty = serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) }));
+  const negZero = read(pretty.replace('"1"', "-0"));
+  strictEqual(negZero.project.nodes.t1.data?.rows?.[0]?.[1], "0");
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): duplicate JSON keys below nodes are last-wins silently", () => {
+  // Severity: data loss (malformed input). FF-F19 rescues duplicate node
+  // ids at the text level; a duplicated "rows" key inside a table is
+  // plain JSON.parse last-wins with no warning. Rescuing every key would
+  // be a much larger text scanner — pinned, not fixed.
+  const good = JSON.stringify(
+    JSON.parse(serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) }))),
+  );
+  const dup = good.replace('"rows":[["a","1"]]', '"rows":[["a","1"]],"rows":[["z","9"]]');
+  ok(dup !== good, "fixture must carry the duplicated key");
+  const back = parseProjectText(dup);
+  ok(!("error" in back));
+  if (!("error" in back)) {
+    deepStrictEqual(back.project.nodes.t1.data?.rows, [["z", "9"]]);
+    strictEqual(back.issues.length, 0);
+  }
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): NaN/Infinity graph options write as null; -0 writes as 0", () => {
+  // Severity: coercion. JSON has no NaN/Infinity/-0 spelling; a state
+  // value of NaN/Infinity serializes to null and reopens as the option's
+  // default, and -0 serializes to 0. Option setters validate normally,
+  // so this needs a hand-built state — pinned, not fixed.
+  const graph = hlxFuzzGraph({ graphOptions: { ...newGraphOptions("xy-scatter"), yMin: -0, yMax: NaN, xMin: Infinity } });
+  const text = serializeProjectFile(
+    hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "X", "Y1"], rows: [["a", "1", "2"]] }, {}, "xy"), g1: graph }, { t1: ["g1"] }),
+  );
+  const filed = JSON.parse(text).project.nodes.g1.graphOptions as Record<string, unknown>;
+  strictEqual(Object.is(filed.yMin, -0), false);
+  strictEqual(filed.yMin, 0);
+  strictEqual(filed.yMax, null);
+  strictEqual(filed.xMin, null);
+  const back = read(text);
+  strictEqual((back.project.nodes.g1 as ProjectNode).graphOptions?.yMax, undefined);
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): schemaVersion is ignored whatever its value", () => {
+  // Severity: cosmetic (documented). The file header states schemaVersion
+  // is informative and nothing branches on it; "banana" and 999 open
+  // unedited, exactly like 1.
+  const good = JSON.parse(
+    serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }) })),
+  );
+  for (const version of ["banana", 999]) {
+    const file = JSON.parse(JSON.stringify(good));
+    file.schemaVersion = version;
+    const back = parseProjectFile(file);
+    ok(!("error" in back), `schemaVersion=${JSON.stringify(version)} must still open`);
+    if (!("error" in back)) strictEqual(back.updated, false);
+  }
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): empty node notes and unknown tag colors drop silently", () => {
+  // Severity: cosmetic. `notes: ""` reads as no notes and a tag color
+  // this version does not know is left out; neither warns (both reopen
+  // as updated, so the repair is saved over the file).
+  const table = hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }, { notes: "", tags: ["red", "bogus-color"] });
+  const back = read(serializeProjectFile(hlxFuzzPayload({ t1: table })));
+  strictEqual(back.project.nodes.t1.notes, undefined);
+  deepStrictEqual(back.project.nodes.t1.tags, ["red"]);
+  strictEqual(back.updated, true);
+  strictEqual(back.issues.length, 0);
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): unknown fields inside rebuilt sub-objects drop", () => {
+  // Severity: data loss (forward-compat, minor). Nodes, graph options,
+  // panels, params and table data keep unknown keys verbatim, but an
+  // info constant and a figure's labelStyle are rebuilt field by field:
+  // a newer Titer's field inside either is lost on save (info constants
+  // live in info-sheets.ts, outside this lane's file).
+  const info = {
+    id: "i1",
+    type: "info",
+    name: "Info",
+    parentId: null,
+    info: { constants: [{ id: "c1", name: "Alpha", value: 42, futureField: "keepme3" }], notes: "n", linkedTableId: null },
+  } as unknown as ProjectNode;
+  const withInfo = hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }), i1: info });
+  (withInfo.rootOrder as string[]).push("i1");
+  const infoBack = read(serializeProjectFile(withInfo));
+  const constants = (infoBack.project.nodes.i1 as ProjectNode).info!.constants as unknown as Record<string, unknown>[];
+  strictEqual(constants[0].value, "42");
+  strictEqual(constants[0].futureField, undefined);
+  const figure = {
+    id: "f1",
+    type: "figure",
+    name: "Fig",
+    parentId: null,
+    panels: [],
+    grid: { rows: 1, cols: 1 },
+    labelStyle: { position: "top-left", fontSizePt: 12, bold: true, futureField: "keepme4" },
+  } as unknown as ProjectNode;
+  const figBack = read(
+    serializeProjectFile(hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"]] }), f1: figure })),
+  );
+  strictEqual(
+    ((figBack.project.nodes.f1 as ProjectNode).labelStyle as unknown as Record<string, unknown> | undefined)?.futureField,
+    undefined,
+  );
+});
+
+check("hlx-roundtrip fuzz FINDING (pinned-only): a second serialize is semantically stable but not byte-identical", () => {
+  // Severity: cosmetic. Ignoring the generated `savedAt`, the second
+  // write differs byte-for-byte because the reader materializes empty
+  // childOrder lists ("t1": []); semantically the writes converge —
+  // the second read is unedited and nodes are identical.
+  const first = serializeProjectFile(
+    hlxFuzzPayload({ t1: hlxFuzzTable({ columns: ["Title", "Y1"], rows: [["a", "1"], ["b", "2"]] }) }),
+  );
+  const round1 = read(first);
+  const second = serializeProjectFile(round1.project);
+  const norm = (s: string) => s.replace(/"savedAt": "[^"]*"/, '"savedAt": "X"');
+  ok(norm(first) !== norm(second), "second write must differ only by the materialized empty child list");
+  const round2 = read(second);
+  strictEqual(round2.updated, false);
+  deepStrictEqual(round2.project.nodes, round1.project.nodes);
+});
+
+// ── fuzz/backup-restore: backup write -> restore round-trip ─────────────
+// Lane L7. A backup is the raw `.hlx` bytes (src/lib/backup.ts identity ->
+// src-tauri/src/backup.rs store -> restore through applyProjectText in
+// use-document.ts), so the production byte path is
+// serializeProjectFile -> UTF-8 bytes -> base64 (Rust backup_read) ->
+// fatal UTF-8 decode -> parseProjectText. Findings pinned here:
+//   F1 data loss (FIXED): an empty/whitespace backup restored as a blank
+//      project because restore reused the file-open allowEmpty path —
+//      wiping the live project and deleting the only backup copy.
+//   F2 data loss (FIXED): an unreadable backup was deleted silently
+//      (diagnostic log only, no alert) and invalid UTF-8 decoded with
+//      U+FFFD replacements instead of failing.
+//   F3 coercion (FIXED at restore): schemaVersion is ignored by the
+//      forgiving .hlx reader; a newer-version backup must be refused
+//      loudly at restore (and kept), never misread.
+//   F4 data loss (FINDING, pinned): no checksum in the backup sidecar
+//      (BackupMeta in backup.rs) — a bit-flip that stays valid JSON
+//      restores altered values with no warning.
+//   F5 data loss (FINDING, pinned): a backup with one unreadable item
+//      restores partially (warning in the status bar only) and the
+//      backup is then deleted, so the next backup cycle overwrites the
+//      good copy with the partial one.
+const backupEdgeText = (): string => {
+  const file = JSON.parse(serializeProjectFile(payload));
+  file.project.nodes.t1.name = "🧪 Dose שלום مرحبا";
+  file.project.nodes.t1.frozen = true;
+  file.project.nodes.t1.data.rows = [
+    ["row-🧪", "NaN", "Infinity"],
+    [null, "-0", "1e3"],
+    ["x".repeat(10_000), "1,5", "-Infinity"],
+    ["שלום", null, null],
+  ];
+  file.project.nodes.t1.data.excluded = ["0,1", "2,2"];
+  file.project.nodes.t2 = {
+    id: "t2",
+    type: "table",
+    name: "🧪 Dose שלום مرحبا",
+    parentId: null,
+    tableType: "column",
+    data: { columns: ["Title", "Y"], rows: [["only", "42"]] },
+  };
+  file.project.rootOrder = ["t1", "t2"];
+  file.project.childOrder.t2 = [];
+  const written: ProjectFilePayload = {
+    nodes: file.project.nodes,
+    rootOrder: file.project.rootOrder,
+    childOrder: file.project.childOrder,
+    activeNodeId: file.project.activeNodeId,
+  };
+  return serializeProjectFile(written);
+};
+
+check("fuzz/backup-restore: an empty backup must fail loudly, never restore as a blank project", () => {
+  // The parser differential (F1): file-open opts into allowEmpty, so ""
+  // and a nodes:{ } envelope open as a blank Table 1 there. A backup is
+  // only ever written from a live project (which always holds a table),
+  // so for restore both must be errors, not a blank wipe.
+  const blank = parseProjectText("", { allowEmpty: true });
+  ok(!("error" in blank), "sanity: file-open allowEmpty still opens blank (unchanged valid-file behavior)");
+  throws(() => parseProjectText("", {}), "an empty backup text must not parse as a project");
+  throws(() => parseProjectText("  \n\t ", {}), "a whitespace-only backup must not parse as a project");
+  throws(() => parseProjectText("\uFEFF", {}), "a BOM-only backup must not parse as a project");
+  const emptyEnv = parseProjectText('{"app":"titer","schemaVersion":1,"project":{"nodes":{}}}', {});
+  ok(
+    "error" in emptyEnv && emptyEnv.error === "This project file has no readable data tables.",
+    "an empty-envelope backup must error instead of seeding a blank table",
+  );
+  const live = parseProjectText(serializeProjectFile(payload), {});
+  ok(!("error" in live), "a legitimate backup must still parse with allowEmpty off");
+  // Wiring: restore opts OUT of allowEmpty through applyProjectText,
+  // whose default (every other caller) stays allowEmpty: true.
+  const document = readUseDocumentSource();
+  const restoreAt = document.indexOf("const resolveBackupRecovery");
+  ok(restoreAt >= 0, "use-document has no backup recovery answer");
+  const restore = document.slice(restoreAt, document.indexOf("const saveTemplate", restoreAt));
+  ok(restore.includes("allowEmpty: false"), "backup restore must pass allowEmpty: false (F1)");
+  ok(document.includes("target.allowEmpty"), "applyProjectText must thread the caller's allowEmpty choice");
+  // Killer case: a failed restore leaves the current project untouched —
+  // the parse-error return precedes any loadProject dispatch.
+  const applyAt = document.indexOf("const applyProjectText");
+  const apply = document.slice(applyAt, document.indexOf("const openInNewTab", applyAt));
+  ok(
+    apply.indexOf('if ("error" in parsed)') < apply.indexOf("loadProject("),
+    "a failed restore must return before loadProject touches the store",
+  );
+});
+
+check("fuzz/backup-restore: valid edge content round-trips exactly through the backup bytes", () => {
+  const text = backupEdgeText();
+  // The backup byte path: UTF-8 out, base64 across backup_read, fatal
+  // UTF-8 back in (Buffer stands in for the Rust BASE64 codec here).
+  const bytes = new TextEncoder().encode(text);
+  const restored = new TextDecoder("utf-8", { fatal: true }).decode(
+    Buffer.from(Buffer.from(bytes).toString("base64"), "base64"),
+  );
+  strictEqual(restored, text, "the backup byte path must be byte-identical for valid UTF-8");
+  const parsed = parseProjectText(restored, {});
+  if ("error" in parsed) throw new Error(parsed.error);
+  strictEqual(parsed.updated, false, "a sound backup must open unedited");
+  deepStrictEqual(parsed.issues, [], "a sound backup must carry no load issues");
+  strictEqual(parsed.project.nodes.t1?.name, "🧪 Dose שלום مرحبا", "unicode/emoji/RTL table name must survive");
+  strictEqual(parsed.project.nodes.t2?.name, parsed.project.nodes.t1?.name, "duplicate table names must survive");
+  strictEqual((parsed.project.nodes.t1 as { frozen?: boolean }).frozen, true, "frozen data must survive");
+  deepStrictEqual(
+    parsed.project.nodes.t1?.data?.rows,
+    [
+      ["row-🧪", "NaN", "Infinity"],
+      [null, "-0", "1e3"],
+      ["x".repeat(10_000), "1,5", "-Infinity"],
+      ["שלום", null, null],
+    ],
+    "NaN/Infinity/-0/scientific/comma-decimal spellings, nulls and a 10k string must survive byte-exact",
+  );
+  deepStrictEqual(parsed.project.nodes.t1?.data?.excluded, ["0,1", "2,2"], "excluded cells must survive");
+});
+
+check("fuzz/backup-restore: truncated, non-project and invalid-UTF-8 backups error clearly", () => {
+  const text = backupEdgeText();
+  const truncated = parseProjectText(text.slice(0, Math.floor(text.length / 2)), {});
+  ok(
+    "error" in truncated && truncated.error === "This file is damaged or isn't a valid Titer project.",
+    "a truncated backup must error loudly, not partially load",
+  );
+  const garbage = parseProjectText("not a project", {});
+  ok(
+    "error" in garbage && garbage.error === "This file is damaged or isn't a valid Titer project.",
+    "garbage backup text must error loudly",
+  );
+  const foreign = parseProjectText('{"hello":1}', {});
+  ok(
+    "error" in foreign && foreign.error === "This file was not created by Titer.",
+    "a non-backup JSON file must be refused by name, not opened",
+  );
+  const badUtf8 = new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]);
+  throws(() => new TextDecoder("utf-8", { fatal: true }).decode(badUtf8), "invalid UTF-8 must fail the fatal decode");
+  // Wiring (F2): restore decodes fatally and tells the user; the old
+  // code logged the failure and deleted the only copy silently.
+  const document = readUseDocumentSource();
+  const restoreAt = document.indexOf("const resolveBackupRecovery");
+  const restore = document.slice(restoreAt, document.indexOf("const saveTemplate", restoreAt));
+  ok(restore.includes("fatal: true"), "restore must decode the backup fatally, never with U+FFFD replacements (F2)");
+  ok(restore.includes("Couldn't Restore Backup"), "an unreadable backup must alert the user, not vanish silently (F2)");
+});
+
+check("fuzz/backup-restore FINDING data-loss: a bit-flip inside valid JSON restores altered values silently (no backup checksum)", () => {
+  const flipped = backupEdgeText().replace('"42"', '"99"');
+  ok(flipped !== backupEdgeText(), "sanity: the flip changed the bytes");
+  const parsed = parseProjectText(flipped, {});
+  if ("error" in parsed) throw new Error(parsed.error);
+  // FINDING F4: pinned current behavior. The sidecar (BackupMeta in
+  // src-tauri/src/backup.rs) carries no hash/length, so nothing notices:
+  // the altered value restores as the live project and the backup is
+  // deleted. A fix needs a sidecar checksum (writer + reader) — larger
+  // than this lane's small-fix budget, so it stays pinned, not fixed.
+  strictEqual(parsed.project.nodes.t2?.data?.rows?.[0]?.[1], "99", "FINDING F4: a flipped digit restores altered, with no warning");
+  deepStrictEqual(parsed.issues, [], "FINDING F4: the corruption raises no load issue");
+});
+
+check("fuzz/backup-restore FINDING data-loss: a backup with one unreadable item restores partially", () => {
+  const file = JSON.parse(backupEdgeText());
+  file.project.nodes.t2 = { id: "t2", type: "bogus-kind", name: 123 };
+  const parsed = parseProjectText(JSON.stringify(file), {});
+  if ("error" in parsed) throw new Error(parsed.error);
+  // FINDING F5: pinned current behavior. The forgiving reader skips the
+  // broken item and reports success; restore then loads the partial
+  // project and deletes the backup. Refusing a partial restore needs a
+  // restore-only strictness decision (the .hlx open path keeps its
+  // forgiving behavior), so it stays pinned, not fixed, in this lane.
+  ok(parsed.project.nodes.t1, "the surviving table loads");
+  strictEqual(parsed.project.nodes.t2, undefined, "FINDING F5: the unreadable table is dropped, yet restore still succeeds");
+  ok(
+    parsed.issues.some((i) => i.message === "1 unreadable item was left out."),
+    "FINDING F5: the only signal is a status-bar warning, not a refusal",
+  );
+});
+
+check("fuzz/backup-restore: newer-version backups are refused at restore (kept, project untouched); older ones migrate", () => {
+  const text = backupEdgeText();
+  const newer = JSON.parse(text);
+  newer.schemaVersion = 999;
+  newer.futureFileKey = "keepme";
+  newer.project.nodes.t1.futureNodeField = "keepme-too";
+  const parsed = parseProjectText(JSON.stringify(newer), {});
+  if ("error" in parsed) throw new Error(parsed.error);
+  // Parser level (the .hlx design, unchanged): schemaVersion is ignored
+  // and unknown file/project/node keys are carried, so a newer file
+  // opens forgivingly. That is right for .hlx and wrong to trust blindly
+  // for a backup — hence the restore-only refusal wired below (F3).
+  deepStrictEqual(parsed.project.fileUnknowns, { futureFileKey: "keepme" }, "unknown file keys are carried verbatim");
+  strictEqual(
+    (parsed.project.nodes.t1 as unknown as { futureNodeField?: string }).futureNodeField,
+    "keepme-too",
+    "unknown node fields are carried verbatim",
+  );
+  const document = readUseDocumentSource();
+  const restoreAt = document.indexOf("const resolveBackupRecovery");
+  const restore = document.slice(restoreAt, document.indexOf("const saveTemplate", restoreAt));
+  ok(restore.includes("backupVersionNumber > 1"), "restore must refuse a backup whose schemaVersion is newer than this Titer writes (F3)");
+  // A numeric-string "999" is still a newer version (review probe): the
+  // guard coerces it instead of letting the forgiving reader misread it.
+  ok(restore.includes("Number(backupSchemaVersion)"), "restore must refuse a numeric-string newer schemaVersion too (F3)");
+  ok(restore.includes("text.replace(/^\\uFEFF/"), "restore must strip a BOM before reading schemaVersion, or a newer backup hides behind the damaged path (F3)");
+  ok(restore.includes("newer version of Titer"), "the refusal must say the backup needs a newer Titer (F3)");
+  const guard = restore.slice(restore.indexOf("backupVersionNumber > 1"));
+  ok(
+    guard.indexOf("return;") >= 0 && guard.indexOf("return;") < guard.indexOf("applyProjectText("),
+    "the version refusal must return before anything loads — current project untouched, backup kept",
+  );
+  // Older/versionless envelopes still migrate through the forgiving reader.
+  const older = JSON.parse(text);
+  older.app = "helix";
+  delete older.schemaVersion;
+  const migrated = parseProjectText(JSON.stringify(older), {});
+  if ("error" in migrated) throw new Error(migrated.error);
+  ok(migrated.project.nodes.t1, "an older (helix-era, versionless) backup still migrates");
+});
+
+// ── Transpose table in place (parity/table-transpose) ────────────────────
+// The Analyse ▸ Transpose analysis copies a table to a results sheet and
+// leaves the source alone (pinned above). This lane is the in-place edit:
+// the table itself flips, exclusions and backgrounds follow their cells,
+// and the edit goes through updateTable — the one funnel every edit uses —
+// so dependent analyses stale exactly like any other edit, and Undo
+// restores the original. Hand-computed fixture: a 3-row × 3-data-column
+// Column table, excluded cells at (0,1)="1" and (1,3)="6", a background on
+// the row title (0,0) and on (1,1)="4", a column width on "A".
+check("transpose-table flips a titled table in place, carrying exclusions and backgrounds with their cells", () => {
+  const fixture: TableData = {
+    columns: ["Title", "A", "B", "C"],
+    rows: [
+      ["r1", "1", "2", "3"],
+      ["r2", "4", null, "6"],
+      ["r3", "7", "8", null],
+    ],
+    excluded: ["0,1", "1,3"],
+    cellBackgrounds: { "0,0": "yellow", "1,1": "red" },
+    widths: { A: 120 },
+  };
+  const flipped = transposeTable(fixture, "column");
+  // Row titles become column titles; column names become row titles.
+  deepStrictEqual(flipped.columns, ["Title", "r1", "r2", "r3"]);
+  deepStrictEqual(flipped.rows, [
+    ["A", "1", "4", "7"],
+    ["B", "2", null, "8"],
+    ["C", "3", "6", null],
+  ]);
+  // Exclusions swap row/col: (0,1) -> (0,1), (1,3) -> (2,2) — still on "1" and "6".
+  deepStrictEqual(flipped.excluded, ["0,1", "2,2"]);
+  strictEqual(flipped.rows[0][1], "1");
+  strictEqual(flipped.rows[2][2], "6");
+  // Backgrounds swap the same way; the row-title cell's tint died with the
+  // title it sat on (now a column header), the (1,1) tint lands at (0,2).
+  deepStrictEqual(flipped.cellBackgrounds, { "0,2": "red" });
+  // Column-keyed presentation described the old columns: dropped, not
+  // carried onto same-named new columns.
+  strictEqual(flipped.widths, undefined);
+  strictEqual(flipped.rowTitleHeader, undefined);
+  // The source is untouched (pure TableData in, pure TableData out).
+  deepStrictEqual(fixture.columns, ["Title", "A", "B", "C"]);
+  deepStrictEqual(fixture.excluded, ["0,1", "1,3"]);
+
+  // Blank row titles name their new column "Row N", as the analysis does.
+  const untitled: TableData = {
+    columns: ["Title", "Y"],
+    rows: [
+      ["", "10"],
+      [null, "20"],
+    ],
+  };
+  deepStrictEqual(transposeTable(untitled, "column").columns, ["Title", "Row 1", "Row 2"]);
+
+  // Transposing twice is the identity on the grid and its flags.
+  const plain: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["r1", "1", "2"],
+      ["r2", "3", null],
+    ],
+    excluded: ["1,1"],
+  };
+  const twice = transposeTable(transposeTable(plain, "column"), "column");
+  deepStrictEqual(twice.columns, plain.columns);
+  deepStrictEqual(twice.rows, plain.rows);
+  deepStrictEqual(twice.excluded, plain.excluded);
+
+  // A plain XY table flips the same way (its X column becomes a row).
+  const xy: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [
+      ["p1", "0", "10"],
+      ["p2", "1", "12"],
+    ],
+  };
+  const xyFlipped = transposeTable(xy, "xy");
+  deepStrictEqual(xyFlipped.columns, ["Title", "p1", "p2"]);
+  deepStrictEqual(xyFlipped.rows, [
+    ["X", "0", "1"],
+    ["Y", "10", "12"],
+  ]);
+
+  // A phantom exclusion on a row title (column 0 is never excluded; only a
+  // hand-edited or imported file can hold one, and the loader keeps it as
+  // in-bounds) drops like a row-title background instead of flipping to
+  // the invalid key "-1,…": (0,0) drops, (1,1) -> (0,2).
+  const phantomTitle: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "1"],
+      ["r2", "2"],
+    ],
+    excluded: ["0,0", "1,1"],
+  };
+  deepStrictEqual(transposeTable(phantomTitle, "column").excluded, ["0,2"]);
+});
+
+check("transpose-table refuses tables whose shape or titles cannot flip, leaving them untouched", () => {
+  const plain: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["r1", "1", "2"],
+      ["r2", "3", "4"],
+    ],
+  };
+  // Types with structural sub-columns or column semantics out of scope.
+  for (const type of ["grouped", "nested", "multiple", "contingency", "survival", "parts-of-whole"] as const) {
+    strictEqual(transposeTable(plain, type), plain, `${type} tables are refused`);
+  }
+  // Grouped-shaped / summary / banded / dated-X Column and XY tables.
+  const groupedShaped: TableData = { ...plain, groups: 2, replicates: 2 };
+  strictEqual(transposeTable(groupedShaped, "column"), groupedShaped);
+  const summed: TableData = { ...plain, summary: "sd" };
+  strictEqual(transposeTable(summed, "column"), summed);
+  const banded: TableData = { ...plain, rowGroups: [{ name: "WT", count: 2 }] };
+  strictEqual(transposeTable(banded, "column"), banded);
+  const dated: TableData = { ...plain, xFormat: "date" };
+  strictEqual(transposeTable(dated, "xy"), dated);
+  // Nothing to flip: no rows, or no data column.
+  const noRows: TableData = { columns: ["Title", "A"], rows: [] };
+  strictEqual(transposeTable(noRows, "column"), noRows);
+  const noData: TableData = { columns: ["Title"], rows: [["r1"]] };
+  strictEqual(transposeTable(noData, "column"), noData);
+  // Duplicate row titles would duplicate the new column titles.
+  const dupTitles: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["same", "1"],
+      ["same", "2"],
+    ],
+  };
+  strictEqual(transposeTable(dupTitles, "column"), dupTitles);
+  // A row title matching column 0's own header would duplicate it too:
+  // column 0 stays put, so ["Title", "A"] with a "Title" row would flip
+  // to columns ["Title", "Title"].
+  const headerTitle: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["Title", "1"],
+      ["r2", "2"],
+    ],
+  };
+  strictEqual(transposeTable(headerTitle, "column"), headerTitle);
+  // Same through the untitled fallback: a "Row 1" header and a blank
+  // first row title would both name a column "Row 1".
+  const fallbackTitle: TableData = {
+    columns: ["Row 1", "A"],
+    rows: [
+      [null, "1"],
+      ["r2", "2"],
+    ],
+  };
+  strictEqual(transposeTable(fallbackTitle, "column"), fallbackTitle);
+  // Prism's cap, mirrored from the analysis transpose: >256 rows would
+  // need >256 columns.
+  const tooMany: TableData = {
+    columns: ["Title", "Y"],
+    rows: Array.from({ length: 257 }, (_, r) => [`r${r}`, String(r)]),
+  };
+  strictEqual(transposeTable(tooMany, "column"), tooMany);
+});
+
+check("transpose-table through updateTable stales dependent analyses and undoes to the original", () => {
+  const fixture: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["r1", "1", "2"],
+      ["r2", "3", "4"],
+    ],
+    excluded: ["0,2"],
+  };
+  let s = makeInitialState();
+  const tableId = s.rootOrder[0];
+  s = reducer(s, { type: "updateTable", id: tableId, data: fixture, label: "Setup" });
+  s = reducer(s, { type: "create", node: { ...analysis, parentId: tableId, cachedResult: frozenResult } });
+  const flipped = transposeTable(fixture, "column");
+  s = reducer(s, { type: "updateTable", id: tableId, data: flipped, label: "Transpose Rows and Columns" });
+  deepStrictEqual(s.nodes[tableId].data!.columns, ["Title", "r1", "r2"]);
+  deepStrictEqual(s.nodes[tableId].data!.rows, [
+    ["A", "1", "3"],
+    ["B", "2", "4"],
+  ]);
+  deepStrictEqual(s.nodes[tableId].data!.excluded, ["1,1"]);
+  strictEqual(s.nodes[analysis.id].cachedResult, undefined, "the dependent analysis stales like any edit");
+  s = reducer(s, { type: "undo" });
+  deepStrictEqual(s.nodes[tableId].data!.columns, fixture.columns);
+  deepStrictEqual(s.nodes[tableId].data!.rows, fixture.rows);
+  deepStrictEqual(s.nodes[tableId].data!.excluded, fixture.excluded);
+
+  // The grid menu offers the flip on a plain table; running it builds the
+  // same transposed data through the menu's update.
+  let menuNext: TableData | undefined;
+  let menuLabel = "";
+  const items = gridMenu({
+    data: fixture,
+    type: "column",
+    zone: "cell",
+    range: { r0: 0, r1: 0, c0: 1, c1: 1 },
+    update: (next, label) => {
+      menuNext = next;
+      menuLabel = label;
+    },
+    rename: () => {},
+    renameGroup: () => {},
+    createSeries: () => {},
+    pasteNames: () => {},
+    showGroups: () => {},
+    showDataSets: () => {},
+    pasteLink: () => {},
+    refreshLink: () => {},
+    breakLink: () => {},
+  });
+  const item = items.find((i) => "text" in i && i.text === "Transpose Rows and Columns");
+  const action = item && "action" in item ? item.action : undefined;
+  ok(action, "the grid menu offers Transpose Rows and Columns");
+  action?.("Transpose Rows and Columns");
+  strictEqual(menuLabel, "Transpose Rows and Columns");
+  deepStrictEqual(menuNext?.columns, ["Title", "r1", "r2"]);
+  deepStrictEqual(menuNext?.rows, flipped.rows);
+});
+
+check("transpose-table orphans a yColumn/name-pinned fit instead of rebinding it to the transposed series in its slot", () => {
+  // Adversarial titles: the second row is titled "Y", the old Y column's
+  // name. A fit pinned to Y (y: "Y", yColumn: 1 — readTable index, X is
+  // 0) sits at table column 2; after the flip that slot holds the new
+  // "Y" column, whose values are the old second row [1, 20], not the old
+  // Y series [10, 20]. Title and slot both still match, so without a
+  // column-move the fit silently recomputes on the wrong series. No old
+  // data column survives the flip as a column, so the menu must carry
+  // TableMove { permuted: [0], deleted: [every old data column] } and
+  // the store funnel orphans the fit — frozen result kept, re-pointable
+  // — like a fit on a deleted column (TITER-588 follow-up 3).
+  const fixture: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [
+      ["r1", "0", "10"],
+      ["Y", "1", "20"],
+    ],
+  };
+  const flipped = transposeTable(fixture, "column");
+  deepStrictEqual(flipped.columns, ["Title", "r1", "Y"]);
+  deepStrictEqual(flipped.rows, [
+    ["X", "0", "1"],
+    ["Y", "10", "20"],
+  ]);
+  const fit: ProjectNode = {
+    ...analysis,
+    analysisParams: { y: "Y", yColumn: 1, forceOrigin: false },
+    cachedResult: frozenResult,
+  };
+  const setup = () => {
+    let s = makeInitialState();
+    const tableId = s.rootOrder[0];
+    s = reducer(s, { type: "updateTable", id: tableId, data: fixture, label: "Setup" });
+    s = reducer(s, { type: "create", node: { ...fit, parentId: tableId } });
+    return { s, tableId };
+  };
+  // The bug, demonstrated: no move, the fit stays bound at its slot,
+  // where the transposed "Y" column now sits.
+  const unfollowed = setup();
+  const unfollowedAfter = reducer(unfollowed.s, {
+    type: "updateTable",
+    id: unfollowed.tableId,
+    data: flipped,
+    label: "Transpose Rows and Columns",
+  });
+  strictEqual(unfollowedAfter.nodes[fit.id].orphaned, undefined, "unfollowed fit is not orphaned");
+  strictEqual(unfollowedAfter.nodes[fit.id].parentId, unfollowed.tableId);
+  deepStrictEqual(unfollowedAfter.nodes[fit.id].analysisParams, fit.analysisParams);
+  // The fix, through the grid menu: the action carries the move, and
+  // dispatching it orphans the fit with its frozen result.
+  let menuNext: TableData | undefined;
+  let menuMove: TableMove | undefined;
+  const items = gridMenu({
+    data: fixture,
+    type: "xy",
+    zone: "cell",
+    range: { r0: 0, r1: 0, c0: 1, c1: 1 },
+    update: (next, _label, move) => {
+      menuNext = next;
+      menuMove = move;
+    },
+    rename: () => {},
+    renameGroup: () => {},
+    createSeries: () => {},
+    pasteNames: () => {},
+    showGroups: () => {},
+    showDataSets: () => {},
+    pasteLink: () => {},
+    refreshLink: () => {},
+    breakLink: () => {},
+  });
+  const item = items.find((i) => "text" in i && i.text === "Transpose Rows and Columns");
+  const action = item && "action" in item ? item.action : undefined;
+  ok(action, "the grid menu offers Transpose Rows and Columns");
+  action?.("Transpose Rows and Columns");
+  deepStrictEqual(menuNext?.columns, flipped.columns);
+  deepStrictEqual(menuMove, {
+    permuted: [0],
+    deleted: [
+      { index: 1, name: "X" },
+      { index: 2, name: "Y" },
+    ],
+  });
+  const { s, tableId } = setup();
+  const after = reducer(s, {
+    type: "updateTable",
+    id: tableId,
+    data: menuNext!,
+    label: "Transpose Rows and Columns",
+    move: menuMove,
+  });
+  const orphaned = after.nodes[fit.id];
+  strictEqual(orphaned.orphaned, true, "the pinned fit is orphaned, not rebound");
+  strictEqual(orphaned.parentId, null, "the orphaned fit moves to the project root");
+  strictEqual(orphaned.orphanedDataSet, "Y", "the orphan names the old Y column");
+  deepStrictEqual(orphaned.analysisParams, fit.analysisParams);
+  deepStrictEqual(orphaned.cachedResult, frozenResult, "the orphan keeps its frozen result");
+  ok(!(after.childOrder[tableId] ?? []).includes(fit.id), "the orphan leaves the table's child list");
+  ok(after.rootOrder.includes(fit.id), "the orphan joins the root order");
+  // One undo step restores table and fit together.
+  const undone = reducer(after, { type: "undo" });
+  deepStrictEqual(undone.nodes[tableId].data!.columns, fixture.columns);
+  strictEqual(undone.nodes[fit.id].orphaned, undefined);
+  strictEqual(undone.nodes[fit.id].parentId, tableId);
+// ── Graph inset/zoom panel (parity/graph-inset-zoom) ────────────────────
+// The inset option duplicates the main panel's scatter traces into a small
+// second axes pair (layout keys xaxis2/yaxis2, trace refs "x2"/"y2"), restricted to the zoom
+// window, rebuilt from the same table data on every draw — a linked view,
+// not a snapshot. Reference values below are hand-listed from the fixture:
+// X = 0..9, Y1 = X, Y2 = 10·X; window x∈[2,5], y∈[2,25] keeps Y1 points
+// (2,2) (3,3) (4,4) (5,5) (bounds inclusive) and Y2 point (2,20) only.
+
+});
+
+check("graph inset: second axis pair with exact domains/ranges, in-window traces only, main panel unchanged", async () => {
+  const xyRows = Array.from({ length: 10 }, (_, i) => [null, String(i), String(i), String(10 * i)]);
+  const xyTable: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "XY",
+    parentId: null,
+    tableType: "xy",
+    data: { columns: ["Title", "X", "Y1", "Y2"], rows: xyRows },
+  };
+  const inset = { xMin: 2, xMax: 5, yMin: 2, yMax: 25, xDomain: [0.6, 0.95] as [number, number], yDomain: [0.65, 0.95] as [number, number] };
+  const graph: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Scatter",
+    parentId: "t1",
+    graphType: "xy-scatter",
+    graphOptions: { ...newGraphOptions("xy-scatter"), inset },
+  };
+  const nodes: Record<string, ProjectNode> = { t1: xyTable, g1: graph };
+  const noRun = async (): Promise<never> => {
+    throw new Error("no analysis should run for an unlinked scatter");
+  };
+  const { figure } = await buildGraphFigure(graph, nodes, { run: noRun });
+  ok(figure, "the figure builds");
+  const layout = figure!.layout as Record<string, Record<string, unknown>>;
+  // The inset is a second axes pair at the exact domains and ranges asked for.
+  deepStrictEqual(layout.xaxis2?.domain, [0.6, 0.95], "inset x domain");
+  deepStrictEqual(layout.xaxis2?.range, [2, 5], "inset x range");
+  strictEqual(layout.xaxis2?.autorange, false, "inset x range is fixed");
+  strictEqual(layout.xaxis2?.anchor, "y2", "inset x anchored to inset y by Plotly axis id");
+  deepStrictEqual(layout.yaxis2?.domain, [0.65, 0.95], "inset y domain");
+  deepStrictEqual(layout.yaxis2?.range, [2, 25], "inset y range");
+  strictEqual(layout.yaxis2?.autorange, false, "inset y range is fixed");
+  strictEqual(layout.yaxis2?.anchor, "x2", "inset y anchored to inset x by Plotly axis id");
+  // Main panel unchanged: both series, every point, no axis override.
+  const traces = figure!.data as Record<string, unknown>[];
+  strictEqual(traces.length, 4, `two main traces plus two inset traces, got ${traces.length}`);
+  deepStrictEqual(traces[0].y, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], "main Y1 keeps all points");
+  deepStrictEqual(traces[1].y, [0, 10, 20, 30, 40, 50, 60, 70, 80, 90], "main Y2 keeps all points");
+  strictEqual(traces[0].xaxis, undefined, "main trace stays on the main axes");
+  strictEqual(traces[1].yaxis, undefined, "main trace stays on the main axes");
+  // Inset traces: exactly the in-window points (bounds inclusive), on the
+  // inset axes by Plotly trace ref ("x2"/"y2" — "xaxis2" is only the layout key).
+  deepStrictEqual(traces[2].x, [2, 3, 4, 5], "inset Y1 x subset");
+  deepStrictEqual(traces[2].y, [2, 3, 4, 5], "inset Y1 y subset");
+  strictEqual(traces[2].xaxis, "x2", "inset trace x ref is the Plotly axis id, not the layout key");
+  strictEqual(traces[2].yaxis, "y2", "inset trace y ref is the Plotly axis id, not the layout key");
+  strictEqual(traces[2].showlegend, false, "inset copies stay out of the legend");
+  strictEqual(traces[2].name, traces[0].name, "inset copy keeps its series name");
+  deepStrictEqual(traces[3].x, [2], "inset Y2 x subset");
+  deepStrictEqual(traces[3].y, [20], "inset Y2 y subset");
+  strictEqual(traces[3].xaxis, "x2");
+  strictEqual(traces[3].yaxis, "y2");
+  strictEqual(layout.xaxis2?.bgcolor, "#ffffff", "inset background matches the white figure");
+  strictEqual(layout.yaxis2?.bgcolor, "#ffffff", "inset background matches the white figure");
+  // Linked, not a snapshot: editing the source table moves the inset on rebuild.
+  const edited: ProjectNode = {
+    ...xyTable,
+    data: {
+      columns: ["Title", "X", "Y1", "Y2"],
+      rows: xyRows.map((r, i) => (i === 3 ? [null, "3", "4", "30"] : i === 8 ? [null, "8", "4.5", "80"] : r)),
+    },
+  };
+  const rebuilt = await buildGraphFigure(graph, { t1: edited, g1: graph }, { run: noRun });
+  const rebuiltTraces = rebuilt.figure!.data as Record<string, unknown>[];
+  deepStrictEqual(rebuiltTraces[2].y, [2, 4, 4, 5], "inset follows the edited in-window source value");
+  deepStrictEqual(rebuiltTraces[2].x, [2, 3, 4, 5], "out-of-window edit adds no inset point");
+  // No inset option: no second axes, no extra traces.
+  const plain: ProjectNode = { ...graph, graphOptions: newGraphOptions("xy-scatter") };
+  const plainBuilt = await buildGraphFigure(plain, { t1: xyTable, g1: plain }, { run: noRun });
+  const plainLayout = plainBuilt.figure!.layout as Record<string, unknown>;
+  strictEqual(plainLayout.xaxis2, undefined, "no inset axes without the option");
+  strictEqual((plainBuilt.figure!.data as unknown[]).length, 2, "no inset traces without the option");
+  // An empty window (xMin ≥ xMax) draws no inset instead of a broken axis.
+  const broken: ProjectNode = {
+    ...graph,
+    graphOptions: { ...newGraphOptions("xy-scatter"), inset: { ...inset, xMin: 5, xMax: 2 } },
+  };
+  const brokenBuilt = await buildGraphFigure(broken, { t1: xyTable, g1: broken }, { run: noRun });
+  strictEqual((brokenBuilt.figure!.layout as Record<string, unknown>).xaxis2, undefined, "an invalid inset window draws nothing");
+  // The option round-trips through the project file.
+  const text = serializeProjectFile({ nodes, rootOrder: ["t1"], childOrder: { t1: ["g1"] }, activeNodeId: "g1" });
+  const reread = read(text);
+  deepStrictEqual(reread.project.nodes.g1.graphOptions?.inset, inset, "the inset option survives a file round-trip");
+});
+
+
+check("graph inset: explicit main-axis refs duplicate, right-axis traces stay out, taken axes are skipped", () => {
+  const inset = { xMin: 0, xMax: 2, yMin: 0, yMax: 2, xDomain: [0.6, 0.95] as [number, number], yDomain: [0.65, 0.95] as [number, number] };
+  const options = { ...newGraphOptions("xy-scatter"), inset };
+  // Plotly trace refs for the main axes are "x"/"y" (layout keys xaxis/yaxis);
+  // a right-hand series carries yaxis: "y2" and layout.yaxis2 already exists,
+  // so the inset y pair must land on yaxis3 / ref "y3", never steal y2.
+  const fig = {
+    data: [
+      { type: "scatter", name: "main", x: [0, 1, 3], y: [0, 1, 3], xaxis: "x", yaxis: "y" },
+      { type: "scatter", name: "right", x: [0, 1], y: [0, 1], yaxis: "y2" },
+      { type: "scatter", name: "plain", x: [1], y: [1] },
+    ] as unknown[],
+    layout: {
+      xaxis: { type: "linear" },
+      yaxis: { type: "linear" },
+      yaxis2: { type: "linear", overlaying: "y", side: "right" },
+      plot_bgcolor: "rgba(0,0,0,0)",
+    } as Record<string, unknown>,
+  };
+  withInset(fig, options);
+  const layout = fig.layout as Record<string, Record<string, unknown>>;
+  const traces = fig.data as Record<string, unknown>[];
+  strictEqual(traces.length, 5, "main + plain duplicate; the right-axis trace does not");
+  deepStrictEqual(traces.slice(3).map((t) => t.name), ["main", "plain"], "only main-axis traces join the inset");
+  strictEqual(traces[3].xaxis, "x2");
+  strictEqual(traces[3].yaxis, "y3", "inset y ref skips the taken right axis");
+  strictEqual(layout.xaxis2?.anchor, "y3");
+  strictEqual(layout.yaxis3?.anchor, "x2");
+  strictEqual(layout.yaxis2?.overlaying, "y", "the right axis is untouched");
+  // A transparent figure (dark app chrome behind it) gets no white inset patch.
+  strictEqual(layout.xaxis2?.bgcolor, "rgba(0,0,0,0)", "inset background follows the figure background");
+  strictEqual(layout.yaxis3?.bgcolor, "rgba(0,0,0,0)", "inset background follows the figure background");
+  // A configured right-axis break reserves "y2" even with no right axis drawn:
+  // applyAxisBreaks would otherwise remap the inset copies as right-axis traces.
+  const reserved = {
+    data: [{ type: "scatter", name: "main", x: [1], y: [1] }] as unknown[],
+    layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" } } as Record<string, unknown>,
+  };
+  withInset(reserved, { ...options, y2Break: { segments: 2, style: "/", gapPercent: 5, ranges: [{}, {}] } });
+  strictEqual((reserved.data[1] as Record<string, unknown>).yaxis, "y3", "inset y skips the break-reserved right axis");
+  strictEqual((reserved.layout.yaxis3 as Record<string, unknown>)?.anchor, "x2");
+});
+
 registerAiChatChecks(check, payload);
+registerAiMcpDescriptionChecks(check);
 registerTrackChecks(check);
+registerAxisFrameInspectorChecks(check);
+registerPluginPermissionIntersectionChecks(check);
+
+// ── Website copy accuracy (docs/website-copy-accuracy) ────────────────────
+// site/README.md said the page carries "no external image files", but the
+// footer embeds the AlternativeTo badge from alternativeto.net; and
+// site/stats.html promised "active installs" while usage reporting is
+// still awaiting opt-in, so no install counts exist to show. Both texts
+// must stay gone; the corrected wordings must stay present.
+check("site copy accuracy: README names the external badge, stats page promises no install counts (docs/website-copy-accuracy)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const siteReadme = readFileSync(join(root, "site/README.md"), "utf8");
+  ok(
+    !siteReadme.includes("no external image"),
+    "site/README.md must not claim the page has no external images (the footer badge is external)",
+  );
+  ok(
+    siteReadme.includes("AlternativeTo badge"),
+    "site/README.md must name the footer AlternativeTo badge as the external image",
+  );
+  const statsPage = readFileSync(join(root, "site/stats.html"), "utf8");
+  ok(
+    !statsPage.includes("Release traffic and active installs"),
+    "site/stats.html must not promise active installs while usage reporting is awaiting opt-in",
+  );
+  ok(
+    statsPage.includes("no install counts are shown yet"),
+    "site/stats.html must say no install counts are shown yet",
+  );
+});
+
+// ── L4 csv/tsv fuzz round-trip (fuzz/csv-tsv-roundtrip) ──────────────────
+// Export (tableToCsv/tableToTxt) → import (importTabularFile) fidelity.
+// The "fix" checks fail on the pre-fix base and pass with the fix; the
+// FINDING checks pin the exact current lossy behaviour for shapes the
+// format cannot represent or the importer's header heuristic cannot
+// recover — they pass before and after, and say so in their names.
+check("csv-fuzz L4 fix: ambiguous decimal-comma export reimports as a number", async () => {
+  const data = {
+    columns: ["Title", "A"],
+    rows: [
+      ["anchor", "9"],
+      ["a", "1.234"],
+      ["b", "12.345"],
+      ["c", "-1.234"],
+      ["d", "0.001"],
+      ["e", "5."],
+      ["f", "123.4567"],
+    ],
+  };
+  for (const [name, text] of [
+    ["x.csv", tableToCsv(data, ",")],
+    ["x.txt", tableToTxt(data, ",")],
+  ] as const) {
+    ok(text.includes("1,234e0"), `${name}: ambiguous decimal comma must export in the exponent spelling`);
+    const back = await importTabularFile(name, text);
+    const got = back.data.rows.map((r) => r[1]);
+    strictEqual(Number(got[1]), 1.234, name);
+    strictEqual(Number(got[2]), 12.345, name);
+    strictEqual(Number(got[3]), -1.234, name);
+    strictEqual(Number(got[4]), 0.001, name);
+    strictEqual(Number(got[5]), 5, name);
+    strictEqual(got[6], "123.4567", name);
+    ok(back.notes.some((n) => n.includes("decimal comma")), `${name}: decimal-comma note missing`);
+  }
+  // A stored text thousands group is not numeric, so it exports verbatim
+  // and stays text — only numeric cells take the exponent spelling.
+  strictEqual(
+    tableToCsv({ columns: ["Title", "A"], rows: [["r", "1,234"]] }, ","),
+    'Title,A\nr,"1,234"',
+  );
+});
+
+check("csv-fuzz L4 fix: adjusted column names and skipped empty rows are noted", async () => {
+  const dup = await importTabularFile("x.csv", "Title,A,A,Group: B\nr,1,2,3\n");
+  deepStrictEqual(dup.data.columns, ["Title", "A", "A 2", "Group- B"]);
+  ok(
+    dup.notes.some((n) => n.includes("column names were adjusted")),
+    `name-adjustment note missing: ${JSON.stringify(dup.notes)}`,
+  );
+  const blank = await importTabularFile("x.csv", "Title,A\nr1,1\n\nr3,3\n");
+  deepStrictEqual(blank.data.rows, [
+    ["r1", "1"],
+    ["r3", "3"],
+  ]);
+  ok(blank.notes.some((n) => n.includes("empty row")), `empty-row note missing: ${JSON.stringify(blank.notes)}`);
+  const trailing = await importTabularFile("x.csv", "Title,A\nr1,1\n\n\n");
+  deepStrictEqual(trailing.data.rows, [["r1", "1"]]);
+  ok(
+    trailing.notes.some((n) => n.includes("empty row")),
+    `trailing-empty-row note missing: ${JSON.stringify(trailing.notes)}`,
+  );
+});
+
+check("csv-fuzz L4 fix: prism-csv unterminated quote throws instead of merging rows", () => {
+  throws(() => parseCsv('A,B\n"1,2\n3,4'), /unterminated quoted field/);
+  deepStrictEqual(parseCsv('A,B\n"1,2",3'), [["A", "B"], ["1,2", "3"]]);
+});
+
+check("csv-fuzz L4 fidelity: anchored CSV/TXT round-trip is string-exact", async () => {
+  const data = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["anchor", "9", "9"],
+      ["a,b", 'x"y', "line1\nline2"],
+      ["c\rd", "tab\there", "semi;colon"],
+      [" lead", "trail ", " "],
+      ["héllo 🌍", "עברית RTL", "日本語"],
+      ["x", "a\0b", "z".repeat(2000)],
+      ["n1", "-0", "1.2345678901234567e17"],
+      ["n2", "NaN", "Infinity"],
+      ["n3", "1e999", "-1.5e-3"],
+      ['"q"', '"abc', "é"],
+    ],
+  };
+  for (const [name, text] of [
+    ["x.csv", tableToCsv(data)],
+    ["x.txt", tableToTxt(data)],
+  ] as const) {
+    const back = await importTabularFile(name, text);
+    deepStrictEqual(back.data.columns, data.columns, name);
+    deepStrictEqual(back.data.rows, data.rows, name);
+  }
+});
+
+check("csv-fuzz L4 FINDING: formula apostrophe survives reimport as data", async () => {
+  // FINDING (coercion, pinned): export neutralizes formula-leading cells
+  // with a leading apostrophe (B-32, Excel safety); CSV/TXT cannot tell
+  // that marker from a genuine leading apostrophe, so reimport stores
+  // "'=2+5" where "=2+5" was written. Unfixable without either reopening
+  // formula injection or eating genuine apostrophes on import.
+  const data = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["anchor", "9", "9"],
+      ["x", "=2+5", "-1.5"],
+      ["y", "@SUM(A1)", "+cmd"],
+      ["u", "-2+5", "'=already"],
+      ["w", " =cmd", "="],
+    ],
+  };
+  const back = await importTabularFile("x.csv", tableToCsv(data));
+  deepStrictEqual(back.data.rows, [
+    ["anchor", "9", "9"],
+    ["x", "'=2+5", "-1.5"],
+    ["y", "'@SUM(A1)", "'+cmd"],
+    ["u", "'-2+5", "'=already"],
+    ["w", "' =cmd", "'="],
+  ]);
+});
+
+check("csv-fuzz L4 FINDING: header heuristic turns text-only exports into data", async () => {
+  // FINDING (coercion, pinned): rowsToTable reads a header row only when
+  // numbers follow it, so a Titer export with no numeric cell — or with
+  // numeric column names, or no data rows at all — reimports with its
+  // header as a phantom data row and fallback column names. Fixing the
+  // heuristic would change valid external-file imports; pinned instead.
+  const textOnly = await importTabularFile("x.csv", tableToCsv({ columns: ["Title", "A"], rows: [["hello", "world"]] }));
+  deepStrictEqual(textOnly.data.columns, ["Title", "A", "B"]);
+  deepStrictEqual(textOnly.data.rows, [
+    [null, "Title", "A"],
+    [null, "hello", "world"],
+  ]);
+  const numericNames = await importTabularFile(
+    "x.csv",
+    tableToCsv({ columns: ["Title", "2024", "2025"], rows: [["r1", "1", "2"]] }),
+  );
+  deepStrictEqual(numericNames.data.columns, ["Title", "A", "B"]);
+  deepStrictEqual(numericNames.data.rows, [
+    ["Title", "2024", "2025"],
+    ["r1", "1", "2"],
+  ]);
+  const empty = await importTabularFile("x.csv", tableToCsv({ columns: ["Title", "A", "B"], rows: [] }));
+  deepStrictEqual(empty.data.columns, ["Title", "A", "B", "C"]);
+  deepStrictEqual(empty.data.rows, [[null, "Title", "A", "B"]]);
+  const single = await importTabularFile("x.csv", tableToCsv({ columns: ["Title"], rows: [["hello"], ["world"]] }));
+  deepStrictEqual(single.data.columns, ["Title", "A"]);
+  deepStrictEqual(single.data.rows, [
+    [null, "Title"],
+    [null, "hello"],
+    [null, "world"],
+  ]);
+});
+
+check("csv-fuzz L4 FINDING: excluded marks and empty rows are not representable", async () => {
+  // FINDING (data loss, pinned): CSV/TXT has nowhere to store excluded
+  // marks; the value mode keeps the value and drops the mark, asterisk
+  // mode stores "5*" as text, and all-empty rows (interior or trailing)
+  // are dropped so later rows shift up. Prism XML keeps the marks.
+  const excluded = {
+    columns: ["Title", "A"],
+    rows: [
+      ["anchor", "9"],
+      ["r", "5"],
+    ],
+    excluded: ["1,1"],
+  };
+  const valued = await importTabularFile("x.csv", tableToCsv(excluded, ".", { excludedValues: "value" }));
+  deepStrictEqual(valued.data.rows, [
+    ["anchor", "9"],
+    ["r", "5"],
+  ]);
+  strictEqual(valued.data.excluded, undefined);
+  const starred = await importTabularFile("x.csv", tableToCsv(excluded, ".", { excludedValues: "asterisk" }));
+  strictEqual(starred.data.rows[1]?.[1], "5*");
+  const empties = await importTabularFile(
+    "x.csv",
+    tableToCsv({
+      columns: ["Title", "A", "B"],
+      rows: [
+        ["r1", "1", null],
+        [null, null, null],
+        ["r3", null, "4"],
+        [null, null, null],
+      ],
+    }),
+  );
+  deepStrictEqual(empties.data.rows, [
+    ["r1", "1", null],
+    ["r3", null, "4"],
+  ]);
+});
+
+check("csv-fuzz L4 FINDING: X-headed column type and tab-title decimal comma", async () => {
+  // FINDING (coercion, pinned): a Column table whose first data column
+  // is named "X" reimports as an XY table (the importer reads "X" as
+  // the X axis; its note says so), and a decimal-comma row title in a
+  // tab file is converted before the title reading, so the column
+  // becomes data. Both are the importer's documented heuristics.
+  const xy = await importTabularFile(
+    "x.csv",
+    tableToCsv({ columns: ["Title", "X", "Y"], rows: [["r1", "0", "1.1"], ["r2", "1", "2.2"]] }),
+  );
+  strictEqual(xy.tableType, "xy");
+  const titled = await importTabularFile("t.tsv", "Name\tV\n1,5\t10\nx\t20\n");
+  deepStrictEqual(titled.data.columns, ["Title", "Name", "V"]);
+  deepStrictEqual(titled.data.rows, [
+    [null, "1.5", "10"],
+    [null, "x", "20"],
+  ]);
+});
+
+check("csv-fuzz L4 malformed inputs fail loudly, BOM and CRLF handled", async () => {
+  await importTabularFile("e.csv", "").then(
+    () => {
+      throw new Error("empty file imported without error");
+    },
+    (e: Error) => ok(/no data to import/.test(e.message), `empty file: ${e.message}`),
+  );
+  const bom = await importTabularFile("b.csv", "\uFEFFTitle,A\r\nr1,1\r\nr2,2\r\n");
+  deepStrictEqual(bom.data.columns, ["Title", "A"]);
+  deepStrictEqual(bom.data.rows, [
+    ["r1", "1"],
+    ["r2", "2"],
+  ]);
+  // Export writes no BOM (LF endings): a UTF-8 BOM would change the
+  // pinned export bytes; Excel-side mojibake without one is cosmetic.
+  ok(!tableToCsv({ columns: ["Title", "A"], rows: [["r", "1"]] }).startsWith("\uFEFF"), "export wrote a BOM");
+  const ragged = await importTabularFile("r.csv", "Title,A,B\nr1,1\nr2,2,3,4\n");
+  deepStrictEqual(ragged.data.rows, [
+    ["r1", "1", null, null],
+    ["r2", "2", "3", "4"],
+  ]);
+  ok(ragged.notes.some((n) => n.includes("padded with blanks")), `ragged note missing: ${JSON.stringify(ragged.notes)}`);
+});
+
+// ── XLSX round-trip fidelity (fuzz/xlsx-roundtrip, lane L5) ───────────────
+// Appended block (no existing pin modified): write -> read exactness for
+// Titer's own .xlsx (tableToXlsx -> parseXlsx), crafted-workbook reader
+// edges, and malformed parts. Checks named "FINDING" pin the exact current
+// lossy behaviour on purpose (documented, suite stays green) where a fix
+// would change shared import semantics or an already-pinned convention.
+check("xlsx-fuzz: numeric spellings and 17-digit precision round-trip exactly", async () => {
+  const values = [
+    "-0", "-0.0", "0", "NaN", "Infinity", "-Infinity", "1e3", "1E3", ".5", "1.", "+1.5",
+    "1e-300", "1e300", "0.30000000000000004", "9007199254740993", "1.0000000000000002",
+    "1e21", "123456789012345678", "0.1", "2.5",
+  ];
+  const bytes = await tableToXlsx(
+    { columns: ["Title", "V"], rows: values.map((v) => ["r", v]) },
+    "Nums",
+  );
+  const parsed = await parseXlsx(bytes);
+  deepStrictEqual(parsed.sheet.rows[0], ["Title", "V"]);
+  deepStrictEqual(
+    parsed.sheet.rows.slice(1).map((r) => r[1]),
+    values,
+    "a numeric spelling was coerced on the .xlsx round trip",
+  );
+  // FINDING (coercion, pinned): a number padded with spaces is written as
+  // the bare number — numericText trims before deciding, so the padding
+  // is lost. The value is exact; only the spelling changes.
+  const padded = await parseXlsx(
+    await tableToXlsx({ columns: ["Title", "V"], rows: [["r", " 1.5 "]] }, "T"),
+  );
+  strictEqual(padded.sheet.rows[1]?.[1], "1.5");
+});
+
+check("xlsx-fuzz: formula-looking, unicode and control-whitespace text round-trips exactly", async () => {
+  const values = [
+    "=SUM(A1:A2)", "=2+2", "@SUM(A1)", "+cmd", "-2+5", "'=SUM(A1)",
+    "héllo", "日本語テスト", "emoji 😀🎉", "RTL مرحبا שלום", "combining e\u0301",
+    "tab\tsep", "line\nbreak",
+  ];
+  const bytes = await tableToXlsx(
+    { columns: ["Title", "V"], rows: values.map((v) => ["r", v]) },
+    "Text",
+  );
+  const parsed = await parseXlsx(bytes);
+  deepStrictEqual(parsed.sheet.rows.slice(1).map((r) => r[1]), values);
+  // FINDING (coercion, pinned): a bare CR round-trips through Titer's own
+  // reader, but XML parsers normalise CR/CRLF to LF and OOXML writes CR as
+  // _x000D_ — a spec-compliant external reader may hand back "a\nb", and an
+  // external _x000D_ is not decoded on import. Rare in cell text; pinned.
+  const cr = await parseXlsx(
+    await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "a\rb"]] }, "T"),
+  );
+  strictEqual(cr.sheet.rows[1]?.[1], "a\rb");
+});
+
+check("xlsx-fuzz: the writer strips XML-invalid characters instead of emitting invalid sheet XML", async () => {
+  // Decision pinned: strip, never `_xHHHH_`-encode or substitute U+FFFD —
+  // the re-imported text below is exactly the valid characters, with no
+  // literal escape text where the invalid ones were (see mcp-export.ts).
+  const dirty = "a\u0001b\u000Bc\u000Cd\u001Fe\uFFFEf\uFFFFg\uD800h";
+  const bytes = await tableToXlsx({ columns: ["Title", "V"], rows: [["r", dirty]] }, "T");
+  const zip = await JSZip.loadAsync(bytes);
+  const sheetXml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
+  for (const bad of ["\u0001", "\u000B", "\u000C", "\u001F", "\uFFFE", "\uFFFF", "\uD800"]) {
+    ok(!sheetXml.includes(bad), `sheet XML holds a raw XML-invalid character (U+${bad.charCodeAt(0).toString(16)})`);
+  }
+  ok(!sheetXml.includes("_x0001_"), "invalid characters were _xHHHH_-encoded instead of stripped");
+  const parsed = await parseXlsx(bytes);
+  strictEqual(parsed.sheet.rows[1]?.[1], "abcdefgh");
+});
+
+check("xlsx-fuzz: sheet names decode entities and truncate to 31 UTF-16 units, never mid-surrogate", async () => {
+  const amp = await parseXlsx(await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "1"]] }, "A & B"));
+  strictEqual(amp.sheet.name, "A & B");
+  const quoted = await parseXlsx(
+    await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "1"]] }, `Q "x" <y>`),
+  );
+  strictEqual(quoted.sheet.name, `Q "x" <y>`);
+  // Excel's limit is 31 UTF-16 code units, not code points: 20 emoji are
+  // 40 units, so the name truncates to 15 whole emoji (30 units) — never
+  // 31 code points (62 units, Excel refuses) and never a split pair.
+  const emoji = await parseXlsx(
+    await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "1"]] }, "😀".repeat(20)),
+  );
+  strictEqual(emoji.sheet.name, "😀".repeat(15));
+  strictEqual(sheetName("😀".repeat(40)), "😀".repeat(15));
+  strictEqual(sheetName("😀".repeat(40)).length, 30);
+  // Boundary: an astral character that exactly fills unit 31 is kept;
+  // one straddling it is dropped whole, leaving 30 units.
+  strictEqual(sheetName(`${"a".repeat(29)}😀b`), `${"a".repeat(29)}😀`);
+  strictEqual(sheetName(`${"a".repeat(30)}😀`), "a".repeat(30));
+  strictEqual(sheetName("a".repeat(40)), "a".repeat(31));
+  // FINDING (cosmetic, pinned): Excel's invalid sheet-name characters are
+  // silently dropped from the sheet label (the Titer table keeps its name).
+  strictEqual(sheetName("a/b:c*d?e[f]g\\h"), "abcdefgh");
+  // A lone surrogate cannot be held by any XML reader; sheetName drops it
+  // whole (the writer's escapeXmlAttr would strip it downstream anyway).
+  strictEqual(sheetName("\uD800abc😀"), "abc😀");
+});
+
+check("xlsx-fuzz: formula cells without a cached value (incl. empty <v>) blank loudly (notes), cached values read", async () => {
+  const make = async (inner: string): Promise<Uint8Array> => {
+    const zip = new JSZip();
+    zip.file(
+      "xl/workbook.xml",
+      `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    );
+    zip.file(
+      "xl/_rels/workbook.xml.rels",
+      `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    );
+    zip.file("xl/worksheets/sheet1.xml", `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">${inner}</row></sheetData></worksheet>`);
+    return zip.generateAsync({ type: "uint8array" });
+  };
+  // B1/E1: no <v> at all. F1/G1/I1: an empty or whitespace-only <v> is
+  // the same missing cache and must blank with the note too. H1: t="str"
+  // with an empty <v> is a legitimate cached empty string — blank, but
+  // not counted. D1: the error note, not the missing-cache note.
+  const parsed = await parseXlsx(
+    await make(
+      `<c r="A1"><f>SUM(B1:B2)</f><v>3</v></c><c r="B1"><f>NOW()</f></c><c r="C1" t="str"><f>CONCAT(A1)</f><v>hello</v></c><c r="D1" t="e"><f>1/0</f><v>#DIV/0!</v></c><c r="E1" t="str"><f>NOW()</f></c>` +
+        `<c r="F1"><f>1+1</f><v></v></c><c r="G1"><f>2+2</f><v>\n  </v></c><c r="H1" t="str"><f>CONCAT()</f><v></v></c><c r="I1" t="b"><f>TRUE()</f><v></v></c>` +
+        // J1: t="s" formula with no cache — counted once (formula note),
+        // not again as an unresolvable shared-string reference.
+        `<c r="J1" t="s"><f>X()</f></c>`,
+    ),
+  );
+  deepStrictEqual(parsed.sheet.rows, [["3", "", "hello", "", "", "", "", "", "", ""]]);
+  ok(
+    parsed.notes.some((n) => n.includes("6 cells held a formula with no cached value")),
+    `formula-without-cache note missing: ${JSON.stringify(parsed.notes)}`,
+  );
+  ok(!parsed.notes.some((n) => n.includes("shared string")), `double-counted note: ${JSON.stringify(parsed.notes)}`);
+  ok(parsed.notes.some((n) => n.includes("formula error")), "error-cell note missing");
+});
+
+check("xlsx-fuzz: unresolvable shared-string references blank loudly (notes)", async () => {
+  const make = async (ss: string | null): Promise<Uint8Array> => {
+    const zip = new JSZip();
+    zip.file(
+      "xl/workbook.xml",
+      `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/><sheet name="A &amp; B" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+    );
+    zip.file(
+      "xl/_rels/workbook.xml.rels",
+      `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`,
+    );
+    zip.file(
+      "xl/worksheets/sheet1.xml",
+      `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>7</v></c><c r="C1" t="s"><v>-1</v></c><c r="D1" t="s"><v>abc</v></c><c r="E1" t="s"><v>2.9</v></c><c r="F1" t="s"><v>2abc</v></c></row></sheetData></worksheet>`,
+    );
+    zip.file("xl/worksheets/sheet2.xml", `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1"><v>9</v></c></row></sheetData></worksheet>`);
+    if (ss !== null) zip.file("xl/sharedStrings.xml", ss);
+    return zip.generateAsync({ type: "uint8array" });
+  };
+  const ss = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Alpha</t></si></sst>`;
+  const parsed = await parseXlsx(await make(ss));
+  // E1/F1: non-decimal spellings must not truncate via parseInt to index 2.
+  deepStrictEqual(parsed.sheet.rows, [["Alpha", "", "", "", "", ""]]);
+  deepStrictEqual(parsed.otherSheets, ["A & B"]);
+  ok(
+    parsed.notes.some((n) => n.includes("5 cells referenced a shared string that isn't in the file")),
+    `shared-string note missing: ${JSON.stringify(parsed.notes)}`,
+  );
+  const missing = await parseXlsx(await make(null));
+  deepStrictEqual(missing.sheet.rows, [["", "", "", "", "", ""]]);
+  ok(missing.notes.some((n) => n.includes("shared string")), "missing-part note missing");
+});
+
+check("xlsx-fuzz: truncated XML parts inside a valid ZIP are refused, not silently shortened", async () => {
+  const book = async (parts: Record<string, string>): Promise<Uint8Array> => {
+    const zip = new JSZip();
+    for (const [path, text] of Object.entries(parts)) zip.file(path, text);
+    return zip.generateAsync({ type: "uint8array" });
+  };
+  const wb = `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+  const rels = `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="t" Target="worksheets/sheet1.xml"/></Relationships>`;
+  // Sheet cut mid-row: rows 1-2 must not import as a shorter sheet.
+  await rejects(
+    parseXlsx(
+      await book({
+        "xl/workbook.xml": wb,
+        "xl/_rels/workbook.xml.rels": rels,
+        "xl/worksheets/sheet1.xml": `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="2"><c r="A2"><v>2`,
+      }),
+    ),
+    /truncated/,
+  );
+  // Shared strings cut: later indices would silently shift.
+  await rejects(
+    parseXlsx(
+      await book({
+        "xl/workbook.xml": wb,
+        "xl/_rels/workbook.xml.rels": rels,
+        "xl/worksheets/sheet1.xml": `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1" t="s"><v>1</v></c></row></sheetData></worksheet>`,
+        "xl/sharedStrings.xml": `<?xml version="1.0"?><sst><si><t>Alpha</t></si><si><t>Be`,
+      }),
+    ),
+    /truncated/,
+  );
+  // Workbook cut: a sheet list read from half a workbook is not trusted.
+  await rejects(
+    parseXlsx(
+      await book({
+        "xl/workbook.xml": `<?xml version="1.0"?><workbook><sheets><sheet name="S" r:id="rId1"/>`,
+        "xl/_rels/workbook.xml.rels": rels,
+        "xl/worksheets/sheet1.xml": `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`,
+      }),
+    ),
+    /truncated/,
+  );
+  // Whitespace before the closing bracket is valid XML, not truncation.
+  const spaced = await parseXlsx(
+    await book({
+      "xl/workbook.xml": wb.replace("</workbook>", "</workbook >"),
+      "xl/_rels/workbook.xml.rels": rels,
+      "xl/worksheets/sheet1.xml": `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData ></worksheet>`,
+    }),
+  );
+  deepStrictEqual(spaced.sheet.rows, [["1"]]);
+});
+
+check("xlsx-fuzz: pretty-printed numbers and booleans trim, lowercase refs keep their column, unknown booleans stay blank", async () => {
+  const zip = new JSZip();
+  zip.file(
+    "xl/workbook.xml",
+    `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+  );
+  zip.file(
+    "xl/_rels/workbook.xml.rels",
+    `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+  );
+  zip.file(
+    "xl/worksheets/sheet1.xml",
+    `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+      `<row r="1"><c r="A1"><v>\n  3.5\n</v></c><c r="b2"><v>9</v></c><c r="d2"><v>7</v></c></row>` +
+      // Pretty-printed booleans (E2–G2) trim like numbers; only genuinely
+      // unknown spellings (A2) and empty values (B2) stay blank.
+      `<row r="2"><c r="A2" t="b"><v>yes</v></c><c r="B2" t="b"><v></v></c><c r="C2" t="b"><v>1</v></c><c r="D2" t="b"><v>0</v></c>` +
+      `<c r="E2" t="b"><v>\n  1\n</v></c><c r="F2" t="b"><v> true </v></c><c r="G2" t="b"><v>\n  FALSE\n</v></c></row>` +
+      `</sheetData></worksheet>`,
+  );
+  const parsed = await parseXlsx(await zip.generateAsync({ type: "uint8array" }));
+  deepStrictEqual(parsed.sheet.rows[0], ["3.5", "9", "", "7"]);
+  deepStrictEqual(parsed.sheet.rows[1], ["", "", "TRUE", "FALSE", "TRUE", "TRUE", "FALSE"]);
+});
+
+check("xlsx-fuzz FINDING: rowsToTable drops empty rows (positional loss on the shared import path)", async () => {
+  // Pinned-only: parseXlsx keeps the empty row in place, but rowsToTable
+  // (the CSV+XLSX importer) filters every all-empty row, so data below a
+  // blank row shifts up. Fixing this changes shared delimited-import
+  // semantics (header sniffing reads the first kept row), so it needs its
+  // own lane — pinned here as the exact current behaviour.
+  const bytes = await tableToXlsx(
+    { columns: ["Title", "V"], rows: [["r1", "1"], [null, null], ["r3", "3"]] },
+    "T",
+  );
+  const parsed = await parseXlsx(bytes);
+  deepStrictEqual(parsed.sheet.rows, [["Title", "V"], ["r1", "1"], [], ["r3", "3"]]);
+  const table = rowsToTable(parsed.sheet.rows, "t.xlsx");
+  deepStrictEqual(table.data.rows, [
+    ["r1", "1"],
+    ["r3", "3"],
+  ]);
+  // FINDING (cosmetic, pinned): trailing empty cells shorten the parsed
+  // row (the importer pads ragged rows with a note; values are unaffected).
+  const trailing = await parseXlsx(
+    await tableToXlsx({ columns: ["Title", "A", "B"], rows: [["r1", "1", ""]] }, "T"),
+  );
+  deepStrictEqual(trailing.sheet.rows, [
+    ["Title", "A", "B"],
+    ["r1", "1"],
+  ]);
+});
+
+check("xlsx-fuzz FINDING: time-only, negative and leap-bug-edge serials import as epoch dates", () => {
+  // Pinned-only (coercion): excelSerialToIso has no time-only form, so a
+  // time-only serial gains the epoch date; serial 60 is Excel's fictitious
+  // 1900-02-29 and stays a raw number, including values that round into
+  // it. The 1900-system forms are already pinned by earlier checks; the
+  // 1904 and rounding edges are pinned here.
+  strictEqual(excelSerialToIso(0.75, true), "1904-01-01 18:00");
+  strictEqual(excelSerialToIso(59.99999999), "59.99999999");
+  strictEqual(excelSerialToIso(-1), "1899-12-30");
+});
+
+check("xlsx-fuzz: over-long cells refuse loudly; excluded marks have no .xlsx representation", async () => {
+  // Stress import/export ceiling (#112): a 40,000-character cell exceeds
+  // Excel's 32,767-char cell limit, so the writer refuses by name
+  // instead of emitting a file Excel would truncate. Excluded cells
+  // export blank by default (the export option can keep values), and
+  // .xlsx has nowhere to store the exclusion mark itself on re-import.
+  const long = "x".repeat(40_000);
+  await rejects(
+    tableToXlsx({ columns: ["Title", "V"], rows: [["r", long]] }, "T"),
+    /32,767/,
+    "an over-long cell must refuse the .xlsx export loudly",
+  );
+  const excluded = { columns: ["Title", "V"], rows: [["r1", "9"]], excluded: ["0,1"] };
+  const blankRt = await parseXlsx(await tableToXlsx(excluded as never, "T"));
+  deepStrictEqual(blankRt.sheet.rows[1], ["r1"]);
+  const kept = await tableToXlsx(excluded as never, "T", ".", { excludedValues: "value" });
+  strictEqual((await parseXlsx(kept)).sheet.rows[1]?.[1], "9");
+  // FINDING (cosmetic, pinned): a header-only table re-imports as a
+  // one-row data table (rowsToTable reads the only row as data).
+  const headerOnly = await tableToXlsx({ columns: ["Title"], rows: [] } as never, "T");
+  const reimported = rowsToTable((await parseXlsx(headerOnly)).sheet.rows, "t.xlsx");
+  deepStrictEqual(reimported.data.columns, ["Title", "A"]);
+  deepStrictEqual(reimported.data.rows, [[null, "Title"]]);
+});
+
+check("xlsx-fuzz: malformed bytes and empty sheets error clearly; a lying dimension is ignored", async () => {
+  const good = await tableToXlsx({ columns: ["Title", "V"], rows: [["r", "1"]] }, "T");
+  await rejects(parseXlsx(good.slice(0, Math.floor(good.length / 2))), /valid \.xlsx workbook/);
+  await rejects(parseXlsx(new Uint8Array(0)), /valid \.xlsx workbook/);
+  const zip = new JSZip();
+  zip.file(
+    "xl/workbook.xml",
+    `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+  );
+  zip.file(
+    "xl/_rels/workbook.xml.rels",
+    `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+  );
+  zip.file(
+    "xl/worksheets/sheet1.xml",
+    `<?xml version="1.0"?><worksheet><dimension ref="A1:Z99"/><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c></row></sheetData></worksheet>`,
+  );
+  const lying = await parseXlsx(await zip.generateAsync({ type: "uint8array" }));
+  deepStrictEqual(lying.sheet.rows, [["1", "2"]]);
+  const empty = new JSZip();
+  empty.file(
+    "xl/workbook.xml",
+    `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+  );
+  empty.file(
+    "xl/_rels/workbook.xml.rels",
+    `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+  );
+  empty.file("xl/worksheets/sheet1.xml", `<?xml version="1.0"?><worksheet><sheetData/></worksheet>`);
+  await rejects(importTabularFile("empty.xlsx", await empty.generateAsync({ type: "uint8array" })), /no data to import/);
+});
+
+// ── fuzz L8: graph export fidelity ──────────────────────────────────────
+// The export spec (the figure `vectorTraces` hands Plotly) must carry every
+// series, point and error bar the screen draws; the SVG→PDF/EPS conversion
+// must draw every segment it reads. Anything it cannot represent must error
+// loudly, never silently coerce, truncate or drop.
+
+check("fuzz L8: export spec keeps every series, point and error bar exact", () => {
+  type Trace = { name?: string; type?: string; mode?: string; x: number[]; y: number[]; customdata?: string[] };
+  // Excluded cells are absent per series — neither drawn nor exported — and
+  // the surviving points keep their exact values and keys, in order.
+  const opts = newGraphOptions("xy-scatter");
+  const table = readTable({
+    columns: ["Title", "X", "Y1", "Y2"],
+    rows: [
+      [null, "1", "10", "100"],
+      [null, "2", "20", "200"],
+      [null, "3", "30", "300"],
+      [null, "4", "40", "400"],
+    ],
+    excluded: ["1,2", "2,3"],
+  } as never);
+  const fig = GRAPHS["xy-scatter"].build(table.columns, opts, paintOf(opts, 2));
+  const exported = vectorTraces(fig.data) as Trace[];
+  deepStrictEqual(exported.map((t) => t.name), ["Y1", "Y2"]);
+  deepStrictEqual(exported[0].x, [1, 3, 4]);
+  deepStrictEqual(exported[0].y, [10, 30, 40]);
+  deepStrictEqual(exported[0].customdata, ["Y1#0", "Y1#2", "Y1#3"]);
+  deepStrictEqual(exported[1].x, [1, 2, 4]);
+  deepStrictEqual(exported[1].y, [100, 200, 400]);
+  deepStrictEqual(exported[1].customdata, ["Y2#0", "Y2#1", "Y2#3"]);
+  // Number spellings: "NaN"/"Infinity"/comma-decimal cells plot nothing
+  // (absent, never coerced to a wrong value); "-0" plots at 0; "1e3" at 1000.
+  const spelled = GRAPHS["xy-scatter"].build(
+    readTable({
+      columns: ["Title", "X", "Y"],
+      rows: [[null, "1", "NaN"], [null, "2", "Infinity"], [null, "3", "-0"], [null, "4", "1e3"], [null, "5", "1,5"]],
+    }).columns,
+    opts,
+    paintOf(opts, 1),
+  );
+  const only = spelled.data[0] as Trace;
+  deepStrictEqual(only.x, [3, 4]);
+  ok(only.y[0] === 0 && only.y[1] === 1000, JSON.stringify(only.y));
+  // Unicode series names ride the builder and a grayscale recolor exactly;
+  // only colour-valued fields change.
+  const uni = GRAPHS["xy-scatter"].build(
+    readTable({ columns: ["Title", "X", "😀 café", "日本語"], rows: [[null, "1", "2", "3"]] }).columns,
+    opts,
+    paintOf(opts, 2),
+  );
+  deepStrictEqual((uni.data as Trace[]).map((t) => t.name), ["😀 café", "日本語"]);
+  const gray = recolorFigure(uni, "grayscale");
+  deepStrictEqual(
+    (gray.data as Trace[]).map((t) => t.name),
+    ["😀 café", "日本語"],
+  );
+  deepStrictEqual(
+    (gray.data as Trace[]).map((t) => t.y),
+    (uni.data as Trace[]).map((t) => t.y),
+  );
+  // An all-blank series invents no trace; a single point stays a single point.
+  const blank = GRAPHS["xy-scatter"].build(
+    readTable({ columns: ["Title", "X", "Y"], rows: [[null, "1", ""], [null, "2", ""]] }).columns,
+    opts,
+    paintOf(opts, 1),
+  );
+  deepStrictEqual(blank.data, []);
+  const one = GRAPHS["xy-scatter"].build(
+    readTable({ columns: ["Title", "X", "Y"], rows: [[null, "1", "2"]] }).columns,
+    opts,
+    paintOf(opts, 1),
+  );
+  deepStrictEqual((one.data[0] as Trace).x, [1]);
+  deepStrictEqual((one.data[0] as Trace).y, [2]);
+});
+
+check("fuzz L8: a 60k-point dense series exports whole — points, line and asymmetric error bars exact", () => {
+  const n = 60_000;
+  const x = Array.from({ length: n }, (_, i) => i);
+  const y = x.map((i) => i % 97);
+  const err = x.map((i) => (i % 13) + 0.5);
+  const errMinus = x.map((i) => (i % 7) + 0.25);
+  const fig = densify(
+    {
+      data: [
+        {
+          type: "scatter",
+          mode: "lines+markers",
+          name: "S",
+          x,
+          y,
+          marker: { color: "#000000", size: 5, symbol: "circle" },
+          line: { color: "#000000", width: 1 },
+          error_y: { type: "data", array: err, arrayminus: errMinus, symmetric: false, color: "#ff0000", thickness: 1, width: 0 },
+        },
+      ],
+      layout: {},
+    },
+    newGraphOptions("xy-scatter"),
+  );
+  type Trace = { type?: string; mode?: string; x: number[]; error_y?: { array: number[]; arrayminus?: number[] } };
+  const exported = vectorTraces(fig.data) as Trace[];
+  // Line whole, carrier whole, points whole: no trace thinned for export.
+  const line = exported.find((t) => t.mode === "lines")!;
+  deepStrictEqual(line.x, x);
+  const carrier = exported.find((t) => t.error_y)!;
+  deepStrictEqual(carrier.error_y!.array, err);
+  deepStrictEqual(carrier.error_y!.arrayminus, errMinus);
+  const points = exported.find((t) => t.type === "scatter" && t.mode === "markers")!;
+  deepStrictEqual(points.x, x);
+  deepStrictEqual(points.x.length, n);
+  // Error-bar caps at export: the carrier's twin also restores whole (M2).
+  const capped = withCaps(fig.data, { ...newGraphOptions("xy-scatter"), errorDirection: "above", errorCaps: 4 } as never);
+  const capLens = (vectorTraces(capped) as Trace[]).filter((t) => t.error_y).map((t) => t.error_y!.array.length);
+  deepStrictEqual(capLens, [n, n]);
+});
+
+check("fuzz L8 (fixed, seq 371): the bubble plot's export carries every point; only the screen thins, loudly", () => {
+  // Was a pinned FINDING (data loss, disclosed): the bubble builder
+  // stride-thinned at build time, so screen and export alike held 3,000
+  // of 6,000 points. Seq 371 fixes it the dense layer's way: the screen
+  // trace carries the full trace in meta.denseFullPoints, vectorTraces
+  // restores it whole at export, and the cap note is tagged screen-only
+  // (stripped at export) instead of riding into the file.
+  const opts = newGraphOptions("bubble-plot");
+  const rows = Array.from({ length: 6000 }, (_, i) => [null, String(i), String(i % 100), String(1 + (i % 10))]);
+  const table = readTable({ columns: ["Title", "X", "Y", "Size"], rows });
+  const fig = GRAPHS["bubble-plot"].build(table.columns, opts, paintOf(opts, 1));
+  const onScreen = (fig.data[0] as { x: number[] }).x.length;
+  const exported = (vectorTraces(fig.data)[0] as { x: number[] }).x.length;
+  strictEqual(onScreen, 3000);
+  strictEqual(exported, 6000);
+  const screenNotes = (fig.layout as { annotations?: { name?: string; text?: string }[] }).annotations ?? [];
+  const note = screenNotes.find((a) => a.name === DENSE_NOTE_NAME);
+  ok(note && (note.text ?? "").includes("3000 of 6000"), JSON.stringify(screenNotes));
+  const exportedNotes = (withoutDenseNote(fig.layout) as { annotations?: { name?: string }[] }).annotations ?? [];
+  ok(!exportedNotes.some((a) => a.name === DENSE_NOTE_NAME), "the screen-only note stays out of exports");
+});
+
+check("fuzz L8: SVG to PDF/EPS keeps every segment of every series and every text run", () => {
+  const seg = (from: number, to: number, fn: (i: number) => [number, number]) =>
+    `M${fn(from).join(" ")}` + Array.from({ length: to - from }, (_, k) => `L${fn(from + k + 1).join(" ")}`).join("");
+  const line1 = seg(0, 99, (i) => [i, 99 - i]); // crossing pair
+  const line2 = seg(0, 99, (i) => [i, i]);
+  const bars = [10, 50, 90].map((x) => `<line x1="${x}" y1="10" x2="${x}" y2="90" stroke="#ff0000"/>`).join("");
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480">` +
+    `<path d="${line1}" stroke="#000000" fill="none"/><path d="${line2}" stroke="#0000ff" fill="none"/>${bars}` +
+    `<text x="10" y="20" font-size="12" fill="#000000">Dose</text></svg>`;
+  const count = (s: string, re: RegExp) => s.split("\n").filter((l) => re.test(l)).length;
+  const pdf = pdfContentStream(svgToPdf(svg));
+  strictEqual(count(pdf, / m$/), 5); // 2 series paths + 3 error-bar lines
+  strictEqual(count(pdf, / l$/), 201); // 99 + 99 polyline segments + 3 bars
+  ok(pdf.includes("(Dose)"), "the text run is drawn");
+  const eps = new TextDecoder().decode(svgToEps(svg));
+  // The EPS backend emits each path twice (its fill pass, then its stroke
+  // pass — a stroke-only shape paints on the second), plus the text
+  // origin's moveto: 2 × 5 + 1 movetos, 2 × 201 linetos, every segment in.
+  strictEqual(count(eps, / moveto$/), 11);
+  strictEqual(count(eps, / lineto$/), 402);
+  ok(eps.includes("(Dose)"), "the EPS text run is drawn");
+});
+
+check("fuzz L8: malformed SVG/PNG/JPEG inputs error loudly — never coerced, truncated or dropped", async () => {
+  const wrap = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480">${inner}</svg>`;
+  // Non-finite numbers used to become 0 (fmt) or a dropped shape (num):
+  // both conversions now refuse, so the caller falls back loudly.
+  throws(() => svgToPdf(wrap(`<path d="M0 0L1e999 5" stroke="#000000" fill="none"/>`)), VectorExportError);
+  throws(() => svgToEps(wrap(`<path d="M0 0L1e999 5" stroke="#000000" fill="none"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<circle cx="NaN" cy="10" r="5" fill="#ff0000"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<rect x="0" y="0" width="1e999" height="10" fill="#ff0000"/>`)), VectorExportError);
+  // Garbage between path tokens used to be stepped over ("XYZ" read as Z).
+  throws(() => svgToPdf(wrap(`<path d="M0 0 L10 10 XYZ" stroke="#000000" fill="none"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<path d="M0 0;L10 10" stroke="#000000" fill="none"/>`)), VectorExportError);
+  const { parsePathData } = await import("../src/lib/vector-export");
+  deepStrictEqual(parsePathData("M0 0L10 10"), [
+    { kind: "M", x: 0, y: 0 },
+    { kind: "L", x: 10, y: 10 },
+  ]);
+  // A dangling polyline coordinate used to draw a shorter shape silently.
+  throws(() => svgToPdf(wrap(`<polyline points="0,0 10,10 20" stroke="#000000" fill="none"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<polyline points="0,0 NaN,10 20,20" stroke="#000000" fill="none"/>`)), VectorExportError);
+  // A <use> clone used to vanish; a duplicate attribute used to last-win.
+  throws(() => svgToPdf(wrap(`<defs><path id="p" d="M0 0L10 10"/></defs><use href="#p"/>`)), VectorExportError);
+  throws(() => parseSvg(wrap(`<rect x="0" y="0" width="10" height="10" fill="#ff0000" fill="#0000ff"/>`)), VectorExportError);
+  // Text the vector fonts cannot draw (emoji/CJK) errors, naming the glyph:
+  // PDF callers fall back to raster, EPS callers surface the error.
+  throws(() => svgToPdf(wrap(`<text x="10" y="20" font-size="12" fill="#000000">hi 😀</text>`)), VectorExportError);
+  throws(() => svgToEps(wrap(`<text x="10" y="20" font-size="12" fill="#000000">你好</text>`)), VectorExportError);
+  // Truncated documents error instead of converting a prefix.
+  throws(() => parseSvg(`<svg width="10" height="10"><g>`), VectorExportError);
+  // Raster stamps refuse truncated/non-image bytes instead of writing a
+  // corrupt file that looks like a successful export.
+  throws(() => stamped(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]), "png", 300), /not a readable PNG/);
+  throws(() => stamped(new Uint8Array([1, 2, 3, 4]), "jpeg", 300), /not a readable JPEG/);
+  // Number() coercions the first pass missed: "" reads as 0 and "0x10" as
+  // 16, in lengths, points and transforms alike — all malformed here.
+  throws(() => svgToPdf(wrap(`<rect x="0" y="0" width="" height="10" fill="#ff0000"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<rect x="0" y="0" width="0x10" height="10" fill="#ff0000"/>`)), VectorExportError);
+  throws(() => svgToPdf(wrap(`<polyline points="0x10,0 20,20" stroke="#000000" fill="none"/>`)), VectorExportError);
+  throws(
+    () => svgToPdf(wrap(`<g transform="translate(0x10 5)"><path d="M0 0L10 10" stroke="#000000" fill="none"/></g>`)),
+    VectorExportError,
+  );
+  // A "__proto__" attribute never becomes an own property, so the
+  // duplicate check needs the seen-name set, not the attrs object.
+  throws(() => parseSvg(wrap(`<rect __proto__="a" __proto__="b" width="10" height="10"/>`)), VectorExportError);
+  // A JPEG APP segment shorter than its own length field is malformed.
+  throws(() => stamped(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0xff, 0xd9]), "jpeg", 300), /truncated JPEG/);
+});
+
+check("fuzz L8: export size math is exact at the requested DPI (capping stays loud)", () => {
+  // Uncapped: inches × DPI exactly, no rounding drift.
+  deepStrictEqual(figureExportSize({ widthIn: 10, heightIn: 7.5 }, 300), {
+    width: 3000,
+    height: 2250,
+    capped: false,
+  });
+  deepStrictEqual(figureExportSize({ widthIn: 3.25, heightIn: 2 }, 150), {
+    width: 488,
+    height: 300,
+    capped: false,
+  });
+  // Capped: flagged with a reason, inside the pixel cap, aspect preserved.
+  const capped = figureExportSize({ widthIn: 20, heightIn: 15 }, 1200);
+  ok(capped.capped && capped.reason !== undefined, JSON.stringify(capped));
+  ok(capped.width * capped.height <= 7500 * 5625, `${capped.width} × ${capped.height}`);
+  ok(Math.abs(capped.width / capped.height - 4 / 3) < 0.01, `${capped.width} × ${capped.height}`);
+});
 
 let failed = 0;
+
+// L8 (docs/sample-onboarding-text): the onboarding, template, and sample
+// texts match the behaviour they describe — the guide names every file
+// type the pickers accept, does not promise a .prism save the Save As
+// picker never offers, and keeps its frozen-sheet caveat; the dose–response
+// example does not claim a log-dose axis its scatter never sets; the
+// Save As Template dialog does not promise the name alone shows on open
+// (the notice needs a description or instructions); and the README's
+// sample tip counts the kinds of table the sample actually holds.
+check("L8: onboarding, template, and sample texts match behaviour", () => {
+  const guide = readFileSync("src/lib/startup-guide.ts", "utf8");
+  ok(!guide.includes("running entirely on your computer"), "guide still claims Titer runs entirely on the computer");
+  ok(guide.includes("opens a .prism, .pzfx, or .pzf file"), "guide import step omits the .pzf files the picker accepts");
+  ok(guide.includes("unless you froze one"), "guide analysis step omits the frozen-sheet caveat");
+  ok(guide.includes("every table graph on one sheet"), "guide graph step claims flow graphs appear in the Gallery");
+  ok(guide.includes("Prism XML"), "guide export step omits the Prism XML table export");
+  ok(!guide.includes("Save As… can write a .prism file"), "guide still attributes .prism writing to Save As…");
+  ok(guide.includes("can save back as .prism or .pzfx"), "guide export step omits the Prism-origin save-back");
+  ok(guide.includes("Press F1 for the Titer User Guide"), "guide help step does not name the Titer User Guide menu item");
+  const templates = readFileSync("src/lib/templates.ts", "utf8");
+  ok(!templates.includes("log dose against response"), "dose–response example still claims a log-dose axis");
+  ok(templates.includes("response against X, rising to a plateau"), "dose–response description does not match its data");
+  const templateDialog = readFileSync("src/components/template-dialog.tsx", "utf8");
+  ok(
+    templateDialog.includes("Add a description or instructions and they show"),
+    "Save As Template dialog still promises the name alone shows on open",
+  );
+  ok(
+    templateDialog.includes("label.toLowerCase()} first?"),
+    "Save As Template instructions placeholder hardcodes 'template' for every kind",
+  );
+  const readme = readFileSync("README.md", "utf8");
+  ok(readme.includes("seven of the eight kinds of table"), "README sample tip does not count the sample's table kinds");
+  ok(!readme.includes("with every kind of table"), "README sample tip still claims every kind of table");
+});
+
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
 // for the rebrand regression check alone, without the full suite).
 // B-72: a filtered run must not read as a full-suite pass. `npm test`
@@ -78444,13 +87978,312 @@ let failed = 0;
 // now prints a loud banner and exits non-zero (including a filter that
 // matches zero checks) unless the caller explicitly opts in with
 // TITER_ALLOW_CHECK_FILTER=1 for a labelled iteration run.
+// ── Clipboard round-trip fuzz (fuzz/clipboard-roundtrip) ──────────────────
+// The copy/paste format path hunted for the silent-loss class: classes the
+// internal payload (application/x-titer-cells) and the external TSV/HTML
+// forms must survive — excluded cells and backgrounds (the MCP-create
+// class through the grid), empty/null/excluded-empty, row titles, tabs and
+// newlines in cells, unicode, number spellings, decimal separators, ragged
+// and malformed pastes. Checks named "(fixed)" fail on the pre-fix code;
+// checks named "FINDING" pin the exact current lossy behaviour (suite stays
+// green) where the external formats cannot represent the data or the fix
+// is a product decision, and say so.
+check("clipboard-fuzz: in-app copy/paste keeps excluded cells and backgrounds (fixed)", () => {
+  const src: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["r1", "10", "20"],
+      ["r2", "30", "40"],
+    ],
+    excluded: ["0,1", "1,2"],
+    cellBackgrounds: { "0,2": "yellow", "1,1": "red" },
+  };
+  const payload = toTiterCells(src, { r0: 0, r1: 1, c0: 1, c1: 2 });
+  const full = parseTiterCellsFull(payload);
+  ok(full !== null, "marked payload parses whole");
+  deepStrictEqual(full!.block, [
+    ["10", "20"],
+    ["30", "40"],
+  ]);
+  deepStrictEqual([...full!.marks.excluded].sort(), [
+    [0, 0],
+    [1, 1],
+  ]);
+  // (b) Paste into an empty/new table: values, exclusions and paints land.
+  const empty: TableData = { columns: ["Title", "A"], rows: [] };
+  const landed = applyPastedMarks(writeBlock(empty, 0, 1, full!.block, "column", "."), 0, 1, full!.marks);
+  deepStrictEqual(landed.rows, [
+    [null, "10", "20"],
+    [null, "30", "40"],
+  ]);
+  deepStrictEqual([...(landed.excluded ?? [])].sort(), ["0,1", "1,2"]);
+  deepStrictEqual(landed.cellBackgrounds, { "0,2": "yellow", "1,1": "red" });
+  // (a) Paste back over the same shape in the same table: identity.
+  const clone: TableData = JSON.parse(JSON.stringify(src)) as TableData;
+  clone.rows = [
+    ["r1", null, null],
+    ["r2", null, null],
+  ];
+  clone.excluded = undefined;
+  clone.cellBackgrounds = undefined;
+  const back = applyPastedMarks(writeBlock(clone, 0, 1, full!.block, "column", "."), 0, 1, full!.marks);
+  deepStrictEqual(back.rows, src.rows);
+  deepStrictEqual([...(back.excluded ?? [])].sort(), [...src.excluded!].sort());
+  deepStrictEqual(back.cellBackgrounds, src.cellBackgrounds);
+  // An unmarked copy keeps the legacy payload byte-for-byte.
+  strictEqual(toTiterCells({ columns: ["Title", "A"], rows: [["r1", "10"]] }, { r0: 0, r1: 0, c0: 1, c1: 1 }), '[["10"]]');
+  // A mark on a blank source cell does not attach (no phantom `*`, #21).
+  const blankSrc: TableData = { columns: ["Title", "A"], rows: [["r1", null]], excluded: ["0,1"] };
+  const blankFull = parseTiterCellsFull(toTiterCells(blankSrc, { r0: 0, r1: 0, c0: 1, c1: 1 }))!;
+  const blankLanded = applyPastedMarks(writeBlock(empty, 0, 1, blankFull.block, "column", "."), 0, 1, blankFull.marks);
+  strictEqual(blankLanded.excluded, undefined);
+});
+
+check("clipboard-fuzz: excluded marks survive transpose and single-cell fill (fixed)", () => {
+  const src: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["r1", "10", "20"],
+      ["r2", "30", "40"],
+    ],
+    excluded: ["0,2"],
+  };
+  const full = parseTiterCellsFull(toTiterCells(src, { r0: 0, r1: 1, c0: 1, c1: 2 }))!;
+  const empty: TableData = { columns: ["Title", "A"], rows: [] };
+  // Transposed: source (0,2) is block-relative [0,1], turned over to [1,0],
+  // landed at absolute (1,1) — still on the value 20.
+  const turned = applyPastedMarks(
+    writeBlock(empty, 0, 1, transposeBlock(full.block), "column", "."),
+    0,
+    1,
+    transposeMarks(full.marks),
+  );
+  deepStrictEqual(turned.rows, [
+    [null, "10", "30"],
+    [null, "20", "40"],
+  ]);
+  deepStrictEqual(turned.excluded, ["1,1"]);
+  strictEqual(turned.rows[1]?.[1], "20");
+  // Single excluded cell filled over a selection: every filled cell excluded.
+  const oneSrc: TableData = { columns: ["Title", "A"], rows: [["r1", "10"]], excluded: ["0,1"] };
+  const oneFull = parseTiterCellsFull(toTiterCells(oneSrc, { r0: 0, r1: 0, c0: 1, c1: 1 }))!;
+  const filled = [
+    ["10", "10"],
+    ["10", "10"],
+  ];
+  const filledLanded = applyPastedMarks(writeBlock(empty, 0, 1, filled, "column", "."), 0, 1, fillMarks(oneFull.marks, 2, 2));
+  deepStrictEqual([...(filledLanded.excluded ?? [])].sort(), ["0,1", "0,2", "1,1", "1,2"]);
+});
+
+check("clipboard-fuzz: corrupt v2 payload marks void the payload (fixed)", () => {
+  // A corrupt mark must not paste values wearing wrong marks: the whole
+  // payload is refused and callers fall back to the text form.
+  strictEqual(parseTiterCellsFull('{"v":2,"cells":[["10"]],"excluded":[[5,0]]}'), null);
+  strictEqual(parseTiterCellsFull('{"v":2,"cells":[["10"]],"backgrounds":{"0,0":"plaid"}}'), null);
+  strictEqual(parseTiterCellsFull('{"v":2,"cells":[["10"]],"excluded":"0,0"}'), null);
+  strictEqual(parseTiterCellsFull('{"v":3,"cells":[["10"]]}'), null);
+  strictEqual(parseTiterCells('{"v":2,"cells":[["10"]],"excluded":[[5,0]]}'), null);
+  // The legacy array form still parses, with empty marks.
+  deepStrictEqual(parseTiterCellsFull('[["10"]]')?.marks, { excluded: [], backgrounds: {} });
+  deepStrictEqual(parseTiterCells('[["10"]]'), [["10"]]);
+  // The grid wires the marks through every paste path.
+  const gridSrc = readFileSync("src/views/tables/grid.tsx", "utf8");
+  ok(gridSrc.includes("applyPastedMarks("), "grid paste does not apply payload marks");
+  ok(gridSrc.includes("transposeMarks(full.marks)"), "transposed paste does not carry the marks over");
+  ok(gridSrc.includes("fillMarks(marks"), "single-cell fill does not replicate the mark");
+});
+
+check("clipboard-fuzz: TSV copy quotes edge-whitespace and keeps a trailing empty row (fixed)", () => {
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  const padded: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "  x  "],
+      ["r2", " "],
+      ["r3", " x"],
+      ["r4", "x "],
+    ],
+  };
+  const tsv = toTSV(padded, { r0: 0, r1: 3, c0: 1, c1: 1 }, ".", noTitles);
+  strictEqual(tsv, '"  x  "\n" "\n" x"\n"x "');
+  deepStrictEqual(parseTSV(tsv), [["  x  "], [" "], [" x"], ["x "]]);
+  // One trailing empty row in a single-column copy survives the round-trip
+  // (it used to join to a trailing row break and vanish).
+  const trailing: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "x"],
+      ["r2", null],
+      ["r3", null],
+    ],
+  };
+  deepStrictEqual(parseTSV(toTSV(trailing, { r0: 0, r1: 2, c0: 1, c1: 1 }, ".", noTitles)), [["x"], [null], [null]]);
+  const oneTrailing: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "x"],
+      ["r2", null],
+    ],
+  };
+  deepStrictEqual(parseTSV(toTSV(oneTrailing, { r0: 0, r1: 1, c0: 1, c1: 1 }, ".", noTitles)), [["x"], [null]]);
+});
+
+check("clipboard-fuzz: parseTSV keeps CR/CRLF inside quoted cells verbatim (fixed)", () => {
+  deepStrictEqual(parseTSV('"a\rb"\tc'), [["a\rb", "c"]]);
+  deepStrictEqual(parseTSV('"a\r\nb"\tc'), [["a\r\nb", "c"]]);
+  // Unquoted CR, LF and CRLF still break rows, and a trailing break adds no row.
+  deepStrictEqual(parseTSV("a\tb\r\nc\td\r"), [
+    ["a", "b"],
+    ["c", "d"],
+  ]);
+  deepStrictEqual(parseTSV("a\n\n"), [["a"], [null]]);
+  // The copy side round-trips cells holding CR and CRLF exactly.
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  const t: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "a\rb"],
+      ["r2", "line1\r\nline2"],
+    ],
+  };
+  deepStrictEqual(parseTSV(toTSV(t, { r0: 0, r1: 1, c0: 1, c1: 1 }, ".", noTitles)), [["a\rb"], ["line1\r\nline2"]]);
+});
+
+check("clipboard-fuzz: tricky strings and number spellings round-trip identically", () => {
+  const cells = ["a\tb", "a\nb", 'a"b', "héllo 🌍 مرحبا", "x".repeat(5000), "a\rb", '"lead', 'trail"', "line1\r\nline2"];
+  const t: TableData = { columns: ["Title", "A"], rows: cells.map((c, i) => [`r${i}`, c]) };
+  const range = { r0: 0, r1: cells.length - 1, c0: 1, c1: 1 };
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  deepStrictEqual(parseTiterCells(toTiterCells(t, range)), cells.map((c) => [c]));
+  deepStrictEqual(parseTSV(toTSV(t, range, ".", noTitles)), cells.map((c) => [c]));
+  deepStrictEqual(parseClipboardHTML(toHTMLTable(t, range, ".", noTitles), false), cells.map((c) => [c]));
+  // Number spellings are stored text and copy verbatim on every path:
+  // full precision, exponent forms, -0 and the NaN/Infinity texts.
+  const vals = ["0.30000000000000004", "1e21", "1E5", "-0", "0", "NaN", "Infinity", "1.5e3", "007"];
+  const nums: TableData = { columns: ["Title", "A"], rows: vals.map((c, i) => [`r${i}`, c]) };
+  const numRange = { r0: 0, r1: vals.length - 1, c0: 1, c1: 1 };
+  deepStrictEqual(parseTiterCells(toTiterCells(nums, numRange)), vals.map((c) => [c]));
+  deepStrictEqual(parseTSV(toTSV(nums, numRange, ".", noTitles)), vals.map((c) => [c]));
+});
+
+check("clipboard-fuzz FINDING: external TSV/HTML cannot carry exclusion; the missing-value marker pastes as text", () => {
+  // FINDING (data loss, external forms only): TSV and HTML have nowhere to
+  // put an exclusion mark, so a copy through another app — or Paste Special
+  // with the older-text format — lands excluded values included. The
+  // in-app payload carries the marks (fixed above); these forms cannot.
+  const src: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "10"],
+      ["r2", "20"],
+    ],
+    excluded: ["0,1"],
+  };
+  const range = { r0: 0, r1: 1, c0: 1, c1: 1 };
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  const empty: TableData = { columns: ["Title", "A"], rows: [] };
+  const viaTsv = writeBlock(empty, 0, 1, parseTSV(toTSV(src, range, ".", noTitles)), "column", ".");
+  strictEqual(viaTsv.excluded, undefined);
+  const viaHtml = writeBlock(empty, 0, 1, parseClipboardHTML(toHTMLTable(src, range, ".", noTitles), false), "column", ".");
+  strictEqual(viaHtml.excluded, undefined);
+  // FINDING (coercion): a missing-value marker ("NA") copies for empty
+  // cells but parses back as the text "NA", not as an empty cell.
+  const withBlanks: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", null],
+      ["r2", "5"],
+    ],
+  };
+  const marked = parseTSV(toTSV(withBlanks, range, ".", { ...noTitles, missingValue: "NA" }));
+  deepStrictEqual(marked, [["NA"], ["5"]]);
+  deepStrictEqual(writeBlock(empty, 0, 1, marked, "column", ".").rows, [
+    [null, "NA"],
+    [null, "5"],
+  ]);
+});
+
+check("clipboard-fuzz FINDING: HTML paste trims cell padding; shown-digits copy rounds", () => {
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  // FINDING (coercion, HTML form): htmlCellText trims every cell — foreign
+  // markup whitespace needs it, but Titer's own padded cells lose their
+  // padding (the TSV form now quotes and keeps it).
+  const padded: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "  x  "],
+      ["r2", " "],
+    ],
+  };
+  deepStrictEqual(parseClipboardHTML(toHTMLTable(padded, { r0: 0, r1: 1, c0: 1, c1: 1 }, ".", noTitles), false), [["x"], [null]]);
+  // FINDING (coercion by preference): "copy shown digits" rounds to the
+  // column's decimal places on the external forms — 1.23456 at 2 places
+  // copies as 1.23, and -0 copies as 0.00. The internal payload is exact.
+  const withDec = setDecimalPlaces(
+    {
+      columns: ["Title", "A"],
+      rows: [
+        ["r1", "1.23456"],
+        ["r2", "-0"],
+        ["r3", "0.30000000000000004"],
+      ],
+    } as TableData,
+    "A",
+    2,
+  );
+  strictEqual(toTSV(withDec, { r0: 0, r1: 2, c0: 1, c1: 1 }, ".", { ...noTitles, shownDigits: true }), "1.23\n0.00\n0.30");
+});
+
+check("clipboard-fuzz FINDING: malformed paste is forgiving, never an error", () => {
+  // FINDING (coercion): an unterminated quote swallows the rest of the
+  // paste into one cell — rows merge silently instead of an error.
+  deepStrictEqual(parseTSV('"abc\ndef\tghi'), [["abc\ndef\tghi"]]);
+  // FINDING (coercion): a closing quote followed by junk appends the junk.
+  deepStrictEqual(parseTSV('"a"b\tc'), [["ab", "c"]]);
+  // FINDING (data loss, minor): empty paste text is one empty cell, so
+  // pasting it over a selection (single-cell fill) clears the selection.
+  deepStrictEqual(parseTSV(""), [[null]]);
+  deepStrictEqual(parseTSV("\n"), [[null]]);
+  // FINDING (coercion): a decimal-comma copy pasted under a point
+  // separator stores as text ("1,5" drops out of numeric analyses until
+  // the grid's comma-decimal banner converts it) — the separator is the
+  // reader's preference, and "1,5" is genuinely ambiguous foreign text.
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  const t: TableData = { columns: ["Title", "A"], rows: [["r1", "1.5"]] };
+  const commaText = toTSV(t, { r0: 0, r1: 0, c0: 1, c1: 1 }, ",", noTitles);
+  strictEqual(commaText, "1,5");
+  const empty: TableData = { columns: ["Title", "A"], rows: [] };
+  strictEqual(writeBlock(empty, 0, 1, parseTSV(commaText), "column", ".").rows[0]?.[1], "1,5");
+  strictEqual(writeBlock(empty, 0, 1, parseTSV(commaText), "column", ",").rows[0]?.[1], "1.5");
+  // FINDING (data loss, minor): a stored empty-string cell pastes as null
+  // (writeBlock's blank rule) — "" and null do not survive a paste apart.
+  const blankString: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", ""],
+      ["r2", "x"],
+    ],
+  };
+  const block = parseTiterCells(toTiterCells(blankString, { r0: 0, r1: 1, c0: 1, c1: 1 }))!;
+  deepStrictEqual(block, [[""], ["x"]]);
+  deepStrictEqual(writeBlock(empty, 0, 1, block, "column", ".").rows, [
+    [null, null],
+    [null, "x"],
+  ]);
+  // FINDING (hang risk, unbounded): a wide paste adds columns without any
+  // bound (grouped/nested pastes warn, plain tables grow). Parsing stays
+  // linear and fast; there is no cap to pin against.
+  const wide = writeBlock({ columns: ["Title"], rows: [] }, 0, 1, [Array(30).fill("1") as string[]], "column", ".");
+  strictEqual(wide.columns.length, 31);
+});
+
 const only = process.env.CHECK;
 const filterAllowed = process.env.TITER_ALLOW_CHECK_FILTER === "1";
 const selected = only ? checks.filter(([name]) => name.includes(only)) : checks;
 if (only) {
   console.log(
     filterAllowed
-      ? `SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=${JSON.stringify(only)} subset run: ${selected.length} of ${checks.length} checks selected — this is NOT a full-suite pass.`
+      ? `SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=${JSON.stringify(only)} subset run: ${selected.length} of ${checks.length} checks selected — this is not a full-suite pass.`
       : `⚠ FILTERED RUN CHECK=${JSON.stringify(only)}: ${selected.length} of ${checks.length} checks selected — this subset run will exit non-zero and must never stand in for npm test (B-72). Unset CHECK for a full run, or set TITER_ALLOW_CHECK_FILTER=1 for a labelled iteration run.`,
   );
   if (selected.length === 0) {

@@ -7,10 +7,14 @@
 // a linked analysis the graph draws only its axes, and the Format panel says
 // to run the analysis first — exactly like the forest plot (see forest-plot.ts).
 import type { GraphOptions } from "../../store/types";
-import type { AnalysisResult, PoissonRegressionParams } from "../../stats/types";
-import { pairedGroups } from "../../stats/column/base";
+import type {
+  AnalysisResult,
+  MultipleLogisticRegressionParams,
+  PoissonRegressionParams,
+} from "../../stats/types";
 import type { Column } from "../../lib/dataset";
 import { addNote, extent, GUIDE, type Paint, seriesMarker, XY_AXES, xyLayout } from "./plot-helpers";
+import { densify } from "./dense-points";
 import type { GraphFigure, GraphModule } from ".";
 
 /** The one series this graph draws, as the Series section names it. */
@@ -22,17 +26,46 @@ export interface FittedPoint {
   fitted: number;
 }
 
-/** The observed and fitted counts of a Poisson result's complete rows, from
- *  its coefficients — closed-form in TS (fitted = exp(linear predictor)), so
- *  the graph needs no second R round-trip. The predictor names come from the
- *  coefficients' terms (so a run whose wizard left `predictors` out still
- *  resolves); the dependent comes from the analysis's params. Null when the
- *  result has no usable coefficients, or the params don't name its columns. */
-export function fittedCounts(
+/** One predictor term's per-row values, or null when the table holds no such
+ *  column. A numeric predictor reads its column's numbers; a dummy-coded
+ *  categorical term (`Variable[Level]`, how the multiple-logistic runner
+ *  names its coefficients) reads 1 where the cell text is that level and 0
+ *  where it holds another, blank where the cell is blank. */
+function predictorByRow(
+  columns: Column[],
+  term: string,
+  predictors?: string[],
+): (number | null)[] | null {
+  const dummy = /^(.+)\[(.+)\]$/.exec(term);
+  const dummyValues = (): (number | null)[] | null => {
+    if (!dummy) return null;
+    const base = columns.find((c) => c.name === dummy[1]);
+    if (!base) return null;
+    return base.cells.map((c) => (c == null || c.trim() === "" ? null : c.trim() === dummy[2] ? 1 : 0));
+  };
+  // A selected categorical predictor's dummy term resolves from that
+  // predictor even when an unselected numeric column happens to share
+  // the term's name (`Group[1]` the column vs `Group[1]` the dummy).
+  if (dummy && predictors?.includes(dummy[1])) {
+    const values = dummyValues();
+    if (values) return values;
+  }
+  const direct = columns.find((c) => c.name === term);
+  if (direct) return direct.byRow;
+  return dummyValues();
+}
+
+/** The linear predictor (b0 + Σ b·x) of every complete row of a result — the
+ *  shared closed form behind both fitted counts (exp) and fitted
+ *  probabilities (logistic). Predictor names come from the coefficients'
+ *  terms (so a run whose wizard left `predictors` out still resolves); the
+ *  dependent comes from the analysis's params. Null when the result has no
+ *  usable coefficients, or the params don't name its columns. */
+function linearPredictorPoints(
   columns: Column[],
   outcome: AnalysisResult,
-  params: PoissonRegressionParams | undefined,
-): FittedPoint[] | null {
+  params: { dependent?: string; predictors?: string[] } | undefined,
+): { observed: number; eta: number }[] | null {
   const coefficients = outcome.coefficients ?? [];
   const byTerm = new Map(coefficients.map((c) => [c.term, c.estimate]));
   const b0 = byTerm.get("Intercept");
@@ -41,16 +74,60 @@ export function fittedCounts(
   const predNames = coefficients.filter((c) => c.term !== "Intercept").map((c) => c.term);
   if (!depName || !predNames.length) return null;
   const dep = columns.find((c) => c.name === depName);
-  const preds = predNames.map((name) => columns.find((c) => c.name === name));
-  if (!dep || preds.some((c) => !c)) return null;
-  const bs = preds.map((c) => byTerm.get(c!.name));
+  if (!dep) return null;
+  const preds = predNames.map((name) => predictorByRow(columns, name, params.predictors));
+  if (preds.some((c) => !c)) return null;
+  const bs = predNames.map((name) => byTerm.get(name));
   if (bs.some((b) => b == null || !Number.isFinite(b))) return null;
-  // Complete rows, aligned across the outcome and the predictors.
-  const aligned = pairedGroups([dep, ...(preds as Column[])]).map((g) => g.values);
-  return aligned[0].map((observed, i) => ({
-    observed,
-    fitted: Math.exp(b0 + (bs as number[]).reduce((s, b, j) => s + b * aligned[j + 1][i], 0)),
-  }));
+  const points: { observed: number; eta: number }[] = [];
+  for (let r = 0; r < dep.byRow.length; r++) {
+    const observed = dep.byRow[r];
+    if (observed == null) continue;
+    let eta = b0;
+    let complete = true;
+    for (let j = 0; j < preds.length; j++) {
+      const pv = preds[j];
+      const v = pv ? pv[r] : null;
+      if (v == null) {
+        complete = false;
+        break;
+      }
+      eta += (bs[j] as number) * v;
+    }
+    if (complete) points.push({ observed, eta });
+  }
+  return points;
+}
+
+/** The observed and fitted counts of a Poisson result's complete rows, from
+ *  its coefficients — closed-form in TS (fitted = exp(linear predictor)), so
+ *  the graph needs no second R round-trip. */
+export function fittedCounts(
+  columns: Column[],
+  outcome: AnalysisResult,
+  params: PoissonRegressionParams | undefined,
+): FittedPoint[] | null {
+  const points = linearPredictorPoints(columns, outcome, params);
+  return points?.map((p) => ({ observed: p.observed, fitted: Math.exp(p.eta) })) ?? null;
+}
+
+/** The observed outcomes and fitted probabilities of a multiple-logistic
+ *  result's complete rows (seq 342): fitted = σ(linear predictor), computed
+ *  in the overflow-safe form, so the same observed-vs-fitted graph can draw
+ *  a logistic fit — points at observed 1 rising toward the y = x line as
+ *  their probability approaches 1. */
+export function fittedProbabilities(
+  columns: Column[],
+  outcome: AnalysisResult,
+  params: MultipleLogisticRegressionParams | undefined,
+): FittedPoint[] | null {
+  const points = linearPredictorPoints(columns, outcome, params);
+  return (
+    points?.map((p) => ({
+      observed: p.observed,
+      fitted: p.eta >= 0 ? 1 / (1 + Math.exp(-p.eta)) : Math.exp(p.eta) / (1 + Math.exp(p.eta)),
+    })) ?? null
+  );
 }
 
 /** Draws the observed-vs-fitted points of a Poisson result, with the dashed
@@ -71,13 +148,46 @@ export function addObservedFitted(
   paint: Paint,
   options: GraphOptions,
 ) {
-  const points = fittedCounts(columns, outcome, params);
+  drawFittedPoints(fig, fittedCounts(columns, outcome, params), paint, options, true);
+}
+
+/** Draws the observed-vs-fitted points of a multiple-logistic result
+ *  (seq 342): observed 0/1 against fitted probabilities, same y = x guide.
+ *  Probabilities come from the overflow-safe logistic form, so no point is
+ *  ever non-finite and no overflow note is needed. */
+export function addObservedFittedLogistic(
+  fig: GraphFigure,
+  columns: Column[],
+  outcome: AnalysisResult,
+  params: MultipleLogisticRegressionParams | undefined,
+  paint: Paint,
+  options: GraphOptions,
+) {
+  drawFittedPoints(fig, fittedProbabilities(columns, outcome, params), paint, options, false);
+  // The base builder's count titles would mislabel probabilities: swap
+  // the defaults for probability titles, leaving any typed or hidden
+  // title (anything but the exact defaults) untouched.
+  const retitle = (axis: "xaxis" | "yaxis", from: string, to: string) => {
+    const a = fig.layout[axis] as { title?: { text?: string } } | undefined;
+    if (a?.title?.text === from) a.title = { ...a.title, text: to };
+  };
+  retitle("xaxis", "Observed count", "Observed");
+  retitle("yaxis", "Fitted count", "Fitted probability");
+}
+
+function drawFittedPoints(
+  fig: GraphFigure,
+  points: FittedPoint[] | null,
+  paint: Paint,
+  options: GraphOptions,
+  noteOverflow: boolean,
+) {
   if (!points?.length) return;
   // Keep only drawable points, so the range below is finite by construction,
   // and name how many rows were omitted on the figure.
   const kept = points.filter((p) => Number.isFinite(p.observed) && Number.isFinite(p.fitted));
   const dropped = points.length - kept.length;
-  if (dropped > 0) {
+  if (dropped > 0 && noteOverflow) {
     addNote(
       fig,
       `${dropped} row${dropped === 1 ? "" : "s"} omitted: the fitted count overflowed and cannot be drawn.`,
@@ -112,6 +222,9 @@ export function addObservedFitted(
       showlegend: false,
     },
   ];
+  // Past the dense threshold the points draw on WebGL, all of them (the
+  // y = x identity line is a 2-point trace the layer leaves alone).
+  densify(fig, options);
 }
 
 function build(_columns: Column[], options: GraphOptions, _paint: Paint): GraphFigure {

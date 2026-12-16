@@ -66,7 +66,7 @@
 
 import type { FlowPopulationPredicate, FlowPopulationRef, FlowSampleRef } from "./sample";
 import type { PopulationStats } from "./stats";
-import { invertTransformValue, resolveTransform, type ResolvedFlowTransform } from "./transforms";
+import { invertTransformValue, transformFromRef, type ResolvedFlowTransform } from "./transforms";
 
 /** FlowJo v10 workspace version, as the `version` attribute reads. */
 export const FLOW_WORKSPACE_VERSION = "20.0";
@@ -111,6 +111,32 @@ const escAttr = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const escText = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** The next representable double toward +∞ (one ULP). An inclusive
+ *  rectangle max written to .wsp widens by one ULP (Low41): FlowJo
+ *  rectangle maxima read back exclusive, and no representable value
+ *  sits between a max and its nextUp, so events exactly on the max
+ *  stay inside through the round trip. Same helper as gating.ts's. */
+function nextUp(x: number): number {
+  if (Number.isNaN(x) || x === Infinity) return x;
+  if (x === 0) return Number.MIN_VALUE;
+  const buf = new DataView(new ArrayBuffer(8));
+  buf.setFloat64(0, x);
+  let hi = buf.getUint32(0);
+  let lo = buf.getUint32(4);
+  if (x > 0) {
+    lo++;
+    if (lo === 0) hi++;
+  } else if (lo === 0) {
+    hi--;
+    lo = 0xffffffff;
+  } else {
+    lo--;
+  }
+  buf.setUint32(0, hi);
+  buf.setUint32(4, lo);
+  return buf.getFloat64(0);
+}
 
 /** Shortest round-trip form for a double: parseFloat(String(n)) === n. */
 const fmt = (n: number): string => {
@@ -328,8 +354,13 @@ function writeGateElement(
       return;
     case "rect":
       el("gating:RectangleGate", `eventsInside="1" percentX="0" percentY="0" ${idAttrs}`, depth, () => {
-        writeDimension(el, depth + 1, dim(predicate.xParam), predicate.xMin === undefined ? undefined : dataValue(state, predicate.xParam, predicate.xMin), predicate.xMax === undefined ? undefined : dataValue(state, predicate.xParam, predicate.xMax));
-        writeDimension(el, depth + 1, dim(predicate.yParam), predicate.yMin === undefined ? undefined : dataValue(state, predicate.yParam, predicate.yMin), predicate.yMax === undefined ? undefined : dataValue(state, predicate.yParam, predicate.yMax));
+        // Inclusive maxima widen one ULP in display space (Low41) so
+        // the exclusive-maxima reimport keeps boundary events inside;
+        // exclusive rects write their maxima exactly.
+        const xMax = predicate.upperExclusive ? predicate.xMax : nextUp(predicate.xMax);
+        const yMax = predicate.upperExclusive ? predicate.yMax : nextUp(predicate.yMax);
+        writeDimension(el, depth + 1, dim(predicate.xParam), predicate.xMin === undefined ? undefined : dataValue(state, predicate.xParam, predicate.xMin), predicate.xMax === undefined ? undefined : dataValue(state, predicate.xParam, xMax));
+        writeDimension(el, depth + 1, dim(predicate.yParam), predicate.yMin === undefined ? undefined : dataValue(state, predicate.yParam, predicate.yMin), predicate.yMax === undefined ? undefined : dataValue(state, predicate.yParam, yMax));
       });
       return;
     case "polygon":
@@ -619,7 +650,7 @@ function writeSample(
   const transformsByParam = new Map<string, ResolvedFlowTransform>();
   for (const t of sample.transforms ?? []) {
     try {
-      transformsByParam.set(t.parameter, resolveTransform(t.kind, t.params ?? {}));
+      transformsByParam.set(t.parameter, transformFromRef(t));
     } catch {
       // The Transformations writer below warns; coordinates for this
       // parameter are written as stored.
@@ -664,7 +695,7 @@ function writeSample(
       for (const t of sample.transforms ?? []) {
         let resolved;
         try {
-          resolved = resolveTransform(t.kind, t.params ?? {});
+          resolved = transformFromRef(t);
         } catch (e) {
           warnings.push(
             `Sample "${sample.name}": transform on "${t.parameter}" omitted (${e instanceof Error ? e.message : String(e)}).`,
@@ -698,7 +729,13 @@ function writeSample(
             case "log":
               el(
                 "transforms:log",
-                `transforms:offset="${fmt(resolved.floor)}" transforms:decades="${fmt(resolved.M)}"`,
+                // FlowJo's offset is a RAW threshold (it clamps input to
+                // offset, then log10(x/offset)/decades): the raw value
+                // whose Titer display is 0, T·base^(−M) — with the
+                // reader's mapping (T = offset·base^decades) gate
+                // coordinates round-trip exactly. Writing the display
+                // floor here instead moved every FlowJo-side bound.
+                `transforms:offset="${fmt(resolved.T * Math.pow(resolved.base, -resolved.M))}" transforms:decades="${fmt(resolved.M)}"`,
                 depth + 2,
                 () => {
                   el("data-type:parameter", `data-type:name="${escAttr(name)}"`, depth + 3);
@@ -731,6 +768,10 @@ function writeSample(
       kw("$PAR", String(sample.parameters.length));
       sample.parameters.forEach((p, i) => kw(`$P${i + 1}N`, p.name));
       if (sample.instrument) kw("$CYT", sample.instrument);
+      // Keyword preservation (seq 715): the source file's $TIMESTEP, so
+      // the workspace records the tick scale its Time gate coordinates
+      // (seconds in Titer) were read under.
+      if (sample.timeStep) kw("$TIMESTEP", fmt(sample.timeStep));
       const base = sample.sourcePath.split(/[\\/]/).pop();
       if (base) kw("$FIL", base);
     });
@@ -792,7 +833,7 @@ export function buildFlowWorkspace(options: BuildFlowWorkspaceOptions): BuildFlo
                 el("Transforms", "", 5, () => {
                   for (const t of input.sample.transforms ?? []) {
                     let resolved;
-                    try { resolved = resolveTransform(t.kind, t.params ?? {}); } catch { continue; }
+                    try { resolved = transformFromRef(t); } catch { continue; }
                     if (resolved.kind === "logicle") {
                       el("transforms:logicle", `transforms:length="256" transforms:T="${fmt(resolved.T)}" transforms:W="${fmt(resolved.W)}" transforms:M="${fmt(resolved.M)}" transforms:A="${fmt(resolved.A)}"`, 6, () => {
                         el("data-type:parameter", `data-type:name="${escAttr(t.parameter)}"`, 7);

@@ -3,7 +3,7 @@
 // resulting numbers. Every number an analysis shows comes from R, its groups'
 // descriptives too (`describe`): the same for every test.
 
-import { maxOf } from "../../lib/summary";
+import { maxOf, mean } from "../../lib/summary";
 import { pairKey } from "../../lib/columns";
 import type {
   CORRECTIONS,
@@ -83,6 +83,20 @@ export const R_DESCRIBE =
 // let it through as a value.
 const num = (x: number | null | undefined): number | null => (x == null || Number.isNaN(x) ? null : x);
 
+/** The power-of-two scale that brings extreme magnitudes near 1, so sums of
+ *  squares in R neither overflow to Inf (values ≳1e140: (1e160)² = Inf, t
+ *  collapses to 0) nor underflow to 0 (≲1e-140: R calls the data "essentially
+ *  constant"). Dividing by a power of two is exact in binary floating point,
+ *  and t statistics, Welch df and effect sizes are scale-invariant, so a
+ *  caller runs R on the scaled values and multiplies estimates back by the
+ *  scale (L2). 1 (no scaling) at ordinary magnitudes. */
+export const extremeScale = (values: number[]): number => {
+  const m = values.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+  if (!(m >= 1e140 || (m > 0 && m < 1e-140))) return 1;
+  const e = Math.max(-1023, Math.min(1023, Math.round(Math.log2(m))));
+  return 2 ** e;
+};
+
 /** Each group's descriptives, computed by R, and the difference of means of each of
  *  `pairs` (`diff(i, j)`). An empty group comes back as nulls (n = 0), never
  *  NaN: R's `mean(numeric(0))` is NaN, and `?? null` does not catch NaN, so
@@ -91,20 +105,51 @@ export async function describe(
   groups: Group[],
   pairs: [number, number][] = [],
 ): Promise<{ groups: GroupDescriptives[]; diff: (i: number, j: number) => number | null }> {
+  // At extreme magnitudes R's sd() overflows (blank SD/SEM in the group
+  // table): describe the scaled values and multiply back (exact, L2).
+  // One common scale would crush an ordinary sibling group (values ~1 scaled
+  // by 2^1023 square-underflow to SD 0), so groups at different extreme
+  // scales are described at their own scale; the pair differences still run
+  // on the common scale below, where the shift trick needs them together.
+  const perGroup = groups.map((g) => extremeScale(g.values));
+  const scale = extremeScale(groups.flatMap((g) => g.values));
+  const scaledBy = (by: number[]) =>
+    groups.map((g, i) => (by[i] === 1 ? g : { name: g.name, values: g.values.map((x) => x / by[i]!) }));
+  // An empty group is NULL in R and mean(NULL) warns; coerce once here
+  // so both R_DESCRIBE and the difference below see numeric(0).
+  const coerce = `G<-lapply(G,function(x)if(is.null(x))numeric(0) else x);`;
+  if (!perGroup.some((s) => s !== perGroup[0])) {
+    const v = await evalNamedVector(
+      `G<-list(${scaledBy(perGroup.map(() => scale)).map((g) => rVec(g.values)).join(",")});` +
+        coerce +
+        // The difference of two group means is taken on the values shifted by
+        // the grand mean: at 1e13 scale the raw means differ from each other
+        // only past the 13th digit, so mean(A)−mean(B) loses the difference
+        // (ANOVA post-hoc diffs up to 0.22% off); the shift cancels in the
+        // difference, so it is unchanged — only precise. The descriptives
+        // above stay on the raw values: a group's own mean is what is shown.
+        `gm<-mean(unlist(G));` +
+        `c(${R_DESCRIBE}${pairs.map(([i, j]) => `,d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join("")})`,
+    );
+    if (scale !== 1)
+      for (const k of Object.keys(v))
+        if (!k.startsWith("n_") && v[k] != null) v[k] = v[k]! * scale;
+    return { groups: describedBy(v, groups), diff: (i, j) => num(v[`d_${i}_${j}`]) };
+  }
   const v = await evalNamedVector(
-    `G<-list(${groups.map((g) => rVec(g.values)).join(",")});` +
-      // An empty group is NULL in R and mean(NULL) warns; coerce once here
-      // so both R_DESCRIBE and the difference below see numeric(0).
-      `G<-lapply(G,function(x)if(is.null(x))numeric(0) else x);` +
-      // The difference of two group means is taken on the values shifted by
-      // the grand mean: at 1e13 scale the raw means differ from each other
-      // only past the 13th digit, so mean(A)−mean(B) loses the difference
-      // (ANOVA post-hoc diffs up to 0.22% off); the shift cancels in the
-      // difference, so it is unchanged — only precise. The descriptives
-      // above stay on the raw values: a group's own mean is what is shown.
-      `gm<-mean(unlist(G));` +
-      `c(${R_DESCRIBE}${pairs.map(([i, j]) => `,d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join("")})`,
+    `G<-list(${scaledBy(perGroup).map((g) => rVec(g.values)).join(",")});${coerce}c(${R_DESCRIBE})`,
   );
+  for (const [i, s] of perGroup.entries()) {
+    if (s === 1) continue;
+    for (const k of [`m_${i}`, `s_${i}`, `e_${i}`, `md_${i}`]) if (v[k] != null) v[k] = v[k]! * s;
+  }
+  if (pairs.length) {
+    const dv = await evalNamedVector(
+      `G<-list(${scaledBy(perGroup.map(() => scale)).map((g) => rVec(g.values)).join(",")});${coerce}` +
+        `gm<-mean(unlist(G));c(${pairs.map(([i, j]) => `d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join(",")})`,
+    );
+    for (const k of Object.keys(dv)) v[k] = dv[k] == null || scale === 1 ? dv[k]! : dv[k]! * scale;
+  }
   return { groups: describedBy(v, groups), diff: (i, j) => num(v[`d_${i}_${j}`]) };
 }
 
@@ -136,6 +181,12 @@ export const rVecInline = (values: number[]) => `c(${values.join(",")})`;
  *  (webr.ts). Vectors holding ±Infinity stay inline, preserving the
  *  old behaviour exactly (see binary-vectors.ts). */
 export const rVec = (values: number[]) => rVecBinary(values) ?? rVecInline(values);
+
+/** `values` divided by their `extremeScale` (themselves when already safe). */
+export const scaledForR = (values: number[]): number[] => {
+  const k = extremeScale(values);
+  return k === 1 ? values : values.map((v) => v / k);
+};
 
 /** Escape a string for safe embedding in an R double-quoted literal, so a group
  *  or column name containing `"` or `\` can't break (or inject into) the R code. */
@@ -222,9 +273,50 @@ export const R_PTUKEY =
  *  caller, which must pass the non-NA count (e.g. `sum(!is.na(ps))`), not the family's
  *  length, or the CIs come out too wide by the same miscount. */
 export const R_ADJUST = `adj<-function(p,how){idx<-which(!is.na(p));q<-p[idx];m<-length(q);if(how=="fisher")return(p);if(how=="bonferroni"){r<-p;r[idx]<-pmin(1,m*q);return(r)}
-if(how=="sidak"){r<-p;r[idx]<-1-(1-q)^m;return(r)};o<-order(q);if(how=="fdr"){a<-rev(cummin(rev(m/seq_len(m)*q[o])));r<-p;r[idx[o]]<-pmin(1,a);return(r)}
-a<-cummax(1-(1-q[o])^(m-seq_len(m)+1));r<-p;r[idx[o]]<-pmin(1,a);r}
-pa<-function(t,df,how,m){p<-2*pt(-abs(t),df);switch(how,fisher=p,bonferroni=pmin(1,m*p),sidak=1-(1-p)^m,NA)}`;
+if(how=="sidak"){r<-p;r[idx]<--expm1(m*log1p(-q));return(r)};o<-order(q);if(how=="fdr"){a<-rev(cummin(rev(m/seq_len(m)*q[o])));r<-p;r[idx[o]]<-pmin(1,a);return(r)}
+a<-cummax(-expm1((m-seq_len(m)+1)*log1p(-q[o])));r<-p;r[idx[o]]<-pmin(1,a);r}
+pa<-function(t,df,how,m){p<-2*pt(-abs(t),df);switch(how,fisher=p,bonferroni=pmin(1,m*p),sidak=-expm1(m*log1p(-p)),NA)}`;
+
+/** Neumaier compensated sum: the plain `+` accumulation loses each small
+ *  term beside a large running total (and overflows where the exact sum
+ *  is small, e.g. [1e308, 1e308, -1e308] partial sums). */
+export const compensatedSum = (values: readonly number[]): number => {
+  let s = 0;
+  let c = 0;
+  for (const x of values) {
+    const t = s + x;
+    if (Math.abs(s) >= Math.abs(x)) c += s - t + x;
+    else c += x - t + s;
+    s = t;
+  }
+  return s + c;
+};
+
+/** The difference of two groups' means, stable at extreme offsets.
+ *  Centered on vi[0] (as the three-way/multifactor ANOVAs do) the shifted
+ *  difference is exact while every vj value survives shifting by vi[0]
+ *  (Sterbenz) — nearby large values keep their small difference. But
+ *  when vi[0] is far from vj (A=[-1e90,1e90], B=[1,3]) the shift rounds
+ *  every B value to 1e90 and the difference reads 0 instead of -2.
+ *  Detect that (a shifted value does not shift back) and fall back to
+ *  each group's own centering, reassembled with the origins' gap split
+ *  by twoSum and summed with compensation; a group spanning opposite
+ *  extremes (its own centering overflows) falls back further to
+ *  compensated direct means. */
+export const stableMeanDiff = (vi: readonly number[], vj: readonly number[]): number => {
+  const m0 = vi[0];
+  const exact = [...vi, ...vj].every((v) => v - m0 + m0 === v);
+  if (exact) return mean(vi.map((v) => v - m0)) - mean(vj.map((v) => v - m0));
+  const da = vi.map((v) => v - vi[0]);
+  const db = vj.map((v) => v - vj[0]);
+  if (da.every(Number.isFinite) && db.every(Number.isFinite)) {
+    const s = vi[0] - vj[0];
+    const bb = s - vi[0];
+    const e = vi[0] - (s - bb) + (-vj[0] - bb);
+    return compensatedSum([s, mean(da), -mean(db), e]);
+  }
+  return compensatedSum(vi) / vi.length - compensatedSum(vj) / vj.length;
+};
 
 /** The pairs a test compares: every pair, or those `compared` names (`pairKey`, either way
  *  round), in the order of every pair. */
@@ -325,11 +417,21 @@ export function dunnPosthocStatements(
  *  both are the identity. Pure arithmetic — no R, no package. */
 export type PAdjustment = "sidak" | "holm-sidak";
 
+/** Raw P values with NaN read as null: R's `p.adjust` drops NA (NaN is NA
+ *  in R), so a NaN must neither count toward the family size nor poison
+ *  the step adjustments' running extrema (or its siblings' values). */
+const nullNaNs = (ps: (number | null)[]): (number | null)[] =>
+  ps.map((p) => (p != null && Number.isNaN(p) ? null : p));
+
 export function adjustPValues(ps: (number | null)[], method: PAdjustment): (number | null)[] {
+  ps = nullNaNs(ps);
   // m is the count of non-null P values (R's p.adjust drops NAs).
   const m = ps.filter((p) => p != null).length;
+  // Low#189: `-expm1(m·log1p(−p))` is `1−(1−p)^m` without the cancellation
+  // that rounds tiny positive P values (p < 2⁻⁵³) to exactly 0.
+  const sidak1 = (p: number, k: number) => Math.min(1, -Math.expm1(k * Math.log1p(-p)));
   if (method === "sidak") {
-    return ps.map((p) => (p == null ? null : Math.min(1, 1 - (1 - p) ** m)));
+    return ps.map((p) => (p == null ? null : sidak1(p, m)));
   }
   // Holm–Šídák: sort the non-null values, adjust step-down, then unsort.
   const indexed = ps.map((p, i) => [p, i] as const).filter(([p]) => p != null);
@@ -337,7 +439,7 @@ export function adjustPValues(ps: (number | null)[], method: PAdjustment): (numb
   const out: (number | null)[] = ps.map(() => null);
   let runningMax = 0;
   sorted.forEach(([p, i], rank) => {
-    runningMax = Math.max(runningMax, Math.min(1, 1 - (1 - p!) ** (m - rank)));
+    runningMax = Math.max(runningMax, sidak1(p!, m - rank));
     out[i] = runningMax;
   });
   return ps.map((p, i) => (p == null ? null : out[i]));
@@ -374,6 +476,7 @@ export type FdrMethod = "bh" | "bky" | "by";
  *  count of non-null P values (R's `p.adjust` drops NAs). Pure arithmetic
  *  — no R, no package. */
 export function adjustBkyQValues(ps: (number | null)[]): (number | null)[] {
+  ps = nullNaNs(ps);
   const m = ps.filter((p) => p != null).length;
   const indexed = ps.map((p, i) => [p, i] as const).filter(([p]) => p != null);
   const sorted = [...indexed].sort((a, b) => a[0]! - b[0]!);
@@ -422,6 +525,7 @@ export function adjustFdrPValues(
   // above) — kept in the signature for the callers that pass the analysis Q.
   _qPercent = 5,
 ): (number | null)[] {
+  ps = nullNaNs(ps);
   // BKY q-values are the inversion of the two-stage procedure — they do not
   // depend on the level they are compared against, so _qPercent is ignored
   // (kept in the signature for the callers that pass the analysis Q).
@@ -696,6 +800,36 @@ export function ciRows(tails: string, lo: number | null, hi: number | null, pref
 /** Whether the values are all the same: no scatter to test. */
 export const identical = (values: number[]) => values.every((v) => v === values[0]);
 
+/** Average (fractional) ranks of a sample: tied values share their mean rank,
+ *  as R's `rank` does. The TypeScript mirror of the rank sums the nonparametric
+ *  effect sizes below are defined from. */
+export function averageRanks(values: number[]): number[] {
+  const order = values.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
+  const ranks = new Array<number>(values.length);
+  for (let i = 0; i < order.length; ) {
+    let j = i;
+    while (j + 1 < order.length && order[j + 1].v === order[i].v) j++;
+    const mean = (i + 1 + (j + 1)) / 2;
+    for (let k = i; k <= j; k++) ranks[order[k].i] = mean;
+    i = j + 1;
+  }
+  return ranks;
+}
+
+/** Whether any value repeats across the pooled groups: the ties that force
+ *  R's rank tests off their exact distribution onto the tie-corrected normal
+ *  (or chi-square) approximation. */
+export function pooledTies(groups: { values: number[] }[]): boolean {
+  const seen = new Set<number>();
+  for (const g of groups) {
+    for (const v of g.values) {
+      if (seen.has(v)) return true;
+      seen.add(v);
+    }
+  }
+  return false;
+}
+
 /** Two results equal as typed: a computer's subtractions err by a few 1e-16 of the values'
  *  scale; 1e-13 of it is far above that, and below the 13th significant digit, beyond any
  *  measurement's. */
@@ -736,7 +870,30 @@ export function noScatter(groups: Group[], test: string): string | undefined {
  *  SS_error), Cohen's f = √(partial / (1 − partial)) (Prism's ANOVA guide).
  *  `lo` / `hi` are the partial eta squared's 95% CI, computed in R
  *  (`etaCI`); pass nulls where a measure doesn't apply. Nulls where the
- *  sums of squares are missing or the design leaves no error term. */
+ *  sums of squares are missing or the design leaves no error term.
+ *  `dfs.totalEqualsPartial` marks one-factor designs (one-way, nested
+ *  one-way) where the total omega value equals the partial one, so the
+ *  total CI is reported there too; elsewhere its CI stays null. Why no
+ *  total CI exists in general (re-derived plane6; pinned-by-design):
+ *  in a balanced, orthogonal, single-error design the population total
+ *  for effect j is λ_j / (Σ_k λ_k + N), but effect j's F bounds only
+ *  λ_j — the other noncentralities are free above 0, so F_j alone
+ *  supports only the trivial identified set [0, U_j/(U_j + N)] for the
+ *  total (any narrower interval is falsified by other effects with
+ *  arbitrarily large λ, whose F_j distribution is unchanged). A
+ *  Bonferroni rectangle over every effect's F interval would bound the
+ *  total only under balance + orthogonality + one error term, at
+ *  simultaneous (α-split, conservative) coverage rather than nominal
+ *  95% — and neither balance nor orthogonality is recorded in a
+ *  result row. Both fail for designs Titer runs: the multifactor
+ *  runner's Type III sums of squares are drop1 RSS differences that
+ *  overlap instead of partitioning SS_total on unbalanced data (the
+ *  λ-sum identity does not hold), and RM/two-/three-way strata each
+ *  carry their own error term, so their λs are scaled by different
+ *  error variances and effective Ns — incommensurate, with the subject
+ *  variance in the total scaled by the between-subject error. The
+ *  sharp per-effect interval is the partial one; the total point is
+ *  still reported, its CI honestly null. */
 export function effectSizeRow(
   effect: string,
   ssEffect: number | null | undefined,
@@ -744,18 +901,49 @@ export function effectSizeRow(
   ssTotal: number | null | undefined,
   lo: number | null | undefined,
   hi: number | null | undefined,
+  dfs?: { dfEffect?: number | null; dfError?: number | null; totalEqualsPartial?: boolean },
 ): EffectSizeRow {
   const finite = (x: number | null | undefined): x is number => typeof x === "number" && Number.isFinite(x);
-  const eta2 = finite(ssEffect) && finite(ssTotal) && ssTotal > 0 ? ssEffect / ssTotal : null;
-  const partial =
-    finite(ssEffect) && finite(ssError) && ssEffect + ssError > 0 ? ssEffect / (ssEffect + ssError) : null;
+  // A sum of squares is never negative; a tiny negative here is rounding
+  // dust from an RSS-difference SS (drop1-style runners) — clamp it at 0
+  // or eta² reads negative and Cohen's f sqrt()s a negative into NaN.
+  const eff = finite(ssEffect) && ssEffect < 0 ? 0 : ssEffect;
+  const eta2 = finite(eff) && finite(ssTotal) && ssTotal > 0 ? eff / ssTotal : null;
+  const partial = finite(eff) && finite(ssError) && eff + ssError > 0 ? eff / (eff + ssError) : null;
+  // Omega squared (Hays, 1994) and partial omega squared (Lakens, 2013): the
+  // SS-based measures with the chance-expected share (df·MS_error) removed.
+  // Reported as computed — negative when F < 1, never clipped — and only
+  // when the effect's own error term and both dfs are known.
+  const mse =
+    finite(ssError) && finite(dfs?.dfError) && dfs.dfError > 0 ? ssError / dfs.dfError : null;
+  const adj =
+    finite(eff) && mse != null && finite(dfs?.dfEffect) ? eff - dfs.dfEffect! * mse : null;
+  const omega2 = adj != null && finite(ssTotal) && ssTotal + mse! > 0 ? adj / (ssTotal + mse!) : null;
+  const partialOmega2 =
+    adj != null && finite(ssError) && finite(eff) && eff + ssError + mse! > 0
+      ? adj / (eff + ssError + mse!)
+      : null;
   return {
     effect,
     eta2,
     partialEta2: partial,
-    cohensF: partial == null || partial >= 1 ? null : Math.sqrt(partial / (1 - partial)),
+    // partial = 1 (no error scatter) sends f to Infinity, shown as ∞ —
+    // a blank would read as "not computed" where the value diverges.
+    cohensF: partial == null ? null : partial >= 1 ? Infinity : Math.sqrt(partial / (1 - partial)),
     partialEta2Lo: finite(lo) ? lo : null,
     partialEta2Hi: finite(hi) ? hi : null,
+    omega2,
+    partialOmega2,
+    // Population partial ω² and partial η² are the same quantity,
+    // λ/(λ + N) (Steiger 2004, Eqs. 13 and 16; MBESS ci.omega2), so the
+    // `etaCI` bounds above are the partial omega bounds verbatim — the
+    // sample points differ (omega removes df·MS_error), the population
+    // interval does not. Total ω² shares the bounds only where a single
+    // factor makes total = partial (see the `dfs` note above).
+    omega2Lo: dfs?.totalEqualsPartial && finite(lo) ? lo : null,
+    omega2Hi: dfs?.totalEqualsPartial && finite(hi) ? hi : null,
+    partialOmega2Lo: finite(lo) ? lo : null,
+    partialOmega2Hi: finite(hi) ? hi : null,
   };
 }
 
@@ -772,7 +960,9 @@ export const R_HEDGES = "J<-function(df)if(df<2)NA else exp(lgamma(df/2)-lgamma(
  *  when even ncp 0 leaves the CDF on the wrong side of its target).
  *  `xci(x, df)`: the same for a chi-square statistic.
  *  `etaCI(F, d1, d2, N)`: partial eta squared's 95% CI from an F statistic,
- *  λ/(λ + N) with N the total observations — verified against
+ *  λ/(λ + N) with N the total observations (the same bounds serve the
+ *  population partial omega squared — Steiger 2004 Eqs. 13/16; see
+ *  `effectSizeRow`) — verified against
  *  effectsize::F_to_eta2(15, df = 1, df_error = 60): 90% CI [0.067, 0.336]
  *  vs the package's published [0.07, 0.34]. NA on failure, never an error:
  *  troot's whole bracket search sits inside tryCatch, so a NaN from pt()
@@ -790,4 +980,4 @@ etaCI<-function(F,d1,d2,N){e<-fci(F,d1,d2);e/(e+N)}`;
  *  1.06 / (n − 3) (1957); none under 4 pairs, nor for a perfect r (±1),
  *  where Fisher's z is infinite. */
 export const R_RCI =
-  "rci<-function(ct,n){r<-unname(ct$estimate);if(abs(r)>=1)return(c(NA,NA));if(!is.null(ct$conf.int))return(as.vector(ct$conf.int));if(n<4)return(c(NA,NA));tanh(atanh(r)+c(-1,1)*qnorm(0.975)*sqrt(1.06/(n-3)))}";
+  "rci<-function(ct,n){r<-unname(ct$estimate);if(is.na(r)||abs(r)>=1)return(c(NA,NA));if(!is.null(ct$conf.int))return(as.vector(ct$conf.int));if(n<4)return(c(NA,NA));tanh(atanh(r)+c(-1,1)*qnorm(0.975)*sqrt(1.06/(n-3)))}";

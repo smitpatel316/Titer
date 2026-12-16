@@ -20,7 +20,7 @@ import type {
   HclustParams,
   PrincipalComponentAnalysisParams,
 } from "../../../stats/types";
-import { multifactorTerms } from "../../../stats/multiple/multifactor-anova";
+import { multifactorCellLabel, multifactorTerms } from "../../../stats/multiple/multifactor-anova";
 import { levelsOf, splitXY } from "../../../lib/dataset";
 import {
   parseSelectTransformEquation,
@@ -33,6 +33,8 @@ import {
   binaryNames,
   choice,
   dataNames,
+  fdrParams,
+  fdrQuestions,
   groupingNames,
   isLabel,
   levelsOfName,
@@ -50,13 +52,17 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       choice("method", "Which correlation coefficient should be computed for every pair of variables?", [
         ["pearson", "Pearson (parametric)"],
         ["spearman", "Spearman (non-parametric)"],
+        ["kendall", "Kendall's tau (non-parametric)"],
       ]),
     ],
     finish: (a) => ({
       type: "correlation-matrix",
       params: withSets(a, { method: a.method as CorrelationParams["method"] }),
     }),
-    checklist: (a) => CHECKLISTS[a.method === "spearman" ? "correlation-spearman" : "correlation-pearson"],
+    checklist: (a) =>
+      CHECKLISTS[
+        a.method === "spearman" ? "correlation-spearman" : a.method === "kendall" ? "correlation-kendall" : "correlation-pearson"
+      ],
   },
 
   "multiple-regression": {
@@ -73,6 +79,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       type: "multiple-regression",
       params: { dependent: a.dependent as string, predictors: a.predictors as string[] },
     }),
+    checklist: () => CHECKLISTS["multiple-regression"],
   },
 
   "multifactor-anova": {
@@ -89,6 +96,38 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       );
       const factorOptions = factorable.length > 0 ? factorable : all.filter((n) => n !== response);
       const terms = multifactorTerms((a.factors as string[] | undefined) ?? []);
+      // Dunnett's control choices: the followed-up term's level combinations,
+      // labelled as the comparisons table labels them.
+      const termName = (a.posthocTerm as string | undefined) ?? (a.factors as string[] | undefined)?.[0];
+      // Resolve the term to its factors by subset (the runner's term
+      // order), never by splitting its label: a factor named
+      // "Treatment:Type" would split into two columns that do not exist
+      // and the control question would vanish.
+      const termFactors = (() => {
+        const factors = (a.factors as string[] | undefined) ?? [];
+        if (!termName || factors.length === 0) return termName ? termName.split(":") : [];
+        const subsets: string[][] = [];
+        const pick = (start: number, chosen: string[], order: number) => {
+          if (chosen.length === order) {
+            subsets.push([...chosen]);
+            return;
+          }
+          for (let i = start; i < factors.length; i++) {
+            chosen.push(factors[i]!);
+            pick(i + 1, chosen, order);
+            chosen.pop();
+          }
+        };
+        for (let order = 1; order <= Math.min(3, factors.length); order++) pick(0, [], order);
+        return subsets.find((s) => s.join(":") === termName) ?? termName.split(":");
+      })();
+      const controlOptions =
+        a.posthoc === "dunnett" && termFactors.length > 0 && termFactors.every((f) => byName.has(f))
+          ? termFactors.map((f) => levelsOf(byName.get(f)!)).reduce<string[][]>(
+              (acc, ls) => acc.flatMap((combo) => ls.map((l) => [...combo, l])),
+              [[]],
+            )
+          : undefined;
       return [
         choice("response", "Which variable is the response (the outcome you measured)?", names(dataNames(table))),
         {
@@ -102,6 +141,12 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ["none", "No — just the ANOVA table"],
           ["tukey", "Yes — Tukey's"],
           ["bonferroni", "Yes — Bonferroni-corrected"],
+          ["sidak", "Yes — Šídák-corrected"],
+          ["holm-sidak", "Yes — Holm–Šídák"],
+          ["lsd", "Yes — Fisher's LSD (uncorrected)"],
+          ["dunnett", "Yes, each against a control — Dunnett's test"],
+          ["games-howell", "Yes — Games-Howell test (without assuming equal SDs)"],
+          ["fdr", "Yes — False discovery rate (Benjamini-Hochberg)"],
         ]),
         a.posthoc !== "none" &&
           terms.length > 0 &&
@@ -110,6 +155,17 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             "Which term should the comparisons follow up? The wizard cannot know yet which terms will be significant — pick the one you most want to follow up.",
             terms.map((t): [string, string] => [t, t.includes(":") ? `Interaction ${t}` : t]),
           ),
+        a.posthoc === "dunnett" &&
+          controlOptions !== undefined &&
+          choice(
+            "control",
+            "Which level (or combination) is the control?",
+            controlOptions.map((combo): [string, string] => {
+              const label = multifactorCellLabel(combo);
+              return [label, label];
+            }),
+          ),
+        ...fdrQuestions(a),
       ];
     },
     finish: (a) => ({
@@ -121,6 +177,8 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         ...(a.posthoc !== undefined && a.posthoc !== "none"
           ? { posthocTerm: (a.posthocTerm as string | undefined) ?? (a.factors as string[])[0] }
           : {}),
+        ...(a.posthoc === "dunnett" && a.control !== undefined ? { control: a.control as string } : {}),
+        ...fdrParams(a),
       },
     }),
     checklist: () => CHECKLISTS["multifactor-anova"],
@@ -566,6 +624,39 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
     checklist: () => CHECKLISTS["survival"],
   },
 
+  // Competing risks (plane2 lane G): the same variable picks as survival,
+  // minus the curve test — the answer is the Aalen–Johansen cumulative
+  // incidences themselves. Status is NOT binary-filtered: 0 censored plus
+  // whole-number cause codes, validated loudly by the engine.
+  "competing-risks": {
+    questions: (a, table) => [
+      choice("time", "Which variable holds the follow-up times?", names(dataNames(table))),
+      choice(
+        "status",
+        "Which variable holds the status codes? 0 = censored; 1, 2, … = the cause that subject failed from.",
+        names(dataNames(table).filter((n) => n !== (a.time as string | undefined))),
+      ),
+      choice(
+        "groupBy",
+        "Which variable defines the groups (optional)?",
+        // "None" first (the file's optional-pick pattern): with no grouping
+        // variable the question still has an answer, so Next is never
+        // locked out, and an ungrouped analysis reopens on None.
+        [["none", "None — all subjects"], ...names(groupingNames(table, [a.time as string | undefined, a.status as string | undefined]))],
+        false,
+        "No variable has two or more levels yet — omit the grouping to compute one set of incidences for all subjects.",
+      ),
+    ],
+    finish: (a) => ({
+      type: "competing-risks",
+      params: {
+        ...(a.time !== undefined ? { time: a.time as string } : {}),
+        ...(a.status !== undefined ? { status: a.status as string } : {}),
+        ...(a.groupBy !== undefined && a.groupBy !== "none" ? { groupBy: a.groupBy as string } : {}),
+      },
+    }),
+  },
+
   cox: {
     questions: (_, table) => [
       choice(
@@ -599,6 +690,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       type: "multiple-logistic-regression",
       params: { dependent: a.dependent as string, predictors: a.predictors as string[] },
     }),
+    checklist: () => CHECKLISTS["multiple-logistic-regression"],
   },
 
   "poisson-regression": {
@@ -627,6 +719,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         quasi: a.quasi === "yes",
       },
     }),
+    checklist: () => CHECKLISTS["poisson-regression"],
   },
 
   "principal-component-analysis": {

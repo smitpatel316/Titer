@@ -30,7 +30,7 @@
 // (`formula: "A + B"`); the grid and the panel display them with it.
 import { readTable } from "./dataset";
 import { qnorm } from "./normal";
-import { formatCellNumber } from "./numeric";
+import { formatCellNumber, parseCell } from "./numeric";
 import { maxOf, mean, median, minOf, sd, sem } from "./summary";
 import type { CalculatedVariable, TableData } from "../store/types";
 import type { CellBackgroundColor } from "./cell-colors";
@@ -207,6 +207,12 @@ const ELEMENTWISE: Record<string, number[]> = {
   ACOS: [1],
   ATAN: [1],
   ATAN2: [2],
+  SINH: [1],
+  COSH: [1],
+  TANH: [1],
+  ASINH: [1],
+  ACOSH: [1],
+  ATANH: [1],
   FLOOR: [1],
   CEIL: [1],
   SIGN: [1],
@@ -308,6 +314,12 @@ export const CALC_FUNCTION_REFERENCE: CalcFunctionDoc[] = [
   { name: "ATAN", syntax: "ATAN(x)", description: "Arctangent of x.", group: "Trigonometry", example: "ATAN(A)" },
   { name: "ATAN2", syntax: "ATAN2(x, y)", description: "Angle whose tangent is y / x (Excel order: x first, y second).", group: "Trigonometry", example: "ATAN2(A, B)" },
   { name: "ARCTAN2", syntax: "ARCTAN2(x, y)", description: "Angle whose tangent is y / x — ATAN2 under Prism's other spelling.", group: "Trigonometry", example: "ARCTAN2(A, B)" },
+  { name: "SINH", syntax: "SINH(x)", description: "Hyperbolic sine of x, (e^x − e^−x) / 2; blank when it overflows.", group: "Trigonometry", example: "SINH(A)" },
+  { name: "COSH", syntax: "COSH(x)", description: "Hyperbolic cosine of x, (e^x + e^−x) / 2; blank when it overflows.", group: "Trigonometry", example: "COSH(A)" },
+  { name: "TANH", syntax: "TANH(x)", description: "Hyperbolic tangent of x, (e^x − e^−x) / (e^x + e^−x).", group: "Trigonometry", example: "TANH(A)" },
+  { name: "ASINH", syntax: "ASINH(x)", description: "Inverse hyperbolic sine of x, ln(x + √(x² + 1)).", group: "Trigonometry", example: "ASINH(A)" },
+  { name: "ACOSH", syntax: "ACOSH(x)", description: "Inverse hyperbolic cosine of x, ln(x + √(x² − 1)); blank for x < 1.", group: "Trigonometry", example: "ACOSH(A)" },
+  { name: "ATANH", syntax: "ATANH(x)", description: "Inverse hyperbolic tangent of x, ln((1 + x) / (1 − x)) / 2; blank outside (−1, 1).", group: "Trigonometry", example: "ATANH(A)" },
   { name: "MEAN", syntax: "MEAN(A)", description: "Mean of a whole variable, broadcast to every row.", group: "Statistics", example: "MEAN(A)" },
   { name: "AVERAGE", syntax: "AVERAGE(A)", description: "Mean of a whole variable — MEAN under its other name.", group: "Statistics", example: "AVERAGE(A)" },
   { name: "SUM", syntax: "SUM(A)", description: "Sum of a whole variable, broadcast to every row.", group: "Statistics", example: "SUM(A)" },
@@ -867,7 +879,47 @@ export interface EvalContext {
    *  per row, just not per formula). */
   seed?: number;
   windowColumn?: (node: Expr) => (number | null)[] | undefined;
+  /** Shared row-independent results (whole-column aggregates) for this
+   *  recompute pass — see BroadcastMemo. Absent for one-off evaluations
+   *  (the transform), which compute per call as before. */
+  broadcast?: BroadcastMemo;
 }
+
+/** Row-independent results computed once per recompute and shared by every
+ *  row's context: a whole-column aggregate (MEAN(A), SUMIF(…)) is the same
+ *  number on every row, so evaluating it per row re-ran an O(n) aggregate —
+ *  and a column filter/copy — n times (MEAN over 100k rows took ~9 s,
+ *  SUMIF over 10k rows did not finish). Keyed by AST node identity: one
+ *  parsed formula is evaluated for all rows against one memo. Exported for
+ *  tests. */
+export interface BroadcastMemo {
+  /** Plain aggregates by call node (COUNT stores the count itself; COUNT's
+   *  blank-row rule is applied per row before this is read). */
+  plain: Map<Expr, number | null>;
+  /** Conditional aggregates by node (PERCENTILE excluded — its k can vary
+   *  by row, so it caches by k in `percentile` instead). */
+  condagg: Map<Expr, number | null>;
+  /** A condagg node's matched numeric values, computed once. */
+  matched: Map<Expr, number[]>;
+  /** A condagg node's matched non-blank count (COUNTA's text-aware count). */
+  matchedNonBlank: Map<Expr, number>;
+  /** PERCENTILE results by node, then by k. */
+  percentile: Map<Expr, Map<number, number | null>>;
+  /** Sorted copy of a variable's numeric values (plain PERCENTILE). */
+  sorted: Map<string, number[]>;
+  /** Sorted copy of a condagg node's matched values (its PERCENTILE). */
+  sortedMatched: Map<Expr, number[]>;
+}
+
+export const createBroadcastMemo = (): BroadcastMemo => ({
+  plain: new Map(),
+  condagg: new Map(),
+  matched: new Map(),
+  matchedNonBlank: new Map(),
+  percentile: new Map(),
+  sorted: new Map(),
+  sortedMatched: new Map(),
+});
 
 const truthy = (v: number | null): boolean | null => (v == null ? null : v !== 0);
 
@@ -918,12 +970,26 @@ function conditionalAggregate(name: string, values: number[]): number | null {
  *  ranks, R's default (`quantile(x, probs, type = 7)`) and Excel's
  *  PERCENTILE.INC. `k` is 0–100; the caller blanks anything outside. */
 function percentileOf(values: number[], k: number): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
+  return percentileOfSorted([...values].sort((a, b) => a - b), k);
+}
+
+/** The type-7 percentile of an already-sorted array (see percentileOf). */
+function percentileOfSorted(sorted: number[], k: number): number | null {
+  if (sorted.length === 0) return null;
   const rank = (k / 100) * (sorted.length - 1);
   const lo = Math.floor(rank);
   const frac = rank - lo;
   return sorted[lo] + frac * ((sorted[lo + 1] ?? sorted[lo]) - sorted[lo]);
+}
+
+/** How many of a variable's cells hold anything but blank (COUNTA's
+ *  text-aware count over the whole column). */
+function countNonBlankCells(ctx: EvalContext, name: string): number {
+  let n = 0;
+  for (let j = 0; j < ctx.rowCount; j++) {
+    if (cellIsNonBlank(ctx.rawTextAt(name, j), ctx.valueAt(name, j))) n++;
+  }
+  return n;
 }
 
 /** One uniform draw on [0, 1), seeded by the context's seed (the
@@ -1103,6 +1169,43 @@ function computeWindow(node: WindowExpr, h: WindowHelpers): (number | null)[] {
   return out;
 }
 
+type CondaggNode = Extract<Expr, { kind: "condagg" }>;
+
+/** The rows a condagg matches, computed once per recompute (the per-row
+ *  contexts all read the same matched set): the numeric values that count,
+ *  and the text-aware non-blank count COUNTA needs. */
+function condaggMatched(
+  e: CondaggNode,
+  ctx: EvalContext,
+  memo: BroadcastMemo,
+): { matched: number[]; matchedNonBlank: number } {
+  const hit = memo.matched.get(e);
+  if (hit !== undefined) return { matched: hit, matchedNonBlank: memo.matchedNonBlank.get(e)! };
+  const matched: number[] = [];
+  let matchedNonBlank = 0;
+  for (let j = 0; j < ctx.rowCount; j++) {
+    const rowCtx: EvalContext = {
+      value: (name) => ctx.valueAt(name, j),
+      values: ctx.values,
+      valueAt: ctx.valueAt,
+      rawTextAt: ctx.rawTextAt,
+      rowCount: ctx.rowCount,
+      row: j,
+      seed: ctx.seed,
+      windowColumn: ctx.windowColumn,
+      broadcast: memo,
+    };
+    if (truthy(evalExpr(e.condition, rowCtx)) === true) {
+      const v = ctx.valueAt(e.variable, j);
+      if (v != null) matched.push(v);
+      if (cellIsNonBlank(ctx.rawTextAt(e.variable, j), v)) matchedNonBlank++;
+    }
+  }
+  memo.matched.set(e, matched);
+  memo.matchedNonBlank.set(e, matchedNonBlank);
+  return { matched, matchedNonBlank };
+}
+
 function evalExpr(e: Expr, ctx: EvalContext): number | null {
   switch (e.kind) {
     case "num":
@@ -1117,6 +1220,38 @@ function evalExpr(e: Expr, ctx: EvalContext): number | null {
       // The condition runs row by row; the matching rows' values aggregate
       // into one broadcast value. A blank condition never matches, and a
       // blank value never counts — blanks are excluded from calculation.
+      // With a broadcast memo the matched set (and, except for PERCENTILE's
+      // row-wise k, the result) is computed once, not once per row.
+      const memo = ctx.broadcast;
+      if (memo) {
+        if (e.name === "PERCENTILE") {
+          const k = e.k ? evalExpr(e.k, ctx) : null;
+          if (k == null || k < 0 || k > 100) return null;
+          let byK = memo.percentile.get(e);
+          if (!byK) {
+            byK = new Map();
+            memo.percentile.set(e, byK);
+          }
+          const hitK = byK.get(k);
+          if (hitK !== undefined) return hitK;
+          let sorted = memo.sortedMatched.get(e);
+          if (!sorted) {
+            sorted = [...condaggMatched(e, ctx, memo).matched].sort((a, b) => a - b);
+            memo.sortedMatched.set(e, sorted);
+          }
+          const v = percentileOfSorted(sorted, k);
+          byK.set(k, v);
+          return v;
+        }
+        const hit = memo.condagg.get(e);
+        if (hit !== undefined) return hit;
+        const { matched, matchedNonBlank } = condaggMatched(e, ctx, memo);
+        // COUNTA also counts text values (the docs), so a matching row
+        // counts when its cell holds anything but blank.
+        const v = e.name === "COUNTA" ? matchedNonBlank : conditionalAggregate(e.name, matched);
+        memo.condagg.set(e, v);
+        return v;
+      }
       const matched: number[] = [];
       let matchedNonBlank = 0;
       for (let j = 0; j < ctx.rowCount; j++) {
@@ -1133,8 +1268,6 @@ function evalExpr(e: Expr, ctx: EvalContext): number | null {
         if (truthy(evalExpr(e.condition, rowCtx)) === true) {
           const v = ctx.valueAt(e.variable, j);
           if (v != null) matched.push(v);
-          // COUNTA also counts text values (the docs), so a matching row
-          // counts when its cell holds anything but blank.
           if (cellIsNonBlank(ctx.rawTextAt(e.variable, j), v)) matchedNonBlank++;
         }
       }
@@ -1209,22 +1342,32 @@ function evalExpr(e: Expr, ctx: EvalContext): number | null {
     case "call": {
       // A one-variable aggregate reads the whole column, not one row.
       if (AGGREGATES.includes(e.name) && e.args.length === 1 && e.args[0].kind === "var") {
+        const varName = e.args[0].name;
         // Prism: unlike the other summary functions, COUNT only reports
         // in rows that contain non-blank values (function reference,
         // COUNT(Variable)) — the windowed COUNT already blanks blank
         // rows the same way, so the plain form matches it here.
-        if (e.name === "COUNT" && ctx.value(e.args[0].name) == null) return null;
-        if (e.name === "COUNTA") {
-          // COUNTA also counts text values (the docs) — values() is
-          // numeric-only, so count the column's non-blank cells from
-          // their raw text instead.
-          let n = 0;
-          for (let j = 0; j < ctx.rowCount; j++) {
-            if (cellIsNonBlank(ctx.rawTextAt(e.args[0].name, j), ctx.valueAt(e.args[0].name, j))) n++;
-          }
-          return n;
+        if (e.name === "COUNT" && ctx.value(varName) == null) return null;
+        // COUNTA also counts text values (the docs) — values() is
+        // numeric-only, so count the column's non-blank cells from their
+        // raw text instead. Every aggregate here is row-independent (the
+        // COUNT blank-row rule above is the only per-row part), so with a
+        // broadcast memo it is computed once and shared by all rows.
+        const memo = ctx.broadcast;
+        if (memo) {
+          const hit = memo.plain.get(e);
+          if (hit !== undefined) return hit;
+          const computed =
+            e.name === "COUNTA"
+              ? countNonBlankCells(ctx, varName)
+              : e.name === "COUNT"
+                ? ctx.values(varName).length
+                : aggregate(e.name, ctx.values(varName));
+          memo.plain.set(e, computed);
+          return computed;
         }
-        return aggregate(e.name, ctx.values(e.args[0].name));
+        if (e.name === "COUNTA") return countNonBlankCells(ctx, varName);
+        return aggregate(e.name, ctx.values(varName));
       }
       if (e.name === "IF") {
         const cond = truthy(evalExpr(e.args[0], ctx));
@@ -1248,6 +1391,26 @@ function evalExpr(e: Expr, ctx: EvalContext): number | null {
         const vArg = e.args[0];
         const k = evalExpr(e.args[1], ctx);
         if (vArg.kind !== "var" || k == null || k < 0 || k > 100) return null;
+        const memo = ctx.broadcast;
+        if (memo) {
+          // The sorted column is shared; only k (which may vary by row)
+          // is evaluated per row, and each distinct k computes once.
+          let byK = memo.percentile.get(e);
+          if (!byK) {
+            byK = new Map();
+            memo.percentile.set(e, byK);
+          }
+          const hit = byK.get(k);
+          if (hit !== undefined) return hit;
+          let sorted = memo.sorted.get(vArg.name);
+          if (!sorted) {
+            sorted = [...ctx.values(vArg.name)].sort((a, b) => a - b);
+            memo.sorted.set(vArg.name, sorted);
+          }
+          const v = percentileOfSorted(sorted, k);
+          byK.set(k, v);
+          return v;
+        }
         return percentileOf(ctx.values(vArg.name), k);
       }
       const args = e.args.map((a) => evalExpr(a, ctx));
@@ -1304,6 +1467,22 @@ function evalExpr(e: Expr, ctx: EvalContext): number | null {
           return a < -1 || a > 1 ? null : Math.acos(a);
         case "ATAN":
           return Math.atan(a);
+        case "SINH": {
+          const v = Math.sinh(a);
+          return Number.isFinite(v) ? v : null;
+        }
+        case "COSH": {
+          const v = Math.cosh(a);
+          return Number.isFinite(v) ? v : null;
+        }
+        case "TANH":
+          return Math.tanh(a);
+        case "ASINH":
+          return Math.asinh(a);
+        case "ACOSH":
+          return a < 1 ? null : Math.acosh(a);
+        case "ATANH":
+          return Math.abs(a) >= 1 ? null : Math.atanh(a);
         case "FLOOR":
           return Math.floor(a);
         case "CEIL":
@@ -1388,18 +1567,83 @@ export function validateFormula(data: TableData, formula: string, self?: string)
   return textMisuse(parsed.ast);
 }
 
+/** Whether a formula reads only its own row: no whole-column aggregate
+ *  (plain or conditional), no window function, no PERCENTILE. Such a
+ *  variable can be re-evaluated for just the rows that changed (see the
+ *  incremental path in recomputeCalculated); anything else runs whole. */
+function isRowLocal(ast: Expr): boolean {
+  let ok = true;
+  const walk = (e: Expr): void => {
+    if (!ok) return;
+    switch (e.kind) {
+      case "condagg":
+      case "window":
+        ok = false;
+        return;
+      case "call":
+        if (e.name === "PERCENTILE" || (AGGREGATES.includes(e.name) && e.args.length === 1 && e.args[0].kind === "var")) {
+          ok = false;
+          return;
+        }
+        e.args.forEach(walk);
+        return;
+      case "unary":
+        walk(e.expr);
+        return;
+      case "binary":
+        walk(e.left);
+        walk(e.right);
+        return;
+      default:
+        return;
+    }
+  };
+  walk(ast);
+  return ok;
+}
+
 /**
  * Recomputes every calculated variable's values into the table's rows, in
  * dependency order (a formula may use another calculated variable). The
  * same TableData back when nothing changes, so an unrelated edit costs no
  * recompute downstream. A formula that cannot run blanks its column and
  * records its `error`; the other variables still compute.
+ *
+ * With `prev` (the previous version of this same table, from trusted
+ * in-memory state — never file text), rows whose inputs did not change
+ * keep their previous values: row-local formulas re-evaluate only dirty
+ * rows, and a variable whose inputs are untouched is skipped entirely.
+ * The result is identical to the full recompute; without a usable prev
+ * (shape or evaluation-shaping metadata changed) this is the full path.
  */
-export function recomputeCalculated(data: TableData): TableData {
+export function recomputeCalculated(data: TableData, prev?: TableData): TableData {
   const vars = data.calculated ?? [];
   if (vars.length === 0) return data;
   const columns = data.columns.slice(1);
   const present = new Set(columns);
+  // The incremental plan's gate: same shape and same evaluation-shaping
+  // metadata (excluded cells, X conversion, summary/grouping shape), so a
+  // row's previous value is comparable cell-for-cell. Anything else is a
+  // full recompute, exactly as before.
+  const incPrev =
+    prev &&
+    prev.rows.length === data.rows.length &&
+    prev.columns.length === data.columns.length &&
+    prev.columns.every((c, i) => c === data.columns[i]) &&
+    [...(prev.excluded ?? [])].sort().join("\n") === [...(data.excluded ?? [])].sort().join("\n") &&
+    prev.xFormat === data.xFormat &&
+    JSON.stringify(prev.xConversion ?? null) === JSON.stringify(data.xConversion ?? null) &&
+    prev.summaryFormat === data.summaryFormat &&
+    prev.groups === data.groups &&
+    prev.replicates === data.replicates &&
+    prev.subgroups === data.subgroups &&
+    JSON.stringify(prev.rowGroups ?? null) === JSON.stringify(data.rowGroups ?? null) &&
+    (prev.summary === undefined) === (data.summary === undefined)
+      ? prev
+      : null;
+  const prevVars = new Map((incPrev?.calculated ?? []).map((v) => [v.name, v] as const));
+  /** Rows whose value changed, per calculated variable (for downstream vars). */
+  const changedByVar = new Map<string, Set<number>>();
   // A variable whose column is gone (deleted, or a hand-edited file) keeps
   // its definition but cannot run — it reads as an error, never a crash.
   const table = readTable(data);
@@ -1496,12 +1740,20 @@ export function recomputeCalculated(data: TableData): TableData {
       if (done) return cell(done[j] ?? null);
       return byName.get(dep)?.cells[j] ?? null;
     };
+    // One broadcast memo + one filtered-values cache per variable: every
+    // row's context shares them, so a whole-column aggregate (and a calc
+    // input's filtered values) is built once, not once per row.
+    const broadcast = createBroadcastMemo();
+    const valuesCache = new Map<string, number[]>();
     const makeRowCtx = (r: number): EvalContext => ({
       value: (dep) => readValueAt(dep, r),
       values: (dep) => {
+        const cached = valuesCache.get(dep);
+        if (cached !== undefined) return cached;
         const done = computed.get(dep);
-        if (done) return done.filter((v): v is number => v != null);
-        return byName.get(dep)?.values ?? [];
+        const values = done ? done.filter((v): v is number => v != null) : (byName.get(dep)?.values ?? []);
+        valuesCache.set(dep, values);
+        return values;
       },
       valueAt: readValueAt,
       rawTextAt: readRawTextAt,
@@ -1509,6 +1761,7 @@ export function recomputeCalculated(data: TableData): TableData {
       row: r,
       seed: seedOf(name, vars.find((v) => v.name === name)?.formula ?? ""),
       windowColumn: (node) => ensureWindow(node),
+      broadcast,
     });
     // Window functions evaluate as a whole-column pass: each window node
     // in this formula gets its full column computed once (a window inside
@@ -1546,9 +1799,80 @@ export function recomputeCalculated(data: TableData): TableData {
     };
     collectWindows(ast);
     for (const w of windowNodes) ensureWindow(w);
+    const isTextVar = ast.kind === "call" && ast.name === "CONCATENATE";
+    const ownCol = columns.indexOf(name) + 1;
+    // Which rows must this variable re-evaluate? Against the previous
+    // version: rows whose inputs changed — a dependency cell changed, an
+    // upstream calculated value changed, or this variable's own column was
+    // written directly. A whole-column formula (aggregate, window,
+    // PERCENTILE) cannot be partially re-evaluated: with any dirty input
+    // it runs in full, and with none it is skipped by the carry-over below.
+    let dirty: Set<number> | null = null;
+    if (incPrev && ownCol >= 1 && prevVars.get(name)?.formula === vars.find((v) => v.name === name)?.formula) {
+      dirty = new Set<number>();
+      for (let r = 0; r < data.rows.length; r++) {
+        if ((incPrev.rows[r][ownCol] ?? null) !== (data.rows[r][ownCol] ?? null)) dirty.add(r);
+      }
+      for (const dep of deps) {
+        const depChanged = changedByVar.get(dep);
+        if (depChanged) {
+          for (const r of depChanged) dirty.add(r);
+          continue;
+        }
+        if (vars.some((v) => v.name === dep)) {
+          dirty = null; // a calculated input with no change record: be safe, run whole
+          break;
+        }
+        // The evaluator reads a plain dependency through byName (last
+        // duplicate wins), so the dirty check watches that same column.
+        const ci = columns.lastIndexOf(dep) + 1;
+        for (let r = 0; r < data.rows.length; r++) {
+          if ((incPrev.rows[r][ci] ?? null) !== (data.rows[r][ci] ?? null)) dirty.add(r);
+        }
+      }
+      // Previous blanks from an error are not computed values: if this
+      // variable or a calculated dependency errored in prev, rows whose
+      // inputs read unchanged (blank before, blank now) may still owe a
+      // fresh value (IS_DEFINED of a recovered blank is 0, not blank),
+      // so carry-over is unsafe — run whole.
+      if (dirty && (prevVars.get(name)?.error || deps.some((d) => prevVars.get(d)?.error))) dirty = null;
+      // Text variables are not exempt from the whole-column rule: a
+      // CONCATENATE can embed an aggregate/window (CONCATENATE("sum=",
+      // SUM(A))), whose value changes on every row when one input cell
+      // changes — carrying untouched rows would leave stale text.
+      if (dirty && !isRowLocal(ast) && dirty.size > 0) dirty = null;
+    }
     // A CONCATENATE formula evaluates as text, not numbers — its values
     // go in the text map, and a join that comes to nothing stays blank.
-    if (ast.kind === "call" && ast.name === "CONCATENATE") {
+    if (dirty && isTextVar) {
+      const texts: (string | null)[] = new Array(data.rows.length).fill(null);
+      for (let r = 0; r < data.rows.length; r++) {
+        if (dirty.has(r)) {
+          const joined = evalText(ast, makeRowCtx(r));
+          texts[r] = joined === "" ? null : joined;
+        } else {
+          texts[r] = incPrev!.rows[r][ownCol] ?? null;
+        }
+      }
+      computedText.set(name, texts);
+    } else if (dirty) {
+      const values: (number | null)[] = new Array(data.rows.length).fill(null);
+      for (let r = 0; r < data.rows.length; r++) {
+        if (dirty.has(r)) {
+          values[r] = evalExpr(ast, makeRowCtx(r));
+          continue;
+        }
+        const t = incPrev!.rows[r][ownCol] ?? null;
+        const n = t === null ? null : parseCell(t);
+        // Carry-over is exact only for canonical cell text of a nonzero
+        // finite value (the formatter's round-trip: cell(n) === t, since
+        // formatCellNumber is String(v) and parses back to the same
+        // double). A stored blank may hide Infinity or NaN, and "0" loses
+        // the sign of -0 — both evaluate fresh, as does hand-edited text.
+        values[r] = n !== null && n !== 0 && cell(n) === t ? n : evalExpr(ast, makeRowCtx(r));
+      }
+      computed.set(name, values);
+    } else if (isTextVar) {
       const texts: (string | null)[] = [];
       for (let r = 0; r < data.rows.length; r++) {
         const joined = evalText(ast, makeRowCtx(r));
@@ -1561,6 +1885,23 @@ export function recomputeCalculated(data: TableData): TableData {
         values.push(evalExpr(ast, makeRowCtx(r)));
       }
       computed.set(name, values);
+    }
+    if (incPrev && ownCol >= 1) {
+      const changed = new Set<number>();
+      for (let r = 0; r < data.rows.length; r++) {
+        if (isTextVar) {
+          if ((computedText.get(name)![r] ?? null) !== (incPrev.rows[r][ownCol] ?? null)) changed.add(r);
+          continue;
+        }
+        const value = computed.get(name)?.[r] ?? null;
+        // Equal cell text proves equal values only for a nonzero finite
+        // double (its text round-trips). Blank (null/Infinity/NaN) and
+        // ±0 texts are ambiguous — the previous exact value is
+        // unrecoverable from text, so downstream rows re-evaluate.
+        const ambiguous = value === null || !Number.isFinite(value) || value === 0;
+        if (ambiguous || cell(value) !== (incPrev.rows[r][ownCol] ?? null)) changed.add(r);
+      }
+      changedByVar.set(name, changed);
     }
   }
   // Materialize: only the calculated columns change; every other cell —
@@ -1592,6 +1933,17 @@ export function recomputeCalculated(data: TableData): TableData {
   if (!rowsChanged && !errorsChanged) return data;
   return { ...data, rows, calculated };
 }
+
+/** Recompute against the previous version of this table (the edit funnel
+ *  and the formula setters have it): rows whose inputs did not change keep
+ *  their previous values — row-local formulas re-evaluate only dirty rows,
+ *  and a variable whose inputs are untouched is skipped entirely. The
+ *  result is identical to recomputeCalculated(data).
+ *
+ *  `prev` must be trusted in-memory state, never file text: a hand-edited
+ *  file's calc values are recomputed from scratch at load (no prev). */
+export const recomputeCalculatedFrom = (data: TableData, prev: TableData): TableData =>
+  recomputeCalculated(data, prev);
 
 /** Adds a calculated variable — a new column holding the formula's values.
  *  The name must be free, the formula must read, and every variable it
@@ -1644,7 +1996,7 @@ export function makeCalculatedVariable(
     ...data,
     calculated: [...(data.calculated ?? []), { name, formula: formula.trim() }],
   };
-  return { data: recomputeCalculated(next) };
+  return { data: recomputeCalculated(next, data) };
 }
 
 /** Changes a calculated variable's formula (its values follow at once). */
@@ -1660,7 +2012,7 @@ export function setCalculatedFormula(
     ...data,
     calculated: (data.calculated ?? []).map((v) => (v.name === name ? { name, formula: formula.trim() } : v)),
   };
-  return { data: recomputeCalculated(next) };
+  return { data: recomputeCalculated(next, data) };
 }
 
 /** Removes a calculated variable and its column (its values go with it).

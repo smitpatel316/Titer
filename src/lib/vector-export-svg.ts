@@ -15,6 +15,10 @@ export interface SvgNode {
   parts?: (string | SvgNode)[];
 }
 
+/** A plain SVG decimal number. `Number()` alone also accepts "" (as 0)
+ *  and "0x10" (as 16) — both silent coercions of malformed lengths. */
+const DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
 const decodeEntities = (s: string): string =>
   s
     .replace(/&lt;/g, "<")
@@ -64,6 +68,7 @@ export function parseSvg(svg: string): SvgNode {
     const tag = tagMatch[0];
     at += tag.length;
     const attrs: Record<string, string> = {};
+    const seenAttrs = new Set<string>();
     for (;;) {
       skipWs();
       if (at >= n) throw new VectorExportError("Unterminated element in SVG.");
@@ -78,6 +83,8 @@ export function parseSvg(svg: string): SvgNode {
       const nameMatch = /^[A-Za-z_:][A-Za-z0-9_.:-]*/.exec(svg.slice(at));
       if (!nameMatch) throw new VectorExportError(`Malformed attribute in <${tag}>.`);
       const name = nameMatch[0];
+      if (seenAttrs.has(name)) throw new VectorExportError(`Duplicate attribute ${name} in <${tag}>.`);
+      seenAttrs.add(name);
       at += name.length;
       skipWs();
       let value = "";
@@ -320,8 +327,10 @@ function parseTransform(value: string | undefined): Matrix {
   const re = /(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^)]*)\)/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(value)) !== null) {
-    const nums = match[2]!.split(/[\s,]+/).filter(Boolean).map(Number);
-    if (nums.some((x) => !Number.isFinite(x))) continue;
+    const tokens = match[2]!.split(/[\s,]+/).filter(Boolean);
+    const nums = tokens.map(Number);
+    if (tokens.some((t) => !DECIMAL_RE.test(t)) || nums.some((x) => !Number.isFinite(x)))
+      throw new VectorExportError(`Bad transform “${value}” in SVG.`);
     let t: Matrix = IDENTITY;
     if (match[1] === "translate") t = [1, 0, 0, 1, nums[0] ?? 0, nums[1] ?? 0];
     else if (match[1] === "scale") t = [nums[0] ?? 1, 0, 0, nums[1] ?? nums[0] ?? 1, 0, 0];
@@ -332,12 +341,20 @@ function parseTransform(value: string | undefined): Matrix {
       const cx = nums[1] ?? 0;
       const cy = nums[2] ?? 0;
       t = [cos, sin, -sin, cos, cx - cos * cx + sin * cy, cy - sin * cx - cos * cy];
-    } else if (match[1] === "matrix" && nums.length >= 6)
+    } else if (match[1] === "matrix") {
+      // A matrix() that is not six numbers is malformed (Low#101):
+      // refuse loudly instead of silently falling through to identity.
+      if (nums.length !== 6) throw new VectorExportError(`Bad transform “${value}” in SVG.`);
       t = [nums[0]!, nums[1]!, nums[2]!, nums[3]!, nums[4]!, nums[5]!];
+    }
     else if (match[1] === "skewX") t = [1, 0, Math.tan(((nums[0] ?? 0) * Math.PI) / 180), 1, 0, 0];
     else if (match[1] === "skewY") t = [1, Math.tan(((nums[0] ?? 0) * Math.PI) / 180), 0, 1, 0, 0];
     m = multiply(m, t);
   }
+  // Anything the known functions did not consume (rotateX, garbage) is
+  // not silently dropped (Low#101): the transform refuses as a whole.
+  const leftover = value.replace(/(?:matrix|translate|scale|rotate|skewX|skewY)\s*\([^)]*\)/g, "").replace(/[\s,]/g, "");
+  if (leftover) throw new VectorExportError(`Bad transform “${value}” in SVG.`);
   return m;
 }
 
@@ -356,10 +373,18 @@ export function parsePathData(d: string): PathSeg[] {
   const tokens: (string | number)[] = [];
   const re = /[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
   let m: RegExpExecArray | null;
+  let scanned = 0;
   while ((m = re.exec(d)) !== null) {
+    // Anything between tokens other than separators is garbage the regex
+    // stepped over ("XYZ" would otherwise read as a close-path): a path
+    // that cannot be read whole is an error, never a silent misread.
+    if (!/^[\s,]*$/.test(d.slice(scanned, m.index)))
+      throw new VectorExportError(`Bad path data near “${d.slice(0, 40)}”.`);
+    scanned = m.index + m[0].length;
     const t = m[0];
     tokens.push(/[MmLlHhVvCcSsQqTtAaZz]/.test(t) ? t : Number(t));
   }
+  if (!/^[\s,]*$/.test(d.slice(scanned))) throw new VectorExportError(`Bad path data near “${d.slice(0, 40)}”.`);
   const segs: PathSeg[] = [];
   let i = 0;
   let cx = 0;
@@ -522,6 +547,10 @@ function arcToCubics(
   x2: number,
   y2: number,
 ): PathSeg[] {
+  // Non-finite operands (or a NaN endpoint) draw nothing honest (Low#102):
+  // fall back to a straight line to a finite endpoint, else no segment.
+  if (![x1, y1, rx, ry, phi, x2, y2].every(Number.isFinite))
+    return Number.isFinite(x2) && Number.isFinite(y2) ? [{ kind: "L", x: x2, y: y2 }] : [];
   if (rx === 0 || ry === 0) return [{ kind: "L", x: x2, y: y2 }];
   const cos = Math.cos(phi);
   const sin = Math.sin(phi);
@@ -573,7 +602,12 @@ function arcToCubics(
     const p2: [number, number] = [p3[0] - t * tangent(a1)[0], p3[1] - t * tangent(a1)[1]];
     out.push({ kind: "C", x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1], x: p3[0], y: p3[1] });
   }
-  return out;
+  // A degenerate centre (zero denominator) can still yield non-finite
+  // parts from finite operands (Low#102): one bad part falls back to
+  // the endpoint line instead of poisoning the path.
+  const finitePart = (s: PathSeg) =>
+    s.kind !== "C" || [s.x1, s.y1, s.x2, s.y2, s.x, s.y].every(Number.isFinite);
+  return out.every(finitePart) ? out : [{ kind: "L", x: x2, y: y2 }];
   function pointOnEllipse(a: number): [number, number] {
     return [
       cx + rxS * Math.cos(a) * cos - ryS * Math.sin(a) * sin,
@@ -614,7 +648,9 @@ function paintOf(value: string | undefined, colorMode: ColorMode): Paint {
 }
 
 export const fmt = (n: number) => {
-  if (!Number.isFinite(n)) return "0";
+  // A non-finite coordinate is malformed input, never a silent 0: the
+  // drawing either converts whole or errors so the caller can fall back.
+  if (!Number.isFinite(n)) throw new VectorExportError("A value in the drawing is not finite — it cannot be drawn as vector output.");
   if (Number.isInteger(n)) return String(n);
   return n.toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
 };
@@ -807,9 +843,16 @@ function roundedRectSegs(x: number, y: number, w: number, h: number, rx: number,
 
 function shapeSegs(node: SvgNode): PathSeg[] | null {
   const a = node.attrs;
+  // An absent length takes its default; a present one that does not read
+  // as a finite number ("NaN", "1e999", "100%") is malformed input — an
+  // error here, not a silent 0 that moves the shape.
   const num = (v: string | undefined, d = 0) => {
-    const n = Number(v);
-    return v === undefined || !Number.isFinite(n) ? d : n;
+    if (v === undefined) return d;
+    const t = v.trim();
+    const n = Number(t);
+    if (!DECIMAL_RE.test(t) || !Number.isFinite(n))
+      throw new VectorExportError(`Bad length “${v}” on <${node.tag}> in SVG.`);
+    return n;
   };
   switch (node.tag) {
     case "path": {
@@ -852,8 +895,14 @@ function shapeSegs(node: SvgNode): PathSeg[] | null {
     }
     case "polyline":
     case "polygon": {
-      const pts = (a.points ?? "").trim().split(/[\s,]+/).filter(Boolean).map(Number);
-      if (pts.length < 4 || pts.some((n) => !Number.isFinite(n))) return null;
+      const tokens = (a.points ?? "").trim().split(/[\s,]+/).filter(Boolean);
+      const pts = tokens.map(Number);
+      // A dangling half-point or a non-finite coordinate is malformed
+      // input, not a shorter shape: error rather than draw part of it.
+      // One whole point paints nothing, in SVG as here, so it stays null.
+      if (tokens.some((t) => !DECIMAL_RE.test(t)) || pts.some((n) => !Number.isFinite(n)) || pts.length % 2 !== 0)
+        throw new VectorExportError(`Bad points on <${node.tag}> in SVG.`);
+      if (pts.length < 4) return null;
       const segs: PathSeg[] = [{ kind: "M", x: pts[0]!, y: pts[1]! }];
       for (let i = 2; i + 1 < pts.length; i += 2) segs.push({ kind: "L", x: pts[i]!, y: pts[i + 1]! });
       if (node.tag === "polygon") segs.push({ kind: "Z" });
@@ -933,6 +982,10 @@ export function walk(
       return;
     case "image":
       throw new VectorExportError("An <image> element cannot be drawn as vector output — it is raster content.");
+    case "use":
+      // A <use> clones another element; the converter does not resolve
+      // references, so the clone would vanish from vector output.
+      throw new VectorExportError("A <use> element cannot be drawn as vector output — its referenced shape would be lost.");
     case "g":
     case "svg": {
       let extra = IDENTITY;

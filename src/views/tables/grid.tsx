@@ -74,26 +74,38 @@ import {
   refreshLinkedFromFile,
 } from "./linked-data";
 import {
+  applyPastedMarks,
   clearDecimalsForRange,
   clearSavedPasteSpecialOptions,
   columnsBeyond,
   convertCommaDecimals,
   copiedCellsFor,
+  COPY_CELL_LIMIT,
   dataEdge,
   defaultPasteSpecialOptions,
+  EXCLUDE_CELL_LIMIT,
+  excludeOverLimitMessage,
+  fillMarks,
   fillRange,
+  filledCellCount,
   findCells,
+  findNextCell,
   freshColumnNames,
+  integerBlockProblems,
+  integerEntryProblem,
   loadSavedPasteSpecialOptions,
+  parseTiterCellsFull,
   parseTSV,
   parseTiterCells,
   pasteOverflowAdvice,
   pasteSpecialBlock,
   pasteNames,
   plainPasteBlock,
+  rangeCellCount,
   rememberCopiedCells,
   renameColumn,
   renameGroup,
+  renameSubcolumn,
   renameSubgroup,
   rowLimit,
   savePasteSpecialOptions,
@@ -104,7 +116,9 @@ import {
   toTSV,
   toggleExcluded,
   transposeBlock,
+  transposeMarks,
   writeBlock,
+  type PastedMarks,
   type Range,
 } from "./table-data";
 import {
@@ -198,7 +212,8 @@ type Editing =
   | { kind: "cell"; r: number; c: number; value: string; typed: boolean }
   | { kind: "column"; c: number; value: string }
   | { kind: "group"; key: string; value: string }
-  | { kind: "subgroup"; group: string; key: string; value: string };
+  | { kind: "subgroup"; group: string; key: string; value: string }
+  | { kind: "subcolumn"; c: number; value: string };
 
 /** Index of the column whose span holds `x` (xs = left edges, ascending). */
 function columnAt(xs: number[], x: number): number {
@@ -297,7 +312,9 @@ export function Grid({
   // A column being resized shows its new width live; the table stores it on release.
   const [resizing, setResizing] = React.useState<{ c: number; width: number } | null>(null);
   const baseWidths = React.useMemo(() => columnWidths(data, headers), [data, headers]);
-  const widths = resizing ? baseWidths.map((w, c) => (c === resizing.c ? resizing.width : w)) : baseWidths;
+  const sizedWidths = resizing ? baseWidths.map((w, c) => (c === resizing.c ? resizing.width : w)) : baseWidths;
+  // Hidden row titles (seq 338): column 0 takes no width — display only.
+  const widths = data.hideRowTitles ? sizedWidths.map((w, c) => (c === 0 ? 0 : w)) : sizedWidths;
   const xs = React.useMemo(() => {
     const out = [0];
     for (const w of widths) out.push(out[out.length - 1] + w);
@@ -308,7 +325,7 @@ export function Grid({
 
   const scrollerRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const frozen = Boolean(data.freezeTitle);
+  const frozen = Boolean(data.freezeTitle) && !data.hideRowTitles;
   const [view, setView] = React.useState({ top: 0, left: 0, width: 800, height: 600 });
   const [sel, setSel] = React.useState<Selection>({ anchor: { r: 0, c: 1 }, focus: { r: 0, c: 1 } });
   const [editing, setEditingState] = React.useState<Editing | null>(null);
@@ -384,7 +401,8 @@ export function Grid({
   // Keep the selection inside the table when it shrinks (undo, delete, resize).
   const clampPoint = (p: Point): Point => ({
     r: Math.max(0, Math.min(nRows - 1, p.r)),
-    c: Math.max(0, Math.min(nCols - 1, p.c)),
+    // A hidden row-title column (seq 338) is never landed on.
+    c: Math.max(data.hideRowTitles ? 1 : 0, Math.min(nCols - 1, p.c)),
   });
   if (range.r1 >= nRows || range.c1 >= nCols) {
     setSel({ anchor: clampPoint(sel.anchor), focus: clampPoint(sel.focus) });
@@ -458,6 +476,14 @@ export function Grid({
       Array.from({ length: g.r1 - from }, () => source),
       "Fill Down",
     );
+    // Same silent-drop as the paste fill: a grouped/nested selection ending
+    // past the stored columns loses the excess without a word.
+    const beyondDown = columnsBeyond(data, g.c0, [source]);
+    if (beyondDown)
+      void alert(
+        "Some Values Weren't Filled",
+        `${beyondDown === 1 ? "1 column" : `${beyondDown} columns`} didn't fit in the table. ${pasteOverflowAdvice(type)}`,
+      );
   };
 
   const startEdit = (r: number, c: number, value?: string, typed = false) => {
@@ -488,6 +514,13 @@ export function Grid({
     if (c >= data.columns.length) return;
     const parts = data.columns[c].split(":");
     setEditing({ kind: "subgroup", group: parts[0], key: parts[1], value: parts[1] });
+  };
+  /** Opens the subcolumn-title editor for column `c` (seq 335): the part
+   *  after its last ":" — the bottom header's own text. */
+  const startRenameSubcolumn = (c: number) => {
+    if (c >= data.columns.length) return;
+    const name = data.columns[c];
+    setEditing({ kind: "subcolumn", c, value: name.slice(name.lastIndexOf(":") + 1) });
   };
   /** Renames the top-level group of the column `c` belongs to (the Group header
    *  row). `startRename` can't do this in a Nested table: its `nested` branch
@@ -528,6 +561,25 @@ export function Grid({
         return;
       }
     }
+    // Hidden row titles (seq 338) take no typed edit: the editor would be
+    // invisible (zero width), so refuse loudly instead of writing blind.
+    if (!cancel && ed.kind === "cell" && ed.c === 0 && data.hideRowTitles && value !== (data.rows[ed.r]?.[0] ?? "")) {
+      void alert("Row Titles Are Hidden", "Show the row-title column to edit it (right-click a row number — Show Row Titles).", "error");
+      return;
+    }
+    // Integer-only columns (seq 337): a non-integer entry is refused
+    // loudly and the editor stays open with the typed text — never
+    // silently rounded, never silently dropped. A calculated column's
+    // plain typing is ignored below anyway, so it is not checked here.
+    if (
+      !cancel &&
+      ed.kind === "cell" &&
+      !isCalculatedColumn(data, data.columns[ed.c]) &&
+      integerEntryProblem(data, ed.c, value || null) !== null
+    ) {
+      void alert("Not an Integer", integerEntryProblem(data, ed.c, value)!, "error");
+      return;
+    }
     editingRef.current = null;
     if (!cancel && ed.kind === "cell") {
       // A calculated column's values are computed, never typed: a plain
@@ -542,6 +594,11 @@ export function Grid({
     }
     if (!cancel && ed.kind === "group")
       update(renameGroup(data, ed.key, value), "Rename Group", { renamed: { [ed.key]: value } });
+    if (!cancel && ed.kind === "subcolumn") {
+      const next = renameSubcolumn(data, ed.c, value);
+      if (next.columns[ed.c] !== data.columns[ed.c])
+        update(next, "Rename Subcolumn", { renamed: { [data.columns[ed.c]]: next.columns[ed.c] } });
+    }
     if (!cancel && ed.kind === "subgroup") {
       // Pass the renamed columns through, so per-point styles in the subgroup
       // follow the rename instead of being dropped with their old column names.
@@ -622,8 +679,23 @@ export function Grid({
     };
     if (steps[e.key]) move(...steps[e.key], extend);
     else if (e.key === "Backspace" || e.key === "Delete") clear(range);
+    // Seq 779: Shift+F2 renames the active column's header (the keyboard
+    // path to what double-click / the context menu do with the mouse).
+    // Enter commits, Escape cancels, and finishEdit returns focus to the
+    // grid input either way. On grouped tables this opens the group
+    // header; on nested tables Shift+F2 opens the subgroup (bottom)
+    // header, and Ctrl+Shift+F2 opens the top-level group header — the
+    // 779 remainder: the top row was mouse-only (double-click) while
+    // the bottom row had keyboard parity.
+    else if (e.key === "F2" && e.shiftKey && e.ctrlKey && nested) startRenameGroup(active.c);
+    else if (e.key === "F2" && e.shiftKey) startRename(active.c);
     else if (e.key === "F2") startEdit(active.r, active.c);
-    else if (e.key === "Escape") setSel({ anchor: active, focus: active });
+    // Esc closes Paste Special even when focus is back on the grid (it
+    // wins over collapsing the selection to the active cell). An Escape
+    // another control already handled (Find, say) is theirs — it must
+    // not also discard the paste offer or collapse the selection.
+    else if (e.key === "Escape" && pasteOffer && !e.defaultPrevented) setPasteOffer(null);
+    else if (e.key === "Escape" && !e.defaultPrevented) setSel({ anchor: active, focus: active });
     else if (e.key === " " && e.shiftKey) setSel({ anchor: { r: range.r0, c: 0 }, focus: { r: range.r1, c: lastCol } });
     else if (e.key === " " && e.ctrlKey) setSel({ anchor: { r: 0, c: range.c0 }, focus: { r: lastRow, c: range.c1 } });
     else return; // other keys type into the input, which starts editing
@@ -633,6 +705,21 @@ export function Grid({
   const onCopy = (e: React.ClipboardEvent, cut = false) => {
     if (editing) return;
     e.preventDefault();
+    // Grid ceiling: the three clipboard formats are built synchronously for
+    // the whole range — past COPY_CELL_LIMIT cells that build freezes the UI
+    // for seconds and pins hundreds of MB of strings. Refuse loudly instead
+    // (a cut refuses too: clearing after a copy that never happened would
+    // lose the values).
+    const copyCells = rangeCellCount(data, range);
+    if (copyCells > COPY_CELL_LIMIT) {
+      void alert(
+        "Copy Too Large",
+        `That selection holds ${copyCells.toLocaleString()} cells — over the ${COPY_CELL_LIMIT.toLocaleString()}-cell ` +
+          "copy limit. Select a smaller range and copy again.",
+        "error",
+      );
+      return;
+    }
     const tsv = toTSV(data, range, separator);
     // A real table alongside the text (seq 430): Word and Excel paste the
     // HTML form as a table instead of unformatted text. The TSV stays — other
@@ -728,22 +815,56 @@ export function Grid({
     if (editing) return;
     e.preventDefault();
     const opts = loadSavedPasteSpecialOptions() ?? defaultPasteSpecialOptions();
-    const block = plainPasteBlock(
-      e.clipboardData.getData("text/html") || null,
-      e.clipboardData.getData("text/plain"),
-      opts,
-      e.clipboardData.getData(TITER_CELLS_MIME) || null,
-    );
+    const payload = e.clipboardData.getData(TITER_CELLS_MIME) || null;
+    let block: ReturnType<typeof plainPasteBlock>;
+    try {
+      block = plainPasteBlock(
+        e.clipboardData.getData("text/html") || null,
+        e.clipboardData.getData("text/plain"),
+        opts,
+        payload,
+      );
+    } catch (err) {
+      void alert("Couldn't Paste", err instanceof Error ? err.message : "The clipboard text couldn't be read as cells.");
+      return;
+    }
+    // The payload's marks ride with its block, so an excluded cell pastes
+    // excluded — whenever the payload supplied the block, as
+    // `plainPasteBlock` returns it before the text formats. (Paste
+    // Special drops them because it pastes the text block instead;
+    // a plain paste under the older-text default still pastes the
+    // payload, so its marks must ride along.)
+    const marks = parseTiterCellsFull(payload)?.marks ?? null;
     const single = block.length === 1 && block[0].length === 1;
     // One value pasted over a selection fills it, as in Excel.
     if (single && (range.r0 !== range.r1 || range.c0 !== range.c1)) {
       const g = fillable(range);
       const filled = Array.from({ length: g.r1 - g.r0 + 1 }, () => Array(g.c1 - g.c0 + 1).fill(block[0][0]));
+      // The one-value fill writes directly (below pasteBlock's guard), so
+      // the integer check runs here too (seq 337).
+      if (integerBlockProblems(data, g.r0, g.c0, filled).length) {
+        void alert(
+          "Some Values Aren't Integers",
+          `Nothing was pasted: “${block[0][0]}” isn't a whole number, and the selection includes an integer-only column.`,
+          "error",
+        );
+        return;
+      }
       let next = writeBlock(data, g.r0, g.c0, filled, type, separator);
       if (opts.manyDigits) next = clearDecimalsForRange(next, g.c0, filled[0].length);
+      if (marks) next = applyPastedMarks(next, g.r0, g.c0, fillMarks(marks, filled.length, filled[0].length));
       update(next, "Paste");
+      // The fill path writes directly (pasteBlock's warning is bypassed):
+      // on a grouped/nested table a selection ending in the empty columns
+      // past the stored ones would drop the excess cells silently.
+      const beyondFill = columnsBeyond(data, g.c0, filled);
+      if (beyondFill)
+        void alert(
+          "Some Values Weren't Pasted",
+          `${beyondFill === 1 ? "1 column" : `${beyondFill} columns`} didn't fit in the table. ${pasteOverflowAdvice(type)}`,
+        );
     } else {
-      pasteBlock(block, "Paste", { manyDigits: opts.manyDigits });
+      pasteBlock(block, "Paste", { manyDigits: opts.manyDigits }, marks);
     }
   };
 
@@ -788,7 +909,13 @@ export function Grid({
       else if (cmd === "fill-down") fillDown();
       else if (cmd === "paste-transposed") void pasteTransposed();
       else if (cmd === "delete") clear(range);
-      else if (cmd === "exclude") update(toggleExcluded(data, range), "Exclude / Include");
+      else if (cmd === "exclude") {
+        // Grid ceiling: refuse a whole-huge-table toggle loudly instead of
+        // formatting and retaining a "row,col" string per filled cell.
+        if (filledCellCount(data, range, EXCLUDE_CELL_LIMIT) > EXCLUDE_CELL_LIMIT)
+          void alert("Too Many Cells to Exclude", excludeOverLimitMessage, "error");
+        else update(toggleExcluded(data, range), "Exclude / Include");
+      }
       else if (cmd === "paste-link") void pasteLink(range);
       else if (cmd === "refresh-link") void refreshLink();
       else if (cmd === "break-link") breakLink();
@@ -805,7 +932,13 @@ export function Grid({
   // ── Find ─────────────────────────────────────────────────────────────
 
   const [query, setQuery] = React.useState<string | null>(null); // null: the find bar is closed
-  const matches = React.useMemo(() => (query ? findCells(data, query) : []), [data, query]);
+  // Capped (grid ceiling): a common query over a huge table matches millions
+  // of cells; findCells stops at FIND_MATCH_LIMIT and says so, instead of
+  // retaining every match object per keystroke in the find bar.
+  const { matches, truncated: matchesTruncated } = React.useMemo(
+    () => (query ? findCells(data, query) : { matches: [], truncated: false }),
+    [data, query],
+  );
   const current = matches.findIndex((m) => m.r === active.r && m.c === active.c);
   const findRef = React.useRef<HTMLInputElement>(null);
 
@@ -823,8 +956,12 @@ export function Grid({
     if (!matches.length) return;
     const after = (m: Point) => m.r > active.r || (m.r === active.r && m.c > active.c);
     const before = (m: Point) => m.r < active.r || (m.r === active.r && m.c < active.c);
+    // Past the capped prefix a direct scan takes the step (the prefix alone
+    // would wrap to the first match and skip everything beyond the cap).
+    const stepped = matchesTruncated ? findNextCell(data, query, active, dir) : null;
     const m =
-      dir === 1 ? (matches.find(after) ?? matches[0]) : (matches.findLast(before) ?? matches[matches.length - 1]);
+      stepped ??
+      (dir === 1 ? (matches.find(after) ?? matches[0]) : (matches.findLast(before) ?? matches[matches.length - 1]));
     setSel({ anchor: m, focus: m });
     reveal(m);
   };
@@ -856,6 +993,21 @@ export function Grid({
      *  Special." (walk2/07 item 33) — checked here, saved on Paste. */
     saveAsDefault: boolean;
   } | null>(null);
+
+  // Esc closes Paste Special from anywhere — focus inside the dialog or
+  // back on the grid — and returns focus to the grid input. (A keydown
+  // listener, not a handler on the dialog div: jsx-a11y forbids key
+  // handlers on non-interactive elements.)
+  React.useEffect(() => {
+    if (!pasteOffer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setPasteOffer(null);
+      focusGrid();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pasteOffer]);
 
   /** The clipboard's text, or null when it can't be read (no permission, or
    *  nothing copied) — the menu has no clipboard event to fall back on. */
@@ -923,21 +1075,40 @@ export function Grid({
    *  table, warning about columns that don't fit), and selects what landed.
    *  With `manyDigits` (seq 428) the pasted columns also lose their
    *  decimal-places display setting, so the extra digits show. */
-  const pasteBlock = (block: (string | null)[][], label: string, opts?: { manyDigits?: boolean }) => {
+  const pasteBlock = (
+    block: (string | null)[][],
+    label: string,
+    opts?: { manyDigits?: boolean },
+    marks?: PastedMarks | null,
+  ) => {
     if (!block.length || !block[0].length) return;
+    // Integer-only columns (seq 337): the whole paste is refused, loudly,
+    // naming the offending cells — no partial write, no rounding.
+    const intProblems = integerBlockProblems(data, range.r0, range.c0, block);
+    if (intProblems.length) {
+      const named = intProblems
+        .slice(0, 3)
+        .map((p) => `“${p.value}” in column “${p.column}” (row ${p.r + 1})`)
+        .join(", ");
+      void alert(
+        "Some Values Aren't Integers",
+        `Nothing was pasted: ${named}${intProblems.length > 3 ? `, and ${intProblems.length - 3} more` : ""} ${intProblems.length === 1 ? "isn't" : "aren't"} a whole number, and those columns take integers only.`,
+        "error",
+      );
+      return;
+    }
     let next = writeBlock(data, range.r0, range.c0, block, type, separator);
     if (opts?.manyDigits) next = clearDecimalsForRange(next, range.c0, block[0].length);
+    if (marks) next = applyPastedMarks(next, range.r0, range.c0, marks);
     update(next, label);
     const beyond = columnsBeyond(data, range.c0, block);
-    // A table of summaries holds each data set on one row: rows past its
-    // limit don't fit, and are said so (a Column table of summaries holds
-    // each data set's on one row).
+    // A table of summaries holds one row: rows past its limit don't fit,
+    // and are said so.
     const below = range.r0 + block.length - rowLimit(data, type);
     if (below > 0)
       void alert(
         "Some Values Weren't Pasted",
-        `${below === 1 ? "1 row" : `${below} rows`} didn't fit: a Column table of summaries holds ` +
-          "each data set's on one row.",
+        `${below === 1 ? "1 row" : `${below} rows`} didn't fit: a Column table of summaries has only one row.`,
       );
     else if (beyond)
       void alert(
@@ -959,8 +1130,15 @@ export function Grid({
     }
     // The internal payload wins when it is there (bug 129): the titled text
     // would transpose the header into the block.
-    const block = parseTiterCells(clip.cells) ?? parseTSV(clip.text);
-    pasteBlock(transposeBlock(block), "Paste Transposed");
+    let block: ReturnType<typeof parseTSV>;
+    try {
+      block = parseTiterCells(clip.cells) ?? parseTSV(clip.text, true);
+    } catch (err) {
+      void alert("Couldn't Paste", err instanceof Error ? err.message : "The clipboard text couldn't be read as cells.");
+      return;
+    }
+    const full = parseTiterCellsFull(clip.cells);
+    pasteBlock(transposeBlock(block), "Paste Transposed", undefined, full ? transposeMarks(full.marks) : null);
   };
 
   /** Edit ▸ Paste Special…: offers the clipboard with Values / Transpose,
@@ -973,29 +1151,42 @@ export function Grid({
       return;
     }
     const saved = loadSavedPasteSpecialOptions() ?? defaultPasteSpecialOptions();
+    // Focus moves into the dialog (its Values radio autofocuses); sending
+    // it back to the grid here would strand a keyboard user outside it,
+    // where Tab only moves the cell selection.
     setPasteOffer({ text: clip.text, html: clip.html, cells: clip.cells, transpose: false, ...saved, saveAsDefault: false });
-    focusGrid();
   };
 
   const confirmPasteSpecial = () => {
     if (!pasteOffer) return;
     if (pasteOffer.saveAsDefault)
       savePasteSpecialOptions({ olderTextFormat: pasteOffer.olderTextFormat, manyDigits: pasteOffer.manyDigits });
-    const block = pasteSpecialBlock(
-      pasteOffer.html,
-      pasteOffer.text,
-      {
-        olderTextFormat: pasteOffer.olderTextFormat,
-        manyDigits: pasteOffer.manyDigits,
-      },
-      pasteOffer.cells,
-    );
+    let block: ReturnType<typeof pasteSpecialBlock>;
+    try {
+      block = pasteSpecialBlock(
+        pasteOffer.html,
+        pasteOffer.text,
+        {
+          olderTextFormat: pasteOffer.olderTextFormat,
+          manyDigits: pasteOffer.manyDigits,
+        },
+        pasteOffer.cells,
+      );
+    } catch (err) {
+      void alert("Couldn't Paste", err instanceof Error ? err.message : "The clipboard text couldn't be read as cells.");
+      return;
+    }
+    // The payload's marks align with its block unless the older text
+    // format was chosen over it (pasteSpecialBlock then parses the text).
+    const full = pasteOffer.olderTextFormat ? null : parseTiterCellsFull(pasteOffer.cells);
     pasteBlock(
       pasteOffer.transpose ? transposeBlock(block) : block,
       pasteOffer.transpose ? "Paste Transposed" : "Paste",
       { manyDigits: pasteOffer.manyDigits },
+      full ? (pasteOffer.transpose ? transposeMarks(full.marks) : full.marks) : null,
     );
     setPasteOffer(null);
+    focusGrid();
   };
 
   // ── Mouse ────────────────────────────────────────────────────────────
@@ -1076,6 +1267,7 @@ export function Grid({
         update,
         rename: startRename,
         renameGroup: startRenameGroup,
+        renameSubcolumn: startRenameSubcolumn,
         pasteNames: pasteNamesAt,
         pasteTransposed: text ? () => void pasteTransposed() : undefined,
         showGroups,
@@ -1103,7 +1295,18 @@ export function Grid({
     : null;
   const runSeries = (spec: SeriesSpec, startRow: number) => {
     if (!series) return;
-    update(fillSeries(data, series.c, startRow, generateSeries(spec)), "Create Series");
+    const values = generateSeries(spec);
+    // Integer-only columns (seq 337) refuse a fractional series loudly,
+    // the dialog staying open — never a silently rounded fill.
+    if (integerBlockProblems(data, startRow, series.c, values.map((v) => [String(v)])).length) {
+      void alert(
+        "That Series Has Fractions",
+        `Column “${data.columns[series.c]}” takes integers only, and this series produces non-whole values. Nothing was filled.`,
+        "error",
+      );
+      return;
+    }
+    update(fillSeries(data, series.c, startRow, values), "Create Series");
     setSeries(null);
   };
 
@@ -1197,7 +1400,17 @@ export function Grid({
   // While editing the name is coordinates only, and the input's own
   // value is what gets read as it is typed.
   const activeShown = cellEditing ? "" : cellText(data, inputAt.r, inputAt.c, separator, true);
-  const activeCellLabel = `${headers[inputAt.c] ?? ""}, row ${inputAt.r + 1}${cellEditing ? "" : activeShown ? `, ${activeShown}` : ", empty"}`;
+  // An excluded cell is tinted and starred for sighted users, but neither
+  // reaches a screen reader — the label (and the cell's own name below)
+  // says "excluded" outright. A multi-cell selection likewise names its
+  // extent here, the only announcement channel the activedescendant
+  // pattern has; a single-cell selection keeps the plain label.
+  const cellCount = (range.r1 - range.r0 + 1) * (range.c1 - range.c0 + 1);
+  const activeCellLabel =
+    `${headers[inputAt.c] ?? ""}, row ${inputAt.r + 1}` +
+    `${cellEditing ? "" : activeShown ? `, ${activeShown}` : ", empty"}` +
+    `${excluded.has(`${inputAt.r},${inputAt.c}`) ? ", excluded" : ""}` +
+    `${!cellEditing && cellCount > 1 ? `, ${cellCount} cells selected` : ""}`;
 
   /** The levels offered while typing a category: the active cell's column,
    *  when it is a categorical column of a Multiple Variables table and the
@@ -1216,7 +1429,7 @@ export function Grid({
 
   // A frozen column 0 gets its own sticky pane; the main pane lays out the other
   // columns from its left edge.
-  const first = frozen ? 1 : 0;
+  const first = frozen || data.hideRowTitles ? 1 : 0;
   const inFrozen = (c: number) => frozen && c === 0;
   const box = (c: number, top: number, height: number): React.CSSProperties => ({
     left: inFrozen(c) ? 0 : xs[c] - xs[first],
@@ -1260,7 +1473,7 @@ export function Grid({
           formatLabelNodes(headers[c] ?? "")
         )}
       </span>
-      {resizeHandle(c)}
+      {c === 0 && data.hideRowTitles ? null : resizeHandle(c)}
     </div>
   );
 
@@ -1315,6 +1528,8 @@ export function Grid({
       // reveal() scrolls it into the window first). Dropped while
       // editing, so the editor's own value is what gets read.
       aria-activedescendant={cellEditing ? undefined : cellId(id, inputAt.r, inputAt.c)}
+      // Seq 779: Shift+F2 renames this column's header (F2 edits the cell).
+      aria-keyshortcuts={cellEditing ? undefined : "Shift+F2"}
       value={cellEditing?.value ?? ""}
       data-grid-idle={cellEditing ? undefined : ""}
       style={box(inputAt.c, inputAt.r * ROW_H, ROW_H)}
@@ -1520,6 +1735,9 @@ export function Grid({
               {editing?.kind === "column" &&
                 !inFrozen(editing.c) &&
                 headerEditor(editing.value, box(editing.c, 0, headH))}
+              {editing?.kind === "subcolumn" &&
+                !inFrozen(editing.c) &&
+                headerEditor(editing.value, box(editing.c, nested ? 2 * HEAD_H : HEAD_H, HEAD_H))}
             </div>
           </div>
 
@@ -1574,6 +1792,7 @@ export function Grid({
           <input
             ref={findRef}
             autoFocus
+            aria-label="Find in table"
             placeholder="Find"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -1583,10 +1802,13 @@ export function Grid({
               else return;
               e.preventDefault();
             }}
-            className="h-6 w-44 rounded-md bg-control px-2 text-regular outline-none"
+            className="h-6 w-44 rounded-md bg-control px-2 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent"
           />
-          <span className="w-16 text-small text-secondary tabular-nums">
-            {query && (matches.length ? `${current + 1 || "–"} of ${matches.length}` : "No results")}
+          <span role="status" className="w-16 text-small text-secondary tabular-nums">
+            {query &&
+              (matches.length
+                ? `${current + 1 || "–"} of ${matches.length}${matchesTruncated ? "+" : ""}`
+                : "No results")}
           </span>
           <IconButton aria-label="Close Find" onClick={closeFind}>
             <XIcon />
@@ -1595,11 +1817,16 @@ export function Grid({
       )}
 
       {pasteOffer !== null && (
-        <div className="absolute top-1 right-3 z-30 flex flex-col gap-1 rounded-lg bg-surface px-2 py-1 shadow-md ring-1 ring-separator">
+        <div
+          role="dialog"
+          aria-label="Paste Special"
+          className="absolute top-1 right-3 z-30 flex flex-col gap-1 rounded-lg bg-surface px-2 py-1 shadow-md ring-1 ring-separator"
+        >
           <div className="flex items-center gap-3">
             <span className="text-regular font-medium">Paste Special</span>
             <label className="flex items-center gap-1 text-regular">
               <input
+                autoFocus
                 type="radio"
                 name="paste-special"
                 checked={!pasteOffer.transpose}
@@ -1619,7 +1846,13 @@ export function Grid({
             <Button variant="accent" size="small" onClick={confirmPasteSpecial}>
               Paste
             </Button>
-            <IconButton aria-label="Close Paste Special" onClick={() => setPasteOffer(null)}>
+            <IconButton
+              aria-label="Close Paste Special"
+              onClick={() => {
+                setPasteOffer(null);
+                focusGrid();
+              }}
+            >
               <XIcon />
             </IconButton>
           </div>
@@ -1740,6 +1973,9 @@ function Cells({
           aria-rowindex={r + 1}
           aria-colindex={c + 1}
           aria-selected={r >= selR0 && r <= selR1 && c >= selC0 && c <= selC1}
+          // Excluded is colour + a CSS "*" for sighted users; a browsing
+          // screen reader gets the word itself as the cell's name.
+          aria-label={excluded.has(`${r},${c}`) ? `${shown || "empty"}, excluded` : undefined}
           className={cn(
             "titer-grid-cell absolute truncate border-r border-b border-separator px-1.5 leading-[24px]",
             value && parseCell(value) !== null && "text-right tabular-nums",

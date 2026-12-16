@@ -107,6 +107,8 @@ export {
   type PluginDependencyCheck,
 } from "./workflow-dependency";
 export {
+  PLUGIN_CALL_MAX_PAYLOAD_CHARS,
+  PLUGIN_CALL_TIMEOUT_MS,
   PLUGIN_SAFETY_NOTICE,
   PLUGIN_WEBVIEW_ERROR_TYPE,
   PLUGIN_WEBVIEW_FRAME_URL,
@@ -126,10 +128,13 @@ export {
   onPluginUninstalled,
   pluginListingSafetyLine,
   pluginWebviewFrameKey,
+  resolvePluginCallTimeoutMs,
   setLiveGrantedPermissions,
+  setLiveDeclaredPermissions,
   clearLiveGrantedPermissions,
   teardownAllPluginWebviews,
   teardownPluginWebview,
+  type PluginCallOptions,
   type PluginHostHandler,
   type PluginHostHandlers,
   type PluginWebviewError,

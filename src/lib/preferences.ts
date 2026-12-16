@@ -11,6 +11,8 @@
 // React): the note-font hook lives in note-font.ts so figure.ts and
 // format.ts can import this module and stay pure.
 
+import { preserveCorruptStoredValue } from "./stored";
+
 // ── Zoom Reset on Switch (L1) ────────────────────────────────────────────
 
 /** Whether switching graphs/layouts resets the zoom to the fit, or keeps
@@ -387,9 +389,15 @@ export const NEW_GRAPH_DEFAULTS_CHANGED_EVENT = "titer:new-graph-defaults-change
 /** The stored new-graph defaults, or the usual defaults when nothing (or
  *  nothing usable) is stored. Never throws. */
 export function loadNewGraphDefaults(): NewGraphDefaults {
+  let raw: string | null = null;
   try {
-    const saved = JSON.parse(localStorage.getItem(NEW_GRAPH_DEFAULTS_KEY) ?? "null") as Partial<NewGraphDefaults> | null;
-    if (!saved || typeof saved !== "object") return DEFAULT_NEW_GRAPH_DEFAULTS;
+    raw = localStorage.getItem(NEW_GRAPH_DEFAULTS_KEY);
+    if (raw === null) return DEFAULT_NEW_GRAPH_DEFAULTS;
+    const saved = JSON.parse(raw) as Partial<NewGraphDefaults> | null;
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) {
+      preserveCorruptStoredValue(NEW_GRAPH_DEFAULTS_KEY, raw);
+      return DEFAULT_NEW_GRAPH_DEFAULTS;
+    }
     const d = DEFAULT_NEW_GRAPH_DEFAULTS;
     const L = NEW_GRAPH_DEFAULT_LIMITS;
     return {
@@ -413,6 +421,7 @@ export function loadNewGraphDefaults(): NewGraphDefaults {
       fontSize: clampedDefault(saved.fontSize, L.fontSize, d.fontSize),
     };
   } catch {
+    if (raw !== null) preserveCorruptStoredValue(NEW_GRAPH_DEFAULTS_KEY, raw);
     return DEFAULT_NEW_GRAPH_DEFAULTS;
   }
 }
@@ -518,15 +527,22 @@ export const DEFAULT_LOCATIONS_CHANGED_EVENT = "titer:default-locations-changed"
 /** The stored folders, or empty (the OS default) when nothing is stored.
  *  Never throws. */
 export function loadDefaultLocations(): DefaultLocations {
+  let raw: string | null = null;
   try {
-    const saved = JSON.parse(localStorage.getItem(DEFAULT_LOCATIONS_KEY) ?? "null") as Partial<DefaultLocations> | null;
-    if (!saved || typeof saved !== "object") return DEFAULT_LOCATIONS;
+    raw = localStorage.getItem(DEFAULT_LOCATIONS_KEY);
+    if (raw === null) return DEFAULT_LOCATIONS;
+    const saved = JSON.parse(raw) as Partial<DefaultLocations> | null;
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) {
+      preserveCorruptStoredValue(DEFAULT_LOCATIONS_KEY, raw);
+      return DEFAULT_LOCATIONS;
+    }
     return {
       projectsFolder: typeof saved.projectsFolder === "string" ? saved.projectsFolder : "",
       importsFolder: typeof saved.importsFolder === "string" ? saved.importsFolder : "",
       exportsFolder: typeof saved.exportsFolder === "string" ? saved.exportsFolder : "",
     };
   } catch {
+    if (raw !== null) preserveCorruptStoredValue(DEFAULT_LOCATIONS_KEY, raw);
     return DEFAULT_LOCATIONS;
   }
 }
@@ -576,9 +592,15 @@ export const CLIPBOARD_OPTIONS_CHANGED_EVENT = "titer:clipboard-options-changed"
 /** The stored clipboard options, or the current copy shape (neither title)
  *  when nothing (or nothing usable) is stored. Never throws. */
 export function loadClipboardOptions(): ClipboardOptions {
+  let raw: string | null = null;
   try {
-    const saved = JSON.parse(localStorage.getItem(CLIPBOARD_OPTIONS_KEY) ?? "null") as Partial<ClipboardOptions> | null;
-    if (!saved || typeof saved !== "object") return DEFAULT_CLIPBOARD_OPTIONS;
+    raw = localStorage.getItem(CLIPBOARD_OPTIONS_KEY);
+    if (raw === null) return DEFAULT_CLIPBOARD_OPTIONS;
+    const saved = JSON.parse(raw) as Partial<ClipboardOptions> | null;
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) {
+      preserveCorruptStoredValue(CLIPBOARD_OPTIONS_KEY, raw);
+      return DEFAULT_CLIPBOARD_OPTIONS;
+    }
     return {
       includeColumnTitles: saved.includeColumnTitles === true,
       includeRowTitles: saved.includeRowTitles === true,
@@ -587,6 +609,7 @@ export function loadClipboardOptions(): ClipboardOptions {
       ...(saved.includeBackgroundColors === true ? { includeBackgroundColors: true } : {}),
     };
   } catch {
+    if (raw !== null) preserveCorruptStoredValue(CLIPBOARD_OPTIONS_KEY, raw);
     return DEFAULT_CLIPBOARD_OPTIONS;
   }
 }
@@ -660,4 +683,40 @@ export function saveExtendedLog(on: boolean): void {
     // Not kept: the next error logs the minimum.
   }
   if (typeof window !== "undefined") window.dispatchEvent(new Event(EXTENDED_LOG_CHANGED_EVENT));
+}
+
+// ── Anonymous Usage Telemetry (Plane 10, Lane B) ─────────────────────────
+
+/** The localStorage key for the opt-in anonymous usage-telemetry consent.
+ *  Default OFF: only an explicit "1" counts as consent, so a fresh
+ *  install (and any unusable stored value) collects nothing. The
+ *  collector itself lives in telemetry-usage.ts; Lane D's Preferences
+ *  toggles call `setUsageTelemetryConsent` there, which also discards
+ *  the queued counters when consent turns off. */
+export const TELEMETRY_USAGE_KEY = "titer.telemetry-usage";
+
+/** The event the Preferences dialog dispatches after changing the
+ *  consent, so any live reader re-reads it at once. */
+export const TELEMETRY_USAGE_CHANGED_EVENT = "titer:telemetry-usage-changed";
+
+/** Whether anonymous usage telemetry is consented — false when nothing
+ *  (or nothing usable) is stored. Never throws. */
+export function loadTelemetryUsage(): boolean {
+  try {
+    return localStorage.getItem(TELEMETRY_USAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Persist the consent. Turning it off should go through
+ *  `setUsageTelemetryConsent` (telemetry-usage.ts), which discards the
+ *  accumulated counters at once; this setter only stores the flag. */
+export function saveTelemetryUsage(on: boolean): void {
+  try {
+    localStorage.setItem(TELEMETRY_USAGE_KEY, on ? "1" : "0");
+  } catch {
+    // Not kept: telemetry stays off.
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(TELEMETRY_USAGE_CHANGED_EVENT));
 }

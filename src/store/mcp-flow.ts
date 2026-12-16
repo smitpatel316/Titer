@@ -23,6 +23,7 @@ import { isSampleNode, readFlowSample, type FlowCompensationRef, type FlowGating
 import { buildPopulationStatsTable, computePopulationStats, resolvePopulationIndices, type PopulationStats } from "../flow/stats";
 import { createFlowStore, loadSample, type FlowEventStore } from "../flow/store";
 import {
+  FLOW_TRANSFORM_CONVENTION_CURRENT,
   applyFlowTransform,
   resolveTransform,
   type FlowTransformKind,
@@ -217,6 +218,7 @@ export async function executeImportFcs(
       parameters: summary.parameters.map((p) => p.name),
       datasets: summary.datasets,
       has_spillover: summary.spillover !== null && summary.spillover !== undefined,
+      time_step: summary.timeStep ?? null,
       normalisations: summary.normalisations,
       warnings: summary.warnings,
     },
@@ -596,6 +598,9 @@ export async function executeTransformFlowParameter(
       A: resolved.A,
       base: resolved.base,
       floor: resolved.floor,
+      // A transform applied now is current-convention; stamp it so the
+      // persisted ref never reads back as legacy.
+      convention: resolved.convention ?? FLOW_TRANSFORM_CONVENTION_CURRENT,
     },
   };
   const node = deps.getState().nodes[sampleId];
@@ -948,6 +953,7 @@ export async function executeExportFlowFcs(
     parameters: ref.parameters,
     sourceFluorochromes: ref.compensation?.fluorochromes ?? null,
     sourceSpillover: ref.compensation?.spillover ?? null,
+    timeStep: ref.timeStep ?? null,
   });
   return {
     result: {
@@ -959,6 +965,7 @@ export async function executeExportFlowFcs(
       total_events: out.totalEvents,
       parameters: out.parameters,
       spillover: out.spillover,
+      time_step: out.timeStep ?? null,
       path: out.path,
       bytes: out.bytes,
     },

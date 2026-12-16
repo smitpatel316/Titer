@@ -27,7 +27,7 @@ impl TiterMcpServer {
     /// also plots (one graph from multiple tables).
     #[tool(
         name = "titer_build_graph",
-        description = "Build a graph on a table: graph_type must be offered for the table's type (otherwise the error names the valid types); options is a partial GraphOptions over the type's defaults (titles, axis limits, linked analyses, palette by built-in name or { name, kind, colors }); name overrides the display name; source_table_ids adds further tables of the same type whose data sets the graph also plots. A flow graph (flow-dot, flow-density, flow-contour, flow-pseudocolor, flow-histogram) takes a flow sample's id as table_id instead — the graph is parented under the sample it plots (FlowJo must be on); options names its parameters (flowXParam, flowYParam) and populations (flowPopulationId, flowPopulationIds for histogram overlays), defaulting to the sample's first two parameters. Warnings says when a linked analysis is not computed yet.",
+        description = "Build a graph on a table: graph_type must be offered for the table's type (otherwise the error names the valid types); options is a partial GraphOptions over the type's defaults (titles, axis limits, linked analyses, palette by built-in name or { name, kind, colors }); name overrides the display name; source_table_ids adds further tables of the same type whose data sets the graph also plots. A flow graph (flow-dot-plot, flow-density-plot, flow-contour-plot, flow-pseudocolor-plot, flow-histogram) takes a flow sample's id as table_id instead — the graph is parented under the sample it plots (FlowJo must be on); options names its parameters (flowXParam, flowYParam) and populations (flowPopulationId, flowPopulationIds for histogram overlays), defaulting to the sample's first two parameters. Warnings says when a linked analysis is not computed yet. Also available as titer_create_graph, an identical alias.",
         annotations(
             title = "Build graph",
             read_only_hint = false,
@@ -40,38 +40,29 @@ impl TiterMcpServer {
         &self,
         Parameters(args): Parameters<BuildGraphArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
-        let call_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id, "graph_type": args.graph_type, "options_given": args.options.is_some(), "name": args.name });
-        let result: Result<serde_json::Value, String> = async {
-            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
-            let mut job_args = serde_json::json!({ "table_id": args.table_id, "graph_type": args.graph_type });
-            if let Some(options) = &args.options {
-                job_args["options"] = options.clone();
-            }
-            if let Some(name) = &args.name {
-                job_args["name"] = serde_json::Value::String(name.clone());
-            }
-            if let Some(source_table_ids) = &args.source_table_ids {
-                job_args["source_table_ids"] = serde_json::json!(source_table_ids);
-            }
-            let job = self.state.enqueue_job(&project_id, "build-graph", job_args, serde_json::json!({}))?;
-            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
-            if done.status == JobStatus::Done {
-                done.result.ok_or_else(|| "The graph build finished without reporting its graph.".to_string())
-            } else {
-                Err(done.error.unwrap_or_else(|| "Building the graph failed.".to_string()))
-            }
-        }
-        .await;
-        match result {
-            Ok(out) => {
-                self.state.log_call("titer_build_graph", call_args, true, None);
-                Ok(Json(out))
-            }
-            Err(e) => {
-                self.state.log_call("titer_build_graph", call_args, false, Some(&e));
-                Err(e)
-            }
-        }
+        self.build_graph_named("titer_build_graph", args).await
+    }
+
+    /// Alias of `titer_build_graph` (seq 763): models reach for the
+    /// "create" verb, so both names build the same graph with the
+    /// same arguments, validation, and result. The activity log
+    /// records the name actually called.
+    #[tool(
+        name = "titer_create_graph",
+        description = "Alias of titer_build_graph — identical arguments, validation, and result: build a graph on a table (graph_type must be offered for the table's type; options is a partial GraphOptions over the type's defaults; source_table_ids adds further tables of the same type). Prefer either name; titer_build_graph carries the full description, including flow graphs.",
+        annotations(
+            title = "Create graph",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_graph(
+        &self,
+        Parameters(args): Parameters<BuildGraphArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        self.build_graph_named("titer_create_graph", args).await
     }
 
     /// List the graphs a Prism import can regenerate (seq 291): the
@@ -255,7 +246,7 @@ impl TiterMcpServer {
     /// else (data sets, scales, ranges, fits, title) stays as it was.
     #[tool(
         name = "titer_apply_layout",
-        description = "Apply a saved layout to a graph: the graph takes the layout's style (colours, fonts, axis labels, legend position, symbol/line styles). Everything else — data sets, scales, ranges, fits, title — stays as it was. Ask titer_list_layouts for the layout's id first.",
+        description = "Apply a saved layout to a graph: the graph takes the layout's style (colours, fonts, axis labels, legend position, symbol/line styles). Everything else — data sets, scales, ranges, fits, title — stays as it was. Ask titer_list_layouts for the layout's id first. Built-in layouts are also accepted by id (builtin:publication, builtin:grayscale-print, builtin:presentation); applying one keeps the graph's axis labels, and built-ins cannot be renamed, re-captured or deleted.",
         annotations(
             title = "Apply layout",
             read_only_hint = false,
@@ -878,7 +869,7 @@ impl TiterMcpServer {
     /// (seq 238). The id is assigned by the frontend and returned.
     #[tool(
         name = "titer_add_drawing_object",
-        description = "Add a text/drawing/picture object to a graph or figure sheet: object is { kind, x, y, width, height, text?, fontSize?, color?, fill?, strokeWidth?, src? }; kind is text, rect, ellipse, line, arrow or picture; x/y/width/height are sheet px; a picture needs src as an image data URL under 5 MB. Returns the new object_id.",
+        description = "Add a text/drawing/picture object to a graph or figure sheet: object is { kind, x, y, width, height, text?, fontSize?, color?, fill?, strokeWidth?, src?, rotation?, locked?, crop? }; kind is text, rect, ellipse, line, arrow or picture; x/y/width/height are sheet px; rotation is clockwise degrees about the centre; crop is a picture's visible region as source fractions { left, top, width, height }; a picture needs src as an image data URL under 5 MB. Returns the new object_id.",
         annotations(
             title = "Add drawing object",
             read_only_hint = false,
@@ -929,10 +920,11 @@ impl TiterMcpServer {
 
     /// Change one drawing object (seq 238): `patch` is the fields to
     /// change (x, y, width, height, text, fontSize, color, fill,
-    /// strokeWidth, src, groupId).
+    /// strokeWidth, src, groupId, rotation, locked, crop). A locked
+    /// object refuses placement changes until unlocked.
     #[tool(
         name = "titer_update_drawing_object",
-        description = "Change one drawing object on a graph or figure sheet: patch is the fields to change (x, y, width, height, text, fontSize, color, fill, strokeWidth, src, groupId).",
+        description = "Change one drawing object on a graph or figure sheet: patch is the fields to change (x, y, width, height, text, fontSize, color, fill, strokeWidth, src, groupId, rotation, locked, crop). A locked object refuses placement changes until unlocked.",
         annotations(
             title = "Update drawing object",
             read_only_hint = false,
@@ -1034,10 +1026,12 @@ impl TiterMcpServer {
     }
 
     /// Rearrange drawing objects (seq 238): bring-to-front, send-to-back,
-    /// bring-forward, send-backward, duplicate, group, ungroup or delete.
+    /// bring-forward, send-backward, duplicate, group, ungroup, delete,
+    /// align-left/center/right/top/middle/bottom,
+    /// distribute-horizontal/vertical, or lock/unlock (seq 419).
     #[tool(
         name = "titer_arrange_drawing_objects",
-        description = "Arrange drawing objects on a graph or figure sheet: op is bring-to-front, send-to-back, bring-forward, send-backward, duplicate, group, ungroup or delete; object_ids are the objects to act on.",
+        description = "Arrange drawing objects on a graph or figure sheet: op is bring-to-front, send-to-back, bring-forward, send-backward, duplicate, group, ungroup, delete, align-left, align-center, align-right, align-top, align-middle, align-bottom, distribute-horizontal, distribute-vertical, lock or unlock; object_ids are the objects to act on.",
         annotations(
             title = "Arrange drawing objects",
             read_only_hint = false,
@@ -1142,14 +1136,16 @@ impl TiterMcpServer {
     /// of the 9 arrangement presets ("1x1" through "3x3") — it re-grids
     /// the figure and never deletes a graph (graphs that no longer fit
     /// are reported as unplaced). A panel is a graph
-    /// ({ graphId }), a blank cell ({ kind: "blank" }) for layout, or a
+    /// ({ graphId }), a blank cell ({ kind: "blank" }) for layout, a
     /// picture ({ kind: "image", imageData or a linked image { path },
-    /// imageName? }); preserved compat fields from a read (image,
+    /// imageName? }), or a live results table
+    /// ({ kind: "results", analysisId }) bound to an analysis node;
+    /// preserved compat fields from a read (image,
     /// unknownKind, graph, x/y/width/height) may be sent back and are
     /// kept (sweep 117).
     #[tool(
         name = "titer_update_figure",
-        description = "Change a figure: layout is the figure fields to change — panels, grid, preset (one of the 9 arrangement presets, \"1x1\" through \"3x3\" — re-grids the figure, never deletes a graph; graphs that no longer fit are reported as unplaced), figureSize, labelStyle, figureTitle, sharedLegend, backgroundColor (#rrggbb page colour), dpi. Panels are graphs ({ graphId }), blank cells ({ kind: \"blank\" }), or pictures ({ kind: \"image\", imageData or a linked image { path }, imageName? }); preserved compat fields from a read (image, unknownKind, graph, x/y/width/height) may be sent back and are kept.",
+        description = "Change a figure: layout is the figure fields to change — panels, grid, preset (one of the 9 arrangement presets, \"1x1\" through \"3x3\" — re-grids the figure, never deletes a graph; graphs that no longer fit are reported as unplaced), figureSize, labelStyle, figureTitle, sharedLegend, backgroundColor (#rrggbb page colour), dpi. Panels are graphs ({ graphId }), blank cells ({ kind: \"blank\" }), or pictures ({ kind: \"image\", imageData or a linked image { path }, imageName? }), or live results tables ({ kind: \"results\", analysisId }) bound to an analysis node; preserved compat fields from a read (image, unknownKind, graph, x/y/width/height, analysisId on results panels) may be sent back and are kept.",
         annotations(
             title = "Update figure",
             read_only_hint = false,

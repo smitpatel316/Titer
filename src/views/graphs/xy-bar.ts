@@ -5,7 +5,7 @@ import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import { splitXY, type Column } from "../../lib/dataset";
 import type { SummaryFormat } from "../../lib/summary-format";
-import { rightYDataset, xErrorColumn, XY_AXES, xyDrawn, xyLayout, type Paint } from "./plot-helpers";
+import { barBaseOf, barLabelParts, barValuesOf, rightYDataset, xErrorColumn, XY_AXES, xyDrawn, xyLayout, type Paint } from "./plot-helpers";
 
 function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?: (string | null)[], summary?: SummaryFormat): GraphFigure {
   const { x: xCol, ys: allYs } = splitXY(columns);
@@ -22,11 +22,13 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
       type: "bar",
       name: set.name,
       x: drawn.x,
-      y: drawn.y,
+      y: barValuesOf(options, drawn.y),
       ...(set.name === right ? { yaxis: "y2" } : {}),
       marker: paint.bars(set.name, i),
       ...(drawn.errors ? { error_y: paint.errorBars(set.name, i, drawn.errors, drawn.errorMinus) } : {}),
       ...(drawn.xErrors ? { error_x: paint.errorBars(set.name, i, drawn.xErrors) } : {}),
+      ...barBaseOf(options),
+      ...barLabelParts(options, drawn.y),
       hoverinfo: "x+y",
     };
   });

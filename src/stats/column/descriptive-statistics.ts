@@ -4,7 +4,7 @@
 // coefficient of variation and the geometric mean (values above 0 only), the sum, the moment
 // skewness and the excess kurtosis. Not an inferential test, so there are no `stats` rows.
 import type { AnalysisOutcome, Column } from "../types";
-import { dataGroups, describedBy, R_DESCRIBE, rVec } from "./base";
+import { dataGroups, describedBy, extremeScale, R_DESCRIBE, rVec } from "./base";
 import { evalNamedVector } from "../webr";
 import { declared, R_DESCRIBE_SUMMARIES, summarizedGroups } from "./summaries";
 
@@ -17,8 +17,19 @@ export async function runDescriptiveStatistics(columns: Column[]): Promise<Analy
   // Each column's descriptives, then its CI (none under 2 values), minimum, maximum, range,
   // quartiles, CV (none under 2 values or for a mean of 0) and geometric mean (none with a value at or under 0),
   // the sum, and the moment skewness and excess kurtosis (none under 3 values or on a constant column).
+  // At extreme magnitudes R's sd/quantile arithmetic squares the deviations
+  // raw: past ~1e154 they overflow to Inf (SD/SEM/CI/CV blank) and past
+  // ~1e-154 they underflow toward subnormals (SD off by ~1e-5 relative).
+  // Each group runs at its own power-of-two scale (exact, `extremeScale`)
+  // and the location/scale results are multiplied back below; CV, skewness
+  // and kurtosis are scale-invariant and need no rescaling. Scale 1 at
+  // ordinary magnitudes, so well-behaved results are unchanged.
+  const scales = groups.map((g) => extremeScale(g.values));
+  const scaledGroups = groups.map((g, i) =>
+    scales[i] === 1 ? g : { name: g.name, values: g.values.map((x) => x / scales[i]!) },
+  );
   const v = await evalNamedVector(
-    `G<-list(${groups.map((g) => rVec(g.values)).join(",")});c(${R_DESCRIBE},` +
+    `G<-list(${scaledGroups.map((g) => rVec(g.values)).join(",")});c(${R_DESCRIBE},` +
       "unlist(lapply(seq_along(G),function(i){x<-G[[i]];n<-length(x);s<-if(n>1)sd(x) else NA;" +
       "h<-if(n>1)qt(0.975,n-1)*s/sqrt(n) else NA;q<-quantile(x,c(0.25,0.75),type=6,names=FALSE);" +
       "d<-x-mean(x);m2<-mean(d^2);sk<-if(n>2&&m2>0)mean(d^3)/m2^1.5 else NA;ku<-if(n>2&&m2>0)mean(d^4)/m2^2-3 else NA;" +
@@ -26,6 +37,18 @@ export async function runDescriptiveStatistics(columns: Column[]): Promise<Analy
       "if(all(x>0))exp(mean(log(x))) else NA,sum(x),sk,ku)," +
       'paste0(c("lo_","hi_","min_","max_","r_","q1_","q3_","cv_","gm_","sum_","sk_","ku_"),i-1))})))',
   );
+  // Multiply each scaled group's location/scale results back (exact: the
+  // scale is a power of two). Untouched: n_, cv_, sk_, ku_ (scale-free).
+  for (const [i, k] of scales.entries()) {
+    if (k === 1) continue;
+    for (const p of ["m", "s", "e", "md", "lo", "hi", "min", "max", "r", "q1", "q3", "gm", "sum"]) {
+      const key = `${p}_${i}`;
+      if (v[key] != null) {
+        const back = v[key]! * k;
+        v[key] = Number.isFinite(back) ? back : null;
+      }
+    }
+  }
   return {
     testType: "descriptive-statistics",
     stats: [],

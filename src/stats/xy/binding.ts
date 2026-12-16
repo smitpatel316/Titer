@@ -14,8 +14,8 @@
 // Kobs, dissociation = one-phase decay with Koff), so there is exactly one
 // implementation of each exponential form in the repo. Every fitted
 // parameter reports estimate + SE + t + p + Wald 95% CI (the shared
-// plan-09 plumbing — profile-likelihood confint() would be a cross-cutting
-// change to every nonlinear fit, not a plan-16 one).
+// plan-09 plumbing — seq 705 added profile-likelihood CIs to nonlinear regression;
+// this runner remains Wald).
 import { maxOf, minOf } from "../../lib/summary";
 import type {
   AnalysisOutcome,
@@ -370,11 +370,13 @@ export function evaluateBindingModel(
   }
 }
 
-/** R² of `ys` against their fitted values (null when Y is constant). */
+/** R² of `ys` against their fitted values (null when Y is constant —
+ *  exact-identical Y, since the TS mean of six 0.1s leaves SST ≈ 1.2e-33
+ *  of dust rather than 0; L1). */
 function rSquared(ys: number[], fitted: number[]): number | null {
   const mean = ys.reduce((s, v) => s + v, 0) / ys.length;
   const sst = ys.reduce((s, v) => s + (v - mean) ** 2, 0);
-  if (sst === 0) return null;
+  if (sst === 0 || ys.every((v) => v === ys[0])) return null;
   const ssr = ys.reduce((s, v, i) => s + (v - fitted[i]) ** 2, 0);
   return 1 - ssr / sst;
 }

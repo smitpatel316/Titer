@@ -7,9 +7,10 @@
 //! `shasum`/`sha256sum`, unzipping through `ditto` (macOS).
 //!
 //! The apply path is macOS-only: the release artifact is a ditto zip of
-//! `Titer.app` (`Titer-<version>.zip`, published next to the DMG), and the
-//! bundle swap is a rename the running app cannot do to itself. Linux has
-//! no shipped artifact yet, so its updater stops at the manual download.
+//! `Titer.app` (`Titer-<version>[-<arch>].zip`, published next to the DMG),
+//! and the bundle swap is a rename the running app cannot do to itself.
+//! Linux ships an AppImage and Windows an exe, but neither installs
+//! in-place, so their updaters stop at the manual download.
 //! The download refuses off macOS as well (BUG-REPORT #121): an asset the
 //! platform cannot install must never be fetched in the first place.
 //!
@@ -298,7 +299,19 @@ fn parse_channel_manifest(text: &str) -> Result<(String, String, String, u64), S
     if asset.size == 0 {
         return Err("channel manifest's update size is zero".to_string());
     }
-    Ok((doc.version, asset.url, asset.sha256, asset.size))
+    // The promised version must be a version: normalise a leading "v"
+    // to the bare stamp the bundle carries, and refuse anything else —
+    // a garbage promise must never reach the version comparisons.
+    let version = doc
+        .version
+        .strip_prefix('v')
+        .or_else(|| doc.version.strip_prefix('V'))
+        .unwrap_or(&doc.version)
+        .to_string();
+    if !is_semver_shape(&version) {
+        return Err("channel manifest's version is malformed".to_string());
+    }
+    Ok((version, asset.url, asset.sha256, asset.size))
 }
 
 /// Fetches the channel manifest and returns its promised version +
@@ -354,6 +367,63 @@ fn verify_downloaded_asset(path: &str, size: u64, sha256: &str) -> Result<(), St
     Ok(())
 }
 
+/// The curl arguments that fetch the update asset: `-f` refuses HTTP
+/// error statuses (a 404 body never lands as the zip), redirects stay on
+/// https, the whole transfer is capped at 900 s, and a stalled transfer
+/// aborts instead of dripping until that cap: below 1 KB/s averaged over
+/// 60 s curl gives up with "Operation too slow" — at that rate the
+/// ~137 MB asset would take over a day, so failing loud (the frontend
+/// offers a retry or the manual download) beats fifteen minutes of
+/// silent "Downloading…" followed by the same failure. Pure, so the
+/// tests pin the flags without a network.
+fn download_curl_args(url: &str, file: &str) -> Vec<String> {
+    [
+        "-fsSL",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--max-time",
+        "900",
+        "--speed-limit",
+        "1024",
+        "--speed-time",
+        "60",
+        "-o",
+        file,
+        url,
+    ]
+    .iter()
+    .map(|arg| arg.to_string())
+    .collect()
+}
+
+/// Creates a fresh staging dir (`staging_dir`) with owner-only
+/// permissions on Unix: the staged zip is verified here, then handed
+/// to `apply_update`, which re-hashes it — between those checks another
+/// local user must not be able to read or swap the file, and a 0700
+/// dir denies traversal outright. The random suffix already stops a
+/// plant at a guessed path; this stops tampering with the real one.
+fn create_staging_dir(purpose: &str) -> Result<PathBuf, String> {
+    let dir = staging_dir(purpose);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {dir:?}: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("couldn't protect {dir:?}: {e}"))?;
+    }
+    Ok(dir)
+}
+
+/// Removes a staging dir and everything in it, best-effort: a failed
+/// download or apply must leave no partial zip behind for the next
+/// attempt to trip over — and no ~137 MB leak per failure. The caller
+/// surfaces the original error either way.
+fn cleanup_staging_dir(dir: &Path) {
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Downloads the update asset to a temp file, checks its size and sha256
 /// against the channel manifest, and returns the temp path. The artifact
 /// is resolved strictly inside Rust from CHANNEL_MANIFEST_URL: the
@@ -371,6 +441,35 @@ pub async fn download_update() -> Result<String, String> {
 /// The download itself, sync so it can run on a blocking-pool thread:
 /// a sync command runs on macOS's main thread, and curl's `--max-time
 /// 900` would park the UI for up to 15 minutes.
+/// One update download at a time, process-wide (lane L7): the
+/// frontend's in-flight join (`inFlightCheck`) is per-window JS state,
+/// so two windows — or a manual check racing the launch check in
+/// another window — could each start the ~137 MB download. Each
+/// writes its own random staging dir, so nothing corrupts, but the
+/// second download is pure waste and its apply is refused later by
+/// the armed slot, surfacing in its window as a failed install.
+/// Claiming here refuses the second download up front, loudly; the
+/// frontend turns that refusal into an info notice (the first
+/// window's flow owns the update). Released on every exit path of
+/// `download_update_sync`, success or failure.
+static UPDATE_DOWNLOADING: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+
+fn claim_update_download() -> Result<(), String> {
+    let mut downloading = UPDATE_DOWNLOADING.lock().unwrap_or_else(|e| e.into_inner());
+    if *downloading {
+        return Err(
+            "an update is already downloading in another window; wait for it to finish".to_string(),
+        );
+    }
+    *downloading = true;
+    Ok(())
+}
+
+fn release_update_download() {
+    let mut downloading = UPDATE_DOWNLOADING.lock().unwrap_or_else(|e| e.into_inner());
+    *downloading = false;
+}
+
 fn download_update_sync() -> Result<String, String> {
     // In-place updates are macOS-only: the channel's asset is a macOS
     // .app.zip and apply_update is a stub off macOS, so there is nothing
@@ -380,28 +479,22 @@ fn download_update_sync() -> Result<String, String> {
     if !cfg!(target_os = "macos") {
         return Err("in-place updates are macOS-only; download the release instead".to_string());
     }
+    claim_update_download()?;
+    let outcome = download_update_inner();
+    release_update_download();
+    outcome
+}
+
+fn download_update_inner() -> Result<String, String> {
     let (_version, url, sha256, size) = channel_update_asset()?;
-    let dir = staging_dir("download");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {dir:?}: {e}"))?;
+    let dir = create_staging_dir("download")?;
     let file = dir.join("Titer-update.zip");
     let outcome = (|| -> Result<String, String> {
         let _ = std::fs::remove_file(&file);
         let file_str = file.to_str().ok_or("temp path isn't UTF-8")?;
-        run(
-            "curl",
-            &[
-                "-fsSL",
-                "--proto",
-                "=https",
-                "--proto-redir",
-                "=https",
-                "--max-time",
-                "900",
-                "-o",
-                file_str,
-                url.as_str(),
-            ],
-        )?;
+        let args = download_curl_args(url.as_str(), file_str);
+        let refs: Vec<&str> = args.iter().map(|arg| arg.as_str()).collect();
+        run("curl", &refs)?;
         verify_downloaded_asset(file_str, size, &sha256)?;
         Ok(file.to_string_lossy().into_owned())
     })();
@@ -409,7 +502,9 @@ fn download_update_sync() -> Result<String, String> {
         // A failed download leaves nothing behind: the staging dir holds
         // the ~137 MB partial zip, and every failed attempt would leak
         // another one. Best-effort — the download error is what matters.
-        let _ = std::fs::remove_dir_all(&dir);
+        // The next attempt starts from a fresh dir (`staging_dir`), so a
+        // partial is never resumed or reused poisonously either.
+        cleanup_staging_dir(&dir);
     }
     outcome
 }
@@ -437,9 +532,19 @@ fn armed_marker_path(stage: &Path) -> PathBuf {
 /// "$BACKUP"` / `mv "$OLD" "$BACKUP"`) on quit. Compiled on every
 /// platform so `cancel_quit` can disarm unconditionally; off macOS
 /// nothing ever arms it.
-static ARMED_UPDATE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+/// The armed claim: the winner's still-wanted marker AND the
+/// download dir its apply will extract from. Recording the download
+/// dir lets a claim loser tell "my archive is the winner's own"
+/// (shared — hands off) from "mine is a distinct download" (safe to
+/// reclaim, CR on #229) without a second lock or a race window.
+struct ArmedUpdate {
+    marker: PathBuf,
+    download_dir: PathBuf,
+}
 
-fn armed_update_lock() -> std::sync::MutexGuard<'static, Option<PathBuf>> {
+static ARMED_UPDATE: std::sync::Mutex<Option<ArmedUpdate>> = std::sync::Mutex::new(None);
+
+fn armed_update_lock() -> std::sync::MutexGuard<'static, Option<ArmedUpdate>> {
     ARMED_UPDATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -454,7 +559,7 @@ fn update_already_armed() -> bool {
 /// two racing applies cannot both arm a helper: the loser is refused
 /// here and stages nothing.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn claim_armed_update(marker: PathBuf) -> Result<(), String> {
+fn claim_armed_update(marker: PathBuf, download_dir: PathBuf) -> Result<(), String> {
     let mut armed = armed_update_lock();
     if armed.is_some() {
         return Err(
@@ -462,7 +567,10 @@ fn claim_armed_update(marker: PathBuf) -> Result<(), String> {
                 .to_string(),
         );
     }
-    *armed = Some(marker);
+    *armed = Some(ArmedUpdate {
+        marker,
+        download_dir,
+    });
     Ok(())
 }
 
@@ -472,8 +580,24 @@ fn claim_armed_update(marker: PathBuf) -> Result<(), String> {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn release_armed_update(marker: &Path) {
     let mut armed = armed_update_lock();
-    if armed.as_deref() == Some(marker) {
+    if armed.as_ref().map(|a| a.marker.as_path()) == Some(marker) {
         *armed = None;
+    }
+}
+
+/// Removes a claim loser's download dir unless it IS the armed
+/// winner's (shared asset path) — the check and the removal happen
+/// under the claim lock, so a release/re-claim cannot interleave
+/// and put a new winner on the loser's archive mid-clean (CR on
+/// #229; preserves the Low #160 shared-download protection).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn clean_download_unless_armed(download_dir: &Path) {
+    let armed = armed_update_lock();
+    let shared = armed
+        .as_ref()
+        .is_some_and(|a| a.download_dir == download_dir);
+    if !shared {
+        let _ = std::fs::remove_dir_all(download_dir);
     }
 }
 
@@ -499,7 +623,7 @@ fn arm_update_helper_if_still_claimed(
     start_helper: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     let armed = armed_update_lock();
-    if armed.as_deref() != Some(marker) {
+    if armed.as_ref().map(|a| a.marker.as_path()) != Some(marker) {
         return Err(
             "the update was called off while it was being staged; check for updates again to retry"
                 .to_string(),
@@ -524,7 +648,7 @@ fn arm_update_helper_if_still_claimed(
 /// finds no file and the apply's arm step sees the empty slot and
 /// aborts instead of writing the marker after the fact.
 pub fn disarm_armed_update() {
-    let marker = armed_update_lock().take();
+    let marker = armed_update_lock().take().map(|a| a.marker);
     if let Some(marker) = marker {
         if let Err(e) = std::fs::remove_file(&marker) {
             if e.kind() != std::io::ErrorKind::NotFound {
@@ -548,6 +672,138 @@ fn current_bundle() -> Result<PathBuf, String> {
         return Err("this app isn't in a bundle".to_string());
     }
     Ok(bundle)
+}
+
+/// The Mach-O architectures in a binary head: thin (one cputype at
+/// offset 4) or fat (the slice table's cputypes). Empty when the head
+/// is not a recognised Mach-O. Pure over the header bytes, so the
+/// tests drive it without a bundle. Compiled everywhere (dead off
+/// macOS) like the swap-script builder, so its tests run on every
+/// gate, not just the Mac's.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn macho_architectures(head: &[u8]) -> Vec<u32> {
+    fn u32_at(head: &[u8], at: usize, be: bool) -> Option<u32> {
+        let s = head.get(at..at + 4)?;
+        Some(if be {
+            u32::from_be_bytes([s[0], s[1], s[2], s[3]])
+        } else {
+            u32::from_le_bytes([s[0], s[1], s[2], s[3]])
+        })
+    }
+    match head.get(0..4) {
+        // Fat: magic (BE), narch, then 20-byte (fat32) or 32-byte
+        // (fat64) arch entries, each starting with the cputype.
+        Some([0xca, 0xfe, 0xba, 0xbe]) | Some([0xca, 0xfe, 0xba, 0xbf]) => {
+            let entry = if head[3] == 0xbf { 32 } else { 20 };
+            let Some(n) = u32_at(head, 4, true) else { return Vec::new() };
+            // `n` is untrusted header data: stop at the first entry
+            // whose cputype falls outside `head` instead of walking
+            // all `n` (a corrupt header claiming billions of archs
+            // must fail closed at once, not spin on the apply thread).
+            (0..n)
+                .map_while(|i| u32_at(head, 8 + i as usize * entry, true))
+                .collect()
+        }
+        // Thin little-endian (the shipped form on modern Macs).
+        Some([0xcf, 0xfa, 0xed, 0xfe]) | Some([0xce, 0xfa, 0xed, 0xfe]) => {
+            u32_at(head, 4, false).into_iter().collect()
+        }
+        // Thin big-endian.
+        Some([0xfe, 0xed, 0xfa, 0xcf]) | Some([0xfe, 0xed, 0xfa, 0xce]) => {
+            u32_at(head, 4, true).into_iter().collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// This Mac's CPU type for Mach-O comparison, or 0 when the build's
+/// architecture is neither of the two the updater ships. The apply
+/// path is macOS-only, whose builds are always one of the two.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn host_cpu_type() -> u32 {
+    cpu_type_for(std::env::consts::ARCH, running_translated())
+}
+
+/// Whether this process runs translated (Rosetta) on Apple Silicon:
+/// an x86_64 build there still reports `ARCH = "x86_64"`, but the Mac
+/// is arm64 and must be offered the arm64 update (Low #159). Any probe
+/// failure reads as not translated — the pre-existing behaviour.
+#[cfg(target_os = "macos")]
+fn running_translated() -> bool {
+    std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "sysctl.proc_translated"])
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim() == "1")
+        .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "macos"))]
+#[allow(dead_code)]
+fn running_translated() -> bool {
+    false
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn cpu_type_for(arch: &str, translated: bool) -> u32 {
+    match arch {
+        "aarch64" => 0x0100_000c,
+        "x86_64" => {
+            if translated {
+                0x0100_000c
+            } else {
+                0x0100_0007
+            }
+        }
+        _ => 0,
+    }
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn macho_arch_name(cpu: u32) -> String {
+    match cpu {
+        0x0100_0007 => "Intel".to_string(),
+        0x0100_000c => "Apple Silicon".to_string(),
+        other => format!("cpu {other:#x}"),
+    }
+}
+
+/// The arch guard's verdict on a staged binary head (lane L5): the
+/// channel names one zip for every Mac and that zip is built for a
+/// single processor, so without this check a Mac on the other
+/// processor swapped in a bundle
+/// that cannot launch — the helper then deleted the only good copy
+/// and `open` failed silently. Refuses (with the recovery in the
+/// message) when the head's architectures are known and exclude this
+/// Mac's, and fails closed when the head cannot be parsed at all —
+/// never swap a binary whose processor is unverified. An unknown
+/// host arch (0) skips the guard: off-Mac builds never reach apply.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn staged_bundle_arch_error(head: &[u8], host: u32) -> Option<String> {
+    if host == 0 {
+        return None;
+    }
+    let archs = macho_architectures(head);
+    if archs.contains(&host) {
+        return None;
+    }
+    if archs.is_empty() {
+        return Some(
+            "the staged update's app binary couldn't be verified as a Mac app for this processor — nothing was changed; check for updates again, or download the release from GitHub instead"
+                .to_string(),
+        );
+    }
+    let mut names: Vec<String> = Vec::new();
+    for cpu in &archs {
+        let name = macho_arch_name(*cpu);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Some(format!(
+        "this update is built for {} but this Mac is {} — nothing was changed; your current Titer is untouched. Download the build for this Mac from GitHub if one is published for this version.",
+        names.join(" / "),
+        macho_arch_name(host)
+    ))
 }
 
 /// Verifies the downloaded asset against the channel manifest and
@@ -602,12 +858,34 @@ pub async fn apply_update(path: String, version: String) -> Result<String, Strin
 /// unrelated quit neither swaps the bundle nor relaunches Titer
 /// unprompted. The backup lifecycle is unchanged: the old bundle is
 /// kept aside until the new one is in place, and restored if the new
-/// bundle cannot be moved in.
+/// bundle cannot be moved in. Before opening the swapped-in bundle
+/// the helper strips any com.apple.quarantine flag (ditto preserves
+/// the xattr through the release zip; the bundle is sha256-verified
+/// against the channel manifest by then, so a quarantined copy must
+/// not stay shut behind Gatekeeper with its backup already gone —
+/// lane L5). The manual DMG path is untouched and keeps its
+/// documented first-open flow.
+/// unprompted. The backup lifecycle: the old bundle is kept aside
+/// until the new one is in place, and restored if the new bundle
+/// cannot be moved in — removing any partial copy at OLD first,
+/// because a plain `mv` onto an existing directory would nest the
+/// backup inside it instead of restoring it. If a prior swap died
+/// between moving OLD aside and moving the new bundle in (OLD
+/// missing, backup holding the only good copy), the backup is
+/// restored rather than deleted: never destroy the only good copy.
+/// The success exit also removes the download staging dir (~137 MB
+/// zip) as a backstop; the normal cleanup is apply-side (the zip is
+/// removed once staging settles, before the quit is even asked for),
+/// which nothing did before — a successful download leaked it. The
+/// failure exits remove the stage and download dirs too, so a failed
+/// swap leaks neither — except when a restore `mv` itself fails:
+/// then nothing further is deleted, leaving the backup (and the
+/// staged new bundle) in place for manual recovery.
 ///
 /// Compiled on every platform (dead off macOS) so the script's tests
 /// run on every gate, not just the Mac's.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn swap_helper_script(pid: u32, stage: &Path, bundle: &Path, new_bundle: &Path) -> String {
+fn swap_helper_script(pid: u32, stage: &Path, download_dir: &Path, bundle: &Path, new_bundle: &Path) -> String {
     format!(
         "#!/bin/sh\n\
          # Titer update helper: swap the bundle once the old app has exited,\n\
@@ -616,14 +894,18 @@ fn swap_helper_script(pid: u32, stage: &Path, bundle: &Path, new_bundle: &Path) 
          if [ ! -f {marker} ]; then rm -rf {stage}; exit 0; fi\n\
          OLD={bundle}\n\
          BACKUP=\"$OLD.titer-update-backup\"\n\
+         if [ ! -d \"$OLD\" ] && [ -d \"$BACKUP\" ]; then if mv \"$BACKUP\" \"$OLD\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1; fi\n\
          rm -rf \"$BACKUP\"\n\
-         mv \"$OLD\" \"$BACKUP\" || exit 1\n\
-         if ! mv {new_bundle} \"$OLD\"; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi\n\
+         if ! mv \"$OLD\" \"$BACKUP\"; then rm -rf {stage}; rm -rf {download_dir}; exit 1; fi\n\
+         if ! mv {new_bundle} \"$OLD\"; then rm -rf \"$OLD\"; if mv \"$BACKUP\" \"$OLD\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1; fi\n\
          rm -rf \"$BACKUP\"\n\
+         xattr -dr com.apple.quarantine \"$OLD\" 2>/dev/null || true\n\
          open \"$OLD\"\n\
+         rm -rf {download_dir}\n\
          rm -rf {stage}\n",
         pid = pid,
         stage = sh_quote(stage),
+        download_dir = sh_quote(download_dir),
         marker = sh_quote(&armed_marker_path(stage)),
         bundle = sh_quote(bundle),
         new_bundle = sh_quote(new_bundle),
@@ -664,35 +946,52 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     {
         return Err("update asset isn't the file download_update wrote".to_string());
     }
+    // The zip has done its job once staging settles — success or
+    // failure — and nothing else removes its ~137 MB staging dir (the
+    // download step only cleans up after its own failures), so every
+    // exit below cleans it. The helper script removes it again on its
+    // success exit, covering a crash between arming and the clean here.
+    let clean_download = || {
+        let _ = std::fs::remove_dir_all(download_dir);
+    };
     // The channel's word on this version: the manifest must promise this
     // version, and the file must hash to the manifest's sha256.
-    let (manifest_version, _url, sha256, _size) = channel_update_asset()?;
+    let (manifest_version, _url, sha256, _size) =
+        channel_update_asset().inspect_err(|_| clean_download())?;
     if manifest_version != version {
+        clean_download();
         return Err(format!("channel manifest promises {manifest_version}, not {version}"));
     }
-    let asset_str = asset.to_str().ok_or("asset path isn't UTF-8")?;
-    let actual_sha = sha256_file(asset_str)?;
+    let asset_str = asset.to_str().ok_or_else(|| { clean_download(); "asset path isn't UTF-8" })?;
+    let actual_sha = sha256_file(asset_str).inspect_err(|_| clean_download())?;
     if !actual_sha.eq_ignore_ascii_case(&sha256) {
+        clean_download();
         return Err("update asset's sha256 doesn't match the channel manifest".to_string());
     }
-    let bundle = current_bundle()?;
-    let parent = bundle.parent().ok_or("Titer isn't in a folder")?.to_path_buf();
+    let bundle = current_bundle().inspect_err(|_| clean_download())?;
+    let parent = bundle.parent().ok_or_else(|| { clean_download(); "Titer isn't in a folder" })?.to_path_buf();
     // The swap needs to write beside the running bundle: prove it now, so
     // a read-only /Applications fails here, before anything is staged.
     let probe = parent.join(".titer-update-write-test");
-    std::fs::write(&probe, b"").map_err(|e| format!("can't write beside Titer ({parent:?}): {e}"))?;
+    std::fs::write(&probe, b"").map_err(|e| { clean_download(); format!("can't write beside Titer ({parent:?}): {e}") })?;
     let _ = std::fs::remove_file(&probe);
 
-    let stage = staging_dir(&version);
-    let _ = std::fs::remove_dir_all(&stage);
-    std::fs::create_dir_all(&stage).map_err(|e| format!("couldn't make {stage:?}: {e}"))?;
+    let stage = create_staging_dir(&version).inspect_err(|_| clean_download())?;
     // Claim the armed slot before the helper exists (seq 692): a
     // racing apply that lost the claim stages nothing and spawns no
     // second helper. Released below if this apply fails; kept on
     // success until `cancel_quit` disarms it or the process exits.
     let marker = armed_marker_path(&stage);
-    if let Err(e) = claim_armed_update(marker.clone()) {
-        let _ = std::fs::remove_dir_all(&stage);
+    if let Err(e) = claim_armed_update(marker.clone(), download_dir.to_path_buf()) {
+        // Low #160 + CR on #229: the loser removes its OWN staging dir
+        // (unique per apply) and reclaims its download dir only when
+        // it is NOT the winner's — two applies racing on the same
+        // downloaded asset share one download dir, and deleting it
+        // here would pull the winner's zip out from under its
+        // staging; a distinct loser's archive is otherwise orphaned
+        // (nobody else cleans it).
+        cleanup_staging_dir(&stage);
+        clean_download_unless_armed(download_dir);
         return Err(e);
     }
     let outcome = (|| -> Result<String, String> {
@@ -710,6 +1009,31 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         if stamp.trim() != version {
             return Err(format!("update is stamped {}, not {version}", stamp.trim()));
         }
+        // The arch guard (lane L5): the stamp says nothing about the
+        // processor, and the channel's single zip is built for one
+        // processor only — a Mac on the other processor must refuse
+        // here, before the helper is armed,
+        // rather than swap in a bundle it cannot launch (the helper
+        // would then delete the only good copy). The refusal rides
+        // the normal apply-error path: stage cleaned up, claim
+        // released, current app untouched, manual download offered.
+        {
+            use std::io::Read;
+            let bin = new_bundle
+                .join("Contents")
+                .join("MacOS")
+                .join("titer");
+            let mut file = std::fs::File::open(&bin)
+                .map_err(|e| format!("couldn't read the staged app binary to verify it: {e}"))?;
+            let mut head = vec![0u8; 8192];
+            let n = file
+                .read(&mut head)
+                .map_err(|e| format!("couldn't read the staged app binary to verify it: {e}"))?;
+            head.truncate(n);
+            if let Some(err) = staged_bundle_arch_error(&head, host_cpu_type()) {
+                return Err(err);
+            }
+        }
         // The swap runs in a helper after this process exits: a running app
         // cannot move its own bundle. The helper waits for our PID with no
         // time cap (see swap_helper_script), moves the old bundle aside,
@@ -723,7 +1047,7 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         // update the user called off.
         arm_update_helper_if_still_claimed(&marker, || {
             let helper = stage.join("swap.sh");
-            let script = swap_helper_script(std::process::id(), &stage, &bundle, &new_bundle);
+            let script = swap_helper_script(std::process::id(), &stage, download_dir, &bundle, &new_bundle);
             std::fs::write(&helper, script)
                 .map_err(|e| format!("couldn't write the update helper: {e}"))?;
             std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755))
@@ -747,13 +1071,17 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         // The armed claim goes too, so a retry is not refused by a
         // helper that never started.
         release_armed_update(&marker);
-        let _ = std::fs::remove_dir_all(&stage);
+        cleanup_staging_dir(&stage);
     }
+    // Success needs the zip gone too: extraction is done and the
+    // helper works from the stage dir, never the zip.
+    clean_download();
     outcome
 }
 
-/// Linux has no shipped artifact yet, so there is nothing to swap in: the
-/// frontend offers the manual download instead of calling this. Async
+/// In-place apply is macOS-only (Linux ships an AppImage, Windows an
+/// exe — both manual downloads), so there is nothing to swap in here:
+/// the frontend offers the manual download instead of calling this. Async
 /// like the macOS command, so the frontend's invoke shape is identical
 /// on every platform.
 #[cfg(not(target_os = "macos"))]
@@ -765,6 +1093,16 @@ pub async fn apply_update(_path: String, _version: String) -> Result<String, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpu_type_detects_rosetta_on_apple_silicon() {
+        // Low #159: an x86_64 process translated on Apple Silicon is an
+        // arm64 Mac for update purposes; a real Intel Mac stays Intel.
+        assert_eq!(cpu_type_for("x86_64", true), 0x0100_000c);
+        assert_eq!(cpu_type_for("x86_64", false), 0x0100_0007);
+        assert_eq!(cpu_type_for("aarch64", false), 0x0100_000c);
+        assert_eq!(cpu_type_for("riscv64", true), 0);
+    }
 
     // The allowlist is the whole point of taking a URL at all: the shell
     // must never fetch an arbitrary host for the page. No network is
@@ -930,6 +1268,23 @@ mod tests {
         assert_eq!(size, 137190059);
     }
 
+    // A v-prefixed manifest version normalises to the bare stamp the
+    // bundle carries, and a non-version string is refused — the shell
+    // must never compare a garbage promise against the offered version.
+    #[test]
+    fn parse_channel_manifest_normalises_v_prefix_and_rejects_garbage_version() {
+        let sha = "a".repeat(64);
+        let text = format!(
+            r#"{{"version":"v2.0.41","update":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.0.41.zip","sha256":"{sha}","size":1}}}}"#
+        );
+        let (version, ..) = parse_channel_manifest(&text).unwrap();
+        assert_eq!(version, "2.0.41");
+        let text = format!(
+            r#"{{"version":"abc","update":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.0.41.zip","sha256":"{sha}","size":1}}}}"#
+        );
+        assert!(parse_channel_manifest(&text).is_err());
+    }
+
     // A manifest that names no asset, points off the channel host, or
     // carries a malformed hash/size must fail before curl ever runs.
     #[test]
@@ -1072,9 +1427,10 @@ mod tests {
     #[test]
     fn swap_helper_waits_for_a_slow_quit_without_abandoning_the_stage() {
         let stage = Path::new("/tmp/titer-update-2.0.32-abcdefghijklmnop");
+        let download_dir = Path::new("/tmp/titer-update-download-abcdefghijklmnop");
         let bundle = Path::new("/Applications/Titer.app");
         let new_bundle = stage.join("Titer.app");
-        let script = swap_helper_script(12345, stage, bundle, &new_bundle);
+        let script = swap_helper_script(12345, stage, download_dir, bundle, &new_bundle);
         // Unbounded wait for the app PID: no counter, no cap.
         assert!(
             script.contains("while kill -0 12345 2>/dev/null; do sleep 1; done"),
@@ -1082,26 +1438,54 @@ mod tests {
         );
         assert!(!script.contains("-lt"), "{script}");
         // No timeout branch: the only early exit is the seq-692
-        // cancelled-quit marker check (pinned in detail below), and
-        // the stage is removed on exactly two paths — that disarm
-        // branch, and after the swap and the relaunch. A slow quit
-        // reaches neither early: it waits, marker in place.
+        // cancelled-quit marker check (pinned in detail below). The
+        // stage is removed on the disarm branch, on each failure exit
+        // below (sweep 127: a failed swap must not leak the extracted
+        // stage), and after the swap and the relaunch — five removals,
+        // none reachable while the app is still running. A slow quit
+        // reaches none of them early: it waits, marker in place.
         assert_eq!(script.matches("exit 0").count(), 1, "{script}");
         assert_eq!(
             script
                 .matches("rm -rf \"/tmp/titer-update-2.0.32-abcdefghijklmnop\"")
                 .count(),
-            2,
+            5,
             "{script}"
         );
-        // Backup lifecycle unchanged: the old bundle is moved aside,
-        // restored if the new bundle cannot be moved in, and removed
-        // only after a good swap; the new app is opened.
-        assert!(script.contains("mv \"$OLD\" \"$BACKUP\" || exit 1"), "{script}");
+        // Backup lifecycle: the old bundle is moved aside, restored if
+        // the new bundle cannot be moved in, and removed only after a
+        // good swap; the new app is opened. Lane L2: the restore first
+        // removes any partial copy at OLD (a plain `mv` onto an
+        // existing dir would nest the backup inside it), and a missing
+        // OLD with a backup present restores the backup — the only
+        // good copy — instead of deleting it. Sweep 127: each failure
+        // exit also removes the stage and download staging dirs, but
+        // only once its restore `mv` has succeeded — a failed restore
+        // deletes nothing further, leaving the backup and the staged
+        // bundle for manual recovery. The success exit removes the
+        // download staging dir (apply-side cleanup is the normal
+        // path; this covers a crash between arming and that cleanup).
         assert!(
             script.contains(
-                "if ! mv \"/tmp/titer-update-2.0.32-abcdefghijklmnop/Titer.app\" \"$OLD\"; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi"
+                "if ! mv \"$OLD\" \"$BACKUP\"; then rm -rf \"/tmp/titer-update-2.0.32-abcdefghijklmnop\"; rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"; exit 1; fi"
             ),
+            "{script}"
+        );
+        assert!(
+            script.contains(
+                "if ! mv \"/tmp/titer-update-2.0.32-abcdefghijklmnop/Titer.app\" \"$OLD\"; then rm -rf \"$OLD\"; if mv \"$BACKUP\" \"$OLD\"; then rm -rf \"/tmp/titer-update-2.0.32-abcdefghijklmnop\"; rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"; fi; exit 1; fi"
+            ),
+            "{script}"
+        );
+        assert!(
+            script.contains(
+                "if [ ! -d \"$OLD\" ] && [ -d \"$BACKUP\" ]; then if mv \"$BACKUP\" \"$OLD\"; then rm -rf \"/tmp/titer-update-2.0.32-abcdefghijklmnop\"; rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"; fi; exit 1; fi"
+            ),
+            "{script}"
+        );
+        assert_eq!(
+            script.matches("rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"").count(),
+            4,
             "{script}"
         );
         assert!(script.contains("open \"$OLD\""), "{script}");
@@ -1121,9 +1505,10 @@ mod tests {
     #[test]
     fn swap_helper_checks_the_still_wanted_marker_before_swapping() {
         let stage = Path::new("/tmp/titer-update-2.0.36-abcdefghijklmnop");
+        let download_dir = Path::new("/tmp/titer-update-download-abcdefghijklmnop");
         let bundle = Path::new("/Applications/Titer.app");
         let new_bundle = stage.join("Titer.app");
-        let script = swap_helper_script(12345, stage, bundle, &new_bundle);
+        let script = swap_helper_script(12345, stage, download_dir, bundle, &new_bundle);
         // Still unbounded: a slow quit is not a cancelled quit.
         assert!(
             script.contains("while kill -0 12345 2>/dev/null; do sleep 1; done"),
@@ -1155,14 +1540,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let marker = dir.join("still-wanted");
         std::fs::write(&marker, b"").unwrap();
-        claim_armed_update(marker.clone()).expect("first claim arms the helper");
-        let err = claim_armed_update(dir.join("other-still-wanted"))
+        claim_armed_update(marker.clone(), dir.join("winner-download")).expect("first claim arms the helper");
+        let err = claim_armed_update(dir.join("other-still-wanted"), dir.join("loser-download"))
             .expect_err("a second apply while armed must be refused");
         assert!(err.contains("already staged"), "{err}");
         // The cancelled quit: marker gone, slot free, re-apply allowed.
         disarm_armed_update();
         assert!(!marker.exists(), "disarm removes the marker the helper checks");
-        claim_armed_update(marker.clone()).expect("re-apply after a cancelled quit arms again");
+        claim_armed_update(marker.clone(), dir.join("winner-download")).expect("re-apply after a cancelled quit arms again");
         disarm_armed_update();
         // Sweep 113: the claim is taken before extraction and stamp
         // verification, but the marker is only written when the helper
@@ -1172,7 +1557,7 @@ mod tests {
         // marker and spawning the helper anyway, which would leave it
         // armed despite the cancelled quit. Pre-fix FAIL: the apply
         // wrote the marker unconditionally after disarm.
-        claim_armed_update(marker.clone()).expect("apply claims the slot before staging");
+        claim_armed_update(marker.clone(), dir.join("winner-download")).expect("apply claims the slot before staging");
         assert!(!marker.exists(), "the marker is only written when the helper is armed");
         disarm_armed_update();
         let mut helper_started = false;
@@ -1187,10 +1572,10 @@ mod tests {
         // The replaced claim: the first apply is disarmed while
         // staging and a second apply claims the slot; the first must
         // not arm over the second, and the second arms normally.
-        claim_armed_update(marker.clone()).expect("first apply claims the slot");
+        claim_armed_update(marker.clone(), dir.join("winner-download")).expect("first apply claims the slot");
         disarm_armed_update();
         let replacement = dir.join("replacement-still-wanted");
-        claim_armed_update(replacement.clone()).expect("second apply claims the freed slot");
+        claim_armed_update(replacement.clone(), dir.join("replacement-download")).expect("second apply claims the freed slot");
         let err = arm_update_helper_if_still_claimed(&marker, || {
             helper_started = true;
             Ok(())
@@ -1207,5 +1592,444 @@ mod tests {
         disarm_armed_update();
         assert!(!replacement.exists(), "disarm removes the replacement's marker");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn claim_loser_cleans_only_a_distinct_download() {
+        // CR on #229: a loser whose download dir is not the armed
+        // winner's reclaims it; the winner's own (shared) download
+        // dir is never touched by the loser's cleanup.
+        disarm_armed_update();
+        let base = std::env::temp_dir().join(format!("titer-updater-loser-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let winner_download = base.join("winner-download");
+        let loser_download = base.join("loser-download");
+        std::fs::create_dir_all(&winner_download).unwrap();
+        std::fs::create_dir_all(&loser_download).unwrap();
+        std::fs::write(winner_download.join("Titer-update.zip"), b"zip").unwrap();
+        std::fs::write(loser_download.join("Titer-update.zip"), b"zip").unwrap();
+        claim_armed_update(
+            base.join("still-wanted"),
+            winner_download.clone(),
+        )
+        .expect("winner claims the slot");
+        // Shared path: hands off the winner's archive.
+        clean_download_unless_armed(&winner_download);
+        assert!(winner_download.exists(), "the shared download must survive the loser's cleanup");
+        // Distinct path: the loser's archive is reclaimed.
+        clean_download_unless_armed(&loser_download);
+        assert!(!loser_download.exists(), "a distinct loser's download is cleaned");
+        disarm_armed_update();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // Download-integrity lane (L1): the curl flags are the download's
+    // first line of defence — `-f` keeps HTTP error bodies out of the
+    // zip, the proto pins keep redirects on https, `--max-time` bounds
+    // the whole transfer, and the speed limit aborts a stalled drip
+    // (`--speed-time 60` under 1 KB/s) instead of hanging on the
+    // frontend's static "Downloading…" status until the 900 s cap.
+    // Pre-fix FAIL: no `--speed-*` flags existed, so a dripping server
+    // held the download for the full fifteen minutes (reproduced with
+    // a local stub server: base flags still running at 25 s against a
+    // 1-byte/3 s drip; the speed flags abort at ~60 s).
+    #[test]
+    fn download_curl_args_abort_a_stalled_transfer() {
+        let args = download_curl_args(
+            "https://titer.smitpatel.net/downloads/Titer-9.9.9.zip",
+            "/tmp/titer-update-download-x/Titer-update.zip",
+        );
+        let joined = args.join(" ");
+        for needle in [
+            "-fsSL",
+            "--proto =https",
+            "--proto-redir =https",
+            "--max-time 900",
+            "--speed-limit 1024",
+            "--speed-time 60",
+            "-o /tmp/titer-update-download-x/Titer-update.zip",
+        ] {
+            assert!(joined.contains(needle), "{needle} missing from: {joined}");
+        }
+        assert_eq!(
+            args.last().map(|s| s.as_str()),
+            Some("https://titer.smitpatel.net/downloads/Titer-9.9.9.zip"),
+            "{joined}"
+        );
+    }
+
+    // Download-integrity lane (L1): every bad body a broken transfer
+    // can land in the staging file must be refused by the verify gate
+    // before `apply_update` ever sees it — truncated at 50%, a clean
+    // short chunked end, a same-size bit flip, a 200 HTML error page,
+    // an empty body, and a vanished file. The manifest's size+sha are
+    // the good zip's, exactly as `download_update_sync` holds them after
+    // curl lands. Behaviour pins: the gate already refused these (see
+    // `verify_downloaded_asset_refuses_size_and_sha_mismatches`); this
+    // widens the crafted-body coverage so a future refactor cannot
+    // quietly admit one.
+    #[test]
+    fn verify_downloaded_asset_refuses_crafted_bad_bodies() {
+        let dir = std::env::temp_dir().join(format!("titer-updater-crafted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let good: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8).collect();
+        let good_file = dir.join("good.zip");
+        std::fs::write(&good_file, &good).unwrap();
+        let good_path = good_file.to_str().unwrap();
+        let good_sha = sha256_file(good_path).unwrap();
+        let good_size = good.len() as u64;
+        assert!(verify_downloaded_asset(good_path, good_size, &good_sha).is_ok());
+
+        // Truncated mid-download (50%) and a clean-but-short chunked
+        // end land the same way: fewer bytes than the manifest says.
+        let mut flipped = good.clone();
+        flipped[123] ^= 0xFF;
+        let cases: Vec<(&str, Vec<u8>)> = vec![
+            ("truncated.zip", good[..good.len() / 2].to_vec()),
+            ("bitflipped.zip", flipped),
+            ("error-page.zip", b"<html><body>Bad Gateway</body></html>".to_vec()),
+            ("empty.zip", Vec::new()),
+        ];
+        for (name, bytes) in cases {
+            let file = dir.join(name);
+            std::fs::write(&file, &bytes).unwrap();
+            let err = verify_downloaded_asset(file.to_str().unwrap(), good_size, &good_sha)
+                .expect_err("a crafted bad body must be refused");
+            assert!(err.contains("manifest says") || err.contains("sha256"), "{name}: {err}");
+        }
+        // A file that vanishes between curl and verify is refused, not
+        // treated as an empty match.
+        assert!(verify_downloaded_asset(
+            dir.join("vanished.zip").to_str().unwrap(),
+            good_size,
+            &good_sha
+        )
+        .is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Download-integrity lane (L1): staging dirs are owner-only on
+    // Unix, so another local user cannot traverse in and swap the zip
+    // between the download verify and apply's re-hash. Pre-fix FAIL:
+    // dirs were created with the umask default (world-traversable).
+    #[cfg(unix)]
+    #[test]
+    fn create_staging_dir_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = create_staging_dir("download").unwrap();
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{dir:?} mode {mode:o}");
+        cleanup_staging_dir(&dir);
+        assert!(!dir.exists());
+    }
+
+    // Download-integrity lane (L1): a failed download's staging dir —
+    // partial zip and all — is removed whole, and the next attempt
+    // gets a fresh dir, so a partial is never resumed or reused.
+    #[test]
+    fn cleanup_staging_dir_removes_the_partial_and_restart_is_fresh() {
+        let first = create_staging_dir("download").unwrap();
+        std::fs::write(first.join("Titer-update.zip"), b"partial").unwrap();
+        cleanup_staging_dir(&first);
+        assert!(!first.exists(), "the failed download's dir must be gone");
+        let second = create_staging_dir("download").unwrap();
+        assert_ne!(first, second, "a retry must not reuse the failed dir");
+        cleanup_staging_dir(&second);
+        assert!(!second.exists());
+    }
+
+    // Lane L7: one download at a time, process-wide. The frontend
+    // in-flight join is per-window, so a second window's download
+    // previously ran the full ~137 MB fetch only to be refused at
+    // apply time. The claim refuses it up front instead; releasing
+    // (success or failure exits through `download_update_sync`) lets
+    // the next download proceed. Pre-fix FAIL: no claim existed — a
+    // second concurrent download was accepted.
+    #[test]
+    fn update_download_claim_refuses_a_second_concurrent_download() {
+        release_update_download();
+        claim_update_download().expect("first download claims the slot");
+        let err = claim_update_download().expect_err("a second concurrent download must be refused");
+        assert!(err.contains("already downloading"), "{err}");
+        release_update_download();
+        claim_update_download().expect("the slot frees after the first download settles");
+        release_update_download();
+    }
+
+    // L5 (update/platform-install-paths): the shipped update zip is
+    // arm64-only (verified on the 2.0.41 asset with `lipo -info`), and
+    // the manifest names that single zip for every Mac. Before this
+    // guard the swap installed the arm64 bundle on Intel Macs: the
+    // stamp check passes regardless of arch, the helper deleted the
+    // only good (Intel) copy, and `open` failed silently — app broken.
+    // The guard refuses a staged binary whose Mach-O slices do not
+    // include this Mac's architecture, before anything is moved, so
+    // the failure surfaces as a loud dialog with the current app
+    // untouched. Pre-fix FAIL: no arch check existed at all.
+    #[test]
+    fn staged_bundle_arch_guard_refuses_a_foreign_arch() {
+        const INTEL: u32 = 0x0100_0007;
+        const ARM64: u32 = 0x0100_000c;
+        // Thin Mach-O 64 LE head: magic then cputype at offset 4.
+        let thin = |cpu: u32| {
+            let mut head = vec![0u8; 32];
+            head[0..4].copy_from_slice(&[0xcf, 0xfa, 0xed, 0xfe]);
+            head[4..8].copy_from_slice(&cpu.to_le_bytes());
+            head
+        };
+        // Same arch: installs.
+        assert!(staged_bundle_arch_error(&thin(INTEL), INTEL).is_none());
+        assert!(staged_bundle_arch_error(&thin(ARM64), ARM64).is_none());
+        // Foreign arch: refused, naming the built-for arch, with the
+        // recovery (nothing changed; the manual download is the way).
+        let err = staged_bundle_arch_error(&thin(ARM64), INTEL)
+            .expect("an arm64 bundle must not swap onto an Intel Mac");
+        assert!(err.contains("Apple Silicon"), "{err}");
+        assert!(err.contains("nothing was changed"), "{err}");
+        let err = staged_bundle_arch_error(&thin(INTEL), ARM64)
+            .expect("an Intel bundle must not swap onto an Apple Silicon Mac");
+        assert!(err.contains("Intel"), "{err}");
+        // Fat binary carrying both slices runs on either host.
+        let mut fat = vec![0u8; 8 + 2 * 20];
+        fat[0..4].copy_from_slice(&[0xca, 0xfe, 0xba, 0xbe]);
+        fat[4..8].copy_from_slice(&2u32.to_be_bytes());
+        fat[8..12].copy_from_slice(&INTEL.to_be_bytes());
+        fat[28..32].copy_from_slice(&ARM64.to_be_bytes());
+        assert!(staged_bundle_arch_error(&fat, INTEL).is_none());
+        assert!(staged_bundle_arch_error(&fat, ARM64).is_none());
+        // Sweep 127: a corrupt fat header claiming billions of archs
+        // stops at the entries the head actually holds instead of
+        // walking all `n` (pre-fix this spun for minutes).
+        let mut corrupt = fat.clone();
+        corrupt[4..8].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert_eq!(macho_architectures(&corrupt), vec![INTEL, ARM64]);
+        // Unparseable head: fail closed — never swap a binary whose
+        // processor cannot be verified. An unknown HOST arch (0)
+        // skips the guard instead (off-Mac builds never reach apply).
+        assert!(staged_bundle_arch_error(b"not a mach-o", INTEL).is_some());
+        assert!(staged_bundle_arch_error(&[], INTEL).is_some());
+        assert!(staged_bundle_arch_error(&thin(ARM64), 0).is_none());
+    }
+
+    // L5: ditto preserves the com.apple.quarantine xattr through a
+    // zip round trip (verified by execution on macOS), and the helper
+    // opened the swapped-in bundle with no quarantine handling — a
+    // quarantined bundle (repackaged zip) would stay closed with the
+    // backup already deleted. The bundle is sha256-verified against
+    // the channel manifest before the swap, so stripping quarantine
+    // from the installed copy is safe; the manual DMG path keeps its
+    // documented Gatekeeper flow untouched. Pre-fix FAIL: the script
+    // had no xattr step.
+    #[test]
+    fn swap_helper_strips_quarantine_from_the_verified_bundle_before_open() {
+        let stage = Path::new("/tmp/titer-update-2.0.41-abcdefghijklmnop");
+        let bundle = Path::new("/Applications/Titer.app");
+        let new_bundle = stage.join("Titer.app");
+        let script = swap_helper_script(12345, stage, stage, bundle, &new_bundle);
+        let strip = "xattr -dr com.apple.quarantine \"$OLD\" 2>/dev/null || true";
+        assert!(script.contains(strip), "{script}");
+        let strip_at = script.find(strip).unwrap();
+        let open_at = script.find("open \"$OLD\"").unwrap();
+        let mv_at = script.find("mv \"/tmp/titer-update-2.0.41-abcdefghijklmnop/Titer.app\" \"$OLD\"").unwrap();
+        assert!(mv_at < strip_at && strip_at < open_at, "{script}");
+    }
+
+    // Lane L2 (update/swap-apply-slow-quit): behavioral pins that run the
+    // real helper script against fake bundles in a temp dir — a fake
+    // `open` records relaunches, a fake long-lived process stands in for
+    // the quitting app. The string-shape pins above prove the script's
+    // text; these prove its effects: a slow quit never loses the staged
+    // bundle (the 2.0.32 past bug), a cancelled quit never swaps, a
+    // failed move-in restores the running bundle instead of leaving a
+    // partial copy, and a missing old bundle never costs the backup.
+    #[cfg(unix)]
+    struct SwapFixture {
+        root: PathBuf,
+        stage: PathBuf,
+        bundle: PathBuf,
+        download_dir: PathBuf,
+        open_log: PathBuf,
+        bin: PathBuf,
+    }
+
+    #[cfg(unix)]
+    fn swap_fixture(name: &str, marker: bool, old_present: bool, backup_present: bool) -> SwapFixture {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("titer-swap-lane-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let stage = root.join("stage");
+        let new_bundle = stage.join("Titer.app");
+        std::fs::create_dir_all(&new_bundle).unwrap();
+        std::fs::write(new_bundle.join("NEW"), b"new").unwrap();
+        if marker {
+            std::fs::write(armed_marker_path(&stage), b"").unwrap();
+        }
+        let bundle = root.join("Titer.app");
+        if old_present {
+            std::fs::create_dir_all(&bundle).unwrap();
+            std::fs::write(bundle.join("OLD"), b"old").unwrap();
+        }
+        if backup_present {
+            let backup = PathBuf::from(format!("{}.titer-update-backup", bundle.display()));
+            std::fs::create_dir_all(&backup).unwrap();
+            std::fs::write(backup.join("OLD"), b"old").unwrap();
+        }
+        let download_dir = root.join("download");
+        std::fs::create_dir_all(&download_dir).unwrap();
+        std::fs::write(download_dir.join("Titer-update.zip"), b"zip").unwrap();
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let open_log = root.join("open.log");
+        let open_stub = bin.join("open");
+        std::fs::write(&open_stub, format!("#!/bin/sh\necho \"$@\" >> {}\n", sh_quote(&open_log))).unwrap();
+        std::fs::set_permissions(&open_stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        SwapFixture { root, stage, bundle, download_dir, open_log, bin }
+    }
+
+    #[cfg(unix)]
+    fn backup_path(bundle: &Path) -> PathBuf {
+        PathBuf::from(format!("{}.titer-update-backup", bundle.display()))
+    }
+
+    #[cfg(unix)]
+    fn run_swap_script(fx: &SwapFixture, pid: u32) -> std::process::Child {
+        let new_bundle = fx.stage.join("Titer.app");
+        let script = swap_helper_script(pid, &fx.stage, &fx.download_dir, &fx.bundle, &new_bundle);
+        let script_path = fx.root.join("swap.sh");
+        std::fs::write(&script_path, script).unwrap();
+        std::process::Command::new("/bin/sh")
+            .arg(&script_path)
+            .env("PATH", format!("{}:/usr/bin:/bin", fx.bin.display()))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    #[cfg(unix)]
+    fn dead_pid() -> u32 {
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id();
+        child.kill().unwrap();
+        let _ = child.wait();
+        pid
+    }
+
+    #[cfg(unix)]
+    fn wait_child(child: &mut std::process::Child, secs: u64) -> Option<std::process::ExitStatus> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        loop {
+            if let Ok(Some(status)) = child.try_wait() {
+                return Some(status);
+            }
+            if std::time::Instant::now() > deadline {
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn swap_helper_survives_a_slow_quit_then_swaps() {
+        let fx = swap_fixture("slow-quit", true, true, false);
+        let mut sleeper = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let mut helper = run_swap_script(&fx, sleeper.id());
+        std::thread::sleep(std::time::Duration::from_millis(2500));
+        assert!(helper.try_wait().unwrap().is_none(), "helper gave up waiting on a slow quit");
+        assert!(fx.bundle.join("OLD").exists(), "running bundle touched before the quit landed");
+        assert!(fx.stage.exists(), "stage deleted during a slow quit (the 2.0.32 bug)");
+        sleeper.kill().unwrap();
+        let _ = sleeper.wait();
+        let status = wait_child(&mut helper, 10).expect("helper finishes after the quit");
+        assert!(status.success(), "{status}");
+        assert!(fx.bundle.join("NEW").exists(), "new bundle swapped in after the slow quit");
+        assert!(!fx.bundle.join("OLD").exists(), "old bundle replaced");
+        assert!(!backup_path(&fx.bundle).exists(), "backup removed after a good swap");
+        assert!(!fx.stage.exists(), "stage cleaned after the swap");
+        assert!(!fx.download_dir.exists(), "download staging dir leaked (137 MB per update)");
+        let opened = std::fs::read_to_string(&fx.open_log).expect("helper relaunches the new app");
+        assert!(opened.contains("Titer.app"), "{opened}");
+        let _ = std::fs::remove_dir_all(&fx.root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn swap_helper_disarmed_quit_leaves_bundle_and_cleans_stage() {
+        let fx = swap_fixture("cancelled-quit", false, true, false);
+        let mut helper = run_swap_script(&fx, dead_pid());
+        let status = wait_child(&mut helper, 10).expect("disarmed helper exits promptly");
+        assert!(status.success(), "{status}");
+        assert!(fx.bundle.join("OLD").exists(), "running bundle untouched by a disarmed helper");
+        assert!(!fx.bundle.join("NEW").exists(), "disarmed helper must not swap");
+        assert!(!fx.stage.exists(), "disarmed helper cleans its stage");
+        // No download-dir assertion here: in the real flow apply removes
+        // the zip staging dir when staging settles, before the quit is
+        // asked for — the disarmed helper never sees it. The script-side
+        // removal lives on the success exit only (pinned above).
+        assert!(!fx.open_log.exists(), "disarmed helper must not relaunch");
+        let _ = std::fs::remove_dir_all(&fx.root);
+    }
+
+    // A failed move-in (disk full mid-copy across volumes leaves a
+    // partial bundle at OLD) must restore the backup bundle itself —
+    // not nest it inside the partial copy, which is what a plain
+    // `mv "$BACKUP" "$OLD"` does when OLD already exists as a dir.
+    #[cfg(unix)]
+    #[test]
+    fn swap_helper_restores_the_backup_when_the_new_bundle_cannot_move_in() {
+        use std::os::unix::fs::PermissionsExt;
+        let fx = swap_fixture("disk-full", true, true, false);
+        let new_bundle = fx.stage.join("Titer.app");
+        let mv_stub = fx.bin.join("mv");
+        std::fs::write(
+            &mv_stub,
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = {} ]; then mkdir -p \"$2\"; echo partial > \"$2/PARTIAL\"; exit 1; fi\nexec /bin/mv \"$@\"\n",
+                sh_quote(&new_bundle)
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&mv_stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut helper = run_swap_script(&fx, dead_pid());
+        let status = wait_child(&mut helper, 10).expect("helper exits after the failed move-in");
+        assert!(!status.success(), "a failed swap must exit nonzero: {status}");
+        assert!(
+            fx.bundle.join("OLD").is_file(),
+            "old bundle restored after a failed move-in (got: {:?})",
+            std::fs::read_dir(&fx.bundle).map(|d| d.count())
+        );
+        assert!(!fx.bundle.join("PARTIAL").exists(), "partial new bundle left at OLD");
+        assert!(!backup_path(&fx.bundle).exists(), "backup consumed by the restore");
+        // Sweep 127: the failure exit cleans the stage and download
+        // dirs once the restore has landed (pre-fix both leaked).
+        assert!(!fx.stage.exists(), "failed swap leaked its stage");
+        assert!(!fx.download_dir.exists(), "failed swap leaked its download staging dir");
+        assert!(!fx.open_log.exists(), "a failed swap must not relaunch");
+        let _ = std::fs::remove_dir_all(&fx.root);
+    }
+
+    // A prior swap that died between moving OLD aside and moving the
+    // new bundle in leaves OLD missing and the backup holding the only
+    // good copy of the app. The next helper must restore that copy —
+    // blindly `rm -rf`-ing the backup first would delete the only good
+    // bundle and leave no app at all.
+    #[cfg(unix)]
+    #[test]
+    fn swap_helper_never_deletes_the_only_good_copy_when_old_is_missing() {
+        let fx = swap_fixture("missing-old", true, false, true);
+        let mut helper = run_swap_script(&fx, dead_pid());
+        let status = wait_child(&mut helper, 10).expect("helper exits after restoring the only copy");
+        assert!(!status.success(), "a half-completed prior swap must exit nonzero: {status}");
+        assert!(fx.bundle.join("OLD").is_file(), "the only good copy restored instead of deleted");
+        assert!(!backup_path(&fx.bundle).exists(), "backup consumed by the restore");
+        // Sweep 127: this failure exit cleans the stage and download
+        // dirs once the restore has landed (pre-fix both leaked).
+        assert!(!fx.stage.exists(), "missing-old restore leaked its stage");
+        assert!(!fx.download_dir.exists(), "missing-old restore leaked its download staging dir");
+        assert!(!fx.open_log.exists(), "a restored old bundle is not relaunched by the helper");
+        let _ = std::fs::remove_dir_all(&fx.root);
     }
 }

@@ -36,10 +36,37 @@ import type {
  * in the sidebar like any work done by hand.
  */
 export interface WorkflowHost {
-  /** Create a table node from run-input data. */
+  /** Create a table node from run-input data. The node must exist
+   *  afterwards: when the host offers `readTableData`, the engine
+   *  verifies the created id reads back a table (seq 759) — a
+   *  silently refused create fails the step instead of reporting
+   *  success on a phantom node. */
   createTable(tableType: TableType, data: TableData, name?: string): Promise<{ nodeId: string; name: string }>;
-  /** Replace a table node's data (a clean step). */
-  updateTable(nodeId: string, data: TableData): Promise<void>;
+  /** Replace a table node's data (a clean step). `label` names the
+   *  undo step the write lands as (seq 762) — the engine passes
+   *  "Workflow clean"; hosts that cannot name it may ignore it.
+   *  When the host offers `readTableData`, the engine verifies the
+   *  write actually landed (seq 759) before reporting success. */
+  updateTable(nodeId: string, data: TableData, label?: string): Promise<void>;
+  /** The table data a node currently holds, or undefined when the
+   *  node is not a table / does not exist. Optional verification
+   *  surface (seq 759): the engine uses it to (a) confirm creates
+   *  and cleans actually applied, and (b) refuse an analysis
+   *  outcome computed from a data object the table no longer holds
+   *  — the same identity guard the UI's use-analysis hook applies
+   *  (`done.data === data`). Hosts that omit it keep the legacy
+   *  trust-the-return behaviour. A host must additionally not
+   *  cache a stale outcome on the analysis node (the engine
+   *  cannot un-cache it); re-running on the fresh data or
+   *  returning an error outcome are both conforming. */
+  readTableData?(nodeId: string): TableData | undefined;
+  /** Undo the last mutation, returning its label (seq 762), or
+   *  null when there is nothing to undo. Optional: workflow
+   *  mutations land as ordinary store undo steps either way. */
+  undo?(): Promise<string | null>;
+  /** Redo the last undone mutation, returning its label (seq 762),
+   *  or null when there is nothing to redo. */
+  redo?(): Promise<string | null>;
   /** Create an analysis node and run it (the outcome decides branches). */
   createAnalysis(
     tableNodeId: string,
@@ -183,6 +210,15 @@ export async function runWorkflow(
     const shape = checkTableShape(ref.tableType, input);
     if (shape) return { ok: false, error: shape };
     const created = await host.createTable(ref.tableType, input);
+    // Seq 759: a host-verifiable create must actually have landed —
+    // a silently refused create (the store's missing-parent refusal
+    // returns the phantom id unchanged) fails here instead of
+    // letting later steps succeed on a node that does not exist.
+    if (host.readTableData && host.readTableData(created.nodeId) === undefined)
+      return {
+        ok: false,
+        error: `The app did not create the input table — no table now holds that data, so this run cannot continue on it.`,
+      };
     const table: LiveTable = { nodeId: created.nodeId, name: created.name, data: input, tableType: ref.tableType };
     tableByInputIndex.set(ref.index, table);
     nameById.set(`input:${ref.index}`, created.name);
@@ -311,6 +347,13 @@ export async function runWorkflow(
             }
           }
           const created = await host.createTable(step.tableType, input, step.sourceName);
+          // Seq 759 (see resolveTable): verify the node appeared
+          // before reporting the import — and letting dependents
+          // run — on it.
+          if (host.readTableData && host.readTableData(created.nodeId) === undefined) {
+            report(step, "failed", `The app did not create the imported table (“${created.name}”) — it does not exist in the project, so nothing can run on it.`);
+            break;
+          }
           tableByImportStep.set(step.id, {
             nodeId: created.nodeId,
             name: created.name,
@@ -333,11 +376,37 @@ export async function runWorkflow(
             report(step, "failed", resolved.error);
             break;
           }
-          const cleaned = applyCleanOps(resolved.table.data, step.ops);
-          const changed = cleaned !== resolved.table.data;
+          const before = resolved.table.data;
+          const cleaned = applyCleanOps(before, step.ops);
+          const changed = cleaned !== before;
           if (changed) {
-            await host.updateTable(resolved.table.nodeId, cleaned);
-            resolved.table.data = cleaned;
+            const storedBefore = host.readTableData?.(resolved.table.nodeId);
+            // Seq 762: the write lands under the engine's label, so
+            // Edit ▸ Undo names a workflow clean as such.
+            await host.updateTable(resolved.table.nodeId, cleaned, "Workflow clean");
+            // Seq 759: success may only be reported once the write
+            // has actually applied — a host whose write was refused
+            // (frozen/deleted table) must fail the step, not report
+            // "Cleaned" over unchanged data. The applied check is
+            // "no longer the previous object", not identity with
+            // `cleaned`: the production store's update funnel may
+            // store a recomputed copy (calculated variables, multiple
+            // variable types), and that copy — not `cleaned` — is
+            // what later steps must read (sweep 129 M2).
+            if (host.readTableData) {
+              const now = host.readTableData(resolved.table.nodeId);
+              if (now === undefined || now === storedBefore) {
+                report(
+                  step,
+                  "failed",
+                  `The clean did not apply — table “${resolved.table.name}” still holds its previous data.`,
+                );
+                break;
+              }
+              resolved.table.data = now;
+            } else {
+              resolved.table.data = cleaned;
+            }
           }
           report(
             step,
@@ -359,6 +428,10 @@ export async function runWorkflow(
             report(step, "failed", bound.error);
             break;
           }
+          // The snapshot the host will actually run on is the data
+          // the node holds now (a clean step's write may have stored
+          // a recomputed copy of `resolved.table.data` — sweep 129 M2).
+          const dataAtStart = host.readTableData?.(resolved.table.nodeId) ?? resolved.table.data;
           const created = await host.createAnalysis(resolved.table.nodeId, step.analysisType, bound.value, step.name);
           nodeById.set(step.id, created.nodeId);
           nameById.set(step.id, created.name);
@@ -366,6 +439,25 @@ export async function runWorkflow(
             outcomeById.set(step.id, created.outcome);
             report(step, "failed", `The analysis could not run: ${created.outcome.error}`);
             break;
+          }
+          // Seq 759: the UI identity guard (use-analysis discards an
+          // outcome whose data object changed under the run) applied
+          // to the workflow route. When the host can read the table
+          // back and it no longer holds the snapshot this run started
+          // from, the outcome is pre-mutation: fail the step, store
+          // no outcome for branching, and adopt the fresh data so a
+          // later independent step on this table reads current data.
+          if (host.readTableData) {
+            const now = host.readTableData(resolved.table.nodeId);
+            if (now !== dataAtStart) {
+              if (now !== undefined) resolved.table.data = now;
+              report(
+                step,
+                "failed",
+                `Table “${resolved.table.name}” changed while the analysis was running — its result is stale, so it was discarded instead of treated as fresh.`,
+              );
+              break;
+            }
           }
           outcomeById.set(step.id, created.outcome);
           report(step, "succeeded", `Ran “${created.name}” on table “${resolved.table.name}”.`, created.nodeId);

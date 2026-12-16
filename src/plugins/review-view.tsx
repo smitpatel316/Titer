@@ -126,13 +126,13 @@ export function PluginEnableReview({
         )}
         {scopeLine !== null && <p className="text-small text-secondary">{scopeLine}</p>}
         {warning && (
-          <p role="alert" className="text-regular text-red-600">
+          <p role="alert" className="text-regular text-support-red">
             {warning}
           </p>
         )}
         <PluginIsolationNotice />
         {error && (
-          <p role="alert" className="text-regular text-red-600">
+          <p role="alert" className="text-regular text-support-red">
             {error}
           </p>
         )}

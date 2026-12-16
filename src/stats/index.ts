@@ -103,6 +103,7 @@ import { runChiSquare } from "./contingency/chi-square";
 import { runChiSquareGof } from "./contingency/chi-square-gof";
 import { runBinomialTest } from "./contingency/binomial-test";
 import { runSurvival } from "./survival/survival-analysis";
+import { runCompetingRisks, type CompetingRisksParams } from "./survival/competing-risks";
 import { runCox } from "./survival/cox-regression";
 import { runMcNemar } from "./contingency/mcnemar";
 import { runCoxPH } from "./survival/cox-ph";
@@ -220,10 +221,10 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
       // the option then), not on a Multiple Variables x/y pair, and
       // unweighted — each refusal is explicit, never a silent reinterpretation.
       if (params?.compareSlopes === true) {
-        if (params.forceOrigin)
+        if (params.forceOrigin || params.fixedPoint !== undefined)
           return Promise.resolve({
             error:
-              "Comparing slopes and intercepts is not available when the line is forced through the origin — run it without forcing through the origin.",
+              "Comparing slopes and intercepts is not available when the line is forced through the origin or a fixed point — run it without the constraint.",
           });
         if (params.x !== undefined)
           return Promise.resolve({
@@ -234,6 +235,21 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
           return Promise.resolve({
             error:
               "Comparing slopes and intercepts uses unweighted fits (one residual variance is pooled) — run it without weighting.",
+          });
+        if (params.replicates === "means")
+          return Promise.resolve({
+            error:
+              "Comparing slopes and intercepts fits each replicate as its own point — averaging replicates at each X is not available for the comparison.",
+          });
+        if (params.interpolateX !== undefined || params.interpolateY !== undefined || params.runsTest)
+          return Promise.resolve({
+            error:
+              "Interpolation and the runs test report on one fit — they are not available when comparing slopes and intercepts.",
+          });
+        if (params.yColumn !== undefined)
+          return Promise.resolve({
+            error:
+              "Comparing slopes and intercepts selects Y data sets by name and cannot honour a pinned Y column — fit that data set on its own.",
           });
         const ys = params.ys ?? (params.y !== undefined ? [params.y] : undefined);
         // The comparison keeps its own stats, fit and summary — but the
@@ -430,6 +446,14 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
     requiredPackages: ["survival"],
     run: (c, p) => runSurvival(c, p as SurvivalParams),
   },
+  // Competing risks (plane2 lane G): registered, in the MCP params schema
+  // and the wizard; a stacked-step graph is the scoped remainder. No
+  // requiredPackages — pure arithmetic (competing-risks.ts).
+  "competing-risks": {
+    label: "Cumulative incidence (competing risks)",
+    minColumns: 2,
+    run: async (c, p) => runCompetingRisks(c, p as CompetingRisksParams),
+  },
   cox: {
     label: "Cox proportional hazards regression",
     minColumns: 3,
@@ -549,10 +573,124 @@ export function packageGate(type: AnalysisType, params?: AnalysisParams): {
   };
 }
 
-// One result per table version, test and params, shared by everyone who asks:
-// the analysis view and the graphs' overlays read the same run, so R works once.
-// An edit makes a new TableData, which starts a fresh set of results.
-const results = new WeakMap<TableData, Map<string, Promise<AnalysisOutcome>>>();
+// One result per test, params and the exact column readings it ran on, shared
+// by everyone who asks: the analysis view and the graphs' overlays read the
+// same run, so R works once. The key is built from the identities of the
+// Column objects the runner received, the row titles and the row groups,
+// plus a fingerprint of everything the report (`withReport`) reads from the
+// whole table — its data-set names and which hold numbers, and the first
+// two rows holding any value (the chi-square conclusion names them). The
+// dataset reader shares unchanged Column objects across table versions and
+// gives a changed reading a new object (dataset.ts incremental path), so an
+// edit to a column this analysis does not read reuses the earlier result
+// instead of re-running R on identical inputs — at 500k rows that re-run
+// (marshal + compute, serially queued behind every other linked analysis)
+// is seconds per keystroke. An edit to a read column, a title, the row
+// groups, or anything the fingerprint covers still re-runs, and a full
+// (non-incremental) read rebuilds every column object, so reuse simply
+// misses there. The cache is capped oldest-first by entry count AND by
+// retained output size (Med#47): outcomes are not always small — a
+// 500k-row analysis retains residuals/curves per row, so 256 entries can
+// pin hundreds of millions of numbers. Each settled outcome's retained
+// size is estimated once (see `estimateOutcomeSize`) and counted against
+// a total budget; the oldest entries are evicted until both caps hold.
+const resultCache = new Map<string, Promise<AnalysisOutcome>>();
+const RESULT_CACHE_CAP = 256;
+/** Total retained scalar/string slots across all cached outcomes. */
+export const RESULT_CACHE_SIZE_CAP = 4_000_000;
+const resultSizes = new Map<string, number>();
+let resultSizeTotal = 0;
+
+/** Estimated retained size of an outcome: one unit per scalar slot, plus
+ *  string lengths, plus one per object key — a monotone proxy for the
+ *  heap the cached promise keeps alive. Traversal is capped so measuring
+ *  a huge outcome stays cheaper than retaining it was. Exported for the
+ *  lane pin (tests/plane12/a.ts). */
+export function estimateOutcomeSize(outcome: unknown, budget = 1_000_000): number {
+  let size = 0;
+  const seen = new Set<object>();
+  const visit = (v: unknown): void => {
+    if (size >= budget || v == null) return;
+    if (typeof v === "number" || typeof v === "boolean") {
+      size += 1;
+    } else if (typeof v === "string") {
+      size += 1 + v.length;
+    } else if (typeof v === "object") {
+      if (seen.has(v)) return;
+      seen.add(v);
+      if (Array.isArray(v)) {
+        for (const item of v) visit(item);
+      } else {
+        for (const [k, val] of Object.entries(v)) {
+          size += 1 + k.length;
+          visit(val);
+          if (size >= budget) return;
+        }
+      }
+    }
+  };
+  visit(outcome);
+  return size;
+}
+
+/** Evict oldest-first until both cache caps hold (never evicting `keep`
+ *  unless it alone exceeds the size budget). */
+function pruneResultCache(keep: string): void {
+  while (resultCache.size > RESULT_CACHE_CAP || resultSizeTotal > RESULT_CACHE_SIZE_CAP) {
+    const oldest = resultCache.keys().next().value;
+    if (oldest === undefined || (oldest === keep && resultCache.size <= 1)) break;
+    resultCache.delete(oldest);
+    resultSizeTotal -= resultSizes.get(oldest) ?? 0;
+    resultSizes.delete(oldest);
+    if (oldest === keep) break;
+  }
+}
+// Which cache keys each table version asked for, so evictAnalysisResults
+// can drop exactly that version's runs (L8) from the identity-keyed cache.
+const resultKeysByData = new WeakMap<TableData, Set<string>>();
+const objectIds = new WeakMap<object, number>();
+let nextObjectId = 1;
+const objectId = (o: object): number => {
+  const found = objectIds.get(o);
+  if (found !== undefined) return found;
+  const id = nextObjectId++;
+  objectIds.set(o, id);
+  return id;
+};
+
+/** The first two rows (ascending) holding a value in any of `columns` —
+ *  what the chi-square conclusion names. `Infinity` where fewer than two
+ *  rows hold values. Each column's `rows` is ascending, so the scan stops
+ *  at the second candidate. */
+function firstValueRows(columns: Column[]): [number, number] {
+  let first = Infinity;
+  let second = Infinity;
+  for (const c of columns) {
+    for (const r of c.rows) {
+      if (r >= second) break;
+      if (r < first) {
+        second = first;
+        first = r;
+      } else if (r > first && r < second) second = r;
+    }
+  }
+  return [first, second];
+}
+
+/** Drop a version's cached runs (undo-window / tab-close eviction, L8):
+ *  a WeakMap alone still pins every run's outcome — residuals and all —
+ *  for as long as undo history retains the version. Eviction only drops
+ *  the memoized promise; the next ask recomputes identically. */
+export function evictAnalysisResults(data: TableData): void {
+  const keys = resultKeysByData.get(data);
+  if (!keys) return;
+  for (const key of keys) {
+    resultCache.delete(key);
+    resultSizeTotal -= resultSizes.get(key) ?? 0;
+    resultSizes.delete(key);
+  }
+  resultKeysByData.delete(data);
+}
 
 // A P value that came back empty, on data no check foresaw, is said, never left a bare "—".
 function sayBlanks(outcome: AnalysisOutcome): AnalysisOutcome {
@@ -588,13 +726,16 @@ export function runAnalysis(
   // prettier-ignore
   const named = params as
     { x?: string; y?: string | string[]; ys?: string[]; y2?: string; column?: string; controls?: string[]; dependent?: string; reference?: string; control?: string; compareWith?: string; predictors?: string[]; datasets?: string[]; time?: string; status?: string; covariates?: string[]; stratifyBy?: string } | undefined;
-  // `control` is a column name only for the one-way ANOVA — the two/three-way
-  // ANOVAs' control is a group, row or cell label ("A (Day 1)"), never a
-  // column, and their runners validate it themselves with a clear error
-  // (runPosthoc: "The control cell … holds no data"). Gating it here would
-  // refuse every Dunnett run with a control.
+  // `control` is a column name only where a runner reads it as one — the
+  // two/three-way and multifactor ANOVAs' control is a group, row, cell or
+  // term-level label ("A (Day 1)"), never a column, and their runners
+  // validate it themselves with a clear error (runPosthoc: "The control
+  // cell … holds no data"). Gating it here would refuse every Dunnett run
+  // with a control.
   const control =
-    testType === "two-way-anova" || testType === "three-way-anova" ? undefined : named?.control;
+    testType === "two-way-anova" || testType === "three-way-anova" || testType === "multifactor-anova"
+      ? undefined
+      : named?.control;
   // prettier-ignore
   const chosen = [
     ...(Array.isArray(named?.y) ? named.y : named?.y !== undefined ? [named.y] : []),
@@ -619,12 +760,23 @@ export function runAnalysis(
         datasetColumns(table.columns, name).length === 0,
     );
   if (gone) return Promise.resolve({ error: missingColumn(gone) });
-  const byTest = results.get(data) ?? new Map<string, Promise<AnalysisOutcome>>();
-  results.set(data, byTest);
-  const key = `${testType} ${JSON.stringify(params ?? null)}`;
-  let result = byTest.get(key);
+  const columns = params?.sets ? setColumns(table, params.sets) : table.columns;
+  // The cache key (see the cache comment above): the runner's exact inputs
+  // by identity, plus the whole-table fingerprint the report reads.
+  const fingerprint = `${table.sets.map((s) => `${s.name}${s.columns.some((c) => c.values.length > 0) ? 1 : 0}`).join(",")}#${firstValueRows(table.columns).join(",")}`;
+  const key = `${testType} ${JSON.stringify(params ?? null)} #${columns.map((c) => objectId(c)).join(",")} #${objectId(table.titles)} #${JSON.stringify(data.rowGroups ?? null)} #${fingerprint}`;
+  let keys = resultKeysByData.get(data);
+  if (!keys) resultKeysByData.set(data, (keys = new Set()));
+  keys.add(key);
+  let result = resultCache.get(key);
   if (!result) {
-    const columns = params?.sets ? setColumns(table, params.sets) : table.columns;
+    const drop = () => {
+      if (resultCache.get(key) === result) {
+        resultCache.delete(key);
+        resultSizeTotal -= resultSizes.get(key) ?? 0;
+        resultSizes.delete(key);
+      }
+    };
     result = (async () => {
       // A package-dependent test installs its packages first; a failure is a
       // user-facing error, never a raw R error — and the run is not cached,
@@ -634,7 +786,7 @@ export function runAnalysis(
         try {
           await ensurePackages(required);
         } catch (err) {
-          byTest.delete(key);
+          drop();
           return { error: packageErrorMessage(err) };
         }
       }
@@ -645,7 +797,7 @@ export function runAnalysis(
         // again runs it for real instead of replaying the stale error.
         // Without this, the Retry button after a timeout/cancel was a no-op.
         if ("error" in outcome) {
-          byTest.delete(key);
+          drop();
           return outcome;
         }
         // Every result opens with a report (data analyzed, plain-words
@@ -656,11 +808,22 @@ export function runAnalysis(
         return sayBlanks(reported);
       } catch (err: unknown) {
         // A failure (an R error, R not starting) is shown, not kept: asking again retries.
-        byTest.delete(key);
+        drop();
         return { error: `Could not run the test: ${err instanceof Error ? err.message : String(err)}` };
       }
     })();
-    byTest.set(key, result);
+    resultCache.set(key, result);
+    // Retained-size accounting (Med#47): once the outcome settles, charge
+    // its estimated size against the budget and prune oldest-first. A
+    // settled entry evicted meanwhile (drop/prune) charges nothing.
+    void result.then((outcome) => {
+      if (resultCache.get(key) !== result || "error" in outcome) return;
+      const size = estimateOutcomeSize(outcome);
+      resultSizeTotal += size - (resultSizes.get(key) ?? 0);
+      resultSizes.set(key, size);
+      pruneResultCache(key);
+    }, () => undefined);
+    pruneResultCache(key);
   }
   return result;
 }

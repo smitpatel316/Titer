@@ -129,7 +129,7 @@ candidate.
 
 | What changed | Useful verification |
 | --- | --- |
-| TypeScript or shared behavior | `npm run check` and `npm test`. The root [`package.json`](package.json) is the current suite inventory, including workflow and converter tests. |
+| TypeScript or shared behavior | `npm run check` and `npm test`. The root [`package.json`](package.json) is the current suite inventory, including workflow, converter and updater tests. |
 | Numeric results, algorithms, or plots | `npm run gate:scope -- reference parity packages sample-size`. For an intentional change, review the numeric diff and independently check expected values before running `node --import tsx tests/reference.ts --update` with the bundled webR repo present. Rerun the reference leg after reviewing the updated [`tests/reference.json`](tests/reference.json). |
 | File formats or converter | `npm run gate:scope -- prism prism-regen prism-write pzfx-write converter`. Use the [conversion E2E suite](e2e/mcp/) when the desktop/MCP round trip changes. For standalone converter development, use `npm --prefix converter ci` and `npm --prefix converter test`. |
 | Renderer interactions | `npx playwright install --only-shell chromium`, then `npm run test:ui`. Use `--with-deps` on Linux if needed. Playwright starts Vite and writes failure traces and screenshots to `test-results/`. |
@@ -244,6 +244,12 @@ On an advanced `main`, look up the landed commit and inspect its patch with
 from a different checkout after review.
 
 ## 6. Release handoff
+
+Versioning follows semver tiers (adopted Dec 14, 2026): minor for
+user-visible capability or headline performance, patch for sweep /
+stability / small performance, major only for breaking changes. The
+channel build number increments monotonically; the updater compares
+the version string.
 
 The release coordinator cuts the tag from the verified `main` commit. For a version bump,
 update [`package.json`](package.json), [`src-tauri/Cargo.toml`](src-tauri/Cargo.toml),

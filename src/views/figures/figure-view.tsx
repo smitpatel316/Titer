@@ -23,12 +23,14 @@ import {
   assignLabels,
   clampPanel,
   duplicateLabels,
-  firstFreeCell,
+  figureCellMenu,
+  figurePanelMenu,
   hasEmptyCell,
   isGraphPanel,
   missingPanels,
   panelsOverlap,
   parseFigurePreset,
+  placeFigurePanel,
   planFigureDrop,
   presetLabel,
   sharedLegendCheck,
@@ -57,7 +59,10 @@ import {
   useFigureDrag,
   type FigureDropTargetRef,
 } from "../../lib/figure-drag";
-import { confirmReplace } from "../../native";
+import type { FigureMenuItem } from "../../lib/figure";
+import { linkedRefFor, pathBasename } from "../../lib/linked-image";
+import { loadLinkedImageDataUrl } from "./linked-panel-image";
+import { confirmReplace, pickImageFile, popupMenu } from "../../native";
 import { useProjectStore } from "../../store/use-project-store";
 import {
   clearSelectedText,
@@ -72,12 +77,14 @@ import {
 } from "../graphs/selected-text";
 import { SelectedTextDialog } from "../graphs/selected-text-dialog";
 import type { FigureTextElement, TextStyle } from "../../store/types";
-import { useZoom, ZOOM_LIMITS } from "../../store/use-zoom";
+import { useZoom, ZOOM_LIMITS, zoomInStep, zoomOutStep } from "../../store/use-zoom";
+import { zoomKeyAction } from "../../lib/navigator-zoom";
 import { fitZoom } from "../../store/use-layout";
 import { GRAPHS } from "../graphs";
 import { DEFAULT_GRAPH_OPTIONS, clamp, type FigurePanel, type ProjectNode, type Resolution } from "../../store/types";
 import { PanelPlot } from "./panel-plot";
 import { frozenFigureNodes } from "./panel-figure";
+import { resultsPanelResult, resultsPanelTable } from "./results-panel";
 import { DrawingObjectsLayer } from "../../components/drawing-objects";
 import { AddFloatingNoteButton, FloatingNotesLayer } from "../../components/floating-notes";
 import { graphDrawingObjectsExport } from "../../lib/drawing-object-export";
@@ -116,9 +123,16 @@ const readAsDataUrl = (file: File): Promise<string> =>
   });
 
 export function FigureView({ node }: { node: ProjectNode }) {
-  const { nodes, rootOrder, childOrder, updateFigure, setActiveNode } = useProjectStore();
+  const { nodes, rootOrder, childOrder, updateFigure, setActiveNode, duplicateNode, filePath } = useProjectStore();
   const panels = React.useMemo(() => node.panels ?? [], [node.panels]);
   const grid = React.useMemo(() => node.grid ?? { rows: 1, cols: 1 }, [node.grid]);
+  // Latest panels/grid for the async paths (Med #28): Link/Locate await a
+  // native picker, and edits landing meanwhile must not be overwritten
+  // by the render-time snapshot the closure captured.
+  const panelsRef = React.useRef(panels);
+  panelsRef.current = panels;
+  const gridRef = React.useRef(grid);
+  gridRef.current = grid;
   const figureSize = node.figureSize ?? { ...DEFAULT_FIGURE_SIZE };
   const labelStyle = node.labelStyle ?? { ...DEFAULT_LABEL_STYLE };
   const figureTitle = node.figureTitle ?? "";
@@ -299,6 +313,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
       );
   };
   const [addGraphId, setAddGraphId] = React.useState("");
+  const [addAnalysisId, setAddAnalysisId] = React.useState("");
   // Panels a preset dropped from the grid (seq 308): their graphs are still
   // in the project, just unassigned — listed below the preset picker until
   // they are added back (here, or through "Add a graph…").
@@ -362,48 +377,75 @@ export function FigureView({ node }: { node: ProjectNode }) {
   }, [setExplicitZoom]);
 
   const graphs = Object.values(nodes).filter((n) => n.type === "graph");
+  const analyses = Object.values(nodes).filter((n) => n.type === "analysis");
   const available = graphs.filter((g) => !panels.some((p) => p.graphId === g.id));
   const missing = missingPanels(panels, figureNodes);
   const legend = sharedLegendCheck(panels, figureNodes);
   const dupes = duplicateLabels(panels);
 
-  // Places a panel in the first free cell, growing a row when the grid is
-  // full rather than stacking a panel on top of another.
-  const insertPanel = (panel: FigurePanel) => {
-    const cell = firstFreeCell(panels, grid);
-    const nextGrid = cell ? grid : { rows: grid.rows + 1, cols: grid.cols };
-    const placed: FigurePanel = {
-      ...panel,
-      row: cell ? cell.row : grid.rows,
-      col: cell ? cell.col : 0,
-    };
+  // Places a panel where its whole span fits (seq 724 fix): the
+  // requested cell, else the first free rectangle, else a grid grown
+  // by the span — never stacked on top of another panel. A duplicated
+  // 2×1 panel in a nearly full 2×2 used to take the first free cell
+  // and overlap its neighbour.
+  const insertPanel = (panel: FigurePanel, at?: { row: number; col: number }) => {
+    const panels = panelsRef.current;
+    const grid = gridRef.current;
+    const { panel: placed, grid: nextGrid } = placeFigurePanel(panels, grid, panel, at);
     const next = assignLabels([...panels, placed]);
     set({ panels: next, grid: nextGrid });
     setSelectedKey(panelKey(placed));
   };
 
-  const addPanel = (graphId: string) => {
+  const addPanel = (graphId: string, at?: { row: number; col: number }) => {
     const graph = nodes[graphId];
     if (!graph) return;
-    insertPanel({
-      graphId,
-      graphName: graph.name,
-      label: "",
-      title: "",
-      row: 0,
-      col: 0,
-      rowSpan: 1,
-      colSpan: 1,
-    });
+    insertPanel(
+      {
+        graphId,
+        graphName: graph.name,
+        label: "",
+        title: "",
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+      },
+      at,
+    );
     setAddGraphId("");
   };
 
-  const addBlankPanel = () => {
+  // A results panel (seq 324): bound to an analysis node by id, drawing
+  // its live results table — never a copy, so a recompute moves it.
+  const addResultsPanel = (analysisId: string, at?: { row: number; col: number }) => {
+    const analysis = nodes[analysisId];
+    if (!analysis) return;
     setError(null);
-    insertPanel({ graphId: "", kind: "blank", label: "", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 });
+    insertPanel(
+      {
+        graphId: "",
+        kind: "results",
+        analysisId,
+        analysisName: analysis.name,
+        label: "",
+        title: "",
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+      },
+      at,
+    );
+    setAddAnalysisId("");
   };
 
-  const addImagePanel = async (file: File) => {
+  const addBlankPanel = (at?: { row: number; col: number }) => {
+    setError(null);
+    insertPanel({ graphId: "", kind: "blank", label: "", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 }, at);
+  };
+
+  const addImagePanel = async (file: File, at?: { row: number; col: number }) => {
     setError(null);
     let dataUrl: string;
     try {
@@ -415,23 +457,219 @@ export function FigureView({ node }: { node: ProjectNode }) {
     if (!validFigureImageData(dataUrl)) {
       setError(
         dataUrl.length > FIGURE_IMAGE_MAX_DATA_URL
-          ? `That image is too large to embed (at most ${FIGURE_IMAGE_MAX_DATA_URL.toLocaleString()} characters as a data URL). Use a smaller image.`
+          ? `That image is too large to embed (at most ${FIGURE_IMAGE_MAX_DATA_URL.toLocaleString()} characters as a data URL). Use Link Image… to reference the file instead, or a smaller image.`
           : "That file isn't an image Titer can embed.",
       );
       return;
     }
-    insertPanel({
-      graphId: "",
-      kind: "image",
-      imageData: dataUrl,
-      imageName: file.name,
-      label: "",
-      title: "",
-      row: 0,
-      col: 0,
-      rowSpan: 1,
-      colSpan: 1,
-    });
+    insertPanel(
+      {
+        graphId: "",
+        kind: "image",
+        imageData: dataUrl,
+        imageName: file.name,
+        label: "",
+        title: "",
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+      },
+      at,
+    );
+  };
+
+  // A linked image panel (seq 725): the file stays where it is and the
+  // panel stores its path — relative to the project when it can be, so
+  // the two move together. An absolute path is flagged: it names a
+  // place on this disk, and anyone opening the project elsewhere will
+  // be asked to locate the image.
+  const linkImage = async (at?: { row: number; col: number }) => {
+    const path = await pickImageFile("Link an image");
+    if (!path) return;
+    const { ref: picked, absolute } = linkedRefFor(filePath, path);
+    // The user just picked this file here: that click is the consent
+    // the native containment boundary requires for an absolute target.
+    const ref = absolute ? { ...picked, approvedAbsolute: true } : picked;
+    setError(
+      absolute
+        ? `Linked by its full path (${path}) — that path is stored in the project and names this disk. Save the project near the image to link it relatively instead.`
+        : null,
+    );
+    insertPanel(
+      {
+        graphId: "",
+        kind: "image",
+        image: ref,
+        imageName: pathBasename(path),
+        label: "",
+        title: "",
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+      },
+      at,
+    );
+  };
+
+  // A Locate that picks the same file must still retry the read
+  // (Low#52): the per-panel retry count is part of the reload key below.
+  const [locateRetries, setLocateRetries] = React.useState<Record<string, number>>({});
+  const locateImage = async (panel: FigurePanel) => {
+    const path = await pickImageFile("Locate the linked image");
+    if (!path) return;
+    const { ref: picked, absolute } = linkedRefFor(filePath, path);
+    const ref = absolute ? { ...picked, approvedAbsolute: true } : picked;
+    setError(
+      absolute
+        ? `Linked by its full path (${path}) — that path is stored in the project and names this disk.`
+        : null,
+    );
+    // Match by panel key in the LATEST panels (Med #28): the object the
+    // picker was opened from may have been recreated by a concurrent
+    // edit, and the render-time array would overwrite that edit.
+    const key = panelKey(panel);
+    setLocateRetries((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
+    setPanels(
+      panelsRef.current.map((p) =>
+        panelKey(p) === key ? { ...p, image: ref, imageName: pathBasename(path), imageData: undefined } : p,
+      ),
+    );
+  };
+
+  // Duplicate Panel (seq 724): a graph panel's copy duplicates the graph
+  // first (a graph appears in a figure only once); blank and image
+  // panels copy as they are. The copy takes the first free cell and a
+  // fresh label.
+  const duplicatePanel = (panel: FigurePanel) => {
+    setError(null);
+    if (isGraphPanel(panel)) {
+      const graph = nodes[panel.graphId];
+      if (!graph) return;
+      const copyId = duplicateNode(panel.graphId);
+      insertPanel({ ...panel, graphId: copyId, graphName: graph.name, label: "", labelManual: false });
+      // duplicateNode activates the graph copy (the store's duplicate
+      // reducer sets activeNodeId); duplicating a panel must stay in
+      // this figure, where the new panel is selected (sweep 127).
+      setActiveNode(node.id);
+    } else {
+      insertPanel({ ...panel, label: "", labelManual: false });
+    }
+  };
+
+  // Linked panels' pictures, loaded for display (seq 725): by panel key,
+  // a data URL or the sentence saying why it couldn't be read. The
+  // export loads its own and embeds them.
+  const [linkedImages, setLinkedImages] = React.useState<Record<string, { url?: string; error?: string }>>({});
+  const linkedKey = panels
+    .filter((panel) => panel.kind === "image" && panel.image && !panel.imageData)
+    .map((panel) => `${panelKey(panel)}:${panel.image!.path}:${locateRetries[panelKey(panel)] ?? 0}`)
+    .join("|");
+  React.useEffect(() => {
+    let live = true;
+    for (const panel of panels) {
+      if (panel.kind !== "image" || !panel.image || panel.imageData) continue;
+      const key = panelKey(panel);
+      void loadLinkedImageDataUrl(panel, filePath)
+        .then((url) => live && setLinkedImages((prev) => ({ ...prev, [key]: { url } })))
+        .catch(
+          (err: unknown) =>
+            live &&
+            setLinkedImages((prev) => ({
+              ...prev,
+              [key]: { error: err instanceof Error ? err.message : String(err) },
+            })),
+        );
+    }
+    return () => {
+      live = false;
+    };
+    // Reload when the set of linked panels or the project's place changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedKey, filePath]);
+
+  // The context menus (seq 724): native, like every other right-click in
+  // the app. A panel's menu acts on that panel; an empty cell's adds
+  // land in that cell. Keyboard: ContextMenu / Shift+F10 on a focused
+  // panel or cell opens the same menu.
+  const imageInputRef = React.useRef<HTMLInputElement>(null);
+  const imageTargetRef = React.useRef<{ row: number; col: number } | undefined>(undefined);
+  const runMenuItem = (id: string, panel?: FigurePanel, at?: { row: number; col: number }) => {
+    if (id.startsWith("add-graph:")) {
+      const graphId = id.slice("add-graph:".length);
+      if (graphId !== "none") addPanel(graphId, at);
+    } else if (id.startsWith("add-results:")) {
+      const analysisId = id.slice("add-results:".length);
+      if (analysisId !== "none") addResultsPanel(analysisId, at);
+    } else if (id === "open-graph" && panel) setActiveNode(panel.graphId);
+    else if (id === "open-analysis" && panel?.analysisId) setActiveNode(panel.analysisId);
+    else if (id === "locate-image" && panel) void locateImage(panel);
+    else if (id === "add-image") {
+      imageTargetRef.current = at;
+      imageInputRef.current?.click();
+    } else if (id === "add-linked-image") void linkImage(at);
+    else if (id === "add-blank") addBlankPanel(at);
+    else if (id === "duplicate-panel" && panel) duplicatePanel(panel);
+    else if (id === "delete-panel" && panel) removePanel(panel);
+    else if ((id === "panel-title" || id === "panel-label") && panel) {
+      setSelectedKey(panelKey(panel));
+      setSelectedText({
+        nodeId: node.id,
+        kind: "figure",
+        element: id === "panel-title" ? "panelTitle" : "labels",
+        ...(id === "panel-title" ? { panelKey: panelKey(panel) } : {}),
+      });
+    }
+  };
+  const showMenu = (
+    items: FigureMenuItem[],
+    panel: FigurePanel | undefined,
+    at: { row: number; col: number } | undefined,
+    event: { clientX: number; clientY: number },
+  ) => {
+    const toPopup = (list: FigureMenuItem[]): Parameters<typeof popupMenu>[0] =>
+      list.map((item) =>
+        "items" in item
+          ? { text: item.label, items: toPopup(item.items) }
+          : {
+              text: item.label,
+              ...(item.enabled === false ? { enabled: false } : {}),
+              action: () => runMenuItem(item.id, panel, at),
+            },
+      );
+    void popupMenu(toPopup(items), event);
+  };
+  const panelMenu = (panel: FigurePanel, event: { clientX: number; clientY: number }) => {
+    setSelectedKey(panelKey(panel));
+    showMenu(
+      figurePanelMenu(
+        panel,
+        available,
+        nodes[panel.graphId]?.name,
+        analyses.map((a) => ({ id: a.id, name: a.name })),
+      ),
+      panel,
+      undefined,
+      event,
+    );
+  };
+  const cellMenu = (row: number, col: number, event: { clientX: number; clientY: number }) =>
+    showMenu(
+      figureCellMenu(
+        available,
+        analyses.map((a) => ({ id: a.id, name: a.name })),
+      ),
+      undefined,
+      { row, col },
+      event,
+    );
+  const menuKey = (open: (event: { clientX: number; clientY: number }) => void) => (e: React.KeyboardEvent) => {
+    if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      e.preventDefault();
+      const rect = e.currentTarget.getBoundingClientRect();
+      open({ clientX: rect.left + 24, clientY: rect.top + 24 });
+    }
   };
 
   const removePanel = (panel: FigurePanel) => {
@@ -528,7 +766,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const onExport = async () => {
     setExporting(true);
     try {
-      await saveFigureImage(node, nodes, exportFormat, dpi, node.name, colorMode, { rootOrder }, exportDepth);
+      await saveFigureImage(node, nodes, exportFormat, dpi, node.name, colorMode, { rootOrder, projectPath: filePath }, exportDepth);
     } finally {
       setExporting(false);
     }
@@ -538,7 +776,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const onSendToOffice = async (target: OfficeTarget) => {
     setExporting(true);
     try {
-      await sendFigureToOffice(node, nodes, target, dpi, node.name, { rootOrder }, {
+      await sendFigureToOffice(node, nodes, target, dpi, node.name, { rootOrder, projectPath: filePath }, {
         insert: officeInsert,
         display: officeDisplay,
         // An embedded object carries the panels' source tables with it
@@ -585,7 +823,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
             Add Panel
           </Button>
           <div className="flex gap-2">
-            <Button variant="ghost" className="flex-1" onClick={addBlankPanel}>
+            <Button variant="ghost" className="flex-1" onClick={() => addBlankPanel()}>
               Add Blank Panel
             </Button>
             <label className="flex-1">
@@ -593,24 +831,44 @@ export function FigureView({ node }: { node: ProjectNode }) {
                 Add Image Panel…
               </span>
               <input
+                ref={imageInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/*,.tif,.tiff"
                 className="hidden"
                 aria-label="Add an image panel"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
-                  if (file) void addImagePanel(file);
+                  if (file) void addImagePanel(file, imageTargetRef.current);
+                  imageTargetRef.current = undefined;
                 }}
               />
             </label>
           </div>
+          <Button variant="ghost" onClick={() => void linkImage()}>
+            Link Image Panel…
+          </Button>
+          <Select
+            value={addAnalysisId}
+            onChange={(v) => setAddAnalysisId(v)}
+            placeholder={analyses.length ? "Add a results panel…" : "No analyses in this project yet"}
+            options={analyses.map((a) => ({
+              value: a.id,
+              label: `${nodes[a.parentId ?? ""]?.name ?? "—"} — ${a.name}`,
+            }))}
+          />
+          <Button disabled={!addAnalysisId} onClick={() => addAnalysisId && addResultsPanel(addAnalysisId)}>
+            Add Results Panel
+          </Button>
           <p className="text-small text-secondary">
-            A graph can appear in a figure only once — to use it twice, duplicate the graph first. A blank panel
-            is an empty cell for layout; an image panel embeds a picture (a gel, blot or photo) beside the graphs.
-            Or drag a graph from the sidebar onto a panel — or drag a panel onto another — to arrange the figure.
+            A graph can appear in a figure only once — to use it twice, duplicate the graph first (or right-click
+            its panel and Duplicate Panel). A blank panel is an empty cell for layout; an image panel embeds a
+            picture (a gel, blot or photo) beside the graphs, or links the file by path when it is too large to
+            embed — the export embeds it either way. A results panel shows a bound analysis&apos;s live results table:
+            it updates when the analysis recomputes, and freezing the figure pins it like the graphs. Or drag a graph from the sidebar onto a panel — or drag a
+            panel onto another — to arrange the figure. Right-click a panel or an empty cell for its menu.
           </p>
-          {error && <p className="text-small text-red-600">{error}</p>}
+          {error && <p className="text-small text-support-red">{error}</p>}
           {selected && (
             <div className="flex flex-col gap-2 border-t border-separator pt-2">
               <Field label="Label">
@@ -725,7 +983,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
               onChange={(v) => changeSize(null, v === null ? null : lengthToInches(v, measurementUnit))}
             />
           </Field>
-          {sizeError && <p className="text-small text-red-600">{sizeError}</p>}
+          {sizeError && <p className="text-small text-support-red">{sizeError}</p>}
           <Field label="Figure title">
             <Input
               value={figureTitle}
@@ -866,7 +1124,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
           <Button
             variant="ghost"
             disabled={!panels.length || exporting}
-            onClick={() => copyFigureImage(node, nodes, dpi, colorMode, { rootOrder })}
+            onClick={() => copyFigureImage(node, nodes, dpi, colorMode, { rootOrder, projectPath: filePath })}
           >
             Copy Figure (PDF)
           </Button>
@@ -937,10 +1195,27 @@ export function FigureView({ node }: { node: ProjectNode }) {
       settings={inspector}
     >
       <div className="relative min-h-0 flex-1">
+        {/* eslint-disable jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions -- the figure's scroll canvas is deliberately focusable so keyboard users land on it, hear its name, and zoom it by keyboard; its panels keep their own semantics */}
         <div
           ref={canvasRef}
-          role="presentation"
-          className="absolute inset-0 overflow-auto bg-desk"
+          role="region"
+          tabIndex={0}
+          aria-label="Figure canvas. Press + to zoom in, - to zoom out, 0 to reset the zoom."
+          className="absolute inset-0 overflow-auto bg-desk focus-visible:shadow-[inset_0_0_0_2px_var(--color-accent)] focus-visible:outline-none"
+          onKeyDown={(e) => {
+            // Keyboard zoom (seq 319): the pinch's equivalent on the
+            // canvas itself, ignored inside fields.
+            const action = zoomKeyAction(e.key);
+            if (!action) return;
+            if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable]")) return;
+            e.preventDefault();
+            if (action === "in") setExplicitZoom(zoomInStep(zoomRef.current));
+            // At or below the floor (a fit under 25%) zoom-out would zoom IN
+            // to the floor; the zoom-out button is disabled there too.
+            else if (action === "out" && zoomRef.current > ZOOM_LIMITS.min)
+              setExplicitZoom(zoomOutStep(zoomRef.current));
+            else setExplicitZoom(null);
+          }}
           onClick={(e) => {
             // Selected Text (2.0.20 F13): a click on the desk, outside the
             // panels and their text, clears the picked text (panel clicks
@@ -982,13 +1257,13 @@ export function FigureView({ node }: { node: ProjectNode }) {
                   </p>
                 )}
                 {missing.length > 0 && (
-                  <p className="mb-2 text-center text-small text-red-600">
+                  <p className="mb-2 text-center text-small text-support-red">
                     {missing.length} panel{missing.length === 1 ? "" : "s"} couldn&apos;t be drawn —{" "}
                     {missing.length === 1 ? "its" : "their"} graph is missing.
                   </p>
                 )}
                 {dupes.length > 0 && (
-                  <p className="mb-2 text-center text-small text-red-600">
+                  <p className="mb-2 text-center text-small text-support-red">
                     Duplicate label{ dupes.length === 1 ? "" : "s" }: {dupes.join(", ")}.
                   </p>
                 )}
@@ -1015,6 +1290,11 @@ export function FigureView({ node }: { node: ProjectNode }) {
                     // The cell this panel's drop target covers, highlighted while a drag hovers it.
                     const dropHovered =
                       dropTarget !== null && dropTarget.row === panel.row && dropTarget.col === panel.col;
+                    const boundAnalysis =
+                      panel.kind === "results" && panel.analysisId ? nodes[panel.analysisId] : undefined;
+                    const resultsResult =
+                      panel.kind === "results" ? resultsPanelResult(panel, node, nodes) : undefined;
+                    const resultsTable = resultsResult ? resultsPanelTable(resultsResult) : null;
                     return (
                       <div
                         key={panelKey(panel)}
@@ -1037,7 +1317,13 @@ export function FigureView({ node }: { node: ProjectNode }) {
                             e.preventDefault();
                             setSelectedKey(panelKey(panel));
                             clearSelectedText();
+                          } else if (e.target === e.currentTarget) {
+                            menuKey((event) => panelMenu(panel, event))(e);
                           }
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          panelMenu(panel, e);
                         }}
                         onClick={(e) => {
                           setSelectedKey(panelKey(panel));
@@ -1054,7 +1340,10 @@ export function FigureView({ node }: { node: ProjectNode }) {
                             });
                           else clearSelectedText();
                         }}
-                        onDoubleClick={() => graph && setActiveNode(graph.id)}
+                        onDoubleClick={() => {
+                          if (graph) setActiveNode(graph.id);
+                          else if (boundAnalysis) setActiveNode(boundAnalysis.id);
+                        }}
                         onPointerDown={(e) => startPanelDrag(e, panel)}
                       >
                         {!isGraph && panel.kind === "blank" ? (
@@ -1079,15 +1368,32 @@ export function FigureView({ node }: { node: ProjectNode }) {
                           </>
                         ) : !isGraph && panel.kind === "image" ? (
                           <>
-                            {panel.imageData ? (
+                            {panel.imageData || linkedImages[panelKey(panel)]?.url ? (
                               <img
-                                src={panel.imageData}
+                                src={panel.imageData ?? linkedImages[panelKey(panel)]!.url}
                                 alt={panel.imageName ?? "Image panel"}
                                 className="h-full w-full object-contain"
                               />
+                            ) : panel.image ? (
+                              <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center">
+                                <p className="text-small text-secondary">
+                                  {linkedImages[panelKey(panel)]?.error ??
+                                    `Loading linked image “${panel.imageName ?? panel.image.path}”…`}
+                                </p>
+                                <Button
+                                  variant="ghost"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void locateImage(panel);
+                                  }}
+                                >
+                                  Locate…
+                                </Button>
+                              </div>
                             ) : (
                               <div className="flex h-full w-full items-center justify-center">
-                                <p className="text-small text-secondary">{panel.image?.path ? `Linked image “${panel.imageName ?? panel.image.path}” — kept, not shown` : "No image yet"}</p>
+                                <p className="text-small text-secondary">No image yet</p>
                               </div>
                             )}
                             <span
@@ -1103,6 +1409,65 @@ export function FigureView({ node }: { node: ProjectNode }) {
                             >
                               {panel.title}
                             </span>
+                            )}
+                          </>
+                        ) : !isGraph && panel.kind === "results" ? (
+                          <>
+                            {resultsTable && resultsTable.rows.length ? (
+                              <div className="h-full w-full overflow-auto bg-white px-2 py-1">
+                                <table className="w-full text-small">
+                                  <thead>
+                                    <tr>
+                                      {resultsTable.header.map((h, i) => (
+                                        <th key={i} className={`font-normal text-secondary ${i === 0 ? "text-left" : "text-right"}`}>
+                                          {h}
+                                        </th>
+                                      ))}
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {resultsTable.rows.map((r, ri) => (
+                                      <tr key={ri}>
+                                        <td className="text-secondary">{r[0]}</td>
+                                        <td className="text-right">{r[1]}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            ) : (
+                              <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-white px-2 text-center">
+                                <p className="text-small text-secondary">
+                                  {!boundAnalysis
+                                    ? panel.analysisName
+                                      ? `Analysis “${panel.analysisName}” is missing.`
+                                      : "The analysis this panel showed is gone."
+                                    : resultsResult
+                                      ? "This result has no Statistic rows to show in a panel."
+                                      : node.frozen
+                                        ? "No result was computed when the figure was frozen."
+                                        : "Not computed yet — run the analysis to fill this panel."}
+                                </p>
+                                {!boundAnalysis && (
+                                  <Button variant="ghost" onClick={() => removePanel(panel)}>
+                                    Remove Panel
+                                  </Button>
+                                )}
+                              </div>
+                            )}
+                            <span
+                              data-text-element="labels"
+                              className={`absolute top-1 left-2 text-regular font-bold${textRing("labels")}`}
+                            >
+                              {panel.label}
+                            </span>
+                            {panel.title && (
+                              <span
+                                data-text-element="panelTitle"
+                                className={`absolute top-1 left-1/2 -translate-x-1/2 text-small font-bold${textRing("panelTitle", panelKey(panel))}`}
+                              >
+                                {panel.title}
+                              </span>
                             )}
                           </>
                         ) : !graph ? (
@@ -1185,7 +1550,27 @@ export function FigureView({ node }: { node: ProjectNode }) {
                         data-figure-id={node.id}
                         data-drop-row={row}
                         data-drop-col={col}
+                        role="button"
+                        tabIndex={0}
                         aria-label={`Empty cell, row ${row + 1}, column ${col + 1}`}
+                        onKeyDown={(e) => {
+                          // A role=button stop owes Enter/Space activation:
+                          // open the cell menu here, as the filled panels
+                          // activate on Enter/Space. Shift+F10/ContextMenu
+                          // (menuKey) still opens it for discoverability
+                          // parity with the panels.
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            cellMenu(row, col, { clientX: rect.left + 24, clientY: rect.top + 24 });
+                          } else {
+                            menuKey((event) => cellMenu(row, col, event))(e);
+                          }
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          cellMenu(row, col, e);
+                        }}
                         className={cn(
                           "relative flex items-center justify-center border border-dashed",
                           drag.source ? "border-separator" : "border-transparent",
@@ -1223,16 +1608,45 @@ export function FigureView({ node }: { node: ProjectNode }) {
             the zoom/scroll); the exporters render the figure only, so
             they never reach an exported image. */}
         <FloatingNotesLayer node={node} />
-        {explicitZoom !== null && (
+        {/* The zoom cluster (seq 319), as in the graph view: − and +
+            always shown; the level resets to the fit once zoomed. */}
+        <div className="absolute right-3 bottom-3 z-20 flex items-center gap-1">
           <button
             type="button"
-            onClick={() => setExplicitZoom(null)}
-            title="Reset zoom to fit"
-            className="absolute right-3 bottom-3 z-20 rounded-full bg-black/70 px-2.5 py-1 text-small text-white hover:bg-black/80"
+            onClick={() => setExplicitZoom(zoomOutStep(zoomRef.current))}
+            disabled={zoom <= ZOOM_LIMITS.min}
+            title="Zoom out (-)"
+            aria-label={`Zoom out, current zoom ${Math.round(zoom * 100)} percent`}
+            className="rounded-full bg-black/70 px-2 py-1 text-small text-white hover:bg-black/80 disabled:opacity-40"
           >
-            {Math.round(zoom * 100)}%
+            −
           </button>
-        )}
+          {explicitZoom !== null ? (
+            <button
+              type="button"
+              onClick={() => setExplicitZoom(null)}
+              title="Reset zoom to fit"
+              aria-label={`Reset zoom to fit, current zoom ${Math.round(zoom * 100)} percent`}
+              className="rounded-full bg-black/70 px-2.5 py-1 text-small text-white hover:bg-black/80"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+          ) : (
+            <span aria-hidden="true" className="rounded-full bg-black/70 px-2.5 py-1 text-small text-white">
+              {Math.round(zoom * 100)}%
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setExplicitZoom(zoomInStep(zoomRef.current))}
+            disabled={zoom >= ZOOM_LIMITS.max}
+            title="Zoom in (+)"
+            aria-label={`Zoom in, current zoom ${Math.round(zoom * 100)} percent`}
+            className="rounded-full bg-black/70 px-2 py-1 text-small text-white hover:bg-black/80 disabled:opacity-40"
+          >
+            +
+          </button>
+        </div>
         {/* Selected Text (2.0.20 F13): the dialog for the text element picked
             on this figure — one store update, one Undo step. */}
         {figureSelection && selectedText.dialogOpen && (

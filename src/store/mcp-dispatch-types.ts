@@ -3,6 +3,7 @@ import { runAnalysis } from "../stats";
 import type { AnalysisParams, AnalysisResult, AnalysisType } from "../stats/types";
 import { fileName } from "../lib/paths";
 import type { WandReport } from "../lib/wand";
+import type { BatchReport } from "../lib/batch-analysis";
 import {
   type PluginAnalysisOutcome,
   type PluginAnalysisResult,
@@ -34,6 +35,7 @@ import { seriesKeyOf } from "../lib/columns";
 import { refreshLevelOrder, variableTypesOf } from "../lib/variable-types";
 import { SUMMARY_FORMATS, summarySubcolumns, type SummaryFormat } from "../lib/summary-format";
 import { CELL_BACKGROUND_COLORS, isCellBackgroundColor, type CellBackgroundColor } from "../lib/cell-colors";
+import { missingNodeJobMessage } from "../lib/missing-node";
 import { growRowGroups, shiftRowGroupsForDelete, type ConvertToNestedSpec } from "../views/tables/table-data";
 
 /** What one job's execution reports: the outcome, and what it created. */
@@ -64,6 +66,10 @@ export interface JobDeps {
   isJobCancelled?: (jobId: string) => boolean;
   /** Publish an analysis outcome for `titer_read_results` (default: the real one). */
   publishResult?: (analysisId: string, outcome: unknown) => void;
+  /** Withdraw a just-published outcome that turned stale/frozen during
+   *  the publish await (sweep 129 M3; default: the real one). Only the
+   *  exact outcome is withdrawn — a fresher publish stands. */
+  withdrawResult?: (analysisId: string, outcome: unknown) => void | Promise<void>;
   /** Run an analysis (default: the real `runAnalysis`). */
   run?: typeof runAnalysis;
   /** Run a plugin analysis on a table (default: the cached `runPluginAnalysisOnTable`). */
@@ -101,6 +107,15 @@ export interface JobDeps {
    *  undo step (default: the real store action). Returns the per-table
    *  report. */
   applyWand?: (exampleId: string, targetIds: string[], prefix: string) => WandReport;
+  /** Run one analysis definition on every matching target table, as one
+   *  undo step (default: the real store action). Returns the per-table
+   *  report (created / skipped with reasons). */
+  batchRunAnalysis?: (
+    analysisType: AnalysisType,
+    params: AnalysisParams,
+    targetIds: string[],
+    name?: string,
+  ) => BatchReport;
   /** Replace the whole project with a script run's result, as one undo
    *  step (default: the real store action). */
   applyScript?: (doc: {
@@ -461,7 +476,7 @@ export function argOptTableType(job: McpJob, args: unknown): TableType | undefin
 /** A table node, by id — a missing node, or a node of another kind, is a plain error. */
 export function tableNode(job: McpJob, state: ReturnType<JobDeps["getState"]>, tableId: string): ProjectNode {
   const node = state.nodes[tableId];
-  if (!node) throw jobErr(job, `has no table with id “${tableId}” in this project. Ask titer_list_tables for the ids.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("table", tableId)} Ask titer_list_tables for the ids.`);
   if (node.type !== "table") {
     throw jobErr(job, `“${tableId}” is not a table (it is a ${node.type}).`);
   }
@@ -490,7 +505,7 @@ export async function readLinkedSource(
 /** A node of any kind, by id. */
 export function anyNode(job: McpJob, state: ReturnType<JobDeps["getState"]>, nodeId: string): ProjectNode {
   const node = state.nodes[nodeId];
-  if (!node) throw jobErr(job, `has no node with id “${nodeId}” in this project. Ask titer_list_projects for the ids.`);
+  if (!node) throw jobErr(job, `${missingNodeJobMessage("node", nodeId)} Ask titer_list_projects for the ids.`);
   return node;
 }
 
@@ -614,7 +629,9 @@ export function detectSummaryFormat(suffixes: string[]): SummaryFormat | undefin
  *  marks, row-group bands, column widths, error format, freeze flag and
  *  notes carry over; `excluded` replaces the marks when the call says so,
  *  `rowGroupsIn` replaces the bands when the call says so (an empty list
- *  clears them). A fresh table (create) starts with none of those.
+ *  clears them). A fresh table (create, no base) carries over nothing,
+ *  but explicit `excluded` / `cellBackgroundsIn` still apply — dropping
+ *  them on create silently changed fits (seq 757).
  */
 export function buildTableData(
   job: McpJob,
@@ -735,9 +752,10 @@ export function buildTableData(
   // values decide (auto) — a replace re-detects the auto ones from the new
   // values while its manual entries (kept below) stick.
   if (type === "multiple") data.variableTypes = variableTypesOf(data);
-  if (!base) return data;
 
-  // A replace keeps what the call did not replace: the marks, the bands,
+  // Explicit excluded marks / cell colors apply with or without a base
+  // (create passes them too, seq 757); a replace additionally keeps what
+  // the call did not replace: the marks, the bands,
   // the widths, the error format, the freeze flag and the notes. It does
   // NOT keep a linked paste (seq 168): the values no longer come from the
   // source, so a later refresh must not overwrite the replacement — the
@@ -763,10 +781,20 @@ export function buildTableData(
         throw jobErr(job, `has an excluded cell “${key}” holding no value — only cells with a value can be excluded.`);
       }
     }
-    if ((excludedIn as string[]).length) data.excluded = [...(excludedIn as string[])];
-  } else if (base.excluded) {
+    // Keys store normalized ("0,1", never "00,01"): consumers look marks
+    // up by the canonical `${r},${c}` (Low #82).
+    if ((excludedIn as string[]).length)
+      data.excluded = (excludedIn as string[]).map((key) => {
+        const [r, c] = key.split(",").map(Number);
+        return `${r},${c}`;
+      });
+  } else if (base?.excluded) {
     const kept = base.excluded.filter(onCell);
-    if (kept.length) data.excluded = kept;
+    if (kept.length)
+      data.excluded = kept.map((key) => {
+        const [r, c] = key.split(",").map(Number);
+        return `${r},${c}`;
+      });
   }
   // Cell background colors (seq 325), the same convention as `excluded`:
   // when the call passes a map it replaces the table's colors (an empty map
@@ -798,13 +826,23 @@ export function buildTableData(
           `has a cell background “${key}” naming “${String(value)}” — the colors are ${CELL_BACKGROUND_COLORS.join(", ")}.`,
         );
       }
-      colors[key] = value;
+      const [r, c] = key.split(",").map(Number);
+      colors[`${r},${c}`] = value;
     }
     if (Object.keys(colors).length) data.cellBackgrounds = colors;
-  } else if (base.cellBackgrounds) {
-    const kept = Object.fromEntries(Object.entries(base.cellBackgrounds).filter(([k]) => onColorCell(k)));
+  } else if (base?.cellBackgrounds) {
+    const kept = Object.fromEntries(
+      Object.entries(base.cellBackgrounds)
+        .filter(([k]) => onColorCell(k))
+        .map(([k, v]) => {
+          const [r, c] = k.split(",").map(Number);
+          return [`${r},${c}`, v] as const;
+        }),
+    );
     if (Object.keys(kept).length) data.cellBackgrounds = kept;
   }
+  // Everything below is replace-only carry-over from the base table.
+  if (!base) return data;
   if (!rowGroupsGiven && base.rowGroups) {
     const oldCount = base.rows.length;
     if (rows.length === oldCount) {
@@ -828,6 +866,16 @@ export function buildTableData(
     const decimals = Object.fromEntries(Object.entries(base.decimals).filter(([name]) => columns.includes(name)));
     if (Object.keys(decimals).length) data.decimals = decimals;
   }
+  // Integer-only declarations (seq 337) carry over the same way: keyed by
+  // column name, clipped to surviving columns — a replace must not silently
+  // drop the entry guard (the write path below refuses non-integers).
+  if (base.integerColumns) {
+    const integerColumns = Object.fromEntries(
+      Object.entries(base.integerColumns).filter(([name]) => columns.includes(name)),
+    );
+    if (Object.keys(integerColumns).length) data.integerColumns = integerColumns;
+  }
+  if (base.hideRowTitles) data.hideRowTitles = true;
   if (base.errorFormat) data.errorFormat = base.errorFormat;
   if (base.freezeTitle) data.freezeTitle = true;
   if (base.notes) data.notes = base.notes;

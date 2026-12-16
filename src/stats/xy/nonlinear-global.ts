@@ -47,6 +47,7 @@ import {
 import { evaluate as evaluateCurve } from "../../views/graphs/fitted-curve";
 
 import {
+  aicc,
   assembleResult,
   defaultSharedParams,
   detectRoutOutliers,
@@ -193,7 +194,7 @@ export function compareModelsRCode(
     // puts it on the raw-Y scale before comparing (Burnham & Anderson) —
     // without it ΔAICc is biased by ≈2Σln y (Round 2 Issue 38).
     `aicc<-function(ss,n,k) if(n-k-1>0) n*log(ss/n)+2*k+2*k*(k+1)/(n-k-1) else NA_real_;` +
-    `aiccA<-aicc(ssA,n,${specA.terms.length + 1})${specA.logY ? "+2*sum(log(y))" : ""};aiccB<-aicc(ssB,n,${specB.terms.length + 1})${specB.logY ? "+2*sum(log(y))" : ""};` +
+    `aiccA<-aicc(ssA,n,${specA.terms.length + (specA.profiled ?? 0) + 1})${specA.logY ? "+2*sum(log(y))" : ""};aiccB<-aicc(ssB,n,${specB.terms.length + (specB.profiled ?? 0) + 1})${specB.logY ? "+2*sum(log(y))" : ""};` +
     fTest +
     `c(vA,vB,F=Fc,dfn=${nested ? nested.dfn : 0},dfd=dfC,p=p,aiccA=aiccA,aiccB=aiccB,ssA=ssA,ssB=ssB)`
   );
@@ -264,7 +265,9 @@ export async function compareModels(
   const effA = applyFitOptions(spec, { weights }).spec;
   const effB = applyFitOptions(specBEff, { weights }).spec;
   const nested = nestedPair(model, otherModel);
-  const dfn = nested ? Math.abs(effA.terms.length - effB.terms.length) : 0;
+  const dfn = nested
+    ? Math.abs(effA.terms.length + (effA.profiled ?? 0) - (effB.terms.length + (effB.profiled ?? 0)))
+    : 0;
   const nestedValid = nested !== null && dfn > 0;
   let v: RVector;
   try {
@@ -341,6 +344,191 @@ export async function compareModels(
   return assembleResult(model, spec, xCol, first.yCol, undefined, sets, [{ ...parsedA, ...(conditionA != null ? { hessianCondition: conditionA } : {}) }], [], [], titles, first, undefined, undefined, params, stats, extraNotes);
 }
 
+
+/** One candidate model's AICc comparison arithmetic (parity2 curve-fitting):
+ *  AICc = n·ln(SS/n) + 2K + 2K(K+1)/(n−K−1) with K = p + 1 counting the
+ *  residual variance (Hurvich & Tsai 1989; Burnham & Anderson 2002),
+ *  Δᵢ = AICcᵢ − min AICc, and Akaike weights wᵢ = exp(−Δᵢ/2)/Σexp(−Δⱼ/2)
+ *  (Burnham & Anderson 2002, Model Selection and Multimodel Inference,
+ *  §2.9). `aiccAdjust` carries the log-Y Jacobian 2Σln y onto the raw-Y
+ *  scale (the pairwise path's correction). A model whose AICc is undefined
+ *  (n − K − 1 ≤ 0) gets nulls and no weight. A perfect fit (SS = 0, sweep
+ *  128) has AICc = −∞ — n·ln(0/n) — and wins outright: Δ = 0 for every
+ *  perfect model (the weight split equally among them), Δ = ∞ and weight
+ *  0 for every imperfect one. It must not be mapped to null, which dropped
+ *  the exactly-fitting candidate from the table it should have won. */
+export function aiccComparisonTable(
+  entries: { ss: number | null; n: number; p: number; aiccAdjust?: number }[],
+): { aicc: number | null; delta: number | null; weight: number | null }[] {
+  const values = entries.map((e) => {
+    const base = e.ss != null ? aicc(e.ss, e.n, e.p + 1) : null;
+    if (base == null) return null;
+    // SS = 0: −∞ stays −∞ (a finite log-Y adjustment cannot move it);
+    // any other non-finite base is not a usable AICc.
+    if (base === -Infinity) return -Infinity;
+    return Number.isFinite(base) ? base + (e.aiccAdjust ?? 0) : null;
+  });
+  const best = values.reduce<number | null>((m, v) => (v != null && (m == null || v < m) ? v : m), null);
+  const rel = values.map((v) => {
+    if (v == null || best == null) return null;
+    // −∞ − −∞ is NaN, not 0: perfect models tie at Δ = 0, the rest are
+    // infinitely behind.
+    if (best === -Infinity) return v === -Infinity ? 0 : Infinity;
+    return v - best;
+  });
+  const denom = rel.reduce<number>((s, d) => (d != null ? s + Math.exp(-d / 2) : s), 0);
+  return values.map((v, i) => ({
+    aicc: v,
+    delta: rel[i],
+    weight: rel[i] != null && denom > 0 ? Math.exp(-rel[i]! / 2) / denom : null,
+  }));
+}
+
+/** R fitting N models to the same points: each spec's fit statements in
+ *  turn (each reassigns x/y/m and captures its entries under prefix
+ *  `p<i>_`), then its residual sum of squares `ss<i>`. */
+export function compareManyModelsRCode(
+  xs: number[],
+  ys: number[],
+  specs: ModelSpec[],
+  weights: number[] | undefined,
+): string {
+  const wAssign = weights ? `w<-${rVec(weights)};` : "";
+  const weighted = !!weights;
+  const blocks = specs.map(
+    (s, i) =>
+      `${fitStatementsForSpec(xs, ys, s, undefined, wAssign, weighted)}ss${i}<-ss;v${i}<-c(${fitEntries(s, `p${i}_`)});`,
+  );
+  return (
+    blocks.join("") +
+    `c(${specs.map((_, i) => `v${i}`).join(",")},${specs.map((_, i) => `ss${i}=ss${i}`).join(",")})`
+  );
+}
+
+/** Several candidate models fitted to the same data and compared in one
+ *  AICc table (parity2 curve-fitting): the primary model's coefficients
+ *  are reported as the fit, and every candidate (primary first) gets its
+ *  AICc, ΔAICc from the best and Akaike weight. No F tests here — a nested
+ *  pair's extra-sum-of-squares test stays with the single `compareModel`
+ *  path. */
+export async function compareManyModels(
+  params: NonlinearRegressionParams,
+  model: NonlinearModel,
+  spec: ModelSpec,
+  first: { xCol: Column; yCol: Column; xs: number[]; ys: number[]; rows: number[] },
+  xCol: Column,
+  weights: number[] | undefined,
+  titles: (string | null)[],
+  columns: Column[],
+): Promise<AnalysisOutcome> {
+  const candidates = params.compareModels!;
+  const models: NonlinearModel[] = [model, ...candidates];
+  const ligand = params.ligandConcentration;
+  const ligandKd = params.ligandKd;
+  const validPositive = (v: number | undefined) => v != null && Number.isFinite(v) && v > 0;
+  const control = nlsControlOf(params);
+  const buildSpec = (m: NonlinearModel): ModelSpec => {
+    const wantsKi =
+      params.fitKi === true && (m === "inhibitor-3pl-logx" || isTwoSiteCompetition(m));
+    const kiDivisor =
+      wantsKi && validPositive(ligand) && validPositive(ligandKd) ? 1 + ligand! / ligandKd! : undefined;
+    const candidate = modelSpec(m, {
+      ...(kiDivisor != null ? { kiDivisor } : {}),
+      ...(m === "homologous-competition-logx" ? { ligandConcentration: ligand } : {}),
+      ...(params.centered === true ? { centered: true } : {}),
+    });
+    const withControl = control ? withNlsControl(candidate, control) : candidate;
+    return applyFitOptions(withControl, { weights }).spec;
+  };
+  const effSpecs: ModelSpec[] = [applyFitOptions(spec, { weights }).spec];
+  for (const otherModel of candidates) {
+    const prepared = prepareFit(columns, params.y, otherModel, 0, undefined, fitRange(params), params?.yColumn, params?.replicates ?? "each");
+    if ("error" in prepared) return prepared;
+    if (
+      prepared.xs.length !== first.xs.length ||
+      prepared.xs.some((x, i) => x !== first.xs[i])
+    )
+      return {
+        error:
+          `“${MODEL_LABEL[otherModel]}” cannot be compared with “${MODEL_LABEL[model]}” — they need different ` +
+          `points (one drops X the other keeps), so the comparison would not be on the same points.`,
+      };
+    if (otherModel === "homologous-competition-logx" && !validPositive(ligand))
+      return {
+        error:
+          "Enter the radioligand concentration [L] (greater than 0, in the same units as X) to fit the homologous competition model.",
+      };
+    const eff = buildSpec(otherModel);
+    const problem = eff.fitProblem?.(first.xs, first.ys, { weights });
+    if (problem) return { error: problem };
+    effSpecs.push(eff);
+  }
+  const primaryProblem = effSpecs[0].fitProblem?.(first.xs, first.ys, { weights });
+  if (primaryProblem) return { error: primaryProblem };
+  let v: RVector;
+  try {
+    v = await evalNamedVector(compareManyModelsRCode(first.xs, first.ys, effSpecs, weights));
+  } catch (err) {
+    return fitError(err, model);
+  }
+  const parsedA = parseFit(v, effSpecs[0], first.xs.length, termLabel, "p0_");
+  const { condition: conditionA } = applyUnstableFlags(
+    parsedA.coefficients,
+    parsedA.hessian,
+    effSpecs[0].terms,
+    termLabel,
+    params?.difficultFitHandling ?? "unstable",
+    parsedA.derived,
+  );
+  applyAmbiguousFlags(
+    parsedA.coefficients,
+    parsedA.hessian,
+    effSpecs[0].terms,
+    (params?.fitMethod ?? "least-squares") === "least-squares"
+      ? (parsedA.stats.find((s) => s.label === "Sy.x")?.value ?? null)
+      : null,
+    params?.difficultFitHandling ?? "unstable",
+  );
+  const logAdjust = 2 * first.ys.reduce((s, y) => s + Math.log(y), 0);
+  const table = aiccComparisonTable(
+    effSpecs.map((s, i) => ({
+      ss: v[`ss${i}`] ?? null,
+      n: first.xs.length,
+      p: s.terms.length + (s.profiled ?? 0),
+      ...(s.logY ? { aiccAdjust: logAdjust } : {}),
+    })),
+  );
+  const stats: StatRow[] = [];
+  models.forEach((m, i) => {
+    const row = table[i];
+    stats.push(
+      { label: `AICc (${MODEL_LABEL[m]})`, value: row.aicc },
+      { label: `ΔAICc (${MODEL_LABEL[m]})`, value: row.delta },
+      { label: `Akaike weight (${MODEL_LABEL[m]})`, value: row.weight },
+      { label: `Sum of squares (${MODEL_LABEL[m]})`, value: v[`ss${i}`] ?? null },
+    );
+  });
+  const bestIdx = table.findIndex((r) => r.delta === 0);
+  // A perfect fit (SS = 0) takes AICc = −∞ and all the weight (split
+  // among perfect fits); say so plainly rather than letting −∞/∞ rows
+  // speak for themselves.
+  const perfectIdx = table.flatMap((r, i) => (r.aicc === -Infinity ? [i] : []));
+  const perfectNote =
+    perfectIdx.length === 0
+      ? ""
+      : perfectIdx.length === 1
+        ? ` “${MODEL_LABEL[models[perfectIdx[0]]]}” fits the points exactly (sum of squares 0), so its AICc is −∞ and it takes all the Akaike weight; every imperfect model is infinitely behind (ΔAICc = ∞, weight 0).`
+        : ` ${perfectIdx.map((i) => `“${MODEL_LABEL[models[i]]}”`).join(" and ")} each fit the points exactly (sum of squares 0), so their AICc is −∞ and they split the Akaike weight equally; every imperfect model is infinitely behind (ΔAICc = ∞, weight 0).`;
+  const extraNotes =
+    `Compared ${models.length} models on the same ${first.xs.length} points by AICc (K = fitted parameters + 1 for the residual variance). ` +
+    (bestIdx >= 0
+      ? `AICc prefers “${MODEL_LABEL[models[bestIdx]]}” (ΔAICc = 0; weight ${num(table[bestIdx].weight)}). ΔAICc under 2 means substantial support; the Akaike weights sum to 1 across the compared models.`
+      : "AICc could not be computed for any model (too few points for the correction).") +
+    perfectNote +
+    " No F tests are reported in this table — compare a nested pair on its own for the extra-sum-of-squares test.";
+  const sets = [{ name: first.yCol.name, xs: first.xs, ys: first.ys }];
+  return assembleResult(model, spec, xCol, first.yCol, undefined, sets, [{ ...parsedA, ...(conditionA != null ? { hessianCondition: conditionA } : {}) }], [], [], titles, first, undefined, undefined, params, stats, extraNotes);
+}
 
 /** A global (shared-parameter) fit (plan 26): several Y series fitted in one
  *  stacked nls() call through runGlobalFit. Single-series fits supply the

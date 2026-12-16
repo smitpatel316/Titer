@@ -24,6 +24,8 @@ import {
 } from "@assistant-ui/react";
 import {
   ArrowClockwiseIcon,
+  CaretDownIcon,
+  CaretRightIcon,
   CheckIcon,
   CopyIcon,
   PaperclipIcon,
@@ -60,7 +62,67 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
   const { activeNode } = useProjectStore();
   const [preview, setPreview] = React.useState<ResultSnapshot | null>(null);
   const previewPanel = React.useRef<HTMLDivElement>(null);
+  // The Add-result button unmounts while its preview is open, so the
+  // invoker ref is re-pointed at the new node by the callback ref and
+  // the focus lands in an effect after the preview closes.
+  const addResultButton = React.useRef<HTMLButtonElement>(null);
+  const focusInvokerOnClose = React.useRef(false);
   const composerInput = React.useRef<HTMLTextAreaElement>(null);
+  // Transcript scroll (seq 752): follow the reply while streaming and
+  // land on the final text when the turn completes — a completed
+  // reply below the fold looked like a silently dead conversation.
+  // Following stops the moment the user scrolls up to read, and
+  // resumes when they scroll back near the bottom, send a message,
+  // or switch threads.
+  const viewportRef = React.useRef<HTMLDivElement>(null);
+  const pinnedToBottom = React.useRef(true);
+  const previousMessageCount = React.useRef(0);
+
+  React.useEffect(() => {
+    pinnedToBottom.current = true;
+  }, [chat.activeThreadId]);
+
+  React.useEffect(() => {
+    const count = chat.messages.length;
+    // A send appends the user message and the empty assistant turn
+    // together; either way a new user message re-pins the transcript.
+    if (chat.messages.slice(previousMessageCount.current).some((message) => message.role === "user")) {
+      pinnedToBottom.current = true;
+    }
+    previousMessageCount.current = count;
+    if (!pinnedToBottom.current) return;
+    const frame = requestAnimationFrame(() => {
+      // Recheck inside the frame: scrolling up after this frame was
+      // queued clears the pin, and must not be overridden back down.
+      if (!pinnedToBottom.current) return;
+      const viewport = viewportRef.current;
+      if (viewport) viewport.scrollTop = viewport.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [chat.messages, chat.pending, chat.error]);
+
+  const handleViewportScroll = () => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    pinnedToBottom.current = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 80;
+  };
+  // Screen-reader completion announcement. Streaming chunks never
+  // write here (token-by-token would spam), and the streaming text
+  // itself is aria-live="off"; this updates once, when a run ends.
+  // It clears when a run starts: writing the identical "finished"
+  // text over itself would leave the live region unchanged, and a
+  // screen reader would not re-announce the second reply.
+  const [announcement, setAnnouncement] = React.useState("");
+  const wasPending = React.useRef(false);
+  React.useEffect(() => {
+    if (chat.pending) {
+      setAnnouncement("");
+    } else if (wasPending.current && !chat.error) {
+      const last = [...chat.messages].reverse().find((message) => message.role === "assistant");
+      if (last) setAnnouncement(last.stopped ? "Assistant reply stopped." : "Assistant reply finished.");
+    }
+    wasPending.current = chat.pending;
+  }, [chat.pending, chat.messages, chat.error]);
 
   // A preview belongs to the analysis it was built from; switching
   // sheets drops it rather than letting it stand for another result.
@@ -72,9 +134,23 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
     if (preview) previewPanel.current?.focus();
   }, [preview]);
 
+  React.useEffect(() => {
+    if (!preview && focusInvokerOnClose.current) {
+      focusInvokerOnClose.current = false;
+      addResultButton.current?.focus();
+    }
+  }, [preview]);
+
   const closePreview = () => {
     setPreview(null);
     composerInput.current?.focus();
+  };
+
+  // Escape/Cancel leave the preview the way a dialog does: focus back
+  // to the button that opened it. Include keeps the composer focus.
+  const closePreviewToInvoker = () => {
+    focusInvokerOnClose.current = true;
+    setPreview(null);
   };
 
   const snapshot = activeNode && !chat.attachment && !preview ? buildResultSnapshot(activeNode) : null;
@@ -94,7 +170,20 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
   // before the next send fails with "Start a new chat".
   const contextRatio =
     chatContextBytes(chat.messages, chat.attachment?.text ?? null) / MAX_CHAT_CONTEXT_BYTES;
-  const lastAssistantId = [...chat.messages].reverse().find((message) => message.role === "assistant")?.id;
+  const lastAssistant = [...chat.messages].reverse().find((message) => message.role === "assistant");
+  const lastAssistantId = lastAssistant?.id;
+  // A failed turn's error renders on its message (seq 752); the
+  // banner only carries errors with no message to ride on.
+  const bannerError = connected && chat.error && lastAssistant?.error !== chat.error ? chat.error : null;
+  // While a reply is in flight the transcript says so, in place —
+  // after tool calls finish there can be a long gap before final
+  // text, and silence there looked like a dead conversation.
+  const generatingLabel =
+    (lastAssistant?.toolCalls?.length ?? 0) > 0 &&
+    lastAssistant?.content === "" &&
+    lastAssistant.toolCalls?.every((call) => call.status === "done" || call.status === "error")
+      ? "Tools finished — generating reply…"
+      : "Generating reply…";
 
   // assistant-ui renders the thread and composer; the session is the
   // store. `convertMessage` binds the session's message object to the
@@ -145,15 +234,26 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-col" aria-label="AI Chat">
       <ProviderConnection chat={chat} connected={connected} />
+      <span data-testid="chat-announcer" role="status" className="sr-only">
+        {announcement}
+      </span>
 
       <AssistantRuntimeProvider runtime={runtime}>
         <ChatThreadList chat={chat} />
         <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
-          <ThreadPrimitive.Viewport className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3">
+          <ThreadPrimitive.Viewport
+            ref={viewportRef}
+            autoScroll={false}
+            onScroll={handleViewportScroll}
+            role="log"
+            aria-label="Conversation"
+            aria-live="polite"
+            className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3"
+          >
             {!preview && (
               <ThreadPrimitive.Empty>
                 <div className="m-auto flex max-w-56 flex-col items-center gap-2 py-3 text-center">
-                  <span className="grid size-9 place-items-center rounded-xl bg-control text-accent">
+                  <span className="grid size-9 place-items-center rounded-xl bg-control text-accent-text">
                     <Sparkle className="size-5" aria-hidden="true" />
                   </span>
                   <p className="text-strong">Ask about your analysis</p>
@@ -169,16 +269,26 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                     own={message.role === "user"}
                     model={original?.model}
                     stopped={original?.stopped}
+                    error={original?.error}
+                    hasContent={(original?.content.length ?? 0) > 0}
+                    providerLabel={provider.label}
                     toolCalls={original?.toolCalls}
                     canReload={original?.id === lastAssistantId && !chat.pending}
+                    onRetry={() => void chat.reload()}
                     onConfirm={(toolCallId, approved) => chat.confirmTool(toolCallId, approved)}
                   />
                 );
               }}
             </ThreadPrimitive.Messages>
-            {connected && chat.error && (
+            {chat.pending && (
+              <p role="status" className="flex items-center gap-2 text-small text-secondary">
+                <span className="size-2 shrink-0 animate-pulse rounded-full bg-accent" aria-hidden="true" />
+                {generatingLabel}
+              </p>
+            )}
+            {bannerError && (
               <p role="alert" className="text-regular text-red-700 dark:text-red-400">
-                {chat.error}
+                {bannerError}
               </p>
             )}
           </ThreadPrimitive.Viewport>
@@ -203,12 +313,19 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                 </Button>
               </div>
             ) : preview ? (
+              /* eslint-disable jsx-a11y/no-noninteractive-element-interactions -- Escape closes the preview; focus sits on this container or a button inside it, and the group takes no other input */
               <div
                 className="flex min-w-0 flex-col gap-2 rounded-lg border border-separator p-2"
                 aria-label="Result summary preview"
                 role="group"
                 ref={previewPanel}
                 tabIndex={-1}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    closePreviewToInvoker();
+                  }
+                }}
               >
                 <p className="text-strong">Result summary</p>
                 <p className="text-small text-secondary">
@@ -218,7 +335,7 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                   {preview.text}
                 </pre>
                 <div className="flex justify-end gap-2">
-                  <Button variant="ghost" onClick={closePreview}>
+                  <Button variant="ghost" onClick={closePreviewToInvoker}>
                     Cancel
                   </Button>
                   <Button
@@ -232,6 +349,7 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                   </Button>
                 </div>
               </div>
+              /* eslint-enable jsx-a11y/no-noninteractive-element-interactions */
             ) : null}
             {chat.provider === "custom-openai" && chat.endpoint && (
               <p className="text-small text-secondary [overflow-wrap:anywhere]">To: {chat.endpoint}</p>
@@ -241,10 +359,16 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                 Context {Math.round(contextRatio * 100)}% full — start a new chat before it fills.
               </p>
             )}
+            {sendBlock && (
+              <p id="chat-send-block" className="sr-only">
+                {sendBlock}
+              </p>
+            )}
             <ComposerPrimitive.Root className="flex min-w-0 flex-col rounded-lg border border-separator focus-within:border-accent">
               <ComposerPrimitive.Input
                 ref={composerInput}
                 aria-label="Message"
+                aria-describedby={sendBlock ? "chat-composer-hint chat-send-block" : "chat-composer-hint"}
                 placeholder={sendBlock ?? "Type a message…"}
                 rows={2}
                 className="max-h-24 min-w-0 resize-none bg-transparent px-2.5 pt-2 text-regular outline-none placeholder:text-secondary"
@@ -252,6 +376,9 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
               <div className="flex items-center gap-1 p-1">
                 {snapshot && (
                   <Button
+                    ref={(el) => {
+                      addResultButton.current = el;
+                    }}
                     variant="ghost"
                     className="min-w-0"
                     aria-label="Add result summary"
@@ -264,21 +391,28 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                 )}
                 <ThreadPrimitive.If running={false}>
                   <ComposerPrimitive.Send asChild>
-                    <Button variant="accent" className="ml-auto shrink-0">
+                    <Button
+                      variant="accent"
+                      className="ml-auto shrink-0"
+                      onClick={() => composerInput.current?.focus()}
+                    >
                       <PaperPlaneTiltIcon className="size-4" aria-hidden="true" /> Send
                     </Button>
                   </ComposerPrimitive.Send>
                 </ThreadPrimitive.If>
                 <ThreadPrimitive.If running>
                   <ComposerPrimitive.Cancel asChild>
-                    <Button className="ml-auto shrink-0">
+                    <Button className="ml-auto shrink-0" onClick={() => composerInput.current?.focus()}>
                       <StopIcon className="size-4" aria-hidden="true" /> Stop
                     </Button>
                   </ComposerPrimitive.Cancel>
                 </ThreadPrimitive.If>
               </div>
             </ComposerPrimitive.Root>
-            <p className="text-small text-secondary">Verify AI replies against your results.</p>
+            <p className="text-small text-secondary">
+              <span id="chat-composer-hint">Enter to send · Shift+Enter for a new line.</span> Verify AI replies
+              against your results.
+            </p>
           </div>
         </ThreadPrimitive.Root>
       </AssistantRuntimeProvider>
@@ -290,15 +424,24 @@ function ChatMessage({
   own,
   model,
   stopped,
+  error,
+  hasContent,
+  providerLabel,
   toolCalls,
   canReload,
+  onRetry,
   onConfirm,
 }: {
   own: boolean;
   model?: string;
   stopped?: boolean;
+  /** The turn's failure (seq 752), rendered as an error entry. */
+  error?: string;
+  hasContent?: boolean;
+  providerLabel?: string;
   toolCalls?: AiChatToolCall[];
   canReload?: boolean;
+  onRetry: () => void;
   onConfirm: (toolCallId: string, approved: boolean) => void;
 }) {
   const [copied, setCopied] = React.useState(false);
@@ -322,23 +465,27 @@ function ChatMessage({
       <span className="max-w-full truncate text-small text-secondary" title={own ? undefined : model}>
         {own ? "You" : (model ?? "AI")}
       </span>
-      <MessagePrimitive.Parts
-        components={{
-          Text: ({ text }) =>
-            own ? (
-              <p
-                className={cn(
-                  "max-w-full text-regular whitespace-pre-wrap [overflow-wrap:anywhere] select-text",
-                  "rounded-lg bg-control px-2.5 py-1.5",
-                )}
-              >
-                {text}
-              </p>
-            ) : (
-              <AssistantMarkdown text={text} />
-            ),
-        }}
-      />
+      {/* A failed turn with no text shows its error entry, not the
+          streaming ellipsis. */}
+      {!(error && !hasContent) && (
+        <MessagePrimitive.Parts
+          components={{
+            Text: ({ text }) =>
+              own ? (
+                <p
+                  className={cn(
+                    "max-w-full text-regular whitespace-pre-wrap [overflow-wrap:anywhere] select-text",
+                    "rounded-lg bg-control px-2.5 py-1.5",
+                  )}
+                >
+                  {text}
+                </p>
+              ) : (
+                <AssistantMarkdown text={text} />
+              ),
+          }}
+        />
+      )}
       {!own && toolCalls && toolCalls.length > 0 && (
         <div className="flex min-w-0 flex-col gap-1" aria-label="Tool activity">
           {toolCalls.map((call) => (
@@ -347,6 +494,25 @@ function ChatMessage({
         </div>
       )}
       {stopped && <span className="text-small text-secondary">Stopped</span>}
+      {!own && error && (
+        <div role="alert" className="flex min-w-0 flex-col gap-1 rounded-md bg-control px-2.5 py-2">
+          <p className="text-regular text-red-700 [overflow-wrap:anywhere] dark:text-red-400">
+            {hasContent ? "Reply incomplete. " : ""}
+            {error}
+          </p>
+          <p className="text-small text-secondary">
+            {providerLabel}
+            {model ? ` · ${model}` : ""}
+          </p>
+          {canReload && (
+            <div>
+              <Button size="small" variant="accent" onClick={onRetry}>
+                <ArrowClockwiseIcon className="size-3.5" aria-hidden="true" /> Retry
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       {!own && (
         <ActionBarPrimitive.Root className="flex items-center gap-0.5">
           <ActionBarPrimitive.Copy
@@ -356,7 +522,7 @@ function ChatMessage({
             title={copied ? "Copied" : "Copy reply"}
           >
             {copied ? (
-              <CheckIcon className="size-3.5 text-accent" aria-hidden="true" />
+              <CheckIcon className="size-3.5 text-accent-text" aria-hidden="true" />
             ) : (
               <CopyIcon className="size-3.5" aria-hidden="true" />
             )}
@@ -370,6 +536,9 @@ function ChatMessage({
               <ArrowClockwiseIcon className="size-3.5" aria-hidden="true" />
             </ActionBarPrimitive.Reload>
           )}
+          <span role="status" aria-live="polite" className="sr-only">
+            {copied ? "Copied" : ""}
+          </span>
         </ActionBarPrimitive.Root>
       )}
     </MessagePrimitive.Root>
@@ -454,7 +623,7 @@ function ChatThreadList({ chat }: { chat: AiChatContextValue }) {
                   </ThreadListItemPrimitive.Trigger>
                   <button
                     type="button"
-                    className="grid size-6 shrink-0 place-items-center rounded-md text-secondary opacity-0 hover:bg-control hover:text-strong focus-visible:opacity-100 group-hover:opacity-100"
+                    className="grid size-6 shrink-0 place-items-center rounded-md text-secondary hover:bg-control hover:text-strong focus-visible:opacity-100"
                     aria-label={`Rename ${title}`}
                     title="Rename"
                     disabled={chat.pending}
@@ -466,7 +635,7 @@ function ChatThreadList({ chat }: { chat: AiChatContextValue }) {
                     <PencilSimpleIcon className="size-3.5" aria-hidden="true" />
                   </button>
                   <ThreadListItemPrimitive.Delete
-                    className="grid size-6 shrink-0 place-items-center rounded-md text-secondary opacity-0 hover:bg-control hover:text-strong focus-visible:opacity-100 group-hover:opacity-100"
+                    className="grid size-6 shrink-0 place-items-center rounded-md text-secondary hover:bg-control hover:text-strong focus-visible:opacity-100"
                     aria-label={`Delete ${title}`}
                     title="Delete"
                   >
@@ -482,16 +651,19 @@ function ChatThreadList({ chat }: { chat: AiChatContextValue }) {
   );
 }
 
-// One tool call inside an assistant reply: a compact activity row. While
-// it runs it shows an ellipsis; when it resolves, a ✓ with the one-line
-// outcome (or ✗ + the error). A gated call waits here for the user's
+// One tool call inside an assistant reply: a compact activity row,
+// collapsed by default to a mark + plain label ("✓ Read g-viab graph")
+// so the assistant text stays primary (seq 763). The outcome and the
+// raw result sit behind the row's expand control; an error's outcome
+// stays visible without expanding, so failures never hide. While it
+// runs it shows an ellipsis. A gated call waits here for the user's
 // [Run] / [Cancel] — one decision per call, no "always allow" — and
 // counts down the backend's answer deadline (seq 691): unanswered, the
 // call is not run, and the row says so before it happens instead of
 // the model reporting a decline nobody made. The row scrolls itself
 // into view when the decision appears, so it cannot sit unseen below
-// the fold while the clock runs. The raw tool result never renders;
-// the model summarises it in its reply text.
+// the fold while the clock runs. The raw tool result renders only
+// inside the expanded row; the model summarises it in its reply text.
 function ToolCallRow({
   call,
   onConfirm,
@@ -515,17 +687,74 @@ function ToolCallRow({
       : null;
   const mark =
     call.status === "done" ? "✓" : call.status === "error" ? "✗" : call.status === "awaiting-confirmation" ? "?" : "…";
+  const [expanded, setExpanded] = React.useState(false);
+  // What the expand control reveals: the raw result when this session
+  // has it, else the stored one-line outcome (restored threads). An
+  // empty raw result falls back too, so a done row still expands to
+  // its outcome instead of losing the toggle entirely.
+  const detail = call.detail ? call.detail : call.resultSummary;
+  const resolved = call.status === "done" || call.status === "error";
+  // An error's outcome is part of the collapsed row; expanding then
+  // only adds the raw detail, so no toggle when there is none.
+  const expandable =
+    resolved &&
+    detail !== undefined &&
+    detail !== "" &&
+    !(call.status === "error" && detail === call.resultSummary);
+  // The error outcome is part of the visible label, so it is part of
+  // the expand control's accessible name too (PR #95 review).
+  const outcome = call.status === "error" && call.resultSummary ? ` — ${call.resultSummary}` : "";
+  const statusText =
+    call.status === "done"
+      ? "Completed: "
+      : call.status === "error"
+        ? "Failed: "
+        : call.status === "awaiting-confirmation"
+          ? "Waiting for confirmation: "
+          : "Running: ";
+  const label = (
+    <>
+      <span aria-hidden="true">{mark} </span>
+      <span className="sr-only">{statusText}</span>
+      {call.summary}
+      {outcome}
+    </>
+  );
   return (
     <div ref={rowRef} className="flex min-w-0 flex-col gap-1 rounded-md bg-control px-2 py-1.5">
-      <p className="min-w-0 text-small text-secondary [overflow-wrap:anywhere]">
-        <span aria-hidden="true">{mark} </span>
-        {call.summary}
-        {(call.status === "done" || call.status === "error") && call.resultSummary
-          ? ` — ${call.resultSummary}`
-          : ""}
-      </p>
+      {expandable ? (
+        <button
+          type="button"
+          className="flex min-w-0 items-start gap-1 text-left text-small text-secondary [overflow-wrap:anywhere] hover:text-strong"
+          aria-expanded={expanded}
+          aria-label={`${expanded ? "Hide" : "Show"} details: ${call.summary}${outcome}`}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? (
+            <CaretDownIcon className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+          ) : (
+            <CaretRightIcon className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+          )}
+          <span className="min-w-0">{label}</span>
+        </button>
+      ) : (
+        <p className="min-w-0 text-small text-secondary [overflow-wrap:anywhere]">{label}</p>
+      )}
+      {expandable && expanded && (
+        <>
+          {call.status === "done" && call.detail !== undefined && call.resultSummary && call.resultSummary !== detail && (
+            <p className="min-w-0 text-small text-secondary [overflow-wrap:anywhere]">{call.resultSummary}</p>
+          )}
+          <pre className="max-h-64 max-w-full overflow-auto rounded-md bg-surface px-2 py-1.5 text-small whitespace-pre-wrap [overflow-wrap:anywhere] select-text">
+            {detail}
+          </pre>
+        </>
+      )}
       {awaiting && (
         <div className="flex flex-wrap items-center gap-2">
+          <span role="alert" className="sr-only">
+            Waiting for confirmation: {call.summary}. Activate Run to allow this tool, or Cancel to decline.
+          </span>
           <Button size="small" variant="accent" onClick={() => onConfirm(call.id, true)}>
             Run
           </Button>
@@ -533,7 +762,7 @@ function ToolCallRow({
             Cancel
           </Button>
           {secondsLeft !== null && (
-            <span className="text-small text-secondary">
+            <span aria-hidden="true" className="text-small text-secondary">
               No answer in {secondsLeft}s — then it won't run.
             </span>
           )}
@@ -552,11 +781,14 @@ function ToolCallRow({
 function AssistantMarkdown({ text }: { text: string }) {
   if (text === "") {
     return (
-      <p className="max-w-full text-regular whitespace-pre-wrap [overflow-wrap:anywhere] select-text">…</p>
+      <p aria-live="off" className="max-w-full text-regular whitespace-pre-wrap [overflow-wrap:anywhere] select-text">
+        …
+      </p>
     );
   }
   return (
     <div
+      aria-live="off"
       data-testid="assistant-markdown"
       className="flex max-w-full min-w-0 flex-col gap-2 text-regular [overflow-wrap:anywhere] select-text"
     >
@@ -600,7 +832,7 @@ function AssistantMarkdown({ text }: { text: string }) {
           // with the URL on hover instead of letting a click navigate
           // the webview away.
           a: ({ children, href }) => (
-            <span className="text-accent underline underline-offset-2" title={href}>
+            <span className="text-accent-text underline underline-offset-2" title={href}>
               {children}
             </span>
           ),
@@ -636,7 +868,7 @@ const localFailure = {
 };
 
 const pickerRow = "grid grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-2 text-small";
-const helpLink = "self-start text-small text-accent underline underline-offset-2";
+const helpLink = "self-start text-small text-accent-text underline underline-offset-2";
 
 function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; connected: boolean }) {
   const [apiKey, setApiKey] = React.useState("");

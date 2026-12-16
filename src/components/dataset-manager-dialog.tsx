@@ -7,20 +7,34 @@
 // the set's columns, so the table and every graph built from it follow.
 import * as React from "react";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from "@phosphor-icons/react";
-import { Button } from "../ui/controls";
+import { Button, Select } from "../ui/controls";
 import { Dialog } from "../ui/dialog";
-import type { ProjectNode } from "../store/types";
+import type { GraphType, ProjectNode } from "../store/types";
 import { useProjectActions, useProjectStore } from "../store/use-project-store";
 import { confirmDelete } from "../native";
-import { addDataSet, dataSetsOf, dependentAnalyses, removeDataSet, reorderColumnOrder, reorderDataSet, setValueCount } from "../lib/dataset-manager";
+import { addDataSet, dataSetGraphOptions, dataSetsOf, dependentAnalyses, graphsShowingDataSet, removeDataSet, reorderColumnOrder, reorderDataSet, setValueCount } from "../lib/dataset-manager";
+import { GRAPH_OPTIONS_BY_TABLE, newGraphOptions } from "../views/graphs";
 
 export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: ProjectNode; onClose: () => void }) {
   const data = node.data!;
   const type = node.tableType ?? "column";
-  const { nodes } = useProjectStore();
-  const { updateTable, removeDataSet: removeDataSetAction } = useProjectActions();
+  const { nodes, childOrder } = useProjectStore();
+  const { updateTable, removeDataSet: removeDataSetAction, createGraph } = useProjectActions();
   const sets = dataSetsOf(data, type);
   const [selected, setSelected] = React.useState(0);
+  // The graph type a one-graph-per-data-set creation starts from (seq 354):
+  // the first type this table offers, changed in the footer picker. Types
+  // that cannot show one set alone (they pick their own columns, or a
+  // Multiple Variables scatter whose pair the `sets` filter never
+  // reaches) are not offered here — `dataSetGraphOptions` initializes
+  // the selectors those types actually read instead.
+  const offered = (GRAPH_OPTIONS_BY_TABLE[type] ?? []).filter(
+    (o) => dataSetGraphOptions(o.value, type, data, sets[Math.min(selected, sets.length - 1)]?.name ?? "", {} as never) !== null,
+  );
+  const [pickedType, setGraphType] = React.useState<GraphType | undefined>(undefined);
+  // The pick sticks only while this table offers it (the dialog outlives a
+  // table switch); otherwise the first offered type stands in.
+  const graphType = offered.some((o) => o.value === pickedType) ? pickedType : offered[0]?.value;
   // A fresh open starts on the first set; a set removed from under the
   // dialog (by another path) clamps the selection to what is left.
   React.useEffect(() => {
@@ -75,6 +89,18 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
     removeDataSetAction(node.id, removed.data, set.name, "Remove Data Set");
     setSelected(Math.max(0, at - 1));
   };
+  // One graph per data set (seq 354): a fresh graph showing only the
+  // selected set, so it can be styled and exported on its own. Existing
+  // graphs are untouched — many graphs per data set stays legal; this is
+  // the guided way to get a graph of one's own.
+  const graphThisSet = () => {
+    const set = sets[at];
+    if (frozen || !set || !graphType) return;
+    const options = dataSetGraphOptions(graphType, type, data, set.name, newGraphOptions(graphType, data.errorFormat));
+    if (!options) return; // the type cannot show this set alone (filtered out above)
+    createGraph(node.id, graphType, options);
+    onClose();
+  };
   return (
     <Dialog
       open={open}
@@ -86,6 +112,7 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
         {sets.map((set, i) => {
           const values = setValueCount(data, set);
           const dependents = dependentAnalyses(nodes, node.id, set.name);
+          const shownIn = graphsShowingDataSet(nodes, childOrder, node.id, set.name).length;
           return (
             <div
               key={`${set.name}:${set.columns[0]}`}
@@ -105,6 +132,7 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
                   {dependents.length > 0
                     ? ` · used by ${dependents.map((n) => `“${n.name}”`).join(", ")}`
                     : ""}
+                  {shownIn > 0 ? ` · in ${shownIn} graph${shownIn > 1 ? "s" : ""}` : ""}
                 </span>
               </button>
               <span className="flex gap-1">
@@ -135,14 +163,34 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
           another data set first, or delete the table itself.
         </p>
       )}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button onClick={add} disabled={frozen}>
           <PlusIcon className="size-3.5" /> Add Data Set
         </Button>
         <Button onClick={() => void remove()} disabled={frozen || sets.length <= 1 || !sets[at]}>
           Remove
         </Button>
+        <span className="flex-1" />
+        {offered.length > 0 && (
+          <>
+            <Select
+              ariaLabel="Graph type for this data set"
+              value={graphType ?? offered[0].value}
+              options={offered}
+              onChange={(v) => setGraphType(v)}
+            />
+            <Button onClick={graphThisSet} disabled={frozen || !sets[at] || !graphType}>
+              Graph this Data Set
+            </Button>
+          </>
+        )}
       </div>
+      {offered.length > 0 && (
+        <p className="text-small text-secondary">
+          A data set may appear in several graphs. “Graph this Data Set” makes a new graph showing only the
+          selected one, so it can be styled and exported on its own.
+        </p>
+      )}
     </Dialog>
   );
 }

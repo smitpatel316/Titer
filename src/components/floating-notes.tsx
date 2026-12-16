@@ -211,7 +211,7 @@ export function FloatingNotesLayer({ node }: { node: ProjectNode }) {
                 rows={3}
                 aria-label="Note text"
                 placeholder="Write a note…"
-                className="mx-1.5 mb-1.5 resize-none rounded bg-white/60 px-1.5 py-1 text-regular text-black outline-none"
+                className="mx-1.5 mb-1.5 resize-none rounded bg-white/60 px-1.5 py-1 text-regular text-black outline-none focus-visible:ring-2 focus-visible:ring-note-ring"
                 onChange={(e) => setDraft(e.target.value)}
                 onBlur={() => commitDraft(note.id)}
                 onKeyDown={(e) => {

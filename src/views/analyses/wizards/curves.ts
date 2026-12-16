@@ -194,6 +194,12 @@ export const CURVE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ["ambiguous", "Identify ambiguous fits (Prism's older method — dependency above 0.9999)"],
           ["none", "Neither — report best-fit values no matter what"],
         ]),
+        // Seq 705 (Prism's Confidence tab): Wald (asymptotic) or
+        // profile-likelihood CIs — Prism's default is profile.
+        choice("ciMethod", "How should parameter 95% confidence intervals be computed?", [
+          ["wald", "Wald — asymptotic, estimate ± t·SE (faster)"],
+          ["profile", "Profile-likelihood — asymmetric where the data determine a parameter unevenly (Prism's default)"],
+        ]),
         // Seq 387 (Prism's Diagnostics tab): report each parameter's
         // dependency — how much the other parameters can compensate for
         // a change in it. The values are computed on every fit; this
@@ -294,6 +300,23 @@ export const CURVE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
               .filter(([m]) => m !== a.model && m !== "user-defined")
               .map(([m, label]): [string, string] => [m, `Also fit ${label}`]),
           ]),
+        // Parity2 curve-fitting: after picking one comparison model, offer
+        // more — the run then compares every picked model (primary first)
+        // in one AICc table (ΔAICc + Akaike weights). Optional (min 0):
+        // ticking none keeps the single-model comparison.
+        a.model !== "user-defined" &&
+          a.compareModel !== undefined &&
+          a.compareModel !== "none" &&
+          (a.global === undefined || a.global === "no") && {
+            id: "compareModels",
+            ask: "Also compare more models in one AICc table (ΔAICc and Akaike weights for every model)? Leave all unticked to compare just the one model above.",
+            kind: "names",
+            options: models
+              .filter(([m]) => m !== a.model && m !== a.compareModel && m !== "user-defined")
+              .map(([m]) => m),
+            min: 0,
+            initial: [],
+          },
         // A global fit and a comparison cannot both be selected: the
         // runner refuses that combination, so the global-fit questions
         // hide once a data set is picked to compare with, or a model
@@ -305,6 +328,7 @@ export const CURVE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           a.model !== "user-defined" &&
           (a.compareWith === undefined || a.compareWith === "none") &&
           (a.compareModel === undefined || a.compareModel === "none") &&
+          ((a.compareModels as string[] | undefined)?.length ?? 0) === 0 &&
           choice("global", "Fit additional Y data sets together with shared parameters (a global fit)?", [
             ["no", "No — fit this data set alone"],
             ["yes", "Yes — fit them together"],
@@ -312,7 +336,8 @@ export const CURVE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         a.global === "yes" &&
           others.length > 0 &&
           (a.compareWith === undefined || a.compareWith === "none") &&
-          (a.compareModel === undefined || a.compareModel === "none") && {
+          (a.compareModel === undefined || a.compareModel === "none") &&
+          ((a.compareModels as string[] | undefined)?.length ?? 0) === 0 && {
             id: "globalY",
             ask: "Which additional Y data sets should be fitted together?",
             kind: "names",
@@ -322,6 +347,7 @@ export const CURVE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         a.global === "yes" &&
           (a.compareWith === undefined || a.compareWith === "none") &&
           (a.compareModel === undefined || a.compareModel === "none") &&
+          ((a.compareModels as string[] | undefined)?.length ?? 0) === 0 &&
           ((a.globalY as string[] | undefined)?.length ?? 0) > 0 &&
           choice("shared", "Which parameters should be shared across the data sets?", [
             ["default", `The usual ones — the curve's midpoint and Hill slope (recommended)`],
@@ -331,6 +357,7 @@ export const CURVE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         a.global === "yes" &&
           (a.compareWith === undefined || a.compareWith === "none") &&
           (a.compareModel === undefined || a.compareModel === "none") &&
+          ((a.compareModels as string[] | undefined)?.length ?? 0) === 0 &&
           a.shared === "custom" && {
             id: "sharedParams",
             ask: "Which parameters should be shared across the data sets?",
@@ -436,9 +463,22 @@ export const CURVE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       // comparison picked before a global fit was answered is dropped
       // once the global fit is emitted (a global fit and a model
       // comparison cannot both be selected).
+      // Parity2 curve-fitting: the single-model comparison plus any extra
+      // models ticked in the AICc-table question becomes one compareModels
+      // list (the runner refuses compareModel + compareModels together).
+      const extraCompareModels =
+        a.compareModel !== undefined && a.compareModel !== "none"
+          ? ((a.compareModels as string[] | undefined) ?? []).filter(
+              (m) => m !== a.model && m !== a.compareModel,
+            )
+          : [];
       const compareModel =
-        a.compareModel !== undefined && a.compareModel !== "none" && !globalY.length
+        a.compareModel !== undefined && a.compareModel !== "none" && !globalY.length && !extraCompareModels.length
           ? { compareModel: a.compareModel as NonlinearModel }
+          : {};
+      const compareModels =
+        extraCompareModels.length && !globalY.length
+          ? { compareModels: [a.compareModel as NonlinearModel, ...(extraCompareModels as NonlinearModel[])] }
           : {};
       const global = globalY.length ? { globalY } : {};
       // v2 item 23: a user equation's terms are its parameters, not a curated model's.
@@ -554,9 +594,11 @@ export const CURVE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ...(a.difficultFitHandling !== undefined && a.difficultFitHandling !== "unstable"
             ? { difficultFitHandling: a.difficultFitHandling as NonlinearRegressionParams["difficultFitHandling"] }
             : {}),
+          ...(a.ciMethod === "profile" ? { ciMethod: "profile" as const } : {}),
           // Seq 387: the dependency report is opt-in (Prism's Diagnostics tab).
           ...(a.reportDependency === "yes" ? { reportDependency: true } : {}),
           ...compareModel,
+          ...compareModels,
           ...global,
           ...sharedParams,
           ...(Object.keys(fixed).length ? { fixed } : {}),

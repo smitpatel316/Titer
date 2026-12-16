@@ -22,7 +22,8 @@ setTauriInvokeHandler((command: string) => {
       reportPending({ label: "Reading linked source", finish: () => resolve(SOURCE_TEXT) });
     });
   }
-  if (command === "plugin:dialog|message") return Promise.resolve("Ok");
+  if (command === "plugin:dialog|message" || command === "dialog_message") return Promise.resolve("Ok");
+  if (command.startsWith("dialog_gate_")) return Promise.resolve(undefined);
   if (command === "plugin:app|version") return Promise.resolve("2.0.30");
   return Promise.reject(new Error(`Unexpected native command: ${command}`));
 });

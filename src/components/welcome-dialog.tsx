@@ -1,7 +1,9 @@
 // The Welcome dialog (seq 167): what a fresh window opens with — Prism's
 // Welcome dialog, Titer's shape. New project (one blank table per type),
 // the template gallery (worked examples), the Graph Portfolio (one example
-// per graph type), shared templates from registered template folders
+// per graph type), a Learn section (seq 315: the startup tour, What's New,
+// and the user/statistics/curve-fitting guides — the same destinations the
+// Help menu opens, nothing more), shared templates from registered template folders
 // (seq 167 remainder, M6), recent projects, and Open…. Picking a template replaces
 // the fresh window's untouched table and adds one anywhere else (the plan
 // in src/lib/templates.ts decides); the dialog itself never touches the
@@ -34,7 +36,8 @@ import {
 } from "../lib/templates";
 import { GRAPHS } from "../views/graphs";
 import { TABLE_TYPE_OPTIONS } from "../views/tables";
-import { chooseProject, listTemplateFiles, pickFolder } from "../native";
+import { chooseProject, listTemplateFiles, openLink, pickFolder } from "../native";
+import { openWhatsNew } from "../lib/feedback-ui";
 import { recentKey, recentLabel, type RecentEntry } from "../store/recents";
 import {
   DEFAULT_CLONE_OPTIONS,
@@ -49,11 +52,11 @@ function Row({ label, description, onPick }: { label: string; description: strin
     <li>
       <button
         type="button"
-        className="w-full rounded-md px-2 py-1.5 text-left outline-none focus:bg-accent focus:text-white"
+        className="group w-full rounded-md px-2 py-1.5 text-left outline-none focus:bg-accent focus:text-on-accent"
         onClick={onPick}
       >
         <span className="block text-regular">{label}</span>
-        <span className="block text-small text-secondary">{description}</span>
+        <span className="block text-small text-secondary group-focus:text-on-accent">{description}</span>
       </button>
     </li>
   );
@@ -86,13 +89,13 @@ function PickRow({
       <button
         type="button"
         aria-pressed={selected}
-        className={`w-full rounded-md px-2 py-1.5 text-left outline-none focus:bg-accent focus:text-white ${
+        className={`group w-full rounded-md px-2 py-1.5 text-left outline-none focus:bg-accent focus:text-on-accent ${
           selected ? "bg-separator" : ""
         }`}
         onClick={onPick}
       >
         <span className="block text-regular">{label}</span>
-        <span className="block text-small text-secondary">{description}</span>
+        <span className="block text-small text-secondary group-focus:text-on-accent">{description}</span>
       </button>
     </li>
   );
@@ -140,9 +143,14 @@ export function WelcomeDialog({
   onCloneGraph,
   onListRecentGraphs,
   onOpenSharedTemplate,
+  onOpenGuide,
 }: {
   open: boolean;
   onClose: () => void;
+  /** The Learn section's startup tour (seq 315): the owner opens the
+   *  startup guide, which closes this dialog itself. Optional so test
+   *  fixtures that mount the dialog without a document still render. */
+  onOpenGuide?: () => void;
   /** The template to start from (a blank table type, or a gallery example). */
   onApplyTemplate: (templateId: string) => void;
   recents: RecentEntry[];
@@ -356,6 +364,50 @@ export function WelcomeDialog({
           ))}
         </Section>
 
+        {/* Learn (seq 315): the same destinations as the Help menu — the
+            startup tour and What's New dialogs in-app, and the guides the
+            shell's fixed link table opens. Nothing here promises content
+            Titer doesn't ship. */}
+        <Section title="Learn">
+          <Row
+            label="Startup Guide"
+            description="A one-minute tour: bring data in, run an analysis, make a graph, export."
+            onPick={() => (onOpenGuide ? onOpenGuide() : onClose())}
+          />
+          <Row
+            label="What's New"
+            description="What changed in this version of Titer."
+            onPick={() => {
+              onClose();
+              openWhatsNew();
+            }}
+          />
+          <Row
+            label="Titer User Guide"
+            description="The Titer user guide on the web (also Help ▸ Titer User Guide, F1)."
+            onPick={() => {
+              onClose();
+              void openLink("guide");
+            }}
+          />
+          <Row
+            label="Prism Statistics Guide"
+            description="GraphPad's statistics guide on the web — the methods behind the analyses."
+            onPick={() => {
+              onClose();
+              void openLink("statistics");
+            }}
+          />
+          <Row
+            label="Prism Curve Fitting Guide"
+            description="GraphPad's curve-fitting guide on the web — the models behind the fits."
+            onPick={() => {
+              onClose();
+              void openLink("curve-fitting");
+            }}
+          />
+        </Section>
+
         {recents.length > 0 && (
           <Section title="Recent projects">
             {recents.slice(0, 5).map((entry) => (
@@ -542,7 +594,7 @@ export function WelcomeDialog({
           <li>
             <button
               type="button"
-              className="w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-white"
+              className="w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-on-accent"
               onClick={addFolder}
             >
               Add template folder…

@@ -5,6 +5,7 @@
 // subplot figure — the per-graph renderers are not subplot-compatible.
 import { joinFilePath, parentDir } from "../../lib/paths";
 import { alert, handoffPngToKeynote, pickSavePath, writeFile } from "../../native";
+import { dialogGate } from "../../lib/dialog-gate";
 import {
   DEFAULT_LOCATIONS_CHANGED_EVENT,
   defaultFontFamily,
@@ -12,8 +13,17 @@ import {
   loadDefaultFont,
 } from "../../lib/preferences";
 import { loadPlotly, normalizePlotlySvg } from "../graphs/plotly";
+import { revealDrawingsAfterReact } from "../graphs/drawings/drawings";
 import { withoutSelection } from "../graphs/selection";
-import { vectorTraces, withoutDenseNote } from "../graphs/plot-helpers";
+import {
+  exportShapeCount,
+  hasWebglPoints,
+  rasterTraces,
+  VECTOR_EXPORT_SHAPE_CAP,
+  vectorExportTooLarge,
+  vectorTraces,
+  withoutDenseNote,
+} from "../graphs/plot-helpers";
 import { PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
 import { drawDrawingObjects, drawingObjectsSvg } from "../../lib/drawing-object-export";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
@@ -30,6 +40,9 @@ import {
 } from "../../lib/figure";
 import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "../graphs/graph-figure";
 import { frozenFigureNodes } from "./panel-figure";
+import { resultsPanelFigure, resultsPanelResult, resultsPanelTable } from "./results-panel";
+import type { GraphFigure } from "../graphs";
+import { withLinkedImagesEmbedded } from "./linked-panel-image";
 import type { ExportFormat, Resolution } from "../graphs/graph-export";
 import { clipboardSupportsPdf, vectorClipboardItem, writeVectorToClipboard } from "../graphs/graph-export";
 import { buildOfficeDocument, officeDialogTitle, officeDisplayToColorMode, officeExtension, officeLinkName, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
@@ -56,6 +69,9 @@ type Size = { width: number; height: number };
 export interface FigureRenderOptions {
   run?: AnalysisRunner;
   rootOrder?: string[];
+  /** The project file's path, to resolve linked image panels (seq 725)
+   *  against its folder; they are embedded into the export. */
+  projectPath?: string | null;
 }
 
 /** One overlay list per panel, merged: an overlay counts as applied when
@@ -104,13 +120,28 @@ async function panelImage(
   hideLegend: boolean,
   colorMode: ColorMode = "color",
   opts: FigureRenderOptions = {},
-): Promise<{ image: Blob | null; overlays: GraphOverlayStatus[] }> {
+): Promise<{ image: Blob | null; overlays: GraphOverlayStatus[]; shapes: number }> {
   const { figure: rawFig, overlays } = await buildGraphFigure(graph, nodes, {
     hideLegend,
     run: opts.run,
     rootOrder: opts.rootOrder,
   });
-  if (!rawFig) return { image: null, overlays };
+  if (!rawFig) return { image: null, overlays, shapes: 0 };
+  return drawFigureImage(rawFig, size, format, dpi, colorMode, overlays);
+}
+
+/** One already-built Plotly figure drawn to an image blob at `size`:
+ *  the shared tail of `panelImage` (graphs) and the results-panel path
+ *  (seq 324), so both draw through the one colour-mode walk, size cap
+ *  and stamp. */
+async function drawFigureImage(
+  rawFig: GraphFigure,
+  size: Size,
+  format: "svg" | "png" | "jpeg" | "pdf" | "tiff" | "bmp",
+  dpi: Resolution,
+  colorMode: ColorMode,
+  overlays: GraphOverlayStatus[],
+): Promise<{ image: Blob | null; overlays: GraphOverlayStatus[]; shapes: number }> {
   const fig = recolorFigure(rawFig, colorMode);
   const el = document.createElement("div");
   el.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;";
@@ -129,12 +160,29 @@ async function panelImage(
       { ...fig.layout, ...plotSize },
       { displayModeBar: false, scrollZoom: false, doubleClick: false },
     );
+    // Drawings were added hidden (so they cannot widen the axes);
+    // reveal them now that the ranges are resolved, before capture.
+    await revealDrawingsAfterReact(el, Plotly);
     const drawn = el as unknown as { data: unknown[]; layout: object };
     // PDF/TIFF/BMP panels are drawn as PNG (Plotly has no PDF/TIFF/BMP output); the
     // figure's raster path encodes the composited canvas, not the panel.
     const drawnFormat = format === "pdf" || format === "tiff" || format === "bmp" ? "png" : format;
     const layout = figurePanelLayout(drawn.layout, format);
-    const figure = { data: vectorTraces(withoutSelection(drawn.data)), layout: withoutDenseNote(layout) };
+    // The vector-size cap, as in the graph exporter: an SVG panel past
+    // it refuses loudly (the figure PDF path turns that refusal into
+    // its raster fallback); a raster panel over a WebGL figure draws
+    // the hybrid — WebGL points, every point drawn fast, with the full
+    // error bars restored (`rasterTraces`, sweep 128 #1) and the
+    // screen's thinning note stripped. At or under the cap, unchanged.
+    const screenData = withoutSelection(drawn.data);
+    const exportedData = vectorTraces(screenData);
+    const shapes = exportShapeCount(exportedData);
+    const overCap = shapes > VECTOR_EXPORT_SHAPE_CAP;
+    if (overCap && format === "svg") throw new VectorExportError(vectorExportTooLarge(shapes, "SVG"));
+    const figure =
+      overCap && hasWebglPoints(screenData)
+        ? { data: rasterTraces(screenData), layout: withoutDenseNote(layout) }
+        : { data: exportedData, layout: withoutDenseNote(layout) };
     const scale = format === "svg" ? 1 : Number(dpi) / PX_PER_INCH;
     const url = await Plotly.toImage(figure, { format: drawnFormat, ...plotSize, scale });
     const image = await (await fetch(url)).blob();
@@ -147,6 +195,7 @@ async function panelImage(
           ? new Blob([svgStamped(await image.text())], { type: "image/svg+xml" })
           : stamped(new Uint8Array(await image.arrayBuffer()), rasterFormat, Number(dpi)),
       overlays,
+      shapes,
     };
   } finally {
     void loadPlotly().then((Plotly) => Plotly.purge(el));
@@ -193,6 +242,23 @@ export async function renderFigureRaster(
   colorMode: ColorMode = "color",
   opts: FigureRenderOptions = {},
   depth: ColorDepth = "24bit",
+) {
+  // Busy span (seq 750): no native dialog presents over this render's
+  // layer commits. The span covers the render only — the caller's
+  // alerts and save panel run after it ends.
+  return dialogGate.withRender("figure-raster", () =>
+    renderFigureRasterInner(figure, nodes, format, dpi, colorMode, opts, depth),
+  );
+}
+
+async function renderFigureRasterInner(
+  figure: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  format: "png" | "jpeg" | "pdf" | "tiff" | "bmp",
+  dpi: Resolution,
+  colorMode: ColorMode = "color",
+  opts: FigureRenderOptions = {},
+  depth: ColorDepth = "24bit",
 ): Promise<{
   blob: Blob;
   missing: number;
@@ -202,6 +268,7 @@ export async function renderFigureRaster(
   height: number;
   overlays: GraphOverlayStatus[];
 }> {
+  figure = await withLinkedImagesEmbedded(figure, opts.projectPath);
   const g = geometry(figure, dpi);
   // A frozen figure renders from its snapshots, not the live tables —
   // the same nodes its view draws from (Issues #50 / #73). The legend
@@ -220,6 +287,11 @@ export async function renderFigureRaster(
   ctx.fillStyle = figure.figureBackground ?? "#ffffff";
   ctx.fillRect(0, 0, width, height);
   const missing = missingPanels(g.panels, exportNodes);
+  // Results panels (seq 324) with no result to draw count as missing
+  // too — their cell stays blank, counted not failed, like a lost graph.
+  const missingResults = g.panels.filter(
+    (p) => p.kind === "results" && !resultsPanelResult(p, figure, exportNodes),
+  ).length;
   const panelOverlays: GraphOverlayStatus[][] = [];
   const scale = Number(dpi) / PT_PER_INCH; // points → pixels at this DPI
   const fontPx = (pt: number) => pt * scale;
@@ -248,8 +320,11 @@ export async function renderFigureRaster(
     } else if (rect.panel.kind === "image" && rect.panel.imageData) {
       // An image panel's picture, fitted to the cell without distortion
       // (contain, centred — the same fit the SVG export's preserveAspectRatio
-      // gives). A picture that can't be read leaves its cell blank, like a
-      // graph that couldn't be drawn.
+      // gives). An embedded picture that can't be read leaves its cell
+      // blank, like a graph that couldn't be drawn; a LINKED picture
+      // (seq 725 fix) fails the export loudly instead — its file was
+      // validated on load, so a decode failure here is still the
+      // linked file's fault, never a silently blank cell.
       try {
         const blob = await (await fetch(rect.panel.imageData)).blob();
         const bitmap = await createImageBitmap(blob);
@@ -258,8 +333,33 @@ export async function renderFigureRaster(
         const h = Math.round(bitmap.height * scale);
         ctx.drawImage(bitmap, rect.x + Math.round((rect.width - w) / 2), y + Math.round((rect.height - h) / 2), w, h);
         bitmap.close();
-      } catch {
-        // A broken picture leaves its cell blank.
+      } catch (err) {
+        if (rect.panel.image)
+          throw new Error(
+            `“${rect.panel.imageName ?? rect.panel.image.path}” couldn't be drawn — the linked image file is unreadable or damaged. Locate the image again, or replace the file.`,
+            { cause: err },
+          );
+        // A broken embedded picture leaves its cell blank.
+      }
+    } else if (rect.panel.kind === "results") {
+      // A live-results panel (seq 324): the same table the editor draws,
+      // through the shared Plotly tail. No result (analysis gone or not
+      // computed) leaves the cell blank — counted in `missingResults`.
+      const result = resultsPanelResult(rect.panel, figure, exportNodes);
+      if (result && resultsPanelTable(result).rows.length) {
+        const { image } = await drawFigureImage(
+          resultsPanelFigure(result, { width: rect.width, height: rect.height }),
+          { width: rect.width, height: rect.height },
+          format,
+          dpi,
+          colorMode,
+          [],
+        );
+        if (image) {
+          const bitmap = await createImageBitmap(image);
+          ctx.drawImage(bitmap, rect.x, y, rect.width, rect.height);
+          bitmap.close();
+        }
       }
     }
     // The label, in the cell's margin (top-left by default), over the panel.
@@ -330,7 +430,7 @@ export async function renderFigureRaster(
           : stamped(png, rasterFormat, Number(dpi));
   return {
     blob: encoded,
-    missing: missing.length,
+    missing: missing.length + missingResults,
     capped: g.exported.capped,
     reason: g.exported.reason,
     width,
@@ -349,7 +449,19 @@ export async function renderFigureSvg(
   dpi: Resolution,
   colorMode: ColorMode = "color",
   opts: FigureRenderOptions = {},
+) {
+  // Busy span (seq 750), as renderFigureRaster.
+  return dialogGate.withRender("figure-svg", () => renderFigureSvgInner(figure, nodes, dpi, colorMode, opts));
+}
+
+async function renderFigureSvgInner(
+  figure: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  dpi: Resolution,
+  colorMode: ColorMode = "color",
+  opts: FigureRenderOptions = {},
 ): Promise<{ svg: string; missing: number; width: number; height: number; overlays: GraphOverlayStatus[] }> {
+  figure = await withLinkedImagesEmbedded(figure, opts.projectPath);
   const g = geometry(figure, dpi);
   // A frozen figure renders from its snapshots, not the live tables —
   // the same nodes its view draws from (Issues #50 / #73).
@@ -358,10 +470,38 @@ export async function renderFigureSvg(
     figure.sharedLegend === "shared" ? sharedLegendCheck(g.panels, exportNodes) : { ok: false as const };
   const composed: { panel: FigurePanel; svg: string }[] = [];
   const panelOverlays: GraphOverlayStatus[][] = [];
+  // The cap counts the composed figure, not each panel alone: every panel
+  // writes into one SVG, so two under-cap panels can still compose an
+  // over-cap file. Refuse as soon as the running total crosses it (the
+  // figure PDF path turns this refusal into its raster fallback).
+  let totalShapes = 0;
+  const addShapes = (shapes: number) => {
+    totalShapes += shapes;
+    if (totalShapes > VECTOR_EXPORT_SHAPE_CAP)
+      throw new VectorExportError(vectorExportTooLarge(totalShapes, "SVG"));
+  };
   for (const [i, rect] of g.rects.entries()) {
     const graph = exportNodes[rect.panel.graphId];
-    if (!graph) continue;
-    const { image, overlays } = await panelImage(graph, exportNodes, { width: rect.width, height: rect.height }, "svg", dpi, legend.ok, colorMode, opts);
+    if (!graph && rect.panel.kind !== "results") continue;
+    if (!graph) {
+      // A live-results panel (seq 324): its table figure as SVG, composed
+      // like a graph panel's; no result counts missing in the compose.
+      const result = resultsPanelResult(rect.panel, figure, exportNodes);
+      if (!result || !resultsPanelTable(result).rows.length) continue;
+      const { image, shapes } = await drawFigureImage(
+        resultsPanelFigure(result, { width: rect.width, height: rect.height }),
+        { width: rect.width, height: rect.height },
+        "svg",
+        dpi,
+        colorMode,
+        [],
+      );
+      addShapes(shapes);
+      if (image) composed.push({ panel: rect.panel, svg: normalizePlotlySvg(await image.text(), `p${i}`) });
+      continue;
+    }
+    const { image, overlays, shapes } = await panelImage(graph, exportNodes, { width: rect.width, height: rect.height }, "svg", dpi, legend.ok, colorMode, opts);
+    addShapes(shapes);
     panelOverlays.push(overlays);
     // Each panel gets its own id scope (`p0`, `p1`, …): the panels are
     // composed into ONE svg, so normalizing every panel to the same token
@@ -369,6 +509,8 @@ export async function renderFigureSvg(
     // scope is the panel's grid position — deterministic for the figure.
     if (image) composed.push({ panel: rect.panel, svg: normalizePlotlySvg(await image.text(), `p${i}`) });
   }
+  if (totalShapes > VECTOR_EXPORT_SHAPE_CAP)
+    throw new VectorExportError(vectorExportTooLarge(totalShapes, "SVG"));
   const composedSvg = composeFigureSvg(composed, figureOf(figure), legend.ok ? legend.entries : undefined);
   const { missing } = composedSvg;
   let { svg } = composedSvg;
@@ -410,9 +552,24 @@ export async function renderFigurePdf(
   dpi: Resolution,
   colorMode: ColorMode = "color",
   opts: FigureRenderOptions = {},
+) {
+  // Busy span (seq 750), as renderFigureRaster. The inner SVG/raster
+  // renders open their own nested spans; the counter handles both.
+  return dialogGate.withRender("figure-pdf", () => renderFigurePdfInner(figure, nodes, dpi, colorMode, opts));
+}
+
+async function renderFigurePdfInner(
+  figure: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  dpi: Resolution,
+  colorMode: ColorMode = "color",
+  opts: FigureRenderOptions = {},
 ): Promise<{ blob: Blob; vector: boolean; missing: number; capped: boolean; reason?: string }> {
-  const svgOut = await renderFigureSvg(figure, nodes, dpi, colorMode, opts);
   try {
+    // The SVG build sits inside the try: a panel past the vector-size
+    // cap refuses there (VectorExportError), and the figure falls back
+    // to its raster PDF below instead of failing outright.
+    const svgOut = await renderFigureSvg(figure, nodes, dpi, colorMode, opts);
     return {
       blob: new Blob([svgToPdf(svgOut.svg, { colorMode }) as BlobPart], { type: "application/pdf" }),
       vector: true,

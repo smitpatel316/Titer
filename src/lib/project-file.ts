@@ -31,6 +31,7 @@ import {
   type FloatingNote,
   type FloatingNoteColor,
   type Limits,
+  type GraphInset,
   type GraphOptions,
   type GraphPalette,
   type InfoSheetData,
@@ -61,7 +62,7 @@ import {
   type TableType,
 } from "../store/types";
 import { isCellBackgroundColor, parseResultCellBackgroundKey, type CellBackgroundColor } from "./cell-colors";
-import { readTextStyle } from "../views/graphs/selected-text";
+import { readGraphFontFamily, readTextStyle } from "../views/graphs/selected-text";
 import { parseSavedLayouts } from "./saved-layouts";
 import { readFlowSample } from "../flow/sample";
 import {
@@ -79,8 +80,10 @@ import { readInfoConstants } from "./info-sheets";
 import { TABLES } from "../views/tables";
 import { GRAPHS, graphOptions } from "../views/graphs";
 import { sanitizeAxisBreak } from "../views/graphs/axis-breaks";
+import { validGraphInset } from "../views/graphs/graph-inset";
 import { ANALYSES } from "../stats";
 import { parsePluginAnalysisId, type PluginParamValues } from "../plugins";
+import { normalizeCrop, normalizeGuides, storedRotation } from "./layout-objects";
 import { isGrouped, isNested } from "./dataset";
 import { isSummaryFormatValue, summarySubcolumns } from "./summary-format";
 import { isDateUnit, isoDateOf, parseDateCell, type XColumnFormat, type XConversion } from "./date-time";
@@ -90,7 +93,7 @@ import { readCalculated, recomputeCalculated } from "./calcvars";
 import { readLevelOrder, readVariableTypes } from "./variable-types";
 import { readLinkedPaste } from "./linked-paste";
 import { readSimulationSpec } from "../stats/simulation/simulate";
-import { transformTable } from "./transform";
+import { isKnownTransformKind, transformTable } from "./transform";
 import {
   assignLabels,
   clampPanel,
@@ -161,7 +164,8 @@ export function serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeI
       } else if (next.type === "graph") {
         if (next.frozen !== true || !("frozenData" in next)) delete next.frozen;
       } else if (next.type === "figure") {
-        if (next.frozen !== true || !("frozenDataByGraph" in next)) delete next.frozen;
+        if (next.frozen !== true || (!("frozenDataByGraph" in next) && !("frozenResultsByAnalysis" in next)))
+          delete next.frozen;
       } else {
         delete next.frozen;
       }
@@ -216,6 +220,10 @@ function format(value: unknown, indent: string): string {
 interface ProjectIssue {
   severity: "error" | "warning";
   message: string;
+  /** Machine-readable kind for the load-bearing few (`transform-dropped`:
+   *  a computed table's link was dropped, so the load was lossy — a backup
+   *  restore must not retire its snapshot on such a load). */
+  code?: string;
 }
 
 /** `obj` without its empty (undefined) fields. */
@@ -244,14 +252,14 @@ const NODE_KEYS = Object.keys({
   id: 1, type: 1, name: 1, parentId: 1, floatingNotes: 1, highlight: 1, tableType: 1, data: 1, transform: 1, notes: 1, tags: 1,
   analysisType: 1, analysisParams: 1, pluginAnalysisId: 1, pluginAnalysisParams: 1, cachedResult: 1, resultCellBackgrounds: 1, frozen: 1, orphaned: 1, sourceTableName: 1, orphanedDataSet: 1, graphType: 1, graphOptions: 1, unifyGroup: 1,
   sourceTableIds: 1, releaseSource: 1,
-  frozenData: 1, frozenDataByGraph: 1, frozenDataByTable: 1, drawingObjects: 1,
+  frozenData: 1, frozenDataByGraph: 1, frozenDataByTable: 1, frozenResultsByAnalysis: 1, drawingObjects: 1, drawingGuides: 1, drawingSnap: 1,
   panels: 1, grid: 1, figureSize: 1, labelStyle: 1, figureTitle: 1, figureTitleStyle: 1, sharedLegend: 1, figureBackground: 1, dpi: 1,
   info: 1, flowSample: 1, flowSourceSampleIds: 1,
 } satisfies Record<keyof ProjectNode, 1>);
 // prettier-ignore
 const DATA_KEYS = Object.keys({
   columns: 1, rowTitleHeader: 1, rows: 1, groups: 1, replicates: 1, summary: 1, subgroups: 1, rowGroups: 1, excluded: 1, cellBackgrounds: 1,
-  widths: 1, decimals: 1, freezeTitle: 1, notes: 1, summaryFormat: 1, errorFormat: 1, calculated: 1, linkedPaste: 1, simulation: 1, variableTypes: 1, labelVariable: 1, xFormat: 1, xConversion: 1, levelOrder: 1,
+  widths: 1, decimals: 1, freezeTitle: 1, hideRowTitles: 1, integerColumns: 1, notes: 1, summaryFormat: 1, errorFormat: 1, calculated: 1, linkedPaste: 1, simulation: 1, variableTypes: 1, labelVariable: 1, xFormat: 1, xConversion: 1, levelOrder: 1,
 } satisfies Record<keyof TableData, 1>);
 
 // Graph options without a default, by the kind of value they hold.
@@ -267,19 +275,59 @@ type OptionalOption = Exclude<
 const OPTIONAL_OPTIONS = {
   yMin: "number", yMax: "number", yStep: "number", xMin: "number", xMax: "number", xStep: "number", y2Min: "number", y2Max: "number", y2Step: "number", binWidth: "number",
   yMinConstant: "text", yMaxConstant: "text", xMinConstant: "text", xMaxConstant: "text",
-  sigAnalysisId: "text", sigAnalysisIds: "texts", sigPairs: "texts", sigSize: "number", sigGap: "number", regAnalysisId: "text", demingAnalysisId: "text", coxAnalysisId: "text", ttestAnalysisId: "text", poissonAnalysisId: "text", mlrAnalysisId: "text", smoothAnalysisId: "text", pcaAnalysisId: "text", kmeansAnalysisId: "text", hclustAnalysisId: "text", monteCarloAnalysisId: "text", xVariable: "text", yVariable: "text", bubbleSizeVariable: "text", bubbleColorVariable: "text",
-  volcanoX: "text", volcanoY: "text", volcanoLabel: "text", volcanoGroupA: "text", volcanoGroupB: "text", rightYDataset: "text", y2Label: "text",
-  flowSampleId: "text", flowXParam: "text", flowYParam: "text", flowBins: "number", flowDownsampleCap: "number",
+  sigAnalysisId: "text", sigAnalysisIds: "texts", sigPairs: "texts", sigSize: "number", sigGap: "number", regAnalysisId: "text", demingAnalysisId: "text", coxAnalysisId: "text", ttestAnalysisId: "text", poissonAnalysisId: "text", multiLogisticAnalysisId: "text", mlrAnalysisId: "text", smoothAnalysisId: "text", pcaAnalysisId: "text", kmeansAnalysisId: "text", hclustAnalysisId: "text", monteCarloAnalysisId: "text", crTimeVariable: "text", crStatusVariable: "text", crGroupVariable: "text", xVariable: "text", yVariable: "text", bubbleSizeVariable: "text", bubbleColorVariable: "text",
+  volcanoX: "text", volcanoY: "text", volcanoLabel: "text", volcanoGroupA: "text", volcanoGroupB: "text", rightYDataset: "text", y2Label: "text", rocPositive: "text",
+  flowSampleId: "text", flowXParam: "text", flowYParam: "text", flowBins: "number", flowDownsampleCap: "number", densityBandwidth: "number", ridgelineOverlap: "number",
   flowPopulationId: "text", flowPopulationIds: "texts",
   palette: "palette", series: "styles", points: "pointStyles", outlineColor: "color", pointOutlineColor: "color", errorColor: "color",
   fitColor: "color", bandColor: "color", fitDash: "dash", noTitles: "texts",
   legend: "place", note: "place", refLines: "refLines", drawings: "drawings", sets: "texts", sigShifts: "shifts",
   sigEnds: "boolean",
+  // Seq 721/723/726: error band, legend toggle, fixed-look lines.
+  errorStyle: "errorStyle", errorFill: "color", errorBandOpacity: "number",
+  showLegend: "boolean", lineColor: "color",
+  sigWidth: "number", sigColor: "color", guideColor: "color", guideWidth: "number", guideDash: "dash",
+  survivalBandFill: "number", censorSize: "number", censorWidth: "number", whiskerWidth: "number",
+  // Bracket / survival formatting completion (seq 398/422/423).
+  sigEndLength: "number", sigLabelPosition: "sigLabelPosition", sigLabelColor: "color",
+  survivalBandColor: "color",
+  censorSymbol: "censorSymbol", survivalAtRiskSize: "number",
+  // Seq 367/371: join lines across gaps; the screen-only point cap.
+  connectGaps: "boolean", screenPointCap: "number",
   // One text element's own style (2.0.19 F13): the graph title's, each axis
   // title's, the legend's, the fit note's.
   titleStyle: "textStyle", xLabelStyle: "textStyle", yLabelStyle: "textStyle", y2LabelStyle: "textStyle", legendStyle: "textStyle", noteStyle: "textStyle",
   xNumberFormat: "numberFormat", yNumberFormat: "numberFormat", y2NumberFormat: "numberFormat",
+  // The graph's own font face (seq 352): a known family or none.
+  fontFamily: "graphFont",
   xBreak: "axisBreak", yBreak: "axisBreak", y2Break: "axisBreak",
+  inset: "inset",
+  // Seq 401/402: hidden axes, additional ticks, scale bars.
+  xHidden: "boolean", yHidden: "boolean", y2Hidden: "boolean",
+  xTicks: "numbers", yTicks: "numbers", y2Ticks: "numbers",
+  xMinorTicks: "numbers", yMinorTicks: "numbers", y2MinorTicks: "numbers",
+  xScaleBar: "scaleBar", yScaleBar: "scaleBar", y2ScaleBar: "scaleBar",
+  // Seq 408–414: row-title labels, frame/page colours, origins, spines,
+  // Y-title placement and category ticks.
+  xRowTitleLabels: "boolean",
+  frameStyle: "frameStyle", paperColor: "color", plotColor: "color",
+  xOrigin: "number", yOrigin: "number",
+  xSpineColor: "color", ySpineColor: "color", y2SpineColor: "color",
+  xSpineWidth: "number", ySpineWidth: "number", y2SpineWidth: "number",
+  yTitleLocation: "number", yTitleRotation: "number",
+  catTickSkip: "number", catTickRotate: "number",
+  // Seq 403-407: axis scales read through GRAPH_CHOICES ("ln" included);
+  // reversal, minor-tick mode, label prefix/suffix and rotation.
+  xReversed: "boolean", yReversed: "boolean", y2Reversed: "boolean",
+  xShowMinorTicks: "boolean", yShowMinorTicks: "boolean", y2ShowMinorTicks: "boolean",
+  xTickPrefix: "text", xTickSuffix: "text", yTickPrefix: "text", yTickSuffix: "text", y2TickPrefix: "text", y2TickSuffix: "text",
+  xTickAngle: "number", yTickAngle: "number", y2TickAngle: "number",
+  // Seq 357: heatmap formatting completion.
+  heatmapGap: "number", heatmapZMin: "number", heatmapZMax: "number",
+  heatmapCellSize: "number", heatmapDecimals: "number", heatmapColorbarTitle: "text",
+  // Plane 3 lane B: bar labels/baseline, plotting order, grand lines, nudges.
+  barLabels: "barLabels", barBaseline: "number", plotOrder: "plotOrder",
+  grandMean: "boolean", grandMedian: "boolean", pointOffsets: "places",
 } as const satisfies Record<OptionalOption, keyof typeof READ_OPTION>;
 // A graph's links to its analyses (FF-F13): the graph options that name a
 // sibling analysis node — the source of an overlay (significance brackets,
@@ -293,6 +341,7 @@ const GRAPH_ANALYSIS_LINKS = [
   "coxAnalysisId",
   "ttestAnalysisId",
   "poissonAnalysisId",
+  "multiLogisticAnalysisId",
   "mlrAnalysisId",
   "pcaAnalysisId",
   "smoothAnalysisId",
@@ -309,7 +358,9 @@ const LEGACY_DOSE_OPTIONS = ["doseY", "doseModel", "doseShowCurve", "doseShowEqu
 // verbatim (readOptions spreads unknown keys, the serializer writes them
 // back) but does not draw (seq 720). Keeping them silently would hide that
 // the graph on screen isn't the graph in the file, so the open names them.
-const UNRENDERED_OPTIONS = ["errorStyle", "errorFill", "lineColor", "showLegend", "sigWidth", "whiskerWidth"];
+// Seq 721/723/726 drew every one of those keys, so none is unrendered
+// now; the list stays for the next newer-file key that needs the warning.
+const UNRENDERED_OPTIONS: string[] = [];
 // Options whose text is the user's (titles, column names), not a choice from a list.
 const FREE_TEXT_OPTIONS = new Set(["title", "xLabel", "yLabel", "y2Label"]);
 
@@ -340,6 +391,34 @@ export { PARAM_KEYS_BY_ANALYSIS, validateAnalysisParams };
 const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0;
 const cellText = (v: unknown) =>
   typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : null;
+
+/** A table's rows as stored cells: strings or null, at most `width` a row, and
+ *  how many non-blank cells sat beyond `width` (dropped). A well-formed row —
+ *  in bounds, already strings/nulls, no "" (which reads as blank) — is copied
+ *  as-is; anything else goes through `cellText` cell by cell, as before. The
+ *  fast path is what a file Titer itself wrote looks like, so the per-cell
+ *  `cellText` calls and the second slice are skipped for every row of a
+ *  500k-row table (~60% of read validation). */
+function readRows(
+  rawRows: unknown[],
+  width: number,
+): { rows: (string | null)[][]; beyond: number; badRows: number } {
+  let beyond = 0;
+  let badRows = 0;
+  const rows = rawRows.map((row) => {
+    if (!Array.isArray(row)) badRows++;
+    if (
+      Array.isArray(row) &&
+      row.length <= width &&
+      row.every((c) => c === null || typeof c === "string")
+    )
+      return row.slice() as (string | null)[];
+    const cells = Array.isArray(row) ? row.map((c) => cellText(c)) : [];
+    beyond += cells.slice(width).filter((c) => c !== null && c !== "").length;
+    return cells.slice(0, width);
+  });
+  return { rows, beyond, badRows };
+}
 
 const isHex = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
 
@@ -372,15 +451,21 @@ function readStyles(v: unknown): Record<string, SeriesStyle> | undefined {
   const out = Object.entries(v)
     .filter((e): e is [string, Obj] => isObj(e[1]))
     .map(([key, raw]) => {
-      const style = canonical(raw, ["color", "shape", "dash", "pattern", "center", "error"]);
+      const style = canonical(raw, ["color", "shape", "dash", "pattern", "center", "error", "lineWidth", "xyStyle"]);
       const shape = oneOf(GRAPH_CHOICES.pointShape, style.shape);
       const dash = oneOf(GRAPH_CHOICES.lineDash, style.dash);
       const pattern = oneOf(FILL_PATTERNS, style.pattern);
       const center = oneOf(GRAPH_CHOICES.center, style.center);
       const error = oneOf(GRAPH_CHOICES.error, style.error);
+      // Seq 367/368: a series' line width (clamped to the graph limit) and
+      // its XY draw mode; junk reads as no override.
+      const lineWidth = isFiniteNumber(style.lineWidth)
+        ? Math.min(GRAPH_LIMITS.lineWidth.max, Math.max(GRAPH_LIMITS.lineWidth.min, style.lineWidth as number))
+        : undefined;
+      const xyStyle = oneOf(GRAPH_CHOICES.xyStyle, style.xyStyle);
       return [
         key,
-        defined({ ...style, color: isHex(style.color) ? style.color : undefined, shape, dash, pattern, center, error }),
+        defined({ ...style, color: isHex(style.color) ? style.color : undefined, shape, dash, pattern, center, error, lineWidth, xyStyle }),
       ] as const;
     })
     .filter(([, style]) => Object.keys(style).length);
@@ -406,11 +491,21 @@ const readNumberFormat = (v: unknown): AxisNumberFormat | undefined => {
 };
 
 /** Reference lines: each at a finite value, its dashes one of the list (else dashed), its
- *  thickness within the lines' limits, a color or none, a text or none; ten at most. */
-function readRefLines(v: unknown): RefLine[] | undefined {
+ *  thickness within the lines' limits, a color or none, a text or none; ten at most. Valid
+ *  lines past the cap are counted into `issues` when the caller passes one, so the cut is
+ *  loud instead of silent. */
+function readRefLines(v: unknown, issues?: ProjectIssue[], label?: string, capCut?: { count: number }): RefLine[] | undefined {
   if (!Array.isArray(v)) return undefined;
-  const out = v
-    .filter((l): l is Obj => isObj(l) && isFiniteNumber(l.value))
+  const valid = v.filter((l): l is Obj => isObj(l) && isFiniteNumber(l.value));
+  if (valid.length > MAX_REF_LINES) {
+    const extra = valid.length - MAX_REF_LINES;
+    if (capCut) capCut.count = extra;
+    if (issues && label !== undefined) issues.push({
+      severity: "warning",
+      message: `Graph “${label}” had ${extra} reference ${extra === 1 ? "line" : "lines"} past the ${MAX_REF_LINES} Titer keeps; the ${extra === 1 ? "extra was" : "extras were"} left out.`,
+    });
+  }
+  const out = valid
     .slice(0, MAX_REF_LINES)
     .map((raw) => {
       const l = canonical(raw, ["value", "dash", "width", "color", "label", "labelPlace"]);
@@ -433,7 +528,7 @@ const fills = (kind: string | undefined) => kind === "rect" || kind === "ellipse
 /** The drawings of a graph: each of a known kind, at finite places (a text's text, the ends
  *  or corners of the others), its style within the limits every line, fill and text takes;
  *  one that isn't is left out alone. What this version doesn't know of one is kept. */
-function readDrawings(v: unknown): Drawing[] | undefined {
+function readDrawings(v: unknown, issues?: ProjectIssue[], label?: string, capCut?: { count: number }): Drawing[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const out = v
     .filter(isObj)
@@ -464,9 +559,18 @@ function readDrawings(v: unknown): Drawing[] | undefined {
         behind: d.behind === true && kind !== "text" && kind !== "arrow" ? true : undefined,
       }) as Drawing;
     })
-    .filter((d): d is Drawing => d !== undefined)
-    .slice(0, MAX_DRAWINGS);
-  return out.length ? out : undefined;
+    .filter((d): d is Drawing => d !== undefined);
+  // Valid drawings past the cap are cut on return: say so, so the loss is
+  // the user's to see rather than silent (the cap itself is unchanged).
+  if (out.length > MAX_DRAWINGS) {
+    const extra = out.length - MAX_DRAWINGS;
+    if (capCut) capCut.count = extra;
+    if (issues && label !== undefined) issues.push({
+      severity: "warning",
+      message: `Graph “${label}” had ${extra} drawing${extra === 1 ? "" : "s"} past the ${MAX_DRAWINGS} Titer keeps; the ${extra === 1 ? "extra was" : "extras were"} left out.`,
+    });
+  }
+  return out.length ? out.slice(0, MAX_DRAWINGS) : undefined;
 }
 
 /** Each point's style, keeping what this version doesn't know of it. */
@@ -494,8 +598,31 @@ function readPointStyles(v: unknown): Record<string, PointStyle> | undefined {
   return out.length ? Object.fromEntries(out) : undefined;
 }
 
+/** A scale bar (seq 401) as a file holds it: a positive finite length in
+ *  data units, an optional label and ink colour. Without a usable length
+ *  there is no bar. */
+function readScaleBar(v: unknown) {
+  if (!isObj(v)) return undefined;
+  const bar = canonical(v, ["length", "label", "color"]);
+  if (!isFiniteNumber(bar.length) || (bar.length as number) <= 0) return undefined;
+  const label = typeof bar.label === "string" && bar.label.trim() ? bar.label.slice(0, 80) : undefined;
+  return defined({ length: bar.length, label, color: isHex(bar.color) ? bar.color : undefined });
+}
+
+/** Additional tick positions (seq 402) as a file holds them: the finite
+ *  numbers, capped — a hand-edited file listing thousands of ticks is
+ *  cut to the cap Plotly draws well, never kept whole. */
+const MAX_EXTRA_TICKS = 500;
+const readTickList = (v: unknown): number[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const kept = v.filter(isFiniteNumber).slice(0, MAX_EXTRA_TICKS);
+  return kept.length ? kept : undefined;
+};
+
 const READ_OPTION = {
   number: (v: unknown) => (isFiniteNumber(v) ? v : undefined),
+  numbers: readTickList,
+  scaleBar: readScaleBar,
   text: (v: unknown) => (typeof v === "string" ? v : undefined),
   boolean: (v: unknown) => (typeof v === "boolean" ? v : undefined),
   texts: (v: unknown) => {
@@ -511,7 +638,11 @@ const READ_OPTION = {
   place: readPlace,
   numberFormat: readNumberFormat,
   textStyle: readTextStyle,
+  graphFont: readGraphFontFamily,
   axisBreak: sanitizeAxisBreak,
+  // An inset whose window or domain can't draw (see validGraphInset) reads
+  // as no inset, never a broken axis.
+  inset: (v: unknown) => validGraphInset(v as GraphInset) ?? undefined,
   // Numbers by name, the others left out.
   shifts: (v: unknown) =>
     isObj(v) ? Object.fromEntries(Object.entries(v).filter(([, n]) => isFiniteNumber(n))) : undefined,
@@ -519,6 +650,26 @@ const READ_OPTION = {
   drawings: readDrawings,
   color: (v: unknown) => (isHex(v) ? v : undefined),
   dash: (v: unknown) => (isIn(DASHES, v) ? v : undefined),
+  errorStyle: (v: unknown) => oneOf(GRAPH_CHOICES.errorStyle, lower(v)),
+  frameStyle: (v: unknown) => oneOf(GRAPH_CHOICES.frameStyle, lower(v)),
+  // Bracket / survival formatting completion (seq 398/422): a choice
+  // outside its list is no option at all, like errorStyle above.
+  sigLabelPosition: (v: unknown) => oneOf(GRAPH_CHOICES.sigLabelPosition, lower(v)),
+  censorSymbol: (v: unknown) => oneOf(GRAPH_CHOICES.censorSymbol, lower(v)),
+  barLabels: (v: unknown) => oneOf(GRAPH_CHOICES.barLabels, lower(v)),
+  plotOrder: (v: unknown) => oneOf(GRAPH_CHOICES.plotOrder, lower(v)),
+  // Hand-nudged points (seq 365) by point key: only finite {x, y} offsets
+  // under a point key survive; anything else is left out entry by entry.
+  places: (v: unknown) => {
+    if (!isObj(v)) return undefined;
+    const out = Object.fromEntries(
+      Object.entries(v)
+        .filter(([key]) => /#\d+$/.test(key))
+        .map(([key, p]) => [key, readPlace(p)] as const)
+        .filter(([, p]) => p !== undefined),
+    );
+    return Object.keys(out).length ? out : undefined;
+  },
 };
 const DASHES = Object.fromEntries(GRAPH_CHOICES.lineDash.map((d) => [d, 1]));
 
@@ -601,17 +752,21 @@ function readData(
   rowGroupsDropped: string[];
   /** A stored link that failed validation (a hand-edited file) — dropped, so the caller can say so. */
   linkedPasteDropped: boolean;
+  /** Rows that weren't arrays in the file (a hand edit) — emptied on read, so the caller can say so. */
+  badRows: number;
+  /** Exclusion marks that named no cell (malformed or out of bounds in a
+   *  hand-edited file) — dropped on read, so the caller can say so (fuzz/766). */
+  excludedDropped: number;
 } | null {
   const { seriesColors, pointColors, ...d } = canonical(raw, [...DATA_KEYS, "seriesColors", "pointColors"]);
   if (!Array.isArray(d.columns) || !Array.isArray(d.rows)) return null;
   const columns = d.columns.map((c) => cellText(c) ?? "");
   if (!columns.length) columns.push("Title");
-  let beyond = 0;
-  const rows = d.rows.map((row) => {
-    const cells = Array.isArray(row) ? row.map((c) => cellText(c) || null) : [];
-    beyond += cells.slice(columns.length).filter((c) => c !== null).length;
-    return cells.slice(0, columns.length);
-  });
+  // An empty-string cell stays an empty string (readRows preserves it):
+  // coercing it to null would silently rewrite a saved cell.
+  const read = readRows(d.rows, columns.length);
+  const { rows, badRows } = read;
+  let beyond = read.beyond;
   // Where the groups start: an XY table's X column comes first — unless the
   // second column is itself a sub-column ("A:Y1"), i.e. grouped-shaped data
   // (a hand-built or pre-1.0.9 file), whose groups start right after Title.
@@ -627,31 +782,40 @@ function readData(
     isCount(d.replicates) &&
     columns.length > lead &&
     columns.slice(lead).every((c) => summaryColumns(kind).some((sub) => c.endsWith(`:${sub}`)));
-  if (summary && type === "column") for (const row of rows.splice(1)) beyond += row.filter((c) => c !== null).length;
+  if (summary && type === "column") for (const row of rows.splice(1)) beyond += row.filter((c) => c !== null && c !== "").length;
   const onCell = (k: unknown): k is string => {
     const [r, c] = typeof k === "string" && /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [Infinity];
     return r < rows.length && c < columns.length;
   };
-  const excluded = Array.isArray(d.excluded) ? d.excluded.filter(onCell) : [];
+  const excludedAll = Array.isArray(d.excluded) ? d.excluded : [];
+  const excluded = excludedAll.filter(onCell);
+  const excludedDropped = excludedAll.length - excluded.length;
   // Cell background colors survive only as in-bounds "row,col" keys naming
   // one of Prism's 8 colors; anything else is dropped, like a bogus exclusion.
   const cellBackgrounds = isObj(d.cellBackgrounds)
     ? Object.fromEntries(Object.entries(d.cellBackgrounds).filter(([k, v]) => onCell(k) && isCellBackgroundColor(v)))
     : {};
+  // Column lookups by set: `includes`/scanning per entry made
+  // a crafted file with many width/decimal keys over many columns quadratic.
+  const columnSet = new Set(columns);
+  // Names occurring past the title column (a duplicate of the title name
+  // counts, as the old per-entry scan allowed): decimals only stick there.
+  const dataColumns = new Set(columns.slice(1));
   const widths = isObj(d.widths)
     ? Object.fromEntries(
-        Object.entries(d.widths).filter(([name, w]) => columns.includes(name) && isFiniteNumber(w) && w > 0),
+        Object.entries(d.widths).filter(([name, w]) => columnSet.has(name) && isFiniteNumber(w) && w > 0),
       )
     : {};
   // A decimal-places setting survives only as an integer 0–15 on a data
   // column (column 0 holds the row titles): a hand-edited file holding
-  // anything else reads as no setting for that column.
+  // anything else reads as no setting for that column. A data column whose
+  // name repeats the title header's ("A" over "A") still counts — some
+  // data column bears the name, so `indexOf` (the first) must not decide.
   const decimals = isObj(d.decimals)
     ? Object.fromEntries(
         Object.entries(d.decimals).filter(
           ([name, v]) =>
-            columns.includes(name) &&
-            columns.indexOf(name) >= 1 &&
+            dataColumns.has(name) &&
             typeof v === "number" &&
             Number.isInteger(v) &&
             v >= 0 &&
@@ -719,28 +883,33 @@ function readData(
   } as TableData);
   const regroupDroppedNames: string[] = [];
   const tableKind = lead === 2 ? "xy" : "grouped";
-  // A summary format survives only when it fits its columns: a known format,
-  // whose width is the table's sub-column count, with every group's suffixes
-  // in its order ("A:Mean", "A:SD", "A:N" — a nested table's "A:S1:Mean"…).
-  // Anything else is a stale or hand-edited value — dropped, so the columns
-  // read as plain replicates and the load-time rebuild below can put the
-  // names straight. The suffix is the part after the LAST ":" (a nested
-  // sub-column's middle part is its subgroup, not its format).
+  // A summary format survives when it is a known format whose width is
+  // the table's sub-column count. The suffixes themselves are display
+  // text, not the format's identity (Med #55): a subcolumn the user
+  // renamed ("A:Mean" → "A:Average") keeps its stored format across a
+  // reload instead of silently becoming raw replicates. The one shape
+  // that never was a summary table — every suffix still the canonical
+  // replicate name (Y1… grouped, R1… nested) — keeps the old rejection:
+  // a stale or hand-edited format marker on a replicates table drops.
   if ((isGrouped(data) || isNested(data)) && data.summaryFormat !== undefined) {
     const format = data.summaryFormat;
     const subs = isSummaryFormatValue(format) ? summarySubcolumns(format) : [];
-    const fits =
-      subs.length === data.replicates &&
-      columns
-        .slice(lead)
-        .every((name, i) => name.slice(name.lastIndexOf(":") + 1) === subs[i % subs.length]);
+    const reps = data.replicates!;
+    const replicateNamed = columns
+      .slice(lead)
+      .every((name, i) => name.slice(name.lastIndexOf(":") + 1) === `${isNested(data) ? "R" : "Y"}${(i % reps) + 1}`);
+    const fits = subs.length === reps && !replicateNamed;
     if (!fits) data = defined({ ...data, summaryFormat: undefined });
   // A table of summaries' sub-columns are rebuilt from their names, so a missing
   // one is put back empty (see FILE-FORMAT.md). Other tables keep the run-based
   // rebuild below, which doesn't merge same-named groups.
   if (summary && isGrouped(data) && columns.length > lead) {
     const groups = [...new Set(columns.slice(lead).map(seriesKeyOf))];
-    const replicates = Math.max(...groups.map((g) => columns.slice(lead).filter((c) => seriesKeyOf(c) === g).length));
+    // One pass of counts by group: filtering the columns once per group
+    // made a wide summary table quadratic in its column count.
+    const perGroup = new Map<string, number>();
+    for (const c of columns.slice(lead)) perGroup.set(seriesKeyOf(c), (perGroup.get(seriesKeyOf(c)) ?? 0) + 1);
+    const replicates = Math.max(...groups.map((g) => perGroup.get(g) ?? 0));
     regroupDroppedNames.push(...regroupDropped(data, groups.length, replicates, tableKind));
     data = defined(regroupTable(data, groups.length, replicates, type === "xy" ? "xy" : "grouped"));
   }
@@ -766,16 +935,18 @@ function readData(
       .slice(1)
       .map((c) => c.split(":"))
       .filter((p) => p.length === 3);
-    const groups = [...new Set(parts.map((p) => p[0]))];
-    const subgroups = Math.max(0, ...groups.map((g) => new Set(parts.filter((p) => p[0] === g).map((p) => p[1])).size));
-    const replicates = Math.max(
-      0,
-      ...groups.flatMap((g) =>
-        [...new Set(parts.filter((p) => p[0] === g).map((p) => p[1]))].map(
-          (s) => parts.filter((p) => p[0] === g && p[1] === s).length,
-        ),
-      ),
-    );
+    // One pass counts per (group, subgroup): filtering `parts` once per
+    // group and subgroup made a wide nested table cubic in its shape
+    // (a 100x100 nested table took ~2 s to open; larger never finished).
+    const byGroup = new Map<string, Map<string, number>>();
+    for (const p of parts) {
+      let subs = byGroup.get(p[0]);
+      if (!subs) byGroup.set(p[0], (subs = new Map()));
+      subs.set(p[1], (subs.get(p[1]) ?? 0) + 1);
+    }
+    const groups = [...byGroup.keys()];
+    const subgroups = Math.max(0, ...[...byGroup.values()].map((m) => m.size));
+    const replicates = Math.max(0, ...[...byGroup.values()].flatMap((m) => [...m.values()]));
     if (groups.length !== data.groups || subgroups !== data.subgroups || replicates !== data.replicates) {
       regroupDroppedNames.push(...renestDropped(data, groups.length, subgroups, replicates));
       data = defined(renestTable(data, groups.length, subgroups, replicates));
@@ -788,6 +959,8 @@ function readData(
     regroupDropped: regroupDroppedNames,
     rowGroupsDropped: rowGroups.dropped,
     linkedPasteDropped,
+    badRows,
+    excludedDropped,
   };
 }
 
@@ -816,13 +989,31 @@ function readOptions(raw: unknown, label: string, issues: ProjectIssue[]): Graph
   }
   for (const [key, kind] of Object.entries(OPTIONAL_OPTIONS)) {
     const raw = o[key];
-    out[key] = READ_OPTION[kind](raw);
-    if (kind === "texts" && Array.isArray(raw) && raw.length) {
+    // Ref lines and drawings report how many valid entries the cap cut,
+    // so the one warning below names both the total left out (invalid
+    // entries included) and the cap's share of it, instead of two
+    // warnings for the same loss.
+    const capCut = { count: 0 };
+    out[key] =
+      kind === "refLines"
+        ? readRefLines(raw, undefined, label, capCut)
+        : kind === "drawings"
+          ? readDrawings(raw, undefined, label, capCut)
+          : READ_OPTION[kind](raw);
+    if ((kind === "texts" || kind === "drawings" || kind === "refLines") && Array.isArray(raw) && raw.length) {
       const kept = Array.isArray(out[key]) ? (out[key] as unknown[]).length : 0;
       if (kept < raw.length) {
+        const capNote =
+          capCut.count > 0
+            ? ` (${capCut.count} ${
+                kind === "refLines"
+                  ? `reference ${capCut.count === 1 ? "line" : "lines"} past the ${MAX_REF_LINES}`
+                  : `drawing${capCut.count === 1 ? "" : "s"} past the ${MAX_DRAWINGS}`
+              } Titer keeps.)`
+            : "";
         issues.push({
           severity: "warning",
-          message: `Graph “${label}”: ${raw.length - kept} invalid ${raw.length - kept === 1 ? "entry" : "entries"} in “${key}” ${raw.length - kept === 1 ? "was" : "were"} left out; the rest were kept.`,
+          message: `Graph “${label}”: ${raw.length - kept} ${kind === "texts" ? "invalid " : ""}${raw.length - kept === 1 ? "entry" : "entries"} in “${key}” ${raw.length - kept === 1 ? "was" : "were"} left out; the rest were kept.${capNote}`,
         });
       }
     }
@@ -874,6 +1065,22 @@ function readPluginAnalysisParams(raw: unknown): PluginParamValues | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+/** Stat rows a results panel can render (sweep 129): every row an
+ *  object with a string label and a number/null/string value. A
+ *  `stats: [null]` snapshot passed the shallow array check and
+ *  crashed the panel on `s.label`. */
+function hasReadableStats(raw: Record<string, unknown>): boolean {
+  return (
+    Array.isArray(raw.stats) &&
+    raw.stats.every(
+      (s) =>
+        isObj(s) &&
+        typeof s.label === "string" &&
+        (s.value === null || typeof s.value === "string" || isFiniteNumber(s.value)),
+    )
+  );
+}
+
 /** A saved result is only trusted when it looks like one — an object whose
  *  `testType` is this analysis, with the stats, groups and notes a result
  *  always carries. Anything else is a hand edit or a newer file's shape,
@@ -886,7 +1093,7 @@ function readCachedResult(
 ): AnalysisResult | null {
   if (!isObj(raw)) return null;
   const plausible =
-    raw.testType === analysisType && Array.isArray(raw.stats) && Array.isArray(raw.groups) && typeof raw.notes === "string";
+    raw.testType === analysisType && hasReadableStats(raw) && Array.isArray(raw.groups) && typeof raw.notes === "string";
   if (!plausible) {
     issues.push({
       severity: "warning",
@@ -1017,13 +1224,28 @@ function readParams(
 const TRANSFORM_KEYS = ["from", "kind", "control", "within"] satisfies (keyof Transform)[];
 
 /** How a table is computed from another: a known kind, of a table (checked once every
- *  item is read), with the control a percent needs. */
+ *  item is read), with the control a percent needs. A kind this version
+ *  doesn't know (a newer Titer's transform) is kept verbatim — every key —
+ *  so saving writes the definition back instead of destroying it; the
+ *  caller warns, and no recompute path touches its stored values
+ *  (`isKnownTransformKind`). A known kind gone wrong (no source table
+ *  named, a percent with no control) is dropped, as before. */
 function readTransform(raw: unknown): Transform | undefined {
   if (!isObj(raw)) return undefined;
   const t = canonical(raw, TRANSFORM_KEYS);
   const kind = oneOf(TRANSFORMS, t.kind);
   const control = cellText(t.control);
-  if (typeof t.from !== "string" || !kind || (kind === "percent-of-control" && control == null)) return undefined;
+  if (typeof t.from !== "string" || !kind || (kind === "percent-of-control" && control == null)) {
+    if (
+      typeof t.from === "string" &&
+      typeof t.kind === "string" &&
+      t.kind !== "" &&
+      !oneOf(TRANSFORMS, t.kind)
+    ) {
+      return { ...t, from: t.from, kind: t.kind } as Transform;
+    }
+    return undefined;
+  }
   if (kind === "percent-of-control") return { from: t.from, kind, control: control! };
   if (kind === "z-score") return { from: t.from, kind, within: oneOf(Z_WITHIN, t.within) ?? "set" };
   return { from: t.from, kind };
@@ -1065,7 +1287,10 @@ function readFloatingNotes(raw: unknown, label: string, issues: ProjectIssue[]):
     const x = isFiniteNumber(entry.x) ? Math.max(0, entry.x) : 0;
     const y = isFiniteNumber(entry.y) ? Math.max(0, entry.y) : 0;
     if (color === undefined || !isFiniteNumber(entry.x) || !isFiniteNumber(entry.y)) repaired++;
-    notes.push({ id, text: entry.text, color: (color ?? "yellow") as FloatingNoteColor, x, y });
+    // Unknown fields ride along verbatim (FF-F12, as nodes and panels keep
+    // theirs): rebuilding the note field by field would silently drop a
+    // newer Titer's note field on save.
+    notes.push(defined({ ...entry, id, text: entry.text, color: (color ?? "yellow") as FloatingNoteColor, x, y }) as FloatingNote);
   }
   if (dropped || repaired) {
     issues.push({
@@ -1088,37 +1313,46 @@ function readFloatingNotes(raw: unknown, label: string, issues: ProjectIssue[]):
  *  mark every frozen graph/figure as updated on reopen. The rows already
  *  hold the computed values and a frozen graph never recomputes, but the
  *  formulas, row groups and the rest still round-trip with the snapshot. */
-function readFrozenData(raw: unknown): TableData | undefined {
+function readFrozenData(raw: unknown, stats?: { badRows: number; dropped: number }): TableData | undefined {
   if (!isObj(raw)) return undefined;
   const d = canonical(raw, DATA_KEYS);
   if (!Array.isArray(d.columns) || !Array.isArray(d.rows)) return undefined;
   const columns = d.columns.map((c) => cellText(c) ?? "");
   if (!columns.length) return undefined;
-  const rows = d.rows.map((row) => {
-    const cells = Array.isArray(row) ? row.map((c) => cellText(c) || null) : [];
-    return cells.slice(0, columns.length);
-  });
+  const read = readRows(d.rows, columns.length);
+  const rows = read.rows;
+  if (stats) stats.badRows += read.badRows;
   const onCell = (k: unknown): k is string => {
     const [r, c] = typeof k === "string" && /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [Infinity];
     return r < rows.length && c < columns.length;
   };
+  const columnSet = new Set(columns);
+  // Names occurring past the title column (a duplicate of the title name
+  // counts, as the old per-entry scan allowed): decimals only stick there.
+  const dataColumns = new Set(columns.slice(1));
   const widths = isObj(d.widths)
     ? Object.fromEntries(
-        Object.entries(d.widths).filter(([name, w]) => columns.includes(name) && isFiniteNumber(w) && w > 0),
+        Object.entries(d.widths).filter(([name, w]) => columnSet.has(name) && isFiniteNumber(w) && w > 0),
       )
     : {};
   const decimals = isObj(d.decimals)
     ? Object.fromEntries(
         Object.entries(d.decimals).filter(
           ([name, v]) =>
-            columns.includes(name) &&
-            columns.indexOf(name) >= 1 &&
+            dataColumns.has(name) &&
             typeof v === "number" &&
             Number.isInteger(v) &&
             v >= 0 &&
             v <= 15,
         ),
       )
+    : {};
+  // Integer-only entry declarations (seq 337) ride along like decimals:
+  // only a data column declared `true` survives. Dropping these (and
+  // `hideRowTitles`/`summary` below) silently coerced every frozen
+  // snapshot of such a table on reopen — the round-trip audit's find.
+  const integerColumns = isObj(d.integerColumns)
+    ? Object.fromEntries(Object.entries(d.integerColumns).filter(([name, v]) => dataColumns.has(name) && v === true))
     : {};
   // Cell background colors survive only as in-bounds "row,col" keys naming
   // one of Prism's 8 colors, like the live table's (see `readData`).
@@ -1136,6 +1370,12 @@ function readFrozenData(raw: unknown): TableData | undefined {
     decimals: Object.keys(decimals).length ? decimals : undefined,
     rowTitleHeader: typeof d.rowTitleHeader === "string" && d.rowTitleHeader.trim() ? d.rowTitleHeader : undefined,
     freezeTitle: d.freezeTitle === true || undefined,
+    hideRowTitles: d.hideRowTitles === true || undefined,
+    integerColumns: Object.keys(integerColumns).length ? integerColumns : undefined,
+    // A summaries table's kind, carried as a label only: the snapshot's
+    // rows already hold the values, so none of `readData`'s regrouping
+    // applies here — but the kind itself must not vanish (see above).
+    summary: d.summary === "sd" || d.summary === "sem" ? d.summary : undefined,
     errorFormat: oneOf(["sd", "sem"] as const, d.errorFormat),
     summaryFormat: isSummaryFormatValue(d.summaryFormat) ? d.summaryFormat : undefined,
     // A frozen snapshot holds no table type, so the format is accepted on
@@ -1162,12 +1402,16 @@ function readFrozenData(raw: unknown): TableData | undefined {
 
 /** A figure's frozen snapshots (seq 237): each panel graph's parent table
  *  data as it was when the figure was frozen, by graph id. */
-function readFrozenDataByGraph(raw: unknown): Record<string, TableData> | undefined {
+function readFrozenDataByGraph(
+  raw: unknown,
+  stats?: { badRows: number; dropped: number },
+): Record<string, TableData> | undefined {
   if (!isObj(raw)) return undefined;
   const out: Record<string, TableData> = {};
   for (const [graphId, data] of Object.entries(raw)) {
-    const read = readFrozenData(data);
+    const read = readFrozenData(data, stats);
     if (read) out[graphId] = read;
+    else if (stats) stats.dropped++;
   }
   return Object.keys(out).length ? out : undefined;
 }
@@ -1218,6 +1462,9 @@ function readDrawingObjects(raw: unknown, label: string, issues: ProjectIssue[])
     }
     objects.push(
       defined({
+        // Unknown fields ride along verbatim (FF-F12), as panels keep
+        // theirs — every known field below overrides the filed one.
+        ...entry,
         id,
         kind,
         x: Math.max(0, entry.x as number),
@@ -1234,6 +1481,11 @@ function readDrawingObjects(raw: unknown, label: string, issues: ProjectIssue[])
         flip: entry.flip === true ? true : undefined,
         src: typeof entry.src === "string" ? (entry.src as string) : undefined,
         groupId: typeof entry.groupId === "string" && entry.groupId !== "" ? (entry.groupId as string) : undefined,
+        // Placement (seq 416–421, 425): rotation normalized (0 omitted),
+        // lock only when true, a picture's crop clamped inside the source.
+        rotation: storedRotation(entry.rotation),
+        locked: entry.locked === true ? true : undefined,
+        crop: kind === "picture" ? normalizeCrop(entry.crop) : undefined,
       }) as DrawingObject,
     );
   }
@@ -1309,7 +1561,7 @@ function readFigure(
       isObj(p.image) && typeof p.image.path === "string" && p.image.path !== "" ? p.image : undefined;
     const freeGraph = typeof p.graph === "string" && p.graph !== "" ? p.graph : undefined;
     const graphId = typeof p.graphId === "string" && p.graphId !== "" ? p.graphId : (freeGraph ?? "");
-    let kind = oneOf(["graph", "blank", "image"] as const, p.kind);
+    let kind = oneOf(["graph", "blank", "image", "results"] as const, p.kind);
     let unknownKind =
       typeof p.unknownKind === "string" && p.unknownKind !== "" ? p.unknownKind : undefined;
     if (kind === undefined && typeof p.kind === "string" && p.kind !== "") {
@@ -1357,6 +1609,10 @@ function readFigure(
         imageData: kind === "image" ? validFigureImageData(p.imageData) : undefined,
         imageName,
         graphName: typeof p.graphName === "string" ? (p.graphName as string) : undefined,
+        analysisId:
+          kind === "results" && typeof p.analysisId === "string" && p.analysisId !== "" ? p.analysisId : undefined,
+        analysisName:
+          kind === "results" && typeof p.analysisName === "string" ? (p.analysisName as string) : undefined,
         label: typeof p.label === "string" ? (p.label as string) : "",
         labelManual: p.labelManual === true || undefined,
         title: typeof p.title === "string" ? (p.title as string) : "",
@@ -1411,11 +1667,9 @@ function readFigure(
   }
   const grid = { rows, cols };
   const clamped = assignLabels(panels.map((p) => clampPanel(p, grid)));
-  if (linkedImages.length)
-    issues.push({
-      severity: "warning",
-      message: `Figure “${label}” has ${linkedImages.length === 1 ? "a linked image panel" : `${linkedImages.length} linked image panels`} (${linkedImages.map((name) => `“${name}”`).join(", ")}) that Titer can't display yet; the link is kept, so saving loses nothing.`,
-    });
+  // Linked image panels display from their file (seq 725) — no warning;
+  // a missing file says so in the panel itself, with Locate.
+  void linkedImages;
   if (freePlaced)
     issues.push({
       severity: "warning",
@@ -1566,9 +1820,41 @@ function readNode(
         message: `Table “${node.name}” had a linked data entry it couldn't read; the link was dropped and its values kept as they were.`,
       });
     }
+    if (read.badRows) {
+      issues.push({
+        severity: "warning",
+        message: `Table “${node.name}” had ${read.badRows === 1 ? "a row" : `${read.badRows} rows`} that couldn't be read as saved; ${read.badRows === 1 ? "it was" : "they were"} left empty.`,
+      });
+    }
+    if (read.excludedDropped) {
+      issues.push({
+        severity: "warning",
+        message: `Table “${node.name}” had ${read.excludedDropped === 1 ? "an excluded-cell mark" : `${read.excludedDropped} excluded-cell marks`} that named no cell in the table; ${read.excludedDropped === 1 ? "it was" : "they were"} left out.`,
+      });
+    }
     node.parentId = null;
     node.transform = readTransform(n.transform);
-    if (!node.transform) delete node.transform;
+    if (!node.transform) {
+      delete node.transform;
+      // A defined-but-unreadable transform lost its link here: name it, so
+      // the loss is never silent (and a backup restore can tell — the
+      // `transform-dropped` code below).
+      if (n.transform !== undefined) {
+        issues.push({
+          severity: "warning",
+          code: "transform-dropped",
+          message: `Table “${node.name}” had a transform this version couldn't read; the link to its source table was dropped and its values kept as they were.`,
+        });
+      }
+    } else if (!isKnownTransformKind(node.transform.kind)) {
+      // Preserved verbatim (a newer Titer's transform): the link and its
+      // definition survive a save, but this version can't compute it — the
+      // table keeps its saved values and won't follow its source.
+      issues.push({
+        severity: "warning",
+        message: `Table “${node.name}” was computed from another table by a transform this version doesn't know; its link and values are kept as saved, but it won't follow its source table's changes.`,
+      });
+    }
     // A frozen table stays frozen (seq 165): the flag only ever means
     // anything as `true` — anything else is a hand edit, dropped rather
     // than trusted.
@@ -1651,20 +1937,89 @@ function readNode(
     // flag and keeps the snapshots (seq 165), so snapshots on file mean
     // frozen, flag or no flag — the figure is re-frozen on load. Frozen
     // with no snapshot to draw from is a corrupt file, not a frozen figure.
-    const frozenByGraph = readFrozenDataByGraph(n.frozenDataByGraph);
+    const frozenStats = { badRows: 0, dropped: 0 };
+    // A frozen figure's results panels (seq 324): each bound analysis's
+    // result as it was at freeze time, keyed by analysis id. An entry
+    // counts only when it looks like a result (an object holding a
+    // stats array); anything else is a hand edit, dropped. A figure
+    // frozen for its results panels alone is still frozen.
+    const frozenResults = (() => {
+      if (!isObj(n.frozenResultsByAnalysis)) return undefined;
+      const out: Record<string, AnalysisResult> = {};
+      for (const [analysisId, raw] of Object.entries(n.frozenResultsByAnalysis)) {
+        // Same plausibility bar as a cached result (sweep 129): a
+        // snapshot whose stat rows can't render (e.g. `stats: [null]`)
+        // is a hand edit, dropped — the warning below names it when
+        // nothing survives.
+        if (
+          isObj(raw) &&
+          typeof raw.testType === "string" &&
+          hasReadableStats(raw) &&
+          Array.isArray(raw.groups) &&
+          typeof raw.notes === "string"
+        )
+          out[analysisId] = raw as unknown as AnalysisResult;
+      }
+      return Object.keys(out).length ? out : undefined;
+    })();
+    const frozenByGraph = readFrozenDataByGraph(n.frozenDataByGraph, frozenStats);
+    const droppedPrimary = frozenStats.dropped;
     if (frozenByGraph) {
       node.frozen = true;
       node.frozenDataByGraph = frozenByGraph;
     } else {
       delete node.frozen;
       delete node.frozenDataByGraph;
+      if (n.frozenDataByGraph !== undefined && !frozenResults)
+        issues.push({
+          severity: "warning",
+          message: `Figure “${node.name}” had a frozen snapshot that couldn't be read; it was left out and the figure is not frozen.`,
+        });
+      else if (n.frozenDataByGraph !== undefined)
+        issues.push({
+          severity: "warning",
+          message: `Figure “${node.name}” had a frozen snapshot that couldn't be read; it was left out.`,
+        });
     }
     // A frozen figure's extra tables (Issue #73): their snapshots ride
     // with the primary ones — without a primary snapshot the figure is
     // unfrozen on load, so a stray extras map is dropped with it.
-    const frozenByTable = frozenByGraph ? readFrozenDataByGraph(n.frozenDataByTable) : undefined;
+    const frozenByTable = frozenByGraph ? readFrozenDataByGraph(n.frozenDataByTable, frozenStats) : undefined;
     if (frozenByTable) node.frozenDataByTable = frozenByTable;
-    else delete node.frozenDataByTable;
+    else {
+      delete node.frozenDataByTable;
+      if (n.frozenDataByTable !== undefined)
+        issues.push({
+          severity: "warning",
+          message: `Figure “${node.name}” had frozen snapshots of extra tables that couldn't be kept; they were left out.`,
+        });
+    }
+    if (frozenStats.badRows)
+      issues.push({
+        severity: "warning",
+        message: `Figure “${node.name}” had ${frozenStats.badRows === 1 ? "a row" : `${frozenStats.badRows} rows`} in a frozen snapshot that couldn't be read as saved; ${frozenStats.badRows === 1 ? "it was" : "they were"} left empty.`,
+      });
+    if (frozenResults) {
+      node.frozenResultsByAnalysis = frozenResults;
+      node.frozen = true;
+    } else {
+      delete node.frozenResultsByAnalysis;
+      if (n.frozenResultsByAnalysis !== undefined)
+        issues.push({
+          severity: "warning",
+          message: `Figure “${node.name}” had frozen results snapshots that couldn't be kept; they were left out.`,
+        });
+    }
+    if (frozenByGraph && droppedPrimary)
+      issues.push({
+        severity: "warning",
+        message: `Figure “${node.name}” had ${droppedPrimary === 1 ? "a frozen snapshot" : `${droppedPrimary} frozen snapshots`} that couldn't be read; ${droppedPrimary === 1 ? "it was" : "they were"} left out.`,
+      });
+    if (frozenByTable && frozenStats.dropped > droppedPrimary)
+      issues.push({
+        severity: "warning",
+        message: `Figure “${node.name}” had ${frozenStats.dropped - droppedPrimary === 1 ? "a frozen snapshot of an extra table" : `${frozenStats.dropped - droppedPrimary} frozen snapshots of extra tables`} that couldn't be read; ${frozenStats.dropped - droppedPrimary === 1 ? "it was" : "they were"} left out.`,
+      });
     delete node.frozenData;
     const figureObjects = readDrawingObjects(n.drawingObjects, node.name, issues);
     if (figureObjects) node.drawingObjects = figureObjects;
@@ -1706,24 +2061,61 @@ function readNode(
     // snapshot (seq 165), so a snapshot on file means frozen, flag or no
     // flag — the graph is re-frozen on load. Frozen with no snapshot to
     // draw from is a corrupt file, not a frozen graph.
-    const frozenData = readFrozenData(n.frozenData);
+    const frozenStats = { badRows: 0, dropped: 0 };
+    const frozenData = readFrozenData(n.frozenData, frozenStats);
     if (frozenData) {
       node.frozen = true;
       node.frozenData = frozenData;
     } else {
       delete node.frozen;
       delete node.frozenData;
+      if (n.frozenData !== undefined)
+        issues.push({
+          severity: "warning",
+          message: `Graph “${node.name}” had a frozen snapshot that couldn't be read; it was left out and the graph is not frozen.`,
+        });
     }
     // A frozen graph's extra tables (Issue #17): their snapshots ride
     // with the primary one — without a primary snapshot the graph is
     // unfrozen on load, so a stray extras map is dropped with it.
-    const frozenByTable = frozenData ? readFrozenDataByGraph(n.frozenDataByTable) : undefined;
+    const frozenByTable = frozenData ? readFrozenDataByGraph(n.frozenDataByTable, frozenStats) : undefined;
     if (frozenByTable) node.frozenDataByTable = frozenByTable;
-    else delete node.frozenDataByTable;
+    else {
+      delete node.frozenDataByTable;
+      if (n.frozenDataByTable !== undefined)
+        issues.push({
+          severity: "warning",
+          message: `Graph “${node.name}” had frozen snapshots of extra tables that couldn't be kept; they were left out.`,
+        });
+    }
+    if (frozenStats.badRows)
+      issues.push({
+        severity: "warning",
+        message: `Graph “${node.name}” had ${frozenStats.badRows === 1 ? "a row" : `${frozenStats.badRows} rows`} in a frozen snapshot that couldn't be read as saved; ${frozenStats.badRows === 1 ? "it was" : "they were"} left empty.`,
+      });
+    if (frozenByTable && frozenStats.dropped)
+      issues.push({
+        severity: "warning",
+        message: `Graph “${node.name}” had ${frozenStats.dropped === 1 ? "a frozen snapshot of an extra table" : `${frozenStats.dropped} frozen snapshots of extra tables`} that couldn't be read; ${frozenStats.dropped === 1 ? "it was" : "they were"} left out.`,
+      });
     delete node.frozenDataByGraph;
+    delete node.frozenResultsByAnalysis;
     const graphObjects = readDrawingObjects(n.drawingObjects, node.name, issues);
     if (graphObjects) node.drawingObjects = graphObjects;
     else delete node.drawingObjects;
+  }
+  // Ruler guides and snap (seq 420) live on graph/figure sheets alone:
+  // guides as sanitized sheet px, snap only when explicitly off (the
+  // stored form omits the on default).
+  if (type === "graph" || type === "figure") {
+    const guides = normalizeGuides(n.drawingGuides);
+    if (guides) node.drawingGuides = guides;
+    else delete node.drawingGuides;
+    if (n.drawingSnap === false) node.drawingSnap = false;
+    else delete node.drawingSnap;
+  } else {
+    delete node.drawingGuides;
+    delete node.drawingSnap;
   }
   // A flow-derived node names the samples it came from: ids only,
   // de-duplicated — anything else is a hand edit, dropped rather than
@@ -1747,6 +2139,7 @@ function readNode(
       delete node.frozenData;
       delete node.frozenDataByGraph;
       delete node.frozenDataByTable;
+      delete node.frozenResultsByAnalysis;
       delete node.drawingObjects;
     }
     delete node.orphaned;
@@ -1975,10 +2368,13 @@ export function nodeKeySpans(text: string): NodeKeySpan[] | null {
   let found: NodeKeySpan[] | null = null;
   ws();
   const ok = scanObject((key) => {
-    if (key !== "project") return skipValue();
+    // Sweep 122: the reader canonicalizes key case, so the scan must
+    // too — {"Project":{"Nodes":{...}}} opened fine but its duplicate
+    // ids were silently dropped by JSON.parse last-wins.
+    if (key.toLowerCase() !== "project") return skipValue();
     let nodes: NodeKeySpan[] | null = null;
     const pok = scanObject((pkey) => {
-      if (pkey !== "nodes") return skipValue();
+      if (pkey.toLowerCase() !== "nodes") return skipValue();
       const spans: NodeKeySpan[] = [];
       const nok = scanObject((id, start, end) => {
         spans.push({ id, start, end });
@@ -2019,9 +2415,18 @@ function rescueDuplicateNodeIds(text: string): { text: string; renamed: { from: 
     renamed.push({ from: s.id, to });
   }
   if (!edits.length) return { text, renamed: [] };
-  let out = text;
-  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.to + out.slice(e.end);
-  return { text: out, renamed };
+  // One forward pass joining the untouched stretches: slicing the whole
+  // text per edit copied it once per duplicate, quadratic in a file with
+  // many duplicated ids over a large table.
+  const sorted = edits.sort((a, b) => a.start - b.start);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const e of sorted) {
+    parts.push(text.slice(cursor, e.start), e.to);
+    cursor = e.end;
+  }
+  parts.push(text.slice(cursor));
+  return { text: parts.join(""), renamed };
 }
 
 /** Reads a `.hlx` file from its text, as `load` does — the same result as `parseProjectFile(JSON.parse(text))`, except a duplicated node id no longer drops a node silently (FF-F19): the later copy is kept under a renamed id and the open warns about it. */
@@ -2042,8 +2447,22 @@ export function parseProjectText(
     if ("error" in blank) return blank;
     return { ...blank, updated: true };
   }
-  const { text: rescued, renamed } = rescueDuplicateNodeIds(text);
-  const parsed = parseProjectFile(JSON.parse(rescued), opts);
+  // Unparseable text (truncated JSON, or nesting deep enough to exhaust
+  // the scanner's stack) reads as the same loud { error } every other
+  // unreadable file gets, instead of throwing past this function's
+  // contract — callers that already catch keep working unchanged. One
+  // case keeps the old throw: empty/BOM-only text without `allowEmpty`
+  // (merge/import, seq 746) still fails by exception, as pinned there.
+  let rescued: string;
+  let renamed: { from: string; to: string }[];
+  let parsed: ReturnType<typeof parseProjectFile>;
+  try {
+    ({ text: rescued, renamed } = rescueDuplicateNodeIds(text));
+    parsed = parseProjectFile(JSON.parse(rescued), opts);
+  } catch (err) {
+    if (!opts?.allowEmpty && text.replace(/^\uFEFF/, "").trim() === "") throw err;
+    return { error: "This file is damaged or isn't a valid Titer project." };
+  }
   if ("error" in parsed || renamed.length === 0) return parsed;
   const byFrom = new Map<string, string[]>();
   for (const { from, to } of renamed) byFrom.set(from, [...(byFrom.get(from) ?? []), to]);
@@ -2128,8 +2547,21 @@ export function parseProjectFile(
     // A frozen transformed table keeps its stored values on load, whatever
     // its source holds now — recomputing would overwrite the freeze.
     if (!node.transform || node.frozen || computed.has(node.id)) return;
+    // A preserved newer transform keeps its saved values (and its link):
+    // recomputing it would blank them — see readTransform.
+    if (!isKnownTransformKind(node.transform.kind)) return;
     const source = nodeOf(node.transform.from);
-    if (source?.type !== "table" || seen.includes(source.id)) return void delete node.transform;
+    if (source?.type !== "table" || seen.includes(source.id)) {
+      // Its source table isn't in the file (or computes in a cycle): the
+      // link goes, the values stay — named, like an unreadable transform.
+      delete node.transform;
+      issues.push({
+        severity: "warning",
+        code: "transform-dropped",
+        message: `Table “${node.name}” was computed from a table that isn't in this file; its link was dropped and its values kept as they were.`,
+      });
+      return;
+    }
     compute(source, [...seen, source.id]);
     node.tableType = source.tableType;
     node.data = transformTable(source.data!, source.tableType!, node.transform, node.data);
@@ -2192,6 +2624,17 @@ export function parseProjectFile(
     ]),
   ];
   const savedChildren = isObj(project.childOrder) ? project.childOrder : {};
+  // Children by parent, built once: scanning every node per table below
+  // made loading quadratic in the object count (a 9,000-object project
+  // took seconds; 20,000 tables ~2 minutes — see
+  // tests/stress/many-objects-project.ts and open-save-ceiling.ts).
+  const childrenByParent = new Map<string, string[]>();
+  for (const n of Object.values(nodes)) {
+    if (n.parentId == null) continue;
+    const siblings = childrenByParent.get(n.parentId);
+    if (siblings) siblings.push(n.id);
+    else childrenByParent.set(n.parentId, [n.id]);
+  }
   const childOrder = Object.fromEntries(
     rootOrder
       // Orphaned analyses live at the root but hold no children, so they get no
@@ -2199,13 +2642,15 @@ export function parseProjectFile(
       // hold their flow graphs (seq 450), like tables hold theirs.
       .filter((id) => nodeOf(id)?.type === "table" || nodeOf(id)?.type === "figure" || nodeOf(id)?.type === "sample")
       .map((tableId) => {
-      const children = Object.values(nodes)
-        .filter((n) => n.parentId === tableId)
-        .map((n) => n.id);
+      const children = childrenByParent.get(tableId) ?? [];
+      // Set lookup, not `children.includes`: one table can hold tens of
+      // thousands of graphs/analyses, and filtering the saved order
+      // against the child list linearly is O(saved × children) on open.
+      const childSet = new Set(children);
       // A dose-response graph's fit, now an analysis, comes just before it.
       const saved = ids(savedChildren[tableId])
         .flatMap((id) => (fits[id] ? [fits[id], id] : [id]))
-        .filter((id) => children.includes(id));
+        .filter((id) => childSet.has(id));
       return [tableId, [...new Set([...saved, ...children])]];
     }),
   );
@@ -2235,12 +2680,28 @@ export function parseProjectFile(
       // image panels need no graph (their `graphId` is empty), so they never
       // count as missing — only a graph panel naming a gone graph warns.
       const missing = (node.panels ?? []).filter(
-        (p) => p.kind !== "blank" && p.kind !== "image" && (!nodeOf(p.graphId) || nodeOf(p.graphId)?.type !== "graph"),
+        (p) =>
+          p.kind !== "blank" &&
+          p.kind !== "image" &&
+          p.kind !== "results" &&
+          (!nodeOf(p.graphId) || nodeOf(p.graphId)?.type !== "graph"),
       );
       if (missing.length)
         issues.push({
           severity: "warning",
           message: `Figure “${node.name}” refers to ${missing.length === 1 ? "a graph" : `${missing.length} graphs`} that no longer exist.`,
+        });
+      // A results panel (seq 324) whose analysis is gone stays as a
+      // placeholder naming it, like a lost graph panel.
+      const missingResults = (node.panels ?? []).filter(
+        (p) =>
+          p.kind === "results" &&
+          (!p.analysisId || !nodeOf(p.analysisId) || nodeOf(p.analysisId)?.type !== "analysis"),
+      );
+      if (missingResults.length)
+        issues.push({
+          severity: "warning",
+          message: `Figure “${node.name}” refers to ${missingResults.length === 1 ? "an analysis" : `${missingResults.length} analyses`} that no longer ${missingResults.length === 1 ? "exists" : "exist"}.`,
         });
       continue;
     }
@@ -2408,13 +2869,16 @@ export function parseProjectScripts(value: unknown): { scripts: ProjectScript[];
       continue;
     }
     seen.add(entry.id);
+    // Unknown fields ride along verbatim (FF-F12): every known field
+    // overrides the filed one, so a newer script field survives a save.
     scripts.push({
+      ...entry,
       id: entry.id,
       name: entry.name,
       text: entry.text,
       runOnOpen: entry.runOnOpen === true,
       runOnClose: entry.runOnClose === true,
-    });
+    } as ProjectScript);
   }
   return { scripts, droppedScripts };
 }

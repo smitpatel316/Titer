@@ -39,19 +39,23 @@ export function conclusionOf(
   const mean = (i: number) => num(result.groups[i]?.mean);
   const comparisons = (result.comparisons ?? []).filter((c) => c.group2);
   const differing = comparisons.filter((c) => sig(c.p));
+  // Pairs whose P is open were never tested (an undefined survival
+  // comparison, say): they belong in neither count, or "X of Y pairs"
+  // would claim every pair was tested.
+  const tested = comparisons.filter((c) => c.p != null);
   const pairsText = () => {
-    if (!comparisons.length) return "";
+    if (!tested.length) return "";
     if (p?.posthoc === "dunnett" && typeof p.control === "string") {
       const others = differing.map((c) => (c.group1 === p.control ? c.group2 : c.group1));
       if (others.length > 4)
-        return ` ${others.length} of ${comparisons.length} comparisons with ${q(p.control)} differ significantly.`;
+        return ` ${others.length} of ${tested.length} comparisons with ${q(p.control)} differ significantly.`;
       return others.length
         ? ` Compared with ${q(p.control)}, ${list(others)} ${others.length > 1 ? "differ" : "differs"} significantly.`
         : ` In the comparisons, no group differs significantly from ${q(p.control)}.`;
     }
     const named =
       differing.length <= 4 ? `: ${differing.map((c) => `${q(c.group1)} vs. ${q(c.group2)}`).join(", ")}` : "";
-    return ` ${differing.length} of ${comparisons.length} pairs differ significantly in the comparisons${differing.length ? named : ""}.`;
+    return ` ${differing.length} of ${tested.length} pairs differ significantly in the comparisons${differing.length ? named : ""}.`;
   };
 
   switch (type) {
@@ -211,6 +215,7 @@ export function conclusionOf(
         return `${k} of ${m} pairs of variables ${k === 1 ? "is" : "are"} significantly correlated (each P on its own, not corrected for testing every pair).`;
       }
       const spearman = p?.method === "spearman";
+      const kendall = p?.method === "kendall";
       const one = (
         x: string,
         y: string,
@@ -219,7 +224,9 @@ export function conclusionOf(
         lo?: number | null,
         hi?: number | null,
       ) => {
-        const at = `${spearman ? "Spearman " : ""}r = ${num(r)}${lo != null && hi != null ? `, ${ci(lo, hi)}` : ""}, ${P(pv)}`;
+        const at = kendall
+          ? `Kendall's tau = ${num(r)}, ${P(pv)}`
+          : `${spearman ? "Spearman " : ""}r = ${num(r)}${lo != null && hi != null ? `, ${ci(lo, hi)}` : ""}, ${P(pv)}`;
         return sig(pv)
           ? `${q(x)} and ${q(y)} are ${(r ?? 0) > 0 ? "positively correlated: they tend to rise together" : "negatively correlated: one tends to fall as the other rises"} (${at}).`
           : `The data don't show a correlation between ${q(x)} and ${q(y)} (${at}).`;
@@ -238,7 +245,7 @@ export function conclusionOf(
         ? one(
             A,
             B,
-            stat(spearman ? "Spearman r" : "Pearson r"),
+            stat(kendall ? "Kendall's tau" : spearman ? "Spearman r" : "Pearson r"),
             stat("P value"),
             stat("95% CI lower"),
             stat("95% CI upper"),
@@ -271,7 +278,7 @@ export function conclusionOf(
         stat("Slope 95% CI upper"),
         stat("P value (slope ≠ 0)"),
       ];
-      const r2 = p?.forceOrigin ? undefined : stat("R squared");
+      const r2 = p?.forceOrigin || p?.fixedPoint ? undefined : stat("R squared");
       return sig(pv)
         ? `${q(Y)} ${(slope ?? 0) > 0 ? "rises" : "falls"} by ${num(Math.abs(slope ?? NaN))} for each unit of ${q(X)} (the slope; ${ci(lo, hi)}): significantly different from a flat line (${P(pv)}).` +
             (r2 != null ? ` ${q(X)} accounts for ${percent(r2)} of ${q(Y)}'s variation (R²).` : "")
@@ -285,6 +292,22 @@ export function conclusionOf(
       // holds that one set, so the two-data-set sentence below would read
       // "Y" and "undefined". Compare the models instead: the F test when
       // the pair is nested, else the AICc both models always report.
+      // Parity2 curve-fitting: several candidate models compared by AICc —
+      // name the best (lowest AICc) and its Akaike weight.
+      if (Array.isArray(p?.compareModels) && (p.compareModels as unknown[]).length) {
+        const setName = fit.sets[0] ?? (p?.y as string | undefined) ?? "the data";
+        const rows = result.stats.filter((s) => s.label.startsWith("AICc (") && s.value != null);
+        if (!rows.length)
+          return `On ${q(setName)}, the models were compared, but AICc could not be computed for any of them (too few points for the correction).`;
+        const best = rows.reduce((a, b) => (b.value! < a.value! ? b : a));
+        const bestLabel = best.label.slice("AICc (".length, -1);
+        const w = stat(`Akaike weight (${bestLabel})`);
+        // A perfect fit (SS = 0) has AICc = −∞ and wins outright (sweep
+        // 128) — say that, not "within ΔAICc = 2" of a −∞.
+        if (best.value === -Infinity)
+          return `On ${q(setName)}, of the ${rows.length} models compared, the ${q(bestLabel)} fits the points exactly (sum of squares 0), so its AICc is −∞ and it wins the comparison${w != null ? ` (Akaike weight ${num(w)})` : ""}; every imperfect model is infinitely behind.`;
+        return `On ${q(setName)}, of the ${rows.length} models compared, the ${q(bestLabel)} fits best by AICc (AICc = ${num(best.value)}${w != null ? `; Akaike weight ${num(w)}` : ""}). Models within ΔAICc = 2 of it have substantial support.`;
+      }
       if (p?.compareModel) {
         const setName = fit.sets[0] ?? (p?.y as string | undefined) ?? "the data";
         const [mA, mB] = [modelLabel(p?.model), modelLabel(p?.compareModel)];
@@ -391,9 +414,11 @@ export function conclusionOf(
       const trend = result.subtitle?.includes("trend");
       if (trend)
         return (
-          (sig(pv)
-            ? `Survival changes with the groups' order, as in the table (test for trend, ${P(pv)}).`
-            : `The data don't show a trend in survival across the groups, in their order (test for trend, ${P(pv)}).`) +
+          (pv == null
+            ? `The test for trend could not be computed — the comparison is undefined for these data, so there is no P value.`
+            : sig(pv)
+              ? `Survival changes with the groups' order, as in the table (test for trend, ${P(pv)}).`
+              : `The data don't show a trend in survival across the groups, in their order (test for trend, ${P(pv)}).`) +
           medians
         );
       const hr = statStarting("Hazard ratio (log-rank)");
@@ -402,9 +427,11 @@ export function conclusionOf(
           ? ` At any time, the event happens ${num(hr.value)} times as often in ${q(groups[0].group)} as in ${q(groups[1].group)} (log-rank hazard ratio, ${ci(result.stats[result.stats.indexOf(hr) + 1]?.value, result.stats[result.stats.indexOf(hr) + 2]?.value)}).`
           : "";
       return (
-        (sig(pv)
-          ? `The survival curves differ (${P(pv)}).${hrText}`
-          : `The data don't show a difference between the survival curves (${P(pv)}). That doesn't prove they are alike.`) +
+        (pv == null
+          ? `The survival curves could not be compared — the comparison could not be computed from these data, so there is no P value.`
+          : sig(pv)
+            ? `The survival curves differ (${P(pv)}).${hrText}`
+            : `The data don't show a difference between the survival curves (${P(pv)}). That doesn't prove they are alike.`) +
         medians +
         (comparisons.length ? pairsText() : "")
       );
@@ -417,7 +444,9 @@ export function conclusionOf(
           const [g, ref] = h.comparison.split(" vs. ");
           return sig(h.p)
             ? `At any time, the event happens ${num(h.ratio)} times as often in ${q(g)} as in ${q(ref)} (hazard ratio, ${ci(h.low, h.high)}, ${P(h.p)}).`
-            : `The data don't show that ${q(g)}'s hazard differs from ${q(ref)}'s (${P(h.p)}).`;
+            : h.p == null
+              ? `${q(g)}'s hazard compared with ${q(ref)}'s could not be computed — there is no hazard ratio for it.`
+              : `The data don't show that ${q(g)}'s hazard differs from ${q(ref)}'s (${P(h.p)}).`;
         })
         .join(" ");
     }

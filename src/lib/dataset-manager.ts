@@ -3,15 +3,18 @@
 // listed, reordered, added and removed. Pure, so the dialog, the MCP
 // edit-table ops and the checks share them, and the store's removeDataSet
 // orphans the analyses that ran on the removed set.
-import { hasXColumn, type ProjectNode, type TableData, type TableType } from "../store/types";
+import { hasXColumn, type GraphOptions, type GraphType, type ProjectNode, type TableData, type TableType } from "../store/types";
 import type { AnalysisParams } from "../stats/types";
 import { groupRuns } from "./columns";
-import { isGrouped, isNested } from "./dataset";
+import { isGrouped, isLabelVariable, isNested, readTable } from "./dataset";
+import { GRAPHS, variablePair } from "../views/graphs/index";
 import {
   dropColumns,
   insertColumns,
   permuteColumns,
   regroupTable,
+  renameColumn,
+  renameGroup,
   renestTable,
 } from "../views/tables/table-data";
 
@@ -171,4 +174,121 @@ export function dependentAnalyses(
   return Object.values(nodes).filter(
     (n) => n.type === "analysis" && n.parentId === tableId && analysisDependsOnSet(n.analysisParams, setName),
   );
+}
+
+// ── Legend direct edit + per-dataset graphs (seq 355/354) ────────────────
+
+/** Renaming the data set a legend entry names (seq 355): the graph view
+ *  offers it when the entry's words are exactly one data set's name —
+ *  unambiguous, so the rename lands on that set and nowhere else. A
+ *  single-column set renames its column; a grouped/nested set renames
+ *  its group (every sub-column's prefix). Anything else — unknown entry,
+ *  a name two sets share, a blank or duplicate new name — is null: the
+ *  press keeps its old meaning and nothing changes. The `renamed` map
+ *  rides the store's TableMove, so series styles and sets filters that
+ *  named the set follow it, exactly as a grid rename does. */
+export function renameDataSetByName(
+  data: TableData,
+  type: TableType,
+  name: string,
+  newName: string,
+): { data: TableData; renamed: Record<string, string> } | null {
+  const to = newName.trim();
+  const matches = dataSetsOf(data, type).filter((s) => s.name === name);
+  if (!to || to === name || matches.length !== 1) return null;
+  const set = matches[0];
+  // The branch follows the table's structure, not the set's column
+  // count: a one-column grouped/nested set renamed through
+  // `renameColumn` would drop its `:Y1`/`:S1:R1` suffix and could merge
+  // into an existing group ("B" beside "B:Y1" reads back as one set).
+  // `renameGroup` refuses a name a group already uses and keeps suffixes.
+  const grouped = hasXColumn(type) ? Boolean(data.groups && data.replicates) : isGrouped(data) || isNested(data);
+  const next = grouped ? renameGroup(data, name, to) : renameColumn(data, set.columns[0], to);
+  // renameColumn/renameGroup refuse (return the input) on a duplicate or
+  // unusable name; an unchanged columns list means the rename was refused.
+  if (next.columns === data.columns || next.columns.join(" ") === data.columns.join(" ")) return null;
+  return { data: next, renamed: { [name]: to } };
+}
+
+/** Graph types that pick their own columns (`choosableSets` empty), so a
+ *  `sets` filter alone can never make one show exactly the selected set:
+ *  a volcano maps every column, a ROC/Bland–Altman pair picks its two
+ *  columns, a bubble picks its variables, a competing-risks CIF picks
+ *  time/status/group. */
+const SETS_BLIND_GRAPHS: ReadonlySet<GraphType> = new Set([
+  "roc-curve",
+  "bland-altman",
+  "bubble-plot",
+  "competing-risks-cif",
+]);
+
+/** The options a one-graph-per-data-set creation needs so the new graph
+ *  actually plots `setName` — or null when this graph type cannot show
+ *  one set alone. Ordinary graphs take the `sets` filter; a Multiple
+ *  Variables scatter/histogram/density picks its variables, so the
+ *  selectors are initialized instead (Y = the set, X = the first other
+ *  eligible variable; a one-variable graph takes the set as X). */
+export function dataSetGraphOptions(
+  type: GraphType,
+  tableType: TableType,
+  data: TableData,
+  setName: string,
+  base: GraphOptions,
+): GraphOptions | null {
+  const family = GRAPHS[type]?.family;
+  if (family === "volcano" || SETS_BLIND_GRAPHS.has(type)) return null;
+  if (tableType === "multiple") {
+    const eligible = readTable(data).numeric.filter((c) => !isLabelVariable(c));
+    if (!eligible.some((c) => c.name === setName)) return null;
+    if (family === "xy") {
+      const x = eligible.find((c) => c.name !== setName);
+      if (!x) return null;
+      return { ...base, xVariable: x.name, yVariable: setName };
+    }
+    if (family === "histogram" || type === "density-plot" || type === "ridgeline-plot") {
+      return { ...base, xVariable: setName };
+    }
+  }
+  return { ...base, sets: [setName] };
+}
+
+/** The graphs under a table that show a data set (seq 354): a graph with
+ *  a `sets` filter shows only its listed sets. Without one it shows
+ *  every set — except a Multiple Variables scatter-family graph, which
+ *  plots only its selected X/Y pair (`variablePair`), so only those two
+ *  count. In sidebar (child) order. A graph drawing extra source
+ *  tables still counts under its own table, where the dialog lives. */
+export function graphsShowingDataSet(
+  nodes: Record<string, ProjectNode>,
+  childOrder: Record<string, string[]>,
+  tableId: string,
+  setName: string,
+): string[] {
+  const tableNode = nodes[tableId];
+  const tableType = tableNode?.tableType ?? "column";
+  const shown: string[] = [];
+  for (const id of childOrder[tableId] ?? []) {
+    const node = nodes[id];
+    if (!node || node.type !== "graph") continue;
+    const sets = node.graphOptions?.sets;
+    if (sets) {
+      if (sets.includes(setName)) shown.push(id);
+      continue;
+    }
+    // Unfiltered: a Multiple Variables XY-family graph plots its chosen
+    // pair, not every variable; every other type shows all sets.
+    if (
+      tableType === "multiple" &&
+      node.graphType &&
+      GRAPHS[node.graphType]?.family === "xy" &&
+      node.graphType !== "bubble-plot" &&
+      tableNode?.data
+    ) {
+      const [x, y] = variablePair(readTable(tableNode.data).numeric, node.graphOptions ?? ({} as GraphOptions));
+      if (x?.name === setName || y?.name === setName) shown.push(id);
+      continue;
+    }
+    shown.push(id);
+  }
+  return shown;
 }

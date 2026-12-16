@@ -45,10 +45,28 @@
 //! - TEXT segments space-padded to a block boundary, or missing their
 //!   closing delimiter (a dangling final key included), parse leniently
 //!   and are rebuilt canonically in the staged copy.
+//! - Legacy log-amp / gain scaling (seq 709): `$PnE` decades > 0
+//!   linearise as `f2 · 10^(f1·x/$PnR)` and `$PnG` gain ≠ 0,1 divides
+//!   (FACSCalibur/FACScan FCS 2.0; FlowIO/FlowKit preprocessing — the
+//!   public data1.fcs FL1-H median 252 channels is 9.647 linear, FSC-H
+//!   258/3.67). Applied to the decoded columns and recorded as a
+//!   normalisation; digital-linear files (PnE 0,0 / PnG 1 or 0) are
+//!   untouched, and a malformed calibration (f2 ≤ 0, negative gain,
+//!   absurd decades, overflow) warns and leaves the raw column.
 //! - Integer DATA words carrying flag bits above the `$PnR` range are
 //!   masked to the range bits in the staged copy, in the integer
 //!   domain: the crate converts 32-bit words to f32 before masking, so
 //!   the flag bits rounded the value's low bits first (seq 732).
+//!
+//! Seq 715 ($TIMESTEP): the Time parameter is stored in ticks, with
+//! `$TIMESTEP` seconds per tick (0.01 on the real LSRII file, so raw
+//! ticks read 100x the seconds FlowJo shows). The reader scales the
+//! Time column to seconds at import and reports the keyword in the
+//! summary, so the sample node records it and an FCS export writes
+//! ticks + `$TIMESTEP` back (`flow_export.rs`) instead of
+//! double-scaling on re-import. An unusable $TIMESTEP (empty,
+//! non-numeric, non-positive) warns and leaves Time in ticks, like an
+//! unreadable spillover matrix — never a silent 100x axis.
 //!
 //! How staging works: the file is parsed (HEADER + TEXT per dataset in
 //! the `$NEXTDATA` chain), the guard + datatype checks run on the parsed
@@ -133,6 +151,11 @@ pub struct FcsImportSummary {
     /// Instrument ($CYT), when the file names one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instrument: Option<String>,
+    /// Seconds per Time tick ($TIMESTEP), when the file carries a usable
+    /// one. The stored Time column is already scaled to seconds
+    /// (seq 715); this is the keyword, preserved for export.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_step: Option<f64>,
     /// What staging changed about the file before opening (empty when the
     /// file opened in place).
     pub normalisations: Vec<String>,
@@ -156,6 +179,7 @@ pub(crate) struct ReadFcsSample {
     event_count: usize,
     datasets: Vec<FcsDatasetSummary>,
     spillover: Option<FcsSpilloverSummary>,
+    time_step: Option<f64>,
     normalisations: Vec<String>,
     warnings: Vec<String>,
 }
@@ -668,7 +692,17 @@ fn check_offsets(header: &HeaderView, pairs: &[(String, String)], index: usize) 
 /// Condition 3 (+ histogram mode): refuse data the crate cannot decode,
 /// with a clear error naming the keyword — never a crash, never a
 /// silent misread.
-fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String> {
+///
+/// Version gating (Plane 7 Lane A): per-parameter `$PnDATATYPE` is
+/// defined by FCS 3.2; before 3.2 the global `$DATATYPE` governs. The
+/// crate honours `$PnDATATYPE` at every version, so a pre-3.2 file whose
+/// `$PnDATATYPE` disagrees with `$DATATYPE` is ambiguous — spec readers
+/// and lenient readers decode different bytes — and is refused naming
+/// the parameter. Pinned interpretations where exactly one decoding
+/// exists (no ambiguity, no width coercion): `$PnDATATYPE` equal to the
+/// global pre-3.2, `$PnDATATYPE` with no global at any version, and a
+/// declared F/D under an FCS 2.0 header all read as declared.
+fn check_datatype(pairs: &[(String, String)], index: usize, version: &str) -> Result<(), String> {
     if lookup(pairs, "$MODE").map(|v| v.trim().eq_ignore_ascii_case("C")).unwrap_or(false) {
         return Err(format!(
             "Dataset {index} is histogram-mode ($MODE C), which is unsupported — list-mode ($MODE L) only"
@@ -743,7 +777,36 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
             type_by_n.insert(n, (exact, value.trim().to_ascii_uppercase()));
         }
     }
+    // Plane 7 Lane A: pre-3.2, a $PnDATATYPE that disagrees with the
+    // global is ambiguous (see the doc comment) — refuse before any
+    // width validation that would bless one reading.
+    let (major, minor) = version
+        .strip_prefix("FCS")
+        .and_then(|v| v.split_once('.'))
+        .map(|(maj, min)| {
+            (
+                maj.trim().parse::<u32>().unwrap_or(0),
+                min.trim().parse::<u32>().unwrap_or(0),
+            )
+        })
+        .unwrap_or((0, 0));
+    if (major, minor) < (3, 2) {
+        if let Some(global) = datatype.as_deref() {
+            for (n, (_, t)) in &type_by_n {
+                if t != global {
+                    return Err(format!(
+                        "Dataset {index} has $P{n}DATATYPE {t:?} disagreeing with $DATATYPE {global:?} \
+                         in a {version} file — per-parameter datatypes ($PnDATATYPE) are defined by \
+                         FCS 3.2+, before which the global $DATATYPE governs; refusing to guess which \
+                         declaration describes the stored bytes (expected $P{n}DATATYPE {global} or an \
+                         FCS 3.2 header)"
+                    ));
+                }
+            }
+        }
+    }
     for (n, (_, value)) in bits_by_n {
+        let per_channel = type_by_n.contains_key(&n);
         let effective = type_by_n
             .get(&n)
             .map(|(_, t)| t.as_str())
@@ -751,32 +814,53 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
         let Some(effective) = effective else {
             continue; // No datatype anywhere for this channel: the crate reports it.
         };
-        if effective == "A" && !type_by_n.contains_key(&n) {
+        let source = if per_channel {
+            format!("$P{n}DATATYPE")
+        } else {
+            "$DATATYPE".to_string()
+        };
+        if effective == "A" && !per_channel {
             return Err(format!(
                 "Dataset {index} uses ASCII data ($DATATYPE A), which is unsupported — integer, float and double data only"
             ));
         }
         if !matches!(effective, "I" | "F" | "D") {
             return Err(format!(
-                "Dataset {index} has unsupported $P{n}DATATYPE {effective:?} — expected I, F or D"
+                "Dataset {index} has unsupported {source} {effective:?} — expected I, F or D"
             ));
         }
         let bits = value.trim().parse::<usize>().map_err(|_| {
             format!("TEXT keyword $P{n}B has a non-numeric value {value:?}")
         })?;
         if bits % 8 != 0 {
-            continue; // Bit-packed widths take the crate's MSB-first path.
+            // Bit-packed widths take the crate's MSB-first path, which
+            // is integer-only: a float/double bit field has no defined
+            // decoding, so refuse here naming the parameter instead of
+            // falling through to a downstream decode error.
+            if effective != "I" {
+                return Err(format!(
+                    "Dataset {index} has unsupported data: bit-packed $P{n}B {bits} under {source} {effective} — \
+                     only integer (I) data may be bit-packed; expected $P{n}B 32 for F, 64 for D"
+                ));
+            }
+            if bits > 64 {
+                return Err(format!(
+                    "Dataset {index} has unsupported data: bit-packed $P{n}B {bits} under {source} {effective} — \
+                     widths past 64 bits cannot be decoded"
+                ));
+            }
+            continue;
         }
         let ok = match effective {
             "I" => matches!(bits, 16 | 32),
-            "F" => matches!(bits, 32 | 64),
+            "F" => bits == 32,
             "D" => bits == 64,
             _ => false,
         };
         if !ok {
             return Err(format!(
-                "Dataset {index} has unsupported data: $DATATYPE {effective} with $P{n}B {bits} — \
-                 Titer reads 16/32-bit integers, 32/64-bit floats and 64-bit doubles only"
+                "Dataset {index} has unsupported data: {source} {effective} with $P{n}B {bits} — \
+                 Titer reads 16/32-bit integers, 32-bit floats and 64-bit doubles only"
             ));
         }
     }
@@ -829,7 +913,7 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
             &header.version,
         )?;
         check_offsets(&header, &pairs, datasets.len())?;
-        check_datatype(&pairs, datasets.len())?;
+        check_datatype(&pairs, datasets.len(), &header.version)?;
         let nextdata = lookup_usize(&pairs, "$NEXTDATA")?.unwrap_or(0);
         let span_end = if nextdata == 0 {
             bytes.len()
@@ -878,6 +962,33 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
     Ok(datasets)
 }
 
+/// The canonical exact spelling of a `$P<n><suffix>` parameter keyword
+/// ("$p1r" → "$P1R", " $P12B " → "$P12B"), or `None` when `key` is not
+/// one. FCS keywords are case-insensitive (Bug #124), but the crate's
+/// keyword map is exact-key, so a lone variant spelling must be
+/// canonicalised in the staged copy or the crate cannot open the file
+/// at all (`$PnB`/`$PnN`) or reads the value as missing (`$PnR`).
+/// Leading-zero spellings ("$P01B") and `$P0*` junk stay
+/// uncanonicalised: no parameter 01 or 0 exists, and the crate's loud
+/// refusal stands.
+fn canonical_param_key(key: &str) -> Option<String> {
+    let rest = key.trim().strip_prefix('$')?;
+    let rest = rest.strip_prefix(['P', 'p'])?;
+    let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+    if digits == 0 || digits == rest.len() {
+        return None;
+    }
+    let (num, suffix) = rest.split_at(digits);
+    if num.len() > 1 && num.starts_with('0') {
+        return None;
+    }
+    let n: usize = num.parse().ok()?;
+    if n == 0 {
+        return None;
+    }
+    Some(format!("$P{n}{}", suffix.to_ascii_uppercase()))
+}
+
 /// The normalisations one dataset's TEXT needs (conditions 5 + bare
 /// `SPILL`), applied to a copy of its pairs. Returns the new pairs plus
 /// a note per change.
@@ -916,6 +1027,25 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
             "Dropped case/space-variant duplicate keyword(s) beside the exact spelling"
                 .to_string(),
         );
+    }
+    // Plane 7B: a LONE case/space variant of a $P<n>* keyword (no exact
+    // twin survived above) is canonicalised to the exact spelling the
+    // crate's exact-key map reads — otherwise variant $PnB/$PnN files
+    // refuse to open and variant $PnR reads as missing in the staged
+    // copy (zeroing the range, blocking $PnE linearisation).
+    let mut renamed = 0;
+    for (k, _) in out.iter_mut() {
+        if let Some(canonical) = canonical_param_key(k) {
+            if *k != canonical {
+                *k = canonical;
+                renamed += 1;
+            }
+        }
+    }
+    if renamed > 0 {
+        notes.push(format!(
+            "Canonicalised {renamed} parameter keyword spelling(s) to the exact $Pn* form the reader requires"
+        ));
     }
     for (k, v) in out.iter_mut() {
         // $BYTEORD keyword and value are case-insensitive / space-padded (Bug #124).
@@ -1684,8 +1814,165 @@ fn default_sample_id(path: &Path) -> String {
     id
 }
 
-fn keyword(fcs: &Fcs, key: &str) -> Option<String> {
-    fcs.get_keyword_string_value(key).ok().map(|v| v.into_owned())
+/// The dataset's $TIMESTEP (seconds per Time tick, seq 715), read from
+/// the parsed TEXT pairs so case/space keyword variants count (the
+/// crate's keyword map is exact-key). An absent keyword is `None` with
+/// no warning; an empty, non-numeric, non-finite or non-positive value
+/// is `None` with a warning — Time stays in ticks and the summary says
+/// so, rather than scaling by a guessed factor.
+fn parse_timestep(pairs: &[(String, String)]) -> (Option<f64>, Option<String>) {
+    let Some(raw) = lookup(pairs, "$TIMESTEP") else {
+        return (None, None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return (
+            None,
+            Some("$TIMESTEP is empty, so Time was left in raw ticks".to_string()),
+        );
+    }
+    match trimmed.parse::<f64>() {
+        Ok(step) if step.is_finite() && step > 0.0 => (Some(step), None),
+        _ => (
+            None,
+            Some(format!(
+                "$TIMESTEP {trimmed:?} is not a positive number, so Time was left in raw ticks"
+            )),
+        ),
+    }
+}
+
+/// Whether scaling a Time column by `step` would destroy a value: a
+/// finite nonzero tick becoming non-finite (overflow past f32) or zero
+/// (underflow) once scaled. Non-finite companions and exact zeros pass
+/// through untouched and never count (CR on #229).
+fn timestep_scaling_destroys(column: &[f32], step: f64) -> bool {
+    column.iter().any(|v| {
+        v.is_finite()
+            && *v != 0.0
+            && {
+                let scaled = (*v as f64 * step) as f32;
+                !scaled.is_finite() || scaled == 0.0
+            }
+    })
+}
+
+/// Seq 709: legacy `$PnE`/`$PnG` linearisation for one decoded column.
+/// `$PnE` is "f1,f2" (decades, value at channel 0): f1 > 0 means the
+/// stored channels are log-amplified, so linear = f2·10^(f1·x/$PnR).
+/// `$PnG` is the amplifier gain: linear = x/gain, with gain 0 spelled
+/// for "no gain" on some instruments (the public zero_gain corpus) and
+/// 1 the identity. Both may apply (PnE first, then gain — FlowIO's
+/// preprocessing order). Returns the note to record, when anything was
+/// applied, plus a warning per malformed keyword: a calibration that
+/// cannot be real (f2 ≤ 0, negative gain, decades past any legacy amp,
+/// a third comma part, …) or whose application would overflow/zero
+/// the column is ignored with a warning and the raw column stands,
+/// like an unusable $TIMESTEP — never silently applied.
+fn linearise_legacy_scaling(
+    column: &mut [f32],
+    pne: Option<&str>,
+    png: Option<&str>,
+    range: usize,
+) -> (Option<String>, Vec<String>) {
+    // Apply `f` only if it keeps every finite event finite and does
+    // not zero a column that held nonzero events; otherwise leave the
+    // column untouched and report failure.
+    fn apply_checked(column: &mut [f32], f: impl Fn(f64) -> f64) -> bool {
+        let candidate: Vec<f32> = column.iter().map(|v| f(*v as f64) as f32).collect();
+        // Low #198: the zeroing half checks only the candidates paired
+        // with finite inputs — a NaN/inf companion is not 0.0 and must
+        // not mask a gain that zeroes every usable event.
+        let destroys = column
+            .iter()
+            .zip(&candidate)
+            .any(|(v, out)| v.is_finite() && !out.is_finite())
+            || (column.iter().any(|v| v.is_finite() && *v != 0.0)
+                && column
+                    .iter()
+                    .zip(&candidate)
+                    .all(|(v, out)| !v.is_finite() || *out == 0.0));
+        if destroys {
+            return false;
+        }
+        column.copy_from_slice(&candidate);
+        true
+    }
+
+    let mut notes: Vec<String> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+    if let Some(pne) = pne {
+        let parts: Vec<&str> = pne.split(',').collect();
+        let parsed = match parts.as_slice() {
+            [f1, f2] => match (f1.trim().parse::<f64>(), f2.trim().parse::<f64>()) {
+                (Ok(decades), Ok(log0)) => Some((decades, log0)),
+                _ => None,
+            },
+            _ => None,
+        };
+        match parsed {
+            // f1 = 0 is the digital-linear spelling (0,0); f2 is moot.
+            Some((0.0, _)) => {}
+            Some((decades, log0))
+                if decades.is_finite()
+                    && decades > 0.0
+                    // Real legacy log amps span ≤ ~10 decades; 32 is a
+                    // generous bound that still refuses overflow bait.
+                    && decades <= 32.0
+                    && log0.is_finite()
+                    && log0 > 0.0
+                    && range > 0 =>
+            {
+                if apply_checked(column, |v| {
+                    log0 * 10f64.powf(decades * v / range as f64)
+                }) {
+                    notes.push(format!(
+                        "$PnE {decades},{log0} log-amp linearised over $PnR {range}"
+                    ));
+                } else {
+                    warnings.push(format!(
+                        "$PnE {:?} would overflow the column, so the raw column was kept",
+                        pne.trim()
+                    ));
+                }
+            }
+            _ => warnings.push(if range == 0 {
+                format!(
+                    "$PnE {:?} cannot linearise without a usable $PnR, so the raw column was kept",
+                    pne.trim()
+                )
+            } else {
+                format!(
+                    "$PnE {:?} is not a usable log-amp calibration, so the raw column was kept",
+                    pne.trim()
+                )
+            }),
+        }
+    }
+    if let Some(png) = png {
+        match png.trim().parse::<f64>() {
+            // Gain 0 ("no gain") and 1 (identity) are no-op spellings.
+            Ok(gain) if gain == 0.0 || gain == 1.0 => {}
+            Ok(gain) if gain.is_finite() && gain > 0.0 => {
+                if apply_checked(column, |v| v / gain) {
+                    notes.push(format!("$PnG gain {gain} divided out"));
+                } else {
+                    warnings.push(format!(
+                        "$PnG {:?} would overflow the column, so the raw column was kept",
+                        png.trim()
+                    ));
+                }
+            }
+            _ => warnings.push(format!(
+                "$PnG {:?} is not a usable amplifier gain, so the raw column was kept",
+                png.trim()
+            )),
+        }
+    }
+    (
+        if notes.is_empty() { None } else { Some(notes.join("; ")) },
+        warnings,
+    )
 }
 
 /// Open a (possibly staged) FCS file and extract one dataset's columns
@@ -1704,6 +1991,13 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
         crate::flow_store::MAX_FLOW_FILE_BYTES,
         "FCS",
     )?;
+    // $TIMESTEP comes from the selected dataset's own TEXT pairs
+    // (seq 715); the chain walk is the same one staging runs.
+    let chain = inspect_chain(&original)?;
+    let (time_step, timestep_warning) = chain
+        .get(dataset)
+        .map(|info| parse_timestep(&info.pairs))
+        .unwrap_or((None, None));
     let staged = stage_fcs_bytes(&original, original_path, dataset)?;
     let open_path: PathBuf;
     let mut staged_file: Option<PathBuf> = None;
@@ -1721,9 +2015,22 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
     })?;
     // Values the open needs from the staging, cloned out: the crate holds
     // the file mapped while the closure below runs.
+    // $PnE/$PnG come from the selected dataset's TEXT pairs, not the
+    // crate keyword map: a space-padded $PnE (" 4.0,0.1024", coulter.lmd)
+    // does not survive the crate's typed keyword read, so the log-amp
+    // linearisation silently never applied (seq 709 corpus check).
+    let selected_pairs: Vec<(String, String)> = chain
+        .get(dataset)
+        .map(|info| info.pairs.clone())
+        .unwrap_or_default();
     let staged_version = staged.version.clone();
     let staged_normalisations = staged.normalisations.clone();
     let staged_has_nextdata = staged.has_nextdata;
+    // Low #28: the chain walk stops before a headerless chained dataset,
+    // but the crate still imports it — remember whether the selected
+    // dataset came from the walk so $TIMESTEP can fall back to the
+    // decoded dataset below instead of dropping to raw ticks silently.
+    let chain_has_dataset = chain.get(dataset).is_some();
     // The crate mmaps the file; drop it before removing a staged copy.
     let read = (|| -> Result<ReadFcsSample, String> {
         // Dataset 0 keeps the cheaper single open; a later dataset needs
@@ -1742,6 +2049,28 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
                 )
             })?
         };
+        // Low #28 fallback: no chain entry for this dataset (headerless
+        // chained dataset) — read $TIMESTEP from the decoded dataset the
+        // crate imported. The keyword pairs go through the same
+        // `parse_timestep`/`lookup` rules as the chain walk
+        // (case-insensitive, space-padded keys, exact spelling winning),
+        // so a `$tImEsTeP` or ` $TIMESTEP ` key converts ticks exactly
+        // like a headered dataset's (CR on #229).
+        let (time_step, timestep_warning) = if chain_has_dataset {
+            (time_step, timestep_warning)
+        } else {
+            let pairs: Vec<(String, String)> = fcs
+                .metadata
+                .keywords
+                .iter()
+                .filter_map(|(k, v)| v.value_str().map(|raw| (k.clone(), raw.into_owned())))
+                .collect();
+            if lookup(&pairs, "$TIMESTEP").is_some() {
+                parse_timestep(&pairs)
+            } else {
+                (time_step, timestep_warning)
+            }
+        };
         let par = *fcs
             .get_number_of_parameters()
             .map_err(|e| format!("Cannot read $PAR from “{path}”: {e:#}"))?;
@@ -1758,15 +2087,39 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
         let mut parameters = Vec::with_capacity(par);
         let mut columns: Vec<Vec<f32>> = Vec::with_capacity(par);
         let mut warnings: Vec<String> = Vec::new();
+        let mut legacy_notes: Vec<String> = Vec::new();
         for (i, name) in names.iter().enumerate() {
             let n = i + 1;
-            let bits = keyword(&fcs, &format!("$P{n}B"))
-                .and_then(|v| v.trim().parse::<usize>().ok())
-                .unwrap_or(0);
-            let range = keyword(&fcs, &format!("$P{n}R"))
-                .and_then(|v| v.trim().parse::<usize>().ok())
-                .unwrap_or(0);
-            let stain = keyword(&fcs, &format!("$P{n}S")).filter(|s| !s.is_empty());
+            // $PnB/$PnR/$PnS come from the dataset's TEXT pairs via
+            // `lookup` (case/space-folded, exact spelling wins), like
+            // $PnE/$PnG below — never the crate's exact-key map, which
+            // silently zeroes a variant-spelled $PnR (and with it the
+            // $PnE linearisation over it) on files it can still open.
+            // A present-but-unparseable $PnB/$PnR warns by name instead
+            // of reading as a silent zero.
+            let bits_key = format!("$P{n}B");
+            let bits = match lookup(&selected_pairs, &bits_key) {
+                Some(v) => v.trim().parse::<usize>().unwrap_or_else(|_| {
+                    warnings.push(format!(
+                        "Parameter {name}: TEXT keyword {bits_key} has a non-numeric value {v:?}, so its bit width was left unknown"
+                    ));
+                    0
+                }),
+                None => 0,
+            };
+            let range_key = format!("$P{n}R");
+            let range = match lookup(&selected_pairs, &range_key) {
+                Some(v) => v.trim().parse::<usize>().unwrap_or_else(|_| {
+                    warnings.push(format!(
+                        "Parameter {name}: TEXT keyword {range_key} has a non-numeric value {v:?}, so its range was left unknown"
+                    ));
+                    0
+                }),
+                None => 0,
+            };
+            let stain = lookup(&selected_pairs, &format!("$P{n}S"))
+                .map(|v| v.trim().to_string())
+                .filter(|s| !s.is_empty());
             parameters.push(FcsParameterMeta { name: name.clone(), bits, range, stain });
             let slice = fcs
                 .get_parameter_events_slice(name)
@@ -1777,7 +2130,64 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
                     slice.len()
                 ));
             }
-            columns.push(slice.to_vec());
+            let mut column = slice.to_vec();
+            // Time is never gain/log scaled: $TIMESTEP below owns its
+            // scaling (variable_int_example carries $P26G 78125, which
+            // would turn exact tick counts into nonsense).
+            if !name.eq_ignore_ascii_case("time") {
+                let (note, scaling_warnings) = linearise_legacy_scaling(
+                    &mut column,
+                    lookup(&selected_pairs, &format!("$P{n}E")),
+                    lookup(&selected_pairs, &format!("$P{n}G")),
+                    range,
+                );
+                if let Some(note) = note {
+                    legacy_notes.push(format!("Parameter {name}: {note} (seq 709)"));
+                }
+                for warning in scaling_warnings {
+                    warnings.push(format!("Parameter {name}: {warning}"));
+                }
+            }
+            columns.push(column);
+        }
+        // Seq 715: Time ticks -> seconds. Every parameter named Time
+        // (case-insensitive, the FCS convention) scales; non-finite
+        // values pass through. The keyword rides the summary so the
+        // export can write ticks back.
+        let mut normalisations = staged_normalisations.clone();
+        if let Some(warning) = &timestep_warning {
+            warnings.push(warning.clone());
+        }
+        if let Some(step) = time_step {
+            if step != 1.0 {
+                let mut scaled = false;
+                for (parameter, column) in parameters.iter().zip(columns.iter_mut()) {
+                    if parameter.name.eq_ignore_ascii_case("time") {
+                        // CR on #229: a positive finite step can still
+                        // overflow a tick to infinity (1e308) or erase
+                        // it to zero (1e-308). Such a column keeps its
+                        // raw ticks with a warning instead of storing
+                        // destroyed values as a successful scaling.
+                        if timestep_scaling_destroys(column, step) {
+                            warnings.push(format!(
+                                "Time was left in raw ticks: scaling by $TIMESTEP {step:e} would overflow or erase its values"
+                            ));
+                            continue;
+                        }
+                        for value in column.iter_mut() {
+                            if value.is_finite() {
+                                *value = (*value as f64 * step) as f32;
+                            }
+                        }
+                        scaled = true;
+                    }
+                }
+                if scaled {
+                    normalisations.push(format!(
+                        "Scaled Time by $TIMESTEP {step} (ticks to seconds)"
+                    ));
+                }
+            }
         }
         let event_count = columns.first().map(|c| c.len()).unwrap_or(0);
         if event_count != tot {
@@ -1831,7 +2241,11 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
                 None
             }
         };
-        let name = keyword(&fcs, "$FIL")
+        // $FIL/$CYT read from the TEXT pairs like $PnB/$PnR/$PnS above:
+        // a variant spelling ($fil) must not silently fall back to the
+        // file stem (or drop the instrument) on a file that names both.
+        let name = lookup(&selected_pairs, "$FIL")
+            .map(|v| v.trim().to_string())
             .filter(|s| !s.is_empty())
             .or_else(|| {
                 original_path
@@ -1844,13 +2258,20 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
             version: staged_version,
             dataset,
             name,
-            instrument: keyword(&fcs, "$CYT").filter(|s| !s.is_empty()),
+            instrument: lookup(&selected_pairs, "$CYT")
+                .map(|v| v.trim().to_string())
+                .filter(|s| !s.is_empty()),
             parameters,
             columns,
             event_count,
             datasets,
             spillover,
-            normalisations: staged_normalisations,
+            time_step,
+            normalisations: {
+                let mut all = normalisations;
+                all.extend(legacy_notes);
+                all
+            },
             warnings,
         })
     })();
@@ -1952,6 +2373,7 @@ pub(crate) fn import_fcs_sample(
         datasets: sample.datasets,
         spillover: sample.spillover,
         instrument: sample.instrument,
+        time_step: sample.time_step,
         normalisations: sample.normalisations,
         warnings: sample.warnings,
         store: info,
@@ -2013,6 +2435,92 @@ mod tests {
             }
         }
         None
+    }
+
+    #[test]
+    fn seq709_pne_png_linearisation() {
+        // data1.fcs (FACSCalibur, public): FL1-H $PnE 4,1 $PnR 1024 —
+        // channel 252 -> 10^(4*252/1024) = 9.6466 (FlowKit median);
+        // FSC-H $PnG 3.67 — 258 -> 70.2997. PnG 0/1 and PnE 0,0 are
+        // no-ops (zero_gain corpus spells gain 0).
+        let mut col = vec![252.0f32, 768.0, 0.0];
+        let (note, warnings) =
+            linearise_legacy_scaling(&mut col, Some("4.0,1.0"), Some("1.0"), 1024);
+        assert!(note.is_some(), "PnE must record a note");
+        assert!(warnings.is_empty(), "valid scaling must not warn: {warnings:?}");
+        assert!((col[0] as f64 - 10f64.powf(4.0 * 252.0 / 1024.0)).abs() < 1e-5, "{}", col[0]);
+        assert!((col[1] - 1000.0).abs() < 1e-3, "768 channels = 3 decades: {}", col[1]);
+        assert_eq!(col[2], 1.0, "channel 0 is f2");
+        let mut col = vec![258.0f32];
+        assert!(linearise_legacy_scaling(&mut col, Some("0.0,0.0"), Some("3.67"), 1024).0.is_some());
+        assert!((col[0] as f64 - 258.0 / 3.67).abs() < 1e-5, "{}", col[0]);
+        let mut col = vec![42.0f32];
+        let (note, warnings) = linearise_legacy_scaling(&mut col, Some("0,0"), Some("0"), 262144);
+        assert!(note.is_none() && warnings.is_empty(), "no-op spellings stay silent");
+        assert_eq!(col[0], 42.0, "PnG 0 is no gain, column untouched");
+        let mut col = vec![42.0f32];
+        assert!(linearise_legacy_scaling(&mut col, None, None, 0).0.is_none());
+        assert_eq!(col[0], 42.0);
+        // Sweep 127: malformed calibrations are ignored with a warning,
+        // never applied — f2 ≤ 0 zeroes/sign-flips the column, a
+        // negative gain flips every sign, huge decades / f2 / a
+        // subnormal gain overflow it to inf, a third comma part is
+        // not the documented "f1,f2" shape.
+        for (pne, png) in [
+            (Some("4,0"), None),
+            (Some("4,-1"), None),
+            (Some("-4,1"), None),
+            (Some("1e308,1"), None),
+            (Some("33,1"), None),
+            (Some("4,1e308"), None),
+            (Some("4,1,999"), None),
+            (Some("4"), None),
+            (None, Some("-3.67")),
+            (None, Some("1e-320")),
+            (None, Some("not-a-gain")),
+        ] {
+            let mut col = vec![42.0f32, 252.0];
+            let (note, warnings) = linearise_legacy_scaling(&mut col, pne, png, 1024);
+            assert_eq!(col, vec![42.0, 252.0], "malformed {pne:?}/{png:?} must not apply");
+            assert!(note.is_none(), "malformed {pne:?}/{png:?} records no normalisation");
+            assert_eq!(warnings.len(), 1, "malformed {pne:?}/{png:?} must warn: {warnings:?}");
+        }
+        // Low #198: an absurd gain that zeroes the finite events must be
+        // refused even when a NaN/inf companion would have masked the
+        // old all-zero check; the raw column (companion included) stands.
+        for companion in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut col = vec![42.0f32, companion];
+            let (note, warnings) =
+                linearise_legacy_scaling(&mut col, None, Some("1e308"), 1024);
+            assert!(note.is_none(), "zeroing gain must not apply beside {companion}");
+            assert_eq!(warnings.len(), 1, "zeroing gain must warn beside {companion}: {warnings:?}");
+            assert_eq!(col[0], 42.0, "raw column kept beside {companion}");
+            assert!(col[1].is_nan() == companion.is_nan() && col[1].is_infinite() == companion.is_infinite());
+        }
+        // CR on #229: headerless-fallback keyword matching follows the
+        // chain walk's lookup rules — mixed case and space padding
+        // resolve, and an exact spelling still wins over a variant.
+        let pairs: Vec<(String, String)> = vec![
+            (" $tImEsTeP ".to_string(), "0.001".to_string()),
+            ("$TOT".to_string(), "1".to_string()),
+        ];
+        assert_eq!(parse_timestep(&pairs), (Some(0.001), None));
+        let pairs: Vec<(String, String)> = vec![
+            ("$timestep".to_string(), "0.5".to_string()),
+            ("$TIMESTEP".to_string(), "0.25".to_string()),
+        ];
+        assert_eq!(parse_timestep(&pairs), (Some(0.25), None));
+        // CR on #229: absurd steps that overflow or erase ticks are
+        // unsafe; ordinary steps, zeros and non-finite companions are not.
+        assert!(timestep_scaling_destroys(&[42.0], 1e308));
+        assert!(timestep_scaling_destroys(&[42.0], 1e-308));
+        assert!(!timestep_scaling_destroys(&[42.0, 0.0, f32::NAN], 0.001));
+        assert!(!timestep_scaling_destroys(&[0.0, f32::INFINITY], 1e308));
+        // A malformed PnE does not block a valid PnG (and vice versa).
+        let mut col = vec![258.0f32];
+        let (note, warnings) = linearise_legacy_scaling(&mut col, Some("4,0"), Some("3.67"), 1024);
+        assert!(note.is_some() && warnings.len() == 1, "{note:?} {warnings:?}");
+        assert!((col[0] as f64 - 258.0 / 3.67).abs() < 1e-5, "{}", col[0]);
     }
 
     #[test]
@@ -2656,8 +3164,15 @@ mod tests {
         let second = read_fcs_sample(&coulter, 1).expect("coulter.lmd dataset 1 must open");
         assert_eq!(second.version, "FCS3.0", "dataset 1 of coulter.lmd is FCS 3.0");
         assert_eq!(sample.columns[0][0], 59.0, "ds1 FS Lin[0] (flowio: 59)");
-        assert_eq!(sample.columns[1][0], 128.0);
-        assert_eq!(sample.columns[7][0], 510.0);
+        // Seq 709 linearisation: SS Lin $P2G 2 divides raw 128 to 64;
+        // FL3 Log $P8E 4,0.1024 over $PnR 1024 maps raw 510 to
+        // 0.1024 * 10^(4*510/1024) = 10.05744.
+        assert_eq!(sample.columns[1][0], 64.0, "ds1 SS Lin[0] raw 128 / $P2G 2");
+        assert!(
+            (sample.columns[7][0] as f64 - 0.1024 * 10f64.powf(4.0 * 510.0 / 1024.0)).abs() < 1e-5,
+            "ds1 FL3 Log[0] linearised: {} params={:?} norms={:?}",
+            sample.columns[7][0], sample.parameters.iter().map(|p| p.name.clone()).collect::<Vec<_>>(), sample.normalisations
+        );
         assert!(
             sample.normalisations.iter().any(|n| n.contains("$BYTEORD")),
             "coulter needs the $BYTEORD normalisation: {:?}",
@@ -2706,7 +3221,11 @@ mod tests {
             let sample = read_fcs_sample(&g11, 0).expect("G11.fcs must open after staging");
             assert_eq!(sample.event_count, 5785);
             assert_eq!(sample.parameters.len(), 12);
-            assert_eq!(sample.columns[0][0], 14.0, "G11 Time[0] (flowio: 14)");
+            // Seq 715: G11 carries $TIMESTEP 0.001, so Time[0] reads
+            // 14 ticks as 0.014 s (FlowIO preprocess agrees); pre-fix
+            // this asserted the raw 14 ticks.
+            assert_eq!(sample.time_step, Some(0.001), "G11 $TIMESTEP preserved");
+            assert_eq!(sample.columns[0][0], 0.014, "G11 Time[0] seconds (14 ticks x 0.001)");
             assert_eq!(sample.columns[1][0], 134698.0, "G11 FSC-A[0] (flowio: 134698)");
             assert!(
                 sample.normalisations.iter().any(|n| n.contains("padding")),
@@ -2718,7 +3237,19 @@ mod tests {
             let sample = read_fcs_sample(&data1, 0).expect("data1.fcs must open after staging");
             assert_eq!(sample.event_count, 13367);
             assert_eq!(sample.parameters.len(), 8);
-            assert_eq!(sample.columns[0][0], 323.0, "data1 FSC-H[0] (flowio: 323)");
+            // Seq 709: FSC-H carries $PnG 3.67, so the stored column is
+            // linearised (flowio raw 323 -> 323/3.67); FL1-H $PnE 4,1
+            // over $PnR 1024 linearises its log-amp channels.
+            assert!(
+                (sample.columns[0][0] as f64 - 323.0 / 3.67).abs() < 1e-4,
+                "data1 FSC-H[0] must be gain-divided: {}",
+                sample.columns[0][0]
+            );
+            assert!(
+                sample.normalisations.iter().any(|n| n.contains("$PnE")),
+                "data1 $PnE linearisation must be recorded: {:?}",
+                sample.normalisations
+            );
             // Sweep 117 version-aware tokenising: data1 is FCS 2.0, so
             // TEXT splits on every delimiter (the crate's
             // Escaping::None for <3.1) and the trailing doubled
@@ -2778,13 +3309,13 @@ mod tests {
             ("$PAR".to_string(), "18446744073709551615".to_string()),
             ("$P1B".to_string(), "16".to_string()),
         ];
-        assert!(check_datatype(&ok_pairs, 0).is_ok(), "huge $PAR with a valid $P1B passes");
+        assert!(check_datatype(&ok_pairs, 0, "FCS3.1").is_ok(), "huge $PAR with a valid $P1B passes");
         let bad_pairs = vec![
             ("$DATATYPE".to_string(), "I".to_string()),
             ("$PAR".to_string(), "18446744073709551615".to_string()),
             ("$P1B".to_string(), "8".to_string()),
         ];
-        let err = check_datatype(&bad_pairs, 0).expect_err("8-bit int data must still be refused");
+        let err = check_datatype(&bad_pairs, 0, "FCS3.1").expect_err("8-bit int data must still be refused");
         assert!(err.contains("$P1B"), "refusal must name $P1B: {err}");
         // A `$P<n>B` beyond `$PAR` was never checked by the old loop and
         // still is not.
@@ -2794,7 +3325,7 @@ mod tests {
             ("$P1B".to_string(), "16".to_string()),
             ("$P2B".to_string(), "8".to_string()),
         ];
-        assert!(check_datatype(&beyond_pairs, 0).is_ok(), "$P2B beyond $PAR=1 is ignored");
+        assert!(check_datatype(&beyond_pairs, 0, "FCS3.1").is_ok(), "$P2B beyond $PAR=1 is ignored");
     }
     // ── Bug #124: case-insensitive FCS keyword matching ──────────────────
     // FCS 2.0–3.2 keywords are case-insensitive and vendor values are
@@ -2863,37 +3394,37 @@ mod tests {
             ("$p1b", "16"),
         ]);
         let err =
-            check_datatype(&mode_c, 0).expect_err("lowercase $mode c must be refused");
+            check_datatype(&mode_c, 0, "FCS3.1").expect_err("lowercase $mode c must be refused");
         assert!(err.contains("histogram"), "histogram refusal: {err}");
         // Padded uppercase $MODE " C " likewise.
         let mode_padded = bug124_pairs(&[("$MODE", " C "), ("$DATATYPE", "I")]);
         assert!(
-            check_datatype(&mode_padded, 0).is_err(),
+            check_datatype(&mode_padded, 0, "FCS3.1").is_err(),
             "padded $MODE C must be refused"
         );
         // Lowercase ASCII $DATATYPE bypassed the guard pre-fix (Ok).
         let ascii_lower = bug124_pairs(&[("$datatype", "a")]);
-        let err = check_datatype(&ascii_lower, 0)
+        let err = check_datatype(&ascii_lower, 0, "FCS3.1")
             .expect_err("lowercase $datatype a must be refused");
         assert!(err.contains("ASCII"), "ASCII refusal must name ASCII: {err}");
         // Padded ASCII $DATATYPE: pre-fix this errored as "unsupported
         // $DATATYPE \" A \"" without naming ASCII.
         let ascii_padded = bug124_pairs(&[("$DATATYPE", " A ")]);
-        let err = check_datatype(&ascii_padded, 0)
+        let err = check_datatype(&ascii_padded, 0, "FCS3.1")
             .expect_err("padded $DATATYPE A must be refused");
         assert!(err.contains("ASCII"), "ASCII refusal must name ASCII: {err}");
         // Lowercase $datatype "i" + lowercase 24-bit $p1b: pre-fix the
         // $p1b lookup missed, so the 24-bit data passed the guard (Ok).
         let i24_lower =
             bug124_pairs(&[("$datatype", "i"), ("$par", "1"), ("$p1b", "24")]);
-        let err = check_datatype(&i24_lower, 0)
+        let err = check_datatype(&i24_lower, 0, "FCS3.1")
             .expect_err("lowercase 24-bit $p1b must be refused");
         assert!(err.contains("$P1B"), "24-bit refusal must name $P1B: {err}");
         // And valid lowercase data passes: $datatype "i", $p1b 16.
         let ok_pairs =
             bug124_pairs(&[("$datatype", "i"), ("$par", "1"), ("$p1b", "16")]);
         assert!(
-            check_datatype(&ok_pairs, 0).is_ok(),
+            check_datatype(&ok_pairs, 0, "FCS3.1").is_ok(),
             "lowercase valid $DATATYPE I must pass"
         );
     }
@@ -3126,12 +3657,120 @@ mod tests {
             None,
             "seq730-round-trip.fcs",
             None,
+            None,
         )
         .expect("export must build");
         let sample = read_synth("seq730-round-trip", &bytes)
             .expect("Titer's own export must re-import");
         assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0]);
         assert_eq!(sample.event_count, 3);
+    }
+
+    #[test]
+    fn seq715_timestep_scales_time_to_seconds_and_round_trips() {
+        // Seq 715: $TIMESTEP was ignored, so Time read in raw ticks —
+        // 100x the seconds on the real LSRII file ($TIMESTEP 0.01,
+        // FlowKit Time mean 34.6377 s vs raw ticks 3463.767). Pre-fix
+        // the columns below held [0, 100, 346377] ticks and the summary
+        // carried no keyword to preserve.
+        let pairs: Vec<(&str, &str)> = vec![
+            ("$BYTEORD", "1,2,3,4"),
+            ("$DATATYPE", "F"),
+            ("$MODE", "L"),
+            ("$PAR", "2"),
+            ("$TOT", "3"),
+            ("$TIMESTEP", "0.01"),
+            ("$P1B", "32"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FSC-A"),
+            ("$P1R", "262144"),
+            ("$P2B", "32"),
+            ("$P2E", "0,0"),
+            ("$P2N", "Time"),
+            ("$P2R", "262144"),
+            ("$BEGINANALYSIS", "0"),
+            ("$ENDANALYSIS", "0"),
+            ("$BEGINSTEXT", "0"),
+            ("$ENDSTEXT", "0"),
+            ("$NEXTDATA", "0"),
+        ];
+        let data: Vec<u8> = [100.0f32, 0.0, 200.0, 100.0, 300.0, 346377.0]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &data, &[], false);
+        let sample = read_synth("seq715-timestep", &bytes).expect("timestep file must open");
+        assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0], "FSC-A is not scaled");
+        assert_eq!(sample.columns[1][0], 0.0);
+        assert_eq!(sample.columns[1][1], 1.0, "100 ticks at 0.01 s/tick is 1 s");
+        assert!(
+            (sample.columns[1][2] as f64 - 3463.77).abs() < 0.01,
+            "346377 ticks must read as ~3463.77 s, got {}",
+            sample.columns[1][2]
+        );
+        assert_eq!(sample.time_step, Some(0.01), "the keyword is preserved for export");
+        assert!(
+            sample.normalisations.iter().any(|n| n.contains("$TIMESTEP")),
+            "the scaling must be recorded: {:?}",
+            sample.normalisations
+        );
+
+        // Export round-trip: seconds divide back to ticks and the
+        // keyword is written, so re-import lands on the same seconds
+        // instead of scaling a second time.
+        let params = vec![
+            crate::flow_export::ExportParameter {
+                name: "FSC-A".to_string(),
+                range: Some(262144.0),
+                stain: None,
+            },
+            crate::flow_export::ExportParameter {
+                name: "Time".to_string(),
+                range: Some(262144.0),
+                stain: None,
+            },
+        ];
+        let exported = crate::flow_export::build_fcs_bytes(
+            &params,
+            &sample.columns,
+            None,
+            "seq715-round-trip.fcs",
+            None,
+            sample.time_step,
+        )
+        .expect("export must build");
+        let text = String::from_utf8_lossy(&exported);
+        assert!(text.contains("$TIMESTEP/0.01/"), "keyword preserved: {text:.200}");
+        let back = read_synth("seq715-round-trip", &exported).expect("export must re-import");
+        assert_eq!(back.time_step, Some(0.01));
+        assert_eq!(back.columns[0], sample.columns[0]);
+        for (got, want) in back.columns[1].iter().zip(sample.columns[1].iter()) {
+            assert!(
+                (got - want).abs() <= want.abs() * 1e-6 + 1e-6,
+                "Time seconds must round-trip, got {got} want {want}"
+            );
+        }
+    }
+
+    #[test]
+    fn seq715_unusable_timestep_warns_and_leaves_ticks() {
+        // An empty / non-numeric / non-positive $TIMESTEP must not scale
+        // by a guessed factor: Time stays in ticks and the warning
+        // says so.
+        for bad in ["", "abc", "0", "-0.01"] {
+            let mut pairs = seq73x_float_pairs();
+            pairs[7] = ("$P1N", "Time");
+            pairs.push(("$TIMESTEP", bad));
+            let bytes = synth_raw_fcs("FCS3.1", &pairs, &seq73x_float_data(), &[], false);
+            let sample = read_synth("seq715-bad-timestep", &bytes).expect("file must still open");
+            assert_eq!(sample.columns[0], vec![100.0, 200.0], "$TIMESTEP {bad:?} must not scale");
+            assert_eq!(sample.time_step, None);
+            assert!(
+                sample.warnings.iter().any(|w| w.contains("$TIMESTEP")),
+                "$TIMESTEP {bad:?} must warn: {:?}",
+                sample.warnings
+            );
+        }
     }
 
     #[test]
@@ -3283,7 +3922,10 @@ mod tests {
         // toward the stride but is never masked (pre-fix its bit
         // pattern was ANDed with the $PnR mask: 100.0 became a
         // denormal). Global F with an integer channel: the integer
-        // channel is masked (pre-fix no plan at all).
+        // channel is masked (pre-fix no plan at all). Fixtures are
+        // FCS 3.2 (Plane 7 Lane A): mixed per-parameter datatypes are
+        // defined there; the same files under a pre-3.2 header are
+        // now refused as ambiguous at inspect time.
         let base = vec![
             ("$BYTEORD", "1,2,3,4"),
             ("$MODE", "L"),
@@ -3304,7 +3946,7 @@ mod tests {
         let mut pairs = base.clone();
         pairs.push(("$DATATYPE", "I"));
         pairs.push(("$P2DATATYPE", "F"));
-        let bytes = synth_raw_fcs("FCS3.1", &pairs, &[0u8; 8], &[], false);
+        let bytes = synth_raw_fcs("FCS3.2", &pairs, &[0u8; 8], &[], false);
         let datasets = inspect_chain(&bytes).expect("mixed global-I file inspects");
         let plan = integer_mask_plan(&datasets[0])
             .expect("plan must not refuse")
@@ -3316,7 +3958,7 @@ mod tests {
         let mut pairs = base;
         pairs.push(("$DATATYPE", "F"));
         pairs.push(("$P1DATATYPE", "I"));
-        let bytes = synth_raw_fcs("FCS3.1", &pairs, &[0u8; 8], &[], false);
+        let bytes = synth_raw_fcs("FCS3.2", &pairs, &[0u8; 8], &[], false);
         let datasets = inspect_chain(&bytes).expect("mixed global-F file inspects");
         let plan = integer_mask_plan(&datasets[0])
             .expect("plan must not refuse")
@@ -3502,17 +4144,19 @@ mod tests {
             ("$P1B", "64"),
             ("$p1b", "32"),
         ]);
-        assert!(check_datatype(&pairs, 0).is_err());
+        assert!(check_datatype(&pairs, 0, "FCS3.1").is_err());
     }
 
     #[test]
     fn sweep118_per_channel_datatype_governs_without_global() {
         // Missing global, per-channel types present: validated per
-        // channel (the mask plan already honoured this shape).
+        // channel (the mask plan already honoured this shape). Tested
+        // at FCS 3.2, where $PnDATATYPE is defined (Plane 7 Lane A);
+        // pre-3.2 disagreement with a present global is refused there.
         let pairs = bug124_pairs(&[("$PAR", "1"), ("$P1B", "32"), ("$P1DATATYPE", "F")]);
-        assert!(check_datatype(&pairs, 0).is_ok());
+        assert!(check_datatype(&pairs, 0, "FCS3.2").is_ok());
         let pairs = bug124_pairs(&[("$PAR", "1"), ("$P1B", "8"), ("$P1DATATYPE", "A")]);
-        assert!(check_datatype(&pairs, 0).is_err());
+        assert!(check_datatype(&pairs, 0, "FCS3.2").is_err());
         // ASCII global with every channel overridden: the override governs.
         let pairs = bug124_pairs(&[
             ("$DATATYPE", "A"),
@@ -3520,6 +4164,458 @@ mod tests {
             ("$P1B", "32"),
             ("$P1DATATYPE", "F"),
         ]);
-        assert!(check_datatype(&pairs, 0).is_ok());
+        assert!(check_datatype(&pairs, 0, "FCS3.2").is_ok());
     }
-}
+
+    // ── Plane 7 Lane A: $PnDATATYPE version gating ─────────────────────
+    // Synthetic FCS bytes only (seeded, generated truth read back exact).
+    // Per-parameter $PnDATATYPE is an FCS 3.2 keyword; before 3.2 the
+    // global $DATATYPE governs. Where the two disagree pre-3.2 the stored
+    // bytes are ambiguous — refuse loud, never guess. Where exactly one
+    // decoding exists (equal declarations, $Pn-only, global F on an
+    // FCS 2.0 header) current behaviour is pinned and documented.
+
+    fn plane7_pairs() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("$BYTEORD", "1,2,3,4"),
+            ("$MODE", "L"),
+            ("$BEGINANALYSIS", "0"),
+            ("$ENDANALYSIS", "0"),
+            ("$BEGINSTEXT", "0"),
+            ("$ENDSTEXT", "0"),
+            ("$NEXTDATA", "0"),
+        ]
+    }
+
+    fn plane7_f32_data(values: &[f32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn plane7_flow_datatype_pre32_mismatch_refused() {
+        // Global I + $P1DATATYPE F (data written as f32) under a pre-3.2
+        // header: spec readers decode per global, lenient readers per
+        // $PnDATATYPE — refuse naming parameter and expected-vs-found.
+        for version in ["FCS2.0", "FCS3.0", "FCS3.1"] {
+            let mut pairs = plane7_pairs();
+            pairs.extend([
+                ("$DATATYPE", "I"),
+                ("$PAR", "1"),
+                ("$TOT", "2"),
+                ("$P1B", "32"),
+                ("$P1DATATYPE", "F"),
+                ("$P1E", "0,0"),
+                ("$P1N", "FS"),
+                ("$P1R", "262144"),
+            ]);
+            let bytes = synth_raw_fcs(version, &pairs, &plane7_f32_data(&[100.5, 200.5]), &[], false);
+            let err = read_synth("plane7-pre32-mismatch", &bytes)
+                .expect_err("pre-3.2 $PnDATATYPE disagreeing with $DATATYPE must be refused");
+            assert!(err.contains("$P1DATATYPE"), "{version} refusal must name $P1DATATYPE: {err}");
+            assert!(err.contains(version), "{version} refusal must name the version: {err}");
+            assert!(err.contains("\"F\"") && err.contains("\"I\""), "{version} refusal must name expected-vs-found: {err}");
+        }
+    }
+
+    #[test]
+    fn plane7_flow_datatype_pre32_equal_global_reads() {
+        // $PnDATATYPE == global pre-3.2: both readings decode identically.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "32"),
+            ("$P1DATATYPE", "F"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &plane7_f32_data(&[100.5, 200.5]), &[], false);
+        let sample = read_synth("plane7-pre32-equal", &bytes).expect("equal $PnDATATYPE must read");
+        assert_eq!(sample.columns[0], vec![100.5, 200.5]);
+    }
+
+    #[test]
+    fn plane7_flow_datatype_32_mixed_reads_exact() {
+        // FCS 3.2 mixed per-parameter types: I16 + F32 + D64 under a
+        // global F default — each column read back exact vs generated truth.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "3"),
+            ("$TOT", "2"),
+            ("$P1B", "16"), ("$P1DATATYPE", "I"), ("$P1E", "0,0"), ("$P1N", "FS"), ("$P1R", "65535"),
+            ("$P2B", "32"), ("$P2DATATYPE", "F"), ("$P2E", "0,0"), ("$P2N", "FL1"), ("$P2R", "262144"),
+            ("$P3B", "64"), ("$P3DATATYPE", "D"), ("$P3E", "0,0"), ("$P3N", "FL2"), ("$P3R", "262144"),
+            ("$CYT", "TiterSynthetic"),
+        ]);
+        let mut data = Vec::new();
+        for (i, f, d) in [(7i16, 1.5f32, 100.25f64), (8i16, 2.5f32, 200.75f64)] {
+            data.extend_from_slice(&i.to_le_bytes());
+            data.extend_from_slice(&f.to_le_bytes());
+            data.extend_from_slice(&d.to_le_bytes());
+        }
+        let bytes = synth_raw_fcs("FCS3.2", &pairs, &data, &[], false);
+        let sample = read_synth("plane7-32-mixed", &bytes).expect("FCS 3.2 mixed datatypes must read");
+        assert_eq!(sample.version, "FCS3.2");
+        assert_eq!(sample.columns[0], vec![7.0, 8.0]);
+        assert_eq!(sample.columns[1], vec![1.5, 2.5]);
+        assert_eq!(sample.columns[2], vec![100.25, 200.75]);
+    }
+
+    #[test]
+    fn plane7_flow_datatype_global_float_on_fcs20_pinned() {
+        // Pinned interpretation: FCS 2.0 defines only I/A $DATATYPE, but a
+        // declared F with $P1B 32 has exactly one decoding (the crate and
+        // Titer agree, no width coercion) — reads exact, header aside.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "32"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let bytes = synth_raw_fcs("FCS2.0", &pairs, &plane7_f32_data(&[100.5, 200.5]), &[], false);
+        let sample = read_synth("plane7-20-float", &bytes).expect("declared F on FCS2.0 reads (pinned)");
+        assert_eq!(sample.columns[0], vec![100.5, 200.5]);
+    }
+
+    #[test]
+    fn plane7_flow_datatype_f64_bits_under_f_refused() {
+        // $DATATYPE F with $P1B 64: F is float32 by definition (64-bit
+        // floats are D) — refuse naming $P1B, never coerce the width.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "64"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let data: Vec<u8> = [100.5f64, 200.5].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &data, &[], false);
+        let err = read_synth("plane7-f64-under-f", &bytes)
+            .expect_err("F with $P1B 64 must be refused");
+        assert!(err.contains("unsupported data") && err.contains("$P1B") && err.contains("64"), "gate refusal must name $P1B 64: {err}");
+    }
+
+    #[test]
+    fn plane7_flow_datatype_bitpacked_float_refused_named() {
+        // Bit-packed widths are integer-only: F with $P1B 10 must be
+        // refused by Titer's gate naming the parameter, not fall through
+        // to a downstream decode error.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "10"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "1024"),
+        ]);
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &[0xFF, 0x80], &[], false);
+        let err = read_synth("plane7-bitpacked-f", &bytes)
+            .expect_err("bit-packed float data must be refused");
+        assert!(err.contains("bit-packed $P1B"), "gate refusal must name bit-packed $P1B: {err}");
+    }
+
+    #[test]
+    fn plane7_flow_datatype_lying_width_refused_32() {
+        // Regression pin: FCS 3.2 $P1DATATYPE D with $P1B 32 (a lying
+        // width) is refused naming the parameter — never coerced to 64.
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "I"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "32"),
+            ("$P1DATATYPE", "D"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let bytes = synth_raw_fcs("FCS3.2", &pairs, &plane7_f32_data(&[100.5, 200.5]), &[], false);
+        let err = read_synth("plane7-lying-width", &bytes)
+            .expect_err("D with $P1B 32 must be refused");
+        assert!(err.contains("$P1B") && err.contains("32"), "refusal must name $P1B 32: {err}");
+        assert!(err.contains("$P1DATATYPE"), "refusal must name $P1DATATYPE: {err}");
+    }
+
+    #[test]
+    fn plane7_flow_datatype_truncated_data_refused() {
+        // Pinned: $TOT 2 but DATA holds 1.5 f32 events — the crate
+        // refuses loud with exact byte counts (base behaviour, kept).
+        let mut pairs = plane7_pairs();
+        pairs.extend([
+            ("$DATATYPE", "F"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "32"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+        ]);
+        let mut data = plane7_f32_data(&[100.5]);
+        data.extend_from_slice(&[0x00, 0x00]);
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &data, &[], false);
+        let err = read_synth("plane7-truncated", &bytes)
+            .expect_err("DATA shorter than $TOT × width must be refused");
+        assert!(err.contains("Insufficient data"), "refusal must name the shortfall: {err}");
+    }
+
+    // ── Plane 7 Lane B: $PnB/$PnR/$PnS exact-key retrieval ─────────────
+    //
+    // FCS keywords are case-insensitive and often space-padded (Bug
+    // #124), so $P<n>B/$P<n>R/$P<n>S must resolve by exact parameter
+    // number under the same folded matching every other reader path
+    // uses (`lookup`: exact spelling wins, last occurrence wins within
+    // a spelling class) — never the crate's exact-key map alone, which
+    // silently zeroes variant-spelled ranges (breaking $PnE
+    // linearisation over a present $p1r) and, for $PnB/$PnN, refuses
+    // spec-valid files outright. Synthetic files only, generated truth.
+
+    fn p7_base_pairs() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("$BYTEORD", "1,2,3,4"), ("$DATATYPE", "F"), ("$MODE", "L"), ("$PAR", "1"),
+            ("$TOT", "2"), ("$P1B", "32"), ("$P1N", "FS"), ("$P1R", "262144"),
+            ("$P1S", "FITC"), ("$FIL", "probe.fcs"), ("$CYT", "ProbeCyt"),
+            ("$BEGINANALYSIS", "0"), ("$ENDANALYSIS", "0"), ("$BEGINSTEXT", "0"),
+            ("$ENDSTEXT", "0"), ("$NEXTDATA", "0"),
+        ]
+    }
+
+    fn p7_swap<'a>(
+        pairs: &[(&'a str, &'a str)],
+        from: &str,
+        key: &'a str,
+        val: &'a str,
+    ) -> Vec<(&'a str, &'a str)> {
+        pairs.iter().map(|(k, v)| if *k == from { (key, val) } else { (*k, *v) }).collect()
+    }
+
+    fn p7_dropk<'a>(pairs: &[(&'a str, &'a str)], key: &str) -> Vec<(&'a str, &'a str)> {
+        pairs.iter().filter(|(k, _)| *k != key).cloned().collect()
+    }
+
+    fn p7_float_data(values: &[f32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    fn p7_read(
+        name: &str,
+        pairs: &[(&str, &str)],
+        data: &[u8],
+    ) -> Result<ReadFcsSample, String> {
+        read_synth(name, &synth_raw_fcs("FCS3.1", pairs, data, &[], false))
+    }
+
+    #[test]
+    fn plane7_variant_param_keywords_read_exact_values() {
+        // Lowercase suffix spellings ($P1b/$p1R/$P1s) with an exact
+        // $P1N: the file must open and report ITS OWN bits/range/stain.
+        // Base: the crate refuses the file (exact-key $PnB lookup).
+        let pairs = p7_swap(&p7_base_pairs(), "$P1B", "$P1b", "32");
+        let pairs = p7_swap(&pairs, "$P1R", "$p1R", "262144");
+        let pairs = p7_swap(&pairs, "$P1S", "$P1s", "FITC");
+        let sample = p7_read("p7-variant", &pairs, &p7_float_data(&[100.0, 200.0]))
+            .expect("variant-spelled $PnB/$PnR/$PnS must open");
+        assert_eq!(sample.parameters.len(), 1);
+        let p = &sample.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 262144, Some("FITC")));
+        assert_eq!(sample.columns[0], vec![100.0, 200.0]);
+    }
+
+    #[test]
+    fn plane7_padded_param_keyword_names_read_exact_values() {
+        // Space-padded keyword NAMES (vendor sloppiness, Bug #124).
+        let pairs = p7_swap(&p7_base_pairs(), "$P1B", "$P1B ", "32");
+        let pairs = p7_swap(&pairs, "$P1R", " $P1R", "262144");
+        let pairs = p7_swap(&pairs, "$P1S", "$P1S ", "FITC");
+        let sample = p7_read("p7-padded-keys", &pairs, &p7_float_data(&[100.0, 200.0]))
+            .expect("space-padded $Pn keyword names must open");
+        let p = &sample.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 262144, Some("FITC")));
+    }
+
+    #[test]
+    fn plane7_lowercase_p1n_reads() {
+        let pairs = p7_swap(&p7_base_pairs(), "$P1N", "$p1n", "FS");
+        let sample = p7_read("p7-lower-n", &pairs, &p7_float_data(&[100.0, 200.0]))
+            .expect("lowercase $p1n must open");
+        assert_eq!(sample.parameters[0].name, "FS");
+        assert_eq!(sample.parameters[0].range, 262144);
+    }
+
+    #[test]
+    fn plane7_pne_linearises_over_lowercase_pnr() {
+        // $PnE linearisation needs $PnR; a present-but-variant $p1r must
+        // supply it. Base kept the raw column (510) with a "cannot
+        // linearise without a usable $PnR" warning over a file that
+        // DOES carry $PnR — wrong data, silently.
+        let pairs = p7_swap(&p7_base_pairs(), "$P1R", "$p1r", "1024");
+        let mut pairs = pairs;
+        pairs.push(("$P1E", "4,0.1024"));
+        let sample = p7_read("p7-pne", &pairs, &p7_float_data(&[510.0, 0.0]))
+            .expect("the $PnE file must open");
+        assert_eq!(sample.parameters[0].range, 1024);
+        let expected = 0.1024f64 * 10f64.powf(4.0 * 510.0 / 1024.0);
+        let got = sample.columns[0][0] as f64;
+        assert!((got - expected).abs() < 0.01, "linearised {got} must equal generated truth {expected}");
+        assert!(
+            !sample.warnings.iter().any(|w| w.contains("cannot linearise")),
+            "no linearisation refusal may stand over a present $PnR: {:?}",
+            sample.warnings
+        );
+    }
+
+    #[test]
+    fn plane7_lowercase_fil_cyt_resolve() {
+        // $FIL/$CYT variant spellings must not silently fall back to the
+        // file stem / no instrument.
+        let pairs = p7_swap(&p7_base_pairs(), "$FIL", "$fil", "Dated Sample.fcs");
+        let pairs = p7_swap(&pairs, "$CYT", "$cyt", "ProbeCyt");
+        let sample = p7_read("p7-filcase", &pairs, &p7_float_data(&[100.0, 200.0]))
+            .expect("the $fil/$cyt file must open");
+        assert_eq!(sample.name, "Dated Sample.fcs");
+        assert_eq!(sample.instrument.as_deref(), Some("ProbeCyt"));
+    }
+    #[test]
+    fn plane7_exact_spelling_wins_over_variant() {
+        // Regression pins (pass on base, must keep passing): an exact
+        // spelling beats a case variant in either order, and duplicate
+        // exact spellings read last-wins — the `lookup` contract.
+        let data = p7_float_data(&[100.0, 200.0]);
+        let mut g2 = p7_swap(&p7_base_pairs(), "$P1R", "$P1R", "200");
+        g2.push(("$p1r", "100"));
+        let s = p7_read("p7-g2", &g2, &data).expect("opens");
+        assert_eq!(s.parameters[0].range, 200, "exact before variant must win");
+
+        let mut g3 = p7_swap(&p7_base_pairs(), "$P1R", "$p1r", "100");
+        g3.push(("$P1R", "200"));
+        let s = p7_read("p7-g3", &g3, &data).expect("opens");
+        assert_eq!(s.parameters[0].range, 200, "exact after variant must win");
+
+        let mut f = p7_base_pairs();
+        f.push(("$P1R", "200"));
+        let s = p7_read("p7-f", &f, &data).expect("opens");
+        assert_eq!(s.parameters[0].range, 200, "duplicate exact must read last-wins");
+    }
+
+    #[test]
+    fn plane7_28_params_keep_own_keywords() {
+        // Alignment guard: 28 parameters, each with its OWN range/stain
+        // (1000+n / S{n}) — no $P1-vs-$P12 bleed, no off-by-one.
+        let mut pairs: Vec<(String, String)> = vec![
+            ("$BYTEORD".into(), "1,2,3,4".into()),
+            ("$DATATYPE".into(), "F".into()),
+            ("$MODE".into(), "L".into()),
+            ("$PAR".into(), "28".into()),
+            ("$TOT".into(), "2".into()),
+        ];
+        for n in 1..=28 {
+            pairs.push((format!("$P{n}B"), "32".into()));
+            pairs.push((format!("$P{n}N"), format!("Param{n}")));
+            pairs.push((format!("$P{n}R"), format!("{}", 1000 + n)));
+            pairs.push((format!("$P{n}S"), format!("S{n}")));
+        }
+        for k in ["$BEGINANALYSIS", "$ENDANALYSIS", "$BEGINSTEXT", "$ENDSTEXT"] {
+            pairs.push((k.into(), "0".into()));
+        }
+        pairs.push(("$NEXTDATA".into(), "0".into()));
+        let borrowed: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let values: Vec<f32> = (0..56).map(|k| k as f32).collect();
+        let sample = p7_read("p7-28", &borrowed, &p7_float_data(&values)).expect("28-param file opens");
+        assert_eq!(sample.parameters.len(), 28);
+        for (i, p) in sample.parameters.iter().enumerate() {
+            let n = i + 1;
+            assert_eq!(p.name, format!("Param{n}"), "parameter {n} name");
+            assert_eq!((p.bits, p.range), (32, 1000 + n), "parameter {n} bits/range");
+            assert_eq!(p.stain.as_deref(), Some(format!("S{n}").as_str()), "parameter {n} stain");
+        }
+    }
+
+    #[test]
+    fn plane7_escaped_and_nonascii_stains_survive() {
+        // Regression pins: doubled-delimiter escaping (FCS 3.1) and
+        // non-ASCII UTF-8 in values read back verbatim.
+        let data = p7_float_data(&[100.0, 200.0]);
+        let pairs = p7_swap(&p7_base_pairs(), "$P1S", "$P1S", "A/B");
+        let s = p7_read("p7-esc", &pairs, &data).expect("opens");
+        assert_eq!(s.parameters[0].stain.as_deref(), Some("A/B"));
+
+        let pairs = p7_swap(&p7_base_pairs(), "$P1S", "$P1S", "PE-Cy7™");
+        let s = p7_read("p7-uni", &pairs, &data).expect("opens");
+        assert_eq!(s.parameters[0].stain.as_deref(), Some("PE-Cy7™"));
+
+        let pairs = p7_swap(&p7_base_pairs(), "$P1N", "$P1N", "FLÜ1");
+        let s = p7_read("p7-unin", &pairs, &data).expect("opens");
+        assert_eq!(s.parameters[0].name, "FLÜ1");
+    }
+
+    #[test]
+    fn plane7_missing_p2n_is_loud() {
+        // A $PAR=2 file with no $P2N must refuse naming $P2N — never
+        // shift $P2's keywords onto a neighbouring parameter.
+        let pairs: Vec<(&str, &str)> = vec![
+            ("$BYTEORD", "1,2,3,4"), ("$DATATYPE", "F"), ("$MODE", "L"), ("$PAR", "2"),
+            ("$TOT", "2"), ("$P1B", "32"), ("$P1N", "FS"), ("$P1R", "111"),
+            ("$P2B", "32"), ("$P2R", "222"), ("$BEGINANALYSIS", "0"), ("$ENDANALYSIS", "0"),
+            ("$BEGINSTEXT", "0"), ("$ENDSTEXT", "0"), ("$NEXTDATA", "0"),
+        ];
+        let err = p7_read("p7-gap", &pairs, &p7_float_data(&[1.0, 2.0, 3.0, 4.0]))
+            .expect_err("a missing $P2N must be refused");
+        assert!(err.contains("$P2N"), "refusal must name $P2N: {err}");
+    }
+
+    #[test]
+    fn plane7_nonnumeric_pnr_warns() {
+        // Present-but-unparseable $PnR: range reads unknown (0, dropped
+        // downstream) WITH a warning naming the keyword and value —
+        // never a silent zero.
+        let pairs = p7_swap(&p7_base_pairs(), "$P1R", "$P1R", "big");
+        let s = p7_read("p7-bad-r", &pairs, &p7_float_data(&[100.0, 200.0])).expect("opens");
+        assert_eq!(s.parameters[0].range, 0);
+        assert!(
+            s.warnings.iter().any(|w| w.contains("$P1R") && w.contains("big")),
+            "the $P1R warning must name keyword and value: {:?}",
+            s.warnings
+        );
+    }
+
+    #[test]
+    fn plane7_padded_values_whitespace_stain_and_missing() {
+        // Regression pins: space-padded VALUES trim-read; a
+        // whitespace-only stain is no stain; missing $PnR/$PnS read
+        // unknown without inventing values; junk $P0 keywords never
+        // land on parameter 1.
+        let data = p7_float_data(&[100.0, 200.0]);
+
+        let pairs = p7_swap(&p7_base_pairs(), "$P1B", "$P1B", " 32 ");
+        let pairs = p7_swap(&pairs, "$P1R", "$P1R", " 262144");
+        let pairs = p7_swap(&pairs, "$P1S", "$P1S", " FITC ");
+        let s = p7_read("p7-padval", &pairs, &data).expect("opens");
+        let p = &s.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 262144, Some("FITC")));
+
+        let pairs = p7_swap(&p7_base_pairs(), "$P1S", "$P1S", "   ");
+        let s = p7_read("p7-ws", &pairs, &data).expect("opens");
+        assert_eq!(s.parameters[0].stain, None);
+
+        let pairs = p7_dropk(&p7_dropk(&p7_base_pairs(), "$P1R"), "$P1S");
+        let s = p7_read("p7-miss", &pairs, &data).expect("opens");
+        let p = &s.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 0, None));
+
+        let mut pairs = vec![("$P0B", "8"), ("$P0R", "999")];
+        pairs.extend(p7_base_pairs());
+        let s = p7_read("p7-junk0", &pairs, &data).expect("opens");
+        let p = &s.parameters[0];
+        assert_eq!((p.bits, p.range, p.stain.as_deref()), (32, 262144, Some("FITC")));
+    }}

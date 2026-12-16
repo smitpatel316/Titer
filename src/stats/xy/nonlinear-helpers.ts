@@ -668,6 +668,14 @@ export function computeWeights(
   // Prism multiplies each weighting factor by N when fitting means.
   const ns = first.ns;
   if (ns && ns.some((n) => n !== 1)) weights = weights!.map((w, i) => w * ns[i]);
+  // L1: an extreme fitted value can overflow a weight to Infinity (1/Y at
+  // Y = 1e-320) or underflow it to 0 (1/Y² at Y = 1e200) — spelled into R
+  // that leaked as "object 'Infinity' not found". Refuse plainly instead.
+  if (weights!.some((w) => !Number.isFinite(w) || w <= 0))
+    return {
+      error:
+        "These weights overflow or underflow — a weight is infinite or zero, so a fitted value is too close to 0 (or too large) for this weighting. Fit without weighting, or check the extreme values.",
+    };
   return { weights };
 }
 
@@ -1707,7 +1715,9 @@ export async function dontFitParsed(
   const sst = scaled.reduce((s, y) => s + (y - mean) ** 2, 0);
   const df = n - k;
   const stats: StatRow[] = [
-    { label: "R squared", value: sst === 0 ? null : 1 - ss / sst },
+    // Exact-identical Y, not sst === 0 alone: the TS mean of six 0.1s is not
+    // exactly 0.1, so constant Y leaves SST ≈ 1.2e-33 of dust (L1).
+    { label: "R squared", value: sst === 0 || ys.every((y) => y === ys[0]) ? null : 1 - ss / sst },
     { label: "Sy.x", value: df > 0 ? Math.sqrt(ss / df) : null },
     { label: "Sum of squares", value: ss },
     { label: "Degrees of freedom", value: df },
@@ -2022,7 +2032,11 @@ export async function assembleResult(
     params?.fitMethod === "robust" ? "Robust fit" : params?.fitMethod === "poisson" ? "Poisson fit" : "Least-squares fit";
   const notes =
     `${methodLabel} ("${MODEL_LABEL[model]}") of ${sets.map((s) => `“${s.name}”`).join(" and ")} on “${xCol.name}”. ` +
-    `95% CIs are asymptotic (from each parameter's standard error${spec.terms.includes("S") ? "; the asymmetry S's, on its log" : ""}).` +
+    (params?.ciMethod === "profile"
+      ? spec.kind === "lm"
+        ? "95% CIs are profile-likelihood intervals (for a linear model they equal the Wald intervals exactly)."
+        : "95% CIs are profile-likelihood intervals (extra-sum-of-squares inversion, as Prism's Confidence tab); derived quantities that are transforms of a parameter inherit them, other derived CIs remain asymptotic."
+      : `95% CIs are asymptotic (from each parameter's standard error${spec.terms.includes("S") ? "; the asymmetry S's, on its log" : ""}).`) +
     frameworkNotes(params, coefficients, first) +
     unstableNote(parsed) +
     ambiguousNote(parsed) +

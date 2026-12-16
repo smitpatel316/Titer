@@ -120,7 +120,7 @@ export function CreateSeriesDialog({
           </p>
         )}
         {target.overwritesFor(spec.count) > 0 && (
-          <p className="text-small text-red-600">
+          <p className="text-small text-support-red">
             This replaces{" "}
             {target.overwritesFor(spec.count) === 1
               ? "1 existing value"
@@ -129,7 +129,7 @@ export function CreateSeriesDialog({
           </p>
         )}
         <p className="text-small text-secondary">At most {MAX_SERIES_VALUES.toLocaleString()} values at a time.</p>
-        {problem && <p className="text-small text-red-600">{problem}</p>}
+        {problem && <p className="text-small text-support-red">{problem}</p>}
       </div>
     </Dialog>
   );

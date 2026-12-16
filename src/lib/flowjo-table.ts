@@ -339,7 +339,16 @@ export function applyFlowJoMapping(
   mapping: FlowJoColumnMapping,
 ): { rows: string[][]; notes: string[] } {
   const header = rows[headerRow] ?? [];
-  const body = rows.slice(headerRow + 1).filter((r) => r.some((c) => c.trim() !== ""));
+  const rawBody = rows.slice(headerRow + 1);
+  const body = rawBody.filter((r) => r.some((c) => c.trim() !== ""));
+  // Low87: the shared filter drops all-blank records before rowsToTable
+  // can count them, so the mapping itself reports the drop — the same
+  // skipped-row note an ordinary import produces.
+  const droppedEmpty = rawBody.length - body.length;
+  const emptyNotes =
+    droppedEmpty > 0
+      ? [`${droppedEmpty} empty row${droppedEmpty === 1 ? "" : "s"} ${droppedEmpty === 1 ? "was" : "were"} skipped.`]
+      : [];
   if (mapping.layout === "long") {
     const sampleAt = mapping.columns.indexOf("sample");
     const popAt = mapping.columns.indexOf("population");
@@ -377,6 +386,7 @@ export function applyFlowJoMapping(
     return {
       rows: out,
       notes: [
+        ...emptyNotes,
         `Pivoted the long FlowJo table: ${samples.length} sample${samples.length === 1 ? "" : "s"} × ${pairs.length} population/statistic column${pairs.length === 1 ? "" : "s"}.`,
       ],
     };
@@ -392,6 +402,7 @@ export function applyFlowJoMapping(
   return {
     rows: out,
     notes: [
+      ...emptyNotes,
       `Mapped the wide FlowJo table: ${body.length} sample row${body.length === 1 ? "" : "s"}, ${ordered.length - (sampleAt !== -1 ? 1 : 0)} statistic column${ordered.length - (sampleAt !== -1 ? 1 : 0) === 1 ? "" : "s"}${ignored > 0 ? `, ${ignored} column${ignored === 1 ? "" : "s"} ignored` : ""}.`,
     ],
   };

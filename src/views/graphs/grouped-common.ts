@@ -7,6 +7,7 @@ import type { GraphOptions } from "../../store/types";
 import type { GraphFigure } from ".";
 import { groupsOf, type Column } from "../../lib/dataset";
 import {
+  errorBandTraces,
   rowCountOf,
   rowLabels,
   rowValues,
@@ -26,6 +27,10 @@ import {
   superimposedPositions,
   scatterOffsets,
   sideBySide,
+  barBaseOf,
+  barLabelParts,
+  barValuesOf,
+  pointOffsetOf,
   type Paint,
 } from "./plot-helpers";
 import { pointKeyOf } from "../../lib/columns";
@@ -140,7 +145,7 @@ export function buildGroupedBars(
       name: g.name,
       orientation: horizontal ? "h" : "v",
       [horizontal ? "y" : "x"]: x,
-      [horizontal ? "x" : "y"]: center,
+      [horizontal ? "x" : "y"]: mode === "group" ? barValuesOf(options, center) : center,
       // Explicit width: Plotly centers an explicit-width bar on its x, so
       // the bars keep their category-axis width when the axis goes numeric.
       ...(barWidth !== undefined ? { width: barWidth } : {}),
@@ -150,6 +155,10 @@ export function buildGroupedBars(
             [horizontal ? "error_x" : "error_y"]: paint.errorBars(g.name, i, errArr, errMinusArr),
           }
         : {}),
+      // Value labels and a moved baseline (seq 360/364) are the grouped-bar
+      // chart's; a stack's segments are cumulative, so neither applies there.
+      ...(mode === "group" ? barBaseOf(options) : {}),
+      ...(mode === "group" ? barLabelParts(options, center) : {}),
       hoverinfo: horizontal ? "y+x" : "x+y",
     };
   });
@@ -181,6 +190,20 @@ export function buildGroupedBars(
             pointKeys.push(pointKeyOf(c.name, r));
           }
         });
+      }
+      // Hand-nudged points (seq 365): the overlay points carry keys, so a
+      // nudge moves its point — dx along the graph's X axis, dy along Y
+      // (swapped with the axes on a horizontal graph, whose value axis is X).
+      for (let k = 0; k < pointKeys.length; k++) {
+        const o = pointOffsetOf(options, pointKeys[k]);
+        if (!o) continue;
+        if (horizontal) {
+          px[k] += o.y;
+          py[k] += o.x;
+        } else {
+          px[k] += o.x;
+          py[k] += o.y;
+        }
       }
       data.push({
         type: "scatter",
@@ -262,13 +285,14 @@ export function buildGroupedLines(
   const values = options.rowsAt === "values" ? rowValues(columns, titles) : undefined;
   const x = values ?? labels.map((_, i) => i);
 
-  const data = groups.map((g, i) => {
+  const band = options.errorStyle === "band";
+  const data = groups.flatMap((g, i) => {
     // One group, one series: its center/error override governs every row.
     const { center, error, errorMinus } =
       summary === "replicates"
         ? perRowStats(g.columns, rows, seriesCenter(options.series, g.name, options.center), seriesError(options.series, g.name, options.error))
         : perRowSummaryStats(g.columns, rows, summary, seriesError(options.series, g.name, options.error));
-    return {
+    const trace = {
       type: "scatter",
       mode: "lines+markers",
       name: g.name,
@@ -278,7 +302,7 @@ export function buildGroupedLines(
       connectgaps: false,
       line: paint.line(g.name, i),
       marker: seriesMarker(paint, g.name, i),
-      ...(error
+      ...(error && !band
         ? {
             error_y: paint.errorBars(
               g.name,
@@ -290,9 +314,20 @@ export function buildGroupedLines(
         : {}),
       hoverinfo: "x+y",
     };
+    return band && error
+      ? [...errorBandTraces(paint, options, g.name, i, x, center, error, errorMinus ?? undefined, { legendgroup: g.name }), trace]
+      : [trace];
   });
 
-  return { data, layout: groupedScatterLayout(options, labels, groups.length, undefined, groups.map((g) => g.name), !!values) };
+  const fig: GraphFigure = {
+    data,
+    layout: groupedScatterLayout(options, labels, groups.length, undefined, groups.map((g) => g.name), !!values),
+  };
+  // Past the dense threshold the points (and their thinned error bars)
+  // draw on the dense layer — numeric rows only: WebGL points cannot sit
+  // on a category axis (measured: their labels vanish), so the labels
+  // reading keeps its whole SVG traces.
+  return values ? densify(fig, options) : fig;
 }
 
 /** Interleaved scatter (individual values): every replicate as a jittered point,
@@ -335,8 +370,11 @@ export function buildGroupedScatter(
         g.columns.forEach((c, ci) => {
           const v = c.byRow[r] ?? null;
           if (v != null) {
-            px.push(basePos(r) + offs[ci]);
-            py.push(v);
+            // Hand-nudged points (seq 365): dx in category-slot units
+            // along X, dy in value units along Y.
+            const o = pointOffsetOf(options, pointKeyOf(c.name, r));
+            px.push(basePos(r) + offs[ci] + (o?.x ?? 0));
+            py.push(v + (o?.y ?? 0));
             pointKeys.push(pointKeyOf(c.name, r));
           }
         });

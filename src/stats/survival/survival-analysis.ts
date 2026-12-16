@@ -30,18 +30,24 @@ const DEFAULTS: SurvivalParams = { curveTest: "logrank", correction: "holm" };
 
 /** R: `chi`, the chi-square comparing groups 1…k of subjects `t`, `s`, `g` by `test`
  *  (`gehan` sums each group's O − E and their covariance, every event time weighted by
- *  the number at risk); `hr`, the log-rank hazard ratio of the first group to the second. */
+ *  the number at risk); `hr`, the log-rank hazard ratio of the first group to the second.
+ *  `sdiff` is survdiff guarded: at tiny time scales survdiff's chi-square solve is
+ *  exactly singular (Lapack dgesv), and it also errors when the variance is zero
+ *  (every subject at risk had an event at one time), so tiny times are rescaled
+ *  (survdiff depends only on orderings and ties) and a still-failing fit is NULL,
+ *  which callers read as an undefined comparison, never a crash. */
 const R_TESTS = `
 gehan<-function(t,s,g,k){u<-sort(unique(t[s==1]));Z<-numeric(k);V<-matrix(0,k,k)
 for(x in u){n<-tabulate(g[t>=x],k);d<-tabulate(g[t==x&s==1],k);N<-sum(n);D<-sum(d)
 Z<-Z+N*(d-n*D/N);if(N>1)V<-V+N^2*D*(N-D)/(N-1)*(diag(n/N,k)-outer(n/N,n/N))}
 list(Z=Z,V=V)}
 quad<-function(Z,V){m<-length(Z)-1;tryCatch(drop(Z[1:m]%*%solve(V[1:m,1:m,drop=FALSE],Z[1:m])),error=function(e) NA_real_)}
+sdiff<-function(tt,ss,gg,kk){m<-max(tt);ts<-if(m<1e-4&&m>0)tt/m else tt;d<-tryCatch(survival::survdiff(survival::Surv(ts,ss)~factor(gg,levels=1:kk)),error=function(e)NULL);if(is.null(d)&&identical(ts,tt))d<-tryCatch(survival::survdiff(survival::Surv(tt/m,ss)~factor(gg,levels=1:kk)),error=function(e)NULL);d}
 chi<-function(t,s,g,k,test){if(test=="gehan"){w<-gehan(t,s,g,k);return(quad(w$Z,w$V))}
-d<-survival::survdiff(survival::Surv(t,s)~factor(g,levels=1:k))
-if(test=="trend"){x<-1:k;return(sum(x*(d$obs-d$exp))^2/drop(x%*%d$var%*%x))}
-d$chisq}
-hr<-function(t,s,g){d<-survival::survdiff(survival::Surv(t,s)~factor(g,levels=1:2));d$obs[1]/d$exp[1]/(d$obs[2]/d$exp[2])}`;
+d<-sdiff(t,s,g,k);if(is.null(d))return(NA_real_)
+if(test=="trend"){x<-1:k;v<-drop(x%*%d$var%*%x);return(if(v>0)sum(x*(d$obs-d$exp))^2/v else NA_real_)}
+if(sum(abs(d$var))==0)NA_real_ else d$chisq}
+hr<-function(t,s,g){d<-sdiff(t,s,g,2);if(is.null(d)||d$obs[1]==0||d$obs[2]==0)NA_real_ else d$obs[1]/d$exp[1]/(d$obs[2]/d$exp[2])}`;
 
 export async function runSurvival(columns: Column[], params: SurvivalParams | undefined): Promise<AnalysisOutcome> {
   // The wizard's defaults (log-rank, Holm): a run with no params — MCP with
@@ -71,15 +77,31 @@ export async function runSurvival(columns: Column[], params: SurvivalParams | un
 t<-${rVec(groups.flatMap((g) => g.x))};s<-${rVec(groups.flatMap((g) => g.y))}
 g<-${rVec(groups.flatMap((g, i) => g.x.map(() => i + 1)))};k<-${k}
 x<-tryCatch(chi(t,s,g,k,"${test}"),error=function(e) NA_real_);df<-${test === "trend" ? 1 : k - 1}
-q<-quantile(survival::survfit(survival::Surv(t,s)~factor(g,levels=1:k),conf.type="log-log"),0.5)
-d<-survival::survdiff(survival::Surv(t,s)~factor(g,levels=1:k));v<-d$var[1,1]
+# Divide by max(t) — never multiply by its reciprocal, which overflows to Inf at subnormal scales.
+sc<-if(max(t)<1e-4||max(t)>1e4)max(t) else 1
+# survfit's timefix merges times within ~1.49e-8 (absolute) of each other. On
+# the scaled times that tolerance would swallow distinct small event times
+# beside a huge one (A=[1,3,5], B=[2,4,1e8] medians 3,4 became 1,1), and
+# multiplying the quantiles back cannot unmerge them. So in the LARGE-time
+# branch, establish the tie groups on the RAW times first (adjacent sorted
+# gaps under the same tolerance chain into one group, represented by its
+# first time — survfit's own rule), then fit the scaled representatives
+# with timefix off so no second, scaled tolerance re-decides them. The
+# tiny-time branch keeps the established rescue (scale to O(1), timefix on
+# the scaled times): at subnormal scales every raw gap is under the
+# absolute tolerance, so raw tie groups would merge distinct times the
+# rescue legitimately separates.
+ta<-t;tf<-max(t)>1e4
+if(tf){u<-sort(unique(t));gp<-cumsum(c(TRUE,diff(u)>=sqrt(.Machine$double.eps)));fs<-u[!duplicated(gp)];ta<-fs[gp[match(t,u)]]}
+q<-quantile(survival::survfit(survival::Surv(ta/sc,s)~factor(g,levels=1:k),conf.type="log-log",timefix=!tf),0.5)
+d<-sdiff(t,s,g,k);derr<-is.null(d);v<-if(derr)NA_real_ else d$var[1,1];vall0<-if(derr)0 else as.numeric(sum(abs(d$var))==0)
 # BUG-REPORT Round 2 #66: mh/lr are 2-group ratios only (k==2), and
 # undefined when the risk sets never overlap (v==0) — NA, never Inf/NaN.
 hrOk<-k==2&&is.finite(v)&&v>0;L<-if(hrOk)(d$obs[1]-d$exp[1])/v else NA_real_
-lr0<-d$obs[1]/d$exp[1]/(d$obs[2]/d$exp[2]);lr0<-if(k==2&&is.finite(lr0))lr0 else NA_real_
+lr0<-if(derr)NA_real_ else d$obs[1]/d$exp[1]/(d$obs[2]/d$exp[2]);lr0<-if(k==2&&is.finite(lr0)&&lr0>0)lr0 else NA_real_
 c(chi=x,df=df,p=pchisq(x,df,lower.tail=FALSE),
-${groups.map((_, i) => `m_${i}=unname(q$quantile[${i + 1}]),lo_${i}=unname(q$lower[${i + 1}]),hi_${i}=unname(q$upper[${i + 1}])`).join(",")},
-v=v,
+${groups.map((_, i) => `m_${i}=unname(q$quantile[${i + 1}])*sc,lo_${i}=unname(q$lower[${i + 1}])*sc,hi_${i}=unname(q$upper[${i + 1}])*sc`).join(",")},
+v=v,derr=as.numeric(derr),vall0=vall0,
 mh=if(hrOk)exp(L) else NA_real_,mhlo=if(hrOk)exp(L-qnorm(0.975)/sqrt(v)) else NA_real_,mhhi=if(hrOk)exp(L+qnorm(0.975)/sqrt(v)) else NA_real_,
 lr=lr0,
 lrlo=if(k==2&&is.finite(lr0))lr0*exp(-qnorm(0.975)*sqrt(1/d$exp[1]+1/d$exp[2])) else NA_real_,
@@ -101,8 +123,12 @@ ${groups.map((_, i) => `sub_${i}=sum(g==${i + 1}),ev_${i}=sum(s[g==${i + 1}])`).
   // undefined: its chi-square 0 (P = 1) is an artefact of the generalized
   // inverse, and the hazard ratios are undefined. Show the comparison as
   // missing and say why, instead of a vacuous P = 1 with blank ratios.
-  // (The per-group medians are still meaningful.)
-  const disjoint = k === 2 && r.v === 0;
+  // (The per-group medians are still meaningful.) `vall0` is that check for
+  // any number of groups (the whole variance matrix zero); `derr` is
+  // survdiff itself failing — a zero variance at every event time, e.g.
+  // every subject at risk having an event at one tied time — where the
+  // medians still stand but no comparison exists.
+  const disjoint = r.derr === 1 || r.vall0 === 1;
   const stats: StatRow[] = [
     { label: "Chi-square", value: disjoint ? null : (r.chi ?? null) },
     { label: "df", value: r.df ?? null },
@@ -150,9 +176,11 @@ ${groups.map((_, i) => `sub_${i}=sum(g==${i + 1}),ev_${i}=sum(s[g==${i + 1}])`).
       "Kaplan-Meier curves (R's survival package). A median survival is the time the curve falls to 50%; " +
       "its 95% interval (log-log) is open (—) where the band never reaches 50%. " +
       (test === "trend" ? "The test for trend takes the groups in their table order as equally spaced. " : "") +
-      (disjoint
-        ? "The two groups' risk sets do not overlap — no subject from one group was at risk when the other group's events occurred — so the comparison and the hazard ratios cannot be computed; only the per-group medians above are meaningful. "
-        : "") +
+      (r.derr === 1
+        ? "The comparison could not be computed — the variance of the comparison is zero at the event times (for example, every subject at risk had an event at the same time), so only the per-group medians above are meaningful. "
+        : disjoint
+          ? `The ${k === 2 ? "two groups'" : "groups'"} risk sets do not overlap — no subject from one group was at risk when the other group's events occurred — so the comparison and the hazard ratios cannot be computed; only the per-group medians above are meaningful. `
+          : "") +
       (k === 2 && !disjoint ? "A hazard ratio above 1: the first group's events come sooner. " : "") +
       (k > 2 ? "A pairwise hazard ratio is the first group's to the second's (log-rank method)." : ""),
   };

@@ -43,6 +43,11 @@ const nameAt = (bytes: Bytes, at: number) => String.fromCharCode(...bytes.subarr
 /** A PNG's chunks, its pHYs (pixels per meter) and its software (tEXt) right after its
  *  header, IHDR. */
 function pngStamped(png: Bytes, dpi: number): Bytes[] {
+  // A truncated or non-PNG input errors here: stamping it anyway would
+  // write a corrupt file that looks like a successful export.
+  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (png.length < 33 || signature.some((b, i) => png[i] !== b))
+    throw new Error("The graph image is not a readable PNG — nothing was exported.");
   const ppm = Math.round(dpi / 0.0254);
   const phys = new Uint8Array(21);
   const view = new DataView(phys.buffer);
@@ -62,7 +67,9 @@ function pngStamped(png: Bytes, dpi: number): Bytes[] {
   const chunks = [png.subarray(0, 33), phys, text];
   const length = new DataView(png.buffer, png.byteOffset);
   for (let at = 33; at < png.length;) {
+    if (at + 8 > png.length) throw new Error("The graph image is a truncated PNG — nothing was exported.");
     const end = at + 12 + length.getUint32(at);
+    if (end > png.length) throw new Error("The graph image is a truncated PNG — nothing was exported.");
     if (!["pHYs", "eXIf"].includes(nameAt(png, at + 4))) chunks.push(png.subarray(at, end));
     at = end;
   }
@@ -72,6 +79,8 @@ function pngStamped(png: Bytes, dpi: number): Bytes[] {
 /** A JPEG's parts: its JFIF header saying `dpi`, its Exif saying its software, then its
  *  other headers (APP0 to APP15: a color profile…) and the image. */
 function jpegStamped(jpeg: Bytes, dpi: number): Bytes[] {
+  if (jpeg.length < 2 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8)
+    throw new Error("The graph image is not a readable JPEG — nothing was exported.");
   const density = [dpi >> 8, dpi & 255];
   // APP0, 16 bytes long: "JFIF", version 1.1, the unit (the inch), X and Y densities, no thumbnail.
   const jfif = new Uint8Array([0xff, 0xe0, 0, 16, ...ascii("JFIF"), 0, 1, 1, 1, ...density, ...density, 0, 0]);
@@ -106,7 +115,11 @@ function jpegStamped(jpeg: Bytes, dpi: number): Bytes[] {
   const parts = [jpeg.subarray(0, 2), jfif, exif];
   let at = 2;
   while (jpeg[at] === 0xff && jpeg[at + 1] >= 0xe0 && jpeg[at + 1] <= 0xef) {
-    const end = at + 2 + ((jpeg[at + 2] << 8) | jpeg[at + 3]);
+    if (at + 4 > jpeg.length) throw new Error("The graph image is a truncated JPEG — nothing was exported.");
+    const segLen = (jpeg[at + 2] << 8) | jpeg[at + 3];
+    if (segLen < 2) throw new Error("The graph image is a truncated JPEG — nothing was exported.");
+    const end = at + 2 + segLen;
+    if (end > jpeg.length) throw new Error("The graph image is a truncated JPEG — nothing was exported.");
     if (!["JFIF", "Exif", "Phot"].includes(nameAt(jpeg, at + 4))) parts.push(jpeg.subarray(at, end));
     at = end;
   }

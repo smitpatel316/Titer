@@ -43,6 +43,7 @@ import {
   modelSpec,
   parseFit,
   prepareFit,
+  profileCiStatements,
   withNlsControl,
   type AppliedFitOptions,
   type DerivedRow,
@@ -70,7 +71,7 @@ export {
   termLabel,
   type InvertMethod,
 } from "./nonlinear-helpers";
-export { coefficientsForSet } from "./nonlinear-global";
+export { aiccComparisonTable, coefficientsForSet, compareManyModelsRCode } from "./nonlinear-global";
 import {
   R_INTERP,
   assembleResult,
@@ -90,7 +91,7 @@ import {
   narrowToXY,
   type CurveOutlier,
 } from "./nonlinear-helpers";
-import { compareModels, comparisonRCode, runGlobalNonlinear } from "./nonlinear-global";
+import { compareManyModels, compareModels, comparisonRCode, runGlobalNonlinear } from "./nonlinear-global";
 
 export async function runNonlinearRegression(
   columnsIn: Column[],
@@ -278,10 +279,53 @@ export async function runNonlinearRegression(
     return { error: "The robust and Poisson fitting methods can't be combined with a global fit yet — fit each data set on its own first." };
   if (fitMethod !== "least-squares" && params?.interpolate)
     return { error: "The robust and Poisson fitting methods can't be combined with interpolation yet — fit the model first, then interpolate from it." };
+  // Seq 705: profile CIs run on the single/several-Y and interpolation
+  // paths; comparison and global fits build their own R and keep Wald,
+  // so the combination is refused rather than silently downgraded.
+  if (params?.ciMethod === "profile" && (comparingModels || comparingSets || global))
+    return { error: "Profile-likelihood confidence intervals can't be combined with comparing models, comparing two data sets, or a global fit yet — fit the curve on its own for profile intervals." };
   if (global && comparingSets)
     return { error: "A global fit can't be combined with comparing two data sets — the global fit already fits them together." };
   if (comparingModels && global)
     return { error: "A global fit can't be combined with comparing two models — fit the model globally first, then compare it with the other model." };
+  // Parity2 curve-fitting: several candidate models compared by AICc in
+  // one table. Same refusals as the pairwise comparison, plus its own.
+  const comparingMany = params?.compareModels !== undefined;
+  if (comparingMany) {
+    const list = params!.compareModels!;
+    if (!Array.isArray(list) || list.length === 0)
+      return { error: "Choose at least one model to compare with — or fit this model only." };
+    if (new Set(list).size !== list.length)
+      return { error: "Each model can appear once in a model comparison." };
+    for (const m of list) {
+      if (!Object.hasOwn(MODEL_LABEL, m)) return { error: `“${m}” is not a model that can be fitted.` };
+      if (m === model) return { error: "Choose models different from the primary model to compare with." };
+      if (m === "user-defined")
+        return { error: "A user-defined equation can't be a comparison model yet — compare built-in models, or fit the equation on its own." };
+    }
+    if (isUserDefinedModel)
+      return { error: "Comparing models can't be combined with a user-defined equation yet — fit the equation on its own first." };
+    if (comparingModels)
+      return { error: "Compare with one other model (compareModel) or several (compareModels) — not both at once." };
+    if (comparingSets)
+      return { error: "Compare with other models or another data set — not both at once." };
+    if (global)
+      return { error: "A global fit can't be combined with comparing models — fit the model globally first, then compare it with the other models." };
+    if (fixedNames.length || boundNames.length)
+      return { error: "Fixed parameters and bounds can't be combined with comparing models — compare the unconstrained fits." };
+    if (params?.interpolate)
+      return { error: "Interpolation can't be combined with comparing models — fit the model first, then interpolate from it." };
+    if (useRout)
+      return { error: "ROUT can't be combined with comparing models yet — fit the model with ROUT first, then compare it with the other models." };
+    if (fitMethod !== "least-squares")
+      return { error: "The robust and Poisson fitting methods can't be combined with comparing models yet — fit the model on its own first." };
+    // Sweep 128: the seq-705 profile refusal above names the pairwise
+    // comparison but not this several-model one (declared after it), so
+    // profile + compareModels silently downgraded to Wald. Refuse here
+    // too, with the same words.
+    if (params?.ciMethod === "profile")
+      return { error: "Profile-likelihood confidence intervals can't be combined with comparing models, comparing two data sets, or a global fit yet — fit the curve on its own for profile intervals." };
+  }
   if (global && params?.interpolate)
     return { error: "Interpolation can't be combined with a global fit — fit one curve first, then interpolate from it." };
   if (params?.interpolate && spec.logY)
@@ -322,6 +366,8 @@ export async function runNonlinearRegression(
   if (summaries && global)
     return { error: "A global fit can't be combined with a table of summaries yet — fit each data set on its own first." };
   if (summaries && comparingModels)
+    return { error: "Comparing models can't be combined with a table of summaries yet — fit each model on its own first." };
+  if (summaries && comparingMany)
     return { error: "Comparing models can't be combined with a table of summaries yet — fit each model on its own first." };
   if (summaries && params?.dontFit === true)
     return { error: "Plotting the initial-values curve isn't supported for a table of summaries — fit the curve instead." };
@@ -367,7 +413,7 @@ export async function runNonlinearRegression(
       };
     if (weightsScheme !== "none")
       return { error: "“Don't fit” plots the plain initial-values curve — it can't be combined with weighting." };
-    if (comparingModels || comparingSets || global || params?.interpolate || useRout)
+    if (comparingModels || comparingMany || comparingSets || global || params?.interpolate || useRout)
       return {
         error:
           "“Don't fit” plots one curve from its initial values — it can't be combined with comparing, a global fit, interpolation, or ROUT.",
@@ -413,7 +459,7 @@ export async function runNonlinearRegression(
   // branch) and would silently fit only the first.
   const multiYs = params?.ys !== undefined && params.ys.length > 1;
   if (multiYs) {
-    if (comparingSets || comparingModels || global || params?.interpolate)
+    if (comparingSets || comparingModels || comparingMany || global || params?.interpolate)
       return {
         error:
           "Fitting several Y data sets cannot be combined with comparing data sets or models, a global fit, or interpolation — fit one data set for those, or fit each data set separately.",
@@ -455,6 +501,7 @@ export async function runNonlinearRegression(
         ...(boundNames.length ? { bounds } : {}),
         ...(fitMethod !== "least-squares" ? { fitMethod } : {}),
         ...(difficultFitHandling !== "unstable" ? { difficultFitHandling } : {}),
+        ...(params?.ciMethod === "profile" ? { ciMethod: "profile" as const } : {}),
       };
       let applied: AppliedFitOptions;
       try {
@@ -612,6 +659,7 @@ export async function runNonlinearRegression(
     ...(boundNames.length ? { bounds } : {}),
     ...(fitMethod !== "least-squares" ? { fitMethod } : {}),
     ...(difficultFitHandling !== "unstable" ? { difficultFitHandling } : {}),
+    ...(params?.ciMethod === "profile" ? { ciMethod: "profile" as const } : {}),
   };
   // A table of summaries fits its means, each weighted by its N.
   let summaryE: [number, number] | undefined;
@@ -644,6 +692,10 @@ export async function runNonlinearRegression(
   // Comparing two models on the same data (plan 26's `compareModel` — the
   // plan's `compareWith` name is already the other data set's column).
   if (comparingModels) return compareModels(params, model, spec, first, xCol, weights, titles, columns);
+
+  // Parity2 curve-fitting: several candidate models on the same data,
+  // compared by AICc / ΔAICc / Akaike weights in one table.
+  if (comparingMany) return compareManyModels(params, model, spec, first, xCol, weights, titles, columns);
 
   // ROUT (upstream 1.0.9): the first set's outliers found, then left out of
   // its fit. Detection runs on the unfiltered points with the effective spec
@@ -820,9 +872,10 @@ export async function runNonlinearRegression(
     // inside the chain (retryChain takes it), so a summary/vcov failure
     // on a converged retry falls through to the next retry too.
     const rCode =
-      `x<-${rVec(first.xs)};y<-${rVec(first.ys)};${extraAssignments}${retryChain(effSpec, !!weights, bounds?.EC50?.[0], summaryE)};${R_INTERP}\n` +
+      `x<-${rVec(first.xs)};y<-${rVec(first.ys)};${extraAssignments}${retryChain(effSpec, !!weights, bounds?.EC50?.[0], summaryE)};` +
+      `${params?.ciMethod === "profile" ? profileCiStatements(effSpec, summaryE, boundNames.length ? bounds : undefined) : ""}${R_INTERP}\n` +
       `ix<-interp(m,${rVec(unknownY)},${lo},${hi},${spec.positiveX || spec.nonNegativeX ? "TRUE" : "FALSE"})\n` +
-      `${interpolationCode(effSpec, unknownY, lo, hi, summaryE)}c(${fitEntries(effSpec)},${interpNames})`;
+      `${interpolationCode(effSpec, unknownY, lo, hi, summaryE)}c(${fitEntries(effSpec, "", params?.ciMethod)},${interpNames})`;
     try {
       v = await evalNamedVector(rCode);
     } catch (err) {

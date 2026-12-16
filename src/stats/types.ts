@@ -47,6 +47,7 @@ export type AnalysisType =
   | "chi-square-gof"
   | "binomial-test"
   | "survival"
+  | "competing-risks"
   | "cox"
   | "mcnemar"
   | "cox-proportional-hazards"
@@ -227,7 +228,7 @@ export const NONLINEAR_MODELS = [
 ] as const;
 /** What comparing two curves asks: is the EC50 different, or does one curve fit both. */
 export const CURVE_COMPARISONS = ["ec50", "all"] as const;
-export const CORRELATION_METHODS = ["pearson", "spearman"] as const;
+export const CORRELATION_METHODS = ["pearson", "spearman", "kendall"] as const;
 /** The Transform functions (Prism's documented standard set — Prism 8 User
  *  Guide, "Transform data"): log10, ln, log2, sqrt, reciprocal, exp, square —
  *  plus Prism's arithmetic transforms (seq 205), which apply a constant K to
@@ -385,6 +386,15 @@ export function fdrQError(q: number): string | undefined {
  *  averaged over rows (main effect of the groups) and the row means averaged
  *  over groups (main effect of the rows). */
 export const POSTHOC_TARGETS = ["groups", "rows", "cells", "group-means", "row-means"] as const;
+/** How a two-way ANOVA's simple-effect comparisons are grouped into
+ *  multiplicity families (seq 704): `split` (the default) corrects each
+ *  row's comparisons (groups within rows) or each group's (rows within
+ *  groups) as its own family; `single` corrects every such comparison
+ *  as one family — Prism's "single family" means design. Cell and
+ *  marginal-mean targets are already one family. Single is refused for
+ *  Tukey/Games-Howell (studentized range is per row/group) and Dunnett
+ *  (comparisons in different rows/groups share no control mean). */
+export const POSTHOC_FAMILIES = ["split", "single"] as const;
 /** A two-way ANOVA's comparisons: those of a repeated-measures one, and on the ordinary one
  *  each against a control (Dunnett) or every pair without equal SDs (Games-Howell); or the
  *  FDR approach instead of a family-wise correction (raw P values, Benjamini-Hochberg /
@@ -586,7 +596,8 @@ export interface RmAnovaParams {
   compared?: string[];
   /** A mixed-effects model (REML), every value kept: subjects may miss some. */
   mixed?: boolean;
-  /** Denominator degrees of freedom for the mixed-effects model. Defaults to Kenward-Roger. */
+  /** Denominator degrees of freedom for the mixed-effects model. Defaults to Kenward-Roger.
+   *  "auto" tries Kenward-Roger, then Satterthwaite, then Legacy, with the result notes naming the method used. */
   dfMethod?: MixedEffectsDfMethod;
   /** Include the effect-size table — eta squared, partial eta squared, Cohen's f, with the
    *  partial eta squared's 95% CI; false omits it. */
@@ -597,6 +608,8 @@ export interface RmAnovaParams {
  *  (Bonferroni-, Šídák- or Holm–Šídák-corrected). */
 export interface KruskalWallisParams {
   posthoc: (typeof RANK_POSTHOCS)[number];
+  /** Include epsilon-squared (H/(N−1)) with the overall test; false reports H alone. */
+  effectSizes?: boolean;
 }
 
 /** Params for "friedman": optional Dunn's post-hoc pairwise comparisons between groups
@@ -604,6 +617,9 @@ export interface KruskalWallisParams {
  *  Holm–Šídák-corrected). */
 export interface FriedmanParams {
   posthoc: (typeof RANK_POSTHOCS)[number];
+  /** Include Kendall's W (concordance of the within-block ranks) with the overall
+   *  test; false reports Q alone. */
+  effectSizes?: boolean;
 }
 
 /** Params for "linear-regression": which Y series to regress on X, and whether to
@@ -638,6 +654,26 @@ export interface LinearRegressionParams {
    *  and 1/Y^K: 1/SD² needs the replicate columns this runner never sees,
    *  1/Y^K needs the exponent K this runner never fits). */
   weights?: Exclude<NonlinearWeightScheme, "1/sd2" | "1/yk">;
+  /** Seq 706: constrain the line through this fixed point (Prism's
+   *  "constrain line to go through a fixed point") instead of fitting
+   *  the intercept — one parameter (the slope), df = n − 1. The origin
+   *  is the special case {x: 0, y: 0} (`forceOrigin`); when both are
+   *  set the fixed point wins. */
+  fixedPoint?: { x: number; y: number };
+  /** Seq 706: report the fitted Y at this X with its SE and 95% CI
+   *  (Prism's "95% CI of Y when X = …", the mean response). */
+  interpolateX?: number;
+  /** Seq 706: report the X at which the line reaches this Y, with its
+   *  Fieller 95% CI (Prism's "95% CI of X when Y = …"). */
+  interpolateY?: number;
+  /** Seq 706: Prism's departure-from-linearity runs test on the
+   *  residuals (in X order): points above/below, number of runs, and
+   *  the exact P value for so few runs. */
+  runsTest?: boolean;
+  /** Seq 706: how replicate Y values are fitted — each as its own
+   *  point (default, pooled), or the mean at each X (Prism's
+   *  handleReplicatesAs=AVERAGE). */
+  replicates?: "each" | "means";
 }
 
 /** Params for "compare-slopes" (XY table, #46): which Y data sets' lines to
@@ -894,6 +930,13 @@ export interface NonlinearRegressionParams {
    *  name is already taken (the other Y data set's column), so the model
    *  comparison uses this field instead. */
   compareModel?: NonlinearModel;
+  /** Several candidate MODELs fitted to the same data and compared in one
+   *  AICc table (parity2 curve-fitting): each candidate gets its AICc,
+   *  ΔAICc from the best model and Akaike weight — AICc = n·ln(SS/n) + 2K +
+   *  2K(K+1)/(n−K−1) with K = p + 1 (Burnham & Anderson 2002; Hurvich &
+   *  Tsai 1989), Δᵢ = AICcᵢ − min AICc, wᵢ = exp(−Δᵢ/2) / Σⱼ exp(−Δⱼ/2).
+   *  Mutually exclusive with `compareModel`. */
+  compareModels?: NonlinearModel[];
   /** Center the polynomial (seq 201): fit powers of (X − mean X) instead of
    *  powers of X. The fitted values and R² are unchanged — only the
    *  coefficients move (B0 becomes the fitted Y at the mean X, and the
@@ -945,6 +988,14 @@ export interface NonlinearRegressionParams {
    *  parameter's starting value. The fitter fits the parameters from those starts. */
   customEquation?: string;
   customParameters?: Record<string, number>;
+  /** Seq 705: how parameter 95% CIs are computed — "wald" (asymptotic,
+   *  estimate ± t·SE; the historical default when absent) or "profile"
+   *  (profile-likelihood: Prism's Confidence-tab choice and its
+   *  default — the extra-sum-of-squares inversion, asymmetric where
+   *  the data determine a parameter unevenly). Least-squares nls
+   *  models; a linear-in-parameters (lm) model's profile interval is
+   *  its Wald interval exactly. */
+  ciMethod?: "wald" | "profile";
 }
 
 /** Params for "correlation-matrix": Pearson (parametric) vs. Spearman
@@ -1232,7 +1283,15 @@ export interface TwoWayAnovaParams {
    *  a row (rows within each group), a cell ("Group (Row)"), or a marginal group
    *  / row mean. */
   control?: string;
+  /** The pairs compared (`pairKey`), when not every pair: the pair-correction
+   *  methods only (Bonferroni, Šídák, Holm–Šídák, Fisher's LSD, FDR), ordinary
+   *  design only. A selected subset the runner cannot express is refused,
+   *  never silently widened to every pair. */
+  compared?: string[];
   posthocTarget: (typeof POSTHOC_TARGETS)[number];
+  /** Family grouping for groups/rows targets; omitted or "split" is a
+   *  family per row/group, "single" is one family for every comparison. */
+  posthocFamily?: (typeof POSTHOC_FAMILIES)[number];
   /** The FDR approach's method (`posthoc: "fdr"` only): Benjamini-Hochberg,
    *  Benjamini-Krieger-Yekutieli (two-stage) or Benjamini-Yekutieli; omitted,
    *  Benjamini-Hochberg. */
@@ -1278,22 +1337,38 @@ export interface ThreeWayAnovaParams {
   fdrQ?: number;
 }
 
+/** A multifactor ANOVA's comparisons: the full pooled-MSE suite — Tukey,
+ *  Bonferroni, Šídák, Holm–Šídák, Fisher's LSD, Dunnett (each term mean
+ *  against `control`), Games-Howell (each pair on its two cells' own
+ *  variances, seq 181 remainder), or the FDR approach (`fdrMethod` /
+ *  `fdrQ`) — on the means of one term. */
+export const MULTIFACTOR_POSTHOCS = [...POSTHOCS, "dunnett", "games-howell", "fdr"] as const;
+
 /** Params for "multifactor-anova" on a Multiple Variables table: one numeric
  *  response column and 1–5 categorical factor columns (text levels, or numeric
  *  codes read as categories), fit on the complete rows. Prism's multifactor
  *  ANOVA tests the main effects and every two- and three-way interaction —
  *  never a four-way or higher one — ordinary (non-repeated measures) only.
  *  `posthoc` pairwise-compares the means of one term (`posthocTerm`, e.g.
- *  "Treatment" or "Treatment:Time"), Tukey- or Bonferroni-corrected — the
- *  Šídák / Holm–Šídák / LSD options in POSTHOCS are not offered here, and the
- *  runner refuses them rather than silently running Bonferroni. */
+ *  "Treatment" or "Treatment:Time") on the pooled residual mean square. */
 export interface MultifactorAnovaParams {
   /** Omitted defaults to the first numeric column. */
   response?: string;
   /** Omitted defaults to every other column with at least two levels. */
   factors?: string[];
-  posthoc: (typeof POSTHOCS)[number];
+  posthoc: (typeof MULTIFACTOR_POSTHOCS)[number];
   posthocTerm?: string;
+  /** Dunnett's control: a level (or level combination) of the followed-up
+   *  term, by its comparison-table label. */
+  control?: string;
+  /** The FDR approach's method (`posthoc: "fdr"` only); omitted, Benjamini-Hochberg. */
+  fdrMethod?: (typeof FDR_METHODS)[number];
+  /** The FDR approach's Q (%), the maximum false-discovery rate (`posthoc:
+   *  "fdr"` only); omitted, 5. */
+  fdrQ?: number;
+  /** Include each term's eta squared, partial eta squared (with its 95% CI)
+   *  and Cohen's f rows; false omits them (the F table stays). */
+  effectSizes?: boolean;
 }
 
 export const NESTED_ANOVA_POSTHOCS = [...POSTHOCS, "fdr"] as const;
@@ -1306,6 +1381,10 @@ export interface NestedAnovaParams {
   compared?: string[];
   fdrMethod?: (typeof FDR_METHODS)[number];
   fdrQ?: number;
+  /** Include the effect-size table — eta squared (= partial eta squared,
+   *  omega squared (= partial omega squared), Cohen's f, with the partial
+   *  eta squared's 95% CI, computed on the subcolumn means; false omits it. */
+  effectSizes?: boolean;
 }
 
 /** Params for "multiple-t-tests": a per-row t test (or Wilcoxon/Mann-Whitney)
@@ -1678,8 +1757,13 @@ export interface NormalizeParams {
  *    over Legacy on incomplete or unbalanced data.
  *  - "kenward-roger": Satterthwaite plus a correction of the fixed-effect
  *    covariance matrix for the bias from estimating the variance
- *    components (pbkrtest) — the most accurate, and Prism's default. */
-export type MixedEffectsDfMethod = "legacy" | "satterthwaite" | "kenward-roger";
+ *    components (pbkrtest) — the most accurate, and Prism's default.
+ *  - "auto": Kenward-Roger when it can be computed (pbkrtest present and
+ *    the correction succeeds), otherwise Satterthwaite, otherwise
+ *    Legacy — the result notes say which method actually ran. An
+ *    explicit "kenward-roger" keeps Prism's own fallback (Legacy when
+ *    pbkrtest cannot compute, an error when the package is missing). */
+export type MixedEffectsDfMethod = "legacy" | "satterthwaite" | "kenward-roger" | "auto";
 
 /** Params for "mixed-effects" (Column or Grouped table): a repeated-measures
  *  model fit with lme4::lmer (plan 20). The denominator DF behind the
@@ -1714,7 +1798,9 @@ export interface MixedEffectsParams {
    *  offered none and always used Satterthwaite). Omitted keeps
    *  "satterthwaite", so saved analyses and the reference pins don't
    *  move; the wizard always sets it, defaulting to "kenward-roger"
-   *  (Prism's default). */
+   *  (Prism's default). "auto" chooses Kenward-Roger when it can be
+   *  computed, otherwise Satterthwaite (Legacy only if Satterthwaite
+   *  is unavailable), and the result notes say which it used. */
   dfMethod?: MixedEffectsDfMethod;
 }
 
@@ -2116,6 +2202,7 @@ export type AnalysisParams = DataSetsParam &
     | ShapiroWilkParams
     | OneSampleKsParams
     | SurvivalParams
+    | CompetingRisksParams
     | CoxParams
     | FrequencyDistributionParams
     | RocParams
@@ -2140,6 +2227,14 @@ export interface SurvivalParams {
   status?: string;
   groupBy?: string;
 }
+
+/** Params for "competing-risks" (Multiple Variables table): the follow-up-time
+ *  variable, the status variable (0 = censored, a positive whole number = the
+ *  cause), and optionally the grouping variable whose levels each get their
+ *  own cumulative-incidence curves. Defined in survival/competing-risks.ts
+ *  and re-exported here so the params union stays with the other params. */
+import type { CompetingRisksParams } from "./survival/competing-risks";
+export type { CompetingRisksParams };
 
 /** Params for "cox" (Survival table): the group the others' hazards are compared to;
  *  omitted, the first holding subjects. */
@@ -2316,6 +2411,25 @@ export interface EffectSizeRow {
   cohensF: number | null;
   partialEta2Lo: number | null;
   partialEta2Hi: number | null;
+  /** Omega squared (Hays, 1994): (SS_effect − df_effect·MS_error) /
+   *  (SS_total + MS_error) — eta squared with the chance-expected share
+   *  removed, so it can read slightly negative when F < 1 (reported as
+   *  computed, never clipped). */
+  omega2: number | null;
+  /** Partial omega squared (Lakens, 2013): (SS_effect − df_effect·MS_error) /
+   *  (SS_effect + SS_error + MS_error). */
+  partialOmega2: number | null;
+  /** 95% CIs for the population omega values, from the same noncentral-F
+   *  λ bounds as the partial eta squared CI (Steiger 2004, Eqs. 13/16:
+   *  population ω² and partial η² are the same quantity, λ/(λ + N), so the
+   *  bounds coincide; the sample estimators above differ). `omega2Lo/Hi`
+   *  are set only where the total value is the partial value (one-factor
+   *  designs); in multifactor designs the total depends on the other
+   *  effects' noncentralities and one F statistic cannot bound it. */
+  omega2Lo: number | null;
+  omega2Hi: number | null;
+  partialOmega2Lo: number | null;
+  partialOmega2Hi: number | null;
 }
 
 /** One group of a survival analysis: its subjects, its events, and its median survival with
@@ -2428,6 +2542,9 @@ export interface BaselineRemovedRow {
   original: number;
   baseline: number;
   subtracted: number;
+  /** 0-based source row, so materializing keeps blank source rows at
+   *  their positions. Absent on results saved before it existed. */
+  sourceIndex?: number;
 }
 
 /** One column's baseline-subtracted values ("remove-baseline"): the
@@ -2438,6 +2555,9 @@ export interface BaselineRemovedColumn {
   baseline: number;
   method: string;
   rows: BaselineRemovedRow[];
+  /** Source table row count (materializing pads trailing blank rows).
+   *  Absent on results saved before it existed. */
+  sourceRows?: number;
 }
 
 /** One row of a column-math result ("remove-baseline"): the row title (or
@@ -2451,6 +2571,9 @@ export interface ColumnMathRow {
   a: number;
   b: number;
   result: number | null;
+  /** 0-based source row, so materializing keeps skipped rows at their
+   *  positions. Absent on results saved before it existed. */
+  sourceIndex?: number;
 }
 
 /** A column-math result ("remove-baseline"): the two columns combined, the
@@ -2460,6 +2583,9 @@ export interface ColumnMathResult {
   b: string;
   operation: ColumnMathOperation;
   rows: ColumnMathRow[];
+  /** Source table row count (materializing pads trailing blank rows).
+   *  Absent on results saved before it existed. */
+  sourceRows?: number;
 }
 /** One kept or pruned row ("prune-rows"): the row title (or row number),
  *  the X value at that row (XY tables only), and the value held in each
@@ -2518,6 +2644,9 @@ export interface FractionOfTotalRow {
   grandTotal?: number | null;
   /** The original as a fraction of the grand total ("all" mode only). */
   grandValue?: number | null;
+  /** 0-based source row, so materializing keeps blank source rows at
+   *  their positions. Absent on results saved before it existed. */
+  sourceIndex?: number;
 }
 
 /** One column's divided values ("fraction-of-total"): the total divided by
@@ -2536,6 +2665,9 @@ export interface FractionOfTotalColumn {
   format: FractionOfTotalFormat;
   ci: FractionOfTotalCI;
   rows: FractionOfTotalRow[];
+  /** Source table row count (materializing pads trailing blank rows).
+   *  Absent on results saved before it existed. */
+  sourceRows?: number;
 }
 
 /** How "row-means-totals" groups the values: `pooled` is one summary per row
@@ -2677,19 +2809,25 @@ export interface TransformedColumn {
   excluded: number;
 }
 /** One converted value ("transform-concentrations"): the original value and
- *  its conversion, with the 1-based table row it came from. */
+ *  its conversion, with the 1-based table row it came from. `converted` is
+ *  null when the conversion overflowed the double range — a blank, never
+ *  Infinity (the notes count these). */
 export interface ConvertedValueRow {
   row: number;
   original: number;
-  converted: number;
+  converted: number | null;
 }
 
-/** One column's converted concentrations ("transform-concentrations"). */
+/** One column's converted concentrations ("transform-concentrations").
+ *  `sourceRows` is the source table's row count, so materializing
+ *  keeps trailing non-numeric rows as blanks at their positions
+ *  (sweep 129); absent on results saved before it existed. */
 export interface ConvertedColumn {
   column: string;
   fromUnit: ConcentrationUnit;
   toUnit: ConcentrationUnit;
   values: ConvertedValueRow[];
+  sourceRows?: number;
 }
 /** One normalized value ("normalize"): the original value and the rescaled
  *  one. `normalized` is null when the value could not be normalized (a zero
@@ -2701,6 +2839,9 @@ export interface NormalizedRow {
   x?: number | null;
   original: number;
   normalized: number | null;
+  /** 0-based source row, so materializing keeps blank source rows at
+   *  their positions. Absent on results saved before it existed. */
+  sourceIndex?: number;
 }
 
 /** One column's normalized values ("normalize"): the scale used for the
@@ -2717,6 +2858,9 @@ export interface NormalizedColumn {
   /** The scale as written in the notes, e.g. "Largest value: 16". */
   referenceDescription: string;
   rows: NormalizedRow[];
+  /** Source table row count (materializing pads trailing blank rows).
+   *  Absent on results saved before it existed. */
+  sourceRows?: number;
 }
 /** The extracted table ("extract-rearrange" / "select-transform"): the new
  *  table's type and its data — a real table the user can create (via

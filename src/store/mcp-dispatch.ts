@@ -76,6 +76,7 @@ import {
   type McpJob,
 } from "../native";
 import { publishMcpSnapshotNow } from "./mcp-publish";
+import { recordMcpToolUsed } from "../lib/telemetry-usage";
 import { useProjectActions, useProjectStore } from "./use-project-store";
 
 export { waitForRevision, type JobCompletion, type JobDeps } from "./mcp-dispatch-types";
@@ -103,6 +104,7 @@ import {
   executeSetResultCellBackground,
 } from "./mcp-dispatch-analyses";
 import {
+  executeCheckTableCompatibility,
   executeConvertNestedImport,
   executeConvertToNested,
   executeCreateTable,
@@ -120,6 +122,9 @@ import {
   executeApplyMethod,
   executeApplyTemplate,
   executeApplyWand,
+  executeBatchRunAnalysis,
+  executeDraftWorkflow,
+  executeRunWorkflow,
   executeRecommendTests,
   executeRedo,
   executeRunScript,
@@ -131,6 +136,11 @@ import {
 /** Execute one job. Throws with a plain-language message when the job
  *  cannot run — the dispatcher reports that as the job's error. */
 export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
+  // Anonymous usage telemetry (Plane 10, Lane B): count this tool
+  // toward the distinct-tools bucket. The name is compared in session
+  // memory only and never stored or sent; consent-gated and
+  // fail-silent inside the recorder.
+  recordMcpToolUsed(job.action);
   switch (job.action) {
     case "noop":
       // The L0 stub: proves the Rust→frontend→Rust round-trip end to end.
@@ -229,6 +239,8 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeWriteTable(job, deps);
     case "edit-table":
       return executeEditTable(job, deps);
+    case "check-table-compatibility":
+      return executeCheckTableCompatibility(job, deps);
     case "refresh-linked-data":
       return executeRefreshLinkedData(job, deps);
     case "duplicate-family":
@@ -313,6 +325,12 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeApplyTemplate(job, deps);
     case "apply-wand":
       return executeApplyWand(job, deps);
+    case "batch-run-analysis":
+      return executeBatchRunAnalysis(job, deps);
+    case "run-workflow":
+      return executeRunWorkflow(job, deps);
+    case "draft-workflow":
+      return executeDraftWorkflow(job, deps);
     case "run-script":
       return executeRunScript(job, deps);
     case "export-graph":
@@ -364,6 +382,7 @@ export function useMcpJobDispatcher() {
   const setTableFrozen = actions.setTableFrozen;
   const setAnalysisParams = actions.setAnalysisParams;
   const applyWand = actions.applyWand;
+  const batchRunAnalysis = actions.batchRunAnalysis;
   const applyScript = actions.applyScript;
   const loadProject = actions.loadProject;
   const markSaved = actions.markProjectSaved;
@@ -478,6 +497,7 @@ export function useMcpJobDispatcher() {
                 setTableFrozen,
                 setAnalysisParams,
                 applyWand,
+                batchRunAnalysis,
                 applyScript,
                 loadProject,
                 markSaved,

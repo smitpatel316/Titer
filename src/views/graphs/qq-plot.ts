@@ -10,7 +10,8 @@ import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
 import { qnorm } from "../../lib/normal";
 import { mean, sd } from "../../lib/summary";
-import { addNote, seriesMarker, xyLayout, type Paint } from "./plot-helpers";
+import { addNote, guideLine, seriesMarker, xyLayout, type Paint } from "./plot-helpers";
+import { densify } from "./dense-points";
 
 /** Prism's plotting position (Motulsky): the i-th smallest of n stands at
  *  percentile (i − 0.5)/n — not R's ppoints, which puts it at
@@ -29,7 +30,11 @@ export function qqPoints(values: number[]): { x: number[]; y: number[] } {
 
 /** The QQ traces of named samples: their points, then each one's line of
  *  identity, in its color. */
-export function qqTraces(samples: { name: string; values: number[] }[], paint: Paint): unknown[] {
+export function qqTraces(
+  samples: { name: string; values: number[] }[],
+  paint: Paint,
+  options?: GraphOptions,
+): unknown[] {
   return samples.flatMap(({ name, values }, i) => {
     if (values.length < 2) return [];
     const { x, y } = qqPoints(values);
@@ -45,7 +50,9 @@ export function qqTraces(samples: { name: string; values: number[] }[], paint: P
         showlegend: false,
         x: [lo, hi],
         y: [lo, hi],
-        line: { ...paint.line(name, i), dash: "dash" },
+        line: options
+          ? guideLine(options, { color: paint.color(name, i), width: options.lineWidth, dash: "dash" })
+          : { ...paint.line(name, i), dash: "dash" },
         hoverinfo: "skip",
       },
     ];
@@ -55,7 +62,7 @@ export function qqTraces(samples: { name: string; values: number[] }[], paint: P
 function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {
   const samples = columns.map((c) => ({ name: c.name, values: c.values }));
   const fig: GraphFigure = {
-    data: qqTraces(samples, paint),
+    data: qqTraces(samples, paint, options),
     layout: xyLayout(
       { ...options, xScale: "linear", yScale: "linear" },
       "Actual value",
@@ -70,7 +77,9 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
     .filter((s) => s.values.length < 2)
     .map((s) => `QQ plot for “${s.name}” not drawn: it needs at least 2 values.`);
   if (failed.length) addNote(fig, failed.join("<br>"), options);
-  return fig;
+  // Past the dense threshold the points draw on WebGL, all of them
+  // (the identity lines are 2-point traces the layer leaves alone).
+  return densify(fig, options);
 }
 
 export const qqPlot: GraphModule = {

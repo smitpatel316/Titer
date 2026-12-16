@@ -10,7 +10,9 @@
 // dropped, and a failed overlay run leaves the base figure up.
 import * as React from "react";
 import type { ProjectNode } from "../../store/types";
+import { GRAPHS } from "../graphs";
 import { loadPlotly } from "../graphs/plotly";
+import { revealDrawingsAfterReact } from "../graphs/drawings/drawings";
 import { buildPanelFigure } from "./panel-figure";
 import { buildGraphFigure } from "../graphs/graph-figure";
 import type { GraphFigure } from "../graphs";
@@ -76,6 +78,8 @@ export function PanelPlot({
         { displayModeBar: false, scrollZoom: false, doubleClick: false },
       );
       if (!current) return;
+      await revealDrawingsAfterReact(el, Plotly);
+      if (!current) return;
       plottedRef.current = el;
       onPlotRef.current(el);
     });
@@ -95,9 +99,29 @@ export function PanelPlot({
 
   if (!fig)
     return (
-      <div className="flex h-full w-full items-center justify-center bg-white px-2 text-center text-small text-secondary">
+      <div
+        role="status"
+        className="flex h-full w-full items-center justify-center bg-white px-2 text-center text-small text-secondary"
+      >
         Graph “{graph.name}” has nothing to draw yet.
       </div>
     );
-  return <div ref={ref} style={{ width, height }} />;
+  // A focusable, named image (L5 a11y, as the graph view's canvas): each
+  // figure panel is one Tab stop a screen reader can identify by its
+  // graph's name and type; open the graph itself for its data summary.
+  const panelLabel = graph.graphType
+    ? `${graph.name}, ${GRAPHS[graph.graphType].label} graph panel`
+    : `${graph.name} graph panel`;
+  /* eslint-disable jsx-a11y/no-noninteractive-tabindex -- a chart panel's summary image is deliberately focusable, as the graph view's canvas */
+  return (
+    <div
+      ref={ref}
+      role="img"
+      tabIndex={0}
+      aria-label={panelLabel}
+      className="focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+      style={{ width, height }}
+    />
+  );
+  /* eslint-enable jsx-a11y/no-noninteractive-tabindex */
 }

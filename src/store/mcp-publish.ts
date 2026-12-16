@@ -5,7 +5,7 @@
 // typing a cell fires many revisions) and drops it when the window closes.
 // A no-op where there is no native shell (web preview, tests).
 import * as React from "react";
-import { isNative, mcpPublishResult, mcpPublishSnapshot } from "../native";
+import { isNative, mcpPublishResult, mcpPublishSnapshot, mcpWithdrawResult } from "../native";
 import type { DocumentState } from "./mcp-document";
 import { useProjectStore } from "./use-project-store";
 
@@ -15,7 +15,7 @@ import { useProjectStore } from "./use-project-store";
 function snapshotPayload(
   s: Pick<
     DocumentState,
-    "filePath" | "revision" | "isDirty" | "nodes" | "rootOrder" | "childOrder" | "activeNodeId" | "openError" | "scripts"
+    "filePath" | "revision" | "isDirty" | "nodes" | "rootOrder" | "childOrder" | "activeNodeId" | "openError" | "scripts" | "undoNotice"
   >,
 ) {
   return {
@@ -35,6 +35,9 @@ function snapshotPayload(
     // message the GUI shows, so the server errors instead of reporting the
     // blank project it falls back to as a successful open.
     openError: s.openError ?? null,
+    // Why undo history was shortened (L8), so a model client sees the
+    // memory cap was hit instead of Undo silently stopping short.
+    undoNotice: s.undoNotice ?? null,
   };
 }
 
@@ -46,7 +49,7 @@ function snapshotPayload(
 export function publishMcpSnapshotNow(
   s: Pick<
     DocumentState,
-    "filePath" | "revision" | "isDirty" | "nodes" | "rootOrder" | "childOrder" | "activeNodeId" | "openError" | "scripts"
+    "filePath" | "revision" | "isDirty" | "nodes" | "rootOrder" | "childOrder" | "activeNodeId" | "openError" | "scripts" | "undoNotice"
   >,
 ) {
   return mcpPublishSnapshot(snapshotPayload(s)).catch((err) => {
@@ -91,5 +94,15 @@ export function publishAnalysisResult(analysisId: string, outcome: unknown) {
   if (!isNative) return Promise.resolve();
   return mcpPublishResult(analysisId, outcome).catch((err) => {
     console.warn("[titer/mcp-publish] publish failed:", err);
+  });
+}
+
+/** Withdraw `outcome` if the server still serves exactly it (sweep 129
+ *  M3) — the run-analysis job's undo for a publish that turned stale or
+ *  frozen while in flight. Never rejects, like the publish. */
+export function withdrawAnalysisResult(analysisId: string, outcome: unknown) {
+  if (!isNative) return Promise.resolve();
+  return mcpWithdrawResult(analysisId, outcome).catch((err) => {
+    console.warn("[titer/mcp-publish] withdraw failed:", err);
   });
 }

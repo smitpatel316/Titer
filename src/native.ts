@@ -11,11 +11,12 @@ import { Image } from "@tauri-apps/api/image";
 import { CheckMenuItem, Menu, Submenu, type MenuOptions } from "@tauri-apps/api/menu";
 import { emit, listen } from "@tauri-apps/api/event";
 import { message, open, save } from "@tauri-apps/plugin-dialog";
+import { dialogGate, type ProcessGateBackend } from "./lib/dialog-gate";
 import type { RVector } from "./stats/webr";
 import type { BinVectorPayload } from "./stats/binary-vectors";
 import { cancelActiveEvals, interruptR, resetR, type EngineBootStatus } from "./stats/webr";
 import { keynoteSizePoints } from "./lib/office-export";
-import { isMacOs } from "./lib/channel";
+import { currentPlatform, isMacOs } from "./lib/channel";
 import {
   createEvalQueue,
   setRQueueSnapshot,
@@ -50,16 +51,86 @@ export const isMac =
 const win = () => getCurrentWindow();
 
 // ── Dialogs ────────────────────────────────────────────────────────────
+// Every native panel below shows through the dialog gate (seq 750):
+// one at a time, FIFO, never while a render/export span is in flight —
+// a native sheet presented over WebKit layer commits from Plotly
+// export churn is the didCommitLayerTree crash. Wording is unchanged;
+// only the showing is serialized. See src/lib/dialog-gate.ts.
+
+// ── Process-wide dialog gate (seq 750 round 13) ──────────────────────
+// The JS gate above is per-window: each project window is its own
+// webview, so window B's dialog presented over window A's export
+// (the 2.6.1 crash repro). The Rust DialogGateState
+// (src-tauri/src/dialog_gate.rs) is the one process-wide gate; this
+// backend registers every span and slot from this window with it.
+// Attached once at module init (the engine window attaches too —
+// its label just never opens a dialog). Rust takes the calling
+// window's label from the command's window, never from JS.
+const processGateBackend: ProcessGateBackend = {
+  beginRender: (_window, label) => invoke<void>("dialog_gate_begin", { label }),
+  endRender: (_window, label) => invoke<void>("dialog_gate_end", { label }),
+  acquireDialog: (_window, label) => invoke<void>("dialog_gate_acquire", { label }),
+  releaseDialog: (_window, label) => invoke<void>("dialog_gate_release", { label }),
+};
+if (isNative) dialogGate.setProcessGate(processGateBackend, windowLabel() ?? "window");
+
+// The plugin guest's buttonsToRust (dist-js), mirrored so the Rust
+// dialog_message command receives the same MessageDialogButtons enum
+// the plugin's message command received: custom labels ride through
+// and come back as the exact strings the callers compare against.
+const messageButtonsToRust = (buttons: unknown): unknown => {
+  if (buttons === undefined) return undefined;
+  if (typeof buttons === "string") return buttons;
+  if (typeof buttons === "object" && buttons !== null) {
+    const b = buttons as { ok?: string; cancel?: string; yes?: string; no?: string };
+    if (b.ok !== undefined && b.cancel !== undefined) return { OkCancelCustom: [b.ok, b.cancel] };
+    if (b.yes !== undefined && b.no !== undefined && b.cancel !== undefined) {
+      return { YesNoCancelCustom: [b.yes, b.no, b.cancel] };
+    }
+    if (b.ok !== undefined) return { OkCustom: b.ok };
+  }
+  return undefined;
+};
+
+// Native message dialogs present INSIDE the Rust process gate
+// (dialog_message: acquire, blocking_show_with_result, release in one
+// command), so the busy check and the sheet presentation are atomic
+// across windows — skipProcessAcquire keeps the JS gate from taking a
+// second slot around it. The per-window FIFO still runs first. File
+// panels (save/open below, and the plugin host's save) present
+// through the plugin and take the process slot via the backend
+// acquire/release in runDialog. Outside the shell the
+// plugin call remains, exactly as before.
+type MessageDialogOpts = Exclude<Parameters<typeof message>[1], string>;
+
+const showMessage = (label: string, detail: string, opts: MessageDialogOpts) =>
+  isNative
+    ? dialogGate.runDialog(
+        label,
+        () =>
+          invoke<string>("dialog_message", {
+            label,
+            title: opts?.title ?? null,
+            message: detail,
+            kind: opts?.kind ?? null,
+            buttons: messageButtonsToRust(opts?.buttons),
+          }),
+        { skipProcessAcquire: true },
+      )
+    : dialogGate.runDialog(label, () => message(detail, opts));
 
 /** Native alert: `title` in bold, `detail` below it. */
 export async function alert(title: string, detail = "", kind: "info" | "warning" | "error" = "warning") {
-  if (isNative) await message(detail, { title, kind });
-  else window.alert(`${title}\n\n${detail}`);
+  if (isNative) await showMessage("alert", detail, { title, kind });
+  else
+    await dialogGate.runDialog("alert", async () => {
+      window.alert(`${title}\n\n${detail}`);
+    });
 }
 
 /** The Save / Don't Save / Cancel prompt shown before unsaved work is discarded. */
 export async function askToSave(): Promise<"save" | "discard" | "cancel"> {
-  const answer = await message("Your changes will be lost if you don't save them.", {
+  const answer = await showMessage("askToSave", "Your changes will be lost if you don't save them.", {
     title: "Do you want to save the changes you made to your project?",
     kind: "warning",
     buttons: { yes: "Save", no: "Don't Save", cancel: "Cancel" },
@@ -71,8 +142,8 @@ export async function askToSave(): Promise<"save" | "discard" | "cancel"> {
 
 /** A Delete / Cancel confirmation. */
 export async function confirmDelete(title: string, detail: string): Promise<boolean> {
-  if (!isNative) return window.confirm(`${title}\n\n${detail}`);
-  const answer = await message(detail, { title, kind: "warning", buttons: { ok: "Delete", cancel: "Cancel" } });
+  if (!isNative) return dialogGate.runDialog("confirmDelete", async () => window.confirm(`${title}\n\n${detail}`));
+  const answer = await showMessage("confirmDelete", detail, { title, kind: "warning", buttons: { ok: "Delete", cancel: "Cancel" } });
   return answer === "Delete" || answer === "Ok";
 }
 
@@ -80,8 +151,8 @@ export async function confirmDelete(title: string, detail: string): Promise<bool
  *  the caller passes the title and detail — the plain confirm's wording,
  *  or the externally-changed file's, from src/lib/revert.ts. */
 export async function confirmRevert(title: string, detail: string): Promise<boolean> {
-  if (!isNative) return window.confirm(`${title}\n\n${detail}`);
-  const answer = await message(detail, { title, kind: "warning", buttons: { ok: "Revert", cancel: "Cancel" } });
+  if (!isNative) return dialogGate.runDialog("confirmRevert", async () => window.confirm(`${title}\n\n${detail}`));
+  const answer = await showMessage("confirmRevert", detail, { title, kind: "warning", buttons: { ok: "Revert", cancel: "Cancel" } });
   return answer === "Revert" || answer === "Ok";
 }
 
@@ -89,8 +160,8 @@ export async function confirmRevert(title: string, detail: string): Promise<bool
  *  figure panel (seq 307): the caller passes the title and detail — the
  *  drop plan's, from src/lib/figure.ts. */
 export async function confirmReplace(title: string, detail: string): Promise<boolean> {
-  if (!isNative) return window.confirm(`${title}\n\n${detail}`);
-  const answer = await message(detail, { title, kind: "warning", buttons: { ok: "Replace", cancel: "Cancel" } });
+  if (!isNative) return dialogGate.runDialog("confirmReplace", async () => window.confirm(`${title}\n\n${detail}`));
+  const answer = await showMessage("confirmReplace", detail, { title, kind: "warning", buttons: { ok: "Replace", cancel: "Cancel" } });
   return answer === "Replace" || answer === "Ok";
 }
 
@@ -98,8 +169,8 @@ export async function confirmReplace(title: string, detail: string): Promise<boo
  *  saved run-on-open scripts execute. The caller passes the title and
  *  detail — what will run, named — and only an explicit Run consents. */
 export async function confirmRun(title: string, detail: string): Promise<boolean> {
-  if (!isNative) return window.confirm(`${title}\n\n${detail}`);
-  const answer = await message(detail, { title, kind: "warning", buttons: { ok: "Run", cancel: "Cancel" } });
+  if (!isNative) return dialogGate.runDialog("confirmRun", async () => window.confirm(`${title}\n\n${detail}`));
+  const answer = await showMessage("confirmRun", detail, { title, kind: "warning", buttons: { ok: "Run", cancel: "Cancel" } });
   return answer === "Run" || answer === "Ok";
 }
 
@@ -114,7 +185,7 @@ export async function askTccRecourse(
   detail: string,
 ): Promise<"settings" | "retry" | "cancel"> {
   if (!isNative) return "cancel";
-  const answer = await message(detail, {
+  const answer = await showMessage("askTccRecourse", detail, {
     title,
     kind: "warning",
     buttons: { yes: "Open Privacy Settings", no: "Try Again", cancel: "Cancel" },
@@ -124,10 +195,29 @@ export async function askTccRecourse(
   return "cancel";
 }
 
+/** How a manual update is installed on one platform (lane L5: the
+ *  update dialogs). There is no in-place install off macOS, so these
+ *  sentences are the whole instruction a Windows or Linux user gets —
+ *  they must name that platform's own artifact and its first-run
+ *  steps: the unsigned NSIS exe trips SmartScreen, a fresh AppImage
+ *  is not executable until chmod +x. The pre-fix single text ("replace
+ *  Titer in your Applications folder") was macOS advice served to
+ *  every platform. Pure, so the lane pins drive it without a dialog. */
+export function manualUpdateInstructions(platform: "macos" | "windows" | "linux"): string {
+  if (platform === "windows") {
+    return "Download the Windows installer (.exe) from GitHub and run it to update. If Windows SmartScreen blocks it, choose More info, then Run anyway — the installer is unsigned.";
+  }
+  if (platform === "linux") {
+    return "Download the Linux AppImage from GitHub, make it executable (chmod +x the file), and replace your current AppImage with the new file.";
+  }
+  return "Download it from GitHub, then replace Titer in your Applications folder.";
+}
+
 /** An Update Now / Later prompt for a newer version of Titer. `forced`:
  *  no Later — the channel says this version must not run, so the dialog
  *  has only Update Now. `installable`: false on a platform with no
- *  installable asset (Linux today) — the prompt then offers the manual
+ *  in-place installable asset (Linux and Windows — manual download
+ *  only; Linux ships an AppImage) — the prompt then offers the manual
  *  download instead of promising a restart-to-install. `manualReason`:
  *  why this is a manual download at all — the channel itself is
  *  unreachable, so no in-place update can be offered; the dialog says
@@ -138,19 +228,27 @@ export async function askToUpdate(
   installable: boolean,
   manualReason?: string,
 ): Promise<boolean> {
+  // The manual instructions name the Applications folder only on
+  // macOS (L8): off macOS there is no such folder, and the click only
+  // opens the releases page in the browser — so the button says
+  // "Download from GitHub", not "Update Now". The installable text
+  // carries the quit's truth: the restart runs through quit_app,
+  // which asks about unsaved changes per window, and cancelling
+  // that quit keeps this version (the helper is disarmed).
   const detail = !installable
     ? manualReason
-      ? `${manualReason} Download it from GitHub, then replace Titer in your Applications folder.`
-      : "Download it from GitHub, then replace Titer in your Applications folder."
+      ? `${manualReason} ${manualUpdateInstructions(currentPlatform())}`
+      : manualUpdateInstructions(currentPlatform())
     : forced
       ? "This version can no longer run — update to keep using Titer."
-      : "Download it now, and Titer will restart to install it.";
-  const answer = await message(detail, {
+      : "Download it now, and Titer will quit and reopen on the new version to install it. If Titer asks you to save changes before it quits, cancelling that quit keeps this version running instead.";
+  const okLabel = installable ? "Update Now" : "Download from GitHub";
+  const answer = await showMessage("askToUpdate", detail, {
     title: `Titer ${version} is available`,
     kind: "info",
-    buttons: forced ? { ok: "Update Now" } : { ok: "Update Now", cancel: "Later" },
+    buttons: forced ? { ok: okLabel } : { ok: okLabel, cancel: "Later" },
   });
-  return answer === "Update Now" || answer === "Ok";
+  return answer === okLabel || answer === "Ok";
 }
 
 /** A Download from GitHub / Not Now prompt after an in-place install
@@ -158,8 +256,9 @@ export async function askToUpdate(
  *  download is offered, never opened on its own — 2.0.3 opened the
  *  releases page after every failed install without asking. */
 export async function askToDownloadManually(version: string, detail: string): Promise<boolean> {
-  const answer = await message(
-    `Titer ${version} could not be installed automatically: ${detail}\n\nYou can download it from GitHub and replace Titer in your Applications folder instead.`,
+  const answer = await showMessage(
+    "askToDownloadManually",
+    `Titer ${version} could not be installed automatically: ${detail}\n\n${manualUpdateInstructions(currentPlatform())}`,
     {
       title: "Download Manually Instead?",
       kind: "warning",
@@ -171,7 +270,7 @@ export async function askToDownloadManually(version: string, detail: string): Pr
 
 /** A Retry / Quit prompt when a forced update cannot install. */
 export async function askToRetryUpdate(version: string, detail: string): Promise<boolean> {
-  const answer = await message(`Titer ${version} could not be installed: ${detail}`, {
+  const answer = await showMessage("askToRetryUpdate", `Titer ${version} could not be installed: ${detail}`, {
     title: "Couldn't Install the Update",
     kind: "warning",
     buttons: { ok: "Retry", cancel: "Quit" },
@@ -200,7 +299,7 @@ export async function pickSavePath(
     defaultFolder && !defaultPath.includes("/") && !defaultPath.includes("\\")
       ? `${defaultFolder.replace(/[/\\]+$/, "")}/${defaultPath}`
       : defaultPath;
-  const path = await save({ title, defaultPath: start, filters: [{ name, extensions: [ext] }] });
+  const path = await dialogGate.runDialog("pickSavePath", () => save({ title, defaultPath: start, filters: [{ name, extensions: [ext] }] }));
   return path === null ? null : ensureSaveExtension(path, ext);
 }
 
@@ -236,7 +335,7 @@ export function ensureSaveExtension(path: string, ext: string): string {
 /** A folder picker (File ▸ Move To…): the native dialog, starting in the
  *  given folder. Null when the user cancels. */
 export async function pickFolder(title: string, defaultPath: string) {
-  return open({ title, defaultPath, directory: true, multiple: false });
+  return dialogGate.runDialog("pickFolder", () => open({ title, defaultPath, directory: true, multiple: false }));
 }
 
 /** Moves a file on disk (File ▸ Rename… / Move To…): the shell refuses a
@@ -260,8 +359,59 @@ export const appTempDir = () => invoke<string>("get_app_temp_dir");
 
 export const readText = (path: string) => invoke<string>("read_text", { path });
 
+/** An image picker for a linked figure panel (seq 725): the native
+ *  dialog, so the panel gets a path to store, not just bytes. Null when
+ *  the user cancels (or on the web, where there is no path to link). */
+export async function pickImageFile(title: string) {
+  if (!isNative) return null;
+  const path = await dialogGate.runDialog("pickImageFile", () =>
+    open({
+      title,
+      multiple: false,
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff"] }],
+    }),
+  );
+  return typeof path === "string" ? path : null;
+}
+
+/** A linked figure image's bytes, base64 (`read_image_bytes` in the
+ *  shell: image extensions only, capped like every other read). The
+ *  shell enforces the containment boundary: a read is allowed only for
+ *  a target inside the project folder, or an absolute target the user
+ *  picked in Titer (`approvedAbsolute`, stamped at Link/Locate time) —
+ *  a project-supplied path alone never authorizes the read. */
+export const readImageBytes = (
+  path: string,
+  context?: { projectPath?: string | null; approvedAbsolute?: boolean },
+) =>
+  invoke<string>("read_image_bytes", {
+    path,
+    projectPath: context?.projectPath ?? null,
+    approvedAbsolute: context?.approvedAbsolute ?? false,
+  });
+
+/** The shell process's working directory (`app_current_dir`): relative
+ *  MCP/script save targets resolve against it — the same directory the
+ *  native writer would place a relative path in. */
+export const currentDir = () => invoke<string>("app_current_dir");
+
+/** The project-file size policy, mirrored in the shell
+ *  (`MAX_PROJECT_READ_BYTES` in file_io.rs): a saved `.hlx` must stay
+ *  reopenable, so the write path refuses text past the read cap
+ *  BEFORE reporting a successful save instead of stranding the file. */
+export const MAX_PROJECT_FILE_BYTES = 512 * 1024 * 1024;
+
 /** Atomic write (temp file + rename). Bytes go as a raw body, not JSON. */
 export function writeFile(path: string, data: string | Uint8Array) {
+  if (
+    typeof data === "string" &&
+    /\.(hlx|pzt|pzm)$/i.test(path) &&
+    new Blob([data]).size > MAX_PROJECT_FILE_BYTES
+  ) {
+    throw new Error(
+      `“${path}” is over the ${MAX_PROJECT_FILE_BYTES}-byte limit for a project file — it would save but never reopen. Split the project or remove embedded pictures/data, then save again.`,
+    );
+  }
   const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
   return invoke("write_file", bytes, { headers: { path: encodeURIComponent(path) } });
 }
@@ -542,9 +692,11 @@ export const mcpSetAllowlist = (groups: string[]) =>
   invoke<McpAllowlistGroup[]>("mcp_set_allowlist", { groups });
 
 /** One chat-tool group as Settings shows it, with its current on/off
- *  state for the in-app AI chat (seq 683). Same groups as the
- *  external-MCP allowlist above, but a separate record: the chat's
- *  Tier 3/4 enablement lives in `chat-tools.json`, not the allowlist. */
+ *  state for the in-app AI chat (seq 683). The external-MCP allowlist
+ *  groups above, with `flow` split for the chat into gating (`flow`)
+ *  and the opt-in import/export group (`flow_files`), and a separate
+ *  record: the chat's Tier 3/4 enablement lives in `chat-tools.json`,
+ *  not the allowlist. */
 export interface AiChatToolGroup {
   id: string;
   label: string;
@@ -648,6 +800,15 @@ export function mcpPublishSnapshot(snapshot: unknown) {
 export function mcpPublishResult(analysisId: string, outcome: unknown) {
   if (!isNative) return Promise.resolve();
   return invoke("mcp_publish_result", { analysisId, outcome });
+}
+
+/** Withdraw a just-published outcome that turned stale/frozen during
+ *  the publish await (sweep 129 M3): Rust drops the session entry only
+ *  when it still holds exactly this outcome, so a fresher publish from
+ *  another run is never withdrawn by mistake. */
+export function mcpWithdrawResult(analysisId: string, outcome: unknown) {
+  if (!isNative) return Promise.resolve();
+  return invoke("mcp_withdraw_result", { analysisId, outcome });
 }
 
 // ── Job queue (L0, GAP-1: the Rust→frontend dispatch channel) ───────────
@@ -1087,7 +1248,7 @@ export class TauriAiTransport implements AiChatTransport {
       error?: string;
       cancelled: boolean;
       tool_call?: { id: string; name: string; summary: string };
-      tool_result?: { id: string; ok: boolean; summary: string };
+      tool_result?: { id: string; ok: boolean; summary: string; detail?: string | null };
       tool_confirm?: { id: string; name: string; summary: string; args: string; timeout_secs?: number };
     }>();
     let finished = false;
@@ -1097,7 +1258,10 @@ export class TauriAiTransport implements AiChatTransport {
       if (chunk.tool_call) events.onToolCall(chunk.tool_call);
       if (chunk.tool_result) events.onToolResult(chunk.tool_result);
       if (chunk.tool_confirm) events.onToolConfirm(chunk.tool_confirm);
-      if (!chunk.done) return;
+      // An error is terminal even if a chunk ever arrives without
+      // `done` (seq 752): ignoring it would leave the turn hanging
+      // with no error shown.
+      if (!chunk.done && !chunk.error) return;
       finished = true;
       if (chunk.error) events.onError(chunk.error);
       else if (chunk.cancelled) events.onCancelled();
@@ -1393,8 +1557,12 @@ export async function readLinkedSource(sourcePath: string, kind: "csv" | "xlsx")
  *  so Cancel is not offered — the paste goes ahead by hand. */
 export async function askPasteLink(sourceName: string): Promise<"auto" | "manual" | "cancel"> {
   if (!isNative)
-    return window.confirm(`Update “${sourceName}” automatically when the file changes?`) ? "auto" : "manual";
-  const answer = await message(`“${sourceName}” will stay linked to this table.`, {
+    return (await dialogGate.runDialog("askPasteLink", async () =>
+      window.confirm(`Update “${sourceName}” automatically when the file changes?`),
+    ))
+      ? "auto"
+      : "manual";
+  const answer = await showMessage("askPasteLink", `“${sourceName}” will stay linked to this table.`, {
     title: "Paste Link",
     kind: "info",
     buttons: { yes: "Update Automatically", no: "Update By Hand", cancel: "Cancel" },
@@ -1419,7 +1587,7 @@ export async function onMethodFilePicked(handler: (path: string | null) => void)
 }
 
 /** File ▸ Merge…: the Open panel for a project file (`.hlx`, `.pzt`,
- *  `.prism` or `.pzfx`) to merge into this project. Non-blocking, like
+ *  `.prism`, `.pzfx` or `.pzf`) to merge into this project. Non-blocking, like
  *  `choosePrismFile`: the invoke returns at once, and the shell emits
  *  "merge-file-picked" with the path, or null on Cancel, once the user
  *  picks. A blocking picker here deadlocked the app (Nov 9, macOS +
@@ -1649,7 +1817,12 @@ export function includeAppWindowList(isMacOs: boolean): boolean {
  *  place where its items keep their kinds and order (see `update`), so macOS
  *  doesn't redraw it — a flash across the screen — on every install. */
 export function installMenuBar(menus: MenuItems, windowItems: MenuItems, helpItems: MenuItems): Promise<void> {
-  if (!isNative) return Promise.resolve();
+  // Seq 780: in the web fallback the bar renders as DOM (same specs,
+  // same actions) instead of silently not existing.
+  if (!isNative) {
+    installFallbackMenuBar(menus, windowItems, helpItems);
+    return Promise.resolve();
+  }
   const install = async () => {
     try {
       await installMenuBarInner(menus, windowItems, helpItems);
@@ -1661,6 +1834,11 @@ export function installMenuBar(menus: MenuItems, windowItems: MenuItems, helpIte
       // The rejection still propagates: a project window's
       // unhandled-rejection capture logs it in the local error log.
       console.error(`[menu] installMenuBar failed in ${win().label}:`, err);
+      // Seq 780: the items must not be lost with the native path — the
+      // HTML fallback bar carries the same specs and actions. (Under
+      // the Playwright fixtures' Tauri mock the native install always
+      // throws, so the fallback is what those builds render.)
+      installFallbackMenuBar(menus, windowItems, helpItems);
       throw err;
     }
   };
@@ -1735,8 +1913,284 @@ function shifted({ rgba, width, height }: Picture, by: number): Picture {
  *  clamped to the visible viewport: a click's coordinates can arrive stale (below the
  *  fold after a scroll-into-view), and an anchor far off-screen parks the main thread
  *  the same way (BUG-2). */
+// ── HTML menu fallback (seq 780) ────────────────────────────────────────
+// Without Tauri (`npm run web`, the Playwright fixtures) the native menus
+// do not exist, and popupMenu/installMenuBar used to return silently —
+// every context-menu action (Rename, Paste Special, sidebar commands…)
+// simply vanished. The fallback renders the same item specs as a real
+// DOM menu: role=menu/menuitem, arrow-key navigation, Escape closes and
+// returns focus to the invoker, and the returned promise resolves when
+// the menu closes, exactly like the native popup. Native builds never
+// reach this path (`isNative` guard at every entry).
+type FallbackMenu = {
+  el: HTMLDivElement;
+  buttons: HTMLButtonElement[];
+  invoker: Element | null;
+  resolve: () => void;
+  onOutside: (e: PointerEvent) => void;
+};
+let fallbackMenu: FallbackMenu | null = null;
+let lastPointer = { x: 16, y: 16 };
+if (!isNative && typeof window !== "undefined") {
+  const track = (e: PointerEvent | MouseEvent) => {
+    lastPointer = { x: e.clientX, y: e.clientY };
+  };
+  window.addEventListener("pointerdown", track, true);
+  window.addEventListener("contextmenu", track, true);
+}
+
+const MENU_CSS = {
+  el: "position:fixed;z-index:9999;min-width:210px;max-width:min(340px,92vw);background:var(--surface,#fcfcfc);color:var(--fg,#000);border:1px solid var(--color-separator,rgba(0,0,0,.15));border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.25);padding:4px;font:13px system-ui,sans-serif;",
+  item: "display:flex;align-items:center;gap:16px;width:100%;text-align:left;padding:4px 8px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer;white-space:nowrap;",
+  hint: "margin-left:auto;opacity:.55;font-size:12px;",
+  sep: "border-top:1px solid var(--color-separator,rgba(0,0,0,.12));margin:4px 8px;",
+};
+
+function closeFallback(restoreFocus: boolean, resolveIt = true) {
+  const menu = fallbackMenu;
+  if (!menu) return;
+  fallbackMenu = null;
+  document.removeEventListener("pointerdown", menu.onOutside, true);
+  menu.el.remove();
+  if (restoreFocus && menu.invoker instanceof HTMLElement && menu.invoker.isConnected) menu.invoker.focus();
+  if (resolveIt) menu.resolve();
+}
+
+/** The fallback popup at (x, y); resolves when it closes. Submenu items
+ *  reopen it with their own items (the parent promise resolves after). */
+function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }): Promise<void> {
+  closeFallback(false);
+  return new Promise<void>((resolve) => {
+    const el = document.createElement("div");
+    el.setAttribute("role", "menu");
+    el.style.cssText = MENU_CSS.el;
+    el.style.left = `${Math.max(0, Math.min(at.x, window.innerWidth - 230))}px`;
+    el.style.top = `${Math.max(0, Math.min(at.y, window.innerHeight - 320))}px`;
+    const buttons: HTMLButtonElement[] = [];
+    const buttonFor = (item: PopupItem): HTMLButtonElement | null => {
+      if ("item" in item && item.item !== undefined) {
+        const sep = document.createElement("div");
+        sep.setAttribute("role", "separator");
+        sep.style.cssText = MENU_CSS.sep;
+        el.appendChild(sep);
+        return null;
+      }
+      const spec = item as { text?: string; action?: () => void; enabled?: boolean; checked?: boolean; accelerator?: string; items?: PopupItem[] };
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.style.cssText = MENU_CSS.item;
+      const checked = spec.checked !== undefined;
+      btn.setAttribute("role", checked ? "menuitemcheckbox" : "menuitem");
+      if (checked) btn.setAttribute("aria-checked", String(spec.checked === true));
+      const submenu = Array.isArray(spec.items);
+      if (submenu) btn.setAttribute("aria-haspopup", "menu");
+      if (spec.enabled === false) {
+        btn.disabled = true;
+        btn.setAttribute("aria-disabled", "true");
+        btn.style.opacity = "0.45";
+        btn.style.cursor = "default";
+      }
+      const [label, hint] = (spec.text ?? "").split("\t");
+      const text = document.createElement("span");
+      text.textContent = label;
+      btn.appendChild(text);
+      const tail = document.createElement("span");
+      tail.style.cssText = MENU_CSS.hint;
+      tail.textContent = submenu ? "›" : (hint ?? spec.accelerator ?? "");
+      btn.appendChild(tail);
+      btn.addEventListener("mouseenter", () => {
+        if (!btn.disabled) btn.style.background = "var(--color-control, rgba(0,0,0,.06))";
+      });
+      btn.addEventListener("mouseleave", () => {
+        btn.style.background = "transparent";
+      });
+      btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        const rect = btn.getBoundingClientRect();
+        // Detach without resolving: a submenu's promise resolves the
+        // parent when IT closes; a leaf action resolves it right away.
+        closeFallback(false, false);
+        if (submenu) {
+          void openFallbackMenu(spec.items!, { x: rect.right - 8, y: rect.top - 4 }).then(resolve, resolve);
+        } else {
+          spec.action?.();
+          resolve();
+        }
+      });
+      el.appendChild(btn);
+      return btn;
+    };
+    for (const item of items) {
+      const btn = buttonFor(item);
+      if (btn) buttons.push(btn);
+    }
+    const focusable = () => buttons.filter((b) => !b.disabled);
+    const focusStep = (from: HTMLButtonElement | null, dir: 1 | -1) => {
+      const list = focusable();
+      if (!list.length) return;
+      const i = from ? list.indexOf(from) : dir === 1 ? -1 : 0;
+      list[(i + dir + list.length) % list.length].focus();
+    };
+    el.addEventListener("keydown", (e) => {
+      const current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        focusStep(current, 1);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        focusStep(current, -1);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        focusable()[0]?.focus();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        focusable().at(-1)?.focus();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closeFallback(true);
+      } else if (e.key === "Tab") {
+        closeFallback(false);
+      } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const list = focusable();
+        const start = current ? list.indexOf(current) : -1;
+        const hit = list.findIndex(
+          (b, i) => i > start && (b.textContent ?? "").trim().toLowerCase().startsWith(e.key.toLowerCase()),
+        );
+        const bare = hit >= 0 ? list[hit] : list.find((b) => (b.textContent ?? "").trim().toLowerCase().startsWith(e.key.toLowerCase()));
+        if (bare) {
+          e.preventDefault();
+          bare.focus();
+        }
+      }
+    });
+    const onOutside = (e: PointerEvent) => {
+      if (!el.contains(e.target as Node)) closeFallback(false);
+    };
+    fallbackMenu = {
+      el,
+      buttons,
+      invoker: document.activeElement,
+      resolve,
+      onOutside,
+    };
+    document.addEventListener("pointerdown", onOutside, true);
+    document.body.appendChild(el);
+    // Keep the whole menu inside the viewport once measured.
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom > window.innerHeight) el.style.top = `${Math.max(0, window.innerHeight - rect.height - 4)}px`;
+    if (rect.right > window.innerWidth) el.style.left = `${Math.max(0, window.innerWidth - rect.width - 4)}px`;
+    focusable()[0]?.focus();
+  });
+}
+
+/** The fallback menu bar (seq 780): the same top-level specs the native
+ *  bar carries, as Tab-reachable buttons whose popups reuse the fallback
+ *  renderer. Rebuilt per install (web only); focus is kept on the same
+ *  top-level button across rebuilds. Seq 780 remainder: ONE Tab stop for
+ *  the whole bar (roving tabindex) with ArrowLeft/Right/Home/End moving
+ *  between menus — the APG menubar tab pattern, previously every menu
+ *  button was its own Tab stop. */
+function installFallbackMenuBar(menus: MenuItems, windowItems: MenuItems, helpItems: MenuItems): void {
+  if (typeof document === "undefined") return;
+  const barId = "titer-fallback-menubar";
+  let bar = document.getElementById(barId) as HTMLElement | null;
+  const focusIndex = bar && bar.contains(document.activeElement) ? Array.from(bar.querySelectorAll("button")).indexOf(document.activeElement as HTMLButtonElement) : -1;
+  if (!bar) {
+    bar = document.createElement("nav");
+    bar.id = barId;
+    bar.setAttribute("aria-label", "Application menu");
+    bar.style.cssText = "position:fixed;top:0;left:0;right:0;height:28px;z-index:9998;display:flex;align-items:stretch;gap:2px;padding:2px 8px;background:var(--surface,#fcfcfc);color:var(--fg,#000);border-bottom:1px solid var(--color-separator,rgba(0,0,0,.15));font:13px system-ui,sans-serif;";
+    document.body.prepend(bar);
+    document.body.style.paddingTop = "28px";
+    // Seq 780 remainder: roving tabindex for the bar — exactly one enabled
+    // button is tabbable; arrows/Home/End move focus (and the rove) among
+    // the enabled menus. Added once, when the bar is created; the buttons
+    // are rebuilt per install under it. While a popup is open focus lives
+    // in the popup element, so these keys never reach the bar.
+    const roveFocusable = (host: HTMLElement) =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>("button")).filter((b) => !b.disabled);
+    const roveTo = (host: HTMLElement, btn: HTMLButtonElement) => {
+      for (const b of roveFocusable(host)) b.tabIndex = b === btn ? 0 : -1;
+      btn.focus();
+    };
+    bar.addEventListener("focusin", (e) => {
+      const t = e.target;
+      if (t instanceof HTMLButtonElement && bar?.contains(t) && !t.disabled)
+        for (const b of roveFocusable(bar)) b.tabIndex = b === t ? 0 : -1;
+    });
+    bar.addEventListener("keydown", (e) => {
+      if (!bar) return;
+      const list = roveFocusable(bar);
+      const i = list.indexOf(document.activeElement as HTMLButtonElement);
+      if (i < 0) return;
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        roveTo(bar, list[(i + 1) % list.length]!);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        roveTo(bar, list[(i - 1 + list.length) % list.length]!);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        roveTo(bar, list[0]!);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        roveTo(bar, list[list.length - 1]!);
+      }
+    });
+  }
+  bar.replaceChildren();
+  const specs = [
+    ...(menus as unknown as PopupItem[]),
+    { text: "Window", items: [...(windowItems as unknown as PopupItem[]), ...windowMenuItems([], () => {}) as unknown as PopupItem[]] },
+    { text: "Help", items: helpItems as unknown as PopupItem[] },
+  ] as PopupItem[];
+  const topButtons: HTMLButtonElement[] = [];
+  for (const spec of specs) {
+    if (!("text" in spec) || typeof spec.text !== "string" || !spec.text) continue;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = spec.text;
+    btn.setAttribute("aria-haspopup", "menu");
+    const s = spec as { enabled?: boolean; items?: PopupItem[]; action?: () => void };
+    if (s.enabled === false) btn.disabled = true;
+    btn.style.cssText = "background:transparent;border:0;border-radius:4px;color:inherit;font:inherit;padding:2px 8px;cursor:pointer;";
+    btn.addEventListener("mouseenter", () => {
+      if (!btn.disabled) btn.style.background = "var(--color-control, rgba(0,0,0,.06))";
+    });
+    btn.addEventListener("mouseleave", () => {
+      btn.style.background = "transparent";
+    });
+    btn.addEventListener("click", () => {
+      const rect = btn.getBoundingClientRect();
+      btn.setAttribute("aria-expanded", "true");
+      const done = () => btn.setAttribute("aria-expanded", "false");
+      if (Array.isArray(s.items)) void openFallbackMenu(s.items, { x: rect.left, y: rect.bottom + 2 }).then(done, done);
+      else {
+        s.action?.();
+        done();
+      }
+    });
+    bar.appendChild(btn);
+    topButtons.push(btn);
+  }
+  // Seq 780 remainder: seed the rove — the previously focused menu when a
+  // rebuild kept focus, else the first enabled menu; every other button
+  // leaves the tab order until focus lands on it.
+  const roveTarget =
+    focusIndex >= 0 && topButtons[focusIndex] && !topButtons[focusIndex].disabled
+      ? topButtons[focusIndex]
+      : topButtons.find((b) => !b.disabled);
+  for (const b of topButtons) b.tabIndex = b === roveTarget ? 0 : -1;
+  if (focusIndex >= 0) topButtons[focusIndex]?.focus();
+}
+
 export async function popupMenu(items: PopupItem[], event?: { clientX: number; clientY: number }) {
-  if (!isNative) return;
+  if (!isNative) {
+    const at = event
+      ? { x: Math.min(Math.max(event.clientX, 0), window.innerWidth - 1), y: Math.min(Math.max(event.clientY, 0), window.innerHeight - 1) }
+      : lastPointer;
+    return openFallbackMenu(items, at);
+  }
   const images: Image[] = [];
   // Each picture becomes an image the menu can show, freed once it has closed; in a menu
   // of pictures alone (as main.rs tells them: no text; separators aside), centered.
@@ -1758,14 +2212,40 @@ export async function popupMenu(items: PopupItem[], event?: { clientX: number; c
       }),
     ) as Promise<MenuItems>;
   };
+  // Seq 780: if the native path is unavailable (no Tauri, or the menu
+  // plugin refuses — the test fixtures mock Tauri's internals, under
+  // which Menu.new throws), render the same items as an HTML menu
+  // instead of losing them. In the real app the native popup succeeds
+  // and this catch never runs.
+  //
+  // The snapshot matters: Tauri's prepareItem MUTATES the items it is
+  // given (it deletes `action`, replacing it with a Channel handler, and
+  // rewrites submenu `items`), so a failed native attempt that ran
+  // prepareItem first would leave the fallback with actionless specs.
+  const cloneItems = (list: PopupItem[]): PopupItem[] =>
+    list.map((item) => {
+      const copy = { ...item } as PopupItem & { items?: PopupItem[] };
+      if ("items" in item && Array.isArray(item.items)) copy.items = cloneItems(item.items as PopupItem[]);
+      return copy;
+    });
+  const snapshot = cloneItems(items);
+  const at = event
+    ? { x: Math.min(Math.max(event.clientX, 0), window.innerWidth - 1), y: Math.min(Math.max(event.clientY, 0), window.innerHeight - 1) }
+    : lastPointer;
   return inTurn(async () => {
     const menu = await Menu.new({ items: await withImages(items) });
+    // Seq 750 round 13: a native menu popup is a presentation like a
+    // dialog sheet — it goes through the gate, so it never presents
+    // over this window's render churn or while another window's
+    // dialog holds the process slot (and vice versa: the popup holds
+    // the slot while open). Busy spans are finite Plotly work, so a
+    // right-click during an export waits for the menu, not forever.
     if (event) {
       const x = Math.min(Math.max(event.clientX, 0), window.innerWidth - 1);
       const y = Math.min(Math.max(event.clientY, 0), window.innerHeight - 1);
-      await menu.popup(new LogicalPosition(x, y), getCurrentWindow());
-    } else await menu.popup();
+      await dialogGate.runDialog("contextMenu", () => menu.popup(new LogicalPosition(x, y), getCurrentWindow()));
+    } else await dialogGate.runDialog("contextMenu", () => menu.popup());
     await menu.close();
     for (const image of images) void image.close();
-  });
+  }).catch(() => openFallbackMenu(snapshot, at));
 }

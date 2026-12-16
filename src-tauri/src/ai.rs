@@ -2,7 +2,7 @@
 use crate::ai_chat_tools::{
     chat_offered_tool_names, chat_tool_tiers, chat_tools_for_request, load_chat_tool_groups,
     resolve_tool_confirm, summarize_tool_call, summarize_tool_result, tool_call_dedupe_key,
-    tool_response_for, wait_for_tool_confirm, ChatToolRunner, ChatToolTier, ToolConfirmOutcome,
+    tool_response_for, truncate_tool_result, wait_for_tool_confirm, ChatToolRunner, ChatToolTier, ToolConfirmOutcome,
     CHAT_TOOL_CONFIRM_TIMEOUT_SECS, CHAT_TOOL_LOOP_CAP,
 };
 use crate::ai_provider::{
@@ -162,6 +162,7 @@ pub async fn ai_connect_hosted(
         version: 1,
         provider,
         api_key: key.to_string(),
+        key_fingerprint: None,
         endpoint: endpoint.clone(),
         models: models.clone(),
         model: model.clone(),
@@ -210,7 +211,11 @@ pub fn ai_disconnect_hosted(window: WebviewWindow, provider: AiProvider) {
                                 .values()
                                 .any(|other| keyless_record_matches_connection(&record, other))
                     }
-                    StoredConnectionRead::Absent => false,
+                    // Absent: nothing stored. Malformed: the file cannot
+                    // be ownership-checked, so disconnect must not delete
+                    // it (a reconnect overwrites it; deleting evidence a
+                    // user never disconnected is the worse failure).
+                    StoredConnectionRead::Absent | StoredConnectionRead::Malformed => false,
                 };
             }
         }
@@ -255,7 +260,14 @@ pub async fn ai_restore_hosted(window: WebviewWindow) -> Result<Option<HostedRes
     let record = match read_stored_connection_state(window.app_handle()) {
         StoredConnectionRead::Absent => return Ok(None),
         StoredConnectionRead::KeyMissing(_) => {
-            return Err("Your saved AI connection needs its API key again — reconnect to continue.".into());
+            return Err("Your saved AI connection needs reconnecting — reconnect to continue.".into());
+        }
+        // A stored file that no longer decodes or validates (garbled, or
+        // written by a newer record version) must not read as "no
+        // connection": say it could not be restored. The file stays on
+        // disk untouched; the next connect overwrites it.
+        StoredConnectionRead::Malformed => {
+            return Err("Your saved AI connection could not be restored — reconnect to continue.".into());
         }
         StoredConnectionRead::Present(record) => record,
     };
@@ -317,6 +329,17 @@ struct StoredHostedConnection {
     /// legacy file written before the keychain move migrates on read.
     #[serde(default, skip_serializing)]
     api_key: String,
+    /// Seq 703: fingerprint of the key this metadata was saved with
+    /// (first 16 hex chars of its SHA-256). The key and the metadata
+    /// are two writes (keychain, then file); a partial save — keychain
+    /// updated, file write failed while switching providers — used to
+    /// restore the old provider/model paired with the new key and fail
+    /// as a confusing provider auth error. On restore a fingerprint
+    /// mismatch reads as needs-reconnect instead. Absent on records
+    /// written before seq 703 (accepted as before; the next save
+    /// stamps it). A hash prefix, never key material.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key_fingerprint: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     endpoint: Option<String>,
     models: Vec<String>,
@@ -337,6 +360,10 @@ fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
     // in the OS keychain, B-44); `read_stored_connection` fills it in
     // and treats a record that stays keyless as absent.
     if record.version != 1
+        || record
+            .key_fingerprint
+            .as_deref()
+            .is_some_and(|fingerprint| !is_valid_key_fingerprint(fingerprint))
         || record.provider == AiProvider::Ollama
         || record.api_key.len() > 4096
         || record.api_key.chars().any(char::is_whitespace)
@@ -367,8 +394,42 @@ fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
     Some(record)
 }
 
+/// Seq 703: the fingerprint tying a metadata record to its key —
+/// the first 16 hex chars (64 bits) of the key's SHA-256. Enough to
+/// tell two keys apart, useless for recovering either. This is a
+/// local mismatch detector between the OS-keychain key and its
+/// metadata record, never a password verifier or authenticator:
+/// provider API keys are high-entropy bearer tokens, the key itself
+/// stays in the OS keychain, and the metadata file holds no key
+/// material — so a fast hash is the right tool and a password KDF
+/// would buy nothing.
+fn key_fingerprint(api_key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    // codeql[rust/weak-sensitive-data-hashing]
+    Sha256::digest(api_key.as_bytes())
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Whether a stored fingerprint is well-formed (16 lowercase hex).
+fn is_valid_key_fingerprint(fingerprint: &str) -> bool {
+    fingerprint.len() == 16
+        && fingerprint
+            .chars()
+            .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+}
+
 fn encode_stored_connection(record: &StoredHostedConnection) -> String {
-    serde_json::to_string(record).unwrap_or_default()
+    // Stamp the fingerprint of the key being saved (seq 703). A
+    // keyless record being re-saved keeps the fingerprint it already
+    // carries — it still names the key in the keychain.
+    let mut record = record.clone();
+    if is_valid_api_key(&record.api_key) {
+        record.key_fingerprint = Some(key_fingerprint(&record.api_key));
+    }
+    serde_json::to_string(&record).unwrap_or_default()
 }
 
 fn hosted_connection_path(app_data_dir: &Path) -> PathBuf {
@@ -385,7 +446,8 @@ fn stored_connection_path(app: &AppHandle) -> Option<PathBuf> {
 /// The OS-keychain entry holding the hosted API key (one per
 /// installation, like the single stored connection). Same pattern as
 /// the cloud tokens in `cloud.rs`, under this app's own service name.
-const HOSTED_KEYCHAIN_SERVICE: &str = "net.smitpatel.helix.ai-hosted";
+const HOSTED_KEYCHAIN_SERVICE: &str = "net.smitpatel.titer.ai-hosted";
+const HOSTED_KEYCHAIN_SERVICE_LEGACY: &str = "net.smitpatel.helix.ai-hosted";
 const HOSTED_KEYCHAIN_ACCOUNT: &str = "api-key";
 
 fn hosted_keychain_entry() -> Result<keyring::Entry, String> {
@@ -403,21 +465,22 @@ fn save_api_key_to_keychain(api_key: &str) -> Result<(), String> {
 /// stored there or the keychain refused — the caller treats both as
 /// "no usable key". Never logs the key.
 fn load_api_key_from_keychain() -> Option<String> {
-    match hosted_keychain_entry().ok()?.get_password() {
-        Ok(key) => Some(key),
-        Err(keyring::Error::NoEntry) => None,
-        Err(_) => {
-            eprintln!("ai hosted connection: the OS keychain refused to read the API key");
-            None
-        }
-    }
+    // Identity migration (2.5.0): a key stored under the legacy
+    // service is adopted (read + re-stored under the new service).
+    crate::identity::keychain_load_with_legacy(
+        HOSTED_KEYCHAIN_SERVICE,
+        HOSTED_KEYCHAIN_SERVICE_LEGACY,
+        HOSTED_KEYCHAIN_ACCOUNT,
+    )
 }
 
 /// Delete the hosted API key from the OS keychain. Best-effort.
 fn delete_api_key_from_keychain() {
-    if let Ok(entry) = hosted_keychain_entry() {
-        let _ = entry.delete_credential();
-    }
+    crate::identity::keychain_delete_both(
+        HOSTED_KEYCHAIN_SERVICE,
+        HOSTED_KEYCHAIN_SERVICE_LEGACY,
+        HOSTED_KEYCHAIN_ACCOUNT,
+    );
 }
 
 fn is_valid_api_key(key: &str) -> bool {
@@ -436,11 +499,23 @@ fn resolve_stored_key(
     if record.api_key.is_empty() {
         record.api_key = keychain_key.filter(|key| is_valid_api_key(key))?;
     }
-    if is_valid_api_key(&record.api_key) {
-        Some(record)
-    } else {
-        None
+    if !is_valid_api_key(&record.api_key) {
+        return None;
     }
+    // Seq 703: the key must be the one this metadata was saved with.
+    // A mismatch means a partial save paired this record with another
+    // connection's key — unresolved here, so the caller classifies it
+    // as needs-reconnect rather than restoring a mismatched pair that
+    // fails as a provider auth error. Records written before the
+    // fingerprint existed carry none and resolve as before.
+    if record
+        .key_fingerprint
+        .as_deref()
+        .is_some_and(|fingerprint| fingerprint != key_fingerprint(&record.api_key))
+    {
+        return None;
+    }
+    Some(record)
 }
 
 /// Read the stored connection: the metadata file plus the API key
@@ -470,6 +545,12 @@ enum StoredConnectionRead {
     Absent,
     KeyMissing(StoredHostedConnection),
     Present(StoredHostedConnection),
+    /// A stored file exists but does not decode or validate (garbled, a
+    /// future record version, or no usable models left). Distinct from
+    /// `Absent`: restore must say the saved connection could not be
+    /// restored (a loud reconnect), never present the connect form as if
+    /// nothing was ever saved. The file is left in place untouched.
+    Malformed,
 }
 
 /// Classify a decoded record against the keychain key. Pure over
@@ -495,10 +576,29 @@ fn classify_stored_connection(
 
 fn read_stored_connection_state(app: &AppHandle) -> StoredConnectionRead {
     let Some(path) = stored_connection_path(app) else { return StoredConnectionRead::Absent };
-    let Some(record) = read_stored_connection_from(&path) else { return StoredConnectionRead::Absent };
+    stored_connection_read_from(&path, load_api_key_from_keychain())
+}
+
+/// Classify the stored-connection file at `path` against a keychain key.
+/// Pure over the path and the key (the legacy-key migration below writes
+/// through the same keychain helpers the state read always used), so the
+/// absent / malformed / key-missing split is testable without an app
+/// handle or a keychain. A file that exists but does not decode is
+/// `Malformed`, never `Absent` — collapsing the two silently presented
+/// a garbled or future-version record as "no connection saved" on the
+/// first launch after an update. The file is never modified here except
+/// by the legacy migration (a decoded legacy key moves to the keychain
+/// and the file is rewritten without it, as before).
+fn stored_connection_read_from(path: &Path, keychain_key: Option<String>) -> StoredConnectionRead {
+    let Some(record) = read_stored_connection_from(path) else {
+        return if path.exists() {
+            StoredConnectionRead::Malformed
+        } else {
+            StoredConnectionRead::Absent
+        };
+    };
     let had_legacy_key = !record.api_key.is_empty();
-    let state = classify_stored_connection(Some(record), load_api_key_from_keychain());
-    match state {
+    match classify_stored_connection(Some(record), keychain_key) {
         StoredConnectionRead::KeyMissing(record) => {
             eprintln!("ai hosted connection: stored record exists but its API key could not be read from the OS keychain");
             StoredConnectionRead::KeyMissing(record)
@@ -507,7 +607,7 @@ fn read_stored_connection_state(app: &AppHandle) -> StoredConnectionRead {
             if had_legacy_key {
                 match save_api_key_to_keychain(&resolved.api_key) {
                     Ok(()) => {
-                        save_stored_connection_to(&path, &resolved);
+                        save_stored_connection_to(path, &resolved);
                     }
                     Err(_) => {
                         eprintln!("ai hosted connection: could not move the stored API key into the OS keychain; leaving the legacy file in place");
@@ -516,7 +616,7 @@ fn read_stored_connection_state(app: &AppHandle) -> StoredConnectionRead {
             }
             StoredConnectionRead::Present(resolved)
         }
-        StoredConnectionRead::Absent => StoredConnectionRead::Absent,
+        other => other,
     }
 }
 
@@ -682,8 +782,9 @@ struct ShowResponse {
 
 /// Tool activity inside a reply: the frontend renders each call as a
 /// compact row inside the assistant message, and answers `tool_confirm`
-/// via `ai_chat_tool_confirm`. The raw tool results never go to the
-/// frontend — the model summarises them in its reply text.
+/// via `ai_chat_tool_confirm`. Rows collapse to a plain label; the raw
+/// result rides `detail` behind the row's expand control only (seq
+/// 763) and is never persisted in the stored transcript.
 #[derive(Serialize, Clone)]
 pub struct AiChatToolCallEvent {
     id: String,
@@ -696,6 +797,10 @@ pub struct AiChatToolResultEvent {
     id: String,
     ok: bool,
     summary: String,
+    /// The raw result text (truncated like the model-facing copy),
+    /// shown only when the user expands the row. Live-only: the
+    /// frontend strips it before persisting the thread.
+    detail: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -943,24 +1048,36 @@ pub async fn ai_chat_start(
     // is recorded (Dec 5, 2026: the interrupted turn left no trace).
     let _ = mcp_state.ensure_dir(window.app_handle());
     tauri::async_runtime::spawn(async move {
-        let outcome = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => None,
-            result = stream_chat(
-                client,
-                provider,
-                model,
-                auth,
-                resolved,
-                messages,
-                effort,
-                &on_event,
-                mcp_state,
-                label.clone(),
-                request_id.clone(),
-                cancel.clone(),
-                hosted_tools_offered,
-            ) => Some(result),
+        // A panic anywhere in the stream must still send the terminal
+        // chunk (seq 752): without it the frontend waits forever with
+        // the composer busy and no error anywhere.
+        let outcome = match futures_util::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(async {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => None,
+                result = stream_chat(
+                    client,
+                    provider,
+                    model,
+                    auth,
+                    resolved,
+                    messages,
+                    effort,
+                    &on_event,
+                    mcp_state,
+                    label.clone(),
+                    request_id.clone(),
+                    cancel.clone(),
+                    hosted_tools_offered,
+                ) => Some(result),
+            }
+        }))
+        .await
+        {
+            Ok(outcome) => outcome,
+            Err(_panic) => Some(Err(
+                "The reply failed inside Titer. Try again.".to_string(),
+            )),
         };
         if let Ok(mut windows) = window_chats().lock() {
             if windows.active.get(&label).is_some_and(|active| active.request_id == request_id) {
@@ -1117,20 +1234,41 @@ fn merge_streamed_tool_calls(
     calls
 }
 
-/// Error text for a stream round that ended without visible output, if
-/// any. `None` means the turn produced something the user can see —
-/// reply text or tool activity. A `Some` is the provider failure the
-/// user must be shown instead of a silent empty assistant bubble.
-fn empty_turn_error(produced_output: bool, dropped_tool_call: bool) -> Option<&'static str> {
-    if produced_output {
+/// Error text for a final stream round that produced no reply text,
+/// if any (seq 752). The verdict is per-round, not per-turn: tool
+/// activity or text from an earlier round is not an answer, and a
+/// final round that comes back empty after tools ran must surface as
+/// a failure instead of a silently dead conversation (composer idle,
+/// only tool rows visible). `None` means this round produced text.
+fn empty_final_round_error(round_produced_text: bool, tool_rounds: usize) -> Option<&'static str> {
+    if round_produced_text {
         return None;
     }
-    if dropped_tool_call {
-        Some("The model tried to use tools, but tools aren't available for this reply. Try again, or switch models.")
+    if tool_rounds > 0 {
+        Some("The provider finished without a reply after using tools. Try again, or switch models.")
     } else {
         Some("The provider returned an empty reply. Try again, or switch models.")
     }
 }
+
+/// Error text when the model emitted tool calls the loop will not run
+/// — the round cap is hit, or tools were not offered this turn. The
+/// calls are dropped either way; saying so is the difference between
+/// a visible failure and a turn that just stops (seq 752).
+fn dropped_tool_call_error(cap_hit: bool) -> &'static str {
+    if cap_hit {
+        "The model kept calling tools and never finished its reply. Try again, or switch models."
+    } else {
+        "The model tried to use tools, but tools aren't available for this reply. Try again, or switch models."
+    }
+}
+
+/// How long a stream may go without any event before the turn is
+/// declared dead (seq 752). The HTTP read timeout (120s) covers a
+/// stalled socket; this covers a provider that holds the stream open
+/// and sends nothing — heartbeats and reasoning chunks reset it, so
+/// a long Effort-High think that keeps streaming never trips it.
+const CHAT_STREAM_IDLE_TIMEOUT_SECS: u64 = 180;
 
 /// Write one sanitized stream failure to the local error log, so a
 /// turn that dies before or without mid-stream text still leaves a
@@ -1191,18 +1329,20 @@ async fn stream_chat_loop(
     mcp_state: &McpState,
 ) -> Result<(), String> {
     // Whether this turn has shown the user anything yet — reply text or
-    // tool activity. A turn that ends with neither is a provider failure,
-    // not a success: returning Ok would leave the user staring at an
-    // empty assistant bubble with no error (Dec 4, 2026: the provider
-    // answered "yes" with an empty reply, twice, and nothing surfaced).
-    // The session has the same guard for transports that finish without
-    // content; the backend is the first line.
+    // tool activity. Only the seq-735 degradation gate reads it (a
+    // text-only retry must not duplicate shown output); the final-round
+    // verdict is per-round below (seq 752).
     let mut produced_output = false;
+    // Whether the CURRENT round produced reply text (seq 752): the
+    // final-round verdict reads this, never the turn-global flag —
+    // earlier tool activity is not an answer.
+    let mut round_produced_text: bool;
     // A catalog model that rejects tools degrades this turn to
     // text-only once (seq 735) instead of erroring every turn.
     let mut offer_tools = offer_tools;
     let mut degraded_to_text = false;
     'rounds: loop {
+        round_produced_text = false;
         if cancel.is_cancelled() {
             return Ok(());
         }
@@ -1266,13 +1406,31 @@ async fn stream_chat_loop(
         // deltas arrive partial per chunk and complete only at `End`).
         let mut streamed_calls: Vec<genai::chat::ToolCall> = Vec::new();
         let mut end: Option<genai::chat::StreamEnd> = None;
-        while let Some(event) = stream.next().await {
+        loop {
+            // Idle timeout (seq 752): a stream that sends nothing —
+            // no text, heartbeat, or reasoning — is dead, not slow.
+            // Surface it instead of leaving the composer busy forever.
+            let event = match tokio::time::timeout(
+                std::time::Duration::from_secs(CHAT_STREAM_IDLE_TIMEOUT_SECS),
+                stream.next(),
+            )
+            .await
+            {
+                Ok(Some(event)) => event,
+                Ok(None) => break,
+                Err(_elapsed) => {
+                    let message = "The provider stopped responding. Try again.";
+                    record_chat_stream_error(mcp_state, message).await;
+                    return Err(message.into());
+                }
+            };
             match event {
                 Ok(ChatStreamEvent::Chunk(StreamChunk { content })) if !content.is_empty() => {
                     channel
                         .send(AiChatChunk::text(content))
                         .map_err(|_| "The chat window closed.".to_string())?;
                     produced_output = true;
+                    round_produced_text = true;
                 }
                 Ok(ChatStreamEvent::ToolCallChunk(ToolChunk { tool_call })) => {
                     // Latest wins per call id: a later chunk for the
@@ -1349,7 +1507,9 @@ async fn stream_chat_loop(
             end.captured_content = Some(content);
         }
         if calls.is_empty() {
-            if let Some(msg) = empty_turn_error(produced_output, false) {
+            // Final round: no text this round is a failure even when
+            // earlier rounds showed tool rows or text (seq 752).
+            if let Some(msg) = empty_final_round_error(round_produced_text, *tool_rounds) {
                 record_chat_stream_error(mcp_state, msg).await;
                 return Err(msg.into());
             }
@@ -1357,14 +1517,11 @@ async fn stream_chat_loop(
         }
         if !offer_tools || *tool_rounds >= CHAT_TOOL_LOOP_CAP {
             // The cap is hit, or the model called tools on a turn that
-            // offered none: never execute. If the turn showed nothing
-            // at all, that is a failure the user must see — not a
-            // silent empty reply.
-            if let Some(msg) = empty_turn_error(produced_output, true) {
-                record_chat_stream_error(mcp_state, msg).await;
-                return Err(msg.into());
-            }
-            return Ok(());
+            // offered none: never execute, and never drop the calls
+            // silently — the user must see why the turn stopped.
+            let msg = dropped_tool_call_error(*tool_rounds >= CHAT_TOOL_LOOP_CAP);
+            record_chat_stream_error(mcp_state, msg).await;
+            return Err(msg.into());
         }
         *tool_rounds += 1;
         let responses = execute_tool_calls(
@@ -1379,9 +1536,7 @@ async fn stream_chat_loop(
             mcp_state,
         )
         .await?;
-        // Tool activity rows were emitted for these calls, so the turn
-        // has shown the user something even if the follow-up text
-        // comes back empty.
+        // Tool activity rows were emitted for these calls.
         produced_output = true;
         // Append the assistant's tool-call turn + the tool results, and
         // re-stream. After the last allowed round the next stream goes
@@ -1514,6 +1669,7 @@ async fn execute_tool_calls(
                     id: call.call_id.clone(),
                     ok,
                     summary: "Duplicate — not run separately".to_string(),
+                    detail: None,
                 }))
                 .map_err(|_| "The chat window closed.".to_string())?;
             responses.push(tool_response_for(call, &duplicate_text));
@@ -1544,6 +1700,7 @@ async fn execute_tool_calls(
                 id: call.call_id.clone(),
                 ok,
                 summary: result_summary,
+                detail: Some(truncate_tool_result(&text)),
             }))
             .map_err(|_| "The chat window closed.".to_string())?;
         responses.push(tool_response_for(call, &text));
@@ -1742,6 +1899,7 @@ mod tests {
             version: 1,
             provider: AiProvider::OpenRouter,
             api_key: "test-only-key".into(),
+            key_fingerprint: None,
             endpoint: None,
             models: vec!["openrouter/free".into(), "vendor/model:free".into()],
             model: Some("openrouter/free".into()),
@@ -1823,6 +1981,8 @@ mod tests {
         assert!(!encode_stored_connection(&record).contains("test-only-key"));
         let mut expected = stored_openrouter();
         expected.api_key = String::new();
+        // Seq 703: the encoded record carries the key's fingerprint.
+        expected.key_fingerprint = Some(key_fingerprint("test-only-key"));
         assert!(decoded == expected);
     }
 
@@ -1853,6 +2013,43 @@ mod tests {
         })
         .to_string();
         assert_eq!(decode_stored_connection(&legacy_json).expect("legacy decodes").api_key, "test-only-key");
+    }
+
+    #[test]
+    fn stored_key_fingerprint_mismatch_is_needs_reconnect() {
+        // Seq 703: a partial save (keychain updated, metadata write
+        // failed while switching providers) pairs the old metadata
+        // with the new key. The fingerprint must catch it: classify
+        // as needs-reconnect, never restore the mismatched pair.
+        let record = stored_openrouter();
+        let decoded = decode_stored_connection(&encode_stored_connection(&record)).expect("round-trip decodes");
+        assert_eq!(decoded.key_fingerprint.as_deref(), Some(key_fingerprint("test-only-key").as_str()));
+        // The matching keychain key restores.
+        match classify_stored_connection(Some(decoded.clone()), Some("test-only-key".into())) {
+            StoredConnectionRead::Present(resolved) => assert_eq!(resolved.api_key, "test-only-key"),
+            _ => panic!("matching fingerprint must restore"),
+        }
+        // Another connection's key does not.
+        match classify_stored_connection(Some(decoded), Some("another-providers-key".into())) {
+            StoredConnectionRead::KeyMissing(carried) => {
+                assert_eq!(carried.provider, AiProvider::OpenRouter);
+                assert_eq!(carried.api_key, "");
+            }
+            _ => panic!("fingerprint mismatch must classify as KeyMissing (needs-reconnect)"),
+        }
+        // A pre-seq-703 record (no fingerprint) resolves as before,
+        // and its next save stamps the fingerprint.
+        let mut legacy = stored_openrouter();
+        legacy.api_key = String::new();
+        let resolved = resolve_stored_key(legacy, Some("any-key".into())).expect("legacy record resolves");
+        assert!(encode_stored_connection(&resolved).contains(&key_fingerprint("any-key")));
+        // A malformed fingerprint is a malformed record.
+        let raw = serde_json::json!({
+            "version": 1, "provider": "openrouter", "key_fingerprint": "not-hex!",
+            "models": ["openrouter/free"], "model": "openrouter/free", "allow_hosted": true,
+        })
+        .to_string();
+        assert!(decode_stored_connection(&raw).is_none());
     }
 
     #[test]
@@ -1944,6 +2141,8 @@ mod tests {
         let restored = read_stored_connection_from(&path).expect("read restores the record");
         let mut expected = stored_openrouter();
         expected.api_key = String::new();
+        // Seq 703: the saved metadata carries the key's fingerprint.
+        expected.key_fingerprint = Some(key_fingerprint("test-only-key"));
         assert!(restored == expected);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
@@ -1959,6 +2158,51 @@ mod tests {
         std::fs::write(&path, "{not json").expect("scratch file");
         assert!(read_stored_connection_from(&path).is_none());
         assert!(path.exists(), "a malformed file is left in place");
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn stored_connection_read_distinguishes_absent_malformed_and_key_missing() {
+        // Lane L4 (first launch after update): a stored file that exists
+        // but no longer decodes — garbled, or a future record version —
+        // must classify as Malformed (loud reconnect), NEVER as Absent
+        // (silent "no connection saved"). The file is left byte-identical.
+        let path = temp_hosted_connection_path("read-classify");
+        let parent = path.parent().unwrap().to_path_buf();
+        let _ = std::fs::remove_dir_all(&parent);
+
+        // No file at all: the only Absent.
+        assert!(matches!(stored_connection_read_from(&path, None), StoredConnectionRead::Absent));
+
+        // Garbled file: Malformed, left untouched.
+        std::fs::create_dir_all(&parent).expect("scratch dir");
+        std::fs::write(&path, "{not json").expect("scratch file");
+        assert!(
+            matches!(stored_connection_read_from(&path, None), StoredConnectionRead::Malformed),
+            "a garbled stored file is Malformed, not Absent"
+        );
+        assert_eq!(std::fs::read_to_string(&path).expect("file reads"), "{not json", "the malformed file is not modified");
+
+        // A future record version: Malformed (loud), not silently dropped.
+        let future = serde_json::json!({
+            "version": 2, "provider": "openrouter",
+            "models": ["openrouter/free"], "model": "openrouter/free", "allow_hosted": true,
+        })
+        .to_string();
+        std::fs::write(&path, &future).expect("scratch file");
+        assert!(
+            matches!(stored_connection_read_from(&path, Some("test-only-key".into())), StoredConnectionRead::Malformed),
+            "a future-version record is Malformed, not Absent"
+        );
+        assert_eq!(std::fs::read_to_string(&path).expect("file reads"), future, "the future-version file is not modified");
+
+        // A valid metadata-only record with no keychain key stays
+        // KeyMissing (the pre-existing loud path), unchanged.
+        std::fs::write(&path, encode_stored_connection(&stored_openrouter())).expect("scratch file");
+        assert!(
+            matches!(stored_connection_read_from(&path, None), StoredConnectionRead::KeyMissing(_)),
+            "a valid keyless record is still KeyMissing"
+        );
         let _ = std::fs::remove_dir_all(&parent);
     }
 
@@ -2032,16 +2276,22 @@ mod tests {
         // text and no tool activity, and the empty reply was swallowed
         // as a success. The user must see an error instead.
         assert_eq!(
-            empty_turn_error(false, false),
+            empty_final_round_error(false, 0),
             Some("The provider returned an empty reply. Try again, or switch models.")
         );
+        // Seq 752: a final round with no text AFTER tool rounds is
+        // also a failure — earlier tool rows are not an answer, and
+        // treating them as success left a silently dead conversation.
         assert_eq!(
-            empty_turn_error(false, true),
-            Some("The model tried to use tools, but tools aren't available for this reply. Try again, or switch models.")
+            empty_final_round_error(false, 2),
+            Some("The provider finished without a reply after using tools. Try again, or switch models.")
         );
-        // A turn that showed text or tool activity is a success.
-        assert_eq!(empty_turn_error(true, false), None);
-        assert_eq!(empty_turn_error(true, true), None);
+        // A final round that produced text is a success.
+        assert_eq!(empty_final_round_error(true, 0), None);
+        assert_eq!(empty_final_round_error(true, 2), None);
+        // Dropped tool calls always say why, cap or no cap.
+        assert!(dropped_tool_call_error(true).contains("kept calling tools"));
+        assert!(dropped_tool_call_error(false).contains("tools aren't available"));
     }
 
     #[test]

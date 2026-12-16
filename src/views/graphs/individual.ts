@@ -4,13 +4,20 @@
 import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
+import type { SummaryFormat } from "../../lib/summary-format";
 import { baseLayout, CATEGORY_AXES, centers, COLUMN_BAR, errors, scatterOffsets, seriesPoints, type Paint } from "./plot-helpers";
 import { pointKeyOf } from "../../lib/columns";
 import { densify } from "./dense-points";
 
-function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {
+function build(
+  columns: Column[],
+  options: GraphOptions,
+  paint: Paint,
+  _titles?: (string | null)[],
+  summary?: SummaryFormat,
+): GraphFigure {
   const center = centers(columns, options.center, options.series);
-  const errs = errors(columns, options.error, center, options.series);
+  const errs = errors(columns, options.error, center, options.series, summary);
   const data: unknown[] = [];
 
   columns.forEach((c, i) => {
@@ -22,6 +29,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
         y: [center[i]],
         marker: paint.bars(c.name, i),
         hoverinfo: "skip",
+        ...(options.showLegend ? { showlegend: false } : {}),
       });
     }
 
@@ -33,6 +41,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
       y: [center[i], center[i]],
       line: paint.centerLine(c.name, i),
       hoverinfo: "skip",
+      ...(options.showLegend ? { showlegend: false } : {}),
     });
 
     // Error whiskers on an invisible marker at the center.
@@ -45,6 +54,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
         marker: { opacity: 0 },
         error_y: paint.errorBars(c.name, i, [errs.error[i]], errs.errorMinus ? [errs.errorMinus[i]] : undefined),
         hoverinfo: "skip",
+        ...(options.showLegend ? { showlegend: false } : {}),
       });
     }
 
@@ -62,6 +72,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
         c.rows.map((r) => pointKeyOf(c.name, r)),
       ),
       hoverinfo: "y",
+      ...(options.showLegend ? { name: c.name } : {}),
     });
   });
 

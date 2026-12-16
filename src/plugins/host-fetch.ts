@@ -16,7 +16,9 @@
 // permission alone never opens the network — the hosts must be declared
 // too. That is the whole point of "host-scoped": a compromised or
 // curious plugin cannot phone an arbitrary server with the scientist's
-// pairing token.
+// pairing token. Redirects are handled by the broker, never the platform
+// fetch: every hop's origin (relative Locations resolved first) must be
+// declared too, or the fetch stops before that hop is requested.
 //
 // ── Contract (the LabForge plugin, `plugin/index.js`) ────────────────────
 //   args:   { url, method?, headers?, body?, responseType? }
@@ -47,6 +49,7 @@
 //                       the server's `POST /uploads` parses a real form
 //                       and refuses a JSON body with a 400.
 
+import { invoke } from "@tauri-apps/api/core";
 import type { PluginHostHandler } from "./isolation";
 import { isCapabilityDeniedError } from "./capabilities";
 
@@ -87,6 +90,16 @@ export interface HostFetchResult {
 
 /** Methods a plugin may use. CONNECT / TRACE are never proxied. */
 const ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
+
+/** Statuses that carry a `Location` fetch would follow. The broker handles
+ *  redirects itself (`redirect: "manual"`) so every hop is re-checked
+ *  against the allowlist before it is requested — the platform default
+ *  follows unchecked, which let a declared host bounce the fetch to an
+ *  origin the plugin never declared. */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/** Redirect hops followed before giving up (the platform fetch default). */
+const HOST_FETCH_MAX_REDIRECTS = 20;
 
 /** Headers a plugin must never set through the bridge. `Cookie` is the
  *  important one: the fetch runs in the app window, so ambient cookies
@@ -391,6 +404,59 @@ export function arrayBufferToBase64(bytes: ArrayBuffer): string {
   return btoa(binary);
 }
 
+/** One redirect hop as the Rust transport (`plugin_fetch_hop`) reports
+ *  it: status and Location visible per hop (Med #31). */
+export interface HostFetchHopResult {
+  status: number;
+  location?: string | null;
+  contentType?: string | null;
+  bodyBase64: string;
+  bodyTruncated?: boolean;
+}
+
+/** A single-hop transport: perform one request WITHOUT following
+ *  redirects and report the raw response. The broker loop above still
+ *  owns allowlist revalidation between hops. Production wires the
+ *  Tauri invoke transport (`createInvokeFetchHopTransport`); tests
+ *  inject a stub. When absent, the broker falls back to global fetch
+ *  (Node/tests), whose `redirect: "manual"` exposes each hop. */
+export type HostFetchHopTransport = (req: {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  bodyBase64?: string;
+  timeoutMs: number;
+}) => Promise<HostFetchHopResult>;
+
+/** The Tauri invoke transport: one `plugin_fetch_hop` round-trip per
+ *  redirect hop. A transport timeout surfaces as an AbortError-named
+ *  error so the broker maps it to its timeout message. */
+export function createInvokeFetchHopTransport(
+  invokeImpl: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> = invoke,
+): HostFetchHopTransport {
+  return async (req) => {
+    let raw: unknown;
+    try {
+      raw = await invokeImpl("plugin_fetch_hop", {
+        url: req.url,
+        method: req.method,
+        headers: Object.entries(req.headers),
+        bodyBase64: req.bodyBase64 ?? null,
+        timeoutMs: req.timeoutMs,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (/timed out/i.test(message)) {
+        const abort = new Error(message);
+        abort.name = "AbortError";
+        throw abort;
+      }
+      throw err instanceof Error ? err : new Error(message);
+    }
+    return raw as HostFetchHopResult;
+  };
+}
+
 export interface HostFetchOptions {
   /** The exact origins this plugin may fetch, as declared in its
    *  manifest (`networkHosts` — PENDING manifest.ts registration).
@@ -401,6 +467,10 @@ export interface HostFetchOptions {
   /** Fetch implementation (defaults to the global `fetch`). Tests
    *  inject a stub so no real network is touched. */
   fetchImpl?: typeof fetch;
+  /** Single-hop transport (Med #31). When set, each redirect hop goes
+   *  through it instead of `fetchImpl` — production WKWebView fetch
+   *  hides manual-redirect responses (`opaqueredirect`). */
+  hopTransport?: HostFetchHopTransport;
   /** Network timeout in ms (default `HOST_FETCH_TIMEOUT_MS`). */
   timeoutMs?: number;
 }
@@ -461,11 +531,12 @@ export function createHostFetchHandler(options: HostFetchOptions): PluginHostHan
     allowed.add(origin);
   }
   const fetchImpl = options.fetchImpl ?? fetch;
+  const hopTransport = options.hopTransport;
   const timeoutMs = options.timeoutMs ?? HOST_FETCH_TIMEOUT_MS;
 
   return async (_command: string, args: unknown): Promise<unknown> => {
     const { url, method, headers, body, responseType } = validateHostFetchArgs(args);
-    const origin = new URL(url).origin;
+    let origin = new URL(url).origin;
     if (!allowed.has(origin)) {
       throw plainError(
         `This plugin may only fetch ${allowed.size === 0 ? "the hosts it declares" : [...allowed].join(", ")} — “${origin}” is not one of them. Ask the plugin's author to declare it, or the scientist to allow it.`,
@@ -473,22 +544,118 @@ export function createHostFetchHandler(options: HostFetchOptions): PluginHostHan
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const deadline = Date.now() + timeoutMs;
     let res: Response;
+    let hopTruncated = false;
+    let currentUrl = url;
+    let currentMethod = method;
+    let currentBody = body;
+    const currentHeaders = { ...headers };
     try {
-      res = await fetchImpl(url, { method, headers, body, signal: controller.signal });
-    } catch (err) {
-      // A capability denial is never a network failure (2.0.17 L1):
-      // the guard upstream denies ungranted calls before they reach
-      // this handler, but a denial thrown by the fetch layer itself
-      // must survive as a denial — rewriting it as "Could not reach"
-      // is what made a zero-grant enable look like a down server.
-      if (isCapabilityDeniedError(err)) throw err;
-      if (err instanceof Error && err.name === "AbortError") {
-        throw plainError(`Fetching “${origin}” timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
+      for (let hops = 0; ; hops++) {
+        try {
+          if (hopTransport) {
+            // Redirect-capable transport (Med #31): WKWebView fetch
+            // with redirect:"manual" answers opaqueredirect (no status,
+            // no Location), so production hops go through Rust, which
+            // reports each hop raw; this loop still revalidates every
+            // hop below before the next request is issued.
+            const hop = await hopTransport({
+              url: currentUrl,
+              method: currentMethod,
+              headers: { ...currentHeaders },
+              bodyBase64:
+                currentBody === undefined
+                  ? undefined
+                  : typeof currentBody === "string"
+                    ? arrayBufferToBase64(new TextEncoder().encode(currentBody).buffer as ArrayBuffer)
+                    : arrayBufferToBase64(currentBody),
+              timeoutMs: Math.max(1, deadline - Date.now()),
+            });
+            hopTruncated = hop.bodyTruncated === true;
+            const hopHeaders = new Headers();
+            if (hop.location) hopHeaders.set("location", hop.location);
+            if (hop.contentType) hopHeaders.set("content-type", hop.contentType);
+            const binary = atob(hop.bodyBase64 ?? "");
+            const hopBytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) hopBytes[i] = binary.charCodeAt(i);
+            res = {
+              status: hop.status,
+              type: "basic",
+              headers: hopHeaders,
+              body: hopTruncated ? null : new Blob([hopBytes.buffer as ArrayBuffer]).stream(),
+            } as unknown as Response;
+          } else {
+            res = await fetchImpl(currentUrl, {
+              method: currentMethod,
+              headers: currentHeaders,
+              body: currentBody,
+              signal: controller.signal,
+              redirect: "manual",
+            });
+          }
+        } catch (err) {
+          // A capability denial is never a network failure (2.0.17 L1):
+          // the guard upstream denies ungranted calls before they reach
+          // this handler, but a denial thrown by the fetch layer itself
+          // must survive as a denial — rewriting it as "Could not reach"
+          // is what made a zero-grant enable look like a down server.
+          if (isCapabilityDeniedError(err)) throw err;
+          if (err instanceof Error && err.name === "AbortError") {
+            throw plainError(`Fetching “${origin}” timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
+          }
+          throw plainError(`Could not reach “${origin}” — check the server is running and this computer is online.`);
+        }
+        if (res.type === "opaqueredirect") {
+          // A browser that hides a CORS redirect behind an opaque
+          // response gives no Location to check — fail closed rather
+          // than following or returning the opaque shell as a result.
+          throw plainError(
+            `Fetching “${origin}” was redirected, and the redirect could not be checked, so the fetch was stopped.`,
+          );
+        }
+        if (!REDIRECT_STATUSES.has(res.status)) break;
+        const location = res.headers.get("location");
+        if (!location) break;
+        if (hops >= HOST_FETCH_MAX_REDIRECTS) {
+          throw plainError(`Fetching “${origin}” failed with too many redirects, so the fetch was stopped.`);
+        }
+        await res.body?.cancel().catch(() => undefined);
+        let next: URL;
+        try {
+          next = new URL(location, currentUrl);
+        } catch {
+          throw plainError(`“${origin}” redirected to a URL titer.fetch cannot fetch.`);
+        }
+        const nextOrigin = next.origin;
+        if (next.username !== "" || next.password !== "" || !isFetchableOrigin(next) || !allowed.has(nextOrigin)) {
+          throw plainError(
+            `This plugin may only fetch ${[...allowed].join(", ")} — “${nextOrigin}” is not one of them. The declared server redirected the fetch there, so it was stopped before it left Titer. Ask the plugin's author to declare it, or the scientist to allow it.`,
+          );
+        }
+        if (nextOrigin !== origin) {
+          for (const name of Object.keys(currentHeaders)) {
+            if (name.toLowerCase() === "authorization") delete currentHeaders[name];
+          }
+        }
+        if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === "POST")) {
+          if (currentMethod !== "HEAD") {
+            currentMethod = "GET";
+            currentBody = undefined;
+            for (const name of Object.keys(currentHeaders)) {
+              const lower = name.toLowerCase();
+              if (lower === "content-type" || lower === "content-length") delete currentHeaders[name];
+            }
+          }
+        }
+        currentUrl = next.href;
+        origin = nextOrigin;
       }
-      throw plainError(`Could not reach “${origin}” — check the server is running and this computer is online.`);
     } finally {
       clearTimeout(timer);
+    }
+    if (hopTruncated) {
+      throw plainError(`The response from “${origin}” is larger than 25 MB, so the download was stopped before it was fully read.`);
     }
     const bytes = await readCappedBody(res, origin);
     const contentType = res.headers.get("content-type") ?? "";

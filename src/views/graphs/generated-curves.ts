@@ -6,6 +6,7 @@
 // cell blank, instead of joining across it. The curves are appended after
 // the table's own series, so they sit on top of the points.
 import type { AnalysisResult } from "../../stats/types";
+import type { GraphOptions } from "../../store/types";
 import type { GraphFigure } from ".";
 import type { Paint } from "./plot-helpers";
 
@@ -18,6 +19,7 @@ export function addGeneratedCurves(
   result: AnalysisResult,
   paint: Paint,
   firstIndex = 0,
+  options?: GraphOptions,
 ) {
   const generated = result.generatedCurves;
   if (!generated) return;
@@ -30,7 +32,13 @@ export function addGeneratedCurves(
       x: generated.x,
       y: curve.y,
       name: curve.label,
-      line: { color, width: 1.5 },
+      // The graph's fit style (seq 399), as every other fit overlay reads
+      // it; unset: its palette color at the historical 1.5px, solid.
+      line: {
+        color: options?.fitColor ?? color,
+        width: options?.fitWidth ?? 1.5,
+        ...(options?.fitDash ? { dash: options.fitDash } : {}),
+      },
       hoverinfo: "x+y",
       showlegend: true,
     });
@@ -41,7 +49,11 @@ export function addGeneratedCurves(
         x: generated.x,
         y: curve.extra.y,
         name: curve.extra.label,
-        line: { color, width: 1.5, dash: "dash" },
+        line: {
+          color: options?.fitColor ?? color,
+          width: options?.fitWidth ?? 1.5,
+          dash: options?.fitDash ?? "dash",
+        },
         hoverinfo: "x+y",
         showlegend: true,
       });

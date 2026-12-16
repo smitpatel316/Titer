@@ -31,10 +31,26 @@ export function TabBar({
   const actions = useProjectActions();
   const [dragId, setDragId] = React.useState<string | null>(null);
   const [dropTarget, setDropTarget] = React.useState<{ id: string; position: "before" | "after" } | null>(null);
+  // Seq 783 remainder: the polite announcement for a keyboard reorder
+  // (Alt+Arrow below), mirroring the sidebar announcer's contract.
+  const [moveNote, setMoveNote] = React.useState("");
   const tabRefs = React.useRef<Record<string, HTMLDivElement | null>>({});
+  // Sweep 129 L3: a keyboard close unmounts the focused tab and focus
+  // fell to <body>. Remember which tab the keyboard asked to close
+  // (and where it sat); when it actually leaves the bar — the
+  // ask-to-save flow may keep it — focus the tab that took its place.
+  const keyboardClose = React.useRef<{ id: string; index: number } | null>(null);
 
   const tabs = store.tabs;
   const activeTabId = store.activeTabId;
+
+  React.useEffect(() => {
+    const pending = keyboardClose.current;
+    if (!pending || tabs.some((t) => t.id === pending.id)) return;
+    keyboardClose.current = null;
+    const replacement = tabs[Math.min(pending.index, tabs.length - 1)];
+    if (replacement) tabRefs.current[replacement.id]?.focus();
+  }, [tabs]);
 
   const focusAndActivate = (targetIndex: number) => {
     const target = tabs[targetIndex];
@@ -57,6 +73,7 @@ export function TabBar({
   };
 
   return (
+    <>
     <div
       className="flex h-9 shrink-0 select-none items-stretch border-b border-separator bg-control"
       role="tablist"
@@ -76,12 +93,36 @@ export function TabBar({
               }}
               role="tab"
               aria-selected={active}
-              tabIndex={0}
+              aria-keyshortcuts="Delete"
+              tabIndex={active ? 0 : -1}
               onKeyDown={(e) => {
                 // The close button handles its own keys; a key pressed on
                 // it must not also activate the tab.
                 if (e.target !== e.currentTarget) return;
-                if ((e.key === "Enter" || e.key === " ") && !active) {
+                // Seq 783: Delete closes the focused tab (the close button
+                // itself is a mouse target, out of the tab order — see
+                // tabIndex={-1} below). The shell's ask-to-save flow runs
+                // either way, through onRequestCloseTab.
+                if (e.key === "Delete" || e.key === "Backspace") {
+                  e.preventDefault();
+                  keyboardClose.current = { id: tab.id, index };
+                  onRequestCloseTab(tab.id);
+                } else if (e.altKey && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+                  // Seq 783 remainder: Alt+Arrow is the keyboard equivalent
+                  // of dragging the tab — moveTab swaps with the neighbour
+                  // (clamped at the ends, no wrap), focus stays on the
+                  // moved tab, and the move is announced.
+                  e.preventDefault();
+                  const target =
+                    e.key === "ArrowRight"
+                      ? Math.min(index + 1, tabs.length - 1)
+                      : Math.max(index - 1, 0);
+                  if (target !== index) {
+                    actions.moveTab(tab.id, target);
+                    tabRefs.current[tab.id]?.focus();
+                    setMoveNote(`${tab.title} moved to position ${target + 1} of ${tabs.length}`);
+                  }
+                } else if ((e.key === "Enter" || e.key === " ") && !active) {
                   e.preventDefault();
                   actions.activateTab(tab.id);
                 } else if (e.key === "ArrowRight" && tabs.length > 1) {
@@ -160,8 +201,12 @@ export function TabBar({
             >
               <span className="min-w-0 flex-1 truncate">{tab.title}</span>
               {tab.isDirty ? (
+                // Seq 783: tabIndex={-1} — the close targets are mouse
+                // affordances, not tab stops; the roving tabindex belongs
+                // to the tabs alone (Delete on a focused tab closes it).
                 <button
                   type="button"
+                  tabIndex={-1}
                   aria-label={`Close ${tab.title} (unsaved changes)`}
                   title="Unsaved changes — close asks what to do"
                   onClick={(e) => {
@@ -176,6 +221,7 @@ export function TabBar({
               ) : (
                 <button
                   type="button"
+                  tabIndex={-1}
                   aria-label={`Close ${tab.title}`}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -202,5 +248,9 @@ export function TabBar({
         <PlusIcon className="size-4" />
       </button>
     </div>
+    <div role="status" aria-live="polite" data-testid="tabbar-announcer" className="sr-only">
+      {moveNote}
+    </div>
+    </>
   );
 }

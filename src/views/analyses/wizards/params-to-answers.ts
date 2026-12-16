@@ -135,8 +135,11 @@ export function answersFromParams(
       if (type === "rm-anova") {
         if (storedBool(p, "mixed")) {
           out.mixed = "yes";
-          const dfMethod = storedString(p, "dfMethod");
-          if (dfMethod) out.dfMethod = dfMethod;
+          // A saved analysis predating the DF question ran with the
+          // historical fallback (Kenward-Roger — `dfMethodOf`'s default);
+          // restore that, never the wizard's first option (Automatic),
+          // which could silently switch the fallback policy on re-run.
+          out.dfMethod = storedString(p, "dfMethod") ?? "kenward-roger";
         } else {
           // The mixed question is only asked when the table has gaps; with
           // gaps and "no", or without gaps, sphericity is the question.
@@ -273,24 +276,34 @@ export function answersFromParams(
       return out;
     }
     case "linear-regression": {
-      if (tableType === "multiple") {
-        return {
-          x: storedString(p, "x") ?? "",
-          y: storedString(p, "y") ?? "",
-          origin: storedBool(p, "forceOrigin") ? "yes" : "no",
-        };
-      }
-      const out: Answers = { ...fittedYsAnswers(p, table) };
-      const compare = storedBool(p, "compareSlopes");
-      if (storedBool(p, "forceOrigin")) {
-        // Forcing through the origin leaves no compare question (and the
-        // finish drops forceOrigin when comparing), so the two never mix.
+      const multiple = tableType === "multiple";
+      const out: Answers = multiple
+        ? { x: storedString(p, "x") ?? "", y: storedString(p, "y") ?? "" }
+        : { ...fittedYsAnswers(p, table) };
+      const compare = !multiple && storedBool(p, "compareSlopes");
+      const fixedPoint = p.fixedPoint as { x?: unknown; y?: unknown } | undefined;
+      if (fixedPoint && typeof fixedPoint.x === "number" && typeof fixedPoint.y === "number") {
+        out.origin = "fixed";
+        out.fixedX = fixedPoint.x;
+        out.fixedY = fixedPoint.y;
+      } else if (storedBool(p, "forceOrigin")) {
         out.origin = "yes";
       } else {
         out.origin = "no";
-        out.compare = compare ? "yes" : "no";
+        if (!multiple) out.compare = compare ? "yes" : "no";
       }
-      if (!compare) out.weights = storedString(p, "weights") ?? "none";
+      if (!compare) {
+        if (!multiple) {
+          out.weights = storedString(p, "weights") ?? "none";
+          out.replicates = storedString(p, "replicates") ?? "each";
+        }
+        out.runsTest = storedBool(p, "runsTest") ? "yes" : "no";
+        const ix = storedNumber(p, "interpolateX");
+        const iy = storedNumber(p, "interpolateY");
+        out.interpolate = ix !== undefined && iy !== undefined ? "both" : ix !== undefined ? "yAtX" : iy !== undefined ? "xAtY" : "none";
+        if (ix !== undefined) out.interpolateX = ix;
+        if (iy !== undefined) out.interpolateY = iy;
+      }
       return out;
     }
     case "compare-slopes": {
@@ -408,6 +421,14 @@ export function answersFromParams(
       out.posthoc = posthoc;
       if (design !== "nonparametric") {
         out.posthocTarget = storedString(p, "posthocTarget") ?? "groups";
+        if (
+          posthoc !== "none" &&
+          posthoc !== "tukey" &&
+          posthoc !== "games-howell" &&
+          posthoc !== "dunnett" &&
+          (out.posthocTarget === "groups" || out.posthocTarget === "rows")
+        )
+          out.posthocFamily = storedString(p, "posthocFamily") ?? "split";
         if (posthoc === "dunnett") {
           const control = storedString(p, "control");
           if (control) out.control = control;
@@ -490,6 +511,11 @@ export function answersFromParams(
         posthoc,
       };
       if (posthoc !== "none") out.posthocTerm = storedString(p, "posthocTerm") ?? factors[0] ?? "";
+      if (posthoc === "dunnett") out.control = storedString(p, "control") ?? "";
+      if (posthoc === "fdr") {
+        out.fdrMethod = storedString(p, "fdrMethod") ?? "bh";
+        out.fdrQ = storedNumber(p, "fdrQ") ?? 5;
+      }
       return out;
     }
     case "multiple-logistic-regression":
@@ -572,7 +598,11 @@ export function answersFromParams(
       return out;
     }
     case "interpolate":
-      return { y: storedString(p, "y") ?? "", model: storedString(p, "model") ?? "sigmoidal-4pl-logx" };
+      return {
+        y: storedString(p, "y") ?? "",
+        model: storedString(p, "model") ?? "sigmoidal-4pl-logx",
+        ciMethod: storedString(p, "ciMethod") ?? "wald",
+      };
     case "survival": {
       const out: Answers = {
         curveTest: storedString(p, "curveTest") ?? "logrank",
@@ -586,6 +616,20 @@ export function answersFromParams(
         const groupBy = storedString(p, "groupBy");
         if (groupBy) out.groupBy = groupBy;
       }
+      return out;
+    }
+    case "competing-risks": {
+      // The inverse of the wizard's finish: restore groupBy only when
+      // stored, so an ungrouped analysis reopens with no grouping
+      // selected (the question's first option is now "None — all
+      // subjects", which finish omits again).
+      const out: Answers = {};
+      const time = storedString(p, "time");
+      if (time) out.time = time;
+      const status = storedString(p, "status");
+      if (status) out.status = status;
+      const groupBy = storedString(p, "groupBy");
+      if (groupBy) out.groupBy = groupBy;
       return out;
     }
     case "cox":

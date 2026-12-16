@@ -46,7 +46,7 @@ impl TiterMcpServer {
     /// sheets, without pulling the whole project listing.
     #[tool(
         name = "titer_search",
-        description = "Search the open projects for nodes by name (case-insensitive substring; an analysis or graph also matches on its type, so \"anova\" finds a One-way ANOVA node whatever it is named). Figures are not searched — find them through their graphs. Returns id, name, kind and parent per match, at most 100 (the answer says how many matched in total). Omit project_id to search every open project; kind narrows to table, analysis, graph or info.",
+        description = "Search the open projects for nodes by name (case-insensitive substring; an analysis or graph also matches on its type and a table on its table type, so \"anova\" finds a One-way ANOVA node whatever it is named). Figures are not searched — find them through their graphs. Returns id, name, kind and parent per match, at most 100 (the answer says how many matched in total). Omit project_id to search every open project; kind narrows to table, analysis, graph or info.",
         annotations(
             title = "Search nodes",
             read_only_hint = true,
@@ -93,16 +93,13 @@ impl TiterMcpServer {
                     matches.push(m);
                 }
             }
-            let truncated = total > SEARCH_MAX_RESULTS;
-            matches.truncate(SEARCH_MAX_RESULTS);
-            Ok::<_, String>(serde_json::json!({
-                "query": args.query,
-                "kind": args.kind,
-                "projects": ids,
-                "total": total,
-                "truncated": truncated,
-                "matches": matches,
-            }))
+            Ok::<_, String>(search_payload(
+                &args.query,
+                args.kind.as_deref(),
+                ids.iter().map(|id| id.to_string()).collect(),
+                matches,
+                total,
+            ))
         })();
         match result {
             Ok(out) => {
@@ -227,10 +224,12 @@ impl TiterMcpServer {
 
     /// A table's shape: its columns (with roles and value ranges), row
     /// count, and units where recorded — a summary, not a data dump, unless
-    /// include_values asks for the cells (capped at max_rows).
+    /// include_values asks for the cells (capped at max_rows, paged by
+    /// offset, byte-budgeted; `values.truncated` and `next_offset` say
+    /// when more rows remain). The summary stats always cover every row.
     #[tool(
         name = "titer_read_table_summary",
-        description = "Read a table's summary: columns with roles, row count, value ranges and units where recorded. Optional release_source describes the original import, without certifying current cells. Returns cell values only when include_values is true (capped at max_rows, default 100).",
+        description = "Read a table's summary: columns with roles, row count, value ranges and a unit hint parsed from header brackets where present (tables record no units field). Optional release_source describes the original import without certifying current cells. Returns cell values only when include_values is true (capped at max_rows, default 100, at most 1000; page with offset — values.next_offset continues, values.truncated says when the table has more rows). The column counts and ranges always cover every row. Each data column also reports integer_only (whole-number-only entry, seq 337) and the summary reports row_titles_hidden (seq 338).",
         annotations(
             title = "Read table summary",
             read_only_hint = true,
@@ -245,10 +244,10 @@ impl TiterMcpServer {
     ) -> Result<Json<serde_json::Value>, String> {
         let snapshots = self.state.snapshots();
         let last = self.state.lock().last_published.clone();
-        let summary_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id, "include_values": args.include_values });
+        let summary_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id, "include_values": args.include_values, "offset": args.offset });
         let result = (|| {
             let (id, snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
-            table_summary(&id, &snap, &args.table_id, args.include_values, args.max_rows.unwrap_or(DEFAULT_MAX_ROWS))
+            table_summary_at(&id, &snap, &args.table_id, args.include_values, args.max_rows.unwrap_or(DEFAULT_MAX_ROWS), args.offset.unwrap_or(0))
         })();
         match result {
             Ok(out) => {
@@ -266,9 +265,11 @@ impl TiterMcpServer {
     /// intervals and notes — as computed in this Titer session. An analysis
     /// that has not been run since Titer opened reports that plainly
     /// (status "not_computed") instead of a stale or invented result.
+    /// A result too large for one payload is truncated with
+    /// `truncated: true` saying so (per-row arrays are cut first).
     #[tool(
         name = "titer_read_results",
-        description = "Read the result of a named analysis (statistics, p-values, confidence intervals, notes) as computed in this Titer session. If the analysis has not been run since Titer opened, the result says so (status not_computed) — open the analysis in Titer to run it.",
+        description = "Read the result of a named analysis (statistics, p-values, confidence intervals, notes) as computed in this Titer session. If the analysis has not been run since Titer opened, the result says so (status not_computed) — open the analysis in Titer to run it. Oversized results are truncated with truncated:true and a truncation_note.",
         annotations(
             title = "Read results",
             read_only_hint = true,
@@ -302,7 +303,7 @@ impl TiterMcpServer {
     /// labels, the analyses it draws from, and the figures it belongs to.
     #[tool(
         name = "titer_read_graph",
-        description = "Read what a graph shows: its type, source table plus any extra source tables it also plots, titles and labels, the analyses it draws from, and the figures it belongs to.",
+        description = "Read what a graph shows: its type, source table plus any extra source tables it also plots, titles and labels, the analyses it draws from, and the figures it belongs to, with a total for each list. Oversized answers are truncated with truncated:true.",
         annotations(
             title = "Read graph",
             read_only_hint = true,
@@ -354,13 +355,10 @@ impl TiterMcpServer {
         match self.state.read_job(&args.job_id) {
             Some(job) => {
                 self.state.log_call("titer_read_job", job_args, true, None);
-                // The job's args stay out of tool outputs (they can hold
-                // whole tables); the frontend got them with `mcp_take_jobs`.
-                let mut value = serde_json::to_value(job).unwrap_or(serde_json::Value::Null);
-                if let Some(obj) = value.as_object_mut() {
-                    obj.remove("args");
-                }
-                Ok(Json(value))
+                // The job's args stay out (they can hold whole tables —
+                // `job_read_payload`); the frontend got them with
+                // `mcp_take_jobs`. The result is payload-capped there too.
+                Ok(Json(job_read_payload(&job)))
             }
             None => {
                 let e = format!("No job with id “{}”. Ask titer_list_jobs for the jobs.", args.job_id);
@@ -375,7 +373,7 @@ impl TiterMcpServer {
     /// project; with no project published at all, every project's jobs.
     #[tool(
         name = "titer_list_jobs",
-        description = "List dispatch jobs: active and recently finished, oldest first, so a disconnected client can recover instead of re-running. Omit project_id for the front project.",
+        description = "List dispatch jobs: active and recently finished, oldest first, so a disconnected client can recover instead of re-running. Omit project_id for the front project. total_jobs counts every job; an oversized list is truncated with truncated:true — page past it by passing offset = previous page's offset + jobs_shown (jobs_shown counts only the jobs actually returned), until offset + jobs_shown reaches total_jobs.",
         annotations(
             title = "List jobs",
             read_only_hint = true,
@@ -387,7 +385,7 @@ impl TiterMcpServer {
     async fn list_jobs(&self, Parameters(args): Parameters<ListJobsArgs>) -> Result<Json<serde_json::Value>, String> {
         let snapshots = self.state.snapshots();
         let last = self.state.lock().last_published.clone();
-        let list_args = serde_json::json!({ "project_id": args.project_id });
+        let list_args = serde_json::json!({ "project_id": args.project_id, "offset": args.offset });
         let result = (|| {
             let project = match args.project_id.as_deref() {
                 Some(id) => Some(id.to_string()),
@@ -403,9 +401,7 @@ impl TiterMcpServer {
                     ));
                 }
             }
-            Ok::<_, String>(serde_json::json!({
-                "jobs": jobs.iter().map(job_summary).collect::<Vec<_>>(),
-            }))
+            Ok::<_, String>(jobs_payload(&jobs, args.offset.unwrap_or(0)))
         })();
         match result {
             Ok(out) => {
@@ -454,7 +450,7 @@ impl TiterMcpServer {
     /// checked before it is made.
     #[tool(
         name = "titer_read_figure",
-        description = "Read a figure's layout: its panels (graph id and grid cell for each), grid and title. Omit project_id for the front project.",
+        description = "Read a figure's layout: its panels (graph id and grid cell for each), grid and title, with total_panels counting every panel. Omit project_id for the front project. Oversized answers are truncated with truncated:true.",
         annotations(
             title = "Read figure",
             read_only_hint = true,
@@ -558,7 +554,7 @@ impl TiterMcpServer {
     /// the agent's own audit trail, newest last, stored JSONL as-is.
     #[tool(
         name = "titer_read_activity",
-        description = "Read the Activity log (what this server has done, newest last). Lines are the stored JSONL as-is. Limit defaults to 50, at most 500.",
+        description = "Read the Activity log (what this server has done, newest last). Lines are the stored JSONL as-is. Limit defaults to 50, at most 500. total_lines counts the lines the limit selected; an oversized answer keeps the newest lines and says truncated:true.",
         annotations(
             title = "Read activity",
             read_only_hint = true,
@@ -572,9 +568,21 @@ impl TiterMcpServer {
         Parameters(args): Parameters<ActivityArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
         let limit = args.limit.unwrap_or(DEFAULT_ACTIVITY_LIMIT).clamp(1, MAX_ACTIVITY_LIMIT);
-        let lines = self.state.dir().map(|dir| activity_lines(&dir, limit as usize)).unwrap_or_default();
+        // Stored lines pass through as-is, but one pathological line
+        // (an error echoing megabytes of data) must not reach the
+        // model whole: cap each returned line.
+        let lines: Vec<String> = self
+            .state
+            .dir()
+            .map(|dir| activity_lines(&dir, limit as usize))
+            .unwrap_or_default()
+            .into_iter()
+            // Low #174: JSON lines are cut by re-serializing a parsed,
+            // field-trimmed copy, so every returned line still parses.
+            .map(|line| truncate_activity_line(&line))
+            .collect();
         self.state.log_call("titer_read_activity", serde_json::json!({ "limit": limit }), true, None);
-        Ok(Json(serde_json::json!({ "lines": lines })))
+        Ok(Json(activity_payload(lines)))
     }
 
     /// The local error log (seq 452): captured uncaught exceptions,
@@ -584,7 +592,7 @@ impl TiterMcpServer {
     /// step the shell does on capture and on startup flush).
     #[tool(
         name = "titer_read_error_log",
-        description = "Read the local error log (captured uncaught exceptions, unhandled rejections and Rust panics — scrubbed of paths and user data, newest first). Local only: it never sends anything. Limit defaults to 50, at most 500.",
+        description = "Read the local error log (captured uncaught exceptions, unhandled rejections and Rust panics — scrubbed of paths and user data, newest first). Local only: it never sends anything. Limit defaults to 50, at most 500. total_entries counts the whole log; an oversized answer is truncated with truncated:true.",
         annotations(
             title = "Read error log",
             read_only_hint = true,
@@ -598,21 +606,23 @@ impl TiterMcpServer {
         Parameters(args): Parameters<ActivityArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
         let limit = args.limit.unwrap_or(DEFAULT_ACTIVITY_LIMIT).clamp(1, MAX_ACTIVITY_LIMIT);
-        let entries = self
+        let (entries, total_entries) = self
             .state
             .dir()
             .map(|dir| {
                 let mut entries = error_log_entries(&dir);
+                let total_entries = entries.len();
                 entries.sort_by_key(|e| std::cmp::Reverse(e.ts));
-                entries
+                let entries = entries
                     .into_iter()
                     .take(limit as usize)
                     .map(|e| serde_json::to_value(e).unwrap_or(serde_json::Value::Null))
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>();
+                (entries, total_entries)
             })
             .unwrap_or_default();
         self.state.log_call("titer_read_error_log", serde_json::json!({ "limit": limit }), true, None);
-        Ok(Json(serde_json::json!({ "entries": entries })))
+        Ok(Json(error_log_payload(entries, total_entries)))
     }
 
     /// The automatic backups (seq 226): the separate `.hlx` snapshots the
@@ -692,7 +702,7 @@ impl TiterMcpServer {
     /// what `read_only_hint` means, so it is annotated `false`.
     #[tool(
         name = "titer_send_feedback",
-        description = "Report a missing feature or a bug to the Titer team (kind: \"bug\" | \"missing-feature\" | \"other\"; summary: one short line; details: what was tried, what happened, what was expected — no table data values). The report is always saved on this Mac for the user to review in Settings → AI Connections. If the user has turned on feedback sharing there, it is also POSTed over the network to the Titer team's feedback server (the report text only — no project data, no file contents, no personal info); if sharing is off, it stays on this Mac and nothing leaves the machine. Returns { feedback_id, received: true, sent: true/false, ... }.",
+        description = "Report a missing feature or a bug to the Titer team (kind: \"bug\" | \"missing-feature\" | \"other\"; summary: one short line; details: what was tried, what happened, what was expected — no table data values). The report is always saved on this machine for the user to review in Settings → AI Connections. If the user has turned on feedback sharing there, it is also POSTed over the network to the Titer team's feedback server with its context (app version and OS, the failed tool if named, the current project file name if any, and recent Activity lines reduced to tool name, time and ok flag) — no table data values and no file contents; if sharing is off, it stays on this machine and nothing leaves the machine. Returns { feedback_id, received: true, sent: true/false, ... }.",
         annotations(
             title = "Send feedback",
             read_only_hint = false,
@@ -1668,7 +1678,7 @@ impl TiterMcpServer {
     /// local — never a URL — and the file must exist.
     #[tool(
         name = "titer_merge_project",
-        description = "Merge another project file into this project (File > Merge): .hlx / .pzt appends its sheets, each renamed with an asterisk in front (Prism-style); .prism / .pzfx is converted first, then merged. Links inside the merged sheets are remapped to the new copies; links to sheets missing from the file are dropped and named in dropped. The current project's sheets are untouched; one undo step. The path must be a local file, never a URL.",
+        description = "Merge another project file into this project (File > Merge): .hlx / .pzt appends its sheets, each renamed with an asterisk in front (Prism-style); .prism / .pzfx / .pzf is converted first, then merged. Links inside the merged sheets are remapped to the new copies; links to sheets missing from the file are dropped and named in dropped. The current project's sheets are untouched; one undo step. The path must be a local file, never a URL.",
         annotations(
             title = "Merge project",
             read_only_hint = false,

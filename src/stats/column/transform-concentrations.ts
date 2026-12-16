@@ -57,17 +57,24 @@ export async function runTransformConcentrations(
     return { error: `“${name}” holds no numeric values — enter concentrations in it first.` };
   }
   const factor = concentrationFactor(fromUnit, toUnit);
-  const values = column.rows.map((r) => ({
-    row: r + 1,
-    original: clean(column.byRow[r]!),
-    converted: convertConcentration(column.byRow[r]!, fromUnit, toUnit),
-  }));
+  const values = column.rows.map((r) => {
+    const converted = convertConcentration(column.byRow[r]!, fromUnit, toUnit);
+    // A conversion past the double range (1e308 M → pM) blanks like every
+    // other transform's overflow — never an Infinity in the results.
+    return {
+      row: r + 1,
+      original: clean(column.byRow[r]!),
+      converted: Number.isFinite(converted) ? converted : null,
+    };
+  });
+  const blanked = values.filter((v) => v.converted == null).length;
   const skipped = skippedCells(column);
   const notes =
     `Converted “${name}” from ${fromUnit} to ${toUnit} (×${factor}). ` +
     "The source column is unchanged — the converted values are in this results sheet only. " +
     "Only molar units are converted: mass units (mg/mL, …) need a molecular weight and are not offered here." +
-    (skipped ? ` ${skipped} non-numeric cell${skipped === 1 ? "" : "s"} ignored.` : "");
+    (skipped ? ` ${skipped} non-numeric cell${skipped === 1 ? "" : "s"} ignored.` : "") +
+    (blanked ? ` ${blanked} value${blanked === 1 ? "" : "s"} overflowed the converted unit (too large) and ${blanked === 1 ? "is" : "are"} left blank.` : "");
 
   return {
     testType: "transform-concentrations",
@@ -78,6 +85,6 @@ export async function runTransformConcentrations(
     ],
     groups: (await describe([column])).groups,
     notes,
-    convertedColumns: [{ column: name, fromUnit, toUnit, values }],
+    convertedColumns: [{ column: name, fromUnit, toUnit, values, sourceRows: column.byRow.length }],
   };
 }

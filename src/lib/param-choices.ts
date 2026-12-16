@@ -12,6 +12,7 @@ import {
   CORRELATION_METHODS,
   DOSE_RESPONSE_SPECIAL_MODELS,
   ENZYME_INHIBITION_MODELS,
+  MULTIFACTOR_POSTHOCS,
   MULTIPLE_T_TEST_CORRECTIONS,
   NONLINEAR_MODELS,
   NORMALITY_TESTS,
@@ -67,8 +68,10 @@ export const PARAM_CHOICES: Record<string, Record<string, readonly string[]>> = 
   "shapiro-wilk": { test: NORMALITY_TESTS },
   "chi-square": { test: CONTINGENCY_TESTS, oddsRatio: ODDS_RATIO_METHODS },
   // The merged `method` list admits every family's methods: Monte Carlo
-  // only correlates (pearson/spearman); the P-value stack only adjusts.
-  "monte-carlo": { method: CORRELATION_METHODS },
+  // only correlates (pearson/spearman — its repeat wizard offers just those,
+  // so Kendall stays out of the merged list here even though the correlation
+  // analyses themselves offer it); the P-value stack only adjusts.
+  "monte-carlo": { method: ["pearson", "spearman"] },
   "p-value-stack": { method: P_VALUE_STACK_METHODS },
   // Spline/Lowess only smooths: the merged `method` list also admits the
   // correlation, outliers and P-value-stack methods, which its runner
@@ -103,5 +106,5 @@ export const PARAM_CHOICES: Record<string, Record<string, readonly string[]>> = 
   "two-way-anova": { posthoc: THREE_WAY_POSTHOCS }, // same nine as three-way (POSTHOCS + dunnett + games-howell + fdr)
   "three-way-anova": { posthoc: THREE_WAY_POSTHOCS },
   "nested-anova": { posthoc: [...POSTHOCS, "fdr"], comparisonScope: ["all", "control", "selected"] },
-  "multifactor-anova": { posthoc: ["none", "tukey", "bonferroni"] },
+  "multifactor-anova": { posthoc: MULTIFACTOR_POSTHOCS },
 };

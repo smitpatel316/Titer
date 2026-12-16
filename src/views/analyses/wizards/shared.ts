@@ -28,24 +28,30 @@ export const choice = (
 });
 
 /** The denominator-DF choice for the mixed-effects wizard (seq 181):
- *  Kenward-Roger first — a choice's first option is the wizard's default,
- *  and Kenward-Roger is Prism's default. */
+ *  Automatic first — a choice's first option is the wizard's default, and
+ *  Auto (Kenward-Roger when computable, else Satterthwaite, else Legacy;
+ *  the result notes name the method used) is the safe default. Kenward-
+ *  Roger follows: still Prism's own default when named explicitly. */
 export const dfMethodChoice = () =>
   choice(
     "dfMethod",
-    "How should the denominator degrees of freedom be calculated? Kenward-Roger also adjusts standard errors for small samples. Legacy is exact only for complete, balanced data.",
+    "How should the denominator degrees of freedom be calculated? Automatic uses Kenward-Roger when it can be computed, otherwise Satterthwaite. Kenward-Roger also adjusts standard errors for small samples. Legacy is exact only for complete, balanced data.",
     [
-      ["kenward-roger", "Kenward-Roger (recommended)"],
+      ["auto", "Automatic (recommended)"],
+      ["kenward-roger", "Kenward-Roger"],
       ["satterthwaite", "Satterthwaite"],
       ["legacy", "Legacy — complete, balanced data only"],
     ],
   );
 
 /** The wizard's DF answer as a MixedEffectsDfMethod — anything unrecognised
- *  (including an answer predating the choice) falls back to Kenward-Roger,
- *  the wizard's default. */
+ *  (including an answer predating the choice) falls back to Kenward-Roger.
+ *  Every listed method, "auto" included, is preserved rather than silently
+ *  rewritten when a saved analysis is re-run from the wizard. */
 export const dfMethodOf = (a: Answers): MixedEffectsDfMethod =>
-  a.dfMethod === "legacy" || a.dfMethod === "satterthwaite" ? a.dfMethod : "kenward-roger";
+  a.dfMethod === "legacy" || a.dfMethod === "satterthwaite" || a.dfMethod === "auto"
+    ? a.dfMethod
+    : "kenward-roger";
 
 export const names = (list: string[]) => list.map((n): [string, string] => [n, n]);
 
@@ -171,6 +177,10 @@ export const TRANSFORM_WIZARD = {
       ["log10", "Logarithm, base 10"],
       ["log2", "Logarithm, base 2"],
       ["ln", "Natural logarithm (ln)"],
+      ["sqrt", "Square root"],
+      ["reciprocal", "Reciprocal (1 / value)"],
+      ["exp", "Exponential (e raised to the value)"],
+      ["square", "Square (value squared)"],
       ["normalize", "Normalize each data set: its smallest value 0 %, its largest 100 %"],
       ["percent-of-control", "Percent of a control data set's mean"],
       ["z-score", "Z-scores: how many SDs each value lies from the mean"],

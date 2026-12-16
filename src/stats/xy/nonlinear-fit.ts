@@ -103,7 +103,19 @@ export function fitSummaryStatements(spec: ModelSpec, weighted = false, e?: [num
   // A log-Y model fits log(y), so its residuals are on the log scale — its
   // total SS must be too (Round 2 Issue 38): dividing log-scale SS by a
   // raw-Y SST gives an absurd negative R² on small-Y data.
-  const r2 = spec.kind === "lm" && !weighted ? "s$r.squared" : e ? `1-ss/(sst+${e[0]})` : "1-ss/sst";
+  // L1: a zero total sum of squares (constant fitted Y) makes R² undefined —
+  // R's summary(lm)$r.squared returns rounding garbage there (0.4667 on
+  // constant Y = 5, verified in R), so report NA instead. Exact-identical Y
+  // is the test, not sst==0 alone: SST is a floating sum around a computed
+  // mean, so constant Y can leave rounding dust instead of 0 (the TS mean of
+  // six 0.1s gives SST ≈ 1.2e-33; a weighted or log-scale mean can dust the
+  // same way), and garbage divided by dust is a wrong number. Identical
+  // means on a table of summaries still carry real variation when the
+  // within-group scatter e[0] > 0, so that case stays defined.
+  const r2Base = spec.kind === "lm" && !weighted ? "s$r.squared" : e ? `1-ss/(sst+${e[0]})` : "1-ss/sst";
+  const r2Denom = e ? `sst+${e[0]}` : "sst";
+  const constantY = e ? `(all(y==y[1])&&${e[0]}==0)` : "all(y==y[1])";
+  const r2 = `if((${r2Denom})==0||${constantY})NA_real_ else (${r2Base})`;
   const ss = weighted ? `sum(w*residuals(m)^2)${e ? `+${e[0]}` : ""}` : "sum(residuals(m)^2)";
   const dfExpr = e ? `df.residual(m)+${e[1]}` : "df.residual(m)";
   const sst = spec.logY
@@ -122,13 +134,105 @@ export function fitSummaryStatements(spec: ModelSpec, weighted = false, e?: [num
   const hessian =
     spec.kind === "nls" ? `HG<-m$m$gradient();HH<-t(HG)%*%HG;` : "";
   return (
-    `s<-summary(m);co<-s$coefficients;cf<-coef(m);` +
+    // L1: a fit whose coefficients came back non-finite (NA/Inf — e.g. lm()
+    // at Y ~ 1e308, where R returns NA coefficients) is not a result: fail
+    // the attempt so the retry ladder or the plain fit error takes over,
+    // instead of reporting null estimates as a successful fit.
+    `s<-summary(m);co<-s$coefficients;cf<-coef(m);if(any(!is.finite(cf)))stop("the fit produced a non-finite coefficient");` +
     `df<-${dfExpr};ss<-${ss};sst<-${sst};r2<-${r2};syx<-sqrt(ss/df);` +
     `V<-${e ? `summary(m)$cov.unscaled*ss/df` : "vcov(m)"};q<-qt(0.975,df);pci<-function(p)cf[[p]]+c(-1,1)*q*sqrt(V[p,p]);` +
     hessian +
     // A function of the coefficients and its CI by the delta method (central differences).
     `dl<-function(f){e<-f(cf);g<-sapply(names(cf),function(p){h<-1e-6*max(1,abs(cf[[p]]));a<-cf;b<-cf;a[[p]]<-a[[p]]+h;b[[p]]<-b[[p]]-h;(f(a)-f(b))/(2*h)});` +
     `s<-sqrt(drop(t(g)%*%V[names(cf),names(cf)]%*%g));c(e,e-q*s,e+q*s)};`
+  );
+}
+
+
+/** Seq 705: profile-likelihood 95% CIs for an nls fit, as R run after
+ *  fitSummaryStatements. Each free parameter is fixed at trial values
+ *  while the others refit (optim over the model's deviance via
+ *  setPars), and the bound is where the profiled SS crosses the
+ *  extra-sum-of-squares threshold SS_min·(1 + F(1,df;0.95)/df) — the
+ *  criterion Prism's profile intervals use (verified against the
+ *  seq701 captures to every printed digit; the chi-square
+ *  approximation does not match). A side that never crosses within
+ *  the search is NA (unbounded), never a fake finite bound. Bounds
+ *  are honoured by penalising out-of-bounds trial parameters.
+ *  Overrides `pci()` so derived quantities defined through it (EC50,
+ *  half-life, Tau…) inherit profile intervals, as Prism's do;
+ *  delta-method derived CIs (`dl`) stay Wald and the notes say so.
+ *  lm specs return "" — a linear model's profile interval is its
+ *  Wald interval exactly. */
+export function profileCiStatements(
+  spec: ModelSpec,
+  e?: [number, number],
+  bounds?: Record<string, [number, number]>,
+): string {
+  if (spec.kind !== "nls") return "";
+  // Bounds arrive keyed by display/term name; the profile trial
+  // parameters are formula variables (the allosteric HillSlope is `h`),
+  // so translate before building profBounds — keyed by term, a bound
+  // never matched a trial parameter and was silently unpenalised.
+  // Built-in bounds count too, intersected with the caller's.
+  const vars = formulaVariables(spec);
+  const effectiveBounds = globalParamBounds(spec, bounds ?? {});
+  const boundEntries = spec.terms
+    .flatMap((term, i) => {
+      const bound = effectiveBounds[term];
+      if (!bound || (!Number.isFinite(bound[0]) && !Number.isFinite(bound[1]))) return [];
+      const varName = vars?.[i] ?? term;
+      const [lo, hi] = bound;
+      return [`${JSON.stringify(varName)}=c(${Number.isFinite(lo) ? `(${lo})` : "-Inf"},${Number.isFinite(hi) ? `(${hi})` : "Inf"})`];
+    })
+    .join(",");
+  return (
+    `prof<-list();profBounds<-list(${boundEntries});` +
+    // The out-of-bounds / overflow penalty must exceed any legitimate
+    // profile SS near crit: a fixed 1e100 reads as BELOW threshold once
+    // SS itself passes ~1e100 (Y ~1e60), rewarding the refit for leaving
+    // the bounds. Scale it to crit, capped finite so Nelder–Mead still
+    // sees a (huge) number when crit*100 overflows.
+    `if(df>0&&is.finite(ss)&&ss>0){crit<-ss*(1+qf(0.95,1,df)/df);pen<-min(max(1e100,crit*100),.Machine$double.xmax);pars0<-cf;e0<-${e ? e[0] : 0};` +
+    `ssAt<-function(p,val){others<-setdiff(names(cf),p);` +
+    `obj<-function(v){pp<-pars0;pp[[p]]<-val;if(length(others))pp[others]<-v;` +
+    `for(bn in names(profBounds)){bv<-profBounds[[bn]];if(!is.null(pp[[bn]])&&(pp[[bn]]<bv[1]||pp[[bn]]>bv[2]))return(pen)};` +
+    // deviance() THROWS (not NA) when trial parameters overflow the
+    // model — uncaught, that killed the whole profile search and the
+    // bound collapsed to wherever the first overflow happened (the
+    // demo 4PL Bottom CI came out [37.3, 47.2] for Prism's profile
+    // [30.7, 47.7]). Overflow is just a very bad fit: penalise it.
+    `d<-tryCatch({m$m$setPars(pp);m$m$deviance()},error=function(e)NA);` +
+    `if(is.finite(d+e0))d+e0 else pen};` +
+    `if(!length(others))return(obj(numeric(0)));` +
+    `start<-if(!is.null(profWarm[[p]]))profWarm[[p]] else pars0[others];` +
+    // Nelder–Mead in SE-scaled units: BFGS's numeric gradient walks
+    // into the overflow region above on badly scaled parameters
+    // (Top ~122 beside HillSlope ~1) and its error path returned
+    // Inf, faking an early threshold crossing. The simplex in
+    // scaled units refits the demo profile to Prism's bounds.
+    `sc<-sqrt(diag(V))[others];sc[!is.finite(sc)|sc<=0]<-1;` +
+    `o<-tryCatch(optim(start/sc,function(u)obj(u*sc),method="Nelder-Mead",` +
+    `control=list(maxit=400,reltol=1e-10)),error=function(e)NULL);` +
+    `if(is.null(o)||!is.finite(o$value))return(Inf);profWarm[[p]]<<-o$par*sc;o$value};` +
+    `profWarm<-list();` +
+    `for(p in names(cf)){est<-cf[[p]];se<-sqrt(V[p,p]);` +
+    `if(!is.finite(se)||se<=0){prof[[p]]<-c(est,est);next};` +
+    // A side whose profile SS never reaches crit (the demo Top: the
+    // asymptote is unidentified, Prism reports INCOMPLETE_CI) must
+    // terminate as NA quickly — doubling to 1e7·SE with a full refit
+    // per step took minutes in webR. 64·SE is far beyond any real
+    // 95% profile bound; past it the interval is unbounded in every
+    // practical sense. Bisection 18 rounds pins the bound to
+    // step/262144, well under printed precision.
+    `bound<-function(dir){step<-se;prev<-est;` +
+    `for(k in 1:80){cand<-est+dir*step;val<-ssAt(p,cand);` +
+    `if(!is.finite(val)||val>=crit){lo<-prev;hi<-cand;` +
+    `for(it in 1:18){mid<-(lo+hi)/2;if(ssAt(p,mid)>=crit)hi<-mid else lo<-mid};return((lo+hi)/2)};` +
+    `prev<-cand;step<-step*2;if(step>64*se)break};NA};` +
+    `prof[[p]]<-c(bound(-1),bound(1))};` +
+    `m$m$setPars(pars0)};` +
+    `pci<-function(p)if(!is.null(prof[[p]]))prof[[p]] else cf[[p]]+c(-1,1)*q*sqrt(V[p,p]);`
   );
 }
 
@@ -166,16 +270,21 @@ export function fitStatements(xs: number[], ys: number[], model: NonlinearModel,
  *  A 5PL's asymmetry S is above 0, so its CI is taken on its log and stays
  *  there (upstream 1.0.7). `prefix` names a second set's entries in a
  *  curve comparison (`a_`/`b_`). */
-export function fitEntries(spec: ModelSpec, prefix = ""): string {
+export function fitEntries(spec: ModelSpec, prefix = "", ciMethod?: "wald" | "profile"): string {
   // Positional coefficient extraction (co has one row per term, in fit order).
   const coefAssigns = spec.terms
     .map((term, i) => {
       const est = `co[${i + 1},1]`;
       const se = `co[${i + 1},2]`;
+      // Seq 705: profile bounds come from pci() (overridden by
+      // profileCiStatements; keyed by the formula variable name).
+      const varName = formulaVariables(spec)?.[i] ?? term;
       const [lo, hi] =
-        term === "S"
-          ? [`${est}*exp(-qt(0.975,df)*${se}/${est})`, `${est}*exp(qt(0.975,df)*${se}/${est})`]
-          : [`${est}-qt(0.975,df)*${se}`, `${est}+qt(0.975,df)*${se}`];
+        ciMethod === "profile" && spec.kind === "nls"
+          ? [`pci("${varName}")[1]`, `pci("${varName}")[2]`]
+          : term === "S"
+            ? [`${est}*exp(-qt(0.975,df)*${se}/${est})`, `${est}*exp(qt(0.975,df)*${se}/${est})`]
+            : [`${est}-qt(0.975,df)*${se}`, `${est}+qt(0.975,df)*${se}`];
       return (
         `${prefix}b${i}=${est},${prefix}se${i}=${se},${prefix}t${i}=co[${i + 1},3],` +
         `${prefix}pv${i}=co[${i + 1},4],${prefix}cl${i}=${lo},${prefix}ch${i}=${hi}`
@@ -422,6 +531,10 @@ export async function fitModelSpec(
     throw new Error(
       "Poisson fitting is not supported for log-Y models — the Poisson weights 1/fitted would be 1/log(Y), not 1/Y. Fit the model on the raw Y scale instead.",
     );
+  if (options?.ciMethod === "profile" && method !== "least-squares")
+    throw new Error(
+      "Profile-likelihood confidence intervals assume least-squares fitting — switch the fitting method to least squares, or the CI method to Wald.",
+    );
   const applied = applyFitOptions(spec, options ?? {});
   const eff = applied.spec;
   const extra = extraAssignments + applied.extraAssignments;
@@ -449,7 +562,10 @@ export async function fitModelSpec(
     const attempt = attempts[j];
     let rCode: string;
     if (method === "least-squares") {
-      rCode = `${fitStatementsForSpec(xs, ys, eff, attempt?.fit, extra, weighted, summaryE)}c(${fitEntries(eff)})`;
+      rCode =
+        `${fitStatementsForSpec(xs, ys, eff, attempt?.fit, extra, weighted, summaryE)}` +
+        `${options?.ciMethod === "profile" ? profileCiStatements(eff, summaryE, options?.bounds) : ""}` +
+        `c(${fitEntries(eff, "", options?.ciMethod)})`;
     } else {
       const wSpec = appliedW!.spec;
       // Warm-start each IRLS refit from the previous round's coefficients
@@ -465,7 +581,9 @@ export async function fitModelSpec(
         `x<-${rVec(xs)};y<-${rVec(ys)};${extra}${initialFit};` +
         irlsLoop(weightedFit, initialFit, method, options?.weights ? "wb<-w" : "wb<-rep(1,length(x))", eff.logY) +
         fitSummaryStatements(eff, false) +
-        `ss<-sum(residuals(m)^2);sst<-${sstR};r2<-1-ss/sst;syx<-sqrt(ss/df);` +
+        // Same constant-Y guard as fitSummaryStatements (exact-identical Y,
+        // not sst==0 alone) — this recomputation must not undo it.
+        `ss<-sum(residuals(m)^2);sst<-${sstR};r2<-if(sst==0||all(y==y[1]))NA_real_ else 1-ss/sst;syx<-sqrt(ss/df);` +
         `c(${fitEntries(eff)})`;
     }
     try {

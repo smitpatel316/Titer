@@ -15,6 +15,7 @@
 // behind stays inert while the sheet stands.
 import * as React from "react";
 import { Button } from "../ui/controls";
+import { returnFocusTarget } from "../ui/dialog";
 import { useProjectStore } from "../store/use-project-store";
 import { nestedImportShape } from "../views/tables/table-data";
 
@@ -35,21 +36,53 @@ export function ConvertNestedImportDialog() {
   const keyActionRef = React.useRef({ closeSelector, convert: () => {} });
 
   // Focus the panel when the sheet opens, so Escape/Return work at once.
+  // Tab is trapped inside the sheet and focus returns to the invoker on
+  // close (the backup-recovery sheet's contract): without the trap, Tab
+  // walks into the page behind and a keyboard user is stranded there
+  // while the sheet still stands.
   React.useEffect(() => {
     if (!tableId) return;
+    const previous = returnFocusTarget() ?? document.activeElement;
     const panel = panelRef.current;
     panel?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
+      // A native modal dialog opened over this sheet (Help > Send Feedback)
+      // owns the keyboard: its keystrokes must never reach this listener —
+      // Enter in its textarea used to convert the table behind it.
+      if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         keyActionRef.current.closeSelector();
-      } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+        return;
+      }
+      if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && panel?.contains(e.target as Node)) {
         e.preventDefault();
         keyActionRef.current.convert();
+        return;
+      }
+      if (e.key !== "Tab" || !panel) return;
+      const focusable = Array.from(
+        panel.querySelectorAll("button, input, select, textarea, a[href], [tabindex]:not([tabindex='-1'])"),
+      ).filter((el) => !(el as HTMLButtonElement).disabled) as HTMLElement[];
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!focusable.includes(document.activeElement as HTMLElement) && document.activeElement !== panel) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
-    panel?.addEventListener("keydown", onKeyDown);
-    return () => panel?.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
   }, [tableId]);
 
   if (!tableId || !table || table.type !== "table" || table.tableType !== "column" || !table.data) return null;
@@ -91,7 +124,7 @@ export function ConvertNestedImportDialog() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="convert-nested-import-title"
-        className="w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
+        className="max-w-[calc(100vw_-_2rem)] w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
       >
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">

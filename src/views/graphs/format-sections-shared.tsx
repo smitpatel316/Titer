@@ -69,6 +69,9 @@ export interface SectionContext {
   /** The table's sub-column format ("replicates", or the summaries its
    *  sub-columns hold) — only the summary-conditional Data choices read it. */
   summary?: SummaryFormat;
+  /** ROC curve: the truth column's distinct values, the Data section's
+   *  Positive-class choices. Absent unless the graph is an ROC curve. */
+  rocTruthValues?: string[];
   numericNames: string[];
   allNames: string[];
   /** The chosen regression's failure, when it couldn't be fitted. */

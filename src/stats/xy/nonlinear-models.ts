@@ -305,8 +305,11 @@ const overK = (label: string, c: string, k = "K"): Derived => {
   return {
     label,
     expr: `ifelse(cf[["${k}"]]>0,${c}/cf[["${k}"]],NA_real_)`,
-    low: `if(prod(pci("${k}"))>0)${ends}[1] else NA`,
-    high: `if(prod(pci("${k}"))>0)${ends}[2] else NA`,
+    // An unbounded profile side is NA: prod() of it is NA and if(NA)
+    // errors, so finiteness is checked first — the derived interval is
+    // then NA (unbounded), never an error or a fake finite bound.
+    low: `if(all(is.finite(pci("${k}")))&&prod(pci("${k}"))>0)${ends}[1] else NA`,
+    high: `if(all(is.finite(pci("${k}")))&&prod(pci("${k}"))>0)${ends}[2] else NA`,
   };
 };
 /** `f` × a coefficient (a FWHM from a width), its CI `f` × the
@@ -342,6 +345,10 @@ export interface ModelSpec {
   fit: string;
   /** Coefficient display names, in the order lm/nls reports them (positional extraction). */
   terms: string[];
+  /** Parameters estimated by profiling that never appear in `terms`
+   *  (the segmental breakpoint X0, Med#50): they still count as fitted
+   *  parameters for AICc and nested degrees of freedom. */
+  profiled?: number;
   /** Detect data and constraints that cannot determine the fitted parameters. */
   fitProblem?: (xs: number[], ys: number[], options: FitOptions) => string | undefined;
   /** Derived quantities computed from the fit's named coefficients (`cf[["Name"]]`). */
@@ -734,6 +741,7 @@ export function modelSpec(
         kind: "lm",
         fit: "brk<-optimize(function(v)sum(residuals(lm(y~x+I(pmax(x-v,0))))^2),c(min(x),max(x)))$minimum;m<-lm(y~x+I(pmax(x-brk,0)))",
         terms: ["B0", "B1", "B2"],
+        profiled: 1,
         derived: [
           { label: "Breakpoint (X0)", expr: "brk" },
           {

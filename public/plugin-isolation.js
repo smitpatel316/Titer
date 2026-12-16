@@ -50,6 +50,69 @@
   var nextId = 0;
   var pending = {};
 
+  // L2: neutralize any Tauri IPC globals a host platform injected into
+  // this frame. macOS/Linux inject main-frame only, but Windows WebView2
+  // runs document-created scripts in every frame (wry), which would hand
+  // plugin code __TAURI_INTERNALS__.invoke — privileged commands with no
+  // broker in between. Tauri defines those globals (and invoke /
+  // postMessage / ipc on them, and window.ipc itself) with
+  // defineProperty value-only descriptors — non-writable,
+  // non-configurable — so removal can fail on Windows and invoke may
+  // stay present. What must die there is its transport: the frame CSP
+  // (plugin-isolation.html) denies the ipc.localhost fetch, and the
+  // invoke helper then falls back to window.ipc.postMessage, whose wry
+  // definition reads window.chrome.webview at call time — so shadowing
+  // window.chrome to undefined makes that fallback throw. The shadow is
+  // locked (configurable: false, writable: false) so plugin code cannot
+  // delete, reassign, or redefine it to resurrect a chrome.webview
+  // route; a configurable shadow would be deletable by the entry. This
+  // runs before any plugin entry: init (and with it the entry source)
+  // arrives later, by postMessage. Legitimate plugin code needs only
+  // window.titer, built in init() below; the bridge itself uses only
+  // postMessage. Windows runtime verification is still owed: no
+  // packaged WebView2 build has executed this yet (flag-held), so the
+  // locked-descriptor behaviour is pinned by a vm model of the pinned
+  // tauri/wry injection scripts, not by a live Windows run.
+  function neutralizeInjectedTauriGlobals() {
+    // Each step is best-effort: a platform that locked the global
+    // (non-configurable) refuses removal, and the next step still runs.
+    try {
+      delete window.__TAURI_INTERNALS__;
+    } catch {
+      // Locked by the host platform; the invoke-clearing step below and
+      // the frame CSP carry the defense there.
+    }
+    try {
+      delete window.__TAURI__;
+    } catch {
+      // Locked or absent; nothing more to do.
+    }
+    try {
+      delete window.ipc;
+    } catch {
+      // Locked or absent; the chrome shadow below cuts its transport.
+    }
+    try {
+      var internals = window.__TAURI_INTERNALS__;
+      if (internals) {
+        internals.invoke = undefined;
+        internals.postMessage = undefined;
+      }
+    } catch {
+      // Locked properties refuse assignment; CSP + chrome shadow remain.
+    }
+    try {
+      // Locked shadow: both attributes must be spelled out — a partial
+      // defineProperty on an existing configurable/writable chrome
+      // would retain the unspecified attributes, leaving the shadow
+      // deletable/reassignable by plugin code.
+      Object.defineProperty(window, "chrome", { value: undefined, configurable: false, writable: false });
+    } catch {
+      // Not shadowable on this platform; the CSP transport blocks remain.
+    }
+  }
+  neutralizeInjectedTauriGlobals();
+
   function initKey(data) {
     var commands = Array.isArray(data.commands) ? data.commands.join(",") : "";
     return data.pluginId + "\n" + (data.source || "") + "\n" + commands;

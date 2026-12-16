@@ -8,6 +8,7 @@ import {
   DEFAULT_GRAPH_OPTIONS,
   NODE_NAMES,
   type ArrangeOp,
+  type DrawingGuides,
   type DrawingObject,
   type FloatingNote,
   type InfoSheetData,
@@ -36,6 +37,16 @@ import {
   type TabsState,
 } from "./project-tabs";
 import { TRANSFORM_NAMES, transformTable } from "../lib/transform";
+import {
+  alignObjects,
+  clampPlacementPatch,
+  distributeObjects,
+  lockPatches,
+  normalizeCrop,
+  normalizeGuides,
+  storedRotation,
+  type AlignEdge,
+} from "../lib/layout-objects";
 import { recomputeCalculated } from "../lib/calcvars";
 import { evictVariableTypeCaches, refreshLevelOrder, refreshVariableTypes } from "../lib/variable-types";
 import { evictTableDataset } from "../lib/dataset";
@@ -43,6 +54,7 @@ import { evictCommaDecimalCache } from "../lib/decimal-format";
 import { remapQualifiedOptions, restoreForeignPoints } from "../lib/multi-table";
 import { MAX_INFO_SHEETS, newInfoSheetData } from "../lib/info-sheets";
 import { loadAutoCreateInfo, loadAutocompleteTitles } from "../lib/preferences";
+import { observeTelemetryDispatch } from "../lib/telemetry-usage";
 import type { AnalysisParams, AnalysisPickerValue, AnalysisResult, AnalysisType } from "../stats/types";
 import { resolveAnalysis, type PluginAnalysisResult, type PluginParamValues } from "../plugins";
 import { TABLES } from "../views/tables";
@@ -50,7 +62,7 @@ import type { TableDataFormat } from "../views/tables/table-data-export";
 import { convertColumnToNested, convertNestedImportToNested, type ConvertToNestedSpec } from "../views/tables/table-data";
 import { GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphGlyph, newGraphOptions, type GraphGlyph } from "../views/graphs";
 import { GRAPH_ANALYSIS_ID_KEYS, type TemplateKind } from "../lib/template";
-import { analysisTitle } from "../stats";
+import { analysisTitle, evictAnalysisResults } from "../stats";
 import { growPoints, stylePoints } from "../views/graphs/selection";
 
 import { followTable, type TableMove } from "./references";
@@ -58,6 +70,9 @@ import { pushHistory } from "../lib/sheet-navigation";
 import { repointCandidates } from "../lib/repoint-analysis";
 import { dependentAnalyses } from "../lib/dataset-manager";
 import { applyWand as planWand, type WandReport } from "../lib/wand";
+import { planBatchAnalysis, type BatchReport } from "../lib/batch-analysis";
+import { createProductionWorkflowHost, type WorkflowHostDeps } from "./workflow-host";
+import { runWorkflow as runWorkflowEngine, type Workflow, type WorkflowRunReport } from "../workflows";
 import type { CellBackgroundColor } from "../lib/cell-colors";
 import { galleryBatchDuplicate } from "../lib/gallery";
 import { cloneGraphPlan, type CloneOptions, type ClonePlan } from "../lib/clone-graph";
@@ -65,16 +80,17 @@ import { propagateUnifyStyle, unifyGraphsPlan } from "../lib/graph-unify";
 import { createSampleNode, readFlowSample, type FlowCompensationRef, type FlowGatingRef, type FlowSampleRef, type FlowTransformRef } from "../flow/sample";
 import { createSummaryTableNode } from "../flow/summary";
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, newFigurePanels } from "../lib/figure";
+import { normalizePath, rebaseLinkedImageNodes } from "../lib/linked-image";
 import { clearRegenPlans } from "../lib/prism-graph-regen";
 import { clearLoadWarnings } from "../lib/load-warnings";
-import { applyLayoutStyle, captureLayoutStyle, newLayoutId, uniqueLayoutName } from "../lib/saved-layouts";
+import { applyBuiltInLayout, applyLayoutStyle, builtinLayoutById, captureLayoutStyle, newLayoutId, uniqueLayoutName } from "../lib/saved-layouts";
 import type { FigureGrid, FigureLabelStyle, FigurePanel, FigureSize, Resolution, SharedLegend, TextStyle } from "./types";
 
 export type { ProjectNode } from "./types";
 
 /** What the universal selector is currently choosing. */
 /** The Preferences dialog's sections (seq 225). */
-export type PreferenceSection = "general" | "data-entry" | "appearance" | "graphs" | "files" | "ai" | "flow" | "feedback" | "print";
+export type PreferenceSection = "general" | "data-entry" | "appearance" | "graphs" | "files" | "ai" | "flow" | "feedback" | "privacy" | "print";
 
 type Selector =
   | { kind: "new-table" }
@@ -84,6 +100,7 @@ type Selector =
   | { kind: "re-analysis"; tableId: string; testType: AnalysisPickerValue; forGraph?: ForGraph }
   | { kind: "new-graph"; tableId: string }
   | { kind: "wand"; tableId: string }
+  | { kind: "batch-analyze"; tableId: string }
   | { kind: "clone-graph"; graphId: string }
   // Saved layouts (seq 634): the layout manager for one graph — list the
   // project's saved layouts, apply one, save this graph's style as one,
@@ -174,6 +191,12 @@ export interface ProjectState extends Content {
    *  so the MCP server can tell a failed open from a slow one. Not content:
    *  never undoable, never dirtying, never saved. */
   openError: string | null;
+  /** Why undo history is shorter than the edits made (L8): set when the
+   *  reducer's memory budgets (MAX_UNDO, retained cells, retained bytes)
+   *  drop steps, so the shortening is said — in the status bar and the MCP
+   *  snapshot — instead of silently changing how far Undo reaches. Sticky
+   *  until the next load; not content, never saved. */
+  undoNotice?: string | null;
   /** Undo and Redo: the content before each change (newest last), and after each undo,
    *  each with the change's name for the Edit menu ("Undo Paste"). */
   past: Step[];
@@ -203,6 +226,21 @@ export const UNDO_RETAINED_CELLS_MAX = 32_000_000;
  *  this only stops 100 analysed versions of a large table from pinning
  *  hundreds of MB of parsed arrays through the WeakMap caches. */
 export const UNDO_CACHED_STEPS = 3;
+/** Retained-history budget in estimated bytes (L8): the cells budget
+ *  above cannot tell a one-cell edit (shares every row array, retains
+ *  only a new outer rows array) from a wholesale rewrite (every row
+ *  array and string fresh) — at 500k rows the same 21 steps the cells
+ *  cap allows retained ~90 MB in the first case and ~1.4 GB in the
+ *  second, past process death under a heap cap. This budget counts
+ *  what history actually retains: each distinct retained version's
+ *  outer rows array, plus the row arrays no newer version holds
+ *  (successor-diffed positionally, memoized per version pair), plus
+ *  excluded-mark arrays / cell-background records only history holds.
+ *  128 MiB of estimated retained data (the estimate runs ~20% over actual row
+ *  bytes, and cached datasets for the newest few steps sit beside it)
+ *  keeps one to two wholesale 500k-row versions — survivable beside
+ *  the live table — while ordinary edits never reach it. */
+export const UNDO_RETAINED_BYTES_MAX = 128 * 1024 * 1024;
 // Changes to one graph closer together than this undo as one.
 const MERGE_MS = 1000;
 
@@ -299,6 +337,174 @@ export function trimUndoPast(
   return trimmed;
 }
 
+// ── Retained-bytes budget (L8) ──────────────────────────────────────────
+// Row arrays are immutable and edits keep untouched rows by reference
+// at the same index (writeBlock), so the rows only history retains are
+// exactly the rows whose array identity differs from the next newer
+// version of the same table slot, chained up to the live version (or
+// the end of the redo chain). Per-pair diffs and per-row costs are
+// memoized in WeakMaps — a typing burst diffs each new pair once, and
+// undo/redo revisits hit the cache.
+
+const rowBytesCache = new WeakMap<readonly unknown[], number>();
+function rowBytes(row: readonly unknown[]): number {
+  let out = rowBytesCache.get(row);
+  if (out !== undefined) return out;
+  out = 40 + row.length * 8;
+  for (const cell of row) {
+    if (typeof cell === "string") out += 24 + cell.length * 2;
+    else if (cell != null) out += 16;
+  }
+  rowBytesCache.set(row, out);
+  return out;
+}
+
+const fullRowsBytesCache = new WeakMap<TableData, number>();
+function fullRowsBytes(data: TableData): number {
+  let out = fullRowsBytesCache.get(data);
+  if (out === undefined) {
+    out = 0;
+    for (const row of data.rows) out += rowBytes(row);
+    fullRowsBytesCache.set(data, out);
+  }
+  return out;
+}
+
+const diffRowsBytesCache = new WeakMap<TableData, WeakMap<TableData, number>>();
+/** Bytes of `from`'s row arrays that `to` does not hold at the same index
+ *  (every row when there is no successor). */
+function diffRowsBytes(from: TableData, to: TableData | null): number {
+  if (to === null) return fullRowsBytes(from);
+  let byTo = diffRowsBytesCache.get(from);
+  if (!byTo) diffRowsBytesCache.set(from, (byTo = new WeakMap()));
+  let out = byTo.get(to);
+  if (out !== undefined) return out;
+  out = 0;
+  for (let r = 0; r < from.rows.length; r++)
+    if (from.rows[r] !== to.rows[r]) out += rowBytes(from.rows[r]);
+  byTo.set(to, out);
+  return out;
+}
+
+/** Slot → version for one content: a node's data and each frozen
+ *  snapshot, keyed so a slot's versions chain across steps. Memoized
+ *  on the nodes record, like `tableVersionsOf`. */
+const slotsByNodes = new WeakMap<Record<string, ProjectNode>, Map<string, TableData>>();
+function slotVersionsOf(content: Content): Map<string, TableData> {
+  let out = slotsByNodes.get(content.nodes);
+  if (!out) {
+    out = new Map();
+    for (const node of Object.values(content.nodes)) {
+      if (node.data) out.set(`${node.id}\0data`, node.data);
+      if (node.frozenData) out.set(`${node.id}\0frozenData`, node.frozenData);
+      if (node.frozenDataByTable) for (const [k, v] of Object.entries(node.frozenDataByTable)) out.set(`${node.id}\0frozenDataByTable\0${k}`, v);
+      if (node.frozenDataByGraph) for (const [k, v] of Object.entries(node.frozenDataByGraph)) out.set(`${node.id}\0frozenDataByGraph\0${k}`, v);
+    }
+    slotsByNodes.set(content.nodes, out);
+  }
+  return out;
+}
+
+const backgroundEntriesCache = new WeakMap<Record<string, unknown>, number>();
+function backgroundEntries(record: Record<string, unknown>): number {
+  let out = backgroundEntriesCache.get(record);
+  if (out === undefined) backgroundEntriesCache.set(record, (out = Object.keys(record).length));
+  return out;
+}
+
+/** Estimated bytes held only by the undo/redo stacks (L8): each distinct
+ *  retained version's outer rows array (rows × 8) plus its rows no newer
+ *  version of the slot holds, plus each distinct `excluded` array /
+ *  `cellBackgrounds` record only history holds (sweep 128: an
+ *  exclude-only edit shares every row, so without this a 4M-mark version
+ *  charged ~rows×8 while pinning ~200 MB of `"row,col"` strings; each
+ *  mark charges ~40 B — array slot + key string — and each background
+ *  entry ~56 B — key string + record entry). Versions still live never
+ *  count, and a marks array/record the live content also holds (by
+ *  identity) never counts either; one shared by several retained
+ *  versions charges once. When a version object appears in two separate
+ *  chain segments (undo, then a diverging edit), its successor is the
+ *  one from its first segment — the estimate can drift by that edit's
+ *  diff, never by a whole table more than the cells budget already
+ *  tolerates. */
+export function undoRetainedBytes(past: Step[], future: Step[], current: Content): number {
+  const live = new Set(slotVersionsOf(current).values());
+  const liveExcluded = new Set<string[]>();
+  const liveBackgrounds = new Set<Record<string, unknown>>();
+  for (const data of live) {
+    if (data.excluded) liveExcluded.add(data.excluded);
+    if (data.cellBackgrounds) liveBackgrounds.add(data.cellBackgrounds);
+  }
+  const successor = new Map<TableData, TableData | null>();
+  const lastInSlot = new Map<string, TableData>();
+  for (const content of [...past.map((s) => s.content), current, ...future.map((s) => s.content)]) {
+    for (const [slot, data] of slotVersionsOf(content)) {
+      const prev = lastInSlot.get(slot);
+      if (prev && prev !== data && !successor.has(prev)) successor.set(prev, data);
+      if (prev !== data) lastInSlot.set(slot, data);
+    }
+  }
+  for (const data of lastInSlot.values()) if (!successor.has(data)) successor.set(data, null);
+  const retained = new Set<TableData>();
+  for (const step of [...past, ...future])
+    for (const data of slotVersionsOf(step.content).values()) if (!live.has(data)) retained.add(data);
+  let bytes = 0;
+  const chargedExcluded = new Set<string[]>();
+  const chargedBackgrounds = new Set<Record<string, unknown>>();
+  for (const data of retained) {
+    bytes += data.rows.length * 8;
+    bytes += diffRowsBytes(data, successor.get(data) ?? null);
+    if (data.excluded && !liveExcluded.has(data.excluded) && !chargedExcluded.has(data.excluded)) {
+      chargedExcluded.add(data.excluded);
+      bytes += data.excluded.length * 40;
+    }
+    if (
+      data.cellBackgrounds &&
+      !liveBackgrounds.has(data.cellBackgrounds) &&
+      !chargedBackgrounds.has(data.cellBackgrounds)
+    ) {
+      chargedBackgrounds.add(data.cellBackgrounds);
+      bytes += backgroundEntries(data.cellBackgrounds) * 56;
+    }
+  }
+  return bytes;
+}
+
+/** `past` trimmed to the retained-bytes budget: oldest steps drop first
+ *  (only steps whose removal frees bytes, until the last resort drops
+ *  oldest regardless), and the newest step never drops while another
+ *  remains — the same guarantees as `trimUndoPast`, which keeps
+ *  applying first. Pure; diff costs ride the WeakMap caches above. */
+export function trimUndoPastBytes(
+  past: Step[],
+  future: Step[],
+  current: Content,
+  budget: number = UNDO_RETAINED_BYTES_MAX,
+): Step[] {
+  if (past.length <= 1) return past;
+  // Hoist the retained total (sweep 128): recomputing it for `result`
+  // on every candidate doubled the scans, and the freeing loop never
+  // re-checked the budget, so exceeding it by a little dropped every
+  // freeing step instead of just enough oldest steps to meet it.
+  let total = undoRetainedBytes(past, future, current);
+  if (total <= budget) return past;
+  let result = [...past];
+  let i = 0;
+  while (result.length > 1 && i < result.length - 1 && total > budget) {
+    const candidate = [...result.slice(0, i), ...result.slice(i + 1)];
+    const candidateTotal = undoRetainedBytes(candidate, future, current);
+    if (candidateTotal < total) {
+      result = candidate;
+      total = candidateTotal;
+    } else i++;
+  }
+  while (result.length > 1 && total > budget) {
+    result = result.slice(1);
+    total = undoRetainedBytes(result, future, current);
+  }
+  return result;
+}
+
 /** Evict the derived readings (dataset, comma detection, type
  *  readings) of every table version the transition `before` → `after`
  *  leaves outside the keep window: the current content plus the newest
@@ -322,6 +528,25 @@ function evictStaleTableCaches(before: ProjectState, after: ProjectState): void 
     evictTableDataset(data);
     evictCommaDecimalCache(data);
     evictVariableTypeCaches(data);
+    evictAnalysisResults(data);
+  }
+}
+
+/** Evict every derived cache of every version a whole state holds —
+ *  closing a tab drops its state without a load dispatch, so nothing
+ *  else would forget its versions: the diff registry's strong
+ *  references alone pinned a closed 500k-row tab's tables (~200 MB)
+ *  until newer reads pushed them out (L8). Memo invalidation only,
+ *  as above: a version another tab still shows re-reads identically. */
+export function evictStateTableCaches(state: ProjectState): void {
+  const versions = new Set<TableData>(tableVersionsOf(state));
+  for (const step of [...state.past, ...state.future])
+    for (const data of tableVersionsOf(step.content)) versions.add(data);
+  for (const data of versions) {
+    evictTableDataset(data);
+    evictCommaDecimalCache(data);
+    evictVariableTypeCaches(data);
+    evictAnalysisResults(data);
   }
 }
 
@@ -329,6 +554,12 @@ export type Action =
   | { type: "create"; node: ProjectNode }
   | {
       type: "applyWand";
+      nodes: Record<string, ProjectNode>;
+      childOrder: Record<string, string[]>;
+      activeNodeId: string | null;
+    }
+  | {
+      type: "batchAnalyses";
       nodes: Record<string, ProjectNode>;
       childOrder: Record<string, string[]>;
       activeNodeId: string | null;
@@ -429,6 +660,11 @@ export type Action =
     }
   | { type: "deleteDrawingObject"; nodeId: string; objectId: string }
   | { type: "arrangeDrawingObjects"; nodeId: string; op: ArrangeOp; objectIds: string[] }
+  /** Placement (seq 415/420): paste copied objects in as one undo step,
+   *  set a sheet's ruler guides, or turn its snap on/off. */
+  | { type: "addDrawingObjects"; nodeId: string; objects: DrawingObject[] }
+  | { type: "setDrawingGuides"; nodeId: string; guides: DrawingGuides | undefined }
+  | { type: "setDrawingSnap"; nodeId: string; snap: boolean }
   /** A copy of an item, after it: `copies` gives each item copied its copy's id (a table's
    *  analyses and graphs too, when they are copied with it). */
   | { type: "duplicate"; id: string; copies: Record<string, string> }
@@ -541,8 +777,11 @@ export type Action =
     }
   | { type: "markSaved"; filePath: string | null; savedRevision: number }
   /** The file moved on disk (File ▸ Rename… / Move To…, seq 297): the path
-   *  changes, nothing else — not in MUTATING, so the revision doesn't move
-   *  and the dirty flag stays exactly as it was. */
+   *  changes — not in MUTATING, so the revision doesn't move. Relative
+   *  linked-image refs rebase to keep naming the same files (seq 725
+   *  fix); when that changes a ref, the project is dirty until the
+   *  rebased refs are written, since the moved file still holds the
+   *  old spellings. A same-folder rename changes no ref and stays clean. */
   | { type: "relocate"; filePath: string };
 
 const ROOT_NODE_ORDER: readonly NodeType[] = ["table", "info", "figure", "sample", "analysis"];
@@ -645,6 +884,7 @@ export function makeInitialState(): ProjectState {
     isDirty: false,
     revision: 0,
     openError: null,
+    undoNotice: null,
     past: [],
     future: [],
     lastChange: null,
@@ -756,6 +996,23 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
     case "applyWand": {
       // The planner (src/lib/wand.ts) already built the new content: one swap,
       // one undo step, and the first created node becomes the active one.
+      return { ...state, nodes: action.nodes, childOrder: action.childOrder, activeNodeId: action.activeNodeId, isDirty: true };
+    }
+    case "batchAnalyses": {
+      // The batch planner (src/lib/batch-analysis.ts) already built the new
+      // content: one swap, one undo step for the whole batch. A batch
+      // that created nothing swaps in copies of the same nodes/lists —
+      // that is not an edit (sweep 129 L4).
+      const sameNodes =
+        Object.keys(action.nodes).length === Object.keys(state.nodes).length &&
+        Object.entries(action.nodes).every(([id, node]) => state.nodes[id] === node);
+      const sameOrder =
+        Object.keys(action.childOrder).length === Object.keys(state.childOrder).length &&
+        Object.entries(action.childOrder).every(
+          ([id, ids]) =>
+            state.childOrder[id]?.length === ids.length && ids.every((child, i) => state.childOrder[id][i] === child),
+        );
+      if (sameNodes && sameOrder && action.activeNodeId === state.activeNodeId) return state;
       return { ...state, nodes: action.nodes, childOrder: action.childOrder, activeNodeId: action.activeNodeId, isDirty: true };
     }
     case "setActive":
@@ -1399,6 +1656,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
           if (Object.keys(extraByTable).length) next.frozenDataByTable = extraByTable;
           else delete next.frozenDataByTable;
           delete next.frozenDataByGraph;
+          delete next.frozenResultsByAnalysis;
         } else {
           const byGraph: Record<string, TableData> = {};
           const byTable: Record<string, TableData> = {};
@@ -1424,9 +1682,22 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
               if (extra) byTable[id] = JSON.parse(JSON.stringify(extra));
             }
           }
-          if (!Object.keys(byGraph).length) return state; // nothing to freeze from
+          // Results panels (seq 324) snapshot beside the graphs: each
+          // bound analysis's cached result as it is now (an already-
+          // frozen analysis keeps its own — its cachedResult IS its
+          // frozen result). A panel whose analysis has not computed
+          // snapshots nothing and follows the live result on unfreeze.
+          const byResults: Record<string, AnalysisResult> = {};
+          for (const panel of node.panels ?? []) {
+            if (panel.kind !== "results" || !panel.analysisId) continue;
+            const cached = state.nodes[panel.analysisId]?.cachedResult;
+            if (cached && "stats" in cached) byResults[panel.analysisId] = JSON.parse(JSON.stringify(cached));
+          }
+          if (!Object.keys(byGraph).length && !Object.keys(byResults).length) return state; // nothing to freeze from
           next.frozen = true;
           next.frozenDataByGraph = byGraph;
+          if (Object.keys(byResults).length) next.frozenResultsByAnalysis = byResults;
+          else delete next.frozenResultsByAnalysis;
           if (Object.keys(byTable).length) next.frozenDataByTable = byTable;
           else delete next.frozenDataByTable;
           delete next.frozenData;
@@ -1436,6 +1707,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         delete next.frozenData;
         delete next.frozenDataByGraph;
         delete next.frozenDataByTable;
+        delete next.frozenResultsByAnalysis;
       }
       return { ...state, nodes: { ...state.nodes, [action.id]: next }, isDirty: true };
     }
@@ -1455,8 +1727,47 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       const objects = node.drawingObjects ?? [];
       const idx = objects.findIndex((o) => o.id === action.objectId);
       if (idx === -1) return state;
+      // Placement guards (seq 416–421, 425): a locked object takes no
+      // geometry or rotation change (its text, style, crop and lock may
+      // still change — unlock it first to move it); typed geometry is
+      // clamped as a drag would clamp it; rotation/crop/lock normalize
+      // to their stored forms (0 rotation, full crop and unlocked all
+      // omit the field).
+      const patch: Partial<DrawingObject> = { ...action.patch };
+      if (objects[idx].locked) {
+        delete patch.x;
+        delete patch.y;
+        delete patch.width;
+        delete patch.height;
+        delete patch.rotation;
+      }
+      const clamped = clampPlacementPatch(patch);
+      for (const key of ["x", "y", "width", "height"] as const) if (!(key in clamped)) delete patch[key];
+      Object.assign(patch, clamped);
+      const remove: (keyof DrawingObject)[] = [];
+      if ("rotation" in patch) {
+        const rotation = storedRotation(patch.rotation);
+        if (rotation === undefined) remove.push("rotation");
+        else patch.rotation = rotation;
+      }
+      if ("crop" in patch) {
+        const crop = normalizeCrop(patch.crop);
+        if (crop === undefined) remove.push("crop");
+        else patch.crop = crop;
+      }
+      if ("locked" in patch) {
+        if (patch.locked === true) patch.locked = true;
+        else remove.push("locked");
+      }
+      if (!Object.keys(patch).length) return state;
+      const merged: DrawingObject = { ...objects[idx], ...patch };
+      for (const key of remove) delete merged[key];
+      // Sweep 129 L4: a patch that normalizes to the current object
+      // (rotation 0 on an unrotated object, a full crop, locked:false)
+      // is not an edit.
+      if (JSON.stringify(merged) === JSON.stringify(objects[idx])) return state;
       const next = [...objects];
-      next[idx] = { ...objects[idx], ...action.patch };
+      next[idx] = merged;
       return {
         ...state,
         nodes: { ...state.nodes, [action.nodeId]: { ...node, drawingObjects: next } },
@@ -1531,6 +1842,45 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         case "delete":
           next = objects.filter((o) => !selectedSet.has(o.id));
           break;
+        case "align-left":
+        case "align-center":
+        case "align-right":
+        case "align-top":
+        case "align-middle":
+        case "align-bottom": {
+          // Align (seq 419): locked objects neither move nor set the box.
+          const edge = action.op.slice("align-".length) as AlignEdge;
+          const patches = alignObjects(objects, selectedSet, edge);
+          next = objects.map((o) => {
+            const p = patches.get(o.id);
+            return p ? { ...o, ...p } : o;
+          });
+          break;
+        }
+        case "distribute-horizontal":
+        case "distribute-vertical": {
+          const patches = distributeObjects(
+            objects,
+            selectedSet,
+            action.op === "distribute-horizontal" ? "horizontal" : "vertical",
+          );
+          next = objects.map((o) => {
+            const p = patches.get(o.id);
+            return p ? { ...o, ...p } : o;
+          });
+          break;
+        }
+        case "lock":
+        case "unlock": {
+          const patches = lockPatches(objects, selectedSet, action.op === "lock");
+          next = objects.map((o) => {
+            if (!patches.has(o.id)) return o;
+            if (action.op === "lock") return { ...o, locked: true };
+            const { locked: _locked, ...rest } = o;
+            return rest;
+          });
+          break;
+        }
       }
       if (next.length === objects.length && next.every((o, i) => o === objects[i])) return state;
       const out: ProjectNode = { ...node };
@@ -1538,9 +1888,54 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       else delete out.drawingObjects;
       return { ...state, nodes: { ...state.nodes, [action.nodeId]: out }, isDirty: true };
     }
+    case "addDrawingObjects": {
+      // A paste (seq 415): every object lands in one undo step; ids that
+      // collide with the sheet's are skipped rather than duplicated.
+      const node = state.nodes[action.nodeId];
+      if (!node || (node.type !== "graph" && node.type !== "figure") || !action.objects.length) return state;
+      const existing = new Set((node.drawingObjects ?? []).map((o) => o.id));
+      const fresh = action.objects.filter((o) => !existing.has(o.id));
+      if (!fresh.length) return state;
+      return {
+        ...state,
+        nodes: {
+          ...state.nodes,
+          [action.nodeId]: { ...node, drawingObjects: [...(node.drawingObjects ?? []), ...fresh] },
+        },
+        isDirty: true,
+      };
+    }
+    case "setDrawingGuides": {
+      const node = state.nodes[action.nodeId];
+      if (!node || (node.type !== "graph" && node.type !== "figure")) return state;
+      const guides = normalizeGuides(action.guides);
+      // Sweep 129 L4: unchanged guides are not an edit.
+      if (JSON.stringify(guides ?? null) === JSON.stringify(node.drawingGuides ?? null)) return state;
+      const next: ProjectNode = { ...node };
+      if (guides) next.drawingGuides = guides;
+      else delete next.drawingGuides;
+      return { ...state, nodes: { ...state.nodes, [action.nodeId]: next }, isDirty: true };
+    }
+    case "setDrawingSnap": {
+      const node = state.nodes[action.nodeId];
+      if (!node || (node.type !== "graph" && node.type !== "figure")) return state;
+      // Sweep 129 L4: unchanged snap is not an edit (on is the default,
+      // stored as absence).
+      if (action.snap === (node.drawingSnap !== false)) return state;
+      const next: ProjectNode = { ...node };
+      // On is the default: only the off choice is stored.
+      if (action.snap) delete next.drawingSnap;
+      else next.drawingSnap = false;
+      return { ...state, nodes: { ...state.nodes, [action.nodeId]: next }, isDirty: true };
+    }
     case "updateTable": {
       const node = state.nodes[action.id];
       if (!node || node.type !== "table" || node.frozen) return state;
+      // Sweep 129 L4: writing back the very data object the table
+      // already holds (an identity-permutation sort returns it) is
+      // not an edit — no dirty flag, undo step, or cache drop. A move
+      // still applies: it carries renames the data alone doesn't.
+      if (action.data === node.data && !action.move) return state;
       const nodes = { ...state.nodes };
       // TITER-588 follow-up 3: a fit pinned by column index to a column
       // this edit deletes is orphaned — frozen results, re-pointable (seq
@@ -1550,17 +1945,40 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // cachedResult from child analyses (Issue 33) — but an orphaned
       // analysis keeps its frozen result (seq 309), so snapshot the doomed
       // fits' results first and restore them when orphaning.
-      const doomedIds = new Set<string>();
+      // id → the table it was pinned under (its source name for the orphan
+      // banner, its parent for the child-order repair below).
+      const doomedIds = new Map<string, { sourceName: string; parentId: string }>();
       if (action.move?.deleted?.length) {
         const gone = new Set(action.move.deleted.map((d) => d.index));
-        for (const child of Object.values(nodes)) {
-          if (child.type !== "analysis" || child.parentId !== action.id) continue;
-          const yColumn = (child.analysisParams as { yColumn?: number } | undefined)?.yColumn;
-          if (yColumn !== undefined && gone.has(yColumn + 1)) doomedIds.add(child.id);
+        const collect = (tableId: string) => {
+          for (const child of Object.values(nodes)) {
+            if (child.type !== "analysis" || child.parentId !== tableId) continue;
+            const yColumn = (child.analysisParams as { yColumn?: number } | undefined)?.yColumn;
+            if (yColumn !== undefined && gone.has(yColumn + 1))
+              doomedIds.set(child.id, { sourceName: nodes[tableId]!.name, parentId: tableId });
+          }
+        };
+        collect(action.id);
+        // The update recursion below also reaches every non-frozen table
+        // computed from this one (and from those): their child fits are
+        // pinned to columns of the regenerated table at the same indexes,
+        // so a deleted index orphans theirs too — otherwise such a fit
+        // silently re-runs on whatever column lands in its slot. Frozen
+        // transformed tables keep their values and are not reached.
+        const reached = new Set([action.id]);
+        const queue = [action.id];
+        while (queue.length) {
+          const from = queue.shift()!;
+          for (const t of Object.values(nodes)) {
+            if (t.type !== "table" || t.transform?.from !== from || t.frozen || reached.has(t.id)) continue;
+            reached.add(t.id);
+            queue.push(t.id);
+            collect(t.id);
+          }
         }
       }
       const frozenResults = new Map(
-        [...doomedIds]
+        [...doomedIds.keys()]
           .map((id) => nodes[id]!)
           .filter((d) => d.cachedResult != null)
           .map((d) => [d.id, d.cachedResult] as const),
@@ -1576,7 +1994,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         // Variables table's types are re-detected here too (gray in Prism):
         // an auto type follows the values the user just typed, a manual
         // type (orange) sticks; a Transform keeps its computed types as-is.
-        if (!before.transform) data = recomputeCalculated(data);
+        if (!before.transform) data = recomputeCalculated(data, before.data);
         if (!before.transform && before.tableType === "multiple") data = refreshVariableTypes(data);
         // The stored level orders are maintained by the same funnel (seq 340):
         // a new level appends at the end, a level whose rows are gone drops out.
@@ -1662,7 +2080,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // the snapshot.
       if (doomedIds.size) {
         const deleted = action.move?.deleted ?? [];
-        for (const id of doomedIds) {
+        for (const [id, doomed] of doomedIds) {
           const n = nodes[id];
           if (!n) continue;
           const yColumn = (n.analysisParams as { yColumn?: number } | undefined)?.yColumn;
@@ -1672,17 +2090,20 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
             ...n,
             parentId: null,
             orphaned: true,
-            sourceTableName: node.name,
+            sourceTableName: doomed.sourceName,
             orphanedDataSet: name,
             ...(frozen != null ? { cachedResult: frozen } : {}),
           };
         }
       }
       const childOrder = doomedIds.size
-        ? { ...state.childOrder, [action.id]: (state.childOrder[action.id] ?? []).filter((id) => !doomedIds.has(id)) }
+        ? [...new Set([action.id, ...[...doomedIds.values()].map((d) => d.parentId)])].reduce(
+            (order, parentId) => ({ ...order, [parentId]: (order[parentId] ?? []).filter((id) => !doomedIds.has(id)) }),
+            { ...state.childOrder },
+          )
         : state.childOrder;
       const rootOrder = doomedIds.size
-        ? [...state.rootOrder.filter((id) => !doomedIds.has(id)), ...doomedIds]
+        ? [...state.rootOrder.filter((id) => !doomedIds.has(id)), ...doomedIds.keys()]
         : state.rootOrder;
       return { ...state, nodes, childOrder, rootOrder, isDirty: true };
     }
@@ -2110,15 +2531,26 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
     }
     case "applyLayout": {
       const layout = (state.savedLayouts ?? []).find((l) => l.id === action.layoutId);
+      // Parity2 L6: a built-in id applies the factory layout (keeping the
+      // target's axis labels) when no project layout carries that id.
+      const builtIn = layout ? undefined : builtinLayoutById(action.layoutId);
       const node = state.nodes[action.graphId];
-      if (!layout || !node || node.type !== "graph") return state;
-      const options = applyLayoutStyle(node.graphOptions ?? DEFAULT_GRAPH_OPTIONS, layout.style);
+      if ((!layout && !builtIn) || !node || node.type !== "graph") return state;
+      const options = builtIn
+        ? applyBuiltInLayout(node.graphOptions ?? DEFAULT_GRAPH_OPTIONS, builtIn)
+        : applyLayoutStyle(node.graphOptions ?? DEFAULT_GRAPH_OPTIONS, layout!.style);
       if (JSON.stringify(options) === JSON.stringify(node.graphOptions ?? {})) return state;
-      return {
-        ...state,
-        nodes: { ...state.nodes, [action.graphId]: { ...node, graphOptions: options } },
-        isDirty: true,
-      };
+      // A unified graph's layout applies to its group too (Low #178):
+      // the changed style keys propagate to the peers in this same undo
+      // step, exactly as an updateGraph edit does — otherwise the group
+      // silently stops sharing one style.
+      const nodes = propagateUnifyStyle(
+        { ...state.nodes, [action.graphId]: { ...node, graphOptions: options } },
+        action.graphId,
+        node.graphOptions ?? options,
+        options,
+      );
+      return { ...state, nodes, isDirty: true };
     }
     case "renameLayout": {
       const name = action.name.trim();
@@ -2225,20 +2657,56 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         lastChange: null,
         // A file that loads clears the last opening's failure, if any.
         openError: null,
+        // A fresh history carries no shortening notice either (L8).
+        undoNotice: null,
       };
-    case "markSaved":
+    case "markSaved": {
       // Clear the dirty flag only if nothing changed while the write was in
       // flight; otherwise the mid-save edit stays unsaved (and prompts on close).
+      // A Save As rebases relative linked-image refs against the new
+      // folder (seq 725 fix) — the written file carries the rebased
+      // spellings (the save paths serialize them), so the live refs
+      // follow; a mid-save edit's new ref, made against the old
+      // folder, rebases with the rest and stays dirty by revision.
+      // The stored path is the normalized spelling (`..` folded), the
+      // folder the writer actually used. Undo/redo snapshots rebase
+      // with the live nodes: a snapshot taken under the old folder
+      // would otherwise resurrect a ref pointing into that folder
+      // after Undo (labels and order unchanged).
+      const filePath = action.filePath ? normalizePath(action.filePath) : action.filePath;
+      const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, filePath);
+      const past = rebaseHistorySteps(state.past, state.filePath, filePath);
+      const future = rebaseHistorySteps(state.future, state.filePath, filePath);
       return {
         ...state,
-        filePath: action.filePath,
+        nodes,
+        filePath,
+        past,
+        future,
         isDirty: state.revision !== action.savedRevision,
       };
-    case "relocate":
-      // The file moved on disk (seq 297): only the path changes. The
-      // content, the dirty flag and the revision are untouched — a rename
-      // is not an edit, and never clears unsaved changes.
-      return { ...state, filePath: action.filePath };
+    }
+    case "relocate": {
+      // The file moved on disk (seq 297): the path changes and relative
+      // linked-image refs rebase to keep naming the same files. The
+      // revision is untouched — a move is not an edit — and unsaved
+      // changes stay unsaved; a rebase that changed a ref marks the
+      // project dirty, because the moved file still holds the old
+      // spellings until the next save rewrites them. History snapshots
+      // rebase with the live nodes, as markSaved does.
+      const filePath = normalizePath(action.filePath);
+      const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, filePath);
+      const past = rebaseHistorySteps(state.past, state.filePath, filePath);
+      const future = rebaseHistorySteps(state.future, state.filePath, filePath);
+      return {
+        ...state,
+        nodes,
+        filePath,
+        past,
+        future,
+        isDirty: state.isDirty || nodes !== state.nodes,
+      };
+    }
   }
 }
 
@@ -2247,6 +2715,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
 const UNDOABLE = new Set<Action["type"]>([
   "create",
   "applyWand",
+  "batchAnalyses",
   "cloneGraph",
   "mergeProject",
   "rename",
@@ -2259,7 +2728,7 @@ const UNDOABLE = new Set<Action["type"]>([
   "addDrawingObject",
   "updateDrawingObject",
   "deleteDrawingObject",
-  "arrangeDrawingObjects",  "duplicate",
+  "arrangeDrawingObjects",  "addDrawingObjects", "setDrawingGuides", "setDrawingSnap",  "duplicate",
 
   "updateTable",
   "removeDataSet",
@@ -2303,6 +2772,8 @@ function changeName(action: Action): string {
       return `New ${NODE_NAMES[action.node.type]}`;
     case "applyWand":
       return "Use Wand";
+    case "batchAnalyses":
+      return "Batch Analyze";
     case "cloneGraph":
       return "Clone Graph";
     case "mergeProject":
@@ -2352,7 +2823,22 @@ function changeName(action: Action): string {
             ? "Duplicate Objects"
             : action.op === "delete"
               ? "Delete Objects"
-              : "Arrange Objects";    case "duplicate":
+              : action.op === "lock"
+                ? "Lock Objects"
+                : action.op === "unlock"
+                  ? "Unlock Objects"
+                  : action.op.startsWith("align-")
+                    ? "Align Objects"
+                    : action.op.startsWith("distribute-")
+                      ? "Distribute Objects"
+                      : "Arrange Objects";
+    case "addDrawingObjects":
+      return "Paste Objects";
+    case "setDrawingGuides":
+      return "Ruler Guides";
+    case "setDrawingSnap":
+      return "Snap to Guides";
+    case "duplicate":
       return "Duplicate";
 
     case "updateTable":
@@ -2411,6 +2897,26 @@ function changeName(action: Action): string {
 }
 
 /** The project's state machine: pure, so the tests (tests/checks.ts) drive it directly. */
+/** A history stack with every snapshot's linked-image refs rebased from
+ *  the old project folder to the new one (a project move). Labels and
+ *  order are preserved; the stack itself is returned unchanged when no
+ *  snapshot holds a ref the move changes. */
+function rebaseHistorySteps(
+  steps: Step[],
+  oldProjectPath: string | null,
+  newProjectPath: string | null,
+): Step[] {
+  if (!oldProjectPath || !newProjectPath || oldProjectPath === newProjectPath) return steps;
+  let next: Step[] | null = null;
+  steps.forEach((step, i) => {
+    const nodes = rebaseLinkedImageNodes(step.content.nodes, oldProjectPath, newProjectPath);
+    if (nodes === step.content.nodes) return;
+    next ??= [...steps];
+    next[i] = { ...step, content: { ...step.content, nodes } };
+  });
+  return next ?? steps;
+}
+
 export function reducer(state: ProjectState, action: Action): ProjectState {
   const next = applyAction(state, action);
   if (next === state || !MUTATING.has(action.type)) return next;
@@ -2454,17 +2960,26 @@ export function reducer(state: ProjectState, action: Action): ProjectState {
       savedLayouts: state.savedLayouts,
     },
   };
-  const past = trimUndoPast(
-    merged ? state.past : [...state.past, before].slice(-MAX_UNDO),
-    [],
-    next,
-  );
+  const sliced = merged ? state.past : [...state.past, before].slice(-MAX_UNDO);
+  const past = trimUndoPastBytes(trimUndoPast(sliced, [], next), [], next);
+  // Say it when a memory budget shortened history (L8): silent
+  // dropping made Undo quietly stop short of edits the user had made.
+  // Sticky until the next load, which clears it with the stacks. Only
+  // the cells/bytes budgets announce (sweep 128): count against the
+  // post-MAX_UNDO slice, so the ordinary 100-step cap on a small
+  // project does not raise a permanent "large data" warning.
+  const dropped = sliced.length - past.length;
+  const undoNotice =
+    dropped > 0
+      ? `Undo history shortened to ${past.length} step${past.length === 1 ? "" : "s"}: older steps were dropped to limit memory on large data, so Undo won't reach edits before that.`
+      : (state.undoNotice ?? null);
   const result = {
     ...next,
     revision,
     past,
     future: [],
     lastChange: change,
+    undoNotice,
   };
   evictStaleTableCaches(state, result);
   return result;
@@ -2488,6 +3003,7 @@ export const { makeInitialTabsState, duplicateProjectTab, tabsReducer } = create
   makeInitialState,
   reducer,
   uniqueNodeId,
+  evictStateCaches: evictStateTableCaches,
 });
 
 /** What changes the project. These functions never change, so what only acts on the
@@ -2543,6 +3059,11 @@ interface ProjectActions {
     graphType: GraphType,
     graphOptions?: GraphOptions,
     sourceTableIds?: string[],
+    /** Create-with-name (762 remainder): the node takes this name in the
+     *  same undo step instead of a follow-up rename. A sibling node with
+     *  the same name refuses loudly (the rename reducer's silent refusal
+     *  would otherwise leave the caller's name unapplied). */
+    name?: string,
   ) => string;
   /** A graph's extra source tables (#48), in order; empty clears them. */
   setGraphSources: (id: string, sourceTableIds: string[]) => void;
@@ -2550,6 +3071,24 @@ interface ProjectActions {
    *  target tables as one undo step; returns the per-table report (created /
    *  skipped) for the dialog's summary. Throws when the example has nothing to copy. */
   applyWand: (exampleId: string, targetIds: string[], prefix: string) => WandReport;
+  /** Batch analyze (seq 94 remainder): run one analysis definition on every
+   *  matching target table as one undo step; returns the per-table report
+   *  (created / skipped with reasons). Throws on invalid params. */
+  batchRunAnalysis: (
+    analysisType: AnalysisType,
+    analysisParams: AnalysisParams,
+    targetIds: string[],
+    name?: string,
+  ) => BatchReport;
+  /** Run a saved workflow on the given inputs through the production
+   *  host (seq 94 Phase 3): each step creates real nodes via these same
+   *  actions. `exportFile` writes export steps' files; without it an
+   *  export step fails in the report instead of writing nothing silently. */
+  runWorkflow: (
+    workflow: Workflow,
+    inputs: TableData[],
+    exportFile?: WorkflowHostDeps["exportFile"],
+  ) => Promise<WorkflowRunReport>;
   /** Clones a graph with its data table and the analyses shown on it
    *  (src/lib/clone-graph.ts): one undoable step, opening on the clone.
    *  Returns the cloned graph's id; throws the plan's error when the
@@ -2598,7 +3137,7 @@ interface ProjectActions {
   setActiveNode: (id: string | null) => void;
   renameNode: (id: string, name: string) => void;
   /** A copy of an item, right after it; a table's with its analyses and graphs if `withChildren`. */
-  duplicateNode: (id: string, withChildren?: boolean) => void;
+  duplicateNode: (id: string, withChildren?: boolean) => string;
   removeNode: (id: string) => void;
   /** Keeps a successful live run on its analysis node, so a frozen or
    *  orphaned sheet can show it. */
@@ -2640,6 +3179,12 @@ interface ProjectActions {
   deleteDrawingObject: (nodeId: string, objectId: string) => void;
   /** Rearrange drawing objects: stacking order, copy, group/ungroup, delete. */
   arrangeDrawingObjects: (nodeId: string, op: ArrangeOp, objectIds: string[]) => void;
+  /** Paste copied drawing objects onto a sheet in one step (seq 415). */
+  addDrawingObjects: (nodeId: string, objects: DrawingObject[]) => void;
+  /** Set a sheet's ruler guides (seq 420); undefined clears them. */
+  setDrawingGuides: (nodeId: string, guides: DrawingGuides | undefined) => void;
+  /** Turn a sheet's snap-to-guides/objects on or off (seq 420). */
+  setDrawingSnap: (nodeId: string, snap: boolean) => void;
   /** `label` names the edit for Undo ("Paste"); `move`: the columns or groups it renamed
    *  and the rows it moved, which the table's analyses and graphs then follow. */
   updateTable: (id: string, data: TableData, label: string, move?: TableMove) => void;
@@ -2770,6 +3315,8 @@ interface ProjectContextValue extends ProjectActions {
   /** What Undo and Redo would take back or replay ("Paste"), if anything. */
   undoName?: string;
   redoName?: string;
+  /** Why undo history is shorter than the edits made (L8), or null. */
+  undoNotice?: string | null;
   /** TITER-468: the window's tabs, in tab-bar order (title, path, dirty). */
   tabs: ProjectTabInfo[];
   /** TITER-468: the active tab's id. */
@@ -2818,9 +3365,24 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   // tab state; `state` below is the ACTIVE tab's project, so everything
   // downstream (the outline, the context value, the document actions)
   // keeps reading one project exactly as before.
-  const [tabs, dispatch] = React.useReducer(tabsReducer, undefined, makeInitialTabsState);
+  const [tabs, rawDispatch] = React.useReducer(tabsReducer, undefined, makeInitialTabsState);
   const state = tabs.tabs[tabs.activeId];
   const latest = React.useRef(tabs);
+  // Anonymous usage telemetry (Plane 10, Lane B): every dispatch is
+  // observed BEFORE it lands, against the pre-dispatch tab state, so
+  // the counted facts (a completed analysis, a created graph/table)
+  // reflect what the user did — undo/redo replays dispatch undo/redo
+  // actions, which the observer ignores. The observer is fail-silent
+  // and consent-gated (default off); a telemetry failure can never
+  // block the dispatch below.
+  const dispatch = (action: Action | TabsAction) => {
+    try {
+      observeTelemetryDispatch(action, latest.current);
+    } catch {
+      // Observation is best-effort; dispatch always proceeds.
+    }
+    rawDispatch(action);
+  };
   React.useLayoutEffect(() => {
     latest.current = tabs;
   });
@@ -2837,7 +3399,95 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: "createTable", id, tableType, data, name, releaseSource, expectedProject });
       return id;
     };
-    return {
+    // Tab-bound builders shared by the active-tab actions and runWorkflow:
+    // a workflow run captures its originating tab and routes every host
+    // read and write there, so activating another tab during an awaited
+    // step can't send later writes into the wrong project. `read` sees the
+    // one tab's state; `send` applies one project action to that same tab.
+    const createGraphIn =
+      (read: () => ProjectState, send: (action: Action) => void): ProjectActions["createGraph"] =>
+      (parentId, graphType, graphOptions, sourceTableIds, name) => {
+        // Create-with-name (762): refuse a sibling-name collision BEFORE
+        // creating anything, so the caller hears about it instead of
+        // getting a silently misnamed graph.
+        if (name !== undefined) {
+          const taken = Object.values(read().nodes).some(
+            (n) => (n.parentId ?? null) === (parentId ?? null) && n.name === name,
+          );
+          if (taken) throw new Error(`“${name}” is already used by another node under the same parent — pick a different name.`);
+        }
+        // A new graph inherits its table's error format: an SD-formatted
+        // table's graphs default to SD error bars (a table with no format
+        // recorded reads as SEM, the default, as before).
+        const parent = read().nodes[parentId];
+        // Autocomplete titles (seq 225 remainder L5): a new graph's title
+        // is suggested from its source table, unless the caller set one.
+        let options =
+          graphOptions ??
+          (loadAutocompleteTitles() && parent
+            ? { ...newGraphOptions(graphType, parent?.data?.errorFormat), title: parent.name }
+            : newGraphOptions(graphType, parent?.data?.errorFormat));
+        // FlowJo (seq 450): a flow graph made from its sample starts
+        // plotted — the sample named, its first parameters picked — so the
+        // new graph draws at once instead of empty axes. Only the missing
+        // picks fill in; a caller that named them keeps theirs.
+        if (graphType.startsWith("flow-") && parent?.type === "sample") {
+          const params = readFlowSample(parent.flowSample)?.parameters.map((p) => p.name) ?? [];
+          options = {
+            ...options,
+            flowSampleId: options.flowSampleId ?? parent.id,
+            flowXParam: options.flowXParam ?? params[0],
+            ...(graphType === "flow-histogram"
+              ? {}
+              : { flowYParam: options.flowYParam ?? params[1] }),
+          };
+        }
+        const id = genId("graph");
+        send({
+          type: "create",
+          node: {
+            id,
+            type: "graph",
+            name: name ?? GRAPHS[graphType].label,
+            parentId,
+            graphType,
+            graphOptions: options,
+            ...(sourceTableIds?.length ? { sourceTableIds: [...sourceTableIds] } : {}),
+          },
+        });
+        return id;
+      };
+    const createFigureIn =
+      (read: () => ProjectState, send: (action: Action) => void): ProjectActions["createFigure"] =>
+      (graphIds = []) => {
+        const names: Record<string, string> = {};
+        for (const id of graphIds) {
+          const graph = read().nodes[id];
+          if (graph) names[id] = graph.name;
+        }
+        const { panels, grid } = newFigurePanels(graphIds, names);
+        const id = genId("figure");
+        send({
+          type: "create",
+          node: {
+            id,
+            type: "figure",
+            name: "Figure",
+            parentId: null,
+            panels,
+            grid,
+            figureSize: { ...DEFAULT_FIGURE_SIZE },
+            labelStyle: { ...DEFAULT_LABEL_STYLE },
+            figureTitle: "",
+            sharedLegend: "none",
+            dpi: DEFAULT_FIGURE_DPI,
+          },
+        });
+        return id;
+      };
+    // `self` so an action can compose sibling actions (runWorkflow's host
+    // delegates to them) — every method runs after construction.
+    const self: ProjectActions = {
       get: () => activeNow(),
       createTable: (tableType, summary) =>
         dispatch({
@@ -2943,48 +3593,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         });
         return id;
       },
-      createGraph: (parentId, graphType, graphOptions, sourceTableIds) => {
-        // A new graph inherits its table's error format: an SD-formatted
-        // table's graphs default to SD error bars (a table with no format
-        // recorded reads as SEM, the default, as before).
-        const parent = activeNow().nodes[parentId];
-        // Autocomplete titles (seq 225 remainder L5): a new graph's title
-        // is suggested from its source table, unless the caller set one.
-        let options =
-          graphOptions ??
-          (loadAutocompleteTitles() && parent
-            ? { ...newGraphOptions(graphType, parent?.data?.errorFormat), title: parent.name }
-            : newGraphOptions(graphType, parent?.data?.errorFormat));
-        // FlowJo (seq 450): a flow graph made from its sample starts
-        // plotted — the sample named, its first parameters picked — so the
-        // new graph draws at once instead of empty axes. Only the missing
-        // picks fill in; a caller that named them keeps theirs.
-        if (graphType.startsWith("flow-") && parent?.type === "sample") {
-          const params = readFlowSample(parent.flowSample)?.parameters.map((p) => p.name) ?? [];
-          options = {
-            ...options,
-            flowSampleId: options.flowSampleId ?? parent.id,
-            flowXParam: options.flowXParam ?? params[0],
-            ...(graphType === "flow-histogram"
-              ? {}
-              : { flowYParam: options.flowYParam ?? params[1] }),
-          };
-        }
-        const id = genId("graph");
-        dispatch({
-          type: "create",
-          node: {
-            id,
-            type: "graph",
-            name: GRAPHS[graphType].label,
-            parentId,
-            graphType,
-            graphOptions: options,
-            ...(sourceTableIds?.length ? { sourceTableIds: [...sourceTableIds] } : {}),
-          },
-        });
-        return id;
-      },
+      createGraph: createGraphIn(activeNow, dispatch),
       setGraphSources: (id, sourceTableIds) =>
         dispatch({ type: "setGraphSources", id, sourceTableIds, at: Date.now() }),
       applyWand: (exampleId, targetIds, prefix) => {
@@ -2998,6 +3607,81 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         });
         return result.report;
       },
+      batchRunAnalysis: (analysisType, analysisParams, targetIds, name) => {
+        const s = activeNow();
+        const result = planBatchAnalysis(
+          { nodes: s.nodes, childOrder: s.childOrder },
+          analysisType,
+          analysisParams,
+          targetIds,
+          name,
+          () => genId("analysis"),
+        );
+        // Sweep 129 L4: a batch that created nothing (every target
+        // skipped) is not an edit — no dirty flag, no undo step.
+        if (result.report.created.length) {
+          dispatch({
+            type: "batchAnalyses",
+            nodes: result.nodes,
+            childOrder: result.childOrder,
+            activeNodeId: result.firstCreatedId ?? s.activeNodeId,
+          });
+        }
+        return result.report;
+      },
+      runWorkflow: (workflow, inputs, exportFile) => {
+        // The originating tab is captured when the run starts: host
+        // callbacks fire across awaits (an analysis runs in between), and
+        // the user may activate another tab meanwhile. Every read and
+        // write below is routed to the origin tab, never the active one —
+        // a graph written into the wrong tab would reference a parent that
+        // exists only in the origin. If the origin tab closes mid-run,
+        // writes throw (the engine fails the step and stops writing
+        // anywhere) instead of landing in whatever tab is active then.
+        const originTabId = latest.current.activeId;
+        const originState = (): ProjectState => {
+          const tab = latest.current.tabs[originTabId];
+          if (!tab) throw new Error("The tab this workflow started in has closed, so the run was stopped — nothing more was written.");
+          return tab;
+        };
+        const sendToOrigin = (action: Action): void => {
+          originState();
+          dispatch({ type: "applyToTab", tabId: originTabId, action });
+        };
+        return runWorkflowEngine(
+          workflow,
+          createProductionWorkflowHost({
+            createTableWithData: (tableType, data, name) => {
+              const id = genId("table");
+              sendToOrigin({ type: "createTable", id, tableType, data, name });
+              return id;
+            },
+            getNode: (id) => latest.current.tabs[originTabId]?.nodes[id],
+            updateTable: (id, data, label) => sendToOrigin({ type: "updateTable", id, data, label }),
+            createAnalysis: (parentId, analysisType, analysisParams) => {
+              const id = genId("analysis");
+              sendToOrigin({
+                type: "create",
+                node: {
+                  id,
+                  type: "analysis",
+                  name: analysisTitle(analysisType, analysisParams),
+                  parentId,
+                  analysisType,
+                  analysisParams,
+                },
+              });
+              return id;
+            },
+            renameNode: (id, name) => sendToOrigin({ type: "rename", id, name }),
+            createGraph: createGraphIn(originState, sendToOrigin),
+            createFigure: createFigureIn(originState, sendToOrigin),
+            updateFigure: (id, patch) => sendToOrigin({ type: "updateFigure", id, patch, at: Date.now() }),
+            exportFile,
+          }),
+          { inputs },
+        );
+      },
       duplicateGalleryGraphs: (ids) => {
         const result = galleryBatchDuplicate(activeNow(), ids);
         if ("plan" in result) dispatch({ type: "cloneGraph", plan: result.plan });
@@ -3010,32 +3694,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         return planned.plan.activeNodeId;
       },
       mergeProject: (doc) => dispatch({ type: "mergeProject", ...doc }),
-      createFigure: (graphIds = []) => {
-        const names: Record<string, string> = {};
-        for (const id of graphIds) {
-          const graph = activeNow().nodes[id];
-          if (graph) names[id] = graph.name;
-        }
-        const { panels, grid } = newFigurePanels(graphIds, names);
-        const id = genId("figure");
-        dispatch({
-          type: "create",
-          node: {
-            id,
-            type: "figure",
-            name: "Figure",
-            parentId: null,
-            panels,
-            grid,
-            figureSize: { ...DEFAULT_FIGURE_SIZE },
-            labelStyle: { ...DEFAULT_LABEL_STYLE },
-            figureTitle: "",
-            sharedLegend: "none",
-            dpi: DEFAULT_FIGURE_DPI,
-          },
-        });
-        return id;
-      },
+      createFigure: createFigureIn(activeNow, dispatch),
       createInfoSheet: (linkedTableId = null) => {
         const id = genId("info");
         dispatch({
@@ -3070,7 +3729,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       duplicateNode: (id, withChildren) => {
         const { nodes, childOrder } = activeNow();
         const copied = [id, ...(withChildren ? (childOrder[id] ?? []) : [])].filter((c) => nodes[c]);
-        dispatch({ type: "duplicate", id, copies: Object.fromEntries(copied.map((c) => [c, genId(nodes[c].type)])) });
+        const copies = Object.fromEntries(copied.map((c) => [c, genId(nodes[c].type)]));
+        dispatch({ type: "duplicate", id, copies });
+        return copies[id] ?? id;
       },
       setGraphFrozen: (id, kind, frozen) => dispatch({ type: "setGraphFrozen", id, kind, frozen }),
       addDrawingObject: (nodeId, object) => dispatch({ type: "addDrawingObject", nodeId, object }),
@@ -3079,6 +3740,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       deleteDrawingObject: (nodeId, objectId) => dispatch({ type: "deleteDrawingObject", nodeId, objectId }),
       arrangeDrawingObjects: (nodeId, op, objectIds) =>
         dispatch({ type: "arrangeDrawingObjects", nodeId, op, objectIds }),
+      addDrawingObjects: (nodeId, objects) => dispatch({ type: "addDrawingObjects", nodeId, objects }),
+      setDrawingGuides: (nodeId, guides) => dispatch({ type: "setDrawingGuides", nodeId, guides }),
+      setDrawingSnap: (nodeId, snap) => dispatch({ type: "setDrawingSnap", nodeId, snap }),
       updateTable: (id, data, label, move) => dispatch({ type: "updateTable", id, data, label, move }),
       updateTableInTab: (tabId, id, data, label) =>
         dispatch({ type: "applyToTab", tabId, action: { type: "updateTable", id, data, label } }),
@@ -3184,6 +3848,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       markTabSaved: (tabId, filePath, savedRevision) =>
         dispatch({ type: "applyToTab", tabId, action: { type: "markSaved", filePath, savedRevision } }),
     };
+    return self;
   }, []);
 
   const value = React.useMemo<ProjectContextValue>(() => {
@@ -3217,6 +3882,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       revision: state.revision,
       undoName: state.past.at(-1)?.label,
       redoName: state.future.at(-1)?.label,
+      undoNotice: state.undoNotice ?? null,
       // TITER-468: the window's tabs (the active tab's project is the
       // `state` above). The tab list is recomputed from `tabs` on every
       // dispatch — a tab change is a re-render anyway.

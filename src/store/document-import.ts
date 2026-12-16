@@ -1,7 +1,8 @@
 // Project & data import, merge, method application, template apply, and graph cloning helpers for useDocument.
 import * as React from "react";
 import { useProjectStore, type ProjectNode } from "./use-project-store";
-import { parseProjectFile, parseProjectText, type ProjectFilePayload } from "../lib/project-file";
+import { parseProjectFile, type ProjectFilePayload } from "../lib/project-file";
+import { parseProjectTextAsync } from "../lib/project-parse";
 import {
   extractMethod,
   foreignTemplateMessage,
@@ -9,6 +10,8 @@ import {
   isTemplatePath,
   METHOD_FILE_EXTENSION,
   methodForTable,
+  prismContainerFormat,
+  prismMethodConversionNotes,
   prismTemplateReadMessage,
   remapGraphOptions,
 } from "../lib/template";
@@ -45,6 +48,7 @@ import { clearLoadWarnings } from "../lib/load-warnings";
 import { withGuiReadTimeout } from "../lib/tcc-import";
 import { importWarnings } from "./mcp-document";
 import { logDiagnostic } from "../lib/error-log";
+import { recordImport } from "../lib/telemetry-usage";
 import { sayGone } from "../menus";
 import { fileName, fileTitle, sameFilePath } from "../lib/paths";
 
@@ -136,15 +140,25 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
   /** Imports a Prism `.pzfx` file as a new untitled project (File ▸ Import Prism File…,
    *  or a dropped file). Analyses and graphs aren't in the file — only its data tables —
    *  so the imported project opens edited: saving keeps it as a Titer project. */
-  const importPrismText = async (text: string, name: string): Promise<boolean> =>
-    loadImportedProject(parsePzfx(text), name);
+  const importPrismText = async (text: string, name: string): Promise<boolean> => {
+    const loaded = await loadImportedProject(parsePzfx(text), name);
+    // Anonymous usage telemetry (Plane 10, Lane B): a successful
+    // .pzfx import, by format enum only. Consent-gated, fail-silent.
+    if (loaded) recordImport("pzfx");
+    return loaded;
+  };
 
   /** Imports a Prism `.pzf` file (the legacy binary format Prism 4/5 wrote)
    *  as a new untitled project — same report shape as `.pzfx`. Tables import
    *  as Column (the format records no table type); analyses, graphs and
    *  layouts don't come across, and the report says so. */
-  const importPzfBytes = async (data: Uint8Array, name: string): Promise<boolean> =>
-    loadImportedProject(parsePzf(data), name);
+  const importPzfBytes = async (data: Uint8Array, name: string): Promise<boolean> => {
+    const loaded = await loadImportedProject(parsePzf(data), name);
+    // Anonymous usage telemetry (Plane 10, Lane B): a successful
+    // .pzf import, by format enum only.
+    if (loaded) recordImport("pzf");
+    return loaded;
+  };
 
   const importPrismFile = async (path: string): Promise<void> => {
     if (path.toLowerCase().endsWith(".prism")) {
@@ -232,6 +246,9 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       "",
       "Save the project to keep it as a Titer project.",
     ]);
+    // Anonymous usage telemetry (Plane 10, Lane B): a successful
+    // .prism import, by format enum only.
+    recordImport("prism");
     return true;
   };
 
@@ -294,6 +311,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     sourceName: string,
     warnings: string[] = [],
     sourceProjectPath?: string,
+    format?: string,
   ): void => {
     // A converted Prism file can come back with no sheets at all (the .hlx
     // and .pzfx readers refuse empties themselves, in `mergeProjectFile`):
@@ -324,13 +342,17 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     // In-app, not native.alert: the native alert's OK button could not
     // dismiss it on macOS (v1.6.0 Mac proof) — see `prismImported` above.
     setProjectMerged(lines);
+    // Anonymous usage telemetry (Plane 10, Lane B): a successful
+    // merge (an import) by format enum only — reached only past the
+    // empty-project refusal above. Consent-gated, fail-silent.
+    if (format !== undefined) recordImport(format);
   };
 
   /** Merges the project file at `path` into this one. A `.hlx` / `.pzt`
-   *  file merges as a project; a `.prism` / `.pzfx` file is converted
-   *  first, then merged — the same converters File ▸ Import Prism File
-   *  uses. A file that can't be read or parsed says why, and nothing
-   *  merges. */
+   *  file merges as a project; a `.prism` / `.pzfx` / `.pzf` file is
+   *  converted first, then merged — the same converters File ▸ Import
+   *  Prism File uses. A file that can't be read or parsed says why, and
+   *  nothing merges. */
   const mergeProjectFile = async (path: string): Promise<void> => {
     // Prism's rule: the file to merge "must not be open" — merging this
     // window's own file would duplicate every sheet under an asterisk.
@@ -365,7 +387,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
           "error",
         );
       }
-      return mergeProjectContent(converted.project, name, importWarnings(converted.report));
+      return mergeProjectContent(converted.project, name, importWarnings(converted.report), undefined, "prism");
     }
     if (path.toLowerCase().endsWith(".pzfx")) {
       let text: string;
@@ -386,7 +408,31 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
           "error",
         );
       }
-      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message));
+      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message), undefined, "pzfx");
+    }
+    if (path.toLowerCase().endsWith(".pzf")) {
+      // Seq 787 (decision implemented): a legacy .pzf merges like a
+      // .pzfx — bytes through the .pzf reader (short columns named in
+      // its issues), then appended. Binary, so the bytes read, not text.
+      let bytes: Uint8Array;
+      try {
+        bytes = await withGuiReadTimeout(() => native.readPrismBytes(path), path);
+      } catch (err) {
+        report();
+        return alertImportReadFailure("Couldn't Merge File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          mergeProjectFile(path),
+        );
+      }
+      const imported = parsePzf(bytes);
+      if (imported.tables.length === 0) {
+        report();
+        return native.alert(
+          "Couldn't Merge File",
+          imported.issues.map((i) => i.message).join("\n") || "No tables in this file could be imported.",
+          "error",
+        );
+      }
+      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message), undefined, "pzf");
     }
     let text: string;
     try {
@@ -414,7 +460,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     }
     let parsed;
     try {
-      parsed = parseProjectText(text);
+      parsed = await parseProjectTextAsync(text);
     } catch {
       report();
       return native.alert("Couldn't Merge File", "This file is damaged or isn't a valid Titer project.", "error");
@@ -423,12 +469,12 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       report();
       return native.alert("Couldn't Merge File", parsed.error, "error");
     }
-    return mergeProjectContent(parsed.project, name, parsed.issues.map((i) => i.message), path);
+    return mergeProjectContent(parsed.project, name, parsed.issues.map((i) => i.message), path, path);
   };
 
-  /** File ▸ Merge…: pick a project file (`.hlx`, `.pzt`, `.prism` or
-   *  `.pzfx`) and merge it into this project. In the web build (no native
-   *  shell) the pick is a file input instead. */
+  /** File ▸ Merge…: pick a project file (`.hlx`, `.pzt`, `.prism`,
+   *  `.pzfx` or `.pzf`) and merge it into this project. In the web build
+   *  (no native shell) the pick is a file input instead. */
   const mergeProject = async (): Promise<void> => {
     if (native.isNative) {
       // Listen first, then open the panel: the shell emits
@@ -445,20 +491,31 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     const picked = await new Promise<{ name: string; data: ArrayBuffer | string } | null>((resolve) => {
       const input = document.createElement("input");
       input.type = "file";
-      input.accept = ".hlx,.pzt,.prism,.pzfx";
+      input.accept = ".hlx,.pzt,.prism,.pzfx,.pzf";
       input.onchange = () => {
         const file = input.files?.[0];
         if (!file) return resolve(null);
         const reader = new FileReader();
         reader.onload = () => resolve({ name: file.name, data: reader.result as ArrayBuffer | string });
         reader.onerror = () => resolve(null);
-        if (file.name.toLowerCase().endsWith(".prism")) reader.readAsArrayBuffer(file);
+        if (file.name.toLowerCase().endsWith(".prism") || file.name.toLowerCase().endsWith(".pzf")) reader.readAsArrayBuffer(file);
         else reader.readAsText(file);
       };
       input.click();
     });
     if (!picked) return;
-    const name = picked.name.replace(/\.(hlx|pzt|prism|pzfx)$/i, "");
+    const name = picked.name.replace(/\.(hlx|pzt|prism|pzfx|pzf)$/i, "");
+    if (picked.name.toLowerCase().endsWith(".pzf") && typeof picked.data !== "string") {
+      const imported = parsePzf(new Uint8Array(picked.data));
+      if (imported.tables.length === 0) {
+        return native.alert(
+          "Couldn't Merge File",
+          imported.issues.map((i) => i.message).join("\n") || "No tables in this file could be imported.",
+          "error",
+        );
+      }
+      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message), undefined, "pzf");
+    }
     if (typeof picked.data !== "string") {
       let converted;
       try {
@@ -470,7 +527,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
           "error",
         );
       }
-      return mergeProjectContent(converted.project, name, importWarnings(converted.report));
+      return mergeProjectContent(converted.project, name, importWarnings(converted.report), undefined, "prism");
     }
     if (picked.name.toLowerCase().endsWith(".pzfx")) {
       const imported = parsePzfx(picked.data);
@@ -481,19 +538,19 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
           "error",
         );
       }
-      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message));
+      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message), undefined, "pzfx");
     }
     // Seq 702: a foreign .pzt is explained by content (see mergeProjectFile).
     const foreign = isTemplatePath(picked.name) ? foreignTemplateMessage(picked.name, picked.data) : null;
     if (foreign) return native.alert("Couldn't Merge File", foreign, "error");
     let parsed;
     try {
-      parsed = parseProjectText(picked.data);
+      parsed = await parseProjectTextAsync(picked.data);
     } catch {
       return native.alert("Couldn't Merge File", "This file is damaged or isn't a valid Titer project.", "error");
     }
     if ("error" in parsed) return native.alert("Couldn't Merge File", parsed.error, "error");
-    return mergeProjectContent(parsed.project, name, parsed.issues.map((i) => i.message));
+    return mergeProjectContent(parsed.project, name, parsed.issues.map((i) => i.message), undefined, picked.name);
   };
 
   /** The dialog's Import button (seq 429): runs the confirmed choices over
@@ -634,6 +691,10 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       }
     }
     lines.push(...computed.notes.map((n) => `• ${n}`));
+    // Anonymous usage telemetry (Plane 10, Lane B): the import placed
+    // successfully. Only the file's format enum is recorded — the
+    // recorder reads the extension and discards the name.
+    recordImport(offer.name);
     setPendingImport(null);
     if (lines.length > 1 || computed.notes.length > 0) setDataImported(lines);
   };
@@ -743,12 +804,19 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     else await importDataContent(picked.name, picked.data);
   };
 
-  /** Applies a method file's text to the active table (plan 38): clones its
-   *  first table's analyses + graphs — only what that table offers — then
-   *  reports what was applied and what was skipped. A graph keeps its link
-   *  to a cloned analysis (remapped to the new id); a link to an analysis
-   *  that wasn't cloned is dropped and named, and the graph is still applied. */
-  const applyMethodText = async (text: string, name: string): Promise<void> => {
+  /** Applies a decoded method project to the active table (plan 38, shared
+   *  by the Titer-text and Prism-ZIP paths): clones its first table's
+   *  analyses + graphs — only what that table offers — then reports what
+   *  was applied and what was skipped. A graph keeps its link to a cloned
+   *  analysis (remapped to the new id); a link to an analysis that wasn't
+   *  cloned is dropped and named, and the graph is still applied.
+   *  `prefixLines` carry a Prism conversion's loud notes (seq 329) ahead
+   *  of the apply report, so a converted method is never a silent partial. */
+  const applyMethodToActiveTable = async (
+    project: ProjectFilePayload,
+    name: string,
+    prefixLines: string[] = [],
+  ): Promise<void> => {
     const tableId = latest.current.activeTableId;
     const table = tableId ? latest.current.nodes[tableId] : undefined;
     if (!tableId || !table || table.type !== "table") {
@@ -767,30 +835,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       );
       return;
     }
-    // Seq 702: a Prism-native .pzm (or any non-Titer content) is
-    // explained by content. `name` arrives extension-less; the message
-    // names the file as the user knows it.
-    const foreign = foreignTemplateMessage(
-      name.toLowerCase().endsWith(`.${METHOD_FILE_EXTENSION}`) ? name : `${name}.${METHOD_FILE_EXTENSION}`,
-      text,
-    );
-    if (foreign) {
-      await native.alert("Couldn't Apply Method", foreign, "error");
-      return;
-    }
-    let parsed;
-    try {
-      parsed = parseProjectText(text);
-    } catch (err) {
-      logDiagnostic("apply-method", err);
-      await native.alert("Couldn't Apply Method", `“${name}” couldn't be read as a method file.`, "error");
-      return;
-    }
-    if ("error" in parsed) {
-      await native.alert("Couldn't Apply Method", parsed.error, "error");
-      return;
-    }
-    const method = extractMethod(parsed.project);
+    const method = extractMethod(project);
     if (!method || (method.analyses.length === 0 && method.graphs.length === 0)) {
       await native.alert(
         "Couldn't Apply Method",
@@ -801,15 +846,16 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     }
     const kept = methodForTable(method, table.tableType, table.data);
     if (kept.analyses.length === 0 && kept.graphs.length === 0) {
+      const nothingReport = formatMethodReport({
+        methodName: name,
+        tableName: table.name,
+        appliedAnalyses: [],
+        appliedGraphs: [],
+        skipped: kept.skipped,
+      });
       await native.alert(
         "Nothing to Apply",
-        formatMethodReport({
-          methodName: name,
-          tableName: table.name,
-          appliedAnalyses: [],
-          appliedGraphs: [],
-          skipped: kept.skipped,
-        }),
+        prefixLines.length ? `${prefixLines.join("\n")}\n\n${nothingReport}` : nothingReport,
         "info",
       );
       return;
@@ -836,8 +882,74 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       appliedGraphs,
       skipped: kept.skipped,
     });
+    if (prefixLines.length) report = `${prefixLines.join("\n")}\n\n${report}`;
     if (droppedLinks.length) report += `\n\nDropped links:\n${droppedLinks.join("\n")}`;
     await native.alert("Method Applied", report, "info");
+  };
+
+  /** Applies a Titer `.pzm` file's text to the active table (plan 38). */
+  const applyMethodText = async (text: string, name: string): Promise<void> => {
+    // Seq 702: a Prism-native .pzm (or any non-Titer content) is
+    // explained by content. `name` arrives extension-less; the message
+    // names the file as the user knows it.
+    const foreign = foreignTemplateMessage(
+      name.toLowerCase().endsWith(`.${METHOD_FILE_EXTENSION}`) ? name : `${name}.${METHOD_FILE_EXTENSION}`,
+      text,
+    );
+    if (foreign) {
+      await native.alert("Couldn't Apply Method", foreign, "error");
+      return;
+    }
+    let parsed;
+    try {
+      parsed = await parseProjectTextAsync(text);
+    } catch (err) {
+      logDiagnostic("apply-method", err);
+      await native.alert("Couldn't Apply Method", `“${name}” couldn't be read as a method file.`, "error");
+      return;
+    }
+    if ("error" in parsed) {
+      await native.alert("Couldn't Apply Method", parsed.error, "error");
+      return;
+    }
+    await applyMethodToActiveTable(parsed.project, name);
+  };
+
+  /** Applies a Prism-native `.pzm` file's bytes to the active table
+   *  (seq 329): a Prism 10+ ZIP-format method file is a Prism project, so
+   *  the `.prism` converter reads it and its first table's analyses +
+   *  graphs apply like a Titer method's — with the conversion's own
+   *  unsupported sheets named in the report, never silently dropped. A
+   *  legacy OLE2-container method file has no reader and refuses loudly,
+   *  as does a ZIP that isn't a readable Prism project. */
+  const applyMethodBytes = async (bytes: Uint8Array, name: string): Promise<void> => {
+    const fileLabel = name.toLowerCase().endsWith(`.${METHOD_FILE_EXTENSION}`)
+      ? name
+      : `${name}.${METHOD_FILE_EXTENSION}`;
+    const title = fileLabel.replace(/\.pzm$/i, "");
+    if (prismContainerFormat(bytes) !== "zip") {
+      const foreign = foreignTemplateMessage(fileLabel, bytes);
+      await native.alert(
+        "Couldn't Apply Method",
+        foreign ?? `“${title}” couldn't be read as a method file.`,
+        "error",
+      );
+      return;
+    }
+    let converted;
+    try {
+      converted = await convertPrism(bytes, fileLabel);
+    } catch (err) {
+      logDiagnostic("apply-method", err);
+      const foreign = foreignTemplateMessage(fileLabel, bytes);
+      await native.alert(
+        "Couldn't Apply Method",
+        foreign ?? `“${title}” couldn't be read as a Prism method file.`,
+        "error",
+      );
+      return;
+    }
+    await applyMethodToActiveTable(converted.project, title, prismMethodConversionNotes(converted.report));
   };
 
   /** Applies a `.pzm` file at `path` to the active table (a dropped method file). */
@@ -847,9 +959,22 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       text = await withGuiReadTimeout(() => native.readText(path), path);
     } catch (err) {
       logDiagnostic("apply-method", err);
+      // Seq 329: a Prism ZIP-format .pzm is binary, so the shell marks it
+      // at read time (seq 702) — read its bytes and convert it instead of
+      // refusing. A legacy OLE2 .pzm converts nowhere and refuses loudly
+      // inside applyMethodBytes; a bytes-read failure falls back to the
+      // seq 702 marker explanation.
       // Seq 702: a Prism-native .pzm, marked by the shell at read time.
       const prismTemplate = prismTemplateReadMessage(err, fileName(path));
-      if (prismTemplate) return native.alert("Couldn't Apply Method", prismTemplate, "error");
+      if (prismTemplate) {
+        try {
+          const bytes = await withGuiReadTimeout(() => native.readPrismBytes(path), path);
+          await applyMethodBytes(bytes, fileTitle(path));
+          return;
+        } catch {
+          return native.alert("Couldn't Apply Method", prismTemplate, "error");
+        }
+      }
       return alertImportReadFailure("Couldn't Apply Method", path, err, `“${fileName(path)}” couldn't be read.`, () =>
         applyMethodFile(path),
       );
@@ -872,7 +997,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       await native.chooseMethodFile();
       return;
     }
-    const picked = await new Promise<{ name: string; data: string } | null>((resolve) => {
+    const picked = await new Promise<{ name: string; data: ArrayBuffer } | null>((resolve) => {
       const input = document.createElement("input");
       input.type = "file";
       input.accept = ".pzm";
@@ -880,14 +1005,18 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
         const file = input.files?.[0];
         if (!file) return resolve(null);
         const reader = new FileReader();
-        reader.onload = () => resolve({ name: file.name, data: reader.result as string });
+        reader.onload = () => resolve({ name: file.name, data: reader.result as ArrayBuffer });
         reader.onerror = () => resolve(null);
-        reader.readAsText(file);
+        // Bytes, not text (seq 329): a Prism ZIP-format .pzm is binary.
+        reader.readAsArrayBuffer(file);
       };
       input.click();
     });
     if (!picked) return;
-    await applyMethodText(picked.data, picked.name.replace(/\.pzm$/i, ""));
+    const bytes = new Uint8Array(picked.data);
+    const title = picked.name.replace(/\.pzm$/i, "");
+    if (prismContainerFormat(bytes)) await applyMethodBytes(bytes, title);
+    else await applyMethodText(new TextDecoder().decode(bytes), title);
   };
 
   /** Start from a built-in template (Welcome dialog / File ▸ Welcome…): the

@@ -25,7 +25,22 @@ export type ChecklistKey =
   | "survival"
   | "cox-ph"
   | "correlation-pearson"
-  | "correlation-spearman";
+  | "correlation-spearman"
+  | "correlation-kendall"
+  | "chi-square"
+  | "chi-square-gof"
+  | "binomial-test"
+  | "mcnemar"
+  | "nested-t-test"
+  | "nested-anova"
+  | "multiple-regression"
+  | "multiple-logistic-regression"
+  | "poisson-regression"
+  | "deming-regression"
+  | "simple-logistic-regression"
+  | "bland-altman"
+  | "roc-curve"
+  | "shapiro-wilk";
 
 /** The assumption checklists: one per analysis (or per branch of one — a
  *  t test and its rank-based alternative check different things). Content is
@@ -765,6 +780,426 @@ export const CHECKLISTS: Record<ChecklistKey, AnalysisChecklist> = {
         assumption:
           "A strong correlation does not mean one variable causes the other — a third variable, or the study design, may explain both.",
         ifNot: "Treat r as a measure of association, and look for the cause elsewhere.",
+      },
+    ],
+  },
+  "correlation-kendall": {
+    title: "Kendall's tau correlation — checklist",
+    whenToUse:
+      "Use this when you want one number for how consistently two variables rise (or fall) together, based on whether pairs of observations agree in order — without assuming a straight line or a normal distribution. Prefer it for small samples or many tied values.",
+    items: [
+      {
+        assumption:
+          "Both variables are at least ordered — numbers, or ranks such as scores — so that pairs of observations can be compared in order.",
+        ifNot: "For unordered categories this test does not apply.",
+      },
+      {
+        assumption:
+          "The relationship is monotonic: as one rises, the other consistently rises (or consistently falls), even if not in a straight line.",
+        ifNot:
+          "A U-shaped or other non-monotonic relationship gives a tau near zero even when the variables are strongly related — plot the data first.",
+      },
+      {
+        assumption: "The pairs are independent — no subject contributes two pairs.",
+        ifNot: "Repeated measurements need a method that accounts for the repeats.",
+      },
+      {
+        assumption:
+          "A strong correlation does not mean one variable causes the other — a third variable, or the study design, may explain both.",
+        ifNot: "Treat tau as a measure of association, and look for the cause elsewhere.",
+      },
+    ],
+  },
+  "chi-square": {
+    title: "Chi-square test (contingency table) — checklist",
+    whenToUse:
+      "Use this when each observation falls in one category of each of two variables (or one variable and one expected distribution), and you want to know whether the two classifications are associated — or whether the counts match what you expected.",
+    items: [
+      {
+        assumption:
+          "The values are counts of independent observations — each observation counted once, in exactly one cell.",
+        ifNot:
+          "Percentages, means or repeated counts of the same subject do not qualify; re-count the independent observations, or use a test that accounts for the repeats (McNemar or Cochran's Q for paired categories).",
+      },
+      {
+        assumption:
+          "Expected counts under the null are not tiny — the chi-square approximation needs most expected counts at least about 5. On a 2×2 table with small expected counts, Fisher's exact test (offered in the wizard) is the safe choice.",
+        ifNot: "With small expected counts the P value can be far off; use Fisher's exact test on a 2×2, or combine sparse categories before testing.",
+      },
+      {
+        assumption:
+          "The categories are fixed in advance — rows and columns were not chosen after seeing which split looked biggest.",
+        ifNot: "Categories carved around the data make the P value meaningless; define them from the study design instead.",
+      },
+      {
+        assumption:
+          "A significant result says the variables are associated — it does not say one causes the other, nor which cells drive it.",
+        ifNot: "Look at the observed-versus-expected counts (and the pattern of residuals) before claiming where the association sits; causation needs a design that supports it.",
+      },
+    ],
+  },
+  "chi-square-gof": {
+    title: "Chi-square goodness-of-fit test — checklist",
+    whenToUse:
+      "Use this when you have counts in several categories and a distribution you expected before collecting them — equal shares, given counts, or given percentages — and want to know whether the observed counts are compatible with it.",
+    items: [
+      {
+        assumption:
+          "The values are counts — each observation in exactly one category, counted once.",
+        ifNot: "Fractions, percentages of different totals, or repeated tallies of the same subjects cannot be tested this way; go back to the raw counts.",
+      },
+      {
+        assumption:
+          "The expected distribution was written down before the data were collected — equal proportions, or counts and percentages chosen independently of what you observed.",
+        ifNot:
+          "Expected values fitted to the same counts will always look compatible; the test then measures nothing. Enter the expectation you had in advance.",
+      },
+      {
+        assumption:
+          "Every expected count is reasonably large (about 5 or more); rare categories blunt the approximation.",
+        ifNot: "Merge rare categories with their neighbours — with the merged expectation summed too — or collect more data.",
+      },
+      {
+        assumption:
+          "Categories are mutually exclusive and exhaustive — no observation falls in two categories, and none falls outside all of them.",
+        ifNot: "Overlap or leftovers break the counts the test assumes; fix the category definitions first.",
+      },
+    ],
+  },
+  "binomial-test": {
+    title: "Binomial test — checklist",
+    whenToUse:
+      "Use this when each trial lands in one of two categories (success or failure) and you want to know whether the success rate differs from a proportion you chose in advance — classically, whether it differs from one half.",
+    items: [
+      {
+        assumption:
+          "Each trial is independent — one trial's outcome does not change another's chance, and no subject is counted twice.",
+        ifNot:
+          "Clustered or repeated trials (several attempts per subject) need a model that accounts for the grouping; counting them as independent overstates the evidence.",
+      },
+      {
+        assumption:
+          "Every trial had the same chance of success under the null — the expected proportion applies to all of them alike.",
+        ifNot:
+          "If the chance genuinely differed between trials (different doses, days or sites), a single proportion is the wrong summary; analyse the groups separately or model the difference.",
+      },
+      {
+        assumption:
+          "The expected proportion was chosen before seeing the results — not set to the observed rate or to a value the data suggested.",
+        ifNot: "Testing against a proportion picked from the same data makes the P value meaningless.",
+      },
+      {
+        assumption:
+          "The two categories are exhaustive — every trial is a success or a failure, with no third outcome quietly dropped.",
+        ifNot: "Dropped outcomes (indeterminate, missing) can bias the rate; account for every trial or state explicitly which were excluded and why.",
+      },
+    ],
+  },
+  mcnemar: {
+    title: "McNemar's test — checklist",
+    whenToUse:
+      "Use this when the same subjects (or matched pairs) were measured twice on a yes/no outcome, and you want to know whether the two measurements disagree systematically — whether people tend to move one way rather than the other.",
+    items: [
+      {
+        assumption:
+          "The data really are paired — the same subjects, or deliberately matched pairs, measured twice. Independent groups need the chi-square test instead.",
+        ifNot: "Running McNemar on two independent groups counts the wrong pairs and answers the wrong question.",
+      },
+      {
+        assumption:
+          "Only the pairs that changed (yes→no and no→yes) carry information about the shift; pairs that stayed put do not enter the statistic.",
+        ifNot:
+          "If very few pairs changed, the test has almost no data however large the table looks — report how many changed each way alongside it.",
+      },
+      {
+        assumption:
+          "The outcome is genuinely binary at both times — borderline cases were classified by a rule fixed in advance.",
+        ifNot: "A fuzzy threshold applied after seeing the pairs can manufacture or erase changes; fix the classification rule first.",
+      },
+      {
+        assumption:
+          "Pairs are independent of one another.",
+        ifNot: "If pairs share subjects, clinics or households, the counts are not independent and the P value is too optimistic.",
+      },
+    ],
+  },
+  "nested-t-test": {
+    title: "Nested t test — checklist",
+    whenToUse:
+      "Use this when observations are grouped inside subjects (for example several cells per animal), the groups you compare sit at the subject level, and you want a t test that counts subjects — not their repeated measurements — as the replication.",
+    items: [
+      {
+        assumption:
+          "The nesting is real: each measurement belongs to exactly one subject, and subjects belong to one group.",
+        ifNot:
+          "If the same subjects appear in both groups, the design is paired or repeated-measures rather than nested; an ordinary t test there counts the wrong units.",
+      },
+      {
+        assumption:
+          "There are at least two subjects per group — the test's degrees of freedom come from subjects, so one subject per group leaves nothing to test with.",
+        ifNot: "Add subjects; more measurements per subject cannot substitute for more subjects.",
+      },
+      {
+        assumption:
+          "Subject means are roughly symmetric (no strong skew or single dominant subject), or there are enough subjects that the mean behaves well.",
+        ifNot:
+          "With few, skewed subject means, treat the result cautiously and consider transforming the measurement or collecting more subjects.",
+      },
+      {
+        assumption:
+          "Unequal numbers of measurements per subject are fine for the fit, but a subject measured many more times does not count as several subjects.",
+        ifNot:
+          "If one subject dominates a group's measurement count, check that subject's values before trusting the comparison.",
+      },
+    ],
+  },
+  "nested-anova": {
+    title: "Nested ANOVA — checklist",
+    whenToUse:
+      "Use this when observations are grouped inside subjects and you are comparing several groups that sit at the subject level — the nested analogue of one-way ANOVA, counting subjects as the replication.",
+    items: [
+      {
+        assumption:
+          "Each observation belongs to exactly one subject, and each subject to exactly one group — the nesting structure matches the design.",
+        ifNot:
+          "Subjects appearing in several groups make this a crossed or repeated-measures design, which nested ANOVA does not model.",
+      },
+      {
+        assumption:
+          "There are at least two subjects per group; degrees of freedom come from subjects.",
+        ifNot: "One subject per group leaves no error degrees of freedom at the group level; collect more subjects.",
+      },
+      {
+        assumption:
+          "Within-group scatter is comparable across groups, and subject means are not dominated by one extreme subject.",
+        ifNot: "Check for outlying subjects first; one extreme subject can move both the group mean and the error estimate.",
+      },
+      {
+        assumption:
+          "The overall test comes first: follow-up comparisons only mean much if the groups differ overall, and the correction you pick controls the extra error from looking at many pairs.",
+        ifNot: "Hunting through pairs after a non-significant overall test manufactures false positives; keep the correction on.",
+      },
+    ],
+  },
+  "multiple-regression": {
+    title: "Multiple regression — checklist",
+    whenToUse:
+      "Use this when one numeric outcome should be explained by several predictors at once, and you want each predictor's association with the outcome holding the others fixed.",
+    items: [
+      {
+        assumption:
+          "Each predictor relates to the outcome roughly linearly (possibly after transforming a variable); the model adds straight-line effects.",
+        ifNot: "Curved relationships need a transformed variable, an added squared term, or a different model — plot outcome against each predictor first.",
+      },
+      {
+        assumption:
+          "Rows are independent — no row is a repeat measurement of another, and no two rows come from the same subject unless that is modelled.",
+        ifNot: "Repeated rows need a mixed model or per-subject summaries; treating repeats as independent shrinks the standard errors unfairly.",
+      },
+      {
+        assumption:
+          "The predictors are not near-duplicates of one another — two columns carrying almost the same information make the individual coefficients unstable, even when the fit looks good.",
+        ifNot: "Drop one of the duplicates or combine them; check the multicollinearity (VIF) table in the results.",
+      },
+      {
+        assumption:
+          "There are comfortably more rows than predictors, and no single row has extreme leverage on the fit.",
+        ifNot: "With few rows per predictor the coefficients chase noise; collect more rows or fit fewer predictors.",
+      },
+      {
+        assumption:
+          "A predictor's coefficient is an association holding the other included predictors fixed — not proof that changing it would change the outcome.",
+        ifNot: "Causal claims need a design (randomization) or assumptions the regression alone cannot supply.",
+      },
+    ],
+  },
+  "multiple-logistic-regression": {
+    title: "Multiple logistic regression — checklist",
+    whenToUse:
+      "Use this when the outcome is yes/no (1/0) and several predictors at once should explain its probability — the model estimates how each predictor shifts the odds, holding the others fixed.",
+    items: [
+      {
+        assumption:
+          "The outcome is one binary event per row, coded 1 for the event and 0 otherwise — every row is an independent trial.",
+        ifNot: "Counts, proportions over several trials, or repeated rows per subject need a different model (binomial, Poisson or mixed logistic).",
+      },
+      {
+        assumption:
+          "Each predictor's effect is straight on the log-odds of the event — increasing a numeric predictor by one unit adds a constant to the log-odds, wherever it starts.",
+        ifNot: "Strongly curved effects need a transformed predictor or categories; plot the event rate across each predictor's range to check.",
+      },
+      {
+        assumption:
+          "Both outcomes occur across the data — there are enough events (and non-events) for the number of predictors. A common rule of thumb is at least about ten events per predictor.",
+        ifNot: "With very few events the coefficients blow up or separate perfectly; fit fewer predictors or collect more events.",
+      },
+      {
+        assumption:
+          "No predictor (or combination) already separates the outcomes perfectly — if every event has X above every non-event, the fit has no finite answer.",
+        ifNot: "Perfect separation shows up as huge coefficients; remove the separating predictor or use a penalized fit, and say so in the report.",
+      },
+    ],
+  },
+  "poisson-regression": {
+    title: "Poisson regression — checklist",
+    whenToUse:
+      "Use this when the outcome is a count (how many events per row) and predictors should explain the rate — the model estimates how each predictor multiplies the expected count.",
+    items: [
+      {
+        assumption:
+          "The outcome is a genuine count of events — non-negative integers with a meaningful zero — not a percentage, a mean, or a score.",
+        ifNot: "Rates over unequal exposures need an offset for each row's exposure; percentages need a binomial-style model instead.",
+      },
+      {
+        assumption:
+          "Rows are independent, each row's count arising from its own trial or subject.",
+        ifNot: "Repeated counts per subject need a mixed model; treating them as independent understates the uncertainty.",
+      },
+      {
+        assumption:
+          "The scatter matches the Poisson rule — variance about equal to the mean once the predictors are accounted for. Much larger scatter (overdispersion) makes the standard errors too small.",
+        ifNot: "Re-run with the overdispersion (quasi-Poisson) adjustment the wizard offers, or check for a missing predictor that explains the extra scatter.",
+      },
+      {
+        assumption:
+          "Each predictor affects the log of the expected count steadily — a straight line on that scale across its range.",
+        ifNot: "Curved effects need transformed predictors or categories; plot the counts against each predictor first.",
+      },
+    ],
+  },
+  "deming-regression": {
+    title: "Deming regression — checklist",
+    whenToUse:
+      "Use this when both variables are measured with error — two methods measuring the same thing, for example — and you want the line relating the underlying true values, rather than the line ordinary regression gives.",
+    items: [
+      {
+        assumption:
+          "Both X and Y carry measurement error. If X is error-free (a set dose), ordinary linear regression is the right tool and Deming answers a different question.",
+        ifNot: "Match the method to which variable is error-free: plain X → linear regression; both noisy → Deming.",
+      },
+      {
+        assumption:
+          "The error variance ratio λ (error in Y ÷ error in X) is known from replicate measurements, instrument specifications, or prior work — the slope depends on it directly.",
+        ifNot: "Guessing λ = 1 when the errors really differ tilts the slope; estimate it from repeats, or report how the answer moves across plausible λ values.",
+      },
+      {
+        assumption:
+          "The underlying relationship is a straight line, and the errors are roughly proportional to nothing in particular — similar size across the range, or at least not growing steeply with the value.",
+        ifNot: "Curved relationships or error that grows with the value need transformation (often a log) before Deming applies.",
+      },
+      {
+        assumption:
+          "The pairs span a wide range of true values — a narrow range lets measurement error dominate and the slope wobbles.",
+        ifNot: "Widen the range of values compared, or accept a wide confidence interval on the slope.",
+      },
+    ],
+  },
+  "simple-logistic-regression": {
+    title: "Simple logistic regression — checklist",
+    whenToUse:
+      "Use this when the outcome is yes/no (1/0) and one numeric predictor should explain its probability — the curve rises or falls smoothly from 0 toward 1 as the predictor grows.",
+    items: [
+      {
+        assumption:
+          "The outcome is one binary event per row, coded 1 and 0 — each row an independent trial.",
+        ifNot: "Counts over several trials or repeated rows per subject need a different model; collapse to one row per trial or subject first.",
+      },
+      {
+        assumption:
+          "The log-odds of the event change steadily with the predictor — a straight line on the logit scale, which is what makes the fitted curve an S shape.",
+        ifNot: "If the event rate rises then falls (or plateaus oddly), the single-predictor curve is the wrong shape; consider categories or a different model.",
+      },
+      {
+        assumption:
+          "Both outcomes occur across the predictor's range — enough events and non-events to locate the curve.",
+        ifNot: "With only a handful of events the curve is mostly guesswork; collect more data before interpreting its steepness.",
+      },
+      {
+        assumption:
+          "The predictor does not separate the outcomes perfectly — if every event sits above every non-event, no finite curve fits.",
+        ifNot: "Perfect separation shows up as an exploding slope; report the threshold instead of a fitted curve, or widen the sample so the groups overlap.",
+      },
+    ],
+  },
+  "bland-altman": {
+    title: "Bland–Altman method comparison — checklist",
+    whenToUse:
+      "Use this when the same samples were measured by two methods and the question is whether the methods agree — the average bias and the limits within which most differences fall — not whether they correlate.",
+    items: [
+      {
+        assumption:
+          "Both columns measure the same samples (paired rows) — each difference is one sample measured twice, once by each method.",
+        ifNot: "Unpaired columns (different samples per method) have no per-sample differences; this analysis does not apply.",
+      },
+      {
+        assumption:
+          "The differences are roughly constant across the measurement range — no trend of difference against mean, and scatter of differences similar at low and high values.",
+        ifNot:
+          "A slope or funnel shape means agreement depends on workload; transform (often log) both methods, or report agreement within ranges of the mean.",
+      },
+      {
+        assumption:
+          "A high correlation does NOT show agreement — two methods can track each other perfectly while one reads systematically higher, or by a factor.",
+        ifNot: "Judge agreement by the bias and limits of agreement against a pre-set clinically acceptable width, not by r or by a t test of the means.",
+      },
+      {
+        assumption:
+          "Each sample contributes one pair — repeats of the same sample need averaging (or a repeated-measures variant) first.",
+        ifNot: "Counting repeat pairs as independent samples makes the limits look tighter than the method agreement really is.",
+      },
+    ],
+  },
+  "roc-curve": {
+    title: "ROC curve — checklist",
+    whenToUse:
+      "Use this when a numeric score should distinguish two known classes (for example diseased vs healthy): the curve shows, for every possible cutoff, how many of the positives it catches against how many of the negatives it falsely flags.",
+    items: [
+      {
+        assumption:
+          "The truth column is the known class for every row, and each row appears once — the labels are the reference standard, not a guess from the same score.",
+        ifNot: "Labels derived from the score itself (or from an imperfect reference) bend the curve; fix the reference standard first.",
+      },
+      {
+        assumption:
+          "Higher scores mean more likely positive (or the positive class was chosen so that this holds); a score running the other way flips the curve below the diagonal.",
+        ifNot: "An AUC below 0.5 usually means the direction is reversed — swap which class counts as positive rather than reporting it as a useless test.",
+      },
+      {
+        assumption:
+          "Both classes are present in reasonable numbers — the curve's ends are only as solid as the smaller class.",
+        ifNot: "With a handful of positives, one row moves a step a long way; report the class counts beside every AUC.",
+      },
+      {
+        assumption:
+          "The area under the curve summarizes ranking quality across all cutoffs — it does not by itself pick the cutoff you should use.",
+        ifNot: "Choose the operating cutoff from the costs of the two error kinds (the Youden point is only a starting suggestion), not from the AUC alone.",
+      },
+    ],
+  },
+  "shapiro-wilk": {
+    title: "Normality tests — checklist",
+    whenToUse:
+      "Use this to ask whether a data set is compatible with a normal (Gaussian) distribution — or, with the log option, with a lognormal one — before a procedure that assumes normality.",
+    items: [
+      {
+        assumption:
+          "Values are independent — no repeats of the same subject among them.",
+        ifNot: "Repeated measurements need the normality of the paired differences or residuals checked instead, not of the pooled values.",
+      },
+      {
+        assumption:
+          "A non-significant result does not prove normality — with few values the test simply cannot see the mismatch.",
+        ifNot: "With small samples, look at the values (a plot beats a P value) and lean on methods that do not hinge on normality.",
+      },
+      {
+        assumption:
+          "With very large samples the test flags deviations too small to matter for the procedure you had in mind.",
+        ifNot: "Judge by the size of the departure (skew, outliers) rather than the P value alone when n is large.",
+      },
+      {
+        assumption:
+          "The test answers about the distribution you actually feed it — raw values, log-transformed values, differences or residuals are four different questions.",
+        ifNot: "Test the quantity your analysis assumes is normal (usually residuals or differences), not whatever column is nearest.",
       },
     ],
   },

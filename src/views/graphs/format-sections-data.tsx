@@ -5,6 +5,7 @@ import { Row, Stepper } from "../../components/inspector";
 import { toggled } from "../analyses/wizards";
 import { clamp, GRAPH_LIMITS, type GraphOptions } from "../../store/types";
 import { volcanoAxes, volcanoPair } from "./volcano";
+import { defaultPositive } from "../../stats/column/roc-curve";
 import { MAX_BINS } from "../../lib/histogram";
 import { Choice, ColumnSelectRow, NumRow, type SetOptions } from "./panel-controls";
 import {
@@ -335,6 +336,66 @@ function dataOptions(c: SectionContext): React.ReactNode {
           {showAs("Count")}
         </>
       );
+    case "density-plot":
+    case "ridgeline-plot":
+      return (
+        <>
+          {c.tableType === "multiple" && (
+            <ColumnSelectRow
+              label="Variable"
+              value={options.xVariable ?? c.numericNames[0]}
+              names={c.numericNames}
+              onChange={(xVariable) => set({ xVariable })}
+            />
+          )}
+          <NumRow
+            label="Bandwidth ×"
+            value={options.densityBandwidth}
+            onChange={(v) =>
+              set({ densityBandwidth: v === undefined ? undefined : clamp(v, GRAPH_LIMITS.densityBandwidth) })
+            }
+          />
+          {graphType === "ridgeline-plot" && (
+            <NumRow
+              label="Ridge height"
+              value={options.ridgelineOverlap}
+              onChange={(v) =>
+                set({ ridgelineOverlap: v === undefined ? undefined : clamp(v, GRAPH_LIMITS.ridgelineOverlap) })
+              }
+            />
+          )}
+          <p className="text-small text-secondary">
+            Gaussian kernel density. The bandwidth is Silverman's rule of thumb (as in R's bw.nrd0) times the
+            factor above — 1 is the rule itself. The curve is drawn on a fixed grid ({graphType === "ridgeline-plot" ? "256" : "128"} points),
+            with every value contributing (large sets are binned for speed); nothing is sampled or thinned.
+          </p>
+        </>
+      );
+    case "raincloud-plot":
+      return (
+        <>
+          <NumRow
+            label="Bandwidth ×"
+            value={options.densityBandwidth}
+            onChange={(v) =>
+              set({ densityBandwidth: v === undefined ? undefined : clamp(v, GRAPH_LIMITS.densityBandwidth) })
+            }
+          />
+          <p className="text-small text-secondary">
+            A half-violin (one side of the Gaussian kernel density, drawn on a fixed 128-point grid with every
+            value contributing), its box, and every individual value jittered over the box. The bandwidth is
+            Silverman's rule of thumb (as in R's bw.nrd0) times the factor above — 1 is the rule itself.
+          </p>
+        </>
+      );
+    case "slopegraph":
+      return (
+        <p className="text-small text-secondary">
+          The first two data sets are the two conditions (left and right); each row is one item, joined by a
+          line and labelled at both ends. Further data sets are named on the figure, not drawn. Past 500 items
+          the endpoint labels are left off (the figure says so) so they stay readable.
+        </p>
+      );
     case "pie":
     case "donut":
       // A Parts-of-Whole pie's slices are its rows, not its columns: there is
@@ -351,6 +412,28 @@ function dataOptions(c: SectionContext): React.ReactNode {
           ]}
         />
       );
+    case "roc-curve": {
+      // Which truth value counts as positive — the graph's own choice, so
+      // it can match the ROC analysis's wizard answer instead of always
+      // taking the largest value. The choices are the truth column's two
+      // distinct values (the graph view supplies them); with anything
+      // else the curve has no positive class to draw.
+      const values = c.rocTruthValues ?? [];
+      if (values.length !== 2) return null;
+      const effective =
+        options.rocPositive !== undefined && values.includes(options.rocPositive)
+          ? options.rocPositive
+          : defaultPositive(values);
+      return (
+        <Choice
+          label="Positive class"
+          value={effective}
+          onChange={(rocPositive) => set({ rocPositive })}
+          items={values.map((v) => ({ value: v, label: v }))}
+          help="The outcome value counted as positive (diseased). The largest value is the default, as in the ROC analysis."
+        />
+      );
+    }
     case "survival":
       // A Survival table holds event codes; survivor counts are an XY table's.
       // On a Multiple Variables table the curves come from a Cox analysis
@@ -380,6 +463,34 @@ function dataOptions(c: SectionContext): React.ReactNode {
           />
         )
       );
+    case "competing-risks-cif": {
+      // Time, status (0 censored, 1/2/… causes) and an optional grouping
+      // variable — the picks the deriver builds the curves from.
+      const time = options.crTimeVariable ?? c.numericNames[0];
+      return (
+        <>
+          <ColumnSelectRow
+            label="Time variable"
+            value={time}
+            names={c.numericNames}
+            onChange={(crTimeVariable) => set({ crTimeVariable })}
+          />
+          <ColumnSelectRow
+            label="Status variable"
+            value={options.crStatusVariable ?? c.numericNames.find((n) => n !== time)}
+            names={c.numericNames}
+            onChange={(crStatusVariable) => set({ crStatusVariable })}
+          />
+          <ColumnSelectRow
+            label="Group variable"
+            value={options.crGroupVariable}
+            names={c.allNames}
+            allowNone
+            onChange={(crGroupVariable) => set({ crGroupVariable: crGroupVariable || undefined })}
+          />
+        </>
+      );
+    }
     case "xy-scatter":
     case "xy-spikes":
     case "xy-bar-scatter":
@@ -469,13 +580,20 @@ function VariablePair({
   set: SetOptions;
 }) {
   const x = options.xVariable ?? numericNames[0];
+  // The Y the graph plots: a stored Y naming X itself is substituted by
+  // the builder, so the control shows (and offers) that effective Y,
+  // never the unplottable same-variable choice.
+  const y =
+    options.yVariable && options.yVariable !== x
+      ? options.yVariable
+      : numericNames.find((n) => n !== x);
   return (
     <>
       <ColumnSelectRow label="X variable" value={x} names={numericNames} onChange={(xVariable) => set({ xVariable })} />
       <ColumnSelectRow
         label="Y variable"
-        value={options.yVariable ?? numericNames.find((n) => n !== x)}
-        names={numericNames}
+        value={y}
+        names={numericNames.filter((n) => n !== x)}
         onChange={(yVariable) => set({ yVariable })}
       />
     </>
@@ -496,14 +614,17 @@ function BubbleData({
   set: SetOptions;
 }) {
   const x = options.xVariable ?? numericNames[0];
-  const y = options.yVariable ?? numericNames.find((n) => n !== x);
+  const y =
+    options.yVariable && options.yVariable !== x
+      ? options.yVariable
+      : numericNames.find((n) => n !== x);
   return (
     <>
       <ColumnSelectRow label="X variable" value={x} names={numericNames} onChange={(xVariable) => set({ xVariable })} />
       <ColumnSelectRow
         label="Y variable"
         value={y}
-        names={numericNames}
+        names={numericNames.filter((n) => n !== x)}
         onChange={(yVariable) => set({ yVariable })}
       />
       <ColumnSelectRow

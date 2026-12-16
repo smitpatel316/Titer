@@ -232,6 +232,28 @@ function plottedIndices(count: number, cap: unknown): Uint32Array {
   return downsampleIndices(count, effectiveDownsampleCap(cap), 7);
 }
 
+/** The on-figure note when a scatter overlay drew a capped subset of the
+ *  events: the cap must be loud on the plot (and in its exports), never
+ *  a silently thinned dot plot. `what` names the population the count
+ *  belongs to and `row` stacks a second note above the first, so the
+ *  main and highlight caps never overprint at one position (sweep 128). */
+const cappedNote = (drawn: number, total: number, what = "Dots", row = 0): Record<string, unknown>[] =>
+  total > drawn
+    ? [
+        {
+          text: `${what} capped for speed: showing ${drawn} of ${total} events.`,
+          xref: "paper",
+          yref: "paper",
+          x: 0.02,
+          y: 0.02 + row * 0.045,
+          xanchor: "left",
+          yanchor: "bottom",
+          showarrow: false,
+          font: { size: 11 },
+        },
+      ]
+    : [];
+
 const pick = <T>(values: Float32Array, idx: Uint32Array): T[] => {
   const out: unknown[] = new Array(idx.length);
   for (let i = 0; i < idx.length; i++) out[i] = values[idx[i]];
@@ -336,12 +358,16 @@ export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
   ];
   // Backgating (F3): the highlighted population's events as a second,
   // capped scatter trace on the same axes.
+  let highlightDrawn = 0;
+  let highlightTotal = 0;
   if (opts.highlightPopulation) {
     const { indices, name } = opts.highlightPopulation;
     // bug138: the highlight trace goes through the same bound as
     // plottedIndices — a raw cap no longer draws up to 100k dots or none.
     const cap = effectiveDownsampleCap(opts.downsampleCap);
     const kept = indices.length > cap ? downsampleIndices(indices.length, cap, 7).map((k) => indices[k]) : [...indices];
+    highlightDrawn = kept.length;
+    highlightTotal = indices.length;
     const hi = Uint32Array.from(kept);
     data.push({
       type: "scattergl",
@@ -354,6 +380,9 @@ export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
     });
   }
   const shapes = opts.gateOverlay ? gateShapesForPredicates(opts.gateOverlay, opts.xParam, opts.yParam) : [];
+  const notes = cappedNote(idx.length, count);
+  if (opts.highlightPopulation)
+    notes.push(...cappedNote(highlightDrawn, highlightTotal, "Highlight", notes.length));
 
   return {
     data,
@@ -361,7 +390,7 @@ export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
       `Dot plot: ${opts.yParam} vs ${opts.xParam}${pop ? ` — ${pop}` : ""}`,
       opts.xParam,
       opts.yParam,
-      shapes.length ? { shapes } : {},
+      { ...(shapes.length ? { shapes } : {}), ...(notes.length ? { annotations: notes } : {}) },
       axisTicks(opts.xTransform),
       axisTicks(opts.yTransform),
     ),
@@ -459,7 +488,10 @@ export function buildFlowPseudocolorPlot(opts: FlowPlotOptions): FlowFigure {
       `Pseudocolor: ${opts.yParam} vs ${opts.xParam}${pop ? ` — ${pop}` : ""}`,
       opts.xParam,
       opts.yParam,
-      {},
+      (() => {
+        const notes = cappedNote(idx.length, x.length);
+        return notes.length ? { annotations: notes } : {};
+      })(),
       axisTicks(opts.xTransform),
       axisTicks(opts.yTransform),
     ),

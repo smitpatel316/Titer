@@ -150,16 +150,20 @@ export function isGoneReadError(err: unknown): boolean {
 }
 
 /** (F2) The read-stage oversize refusal, as a user-facing message: the
- *  shell's 64 MiB read cap (MAX_READ_BYTES in src-tauri/src/main.rs)
- *  rejects with "This file is too large to read …". Returns the refusal
- *  in plain words for the named file, or null when the error is anything
- *  else — callers then fall back to their generic "couldn't be read"
- *  alert. Tauri rejects the invoke with the plain string, so both a
- *  string and an Error are accepted. Pure, so checks.ts pins it. */
+ *  shell's read caps (64 MiB for data files, the larger project cap for
+ *  `.hlx`) reject with "This file is too large to read — over N bytes…".
+ *  Returns the refusal in plain words for the named file — naming the
+ *  cap the shell actually refused at — or null when the error is
+ *  anything else: callers then fall back to their generic "couldn't be
+ *  read" alert. Tauri rejects the invoke with the plain string, so both
+ *  a string and an Error are accepted. Pure, so checks.ts pins it. */
 export function oversizeReadMessage(err: unknown, name: string): string | null {
   const message = typeof err === "string" ? err : err instanceof Error ? err.message : "";
   if (!message.includes("too large to read")) return null;
-  return `“${name}” is too large to read (over 64 MiB). Split it or trim it, then try again.`;
+  const bytes = /over (\d+) bytes/.exec(message)?.[1];
+  const mib = bytes ? Number(bytes) / (1024 * 1024) : NaN;
+  const size = Number.isFinite(mib) ? `over ${Number.isInteger(mib) ? mib : mib.toFixed(1)} MiB` : "over the size limit";
+  return `“${name}” is too large to read (${size}). Split it or trim it, then try again.`;
 }
 
 /** (FF-F15) What a Prism file opened directly — double-clicked in the Finder,

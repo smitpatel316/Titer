@@ -37,6 +37,7 @@
 // shows them as gone; re-tick them) — only a *table* rename is followed
 // (see `remapQualifiedOptions`). Point styles on an extra table survive
 // a primary-table edit (see `restoreForeignPoints`).
+import { missingNodeJobMessage } from "./missing-node";
 import { DEFAULT_GRAPH_OPTIONS, hasXColumn, type GraphOptions, type ProjectNode, type TableData, type TableType } from "../store/types";
 import { nestedGroupsOf, readTable, type Column, type DataSet, type Dataset } from "./dataset";
 import { summaryFormatOf } from "./summary-format";
@@ -153,7 +154,7 @@ export function validateGraphSources(
     seen.add(id);
     const table = nodes[id];
     if (!table) {
-      errors.push(`no table with id “${id}” — run titer_list_tables to see the tables.`);
+      errors.push(`${missingNodeJobMessage("table", id)} Run titer_list_tables to see the tables.`);
       continue;
     }
     if (table.type !== "table") {
@@ -356,12 +357,17 @@ function reindexedColumnAt(
     cells[merged] = col.cells[r];
     byRow[merged] = col.byRow[r];
   }
-  return columnOf(
-    isPrimary ? col.name : qualifyName(tableName, col.name),
-    cells,
-    byRow,
-    isPrimary ? col.set : col.set === undefined ? undefined : qualifyName(tableName, col.set),
-  );
+  return {
+    ...columnOf(
+      isPrimary ? col.name : qualifyName(tableName, col.name),
+      cells,
+      byRow,
+      isPrimary ? col.set : col.set === undefined ? undefined : qualifyName(tableName, col.set),
+    ),
+    // The merge must not lose a column's resolved type (Low#218): a
+    // label column would otherwise become a merged graph's default.
+    ...(col.variableType === undefined ? {} : { variableType: col.variableType }),
+  };
 }
 
 // ── Column building ────────────────────────────────────────────────────
@@ -389,12 +395,15 @@ function paddedColumn(col: Column, rowCount: number, tableName: string, isPrimar
     cells.push(null);
     byRow.push(null);
   }
-  return columnOf(
-    isPrimary ? col.name : qualifyName(tableName, col.name),
-    cells,
-    byRow,
-    isPrimary ? col.set : col.set === undefined ? undefined : qualifyName(tableName, col.set),
-  );
+  return {
+    ...columnOf(
+      isPrimary ? col.name : qualifyName(tableName, col.name),
+      cells,
+      byRow,
+      isPrimary ? col.set : col.set === undefined ? undefined : qualifyName(tableName, col.set),
+    ),
+    ...(col.variableType === undefined ? {} : { variableType: col.variableType }),
+  };
 }
 
 /** The merged sets: columns grouped by their set (a grouped table's

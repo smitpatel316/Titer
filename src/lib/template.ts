@@ -115,23 +115,57 @@ export function detectForeignTemplate(content: string | Uint8Array): ForeignTemp
   return "not-titer";
 }
 
+/** Which Prism container a `.pzt`/`.pzm`'s bytes are: a Prism 10+ ZIP
+ *  (the `.prism` reader's format — convertible, seq 329) or a legacy
+ *  OLE2 compound file (no reader exists). Null for non-container content. */
+export function prismContainerFormat(content: string | Uint8Array): "zip" | "ole2" | null {
+  const head: number[] =
+    typeof content === "string"
+      ? [...content.replace(/^\uFEFF/, "").slice(0, 8)].map((c) => c.charCodeAt(0))
+      : [...content.slice(0, 8)];
+  if (ZIP_MAGICS.some((magic) => startsWithMagic(head, magic))) return "zip";
+  if (startsWithMagic(head, OLE2_MAGIC)) return "ole2";
+  return null;
+}
+
+/** Transport marker for the MCP apply-method path (seq 329): the Rust
+ *  reader (`read_method_file` in mcp/args.rs) hands a ZIP-format Prism
+ *  `.pzm`'s bytes to the dispatcher base64-encoded under this prefix,
+ *  since the method text channel is a string. The GUI paths read the
+ *  bytes directly and never see it. */
+export const PRISM_METHOD_ZIP_PREFIX = "prism-zip-base64:";
+
 /** The clear message for a foreign `.pzt`/`.pzm`: what it is, that Titer
- *  can't open Prism templates/methods yet, and the way in (Prism saves
- *  it as `.prism`, Titer imports that). `name` is the file's display
- *  name, extension included — it picks template vs method wording. */
+ *  can't open Prism templates yet (legacy OLE2 Prism files, old or new,
+ *  still refuse — seq 329 converts only ZIP-format Prism method files,
+ *  so this message is their fallback when conversion itself fails),
+ *  and the way in (Prism saves it as `.prism`, Titer imports that).
+ *  `name` is the file's display name, extension included — it picks
+ *  template vs method wording. */
 export function foreignTemplateMessage(name: string, content: string | Uint8Array): string | null {
   const detection = detectForeignTemplate(content);
   if (!detection) return null;
   const method = isMethodPath(name);
   const noun = method ? "method" : "template";
   const remedy =
-    `To bring its contents into Titer, open it in Prism, save the project as a .prism file, ` +
+    `To bring its contents into Titer, open it in Prism 10 or later, save the project as a .prism file, ` +
     `then use File ▸ Import Prism File… here.`;
-  if (detection === "prism-container")
+  if (detection === "prism-container") {
+    // A ZIP-format Prism method file converts through the .prism reader
+    // (seq 329); reaching this message means that conversion was refused
+    // or failed upstream, so say what happened instead of claiming
+    // Prism methods can't be applied at all.
+    if (method && prismContainerFormat(content) === "zip")
+      return (
+        `“${name}” is a GraphPad Prism method file in the Prism 10+ ZIP format, but it couldn't be read as a method file. ` +
+        remedy
+      );
     return (
       `“${name}” is a GraphPad Prism ${noun} file — Prism and Titer both use the .${method ? "pzm" : "pzt"} ` +
-      `extension, but the files aren't interchangeable, and Titer can't ${method ? "apply Prism method files" : "open Prism templates"} yet. ${remedy}`
+      `extension, but the files aren't interchangeable, and Titer can't ${method ? "apply Prism method files" : "open Prism templates"} yet. ${remedy}` +
+      (method ? ` (A method file re-saved by Prism 10 or newer uses a ZIP container Titer can apply.)` : "")
     );
+  }
   return (
     `“${name}” isn't a Titer ${noun} file — it doesn't hold a Titer project. ` +
     `If it came from GraphPad Prism, Titer can't ${method ? "apply Prism method files" : "open Prism templates"} yet. ${remedy} ` +
@@ -379,7 +413,7 @@ export const GRAPH_ANALYSIS_ID_KEYS = [
   "demingAnalysisId",
   "coxAnalysisId",
   "ttestAnalysisId",
-  "poissonAnalysisId",
+  "poissonAnalysisId", "multiLogisticAnalysisId",
   "mlrAnalysisId",
   "smoothAnalysisId",
   "pcaAnalysisId",
@@ -440,4 +474,30 @@ export function formatMethodReport(args: {
     lines.push("", "Skipped:", ...skipped.map((s) => `• ${s.name} — ${s.reason}`));
   }
   return lines.join("\n");
+}
+
+/** The loud-conversion lines for applying a Prism ZIP-format `.pzm`
+ *  (seq 329): what the `.prism` conversion could not carry across, named
+ *  so applying a Prism method is never a silent partial. Empty when the
+ *  conversion was clean. Structural over `ConvertReport` (src/lib/prism.ts)
+ *  to keep this module free of that import. */
+export function prismMethodConversionNotes(report: {
+  issues: { severity: string; message: string }[];
+  analysesUnsupported: string[];
+  graphsNotTransferred: number;
+  graphNamesNotTransferred?: string[];
+}): string[] {
+  const lines: string[] = [];
+  for (const issue of report.issues) lines.push(`• ${issue.message}`);
+  for (const name of report.analysesUnsupported)
+    lines.push(`• Analysis “${name}” isn't offered by Titer's Prism converter, so it wasn't applied.`);
+  if (report.graphsNotTransferred > 0) {
+    const names = report.graphNamesNotTransferred ?? [];
+    lines.push(
+      names.length
+        ? `• ${report.graphsNotTransferred} ${report.graphsNotTransferred === 1 ? "graph sheet" : "graph sheets"} weren't carried across (${names.join(", ")}).`
+        : `• ${report.graphsNotTransferred} ${report.graphsNotTransferred === 1 ? "graph sheet" : "graph sheets"} weren't carried across.`,
+    );
+  }
+  return lines.length ? ["Prism conversion notes:", ...lines] : [];
 }

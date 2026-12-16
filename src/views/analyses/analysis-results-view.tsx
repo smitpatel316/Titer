@@ -4,7 +4,7 @@
 // compact table per part of the result, the descriptive statistics, and the
 // notes. Numbers keep same-width digits so columns line up; everything is selectable.
 import type * as React from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useId, useRef, useState } from "react";
 import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import type { Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
 import { KMEANS_CONSENSUS_LABELS } from "../../stats/multiple/kmeans-consensus";
@@ -16,6 +16,15 @@ import { P_VALUE_DIGITS_CHANGED_EVENT, P_VALUE_FORMAT_CHANGED_EVENT } from "../.
 import { CELL_BACKGROUND_HEX, resultCellBackgroundKey, type CellBackgroundColor } from "../../lib/cell-colors";
 import { cellBackgroundMenuItems } from "../tables/grid-menu";
 import { popupMenu } from "../../native";
+import {
+  materializeBaselineRemoved,
+  materializeColumnMath,
+  materializeConverted,
+  materializeFractionsOfTotal,
+  materializeNormalized,
+  materializeTransformed,
+  materializeTransposed,
+} from "../../lib/materialize-result";
 
 /** A P value with its stars, green when significant. */
 function P({ p }: { p: number | null | undefined }) {
@@ -467,14 +476,36 @@ export function AnalysisResultsView({
   const multiTab = tabs.length > 1;
   /** Whether a non-table part of the result renders beside the active tab. */
   const show = (id: string) => !multiTab || activeTab?.id === id;
+  const tabStripRef = useRef<HTMLDivElement>(null);
+  /** Focus the tab button carrying this raw id — matched by dataset, never
+   *  interpolated into a selector (a transformed column named `Dose "A"`
+   *  makes an id no CSS string can quote). */
+  const focusTab = (id: string) => {
+    for (const el of tabStripRef.current?.querySelectorAll<HTMLElement>("[data-result-tab]") ?? []) {
+      if (el.dataset.resultTab === id) {
+        el.focus();
+        return;
+      }
+    }
+  };
+  /** Select a tab and move keyboard focus to it, so selection and focus
+   *  never diverge (a focused tab whose tabIndex just became -1 would be
+   *  skipped by the next arrow press). */
+  const showTab = (id: string) => {
+    setActiveTabId(id);
+    focusTab(id);
+  };
   const cycleVisibleTab = (direction: 1 | -1) => {
     if (visibleTabs.length === 0) return;
     const index = visibleTabs.findIndex((t) => t.id === activeTab?.id);
-    setActiveTabId(visibleTabs[cycleTabIndex(index < 0 ? 0 : index, visibleTabs.length, direction)]!.id);
+    showTab(visibleTabs[cycleTabIndex(index < 0 ? 0 : index, visibleTabs.length, direction)]!.id);
   };
-  /** Ctrl+Tab / Ctrl+Shift+Tab cycles the tabs on any platform; Cmd+[
+  const tabsChecklistId = useId().replace(/:/g, "");
+  /** The cycling shortcuts, shared by the tab buttons and their Hide/Tabs
+   *  siblings (so they work from wherever focus sits in the strip):
+   *  Ctrl+Tab / Ctrl+Shift+Tab cycles the tabs on any platform; Cmd+[
    *  / Cmd+] does the same on macOS (Prism's Go to Results Tab). */
-  const onTabStripKeyDown = (e: React.KeyboardEvent) => {
+  const onTabCycleKeyDown = (e: React.KeyboardEvent) => {
     if (e.ctrlKey && e.key === "Tab") {
       e.preventDefault();
       cycleVisibleTab(e.shiftKey ? -1 : 1);
@@ -484,6 +515,24 @@ export function AnalysisResultsView({
     } else if (e.metaKey && e.key === "]") {
       e.preventDefault();
       cycleVisibleTab(1);
+    }
+  };
+  /** The tab buttons' keyboard: ←/→ move between tabs and show the one
+   *  landed on (Home/End: the ends), plus the cycling shortcuts. */
+  const onTabStripKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Home" || e.key === "End") {
+      if (visibleTabs.length === 0) return;
+      e.preventDefault();
+      const index = visibleTabs.findIndex((t) => t.id === activeTab?.id);
+      const next =
+        e.key === "Home"
+          ? 0
+          : e.key === "End"
+            ? visibleTabs.length - 1
+            : cycleTabIndex(index < 0 ? 0 : index, visibleTabs.length, e.key === "ArrowRight" ? 1 : -1);
+      showTab(visibleTabs[next]!.id);
+    } else {
+      onTabCycleKeyDown(e);
     }
   };
 
@@ -530,10 +579,9 @@ export function AnalysisResultsView({
       )}
       {multiTab && (
         <div
+          ref={tabStripRef}
           role="tablist"
-          tabIndex={0}
           aria-label="Result tables"
-          onKeyDown={onTabStripKeyDown}
           className="flex flex-wrap items-center gap-1.5"
         >
           {visibleTabs.map((t) => (
@@ -541,7 +589,9 @@ export function AnalysisResultsView({
               <button
                 role="tab"
                 data-result-tab={t.id}
+                tabIndex={activeTab?.id === t.id ? 0 : -1}
                 aria-selected={activeTab?.id === t.id}
+                onKeyDown={onTabStripKeyDown}
                 onClick={() => setActiveTabId(t.id)}
                 className={cn(
                   "rounded-md border px-2.5 py-1 text-small-strong",
@@ -557,6 +607,7 @@ export function AnalysisResultsView({
                 data-hide-tab={t.id}
                 aria-label={`Hide tab ${t.title}`}
                 title={`Hide tab ${t.title}`}
+                onKeyDown={onTabCycleKeyDown}
                 onClick={() => setHiddenTabIds(toggleHiddenTab(hiddenTabIds, t.id))}
                 className="rounded px-1 text-small text-secondary hover:text-primary"
               >
@@ -567,6 +618,8 @@ export function AnalysisResultsView({
           <button
             data-tabs-menu
             aria-expanded={tabsMenuOpen}
+            aria-controls={tabsChecklistId}
+            onKeyDown={onTabCycleKeyDown}
             onClick={() => setTabsMenuOpen((open) => !open)}
             className="rounded-md border border-separator px-2.5 py-1 text-small-strong text-secondary"
           >
@@ -575,7 +628,7 @@ export function AnalysisResultsView({
         </div>
       )}
       {multiTab && (
-        <div hidden={!tabsMenuOpen} className="flex flex-col gap-1">
+        <div id={tabsChecklistId} hidden={!tabsMenuOpen} className="flex flex-col gap-1">
           {tabs.map((t) => (
             <label key={t.id} className="flex w-fit items-center gap-2 text-small">
               <input
@@ -687,8 +740,8 @@ export function AnalysisResultsView({
 
       {result.transformed &&
         result.transformed.map((t) => (
+          <Fragment key={t.column}>
           <Table tab={`transformed-${t.column}`}
-            key={t.column}
             title={
               result.transformed!.length > 1
                 ? `Transformed values — ${t.column}`
@@ -711,6 +764,17 @@ export function AnalysisResultsView({
                   ],
             )}
           />
+          {show(`transformed-${t.column}`) && onCreateTable && (
+            <div>
+              <Button variant="accent" onClick={() => {
+                const m = materializeTransformed(t);
+                onCreateTable(m.tableType, m.table);
+              }}>
+                Create table
+              </Button>
+            </div>
+          )}
+          </Fragment>
         ))}
 
       {/* The equation is its own wrapping block, not a row of the stats table:
@@ -743,22 +807,35 @@ export function AnalysisResultsView({
             { label: "Effect" },
             { label: "Eta squared", numeric: true },
             { label: "Partial eta squared", numeric: true },
+            { label: "Omega squared", numeric: true },
+            { label: "Partial omega squared", numeric: true },
             { label: "Cohen's f", numeric: true },
             { label: "Partial eta squared 95% CI", numeric: true },
+            { label: "Partial omega squared 95% CI", numeric: true },
+            { label: "Omega squared 95% CI", numeric: true },
           ]}
           rows={result.effectSizes.map((e) => [
             e.effect,
             num(e.eta2),
             num(e.partialEta2),
+            num(e.omega2),
+            num(e.partialOmega2),
             num(e.cohensF),
             e.partialEta2Lo == null && e.partialEta2Hi == null
               ? "—"
               : `${num(e.partialEta2Lo)} to ${num(e.partialEta2Hi)}`,
+            e.partialOmega2Lo == null && e.partialOmega2Hi == null
+              ? "—"
+              : `${num(e.partialOmega2Lo)} to ${num(e.partialOmega2Hi)}`,
+            e.omega2Lo == null && e.omega2Hi == null
+              ? "—"
+              : `${num(e.omega2Lo)} to ${num(e.omega2Hi)}`,
           ])}
         />
       )}
 
       {result.transposed && (
+        <>
         <Table tab="transposed"
           title="Transposed table"
           columns={result.transposed.columns.map((label, i) => ({ label, numeric: i > 0 }))}
@@ -776,6 +853,17 @@ export function AnalysisResultsView({
             ),
           )}
         />
+        {show("transposed") && onCreateTable && (
+          <div>
+            <Button variant="accent" onClick={() => {
+              const m = materializeTransposed(result.transposed!);
+              onCreateTable(m.tableType, m.table);
+            }}>
+              Create table
+            </Button>
+          </div>
+        )}
+        </>
       )}
 
       {result.extracted && (
@@ -945,8 +1033,8 @@ export function AnalysisResultsView({
 
       {result.convertedColumns &&
         result.convertedColumns.map((c) => (
+          <Fragment key={c.column}>
           <Table tab={`converted-${c.column}`}
-            key={c.column}
             title={`Converted concentrations — ${c.column} (${c.fromUnit} → ${c.toUnit})`}
             columns={[
               { label: "Row", numeric: true },
@@ -955,6 +1043,17 @@ export function AnalysisResultsView({
             ]}
             rows={c.values.map((v) => [v.row, num(v.original), num(v.converted)])}
           />
+          {show(`converted-${c.column}`) && onCreateTable && (
+            <div>
+              <Button variant="accent" onClick={() => {
+                const m = materializeConverted(c);
+                onCreateTable(m.tableType, m.table);
+              }}>
+                Create table
+              </Button>
+            </div>
+          )}
+          </Fragment>
         ))}
 
       {result.prunedRows && (
@@ -1013,9 +1112,9 @@ export function AnalysisResultsView({
         const all = col.totalBy === "all";
         const unit = col.format === "percent" ? "Percent" : "Fraction";
         return (
+          <Fragment key={col.column}>
           <Table
             tab={`fraction-${col.column}`}
-            key={col.column}
             title={fractionTabTitle(col)}
             columns={[
               { label: "Row" },
@@ -1051,6 +1150,17 @@ export function AnalysisResultsView({
                   ]),
             ])}
           />
+          {show(`fraction-${col.column}`) && onCreateTable && (
+            <div>
+              <Button variant="accent" onClick={() => {
+                const m = materializeFractionsOfTotal(col);
+                onCreateTable(m.tableType, m.table);
+              }}>
+                Create table
+              </Button>
+            </div>
+          )}
+          </Fragment>
         );
       })}
 
@@ -1604,8 +1714,8 @@ export function AnalysisResultsView({
       {result.baselineRemoved?.map((col) => {
         const hasX = col.rows.some((r) => r.x !== undefined);
         return (
+          <Fragment key={col.column}>
           <Table tab={`baseline-${col.column}`}
-            key={col.column}
             title={`Baseline removed — ${col.column}`}
             columns={[
               { label: "Row" },
@@ -1622,6 +1732,17 @@ export function AnalysisResultsView({
               num(r.subtracted),
             ])}
           />
+          {show(`baseline-${col.column}`) && onCreateTable && (
+            <div>
+              <Button variant="accent" onClick={() => {
+                const m = materializeBaselineRemoved(col);
+                onCreateTable(m.tableType, m.table);
+              }}>
+                Create table
+              </Button>
+            </div>
+          )}
+          </Fragment>
         );
       })}
 
@@ -1632,6 +1753,7 @@ export function AnalysisResultsView({
           const label = `${math.a} ${symbol} ${math.b}`;
           const hasX = math.rows.some((r) => r.x !== undefined);
           return (
+            <>
             <Table tab="column-math"
               title={`Column math — ${label}`}
               columns={[
@@ -1649,6 +1771,17 @@ export function AnalysisResultsView({
                 num(r.result),
               ])}
             />
+          {show("column-math") && onCreateTable && (
+            <div>
+              <Button variant="accent" onClick={() => {
+                const m = materializeColumnMath(math);
+                onCreateTable(m.tableType, m.table);
+              }}>
+                Create table
+              </Button>
+            </div>
+          )}
+            </>
           );
         })()}
 
@@ -1678,8 +1811,8 @@ export function AnalysisResultsView({
         const hasX = col.rows.some((r) => r.x !== undefined);
         const zeroToHundred = col.hundred !== undefined;
         return (
+          <Fragment key={col.column}>
           <Table tab={`normalized-${col.column}`}
-            key={col.column}
             title={`Normalized — ${col.column}`}
             columns={[
               { label: "Row" },
@@ -1701,6 +1834,17 @@ export function AnalysisResultsView({
               num(r.normalized),
             ])}
           />
+          {show(`normalized-${col.column}`) && onCreateTable && (
+            <div>
+              <Button variant="accent" onClick={() => {
+                const m = materializeNormalized(col);
+                onCreateTable(m.tableType, m.table);
+              }}>
+                Create table
+              </Button>
+            </div>
+          )}
+          </Fragment>
         );
       })}
 

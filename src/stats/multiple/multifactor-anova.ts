@@ -6,17 +6,36 @@
 // higher one — ordinary (non-repeated measures) only. Type III sums of
 // squares, like the two/three-way ANOVAs: sum-to-zero contrasts + drop1 over
 // the full scope, with each term's F/Df/P/SS pulled out by matching drop1's row
-// names (never by assumed row index). Post-hoc Tukey/Bonferroni on one chosen
-// term reuses the pooled-MSE + ptk technique from the three-way ANOVA's
-// runPosthoc (q = sqrt(2)*|t|, t from the pooled-MSE two-sample statistic).
+// names (never by assumed row index). Post-hoc on one chosen term reuses the
+// pooled-MSE technique from the three-way ANOVA's runPosthoc: Tukey against
+// the studentized range, Dunnett against the largest t (its weights from the
+// term cells' sizes), the rest from the raw pooled t's P — Bonferroni,
+// Šídák and Holm–Šídák adjusted in TypeScript, the FDR approach likewise.
 // No TukeyHSD call.
 import type { AnalysisOutcome, ComparisonRow, MultifactorAnovaParams } from "../types";
-import { MULTIFACTOR_MAX_FACTORS } from "../types";
-import { orderLevels, type Column } from "../../lib/dataset";
-import { ciRows, dataGroups, describe, missingColumn, pairIndices, pRow, R_EFFECT_CI, R_PTUKEY, rStr, rVec } from "../column/base";
+import { FDR_METHODS, MULTIFACTOR_MAX_FACTORS, MULTIFACTOR_POSTHOCS, fdrQError } from "../types";
+import { canonicalLevelOf, levelsOf, type Column } from "../../lib/dataset";
+import {
+  adjustFdrPValues,
+  adjustPValues,
+  ciRows,
+  dataGroups,
+  describe,
+  identical,
+  missingColumn,
+  pairIndices,
+  pRow,
+  R_EFFECT_CI,
+  R_PTUKEY,
+  rStr,
+  rVec,
+  stableMeanDiff,
+  type FdrMethod,
+} from "../column/base";
+import { R_MAXIMUM_T } from "../column/anova";
 import { labelPredictorError } from "./predictors";
 import { evalNamedVector } from "../webr";
-import { mean, sd } from "../../lib/summary";
+import { mean } from "../../lib/summary";
 
 /** The cell's text, trimmed — undefined when blank (or excluded). */
 const textOf = (cell: string | null | undefined): string | undefined => {
@@ -24,20 +43,6 @@ const textOf = (cell: string | null | undefined): string | undefined => {
   return t ? t : undefined;
 };
 
-/** Distinct non-blank cell texts, in first-appearance order — or in the
- *  column's stored level order (seq 340) when it has one. */
-function levelsOf(column: Column): string[] {
-  const seen = new Set<string>();
-  const levels: string[] = [];
-  for (const cell of column.cells) {
-    const t = textOf(cell);
-    if (t !== undefined && !seen.has(t)) {
-      seen.add(t);
-      levels.push(t);
-    }
-  }
-  return orderLevels(levels, column.levelOrder);
-}
 
 /** One tested term: its factors (by index into the factor list), its display
  *  label ("Treatment:Time") and its R term ("F1:F2"). */
@@ -81,18 +86,20 @@ interface TermCell {
   values: number[];
 }
 
+/** A term cell's comparison-table label: the level for a main effect,
+ *  "level (level)" for a two-way term, "level (level, level)" beyond. The
+ *  wizard's Dunnett control choices use the same words. */
+export function multifactorCellLabel(combo: string[]): string {
+  return combo.length === 1
+    ? combo[0]
+    : combo.length === 2
+      ? `${combo[0]} (${combo[1]})`
+      : `${combo[0]} (${combo.slice(1).join(", ")})`;
+}
+
 function termCells(term: Term, rows: { values: number[]; at: (string | undefined)[][] }): TermCell[] {
   const byKey = new Map<string, TermCell>();
-  const keyAndLabel = (combo: string[]): [string, string] => {
-    const key = combo.join("\n");
-    const label =
-      combo.length === 1
-        ? combo[0]
-        : combo.length === 2
-          ? `${combo[0]} (${combo[1]})`
-          : `${combo[0]} (${combo.slice(1).join(", ")})`;
-    return [key, label];
-  };
+  const keyAndLabel = (combo: string[]): [string, string] => [combo.join("\n"), multifactorCellLabel(combo)];
   rows.values.forEach((v, k) => {
     const combo = term.indices.map((i) => rows.at[k][i]!);
     const [key, label] = keyAndLabel(combo);
@@ -104,29 +111,137 @@ function termCells(term: Term, rows: { values: number[]; at: (string | undefined
   return [...byKey.values()];
 }
 
+/** The FDR approach's heading (shared wording with the other ANOVAs). */
+const FDR_LABEL: Record<FdrMethod, string> = {
+  bh: "Benjamini-Hochberg",
+  bky: "Benjamini-Krieger-Yekutieli (two-stage)",
+  by: "Benjamini-Yekutieli",
+};
+const fdrLabel = (method: FdrMethod, q: number) => `FDR approach (${FDR_LABEL[method]}, Q = ${q}%)`;
+
+/** A sample variance (n − 1), for Games-Howell's per-pair Welch statistics.
+ *  Double-centered, as in the three-way ANOVA: the shift by values[0] is
+ *  exact by Sterbenz, so the variance is relative to the spread, not to a
+ *  large common offset. Module-local, used only by the GH branch below. */
+const variance = (values: number[]) => {
+  const centered = values.map((v) => v - values[0]);
+  const m = mean(centered);
+  return centered.reduce((s, v) => s + (v - m) ** 2, 0) / (values.length - 1);
+};
+
 async function runPosthoc(
   cells: TermCell[],
-  method: "tukey" | "bonferroni",
+  method: MultifactorAnovaParams["posthoc"],
   mse: number,
   dfResid: number,
-): Promise<ComparisonRow[] | undefined> {
-  const pairs: { label1: string; label2: string; diff: number; t: number }[] = [];
-  for (const [i, j] of pairIndices(cells.length)) {
+  controlLabel?: string,
+  fdr?: { method: FdrMethod; q: number },
+): Promise<ComparisonRow[] | { error: string } | undefined> {
+  let control = -1;
+  if (method === "dunnett") {
+    control = cells.findIndex((c) => c.label === controlLabel);
+    if (control < 0 && controlLabel !== undefined) {
+      // A saved control may spell a pooled-away case variant ("a" for the
+      // canonical "A", incl. combination labels): resolve it against the
+      // canonical cell labels, but only when the match is unique.
+      const wanted = controlLabel.trim().toLowerCase();
+      const matches = cells.flatMap((c, i) => (c.label.trim().toLowerCase() === wanted ? [i] : []));
+      if (matches.length === 1) control = matches[0];
+    }
+    if (control < 0) {
+      return {
+        error:
+          `“${controlLabel ?? ""}” is not one of the term's means — choose one of: ` +
+          `${cells.map((c) => c.label).join(", ")}.`,
+      };
+    }
+  }
+  // Games-Howell (seq 181 remainder): each pair on its two cells' own
+  // variances, the three-way ANOVA's stability rule — a cell compared needs
+  // 2 values or more that vary. Tiny cells (n = 2, one degree of freedom for
+  // the variance) still compute: that is the method's stated territory, and
+  // the Welch df carries the uncertainty instead of a refusal inventing a
+  // minimum the sibling ANOVAs do not impose.
+  const pairIdx: [number, number][] =
+    method === "dunnett"
+      ? cells.map((_, i): [number, number] => [i, control]).filter(([i]) => i !== control)
+      : pairIndices(cells.length);
+  if (method === "games-howell" && pairIdx.length) {
+    const compared = cells.filter((_, idx) => pairIdx.some(([i, j]) => i === idx || j === idx));
+    if (compared.some((c) => c.values.length < 2 || identical(c.values))) {
+      return {
+        error:
+          "Games-Howell compares each cell on its own scatter: every cell compared needs 2 values or more that vary.",
+      };
+    }
+  }
+  const pairs = pairIdx.map(([i, j]) => {
     const vi = cells[i].values;
     const vj = cells[j].values;
-    const diff = mean(vi) - mean(vj);
+    // Centered on vi[0] where that shift is exact for both groups (the
+    // raw mean difference loses the difference at large offsets and
+    // overflows between opposite-sign extremes); where vi[0] is far
+    // from vj the shift erases vj (A=[-1e90,1e90], B=[1,3] read diff 0,
+    // not -2), so stableMeanDiff falls back to each group's own
+    // centering reassembled with compensation.
+    const diff = stableMeanDiff(vi, vj);
+    if (method === "games-howell") {
+      const va = variance(vi) / vi.length;
+      const vb = variance(vj) / vj.length;
+      const se = Math.sqrt(va + vb);
+      // Welch df in scale-invariant ratio form (sweep 129): va²/vb²
+      // overflow (Y×1e120) or underflow (Y×1e-120) to Inf/0, so the
+      // textbook form read Inf/Inf or 0/0 = NaN and blanked the P —
+      // the scaled-cells rescue does not engage at those magnitudes
+      // (the raw MSE is still representable there).
+      const r = va / (va + vb);
+      const df = 1 / (r * r / (vi.length - 1) + (1 - r) * (1 - r) / (vj.length - 1));
+      return { label1: cells[i].label, label2: cells[j].label, diff, t: diff / se, i, j, df };
+    }
     const t = diff / Math.sqrt(mse * (1 / vi.length + 1 / vj.length));
-    pairs.push({ label1: cells[i].label, label2: cells[j].label, diff, t });
-  }
+    return { label1: cells[i].label, label2: cells[j].label, diff, t, i, j, df: dfResid };
+  });
   if (pairs.length === 0) return undefined;
-  const nmeans = cells.length;
   const m = pairs.length;
+  // Dunnett's weights (Dunnett, 1955): l_i = √(n_i / (n_i + n_control)) for
+  // each compared cell, in pair order.
+  const dunnettL = () =>
+    pairs.map((c) => {
+      const ni = cells[c.i].values.length;
+      const nc = cells[control].values.length;
+      return Math.sqrt(ni / (ni + nc));
+    });
   const rCode =
-    method === "tukey"
-      ? `${R_PTUKEY};c(${pairs.map((c, k) => `p${k}=ptk(${Math.abs(c.t) * Math.SQRT2},${nmeans},${dfResid})`).join(",")})`
-      : `c(${pairs.map((c, k) => `p${k}=pmin(1,${m}*2*pt(${-Math.abs(c.t)},${dfResid}))`).join(",")})`;
+    method === "games-howell"
+      ? `${R_PTUKEY};c(${pairs.map((c, k) => `p${k}=ptk(${Math.abs(c.t) * Math.SQRT2},${cells.length},${c.df})`).join(",")})`
+      : method === "tukey"
+        ? `${R_PTUKEY};c(${pairs.map((c, k) => `p${k}=ptk(${Math.abs(c.t) * Math.SQRT2},${cells.length},${dfResid})`).join(",")})`
+      : method === "dunnett"
+        ? `${R_MAXIMUM_T};l<-c(${dunnettL().join(",")});c(${pairs.map((c, k) => `p${k}=dun(${c.t},l,${dfResid})`).join(",")})`
+        : `c(${pairs.map((c, k) => `p${k}=2*pt(${-Math.abs(c.t)},${dfResid})`).join(",")})`;
   const v = await evalNamedVector(rCode);
-  return pairs.map((c, k) => ({ group1: c.label1, group2: c.label2, diff: c.diff, p: v[`p${k}`] ?? null }));
+  const raw = pairs.map((_, k) => v[`p${k}`] ?? null);
+  let rows: ComparisonRow[] = pairs.map((c, k) => ({
+    group1: c.label1,
+    group2: c.label2,
+    diff: c.diff,
+    p: raw[k],
+  }));
+  if (method === "bonferroni") {
+    rows = rows.map((r) => ({ ...r, p: r.p === null ? null : Math.min(1, m * r.p) }));
+  } else if (method === "sidak" || method === "holm-sidak") {
+    const adjusted = adjustPValues(raw, method);
+    rows = rows.map((r, k) => ({ ...r, p: adjusted[k] }));
+  } else if (method === "fdr" && fdr) {
+    const adjusted = adjustFdrPValues(raw, fdr.method, fdr.q);
+    rows = rows.map((r, k) => ({
+      ...r,
+      p: adjusted[k],
+      rawP: raw[k],
+      significant: adjusted[k] !== null && adjusted[k] < fdr.q / 100,
+    }));
+  }
+  return rows;
 }
 
 /** The terms Prism tests for these factors, as labels ("Treatment",
@@ -204,7 +319,10 @@ export async function runMultifactorAnova(
   let dropped = 0;
   for (let r = 0; r < rowCount; r++) {
     const v = response.byRow[r];
-    const rowLevels = factors.map((f) => textOf(f.cells[r]));
+    // Canonical level names (seq 359): a case-variant spelling pools into
+    // the level `levels` shows, so the combination check and the R factor
+    // see one level per group, not one per spelling.
+    const rowLevels = factors.map((f, i) => canonicalLevelOf(levels[i], textOf(f.cells[r])));
     if (v == null || rowLevels.some((l) => l === undefined)) {
       dropped++;
       continue;
@@ -218,7 +336,9 @@ export async function runMultifactorAnova(
         "No row has both a response value and a level for every factor — enter values, or pick factors the rows have levels for.",
     };
   }
-  if (sd(values) === 0) {
+  // Scale-invariant constancy: sd() underflows to 0 at 1e-308 magnitudes,
+  // which refused perfectly varying tiny responses as "constant".
+  if (values.every((v) => v === values[0])) {
     return {
       error:
         `“${response.name}” is constant on the complete rows — Multifactor ANOVA cannot fit a model when the response ` +
@@ -253,14 +373,24 @@ export async function runMultifactorAnova(
   }
 
   const posthoc = params?.posthoc ?? "none";
-  // POSTHOCS also carries the Šídák / Holm–Šídák / LSD options other ANOVAs
-  // offer — this runner only does Tukey and Bonferroni, so refuse those here
-  // rather than silently running Bonferroni under a Šídák label.
-  if (posthoc !== "none" && posthoc !== "tukey" && posthoc !== "bonferroni") {
+  // The runner offers the pooled-MSE suite in MULTIFACTOR_POSTHOCS — refuse
+  // anything else (a saved file naming another family's posthoc) rather than
+  // silently running it under a wrong label.
+  if (!(MULTIFACTOR_POSTHOCS as readonly string[]).includes(posthoc)) {
     return {
       error:
-        `“${posthoc}” multiple comparisons are not available for multifactor ANOVA — ` + `choose Tukey or Bonferroni.`,
+        `“${posthoc}” multiple comparisons are not available for multifactor ANOVA — ` +
+        `choose Tukey, Bonferroni, Šídák, Holm–Šídák, Fisher's LSD, Dunnett, Games-Howell or the FDR approach.`,
     };
+  }
+  if (posthoc === "fdr") {
+    if (params?.fdrMethod !== undefined && !(FDR_METHODS as readonly string[]).includes(params.fdrMethod)) {
+      return {
+        error: `“${params.fdrMethod}” is not an FDR method — choose Benjamini-Hochberg, Benjamini-Krieger-Yekutieli or Benjamini-Yekutieli.`,
+      };
+    }
+    const qError = params?.fdrQ === undefined ? undefined : fdrQError(params.fdrQ);
+    if (qError) return { error: qError };
   }
   const posthocTerm: Term | undefined =
     posthoc === "none"
@@ -277,7 +407,14 @@ export async function runMultifactorAnova(
   }
 
   const rFactor = (i: number) => `factor(c(${at.map((row) => rStr(row[i]!)).join(",")}))`;
-  const setup = `v<-${rVec(values)};${factors.map((_, i) => `F${i + 1}<-${rFactor(i)}`).join(";")}`;
+  // Extreme magnitudes only: center and divide the response by its max
+  // magnitude so drop1's sums of squares neither overflow nor underflow;
+  // SS, mse and sstot below are ×sc² back (NA — blank, never left scaled —
+  // when sc² itself overflows/underflows, with the scaled `…SSSc`/
+  // `sstotSc` copies kept for the eta² ratios). At ordinary magnitudes
+  // the response runs raw, exactly as before (centering shifts last-digit
+  // rounding in drop1's RSS differences, which the reference fixtures pin).
+  const setup = `v<-${rVec(values)};vc<-v-mean(v);sc<-max(abs(vc));if(sc>1e100||(sc>0&&sc<1e-100))v<-vc/sc else sc<-1;sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else NA;${factors.map((_, i) => `F${i + 1}<-${rFactor(i)}`).join(";")}`;
   const formula = factors.length === 1 ? "v~F1" : `v~(${factors.map((_, i) => `F${i + 1}`).join("+")})^3`;
   // Type III sums of squares (matches GraphPad Prism on unbalanced designs; on
   // balanced designs Type I = II = III, so nothing changes there). Base-R recipe:
@@ -307,17 +444,26 @@ export async function runMultifactorAnova(
       .map(
         (t) =>
           `${keyOf(t.rTerm)}F=${pick(t.rTerm, '"F value"')},${keyOf(t.rTerm)}Df=${pick(t.rTerm, "Df")},` +
-          `${keyOf(t.rTerm)}P=${pick(t.rTerm, '"Pr(>F)"')},${keyOf(t.rTerm)}SS=${pick(t.rTerm, '"Sum of Sq"')},` +
+          `${keyOf(t.rTerm)}P=${pick(t.rTerm, '"Pr(>F)"')},${keyOf(t.rTerm)}SS=${pick(t.rTerm, '"Sum of Sq"')}*sc2,${keyOf(t.rTerm)}SSSc=${pick(t.rTerm, '"Sum of Sq"')},` +
           `${keyOf(t.rTerm)}Lo=ec${keyOf(t.rTerm)}[1],${keyOf(t.rTerm)}Hi=ec${keyOf(t.rTerm)}[2]`,
       )
-      .join(",")},dfResid=dfr,mse=mse,sstot=sstot)`;
+      .join(",")},dfResid=dfr,mse=if(is.finite(sc2))mse*sc2 else NA,mseS=mse,vscale=sc,sstot=sstot*sc2,sstotSc=sstot)`;
 
   const v = await evalNamedVector(rCode);
-  const ssResid = v.mse != null && v.dfResid != null ? v.mse * v.dfResid : null;
+  // Ratios from the scaled SS throughout (the raw SS/sstot are NA where
+  // sc² overflowed/underflowed; at ordinary magnitudes scaled = raw).
+  const ssResid =
+    v.mseS != null && v.dfResid != null ? v.mseS * v.dfResid : v.mse != null && v.dfResid != null ? v.mse * v.dfResid : null;
+  const sstot = v.sstotSc ?? v.sstot;
   const effect = (term: Term) => {
-    const ss = v[`${keyOf(term.rTerm)}SS`] ?? null;
+    // drop1's Sum of Sq is an RSS difference: mathematically >= 0, so a
+    // negative value is rounding dust (centering the response shifts
+    // which terms land on -1e-16 rather than exact 0) — clamp it, or
+    // eta/partial go tiny-negative and Cohen's f sqrt()s a negative.
+    const ssRaw = v[`${keyOf(term.rTerm)}SSSc`] ?? v[`${keyOf(term.rTerm)}SS`] ?? null;
+    const ss = ssRaw != null && ssRaw < 0 ? 0 : ssRaw;
     const partial = ss != null && ssResid != null ? ss / (ss + ssResid) : null;
-    const eta = ss != null && v.sstot != null && v.sstot !== 0 ? ss / v.sstot : null;
+    const eta = ss != null && sstot != null && sstot !== 0 ? ss / sstot : null;
     // Prism's Source of Variation Summary, per term (seq 389): % of total
     // variation = 100 × eta squared; Cohen's f = √(partial / (1 − partial)),
     // the same formula effectSizeRow uses — null when partial is null, 1
@@ -325,22 +471,58 @@ export async function runMultifactorAnova(
     const pctTotal = eta != null ? 100 * eta : null;
     const cohensF =
       partial == null || !Number.isFinite(partial) || partial >= 1 ? null : Math.sqrt(partial / (1 - partial));
+    // Omega squared / partial omega squared (Hays, 1994; Lakens, 2013): the
+    // Type III SS with the chance-expected share (df·MSE) removed — as
+    // computed, never clipped. The partial value's 95% CI reuses the
+    // partial eta bounds below (population partial ω² = partial η²,
+    // Steiger 2004 Eqs. 13/16); the total value has no CI here — it
+    // depends on the other terms' noncentralities.
+    // Scaled quantities throughout (sweep 128): `ss`, `ssResid` and
+    // `sstot` are the scaled copies, so the MSE must be the scaled one
+    // too — the raw `v.mse`/`v.sstot` are ×sc² (or NA when sc² itself is
+    // unrepresentable), which mixed scales and broke omega at extreme
+    // magnitudes while every sibling ANOVA stayed scale-consistent.
+    const dfTerm = v[`${keyOf(term.rTerm)}Df`] ?? null;
+    const mseS = v.mseS ?? v.mse;
+    const adjSS = ss != null && dfTerm != null && mseS != null ? ss - dfTerm * mseS : null;
+    const omega =
+      adjSS != null && sstot != null && mseS != null && sstot + mseS > 0
+        ? adjSS / (sstot + mseS)
+        : null;
+    const partialOmega =
+      adjSS != null && ssResid != null && ss != null && mseS != null && ss + ssResid + mseS > 0
+        ? adjSS / (ss + ssResid + mseS)
+        : null;
     return [
       { label: `${term.label} F`, value: v[`${keyOf(term.rTerm)}F`] ?? null },
       { label: `${term.label} DFn`, value: v[`${keyOf(term.rTerm)}Df`] ?? null },
       pRow(`${term.label} P value`, v[`${keyOf(term.rTerm)}P`] ?? null),
-      { label: `${term.label} % of total variation`, value: pctTotal },
-      { label: `${term.label} eta squared`, value: eta },
-      { label: `${term.label} partial eta squared`, value: partial },
-      // Partial eta squared's 95% CI (seq 392), flat rows in the same stats
-      // table — the same label style the sibling ANOVAs' ciRows use.
-      ...ciRows(
-        "two-sided",
-        v[`${keyOf(term.rTerm)}Lo`] ?? null,
-        v[`${keyOf(term.rTerm)}Hi`] ?? null,
-        `${term.label} partial eta squared `,
-      ),
-      { label: `${term.label} Cohen's f`, value: cohensF },
+      ...(params?.effectSizes === false
+        ? []
+        : [
+            { label: `${term.label} % of total variation`, value: pctTotal },
+            { label: `${term.label} eta squared`, value: eta },
+            { label: `${term.label} partial eta squared`, value: partial },
+            { label: `${term.label} omega squared`, value: omega },
+            { label: `${term.label} partial omega squared`, value: partialOmega },
+            // Partial eta squared's 95% CI (seq 392), flat rows in the same stats
+            // table — the same label style the sibling ANOVAs' ciRows use.
+            ...ciRows(
+              "two-sided",
+              v[`${keyOf(term.rTerm)}Lo`] ?? null,
+              v[`${keyOf(term.rTerm)}Hi`] ?? null,
+              `${term.label} partial eta squared `,
+            ),
+            // Partial omega squared's 95% CI: the same λ bounds (see the
+            // omega note above) under its own label.
+            ...ciRows(
+              "two-sided",
+              v[`${keyOf(term.rTerm)}Lo`] ?? null,
+              v[`${keyOf(term.rTerm)}Hi`] ?? null,
+              `${term.label} partial omega squared `,
+            ),
+            { label: `${term.label} Cohen's f`, value: cohensF },
+          ]),
     ];
   };
   const stats = [...terms.flatMap(effect), { label: "DFd (residual)", value: v.dfResid ?? null }];
@@ -364,8 +546,49 @@ export async function runMultifactorAnova(
   );
 
   const cells = posthocTerm ? termCells(posthocTerm, { values, at }) : [];
+  // At extremes where the raw mse is unrepresentable, run on scaled cells
+  // with the scaled mse (t/P unchanged) and multiply differences back.
+  // The restored mse can round to 0 rather than NA (mseS > 0 but
+  // mseS × sc² underflows) — selecting that 0 gave zero standard errors
+  // and Infinity t's, so the scaled path also takes mse === 0 when the
+  // scaled mse is positive. Cells are centered on one shared origin
+  // before dividing (the fit centers by the grand mean; differences are
+  // shift-invariant and the shift is exact for clustered values).
+  const mfVscale = v.vscale ?? 1;
+  const mfScaled = (v.mse == null || v.mse === 0) && v.mseS != null && v.mseS > 0 && mfVscale !== 1;
+  const mfOrigin = cells[0]?.values[0] ?? 0;
+  const comparisonsRaw =
+    posthoc === "none" || !posthocTerm
+      ? undefined
+      : await runPosthoc(
+          mfScaled ? cells.map((c) => ({ ...c, values: c.values.map((x) => (x - mfOrigin) / mfVscale) })) : cells,
+          posthoc,
+          mfScaled ? v.mseS! : (v.mse ?? NaN),
+          v.dfResid ?? NaN,
+          params?.control,
+          posthoc === "fdr" ? { method: params?.fdrMethod ?? "bh", q: params?.fdrQ ?? 5 } : undefined,
+        );
+  if (comparisonsRaw && "error" in comparisonsRaw) return comparisonsRaw;
   const comparisons =
-    posthoc === "none" || !posthocTerm ? undefined : await runPosthoc(cells, posthoc, v.mse ?? NaN, v.dfResid ?? NaN);
+    comparisonsRaw && mfScaled
+      ? comparisonsRaw.map((c) => ({ ...c, diff: c.diff == null ? c.diff : c.diff * mfVscale }))
+      : comparisonsRaw;
+  const methodLabel =
+    posthoc === "tukey"
+      ? "Tukey's"
+      : posthoc === "bonferroni"
+        ? "Bonferroni-corrected"
+        : posthoc === "sidak"
+          ? "Šídák-corrected"
+          : posthoc === "holm-sidak"
+            ? "Holm–Šídák"
+            : posthoc === "lsd"
+              ? "Fisher's LSD (uncorrected)"
+              : posthoc === "dunnett"
+                ? `Dunnett's (vs. ${params?.control})`
+                : posthoc === "games-howell"
+                  ? "Games-Howell"
+                : fdrLabel(params?.fdrMethod ?? "bh", params?.fdrQ ?? 5);
   const cellCount = cellOrder.length;
   const tested =
     factors.length === 1
@@ -381,7 +604,18 @@ export async function runMultifactorAnova(
     `${values.length} complete rows in ${cellCount} cells` +
     (dropped > 0 ? `; ${dropped} row${dropped === 1 ? "" : "s"} left out (missing response or factor)` : "") +
     "." +
-    (posthoc === "none" || !posthocTerm ? "" : ` Multiple comparisons follow the ${posthocTerm.label} term.`);
+    (posthoc === "none" || !posthocTerm ? "" : ` Multiple comparisons follow the ${posthocTerm.label} term.`) +
+    (posthoc === "fdr" && comparisons
+      ? (() => {
+          const q = (params?.fdrQ ?? 5) / 100;
+          const discoveries = comparisons.filter((c) => c.p != null && c.p < q).length;
+          return (
+            ` ${fdrLabel(params?.fdrMethod ?? "bh", params?.fdrQ ?? 5)}: ${discoveries} of ${comparisons.length} ` +
+            `comparison${comparisons.length === 1 ? " is" : "s are"} discoveries (adjusted P < ${q}). ` +
+            "The P values are FDR-adjusted."
+          );
+        })()
+      : "");
   return {
     testType: "multifactor-anova",
     subtitle: "Multifactor ANOVA",
@@ -390,9 +624,10 @@ export async function runMultifactorAnova(
     notes,
     comparisons,
     comparisonsLabel: comparisons?.length
-      ? `${posthoc === "tukey" ? "Tukey's" : "Bonferroni-corrected"} multiple comparisons test ` +
+      ? `${methodLabel} multiple comparisons test ` +
         `(${posthocTerm!.label} ${posthocTerm!.label.includes(":") ? "cell means" : "means"})`
       : undefined,
+    ...(posthoc === "fdr" && comparisons ? { comparisonsQValues: true } : {}),
   };
 }
 

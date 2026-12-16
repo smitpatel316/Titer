@@ -31,6 +31,7 @@ export type GraphType =
   | "mean-error"
   | "column-hbars"
   | "xy-scatter"
+  | "xy-box"
   | "xy-bar"
   | "xy-area"
   | "xy-spikes"
@@ -50,6 +51,7 @@ export type GraphType =
   | "logistic-curve"
   | "heatmap"
   | "survival"
+  | "competing-risks-cif"
   | "pow-stacked"
   | "forest-plot"
   | "volcano"
@@ -69,6 +71,11 @@ export type GraphType =
   | "monte-carlo-histogram"
   | "bubble-plot"
   | "histogram"
+  | "density-plot"
+  | "ridgeline-plot"
+  | "raincloud-plot"
+  | "slopegraph"
+  | "waterfall"
   | "qq-plot"
   | "residuals"
   // Multiple Variables kinds (Prism 11.1 gallery, seq 209): Prism-named
@@ -100,9 +107,9 @@ export type GraphType =
 export const GRAPH_CHOICES = {
   center: ["mean", "median", "geomean"],
   error: ["none", "sd", "sem", "ci", "range", "iqr", "geosd", "geoci"],
-  xScale: ["linear", "log10", "log2"],
-  yScale: ["linear", "log10", "log2"],
-  y2Scale: ["linear", "log10", "log2"],
+  xScale: ["linear", "log10", "log2", "ln"],
+  yScale: ["linear", "log10", "log2", "ln"],
+  y2Scale: ["linear", "log10", "log2", "ln"],
   // A date/elapsed X axis's tick labels (seq 332 part D): the display format
   // for the dates / elapsed times on an XY graph's X axis. Literal lists,
   // not spreads of axis-dates.ts: the mcp-coverage gate parses these arrays
@@ -125,7 +132,13 @@ export const GRAPH_CHOICES = {
   // exactly), Expanded (a low-discrepancy spread that breaks visual patterns),
   // Aligned (no spread: dots stacked in a column — Prism's aligned dot plot).
   scatterStyle: ["standard", "classic", "expanded", "aligned"],
-  xyStyle: ["points", "line", "points+line"],
+  // "spaghetti" (seq 362): one connecting line per replicate across X, points shown.
+  xyStyle: ["points", "line", "points+line", "spaghetti"],
+  // Bar value annotations (seq 360): each bar's value written outside or inside it.
+  barLabels: ["none", "outside", "inside"],
+  // Plotting order (seq 363): which trace kind draws last (on top). "default"
+  // keeps the builder's order, as every graph drew before.
+  plotOrder: ["default", "points-on-top", "bars-on-top", "lines-on-top"],
   xyReplicates: ["mean", "each"],
   pieValue: ["sum", "mean"],
   groupLayout: ["interleaved", "separated", "superimposed"],
@@ -133,6 +146,13 @@ export const GRAPH_CHOICES = {
   // when every row holding data is titled by a number (times, doses).
   rowsAt: ["order", "values"],
   sigDisplay: ["stars", "pvalue", "pvalue-eq", "letters"],
+  // A significance bracket label's place (seq 422): above its bar (the
+  // default, as always) or below it, between the bar and what the bracket
+  // clears. Letters keep their own placement (lettersLocation).
+  sigLabelPosition: ["above", "below"],
+  // A survival curve's censor mark (seq 398): the vertical tick
+  // (line-ns-open, the default as always), a plus, or an x.
+  censorSymbol: ["tick", "plus", "x"],
   // Compact Letter Display format (Prism's Format CLD dialog): where the
   // letters sit — above the data, or outside the graphing area in one row
   // per letter (outside only allows stacked); their direction — auto
@@ -166,7 +186,15 @@ export const GRAPH_CHOICES = {
     "circle-open-dot", "square-open-dot", "diamond-open-dot", "triangle-up-open-dot", "triangle-down-open-dot"],
   lineDash: ["solid", "dash", "dot", "dashdot"],
   errorDirection: ["both", "above"],
+  // How error is drawn on a line-shaped graph (seq 721): whiskers with
+  // caps ("bars", and "caps" — the name a Helix 1.1.5 file may carry for
+  // the same look), or a shaded band around the line of centers.
+  errorStyle: ["bars", "caps", "band"],
   background: ["white", "transparent"],
+  // The frame around the plot (seq 409): the box (spines on all four
+  // sides), open (left + bottom spines only, as graphs have always
+  // drawn), or none (no spines; ticks and labels stay).
+  frameStyle: ["box", "open", "none"],
   gridX: ["none", "major", "major-minor"],
   gridY: ["none", "major", "major-minor"],
   tickDirection: ["outside", "inside", "none"],
@@ -199,7 +227,31 @@ export const GRAPH_LIMITS = {
   fitWidth: { min: 0.5, max: 6 },
   bandFill: { min: 0, max: 1 },
   axisWidth: { min: 0.5, max: 6 },
+  // Per-spine thickness (seq 411), each clamped like the shared axis width.
+  xSpineWidth: { min: 0.5, max: 6 },
+  ySpineWidth: { min: 0.5, max: 6 },
+  y2SpineWidth: { min: 0.5, max: 6 },
+  /** The Y axis title's place along its axis (seq 412), as a fraction of
+   *  the plot height: 0 at the bottom, 1 at the top. */
+  yTitleLocation: { min: 0, max: 1 },
+  /** The Y axis title's rotation (seq 412), in degrees. */
+  yTitleRotation: { min: -180, max: 180 },
+  /** Category tick labels shown: every Nth (seq 414). */
+  catTickSkip: { min: 1, max: 50 },
+  /** Category tick labels' angle (seq 414), in degrees. */
+  catTickRotate: { min: -90, max: 90 },
   errorCaps: { min: 0, max: 20 },
+  errorBandOpacity: { min: 0, max: 1 },
+  /** Screen-only point cap (seq 371): 0 = draw every point. Above it the
+   *  screen stride-thins points (saying so on the figure); exports always
+   *  draw the full data. */
+  screenPointCap: { min: 0, max: 1_000_000 },
+  sigWidth: { min: 0.5, max: 6 },
+  whiskerWidth: { min: 0, max: 1 },
+  guideWidth: { min: 0.5, max: 6 },
+  survivalBandFill: { min: 0, max: 1 },
+  censorSize: { min: 2, max: 24 },
+  censorWidth: { min: 0.5, max: 6 },
   tickLength: { min: 0, max: 20 },
   xTitleGap: { min: 0, max: 40 },
   yTitleGap: { min: 0, max: 40 },
@@ -208,11 +260,21 @@ export const GRAPH_LIMITS = {
   lettersSize: { min: 6, max: 36 },
   sigSize: { min: 8, max: 48 },
   sigGap: { min: -40, max: 30 },
+  /** A bracket end's drop, as a multiple of the bracket spacing unit
+   *  (seq 422; omitted: 0.35, as always; 0 draws the bar alone). */
+  sigEndLength: { min: 0, max: 2 },
+  /** The Number at Risk table's own text size, px (seq 398/423; omitted:
+   *  the graph's text size, as always). */
+  survivalAtRiskSize: { min: 6, max: 28 },
   volcanoLabelCount: { min: 0, max: 50 },
   volcanoFcThreshold: { min: 0, max: Infinity },
   volcanoPThreshold: { min: 0, max: Infinity },
   /** A bubble plot's largest symbol, in px of diameter (its smallest is 3 px). */
   bubbleMaxSize: { min: 4, max: 200 },
+  /** A density graph's bandwidth multiplier on Silverman's rule (1 = the rule). */
+  densityBandwidth: { min: 0.05, max: 10 },
+  /** A ridgeline plot's ridge height in slot units (see GraphOptions). */
+  ridgelineOverlap: { min: 0.1, max: 3 },
   /** The biplot's plotted components, 1-based (PC1 vs PC2 by default);
    *  clamped to the components the linked PCA actually reported. */
   pcaX: { min: 1, max: 20 },
@@ -255,6 +317,48 @@ export interface AxisBreak {
   gapPercent: number;
   ranges: AxisSegmentRange[];
 }
+
+/** A scale bar on an axis (seq 401): a bar of `length` in the axis's data
+ *  units (microscopy's "10 µm" bar, a timeline's "5 min" bar), drawn inside
+ *  the plot along that axis. `label` is drawn over the bar; omitted, the
+ *  length itself is written out like the axis's tick labels. `color`
+ *  omitted: the axis ink. Omitted on `GraphOptions`: no bar, as before. */
+export interface ScaleBar {
+  length: number;
+  label?: string;
+  color?: string;
+}
+
+/** An inset/zoom panel (parity/graph-inset-zoom): a small second axes pair
+ *  duplicating the main panel's traces inside the zoom window, drawn over
+ *  the main plot at `xDomain`/`yDomain` (fractions of the figure). It is a
+ *  linked view, not a snapshot: every draw rebuilds it from the same source
+ *  data through the same pipeline (`withInset` in graph-inset.ts), so source
+ *  edits flow through on the next regeneration. Omitted on `GraphOptions`:
+ *  no inset, as before. Numeric linear axes only — a log or category axis
+ *  keeps the inset undrawn. */
+export interface GraphInset {
+  /** The zoom window on the X axis (data units, both ends inclusive). */
+  xMin: number;
+  xMax: number;
+  /** The zoom window on the Y axis (data units, both ends inclusive). */
+  yMin: number;
+  yMax: number;
+  /** The inset's box across the figure, as Plotly axis domains ([lo, hi]). */
+  xDomain: [number, number];
+  yDomain: [number, number];
+}
+
+/** The inset a graph starts from when one is requested with no window of its
+ *  own (e.g. a future Format-panel toggle): the top-right of the plot. */
+export const DEFAULT_GRAPH_INSET: GraphInset = {
+  xMin: 0,
+  xMax: 1,
+  yMin: 0,
+  yMax: 1,
+  xDomain: [0.55, 0.95],
+  yDomain: [0.55, 0.95],
+};
 
 /**
  * Display options for a graph node. A superset across the families — each graph
@@ -306,8 +410,35 @@ export interface GraphOptions {
   scatterStyle: Choice<"scatterStyle">;
   // Estimation plot: draw violins behind the raw points (else a scatterplot).
   estimationViolin: boolean;
-  // XY scatter: markers only, connecting line only, or both
+  // XY scatter: markers only, connecting line only, both, or spaghetti
+  // (one line per replicate across X, seq 362).
   xyStyle: Choice<"xyStyle">;
+  // Bar value annotations (seq 360): each bar labelled with its value, outside
+  // or inside the bar. Absent (or "none"): no labels, as every bar graph drew
+  // before. Only the bar-chart builders read it (stacked/floating bars and
+  // histograms do not label).
+  barLabels?: Choice<"barLabels">;
+  // Bars' baseline (seq 364) in value units: bars run from here to their
+  // value instead of from 0. Absent (or 0): from 0, as before. Plotly's
+  // `base`, so exports draw it identically.
+  barBaseline?: number;
+  // Plotting order (seq 363): the trace kind drawn last (on top). Absent (or
+  // "default"): the builder's own order. Applied to the base chart's traces
+  // in buildBaseFigure / the graph view; analysis overlays stay on top.
+  plotOrder?: Choice<"plotOrder">;
+  // Grand mean / median reference lines (seq 369): a dashed line across the
+  // plot at the mean (or median) of every drawn value, labelled with its
+  // value. Absent: no line. On a right-Y graph the pooled values include the
+  // right-axis set's, as drawn.
+  grandMean?: boolean;
+  grandMedian?: boolean;
+  // Points nudged by hand (seq 365): by point key (`"<column>#<row>"`), how far
+  // (in data units) the point stands from its value. Where points carry
+  // keys: the XY scatter family (xy-scatter incl. spaghetti, xy-bar-scatter's
+  // scatter half) and the grouped points (grouped-scatter, bars incl.
+  // horizontal with points shown over replicates). Absent: every point at
+  // its value.
+  pointOffsets?: Record<string, Place>;
   // An XY table's replicates: each X's center and error (`center`, `error`), or each value.
   xyReplicates: Choice<"xyReplicates">;
   // X error bars on XY graphs (Prism's X-error subcolumn, imported as the
@@ -339,9 +470,13 @@ export interface GraphOptions {
   title: string;
   xLabel: string;
   yLabel: string;
-  // Each axis's scale: linear, or logarithmic with ticks at powers of 10 or of 2, where the
-  // graph offers it (its module's `axes`). Horizontal bars keep the value axis's settings
-  // in the y keys and the rows' in the x keys, though they draw them across.
+  // Each axis's scale: linear, or logarithmic with ticks at powers of 10, of 2
+  // or of e (seq 403 "ln" — ticks at e^k, drawn on Plotly's log10 axis like
+  // log2's powers of 2), where the graph offers it (its module's `axes`).
+  // Horizontal bars keep the value axis's settings in the y keys and the
+  // rows' in the x keys, though they draw them across. Values at or under 0
+  // have no place on any log scale: they are left out and the Format panel
+  // counts them (the shared log-left-out guard, ln included).
   xScale: Choice<"xScale">;
   yScale: Choice<"yScale">;
   // Each axis of values' range, all optional (blank: auto): min and max, and the step
@@ -362,6 +497,9 @@ export interface GraphOptions {
   xBreak?: AxisBreak;
   yBreak?: AxisBreak;
   y2Break?: AxisBreak;
+  // An inset/zoom panel (see GraphInset): a second axes pair duplicating the
+  // main panel's scatter traces inside the zoom window. Omitted: no inset.
+  inset?: GraphInset;
   // Right (second) Y axis (XY family only): one Y data set plotted against a
   // right-hand axis, with its own title, scale and range; the rest stay on the
   // left. `rightYDataset` names the set (max one by construction); blank = off.
@@ -375,8 +513,9 @@ export interface GraphOptions {
   y2Max?: number;
   y2Step?: number;
   // Each axis's number format (see AxisNumberFormat): omitted = automatic.
-  // Applied to numeric linear axes only — category axes, log axes (whose
-  // ticks are the powers) and custom-tick axes keep their own labels.
+  // Applied to numeric axes — on a log axis (seq 404) the listed power
+  // tickvals are relabelled in the format instead of the powers' own
+  // labels. Category axes and custom-tick linear axes keep their labels.
   xNumberFormat?: AxisNumberFormat;
   yNumberFormat?: AxisNumberFormat;
   y2NumberFormat?: AxisNumberFormat;
@@ -395,6 +534,14 @@ export interface GraphOptions {
   xMaxConstant?: string;
   // A histogram's bin width, in the values' units; omitted (or 0 and under), R's own bins.
   binWidth?: number;
+  // Density graphs (density-plot / ridgeline-plot): the Gaussian KDE's
+  // bandwidth as a multiple of Silverman's rule of thumb (R bw.nrd0; see
+  // lib/kde.ts). 1 is the rule itself; larger smooths more.
+  densityBandwidth?: number;
+  // A ridgeline plot's ridge height in slot units: each density is scaled
+  // so its peak stands this tall over its baseline (1.4 by default, so a
+  // ridge overlaps the one below it).
+  ridgelineOverlap?: number;
   // FlowJo (flow) graphs (seq 442): a flow graph reads its events from the
   // event store (src/flow/store.ts), not from a table — these options name
   // the sample and the parameters it plots. Omitted: the graph draws its
@@ -432,6 +579,14 @@ export interface GraphOptions {
   sigEnds?: boolean;
   sigSize?: number;
   sigGap?: number;
+  // Bracket formatting completion (seq 422): the ends' drop as a multiple
+  // of the bracket spacing unit (omitted: 0.35, as always; 0 the bar
+  // alone), where the label stands (above its bar, as always, or below
+  // it), and the label's own color (none: the ink). Letters keep their
+  // own placement and color above.
+  sigEndLength?: number;
+  sigLabelPosition?: Choice<"sigLabelPosition">;
+  sigLabelColor?: string;
   // Compact Letter Display format (see GRAPH_CHOICES above for the option
   // sets): where the letters sit, their direction, their identifiers, their
   // font family, their size in px, their color, and whether the size is
@@ -485,6 +640,11 @@ export interface GraphOptions {
   // fitted counts from (see observed-fitted.ts) — the graph runs the same
   // cached runAnalysis result.
   poissonAnalysisId?: string;
+  // Multiple logistic regression (Multiple Variables only): the sibling
+  // "Multiple logistic regression" analysis the same observed-vs-fitted
+  // graph draws its fitted probabilities from (seq 342) — observed 0/1
+  // against the model's predicted probability.
+  multiLogisticAnalysisId?: string;
   // Multiple linear regression (Multiple Variables only): the sibling
   // "Multiple regression" analysis a covariance heatmap draws its
   // coefficients' covariance matrix from (see covariance-heatmap.ts) —
@@ -512,6 +672,14 @@ export interface GraphOptions {
   // the first two holding numbers.
   xVariable?: string;
   yVariable?: string;
+  // Cumulative-incidence graph (Multiple Variables only): its time and
+  // status variables (column names; status 0 = censored, 1, 2, … =
+  // event causes) and the optional grouping variable. Omitted, the
+  // first numeric column is time, the next is status, and there is no
+  // grouping.
+  crTimeVariable?: string;
+  crStatusVariable?: string;
+  crGroupVariable?: string;
   // A Multiple Variables table's bubble plot (Prism 9): X and Y set the location; a
   // third variable sets each symbol's size (area ∝ value) and a fourth, optionally,
   // its color — a gradient for numbers, one palette color per value for text.
@@ -535,6 +703,21 @@ export interface GraphOptions {
   // table's cells, each group's center on its row).
   heatmapShowValues: boolean;
   heatmapShowScale: boolean;
+  // Heatmap formatting completion (seq 357): the cell gap in px between
+  // cells, the colour scale's limits (blank: the data's own range; the
+  // covariance heatmap's symmetric auto limits stand unless set), the
+  // shown values' font size (blank: the axis font less 3, as before)
+  // and decimal places (blank: the shared 4-significant-figure num()),
+  // and the colour legend's title. All omitted: the heatmap draws
+  // exactly as it did before. The covariance heatmap always shows its
+  // values (it has no Show-values toggle of its own) but honours the
+  // rest.
+  heatmapGap?: number;
+  heatmapZMin?: number;
+  heatmapZMax?: number;
+  heatmapCellSize?: number;
+  heatmapDecimals?: number;
+  heatmapColorbarTitle?: string;
   // Survival curve (Survival and XY tables) — see survival.ts. Two data entry modes:
   // "codes" = one row per subject, cell is an event code (1 = event, 0 = censored)
   // at the paired X (time); computed via Kaplan-Meier. "counts" = cell is the
@@ -545,6 +728,18 @@ export interface GraphOptions {
   survivalShowCensors: boolean;
   survivalShowBand: boolean; // each Kaplan-Meier curve's 95% confidence band (event codes)
   survivalShowAtRisk: boolean; // the Number at Risk table under the curve, at each X-axis major tick
+  // Survival formatting completion (seq 398/423): the censor marks' shape
+  // (omitted: the tick, as always) and the at-risk table's own text size
+  // (omitted: the graph's text size). The table now also draws on a log
+  // time axis, at 1/2/5 (×10ᵏ, or 2ᵏ on a log2 axis) ticks.
+  censorSymbol?: Choice<"censorSymbol">;
+  survivalAtRiskSize?: number;
+  // ROC curve: which truth value counts as positive ("1", "Diseased", …) —
+  // the graph's own choice, set in the Data section or by MCP. Omitted: the
+  // largest distinct truth value (the ROC analysis's default). A value that
+  // is not one of the truth column's labels falls back to that default, so
+  // a renamed outcome never draws an empty or inverted curve silently.
+  rocPositive?: string;
   // Volcano plot of a Multiple Variables or XY table: it plots columns the user already
   // has. `volcanoX`/`volcanoY`/`volcanoLabel` are column names:
   // X = effect size (e.g. log2 fold change; an XY table's X column), Y = a significance
@@ -598,6 +793,15 @@ export interface GraphOptions {
   // Every series line's thickness (px) and dashes; a series' dashes win.
   lineWidth: number;
   lineDash: LineDash;
+  // Connecting lines join across missing values instead of breaking at
+  // each gap (seq 367). Absent/false keeps the break — old files draw
+  // identically.
+  connectGaps?: boolean;
+  // Screen-only point decimation cap (seq 371): past this many points the
+  // screen draws a stride-thinned subset (named on the figure, like the
+  // dense layer's error-bar thinning) while every export draws all of
+  // them. Absent/0 = no decimation.
+  screenPointCap?: number;
   // The data sets it shows (columns, a grouped table's groups, an XY table's Y data sets),
   // by name; none: all of them. One table, many graphs of some of its data sets.
   sets?: string[];
@@ -624,6 +828,41 @@ export interface GraphOptions {
   errorCaps: number;
   errorColor?: string;
   errorDirection: Choice<"errorDirection">;
+  // Error as a shaded band instead of whiskers (seq 721, line-shaped
+  // graphs: XY scatter, grouped connected lines, mean-and-error line).
+  // Absent reads as "bars" — today's whiskers, so old files draw
+  // identically. `errorFill` colors the band (none: the error/series
+  // color); `errorBandOpacity` its strength (none: 0.25). A bar shape
+  // keeps its whiskers whatever this says.
+  errorStyle?: Choice<"errorStyle">;
+  errorFill?: string;
+  errorBandOpacity?: number;
+  // The legend (seq 723): absent is the automatic rule (shown once a
+  // graph has more than one series; a heatmap's color legend follows
+  // `heatmapShowScale`); false hides it, true shows it even for one
+  // series. A figure's shared legend still hides per-panel legends.
+  showLegend?: boolean;
+  // The mean-or-median connector line's color (seq 721/726): none is
+  // the guide gray it has always drawn in.
+  lineColor?: string;
+  // Fixed-look lines, styleable (seq 726); every one absent draws
+  // exactly as before: significance brackets (`sigWidth` 1.2px,
+  // `sigColor` the ink), volcano cutoff / residual zero / QQ identity
+  // guides (`guideColor`, `guideWidth`, `guideDash`), a survival
+  // curve's CI band fill (0.2) and censor ticks (9px, 1.5px), and a
+  // box's whisker cap width as a fraction of the box (0.5).
+  sigWidth?: number;
+  sigColor?: string;
+  guideColor?: string;
+  guideWidth?: number;
+  guideDash?: LineDash;
+  survivalBandFill?: number;
+  // Seq 398 remainder: the band's own color (none: the series color at
+  // survivalBandFill's opacity, as before).
+  survivalBandColor?: string;
+  censorSize?: number;
+  censorWidth?: number;
+  whiskerWidth?: number;
   // A regression's line or a fitted curve (Style ▸ Fit): thickness, dashes (none: a
   // linear regression's dashed, a curve solid) and color (none: its data set's); its 95%
   // band's fill and color (none: the line's).
@@ -636,6 +875,11 @@ export interface GraphOptions {
   // font size (px) for tick labels, axis titles, and the chart title.
   axisWidth: number;
   fontSize: number;
+  // The graph's own font face (seq 352): a known CSS family stack (see
+  // TEXT_FONT_FAMILIES in views/graphs/selected-text.ts). Omitted: the
+  // Default font preference, as before. A text element's own style
+  // (titleStyle &c.) still wins over it for that element.
+  fontFamily?: string;
   // One text element's own style (2.0.19 F13, Change > Selected Text…):
   // the graph title's, each axis title's, the legend's, the fit note's.
   // Omitted: the element draws in the defaults above. A style set on one
@@ -655,6 +899,113 @@ export interface GraphOptions {
   // Tick marks: which side of the spine they sit on, and how long they are (px).
   tickDirection: Choice<"tickDirection">;
   tickLength: number;
+  // Hidden axes (seq 401): true hides the axis spine, tick marks, tick
+  // labels, gridlines and title — the data keep their place, only the
+  // axis furniture goes (Prism's Format Axes "Hide axis"). Omitted
+  // (or false): the axis draws as before. The right axis's is `y2Hidden`.
+  xHidden?: boolean;
+  yHidden?: boolean;
+  y2Hidden?: boolean;
+  // Additional ticks (seq 402): tick positions in the axis's data units
+  // that the user adds by hand. Major ticks (`xTicks`…) are added to an
+  // axis that already lists its ticks (categories' powers, a log axis);
+  // on an automatic axis they become the tick set, replacing the
+  // automatic spacing — the Format panel says so. Minor ticks
+  // (`xMinorTicks`…) always add to the axis's own minor ticks. Neither
+  // set applies to a category or date axis, and neither is drawn on a
+  // broken axis (the break owns that axis's ticks) — all stated in the
+  // panel. Omitted: no added ticks, as before.
+  xTicks?: number[];
+  yTicks?: number[];
+  y2Ticks?: number[];
+  xMinorTicks?: number[];
+  yMinorTicks?: number[];
+  y2MinorTicks?: number[];
+  // Scale bars (seq 401): a bar of a stated length in data units along
+  // the axis, inside the plot (see ScaleBar). On a log axis the length
+  // is in data units from the bar's start, so the bar shortens toward
+  // the right/top; a bar longer than the axis span is not drawn.
+  // Omitted: no bar, as before.
+  xScaleBar?: ScaleBar;
+  yScaleBar?: ScaleBar;
+  y2ScaleBar?: ScaleBar;
+  // Row titles as X tick labels (seq 408): on a numeric X axis, each tick
+  // is labelled with its row's title instead of its number. Only where
+  // the X positions come from the table's rows (XY family); a log, date
+  // or broken X axis keeps its own ticks. Omitted: numbers, as before.
+  xRowTitleLabels?: boolean;
+  // The frame and page colours (seq 409): `frameStyle` (omitted: open,
+  // as graphs have always drawn), and custom paper/plot colours — hex
+  // `#rrggbb` — that replace the `background` choice's white/transparent
+  // when set, on screen and in every export format that carries a
+  // background (a per-export transparent background still wins there).
+  frameStyle?: Choice<"frameStyle">;
+  paperColor?: string;
+  plotColor?: string;
+  // Origin position (seq 410): where each axis crosses the other, in
+  // data units — `xOrigin` is the vertical crossing line's X value,
+  // `yOrigin` the horizontal one's Y value. Drawn as full-span lines in
+  // the crossed spine's colour and width; the edge spines stay. Numeric
+  // linear axes only (never log, category or date). Omitted: no lines.
+  xOrigin?: number;
+  yOrigin?: number;
+  // Per-spine colour and thickness (seq 411): each spine's own, over the
+  // shared axis ink and `axisWidth`. Omitted: the shared look, as before.
+  xSpineColor?: string;
+  ySpineColor?: string;
+  y2SpineColor?: string;
+  xSpineWidth?: number;
+  ySpineWidth?: number;
+  y2SpineWidth?: number;
+  // Y title placement (seq 412): where along the Y axis its title sits
+  // (0–1 of the plot height; omitted: centred at 0.5) and its rotation
+  // in degrees (omitted: −90, reading bottom-to-top as always). A
+  // non-default either one draws the title as a placed annotation
+  // instead of the axis title.
+  yTitleLocation?: number;
+  yTitleRotation?: number;
+  // Category tick controls (seq 414): show every Nth category label
+  // (`catTickSkip`, ≥1) and/or turn the labels to an angle
+  // (`catTickRotate`, degrees). Omitted: every label, auto-angled, as
+  // before (the draw-time fit may still thin crowded labels).
+  catTickSkip?: number;
+  catTickRotate?: number;
+  // Reversed axes (seq 406): true draws the axis high-to-low — an explicit
+  // range swaps its ends, an automatic one reverses. Limits already typed
+  // high-to-low XOR with it (the toggle flips the draw back to ascending).
+  // On a broken axis the break composes the same way: segments resolve in
+  // ascending data order and the display range flips ([1, 0]) when the XOR
+  // says reversed. Omitted (or false): the axis draws as before.
+  xReversed?: boolean;
+  yReversed?: boolean;
+  y2Reversed?: boolean;
+  // Minor ticks (seq 405): true draws the axis's computed minor ticks
+  // (log powers subdivided per scale; a linear axis's step or listed ticks
+  // fivefold), false suppresses the computed ones. Hand-listed seq-402
+  // minor ticks (`xMinorTicks`…) draw either way — they were typed by
+  // hand. Omitted: automatic — log10 (and ln) axes draw their minors as
+  // before, log2 and linear axes draw none beyond the gridlines' own.
+  // Neither applies on a broken axis (the break owns its ticks).
+  xShowMinorTicks?: boolean;
+  yShowMinorTicks?: boolean;
+  y2ShowMinorTicks?: boolean;
+  // Tick-label prefix/suffix (seq 407): wrapped around numeric tick labels
+  // ("~10 µg", "$5k"). On an axis that lists its ticks the labels are
+  // rewritten; on an automatic axis Plotly's tickprefix/ticksuffix carry
+  // them. Category labels are names, not numbers, and never take them.
+  // Omitted/empty: no wrapping, labels as before.
+  xTickPrefix?: string;
+  xTickSuffix?: string;
+  yTickPrefix?: string;
+  yTickSuffix?: string;
+  y2TickPrefix?: string;
+  y2TickSuffix?: string;
+  // Tick-label rotation (seq 407), degrees −180…180 (clamped at draw):
+  // Plotly's tickangle. Category axes take it too (their labels' main
+  // use). Omitted: the axis's own angle handling, as before.
+  xTickAngle?: number;
+  yTickAngle?: number;
+  y2TickAngle?: number;
   // The sheet behind the graph: white, or none (a PNG or SVG with a transparent background;
   // JPEG has no transparency and stays on white).
   background: Choice<"background">;
@@ -759,9 +1110,16 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
  *  a graph; the graph keeps everything else it had. */
 export interface GraphLayoutStyle {
   /** The axis labels, as the source graph had them: a layout carries them
-   *  (the issue names them), so applying one overwrites the target's. */
+   *  (the issue names them), so applying one overwriting the target's.
+   *  A built-in layout (lib/saved-layouts BUILT_IN_LAYOUTS) carries empty
+   *  labels as a sentinel — applying one keeps the target's own labels
+   *  (see applyBuiltInLayout). */
   xLabel: string;
   yLabel: string;
+  /** The right Y axis's label, when the source graph had one (parity2 L6).
+   *  Optional like the other post-seq-459 fields below: a layout saved
+   *  before they existed applies without touching the target's own. */
+  y2Label?: string;
   palette?: GraphPalette;
   series?: Record<string, SeriesStyle>;
   points?: Record<string, PointStyle>;
@@ -784,6 +1142,53 @@ export interface GraphLayoutStyle {
   errorCaps: number;
   errorColor?: string;
   errorDirection: Choice<"errorDirection">;
+  // Error as a shaded band instead of whiskers (seq 721, line-shaped
+  // graphs: XY scatter, grouped connected lines, mean-and-error line).
+  // Absent reads as "bars" — today's whiskers, so old files draw
+  // identically. `errorFill` colors the band (none: the error/series
+  // color); `errorBandOpacity` its strength (none: 0.25). A bar shape
+  // keeps its whiskers whatever this says.
+  errorStyle?: Choice<"errorStyle">;
+  errorFill?: string;
+  errorBandOpacity?: number;
+  // The legend (seq 723): absent is the automatic rule (shown once a
+  // graph has more than one series; a heatmap's color legend follows
+  // `heatmapShowScale`); false hides it, true shows it even for one
+  // series. A figure's shared legend still hides per-panel legends.
+  showLegend?: boolean;
+  // The mean-or-median connector line's color (seq 721/726): none is
+  // the guide gray it has always drawn in.
+  lineColor?: string;
+  // Fixed-look lines, styleable (seq 726); every one absent draws
+  // exactly as before: significance brackets (`sigWidth` 1.2px,
+  // `sigColor` the ink), volcano cutoff / residual zero / QQ identity
+  // guides (`guideColor`, `guideWidth`, `guideDash`), a survival
+  // curve's CI band fill (0.2) and censor ticks (9px, 1.5px), and a
+  // box's whisker cap width as a fraction of the box (0.5).
+  sigWidth?: number;
+  sigColor?: string;
+  guideColor?: string;
+  guideWidth?: number;
+  guideDash?: LineDash;
+  survivalBandFill?: number;
+  // Seq 398 remainder: the band's own color (none: the series color at
+  // survivalBandFill's opacity, as before).
+  survivalBandColor?: string;
+  censorSize?: number;
+  censorWidth?: number;
+  whiskerWidth?: number;
+  // Bracket / survival formatting completion (seq 398/422/423), when the
+  // source graph set them — the look, like the fixed-look lines above.
+  sigEndLength?: number;
+  sigLabelPosition?: Choice<"sigLabelPosition">;
+  sigLabelColor?: string;
+  censorSymbol?: Choice<"censorSymbol">;
+  survivalAtRiskSize?: number;
+  // Bar value labels and plotting order (seq 360/363), when the source graph
+  // set them: part of the look, so a layout carries them. The bar baseline
+  // stays out with the ranges (it is in the source graph's value units).
+  barLabels?: Choice<"barLabels">;
+  plotOrder?: Choice<"plotOrder">;
   axisWidth: number;
   fontSize: number;
   lettersFont: Choice<"lettersFont">;
@@ -797,6 +1202,92 @@ export interface GraphLayoutStyle {
   background: Choice<"background">;
   width: number;
   height: number;
+  // Hidden axes (seq 401): part of the look, so a layout carries them
+  // when the source graph set them. Additional ticks and scale bars
+  // stay out on purpose (they are in the source graph's data units and
+  // span — the data's, not the look's, like scales and ranges above).
+  xHidden?: boolean;
+  yHidden?: boolean;
+  y2Hidden?: boolean;
+  // Frame, page colours, spines, Y title placement and category ticks
+  // (seq 409/411/412/414): part of the look, so a layout carries them
+  // when the source graph set them. Row-title labels (408) and origin
+  // positions (410) stay out — they name the source graph's rows and
+  // data values, like its ranges.
+  frameStyle?: Choice<"frameStyle">;
+  paperColor?: string;
+  plotColor?: string;
+  xSpineColor?: string;
+  ySpineColor?: string;
+  y2SpineColor?: string;
+  xSpineWidth?: number;
+  ySpineWidth?: number;
+  y2SpineWidth?: number;
+  yTitleLocation?: number;
+  yTitleRotation?: number;
+  catTickSkip?: number;
+  catTickRotate?: number;
+  // Heatmap cell look (seq 357), when the source graph set it: the cell
+  // gap, the shown values' size and decimals, and the colour legend's
+  // title. The colour limits (`heatmapZMin`/`heatmapZMax`) stay out —
+  // they are ranges, the data's, like the axis ranges above.
+  heatmapGap?: number;
+  heatmapCellSize?: number;
+  heatmapDecimals?: number;
+  heatmapColorbarTitle?: string;
+  // ── Parity2 L6: the rest of the formatting bundle ─────────────────────
+  // Everything below is optional: captureLayoutStyle sets a field only
+  // when the source graph carries it (for the required-but-defaulted
+  // fields — date/elapsed formats, CLD placement, fitWidth, bandFill —
+  // only when it differs from DEFAULT_GRAPH_OPTIONS, sweep 128),
+  // readLayoutStyle drops a malformed
+  // one field-by-field, and applying a layout that lacks a field leaves
+  // the target's own value alone. Scales and ranges stay out on purpose
+  // (they are the data's, not the look's — graph unify copies scales
+  // separately, with axis-kind guards).
+  /** Each axis's number format, when the source graph set one. */
+  xNumberFormat?: AxisNumberFormat;
+  yNumberFormat?: AxisNumberFormat;
+  y2NumberFormat?: AxisNumberFormat;
+  /** Seq 405/407 label look, when the source graph set it: computed-minor
+   *  mode, tick-label prefix/suffix and rotation. Reversal (seq 406) stays
+   *  out like scales and ranges — it is the axis's direction, the data's. */
+  xShowMinorTicks?: boolean;
+  yShowMinorTicks?: boolean;
+  y2ShowMinorTicks?: boolean;
+  xTickPrefix?: string;
+  xTickSuffix?: string;
+  yTickPrefix?: string;
+  yTickSuffix?: string;
+  y2TickPrefix?: string;
+  y2TickSuffix?: string;
+  xTickAngle?: number;
+  yTickAngle?: number;
+  y2TickAngle?: number;
+  /** A date/elapsed X axis's tick-label formats, when set. */
+  xDateFormat?: Choice<"xDateFormat">;
+  xElapsedFormat?: Choice<"xElapsedFormat">;
+  /** The Compact Letter Display's placement, when set beyond the size/font above. */
+  lettersLocation?: Choice<"lettersLocation">;
+  lettersDirection?: Choice<"lettersDirection">;
+  lettersIdentifier?: Choice<"lettersIdentifier">;
+  /** A fit line's and its band's style (Style ▸ Fit), when set. */
+  fitWidth?: number;
+  fitDash?: LineDash;
+  fitColor?: string;
+  bandFill?: number;
+  bandColor?: string;
+  /** One text element's own style (Change ▸ Selected Text), per element. */
+  titleStyle?: TextStyle;
+  xLabelStyle?: TextStyle;
+  yLabelStyle?: TextStyle;
+  y2LabelStyle?: TextStyle;
+  legendStyle?: TextStyle;
+  noteStyle?: TextStyle;
+  /** The source graph's font face (seq 352), when it set one. */
+  fontFamily?: string;
+  /** The fit note's hand-moved place, like the legend's. */
+  note?: Place;
 }
 
 /** A named style preset saved to a project (seq 459): per-project, never
@@ -852,6 +1343,11 @@ export interface SeriesStyle {
   pattern?: FillPattern;
   center?: Choice<"center">;
   error?: Choice<"error">;
+  /** This series' connecting-line thickness (px, seq 367); unset: the graph's. */
+  lineWidth?: number;
+  /** This series' XY draw mode (seq 368): points, line, or both, mixed
+   *  within one XY scatter graph; unset: the graph's `xyStyle`. */
+  xyStyle?: Choice<"xyStyle">;
 }
 
 /** How one point is drawn, over its series' and the graph's style; `label`: it shows
@@ -989,6 +1485,31 @@ export interface DrawingObject {
   src?: string;
   /** Objects in a group share this id (Arrange > Group); omitted when ungrouped. */
   groupId?: string;
+  /** Placement (seq 416/417): clockwise rotation in degrees about the
+   *  object's centre, normalized to [0, 360); omitted reads as 0. */
+  rotation?: number;
+  /** Placement (seq 419): a locked object cannot be moved, resized,
+   *  rotated, aligned or nudged — it stays selectable and deletable. */
+  locked?: boolean;
+  /** Pictures only (seq 425): the visible crop as fractions of the source
+   *  image (left/top/width/height, each 0–1); omitted shows the whole
+   *  picture. A picture's border is its `strokeWidth` + `color`. */
+  crop?: PictureCrop;
+}
+
+/** A picture object's visible crop (seq 425): fractions of the source. */
+export interface PictureCrop {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Ruler guides on a graph or figure sheet (seq 420): vertical guide
+ *  x positions and horizontal guide y positions, in sheet px. */
+export interface DrawingGuides {
+  x: number[];
+  y: number[];
 }
 
 /** What Arrange does to the selected drawing objects (seq 238): reorder
@@ -1003,7 +1524,17 @@ export type ArrangeOp =
   | "duplicate"
   | "group"
   | "ungroup"
-  | "delete";
+  | "delete"
+  | "align-left"
+  | "align-center"
+  | "align-right"
+  | "align-top"
+  | "align-middle"
+  | "align-bottom"
+  | "distribute-horizontal"
+  | "distribute-vertical"
+  | "lock"
+  | "unlock";
 
 /** A sheet's highlight color in the Navigator: Prism lets a sheet be highlighted
  *  in a color of the user's choice, to mark it for review or draw a colleague's
@@ -1203,6 +1734,15 @@ export interface TableData {
   decimals?: Record<string, number>;
   /** Keep column 0 (the row titles) visible while scrolling right. */
   freezeTitle?: boolean;
+  /** Hide column 0 (the row titles) in the grid (seq 338): display-only —
+   *  the values stay, analyses and exports are unchanged, and copy still
+   *  carries the titles. Omitted = shown. */
+  hideRowTitles?: boolean;
+  /** Columns that take integer entries only (seq 337), keyed by column name
+   *  like `decimals`: typing or pasting a non-integer into one is refused
+   *  loudly (the editor stays open / the paste is refused naming the
+   *  cells) — never silently rounded. Omitted = no column is restricted. */
+  integerColumns?: Record<string, boolean>;
   /** Provenance note (e.g. a simulated table's distribution + seed) — kept
    *  with the table in the .hlx file so the data's origin stays auditable. */
   notes?: string;
@@ -1213,7 +1753,7 @@ export interface TableData {
 }
 
 /** How a table computed from another transforms its values (lib/transform.ts). */
-export const TRANSFORMS = ["log10", "log2", "ln", "normalize", "percent-of-control", "z-score"] as const;
+export const TRANSFORMS = ["log10", "log2", "ln", "sqrt", "reciprocal", "exp", "square", "normalize", "percent-of-control", "z-score"] as const;
 /** What a z-score is taken within: each data set, or each row. */
 export const Z_WITHIN = ["set", "row"] as const;
 
@@ -1333,9 +1873,19 @@ export interface ProjectNode {
   /** Figure nodes only: each panel graph's parent table data as it was when
    *  the figure was frozen, by graph id. Omitted when unfrozen. */
   frozenDataByGraph?: Record<string, TableData>;
+  /** Figure nodes only: each results panel's bound analysis result as it
+   *  was when the figure was frozen, by analysis id (seq 324). Omitted
+   *  when unfrozen. */
+  frozenResultsByAnalysis?: Record<string, AnalysisResult>;
   /** Graph and figure nodes only: the text/drawing/picture objects on the
    *  sheet (seq 238), in stacking order. Omitted when the sheet has none. */
   drawingObjects?: DrawingObject[];
+  /** Graph/figure sheets only (seq 420): ruler guide positions in sheet
+   *  px. Omitted when the sheet has no guides. */
+  drawingGuides?: DrawingGuides;
+  /** Graph/figure sheets only (seq 420): whether drags snap to guides
+   *  and other objects' edges/centres. Omitted reads as on. */
+  drawingSnap?: boolean;
   /** Analysis nodes only: orphaned — the source table was deleted, so the
    *  results stay as they were and the analysis parameters cannot be changed
    *  (Prism's orphaned results). The node lives at the project root. */
@@ -1393,13 +1943,23 @@ export interface ProjectNode {
 /** One panel of a multi-panel figure: a reference to an existing graph node,
  *  never a copy of it — editing the graph updates the panel automatically.
  *  Or a panel with no graph: `kind` "blank" (an empty cell, for layout — a
- *  spacer, or room for a caption) or "image" (an embedded picture, for a gel,
- *  blot or photo beside the graphs). A blank/image panel's `graphId` is "". */
+ *  spacer, or room for a caption), "image" (an embedded picture, for a gel,
+ *  blot or photo beside the graphs), or "results" (seq 324: the live
+ *  results table of a bound analysis node, re-rendered whenever that
+ *  analysis recomputes). A blank/image/results panel's `graphId` is "". */
 export interface FigurePanel {
   graphId: string;
   /** Which kind of panel this is (absent reads as "graph", as every panel was
    *  before this landed — old files need no migration). */
-  kind?: "graph" | "blank" | "image";
+  kind?: "graph" | "blank" | "image" | "results";
+  /** A results panel's bound analysis node id (seq 324): the panel draws
+   *  that analysis's cached result live, or the figure's frozen snapshot
+   *  of it while the figure is frozen. */
+  analysisId?: string;
+  /** The bound analysis's name when the panel was saved: a hint for the
+   *  placeholder shown when the analysis is gone. Never trusted for
+   *  lookup — the id is the reference. */
+  analysisName?: string;
   /** An image panel's picture, as a data URL (embedded in the file, so the
    *  project stays self-contained; capped — see FIGURE_IMAGE_MAX_DATA_URL).
    *  A panel with no image yet draws blank until one is picked. */
@@ -1411,7 +1971,17 @@ export interface FigurePanel {
    *  (seq 720): the picture lives in a separate file, not embedded. Titer
    *  keeps the reference verbatim and shows a placeholder naming it, so a
    *  save never loses it; `imageData` (embedded) is Titer's own form. */
-  image?: { path: string; relative?: boolean; width?: number; height?: number };
+  image?: {
+    path: string;
+    relative?: boolean;
+    width?: number;
+    height?: number;
+    /** User picked this absolute file in Titer's Link/Locate dialog:
+     *  the consent the native containment boundary requires to read it
+     *  (absent on project-supplied refs, which must resolve inside the
+     *  project folder). */
+    approvedAbsolute?: boolean;
+  };
   /** A free-placement panel's graph reference and geometry, as a Helix file
    *  holds them (seq 720): `graph` names the same graph `graphId` does, and
    *  x/y/width/height are its free position. Titer shows the panel in its

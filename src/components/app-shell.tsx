@@ -7,9 +7,9 @@ import { Workspace } from "./workspace";
 import { TabBar } from "./tab-bar";
 import { useAppMenu } from "../app-menu";
 import { useDocument } from "../store/use-document";
-import { useProjectStore } from "../store/use-project-store";
+import { useProjectActions, useProjectStore } from "../store/use-project-store";
 import { useLayout } from "../store/use-layout";
-import { alert, onFullscreenChange } from "../native";
+import { alert, isMac, isNative, onFullscreenChange } from "../native";
 import { SearchProvider } from "../store/use-search";
 import { UniversalModal } from "./universal-modal";
 import { Dialog } from "../ui/dialog";
@@ -28,6 +28,7 @@ const PluginPanelDialog = React.lazy(() =>
   import("../plugins/plugin-host-view").then((m) => ({ default: m.PluginPanelDialog })),
 );
 import { FeedbackConsentDialog } from "./feedback-consent-dialog";
+import { TelemetryConsentDialog } from "./telemetry-consent-dialog";
 import { SendFeedbackDialog } from "./send-feedback-dialog";
 import { CrashReportDialog } from "./crash-report-dialog";
 import { WhatsNewDialog } from "./whats-new-dialog";
@@ -68,6 +69,9 @@ const ReanalysisDialog = React.lazy(() =>
   import("../views/analyses/re-analysis-dialog").then((m) => ({ default: m.ReanalysisDialog })),
 );
 const WandDialog = React.lazy(() => import("./wand-dialog").then((m) => ({ default: m.WandDialog })));
+const BatchAnalyzeDialog = React.lazy(() =>
+  import("./batch-analyze-dialog").then((m) => ({ default: m.BatchAnalyzeDialog })),
+);
 const SimulateDataDialog = React.lazy(() =>
   import("./simulate-data-dialog").then((m) => ({ default: m.SimulateDataDialog })),
 );
@@ -100,6 +104,7 @@ import { FLOW_GRAPH_OPTIONS, graphOptions as graphOptionsForTable } from "../vie
 import { isFlowEnabled } from "../flow/feature-flag";
 import { goToSheetEntries, linkedSheetIds } from "../lib/sheet-navigation";
 import { installPaneFocusCycling } from "../lib/pane-focus";
+import { shouldToggleTerminal } from "../lib/terminal-shortcut";
 import { StatusBar } from "./status-bar";
 const TerminalPanel = React.lazy(() => import("./terminal-panel").then((m) => ({ default: m.TerminalPanel })));
 
@@ -117,6 +122,7 @@ const LAZY_DIALOG_KINDS = new Set([
   "edit-analysis-params",
   "re-analysis",
   "wand",
+  "batch-analyze",
   "simulate-data",
   "sample-size-power",
   "test-advisor",
@@ -170,10 +176,12 @@ export function AppShell() {
   // 2.0.22: Ctrl+` (or Cmd+` on macOS) toggles the terminal dock, VS
   // Code style. The View menu carries the same toggle without an
   // accelerator — a backtick accelerator is not a safe native-menu
-  // string on every platform, so the shell owns the shortcut.
+  // string on every platform, so the shell owns the shortcut. While
+  // typing in a text field the keystroke stays with the field
+  // (terminal-shortcut.ts); inside the terminal it still toggles.
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "`") {
+      if (shouldToggleTerminal(e)) {
         e.preventDefault();
         setLayout({ terminal: !terminal });
       }
@@ -181,6 +189,28 @@ export function AppShell() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [terminal, setLayout]);
+  // Seq 782: Undo/Redo by keyboard where no native menu accelerator
+  // exists (the web fallback, seq 780). Native builds keep the menu's
+  // CmdOrCtrl+Z (app-menu.ts) — installing this there too could fire
+  // twice. Routing mirrors the menu's: a real text field keeps the
+  // browser's own undo; the grid's idle input and everywhere else go
+  // to the project store.
+  const projectActions = useProjectActions();
+  React.useEffect(() => {
+    if (isNative) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "z") return;
+      const el = document.activeElement;
+      const inText =
+        (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && !el.hasAttribute("data-grid-idle");
+      if (inText) return;
+      e.preventDefault();
+      if (e.shiftKey) projectActions.redo();
+      else projectActions.undo();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [projectActions]);
   const printPath = documentActions.filePath ?? documentActions.remote?.path;
   const printFileName = printPath ? fileName(printPath) : documentActions.title;
   // Seq 227: the `@page` rule for the print settings (paper, orientation,
@@ -319,7 +349,7 @@ export function AppShell() {
           <Button
             disabled={!isDirty}
             onClick={() => void documentActions.save()}
-            title="Save (CmdOrCtrl+S)"
+            title={isMac ? "Save (⌘S)" : "Save (Ctrl+S)"}
             aria-label="Save"
             className="[&_svg]:size-4"
           >
@@ -413,7 +443,7 @@ export function AppShell() {
                     <li key={entry.type}>
                       <button
                         type="button"
-                        className="w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-white"
+                        className="w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-on-accent"
                         onClick={() => onRecentAnalysis(entry)}
                       >
                         {entry.label}
@@ -455,6 +485,7 @@ export function AppShell() {
         ) && <AnalysisWizard />}
         {keepMounted(selector?.kind === "re-analysis", "re-analysis") && <ReanalysisDialog />}
         {keepMounted(selector?.kind === "wand", "wand") && <WandDialog />}
+        {keepMounted(selector?.kind === "batch-analyze", "batch-analyze") && <BatchAnalyzeDialog />}
         {keepMounted(selector?.kind === "simulate-data", "simulate-data") && <SimulateDataDialog />}
         {keepMounted(selector?.kind === "sample-size-power", "sample-size-power") && <SampleSizePowerDialog />}
         {keepMounted(selector?.kind === "test-advisor", "test-advisor") && <TestAdvisorDialog />}
@@ -636,6 +667,8 @@ export function AppShell() {
 
       <FeedbackConsentDialog />
 
+      <TelemetryConsentDialog />
+
       <SendFeedbackDialog />
 
       <CrashReportDialog />
@@ -697,6 +730,7 @@ export function AppShell() {
             onCloneGraph={(source, options) => void documentActions.cloneGraphFrom(source, options)}
             onListRecentGraphs={(path) => documentActions.listRecentGraphs(path)}
             onOpenSharedTemplate={(path) => openProjectsOrSay([path])}
+            onOpenGuide={() => documentActions.openGuide()}
           />
         )}
       </React.Suspense>

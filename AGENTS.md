@@ -1,6 +1,6 @@
 # AGENTS.md — Titer repo (minimal)
 
-Titer — free, open-source (GPL-3.0), local-only alternative to GraphPad Prism.
+Titer — free, open-source (GPL-3.0-or-later), local-only alternative to GraphPad Prism.
 Tauri 2 desktop app: React + TypeScript frontend, R via webR for statistics,
 Rust shell. `main` is the releasable line — every release is Mac + Linux + Windows.
 
@@ -34,3 +34,27 @@ gate, and never gates Mac. Linux never gates Mac.
 - Never force-push main. Never `git add -A`.
 - Delete lane worktrees after merge (verify HEAD is an ancestor of
   origin/main and the tree is clean first).
+
+## Versioning (adopted Dec 14, 2026)
+
+Semver tiers: minor (2.1.0, 2.2.0…) for user-visible capability or a
+headline performance jump; patch (2.1.1…) for sweep fixes, stability
+and small performance work; major (3.0.0) only for a breaking change
+(file-format break, dropped platform, collaboration launch). The
+channel build number keeps incrementing monotonically regardless of
+the version label; the updater compares the version string. No
+retroactive renumbering. The minor-vs-patch call is made at batch
+freeze.
+
+## Mac gate etiquette (Smit, Dec 14, 2026)
+
+The Mac is Smit's machine first, a gate runner second:
+
+- Heavy suites (npm checks, Playwright, cargo) run backgrounded and
+  niced (`nice -n 10`), never at full priority against his session.
+- GUI proof (E2E/MCP, updater, screenshots) runs in a separate Space
+  with a disposable HOME, window minimized/hidden (`open -g -j`),
+  batched into short windows, and closed immediately when done.
+- Prune disk before gate runs: delete finished lane worktrees/targets
+  first (verify HEAD ancestor of origin/main + clean tree; never the
+  protected dirs above), so builds don't fill the disk mid-gate.

@@ -18,7 +18,7 @@
 import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
-import { extent, GUIDE, pointName, textWidth, xyLayout, type Paint } from "./plot-helpers";
+import { extent, GUIDE, guideLine, pointName, textWidth, xyLayout, type Paint } from "./plot-helpers";
 import { num } from "../../lib/format";
 import { withOpacity } from "../../lib/palettes";
 import { pointKeyOf } from "../../lib/columns";
@@ -219,7 +219,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
       x1: x,
       y0: 0,
       y1: 1,
-      line: { color: GUIDE, width: 1, dash: "dash" },
+      line: guideLine(options, { color: GUIDE, width: 1, dash: "dash" }),
     });
     const shapes: unknown[] = fc > 0 ? [vline(fc), vline(-fc)] : [vline(0)];
     if (Number.isFinite(sigY)) {
@@ -231,7 +231,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
         x1: 1,
         y0: sigY,
         y1: sigY,
-        line: { color: GUIDE, width: 1, dash: "dash" },
+        line: guideLine(options, { color: GUIDE, width: 1, dash: "dash" }),
       });
     }
     layout.shapes = shapes;

@@ -74,6 +74,7 @@ function FlowSampleSheet({ node, sample: ref }: { node: ProjectNode; sample: Flo
         parameters: ref.parameters,
         sourceFluorochromes: ref.compensation?.fluorochromes ?? null,
         sourceSpillover: ref.compensation?.spillover ?? null,
+        timeStep: ref.timeStep ?? null,
       });
       setExportNote(
         `Exported ${out.eventCount.toLocaleString()} of ${out.totalEvents.toLocaleString()} events to ${out.path}.`,

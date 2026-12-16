@@ -23,6 +23,7 @@ import { infoSheetsOf } from "../../lib/info-sheets";
 import { invokeErrorMessage } from "../../lib/invoke-error";
 import { useProjectStore } from "../../store/use-project-store";
 import { Button } from "../../ui/controls";
+import { returnFocusTarget } from "../../ui/dialog";
 import {
   clearSavedImportChoices,
   dataColumnLetter,
@@ -88,7 +89,7 @@ function NumInput({
         const n = parseInt(e.target.value, 10);
         if (Number.isFinite(n)) onChange(Math.max(1, n));
       }}
-      className="h-6 w-16 rounded-md bg-control px-2 text-regular outline-none disabled:opacity-50"
+      className="h-6 w-16 rounded-md bg-control px-2 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
     />
   );
 }
@@ -169,7 +170,7 @@ function SkipRow({
         value={cond?.op ?? ">"}
         disabled={cond === null}
         onChange={(e) => cond && onChange({ ...cond, op: e.target.value as ImportSkipCondition["op"] })}
-        className="h-6 rounded-md bg-control px-1 text-regular outline-none disabled:opacity-50"
+        className="h-6 rounded-md bg-control px-1 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
       >
         {OPERATORS.map((op) => (
           <option key={op} value={op}>
@@ -183,7 +184,7 @@ function SkipRow({
         value={cond?.value ?? "0"}
         disabled={cond === null}
         onChange={(e) => cond && onChange({ ...cond, value: e.target.value })}
-        className="h-6 w-20 rounded-md bg-control px-2 text-regular outline-none disabled:opacity-50"
+        className="h-6 w-20 rounded-md bg-control px-2 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
       />
     </div>
   );
@@ -352,8 +353,14 @@ export function ImportDialog({
   confirmRef.current = confirm;
   onCancelRef.current = onCancel;
 
+  // Focus the panel on open; return focus to the invoker on close
+  // (the dialog unmounts on close, so the restore rides the cleanup).
   React.useEffect(() => {
+    const previous = returnFocusTarget() ?? document.activeElement;
     panelRef.current?.focus();
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
   }, []);
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -410,14 +417,14 @@ export function ImportDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="import-choices-title"
-        className="flex max-h-[85vh] w-[640px] flex-col rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
+        className="flex max-h-[85vh] w-[640px] max-w-[calc(100vw_-_2rem)] flex-col rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
       >
         <div className="flex flex-col gap-1">
           <h2 id="import-choices-title" className="text-large-strong">
             Import and Paste Special Choices
           </h2>
           <p className="text-regular text-secondary">File: {fileLabel}</p>
-          {parseError && <p className="text-regular text-red-600">Couldn't import this file: {parseError}</p>}
+          {parseError && <p className="text-regular text-support-red">Couldn't import this file: {parseError}</p>}
         </div>
 
         <div className="mt-4 flex gap-1 border-b border-separator" role="tablist">
@@ -583,7 +590,7 @@ export function ImportDialog({
                               columns[i] = e.target.value as FlowJoColumnRole;
                               setFlowJo({ columns });
                             }}
-                            className="h-6 rounded-md bg-control px-1 text-regular outline-none"
+                            className="h-6 rounded-md bg-control px-1 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             {(choices.flowJo?.layout === "long" ? FLOWJO_ROLES_LONG : FLOWJO_ROLES_WIDE).map(
                               (r) => (
@@ -666,7 +673,7 @@ export function ImportDialog({
                     value={choices.filter.missingMarker}
                     disabled={choices.filter.missingMarker === ""}
                     onChange={(e) => setFilter({ missingMarker: e.target.value })}
-                    className="h-6 w-20 rounded-md bg-control px-2 text-regular outline-none disabled:opacity-50"
+                    className="h-6 w-20 rounded-md bg-control px-2 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
                   />
                   <span className="text-secondary">(i.e. "99" or "na").</span>
                 </div>
@@ -898,7 +905,7 @@ export function ImportDialog({
                     onChange={(e) =>
                       setPlacement({ insertCol: Math.max(1, "ABCDEFGHIJKLMNOPQRSTUVWXYZ".indexOf(e.target.value) + 1) })
                     }
-                    className="h-6 rounded-md bg-control px-1 text-regular outline-none disabled:opacity-50"
+                    className="h-6 rounded-md bg-control px-1 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
                   >
                     {Array.from({ length: 26 }, (_, i) => (
                       <option key={i} value={dataColumnLetter(i)}>
@@ -1001,7 +1008,7 @@ export function ImportDialog({
                   onChange={(e) =>
                     setPlacement({ columnTitles: e.target.value as ImportChoices["placement"]["columnTitles"] })
                   }
-                  className="h-6 rounded-md bg-control px-1 text-regular outline-none"
+                  className="h-6 rounded-md bg-control px-1 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <option value="auto">Choose automatically</option>
                   <option value="firstRow">First row is column titles</option>
@@ -1097,7 +1104,7 @@ export function ImportDialog({
                     aria-label="Import into"
                     value={importInto}
                     onChange={(e) => setInfo({ importInto: e.target.value })}
-                    className="h-6 rounded-md bg-control px-1 text-regular outline-none"
+                    className="h-6 rounded-md bg-control px-1 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <option value="new">New info sheet</option>
                     {infoSheets.map((s) => (

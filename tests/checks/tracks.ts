@@ -331,10 +331,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.0.41", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.6.2", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.0.41", "package.json must be bumped to 2.0.41");
+    strictEqual(ver, "2.6.2", "package.json must be bumped to 2.6.2");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -350,7 +350,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const cff = readFileSync("CITATION.cff", "utf8");
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.41"), "WHAT_S_NEW must include 2.0.41 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.6.2"), "WHAT_S_NEW must include 2.6.2 release notes");
     // Sweep 118: the sigPairs fix prunes a surviving graph when its
     // linked ANALYSIS is deleted — the note said "when a graph is
     // deleted", the one scenario the fix does nothing in.
@@ -375,6 +375,15 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       `releases/download/v${ver}/Titer-${ver}-linux.AppImage`,
     ]) {
       ok(site.includes(asset), `site/index.html must link ${asset}`);
+    }
+    // Sweep 122: presence-only includes() passes when a duplicate
+    // link/label (the Intel x64 link appears twice) is left on the old
+    // release — no stale versioned download/tag string may remain.
+    for (const stale of site.matchAll(/releases\/(?:download|tag)\/v(\d+\.\d+\.\d+)\b/g)) {
+      strictEqual(stale[1], ver, `site/index.html must not link stale release v${stale[1]}`);
+    }
+    for (const stale of site.matchAll(/Titer-(\d+\.\d+\.\d+)-/g)) {
+      strictEqual(stale[1], ver, `site/index.html must not name stale asset Titer-${stale[1]}-…`);
     }
     // Sweep 118: Cargo.lock's titer package and the CITATION date are
     // version surfaces too (the date is pinned for shape only — a
@@ -1036,7 +1045,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const updater = readFileSync("src-tauri/src/updater.rs", "utf8");
     ok(updater.includes("arm_update_helper_if_still_claimed"), "updater must arm via the claim re-check");
     ok(
-      updater.includes("if armed.as_deref() != Some(marker)"),
+      updater.includes("if armed.as_ref().map(|a| a.marker.as_path()) != Some(marker)"),
       "arm step must abort when a cancelled quit took the armed slot",
     );
   });

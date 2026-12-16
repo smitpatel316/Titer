@@ -146,12 +146,13 @@ export function CrashReportDialog() {
         {sent === null ? (
           <>
             <p className="text-regular text-primary">
-              Only the error reports are sent — error type, message, and a scrubbed stack. No file names with your
-              username, no file contents, no user data.
+              Only the error reports are sent — error type, scrubbed message and stack, app version and operating
+              system, and what was open. No file paths beyond the relative ones a crash stack carries (absolute
+              paths are scrubbed), no file contents, no user data.
             </p>
             <p className="text-regular text-secondary">
               These may be from a crash — or from a run where error sharing was off or a send failed. Titer can&apos;t
-              tell which. The reports are saved on this Mac either way.
+              tell which. The reports are saved on this computer either way.
             </p>
             {sharing === false && !sharingOff && (
               <p className="text-regular text-secondary">
@@ -176,13 +177,13 @@ export function CrashReportDialog() {
             {sent > 0
               ? `Sent ${sent} report${sent === 1 ? "" : "s"} — thank you. The reports are with the Titer team.`
               : failed > 0
-                ? "The reports couldn't be sent, but they are saved on this Mac — you can send them later from Settings → AI Connections."
+                ? "The reports couldn't be sent, but they are saved on this computer — you can send them later from Settings → AI Connections."
                 : duplicates > 0
                   ? "These reports match ones already sent to the Titer team, so there's nothing new to send."
                   : "There's nothing left to send — these reports are already with the Titer team."}
           </p>
         )}
-        {error && <p className="text-regular text-red-600">{error}</p>}
+        {error && <p className="text-regular text-support-red">{error}</p>}
       </div>
     </Dialog>
   );

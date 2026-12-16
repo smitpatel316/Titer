@@ -5,7 +5,9 @@
 // lmerTest); the denominator degrees of freedom behind the P values follow
 // `dfMethod` (seq 181): Satterthwaite from lmerTest::lmer (the default when
 // the param is omitted), Kenward-Roger from pbkrtest::vcovAdj +
-// get_Lb_ddf, or the Legacy design DF. Bespoke async runner
+// get_Lb_ddf, the Legacy design DF, or "auto" — Kenward-Roger when it
+// computes, else Satterthwaite, else Legacy, with the notes naming the
+// method that ran. Bespoke async runner
 // (not a ColumnTestSpec) — it needs the long-format reshaping in TypeScript
 // (build y / time / subject vectors from the wide table), one R call, and a
 // coefficients table + variance components. v1: random intercept only,
@@ -277,20 +279,29 @@ export async function runMixedEffects(
   }
   // Kenward-Roger needs pbkrtest, ensured lazily here — a Satterthwaite or
   // Legacy fit never pays for the install. runAnalysis already ensured
-  // lme4/lmerTest; ensurePackages is idempotent for those.
-  if (dfMethod === "kenward-roger") {
+  // lme4/lmerTest; ensurePackages is idempotent for those. Under "auto"
+  // a pbkrtest that cannot load is not an error: the fit proceeds and
+  // Satterthwaite serves instead (krAttempted stays false, the notes
+  // say so) — where an explicit Kenward-Roger errors with guidance.
+  const useKr = dfMethod === "kenward-roger" || dfMethod === "auto";
+  let krAttempted = false;
+  if (useKr) {
     try {
       await ensurePackages(["pbkrtest"]);
+      krAttempted = true;
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
-      if (/not in (the )?registry|not in (the )?repo|no package called/i.test(detail)) {
+      if (dfMethod === "auto") {
+        krAttempted = false;
+      } else if (/not in (the )?registry|not in (the )?repo|no package called/i.test(detail)) {
         return { error: MIXED_EFFECTS_KR_PACKAGE_ERROR };
+      } else {
+        return {
+          error:
+            `Kenward-Roger degrees of freedom need the pbkrtest R package, which could not be loaded ` +
+            `(${detail}) — choose Satterthwaite instead.`,
+        };
       }
-      return {
-        error:
-          `Kenward-Roger degrees of freedom need the pbkrtest R package, which could not be loaded ` +
-          `(${detail}) — choose Satterthwaite instead.`,
-      };
     }
   }
 
@@ -343,25 +354,32 @@ export async function runMixedEffects(
     const pLegacyVal = `if(!is.na(ix[${r}]))2*stats::pt(-abs(co[ix[${r}],if(nc>=5)4 else 3]),${legacyDf}) else NA_real_`;
     const dLegacyVal = `if(!is.na(ix[${r}]))${legacyDf} else NA_real_`;
     if (dfMethod === "legacy") return [est, seSatt, tSatt, `p${r}=${pLegacyVal}`, `d${r}=${dLegacyVal}`].join(",");
-    if (dfMethod === "kenward-roger") {
-      // kr$ok==1: adjusted SE + KR ddf; kr$ok==0: the Legacy fallback
-      // (Prism's rule when the KR correction cannot be computed).
+    if (dfMethod === "kenward-roger" || dfMethod === "auto") {
+      // kr$ok==1: adjusted SE + KR ddf; kr$ok==0: Kenward-Roger's own
+      // fallback is Legacy (Prism's rule when the KR correction cannot
+      // be computed) — Auto inserts Satterthwaite between the two, so
+      // its P/DF fall to the lmerTest columns when they exist (nc>=5),
+      // and only then to Legacy. SE/t are the same either way.
       const seKr = `se${r}=if(kr$ok==1&&!is.na(ix[${r}]))sqrt(kr$Va[ix[${r}],ix[${r}]]) else if(!is.na(ix[${r}]))co[ix[${r}],2] else NA_real_`;
       const tKr = `t${r}=if(kr$ok==1&&!is.na(ix[${r}]))co[ix[${r}],1]/sqrt(kr$Va[ix[${r}],ix[${r}]]) else if(!is.na(ix[${r}]))co[ix[${r}],if(nc>=5)4 else 3] else NA_real_`;
       const pKr = `p${r}=if(kr$ok==1&&!is.na(ix[${r}]))2*stats::pt(-abs(co[ix[${r}],1]/sqrt(kr$Va[ix[${r}],ix[${r}]])),kr$dd[ix[${r}]]) else ${pLegacyVal}`;
       const dKr = `d${r}=if(kr$ok==1&&!is.na(ix[${r}]))kr$dd[ix[${r}]] else ${dLegacyVal}`;
-      return [est, seKr, tKr, pKr, dKr].join(",");
+      if (dfMethod === "kenward-roger") return [est, seKr, tKr, pKr, dKr].join(",");
+      const pAuto = `p${r}=if(kr$ok==1&&!is.na(ix[${r}]))2*stats::pt(-abs(co[ix[${r}],1]/sqrt(kr$Va[ix[${r}],ix[${r}]])),kr$dd[ix[${r}]]) else if(!is.na(ix[${r}])&&nc>=5)co[ix[${r}],5] else ${pLegacyVal}`;
+      const dAuto = `d${r}=if(kr$ok==1&&!is.na(ix[${r}]))kr$dd[ix[${r}]] else if(!is.na(ix[${r}])&&nc>=5)co[ix[${r}],3] else ${dLegacyVal}`;
+      return [est, seKr, tKr, pAuto, dAuto].join(",");
     }
     return [est, seSatt, tSatt, pSatt, dSatt].join(",");
   });
   // Kenward-Roger setup: one unit contrast per fixed effect, each with its
   // own adjusted DF (get_Lb_ddf). Warnings muffled like the fit's; any
   // error lands in ok=0 and the extraction above falls back to Legacy.
-  const krSetup =
-    dfMethod === "kenward-roger"
+  const krSetup = useKr
+    ? krAttempted
       ? `nf<-length(lme4::fixef(m));` +
         `kr<-tryCatch(withCallingHandlers({Va<-pbkrtest::vcovAdj(m);dd<-sapply(seq_len(nf),function(j){L<-rep(0,nf);L[j]<-1;pbkrtest::get_Lb_ddf(m,L)});list(ok=1,Va=Va,dd=dd)},warning=function(w)invokeRestart("muffleWarning")),error=function(e)list(ok=0));`
-      : "";
+      : `kr<-list(ok=0);`
+    : "";
   const code =
     `${decls.join(";")};warns<-c();` +
     `m<-withCallingHandlers(lmerTest::lmer(${formula},REML=TRUE),` +
@@ -369,6 +387,19 @@ export async function runMixedEffects(
     `s<-summary(m);co<-s$coefficients;nc<-ncol(co);ix<-match(c(${coefNames.map(rStr).join(",")}),rownames(co));` +
     krSetup +
     `vc<-as.data.frame(lme4::VarCorr(m));` +
+    // Nakagawa (2017) variance decomposition + residual diagnostics
+    // (plane3 lane H, #140 pinned remainder): vf is the sample variance
+    // of the fixed-effect predictions over the observed rows, vr the
+    // summed random-effect variances; the marginal/conditional R² are
+    // formed in TS from vf/vr/ve. Every piece is tryCatch-guarded to NA
+    // so a diagnostics failure can never break a fit that worked before.
+    // Only the Shapiro call is guarded inside (sweep 129): it errors for
+    // n>5000 (and n<3, constant residuals), and wrapping all four
+    // diagnostics in one tryCatch blanked the residual SD and the
+    // fitted-residual correlation on every large fit too.
+    `dg<-tryCatch({rs<-residuals(m);fs<-fitted(m);sw<-tryCatch(stats::shapiro.test(rs),error=function(e)list(statistic=NA_real_,p.value=NA_real_));c(sd=stats::sd(rs),w=unname(sw$statistic),p=sw$p.value,cor=stats::cor(fs,rs))},error=function(e)c(sd=NA_real_,w=NA_real_,p=NA_real_,cor=NA_real_));` +
+    `nakvf<-tryCatch(stats::var(as.numeric(stats::model.matrix(m)%*%lme4::fixef(m))),error=function(e)NA_real_);` +
+    `nakvr<-sum(vc$vcov[vc$grp!="Residual"]);` +
     `c(${coefKeys.join(",")},` +
     `sv=vc$vcov[vc$grp=="subj"],ssd=vc$sdcor[vc$grp=="subj"],` +
     `rv=vc$vcov[vc$grp=="Residual"],rsd=vc$sdcor[vc$grp=="Residual"],` +
@@ -377,8 +408,9 @@ export async function runMixedEffects(
     `singular=as.numeric(lme4::isSingular(m)),nwarn=length(warns),` +
     `conv=as.numeric(any(grepl("failed to converge",warns))),` +
     `unident=as.numeric(any(grepl("unidentifiable",warns))),` +
-    `bound=as.numeric(any(grepl("singular|boundary",warns)))` +
-    `${dfMethod === "kenward-roger" ? ",krOk=kr$ok" : ""})`;
+    `bound=as.numeric(any(grepl("singular|boundary",warns))),` +
+    `nakVf=nakvf,nakVr=nakvr,dgSd=unname(dg["sd"]),dgW=unname(dg["w"]),dgP=unname(dg["p"]),dgCor=unname(dg["cor"])` +
+    `${useKr ? ",krOk=kr$ok" : ""}${dfMethod === "auto" ? ",sattOk=as.numeric(nc>=5)" : ""})`;
 
   let v: Awaited<ReturnType<typeof evalNamedVector>>;
   try {
@@ -412,6 +444,24 @@ export async function runMixedEffects(
     { label: "BIC", value: v.bic ?? null },
     { label: "Log-likelihood", value: v.ll ?? null },
     { label: "REML criterion", value: v.reml ?? null },
+    // Nakagawa et al. (2017): marginal R² = σ²f/(σ²f+σ²r+σ²e),
+    // conditional = (σ²f+σ²r)/(denominator). Null when any variance is
+    // unavailable or the denominator is not positive (a constant fit).
+    ...(() => {
+      const vf = v.nakVf ?? null;
+      const vr = v.nakVr ?? null;
+      const ve = v.rv ?? null;
+      const denom = vf != null && vr != null && ve != null ? vf + vr + ve : null;
+      const usable = vf != null && vr != null && ve != null && denom != null && denom > 0;
+      return [
+        { label: "Marginal R² (Nakagawa)", value: usable ? vf / denom : null },
+        { label: "Conditional R² (Nakagawa)", value: usable ? (vf + vr) / denom : null },
+      ];
+    })(),
+    { label: "Residuals Shapiro-Wilk W", value: v.dgW ?? null },
+    { label: "Residuals Shapiro-Wilk P", value: v.dgP ?? null },
+    { label: "Residual SD", value: v.dgSd ?? null },
+    { label: "Fitted-residual correlation", value: v.dgCor ?? null },
     { label: "Observations used", value: v.nobs ?? obs.length },
     { label: "Observations in table", value: total },
     { label: "Observations dropped as missing", value: dropped },
@@ -430,7 +480,9 @@ export async function runMixedEffects(
       ? "P-values by the Legacy method — denominator degrees of freedom from the design (the matching repeated-measures ANOVA error term)."
       : dfMethod === "kenward-roger"
         ? "P-values by the Kenward-Roger approximation (pbkrtest) — standard errors adjusted for the estimated variance components."
-        : "P-values by Satterthwaite's approximation (lmerTest).";
+        : dfMethod === "auto"
+          ? "P-values by Auto — Kenward-Roger when it can be computed, otherwise Satterthwaite (Legacy only if Satterthwaite is unavailable)."
+          : "P-values by Satterthwaite's approximation (lmerTest).";
   const notesParts = [
     `Mixed-effects model: ${equation}. Random intercept per subject, fitted by restricted maximum likelihood (REML).`,
     dfNote,
@@ -440,6 +492,30 @@ export async function runMixedEffects(
     notesParts.push(
       "Kenward-Roger could not be computed for this fit, so the Legacy degrees of freedom were used instead — as Prism does when a variance component is estimated at zero.",
     );
+  }
+  if (dfMethod === "auto") {
+    // Which leg of the Auto rule served this fit (see dfNote): the
+    // pbkrtest package, the KR correction, or Satterthwaite itself.
+    if (!krAttempted) {
+      // pbkrtest unavailable: Satterthwaite served only if its DF columns
+      // exist (sattOk) — otherwise the extraction fell to Legacy, and the
+      // note must name Legacy, not Satterthwaite (sweep 129).
+      notesParts.push(
+        v.sattOk === 1
+          ? "Auto used Satterthwaite — the pbkrtest package needed for Kenward-Roger is not available in this build."
+          : "Auto used the Legacy degrees of freedom — the pbkrtest package needed for Kenward-Roger is not available in this build, and Satterthwaite could not be computed for this fit.",
+      );
+    } else if (v.krOk === 1) {
+      notesParts.push("Auto used Kenward-Roger, which could be computed for this fit.");
+    } else if (v.sattOk === 1) {
+      notesParts.push(
+        "Auto used Satterthwaite — Kenward-Roger could not be computed for this fit (as when a variance component is estimated at zero).",
+      );
+    } else {
+      notesParts.push(
+        "Auto used the Legacy degrees of freedom — neither Kenward-Roger nor Satterthwaite could be computed for this fit.",
+      );
+    }
   }
   if (dfMethod === "legacy" && dropped > 0) {
     notesParts.push(

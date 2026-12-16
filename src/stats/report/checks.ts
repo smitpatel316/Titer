@@ -3,9 +3,11 @@
 // expected counts of a chi-square, a Cox model's proportional hazards. A check never stops a
 // test: it says whether a condition holds and, when it doesn't, what to consider instead.
 import { num, pText } from "../../lib/format";
-import { dataGroups, pairedGroups, rVec, type Group } from "../column/base";
-import { flattenGrouped } from "../grouped/base";
-import { pairUp, splitXY, xyPoints } from "../../lib/dataset";
+import { dataGroups, pairedGroups, rStr, rVec, type Group } from "../column/base";
+import { flattenGrouped, flattenThreeWay, rowGroupBands } from "../grouped/base";
+import { nestedMeans } from "../nested/base";
+import { canonicalLevelOf, levelsOf, pairUp, splitXY, xyPoints } from "../../lib/dataset";
+import type { RowGroup } from "../../store/types";
 import { evalNamedVector } from "../webr";
 import { summarizedGroups } from "../column/summaries";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Check, Column, LinearRegressionParams } from "../types";
@@ -75,6 +77,7 @@ export async function checksOf(
   params: AnalysisParams | undefined,
   columns: Column[],
   result: AnalysisResult,
+  rowGroups?: RowGroup[],
 ): Promise<Check[]> {
   const p = params as Params;
   const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
@@ -86,6 +89,45 @@ export async function checksOf(
   let normality: Normality | undefined;
   let extra = ""; // more R, its names its own
   let after: (v: Record<string, number | null>) => void = () => {};
+  // Brown-Forsythe is degenerate below 3 values per cell/group (sweep
+  // 128): with exactly 2, both deviations from the cell median are the
+  // same number (|a−b|/2), so the deviations' within-cell SS is 0 and
+  // F = ∞ / P = 0 whenever any two cells' spreads differ at all — a
+  // near-certain false "SDs may differ" on the commonest replicated
+  // design. Singleton cells (deviation 0) distort it likewise. The test
+  // therefore runs only when every cell/group holds ≥3 values (and at
+  // least two cells/groups exist to compare); otherwise the check says
+  // "not tested" instead of inventing a verdict.
+  const bfTestable = (sizes: number[]) => sizes.length >= 2 && sizes.every((n) => n >= 3);
+  const bfNotTested = (sizes: number[], per: string) =>
+    sizes.length < 2
+      ? "Brown-Forsythe needs at least two of them to compare."
+      : `Brown-Forsythe needs at least 3 ${per} — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.`;
+  const cellSizes = (cell: string[]) => {
+    const counts = new Map<string, number>();
+    for (const c of cell) counts.set(c, (counts.get(c) ?? 0) + 1);
+    return [...counts.values()];
+  };
+  // The Brown-Forsythe equal-SDs verdict (`bfx` from `extra`): `where` sits
+  // in "Equal SDs <where>", `differ` completes the failure sentence,
+  // `sizes`/`per` guard the degeneracy above ("3 values in every cell").
+  const equalSdAcross =
+    (where: string, differ: string, sizes: number[], per: string) =>
+    (v: Record<string, number | null>) => {
+      if (!bfTestable(sizes)) {
+        checks.push({ ok: true, text: `Equal SDs ${where}: not tested (${bfNotTested(sizes, per)})` });
+        return;
+      }
+      if (v.bfx == null) return;
+      checks.push(
+        v.bfx < 0.05
+          ? {
+              ok: false,
+              text: `Equal SDs ${where} (Brown-Forsythe, ${pText(v.bfx)}): ${differ}`,
+            }
+          : { ok: true, text: `Equal SDs ${where} (Brown-Forsythe, ${pText(v.bfx)}): consistent with equal SDs.` },
+      );
+    };
 
   switch (type) {
     case "compare-two-groups": {
@@ -139,6 +181,11 @@ export async function checksOf(
       const gs = groups();
       const log = p?.lognormal === true;
       const sums = summarizedGroups(gs);
+      // The pre-existing one-way Brown-Forsythe has the same n=2
+      // degeneracy as the cell-wise sites (sweep 128): omit it (Bartlett's
+      // still runs — it is not degenerate at n=2) and say so.
+      const bfSizes = gs.map((g) => g.values.length);
+      const bfOmitted = !(summaries && typeof sums !== "string") && !bfTestable(bfSizes);
       if (summaries && typeof sums !== "string")
         // Bartlett's statistic from each group's N and SD, as bartlett.test computes it.
         extra =
@@ -152,24 +199,30 @@ export async function checksOf(
         // of the logarithms for a lognormal ANOVA.
         extra =
           `,{G<-${log ? "lapply(" : ""}list(${gs.map((g) => rVec(g.values)).join(",")})${log ? ",log)" : ""};v<-unlist(G);gr<-factor(rep(seq_along(G),lengths(G)));` +
-          "d<-abs(v-ave(v,gr,FUN=median));c(bf=tryCatch(oneway.test(d~gr,var.equal=TRUE)$p.value,error=function(e)NA)," +
-          "bt=tryCatch(bartlett.test(v,gr)$p.value,error=function(e)NA))}";
+          (bfOmitted
+            ? ""
+            : "d<-abs(v-ave(v,gr,FUN=median));") +
+          `c(${bfOmitted ? "" : "bf=tryCatch(oneway.test(d~gr,var.equal=TRUE)$p.value,error=function(e)NA),"}bt=tryCatch(bartlett.test(v,gr)$p.value,error=function(e)NA))}`;
       }
       after = (v) => {
-        if (v.bf == null && v.bt == null) return;
+        const bfNote = bfOmitted ? ` (${bfNotTested(bfSizes, "values in every group")})` : "";
+        if (v.bf == null && v.bt == null) {
+          if (bfOmitted) checks.push({ ok: true, text: `Equal SDs: not tested.${bfNote}` });
+          return;
+        }
         const tests = [v.bf != null && `Brown-Forsythe ${pText(v.bf)}`, v.bt != null && `Bartlett's ${pText(v.bt)}`]
           .filter(Boolean)
           .join(", ");
         const differ = (v.bf ?? 1) < 0.05 || (v.bt ?? 1) < 0.05;
         checks.push(
           p?.equalSd === false
-            ? { ok: true, text: `Equal SDs (${tests}): not needed, Welch's ANOVA doesn't assume them.` }
+            ? { ok: true, text: `Equal SDs (${tests}): not needed, Welch's ANOVA doesn't assume them.${bfNote}` }
             : differ
               ? {
                   ok: false,
-                  text: `Equal SDs (${tests}): the SDs may differ. Welch's ANOVA doesn't assume they are equal.`,
+                  text: `Equal SDs (${tests}): the SDs may differ. Welch's ANOVA doesn't assume they are equal.${bfNote}`,
                 }
-              : { ok: true, text: `Equal SDs (${tests}): consistent with equal SDs.` },
+              : { ok: true, text: `Equal SDs (${tests}): consistent with equal SDs.${bfNote}` },
         );
       };
       break;
@@ -198,21 +251,159 @@ export async function checksOf(
       break;
     }
     case "two-way-anova": {
-      if (p?.design !== "ordinary" && p?.design !== undefined) return [];
+      if (p?.design === "nonparametric") return [];
+      if (p?.design === "repeated-measures") {
+        // The within-subjects residuals need the subject structure the
+        // flattened columns don't carry here; the epsilon is the check
+        // this design can state (as in rm-anova above).
+        if (summaries) return [];
+        const eps = stat("Geisser-Greenhouse epsilon");
+        if (eps != null)
+          checks.push({
+            ok: true,
+            text:
+              `Sphericity: not assumed. The Geisser-Greenhouse epsilon (${num(eps)}) corrects the degrees ` +
+              `of freedom of the row and interaction effects${eps < 0.75 ? ": the rows' differences vary in scatter from pair to pair" : ""}.`,
+          });
+        break;
+      }
       if (summaries) break;
       const { values, group, row } = flattenGrouped(columns);
       const cell = group.map((g, i) => `${g}\u0000${row[i]}`);
       const codes = [...new Set(cell)];
+      const kVec = rVec(cell.map((c) => codes.indexOf(c)));
       normality = {
         parts: [
           {
             name: "the residuals",
-            r: `{v<-${rVec(values)};k<-${rVec(cell.map((c) => codes.indexOf(c)))};v-ave(v,k)}`,
+            r: `{v<-${rVec(values)};k<-${kVec};v-ave(v,k)}`,
           },
         ],
         what: "of the residuals",
         instead: "The Scheirer-Ray-Hare test",
       };
+      // Brown-Forsythe across the cells: an ANOVA of each value's distance
+      // to its cell's median — the equal-SDs condition the pooled error
+      // term assumes. Guarded at ≥3 values/cell (see bfTestable).
+      const sizes = cellSizes(cell);
+      extra = bfTestable(sizes)
+        ? `,{v<-${rVec(values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
+          "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}"
+        : "";
+      after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.", sizes, "values in every cell");
+      break;
+    }
+    case "three-way-anova": {
+      if (summaries) break;
+      const bands = rowGroupBands(rowGroups);
+      if (!bands) break;
+      const flat = flattenThreeWay(columns, bands);
+      if (!flat.values.length) break;
+      const cell = flat.values.map((_, i) => `${flat.a[i]}\u0000${flat.b[i]}\u0000${flat.c[i]}`);
+      const codes = [...new Set(cell)];
+      const kVec = rVec(cell.map((c) => codes.indexOf(c)));
+      normality = {
+        parts: [
+          {
+            name: "the residuals",
+            r: `{v<-${rVec(flat.values)};k<-${kVec};v-ave(v,k)}`,
+          },
+        ],
+        what: "of the residuals",
+      };
+      const sizes = cellSizes(cell);
+      extra = bfTestable(sizes)
+        ? `,{v<-${rVec(flat.values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
+          "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}"
+        : "";
+      after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.", sizes, "values in every cell");
+      break;
+    }
+    case "nested-anova": {
+      // The assumption sits on the subcolumn means (one per subgroup): their
+      // normality within each group, and their SDs across groups.
+      const gs = nestedMeans(columns).groups.filter((g) => analyzedNames.has(g.name) && g.means.length > 0);
+      if (!gs.length) break;
+      normality = {
+        parts: gs.map((g) => ({ name: `“${g.name}”`, r: rVec(g.means) })),
+        what: "of each group's subcolumn means",
+        instead: "A rank-based test on the subcolumn means",
+      };
+      const sizes = gs.map((g) => g.means.length);
+      extra = bfTestable(sizes)
+        ? `,{G<-list(${gs.map((g) => rVec(g.means)).join(",")});v<-unlist(G);gr<-factor(rep(seq_along(G),lengths(G)));` +
+          "d<-abs(v-ave(v,gr,FUN=median));c(bfx=tryCatch(oneway.test(d~gr,var.equal=TRUE)$p.value,error=function(e)NA))}"
+        : "";
+      after = equalSdAcross(
+        "of the subcolumn means across groups",
+        "the SDs of the subcolumn means may differ from group to group.",
+        sizes,
+        "subcolumn means in every group",
+      );
+      break;
+    }
+    case "multifactor-anova": {
+      // The complete rows the runner fit (response + every factor level):
+      // Shapiro-Wilk on the fitted model's residuals below, Brown-Forsythe
+      // still grouped by full-factor cell.
+      const byName = new Map(columns.map((c) => [c.name, c]));
+      const response =
+        typeof p?.response === "string" ? byName.get(p.response) : dataGroups(columns)[0];
+      if (!response) break;
+      const factorNames =
+        Array.isArray(p?.factors) && (p.factors as string[]).length > 0
+          ? (p.factors as string[])
+          : columns
+              .filter((c) => c !== response && c.variableType !== "label" && levelsOf(c).length >= 2)
+              .map((c) => c.name);
+      const factors = factorNames.map((n) => byName.get(n));
+      if (!factors.length || factors.some((f) => f === undefined)) break;
+      // Cells as the runner pools them (seq 359): case-variant spellings
+      // resolve to the first-seen level, or the diagnostics split cells
+      // the fit pooled — wrong residual means, wrong Brown-Forsythe
+      // partition (sweep 129).
+      const factorLevels = factors.map((f) => levelsOf(f!));
+      const values: number[] = [];
+      const cell: string[] = [];
+      const at: string[][] = factors.map(() => []);
+      for (let r = 0; r < response.byRow.length; r++) {
+        const v = response.byRow[r];
+        if (v == null) continue;
+        const lv = factors.map((f, i) => canonicalLevelOf(factorLevels[i], f!.cells[r]));
+        if (lv.some((l) => !l)) continue;
+        values.push(v);
+        cell.push(lv.join("\u0000"));
+        lv.forEach((l, i) => at[i].push(l!));
+      }
+      if (values.length < 3) break;
+      const codes = [...new Set(cell)];
+      const kVec = rVec(cell.map((c) => codes.indexOf(c)));
+      // Shapiro-Wilk tests the FITTED model's residuals (Med#49): the
+      // runner's ^3 scope, refit here on the same complete rows. Cell-mean
+      // residuals are the model residuals only for a saturated ≤3-factor
+      // design; with 4+ factors the omitted higher contrasts stay in the
+      // fitted residuals, where cell residuals would read all-zero on a
+      // one-per-cell design. Extreme magnitudes get the runner's
+      // center/scale guard (Shapiro-Wilk is scale-invariant). Fitted
+      // values do not depend on contrast coding, so lm() matches aov().
+      const formula =
+        factors.length === 1 ? "v~F1" : `v~(${factors.map((_, i) => `F${i + 1}`).join("+")})^3`;
+      const factorR = factors.map((_, i) => `F${i + 1}<-factor(c(${at[i].map(rStr).join(",")}))`).join(";");
+      normality = {
+        parts: [
+          {
+            name: "the residuals",
+            r: `{v<-${rVec(values)};vc<-v-mean(v);sc<-max(abs(vc));if(sc>1e100||(sc>0&&sc<1e-100))v<-vc/sc;${factorR};resid(lm(${formula}))}`,
+          },
+        ],
+        what: "of the residuals",
+      };
+      const sizes = cellSizes(cell);
+      extra = bfTestable(sizes)
+        ? `,{v<-${rVec(values)};k<-${kVec};d<-abs(v-ave(v,k,FUN=median));` +
+          "c(bfx=tryCatch(oneway.test(d~factor(k),var.equal=TRUE)$p.value,error=function(e)NA))}"
+        : "";
+      after = equalSdAcross("across cells", "the SDs may differ from cell to cell — the pooled error term each effect is tested on assumes they don't.", sizes, "values in every cell");
       break;
     }
     case "linear-regression": {
@@ -221,6 +412,7 @@ export async function checksOf(
       const [x, y] = pickXY(columns, params as LinearRegressionParams | undefined);
       if (!x || !y) return [];
       const origin = (params as LinearRegressionParams | undefined)?.forceOrigin;
+      const fixedPoint = (params as LinearRegressionParams | undefined)?.fixedPoint;
       // The fit the residuals come from is weighted when params.weights is
       // set — the same schemes as linear-regression.ts, over these vectors.
       // A weighted fit's raw residuals are still heteroscedastic, so the
@@ -241,9 +433,12 @@ export async function checksOf(
       // uncentered QR loses the residuals to rounding (ssRes off by ~20%).
       // Centered residuals equal the uncentered ones in exact arithmetic
       // (the intercept absorbs the shift), so only the numerics change.
-      // Weighted centering uses the weighted means. Through-origin (+0)
-      // is NOT centered — centering would change the model (same bound as
-      // the R origin fit in linear-regression.ts).
+      // Weighted centering uses the weighted means. Through a fixed point
+      // (the origin included, +0) the deviations from the point are NOT
+      // centered — centering would change the model — but they are scaled
+      // by their joint maximum, as in linear-regression.ts: at ~1e200 the
+      // unscaled QR overflows to NA residuals. The residuals scale by
+      // 1/sc uniformly, which the normality test is invariant to.
       const wExpr =
         weights === "1/y"
           ? "1/yv"
@@ -254,10 +449,11 @@ export async function checksOf(
               : weights === "1/x2"
                 ? "1/xv^2"
                 : undefined;
-      const fit = origin
-        ? wVec
-          ? `{w<-${wVec};resid(lm(${rVec(y.values)}~${rVec(x.values)}+0,weights=w))*sqrt(w)}`
-          : `resid(lm(${rVec(y.values)}~${rVec(x.values)}+0))`
+      const through = fixedPoint ?? (origin ? { x: 0, y: 0 } : undefined);
+      const fit = through
+        ? `{xv<-${rVec(x.values)};yv<-${rVec(y.values)};dx<-xv-(${through.x});dy<-yv-(${through.y});` +
+          `sc<-max(abs(dx),abs(dy));if(sc==0)sc<-1;${wVec ? `w<-${wVec};` : ""}` +
+          `resid(lm(I(dy/sc)~I(dx/sc)+0${wVec ? ",weights=w" : ""}))${wVec ? "*sqrt(w)" : ""}}`
         : wExpr
           ? `{xv<-${rVec(x.values)};yv<-${rVec(y.values)};w<-${wExpr};xw<-sum(w*xv)/sum(w);yw<-sum(w*yv)/sum(w);x0<-xv-xw;y0<-yv-yw;resid(lm(y0~x0,weights=w))*sqrt(w)}`
           : `{xv<-${rVec(x.values)};yv<-${rVec(y.values)};x0<-xv-mean(xv);y0<-yv-mean(yv);resid(lm(y0~x0))}`;
@@ -268,7 +464,8 @@ export async function checksOf(
       break;
     }
     case "correlation": {
-      if (p?.method === "spearman" || result.matrix || (result.correlations?.length ?? 2) > 1) return [];
+      if (p?.method === "spearman" || p?.method === "kendall" || result.matrix || (result.correlations?.length ?? 2) > 1)
+        return [];
       if (summaries) break;
       // Pearson's P assumes both variables normal: those correlated.
       const names = result.correlations

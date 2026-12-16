@@ -56,20 +56,30 @@ const DELIMITER_CANDIDATES = [",", "\t", ";", "|"] as const;
  *  unchanged when it isn't a decimal-comma number. */
 const decimalCommaToPoint = (cell: string): string => decimalCommaConverted(cell) ?? cell;
 
+/** Rows with decimal-comma cells read as decimal points: the conversion
+ *  `rowsToTable` applies on import, shared with linked-paste refresh so
+ *  an unchanged source file re-reads to the same stored values instead
+ *  of restoring comma text under the canonical point separator. */
+export function normalizeDecimalCommaRows(rows: string[][]): string[][] {
+  return rows.map((r) => r.map((c) => decimalCommaToPoint(c)));
+}
+
 /** Parse delimited text into rows of cell strings. Quoted fields may hold
  *  the delimiter, quotes (doubled) and line breaks; CRLF, LF and lone CR
  *  all end a row. A quote in the middle of an unquoted field stays literal.
  *  A leading byte-order mark is file encoding, not data.
- *  A trailing empty line is dropped; an empty field is "" (the caller
- *  turns "" into null). When the delimiter is " " (whitespace separation,
+ *  Trailing empty rows are dropped, unless `keepTrailingEmptyRows` — the
+ *  importer keeps them so `rowsToTable` can count and note the drop (the
+ *  linked-paste and import-choice callers keep the drop). An empty field
+ *  is "" (the caller turns "" into null). When the delimiter is " " (whitespace separation,
  *  a .dat/.prn table), a run of spaces/tabs is ONE separator and a run at
  *  the start of a row is spacing, not an empty first field — a quoted
  *  field still keeps its spaces. */
-export function parseDelimited(text: string, delimiter: string): string[][] {
-  return readDelimited(text, delimiter);
+export function parseDelimited(text: string, delimiter: string, keepTrailingEmptyRows = false): string[][] {
+  return readDelimited(text, delimiter, undefined, keepTrailingEmptyRows);
 }
 
-function readDelimited(text: string, delimiter: string, sampleSize?: number): string[][] {
+function readDelimited(text: string, delimiter: string, sampleSize?: number, keepTrailingEmptyRows = false): string[][] {
   // Refuse an oversized file before parsing it into rows: the row/column
   // caps in rowsToTable only run after the whole text is parsed in memory,
   // so a multi-gigabyte file would freeze or OOM the webview first.
@@ -82,11 +92,21 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number): st
   let row: string[] = [];
   let field = "";
   let quoted = false;
+  // Just closed a quoted field (fuzz/768, as in prism-csv): junk hard
+  // against the closing quote (`"a"b`) would silently rewrite the value,
+  // so a full parse refuses it. Junk after padding stays forgiving — the
+  // import dialog's headings mode reads `"New York" 2.5` as one field
+  // (import-429). A sampling parse (detectDelimiter) stays lenient, like
+  // the unterminated-quote rule below.
+  let afterQuote = false;
+  let quoteFresh = false;
   let i = 0;
   const n = text.length;
   const endField = () => {
     row.push(field);
     field = "";
+    afterQuote = false;
+    quoteFresh = false;
   };
   const endRow = () => {
     endField();
@@ -102,6 +122,8 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number): st
           i += 2;
         } else {
           quoted = false;
+          afterQuote = true;
+          quoteFresh = true;
           i++;
         }
       } else {
@@ -109,7 +131,12 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number): st
         i++;
       }
     } else if (c === '"' && (
-      field === "" || (sampleSize !== undefined && DELIMITER_CANDIDATES.some((candidate) => text[i - 1] === candidate))
+      // After a closed quoted field a quote is junk-after-quote, not a
+      // new field (sweep 129): an empty quoted field left
+      // `field === ""`, so `""` + `"b"` silently merged into `b`. A
+      // sampling parse stays lenient, like the refusal below.
+      (field === "" && !(afterQuote && quoteFresh && sampleSize === undefined)) ||
+      (sampleSize !== undefined && DELIMITER_CANDIDATES.some((candidate) => text[i - 1] === candidate))
     )) {
       // When sampling an unknown format, a quote may follow its real separator.
       quoted = true;
@@ -119,7 +146,7 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number): st
       // is one separator, and a run at the start of a row is spacing, not
       // an empty first field. A quoted field keeps its spaces (above).
       while (i < n && (text[i] === " " || text[i] === "\t")) i++;
-      if (field !== "" || row.length > 0) endField();
+      if (field !== "" || row.length > 0 || afterQuote) endField();
     } else if (c === delimiter) {
       endField();
       i++;
@@ -131,7 +158,19 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number): st
     } else if (c === "\n") {
       endRow();
       i++;
+    } else if (
+      afterQuote &&
+      quoteFresh &&
+      sampleSize === undefined &&
+      c !== " " &&
+      c !== "\t" &&
+      !(delimiter === " " && (c === " " || c === "\t"))
+    ) {
+      throw new Error(
+        "This file has characters after a closing quote — a quoted field must end at the separator or the line ending. Fix the quote, then try again.",
+      );
     } else {
+      if (afterQuote && (c === " " || c === "\t")) quoteFresh = false;
       field += c;
       i++;
     }
@@ -145,8 +184,10 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number): st
     );
   // Last row without a trailing newline.
   if (i === n && (field !== "" || row.length > 0)) endRow();
-  // A trailing all-empty row is only ever the file's final newline.
-  while (rows.length && rows[rows.length - 1].every((c) => c === "")) rows.pop();
+  // A trailing all-empty row is only ever the file's final newline —
+  // dropped here, unless the caller asked to keep them so the drop can
+  // be counted and noted downstream (rowsToTable does both).
+  if (!keepTrailingEmptyRows) while (rows.length && rows[rows.length - 1].every((c) => c === "")) rows.pop();
   return rows;
 }
 
@@ -189,13 +230,21 @@ export function detectDelimiter(text: string, preferred: "," | "\t" = ",", allow
     // comma, not a separator: splitting on it would widen every data row
     // past the one-field header. When the preferred delimiter reads every
     // sampled row as one field and the comma-split rows rejoin into
-    // decimal-comma numbers, the comma is not a delimiter here.
+    // decimal-comma numbers, the comma is not a delimiter here — but only
+    // with heading evidence: the first preferred row must be a one-field
+    // text heading, not itself a decimal-comma number. Without that
+    // evidence a headerless numeric comma file ("1,2\n3,4") is two comma
+    // columns, not decimal commas, and must keep the comma delimiter.
     if (delimiter === "," && preferred !== "," && modal >= 2) {
       const preferredRows = readDelimited(text, preferred, 10);
       const singleColumn = preferredRows.length >= 2 && preferredRows.every((r) => r.length === 1);
+      const firstCell = preferredRows[0]?.[0] ?? "";
+      const headed =
+        firstCell !== "" && parseCell(firstCell) === null && decimalCommaToPoint(firstCell) === firstCell;
       const decimalRows = rows.filter((r) => r.length === modal);
       if (
         singleColumn &&
+        headed &&
         decimalRows.length > 0 &&
         decimalRows.every((r) => decimalCommaToPoint(r.join(",")) !== r.join(","))
       )
@@ -237,13 +286,47 @@ const decodeEntities = (s: string): string =>
     return String.fromCodePoint(code);
   });
 
+/** Cell text with CDATA unwrapped (seq 769): a `<![CDATA[…]]>` section's
+ *  content is literal — never entity-decoded — and becomes the cell text
+ *  exactly as Excel shows it (`<![CDATA[a &amp; <b>]]>` reads "a &amp; <b>"),
+ *  the same rule the .pzfx reader applies (Issue 55). Text outside CDATA
+ *  still entity-decodes. An unterminated section is left to the entity
+ *  decode (the surrounding scans refuse truncated parts themselves). */
+const decodeXmlText = (s: string): string => {
+  if (!s.includes("<![CDATA[")) return decodeEntities(s);
+  let out = "";
+  let i = 0;
+  for (;;) {
+    const start = s.indexOf("<![CDATA[", i);
+    if (start < 0) return out + decodeEntities(s.slice(i));
+    const end = s.indexOf("]]>", start + 9);
+    if (end < 0) return out + decodeEntities(s.slice(i));
+    out += decodeEntities(s.slice(i, start)) + s.slice(start + 9, end);
+    i = end + 3;
+  }
+};
+
 /** The value of attribute `name` in a tag's attribute text, if present.
  *  The name is anchored to the start of the text or to whitespace, so an
  *  attribute whose name merely ends in `name` (e.g. `spans="1:3"` when
- *  looking for `s`) never matches. */
-const attrOf = (attrs: string, name: string): string | undefined =>
-  new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`).exec(attrs)?.[1] ??
-  new RegExp(`(?:^|\\s)${name}\\s*=\\s*'([^']*)'`).exec(attrs)?.[1];
+ *  looking for `s`) never matches. The two patterns per name (double- and
+ *  single-quoted) are compiled once and cached: `attrOf` runs per cell
+ *  (`r`, `t`, sometimes `s`), so rebuilding them per call cost ~25% of a
+ *  500k-row import. Names come only from this module's own call sites.
+ *  Neither pattern has flags, so `exec` always scans from the start and
+ *  reuse across calls is stateless. */
+const attrPatterns = new Map<string, readonly [RegExp, RegExp]>();
+const attrOf = (attrs: string, name: string): string | undefined => {
+  let pair = attrPatterns.get(name);
+  if (pair === undefined) {
+    pair = [
+      new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`),
+      new RegExp(`(?:^|\\s)${name}\\s*=\\s*'([^']*)'`),
+    ];
+    attrPatterns.set(name, pair);
+  }
+  return pair[0].exec(attrs)?.[1] ?? pair[1].exec(attrs)?.[1];
+};
 
 /** A spreadsheet column letter ("A", "AA") as a 0-based index. */
 const columnIndex = (letters: string): number => {
@@ -252,10 +335,94 @@ const columnIndex = (letters: string): number => {
   return n - 1;
 };
 
-/** "B3" → { col: 1, row: 2 } (0-based). */
+/** How many `<tag…` opens `xml` declares (self-closing ones included).
+ *  Compared against how many the row/cell/string scans actually match:
+ *  a truncated or corrupt part (a row or cell that opens and never
+ *  closes) matches fewer than it declares, and the tail must refuse
+ *  loudly instead of importing the matched prefix as if it were the
+ *  whole sheet — the partial import used to claim success with rows
+ *  silently missing (L5: a sheet cut at 60% imported 601 of 1,001
+ *  rows with no note at all). The lookahead keeps `<col`/`<cols>`
+ *  from counting as cells and `<sheetData>` from counting as strings. */
+const countTags = (xml: string, re: RegExp): number => {
+  let n = 0;
+  for (const _ of xml.matchAll(re)) n++;
+  return n;
+};
+
+/** One XML part with comments stripped and CDATA sections replaced by
+ *  their entity-escaped text, so every scan below (matched and declared
+ *  alike, see countTags) sees the same document. Tag-shaped text inside
+ *  a comment or CDATA (`<t><![CDATA[<si>]]></t>`, `<!-- <row> -->`) is
+ *  character data, not markup: counted raw it inflated the declared
+ *  row/cell/string counts and a valid workbook hard-refused as
+ *  "truncated or corrupt", while a comment holding a whole
+ *  `<row>…</row>` imported as a phantom row. Escaping (not stripping)
+ *  CDATA keeps its text: the `<t>` reads decode the entities back to
+ *  the literal, fixing the garbled CDATA text too. One left-to-right
+ *  pass, so a comment marker inside CDATA (or vice versa) stays text.
+ *  Parts without either marker (Excel-written files) pass through
+ *  untouched — no copy of a large sheet. */
+const sanitizeXmlPart = (xml: string): string => {
+  let comment = xml.indexOf("<!--");
+  let cdata = xml.indexOf("<![CDATA[");
+  let pi = xml.indexOf("<?");
+  // No comment/CDATA marker anywhere (a marker inside a PI still counts
+  // here): nothing to sanitize, and the common part passes untouched.
+  if (comment < 0 && cdata < 0) return xml;
+  // Index-of scan, not a regex: a part full of unterminated comment
+  // markers must not make the sanitizer quadratic on crafted input.
+  // An unterminated comment/CDATA/PI leaves the rest raw — the part is
+  // truncated and the completeness/count checks refuse it as before.
+  // A processing instruction is copied verbatim: a comment marker in
+  // its data (`<?p <!-- ?>`) is PI text, not a comment start — reading
+  // it as one would strip through the next real comment's end and
+  // delete the rows between.
+  let out = "";
+  let i = 0;
+  for (;;) {
+    if (pi >= 0 && (comment < 0 || pi < comment) && (cdata < 0 || pi < cdata)) {
+      const end = xml.indexOf("?>", pi + 2);
+      if (end < 0) break;
+      out += xml.slice(i, end + 2);
+      i = end + 2;
+      pi = xml.indexOf("<?", i);
+      if (comment >= 0 && comment < i) comment = xml.indexOf("<!--", i);
+      if (cdata >= 0 && cdata < i) cdata = xml.indexOf("<![CDATA[", i);
+    } else if (comment >= 0 && (cdata < 0 || comment < cdata)) {
+      const end = xml.indexOf("-->", comment + 4);
+      if (end < 0) break;
+      out += xml.slice(i, comment);
+      i = end + 3;
+      comment = xml.indexOf("<!--", i);
+      if (cdata >= 0 && cdata < i) cdata = xml.indexOf("<![CDATA[", i);
+      if (pi >= 0 && pi < i) pi = xml.indexOf("<?", i);
+    } else if (cdata >= 0) {
+      const end = xml.indexOf("]]>", cdata + 9);
+      if (end < 0) break;
+      out +=
+        xml.slice(i, cdata) +
+        xml
+          .slice(cdata + 9, end)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      i = end + 3;
+      cdata = xml.indexOf("<![CDATA[", i);
+      if (comment >= 0 && comment < i) comment = xml.indexOf("<!--", i);
+      if (pi >= 0 && pi < i) pi = xml.indexOf("<?", i);
+    } else break;
+  }
+  return out + xml.slice(i);
+};
+
+/** "B3" → { col: 1, row: 2 } (0-based). Cell refs are uppercase in
+ *  Excel-written files; lowercase ones (some generators) name the same
+ *  column, so they are read at their column too instead of falling back
+ *  to sequential placement. */
 const cellRef = (ref: string): { col: number; row: number } | null => {
-  const m = /^([A-Z]+)(\d+)$/.exec(ref);
-  return m ? { col: columnIndex(m[1]), row: parseInt(m[2], 10) - 1 } : null;
+  const m = /^([A-Za-z]+)(\d+)$/.exec(ref);
+  return m ? { col: columnIndex(m[1].toUpperCase()), row: parseInt(m[2], 10) - 1 } : null;
 };
 
 /** Excel's built-in date/time number-format ids (14–22, 27–36, 45–47). */
@@ -313,6 +480,12 @@ export function excelSerialToIso(serial: number, date1904 = false): string {
   return d.getUTCSeconds() === 0 ? `${date} ${time}` : `${date} ${time}:${pad(d.getUTCSeconds())}`;
 }
 
+/** Whether `xml` holds a complete `<tag>…</tag>` (or a self-closing
+ *  `<tag/>`): a part truncated inside an otherwise valid ZIP would
+ *  otherwise import as a silently shorter sheet (fuzz/xlsx-roundtrip). */
+const xmlPartComplete = (xml: string, tag: string): boolean =>
+  new RegExp(`</${tag}\\s*>`).test(xml) || new RegExp(`<${tag}\\b[^>]*\\/>`).test(xml);
+
 /** The largest decompressed size one ZIP entry may reach on import. A
  *  crafted .xlsx/.prism entry can decompress to gigabytes from a few KB
  *  compressed; reading it whole would OOM the webview mid-import. The cap
@@ -364,9 +537,18 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   } catch {
     throw new Error("This file isn't a valid .xlsx workbook.");
   }
-  const readPart = (path: string): Promise<string | null> => readZipPartText(zip, path);
+  // Every part is sanitized once, here, before any scan reads it
+  // (completeness, matched and declared counts alike — see
+  // sanitizeXmlPart). Attribute values cannot hold comments or CDATA,
+  // so no part loses information the scans below use.
+  const readPart = async (path: string): Promise<string | null> => {
+    const text = await readZipPartText(zip, path);
+    return text === null ? null : sanitizeXmlPart(text);
+  };
   const workbook = await readPart("xl/workbook.xml");
   if (workbook === null) throw new Error("This file isn't a valid .xlsx workbook — it has no workbook.");
+  if (/<workbook[\s>]/.test(workbook) && !xmlPartComplete(workbook, "workbook"))
+    throw new Error("This file isn't a valid .xlsx workbook — its workbook part is truncated.");
   const properties = /<workbookPr\b([^>]*?)\/?>/.exec(workbook)?.[1] ?? "";
   const dateSystem = attrOf(properties, "date1904");
   const date1904 = dateSystem === "1" || dateSystem === "true";
@@ -374,7 +556,10 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   const sheets: { name: string; rid: string | undefined }[] = [];
   for (const m of workbook.matchAll(/<sheet\b([^>]*?)\/?>/g)) {
     const name = attrOf(m[1], "name");
-    if (name !== undefined) sheets.push({ name, rid: attrOf(m[1], "r:id") });
+    // Sheet names arrive entity-escaped (`A &amp; B`); decode them like
+    // every other string this reader returns, or the name comes back
+    // with its escapes still in it.
+    if (name !== undefined) sheets.push({ name: decodeEntities(name), rid: attrOf(m[1], "r:id") });
   }
   if (sheets.length === 0) throw new Error("This .xlsx file has no sheets to import.");
   // Relationship id → part, from xl/workbook.xml.rels.
@@ -404,6 +589,8 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   if (firstPath === null) throw new Error("This .xlsx file's first sheet couldn't be found.");
   const sheetXml = await readPart(firstPath);
   if (sheetXml === null) throw new Error("This .xlsx file's first sheet couldn't be read.");
+  if (/<sheetData[\s>]/.test(sheetXml) && !xmlPartComplete(sheetXml, "sheetData"))
+    throw new Error("This file isn't a valid .xlsx workbook — its first sheet is truncated.");
 
   // Shared strings: each <si>'s text is all its <t> runs joined. A
   // self-closing <t/> is an empty run — the pattern must not match it
@@ -417,19 +604,31 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   // first: their <t> text is pronunciation, not the visible cell string.
   const sharedStrings: string[] = [];
   const shared = await readPart("xl/sharedStrings.xml");
+  if (shared !== null && /<sst[\s>]/.test(shared) && !xmlPartComplete(shared, "sst"))
+    throw new Error("This file isn't a valid .xlsx workbook — its shared strings part is truncated.");
   if (shared !== null) {
     for (const m of shared.matchAll(/<si(?:\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/si>)/g)) {
       const body = (m[1] ?? "").replace(/<rPh\b[\s\S]*?<\/rPh>/g, "");
       let text = "";
-      for (const t of body.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeEntities(t[1] ?? "");
+      for (const t of body.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeXmlText(t[1] ?? "");
       sharedStrings.push(text);
     }
+    // A truncated shared-strings part matches fewer <si> than it
+    // declares; every later string index would then read the wrong
+    // text (or ""), silently. Refuse instead (see countTags).
+    const declaredStrings = countTags(shared, /<si(?=[\s/>])/g);
+    if (declaredStrings !== sharedStrings.length)
+      throw new Error(
+        "This .xlsx file is truncated or corrupt — its shared strings end mid-string, so the text cells can't be read reliably. Re-save the workbook, then try again.",
+      );
   }
 
   // Styles: each cellXfs <xf>'s numFmtId, and any custom numFmt's code —
   // together they say which style indexes are date formats.
   const dateStyles = new Set<number>();
   const styles = await readPart("xl/styles.xml");
+  if (styles !== null && /<styleSheet[\s>]/.test(styles) && !xmlPartComplete(styles, "styleSheet"))
+    throw new Error("This file isn't a valid .xlsx workbook — its styles part is truncated.");
   if (styles !== null) {
     const custom = new Map<number, string>();
     for (const m of styles.matchAll(/<numFmt\b([^>]*?)\/?>/g)) {
@@ -458,7 +657,12 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   let errorCells = 0;
   let skippedRows = 0;
   let skippedCells = 0;
+  let formulaCells = 0;
+  let unresolvedStrings = 0;
+  let matchedRows = 0;
+  let matchedCells = 0;
   for (const rowMatch of sheetXml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+    matchedRows++;
     const rowAttrs = rowMatch[1];
     const rowInner = rowMatch[2] ?? "";
     const rowRef = attrOf(rowAttrs, "r");
@@ -473,6 +677,9 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
       rowRef !== undefined && /^\d+$/.test(rowRef.trim()) ? parseInt(rowRef.trim(), 10) : NaN;
     const rowIndex = Number.isFinite(parsedRef) && parsedRef >= 1 ? parsedRef - 1 : rows.length;
     if (rowIndex >= MAX_IMPORT_ROWS) {
+      // The row's cells are matched (counted for the truncation check
+      // below) even though they are not imported — skipped is not lost.
+      matchedCells += countTags(rowInner, /<c(?=[\s/>])/g);
       skippedRows++;
       continue;
     }
@@ -480,6 +687,7 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
     const row = rows[rowIndex];
     let nextCol = 0;
     for (const cellMatch of rowInner.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      matchedCells++;
       const cellAttrs = cellMatch[1];
       const inner = cellMatch[2] ?? "";
       const ref = attrOf(cellAttrs, "r");
@@ -495,19 +703,53 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
       }
       while (row.length <= col) row.push("");
       const type = attrOf(cellAttrs, "t");
-      const value = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1] ?? "";
+      const cached = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1];
+      const value = cached ?? "";
+      // A formula with no cached value (generators that write formulas
+      // without calculating them) has nothing to import; count it so
+      // the blank is named in the notes instead of passing silently.
+      // An empty or whitespace-only <v></v> is the same missing cache
+      // as no <v> at all — except t="str", where an empty <v> is a
+      // legitimate cached empty string, and t="e", which already gets
+      // the formula-error note.
+      let formulaCounted = false;
+      if (
+        /<f[\s/>]/.test(inner) &&
+        type !== "e" &&
+        (cached === undefined || (cached.trim() === "" && type !== "str"))
+      ) {
+        formulaCells++;
+        formulaCounted = true;
+      }
       if (type === "s") {
-        const idx = parseInt(value, 10);
-        row[col] = Number.isFinite(idx) ? (sharedStrings[idx] ?? "") : "";
+        // The ref must be a plain decimal index (pretty-print padding
+        // aside): parseInt alone would silently truncate spellings like
+        // "2.9" or "2abc" to index 2 and import the wrong string.
+        const ref = value.trim();
+        const idx = /^\d+$/.test(ref) ? parseInt(ref, 10) : NaN;
+        if (Number.isFinite(idx) && idx < sharedStrings.length) {
+          row[col] = sharedStrings[idx];
+        } else {
+          row[col] = "";
+          // A formula cell already counted above ("no cached value")
+          // must not be named a second time as a bad string reference.
+          if (!formulaCounted) unresolvedStrings++;
+        }
       } else if (type === "inlineStr" || type === "str") {
         // <rPh> phonetic-guide runs are pronunciation, not the visible
         // string — strip them first, as the shared-strings parser does.
         const clean = inner.replace(/<rPh\b[\s\S]*?<\/rPh>/g, "");
         let text = "";
-        for (const t of clean.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeEntities(t[1] ?? "");
-        row[col] = text === "" ? decodeEntities(value) : text;
+        for (const t of clean.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeXmlText(t[1] ?? "");
+        row[col] = text === "" ? decodeXmlText(value) : text;
       } else if (type === "b") {
-        row[col] = value === "1" || value.toLowerCase() === "true" ? "TRUE" : "FALSE";
+        // Only the spellings OOXML writers emit (1/0, true/false) become
+        // TRUE/FALSE; anything else (empty, garbage) stays blank rather
+        // than inventing a FALSE the file never stated. Trim first, as
+        // the numeric branch does: a pretty-printed <v>\n 1 \n</v> is
+        // still the boolean 1, not a blank.
+        const v = value.trim().toLowerCase();
+        row[col] = v === "1" || v === "true" ? "TRUE" : v === "0" || v === "false" ? "FALSE" : "";
       } else if (type === "e") {
         // A formula error (#DIV/0!…) has no value to import.
         row[col] = "";
@@ -517,12 +759,29 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
         const style = attrOf(cellAttrs, "s");
         const serial = Number(value);
         row[col] =
-          style !== undefined && dateStyles.has(parseInt(style, 10)) && value !== "" && Number.isFinite(serial)
+          style !== undefined &&
+          dateStyles.has(parseInt(style, 10)) &&
+          value.trim() !== "" &&
+          Number.isFinite(serial)
             ? excelSerialToIso(serial, date1904)
-            : value;
+            : value.trim();
       }
     }
   }
+  // Truncated/corrupt sheet: fewer rows (or cells) matched than the
+  // sheet declares — a <row>/<c> opens and never closes. Importing the
+  // matched prefix would silently drop the tail (see countTags). One
+  // combined scan counts both (the row scan above already paid one).
+  let declaredRows = 0;
+  let declaredCells = 0;
+  for (const m of sheetXml.matchAll(/<row(?=[\s/>])|<c(?=[\s/>])/g)) {
+    if (m[0].length === 4) declaredRows++;
+    else declaredCells++;
+  }
+  if (matchedRows !== declaredRows || matchedCells !== declaredCells)
+    throw new Error(
+      "This .xlsx file is truncated or corrupt — its sheet data ends mid-row, so the later rows can't be read. Re-save the workbook, then try again.",
+    );
   const notes: string[] = [];
   if (skippedRows > 0)
     notes.push(
@@ -535,6 +794,14 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   if (errorCells > 0)
     notes.push(
       `${errorCells} cell${errorCells === 1 ? "" : "s"} held a formula error and ${errorCells === 1 ? "was" : "were"} left blank.`,
+    );
+  if (formulaCells > 0)
+    notes.push(
+      `${formulaCells} cell${formulaCells === 1 ? "" : "s"} held a formula with no cached value and ${formulaCells === 1 ? "was" : "were"} left blank — the file was saved without calculated results (open and re-save it in a spreadsheet to embed them).`,
+    );
+  if (unresolvedStrings > 0)
+    notes.push(
+      `${unresolvedStrings} cell${unresolvedStrings === 1 ? "" : "s"} referenced a shared string that isn't in the file and ${unresolvedStrings === 1 ? "was" : "were"} left blank.`,
     );
   return { sheet: { name: sheets[0].name, rows }, otherSheets: sheets.slice(1).map((s) => s.name), notes };
 }
@@ -627,7 +894,11 @@ const TABLE_TYPE_LABELS: Record<TableType, string> = {
  *  regression, and the one-shot MCP import must not force the XY shape. */
 export function rowsToTable(rows: string[][], source: string, header?: boolean, forcedTableType?: TableType, sniffTimeColumn = true): TabularTable {
   // Trailing empty rows and columns are the file's padding, not data.
+  // Empty rows anywhere are dropped (a blank line in the file is not a
+  // data row) — counted so the drop is reported in the notes below,
+  // never silent: an interior empty row's position is lost either way.
   let grid = rows.filter((row) => row.some((c) => c !== ""));
+  const droppedEmptyRows = rows.length - grid.length;
   while (grid.length && grid[grid.length - 1].every((c) => c === "")) grid.pop();
   if (grid.length === 0) throw new Error(`“${source}” has no data to import.`);
   // A plain loop, not Math.max(...lengths): spreading 200k rows onto the
@@ -641,6 +912,10 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
   if (width === 0) throw new Error(`“${source}” has no data to import.`);
   grid = grid.map((r) => r.slice(0, width));
   const notes: string[] = [];
+  if (droppedEmptyRows > 0)
+    notes.push(
+      `${droppedEmptyRows} empty row${droppedEmptyRows === 1 ? "" : "s"} ${droppedEmptyRows === 1 ? "was" : "were"} skipped.`,
+    );
   if (grid.length > MAX_IMPORT_ROWS) {
     notes.push(
       `Only the first ${MAX_IMPORT_ROWS.toLocaleString()} rows were imported — the file has ${grid.length.toLocaleString()}.`,
@@ -658,18 +933,23 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
   // before any judgement below, or the values stay text `parseCell`
   // rejects — the header row then reads as data and no column is numeric.
   // The conversion is named in the notes, like every other judgement call.
+  // The source first row is captured before conversion: when that row is
+  // read as headings (explicitly, via `header`), the names the table
+  // stores — and its row-title heading — keep the file's own spelling
+  // ("1,5"), while body cells still normalize below.
+  const sourceFirstRow = grid[0].slice();
   let decimalCommaCells = 0;
-  grid = grid.map((r) =>
+  let firstRowConverted = 0;
+  grid = grid.map((r, ri) =>
     r.map((c) => {
       const converted = decimalCommaToPoint(c);
-      if (converted !== c) decimalCommaCells++;
+      if (converted !== c) {
+        decimalCommaCells++;
+        if (ri === 0) firstRowConverted++;
+      }
       return converted;
     }),
   );
-  if (decimalCommaCells > 0)
-    notes.push(
-      `${decimalCommaCells} cell${decimalCommaCells === 1 ? "" : "s"} used a decimal comma and ${decimalCommaCells === 1 ? "was" : "were"} read as a decimal point.`,
-    );
 
   // A header row: every non-empty cell text (no numbers — a blank cell is
   // a trailing delimiter, not data) with at least one number below it. A
@@ -684,6 +964,13 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
       grid.slice(1).some((r) => r.some((c) => parseCell(c) !== null)));
   const body = headerRow ? grid.slice(1) : grid;
   if (body.length === 0) throw new Error(`“${source}” has column names but no data rows to import.`);
+  // Heading cells keep their source spelling (above), so they are not
+  // counted as cells read as a decimal point.
+  if (headerRow) decimalCommaCells -= firstRowConverted;
+  if (decimalCommaCells > 0)
+    notes.push(
+      `${decimalCommaCells} cell${decimalCommaCells === 1 ? "" : "s"} used a decimal comma and ${decimalCommaCells === 1 ? "was" : "were"} read as a decimal point.`,
+    );
   if (headerRow) notes.push("The first row was read as column names.");
 
   // Ragged rows are padded with blanks (and named, so a short row is
@@ -710,7 +997,7 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
   // Column names: the header's, or the table's own (A, B… / X, Y1…).
   // Duplicates and blanks take the next free name, so no column ever
   // loses its name to another.
-  const headerNames = headerRow ? firstRow.slice(titlesColumn ? 1 : 0) : [];
+  const headerNames = headerRow ? sourceFirstRow.slice(titlesColumn ? 1 : 0) : [];
   const xyFirst = headerRow && headerNames[0] !== undefined && headerNames[0].trim().toLowerCase() === "x";
   const fallbackName = (c: number): string => {
     if (xyFirst) return c === 0 ? "X" : `Y${c}`;
@@ -720,6 +1007,7 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
   };
   const taken = new Set<string>();
   const names: string[] = [];
+  let namesAdjusted = false;
   for (let c = 0; c < dataColumns; c++) {
     const base = cleanColumnName(headerNames[c] ?? "") || fallbackName(c);
     let candidate = base;
@@ -727,7 +1015,15 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
     while (taken.has(candidate)) candidate = `${base} ${n++}`;
     names.push(candidate);
     taken.add(candidate);
+    // A fallback name for a blank header cell is not an adjustment;
+    // any other difference from the file's own heading is, and the
+    // notes say so (the module reports every judgement call).
+    if (headerRow && (headerNames[c] ?? "") !== "" && candidate !== (headerNames[c] ?? "")) namesAdjusted = true;
   }
+  if (namesAdjusted)
+    notes.push(
+      "Some column names were adjusted to fit — duplicates numbered, and names trimmed, shortened, or rewritten without colons.",
+    );
 
   // An XY table: the first data column is the X values — headed "X" (the
   // Prism shape), or a time column (a kinetic read's time axis, when the
@@ -757,7 +1053,7 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
     );
   }
 
-  const rowTitleHeader = headerRow && titlesColumn ? firstRow[0]?.trim() : "";
+  const rowTitleHeader = headerRow && titlesColumn ? sourceFirstRow[0]?.trim() : "";
   const data: TableData = {
     columns: ["Title", ...names],
     ...(rowTitleHeader && rowTitleHeader !== "Title" ? { rowTitleHeader } : {}),
@@ -781,7 +1077,15 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
 export function mergeIntoTable(existing: TableData, existingType: TableType, imported: TabularTable): TableData | null {
   if (imported.tableType !== existingType) return null;
   if (imported.data.columns.length !== existing.columns.length) return null;
-  return { ...existing, rows: [...existing.rows, ...imported.data.rows] };
+  // Sweep 122: adopt the imported row-title heading when the existing
+  // table has none, or appending loses it; a differing existing heading
+  // stays (the table's own name for its row titles wins).
+  const rowTitleHeader = existing.rowTitleHeader ?? imported.data.rowTitleHeader;
+  return {
+    ...existing,
+    ...(rowTitleHeader ? { rowTitleHeader } : {}),
+    rows: [...existing.rows, ...imported.data.rows],
+  };
 }
 
 // ── One entry point ──────────────────────────────────────────────────────
@@ -831,7 +1135,9 @@ export async function importTabularFile(
     ext === "tsv" || ext === "txt" || isDatPrn ? "\t" : ",",
     isDatPrn,
   );
-  const parsedRows = parseDelimited(content, delimiter);
+  // Keep trailing empty rows: rowsToTable drops and notes them (the
+  // parser's own pop would swallow the drop silently).
+  const parsedRows = parseDelimited(content, delimiter, true);
   // A FlowJo stats table (TITER-460) is detected and mapped here too —
   // the one-shot path (MCP import-data-file, which never prompts) takes
   // the auto-detected mapping, and the metadata header is reported in

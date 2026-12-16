@@ -547,6 +547,13 @@ export function applyAxisBreaks(
       dataMax,
     );
     if (!resolved) continue;
+    // Seq 406: the reverse toggle XORs with high-to-low limits. Segments
+    // stay in ascending data order; the flag only flips the display range
+    // set below ([1, 0]), so glyphs and ticks follow the same display map.
+    if (options[`${logical}Reversed` as const]) {
+      if (resolved.reversed) delete resolved.reversed;
+      else resolved.reversed = true;
+    }
     const display = axisBreakDisplay(resolved);
     applied.displays[key] = display;
     const ticks = axisBreakTicks(resolved);
@@ -608,6 +615,33 @@ export function applyAxisBreaks(
         // through the display map, so the bar starts at 0's display
         // place instead of the first segment's foot.
         if (baseOnBrokenAxis) t.base = display.clamp(typeof t.base === "number" ? t.base : 0);
+      }
+    }
+    // A decimated trace's stored full copy (`meta.denseFullPoints`, the
+    // screen cap's and the bubble plot's export restore) is in data units,
+    // but this axis now spans the normalized [0, 1]: remap the copy with
+    // the same display map, once per shared object, or the export would
+    // plot data coordinates on the broken axis. The copy's arrays are its
+    // own (copied at densify time), and inset copies filtered from it
+    // before this pass hold theirs, so neither disturbs the other.
+    const seenFull = new Set<object>();
+    for (const t of mine) {
+      const full = (t.meta as { denseFullPoints?: unknown } | undefined)?.denseFullPoints as
+        | Trace
+        | undefined;
+      if (!full || typeof full !== "object" || seenFull.has(full)) continue;
+      seenFull.add(full);
+      if (!traceUsesAxis(full, axis, key)) continue;
+      const values = traceValues(full, axis);
+      if (!values) continue;
+      const orig = [...values];
+      if (axis === "x") remapError(full.error_x, orig, resolved.segments, display, new Set());
+      else remapError(full.error_y, orig, resolved.segments, display, new Set());
+      for (let i = 0; i < values.length; i++) {
+        const v = values[i];
+        if (typeof v !== "number") continue;
+        const mapped = display.map(v);
+        values[i] = mapped === null ? null : mapped;
       }
     }
     // Shapes and annotations anchored to this axis remap with it (paper

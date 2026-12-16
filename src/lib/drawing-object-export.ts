@@ -25,6 +25,7 @@
 // layers images under shapes under annotations, so interleaving across
 // kinds is not preserved there; on a figure the order is exact.
 import { DEFAULT_GRAPH_OPTIONS, type DrawingObject, type ProjectNode } from "../store/types";
+import { normalizeRotationDeg, objectCenter, rotatePoint, rotatedCorners } from "./layout-objects";
 import { defaultFontFamily, loadDefaultFont } from "./preferences";
 import { grayString, parseColor } from "./vector-export";
 
@@ -55,12 +56,36 @@ const fontSize = (o: DrawingObject) => o.fontSize ?? 14;
 const fill = (o: DrawingObject) => (o.fill && o.fill !== "none" ? o.fill : "rgba(0,0,0,0)");
 
 /** A line/arrow's ends in sheet px, as the DOM layer draws them: inset
- *  2 px from the box, rising (bottom-left to top-right) unless flipped. */
+ *  2 px from the box, rising (bottom-left to top-right) unless flipped.
+ *  A rotated object's ends rotate with it (seq 417), so every renderer
+ *  that draws from these ends agrees with the sheet. */
 function lineEnds(o: DrawingObject): { tail: { x: number; y: number }; head: { x: number; y: number } } {
-  return {
-    tail: { x: o.x + 2, y: o.y + (o.flip ? 2 : o.height - 2) },
-    head: { x: o.x + o.width - 2, y: o.y + (o.flip ? o.height - 2 : 2) },
-  };
+  const tail = { x: o.x + 2, y: o.y + (o.flip ? 2 : o.height - 2) };
+  const head = { x: o.x + o.width - 2, y: o.y + (o.flip ? o.height - 2 : 2) };
+  const deg = normalizeRotationDeg(o.rotation);
+  if (!deg) return { tail, head };
+  const c = objectCenter(o);
+  return { tail: rotatePoint(tail, c, deg), head: rotatePoint(head, c, deg) };
+}
+
+/** A paper-fraction SVG path through sheet-px points (a rotated rect's
+ *  corners, a rotated ellipse's rim): Plotly has no rotated rect/circle
+ *  shape, so the path is the exact outline the sheet draws. */
+function paperPath(points: { x: number; y: number }[], px: (x: number) => number, py: (y: number) => number): string {
+  return points.map((p, i) => `${i === 0 ? "M" : "L"}${px(p.x)},${py(p.y)}`).join("") + "Z";
+}
+
+/** A rotated ellipse's rim: 64 points on the ellipse, turned with it. */
+function ellipseRim(o: DrawingObject): { x: number; y: number }[] {
+  const c = objectCenter(o);
+  const deg = normalizeRotationDeg(o.rotation);
+  const points: { x: number; y: number }[] = [];
+  for (let i = 0; i < 64; i++) {
+    const a = (i / 64) * Math.PI * 2;
+    const p = { x: c.x + Math.cos(a) * (o.width / 2), y: c.y + Math.sin(a) * (o.height / 2) };
+    points.push(deg ? rotatePoint(p, c, deg) : p);
+  }
+  return points;
 }
 
 /** The export layout with the sheet's drawing objects merged in, drawn
@@ -109,23 +134,43 @@ export function withDrawingObjects<T extends object>(
             size: fontSize(o) * scale,
             color: ink(o),
           },
+          // Plotly's textangle runs counter-clockwise on screen, so a
+          // clockwise sheet rotation (seq 417) negates it.
+          ...(() => {
+            const deg = normalizeRotationDeg(o.rotation);
+            return deg ? { textangle: -deg } : {};
+          })(),
         });
         break;
       case "rect":
       case "ellipse":
-        shapes.push({
-          type: o.kind === "rect" ? "rect" : "circle",
-          name,
-          xref: "paper",
-          yref: "paper",
-          layer: "above",
-          x0: px(o.x),
-          x1: px(o.x + o.width),
-          y0: py(o.y + o.height),
-          y1: py(o.y),
-          line: { color: ink(o), width: stroke(o) * scale },
-          fillcolor: fill(o),
-        });
+        if (normalizeRotationDeg(o.rotation)) {
+          // No rotated rect/circle shape exists: the outline as a path
+          // (exact corners; the ellipse's rim to 64 points).
+          shapes.push({
+            type: "path",
+            name,
+            xref: "paper",
+            yref: "paper",
+            layer: "above",
+            path: paperPath(o.kind === "rect" ? rotatedCorners(o) : ellipseRim(o), px, py),
+            line: { color: ink(o), width: stroke(o) * scale },
+            fillcolor: fill(o),
+          });
+        } else
+          shapes.push({
+            type: o.kind === "rect" ? "rect" : "circle",
+            name,
+            xref: "paper",
+            yref: "paper",
+            layer: "above",
+            x0: px(o.x),
+            x1: px(o.x + o.width),
+            y0: py(o.y + o.height),
+            y1: py(o.y),
+            line: { color: ink(o), width: stroke(o) * scale },
+            fillcolor: fill(o),
+          });
         break;
       case "line": {
         const { tail, head } = lineEnds(o);
@@ -168,8 +213,14 @@ export function withDrawingObjects<T extends object>(
         });
         break;
       }
-      case "picture":
+      case "picture": {
         if (!o.src) break;
+        // Plotly layout images cannot rotate or crop, so exporters run
+        // `prepareDrawingObjects` first: it bakes the crop/rotation into
+        // the pixels (and the rotated bounding box into the geometry)
+        // when the platform can decode the picture, and leaves the
+        // object whole/unrotated when it cannot — never dropped. The
+        // figure export (SVG/canvas below) honours both directly.
         images.push({
           name,
           xref: "paper",
@@ -185,7 +236,24 @@ export function withDrawingObjects<T extends object>(
           sizing: "stretch",
           source: o.src,
         });
+        // A picture's border (seq 425) is a transparent-filled rect over
+        // it — shapes layer above images in Plotly.
+        if (o.strokeWidth !== undefined)
+          shapes.push({
+            type: "rect",
+            name: `${name}:border`,
+            xref: "paper",
+            yref: "paper",
+            layer: "above",
+            x0: px(o.x),
+            x1: px(o.x + o.width),
+            y0: py(o.y + o.height),
+            y1: py(o.y),
+            line: { color: ink(o), width: stroke(o) * scale },
+            fillcolor: "rgba(0,0,0,0)",
+          });
         break;
+      }
     }
   }
   const own = layout as { shapes?: unknown[]; annotations?: unknown[]; images?: unknown[] };
@@ -195,6 +263,102 @@ export function withDrawingObjects<T extends object>(
     ...(annotations.length ? { annotations: [...(own.annotations ?? []), ...annotations] } : {}),
     ...(images.length ? { images: [...(own.images ?? []), ...images] } : {}),
   };
+}
+
+/** A picture's export placement after baking its crop/rotation (plane5
+ *  lane B): the crop alone keeps the box; a rotation grows it to the
+ *  turned rectangle's bounding box about the same centre — the box the
+ *  baked pixels occupy. Pure, so the geometry pins without a canvas. */
+export function pictureExportPlacement(o: DrawingObject): { x: number; y: number; width: number; height: number; transformed: boolean } {
+  const deg = normalizeRotationDeg(o.rotation);
+  const crop = o.crop && !(o.crop.left === 0 && o.crop.top === 0 && o.crop.width === 1 && o.crop.height === 1) ? o.crop : undefined;
+  if (!deg && !crop) return { x: o.x, y: o.y, width: o.width, height: o.height, transformed: false };
+  if (!deg) return { x: o.x, y: o.y, width: o.width, height: o.height, transformed: true };
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  const width = o.width * cos + o.height * sin;
+  const height = o.width * sin + o.height * cos;
+  const c = objectCenter(o);
+  return { x: c.x - width / 2, y: c.y - height / 2, width, height, transformed: true };
+}
+
+/** Bakes a picture's crop/rotation into its pixels for the graph export
+ *  layout (plane5 lane B, closing seq 417/425's graph-export limit):
+ *  Plotly images can neither crop nor turn, so the exporter decodes the
+ *  picture, draws the cropped region turned exactly as the sheet shows
+ *  it (canvas rotate is clockwise-positive, like the sheet's CSS), and
+ *  hands the layout the re-encoded pixels in their rotated bounding
+ *  box. A border on a turned picture is stroked into the canvas before
+ *  the turn (an axis-aligned border over turned pixels would lie);
+ *  a crop-only picture keeps its border for the layout's rect-over-
+ *  image. Anything that cannot be decoded here (no canvas — a headless
+ *  test runner — or a format the browser cannot read, like TIFF) keeps
+ *  the original object whole and unrotated: exported, never dropped,
+ *  exactly the behavior before this pass existed. */
+export async function prepareDrawingObjects(
+  objects: DrawingObjectsExport | undefined,
+): Promise<DrawingObjectsExport | undefined> {
+  if (!objects?.objects.length || typeof createImageBitmap !== "function" || typeof document === "undefined") return objects;
+  const prepared: DrawingObject[] = [];
+  for (const o of objects.objects) {
+    const place = o.kind === "picture" && o.src ? pictureExportPlacement(o) : null;
+    if (!place?.transformed || !o.src) {
+      prepared.push(o);
+      continue;
+    }
+    try {
+      const blob = await (await fetch(o.src)).blob();
+      const bitmap = await createImageBitmap(blob);
+      // A decode-size guard: past ~64MP the canvas bake risks seconds of
+      // jank and hundreds of MB for a sheet picture — keep the object
+      // whole/unrotated instead (the documented fallback).
+      if (bitmap.width * bitmap.height > 64_000_000) throw new Error("picture too large to bake");
+      const crop = o.crop;
+      const sx = crop ? Math.min(Math.max(crop.left, 0), 1) * bitmap.width : 0;
+      const sy = crop ? Math.min(Math.max(crop.top, 0), 1) * bitmap.height : 0;
+      const sw = crop ? Math.min(Math.max(crop.width, 0.01), 1) * bitmap.width : bitmap.width;
+      const sh = crop ? Math.min(Math.max(crop.height, 0.01), 1) * bitmap.height : bitmap.height;
+      if (!(sw > 0 && sh > 0 && bitmap.width > 0)) throw new Error("empty picture");
+      const deg = normalizeRotationDeg(o.rotation);
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.abs(Math.cos(rad));
+      const sin = Math.abs(Math.sin(rad));
+      // Epsilon inside the ceil (plane6 pixel proof): at exact right
+      // angles cos is ~6e-17, not 0, so a 200x100 turn baked to 101px
+      // wide — a transparent sliver column stretched into the box.
+      const outW = Math.ceil(sw * cos + sh * sin - 1e-9);
+      const outH = Math.ceil(sw * sin + sh * cos - 1e-9);
+      const canvas = document.createElement("canvas");
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("no 2d context");
+      ctx.translate(outW / 2, outH / 2);
+      if (deg) ctx.rotate(rad);
+      ctx.drawImage(bitmap, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
+      // A turned picture's border rides inside the turn (see above).
+      if (deg && o.strokeWidth !== undefined) {
+        ctx.strokeStyle = ink(o);
+        ctx.lineWidth = Math.max(stroke(o) * (sw / Math.max(o.width, 1)), 0.5);
+        ctx.strokeRect(-sw / 2, -sh / 2, sw, sh);
+      }
+      prepared.push({
+        ...o,
+        src: canvas.toDataURL("image/png"),
+        x: place.x,
+        y: place.y,
+        width: place.width,
+        height: place.height,
+        rotation: 0,
+        crop: undefined,
+        ...(deg && o.strokeWidth !== undefined ? { strokeWidth: undefined } : {}),
+      });
+    } catch {
+      prepared.push(o);
+    }
+  }
+  return { ...objects, objects: prepared };
 }
 
 /** Text wrapped to a box width, as the DOM layer wraps it
@@ -289,8 +453,17 @@ export function drawingObjectsSvg(objects: DrawingObject[], place: DrawingObject
   const X = (x: number) => x * scale + offsetX;
   const Y = (y: number) => y * scale + offsetY;
   const parts: string[] = [];
-  for (const o of objects) {
+  for (const [index, o] of objects.entries()) {
     const color = escapeXml(placedInk(o, place));
+    // A rotated object (seq 417) turns about its centre: one SVG
+    // transform wraps whatever the object draws, in page coordinates.
+    // Line/arrow ends already rotate in `lineEnds`, so they draw flat
+    // here and the group carries no transform for them.
+    const deg = normalizeRotationDeg(o.rotation);
+    const wrap = (el: string) =>
+      deg && o.kind !== "line" && o.kind !== "arrow"
+        ? `<g transform="rotate(${deg} ${X(o.x + o.width / 2)} ${Y(o.y + o.height / 2)})">${el}</g>`
+        : el;
     switch (o.kind) {
       case "text": {
         if (!o.text) break;
@@ -302,18 +475,24 @@ export function drawingObjectsSvg(objects: DrawingObject[], place: DrawingObject
           .map((line, i) => `<tspan x="${X(o.x)}" dy="${i === 0 ? size : lineHeight}">${escapeXml(line)}</tspan>`)
           .join("");
         parts.push(
-          `<text x="${X(o.x)}" y="${Y(o.y)}" font-family="${escapeXml(place.fontFamily)}" font-size="${size}" fill="${color}">${tspans}</text>`,
+          wrap(
+            `<text x="${X(o.x)}" y="${Y(o.y)}" font-family="${escapeXml(place.fontFamily)}" font-size="${size}" fill="${color}">${tspans}</text>`,
+          ),
         );
         break;
       }
       case "rect":
         parts.push(
-          `<rect x="${X(o.x)}" y="${Y(o.y)}" width="${o.width * scale}" height="${o.height * scale}" fill="${escapeXml(placedFill(o, place))}" stroke="${color}" stroke-width="${stroke(o) * scale}"/>`,
+          wrap(
+            `<rect x="${X(o.x)}" y="${Y(o.y)}" width="${o.width * scale}" height="${o.height * scale}" fill="${escapeXml(placedFill(o, place))}" stroke="${color}" stroke-width="${stroke(o) * scale}"/>`,
+          ),
         );
         break;
       case "ellipse":
         parts.push(
-          `<ellipse cx="${X(o.x + o.width / 2)}" cy="${Y(o.y + o.height / 2)}" rx="${(o.width / 2) * scale}" ry="${(o.height / 2) * scale}" fill="${escapeXml(placedFill(o, place))}" stroke="${color}" stroke-width="${stroke(o) * scale}"/>`,
+          wrap(
+            `<ellipse cx="${X(o.x + o.width / 2)}" cy="${Y(o.y + o.height / 2)}" rx="${(o.width / 2) * scale}" ry="${(o.height / 2) * scale}" fill="${escapeXml(placedFill(o, place))}" stroke="${color}" stroke-width="${stroke(o) * scale}"/>`,
+          ),
         );
         break;
       case "line":
@@ -330,12 +509,33 @@ export function drawingObjectsSvg(objects: DrawingObject[], place: DrawingObject
           );
         break;
       }
-      case "picture":
+      case "picture": {
         if (!o.src) break;
-        parts.push(
-          `<image href="${escapeXml(o.src)}" x="${X(o.x)}" y="${Y(o.y)}" width="${o.width * scale}" height="${o.height * scale}" preserveAspectRatio="none"/>`,
-        );
+        const crop = o.crop;
+        const boxW = o.width * scale;
+        const boxH = o.height * scale;
+        // A crop (seq 425): the whole picture drawn at its full-frame
+        // size, clipped to the box — the visible part is exactly the
+        // cropped region, stretched to the box as the sheet shows it.
+        const fullW = crop ? boxW / crop.width : boxW;
+        const fullH = crop ? boxH / crop.height : boxH;
+        const imgX = crop ? X(o.x) - crop.left * fullW : X(o.x);
+        const imgY = crop ? Y(o.y) - crop.top * fullH : Y(o.y);
+        const img = `<image href="${escapeXml(o.src)}" x="${imgX}" y="${imgY}" width="${fullW}" height="${fullH}" preserveAspectRatio="none"/>`;
+        // The export index uniquifies the clip id (sweep 129): ids
+        // `a/b` and `a-b` sanitize to the same string, and the second
+        // picture clipped to the first's rect.
+        const clipId = `drawing-clip-${index}-${o.id.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+        const clipped = crop
+          ? `<clipPath id="${escapeXml(clipId)}"><rect x="${X(o.x)}" y="${Y(o.y)}" width="${boxW}" height="${boxH}"/></clipPath><g clip-path="url(#${escapeXml(clipId)})">${img}</g>`
+          : img;
+        const border =
+          o.strokeWidth !== undefined
+            ? `<rect x="${X(o.x)}" y="${Y(o.y)}" width="${boxW}" height="${boxH}" fill="none" stroke="${color}" stroke-width="${stroke(o) * scale}"/>`
+            : "";
+        parts.push(wrap(clipped + border));
         break;
+      }
     }
   }
   return parts.join("");
@@ -356,6 +556,16 @@ export async function drawDrawingObjects(
   for (const o of objects) {
     ctx.save();
     try {
+      // A rotated object (seq 417) renders rotated about its centre, as
+      // the sheet draws it; line/arrow ends already carry the rotation.
+      const deg = normalizeRotationDeg(o.rotation);
+      if (deg && o.kind !== "line" && o.kind !== "arrow") {
+        const cx = X(o.x + o.width / 2);
+        const cy = Y(o.y + o.height / 2);
+        ctx.translate(cx, cy);
+        ctx.rotate((deg * Math.PI) / 180);
+        ctx.translate(-cx, -cy);
+      }
       const color = placedInk(o, place);
       switch (o.kind) {
         case "text": {
@@ -421,10 +631,33 @@ export async function drawDrawingObjects(
           try {
             const blob = await (await fetch(o.src)).blob();
             const bitmap = await createImageBitmap(blob);
-            ctx.drawImage(bitmap, X(o.x), Y(o.y), o.width * scale, o.height * scale);
+            if (o.crop) {
+              // The cropped region stretched to the box (seq 425), as
+              // the sheet shows it.
+              const sw = o.crop.width * bitmap.width;
+              const sh = o.crop.height * bitmap.height;
+              ctx.drawImage(
+                bitmap,
+                o.crop.left * bitmap.width,
+                o.crop.top * bitmap.height,
+                sw,
+                sh,
+                X(o.x),
+                Y(o.y),
+                o.width * scale,
+                o.height * scale,
+              );
+            } else ctx.drawImage(bitmap, X(o.x), Y(o.y), o.width * scale, o.height * scale);
             bitmap.close();
           } catch {
             // A broken picture leaves its box blank.
+          }
+          if (o.strokeWidth !== undefined) {
+            ctx.beginPath();
+            ctx.rect(X(o.x), Y(o.y), o.width * scale, o.height * scale);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = stroke(o) * scale;
+            ctx.stroke();
           }
           break;
         }

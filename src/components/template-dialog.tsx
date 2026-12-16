@@ -68,7 +68,7 @@ export function TemplateDialog({
       open
       onClose={closeSelector}
       title={`Save As ${label}`}
-      description={`Save this project as a ${label.toLowerCase()} file, with its analyses and graphs, to reuse on new data. The name below is shown when the ${label.toLowerCase()} is opened — it is not the file name; the save panel asks where to put the file. ${templateExportWarning(kind)}`}
+      description={`Save this project as a ${label.toLowerCase()} file, with its analyses and graphs, to reuse on new data. The name below is not the file name; the save panel asks where to put the file. Add a description or instructions and they show, under that name, when the file is opened — instructions take precedence when both are given. ${templateExportWarning(kind)}`}
       footer={
         <Button variant="accent" onClick={save}>
           Save {label}
@@ -104,7 +104,7 @@ export function TemplateDialog({
             value={instructions}
             maxLength={TEMPLATE_TEXT_MAX}
             onChange={(e) => setInstructions(e.target.value)}
-            placeholder="What should someone do with this template first?"
+            placeholder={`What should someone do with this ${label.toLowerCase()} first?`}
           />
         </label>
       </div>

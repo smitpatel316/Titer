@@ -11,7 +11,7 @@
 import type { AnalysisOutcome, Column, ComparisonRow, ThreeWayAnovaParams } from "../types";
 import { FDR_METHODS, THREE_WAY_POSTHOCS, THREE_WAY_POSTHOC_SCOPES, fdrQError } from "../types";
 import type { RowGroup } from "../../store/types";
-import { adjustFdrPValues, adjustPValues, describe, effectSizeRow, identical, pairIndices, pRow, R_ADJUST, R_CRIT, R_EFFECT_CI, R_PTUKEY, rStr, rVec, type FdrMethod } from "../column/base";
+import { adjustFdrPValues, adjustPValues, describe, effectSizeRow, identical, pairIndices, pRow, R_ADJUST, R_CRIT, R_EFFECT_CI, R_PTUKEY, rStr, rVec, stableMeanDiff, type FdrMethod } from "../column/base";
 import { evalNamedVector } from "../webr";
 import { flattenThreeWay, rowGroupBands, rowName, threeWayTermCells, type ThreeWayTermCell } from "./base";
 import { R_MAXIMUM_T } from "../column/anova";
@@ -132,16 +132,12 @@ async function runPosthoc(
     for (const [i, j] of familyPairs(members.length, controlAt)) {
       const vi = members[i].values;
       const vj = members[j].values;
-      // Center the difference on a common point (BUG-REPORT #113): the
-      // main aov centers v, but this diff ran on the raw ~1e13 cell values,
-      // where each mean's summation rounds at the 1e13 ULP and the two
-      // roundings no longer cancel (diff -0.0390625 for an exact
-      // -0.041015625). vi[0] is exact by Sterbenz, and every shifted value
-      // is exact too (all values within a factor of 2 of each other), so
-      // the shifted means differ exactly. The same centered diff serves
-      // every method, not just Games-Howell.
-      const m0 = vi[0];
-      const diff = mean(vi.map((v) => v - m0)) - mean(vj.map((v) => v - m0));
+      // The difference of means, centered on a common point where that
+      // shift is exact (BUG-REPORT #113: raw ~1e13 means lose the
+      // difference past the 13th digit), with a compensated fallback
+      // where vi[0] is far from vj and the shift would erase vj instead
+      // (stableMeanDiff, as in the multifactor ANOVA).
+      const diff = stableMeanDiff(vi, vj);
       if (method === "games-howell") {
         if (vi.length < 2 || vj.length < 2 || identical(vi) || identical(vj))
           return {
@@ -151,7 +147,11 @@ async function runPosthoc(
         const va = variance(vi) / vi.length;
         const vb = variance(vj) / vj.length;
         const se = Math.sqrt(va + vb);
-        const df = (va + vb) ** 2 / (va ** 2 / (vi.length - 1) + vb ** 2 / (vj.length - 1));
+        // Welch df in scale-invariant ratio form (sweep 129): va²/vb²
+        // overflow (Y×1e120) or underflow (Y×1e-120) to Inf/0, so the
+        // textbook form read Inf/Inf or 0/0 = NaN and blanked the P.
+        const r = va / (va + vb);
+        const df = 1 / (r * r / (vi.length - 1) + (1 - r) * (1 - r) / (vj.length - 1));
         pairs.push({
           label1: members[i].label,
           label2: members[j].label,
@@ -342,7 +342,12 @@ export async function runThreeWayAnova(
   // "essentially perfect fit"). v-mean(v) is exact by Sterbenz (values
   // within a factor of 2 of their mean), and the mean's own rounding is a
   // common shift that cancels in every difference of means.
-  const setup = `${R_EFFECT_CI};v<-${rVec(flat.values)};v<-v-mean(v);A<-${rFactor(flat.a)};B<-${rFactor(flat.b)};C<-${rFactor(flat.c)}`;
+  // Extreme magnitudes only: divide the centered response by its max
+  // magnitude (sc=1 at ordinary magnitudes) so drop1's sums of squares
+  // neither overflow nor underflow; mse below is multiplied back by sc²
+  // (NA — blank, never left scaled — when sc² itself overflows/
+  // underflows; the eta² ratios then read from the scaled mseS).
+  const setup = `${R_EFFECT_CI};v<-${rVec(flat.values)};v<-v-mean(v);sc<-max(abs(v));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;v<-v/sc;sc2<-if(is.finite(sc^2)&&sc^2>0)sc^2 else NA;A<-${rFactor(flat.a)};B<-${rFactor(flat.b)};C<-${rFactor(flat.c)}`;
   // Type III sums of squares (matches GraphPad Prism on unbalanced designs; on
   // balanced designs Type I = II = III, so nothing changes there). Base-R recipe:
   // sum-to-zero contrasts on the factors + drop1 over the full scope. Contrasts are
@@ -361,7 +366,7 @@ export async function runThreeWayAnova(
     `c(${TERMS.map(
       (t) =>
         `${keyOf(t)}F=${pick(t, '"F value"')},${keyOf(t)}Df=${pick(t, "Df")},${keyOf(t)}P=${pick(t, '"Pr(>F)"')}`,
-    ).join(",")},dfResid=dfr,mse=mse,` +
+    ).join(",")},dfResid=dfr,mse=if(is.finite(sc2))mse*sc2 else NA,mseS=mse,vscale=sc,` +
     `${TERMS.map((t, k) => `${keyOf(t)}Lo=ec[${k + 1},1],${keyOf(t)}Hi=ec[${k + 1},2]`).join(",")})`;
 
   const v = await evalNamedVector(rCode);
@@ -372,8 +377,10 @@ export async function runThreeWayAnova(
   ];
   const stats = [...TERMS.flatMap(effect), { label: "DFd (residual)", value: v.dfResid ?? null }];
   // Each term's sum of squares is F·Df·MSE; the error's is MSE·DFd.
-  const ssError = (v.mse ?? NaN) * (v.dfResid ?? NaN);
-  const ssTerms = TERMS.map((t) => (v[`${keyOf(t)}F`] ?? NaN) * (v[`${keyOf(t)}Df`] ?? NaN) * (v.mse ?? NaN));
+  // SS ratios from the scaled mse when the raw one is unrepresentable (mseS).
+  const mseForSs = v.mseS ?? v.mse ?? NaN;
+  const ssError = mseForSs * (v.dfResid ?? NaN);
+  const ssTerms = TERMS.map((t) => (v[`${keyOf(t)}F`] ?? NaN) * (v[`${keyOf(t)}Df`] ?? NaN) * mseForSs);
   const ssTotal = ssTerms.reduce((s, x) => s + x, 0) + ssError;
   const TERM_LABELS: Record<ThreeWayTerm, string> = {
     A: "A — Group",
@@ -388,7 +395,10 @@ export async function runThreeWayAnova(
     params?.effectSizes === false
       ? undefined
       : TERMS.map((t, k) =>
-          effectSizeRow(TERM_LABELS[t], ssTerms[k], ssError, ssTotal, v[`${keyOf(t)}Lo`], v[`${keyOf(t)}Hi`]),
+          effectSizeRow(TERM_LABELS[t], ssTerms[k], ssError, ssTotal, v[`${keyOf(t)}Lo`], v[`${keyOf(t)}Hi`], {
+            dfEffect: v[`${keyOf(t)}Df`],
+            dfError: v.dfResid,
+          }),
         );
   const groups = (
     await describe(aLevels.map((name) => ({ name, values: flat.values.filter((_, i) => flat.a[i] === name) })))
@@ -425,18 +435,41 @@ export async function runThreeWayAnova(
     if (qError) return { error: qError };
   }
   const cells = posthoc === "none" ? [] : threeWayTermCells(posthocTerm, flat, titles);
-  const comparisons =
+  // At extremes where the raw mse is unrepresentable, run on scaled cells
+  // with the scaled mse (t/P unchanged) and multiply differences back.
+  // The restored mse can round to 0 rather than NA (tiny responses scaled
+  // up: mseS > 0 but mseS × sc² underflows to 0) — selecting that 0 gave
+  // zero standard errors and Infinity t's, so the scaled path also takes
+  // mse === 0 when the scaled mse is positive. Cells are centered on one
+  // shared origin before dividing (the fit centers by the grand mean;
+  // differences are shift-invariant and the shift is exact for clustered
+  // values, where dividing the raw values first rounds their differences).
+  const threeVscale = v.vscale ?? 1;
+  const threeScaled = (v.mse == null || v.mse === 0) && v.mseS != null && v.mseS > 0 && threeVscale !== 1;
+  const threeOrigin = cells[0]?.values[0] ?? 0;
+  const comparisonsRaw =
     posthoc === "none"
       ? undefined
       : await runPosthoc(
-          cells,
+          threeScaled
+            ? cells.map((c) => ({ ...c, values: c.values.map((x) => (x - threeOrigin) / threeVscale) }))
+            : cells,
           posthoc,
-          v.mse ?? NaN,
+          threeScaled ? v.mseS! : (v.mse ?? NaN),
           v.dfResid ?? NaN,
           posthocScope,
           params?.control,
           posthoc === "fdr" ? { method: params?.fdrMethod ?? "bh", q: params?.fdrQ ?? 5 } : undefined,
         );
+  const comparisons =
+    comparisonsRaw && !("error" in comparisonsRaw) && threeScaled
+      ? comparisonsRaw.map((c) => ({
+          ...c,
+          diff: c.diff == null ? c.diff : c.diff * threeVscale,
+          low: c.low == null ? c.low : c.low * threeVscale,
+          high: c.high == null ? c.high : c.high * threeVscale,
+        }))
+      : comparisonsRaw;
   if (comparisons && "error" in comparisons) return comparisons;
   const bLabels = bLevels.map((b) => rowName(titles, Number(b.slice(1)) - 1));
   const methodLabel =

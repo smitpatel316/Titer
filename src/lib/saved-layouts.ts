@@ -17,6 +17,7 @@ import {
   FILL_PATTERNS,
   GRAPH_CHOICES,
   PALETTE_KINDS,
+  type AxisNumberFormat,
   type GraphLayoutStyle,
   type GraphOptions,
   type GraphPalette,
@@ -25,6 +26,8 @@ import {
   type SavedLayout,
   type SeriesStyle,
 } from "../store/types";
+import { PALETTES } from "./palettes";
+import { readGraphFontFamily, readTextStyle } from "../views/graphs/selected-text";
 
 /** A new layout's id, in the codebase's `<type>_<random>` shape. */
 export function newLayoutId(): string {
@@ -82,6 +85,67 @@ export function captureLayoutStyle(options: GraphOptions): GraphLayoutStyle {
   if (options.pointOutlineColor) style.pointOutlineColor = options.pointOutlineColor;
   if (options.legend) style.legend = options.legend;
   if (options.errorColor) style.errorColor = options.errorColor;
+  // Seq 721/723/726 style keys ride along when set.
+  for (const k of ["errorStyle", "errorFill", "errorBandOpacity", "showLegend", "lineColor", "sigWidth", "sigColor", "guideColor", "guideWidth", "guideDash", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth", "sigEndLength", "sigLabelPosition", "sigLabelColor", "censorSymbol", "survivalAtRiskSize", "barLabels", "plotOrder"] as const)
+    if (options[k] !== undefined) (style as unknown as Record<string, unknown>)[k] = options[k];
+  // Parity2 L6: the rest of the formatting bundle, each only when the
+  // source graph carries it — a layout captured from a plain graph reads
+  // exactly as a seq-459 layout did, and applying one never clears a
+  // target's own text/fit/format styles. Copies, not references, so
+  // editing a graph later cannot move a layout it was saved from.
+  // Seven of these are required GraphOptions fields materialized from
+  // DEFAULT_GRAPH_OPTIONS into every graph, so "carries it" cannot mean
+  // !== undefined (sweep 128): a value equal to the default is omitted,
+  // exactly like an absent optional. The trade-off is deliberate — an
+  // explicit choice of the default value cannot overwrite a target's
+  // custom one, because the two are indistinguishable in the options.
+  const d = DEFAULT_GRAPH_OPTIONS;
+  if (options.y2Label !== undefined) style.y2Label = options.y2Label;
+  if (options.xNumberFormat) style.xNumberFormat = { ...options.xNumberFormat };
+  if (options.yNumberFormat) style.yNumberFormat = { ...options.yNumberFormat };
+  if (options.y2NumberFormat) style.y2NumberFormat = { ...options.y2NumberFormat };
+  if (options.xDateFormat !== d.xDateFormat) style.xDateFormat = options.xDateFormat;
+  if (options.xElapsedFormat !== d.xElapsedFormat) style.xElapsedFormat = options.xElapsedFormat;
+  if (options.lettersLocation !== d.lettersLocation) style.lettersLocation = options.lettersLocation;
+  if (options.lettersDirection !== d.lettersDirection) style.lettersDirection = options.lettersDirection;
+  if (options.lettersIdentifier !== d.lettersIdentifier) style.lettersIdentifier = options.lettersIdentifier;
+  if (options.fitWidth !== d.fitWidth) style.fitWidth = options.fitWidth;
+  if (options.fitDash) style.fitDash = options.fitDash;
+  if (options.fitColor) style.fitColor = options.fitColor;
+  if (options.bandFill !== d.bandFill) style.bandFill = options.bandFill;
+  if (options.bandColor) style.bandColor = options.bandColor;
+  if (options.fontFamily !== undefined) style.fontFamily = options.fontFamily;
+  if (options.survivalBandColor) style.survivalBandColor = options.survivalBandColor;
+  if (options.titleStyle) style.titleStyle = { ...options.titleStyle };
+  if (options.xLabelStyle) style.xLabelStyle = { ...options.xLabelStyle };
+  if (options.yLabelStyle) style.yLabelStyle = { ...options.yLabelStyle };
+  if (options.y2LabelStyle) style.y2LabelStyle = { ...options.y2LabelStyle };
+  if (options.legendStyle) style.legendStyle = { ...options.legendStyle };
+  if (options.noteStyle) style.noteStyle = { ...options.noteStyle };
+  if (options.note) style.note = { ...options.note };
+  // Seq 401/357 look fields, each only when the source graph carries it.
+  for (const k of ["xHidden", "yHidden", "y2Hidden"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  // Seq 409/411/412/414 look fields (row-title labels and origins stay
+  // out — they name the source graph's rows and data values).
+  if (options.frameStyle !== undefined) style.frameStyle = options.frameStyle;
+  if (options.paperColor) style.paperColor = options.paperColor;
+  if (options.plotColor) style.plotColor = options.plotColor;
+  if (options.xSpineColor) style.xSpineColor = options.xSpineColor;
+  if (options.ySpineColor) style.ySpineColor = options.ySpineColor;
+  if (options.y2SpineColor) style.y2SpineColor = options.y2SpineColor;
+  for (const k of ["xSpineWidth", "ySpineWidth", "y2SpineWidth", "yTitleLocation", "yTitleRotation", "catTickSkip", "catTickRotate"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  // Seq 405/407 label look. Reversal (seq 406) stays out like scales.
+  for (const k of ["xShowMinorTicks", "yShowMinorTicks", "y2ShowMinorTicks"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  for (const k of ["xTickPrefix", "xTickSuffix", "yTickPrefix", "yTickSuffix", "y2TickPrefix", "y2TickSuffix"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  for (const k of ["xTickAngle", "yTickAngle", "y2TickAngle"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  for (const k of ["heatmapGap", "heatmapCellSize", "heatmapDecimals"] as const)
+    if (options[k] !== undefined) style[k] = options[k];
+  if (options.heatmapColorbarTitle !== undefined) style.heatmapColorbarTitle = options.heatmapColorbarTitle;
   return style;
 }
 
@@ -137,6 +201,19 @@ function readSeries(v: unknown): Record<string, SeriesStyle> | undefined {
     });
   }
   return out;
+}
+
+/** An axis number format as a file carries it (mirrors project-file's
+ *  reader): an unknown format is no format; decimals clamp to 0–15. */
+function readNumberFormat(v: unknown): AxisNumberFormat | undefined {
+  if (!isObj(v)) return undefined;
+  const format = oneOf(["auto", "decimal", "scientific"] as const, v.format);
+  if (!format) return undefined;
+  const decimals =
+    typeof v.decimals === "number" && Number.isInteger(v.decimals)
+      ? Math.max(0, Math.min(15, v.decimals))
+      : undefined;
+  return defined({ format, decimals });
 }
 
 function readPoints(v: unknown): Record<string, PointStyle> | undefined {
@@ -206,6 +283,85 @@ export function readLayoutStyle(raw: unknown): GraphLayoutStyle | null {
   const legend = readPlace(raw.legend);
   if (legend) style.legend = legend;
   if (isHex(raw.errorColor)) style.errorColor = raw.errorColor;
+  const errorStyle = oneOf(GRAPH_CHOICES.errorStyle, raw.errorStyle);
+  if (errorStyle) style.errorStyle = errorStyle;
+  const barLabels = oneOf(GRAPH_CHOICES.barLabels, raw.barLabels);
+  if (barLabels) style.barLabels = barLabels;
+  const plotOrder = oneOf(GRAPH_CHOICES.plotOrder, raw.plotOrder);
+  if (plotOrder) style.plotOrder = plotOrder;
+  const guideDash = oneOf(GRAPH_CHOICES.lineDash, raw.guideDash);
+  if (guideDash) style.guideDash = guideDash;
+  if (typeof raw.showLegend === "boolean") style.showLegend = raw.showLegend;
+  for (const k of ["errorFill", "lineColor", "sigColor", "sigLabelColor", "guideColor"] as const)
+    if (isHex(raw[k])) style[k] = raw[k] as string;
+  for (const k of ["errorBandOpacity", "sigWidth", "guideWidth", "survivalBandFill", "censorSize", "censorWidth", "whiskerWidth", "sigEndLength", "survivalAtRiskSize"] as const)
+    if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
+  const sigLabelPosition = oneOf(GRAPH_CHOICES.sigLabelPosition, raw.sigLabelPosition);
+  if (sigLabelPosition) style.sigLabelPosition = sigLabelPosition;
+  const censorSymbol = oneOf(GRAPH_CHOICES.censorSymbol, raw.censorSymbol);
+  if (censorSymbol) style.censorSymbol = censorSymbol;
+  // Parity2 L6 fields: each validated on its own — a bogus one is dropped
+  // (the target keeps its own on apply), never the whole layout. Absent
+  // stays absent, so a pre-L6 file reads exactly as it did before.
+  if (typeof raw.y2Label === "string") style.y2Label = raw.y2Label;
+  const xNumberFormat = readNumberFormat(raw.xNumberFormat);
+  if (xNumberFormat) style.xNumberFormat = xNumberFormat;
+  const yNumberFormat = readNumberFormat(raw.yNumberFormat);
+  if (yNumberFormat) style.yNumberFormat = yNumberFormat;
+  const y2NumberFormat = readNumberFormat(raw.y2NumberFormat);
+  if (y2NumberFormat) style.y2NumberFormat = y2NumberFormat;
+  const xDateFormat = oneOf(GRAPH_CHOICES.xDateFormat, raw.xDateFormat);
+  if (xDateFormat) style.xDateFormat = xDateFormat;
+  const xElapsedFormat = oneOf(GRAPH_CHOICES.xElapsedFormat, raw.xElapsedFormat);
+  if (xElapsedFormat) style.xElapsedFormat = xElapsedFormat;
+  const lettersLocation = oneOf(GRAPH_CHOICES.lettersLocation, raw.lettersLocation);
+  if (lettersLocation) style.lettersLocation = lettersLocation;
+  const lettersDirection = oneOf(GRAPH_CHOICES.lettersDirection, raw.lettersDirection);
+  if (lettersDirection) style.lettersDirection = lettersDirection;
+  const lettersIdentifier = oneOf(GRAPH_CHOICES.lettersIdentifier, raw.lettersIdentifier);
+  if (lettersIdentifier) style.lettersIdentifier = lettersIdentifier;
+  if (typeof raw.fitWidth === "number" && Number.isFinite(raw.fitWidth)) style.fitWidth = raw.fitWidth;
+  const fitDash = oneOf(GRAPH_CHOICES.lineDash, raw.fitDash);
+  if (fitDash) style.fitDash = fitDash;
+  if (isHex(raw.fitColor)) style.fitColor = raw.fitColor;
+  if (typeof raw.bandFill === "number" && Number.isFinite(raw.bandFill)) style.bandFill = raw.bandFill;
+  if (isHex(raw.bandColor)) style.bandColor = raw.bandColor;
+  if (isHex(raw.survivalBandColor)) style.survivalBandColor = raw.survivalBandColor;
+  const titleStyle = readTextStyle(raw.titleStyle);
+  if (titleStyle) style.titleStyle = titleStyle;
+  const xLabelStyle = readTextStyle(raw.xLabelStyle);
+  if (xLabelStyle) style.xLabelStyle = xLabelStyle;
+  const yLabelStyle = readTextStyle(raw.yLabelStyle);
+  if (yLabelStyle) style.yLabelStyle = yLabelStyle;
+  const y2LabelStyle = readTextStyle(raw.y2LabelStyle);
+  if (y2LabelStyle) style.y2LabelStyle = y2LabelStyle;
+  const legendStyle = readTextStyle(raw.legendStyle);
+  if (legendStyle) style.legendStyle = legendStyle;
+  const noteStyle = readTextStyle(raw.noteStyle);
+  if (noteStyle) style.noteStyle = noteStyle;
+  const note = readPlace(raw.note);
+  if (note) style.note = note;
+  // Seq 401/357 look fields, validated on their own like the L6 fields.
+  for (const k of ["xHidden", "yHidden", "y2Hidden"] as const)
+    if (typeof raw[k] === "boolean") style[k] = raw[k] as boolean;
+  // Seq 409/411/412/414 look fields, each validated on its own.
+  if (raw.frameStyle === "box" || raw.frameStyle === "open" || raw.frameStyle === "none") style.frameStyle = raw.frameStyle;
+  for (const k of ["paperColor", "plotColor", "xSpineColor", "ySpineColor", "y2SpineColor"] as const)
+    if (isHex(raw[k])) style[k] = raw[k] as string;
+  for (const k of ["xSpineWidth", "ySpineWidth", "y2SpineWidth", "yTitleLocation", "yTitleRotation", "catTickSkip", "catTickRotate"] as const)
+    if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
+  // Seq 405/407 fields, likewise field by field.
+  for (const k of ["xShowMinorTicks", "yShowMinorTicks", "y2ShowMinorTicks"] as const)
+    if (typeof raw[k] === "boolean") style[k] = raw[k] as boolean;
+  for (const k of ["xTickPrefix", "xTickSuffix", "yTickPrefix", "yTickSuffix", "y2TickPrefix", "y2TickSuffix"] as const)
+    if (typeof raw[k] === "string") style[k] = raw[k] as string;
+  for (const k of ["xTickAngle", "yTickAngle", "y2TickAngle"] as const)
+    if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
+  for (const k of ["heatmapGap", "heatmapCellSize", "heatmapDecimals"] as const)
+    if (typeof raw[k] === "number" && Number.isFinite(raw[k])) style[k] = raw[k] as number;
+  if (typeof raw.heatmapColorbarTitle === "string") style.heatmapColorbarTitle = raw.heatmapColorbarTitle;
+  const graphFont = readGraphFontFamily(raw.fontFamily);
+  if (graphFont) style.fontFamily = graphFont;
   return style;
 }
 
@@ -239,4 +395,117 @@ export function parseSavedLayouts(value: unknown): { layouts: SavedLayout[]; dro
     layouts.push(layout);
   }
   return { layouts, dropped };
+}
+
+// ── Built-in layouts (parity2 L6) ────────────────────────────────────────
+// Factory named styles every project starts with, so a journal-ready or
+// presentation-ready look is one click instead of a save-first ritual.
+// They are code, not file data: never written to the .hlx, never renamed
+// or deleted — applying one copies its values onto the graph, which then
+// persists through the graph's own options like any applied layout. A
+// project layout with the same id shape cannot collide (ids here are
+// `builtin:<slug>`; saved layouts get `layout_<random>`), and the store
+// looks a project's own layouts up first.
+
+/** A catalog palette by name, as a graph carries it (colors copied). */
+function catalogPalette(name: string): GraphPalette {
+  const found = PALETTES.find((p) => p.name === name);
+  if (!found) throw new Error(`palette “${name}” is not in the catalog`);
+  return { name: found.name, kind: found.kind, colors: [...found.colors] };
+}
+
+/** A built-in style from graph defaults plus overrides, with the axis
+ *  labels emptied as the keep-the-target's sentinel (applyBuiltInLayout). */
+function builtInStyle(overrides: Partial<GraphOptions>): GraphLayoutStyle {
+  const style = captureLayoutStyle({ ...DEFAULT_GRAPH_OPTIONS, ...overrides });
+  style.xLabel = "";
+  style.yLabel = "";
+  return style;
+}
+
+export interface BuiltInLayout {
+  id: string;
+  name: string;
+  style: GraphLayoutStyle;
+}
+
+export const BUILT_IN_LAYOUTS: BuiltInLayout[] = [
+  {
+    id: "builtin:publication",
+    name: "Publication",
+    style: builtInStyle({
+      palette: catalogPalette("okabe-ito"),
+      fontSize: 11,
+      axisWidth: 1.25,
+      tickDirection: "inside",
+      tickLength: 4,
+      pointSize: 6,
+      pointOutline: 1,
+      outline: 1,
+      lineWidth: 1.5,
+      errorWidth: 1.25,
+      errorCaps: 4,
+      barGap: 0.15,
+      lettersFont: "times",
+      lettersSize: 12,
+      background: "white",
+      width: 640,
+      height: 460,
+    }),
+  },
+  {
+    id: "builtin:grayscale-print",
+    name: "Grayscale for print",
+    style: builtInStyle({
+      palette: catalogPalette("grayscale"),
+      fontSize: 12,
+      axisWidth: 1.25,
+      tickDirection: "inside",
+      pointFill: 0.35,
+      outlineColor: "#000000",
+      pointOutlineColor: "#000000",
+      errorColor: "#000000",
+      lettersColor: "#000000",
+      gridY: "major",
+      background: "white",
+      width: 640,
+      height: 460,
+    }),
+  },
+  {
+    id: "builtin:presentation",
+    name: "Presentation",
+    style: builtInStyle({
+      palette: catalogPalette("titer"),
+      fontSize: 18,
+      pointSize: 10,
+      pointOutline: 2,
+      lineWidth: 3,
+      axisWidth: 2,
+      errorWidth: 2.5,
+      errorCaps: 10,
+      tickLength: 8,
+      lettersSize: 20,
+      background: "white",
+      width: 960,
+      height: 640,
+    }),
+  },
+];
+
+/** The built-in layout with this id, or undefined. */
+export function builtinLayoutById(id: string): BuiltInLayout | undefined {
+  return BUILT_IN_LAYOUTS.find((l) => l.id === id);
+}
+
+/** A graph's options with a built-in layout applied: the style bundle
+ *  replaces the graph's, except the axis labels — a built-in's empty
+ *  xLabel/yLabel (and an absent y2Label) are a sentinel meaning "keep
+ *  the target's", so theming a graph never wipes what its data is
+ *  called. (A project layout keeps the seq-459 rule: its labels, even
+ *  empty ones, overwrite.) Everything else — data sets, scales, ranges,
+ *  fits, the graph's title — stays as it was, as with applyLayoutStyle. */
+export function applyBuiltInLayout(options: GraphOptions, layout: BuiltInLayout): GraphOptions {
+  const { xLabel: _xLabel, yLabel: _yLabel, ...style } = layout.style;
+  return { ...options, ...style };
 }

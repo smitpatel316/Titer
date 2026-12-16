@@ -1,6 +1,59 @@
 use super::*;
 use rmcp::{handler::server::wrapper::Parameters, tool, tool_router, Json};
 
+/// Bounds/color check for the `excluded` + `cell_backgrounds` a create or
+/// write carries (seq 757: create used to have neither field, so marks
+/// were silently dropped and fits included excluded points). The frontend
+/// re-validates in buildTableData, including that an excluded cell holds
+/// a value; this is the snapshot-side refusal with the same wording.
+fn validate_marks(
+    columns: &[String],
+    rows: &[Vec<serde_json::Value>],
+    excluded: Option<&Vec<String>>,
+    cell_backgrounds: Option<&std::collections::BTreeMap<String, String>>,
+) -> Result<(), String> {
+    if let Some(excluded) = excluded {
+        for key in excluded {
+            let (r, c) = key
+                .split_once(',')
+                .and_then(|(r, c)| Some((r.parse::<usize>().ok()?, c.parse::<usize>().ok()?)))
+                .unwrap_or((usize::MAX, usize::MAX));
+            if r >= rows.len() || c >= columns.len() || c < 1 {
+                return Err(format!(
+                    "Excluded cell “{key}” is outside the new table ({} rows, {} columns; column 0 is never excluded).",
+                    rows.len(),
+                    columns.len()
+                ));
+            }
+        }
+    }
+    // Cell background colors (seq 325) may sit on column 0 (a flagged row
+    // title) — the only bounds check is the table itself — and the color
+    // must be one of Prism's 8.
+    if let Some(colors) = cell_backgrounds {
+        for (key, color) in colors {
+            let (r, c) = key
+                .split_once(',')
+                .and_then(|(r, c)| Some((r.parse::<usize>().ok()?, c.parse::<usize>().ok()?)))
+                .unwrap_or((usize::MAX, usize::MAX));
+            if r >= rows.len() || c >= columns.len() {
+                return Err(format!(
+                    "Cell background “{key}” is outside the new table ({} rows, {} columns).",
+                    rows.len(),
+                    columns.len()
+                ));
+            }
+            if !CELL_BACKGROUND_COLORS.contains(&color.as_str()) {
+                return Err(format!(
+                    "Cell background “{key}” names color “{color}” — the colors are {}.",
+                    CELL_BACKGROUND_COLORS.join(", ")
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[tool_router(router = tools_tables, vis = "pub(super)")]
 impl TiterMcpServer {
     // ── Data-table tools (L3) ────────────────────────────────────────────
@@ -12,7 +65,7 @@ impl TiterMcpServer {
     /// the given columns and rows. Column 0 is the row-title column.
     #[tool(
         name = "titer_create_table",
-        description = "Create a data table: the empty table of a type (column, xy, grouped, nested, multiple, contingency, survival, parts-of-whole), or one filled with the given columns and rows. Grouped tables only: row_groups sets the row bands (factor-C levels) as {\"name\", \"count\"} pairs tiling the rows exactly. Column 0 is the row-title column.",
+        description = "Create a data table: the empty table of a type (column, xy, grouped, nested, multiple, contingency, survival, parts-of-whole), or one filled with the given columns and rows. With columns and rows, excluded sets excluded-cell marks (\"row,col\") and cell_backgrounds sets cell colors, as in titer_write_table. Grouped tables only: row_groups sets the row bands (factor-C levels) as {\"name\", \"count\"} pairs tiling the rows exactly. Column 0 is the row-title column.",
         annotations(
             title = "Create table",
             read_only_hint = false,
@@ -33,6 +86,8 @@ impl TiterMcpServer {
             "name": args.name,
             "columns": args.columns.as_ref().map(|c| c.len()),
             "rows": args.rows.as_ref().map(|r| r.len()),
+            "excluded": args.excluded.as_ref().map(|e| e.len()),
+            "cell_backgrounds": args.cell_backgrounds.as_ref().map(|c| c.len()),
         });
         let outcome: Result<serde_json::Value, String> = async {
             let (id, _snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
@@ -44,14 +99,17 @@ impl TiterMcpServer {
                     return Err("The table name must not be empty.".into());
                 }
             }
-            if args.row_groups.is_some() && (args.columns.is_none() || args.rows.is_none()) {
-                return Err("row_groups needs columns and rows — pass them together.".into());
+            if (args.row_groups.is_some() || args.excluded.is_some() || args.cell_backgrounds.is_some())
+                && (args.columns.is_none() || args.rows.is_none())
+            {
+                return Err("row_groups, excluded, and cell_backgrounds need columns and rows — pass them together.".into());
             }
             let job_args = match (&args.columns, &args.rows) {
                 (None, None) => serde_json::json!({ "table_type": args.table_type, "name": args.name }),
                 (Some(columns), Some(rows)) => {
                     validate_table_shape(columns, rows)?;
-                    serde_json::json!({ "table_type": args.table_type, "name": args.name, "columns": columns, "rows": rows, "row_groups": args.row_groups })
+                    validate_marks(columns, rows, args.excluded.as_ref(), args.cell_backgrounds.as_ref())?;
+                    serde_json::json!({ "table_type": args.table_type, "name": args.name, "columns": columns, "rows": rows, "row_groups": args.row_groups, "excluded": args.excluded, "cell_backgrounds": args.cell_backgrounds })
                 }
                 _ => return Err("columns and rows go together — pass both, or neither for an empty table.".into()),
             };
@@ -75,7 +133,7 @@ impl TiterMcpServer {
     /// passes `excluded`.
     #[tool(
         name = "titer_write_table",
-        description = "Replace a table's whole data (columns and rows), validated against the table type. Excluded-cell marks are preserved unless the call passes excluded. Grouped tables only: row_groups sets the row bands (factor-C levels) as {\"name\", \"count\"} pairs tiling the rows exactly; an empty list clears them, omitting preserves them. Column 0 is the row-title column.",
+        description = "Replace a table's whole data (columns and rows), validated against the table type. Excluded-cell marks are preserved unless the call passes excluded. Cell background colors (cell_backgrounds, as \"row,col\" -> color-name pairs) replace the table's colors when given (an empty map clears them) and are preserved when omitted only within the new table bounds — colors on rows/columns the write drops are discarded and do not return if the table grows again. Grouped tables only: row_groups sets the row bands (factor-C levels) as {\"name\", \"count\"} pairs tiling the rows exactly; an empty list clears them, omitting preserves them. Column 0 is the row-title column. A write with zero rows is refused — to empty a table use titer_edit_table delete-rows.",
         annotations(
             title = "Write table",
             read_only_hint = false,
@@ -121,45 +179,7 @@ impl TiterMcpServer {
             if args.rows.is_empty() {
                 return Err("rows must be a non-empty array — writing zero rows would erase the table's data. To empty a table, delete its rows with titer_edit_table (delete-rows); to start a new empty table, use titer_create_table with no columns or rows.".into());
             }
-            if let Some(excluded) = &args.excluded {
-                for key in excluded {
-                    let (r, c) = key
-                        .split_once(',')
-                        .and_then(|(r, c)| Some((r.parse::<usize>().ok()?, c.parse::<usize>().ok()?)))
-                        .unwrap_or((usize::MAX, usize::MAX));
-                    if r >= args.rows.len() || c >= args.columns.len() || c < 1 {
-                        return Err(format!(
-                            "Excluded cell “{key}” is outside the new table ({} rows, {} columns; column 0 is never excluded).",
-                            args.rows.len(),
-                            args.columns.len()
-                        ));
-                    }
-                }
-            }
-            // Cell background colors (seq 325) may sit on column 0 (a
-            // flagged row title) — the only bounds check is the table
-            // itself — and the color must be one of Prism's 8.
-            if let Some(colors) = &args.cell_backgrounds {
-                for (key, color) in colors {
-                    let (r, c) = key
-                        .split_once(',')
-                        .and_then(|(r, c)| Some((r.parse::<usize>().ok()?, c.parse::<usize>().ok()?)))
-                        .unwrap_or((usize::MAX, usize::MAX));
-                    if r >= args.rows.len() || c >= args.columns.len() {
-                        return Err(format!(
-                            "Cell background “{key}” is outside the new table ({} rows, {} columns).",
-                            args.rows.len(),
-                            args.columns.len()
-                        ));
-                    }
-                    if !CELL_BACKGROUND_COLORS.contains(&color.as_str()) {
-                        return Err(format!(
-                            "Cell background “{key}” names color “{color}” — the colors are {}.",
-                            CELL_BACKGROUND_COLORS.join(", ")
-                        ));
-                    }
-                }
-            }
+            validate_marks(&args.columns, &args.rows, args.excluded.as_ref(), args.cell_backgrounds.as_ref())?;
             let done = self.run_table_job(
                 &id,
                 "write-table",
@@ -199,7 +219,7 @@ impl TiterMcpServer {
     /// file as a link, or break that link.
     #[tool(
         name = "titer_edit_table",
-        description = "Edit a table with one grid-menu op: insert-rows, delete-rows, insert-columns, delete-columns, rename-column, rename-group, exclude-cells, include-cells, set-cell-background, freeze-title, convert-comma-decimals, set-summary-format, set-x-format, add-calculated-variable, set-calculated-variable, remove-calculated-variable, set-variable-type, set-level-order, set-decimal-places, paste-link, remove-link, generate-series or paste-transposed, add-data-set, reorder-data-set or remove-data-set. Rows and columns are 0-based; column 0 holds the row titles. set-cell-background { at_row, at_col, color } paints one cell with one of Prism's 8 cell colors (yellow, red, blue, green, purple, orange, tan, gray), or null to clear it; the value stays, and an empty cell or a row title can be painted too. The calculated-variable ops only work on Multiple Variables tables: add-calculated-variable { name, formula } makes a new column from a whole-variable formula (e.g. `=Dose * 2`), set-calculated-variable { name, formula } changes its formula, remove-calculated-variable { name } deletes it with its column. set-variable-type { column, variable_type } sets a Multiple Variables column's type by hand — categorical, continuous or label — and auto-detect never overwrites a hand-set type; read the types back from titer_read_table_summary's variable_type fields. set-level-order { column, level_order } sets a Multiple Variables categorical column's level order — its levels in display order, as a list of level names — and a new level typed into the column later appends at the end; read the order back from titer_read_table_summary's level_order fields. set-decimal-places { column, places } sets a data column's decimal places — 0–6, or null to clear back to Default (full precision); read the setting back from titer_read_table_summary's decimals fields. paste-transposed { rows, at_row, at_col } pastes the block with rows and columns swapped, as Edit ▸ Paste Transposed does. paste-link { source_path, row?, column?, auto_update? } pastes a data file (.csv, .tsv, .txt or .xlsx) as a link at (row, column) — the values land and stay linked, so titer_refresh_linked_data re-reads the file into the same region later; auto_update (default true) refreshes the link when the project opens. remove-link { } keeps the values and drops the link. generate-series { column, at, count, first, mode, step } fills a column with an arithmetic series (add step, default) or a geometric one (multiply by step): column defaults to the X column (1) on XY and Survival tables, at defaults to row 0, count to the table's stored rows, first to 0, step to 1; at most 10,000 values. set-summary-format { format } changes a grouped, xy or nested table's sub-column format between raw replicates and pre-calculated summaries (mean-sd-n, mean-sem-n, mean-sd, mean-sem, mean-cv-n, mean-cv, mean-plus-minus, mean-upper-lower, or replicates); values stay in their group's slot. set-x-format { x_format, x_units?, x_start_date?, x_day_first? } changes an XY table's X format between numbers, dates and elapsed times, with the unit dates/elapsed times convert to (seconds, minutes, hours, days, weeks or years; default days) and the start date dates count from (YYYY-MM-DD; default the earliest date in the column); x_day_first reads ambiguous slash dates day-first. The cells keep their typed text; a cell that can't be read shows \"?\" and counts as missing. add-data-set { } appends a new empty data set (a column, or a group on grouped / nested / XY-with-replicates tables). reorder-data-set { name, at } moves the named data set to data-set position at (0-based); graphs built from the table follow the new order. remove-data-set { name, confirm? } removes the named data set with its values — the last set is refused; when an analysis runs on the set the removal is refused until confirm: true is passed, and then that analysis becomes orphaned (frozen results, re-pointable).",
+        description = "Edit a table with one grid-menu op: insert-rows, delete-rows, insert-columns, delete-columns, rename-column, rename-group, rename-subgroup, paste-names, exclude-cells, include-cells, set-cell-background, freeze-title, convert-comma-decimals, set-summary-format, set-x-format, add-calculated-variable, set-calculated-variable, remove-calculated-variable, set-variable-type, set-level-order, set-decimal-places, paste-link, remove-link, generate-series or paste-transposed, add-data-set, reorder-data-set or remove-data-set, sort-rows, rename-subcolumn, set-integer-column or set-row-titles-hidden. Rows and columns are 0-based; column 0 holds the row titles. set-cell-background { at_row, at_col, color } paints one cell with one of Prism's 8 cell colors (yellow, red, blue, green, purple, orange, tan, gray), or null to clear it; the value stays, and an empty cell or a row title can be painted too. The calculated-variable ops only work on Multiple Variables tables: add-calculated-variable { name, formula } makes a new column from a whole-variable formula (e.g. `=Dose * 2`), set-calculated-variable { name, formula } changes its formula, remove-calculated-variable { name } deletes it with its column. set-variable-type { column, variable_type } sets a Multiple Variables column's type by hand — categorical, continuous or label — and auto-detect never overwrites a hand-set type; read the types back from titer_read_table_summary's variable_type fields. set-level-order { column, level_order } sets a Multiple Variables categorical column's level order — its levels in display order, as a list of level names — and a new level typed into the column later appends at the end; read the order back from titer_read_table_summary's level_order fields. set-decimal-places { column, places } sets a data column's decimal places — 0–6, or null to clear back to Default (full precision); read the setting back from titer_read_table_summary's decimals fields. paste-transposed { rows, at_row, at_col } pastes the block with rows and columns swapped, as Edit ▸ Paste Transposed does. paste-link { source_path, row?, column?, auto_update? } pastes a data file (.csv, .tsv, .txt or .xlsx) as a link at (row, column) — the values land and stay linked, so titer_refresh_linked_data re-reads the file into the same region later; auto_update (default true) refreshes the link when the project opens. remove-link { } keeps the values and drops the link. generate-series { column, at, count, first, mode, step } fills a column with an arithmetic series (add step, default) or a geometric one (multiply by step): column defaults to the X column (1) on XY and Survival tables, at defaults to row 0, count to the table's stored rows, first to 0, step to 1; at most 10,000 values. set-summary-format { format } changes a grouped, xy or nested table's sub-column format between raw replicates and pre-calculated summaries (mean-sd-n, mean-sem-n, mean-sd, mean-sem, mean-cv-n, mean-cv, mean-plus-minus, mean-upper-lower, or replicates); values stay in their group's slot. set-x-format { x_format, x_units?, x_start_date?, x_day_first? } changes an XY table's X format between numbers, dates and elapsed times, with the unit dates/elapsed times convert to (seconds, minutes, hours, days, weeks or years; default days) and the start date dates count from (YYYY-MM-DD; default the earliest date in the column); x_day_first reads ambiguous slash dates day-first. The cells keep their typed text; a cell that can't be read shows \"?\" and counts as missing. add-data-set { } appends a new empty data set (a column, or a group on grouped / nested / XY-with-replicates tables). reorder-data-set { name, at } moves the named data set to data-set position at (0-based); graphs built from the table follow the new order. remove-data-set { name, confirm? } removes the named data set with its values — the last set is refused; when an analysis runs on the set the removal is refused until confirm: true is passed, and then that analysis becomes orphaned (frozen results, re-pointable). sort-rows { column, direction? } sorts the rows by one data column (stable, blanks last; direction asc default or desc) and is refused over row bands. rename-subcolumn { column, name } renames the suffix after the last “:” of one grouped/nested subcolumn. set-integer-column { column, integer } declares (true) or clears (false) whole-number-only entry on a column — later writes into it refuse non-integers by name, never rounding; read the setting back from titer_read_table_summary's integer_only fields. set-row-titles-hidden { hidden } hides or shows the row-title column (display only). Integer-only columns also refuse fractional write-table, paste-transposed and generate-series writes, naming the cells.",
         annotations(
             title = "Edit table",
             read_only_hint = false,
@@ -222,6 +242,7 @@ impl TiterMcpServer {
             "count": args.count,
             "column": args.column,
             "name": args.name,
+            "text": args.text.as_ref().map(|t| t.len()),
             "cells": args.cells.as_ref().map(|c| c.len()),
             "color": match &args.color {
                 None => serde_json::Value::Null,
@@ -245,6 +266,9 @@ impl TiterMcpServer {
                 Some(None) => serde_json::Value::Null,
                 Some(Some(p)) => serde_json::json!(p),
             },
+            "direction": args.direction,
+            "integer": args.integer,
+            "hidden": args.hidden,
         });
         let outcome: Result<serde_json::Value, String> = async {
             let (id, snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
@@ -266,6 +290,8 @@ impl TiterMcpServer {
                 "delete-columns",
                 "rename-column",
                 "rename-group",
+                "rename-subgroup",
+                "paste-names",
                 "exclude-cells",
                 "include-cells",
                 "set-cell-background",
@@ -286,6 +312,10 @@ impl TiterMcpServer {
                 "add-data-set",
                 "reorder-data-set",
                 "remove-data-set",
+                "sort-rows",
+                "rename-subcolumn",
+                "set-integer-column",
+                "set-row-titles-hidden",
             ];
             if !OPS.contains(&args.op.as_str()) {
                 return Err(format!("No edit op “{}” — the ops are {}.", args.op, OPS.join(", ")));
@@ -298,13 +328,22 @@ impl TiterMcpServer {
                         return Err(format!("op {} needs at (the 0-based row or column).", args.op));
                     }
                 }
-                "rename-column" | "rename-group" => {
+                "rename-column" | "rename-group" | "rename-subgroup" | "rename-subcolumn" => {
                     if args.column.is_none() {
                         return Err(format!("op {} needs column (the column's index).", args.op));
                     }
                     match &args.name {
                         Some(n) if !n.trim().is_empty() => {}
                         _ => return Err(format!("op {} needs a non-empty name.", args.op)),
+                    }
+                }
+                "paste-names" => {
+                    if args.column.is_none() {
+                        return Err("op paste-names needs column (the column to paste names at).".into());
+                    }
+                    match &args.text {
+                        Some(t) if !t.trim().is_empty() => {}
+                        _ => return Err("op paste-names needs text (the clipboard block of names).".into()),
                     }
                 }
                 "exclude-cells" | "include-cells" => match &args.cells {
@@ -491,6 +530,30 @@ impl TiterMcpServer {
                         }
                     }
                 }
+                "sort-rows" => {
+                    if args.column.is_none() {
+                        return Err("op sort-rows needs column (the data column to sort by).".into());
+                    }
+                    match args.direction.as_deref() {
+                        None | Some("asc") | Some("desc") => {}
+                        Some(d) => {
+                            return Err(format!(
+                                "op sort-rows needs direction “asc” or “desc”, not “{d}”."
+                            ))
+                        }
+                    }
+                }
+                "set-integer-column" => {
+                    if args.column.is_none() {
+                        return Err("op set-integer-column needs column (the data column's index).".into());
+                    }
+                    if args.integer.is_none() {
+                        return Err("op set-integer-column needs integer (true or false).".into());
+                    }
+                }
+                "set-row-titles-hidden" if args.hidden.is_none() => {
+                    return Err("op set-row-titles-hidden needs hidden (true or false).".into());
+                }
                 // generate-series needs nothing: column, at, count, first,
                 // mode and step all have dispatcher defaults.
                 _ => {}
@@ -505,6 +568,7 @@ impl TiterMcpServer {
                     "count": args.count,
                     "column": args.column,
                     "name": args.name,
+                    "text": args.text,
                     "cells": args.cells,
                     "color": match &args.color {
                         None => serde_json::Value::Null,
@@ -535,6 +599,9 @@ impl TiterMcpServer {
                         Some(None) => serde_json::Value::Null,
                         Some(Some(p)) => serde_json::json!(p),
                     },
+                    "direction": args.direction,
+                    "integer": args.integer,
+                    "hidden": args.hidden,
                 }),
             )
             .await?;
@@ -543,7 +610,11 @@ impl TiterMcpServer {
             // value an analysis could have read.
             if !matches!(
                 args.op.as_str(),
-                "set-cell-background" | "set-decimal-places" | "freeze-title"
+                "set-cell-background"
+                    | "set-decimal-places"
+                    | "freeze-title"
+                    | "set-row-titles-hidden"
+                    | "set-integer-column"
             ) {
                 self.state.invalidate_results_for_table(&id, &args.table_id);
             }
@@ -557,6 +628,51 @@ impl TiterMcpServer {
             }
             Err(e) => {
                 self.state.log_call("titer_edit_table", log_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Preflight one table for Prism compatibility (seq 328): the same
+    /// deterministic checker the grid's Check Prism Compatibility menu
+    /// runs — duplicate column names, untiled row bands, group limits,
+    /// nonstandard subcolumn titles, values-only calculated/linked data,
+    /// very large tables, floating notes. Read-only; findings return as
+    /// { code, severity (error/warn/info), message } with error/warning
+    /// counts. Nothing is changed.
+    #[tool(
+        name = "titer_check_table_compatibility",
+        description = "Check one table for Prism compatibility risks before export/save: duplicate column names, row bands that don't tile the rows, group-limit breaches, nonstandard subcolumn titles, calculated or linked-paste data that exports values-only, tables over 100,000 rows, rich-title markers in plain-text exports, empty tables, and floating notes (screen-only, never exported). Returns { project_id, table_id, table_name, findings: [{ code, severity: error|warn|info, table?, message }], error_count, warning_count }. Read-only: nothing is changed. The .prism/.pzfx writers still report their own not-written items at save time; this is the pre-save preflight plus checks the writer report does not make.",
+        annotations(
+            title = "Check table compatibility",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn check_table_compatibility(
+        &self,
+        Parameters(args): Parameters<CheckTableCompatibilityArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let log_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            self.run_table_job(
+                &project_id,
+                "check-table-compatibility",
+                serde_json::json!({ "table_id": args.table_id }),
+            )
+            .await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_check_table_compatibility", log_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_check_table_compatibility", log_args, false, Some(&e));
                 Err(e)
             }
         }

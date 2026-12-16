@@ -38,7 +38,11 @@ export function drawingParts(
   const ay = (v: number) => (log.y ? Math.log10(v) : v);
   const font = (d: Drawing) => ({ family: graphFontFamily(), size: d.fontSize ?? fontSize, color: d.textColor ?? d.color ?? INK });
   const line = (d: Drawing) => ({ color: d.color ?? INK, width: d.width, dash: d.dash });
-  const label = (d: Drawing) => (d.text ? { label: { text: d.text, font: font(d) } } : {});
+  // A drawn text's newline breaks its line (seq 727): Plotly annotations
+  // and shape labels break on <br>, on canvas and in the export alike
+  // (the export re-draws this same figure).
+  const multiline = (text: string) => text.replace(/\r\n|\r|\n/g, "<br>");
+  const label = (d: Drawing) => (d.text ? { label: { text: multiline(d.text), font: font(d) } } : {});
   const shapes: unknown[] = [];
   const annotations: unknown[] = [];
   drawings.forEach((d, i) => {
@@ -97,7 +101,7 @@ export function drawingParts(
           x: ax(d.x0),
           y: ay(d.y0),
           showarrow: false,
-          text: d.text ?? "",
+          text: multiline(d.text ?? ""),
           font: font(d),
         });
         break;
@@ -132,6 +136,31 @@ export function drawingsShown(
     if (ranges[axis])
       Object.assign(update, { [`${axis}axis.range`]: [...ranges[axis]!], [`${axis}axis.autorange`]: false });
   return update;
+}
+
+/** Reveal a just-drawn plot's hidden drawings (the export two-pass): the
+ *  plot was drawn with drawings hidden so they could not widen the axes;
+ *  now that Plotly has resolved the ranges, show the drawings and pin
+ *  those ranges, so the capture carries the drawings at the drawn axes.
+ *  No-op when the plot holds no drawings. `plotly` is the loaded Plotly
+ *  module (its `relayout` takes the update `drawingsShown` builds). */
+export async function revealDrawingsAfterReact(
+  el: HTMLElement,
+  plotly: { relayout: (el: HTMLElement, update: Record<string, unknown>) => Promise<unknown> | unknown },
+): Promise<void> {
+  const layout = (
+    el as unknown as {
+      layout?: {
+        shapes?: { name?: string }[];
+        annotations?: { name?: string }[];
+        xaxis?: { range?: number[] };
+        yaxis?: { range?: number[] };
+      };
+    }
+  ).layout;
+  if (!layout) return;
+  const update = drawingsShown(layout, { x: layout.xaxis?.range, y: layout.yaxis?.range });
+  if (Object.keys(update).length) await plotly.relayout(el, update);
 }
 
 /** Where a drag puts drawing `k`, now `d`, on a plot already drawn (its `layout`): only its

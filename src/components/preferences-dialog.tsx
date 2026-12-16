@@ -66,9 +66,10 @@ import {
   type NoteFont,
   type PValueFormat,
 } from "../lib/preferences";
+import { TelemetryConsentPanel } from "./telemetry-consent-panel";
 import { PALETTES } from "../lib/palettes";
 import { resetAllZooms } from "../store/use-zoom";
-import { isNative, mcpFeedbackConsent, mcpSetFeedbackConsent, pickFolder } from "../native";
+import { isMac, isNative, mcpFeedbackConsent, mcpSetFeedbackConsent, pickFolder } from "../native";
 
 const preferenceSections = {
   general: "General",
@@ -79,6 +80,7 @@ const preferenceSections = {
   ai: "AI Connections",
   flow: "FlowJo",
   feedback: "Feedback",
+  privacy: "Privacy",
   print: "Print",
 } satisfies Record<PreferenceSection, string>;
 
@@ -134,6 +136,22 @@ export function PreferencesDialog() {
   // elsewhere (another window, the menu) is reflected here.
   const flowOn = React.useSyncExternalStore(subscribeFlowEnabled, isFlowEnabled, isFlowEnabled);
 
+  const flowDescriptionId = React.useId();
+  const feedbackDescriptionId = React.useId();
+  // Seq 781: the explanatory <p> under each setting is its control's
+  // description (aria-describedby), so a screen reader focused on the
+  // checkbox/switch hears why — not only when browsing past the text.
+  const autosaveDescriptionId = React.useId();
+  const autoUpdateDescriptionId = React.useId();
+  const autoInfoDescriptionId = React.useId();
+  const zoomResetDescriptionId = React.useId();
+  const zoomSwitchDescriptionId = React.useId();
+  const extendedLogDescriptionId = React.useId();
+  const flowGeneralDescriptionId = React.useId();
+  const suggestCategoriesDescriptionId = React.useId();
+  const autocompleteTitlesDescriptionId = React.useId();
+  const graphAlertsDescriptionId = React.useId();
+  const printGridDescriptionId = React.useId();
   const navigationRef = React.useRef<HTMLElement>(null);
   const bodyRef = React.useRef<HTMLDivElement>(null);
 
@@ -293,6 +311,7 @@ export function PreferencesDialog() {
             <label className="flex items-center gap-2 text-regular">
               <Checkbox
                 checked={autosave}
+                aria-describedby={autosaveDescriptionId}
                 onChange={(v) => {
                   setAutosave(v);
                   setAutosaveEnabled(v);
@@ -300,84 +319,93 @@ export function PreferencesDialog() {
               />
               Autosave
             </label>
-            <p className="text-small text-secondary">
+            <p id={autosaveDescriptionId} className="text-small text-secondary">
               {autosave
-                ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after you stop editing.`
-                : "Off — remember to save (⌘S) or your changes are lost when the window closes."}
+                ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after your last edit, when you switch sheets, and when you quit — only for projects that already have a file or cloud location.`
+                : `Off — remember to save (${isMac ? "⌘S" : "Ctrl+S"}); closing saves dirty local projects without asking, and asks about the rest.`}
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
               Check for updates automatically
               <Checkbox
                 checked={autoUpdateCheck}
+                aria-describedby={autoUpdateDescriptionId}
                 onChange={(v) => {
                   setAutoUpdateCheck(v);
                   saveAutoUpdateCheck(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
-              On — Titer quietly checks once a day whether a newer version is out. Off — no automatic check and no
-              network request; Check for Updates… in the Titer menu still works whenever you ask.
+            <p id={autoUpdateDescriptionId} className="text-small text-secondary">
+              On — Titer quietly checks whether a newer version is out, about once a day (with a small check on
+              launches later the same day, so a newer release can still prompt the same day).
+              Off — no automatic check and no network request; Check for Updates… in the Titer menu still works
+              whenever you ask.
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
-              Create an Info sheet with each new data table
+              Create an Info sheet with new data tables
               <Checkbox
                 checked={autoCreateInfo}
+                aria-describedby={autoInfoDescriptionId}
                 onChange={(v) => {
                   setAutoCreateInfo(v);
                   saveAutoCreateInfo(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
+            <p id={autoInfoDescriptionId} className="text-small text-secondary">
               Off — a new table starts bare, as before. On — it gets a linked Info sheet for its constants and notes,
               as in Prism.
             </p>
             <div className="flex items-center justify-between gap-4">
               <span className="text-regular">Zoom</span>
-              <Button onClick={() => resetAllZooms()}>Reset zoom</Button>
+              <Button aria-describedby={zoomResetDescriptionId} onClick={() => resetAllZooms()}>Reset zoom</Button>
             </div>
-            <p className="text-small text-secondary">Every graph and figure sheet back to its fit, at once.</p>
+            <p id={zoomResetDescriptionId} className="text-small text-secondary">Every graph and figure sheet back to its fit, at once.</p>
             <label className="flex items-center justify-between gap-4 text-regular">
               Reset zoom when switching graphs
               <Checkbox
                 checked={zoomResetOnSwitch}
+                aria-describedby={zoomSwitchDescriptionId}
                 onChange={(v) => {
                   setZoomResetOnSwitch(v);
                   saveZoomResetOnSwitch(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
+            <p id={zoomSwitchDescriptionId} className="text-small text-secondary">
               On — opening another graph or figure starts it at its fit. Off — each sheet keeps the zoom you left it at.
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
               Extended log file
               <Checkbox
                 checked={extendedLog}
+                aria-describedby={extendedLogDescriptionId}
                 onChange={(v) => {
                   setExtendedLog(v);
                   saveExtendedLog(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
+            <p id={extendedLogDescriptionId} className="text-small text-secondary">
               On — the local log file also records the browser and location where an error happened. That detail is
               local-only and never sent with error reports.
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
               FlowJo (flow cytometry)
-              <Checkbox checked={flowOn} onChange={(v) => setFlowEnabled(v)} />
+              <Checkbox checked={flowOn} aria-describedby={flowGeneralDescriptionId} onChange={(v) => setFlowEnabled(v)} />
             </label>
-            <p className="text-small text-secondary">
+            <p id={flowGeneralDescriptionId} className="text-small text-secondary">
               On — flow samples appear in the sidebar, and their dot, density, contour, pseudocolor and histogram
               graphs can be made. Off — the FlowJo module stays out of the way.
             </p>
           </Section>
 
           <Section id="data-entry" activeSection={section}>
-            <Field label="Decimal separator">
+            <div className="flex items-center justify-between gap-4 text-regular">
+              <span>Decimal separator</span>
+              <div className="w-40">
               <Segmented<DecimalSeparator>
+                ariaLabel="Decimal separator"
                 value={decimalSeparator}
                 onChange={(v) => {
                   setDecimalSeparator(v);
@@ -388,7 +416,8 @@ export function PreferencesDialog() {
                   { value: ",", label: "Comma (1,5)" },
                 ]}
               />
-            </Field>
+              </div>
+            </div>
             <p className="text-small text-secondary">
               How numbers are entered, pasted, shown, copied and exported as text. Stored values always keep full
               precision with a period.
@@ -397,15 +426,16 @@ export function PreferencesDialog() {
               Suggest categories while typing
               <Checkbox
                 checked={categoryAutocomplete}
+                aria-describedby={suggestCategoriesDescriptionId}
                 onChange={(v) => {
                   setCategoryAutocomplete(v);
                   saveCategoryAutocomplete(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
-              In a categorical column, typing offers the column's existing levels, so a typo can't silently make a
-              second level.
+            <p id={suggestCategoriesDescriptionId} className="text-small text-secondary">
+              In a categorical column, typing offers the column's existing levels, so you can pick the existing
+              level instead of typing a new one by mistake.
             </p>
             <p className="text-regular font-medium">Clipboard</p>
             <label className="flex items-center justify-between gap-4 text-regular">
@@ -441,6 +471,7 @@ export function PreferencesDialog() {
 
           <Section id="appearance" activeSection={section}>
             <RadioList<Theme>
+              label="Theme"
               value={theme}
               onChange={(v) => {
                 setThemeState(v);
@@ -467,7 +498,7 @@ export function PreferencesDialog() {
                 ]}
               />
             </Field>
-            <p className="text-small text-secondary">The font new graphs and figures are set in.</p>
+            <p className="text-small text-secondary">The font graphs and figures are set in.</p>
             <Field label="Note Font">
               <Select<NoteFont>
                 value={noteFont}
@@ -484,19 +515,23 @@ export function PreferencesDialog() {
               />
             </Field>
             <p className="text-small text-secondary">The font Info sheets and floating notes are set in.</p>
-            <Field label="Measurement units">
-              <Segmented<MeasurementUnit>
-                value={measurementUnit}
-                onChange={(v) => {
-                  setMeasurementUnit(v);
-                  saveMeasurementUnit(v);
-                }}
-                options={[
-                  { value: "in", label: "Inches" },
-                  { value: "cm", label: "Centimeters" },
-                ]}
-              />
-            </Field>
+            <div className="flex items-center justify-between gap-4 text-regular">
+              <span>Measurement units</span>
+              <div className="w-40">
+                <Segmented<MeasurementUnit>
+                  ariaLabel="Measurement units"
+                  value={measurementUnit}
+                  onChange={(v) => {
+                    setMeasurementUnit(v);
+                    saveMeasurementUnit(v);
+                  }}
+                  options={[
+                    { value: "in", label: "Inches" },
+                    { value: "cm", label: "Centimeters" },
+                  ]}
+                />
+              </div>
+            </div>
             <p className="text-small text-secondary">The unit figure sizes are shown in.</p>
           </Section>
 
@@ -505,27 +540,30 @@ export function PreferencesDialog() {
               Autocomplete titles
               <Checkbox
                 checked={autocompleteTitles}
+                aria-describedby={autocompleteTitlesDescriptionId}
                 onChange={(v) => {
                   setAutocompleteTitles(v);
                   saveAutocompleteTitles(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
+            <p id={autocompleteTitlesDescriptionId} className="text-small text-secondary">
               On — a new graph's title is suggested from its source table. Off — new graphs start with a blank title.
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
               Graph alerts
               <Checkbox
                 checked={graphAlerts}
+                aria-describedby={graphAlertsDescriptionId}
                 onChange={(v) => {
                   setGraphAlerts(v);
                   saveGraphAlerts(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
-              On — a graph with nothing to draw says so on its canvas, instead of leaving bare axes.
+            <p id={graphAlertsDescriptionId} className="text-small text-secondary">
+              On — a graph warns on its canvas when error bars have no error values to show, when points fall
+              outside its axes, or when a linked analysis it needs is missing.
             </p>
             <p className="text-regular font-medium">New graphs</p>
             <label className="flex items-center justify-between gap-4 text-regular">
@@ -535,16 +573,20 @@ export function PreferencesDialog() {
                 onChange={(v) => changeNewGraphDefaults({ showPoints: v })}
               />
             </label>
-            <Field label="Error bars on new graphs">
-              <Segmented<"sem" | "none">
-                value={newGraphDefaults.error}
-                onChange={(v) => changeNewGraphDefaults({ error: v })}
-                options={[
-                  { value: "sem", label: "SEM" },
-                  { value: "none", label: "None" },
-                ]}
-              />
-            </Field>
+            <div className="flex items-center justify-between gap-4 text-regular">
+              <span>Error bars on new graphs</span>
+              <div className="w-40">
+                <Segmented<"sem" | "none">
+                  ariaLabel="Error bars on new graphs"
+                  value={newGraphDefaults.error}
+                  onChange={(v) => changeNewGraphDefaults({ error: v })}
+                  options={[
+                    { value: "sem", label: "SEM" },
+                    { value: "none", label: "None" },
+                  ]}
+                />
+              </div>
+            </div>
             <Field label="Color scheme for new graphs">
               <Select<string>
                 value={newGraphDefaults.colorScheme}
@@ -620,16 +662,20 @@ export function PreferencesDialog() {
                 }}
               />
             </Field>
-            <Field label="Error bar direction on new graphs">
-              <Segmented<"both" | "above">
-                value={newGraphDefaults.errorDirection}
-                onChange={(v) => changeNewGraphDefaults({ errorDirection: v })}
-                options={[
-                  { value: "both", label: "Both ways" },
-                  { value: "above", label: "Above only" },
-                ]}
-              />
-            </Field>
+            <div className="flex items-center justify-between gap-4 text-regular">
+              <span>Error bar direction on new graphs</span>
+              <div className="w-40">
+                <Segmented<"both" | "above">
+                  ariaLabel="Error bar direction on new graphs"
+                  value={newGraphDefaults.errorDirection}
+                  onChange={(v) => changeNewGraphDefaults({ errorDirection: v })}
+                  options={[
+                    { value: "both", label: "Both ways" },
+                    { value: "above", label: "Above only" },
+                  ]}
+                />
+              </div>
+            </div>
             <Field label="Axis width on new graphs (px)">
               <NumberInput
                 value={newGraphDefaults.axisWidth}
@@ -751,11 +797,12 @@ export function PreferencesDialog() {
             <Field label="Projects folder">
               <div className="flex gap-2">
                 <Input
+                  aria-label="Projects folder"
                   value={defaultLocations.projectsFolder}
                   placeholder="Default — wherever the system puts it"
                   onChange={(e) => changeDefaultLocations({ projectsFolder: e.target.value })}
                 />
-                <Button disabled={!isNative} onClick={() => void chooseFolder("projects")}>
+                <Button aria-label="Choose projects folder…" disabled={!isNative} onClick={() => void chooseFolder("projects")}>
                   Choose…
                 </Button>
               </div>
@@ -763,11 +810,12 @@ export function PreferencesDialog() {
             <Field label="Imports folder">
               <div className="flex gap-2">
                 <Input
+                  aria-label="Imports folder"
                   value={defaultLocations.importsFolder}
                   placeholder="Default — wherever the system puts it"
                   onChange={(e) => changeDefaultLocations({ importsFolder: e.target.value })}
                 />
-                <Button disabled={!isNative} onClick={() => void chooseFolder("imports")}>
+                <Button aria-label="Choose imports folder…" disabled={!isNative} onClick={() => void chooseFolder("imports")}>
                   Choose…
                 </Button>
               </div>
@@ -775,11 +823,12 @@ export function PreferencesDialog() {
             <Field label="Exports folder">
               <div className="flex gap-2">
                 <Input
+                  aria-label="Exports folder"
                   value={defaultLocations.exportsFolder}
                   placeholder="Default — wherever the system puts it"
                   onChange={(e) => changeDefaultLocations({ exportsFolder: e.target.value })}
                 />
-                <Button disabled={!isNative} onClick={() => void chooseFolder("exports")}>
+                <Button aria-label="Choose exports folder…" disabled={!isNative} onClick={() => void chooseFolder("exports")}>
                   Choose…
                 </Button>
               </div>
@@ -811,31 +860,36 @@ export function PreferencesDialog() {
               Enable the FlowJo module
               <Switch
                 checked={flowEnabled}
+                aria-describedby={flowDescriptionId}
                 onChange={(v) => {
                   setFlowEnabledState(v);
                   setFlowEnabled(v);
                 }}
               />
             </label>
-            <p className="text-small text-secondary">
+            <p id={flowDescriptionId} className="text-small text-secondary">
               {flowEnabled
-                ? "On — FCS import, compensation, gating and population statistics are available, in the app and to AI assistants through MCP."
+                ? "On — FCS import, compensation, gating and population statistics are available in the app. AI assistants also need the FlowJo group on in AI Connections → Permissions."
                 : "Off — FlowJo stays hidden and its jobs refuse. Turn it on to import FCS files."}
             </p>
           </Section>
 
           <Section id="feedback" activeSection={section}>
             <label className="flex items-center justify-between gap-4 text-regular">
-              Share anonymous feedback with the Titer team
-              <Switch checked={feedbackSharing ?? false} disabled={feedbackBusy || !isNative} onChange={(v) => void toggleFeedback(v)} />
+              Share feedback with the Titer team
+              <Switch checked={feedbackSharing ?? false} disabled={feedbackBusy || !isNative} aria-describedby={feedbackDescriptionId} onChange={(v) => void toggleFeedback(v)} />
             </label>
-            <p className="text-small text-secondary">
+            <p id={feedbackDescriptionId} className="text-small text-secondary">
               {feedbackSharing === null
-                ? "Not set yet — feedback stays on this Mac until you choose."
+                ? "Not set yet — feedback stays on this computer until you choose."
                 : feedbackSharing
                   ? "On — feedback you send also goes to the Titer team."
-                  : "Off — feedback is saved on this Mac for you to review."}
+                  : "Off — feedback is saved on this computer for you to review."}
             </p>
+          </Section>
+
+          <Section id="privacy" activeSection={section}>
+            <TelemetryConsentPanel />
           </Section>
 
           <Section id="print" activeSection={section}>
@@ -850,16 +904,20 @@ export function PreferencesDialog() {
                 ]}
               />
             </Field>
-            <Field label="Orientation">
-              <Segmented<PrintOrientation>
-                value={print.orientation}
-                onChange={(v) => changePrint({ orientation: v })}
+            <div className="flex items-center justify-between gap-4 text-regular">
+              <span>Orientation</span>
+              <div className="w-40">
+                <Segmented<PrintOrientation>
+                  ariaLabel="Orientation"
+                  value={print.orientation}
+                  onChange={(v) => changePrint({ orientation: v })}
                 options={[
                   { value: "portrait", label: "Portrait" },
                   { value: "landscape", label: "Landscape" },
-                ]}
-              />
-            </Field>
+                  ]}
+                />
+              </div>
+            </div>
             <Field label="Margins (mm)">
               <Input
                 type="number"
@@ -888,20 +946,20 @@ export function PreferencesDialog() {
             </Field>
             <label className="flex items-center justify-between gap-4 text-regular">
               Grid lines
-              <Checkbox checked={print.gridLines} onChange={(v) => changePrint({ gridLines: v })} />
+              <Checkbox checked={print.gridLines} aria-describedby={printGridDescriptionId} onChange={(v) => changePrint({ gridLines: v })} />
             </label>
             <label className="flex items-center justify-between gap-4 text-regular">
               Column titles
-              <Checkbox checked={print.columnTitles} onChange={(v) => changePrint({ columnTitles: v })} />
+              <Checkbox checked={print.columnTitles} aria-describedby={printGridDescriptionId} onChange={(v) => changePrint({ columnTitles: v })} />
             </label>
-            <p className="text-small text-secondary">
+            <p id={printGridDescriptionId} className="text-small text-secondary">
               Grid lines draw the data grid's cell borders on the printed page; column titles off hides the grid's
               header row.
             </p>
             <Field label="Header text">
               <Input
                 value={print.headerText}
-                placeholder="Printed at the top of every page"
+                placeholder="Printed at the top of the page"
                 onChange={(e) => changePrint({ headerText: e.target.value })}
               />
             </Field>

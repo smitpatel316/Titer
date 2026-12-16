@@ -6,9 +6,9 @@
 //! transform (logicle / biexponential / arcsinh / Hyperlog) is a
 //! display-layer copy for the plot only; baking it into an export would
 //! make the re-imported file disagree with the source file, so the
-//! writer reads `FlowStore::export_snapshot`, never the readable
+//! writer reads `FlowStore::export_snapshot_with_readable`, never the readable
 //! (transformed) columns. The gate that selects the population still
-//! evaluates on the readable columns (`population_mask`): a gate drawn
+//! evaluates on the readable columns (`population_mask_from_columns`): a gate drawn
 //! on a logicle axis selects exactly the events the plot shows inside
 //! it — the mask selects, the base columns supply the values.
 //!
@@ -46,13 +46,19 @@
 //!   matrix, preserved verbatim, never the inverse).
 //! - DATA: float32 little-endian, event-major, one row per selected
 //!   event, in file parameter order. Values are exactly representable
-//!   in f32, so the round-trip is exact — no epsilon.
+//!   in f32, so the round-trip is exact — no epsilon. The one
+//!   exception is Time under $TIMESTEP (seq 715): the store holds
+//!   seconds (scaled at import), the export divides back to ticks and
+//!   writes the $TIMESTEP keyword, so a re-import lands on the same
+//!   seconds within f32 rounding instead of scaling a second time.
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use tauri::Manager;
 
-use crate::flow_gating::{population_mask, GatePopulation};
+use crate::flow_gating::{
+    population_mask_from_columns, reachable_population_params, GatePopulation,
+};
 use crate::flow_store::{FlowCompensationState, FlowStore};
 
 /// One exported parameter: the name ($PnN), the source full-scale range
@@ -82,6 +88,9 @@ pub struct FlowFcsExportSummary {
     /// `"preserved"` when a spillover matrix was written as $SPILLOVER,
     /// `"none"` when the sample carries no matrix.
     pub spillover: String,
+    /// The $TIMESTEP written (seconds per Time tick; the written Time
+    /// column is ticks again), or None when the sample carries none.
+    pub time_step: Option<f64>,
     pub bytes: usize,
 }
 
@@ -135,7 +144,15 @@ pub fn build_fcs_bytes(
     mask: Option<&[bool]>,
     file_name: &str,
     spillover: Option<(&[String], &[Vec<f64>])>,
+    time_step: Option<f64>,
 ) -> Result<Vec<u8>, String> {
+    if let Some(step) = time_step {
+        if !step.is_finite() || step <= 0.0 {
+            return Err(format!(
+                "An FCS export $TIMESTEP must be a positive number (got {step})."
+            ));
+        }
+    }
     if params.is_empty() {
         return Err("An FCS export needs at least one parameter.".to_string());
     }
@@ -192,7 +209,7 @@ pub fn build_fcs_bytes(
     let mut data_end = 0usize;
     let mut text: Vec<u8> = Vec::new();
     for _ in 0..8 {
-        text = build_text(params, selected.len(), data_start, data_end, file_name, spillover);
+        text = build_text(params, selected.len(), data_start, data_end, file_name, spillover, time_step);
         if data_len == 0 {
             break;
         }
@@ -226,8 +243,28 @@ pub fn build_fcs_bytes(
     debug_assert_eq!(out.len(), HEADER_LEN);
     out.extend_from_slice(&text);
     for &event in &selected {
-        for column in columns {
-            out.extend_from_slice(&column[event].to_le_bytes());
+        for (param, column) in params.iter().zip(columns.iter()) {
+            // Seq 715: stored Time is seconds; the file carries ticks
+            // plus $TIMESTEP, as the source file did.
+            let value = match time_step {
+                Some(step) if param.name.eq_ignore_ascii_case("time") && column[event].is_finite() => {
+                    let converted = (column[event] as f64 / step) as f32;
+                    // Low29 (export half): a finite stored value must not
+                    // silently become infinity (overflow past f32) or
+                    // zero (underflow) on the way back to ticks — refuse
+                    // the export instead of writing destroyed data. The
+                    // import side guards symmetrically (flow.rs).
+                    if !converted.is_finite() || (column[event] != 0.0 && converted == 0.0) {
+                        return Err(format!(
+                            "An FCS export Time value would not survive conversion back to ticks at $TIMESTEP {step}: {} seconds becomes {converted}. Refused rather than writing infinity or zero.",
+                            column[event]
+                        ));
+                    }
+                    converted
+                }
+                _ => column[event],
+            };
+            out.extend_from_slice(&value.to_le_bytes());
         }
     }
     debug_assert_eq!(out.len(), HEADER_LEN + text.len() + data_len);
@@ -244,6 +281,7 @@ fn build_text(
     data_end: usize,
     file_name: &str,
     spillover: Option<(&[String], &[Vec<f64>])>,
+    time_step: Option<f64>,
 ) -> Vec<u8> {
     let mut pairs: Vec<(String, String)> = vec![
         // Little-endian, matching the f32 to_le_bytes DATA below
@@ -265,6 +303,11 @@ fn build_text(
         ("$BEGINTEXT".to_string(), HEADER_LEN.to_string()),
         ("$FIL".to_string(), file_name.to_string()),
     ];
+    if let Some(step) = time_step {
+        // Keyword preservation (seq 715): the source file's $TIMESTEP,
+        // with the Time column written back in ticks (see DATA above).
+        pairs.push(("$TIMESTEP".to_string(), format!("{step}")));
+    }
     for (i, param) in params.iter().enumerate() {
         let n = i + 1;
         pairs.push((format!("$P{n}B"), "32".to_string()));
@@ -365,6 +408,7 @@ pub async fn flow_export_fcs(
     parameters: Vec<ExportParameter>,
     source_fluorochromes: Option<Vec<String>>,
     source_spillover: Option<Vec<Vec<f64>>>,
+    time_step: Option<f64>,
 ) -> Result<FlowFcsExportSummary, String> {
     tokio::task::spawn_blocking(move || {
         let store = app.state::<FlowStore>();
@@ -378,6 +422,7 @@ pub async fn flow_export_fcs(
             parameters,
             source_fluorochromes,
             source_spillover,
+            time_step,
         )
     })
     .await
@@ -396,12 +441,22 @@ fn flow_export_fcs_blocking(
     parameters: Vec<ExportParameter>,
     source_fluorochromes: Option<Vec<String>>,
     source_spillover: Option<Vec<Vec<f64>>>,
+    time_step: Option<f64>,
 ) -> Result<FlowFcsExportSummary, String> {
     if path.trim().is_empty() {
         return Err("The export path must not be empty.".to_string());
     }
     let path = ensure_fcs_extension(&path);
-    let (param_names, base_columns, event_count, compensation) = store.export_snapshot(&sample_id)?;
+    // One snapshot under one lock: base columns, compensation state and
+    // the readable columns the gate mask reads. A compensation applied
+    // concurrently after this point cannot split the export across two
+    // sample states (mask over new values, writer over old).
+    let readable_names: Vec<String> = match &population_id {
+        Some(id) => reachable_population_params(&populations, id),
+        None => Vec::new(),
+    };
+    let (param_names, base_columns, event_count, compensation, readable_columns) =
+        store.export_snapshot_with_readable(&sample_id, &readable_names)?;
     let params: Vec<ExportParameter> = if parameters.is_empty() {
         param_names
             .iter()
@@ -420,7 +475,7 @@ fn flow_export_fcs_blocking(
     };
     let (mask, population_name) = match &population_id {
         Some(id) => {
-            let mask = population_mask(store, &sample_id, &populations, id)?;
+            let mask = population_mask_from_columns(readable_columns, event_count, &populations, id)?;
             let name = populations.iter().find(|p| p.id == *id).map(|p| p.name.clone());
             (Some(mask), name)
         }
@@ -443,6 +498,7 @@ fn flow_export_fcs_blocking(
         mask.as_deref(),
         &file_name,
         spillover_ref,
+        time_step,
     )?;
     let byte_len = bytes.len();
     crate::write_atomically(Path::new(&path), &bytes)?;
@@ -459,6 +515,7 @@ fn flow_export_fcs_blocking(
         total_events: event_count,
         parameters: param_names,
         spillover: if spillover.is_some() { "preserved".to_string() } else { "none".to_string() },
+        time_step,
         bytes: byte_len,
     })
 }
@@ -542,6 +599,7 @@ mod tests {
             Some(&[true, false, true, false]),
             "flow-fcs-export-golden.fcs",
             None,
+            None,
         )
         .expect("golden inputs must build")
     }
@@ -612,9 +670,9 @@ mod tests {
 
     #[test]
     fn build_fcs_bytes_whole_sample_and_empty_mask() {
-        let whole = build_fcs_bytes(&golden_params(), &golden_columns(), None, "whole.fcs", None).unwrap();
+        let whole = build_fcs_bytes(&golden_params(), &golden_columns(), None, "whole.fcs", None, None).unwrap();
         assert!(text_of(&whole).contains("$TOT/4/"));
-        let none = build_fcs_bytes(&golden_params(), &golden_columns(), Some(&[false; 4]), "none.fcs", None).unwrap();
+        let none = build_fcs_bytes(&golden_params(), &golden_columns(), Some(&[false; 4]), "none.fcs", None, None).unwrap();
         assert!(text_of(&none).contains("$TOT/0/"));
     }
 
@@ -638,6 +696,7 @@ mod tests {
             None,
             "spill.fcs",
             Some((&["CD4".to_string()], &[vec![1.0]])),
+            None,
         )
         .unwrap();
         let text = text_of(&bytes);
@@ -646,10 +705,57 @@ mod tests {
     }
 
     #[test]
+    fn seq715_build_fcs_bytes_writes_timestep_and_ticks() {
+        // Seq 715: stored Time is seconds; the export writes ticks +
+        // $TIMESTEP so a re-import does not scale a second time.
+        let params = vec![
+            ExportParameter { name: "FSC-A".to_string(), range: Some(262144.0), stain: None },
+            ExportParameter { name: "Time".to_string(), range: Some(262144.0), stain: None },
+        ];
+        let columns = vec![vec![100.0, 200.0], vec![1.0, 34.6377]];
+        let bytes = build_fcs_bytes(&params, &columns, None, "time.fcs", None, Some(0.01)).unwrap();
+        let text = text_of(&bytes);
+        assert!(text.contains("$TIMESTEP/0.01/"), "keyword written: {text}");
+        // DATA is the last 16 bytes: FSC-A, Time ticks, FSC-A, Time ticks.
+        let data = &bytes[bytes.len() - 16..];
+        let value = |i: usize| f32::from_le_bytes(data[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(value(0), 100.0);
+        assert_eq!(value(1), 100.0, "1 s at 0.01 s/tick is 100 ticks");
+        assert_eq!(value(2), 200.0);
+        assert!((value(3) - 3463.77).abs() < 0.01, "34.6377 s is ~3463.77 ticks, got {}", value(3));
+        // No timestep: no keyword, Time written as stored.
+        let plain = build_fcs_bytes(&params, &columns, None, "time.fcs", None, None).unwrap();
+        assert!(!text_of(&plain).contains("$TIMESTEP"), "no keyword without a timestep");
+        // An unusable timestep refuses rather than writing junk.
+        assert!(build_fcs_bytes(&params, &columns, None, "time.fcs", None, Some(0.0)).is_err());
+        assert!(build_fcs_bytes(&params, &columns, None, "time.fcs", None, Some(f64::NAN)).is_err());
+    }
+
+    #[test]
+    fn low29_export_time_conversion_refuses_unrepresentable_ticks() {
+        // 1 s at $TIMESTEP 1e-40 is 1e40 ticks — past f32::MAX, so the
+        // old unchecked cast wrote infinity silently.
+        let params = vec![
+            ExportParameter { name: "FSC-A".to_string(), range: Some(262144.0), stain: None },
+            ExportParameter { name: "Time".to_string(), range: Some(262144.0), stain: None },
+        ];
+        let overflow = vec![vec![100.0], vec![1.0]];
+        assert!(build_fcs_bytes(&params, &overflow, None, "t.fcs", None, Some(1e-40)).is_err());
+        // Underflow: 1e-30 s at $TIMESTEP 1e40 is 1e-70 ticks — f32 zero,
+        // the value erased rather than written.
+        let underflow = vec![vec![100.0], vec![1e-30]];
+        assert!(build_fcs_bytes(&params, &underflow, None, "t.fcs", None, Some(1e40)).is_err());
+        // Already-non-finite stored values pass through untouched, as
+        // before (the guard only covers finite conversions).
+        let passthrough = vec![vec![100.0], vec![f32::INFINITY]];
+        assert!(build_fcs_bytes(&params, &passthrough, None, "t.fcs", None, Some(1e-40)).is_ok());
+    }
+
+    #[test]
     fn build_fcs_bytes_refuses_ragged_input() {
-        assert!(build_fcs_bytes(&golden_params(), &[vec![1.0], vec![1.0, 2.0], vec![1.0]], None, "x.fcs", None).is_err());
-        assert!(build_fcs_bytes(&golden_params(), &golden_columns(), Some(&[true, false]), "x.fcs", None).is_err());
-        assert!(build_fcs_bytes(&[], &[], None, "x.fcs", None).is_err());
+        assert!(build_fcs_bytes(&golden_params(), &[vec![1.0], vec![1.0, 2.0], vec![1.0]], None, "x.fcs", None, None).is_err());
+        assert!(build_fcs_bytes(&golden_params(), &golden_columns(), Some(&[true, false]), "x.fcs", None, None).is_err());
+        assert!(build_fcs_bytes(&[], &[], None, "x.fcs", None, None).is_err());
     }
 
     /// H1: a HEADER offset field is exactly 8 characters — never 9. An
@@ -675,7 +781,7 @@ mod tests {
     #[test]
     fn build_fcs_bytes_large_data_offsets_carry_in_text() {
         let params = vec![ExportParameter { name: "FSC-A".to_string(), range: Some(262144.0), stain: None }];
-        let bytes = build_fcs_bytes(&params, &[vec![0.0f32; 25_000_000]], None, "large.fcs", None).unwrap();
+        let bytes = build_fcs_bytes(&params, &[vec![0.0f32; 25_000_000]], None, "large.fcs", None, None).unwrap();
         let field = |lo: usize, hi: usize| {
             std::str::from_utf8(&bytes[lo..hi]).unwrap().trim().parse::<usize>().unwrap()
         };
@@ -736,32 +842,82 @@ mod tests {
         // drive the same path through the pieces it composes — snapshot
         // + mask + writer + atomic write — rather than the command
         // itself (State has no test constructor).
-        let (names, base, total, _comp) = store.export_snapshot("flow-fcs-export-1").unwrap();
+        let pops = vec![
+            GatePopulation { id: "root".to_string(), name: "All events".to_string(), parent_id: None, predicate: None },
+            GatePopulation {
+                id: "cd4-hi".to_string(),
+                name: "CD4 hi".to_string(),
+                parent_id: Some("root".to_string()),
+                predicate: Some(crate::flow_gating::GatePredicate::Range { param: "CD4".to_string(), min: Some(1000.0), max: None }),
+            },
+        ];
+        let (names, base, total, _comp, readable) = store
+            .export_snapshot_with_readable(
+                "flow-fcs-export-1",
+                &reachable_population_params(&pops, "cd4-hi"),
+            )
+            .unwrap();
         assert_eq!(names, vec!["FSC-A", "SSC-A", "CD4"]);
         assert_eq!(total, 4);
         assert_eq!(base[2], vec![0.5, 1.5, 2.5, 3.5]);
-        let mask = population_mask(
-            &store,
-            "flow-fcs-export-1",
-            &[
-                GatePopulation { id: "root".to_string(), name: "All events".to_string(), parent_id: None, predicate: None },
-                GatePopulation {
-                    id: "cd4-hi".to_string(),
-                    name: "CD4 hi".to_string(),
-                    parent_id: Some("root".to_string()),
-                    predicate: Some(crate::flow_gating::GatePredicate::Range { param: "CD4".to_string(), min: Some(1000.0), max: None }),
-                },
-            ],
-            "cd4-hi",
-        )
-        .unwrap();
+        let mask = population_mask_from_columns(readable, total, &pops, "cd4-hi").unwrap();
         // The range gate runs on the READABLE columns — CD4 maxes at
         // 3.5 here, so nothing passes: the mask shape (not the gate
         // arithmetic, which F3 pins) is what this test owns.
         assert_eq!(mask, vec![false; 4]);
-        let bytes = build_fcs_bytes(&golden_params(), &base, Some(&[true, false, true, false]), "fixture-cd4-hi.fcs", None).unwrap();
+        let bytes = build_fcs_bytes(&golden_params(), &base, Some(&[true, false, true, false]), "fixture-cd4-hi.fcs", None, None).unwrap();
         crate::write_atomically(&path, &bytes).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_snapshot_captures_one_consistent_state() {
+        // The snapshot race (PR8 r4852189149): CD4=[1,2], a gate at
+        // min=3, and a compensation apply (×2 via the inverse of
+        // [[0.5]]) landing between the base-column capture and the
+        // mask's readable-column read used to select event 2 while
+        // writing its old value 2. The captured readable columns are
+        // cloned under the same lock as the base columns, so the mask
+        // below still evaluates the pre-compensation state.
+        let store = FlowStore::with_budget(1024 * 1024);
+        store
+            .insert(
+                "race-1",
+                None,
+                None,
+                vec!["CD4".to_string()],
+                vec![vec![1.0, 2.0]],
+            )
+            .unwrap();
+        let pops = vec![
+            GatePopulation { id: "root".to_string(), name: "All events".to_string(), parent_id: None, predicate: None },
+            GatePopulation {
+                id: "cd4-hi".to_string(),
+                name: "CD4 hi".to_string(),
+                parent_id: Some("root".to_string()),
+                predicate: Some(crate::flow_gating::GatePredicate::Range {
+                    param: "CD4".to_string(),
+                    min: Some(3.0),
+                    max: None,
+                }),
+            },
+        ];
+        let names = reachable_population_params(&pops, "cd4-hi");
+        let (_pnames, base, total, _comp, readable) =
+            store.export_snapshot_with_readable("race-1", &names).unwrap();
+        // Compensation lands after the capture (the interleaving the
+        // old two-read export allowed between snapshot and mask).
+        store
+            .apply_compensation("race-1", vec!["CD4".to_string()], vec![vec![0.5]], "manual".to_string())
+            .unwrap();
+        assert_eq!(base[0], vec![1.0, 2.0], "writer values are the captured state");
+        assert_eq!(readable["CD4"], vec![1.0, 2.0], "mask columns are the captured state");
+        let mask = population_mask_from_columns(readable, total, &pops, "cd4-hi").unwrap();
+        assert_eq!(mask, vec![false, false], "no captured event reaches the gate");
+        // The store itself did move on (the apply is real) — only the
+        // export's view of it is the captured one.
+        let (_n, _b, _t, _c, now) = store.export_snapshot_with_readable("race-1", &names).unwrap();
+        assert_eq!(now["CD4"], vec![2.0, 4.0]);
     }
 }

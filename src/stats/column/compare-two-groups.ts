@@ -3,18 +3,20 @@
 // based on `paired` / `gaussian` / `equalVariance` / `ratio` / `lognormal` / `tails`. Mirrors GraphPad Prism's
 // cascade of questions instead of listing every variant as its own test.
 import type { Column, CompareTwoGroupsParams, StatRow } from "../types";
-import { levelsOf } from "../../lib/dataset";
+import { canonicalLevelOf, levelsOf } from "../../lib/dataset";
 import { labelPredictorError } from "../multiple/predictors";
 import {
   ciRows,
   dataGroups,
   declareGroups,
+  extremeScale,
   identical,
   missingColumn,
   noDifference,
   noScatter,
   matchedRowsNote,
   pairedGroups,
+  pooledTies,
   pRow,
   R_EFFECT_CI,
   R_HEDGES,
@@ -23,6 +25,7 @@ import {
   rBool,
   type ColumnTestSpec,
   type Group,
+  type Summarized,
 } from "./base";
 
 const DEFAULTS: CompareTwoGroupsParams = {
@@ -79,31 +82,51 @@ function rCode(groups: Group[], p: CompareTwoGroupsParams): string {
   const decl = declareGroups(groups);
   const alt = `alternative="${rAlt(p.tails)}"`;
   if (!p.gaussian) {
+    // The Hodges-Lehmann estimate and its CI come from wilcox.test's conf.int
+    // (already requested); the paired matched-pairs rank-biserial correlation
+    // (Kerby 1958: (V+ − V−)/(V+ + V−) over the non-zero differences' ranks)
+    // is returned alongside — the unpaired AUC/rank-biserial are pure
+    // transforms of W and the group sizes, computed in `rows` below.
     return (
       `${decl};w<-suppressWarnings(${p.paired ? "wilcox.test(g0,g1,paired=TRUE" : "wilcox.test(g0,g1"},${alt},conf.int=TRUE));` +
       (p.paired
-        ? `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),mdn=median(g0)-median(g1))`
+        ? `d<-g0-g1;z<-d[d!=0];rk<-rank(abs(z));rb<-(sum(rk[z>0])-sum(rk[z<0]))/sum(rk);` +
+          `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),hlLo=w$conf.int[1],hlHi=w$conf.int[2],al=attr(w$conf.int,"conf.level"),mdn=median(g0)-median(g1),rb=rb)`
         : `ra<-rank(c(g0,g1));sa<-sum(ra[seq_along(g0)]);` +
-          `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),mdn=median(g0)-median(g1),sa=sa,sb=sum(ra)-sa)`)
+          `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),hlLo=w$conf.int[1],hlHi=w$conf.int[2],al=attr(w$conf.int,"conf.level"),mdn=median(g0)-median(g1),sa=sa,sb=sum(ra)-sa)`)
     );
   }
   if (p.paired && p.ratio) {
+    // log(g0/g1) overflows when a ratio leaves double range (1e308/1e-308);
+    // log(g0)−log(g1) stays finite. Only the overflowing pairs switch form.
+    const ratioOverflows = groups[0].values.some((v, i) => {
+      const r = v / groups[1].values[i]!;
+      return !Number.isFinite(r) || r === 0;
+    });
+    const lrExpr = ratioOverflows ? "log(g0)-log(g1)" : "log(g0/g1)";
     return (
-      `${decl};lr<-log(g0/g1);tt<-t.test(lr,${alt});` +
+      `${decl};lr<-${lrExpr};tt<-t.test(lr,${alt});` +
       `c(t=unname(tt$statistic),df=unname(tt$parameter),p=tt$p.value,` +
       `gmr=exp(unname(tt$estimate)),ci_lo=exp(tt$conf.int[1]),ci_hi=exp(tt$conf.int[2]))`
     );
   }
+  // Extreme magnitudes: run t.test on values scaled by a power of two (exact;
+  // t, df and effect sizes are scale-invariant) and multiply the difference
+  // estimates back — raw sums of squares overflow to Inf (t collapses to 0)
+  // or underflow to 0 ("essentially constant") in R (L2).
+  const scale = extremeScale(groups.slice(0, 2).flatMap((g) => g.values));
+  const scaleStmt = scale === 1 ? "" : `g0<-g0/${scale};g1<-g1/${scale};`;
+  const back = scale === 1 ? "" : `*${scale}`;
   if (p.paired) {
     return (
       // Effect size: the mean difference in SDs of the differences. Its 95%
       // CI (and Hedges' g's) by noncentral-t inversion: t = d·√n, so the
       // ncp's CI scales by 1/√n; one-tailed, the one-sided bound instead.
-      `${decl};tt<-t.test(g0,g1,paired=TRUE,${alt});${R_HEDGES};${R_EFFECT_CI};d<-mean(g0-g1)/sd(g0-g1);` +
+      `${decl};${scaleStmt}tt<-t.test(g0,g1,paired=TRUE,${alt});${R_HEDGES};${R_EFFECT_CI};d<-mean(g0-g1)/sd(g0-g1);` +
       `tc<-if("${rAlt(p.tails)}"=="two.sided")tci(tt$statistic,tt$parameter)else tci1(tt$statistic,tt$parameter,"${rAlt(p.tails)}");` +
       `s<-1/sqrt(length(g0));dLo=tc[1]*s;dHi=tc[2]*s;` +
       `c(t=unname(tt$statistic),df=unname(tt$parameter),p=tt$p.value,` +
-      `md=unname(tt$estimate),ci_lo=tt$conf.int[1],ci_hi=tt$conf.int[2],` +
+      `md=unname(tt$estimate)${back},ci_lo=tt$conf.int[1]${back},ci_hi=tt$conf.int[2]${back},` +
       `r2=unname(tt$statistic^2/(tt$statistic^2+tt$parameter)),d=d,g=d*J(length(g0)-1),` +
       `dLo=dLo,dHi=dHi,gLo=dLo*J(length(g0)-1),gHi=dHi*J(length(g0)-1))`
     );
@@ -124,17 +147,17 @@ function rCode(groups: Group[], p: CompareTwoGroupsParams): string {
   // ratio (the ratio held fixed, as in R's `effectsize`); one-tailed, the one-sided
   // bound instead (`tci1`). Welch's t uses its own (fractional) df.
   return (
-    `${decl};tt<-t.test(g0,g1,var.equal=${rBool(p.equalVariance)},${alt});vt<-if(var(g0)>=var(g1))var.test(g0,g1) else var.test(g1,g0);${R_HEDGES};${R_EFFECT_CI};` +
+    `${decl};${scaleStmt}tt<-t.test(g0,g1,var.equal=${rBool(p.equalVariance)},${alt});vt<-if(var(g0)>=var(g1))var.test(g0,g1) else var.test(g1,g0);${R_HEDGES};${R_EFFECT_CI};` +
     `n0<-length(g0);n1<-length(g1);d<-(mean(g0)-mean(g1))/sqrt(((n0-1)*var(g0)+(n1-1)*var(g1))/(n0+n1-2));` +
     `sp<-sqrt(((n0-1)*var(g0)+(n1-1)*var(g1))/(n0+n1-2));sc<-sd(g1);gl<-if(sc>0)(mean(g0)-mean(g1))/sc else NA;` +
     `tc<-if("${rAlt(p.tails)}"=="two.sided")tci(tt$statistic,tt$parameter)else tci1(tt$statistic,tt$parameter,"${rAlt(p.tails)}");` +
     `s<-sqrt(1/n0+1/n1);dLo=tc[1]*s;dHi=tc[2]*s;rs<-if(sc>0)sp/sc else NA;` +
     `c(t=unname(tt$statistic),df=unname(tt$parameter),p=tt$p.value,` +
-    `md=unname(tt$estimate[1]-tt$estimate[2]),ci_lo=tt$conf.int[1],ci_hi=tt$conf.int[2],` +
+    `md=unname(tt$estimate[1]-tt$estimate[2])${back},ci_lo=tt$conf.int[1]${back},ci_hi=tt$conf.int[2]${back},` +
     `r2=unname(tt$statistic^2/(tt$statistic^2+tt$parameter)),` +
     `d=d,g=d*J(n0+n1-2),gl=gl,` +
     `dLo=dLo,dHi=dHi,gLo=dLo*J(n0+n1-2),gHi=dHi*J(n0+n1-2),glLo=dLo*rs,glHi=dHi*rs,` +
-    `F=unname(vt$statistic),Fdfn=unname(vt$parameter[1]),Fdfd=unname(vt$parameter[2]),Fp=vt$p.value)`
+    `F=unname(vt$statistic),Fdfn=unname(vt$parameter[1]),Fdfd=unname(vt$parameter[2]),Fp=vt$p.value,Finf=if(isTRUE(is.infinite(vt$statistic)))1 else 0)`
   );
 }
 
@@ -178,7 +201,7 @@ function splitByGroup(columns: Column[], p: CompareTwoGroupsParams): Group[] | {
   const at = (r: number) => groupBy.cells[r]?.trim();
   const groups = levels.map((level) => ({
     name: level,
-    values: response.rows.filter((r) => at(r) === level).map((r) => response.byRow[r]!),
+    values: response.rows.filter((r) => canonicalLevelOf(levels, at(r)) === level).map((r) => response.byRow[r]!),
   }));
   const empty = groups.find((g) => !g.values.length);
   if (empty)
@@ -192,7 +215,9 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
   testType: "compare-two-groups",
   minGroups: 2,
   maxGroups: 2,
-  minValues: 2,
+  // 1, not 2: the rank tests compute exact p-values at n=1 in R (MWU 1v1 p=1);
+  // checkGroups keeps the at-least-2 refusal for the Gaussian paths alone (L2).
+  minValues: 1,
   matched: (params) => withDefaults(params).paired,
   // A ratio, or a logarithm, is of values above 0.
   check: (columns, params) => {
@@ -229,6 +254,15 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
     const p = withDefaults(params);
     const [a, b] = groups;
     const both = `“${a.name}” and “${b.name}”`;
+    // Gaussian paths need 2+ values (the runColumnTest refusal, kept verbatim);
+    // the rank tests run at n=1 (L2).
+    if (p.gaussian) {
+      const few = groups.find((g) => g.values.length < 2);
+      if (few)
+        return p.paired
+          ? `This test needs at least 2 rows holding a value in every group; the table has ${few.values.length}.`
+          : `“${few.name}” holds ${few.values.length} value${few.values.length === 1 ? "" : "s"}; this test needs at least 2 in each group.`;
+    }
     if (p.paired) {
       const [x, y] = p.gaussian && p.ratio ? [a.values.map(Math.log), b.values.map(Math.log)] : [a.values, b.values];
       if (p.gaussian && sameDifferences(x, y))
@@ -246,21 +280,34 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
   // keys as the value path (Cohen's d, Hedges' g, Glass's Δ, each with its
   // noncentrality CI): from the means, SDs and Ns alone (`n`, `m`, `s`, as
   // `runOnSummaries` declares them).
-  summaryCode: (_, params) => {
+  summaryCode: (groups, params) => {
     const p = params ?? DEFAULTS;
     if (p.paired || !p.gaussian || p.lognormal) return undefined;
+    // Same extreme-magnitude scaling as the value path (L2): tsum squares the
+    // typed SDs, so a 1e308-scale summary otherwise collapses t to 0. The
+    // scale follows the SDs (the squared quantities): a huge mean with
+    // ordinary SDs needs none — scaling by the mean crushes the SDs until
+    // s² underflows to 0 and t blanks. Only when a scaled mean would
+    // overflow does the combined (max) scale stand.
+    const sdScale = extremeScale((groups as Summarized[]).flatMap((g) => [g.sd]));
+    const scale =
+      sdScale === 1 || (groups as Summarized[]).every((g) => Number.isFinite(g.mean / sdScale))
+        ? sdScale
+        : extremeScale((groups as Summarized[]).flatMap((g) => [g.mean, g.sd]));
+    const scaleStmt = scale === 1 ? "" : `m<-m/${scale};s<-s/${scale};`;
+    const back = scale === 1 ? "" : `*${scale}`;
     return (
-      `tt<-tsum(${rBool(p.equalVariance)},"${rAlt(p.tails)}");vt<-vsum();${R_HEDGES};${R_EFFECT_CI};` +
+      `${scaleStmt}tt<-tsum(${rBool(p.equalVariance)},"${rAlt(p.tails)}");vt<-vsum();${R_HEDGES};${R_EFFECT_CI};` +
       `n0<-n[1];n1<-n[2];d<-(m[1]-m[2])/sqrt(sum((n-1)*s^2)/(sum(n)-2));` +
       `sp<-sqrt(sum((n-1)*s^2)/(sum(n)-2));sc<-s[2];gl<-if(sc>0)(m[1]-m[2])/sc else NA;` +
       `tc<-if("${rAlt(p.tails)}"=="two.sided")tci(tt$statistic,tt$parameter)else tci1(tt$statistic,tt$parameter,"${rAlt(p.tails)}");` +
       `s<-sqrt(1/n0+1/n1);dLo=tc[1]*s;dHi=tc[2]*s;rs<-if(sc>0)sp/sc else NA;` +
       `c(t=unname(tt$statistic),df=unname(tt$parameter),p=tt$p.value,` +
-      `md=unname(tt$estimate[1]-tt$estimate[2]),ci_lo=tt$conf.int[1],ci_hi=tt$conf.int[2],` +
+      `md=unname(tt$estimate[1]-tt$estimate[2])${back},ci_lo=tt$conf.int[1]${back},ci_hi=tt$conf.int[2]${back},` +
       `r2=unname(tt$statistic^2/(tt$statistic^2+tt$parameter)),` +
       `d=d,g=d*J(sum(n)-2),gl=gl,` +
       `dLo=dLo,dHi=dHi,gLo=dLo*J(sum(n)-2),gHi=dHi*J(sum(n)-2),glLo=dLo*rs,glHi=dHi*rs,` +
-      `F=unname(vt$statistic),Fdfn=unname(vt$parameter[1]),Fdfd=unname(vt$parameter[2]),Fp=vt$p.value)`
+      `F=unname(vt$statistic),Fdfn=unname(vt$parameter[1]),Fdfd=unname(vt$parameter[2]),Fp=vt$p.value,Finf=if(isTRUE(is.infinite(vt$statistic)))1 else 0)`
     );
   },
   rows: (v, groups, params) => {
@@ -271,6 +318,14 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
         pRow("P value", v.p),
         { label: "Median difference", value: v.mdn },
         { label: "Hodges-Lehmann difference", value: v.hl },
+        ...ciRows(p.tails, v.hlLo ?? null, v.hlHi ?? null, "Hodges-Lehmann difference "),
+        // Med#52: on small discrete samples R's exact interval may not
+        // reach the requested 95% — it reports the achieved level in the
+        // conf.int attribute; surface it only then, so ordinary rows are
+        // unchanged.
+        ...(v.al != null && v.al < 0.95
+          ? [{ label: "Achieved confidence level (Hodges-Lehmann interval)", value: v.al }]
+          : []),
       ];
       if (!p.paired) {
         rows.splice(
@@ -282,6 +337,47 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
             value: v.sb,
           },
         );
+        // Probability of superiority (the AUC of the two samples,
+        // W/(n0·n1): P(first > second) with ties counting half) and the
+        // rank-biserial correlation 2·AUC − 1 (Cureton 1956). The 95% CI is
+        // Hanley & McNeil's (1982) closed-form standard error for the AUC,
+        // clamped to [0, 1]; the rank-biserial CI is the same interval
+        // rescaled. At AUC 0 or 1 (complete separation) the formula's
+        // variance collapses to 0 — reporting [1, 1] / [0, 0] would claim
+        // a certainty the data cannot support (sweep 128), so the CI rows
+        // are null there and the notes say why. No bootstrap is run.
+        if (p.effectSizes !== false && v.W != null) {
+          const n0 = groups[0].n;
+          const n1 = groups[1].n;
+          const auc = v.W / (n0 * n1);
+          let lo: number | null = null;
+          let hi: number | null = null;
+          if (auc > 0 && auc < 1) {
+            const q1 = auc / (2 - auc);
+            const q2 = (2 * auc * auc) / (1 + auc);
+            const se = Math.sqrt(
+              Math.max(0, auc * (1 - auc) + (n0 - 1) * (q1 - auc * auc) + (n1 - 1) * (q2 - auc * auc)) /
+                (n0 * n1),
+            );
+            lo = Math.min(1, Math.max(0, auc - 1.96 * se));
+            hi = Math.min(1, Math.max(0, auc + 1.96 * se));
+          }
+          rows.push(
+            { label: "Probability of superiority (AUC)", value: auc },
+            ...ciRows("two-sided", lo, hi, "Probability of superiority "),
+            { label: "Rank-biserial correlation", value: 2 * auc - 1 },
+            ...ciRows(
+              "two-sided",
+              lo == null ? null : 2 * lo - 1,
+              hi == null ? null : 2 * hi - 1,
+              "Rank-biserial correlation ",
+            ),
+          );
+        }
+      } else if (p.effectSizes !== false) {
+        // Kerby's matched-pairs rank-biserial correlation from R (see rCode);
+        // a point value only — its CI needs a bootstrap, which is not run.
+        rows.push({ label: "Matched-pairs rank-biserial correlation", value: v.rb ?? null });
       }
       return rows;
     }
@@ -321,7 +417,9 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
     ];
     if (!p.paired) {
       rows.push(
-        { label: "F (variance ratio)", value: v.F },
+        // F=Inf (one group zero variance, larger-on-top 1/0) marshals to null;
+        // Finf restores the ∞ the results table shows (L2).
+        { label: "F (variance ratio)", value: v.F ?? (v.Finf === 1 ? Infinity : null) },
         { label: "F DFn", value: v.Fdfn },
         { label: "F DFd", value: v.Fdfd },
         pRow("F test P value", v.Fp),
@@ -337,8 +435,14 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
   // computed) or a one-tailed one (R's CI is one-sided: one bound null).
   difference: (v, _groups, params) => {
     const p = withDefaults(params);
-    if (!p.gaussian) return undefined;
     const finite = (x: number | null | undefined): x is number => typeof x === "number" && Number.isFinite(x);
+    if (!p.gaussian) {
+      // The Hodges-Lehmann difference with wilcox.test's CI (two-sided only:
+      // a one-tailed run's interval has a null bound, and the finite check
+      // refuses it).
+      if (!finite(v.hl) || !finite(v.hlLo) || !finite(v.hlHi) || v.hlLo > v.hlHi) return undefined;
+      return { mode: "difference", estimate: v.hl, low: v.hlLo, high: v.hlHi, label: "Hodges-Lehmann difference" };
+    }
     // The ratio variants carry the geometric-mean ratio, the others the mean difference.
     const ratio = p.paired ? p.ratio : p.lognormal;
     const [estimate, low, high] = ratio ? [v.gmr, v.ci_lo, v.ci_hi] : [v.md, v.ci_lo, v.ci_hi];
@@ -365,7 +469,42 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
   notes: (params, groups, columns) => {
     const p = withDefaults(params);
     const rows = p.paired ? ` ${matchedRowsNote(dataGroups(columns).slice(0, 2))}` : "";
-    if (p.groupBy !== undefined || p.response !== undefined) return notes(p) + rows;
+    // Rank tests state their own approximation honestly: ties (or zero
+    // paired differences) take R off the exact distribution, and the
+    // AUC interval is Hanley–McNeil's closed form, not a bootstrap.
+    const rankNote = (() => {
+      if (p.gaussian) return "";
+      if (p.paired) {
+        const diffs = groups[0].values.map((v, i) => v - groups[1].values[i]);
+        const absDiffs = diffs.filter((d) => d !== 0).map(Math.abs);
+        const tied = new Set(absDiffs).size !== absDiffs.length;
+        const zeros = diffs.some((d) => d === 0);
+        return tied || zeros
+          ? ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
+          : "";
+      }
+      // Complete separation (AUC 0 or 1): Hanley–McNeil's standard error
+      // collapses to 0 there, so no CI is reported rather than a
+      // point interval claiming certainty (sweep 128).
+      const separated =
+        p.effectSizes !== false &&
+        groups.length >= 2 &&
+        groups[0].values.length > 0 &&
+        groups[1].values.length > 0 &&
+        (groups[0].values.every((a) => groups[1].values.every((b) => a > b)) ||
+          groups[0].values.every((a) => groups[1].values.every((b) => a < b)));
+      return (
+        (separated
+          ? ` The samples are completely separated, so the probability of superiority is ${groups[0].values[0] > groups[1].values[0] ? "1" : "0"} and no 95% CI is reported for it (or for the rank-biserial correlation): Hanley–McNeil's standard error collapses to 0 at complete separation, and a point interval would overstate the certainty the data support.`
+          : p.effectSizes !== false
+            ? ` The probability of superiority's 95% CI is Hanley–McNeil's closed-form interval (no bootstrap is run).`
+            : "") +
+        (pooledTies(groups)
+          ? ` Tied values present — the P value uses the normal approximation with tie correction, not the exact distribution.`
+          : "")
+      );
+    })();
+    if (p.groupBy !== undefined || p.response !== undefined) return notes(p) + rankNote + rows;
     const ignored = dataGroups(columns)
       .slice(2)
       .map((c) => c.name);
@@ -373,7 +512,7 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
       ? ` Compares “${groups[0].name}” and “${groups[1].name}”, the first two columns with data; ` +
         `not included: ${ignored.map((n) => `“${n}”`).join(", ")}.`
       : "";
-    return notes(p) + rows + which;
+    return notes(p) + rankNote + rows + which;
   },
   subtitle: (params) => subtitle(withDefaults(params)),
 };

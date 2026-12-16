@@ -51,7 +51,7 @@
 // except in tests, where the deps are stubs.
 
 import { createPluginHostRouter, type PluginHostHandler, type PluginHostHandlers } from "./isolation";
-import { createHostFetchHandler } from "./host-fetch";
+import { createHostFetchHandler, type HostFetchHopTransport } from "./host-fetch";
 import { IMPORT_CSV_COMMAND } from "./host-import-csv";
 import { IMPORT_DATA_COMMAND, createImportDataHandler, type PluginDispatchFn } from "./host-import";
 import {
@@ -100,6 +100,9 @@ export interface PluginHostDeps {
   openLink: (args: { url: string }) => Promise<unknown>;
   /** Tauri invoke, for secure storage (defaults to the real one). */
   invokeImpl?: SecureStorageInvoke;
+  /** Redirect-capable single-hop transport for `titer.fetch` (Med #31);
+   *  production passes the invoke transport, tests may stub it. */
+  fetchHopTransport?: HostFetchHopTransport;
 }
 
 /** Every command this router serves once the pending registrations
@@ -216,7 +219,10 @@ export function buildPluginHostRouterFor(identity: PluginHostIdentity, deps: Plu
     throw plainError("The plugin host router needs a plugin id.");
   }
   const pluginId = identity.id.trim();
-  const fetchHandler = createHostFetchHandler({ allowedOrigins: identity.networkHosts ?? [] });
+  const fetchHandler = createHostFetchHandler({
+    allowedOrigins: identity.networkHosts ?? [],
+    ...(deps.fetchHopTransport ? { hopTransport: deps.fetchHopTransport } : {}),
+  });
   const importHandler = createImportDataHandler(deps.dispatch, identity);
   const secure = createSecureStorageHandlers(pluginId, deps.invokeImpl);
 

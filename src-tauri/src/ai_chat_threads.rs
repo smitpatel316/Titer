@@ -53,6 +53,11 @@ pub struct StoredChatMessage {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped: Option<bool>,
+    /// The turn's failure (seq 752), persisted so a reload still
+    /// shows the error entry instead of a vanished turn. Absent on
+    /// threads stored before the field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<Vec<StoredToolCall>>,
 }
@@ -224,6 +229,7 @@ mod tests {
                     content: format!("hello {n}"),
                     model: None,
                     stopped: None,
+                    error: None,
                     tool_calls: None,
                 })
                 .collect(),
@@ -240,6 +246,28 @@ mod tests {
         assert_eq!(read.len(), 2);
         assert_eq!(read[0].id, "t2");
         assert_eq!(read[1], threads[0]);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn message_error_round_trips_and_old_files_still_read() {
+        // Seq 752: a failed turn's error entry persists with the
+        // thread; a thread stored before the field existed reads
+        // with no error instead of being dropped as malformed.
+        let path = temp_path();
+        let mut failed = thread("t-failed", 100, 1);
+        failed.messages[0].error = Some("The provider stopped responding. Try again.".to_string());
+        assert!(save_threads_to(&path, &[failed.clone()]));
+        let read = read_threads_from(&path);
+        assert_eq!(read[0].messages[0].error, failed.messages[0].error);
+        std::fs::write(
+            &path,
+            r#"[{"id":"old","projectKey":"project-a","provider":"openai","title":"Old","updatedAt":10,"messages":[{"id":"msg-0","role":"assistant","content":"hi"}]}]"#,
+        )
+        .unwrap();
+        let read = read_threads_from(&path);
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].messages[0].error, None);
         let _ = std::fs::remove_file(&path);
     }
 

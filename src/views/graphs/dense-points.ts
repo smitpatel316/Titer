@@ -377,22 +377,149 @@ function densifyLineErrors(
  *  (its bars are the freeze, sweep 121 L7); a pure line never does.
  *  The thinning note is tagged so exports, which draw every error
  *  bar, strip it (`withoutDenseNote`, sweep 121 L6). */
+/** The full trace a decimated screen trace restores at export (seq 371):
+ *  every array copied, so the axis-break remap's in-place rewrites of the
+ *  screen traces (and of the line part) cannot corrupt the restore. */
+function fullTraceCopy(t: PointsTrace): Record<string, unknown> {
+  const full: Record<string, unknown> = { ...t, x: [...t.x!], y: [...t.y!] };
+  delete full.meta;
+  if (t.customdata) full.customdata = [...t.customdata];
+  if (t.marker) {
+    const m: Record<string, unknown> = { ...t.marker };
+    for (const k of ["color", "size", "symbol"] as const)
+      if (Array.isArray(m[k])) m[k] = [...(m[k] as unknown[])];
+    if (t.marker.line) {
+      const ml = t.marker.line;
+      m.line = {
+        ...ml,
+        ...(Array.isArray(ml.color) ? { color: [...ml.color] } : {}),
+        ...(Array.isArray(ml.width) ? { width: [...ml.width] } : {}),
+      };
+    }
+    full.marker = m;
+  }
+  for (const k of ["error_x", "error_y"] as const) {
+    const e = t[k];
+    if (e) full[k] = { ...e, ...(e.array ? { array: [...e.array] } : {}), ...(e.arrayminus ? { arrayminus: [...e.arrayminus] } : {}) };
+  }
+  if (t.line) full.line = { ...t.line };
+  return full;
+}
+
+/** One eligible trace decimated for the screen (seq 371): its line whole
+ *  (one path), its error bars on the usual thinned carrier, and its points
+ *  stride-thinned onto one trace carrying the full trace in
+ *  `meta.denseFullPoints` for `vectorTraces` to restore at export. The
+ *  markers part keeps the legend entry and hover keys. */
+function decimateTrace(
+  t: PointsTrace,
+  options: GraphOptions,
+  budget: ErrorBudget,
+  legendgroup: string,
+  stride: number,
+  shown: { n: number },
+  phase: { n: number },
+): unknown[] {
+  const n = t.x!.length;
+  const parts: unknown[] = [];
+  // One shared full-trace object across every part: `vectorTraces` restores
+  // it once and drops the sibling parts whose pieces it already carries.
+  const full = fullTraceCopy(t);
+  const axes = { ...(t.xaxis ? { xaxis: t.xaxis } : {}), ...(t.yaxis ? { yaxis: t.yaxis } : {}) };
+  if (t.mode!.includes("lines") && t.line) {
+    parts.push({
+      type: "scatter",
+      mode: "lines",
+      name: t.name,
+      x: [...t.x!],
+      y: [...t.y!],
+      ...axes,
+      line: t.line,
+      ...(t.connectgaps !== undefined ? { connectgaps: t.connectgaps } : {}),
+      hoverinfo: "skip",
+      showlegend: false,
+      legendgroup,
+      meta: { denseAux: "line", denseFullPoints: full },
+    });
+  }
+  const errors = errorTrace(t, options, budget, legendgroup);
+  if (errors) {
+    (errors as { meta: Record<string, unknown> }).meta = {
+      ...(errors as { meta: Record<string, unknown> }).meta,
+      denseFullPoints: full,
+    };
+    parts.push(errors);
+  }
+  // The stride phase carries across traces: the cap is a total budget,
+  // so sampling restarts at each trace's phase, not at its first point —
+  // four 2-point series under a cap of 3 show 3 markers, not 4.
+  const idx: number[] = [];
+  for (let i = 0; i < n; i++) if ((phase.n + i) % stride === 0) idx.push(i);
+  phase.n += n;
+  shown.n += idx.length;
+  const pick = <T>(v: T[] | undefined) => (v ? idx.map((i) => v[i]) : undefined);
+  const m = t.marker!;
+  parts.push({
+    type: idx.length > DENSE_POINTS ? "scattergl" : "scatter",
+    mode: "markers",
+    name: t.name,
+    x: pick(t.x as number[]),
+    y: pick(t.y as number[]),
+    ...axes,
+    ...(t.customdata ? { customdata: pick(t.customdata) } : {}),
+    marker: {
+      color: subset(m.color as PerPoint<string>, idx),
+      size: subset(m.size, idx),
+      symbol: subset(m.symbol, idx),
+      ...(m.opacity !== undefined ? { opacity: m.opacity } : {}),
+      line: { color: subset(m.line?.color, idx), width: subset(m.line?.width, idx) },
+    },
+    hoverinfo: t.hoverinfo,
+    ...(t.showlegend !== undefined ? { showlegend: t.showlegend } : {}),
+    legendgroup,
+    meta: { denseFullPoints: full },
+  });
+  return parts;
+}
+
 export function densify(fig: GraphFigure, options: GraphOptions): GraphFigure {
   const traces = fig.data as PointsTrace[];
   const total = traces.reduce(
     (sum, t) => sum + (eligible(t) || lineErrorEligible(t) ? t.x!.length : 0),
     0,
   );
-  if (total <= DENSE_POINTS) return fig;
+  // The points the screen cap can thin: eligible marker traces only. A
+  // line-only error trace's values are never decimated (its line draws
+  // whole), so counting them in the cap — and in the note's total —
+  // thinned the points far past the cap and understated what is shown
+  // (sweep 129 L7).
+  const pointTotal = traces.reduce((sum, t) => sum + (eligible(t) ? t.x!.length : 0), 0);
+  // The user's screen cap (seq 371) engages the layer below the dense
+  // threshold too: absent/0 changes nothing, past the cap the screen
+  // stride-thins points (saying so) and exports restore them whole.
+  const cap = options.screenPointCap;
+  const decimating = cap !== undefined && cap > 0 && pointTotal > cap;
+  if (total <= DENSE_POINTS && !decimating) return fig;
+  const stride = decimating ? Math.ceil(pointTotal / cap) : 1;
+  const shown = { n: 0 };
+  const phase = { n: 0 };
   const budget: ErrorBudget = { left: DENSE_ERROR_BARS, shown: 0, total: 0 };
   fig.data = traces.flatMap((t, i) => {
     // One legend group per original trace: its own if it had one, else
     // unique by place, so duplicate series names never merge (L4).
     const legendgroup = t.legendgroup ?? `dense:${i}:${t.name ?? ""}`;
+    if (decimating && eligible(t)) return decimateTrace(t, options, budget, legendgroup, stride, shown, phase);
     if (eligible(t)) return densifyTrace(t, options, budget, legendgroup);
     if (lineErrorEligible(t)) return densifyLineErrors(t, options, budget, legendgroup);
     return [t];
   });
+  if (decimating)
+    addNote(
+      fig,
+      `Screen point cap: showing ${shown.n} of ${pointTotal} points on screen (an export draws every point).`,
+      options,
+      DENSE_NOTE_NAME,
+    );
   if (budget.shown < budget.total)
     addNote(
       fig,

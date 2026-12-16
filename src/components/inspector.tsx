@@ -102,6 +102,7 @@ export function WithInspector({
         open={open}
         width={inspectorWidth}
         minWidth={INSPECTOR_WIDTH.min}
+        maxWidth={INSPECTOR_WIDTH.max}
         onResize={(width, open) => setLayout({ inspector: open, inspectorWidth: clampWidth(width, INSPECTOR_WIDTH) })}
         header={buttons}
       >
@@ -157,7 +158,7 @@ function Notes({ node }: { node: ProjectNode }) {
       value={node.notes ?? ""}
       onChange={(e) => setNotes(node.id, e.target.value)}
       placeholder="Write a note…"
-      className="block h-full w-full resize-none bg-transparent px-3 py-2 text-regular outline-none placeholder:text-secondary"
+      className="block h-full w-full resize-none bg-transparent px-3 py-2 text-regular outline-none placeholder:text-secondary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
     />
   );
 }
@@ -180,8 +181,9 @@ function AutosaveSection() {
         <span className="text-regular text-primary">Auto-save {enabled ? "on" : "off"}</span>
       </label>
       <p className="text-small text-secondary">
-        Saves {AUTOSAVE_DEBOUNCE_MS / 1000} seconds after your last edit, when you switch sheets, and when you quit —
-        only for projects that already have a file or cloud location.
+        {enabled
+          ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after your last edit, when you switch sheets, and when you quit — only for projects that already have a file or cloud location.`
+          : "Off — while you work, nothing is saved until you save it yourself (File → Save). On close, Titer saves dirty local projects without asking, and asks about the rest."}
       </p>
     </Section>
   );
@@ -271,6 +273,7 @@ export function Section({
   onToggle?: (all: boolean) => void;
   children: React.ReactNode;
 }) {
+  const contentId = React.useId();
   return (
     <div className="flex flex-col gap-2 border-b border-separator px-3 py-3 last:border-b-0">
       <div className="flex items-center justify-between">
@@ -278,6 +281,8 @@ export function Section({
           type="button"
           onClick={(e) => onToggle?.(e.altKey)}
           disabled={!onToggle}
+          aria-expanded={onToggle ? !collapsed : undefined}
+          aria-controls={onToggle && !collapsed ? contentId : undefined}
           className="flex items-center gap-1.5 text-small-strong uppercase tracking-wide text-primary"
         >
           {onToggle && (
@@ -288,7 +293,11 @@ export function Section({
         </button>
         {action}
       </div>
-      {!collapsed && <div className="flex flex-col gap-2">{children}</div>}
+      {!collapsed && (
+        <div id={contentId} className="flex flex-col gap-2">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -348,7 +357,9 @@ export function Stepper({
         >
           <MinusIcon className="size-3.5" />
         </Button>
-        <span className="text-center text-small tabular-nums">{value}</span>
+        <span role="status" className="text-center text-small tabular-nums">
+          {value}
+        </span>
         <Button
           size="icon"
           disabled={value >= max}
@@ -381,7 +392,7 @@ export function ItemRow({
       type="button"
       className={cn(
         "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-regular [&>svg]:size-4 [&>svg]:shrink-0",
-        picked ? "bg-accent text-white" : "hover:bg-control [&>svg]:text-secondary",
+        picked ? "bg-accent text-on-accent" : "hover:bg-control [&>svg]:text-secondary",
       )}
       {...props}
     >

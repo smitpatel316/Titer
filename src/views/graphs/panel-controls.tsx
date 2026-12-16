@@ -12,6 +12,9 @@ import {
   chooseColor,
   chooseDash,
   chooseError,
+  chooseLineWidth,
+  chooseXyStyle,
+  XY_STYLE_SHORT,
   choosePalette,
   choosePattern,
   chooseShape,
@@ -41,7 +44,7 @@ export type SetOptions = (patch: Partial<GraphOptions>) => void;
 export function TextRow({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
     <Row label={label}>
-      <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder="None" />
+      <Input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} placeholder="None" />
     </Row>
   );
 }
@@ -79,6 +82,7 @@ export function PaletteRow({
     <Row label="Palette">
       <button
         type="button"
+        aria-haspopup="menu"
         className="flex h-7 w-full items-center gap-2 rounded-md bg-control px-2 text-regular"
         onClick={() => void choose()}
       >
@@ -150,6 +154,8 @@ interface SeriesOffer {
   pattern?: boolean;
   center?: boolean;
   error?: boolean;
+  lineWidth?: boolean;
+  xyStyle?: boolean;
 }
 
 // The columns of the series' rows, in order, and what heads each. The picture
@@ -164,6 +170,8 @@ const COLUMNS = [
 const TEXT_COLUMNS = [
   ["center", "Center"],
   ["error", "Error"],
+  ["lineWidth", "Line"],
+  ["xyStyle", "Draw"],
 ] as const;
 const CELL = "flex shrink-0 justify-center";
 // Where the series' 1, 2 or 3 picture columns sit, on a stepper's columns: the first
@@ -213,7 +221,7 @@ export function SeriesHeader({ offer }: { offer: SeriesOffer }) {
 
 /** A button drawn as what it picks (`icon`), opening a native menu of pictures. */
 const PictureButton = ({ label, icon, onClick }: { label: string; icon: React.ReactNode; onClick: () => void }) => (
-  <button type="button" aria-label={label} title={label} onClick={onClick}>
+  <button type="button" aria-haspopup="menu" aria-label={label} title={label} onClick={onClick}>
     {icon}
   </button>
 );
@@ -233,6 +241,8 @@ export function SeriesRow({
   offer,
   center,
   error,
+  lineWidth = 2,
+  xyStyle = "points",
   own,
   onChange,
 }: {
@@ -243,6 +253,9 @@ export function SeriesRow({
   /** The graph's Center / Error bars choices — what Default means for this series. */
   center: GraphOptions["center"];
   error: GraphOptions["error"];
+  /** The graph's line width / XY draw mode — what Default means here (seq 367/368). */
+  lineWidth?: number;
+  xyStyle?: GraphOptions["xyStyle"];
   /** This series' own overrides, if any (undefined = all Default). */
   own?: SeriesStyle;
   onChange: (style: SeriesStyle) => void;
@@ -307,6 +320,30 @@ export function SeriesRow({
             {errorText}
           </button>,
         )}
+      {offer.lineWidth &&
+        cell(
+          <button
+            type="button"
+            aria-label={`${label} line width: ${own?.lineWidth ?? `Default (${lineWidth}px)`}`}
+            title={own?.lineWidth !== undefined ? `${own.lineWidth}px` : `Default (${lineWidth}px)`}
+            className="w-24 truncate text-small text-secondary"
+            onClick={() => void chooseLineWidth(own?.lineWidth, lineWidth, (w) => onChange({ lineWidth: w }))}
+          >
+            {own?.lineWidth !== undefined ? `${own.lineWidth}px` : `Default (${lineWidth}px)`}
+          </button>,
+        )}
+      {offer.xyStyle &&
+        cell(
+          <button
+            type="button"
+            aria-label={`${label} draw: ${own?.xyStyle ? XY_STYLE_SHORT[own.xyStyle] : `Default (${XY_STYLE_SHORT[xyStyle]})`}`}
+            title={own?.xyStyle ? XY_STYLE_SHORT[own.xyStyle] : `Default (${XY_STYLE_SHORT[xyStyle]})`}
+            className="w-24 truncate text-small text-secondary"
+            onClick={() => void chooseXyStyle(own?.xyStyle, xyStyle, (s) => onChange({ xyStyle: s }))}
+          >
+            {own?.xyStyle ? XY_STYLE_SHORT[own.xyStyle] : `Default (${XY_STYLE_SHORT[xyStyle]})`}
+          </button>,
+        )}
     </div>
   );
 }
@@ -332,8 +369,9 @@ export function ColorRow({
       <span className="text-small text-secondary">{label}</span>
       <button
         type="button"
+        aria-haspopup="menu"
         title={chosen && colorName(palette, chosen)}
-        aria-label={label}
+        aria-label={`${label}: ${chosen ? colorName(palette, chosen) : same}`}
         className="text-small text-secondary"
         onClick={() => void chooseColor(palette, color, same, onChange)}
       >
@@ -483,6 +521,7 @@ export function NumRow({
   return (
     <Row label={label} help={help}>
       <Input
+        aria-label={label}
         // A new key when the value changes elsewhere (Reset, Undo) shows it.
         key={shown}
         type="number"
@@ -495,6 +534,67 @@ export function NumRow({
           if (typed === "" && required) e.currentTarget.value = shown;
           else if (typed === "") onChange(undefined);
           else if (Number.isFinite(Number(typed))) onChange(Number(typed));
+        }}
+      />
+    </Row>
+  );
+}
+
+/** The tick positions a TicksRow's text holds (seq 402): comma-, space-
+ *  or semicolon-separated numbers, each once, in axis order; anything
+ *  that is not a finite number is left out. Pure, so the checks pin the
+ *  parsing without a DOM. */
+export function parseTicksText(text: string): number[] {
+  return [
+    ...new Set(
+      text
+        .split(/[\s,;]+/)
+        .filter((s) => s !== "")
+        .map((s) => Number(s))
+        .filter((v) => Number.isFinite(v)),
+    ),
+  ].sort((a, b) => a - b);
+}
+
+/** The persisted tick-list cap (project-file's MAX_EXTRA_TICKS): an edit
+ *  past it would save whole and silently lose its tail on reopen. */
+export const MAX_TICKS = 500;
+
+/** A comma-separated list of tick positions (seq 402), committed on blur
+ *  like NumRow — the text stays as typed while editing, and Reset/Undo
+ *  (a new value) re-keys the field. Blank clears the list. */
+export function TicksRow({
+  label,
+  value,
+  help,
+  onChange,
+}: {
+  label: string;
+  value?: number[];
+  help?: string;
+  onChange: (v?: number[]) => void;
+}) {
+  const shown = value?.length ? value.join(", ") : "";
+  return (
+    <Row label={label} help={help}>
+      <Input
+        aria-label={label}
+        key={shown}
+        type="text"
+        defaultValue={shown}
+        placeholder="None"
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        onBlur={(e) => {
+          const typed = e.currentTarget.value;
+          if (typed === shown) return;
+          const parsed = parseTicksText(typed);
+          // Past the persisted cap the edit would lose its tail on
+          // reopen (Low#220): refuse it and restore the committed text.
+          if (parsed.length > MAX_TICKS) {
+            e.currentTarget.value = shown;
+            return;
+          }
+          onChange(parsed.length ? parsed : undefined);
         }}
       />
     </Row>
@@ -566,6 +666,7 @@ export function ColumnSelectRow({
   return (
     <Row label={label} help={help}>
       <Select
+        ariaLabel={label}
         value={value ?? ""}
         onChange={(v) => onChange(v || undefined)}
         placeholder={allowNone ? "None" : "Choose…"}

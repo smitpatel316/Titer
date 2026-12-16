@@ -18,6 +18,7 @@ import * as React from "react";
 import { flushSync } from "react-dom";
 import { save, message } from "@tauri-apps/plugin-dialog";
 import { createCsvImportSession } from "./host-import-csv";
+import { dialogGate } from "../lib/dialog-gate";
 import { Dialog } from "../ui/dialog";
 import { openUrl, writeFile } from "../native";
 import { availableTableName, useProjectActions, useProjectStore } from "../store/use-project-store";
@@ -29,6 +30,7 @@ import { getMarketplaceStore } from "../marketplace/wiring";
 import type { MarketplaceStore } from "../marketplace/store";
 import { buildPluginHostRouterFor, type PluginHostDeps, type PluginHostIdentity } from "./plugin-host";
 import { releaseForPlugin } from "../lib/release-source";
+import { createInvokeFetchHopTransport } from "./host-fetch";
 import type { PluginDispatchFn } from "./host-import";
 import { getPluginWebview, type PluginHostHandler } from "./isolation";
 import { PluginIsolationNotice, PluginIsolationWebview } from "./isolation-view";
@@ -72,9 +74,9 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
     title: () => actions.getTabEntries().find(tab => tab.active)?.title ?? "Untitled",
     confirm: async (project, name) => {
       const table = availableTableName(actions.get(), name);
-      const answer = await message(`Add “${table}” as a new table in “${project}”? Existing tables will stay unchanged.`, {
+      const answer = await dialogGate.runDialog("pluginImportCsv", () => message(`Add “${table}” as a new table in “${project}”? Existing tables will stay unchanged.`, {
         title: "Import approved CSV", buttons: { ok: "Import", cancel: "Cancel" },
-      });
+      }));
       return answer === "Import" || answer === "Ok";
     },
     create: (expected, type, data, name, source) => {
@@ -154,11 +156,15 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
   }): Promise<unknown> => {
     const dot = args.filename.lastIndexOf(".");
     const ext = dot > 0 && dot < args.filename.length - 1 ? args.filename.slice(dot + 1) : undefined;
-    const path = await save({
-      title: `Save ${args.filename}`,
-      defaultPath: args.filename,
-      filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : undefined,
-    });
+    // Through the dialog gate (seq 750): a plugin save panel must not
+    // present over render/export churn either.
+    const path = await dialogGate.runDialog("pluginSaveFile", () =>
+      save({
+        title: `Save ${args.filename}`,
+        defaultPath: args.filename,
+        filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : undefined,
+      }),
+    );
     if (typeof path !== "string") throw new Error("Save cancelled.");
     const bytes =
       args.data !== undefined
@@ -181,6 +187,9 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
     readColumns,
     saveFile,
     openLink,
+    // Med #31: WKWebView hides manual-redirect responses, so the fetch
+    // broker's hops go through the Rust single-hop transport.
+    fetchHopTransport: createInvokeFetchHopTransport(),
   };
   return buildPluginHostRouterFor(identity, deps);
 }

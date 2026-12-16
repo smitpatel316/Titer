@@ -1,6 +1,10 @@
 import * as React from "react";
 import { useProjectStore, duplicateProjectTab, type ProjectNode } from "./use-project-store";
 import { parseProjectText, serializeProjectFile, PROJECT_FILE_EXTENSION } from "../lib/project-file";
+import { parseProjectTextAsync, shouldParseInWorker } from "../lib/project-parse";
+import { ACTIVE_PARSE_KEY, ParseGenerations } from "../lib/parse-generations";
+import { setOpeningStatus } from "../lib/open-status";
+import { normalizePath, rebaseLinkedImageNodes } from "../lib/linked-image";
 import { extractFamily } from "../lib/family";
 import {
   foreignTemplateMessage,
@@ -39,6 +43,7 @@ import { useLaunchDialog, type LaunchDialogPhase } from "../components/use-launc
 import * as native from "../native";
 import { loadRecents, MAX_RECENTS, saveRecents, recentKey, type RecentEntry } from "./recents";
 import { defaultSaveFolder } from "../lib/preferences";
+import { recordExport } from "../lib/telemetry-usage";
 import { consumeMcpCloseAllowance } from "./mcp-document";
 import { publishMcpSnapshotNow } from "./mcp-publish";
 import { logDiagnostic } from "../lib/error-log";
@@ -423,6 +428,12 @@ export function useDocument() {
   // `prismOrigin` is set by either Prism import and cleared when a `.hlx`
   // file is opened; `prompted` is per project, per window.
   const prismOrigin = React.useRef(false);
+  // Per-destination parse generations (lib/parse-generations): a worker
+  // parse of an earlier open may finish after a later one (the read/parse
+  // is async now); the stale result is discarded instead of landing in
+  // the wrong tab — but independent opens into different tabs never
+  // discard each other.
+  const parseGens = React.useMemo(() => new ParseGenerations(), []);
   const prompted = React.useRef(false);
   const pendingPrompt = React.useRef<((choice: SavePromptChoice, remember: boolean) => void) | null>(null);
   // Revert to Saved (seq 306): the file's text as this window last read or
@@ -513,9 +524,11 @@ export function useDocument() {
    *  baseline describes — was changed on disk since this window last read
    *  or wrote it (the same comparison `revertToSaved` makes). Only ever
    *  true against a text baseline: a `.prism` / `.pzfx` or remote tab has
-   *  none (`null`), and an unreadable disk claims no change — the write
-   *  itself reports a real failure, and recreating a deleted file on save
-   *  is the user's call to make in the save path, not a conflict. */
+   *  none (`null`). A CONFIRMED missing file claims no change (recreating
+   *  it on save is the user's call in the save path, not a conflict), but
+   *  any other read failure — over the size cap, unreadable, not UTF-8 —
+   *  counts as changed: the caller then refuses (silent saves) or asks
+   *  (manual save) instead of overwriting a file nobody could compare. */
   const localFileChangedExternally = async (tabId: string, target: string): Promise<boolean> => {
     const baseline = lastSavedTextByTab.current[tabId] ?? null;
     if (baseline === null) return false;
@@ -523,8 +536,8 @@ export function useDocument() {
     let diskText: string | null = null;
     try {
       diskText = await native.readText(target);
-    } catch {
-      return false;
+    } catch (err) {
+      return !isGoneReadError(err);
     }
     return diskChangedExternally(diskText, baseline);
   };
@@ -580,6 +593,9 @@ export function useDocument() {
       addRecent({ kind: "local", path: target });
       // The write report, shown — never silently dropped (Mansi P0 #3).
       setPrismSavedReport(prismSaveReportLines(report, fileName(target)));
+      // Anonymous usage telemetry (Plane 10, Lane B): an explicit
+      // Save-As-Prism export, by format enum only.
+      recordExport("prism");
       return true;
     } catch (err) {
       logDiagnostic("save-prism", err);
@@ -629,6 +645,9 @@ export function useDocument() {
       await native.writeFile(target, bytes);
       recordLocalSave(tabId, target, revision, null);
       addRecent({ kind: "local", path: target });
+      // Anonymous usage telemetry (Plane 10, Lane B): an explicit
+      // Save-As-.pzfx export, by format enum only.
+      recordExport("pzfx");
       return true;
     } catch (err) {
       logDiagnostic("save-pzfx", err);
@@ -828,7 +847,7 @@ export function useDocument() {
         if (!(await importPrismText(new TextDecoder().decode(cached), fileTitle(handle.path)))) return false;
       } else {
         const ok = await applyProjectText(new TextDecoder().decode(cached), { filePath: null, untitled: false, displayName: handle.path, tabId }, () => {});
-        if (!ok) return false;
+        if (ok.status !== "loaded") return false;
       }
       prismOrigin.current = false;
       // The version the handle carries comes from the cache copy alone
@@ -912,7 +931,7 @@ export function useDocument() {
       addRecent(recent);
       return true;
     }
-    return applyProjectText(
+    return (await applyProjectText(
       new TextDecoder().decode(base64ToBytes(downloaded.base64)),
       { filePath: null, untitled: false, displayName: handle.path, tabId },
       () => {
@@ -924,7 +943,7 @@ export function useDocument() {
         // TITER-468: the target tab's baseline, not the active tab's.
         setSavedBaseline(null, tabId);
       },
-    );
+    )).status === "loaded";
   };
 
   /** The conflict dialog's answer. "copy" saves a new remote file next to
@@ -1258,8 +1277,10 @@ export function useDocument() {
     if (!s) return false;
     const revision = s.revision;
     // The exact text written: the revert baseline (seq 306) — the file on
-    // disk holds this text until something else rewrites it.
-    const text = serializeProjectFile(s);
+    // disk holds this text until something else rewrites it. A Save As
+    // writes relative linked-image refs rebased to the target folder
+    // (seq 725 fix), so they keep naming the same files.
+    const text = serializeProjectFile({ ...s, nodes: rebaseLinkedImageNodes(s.nodes, s.filePath, target) });
     // B-13: never silently overwrite a version another program wrote over
     // ours since the baseline. A manual save asks first (Replace writes
     // anyway, and the baseline then follows); a silent autosave/quit-save
@@ -1287,11 +1308,15 @@ export function useDocument() {
         identity: backupIdentity({ filePath: target }),
         displayName: backupDisplayName({ filePath: target }),
         sourcePath: target,
-      }, text, tabId);
+      }, text, tabId, revision);
       // Seq 468: the tab just stopped being untitled — its untitled backup
       // is spent (the file now holds the work), so it goes, with its
       // stored id, rather than being offered back on the next launch.
       void forgetUntitledBackupForTab(tabId);
+      // Anonymous usage telemetry (Plane 10, Lane B): an explicit
+      // Save-As to a native .hlx project counts as an hlx export;
+      // a plain save to the working file does not.
+      if (saveAs) recordExport("hlx");
       return true;
     } catch (err) {
       const name = fileName(target);
@@ -1322,6 +1347,10 @@ export function useDocument() {
   };
 
   const saveToPathDirect = async (tabId: string, path: string): Promise<void> => {
+    // The writer's folder is the normalized one (`..` folded): rebase
+    // linked refs and the live project path against it, not the raw
+    // spelling a script or MCP caller may have handed over.
+    path = normalizePath(path);
     const s = latest.current.getTabState(tabId);
     if (!s) throw new Error("The project tab is closed.");
     const revision = s.revision;
@@ -1349,8 +1378,9 @@ export function useDocument() {
         addRecent({ kind: "local", path });
         } else {
         // The exact text written: the revert baseline (seq 306) — the file on
-        // disk holds this text until something else rewrites it.
-        const text = serializeProjectFile(s);
+        // disk holds this text until something else rewrites it. Relative
+        // linked-image refs rebase to the target folder (seq 725 fix).
+        const text = serializeProjectFile({ ...s, nodes: rebaseLinkedImageNodes(s.nodes, s.filePath, path) });
         // B-13 (sweep 105): same external-change guard as saveDirect —
         // a script SaveAs must not silently overwrite a file another
         // program changed. Refuse by throwing: the script log reports
@@ -1371,7 +1401,7 @@ export function useDocument() {
           identity: backupIdentity({ filePath: path }),
           displayName: backupDisplayName({ filePath: path }),
           sourcePath: path,
-        }, text, tabId);
+        }, text, tabId, revision);
         // Seq 468: the tab just stopped being untitled — its untitled backup
         // is spent (the file now holds the work), so it goes, with its
         // stored id, rather than being offered back on the next launch.
@@ -1414,6 +1444,8 @@ export function useDocument() {
         sourcePath: path,
       },
       text,
+      tabId,
+      tab.revision,
     );
     return true;
   };
@@ -1444,7 +1476,10 @@ export function useDocument() {
     const s = latest.current.getTabState(tabId);
     if (!s) return false;
     try {
-      await native.writeFile(target, serializeProjectFile(s));
+      await native.writeFile(
+        target,
+        serializeProjectFile({ ...s, nodes: rebaseLinkedImageNodes(s.nodes, s.filePath, target) }),
+      );
       addRecent({ kind: "local", path: target });
       return true;
     } catch (err) {
@@ -1485,8 +1520,9 @@ export function useDocument() {
       latest.current.closeTab(tabId);
       return false;
     }
+    const copyNodes = rebaseLinkedImageNodes(copy.nodes, filePath, target);
     try {
-      await native.writeFile(target, serializeProjectFile(copy));
+      await native.writeFile(target, serializeProjectFile({ ...copy, nodes: copyNodes }));
     } catch (err) {
       logDiagnostic("duplicate-project", err);
       await native.alert(
@@ -1499,7 +1535,7 @@ export function useDocument() {
     }
     addRecent({ kind: "local", path: target });
     latest.current.loadProjectIntoTab(tabId, {
-      nodes: copy.nodes,
+      nodes: copyNodes,
       rootOrder: copy.rootOrder,
       childOrder: copy.childOrder,
       activeNodeId: copy.activeNodeId,
@@ -1532,7 +1568,10 @@ export function useDocument() {
     );
     if (!target) return false;
     try {
-      await native.writeFile(target, serializeProjectFile(family));
+      await native.writeFile(
+        target,
+        serializeProjectFile({ ...family, nodes: rebaseLinkedImageNodes(family.nodes, s.filePath, target) }),
+      );
       addRecent({ kind: "local", path: target });
       return true;
     } catch (err) {
@@ -1563,11 +1602,40 @@ export function useDocument() {
     alertTitle: string,
   ): Promise<boolean> => {
     if (latest.current.getTabState(tabId)?.filePath !== currentPath) return false;
+    target = normalizePath(target);
+    // Persist the rebased linked-image spellings as part of the move:
+    // read the SAVED payload (not the live state — unsaved edits stay
+    // in memory) and rebase its refs to the destination BEFORE anything
+    // moves, so a read/parse failure aborts the move cleanly and the
+    // moved file never sits on disk naming the old folder's images.
+    // Only the JSON project formats carry those refs to rewrite.
+    let rebasedText: string | null = null;
+    if (/\.(hlx|pzt|pzm)$/i.test(currentPath)) {
+      try {
+        const parsed = parseProjectText(await native.readText(currentPath));
+        if ("error" in parsed) throw new Error(parsed.error);
+        const nodes = rebaseLinkedImageNodes(parsed.project.nodes, currentPath, target);
+        if (nodes !== parsed.project.nodes) {
+          rebasedText = serializeProjectFile({ ...parsed.project, nodes });
+        }
+      } catch (err) {
+        await native.alert(alertTitle, err instanceof Error ? err.message : String(err), "error");
+        return false;
+      }
+    }
     try {
       await native.moveFile(currentPath, target);
     } catch (err) {
       await native.alert(alertTitle, err instanceof Error ? err.message : String(err), "error");
       return false;
+    }
+    let persistFailed = false;
+    if (rebasedText !== null) {
+      try {
+        await native.writeFile(target, rebasedText);
+      } catch {
+        persistFailed = true;
+      }
     }
     forgetRecent({ kind: "local", path: currentPath });
     addRecent({ kind: "local", path: target });
@@ -1581,6 +1649,17 @@ export function useDocument() {
         displayName: backupDisplayName({ filePath: target }),
         sourcePath: target,
       }, undefined, tabId);
+    }
+    if (persistFailed) {
+      // The file moved and the tab follows it (the next save rewrites
+      // the links), but the move is NOT reported complete: the moved
+      // file still holds the old spellings until that save.
+      await native.alert(
+        alertTitle,
+        "The project moved, but its image links could not be updated in the moved file — Save to rewrite them for the new folder.",
+        "error",
+      );
+      return false;
     }
     return true;
   };
@@ -1804,6 +1883,14 @@ export function useDocument() {
   const lastBackupRevisionByTab = React.useRef<Record<string, number>>({});
   const backupClosing = React.useRef(false);
   const backupArmed = React.useRef(false);
+  // Backup identities refused in this window because a newer Titer wrote
+  // them (the schema-version refusal in resolveBackupRecovery): the
+  // snapshot is the only copy of the newer work, so no write or delete
+  // path in this window may touch it — not the backup timer overwriting
+  // it with an older-schema snapshot, not a save's cleanup, and not
+  // clearWindowBackups when the window closes to update Titer. A future
+  // Titer (next launch, after the update) offers it again.
+  const refusedBackupIdentities = React.useRef(new Set<string>());
   // Each untitled tab's backup id, by tab id — the session map is the
   // authority in-session; the stored map (see untitledBackupId) is only
   // the crash-recovery anchor for the window's first untitled tab.
@@ -1939,12 +2026,23 @@ export function useDocument() {
     target: { identity: string; displayName: string; sourcePath: string | null } = backupTargetRef.current,
     text?: string,
     tabId = latest.current.activeTabId,
+    textRevision?: number,
   ): Promise<boolean> => {
     if (!native.isNative) return false;
     if (!target.identity) return false;
-    if (text !== undefined) {
+    // A refused newer-schema snapshot (see refusedBackupIdentities) is
+    // never overwritten by this version's older-schema bytes.
+    if (refusedBackupIdentities.current.has(target.identity)) return false;
+    // Sweep 122: a save passes the text it serialized before awaiting
+    // the file write; edits landing during that write (already covered
+    // by a timer backup) must not be overwritten by the older text.
+    // When the tab has moved past the text's revision, fall through and
+    // serialize the current project instead. The revert caller passes
+    // no revision: its disk text is verbatim by design (Issue 19).
+    if (text !== undefined && (textRevision === undefined || latest.current.getTabState(tabId)?.revision === textRevision)) {
       try {
         await native.backupWrite(target.identity, target.displayName, target.sourcePath, new TextEncoder().encode(text));
+        if (textRevision !== undefined) lastBackupRevisionByTab.current[tabId] = textRevision;
         return true;
       } catch (err) {
         logDiagnostic("backup-write", err);
@@ -1979,6 +2077,7 @@ export function useDocument() {
     if (!tab) return false;
     const target = backupTargetForTab(tabId);
     if (!target.identity) return false;
+    if (refusedBackupIdentities.current.has(target.identity)) return false;
     try {
       await native.backupWrite(
         target.identity,
@@ -2052,6 +2151,11 @@ export function useDocument() {
    *  the tab's own write. */
   const deleteBackupFor = async (identity: string, tabId?: string): Promise<void> => {
     if (!native.isNative) return;
+    // A refused newer-schema snapshot survives every shared cleanup —
+    // including clearWindowBackups on close — until a Titer that can read
+    // it restores or discards it (the recovery dialog's own deletes are
+    // direct backupDelete calls, not this path, and stay allowed).
+    if (refusedBackupIdentities.current.has(identity)) return;
     try {
       if (tabId) await backupFlightByTab.current[tabId]?.catch(() => undefined);
       const entry = await native.backupStatus(identity);
@@ -2214,16 +2318,60 @@ export function useDocument() {
     }
     let text: string;
     try {
-      text = new TextDecoder().decode(base64ToBytes(await native.backupRead(found.entry.key)));
+      // Fatal UTF-8 (fuzz/backup-restore): the default decoder replaces
+      // invalid bytes with U+FFFD, so a corrupted backup could restore
+      // with silently altered text. Valid backups are TextEncoder UTF-8
+      // and decode identically either way.
+      text = new TextDecoder("utf-8", { fatal: true }).decode(base64ToBytes(await native.backupRead(found.entry.key)));
     } catch (err) {
       logDiagnostic("backup-corrupt", err);
-      // Unreadable: the backup is useless — drop it rather than offering
-      // a broken file on every launch.
+      // Unreadable: say so (the current project is untouched), then drop
+      // the backup rather than offering a broken file on every launch.
+      await native.alert(
+        "Couldn't Restore Backup",
+        "That backup is damaged and can't be restored. Your current project is unchanged.",
+        "error",
+      );
       try {
         await native.backupDelete(found.entry.key);
       } catch {
         // Ignore: the 4-day prune cleans it up.
       }
+      return;
+    }
+    // Version skew (fuzz/backup-restore): the .hlx reader ignores
+    // schemaVersion by design (forward-compatible opens), but a backup
+    // is Titer-internal state — misreading a newer backup could lose
+    // data the newer writer meant. Refuse loudly and KEEP the backup
+    // (a future Titer can still restore it); the current project is
+    // untouched. Older backups keep migrating through the reader below.
+    let backupSchemaVersion: unknown;
+    try {
+      // Strip a BOM first: JSON.parse rejects it, which would hide a
+      // newer version behind the damaged-file path (and its deletion).
+      backupSchemaVersion = (JSON.parse(text.replace(/^\uFEFF/, "")) as { schemaVersion?: unknown }).schemaVersion;
+    } catch {
+      backupSchemaVersion = undefined;
+    }
+    // Coerce a numeric string too: `"999"` is still a newer version,
+    // and the forgiving reader below ignores the field either way.
+    const backupVersionNumber =
+      typeof backupSchemaVersion === "number"
+        ? backupSchemaVersion
+        : typeof backupSchemaVersion === "string"
+          ? Number(backupSchemaVersion)
+          : NaN;
+    if (backupVersionNumber > 1) {
+      // Protect the identity for the rest of this window: the backup
+      // timer, save cleanups and the close-path clearWindowBackups must
+      // not overwrite or delete the only copy of the newer work while
+      // this older Titer runs (see refusedBackupIdentities).
+      refusedBackupIdentities.current.add(found.identity);
+      await native.alert(
+        "Couldn't Restore Backup",
+        "That backup was made by a newer version of Titer. Update Titer to restore it — your current project is unchanged, and the backup is kept.",
+        "error",
+      );
       return;
     }
     const restored = await applyProjectText(
@@ -2233,18 +2381,34 @@ export function useDocument() {
         untitled: !found.entry.source_path,
         displayName: found.entry.display_name,
         forceEdited: true,
+        // F1 (fuzz/backup-restore): never the file-open empty seed — an
+        // empty/corrupt backup must fail (project untouched) instead of
+        // restoring as a blank project over the live one.
+        allowEmpty: false,
       },
       () => {
         if (found.entry.source_path) addRecent({ kind: "local", path: found.entry.source_path });
       },
     );
-    if (restored) {
+    if (restored.status === "loaded" && restored.lossyTransform) {
+      // The load dropped a transform link it couldn't read (see the
+      // reader's `transform-dropped` issues): the restored session and
+      // any later save lack that definition, so the snapshot — possibly
+      // the only copy of it — is NOT retired on this lossy load. It is
+      // kept, and said so; a Titer that can read the transform (or the
+      // user, via Discard) settles it on a later launch.
+      await native.alert(
+        "Couldn't Restore Backup Fully",
+        "That backup was restored, but part of it uses a transform this version of Titer couldn't read — that link was left out. The backup copy is kept, so nothing is lost: update Titer, then restore the backup again to recover the link.",
+        "error",
+      );
+    } else if (restored.status === "loaded") {
       try {
         await native.backupDelete(found.entry.key);
       } catch {
         // Ignore: the 4-day prune cleans it up.
       }
-    } else {
+    } else if (restored.status === "failed") {
       // The bytes don't parse as a project: the backup is corrupt — drop
       // it rather than offering it again on the next launch.
       try {
@@ -2253,6 +2417,10 @@ export function useDocument() {
         // Ignore: the 4-day prune cleans it up.
       }
     }
+    // "cancelled": another open superseded this restore while it parsed.
+    // The snapshot was never shown to be unreadable — keep it. Deleting
+    // it here would destroy the only copy of the unsaved work the backup
+    // exists to protect.
   };
 
   /** File ▸ Save As Template / Example / Method (plan 38): writes the current
@@ -2349,6 +2517,7 @@ export function useDocument() {
         childOrder: state.childOrder,
         activeNodeId: state.activeNodeId,
         projectName: state.projectName,
+        filePath: state.filePath,
       }, tab.filePath ?? remoteByTab.current[tabId]?.path ?? tab.projectName);
       if (!run.ok) {
         // The close is off and the tab stays active: its deferred
@@ -2560,6 +2729,7 @@ export function useDocument() {
       childOrder: tab.childOrder,
       activeNodeId: tab.activeNodeId,
       projectName: tab.projectName,
+      filePath: tab.filePath,
     }, tab.filePath ?? remoteByTab.current[tabId]?.path ?? tab.projectName);
   };
   const runPendingRunOnOpenRef = React.useRef(runPendingRunOnOpen);
@@ -2620,6 +2790,7 @@ export function useDocument() {
         childOrder: state.childOrder,
         activeNodeId: state.activeNodeId,
         projectName: state.projectName,
+        filePath: state.filePath,
       }, latest.current.filePath ?? state.projectName);
       if (!run.ok) return false;
       // The quit-save decision, read fresh at each check: `scriptChanged`
@@ -2651,9 +2822,10 @@ export function useDocument() {
         }
       }
       // TITER-468: the other tabs settle the same way — each runs its own
-      // run-on-close scripts as it is settled, then silent-saves every
-      // dirty tab with a local `.hlx` path, then asks about each tab still
-      // dirty (activate it first, so the sheet reads the right project).
+      // run-on-close scripts as it is settled, then (autosave on only, like
+      // the quit-save above) silent-saves every dirty tab with a local
+      // `.hlx` path, then asks about each tab still dirty (activate it
+      // first, so the sheet reads the right project).
       // The quit tab's scripts already ran above, so they are not run
       // again here. A script that stops, or a Cancel anywhere, aborts the
       // quit, and the tab that was active when quitting started is
@@ -2687,6 +2859,7 @@ export function useDocument() {
             childOrder: tabState.childOrder,
             activeNodeId: tabState.activeNodeId,
             projectName: tabState.projectName,
+            filePath: tabState.filePath,
           }, s.filePath ?? remoteByTab.current[entry.id]?.path ?? tabState.projectName);
           if (!run.ok) {
             latest.current.activateTab(quitTabId);
@@ -2696,7 +2869,14 @@ export function useDocument() {
         // Re-read: the scripts may have dirtied the tab, or saved it.
         const after = latest.current.getTabState(entry.id);
         if (!after?.isDirty) continue;
+        // The silent save is autosave's, like the active tab's quit-save
+        // above (isQuitSaveAllowed): with autosave off the UI promises
+        // "Titer will still ask about unsaved changes when you close" —
+        // for every tab, not just the active one. Without the toggle
+        // check this wrote a dirty background tab's file unasked, and a
+        // user expecting the prompt's "Don't Save" overwrote it instead.
         if (
+          isAutosaveEnabled() &&
           after.filePath &&
           !after.filePath.toLowerCase().endsWith(".prism") &&
           !after.filePath.toLowerCase().endsWith(".pzfx") &&
@@ -2736,9 +2916,22 @@ export function useDocument() {
    *  one (a file opened while another tab is active). */
   const applyProjectText = async (
     text: string,
-    target: { filePath: string | null; untitled: boolean; displayName: string; forceEdited?: boolean; tabId?: string },
+    target: {
+      filePath: string | null;
+      untitled: boolean;
+      displayName: string;
+      forceEdited?: boolean;
+      tabId?: string;
+      /** Opening a file opts into the empty-project seed (seq 746); a
+       *  backup restore opts out — a backup is only ever written from a
+       *  live project, so an empty backup is corruption, not a blank. */
+      allowEmpty?: boolean;
+    },
     afterLoad: () => void,
-  ): Promise<boolean> => {
+  ): Promise<
+    | { status: "loaded"; lossyTransform: boolean }
+    | { status: "failed" | "cancelled" }
+  > => {
     try {
       // A fresh attempt clears the last opening's outcome first, so a
       // window that failed once doesn't report the stale failure for the
@@ -2755,7 +2948,32 @@ export function useDocument() {
       const foreign = isTemplatePath(target.displayName)
         ? foreignTemplateMessage(fileName(target.displayName), text)
         : null;
-      const parsed = foreign ? { error: foreign } : parseProjectText(text, { allowEmpty: true });
+      // Generations are scoped to the destination (lib/parse-generations):
+      // a load aimed at a tab supersedes only loads aimed at that same tab
+      // (plus an active-aimed load, whose landing follows the tab this one
+      // just activated) — never an independent open into another tab.
+      const genKey = target.tabId ?? ACTIVE_PARSE_KEY;
+      const gen = parseGens.begin(genKey);
+      let parsed: Awaited<ReturnType<typeof parseProjectTextAsync>>;
+      if (foreign) parsed = { error: foreign };
+      else if (shouldParseInWorker(text)) {
+        setOpeningStatus(`Opening ${target.displayName}…`);
+        try {
+          parsed = await parseProjectTextAsync(text, { allowEmpty: target.allowEmpty ?? true }, {
+            onProgress: (f) => setOpeningStatus(`Opening ${target.displayName}… ${Math.round(f * 100)}%`),
+          });
+        } finally {
+          // Only the latest open clears the status: a stale parse finishing
+          // late must not erase the newer open's "Opening…" line.
+          if (parseGens.isCurrent(genKey, gen)) setOpeningStatus(null);
+        }
+      } else parsed = await parseProjectTextAsync(text, { allowEmpty: target.allowEmpty ?? true });
+      // A newer open into this destination superseded this one while it
+      // parsed: discard the stale result (no load, no error surface) —
+      // the later open wins. Reported as "cancelled", distinct from a
+      // failed parse: the text was never shown unreadable (a backup
+      // restore keeps its snapshot on this outcome).
+      if (!parseGens.isCurrent(genKey, gen)) return { status: "cancelled" };
       if ("error" in parsed) {
         // The MCP server reads this from the snapshot: the same message the
         // GUI shows, so `titer_open_project` errors instead of reporting
@@ -2769,7 +2987,7 @@ export function useDocument() {
         await publishMcpSnapshotNow({ ...latest.current.get(), openError: parsed.error });
         report();
         await native.alert("Couldn't Open Project", parsed.error, "error");
-        return false;
+        return { status: "failed" };
       }
       // A file changed as it was read (repaired, or from an older Titer) opens edited: saving
       // it keeps the project as it is now. The sample stays untitled, never to be saved.
@@ -2834,6 +3052,7 @@ export function useDocument() {
             childOrder: parsed.project.childOrder,
             activeNodeId: parsed.project.activeNodeId,
             projectName: parsed.project.projectName,
+            filePath: target.filePath,
           },
           target.filePath ?? target.displayName,
         );
@@ -2854,7 +3073,11 @@ export function useDocument() {
         // after dismissal, blocking clicks and quitting (Quirk 2).
         setProjectUpdated(true);
       }
-      return true;
+      // Lossy = the reader dropped a transform link (its
+      // `transform-dropped` issues): the loaded project lacks that
+      // definition, so a backup restore must not retire its snapshot on
+      // this load (see resolveBackupRecovery).
+      return { status: "loaded", lossyTransform: issues.some((i) => i.code === "transform-dropped") };
     } catch {
       // A truncated file dies in `JSON.parse` before `parseProjectText`
       // can report it — the same failure, the same snapshot signal.
@@ -2867,7 +3090,7 @@ export function useDocument() {
       });
       report();
       await native.alert("Couldn't Open Project", "This file is damaged or isn't a valid Titer project.", "error");
-      return false;
+      return { status: "failed" };
     }
   };
 
@@ -2997,13 +3220,13 @@ export function useDocument() {
       remoteByTab.current[latest.current.activeTabId] = null;
       setRemote(null);
     }
-    return applyProjectText(
+    return (await applyProjectText(
       text,
       { filePath: untitled ? null : path, untitled, displayName: path, tabId },
       () => {
         if (!untitled) addRecent({ kind: "local", path });
       },
-    );
+    )).status === "loaded";
   };
 
   /** File ▸ Revert to Saved (seq 306, Prism menus B11): discard the unsaved

@@ -877,10 +877,10 @@ impl TiterMcpServer {
     /// as a job in a project window, so with no project open the tool errors
     /// — the engine is the frontend's, and there is no Rust-side copy. test is one-sample-t, two-sample-t,
     /// welch-t, paired-t, one-way-anova, pearson-correlation,
-    /// one-proportion or chi-square; solve_for is n, power or effect.
-    /// n is per-group n for the t tests and ANOVA, plain n for
+    /// one-proportion, two-proportions or chi-square; solve_for is n, power or effect.
+    /// n is per-group n for the t tests, ANOVA and two proportions, plain n for
     /// correlation / one proportion, total N for chi-square. effect is d
-    /// (t tests), f (ANOVA), r (correlation), h (one proportion) or w
+    /// (t tests), f (ANOVA), r (correlation), h (one or two proportions) or w
     /// (chi-square); a one-proportion effect can be given as p0/p1
     /// instead, from which h is derived. groups is the ANOVA group count
     /// k; chi_square_df is 1 for a 2x2 table, or categories gives the
@@ -893,7 +893,7 @@ impl TiterMcpServer {
     /// dialog returns, from the same engine.
     #[tool(
         name = "titer_sample_size_power",
-        description = "Sample size & power: how many subjects a test needs, how much power a sample size gives, or the smallest effect it can detect (the R pwr package's job, computed locally, no data table). A project must be open (the calculation runs as a job in a project window). test is one-sample-t, two-sample-t, welch-t, paired-t, one-way-anova, pearson-correlation, one-proportion or chi-square; solve_for is n, power or effect. n is per-group n for the t tests and ANOVA, plain n for correlation / one proportion, total N for chi-square. effect is d (t tests), f (ANOVA), r (correlation), h (one proportion) or w (chi-square); a one-proportion effect can be given as p0/p1 instead. groups is the ANOVA group count k; chi_square_df is 1 for a 2x2 table, or categories gives the goodness-of-fit df; sd_ratio is the Welch SD ratio. alpha defaults to 0.05, alternative to two-sided.",
+        description = "Sample size & power: how many subjects a test needs, how much power a sample size gives, or the smallest effect it can detect (the R pwr package's job, computed locally, no data table). A project must be open (the calculation runs as a job in a project window). test is one-sample-t, two-sample-t, welch-t, paired-t, one-way-anova, pearson-correlation, one-proportion, two-proportions (two independent proportions, equal n per group — the 2x2 power question; p0/p1 give Cohen's h) or chi-square; solve_for is n, power or effect. n is per-group n for the t tests, ANOVA and two proportions, plain n for correlation / one proportion, total N for chi-square. effect is d (t tests), f (ANOVA), r (correlation), h (one or two proportions) or w (chi-square); a one-proportion effect can be given as p0/p1 instead. groups is the ANOVA group count k; chi_square_df is 1 for a 2x2 table, or categories gives the goodness-of-fit df; sd_ratio is the Welch SD ratio. alpha defaults to 0.05, alternative to two-sided.",
         annotations(
             title = "Sample size & power",
             read_only_hint = true,
@@ -914,6 +914,7 @@ impl TiterMcpServer {
             "one-way-anova",
             "pearson-correlation",
             "one-proportion",
+            "two-proportions",
             "chi-square",
         ];
         let call_args = serde_json::json!({
@@ -984,7 +985,7 @@ impl TiterMcpServer {
     /// checks compatibility against an open table's type and data.
     #[tool(
         name = "titer_recommend_tests",
-        description = "Guided statistical test advisor ('Which test should I run?'): recommends ranked statistical tests for a research goal (compare, associate, predict, survival, distribution, curve, reduce) with plain-language rationales, caveats, normality pre-checks, and optional table_id compatibility checks against an open table.",
+        description = "Guided statistical test advisor ('Which test should I run?'): recommends ranked statistical tests for a research goal (goal: compare, associate, predict, survival, distribution, curve, reduce), shaped by the design inputs you pass (outcome, groups, design, factors, predictors, binary_outcome, categories, curve_kind, method_comparison, distribution), with plain-language rationales, caveats, normality pre-checks, and optional table_id compatibility checks against an open table.",
         annotations(
             title = "Recommend statistical tests",
             read_only_hint = true,
@@ -1197,6 +1198,148 @@ impl TiterMcpServer {
             }
             Err(e) => {
                 self.state.log_call("titer_apply_wand", wand_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Run one analysis on many tables at once (batch analyze): creates
+    /// the named analysis on every target table that offers it, as one
+    /// undo step. analysis_type must name a concrete test (never a picker
+    /// meta-type). report names every created analysis and every skipped
+    /// table with its reason. The created analyses are nodes, not runs —
+    /// read their results with titer_read_results / titer_rerun_analysis.
+    #[tool(
+        name = "titer_batch_run_analysis",
+        description = "Run one analysis on many tables at once (batch analyze): creates the named analysis on every target table that offers it, as one undo step. analysis_type must name a concrete test (never a picker meta-type). report names every created analysis and every skipped table with its reason. The created analyses are nodes, not runs — read their results with titer_read_results / titer_rerun_analysis.",
+        annotations(
+            title = "Batch run analysis",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn batch_run_analysis(
+        &self,
+        Parameters(args): Parameters<BatchRunAnalysisArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let log_args = serde_json::json!({ "project_id": args.project_id, "analysis_type": args.analysis_type, "table_ids": args.table_ids, "name": args.name });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            {
+                let snapshots = self.state.snapshots();
+                let snap = snapshots.get(&project_id).ok_or_else(|| {
+                    format!("No open project with id “{project_id}”. Ask titer_list_projects for the open projects.")
+                })?;
+                for table_id in &args.table_ids {
+                    snapshot_node(snap, table_id, "table")?;
+                }
+            }
+            self.run_table_job(
+                &project_id,
+                "batch-run-analysis",
+                serde_json::json!({ "analysis_type": args.analysis_type, "table_ids": args.table_ids, "params": args.params, "name": args.name }),
+            )
+            .await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_batch_run_analysis", log_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_batch_run_analysis", log_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Validate a workflow recipe and return its canonical
+    /// `.titer-workflow` file text (seq 94 draft). Nothing is created or
+    /// saved: drafting is pure. A project must be open (validation runs
+    /// as a job in a project window). An invalid recipe returns
+    /// valid: false with its issues (path + message; total_issues
+    /// counts them all), never a tool error — fix and re-draft. A valid
+    /// draft returns file (the serialised workflow) ready to save to
+    /// the library or run with titer_run_workflow. Like every read, the
+    /// answer is capped at the tool size limit (truncated: true past
+    /// it), so a huge recipe's file/issues come back cut, not whole.
+    #[tool(
+        name = "titer_draft_workflow",
+        description = "Validate a workflow recipe and return its canonical .titer-workflow file text (seq 94 draft). Nothing is created or saved: drafting is pure. A project must be open (the validation runs as a job in a project window). An invalid recipe returns valid: false with its issues (path + message; total_issues counts them all), never a tool error — fix and re-draft. A valid draft returns file (the serialised workflow) ready to save to the library or run with titer_run_workflow. Like every read, the answer is capped at the tool size limit (truncated: true past it), so a huge recipe's file/issues come back cut, not whole.",
+        annotations(
+            title = "Draft workflow",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn draft_workflow(
+        &self,
+        Parameters(args): Parameters<DraftWorkflowArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let log_args = serde_json::json!({ "project_id": args.project_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            self.run_table_job(&project_id, "draft-workflow", serde_json::json!({ "workflow": args.workflow }))
+                .await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_draft_workflow", log_args, true, None);
+                Ok(Json(draft_workflow_payload(out)))
+            }
+            Err(e) => {
+                self.state.log_call("titer_draft_workflow", log_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Run a workflow recipe against run-input tables (seq 94): each
+    /// step creates real nodes through the store (import / clean /
+    /// analyze / graph / figure), visible in the sidebar. inputs are
+    /// whole tables ({ columns, rows, … }) consumed by import steps in
+    /// order. report names every step's outcome — completed-with-
+    /// failures is reported, not an error. Export steps fail loudly
+    /// (no export writer on the MCP path) and say so in the report.
+    #[tool(
+        name = "titer_run_workflow",
+        description = "Run a workflow recipe against run-input tables (seq 94): each step creates real nodes through the store (import / clean / analyze / graph / figure), visible in the sidebar. inputs are whole tables ({ columns, rows, … }) consumed by import steps in order. report names every step's outcome — completed-with-failures is reported, not an error. Export steps fail loudly (no export writer on the MCP path) and say so in the report.",
+        annotations(
+            title = "Run workflow",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn run_workflow(
+        &self,
+        Parameters(args): Parameters<RunWorkflowArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let log_args = serde_json::json!({ "project_id": args.project_id, "inputs": args.inputs.len() });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            self.run_table_job(
+                &project_id,
+                "run-workflow",
+                serde_json::json!({ "workflow": args.workflow, "inputs": args.inputs }),
+            )
+            .await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_run_workflow", log_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_run_workflow", log_args, false, Some(&e));
                 Err(e)
             }
         }

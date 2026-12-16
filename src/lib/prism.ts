@@ -32,7 +32,7 @@ import JSZip from "jszip";
 import { readZipEntryTextCapped, ZipEntryTooLargeError } from "./zip-capped";
 import type { ProjectFilePayload } from "./project-file";
 import type { ProjectNode, TableData, TableType } from "../store/types";
-import type { NonlinearModel, NonlinearRegressionParams } from "../stats/types";
+import type { AnalysisParams, AnalysisType, NonlinearModel, NonlinearRegressionParams } from "../stats/types";
 import { modelSpec } from "../stats/xy/nonlinear-fit";
 import { parseCsv } from "./prism-csv";
 import { parseDateCell, parseElapsedCell, prismDateTimeConversion, type XColumnFormat, type XConversion } from "./date-time";
@@ -57,6 +57,13 @@ export interface ConvertReport {
   analysesUnsupported: string[];
   graphsNotTransferred: number;
   layoutsNotTransferred: number;
+  /** Graph sheets not transferred, by their sheetAttributesMap titles
+   *  (an untitled sheet is labelled by uid) — named, not just counted.
+   *  Optional so reports built by hand before this field existed stay
+   *  valid; the converter always sets it. */
+  graphNamesNotTransferred?: string[];
+  /** Layout sheets not transferred, named the same way. */
+  layoutNamesNotTransferred?: string[];
   infoSheets: number;
   /** Info sheets transferred, in file order. */
   infoSheetNames: string[];
@@ -447,7 +454,40 @@ interface PrismAnalysisParameters {
       interpolation?: boolean;
       modelComparisonTest?: boolean;
       departureFromLinearityTest?: boolean;
+      /** One-sample tests: the hypothetical value. */
+      hypotheticalValue?: number;
+      /** Survival: which curve comparisons were asked for. */
+      twoGroupsLogrankTest?: boolean;
+      twoGroupsGehanBreslowWilcoxonTest?: boolean;
     };
+    /** Seq 704: group-comparison design (t tests, one/two-way ANOVA). */
+    experimentalDesign?: string;
+    options?: {
+      swapDirection?: boolean;
+      pValueTailType?: string;
+      significanceLevel?: number;
+      includeInteractionTerm?: boolean;
+    };
+    report?: { effectSizes?: boolean };
+    postTests?: {
+      type?: string;
+      pairwiseTests?: {
+        meansDesignType?: string;
+        pairwiseDesign?: {
+          type?: string;
+          controlID?: { col?: { uid?: string; title?: string } };
+          selectedPairIDList?: { first?: { col?: { uid?: string } }; second?: { col?: { uid?: string } } }[];
+        };
+        multipleComparisons?: {
+          type?: string;
+          statistical?: { test?: string; options?: { significanceLevel?: number } };
+          fdr?: { test?: string; options?: { discoveryLevel?: number } };
+          noCorrection?: { options?: { significanceLevel?: number } };
+        };
+      };
+    };
+    /** Seq 705: nonlinear confidence-tab choices. */
+    confidence?: { ciMethod?: string; confidenceLevel?: number };
   };
 }
 
@@ -996,7 +1036,7 @@ export async function convertPrism(
   // mid-import (R2-60).
   if (doc === null || typeof doc !== "object" || Array.isArray(doc)) {
     throw new Error(
-      `“${sourceName}” has a document.json that isn't a Prism document — it holds ${Array.isArray(doc) ? "a list" : typeof doc}, not an object. The file may be corrupt.`,
+      `“${sourceName}” has a document.json that isn't a Prism document — it holds ${Array.isArray(doc) ? "a list" : doc === null ? "null" : typeof doc}, not an object. The file may be corrupt.`,
     );
   }
   const sheets = doc.sheets ?? {};
@@ -1133,6 +1173,17 @@ export async function convertPrism(
     analysesUnsupported: [],
     graphsNotTransferred: graphSheets.length,
     layoutsNotTransferred: layoutSheets.length,
+    // Name each untransferred sheet by its map title (real Prism files
+    // carry every sheet's title in sheetAttributesMap), falling back to
+    // a uid label when a sheet has no recorded title.
+    graphNamesNotTransferred: graphSheets.map((uid) => {
+      const t = titleOf(uid, "");
+      return t !== "" ? t : `graph sheet ${uid}`;
+    }),
+    layoutNamesNotTransferred: layoutSheets.map((uid) => {
+      const t = titleOf(uid, "");
+      return t !== "" ? t : `layout sheet ${uid}`;
+    }),
     infoSheets: infoSheets.length,
     infoSheetNames: [],
     orphanSheetsIgnored: 0,
@@ -1712,7 +1763,11 @@ export async function convertPrism(
     // say so here so the lie can't reach the writer again.
     title?: string | { string?: string };
     notesText?: string | { string?: string };
-    constants?: { name?: string | { string?: string }; value?: string | number | { string?: string } }[];
+    constants?: {
+      name?: string | { string?: string };
+      value?: string | number | { string?: string };
+      notes?: string;
+    }[];
   }
   for (const infoUid of infoSheets) {
     const sheet = await readJson<PrismInfoSheet>(`info/${infoUid}/sheet.json`);
@@ -1733,6 +1788,12 @@ export async function convertPrism(
             : typeof c.value === "object" && c.value !== null
               ? plainTitle(c.value)
               : String(c.value),
+        // A `notes` string on a constant is not part of the verified
+        // Prism shape and Titer's writer never emits one (it warns and
+        // leaves constant notes in Titer instead) — but if a file carries
+        // one anyway, keep it through readInfoConstants rather than
+        // stripping it silently.
+        ...(typeof c.notes === "string" && c.notes !== "" ? { notes: c.notes } : {}),
       })),
     );
     const node: ProjectNode = {
@@ -1832,7 +1893,29 @@ export async function convertPrism(
         }
       }
       const dataSettings = params?.content?.data;
-      const inputSettings: Pick<NonlinearRegressionParams, "replicates" | "fitXMin" | "fitXMax"> = {};
+      const inputSettings: Pick<NonlinearRegressionParams, "replicates" | "fitXMin" | "fitXMax" | "ciMethod"> = {};
+      // Seq 705: the Confidence tab's CI method — profile-likelihood
+      // is Prism's default, Wald its asymptotic alternative.
+      const ciMethod = params?.content?.confidence?.ciMethod;
+      if (ciMethod === "PROFILE_LIKELIHOOD") inputSettings.ciMethod = "profile";
+      else if (ciMethod === "WALD") inputSettings.ciMethod = "wald";
+      else if (ciMethod !== undefined)
+        issues.push({
+          severity: "warning",
+          message: `Analysis “${name}”: the ${ciMethod} confidence intervals are not transferred — Titer reports Wald intervals.`,
+        });
+      // Titer's intervals are 95% (the writer emits confidenceLevel:
+      // 95.0); a Prism fit at another level must not silently become 95%.
+      const confidenceLevel = params?.content?.confidence?.confidenceLevel;
+      if (
+        typeof confidenceLevel === "number" &&
+        Number.isFinite(confidenceLevel) &&
+        Math.abs(confidenceLevel - 95) > 1e-9
+      )
+        issues.push({
+          severity: "warning",
+          message: `Analysis “${name}”: Prism's ${confidenceLevel}% confidence level is not transferred — Titer reports 95% confidence intervals.`,
+        });
       if (dataSettings?.handleReplicatesAs === "AVERAGE") inputSettings.replicates = "means";
       const min = dataSettings?.range?.minX;
       const max = dataSettings?.range?.maxX;
@@ -1922,14 +2005,30 @@ export async function convertPrism(
         name,
         parentId,
         analysisType: "survival",
-        // One curve test per node; log-rank is Prism's headline comparison
-        // and Titer's default. Gehan–Breslow–Wilcoxon is a second run of
-        // the same analysis (curveTest "gehan"), not a second node.
-        analysisParams: { curveTest: "logrank", correction: "holm" },
+        // One curve test per node. Seq 704: read which test Prism was
+        // asked for instead of always assuming log-rank — Gehan–
+        // Breslow–Wilcoxon alone maps to curveTest "gehan"; when both
+        // were asked, log-rank lands and the report names the other.
+        analysisParams: {
+          curveTest:
+            params?.content?.calc?.twoGroupsGehanBreslowWilcoxonTest === true &&
+            params?.content?.calc?.twoGroupsLogrankTest !== true
+              ? "gehan"
+              : "logrank",
+          correction: "holm",
+        },
       };
       nodes[node.id] = node;
       childOrder[parentId].push(node.id);
       report.analyses.push(name);
+      if (
+        params?.content?.calc?.twoGroupsGehanBreslowWilcoxonTest === true &&
+        params?.content?.calc?.twoGroupsLogrankTest === true
+      )
+        issues.push({
+          severity: "warning",
+          message: `Analysis “${name}”: Prism asked for both log-rank and Gehan–Breslow–Wilcoxon — the log-rank test is imported; run Gehan–Breslow–Wilcoxon as a second survival analysis.`,
+        });
     } else if (analysisClass === "SIMPLE_LINEAR_REGRESSION") {
       // Prism's Simple Linear Regression: an XY table's Y data set
       // regressed on X. Titer runs the same fit (linear-regression), so
@@ -1954,39 +2053,33 @@ export async function convertPrism(
         continue;
       }
       const content = params?.content ?? {};
-      // The line: unconstrained, or forced through the origin. A line
-      // constrained to any other fixed point has no Titer equivalent —
-      // dropping the constraint would silently change the fit, so the
-      // analysis is listed, not imported.
+      // Seq 706: the line — unconstrained, forced through the origin,
+      // or constrained through any fixed point (Titer fits all three).
       let forceOrigin = false;
+      let fixedPoint: { x: number; y: number } | undefined;
       if (content.model?.constrainLineToFixedPoint === true) {
         const fx = typeof content.model.fixedPoint?.x === "number" ? content.model.fixedPoint.x : 0;
         const fy = typeof content.model.fixedPoint?.y === "number" ? content.model.fixedPoint.y : 0;
-        if (fx === 0 && fy === 0) {
-          forceOrigin = true;
-        } else {
-          report.analysesUnsupported.push(
-            `${name} (SIMPLE_LINEAR_REGRESSION — the line is constrained to (${fx}, ${fy}); Titer can only force a line through the origin)`,
-          );
-          continue;
-        }
+        if (fx === 0 && fy === 0) forceOrigin = true;
+        else fixedPoint = { x: fx, y: fy };
       }
-      // Options Prism offers that Titer's linear regression doesn't:
-      // interpolated X-at-Y / Y-at-X values with CIs, interpolated
-      // values, the model-comparison test, and the departure-from-
-      // linearity (runs) test. The fit itself transfers; these don't,
-      // and the report says so instead of silently dropping them.
+      // Seq 706: interpolation CIs and the runs test transfer as
+      // params; interpolated values and the model-comparison test
+      // still don't, and the report says so.
       const calc = content.calc ?? {};
+      const extras: Record<string, unknown> = {};
+      if (calc.yCI?.enabled === true && typeof calc.yCI.x === "number" && Number.isFinite(calc.yCI.x))
+        extras.interpolateX = calc.yCI.x;
+      if (calc.xCI?.enabled === true && typeof calc.xCI.y === "number" && Number.isFinite(calc.xCI.y))
+        extras.interpolateY = calc.xCI.y;
+      if (calc.departureFromLinearityTest === true) extras.runsTest = true;
       const notTransferred: string[] = [];
-      if (calc.xCI?.enabled === true) notTransferred.push("the X value (with CI) at a given Y");
-      if (calc.yCI?.enabled === true) notTransferred.push("the Y value (with CI) at a given X");
       if (calc.interpolation === true) notTransferred.push("interpolated values");
       if (calc.modelComparisonTest === true) notTransferred.push("the model-comparison test");
-      if (calc.departureFromLinearityTest === true) notTransferred.push("the departure-from-linearity test");
       if (notTransferred.length > 0) {
         issues.push({
           severity: "warning",
-          message: `Analysis “${name}”: ${notTransferred.join("; ")} ${notTransferred.length === 1 ? "is" : "are"} not transferred — Titer reports the slope/intercept CIs only.`,
+          message: `Analysis “${name}”: ${notTransferred.join("; ")} ${notTransferred.length === 1 ? "is" : "are"} not transferred.`,
         });
       }
       const handleReplicates = content.data?.handleReplicatesAs;
@@ -2003,21 +2096,13 @@ export async function convertPrism(
           continue;
         }
         // A summary dataset (mean/SD/N…) fits its means, as Prism does —
-        // the first subcolumn is the mean. A replicates dataset has no
-        // single column to fit: Titer's linear regression can't pool
-        // replicates (or average them, as Prism does with
-        // handleReplicatesAs=AVERAGE), so the analysis is listed, not
-        // imported with a wrong subset.
+        // the first subcolumn is the mean. Seq 706: a replicates
+        // dataset fits pooled (each replicate a point) or averaged at
+        // each X (handleReplicatesAs=AVERAGE), as Prism does — the
+        // runner resolves the dataset by its title + column pin.
         const isSummary = cols[0].endsWith("_MEAN");
-        if (cols.length > 1 && !isSummary) {
-          report.analysesUnsupported.push(
-            `${name} (SIMPLE_LINEAR_REGRESSION — dataset “${yTitle || cols[0]}” has ${cols.length} replicates` +
-              `${handleReplicates === "AVERAGE" ? " — Prism averages them before fitting" : ""}` +
-              ` — linear regression can't pool replicates yet)`,
-          );
-          continue;
-        }
-        const y = cols[0];
+        const isReplicates = cols.length > 1 && !isSummary;
+        const y = isReplicates ? yTitle || cols[0].replace(/_1$/, "") : cols[0];
         // Two datasets may share a title, and the runner resolves `y`
         // by name — the first match — so a fit linked to the second
         // same-titled dataset would silently recompute on the first.
@@ -2041,7 +2126,14 @@ export async function convertPrism(
           name: `${name} (${displayY})`,
           parentId,
           analysisType: "linear-regression",
-          analysisParams: { y, ...(yColumn !== undefined ? { yColumn } : {}), forceOrigin },
+          analysisParams: {
+            y,
+            ...(yColumn !== undefined ? { yColumn } : {}),
+            forceOrigin,
+            ...(fixedPoint ? { fixedPoint } : {}),
+            ...extras,
+            ...(isReplicates && handleReplicates === "AVERAGE" ? { replicates: "means" as const } : {}),
+          },
         };
         nodes[node.id] = node;
         childOrder[parentId].push(node.id);
@@ -2063,6 +2155,332 @@ export async function convertPrism(
         }
       }
       await linkAnalysisResultDatasets(sheet, analysisUid, createdNodeIds);
+
+    } else if (
+      analysisClass === "T_TESTS_AND_NONPARAMETRIC" ||
+      analysisClass === "ONE_SAMPLE_TESTS" ||
+      analysisClass === "ONE_WAY_ANOVA" ||
+      analysisClass === "TWO_WAY_ANOVA"
+    ) {
+      // Seq 704: group-comparison analyses — the most common Prism work.
+      // Titer recomputes each from the imported table (compare-two-
+      // groups / one-sample-t / anova / kruskal-wallis / two-way-anova),
+      // so the node carries the design + options, restricted to the
+      // input datasets Prism analyzed (`sets`). Anything Titer cannot
+      // express is named in the report, never silently dropped; a
+      // design with no Titer equivalent is listed, not imported wrong.
+      const content = params?.content ?? {};
+      const design = content.experimentalDesign ?? "";
+      const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
+      const inputs = sheet.inputDataSets ?? [];
+      // Resolve each input dataset to the Titer data-set name `sets`
+      // selects by: a grouped table's group (the "Group:Y1" prefix),
+      // else the dataset's first emitted column (a summary dataset's
+      // mean column names its set, as readTable names it).
+      const setNameOf = (uid: string | undefined): string | undefined => {
+        if (!uid || !parentEntry) return undefined;
+        const cols = parentEntry.datasetColumns[uid];
+        if (!cols?.length) return undefined;
+        if (parentEntry.format === "grouped") return cols[0].split(":")[0];
+        return cols[0].replace(/_MEAN$/, "");
+      };
+      const sets = inputs.map((ds) => setNameOf(inputDatasetUid(ds)));
+      const unresolved = sets.findIndex((n) => n === undefined);
+      if (inputs.length === 0) {
+        report.analysesUnsupported.push(`${name} (${analysisClass} — no input datasets in the archive)`);
+        continue;
+      }
+      if (unresolved >= 0) {
+        report.analysesUnsupported.push(
+          `${name} (${analysisClass} — an input dataset has no imported columns)`,
+        );
+        continue;
+      }
+      const setNames = sets as string[];
+      // Duplicate titles anywhere in the table, not just among the
+      // inputs: Titer selects data sets by name, so a non-input dataset
+      // sharing an input's title would be picked up (or picked instead)
+      // and the analysis would silently recompute on the wrong data.
+      const tableSetNames = (parentEntry?.datasetUids ?? [])
+        .map((uid) => setNameOf(uid))
+        .filter((n): n is string => n !== undefined);
+      const ambiguous = setNames.find((n) => tableSetNames.filter((m) => m === n).length > 1);
+      if (ambiguous !== undefined) {
+        report.analysesUnsupported.push(
+          `${name} (${analysisClass} — another dataset in the table shares the title “${ambiguous}”; Titer selects data sets by name and cannot tell them apart)`,
+        );
+        continue;
+      }
+      const warn = (message: string) =>
+        issues.push({ severity: "warning", message: `Analysis “${name}”: ${message}` });
+      if (content.options?.pValueTailType && content.options.pValueTailType !== "P_VALUE_TWO_TAILED")
+        warn("the one-tailed P value is not transferred — Titer reports the two-tailed P value.");
+      const warnAlpha = (level: number | undefined) => {
+        if (typeof level === "number" && Number.isFinite(level) && Math.abs(level - 0.05) > 1e-12)
+          warn(
+            `Prism's significance level ${level} is not transferred — Titer reports 95% confidence intervals and alpha = 0.05.`,
+          );
+      };
+      warnAlpha(content.options?.significanceLevel);
+      const effectSizes = content.report?.effectSizes === true;
+
+      // Post-hoc mapping shared by the ANOVA family. Prism's test names
+      // (seq701 fixtures: TUKEY, DUNNET_T3, DUNN, BONFERRONI_SIDAK) to
+      // Titer's posthoc values; an unmapped test imports the ANOVA
+      // without comparisons and says so.
+      const posthocOf = (
+        kind: "one-way" | "two-way",
+      ): { posthoc: string; control?: string; compared?: string[]; fdrMethod?: string; fdrQ?: number } => {
+        const pt = content.postTests;
+        if (!pt || pt.type === "NO_TESTS" || pt.type === undefined) return { posthoc: "none" };
+        const mc = pt.pairwiseTests?.multipleComparisons;
+        warnAlpha(mc?.statistical?.options?.significanceLevel);
+        warnAlpha(mc?.noCorrection?.options?.significanceLevel);
+        const designType = pt.pairwiseTests?.pairwiseDesign?.type;
+        const pairCorrections = ["bonferroni", "sidak", "holm-sidak", "lsd", "fdr"];
+        // The comparison design (all pairs / vs control / selected pairs)
+        // applied to a mapped method: anything Titer cannot express
+        // imports without comparisons and says so — never every pair in
+        // place of the chosen ones.
+        const withDesign = (
+          posthoc: string,
+          extra: { fdrMethod?: string; fdrQ?: number } = {},
+        ): { posthoc: string; control?: string; compared?: string[]; fdrMethod?: string; fdrQ?: number } => {
+          if (posthoc === "dunnett" || designType === "ALL_VS_CONTROL") {
+            const control = setNameOf(pt.pairwiseTests?.pairwiseDesign?.controlID?.col?.uid);
+            if (!control || !setNames.includes(control)) {
+              warn("the control comparison is not transferred — the ANOVA imports without comparisons.");
+              return { posthoc: "none" };
+            }
+            if (posthoc === "dunnett") return { posthoc, control };
+            // Vs-control with a pair correction is the chosen pairs
+            // (control against each other set) on a one-way ANOVA; a
+            // two-way control repeats within each row/group, which only
+            // Dunnett expresses here.
+            if (kind === "one-way" && pairCorrections.includes(posthoc))
+              return {
+                posthoc,
+                ...extra,
+                compared: setNames.filter((n) => n !== control).map((n) => `${control}\u0000${n}`),
+              };
+            warn(
+              `the ${posthoc} comparisons against a control are not transferred — the ANOVA imports without comparisons.`,
+            );
+            return { posthoc: "none" };
+          }
+          if (designType && designType !== "ALL_VS_ALL") {
+            if (kind === "two-way") {
+              warn(
+                "the selected-pairs comparison list is not transferred — the ANOVA imports without comparisons (comparing every pair would change the correction).",
+              );
+              return { posthoc: "none" };
+            }
+            if (!pairCorrections.includes(posthoc)) {
+              warn(
+                `the selected-pairs ${posthoc} comparisons are not transferred — the ANOVA imports without comparisons.`,
+              );
+              return { posthoc: "none" };
+            }
+            const pairs = pt.pairwiseTests?.pairwiseDesign?.selectedPairIDList ?? [];
+            const compared = pairs.flatMap((pair) => {
+              const a = setNameOf(pair.first?.col?.uid);
+              const b = setNameOf(pair.second?.col?.uid);
+              return a && b && a !== b && setNames.includes(a) && setNames.includes(b)
+                ? [`${a}\u0000${b}`]
+                : [];
+            });
+            if (compared.length && compared.length === pairs.length) return { posthoc, ...extra, compared };
+            warn("the selected-pairs comparison list is not transferred — the ANOVA imports without comparisons.");
+            return { posthoc: "none" };
+          }
+          return { posthoc, ...extra };
+        };
+        if (mc?.type === "FDR") {
+          const methods: Record<string, string> = {
+            BENJAMINI_HOCHBERG: "bh",
+            BENJAMINI_KRIEGER_YEKUTIELI: "bky",
+            BENJAMINI_YEKUTIELI: "by",
+          };
+          const fdrMethod = methods[mc.fdr?.test ?? ""];
+          const level = mc.fdr?.options?.discoveryLevel;
+          // Prism writes the discovery level as a fraction (0.05 = Q 5%);
+          // Titer's fdrQ is the percent.
+          const fdrQ = typeof level === "number" && Number.isFinite(level) ? (level <= 1 ? level * 100 : level) : undefined;
+          if (!fdrMethod || fdrQ === undefined || fdrQ < 0.01 || fdrQ > 50) {
+            warn("the FDR approach (method or discovery level) is not transferred — the ANOVA imports without comparisons.");
+            return { posthoc: "none" };
+          }
+          if (kind === "one-way" && (fdrMethod !== "bh" || Math.abs(fdrQ - 5) > 1e-9)) {
+            warn(
+              `the FDR approach (${fdrMethod.toUpperCase()}, Q = ${fdrQ}%) is not transferred — one-way ANOVA's FDR is Benjamini-Hochberg at Q = 5%, so it imports without comparisons.`,
+            );
+            return { posthoc: "none" };
+          }
+          return withDesign("fdr", kind === "two-way" ? { fdrMethod, fdrQ } : {});
+        }
+        if (mc?.type === "NO_CORRECTION") return withDesign("lsd");
+        if (mc?.type !== undefined && mc.type !== "STATISTICAL") {
+          warn(`the ${mc.type} multiple-comparisons correction is not transferred — the ANOVA imports without comparisons.`);
+          return { posthoc: "none" };
+        }
+        const test = mc?.statistical?.test ?? "";
+        const mapped: Record<string, string> = {
+          TUKEY: "tukey",
+          BONFERRONI: "bonferroni",
+          BONFERRONI_SIDAK: "sidak",
+          SIDAK: "sidak",
+          HOLM_SIDAK: "holm-sidak",
+          DUNNETT: "dunnett",
+          DUNNET_T3: "t3",
+          DUNNETTS_T3: "t3",
+          GAMES_HOWELL: "games-howell",
+          DUNN: "dunn",
+          FISHER_LSD: "lsd",
+        };
+        const posthoc = mapped[test];
+        if (!posthoc) {
+          warn(`the ${test || "multiple-comparisons"} post-hoc test is not transferred — the ANOVA imports without comparisons.`);
+          return { posthoc: "none" };
+        }
+        return withDesign(posthoc);
+      };
+
+      let nodeType: AnalysisType | undefined;
+      let nodeParams: Record<string, unknown> | undefined;
+      if (analysisClass === "T_TESTS_AND_NONPARAMETRIC") {
+        // Prism presents the difference as B − A when swapDirection is
+        // set (its default; seq701 fixture), Titer as first − second,
+        // so the set order flips to keep the reported sign Prism's.
+        const ordered = content.options?.swapDirection === true && setNames.length === 2
+          ? [setNames[1], setNames[0]]
+          : setNames;
+        const base = { ratio: false, tails: "two-sided", effectSizes, sets: ordered };
+        if (design === "UNPAIRED_T_TEST")
+          [nodeType, nodeParams] = ["compare-two-groups", { paired: false, gaussian: true, equalVariance: true, ...base }];
+        else if (design === "WELCH_T_TEST")
+          [nodeType, nodeParams] = ["compare-two-groups", { paired: false, gaussian: true, equalVariance: false, ...base }];
+        else if (design === "MANN_WHITNEY_TEST")
+          [nodeType, nodeParams] = ["compare-two-groups", { paired: false, gaussian: false, equalVariance: true, ...base }];
+        else if (design === "PAIRED_T_TEST")
+          [nodeType, nodeParams] = ["compare-two-groups", { paired: true, gaussian: true, equalVariance: true, ...base }];
+        else if (design === "WILCOXON_TEST")
+          [nodeType, nodeParams] = ["compare-two-groups", { paired: true, gaussian: false, equalVariance: true, ...base }];
+      } else if (analysisClass === "ONE_SAMPLE_TESTS") {
+        const hypotheticalValue = content.calc?.hypotheticalValue;
+        if (typeof hypotheticalValue !== "number" || !Number.isFinite(hypotheticalValue)) {
+          report.analysesUnsupported.push(`${name} (ONE_SAMPLE_TESTS — no hypothetical value in the archive)`);
+          continue;
+        }
+        if (design === "ONE_SAMPLE_T_TEST" || design === "WILCOXON_SIGNED_RANK_TEST")
+          [nodeType, nodeParams] = [
+            "one-sample-t",
+            {
+              hypotheticalValue,
+              tails: "two-sided",
+              gaussian: design === "ONE_SAMPLE_T_TEST",
+              effectSizes,
+              sets: setNames,
+            },
+          ];
+      } else if (analysisClass === "ONE_WAY_ANOVA") {
+        const post = posthocOf("one-way");
+        if (design === "ORDINARY_ANOVA")
+          [nodeType, nodeParams] = ["anova", { ...post, effectSizes, sets: setNames }];
+        else if (design === "BROWN_FORSYTHE_ANOVA" || design === "WELCH_ANOVA") {
+          // Prism's Brown-Forsythe/Welch sheet reports both F* and W;
+          // Titer's unequal-SD ANOVA reports both too (seq701 parity:
+          // F*=32.92 (2,13.87), W=27.80 (2,9.82)).
+          [nodeType, nodeParams] = ["anova", { ...post, equalSd: false, effectSizes, sets: setNames }];
+        } else if (design === "KRUSKAL_WALLIS_TEST") {
+          // Kruskal–Wallis params carry no compared/control design, so a
+          // vs-control or selected-pairs design must never widen to Dunn
+          // on every pair (a different correction family): warn and
+          // import without comparisons, as other inexpressible designs do.
+          const hasDesign = (post.compared?.length ?? 0) > 0 || post.control !== undefined;
+          const rankPosthoc = !hasDesign && post.posthoc === "dunn" ? "dunn" : "none";
+          if (hasDesign)
+            warn(
+              `the ${post.posthoc} comparisons ${post.control !== undefined ? "against a control" : "on selected pairs"} are not transferred — Kruskal–Wallis imports without comparisons (comparing every pair would change the correction).`,
+            );
+          else if (post.posthoc !== "none" && post.posthoc !== "dunn")
+            warn(`the ${post.posthoc} post-hoc test is not transferred — Kruskal–Wallis imports with Dunn's test or none.`);
+          [nodeType, nodeParams] = ["kruskal-wallis", { posthoc: rankPosthoc, sets: setNames }];
+        }
+      } else {
+        // TWO_WAY_ANOVA on a grouped table.
+        if (parentEntry?.format !== "grouped") {
+          report.analysesUnsupported.push(
+            `${name} (TWO_WAY_ANOVA — the source table isn't a grouped table)`,
+          );
+          continue;
+        }
+        if (content.options?.includeInteractionTerm === false)
+          warn("the no-interaction model is not transferred — Titer's two-way ANOVA includes the interaction.");
+        if (design === "ORDINARY_ANOVA") {
+          const post = posthocOf("two-way");
+          const meansDesign = content.postTests?.pairwiseTests?.meansDesignType ?? "";
+          // Prism compares cells by columns within rows (seq701 fixture:
+          // COMPARE_CELLS_BY_COLUMNS_WITHIN_ROWS_SINGLE_FAMILY) or by
+          // rows within columns; SINGLE_FAMILY corrects every such
+          // comparison as one family instead of a family per row/group.
+          let posthocTarget = "groups";
+          let posthocFamily: string | undefined;
+          let mappedPost = post;
+          if (post.posthoc !== "none") {
+            if (meansDesign.includes("BY_COLUMNS_WITHIN_ROWS")) posthocTarget = "groups";
+            else if (meansDesign.includes("BY_ROWS_WITHIN_COLUMNS")) posthocTarget = "rows";
+            else {
+              warn(
+                `the ${meansDesign || "unspecified"} comparison design is not transferred — the ANOVA imports without comparisons.`,
+              );
+              mappedPost = { posthoc: "none" };
+            }
+            if (mappedPost.posthoc !== "none" && meansDesign.includes("SINGLE_FAMILY")) {
+              if (post.posthoc === "tukey" || post.posthoc === "games-howell" || post.posthoc === "dunnett") {
+                warn(
+                  `the single-family ${post.posthoc} comparisons are not transferred — the ANOVA imports without comparisons.`,
+                );
+                mappedPost = { posthoc: "none" };
+              } else posthocFamily = "single";
+            }
+          }
+          [nodeType, nodeParams] = [
+            "two-way-anova",
+            {
+              design: "ordinary",
+              ...mappedPost,
+              posthocTarget,
+              ...(posthocFamily ? { posthocFamily } : {}),
+              effectSizes,
+              sets: setNames,
+            },
+          ];
+        } else if (design === "NONPARAMETRIC_ANOVA" || design === "FRIEDMAN_TEST") {
+          if (content.postTests?.type && content.postTests.type !== "NO_TESTS")
+            warn("the post-hoc comparisons are not transferred — the non-parametric two-way ANOVA imports without comparisons.");
+          [nodeType, nodeParams] = [
+            "two-way-anova",
+            { design: "nonparametric", posthoc: "none", posthocTarget: "groups", sets: setNames },
+          ];
+        }
+      }
+      if (!nodeType || !nodeParams) {
+        report.analysesUnsupported.push(
+          `${name} (${analysisClass}${design ? ` ${design}` : ""} — Prism import mapping unavailable)`,
+        );
+        continue;
+      }
+      const node: ProjectNode = {
+        id: genId("analysis"),
+        type: "analysis",
+        name,
+        parentId,
+        analysisType: nodeType,
+        analysisParams: nodeParams as AnalysisParams,
+      };
+      nodes[node.id] = node;
+      childOrder[parentId].push(node.id);
+      report.analyses.push(name);
     } else {
       report.analysesUnsupported.push(`${name} (${analysisClass || "unknown analysis class"} — Prism import mapping unavailable)`);
     }
@@ -2129,14 +2547,16 @@ export function formatReport(report: ConvertReport): string {
   }
   if (report.graphsNotTransferred) {
     lines.push(
-      `Graphs not transferred: ${report.graphsNotTransferred} — re-create in Titer (graph data is stored in a binary format Prism does not document).` +
+      `Graphs not transferred: ${report.graphsNotTransferred}${report.graphNamesNotTransferred?.length ? ` — ${report.graphNamesNotTransferred.join(", ")}` : ""} — re-create in Titer (graph data is stored in a binary format Prism does not document).` +
         (report.regenerableGraphs
           ? ` Regenerate graphs… can rebuild ${report.regenerableGraphs === 1 ? "the auto-created one" : `the ${report.regenerableGraphs} auto-created ones`}.`
           : ""),
     );
   }
   if (report.layoutsNotTransferred) {
-    lines.push(`Layouts not transferred: ${report.layoutsNotTransferred} — re-create with the figure builder.`);
+    lines.push(
+      `Layouts not transferred: ${report.layoutsNotTransferred}${report.layoutNamesNotTransferred?.length ? ` — ${report.layoutNamesNotTransferred.join(", ")}` : ""} — re-create with the figure builder.`,
+    );
   }
   if (report.infoSheets)
     lines.push(

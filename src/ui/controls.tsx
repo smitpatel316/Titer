@@ -1,13 +1,13 @@
 // Form controls. Thin wrappers over native HTML elements, so they get
 // macOS behavior for free (native <select> popups, keyboard, accessibility).
-import type * as React from "react";
+import * as React from "react";
 import { CaretUpDownIcon } from "@phosphor-icons/react";
 
 export const cn = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
 
 const BUTTON = {
   default: "bg-control hover:bg-separator",
-  accent: "bg-accent text-white hover:brightness-110",
+  accent: "bg-accent text-on-accent hover:brightness-110",
   ghost: "hover:bg-control active:bg-separator",
 };
 
@@ -84,15 +84,24 @@ export function Checkbox({
   checked,
   disabled,
   onChange,
+  id,
+  "aria-label": ariaLabel,
+  "aria-describedby": ariaDescribedBy,
 }: {
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
+  id?: string;
+  "aria-label"?: string;
+  "aria-describedby"?: string;
 }) {
   return (
     <input
       type="checkbox"
-      className="size-3.5 accent-accent focus-visible:outline-none disabled:opacity-40"
+      id={id}
+      aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
+      className="size-3.5 accent-accent focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
       checked={checked}
       disabled={disabled}
       onChange={(e) => onChange(e.target.checked)}
@@ -105,15 +114,24 @@ export function Switch({
   checked,
   disabled,
   onChange,
+  id,
+  "aria-label": ariaLabel,
+  "aria-describedby": ariaDescribedBy,
 }: {
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
+  id?: string;
+  "aria-label"?: string;
+  "aria-describedby"?: string;
 }) {
   return (
     <input
       type="checkbox"
       role="switch"
+      id={id}
+      aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
       checked={checked}
       disabled={disabled}
       onChange={(e) => onChange(e.target.checked)}
@@ -127,23 +145,30 @@ interface Option<T extends string = string> {
   label: React.ReactNode;
 }
 
-/** A vertical list of radio buttons. */
+/** A vertical list of radio buttons. The radios share a generated
+ *  `name`, so the group is one Tab stop and the arrow keys move (and
+ *  select) between options, as native radios do. `label` names the
+ *  group for a screen reader (its question/setting). */
 export function RadioList<T extends string>({
   value,
   onChange,
   options,
+  label,
 }: {
   value: T;
   onChange: (value: T) => void;
   options: Option<T>[];
+  label?: string;
 }) {
+  const groupName = React.useId().replace(/[^a-zA-Z0-9-]/g, "");
   return (
-    <div role="radiogroup" className="flex flex-col gap-2">
+    <div role="radiogroup" aria-label={label} className="flex flex-col gap-2">
       {options.map((o) => (
         <label key={o.value} className="flex items-center gap-2 text-regular">
           <input
             type="radio"
-            className="accent-accent focus-visible:outline-none"
+            name={groupName}
+            className="accent-accent focus-visible:ring-2 focus-visible:ring-accent"
             checked={value === o.value}
             onChange={() => onChange(o.value)}
           />
@@ -162,16 +187,20 @@ export function Select<T extends string>({
   options,
   placeholder,
   disabled,
+  ariaLabel,
 }: {
   value: T | "";
   onChange: (value: T) => void;
   options: Option<T>[];
   placeholder?: string;
   disabled?: boolean;
+  /** The select's accessible name (its row's label, for screen readers). */
+  ariaLabel?: string;
 }) {
   return (
     <div className="relative">
       <select
+        aria-label={ariaLabel}
         className={cn(FIELD, "appearance-none truncate pr-6 disabled:opacity-50")}
         value={value}
         disabled={disabled}
@@ -189,25 +218,33 @@ export function Select<T extends string>({
   );
 }
 
-/** Mutually exclusive buttons in one pill (macOS segmented control). */
+/** Mutually exclusive buttons in one pill (macOS segmented control).
+ *  Each button carries `aria-pressed` for the selected value (the same
+ *  pattern as the inspector/view toggles), so a screen reader announces
+ *  which segment is chosen; `ariaLabel` names the group. */
 export function Segmented<T extends string>({
   value,
   onChange,
   options,
   wrap,
+  ariaLabel,
 }: {
   value: T;
   onChange: (value: T) => void;
   options: Option<T>[];
   /** Flow onto more rows instead of squeezing into one (many options). */
   wrap?: boolean;
+  /** Accessible name for the group (its setting's label). */
+  ariaLabel?: string;
 }) {
   return (
-    <div className={cn("flex rounded-md bg-control p-0.5", wrap && "flex-wrap gap-0.5")}>
+    <div role="group" aria-label={ariaLabel} className={cn("flex rounded-md bg-control p-0.5", wrap && "flex-wrap gap-0.5")}>
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
+          aria-pressed={value === o.value}
+          aria-label={typeof o.label === "string" ? o.label : undefined}
           onClick={() => onChange(o.value)}
           className={cn(
             "h-6 rounded-[5px] px-2 text-small",
@@ -226,6 +263,6 @@ export function Segmented<T extends string>({
 export const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
   <label className="flex items-center justify-between gap-4 text-regular">
     {label}
-    <div className="w-40">{children}</div>
+    <div className="w-40 min-w-0">{children}</div>
   </label>
 );

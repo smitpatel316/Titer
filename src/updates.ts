@@ -31,12 +31,13 @@ import {
   openLink,
   quitApp,
 } from "./native";
-import { decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, latestManifestVersion, type ChannelManifest } from "./lib/channel";
-import { isNewer, latestVersion } from "./lib/version";
+import { currentPlatform, decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, latestManifestVersion, type ChannelManifest } from "./lib/channel";
+import { isNewer, isValidVersion, latestVersion } from "./lib/version";
 import { readStored, writeStored } from "./lib/stored";
 import { loadAutoUpdateCheck } from "./lib/preferences";
 import { setUpdateStatus } from "./lib/update-status";
 import { launchDialogQueue } from "./lib/launch-dialog-queue";
+import { recordUpdateStage, type UpdateOutcome, type UpdateStage } from "./lib/telemetry-reliability";
 
 const CHECKED_KEY = "titer.updatesCheckedAt";
 /** The version the last completed check already surfaced: the version it
@@ -54,6 +55,11 @@ const DAY = 24 * 60 * 60 * 1000;
 export interface UpdateDeps {
   isNative: boolean;
   isMacOs: () => boolean;
+  /** The exact platform for the manifest block decision (lane L5):
+   *  "windows" must read the windows block, not linux. Optional so
+   *  older fakes keep compiling; absent means the legacy boolean
+   *  behaviour (mac/linux). */
+  currentPlatform?: () => "macos" | "windows" | "linux";
   appVersion: () => Promise<string>;
   fetchChannelManifest: () => Promise<ChannelManifest | null>;
   lastChannelFetchError: () => string | null;
@@ -68,6 +74,12 @@ export interface UpdateDeps {
    *  up to date. Optional so older fakes keep compiling; absent means
    *  "do not record". */
   noteOfferedVersion?: (version: string) => void;
+  /** Reliability telemetry (Round 10 Lane C): one updater stage
+   *  outcome (check/download/install/relaunch × ok/fail) for the
+   *  opt-in rollup. Optional so older fakes keep compiling; absent
+   *  means "do not record". The production recorder is consent-
+   *  checked and fail-silent (never throws to this flow). */
+  noteUpdateStage?: (stage: UpdateStage, outcome: UpdateOutcome) => void;
   /** The launch dialog queue turn (seq 693): the quiet launch check's
    *  prompt presents last, after recovery/consent/Welcome/guide/What's
    *  New; a manual check (quiet=false) presents immediately. Resolves
@@ -92,11 +104,13 @@ export interface UpdateDeps {
 const defaultDeps: UpdateDeps = {
   isNative,
   isMacOs,
+  currentPlatform,
   appVersion,
   fetchChannelManifest,
   lastChannelFetchError,
   lastChannelManifestWasCached,
   noteOfferedVersion: (version) => writeStored(OFFERED_KEY, version),
+  noteUpdateStage: (stage, outcome) => recordUpdateStage(stage, outcome),
   launchTurn: (quiet) => (quiet ? launchDialogQueue.whenGranted("update") : Promise.resolve(() => {})),
   latestVersion,
   askToUpdate,
@@ -152,13 +166,15 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
       if (!quiet) {
         await deps.alert(
           "Couldn't Check for Updates",
-          `Could not reach the update channel (${channelError}). Check your internet connection and try again.`,
+          `Could not reach the update channel (${channelError}). If your internet connection is fine, the update service may be down — try again later.`,
         );
       }
+      deps.noteUpdateStage?.("check", "fail");
       return false;
     }
     if (manifest) {
       await checkAgainstManifest(current, manifest, quiet, deps);
+      deps.noteUpdateStage?.("check", "ok");
       return true;
     }
     // No channel yet (or offline with nothing cached): the branch's
@@ -181,28 +197,70 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
       } finally {
         releaseTurn();
       }
+      // The offer came from the GitHub fallback because the channel
+      // itself was unreachable: the check stage failed even though
+      // the fallback produced a decision.
+      deps.noteUpdateStage?.("check", "fail");
+      return true;
+    }
+    if (channelError) {
+      // The channel fetch failed and the fallback names nothing newer:
+      // "up to date" here would be a verdict from a failed fetch — a
+      // captive portal answering both hosts, a proxy error body, or a
+      // malformed fallback (no string version) all land here, and the
+      // channel may still hold a newer (or forced) release the fallback
+      // cannot see. Never say up to date from a failed fetch: the manual
+      // check says it couldn't check, the quiet launch check stays
+      // silent, and returning false records no decision, so the daily
+      // check tries again on the next launch instead of consuming the
+      // day on a non-answer (the stale-cache guard above, same rule).
+      if (!quiet) {
+        await deps.alert(
+          "Couldn't Check for Updates",
+          `Could not reach the update channel (${channelError}). Check your internet connection and try again.`,
+        );
+      }
+      deps.noteUpdateStage?.("check", "fail");
+      return false;
+    }
+    if (typeof latest !== "string" || !isValidVersion(latest)) {
+      // A malformed fallback version is not a verdict: saying "up to
+      // date" here hid a broken read behind a false all-clear. Fail
+      // loud and record no decision, so the next launch retries.
+      if (!quiet) {
+        const shown = typeof latest === "string" ? latest.slice(0, 60) : typeof latest;
+        await deps.alert(
+          "Couldn't Check for Updates",
+          `The latest version read was malformed (${shown}), so Titer can't tell whether an update is out. Check your internet connection and try again.`,
+        );
+      }
+      deps.noteUpdateStage?.("check", "fail");
+      return false;
     } else if (!quiet) {
       await deps.alert("Titer is up to date", `Version ${current} is the latest.`, "info");
     }
+    deps.noteUpdateStage?.("check", "ok");
     return true;
   } catch (err) {
     if (!quiet) {
       const detail = channelError
-        ? `Could not reach the update channel (${channelError}) or GitHub (${String(err)}). Check your internet connection and try again.`
-        : `${String(err)} Check your internet connection and try again.`;
+        ? `Could not reach the update channel (${channelError}) or GitHub (${String(err)}). If your internet connection is fine, the update service may be down — try again later.`
+        : `${String(err)} Try again later. If this keeps failing, the update service or your connection may be down.`;
       await deps.alert("Couldn't Check for Updates", detail);
     }
+    deps.noteUpdateStage?.("check", "fail");
     return false;
   }
 }
 
 async function checkAgainstManifest(current: string, manifest: ChannelManifest, quiet: boolean, deps: UpdateDeps) {
-  const state = decideUpdate(current, manifest, deps.isMacOs());
+  const platform = deps.currentPlatform?.();
+  const state = decideUpdate(current, manifest, deps.isMacOs(), platform);
   if (state.kind === "quiet") {
     // Up to date: the manifest's latest is the version this install
     // already has. Record it, so a newer release inside the 24 h window
     // still prompts instead of being throttled away unnoticed.
-    deps.noteOfferedVersion?.(latestManifestVersion(manifest, deps.isMacOs()));
+    deps.noteOfferedVersion?.(latestManifestVersion(manifest, deps.isMacOs(), platform));
     if (!quiet) await deps.alert("Titer is up to date", `Version ${current} is the latest.`, "info");
     return;
   }
@@ -215,8 +273,9 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
     // whenever the channel names a newer version, and this branch
     // alerted unconditionally without ever advancing OFFERED_KEY,
     // so the alert fired on EVERY launch for the whole pause.)
-    deps.noteOfferedVersion?.(latestManifestVersion(manifest, deps.isMacOs()));
-    if (!quiet) await deps.alert("Titer Updates Paused", state.message, "info");
+    deps.noteOfferedVersion?.(latestManifestVersion(manifest, deps.isMacOs(), platform));
+    if (!quiet)
+      await deps.alert("Titer Updates Paused", `${state.message} You can run Check for Updates… again later to re-check.`, "info");
     return;
   }
   // The offer is made now, accepted or dismissed: record the version
@@ -268,6 +327,10 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     if (forced) await deps.quitApp();
     return;
   }
+  // Reliability telemetry (Round 10 Lane C): the stage currently in
+  // flight, so the catch below attributes a failure to the stage that
+  // actually failed. Successes are noted at each stage transition.
+  let updatePhase: UpdateStage = "download";
   try {
     // The shell resolves the asset strictly from the channel manifest
     // itself (Round 2 Issue 46): the page passes no URL, hash, or size.
@@ -285,8 +348,23 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     } finally {
       deps.setUpdateStatus?.(null);
     }
-    await deps.alert("Update Downloaded", `Titer ${version} is ready. Titer will restart to install it.`, "info");
+    deps.noteUpdateStage?.("download", "ok");
+    updatePhase = "install";
     await deps.applyUpdate(path, version);
+    deps.noteUpdateStage?.("install", "ok");
+    updatePhase = "relaunch";
+    // The staged alert comes only after apply_update succeeds (the
+    // stamp/hash guards may still refuse the bundle): promising
+    // "ready, will restart" before staging tells the user the update
+    // installed itself when it was refused. The text also carries the
+    // quit's truth (L8): quitApp asks per window about unsaved work,
+    // and cancelling that quit disarms the helper (cancel_quit), so
+    // this version keeps running and the update is not installed.
+    await deps.alert(
+      "Update Downloaded",
+      `Titer ${version} is downloaded, checked, and staged to install. Titer will now quit and reopen on the new version. If Titer asks you to save changes before it quits, choose Save or Don't Save to let the install finish — cancelling keeps this version running and the update will not install. Run Check for Updates… again to retry.`,
+      "info",
+    );
     // The helper swaps the bundle once this process exits; quit through
     // the normal flow, so unsaved work still gets its save prompt. The
     // helper waits unbounded, so a slow save dialog still installs
@@ -296,8 +374,47 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     // and a manual check can stage the update again. Nothing is
     // half-installed either way.
     await deps.quitApp();
+    // quitApp resolved: the helper is armed (or the quit proceeded),
+    // so the relaunch half of the swap is under way. A quit the user
+    // CANCELS at the save prompt also resolves here while disarming
+    // the helper — indistinguishable without new shell plumbing, so
+    // this counts "quit requested", the closest observable proxy.
+    deps.noteUpdateStage?.("relaunch", "ok");
   } catch (err) {
     const detail = String(err);
+    // Another window is already on this update (lane L7): the shell
+    // refuses a second download (`download_update`'s claim) and a
+    // second apply while a swap helper is armed (`ARMED_UPDATE`).
+    // Neither refusal is a failed install — the first window's flow
+    // owns the download, the staging, and the quit. Say so and stop:
+    // offering a manual download here would open the releases page
+    // while the helper is about to swap the bundle, and a forced
+    // Retry would re-download only to be refused again. The
+    // downloading case must not quit either (forced included):
+    // quitting now kills the other window's download with the
+    // process. The staged case quits when forced, because the quit
+    // is what installs it.
+    // The two "already …" refusals below record NO stage outcome:
+    // they are not failures of this window's attempt — the first
+    // window owns the download/install and counts the real outcome.
+    if (detail.includes("already downloading")) {
+      await deps.alert(
+        "Update Already Downloading",
+        `Titer ${version} is already downloading in another window. It will restart to install when the download finishes.`,
+        "info",
+      );
+      return;
+    }
+    if (detail.includes("already staged")) {
+      await deps.alert(
+        "Update Already Staged",
+        `Titer ${version} is already staged in another window. Titer will restart to install it when it quits.`,
+        "info",
+      );
+      if (forced) await deps.quitApp();
+      return;
+    }
+    deps.noteUpdateStage?.(updatePhase, "fail");
     if (forced) {
       if (await deps.askToRetryUpdate(version, detail)) {
         await installUpdate(version, manifest, true, deps);
@@ -366,7 +483,15 @@ export async function checkForUpdatesDaily(
         return false;
       }
       if (!manifest) return false;
-      if (!isNewer(latestManifestVersion(manifest, isMacOs()), offered)) return false;
+      // Judge only this platform's block: the legacy boolean form reads
+      // the linux block off macOS, which vetoed a newer windows offer
+      // whenever linux.latest lagged it (sweep 127). A malformed
+      // latestVersion for this platform decides nothing either.
+      try {
+        if (!isNewer(latestManifestVersion(manifest, isMacOs(), currentPlatform()), offered)) return false;
+      } catch {
+        return false;
+      }
       // A newer version than the one already offered: fall through and run
       // the check, which offers it.
     }

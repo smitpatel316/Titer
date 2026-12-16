@@ -12,16 +12,26 @@
 // re-checked anyway, as a safety net.
 import { DEFAULT_GRAPH_OPTIONS, type ProjectNode, type Resolution } from "../../store/types";
 import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
-import { graphDrawingObjectsExport, withDrawingObjects } from "../../lib/drawing-object-export";
+import { graphDrawingObjectsExport, prepareDrawingObjects, withDrawingObjects } from "../../lib/drawing-object-export";
 import { encodeBmp, encodeTiff } from "../../lib/tiff";
 import { decodePng, pdfEncode, renderRasterPdfPage } from "../../lib/raster-export";
 import { renderVectorPdfPage, svgToEps, svgToPdf, VectorExportError, type PdfPageFragment } from "../../lib/vector-export";
 import { buildGraphFigure } from "./graph-figure";
 import { renderFigureRaster, renderFigureSvg } from "../figures/figure-export";
 import { loadPlotly, normalizePlotlySvg } from "./plotly";
+import { revealDrawingsAfterReact } from "./drawings/drawings";
 import { withoutSelection } from "./selection";
-import { vectorTraces, withoutDenseNote } from "./plot-helpers";
+import {
+  exportShapeCount,
+  hasWebglPoints,
+  rasterTraces,
+  VECTOR_EXPORT_SHAPE_CAP,
+  vectorExportTooLarge,
+  vectorTraces,
+  withoutDenseNote,
+} from "./plot-helpers";
 import type { ExportFormat } from "../../lib/prism-script";
+import { dialogGate } from "../../lib/dialog-gate";
 
 const WHITE = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
 const CLEAR_BG = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" };
@@ -68,6 +78,7 @@ async function withDrawnGraph<T>(
   graph: ProjectNode,
   nodes: Record<string, ProjectNode>,
   layout: "white" | "clear" | "plain",
+  kind: "svg" | "eps" | "pdf" | "raster",
   fn: (
     Plotly: Awaited<ReturnType<typeof loadPlotly>>,
     figure: { data: unknown[]; layout: object },
@@ -91,6 +102,7 @@ async function withDrawnGraph<T>(
       { ...fig.layout, ...size },
       { displayModeBar: false, scrollZoom: false, doubleClick: false },
     );
+    await revealDrawingsAfterReact(el, Plotly);
     const drawn = el as unknown as { data: unknown[]; layout: object };
     const drawnLayout =
       layout === "white"
@@ -100,8 +112,24 @@ async function withDrawnGraph<T>(
           : drawn.layout;
     // The sheet's drawing objects (seq 418) merge into the export layout,
     // as in the GUI export, so a script export carries them too.
-    const mergedLayout = withDrawingObjects(drawnLayout, graphDrawingObjectsExport(graph), size);
-    const figure = { data: vectorTraces(withoutSelection(drawn.data)), layout: withoutDenseNote(mergedLayout) };
+    const mergedLayout = withDrawingObjects(drawnLayout, await prepareDrawingObjects(graphDrawingObjectsExport(graph)), size);
+    // The vector-size cap, as in the GUI exporter: past it a vector
+    // export refuses loudly naming the count (a PDF over a WebGL figure
+    // goes raster — the callbacks below see the hybrid traces); a raster
+    // format over a WebGL figure draws the hybrid too: WebGL points with
+    // the full error bars restored (`rasterTraces`, sweep 128 #1), and
+    // the screen's thinning note stripped like any export's.
+    const screenData = withoutSelection(drawn.data);
+    const exportedData = vectorTraces(screenData);
+    const shapes = exportShapeCount(exportedData);
+    const overCap = shapes > VECTOR_EXPORT_SHAPE_CAP;
+    const webgl = hasWebglPoints(screenData);
+    if (overCap && (kind === "svg" || kind === "eps")) throw new Error(vectorExportTooLarge(shapes, kind.toUpperCase()));
+    if (overCap && kind === "pdf" && !webgl) throw new Error(vectorExportTooLarge(shapes, "PDF"));
+    const figure =
+      overCap && webgl
+        ? { data: rasterTraces(screenData), layout: withoutDenseNote(mergedLayout) }
+        : { data: exportedData, layout: withoutDenseNote(mergedLayout) };
     return await fn(Plotly, figure, size);
   } finally {
     void loadPlotly().then((Plotly) => Plotly.purge(el));
@@ -134,7 +162,8 @@ async function renderGraph(
   // them), otherwise they keep the page's white background; the rest
   // honour CLEAR or keep the graph's own background.
   const layout = format === "jpeg" ? "white" : format === "pdf" || format === "eps" ? (clear ? "clear" : "white") : clear ? "clear" : "plain";
-  return withDrawnGraph(graph, nodes, layout, async (Plotly, figure, size) => {
+  const kind = format === "svg" || format === "eps" || format === "pdf" ? format : "raster";
+  return withDrawnGraph(graph, nodes, layout, kind, async (Plotly, figure, size) => {
     if (format === "svg") {
       const url = await Plotly.toImage(figure, { format, ...size, scale: 1 });
       // Plotly draws fresh random ids per render, and its root-tag
@@ -144,6 +173,15 @@ async function renderGraph(
       return { bytes: new TextEncoder().encode(svgStamped(normalizePlotlySvg(await (await fetch(url)).text()))), vector: true };
     }
     if (format === "pdf" || format === "eps") {
+      // A PDF past the vector-size cap over a WebGL figure arrives as the
+      // hybrid traces: raster PDF directly (vector:false, caller warns).
+      if (format === "pdf" && hasWebglPoints(figure.data)) {
+        const capWhy = tooLarge(size, dpi);
+        if (capWhy) throw new Error(capWhy);
+        const pngUrl = await Plotly.toImage(figure, { format: "png", ...size, scale: dpi / PX_PER_INCH });
+        const png = new Uint8Array(await (await fetch(pngUrl)).arrayBuffer());
+        return { bytes: pdfEncode(decodePng(png), dpi, "color", clear), vector: false };
+      }
       const url = await Plotly.toImage(figure, { format: "svg", ...size, scale: 1 });
       const svg = normalizePlotlySvg(new TextDecoder().decode(new Uint8Array(await (await fetch(url)).arrayBuffer())));
       if (format === "eps") return { bytes: svgToEps(svg), vector: true };
@@ -193,25 +231,28 @@ async function renderFigure(
   dpi: number,
   clear: boolean,
   mode: "rgbhi" | "rgblow" | "gray" | "mono" | undefined,
+  projectPath?: string | null,
 ): Promise<{ bytes: Uint8Array; vector: boolean }> {
   const resolution = String(dpi) as Resolution;
   if (format === "svg") {
-    const out = await renderFigureSvg(figure, nodes, resolution);
+    const out = await renderFigureSvg(figure, nodes, resolution, "color", { projectPath });
     return { bytes: new TextEncoder().encode(out.svg), vector: true };
   }
   if (format === "eps") {
-    const out = await renderFigureSvg(figure, nodes, resolution);
+    const out = await renderFigureSvg(figure, nodes, resolution, "color", { projectPath });
     return { bytes: svgToEps(out.svg), vector: true };
   }
   if (format === "pdf") {
     // True vector when the composed SVG converts; the raster PDF when a
-    // panel has content the converter cannot draw.
-    const svgOut = await renderFigureSvg(figure, nodes, resolution);
+    // panel has content the converter cannot draw — or past the
+    // vector-size cap, where the SVG build itself refuses (inside the
+    // try, so the fallback covers it).
     try {
+      const svgOut = await renderFigureSvg(figure, nodes, resolution, "color", { projectPath });
       return { bytes: svgToPdf(svgOut.svg), vector: true };
     } catch (err) {
       if (!(err instanceof VectorExportError)) throw err;
-      const out = await renderFigureRaster(figure, nodes, "pdf", resolution);
+      const out = await renderFigureRaster(figure, nodes, "pdf", resolution, "color", { projectPath });
       if (out.capped) throw new Error(out.reason ?? "This figure is too large to export at this resolution.");
       return { bytes: new Uint8Array(await out.blob.arrayBuffer()), vector: false };
     }
@@ -221,6 +262,8 @@ async function renderFigure(
     nodes,
     format === "tif" || format === "bmp" ? "png" : format,
     resolution,
+    "color",
+    { projectPath },
   );
   if (out.capped) throw new Error(out.reason ?? "This figure is too large to export at this resolution.");
   const png = new Uint8Array(await out.blob.arrayBuffer());
@@ -244,8 +287,26 @@ export async function renderScriptGraph(
   dpi: number,
   clear: boolean,
   mode: "rgbhi" | "rgblow" | "gray" | "mono" | undefined,
+  projectPath?: string | null,
 ): Promise<{ bytes: Uint8Array; vector: boolean }> {
-  if (node.type === "figure") return renderFigure(node, nodes, format, dpi, clear, mode);
+  // Busy span (seq 750 round 13): the graph path below drew with
+  // react/toImage and no span (the figure path already nested inside
+  // figure-export's spans), so a native dialog could present over it.
+  return dialogGate.withRender("script-graph", () =>
+    renderScriptGraphInner(node, nodes, format, dpi, clear, mode, projectPath),
+  );
+}
+
+async function renderScriptGraphInner(
+  node: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  format: ExportFormat,
+  dpi: number,
+  clear: boolean,
+  mode: "rgbhi" | "rgblow" | "gray" | "mono" | undefined,
+  projectPath?: string | null,
+): Promise<{ bytes: Uint8Array; vector: boolean }> {
+  if (node.type === "figure") return renderFigure(node, nodes, format, dpi, clear, mode, projectPath);
   return renderGraph(node, nodes, format, dpi, clear, mode);
 }
 
@@ -258,21 +319,42 @@ export async function renderScriptGraphPage(
   node: ProjectNode,
   nodes: Record<string, ProjectNode>,
   dpi: number,
+  projectPath?: string | null,
+): Promise<{ fragment: PdfPageFragment; vector: boolean }> {
+  // Busy span (seq 750 round 13), as renderScriptGraph.
+  return dialogGate.withRender("script-graph-page", () =>
+    renderScriptGraphPageInner(node, nodes, dpi, projectPath),
+  );
+}
+
+async function renderScriptGraphPageInner(
+  node: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  dpi: number,
+  projectPath?: string | null,
 ): Promise<{ fragment: PdfPageFragment; vector: boolean }> {
   if (node.type === "figure") {
     const resolution = String(dpi) as Resolution;
-    const svgOut = await renderFigureSvg(node, nodes, resolution);
     try {
+      const svgOut = await renderFigureSvg(node, nodes, resolution, "color", { projectPath });
       return { fragment: renderVectorPdfPage(svgOut.svg), vector: true };
     } catch (err) {
       if (!(err instanceof VectorExportError)) throw err;
-      const out = await renderFigureRaster(node, nodes, "png", resolution);
+      const out = await renderFigureRaster(node, nodes, "png", resolution, "color", { projectPath });
       if (out.capped) throw new Error(out.reason ?? "This figure is too large to export at this resolution.");
       const png = new Uint8Array(await out.blob.arrayBuffer());
       return { fragment: renderRasterPdfPage(decodePng(png), dpi), vector: false };
     }
   }
-  return withDrawnGraph(node, nodes, "white", async (Plotly, figure, size) => {
+  return withDrawnGraph(node, nodes, "white", "pdf", async (Plotly, figure, size) => {
+    // Past the vector-size cap over a WebGL figure: raster page directly.
+    if (hasWebglPoints(figure.data)) {
+      const capWhy = tooLarge(size, dpi);
+      if (capWhy) throw new Error(capWhy);
+      const pngUrl = await Plotly.toImage(figure, { format: "png", ...size, scale: dpi / PX_PER_INCH });
+      const png = new Uint8Array(await (await fetch(pngUrl)).arrayBuffer());
+      return { fragment: renderRasterPdfPage(decodePng(png), dpi), vector: false };
+    }
     const url = await Plotly.toImage(figure, { format: "svg", ...size, scale: 1 });
     // Same Plotly-id normalization as the single-export path above: the
     // page's vector drawing must be deterministic per export.

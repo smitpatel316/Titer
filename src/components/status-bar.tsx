@@ -3,7 +3,8 @@
 // jump is one click from anywhere. The bar itself shows the active sheet,
 // while the active tab's saves are failing, that failure (seq 694), and
 // while the tab's project carries load warnings, their count (seq 728 —
-// click for the full list, dismissible there);
+// click for the full list, dismissible there), and while undo history
+// was shortened by a memory budget, that notice (L8);
 // the button is disabled when the sheet has no links (a figure, or a table
 // with nothing under it yet), and the dropdown lists the linked sheets by
 // name — the same order Go to Linked Sheet (Cmd+L) cycles them.
@@ -17,6 +18,7 @@ import { useProjectStore } from "../store/use-project-store";
 import { useLayout } from "../store/use-layout";
 import { NODE_NAMES } from "../store/types";
 import { getUpdateStatus, subscribeUpdateStatus } from "../lib/update-status";
+import { getOpeningStatus, subscribeOpeningStatus } from "../lib/open-status";
 import { saveFailureFor, subscribeSaveFailures } from "../lib/save-status";
 import {
   dismissLoadWarnings,
@@ -26,7 +28,7 @@ import {
 } from "../lib/load-warnings";
 
 export function StatusBar() {
-  const { activeNode, activeTabId, nodes, childOrder, setActiveNode } = useProjectStore();
+  const { activeNode, activeTabId, nodes, childOrder, setActiveNode, undoNotice } = useProjectStore();
   // Seq 694: the active tab's save failure, shown persistently (not as a
   // repeating modal) until a save succeeds.
   const saveFailure = React.useSyncExternalStore(
@@ -63,36 +65,65 @@ export function StatusBar() {
     getUpdateStatus,
     getUpdateStatus,
   );
+  const openingStatus = React.useSyncExternalStore(
+    subscribeOpeningStatus,
+    getOpeningStatus,
+    getOpeningStatus,
+  );
   const linked = activeNode ? linkedSheetIds(activeNode, nodes, childOrder) : [];
-  const openLinked = (e: React.MouseEvent) => {
+  // The popup resolves when its menu closes, so the button can honestly
+  // carry aria-expanded while the menu is up.
+  const [linkedOpen, setLinkedOpen] = React.useState(false);
+  const openLinked = async (e: React.MouseEvent) => {
     if (!activeNode || linked.length === 0) return;
-    void popupMenu(
-      linked.map((id) => ({
-        text: nodes[id]?.name ?? id,
-        action: () => setActiveNode(id),
-      })),
-      { clientX: e.clientX, clientY: e.clientY },
-    );
+    setLinkedOpen(true);
+    try {
+      await popupMenu(
+        linked.map((id) => ({
+          text: nodes[id]?.name ?? id,
+          action: () => setActiveNode(id),
+        })),
+        { clientX: e.clientX, clientY: e.clientY },
+      );
+    } finally {
+      setLinkedOpen(false);
+    }
   };
+  // Live regions stay mounted (sr-only while empty): a region created
+  // together with its content is not announced by several screen
+  // readers. The save failure is role="alert" (assertive, and it never
+  // auto-dismisses — clearing happens on the next successful save);
+  // sheet, warnings count, and update progress are polite role="status".
   return (
     <footer
       data-testid="status-bar"
-      className="flex h-7 shrink-0 items-center gap-3 border-t border-separator bg-surface px-3 text-small text-secondary print:hidden"
+      className="flex min-h-7 shrink-0 flex-wrap items-center gap-3 border-t border-separator bg-surface px-3 text-small text-secondary print:hidden"
     >
-      <span className="truncate">
+      <span role="status" data-testid="active-sheet" className="truncate">
         {activeNode ? `${NODE_NAMES[activeNode.type]} — ${activeNode.name}` : "No sheet open"}
       </span>
-      {saveFailure && (
-        <span
-          role="status"
-          data-testid="save-failure"
-          title={saveFailure}
-          className="flex min-w-0 items-center gap-1 text-red-700 dark:text-red-400"
-        >
-          <WarningIcon className="size-4 shrink-0" />
-          <span className="truncate">{"Couldn't save — "}{saveFailure}</span>
-        </span>
-      )}
+      <span
+        role="alert"
+        data-testid="save-failure"
+        title={saveFailure ?? undefined}
+        className={
+          saveFailure
+            ? "flex min-w-0 items-center gap-1 text-red-700 dark:text-red-400"
+            : "sr-only"
+        }
+      >
+        {saveFailure && (
+          <>
+            <WarningIcon aria-hidden="true" className="size-4 shrink-0" />
+            <span className="min-w-0 break-words">{"Couldn't save — "}{saveFailure}</span>
+          </>
+        )}
+      </span>
+      <span role="status" data-testid="warnings-announcement" className="sr-only">
+        {loadWarnings.length > 0
+          ? `${loadWarnings.length} load warning${loadWarnings.length === 1 ? "" : "s"} — details in the status bar.`
+          : ""}
+      </span>
       {loadWarnings.length > 0 && (
         <Button
           variant="ghost"
@@ -103,13 +134,39 @@ export function StatusBar() {
           aria-label={`${loadWarnings.length} load warning${loadWarnings.length === 1 ? "" : "s"} — show them`}
           className="shrink-0 text-amber-700 dark:text-amber-400"
         >
-          <WarningIcon className="size-4" />
+          <WarningIcon aria-hidden="true" className="size-4" />
           {loadWarnings.length} warning{loadWarnings.length === 1 ? "" : "s"}
         </Button>
       )}
-      {updateStatus && (
-        <span role="status" className="truncate">
-          {updateStatus}
+      {/* Seq 782: always mounted (empty when idle), like update-status
+          below — a region created together with its content is not
+          announced by several screen readers. */}
+      <span
+        role="status"
+        data-testid="opening-status"
+        className={openingStatus ? "truncate" : "sr-only"}
+      >
+        {openingStatus ?? ""}
+      </span>
+      <span
+        role="status"
+        data-testid="update-status"
+        className={updateStatus ? "min-w-0 break-words" : "sr-only"}
+      >
+        {updateStatus ?? ""}
+      </span>
+      {/* L8: undo history was shortened by a memory budget — said here,
+          persistently, because the Edit menu only shows how far Undo
+          reaches now, not that it used to reach further. */}
+      {undoNotice && (
+        <span
+          role="status"
+          data-testid="undo-notice"
+          title={undoNotice}
+          className="flex min-w-0 items-center gap-1 text-amber-700 dark:text-amber-400"
+        >
+          <WarningIcon className="size-4 shrink-0" />
+          <span className="truncate">{undoNotice}</span>
         </span>
       )}
       <span className="flex-1" />
@@ -121,15 +178,17 @@ export function StatusBar() {
         aria-label="Toggle terminal"
         aria-pressed={terminal}
         onClick={() => setLayout({ terminal: !terminal })}
-        title="Terminal (Ctrl+`)"
+        title="Terminal (Ctrl+` or Cmd+`)"
       >
-        <TerminalIcon className="size-4" />
+        <TerminalIcon aria-hidden="true" className="size-4" />
         Terminal
       </Button>
       <Button
         variant="ghost"
         size="small"
         disabled={linked.length === 0}
+        aria-haspopup="menu"
+        aria-expanded={linkedOpen}
         onClick={openLinked}
         title={
           linked.length === 0
@@ -138,7 +197,7 @@ export function StatusBar() {
         }
         aria-label="Go to a linked sheet"
       >
-        <LinkIcon className="size-4" />
+        <LinkIcon aria-hidden="true" className="size-4" />
         Linked sheets ({linked.length})
       </Button>
       {/* Seq 728: the full load-warning list behind the status-bar count.

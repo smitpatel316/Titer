@@ -27,6 +27,9 @@ export interface FlowFcsExportSummary {
   /** `"preserved"` when a spillover matrix was written as $SPILLOVER,
    *  `"none"` when the sample carries no matrix. */
   spillover: string;
+  /** The $TIMESTEP written (seconds per Time tick; the written Time
+   *  column is ticks again), or null when the sample carries none. */
+  timeStep: number | null;
   bytes: number;
 }
 
@@ -42,6 +45,9 @@ export interface FlowFcsExportArgs {
   parameters?: FlowParameterMeta[];
   sourceFluorochromes?: string[] | null;
   sourceSpillover?: number[][] | null;
+  /** The sample's $TIMESTEP (seconds per tick); the stored Time column
+   *  is seconds, the export writes ticks + this keyword (seq 715). */
+  timeStep?: number | null;
 }
 
 /** The export file's name: the sample's name for a whole-sample export,
@@ -73,5 +79,6 @@ export async function exportFcs(args: FlowFcsExportArgs): Promise<FlowFcsExportS
     })),
     sourceFluorochromes: args.sourceFluorochromes ?? null,
     sourceSpillover: args.sourceSpillover ?? null,
+    timeStep: args.timeStep ?? null,
   });
 }

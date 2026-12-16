@@ -141,6 +141,46 @@ export function hasEmptyCell(panels: FigurePanel[], grid: FigureGrid): boolean {
   return firstFreeCell(panels, grid) !== null;
 }
 
+/** Where a new panel goes, span and all (seq 724 fix): the requested
+ *  cell when the panel's whole rectangle fits there, else the first
+ *  free rectangle that fits it, else a grown grid — rows added below
+ *  for the full span (and columns widened to the span, within the
+ *  column cap) — rather than stacking the panel on a neighbour. The
+ *  first free CELL is not enough: a duplicated 2×1 panel in a nearly
+ *  full 2×2 took that cell and overlapped the panel below it. The
+ *  result always validates: inside the returned grid, overlapping no
+ *  existing panel. */
+export function placeFigurePanel(
+  panels: FigurePanel[],
+  grid: FigureGrid,
+  panel: FigurePanel,
+  at?: { row: number; col: number },
+): { panel: FigurePanel; grid: FigureGrid } {
+  const colSpan = Math.max(1, Math.min(Math.max(FIGURE_MAX_COLS, grid.cols), Math.floor(panel.colSpan) || 1));
+  const rowSpan = Math.max(1, Math.floor(panel.rowSpan) || 1);
+  const cols = Math.max(grid.cols, colSpan);
+  const fits = (row: number, col: number, rows: number): boolean =>
+    row >= 0 &&
+    col >= 0 &&
+    row + rowSpan <= rows &&
+    col + colSpan <= cols &&
+    !panels.some((p) => panelsOverlap({ ...panel, row, col, rowSpan, colSpan }, p));
+  if (at && fits(at.row, at.col, grid.rows))
+    return { panel: { ...panel, row: at.row, col: at.col, rowSpan, colSpan }, grid: { rows: grid.rows, cols } };
+  for (let row = 0; row + rowSpan <= grid.rows; row++)
+    for (let col = 0; col + colSpan <= cols; col++)
+      if (fits(row, col, grid.rows))
+        return { panel: { ...panel, row, col, rowSpan, colSpan }, grid: { rows: grid.rows, cols } };
+  // Grow below the grid until a rectangle fits — the first grown band
+  // is empty in a valid layout, and the loop keeps the guarantee even
+  // when an existing panel already strays past the grid's edge.
+  for (let rows = grid.rows + rowSpan; ; rows += rowSpan)
+    for (let row = grid.rows; row + rowSpan <= rows; row++)
+      for (let col = 0; col + colSpan <= cols; col++)
+        if (fits(row, col, rows))
+          return { panel: { ...panel, row, col, rowSpan, colSpan }, grid: { rows, cols } };
+}
+
 /** A panel brought inside the grid: its row/col clamped, its spans at least 1
  *  and never past the grid's edge. */
 export function clampPanel(panel: FigurePanel, grid: FigureGrid): FigurePanel {
@@ -649,7 +689,7 @@ export function composeFigureSvg(
       parts.push(
         `<image href="${escapeXml(panel.imageData)}" x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" preserveAspectRatio="xMidYMid meet"/>`,
       );
-    } else if (isGraphPanel(panel)) {
+    } else if (isGraphPanel(panel) || panel.kind === "results") {
       const svg = entryOf.get(panel);
       const inner = svg ? svgInner(svg) : null;
       if (!inner) {
@@ -713,3 +753,78 @@ export const LABEL_POSITIONS: { value: LabelPosition; label: string }[] = [
   { value: "top-right", label: "Top right" },
   { value: "above-panel", label: "Above panel" },
 ];
+
+// ── Context menus (seq 724) ──────────────────────────────────────────────
+// A panel is a grid cell, not a free object: there is no z-order, so
+// Bring to Front / Send to Back don't apply. What a right-click offers
+// is the panel's own actions plus the figure's add actions; an empty
+// cell offers the adds. Descriptors only — the view maps ids to actions,
+// so the menu's shape is pinned without a native menu.
+
+export type FigureMenuItem =
+  | { id: string; label: string; enabled?: boolean }
+  | { id: string; label: string; items: FigureMenuItem[] };
+
+/** The Add Graph submenu: every graph not already in the figure. */
+const addGraphItem = (available: { id: string; name: string }[]): FigureMenuItem => ({
+  id: "add-graph",
+  label: "Add Graph",
+  items: available.length
+    ? available.map((g) => ({ id: `add-graph:${g.id}`, label: g.name }))
+    : [{ id: "add-graph:none", label: "All graphs are already in this figure", enabled: false }],
+});
+
+/** The Add Results Panel submenu (seq 324): every analysis in the
+ *  project. Unlike graphs, an analysis may back several panels — each
+ *  is the same live table seen again. */
+const addResultsItem = (analyses: { id: string; name: string }[]): FigureMenuItem => ({
+  id: "add-results",
+  label: "Add Results Panel",
+  items: analyses.length
+    ? analyses.map((a) => ({ id: `add-results:${a.id}`, label: a.name }))
+    : [{ id: "add-results:none", label: "No analyses in this project yet", enabled: false }],
+});
+
+/** A panel's right-click menu. `graphName` is set for a graph panel
+ *  whose graph still exists (Open Graph); a linked image panel gets
+ *  Locate Image…; every panel can be duplicated (a graph panel's copy
+ *  duplicates the graph — a graph appears in a figure only once),
+ *  retitled, relabeled, and deleted. */
+export function figurePanelMenu(
+  panel: FigurePanel,
+  available: { id: string; name: string }[],
+  graphName?: string,
+  analyses: { id: string; name: string }[] = [],
+): FigureMenuItem[] {
+  const items: FigureMenuItem[] = [];
+  if (isGraphPanel(panel) && graphName) items.push({ id: "open-graph", label: "Open Graph" });
+  if (panel.kind === "results" && panel.analysisId && analyses.some((a) => a.id === panel.analysisId))
+    items.push({ id: "open-analysis", label: "Open Analysis" });
+  if (panel.kind === "image" && panel.image) items.push({ id: "locate-image", label: "Locate Image…" });
+  items.push(
+    addGraphItem(available),
+    { id: "add-image", label: "Add Image…" },
+    { id: "add-linked-image", label: "Link Image…" },
+    addResultsItem(analyses),
+    { id: "add-blank", label: "Add Blank Panel" },
+    { id: "duplicate-panel", label: "Duplicate Panel" },
+    { id: "panel-title", label: "Panel Title…" },
+    { id: "panel-label", label: "Panel Label…" },
+    { id: "delete-panel", label: "Delete Panel" },
+  );
+  return items;
+}
+
+/** An empty cell's right-click menu: the adds, placed in that cell. */
+export function figureCellMenu(
+  available: { id: string; name: string }[],
+  analyses: { id: string; name: string }[] = [],
+): FigureMenuItem[] {
+  return [
+    addGraphItem(available),
+    { id: "add-image", label: "Add Image…" },
+    { id: "add-linked-image", label: "Link Image…" },
+    addResultsItem(analyses),
+    { id: "add-blank", label: "Add Blank Panel" },
+  ];
+}

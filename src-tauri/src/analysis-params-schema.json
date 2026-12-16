@@ -240,6 +240,39 @@
       }
     ]
   },
+  "competing-risks": {
+    "label": "Cumulative incidence (competing risks)",
+    "min_columns": 2,
+    "offered_on": [
+      "multiple"
+    ],
+    "params": [
+      {
+        "name": "time",
+        "type": "string",
+        "required": false,
+        "description": "The follow-up-time variable (Multiple Variables tables). Status codes: 0 = censored, a positive whole number = the cause that subject failed from."
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "required": false,
+        "description": "The status variable: 0 censored, positive whole numbers are the cause codes whose cumulative incidences are computed (Aalen–Johansen)."
+      },
+      {
+        "name": "groupBy",
+        "type": "string",
+        "required": false,
+        "description": "Optional grouping variable: one set of cumulative incidences per level; omitted = all subjects as one group."
+      },
+      {
+        "name": "sets",
+        "type": "string[]",
+        "required": false,
+        "description": "Data sets (columns, or a grouped table's groups) the analysis runs on; omitted: all of them (the first two for a two-group test)."
+      }
+    ]
+  },
   "chi-square": {
     "label": "Chi-square or Fisher's exact test",
     "min_columns": 2,
@@ -433,7 +466,8 @@
         "type": "string",
         "enum": [
           "pearson",
-          "spearman"
+          "spearman",
+          "kendall"
         ],
         "default": "pearson",
         "required": false
@@ -482,7 +516,8 @@
         "type": "string",
         "enum": [
           "pearson",
-          "spearman"
+          "spearman",
+          "kendall"
         ],
         "default": "pearson",
         "required": false
@@ -875,7 +910,8 @@
         "enum": [
           "column",
           "row",
-          "grand"
+          "grand",
+          "all"
         ],
         "default": "column",
         "required": false
@@ -971,6 +1007,13 @@
         ],
         "default": "none",
         "required": false
+      },
+      {
+        "name": "effectSizes",
+        "type": "boolean",
+        "default": true,
+        "required": false,
+        "description": "Include Kendall's W (concordance of the within-block ranks) with the overall test; false reports Q alone."
       },
       {
         "name": "sets",
@@ -1106,6 +1149,13 @@
         "required": false
       },
       {
+        "name": "effectSizes",
+        "type": "boolean",
+        "default": true,
+        "required": false,
+        "description": "Include epsilon-squared (H/(N−1)) with the overall test; false reports H alone."
+      },
+      {
         "name": "sets",
         "type": "string[]",
         "required": false,
@@ -1168,7 +1218,42 @@
           "1/x2"
         ],
         "required": false,
-        "description": "Weighting (plan 26, same schemes as nonlinear regression except 1/SD², which needs the replicate columns this runner never sees)."
+        "description": "Weighting (plan 26, same schemes as nonlinear regression except 1/SD² and 1/Y^K: 1/SD² needs the replicate columns this runner never sees, 1/Y^K needs the exponent K this runner never fits)."
+      },
+      {
+        "name": "fixedPoint",
+        "type": "object",
+        "value_shape": "object mapping a column name to a number",
+        "required": false,
+        "description": "Seq 706: constrain the line through this fixed point (Prism's \"constrain line to go through a fixed point\") instead of fitting the intercept — one parameter (the slope), df = n − 1. The origin is the special case {x: 0, y: 0} (`forceOrigin`); when both are set the fixed point wins."
+      },
+      {
+        "name": "interpolateX",
+        "type": "number",
+        "required": false,
+        "description": "Seq 706: report the fitted Y at this X with its SE and 95% CI (Prism's \"95% CI of Y when X = …\", the mean response)."
+      },
+      {
+        "name": "interpolateY",
+        "type": "number",
+        "required": false,
+        "description": "Seq 706: report the X at which the line reaches this Y, with its Fieller 95% CI (Prism's \"95% CI of X when Y = …\")."
+      },
+      {
+        "name": "runsTest",
+        "type": "boolean",
+        "required": false,
+        "description": "Seq 706: Prism's departure-from-linearity runs test on the residuals (in X order): points above/below, number of runs, and the exact P value for so few runs."
+      },
+      {
+        "name": "replicates",
+        "type": "string",
+        "enum": [
+          "each",
+          "means"
+        ],
+        "required": false,
+        "description": "Seq 706: how replicate Y values are fitted — each as its own point (default, pooled), or the mean at each X (Prism's handleReplicatesAs=AVERAGE)."
       },
       {
         "name": "sets",
@@ -1249,10 +1334,11 @@
         "enum": [
           "legacy",
           "satterthwaite",
-          "kenward-roger"
+          "kenward-roger",
+          "auto"
         ],
         "required": false,
-        "description": "How the denominator degrees of freedom behind the P values are calculated (seq 181 — Prism offers all three; Titer previously offered none and always used Satterthwaite). Omitted keeps \"satterthwaite\", so saved analyses and the reference pins don't move; the wizard always sets it, defaulting to \"kenward-roger\" (Prism's default)."
+        "description": "How the denominator degrees of freedom behind the P values are calculated (seq 181 — Prism offers all three; Titer previously offered none and always used Satterthwaite). Omitted keeps \"satterthwaite\", so saved analyses and the reference pins don't move; the wizard always sets it, defaulting to \"kenward-roger\" (Prism's default). \"auto\" chooses Kenward-Roger when it can be computed, otherwise Satterthwaite (Legacy only if Satterthwaite is unavailable), and the result notes say which it used."
       },
       {
         "name": "sets",
@@ -1271,6 +1357,7 @@
     "min_columns": 1,
     "offered_on": [
       "column",
+      "grouped",
       "xy"
     ],
     "params": [
@@ -1539,7 +1626,13 @@
         "enum": [
           "none",
           "tukey",
-          "bonferroni"
+          "bonferroni",
+          "sidak",
+          "holm-sidak",
+          "lsd",
+          "dunnett",
+          "games-howell",
+          "fdr"
         ],
         "default": "none",
         "required": false
@@ -1548,6 +1641,40 @@
         "name": "posthocTerm",
         "type": "string",
         "required": false
+      },
+      {
+        "name": "control",
+        "type": "string",
+        "required": false,
+        "description": "Dunnett's control: a level (or level combination) of the followed-up term, by its comparison-table label."
+      },
+      {
+        "name": "fdrMethod",
+        "type": "string",
+        "enum": [
+          "bh",
+          "bky",
+          "by"
+        ],
+        "default": "bh",
+        "required": false,
+        "description": "The FDR approach's method (`posthoc: \"fdr\"` only); omitted, Benjamini-Hochberg."
+      },
+      {
+        "name": "fdrQ",
+        "type": "number",
+        "min": 0.01,
+        "max": 50.0,
+        "default": 5,
+        "required": false,
+        "description": "The FDR approach's Q (%), the maximum false-discovery rate (`posthoc: \"fdr\"` only); omitted, 5."
+      },
+      {
+        "name": "effectSizes",
+        "type": "boolean",
+        "default": true,
+        "required": false,
+        "description": "Include each term's eta squared, partial eta squared (with its 95% CI) and Cohen's f rows; false omits them (the F table stays)."
       },
       {
         "name": "sets",
@@ -1607,6 +1734,9 @@
         "required": false,
         "description": "Data sets (columns, or a grouped table's groups) the analysis runs on; omitted: all of them (the first two for a two-group test)."
       }
+    ],
+    "requires_packages": [
+      "nortest"
     ]
   },
   "multiple-t-tests": {
@@ -1730,6 +1860,13 @@
         "min": 0.01,
         "max": 50.0,
         "required": false
+      },
+      {
+        "name": "effectSizes",
+        "type": "boolean",
+        "default": true,
+        "required": false,
+        "description": "Include the effect-size table — eta squared (= partial eta squared, omega squared (= partial omega squared), Cohen's f, with the partial eta squared's 95% CI, computed on the subcolumn means; false omits it."
       }
     ],
     "gates": [
@@ -1943,19 +2080,21 @@
           "1/yk"
         ],
         "required": false,
-        "description": "Weighting (plan 26): \"none\" (default) or a scheme — 1/Y, 1/Y², 1/X, 1/X², 1/SD² (replicate SDs across the table's Y columns, per row), or 1/Y^K (general weighting, seq 200 — needs `weightExponent`)."
+        "description": "Weighting (plan 26): \"none\" (default) or a scheme — 1/Y, 1/Y², 1/X, 1/X², 1/SD² (replicate SDs across the table's Y columns, per row), or 1/Y^K (seq 200, Prism's general weighting — see `weightExponent`)."
       },
       {
         "name": "weightExponent",
         "type": "number",
         "required": false,
-        "description": "The exponent K for 1/Y^K weighting (seq 200): weights are 1/Y^K. Required with weights \"1/yk\" (greater than 0); refused with any other scheme."
+        "description": "The exponent K for 1/Y^K weighting (seq 200): weights are 1/Y^K. Required with weights \"1/yk\"; refused with any other scheme."
       },
       {
         "name": "maxIterations",
         "type": "number",
+        "min": 1.0,
+        "max": 100000.0,
         "required": false,
-        "description": "Maximum iterations (seq 200): the nls cap, default 200. Must be a whole number of at least 1."
+        "description": "Maximum iterations (seq 200, Prism's Method tab; Prism's default is 1000, Titer's 200 — the hardcoded nls.control value until now)."
       },
       {
         "name": "convergence",
@@ -1966,7 +2105,7 @@
           "strict"
         ],
         "required": false,
-        "description": "Convergence criteria (seq 200, Prism's Quick/Medium/Strict): quick stops when the sum of squares changes by < 0.01% twice running, medium (default) < 0.0001% five times running, strict < 0.00000001% five times running."
+        "description": "Convergence criteria (seq 200): quick, medium (default), or strict."
       },
       {
         "name": "replicates",
@@ -1976,19 +2115,19 @@
           "means"
         ],
         "required": false,
-        "description": "How replicates are fitted (seq 200): each replicate as its own point (default), or the mean of the replicates (the weighting factor is multiplied by the replicate count, as Prism does)."
+        "description": "How replicate Y values are fitted (seq 200, Prism's Method tab): each replicate as its own point (default), or the mean of the replicates at each X (Prism multiplies each weighting factor by the replicate count N when fitting means)."
       },
       {
         "name": "cleanedData",
         "type": "boolean",
         "required": false,
-        "description": "Also create a table of the cleaned data (seq 200, Prism 8+ Method tab → Outliers): the fitted data with ROUT's outliers removed. Needs ROUT."
+        "description": "Also create a table of the cleaned data (seq 200, Prism 8+ Method tab): the fitted data with ROUT's outliers removed. Needs rout."
       },
       {
         "name": "dontFit",
         "type": "boolean",
         "required": false,
-        "description": "Don't fit the curve (seq 200, Prism's Diagnostics tab): plot the curve defined by the initial values of the parameters instead. Line models have no initial values, so they refuse it."
+        "description": "Don't fit (seq 200, Prism's Diagnostics tab): plot the curve defined by the initial values instead of fitting — the coefficients are the data-derived starts, with no standard errors. nls models only."
       },
       {
         "name": "fitXMin",
@@ -2120,6 +2259,12 @@
         "description": "A second MODEL fitted to the same data and compared (extra-sum-of-squares F test when the pair is nested, AICc always). NOTE: the plan's `compareWith` name is already taken (the other Y data set's column), so the model comparison uses this field instead."
       },
       {
+        "name": "compareModels",
+        "type": "string[]",
+        "required": false,
+        "description": "Several candidate MODELs fitted to the same data and compared in one AICc table (parity2 curve-fitting): each candidate gets its AICc, ΔAICc from the best model and Akaike weight — AICc = n·ln(SS/n) + 2K + 2K(K+1)/(n−K−1) with K = p + 1 (Burnham & Anderson 2002; Hurvich & Tsai 1989), Δᵢ = AICcᵢ − min AICc, wᵢ = exp(−Δᵢ/2) / Σⱼ exp(−Δⱼ/2). Mutually exclusive with `compareModel`."
+      },
+      {
         "name": "globalY",
         "type": "string[]",
         "required": false,
@@ -2142,6 +2287,16 @@
         "type": "number",
         "required": false,
         "description": "Radioligand dissociation constant Kd, in the same units as [L]. Required when `fitKi` is set (Cheng–Prusoff divisor 1 + [L]/Kd); ignored otherwise. The homologous model fits Kd — it is not entered."
+      },
+      {
+        "name": "ciMethod",
+        "type": "string",
+        "enum": [
+          "wald",
+          "profile"
+        ],
+        "required": false,
+        "description": "Seq 705: how parameter 95% CIs are computed — \"wald\" (asymptotic, estimate ± t·SE; the historical default when absent) or \"profile\" (profile-likelihood: Prism's Confidence-tab choice and its default — the extra-sum-of-squares inversion, asymmetric where the data determine a parameter unevenly). Least-squares nls models; a linear-in-parameters (lm) model's profile interval is its Wald interval exactly."
       },
       {
         "name": "ligandConcentrationConstant",
@@ -2970,10 +3125,11 @@
         "enum": [
           "legacy",
           "satterthwaite",
-          "kenward-roger"
+          "kenward-roger",
+          "auto"
         ],
         "required": false,
-        "description": "Denominator degrees of freedom for the mixed-effects model. Defaults to Kenward-Roger."
+        "description": "Denominator degrees of freedom for the mixed-effects model. Defaults to Kenward-Roger. \"auto\" tries Kenward-Roger, then Satterthwaite, then Legacy, with the result notes naming the method used."
       },
       {
         "name": "effectSizes",
@@ -3707,6 +3863,16 @@
         ],
         "default": "groups",
         "required": false
+      },
+      {
+        "name": "posthocFamily",
+        "type": "string",
+        "enum": [
+          "split",
+          "single"
+        ],
+        "required": false,
+        "description": "Family grouping for groups/rows targets; omitted or \"split\" is a family per row/group, \"single\" is one family for every comparison."
       },
       {
         "name": "sphericity",

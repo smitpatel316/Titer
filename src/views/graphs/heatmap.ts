@@ -10,6 +10,77 @@ import { num } from "../../lib/format";
 import { colorscaleOf, paletteOf } from "../../lib/palettes";
 import { heatmapLayout, rowCountOf, rowLabels, type Paint } from "./plot-helpers";
 
+/** A shown cell value (seq 357): the shared num() (4 significant figures)
+ *  unless the user set decimal places, clamped to 0–10. Shared with the
+ *  covariance heatmap, whose values format the same way. */
+export function heatmapCellText(v: number, decimals?: number): string {
+  if (decimals === undefined || !Number.isFinite(decimals)) return num(v);
+  return v.toFixed(Math.max(0, Math.min(10, Math.round(decimals))));
+}
+
+/** The shown values' font size (seq 357): the user's, clamped to a
+ *  readable 6–40 px, else the long-standing font-minus-3. */
+export function heatmapCellSize(options: GraphOptions): number {
+  const s = options.heatmapCellSize;
+  return s !== undefined && Number.isFinite(s) ? Math.max(6, Math.min(40, s)) : Math.max(options.fontSize - 3, 8);
+}
+
+/** The heatmap-only trace fields the Format panel sets (seq 357): the
+ *  cell gap and the colour limits, each only when set (and finite), so
+ *  an untouched heatmap's trace is exactly what it was before. Shared
+ *  with the covariance heatmap. */
+export function heatmapTraceOptions(
+  options: GraphOptions,
+  dataRange?: { min: number; max: number },
+): Record<string, unknown> {
+  const gap = options.heatmapGap;
+  const zmin = options.heatmapZMin;
+  const zmax = options.heatmapZMax;
+  // An inverted pair (min ≥ max) carries neither limit — Plotly needs
+  // zmax > zmin; the data's own range stands instead (the covariance
+  // heatmap's symmetric auto limits, which its builder sets after this).
+  const inverted =
+    zmin !== undefined && zmax !== undefined && Number.isFinite(zmin) && Number.isFinite(zmax) && zmin >= zmax;
+  // A single-sided limit past the data's other end inverts/collapses
+  // the scale Plotly completes from the data (zmin alone above the
+  // data max, zmax alone below the data min) — drop that end, as an
+  // inverted pair drops both (sweep 129 L12). A pair set together is
+  // an explicit scale (comparing figures) and stands as set.
+  const hasMin = zmin !== undefined && Number.isFinite(zmin);
+  const hasMax = zmax !== undefined && Number.isFinite(zmax);
+  const loneMinPastData = !hasMax && hasMin && dataRange !== undefined && zmin! >= dataRange.max;
+  const loneMaxPastData = !hasMin && hasMax && dataRange !== undefined && zmax! <= dataRange.min;
+  let emitMin = !inverted && !loneMinPastData && hasMin ? zmin : undefined;
+  let emitMax = !inverted && !loneMaxPastData && hasMax ? zmax : undefined;
+  // Plotly needs the limit pair together: a lone limit is discarded by
+  // the renderer, configured minimum and all. Resolve the blank end
+  // from the plotted data; with no data range to resolve from, the lone
+  // end drops (automatic limits stand, as when both are blank).
+  if (emitMin !== undefined && emitMax === undefined) {
+    if (dataRange !== undefined) emitMax = dataRange.max;
+    else emitMin = undefined;
+  }
+  if (emitMax !== undefined && emitMin === undefined) {
+    if (dataRange !== undefined) emitMin = dataRange.min;
+    else emitMax = undefined;
+  }
+  return {
+    ...(gap !== undefined && Number.isFinite(gap) ? { xgap: Math.max(0, Math.min(40, gap)), ygap: Math.max(0, Math.min(40, gap)) } : {}),
+    ...(emitMin !== undefined ? { zmin: emitMin } : {}),
+    ...(emitMax !== undefined ? { zmax: emitMax } : {}),
+  };
+}
+
+/** The colour legend's title (seq 357), when set; omitted otherwise. */
+export function heatmapColorbar(options: GraphOptions): Record<string, unknown> {
+  const title = options.heatmapColorbarTitle;
+  return {
+    exponentformat: "none",
+    ...(title !== undefined && title.trim() ? { title: { text: title } } : {}),
+    ...options.legend,
+  };
+}
+
 function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?: (string | null)[]): GraphFigure {
   const rows = rowCountOf(columns);
   const y = rowLabels(rows, titles);
@@ -17,6 +88,13 @@ function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?:
   for (let r = 0; r < rows; r++) {
     z.push(columns.map((c) => c.byRow[r] ?? null));
   }
+  let dataRange: { min: number; max: number } | undefined;
+  for (const row of z)
+    for (const v of row)
+      if (v != null && Number.isFinite(v))
+        dataRange = dataRange
+          ? { min: Math.min(dataRange.min, v), max: Math.max(dataRange.max, v) }
+          : { min: v, max: v };
   return {
     data: [
       {
@@ -25,10 +103,13 @@ function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?:
         y,
         z,
         colorscale: colorscaleOf(paletteOf(options)),
-        showscale: options.heatmapShowScale,
+        // Seq 357: the cell gap and colour limits the Format panel sets,
+        // each only when set — an untouched heatmap carries neither.
+        ...heatmapTraceOptions(options, dataRange),
+        showscale: options.showLegend ?? options.heatmapShowScale,
         // Its color legend: right of the cells, or where it was moved; its numbers written
         // out, as the axes' (never "10µ").
-        colorbar: { exponentformat: "none", ...options.legend },
+        colorbar: heatmapColorbar(options),
         hoverongaps: false,
         ...(options.heatmapShowValues
           ? {
@@ -36,9 +117,10 @@ function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?:
               // the raw %{z} printed every digit, so a long value overflowed
               // its narrow cell and overlapped its neighbours (G-F13). A
               // gap cell stays blank; hover still shows the raw value.
-              text: z.map((row) => row.map((v) => (v == null ? "" : num(v)))),
+              // Seq 357: the user's decimals/size when set.
+              text: z.map((row) => row.map((v) => (v == null ? "" : heatmapCellText(v, options.heatmapDecimals)))),
               texttemplate: "%{text}",
-              textfont: { size: Math.max(options.fontSize - 3, 8) },
+              textfont: { size: heatmapCellSize(options) },
             }
           : {}),
       },

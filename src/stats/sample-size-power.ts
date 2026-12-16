@@ -8,7 +8,8 @@
 // other parameters + alpha (default 0.05) + two-sided/one-sided. v1 tests
 // are the Prism Cloud set's core: one-sample t, two-sample t (equal
 // variance + Welch), paired t, one-way ANOVA, Pearson correlation, one
-// proportion, chi-square (2×2 + goodness-of-fit). Two-way/three-way ANOVA
+// proportion, two proportions (equal n per group — the 2×2 comparison,
+// seq 348), chi-square (2×2 + goodness-of-fit). Two-way/three-way ANOVA
 // power, survival power, non-inferiority/equivalence and simulations are
 // out of scope (Monte Carlo is seq 204).
 //
@@ -40,6 +41,7 @@ export const SAMPLE_SIZE_TESTS = [
   "one-way-anova",
   "pearson-correlation",
   "one-proportion",
+  "two-proportions",
   "chi-square",
 ] as const;
 export type SampleSizeTest = (typeof SAMPLE_SIZE_TESTS)[number];
@@ -53,10 +55,11 @@ export type SolveFor = "n" | "power" | "effect";
 export type SampleSizeAlternative = "two-sided" | "one-sided";
 
 /** Parameters for one sample-size/power computation. `n` is per-group n
- *  for the t tests and one-way ANOVA, plain n for correlation and one
- *  proportion, and total N for chi-square. `effect` is d (t tests), f
- *  (ANOVA), r (correlation), h (one proportion) or w (chi-square); a
- *  one-proportion effect can also be given as the proportions p0/p1, from
+ *  for the t tests, one-way ANOVA and two proportions, plain n for
+ *  correlation and one proportion, and total N for chi-square. `effect`
+ *  is d (t tests), f (ANOVA), r (correlation), h (one or two
+ *  proportions) or w (chi-square); a proportion effect can also be
+ *  given as the proportions p0/p1, from
  *  which h = 2·asin√p1 − 2·asin√p0 is derived. */
 export interface SampleSizeParams {
   test: SampleSizeTest;
@@ -110,6 +113,7 @@ const TEST_LABEL: Record<SampleSizeTest, string> = {
   "one-way-anova": "one-way ANOVA",
   "pearson-correlation": "Pearson correlation",
   "one-proportion": "one-proportion test",
+  "two-proportions": "two-proportion (2×2) test",
   "chi-square": "chi-square test",
 };
 
@@ -121,6 +125,7 @@ const EFFECT_LABEL: Record<SampleSizeTest, string> = {
   "one-way-anova": "f",
   "pearson-correlation": "r",
   "one-proportion": "h",
+  "two-proportions": "h",
   "chi-square": "w",
 };
 
@@ -135,6 +140,7 @@ const N_LABEL: Record<SampleSizeTest, string> = {
   "one-way-anova": "n per group",
   "pearson-correlation": "n",
   "one-proportion": "n",
+  "two-proportions": "n per group",
   "chi-square": "Total N",
 };
 
@@ -148,6 +154,7 @@ const MIN_N: Record<SampleSizeTest, number> = {
   "one-way-anova": 2,
   "pearson-correlation": 4,
   "one-proportion": 2,
+  "two-proportions": 2,
   "chi-square": 2,
 };
 
@@ -160,6 +167,7 @@ const EFFECT_CAP: Record<SampleSizeTest, number> = {
   "one-way-anova": 10,
   "pearson-correlation": 0.999999,
   "one-proportion": Math.PI,
+  "two-proportions": Math.PI,
   "chi-square": 10,
 };
 
@@ -209,14 +217,14 @@ export function validateSampleSizeParams(params: unknown): SampleSizeParams {
   // The effect: explicit, or derived from p0/p1 for one proportion — never both.
   const hasEffect = !absent(p.effect);
   const hasProportions = !absent(p.p0) || !absent(p.p1);
-  if (test === "one-proportion" && hasProportions) {
-    if (hasEffect) fail("one-proportion: pass effect (h) or p0/p1, not both");
+  if ((test === "one-proportion" || test === "two-proportions") && hasProportions) {
+    if (hasEffect) fail(`${test}: pass effect (h) or p0/p1, not both`);
     const p0 = asNumber(p.p0, "p0");
     const p1 = asNumber(p.p1, "p1");
     if (p0 < 0 || p0 > 1) fail(`p0 must be between 0 and 1 (got ${p0})`);
     if (p1 < 0 || p1 > 1) fail(`p1 must be between 0 and 1 (got ${p1})`);
     const h = Math.abs(2 * Math.asin(Math.sqrt(p1)) - 2 * Math.asin(Math.sqrt(p0)));
-    if (h === 0) fail("one-proportion: p0 and p1 must differ (h = 0 has no power to solve for)");
+    if (h === 0) fail(`${test}: p0 and p1 must differ (h = 0 has no power to solve for)`);
     // Only the derived h carries forward: re-validating the output must
     // not see both an effect and the proportions it came from.
     out.effect = h;
@@ -234,8 +242,8 @@ export function validateSampleSizeParams(params: unknown): SampleSizeParams {
   if (solveFor !== "effect") {
     if (out.effect === undefined) {
       fail(
-        test === "one-proportion"
-          ? "one-proportion needs an effect (h), or both p0 and p1 — p1 is missing"
+        test === "one-proportion" || test === "two-proportions"
+          ? `${test} needs an effect (h), or both p0 and p1 — p1 is missing`
           : "effect is required (pass the effect size to solve from)",
       );
     }
@@ -243,7 +251,7 @@ export function validateSampleSizeParams(params: unknown): SampleSizeParams {
     if (out.test === "pearson-correlation" && out.effect >= 1) {
       fail(`effect (r) must be between 0 and 1 (got ${out.effect})`);
     }
-    if (out.test === "one-proportion" && out.effect > Math.PI) {
+    if ((out.test === "one-proportion" || out.test === "two-proportions") && out.effect > Math.PI) {
       fail(`effect (h) must be at most π (got ${out.effect})`);
     }
   } else if (out.effect !== undefined && out.effect <= 0) {
@@ -376,6 +384,12 @@ function powerFunction(p: SampleSizeParams): (n: number, effect: number) => numb
       return normalPower(alpha, alternative, (n, r) => Math.atanh(r) * Math.sqrt(n - 3));
     case "one-proportion":
       return normalPower(alpha, alternative, (n, h) => h * Math.sqrt(n));
+    case "two-proportions":
+      // Two independent proportions, equal n per group (the 2×2 power
+      // question): Cohen's h with the arcsine approximation, z = h·√(n/2) —
+      // the normal-approximation hand calculation (Cohen 1988; the same
+      // formula statsmodels' NormalIndPower solves).
+      return normalPower(alpha, alternative, (n, h) => h * Math.sqrt(n / 2));
     case "chi-square": {
       const df = p.chiSquareDf ?? (p.categories ?? 2) - 1;
       return (n, w) => {

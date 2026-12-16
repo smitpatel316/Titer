@@ -67,14 +67,25 @@ const controlOf = (groups: Group[], p: AnovaParams | undefined) => groups.findIn
 /** The comparisons the params ask: R statements (`setup`), then each pair's P value as
  *  `p_i_j` (`values`, for the result's `c(…)`). `hsd`: TukeyHSD on the centered response
  *  (values); false, the studentized range directly (summaries, no values to run it on). */
-function comparisons(groups: Group[], p: AnovaParams, hsd = true): { setup: string; values: string } {
+function comparisons(
+  groups: Group[],
+  p: AnovaParams,
+  hsd = true,
+  diffFn?: string,
+): { setup: string; values: string } {
   const k = groups.length;
   const at = (i: number) => i + 1;
   // Each pair's 95% CI: its difference ± the statistic at which its method's P is 0.05
   // (`ciOf`), on the ANOVA's pooled SD or, after Welch's, the pair's own (Welch's t).
   const pairs = pairIndices(k);
   const pooled = (i: number, j: number) => `sqrt(mse*(1/n[${at(i)}]+1/n[${at(j)}]))`;
-  const diff = (i: number, j: number) => `m[${at(i)}]-m[${at(j)}]`;
+  // From summaries the setup shifts `m` by the pooled weighted mean, which
+  // can erase a small contrast beside a huge mean ([1,2,1e20] at sc=1 read
+  // diff 0, t 0, P 1) — there `diffFn` reads the contrasts preserved before
+  // the shift instead (summaryCode's `dfm`); the values path differences
+  // the centered means directly, where the shift is exact.
+  const diff = (i: number, j: number) => (diffFn ? `${diffFn}(${at(i)},${at(j)})` : `m[${at(i)}]-m[${at(j)}]`);
+  const wtDiff = diffFn ? `${diffFn}(i,j)` : "m[i]-m[j]";
   const pooledSetup = `${R_CRIT};mse<-a$"Mean Sq"[2];dfe<-a$Df[2]`;
   if (p.posthoc === "tukey") {
     // TukeyHSD on the centered response (v0, defined in the setup): on the
@@ -133,7 +144,7 @@ function comparisons(groups: Group[], p: AnovaParams, hsd = true): { setup: stri
     // Each group against the control, on the ANOVA's residual mean square.
     const c = controlOf(groups, p);
     const others = groups.map((_, i) => i).filter((i) => i !== c);
-    const t = (i: number) => `(m[${at(i)}]-m[${at(c)}])/sqrt(mse*(1/n[${at(i)}]+1/n[${at(c)}]))`;
+    const t = (i: number) => `(${diff(i, c)})/sqrt(mse*(1/n[${at(i)}]+1/n[${at(c)}]))`;
     return {
       setup:
         `${R_MAXIMUM_T}\n${pooledSetup};l<-sqrt(n[-${at(c)}]/(n[-${at(c)}]+n[${at(c)}]));` +
@@ -153,13 +164,16 @@ function comparisons(groups: Group[], p: AnovaParams, hsd = true): { setup: stri
     return {
       setup:
         `${R_ADJUST};` +
-        `wt<-function(i,j){e<-s2[i]/n[i]+s2[j]/n[j];c((m[i]-m[j])/sqrt(e),e^2/((s2[i]/n[i])^2/(n[i]-1)+(s2[j]/n[j])^2/(n[j]-1)),sqrt(e))};` +
+        `wt<-function(i,j){u<-s2[i]/n[i];e<-u+s2[j]/n[j];r<-u/e;c((${wtDiff})/sqrt(e),1/(r^2/(n[i]-1)+(1-r)^2/(n[j]-1)),sqrt(e))};` +
         `ps<-adj(c(${chosen.map(raw).join(",")}),"fdr")`,
       values: chosen.map(([i, j], q) => `p_${i}_${j}=ps[${q + 1}]`).join(","),
     };
   }
-  // Games-Howell and Dunnett's T3: each pair's Welch t and df; the first against the
-  // studentized range, the second against the largest of all the pairs' t, on the exact
+  // Games-Howell and Dunnett's T3: each pair's Welch t and df (the df in
+  // scale-invariant ratio form, sweep 129 — squared variances overflow/
+  // underflow at extreme magnitudes and blanked the P as NaN); the first
+  // against the studentized range, the second against the largest of all
+  // the pairs' t, on the exact
   // fractional Welch df — Prism 6+ computes the P value on the fractional df (GraphPad
   // FAQ 1883: "Prism 6 can compute the P value using a df that is fractional"), as R
   // does; rounding to whole df is Prism 5-era only.
@@ -168,7 +182,7 @@ function comparisons(groups: Group[], p: AnovaParams, hsd = true): { setup: stri
   return {
     setup:
       `${p.posthoc === "t3" ? R_MAXIMUM_T : R_PTUKEY}\n${R_CRIT};` +
-      `wt<-function(i,j){e<-s2[i]/n[i]+s2[j]/n[j];c((m[i]-m[j])/sqrt(e),e^2/((s2[i]/n[i])^2/(n[i]-1)+(s2[j]/n[j])^2/(n[j]-1)),sqrt(e))}`,
+      `wt<-function(i,j){u<-s2[i]/n[i];e<-u+s2[j]/n[j];r<-u/e;c((${wtDiff})/sqrt(e),1/(r^2/(n[i]-1)+(1-r)^2/(n[j]-1)),sqrt(e))}`,
     values: pairs
       .flatMap(([i, j]) => [
         `p_${i}_${j}={w<-wt(${at(i)},${at(j)});${test("w[1]", "w[2]")}}`,
@@ -184,7 +198,13 @@ function comparisons(groups: Group[], p: AnovaParams, hsd = true): { setup: stri
  *  `centered`: the value path centers first (see rCode), so its `m` is centered, its
  *  geometric means add the shift back, and Tukey runs as TukeyHSD; a summary setup gives
  *  raw means, so its geometric means are exp(m) and Tukey is the studentized range. */
-function anovaFrom(setup: string, groups: Group[], params: AnovaParams | undefined, centered: boolean): string {
+function anovaFrom(
+  setup: string,
+  groups: Group[],
+  params: AnovaParams | undefined,
+  centered: boolean,
+  diffFn?: string,
+): string {
   const p = { ...DEFAULTS, ...params };
   const k = groups.length;
   // Brown-Forsythe's F* (Brown and Forsythe, 1974): the between-group sum of squares
@@ -227,9 +247,22 @@ function anovaFrom(setup: string, groups: Group[], params: AnovaParams | undefin
       ? `;r<-c(r,setNames(exp(m+mean(v)),paste0("gm",0:${groups.length - 1})))`
       : `;r<-c(r,setNames(exp(m),paste0("gm",0:${groups.length - 1})))`
     : "";
-  if (p.posthoc === "none") return `${setup}${bf};${main}${tr}${geometric};${trend(p) ? "c(r,tr)" : "r"}`;
-  const ph = comparisons(groups, p, centered);
-  if (!lognormal(p)) return `${setup}${bf};${main}${tr}\n${ph.setup}\nc(r,${ph.values}${trend(p) ? ",tr" : ""})`;
+  // At extreme magnitudes the setups run the fits on the centered response
+  // divided by `sc` (see rCode), so sums of squares come back divided by
+  // sc² and comparison intervals by sc (F, P and eta² are scale-invariant).
+  // `rs` puts the reported quantities back on the raw scale; when sc²
+  // itself overflows/underflows the raw SS are unrepresentable and come
+  // back NA (blank) — never left at the scaled magnitude — with the scaled
+  // copies (`ssBSc`/`ssESc`) kept for the eta² ratios. The lognormal path
+  // never scales (its logs are O(100) at any magnitude), so sc is 1 there
+  // and no wrap is needed.
+  const rsDef = lognormal(p)
+    ? ""
+    : `;rs<-function(o){if(sc!=1){q<-if(is.finite(sc^2)&&sc^2>0)sc^2 else NA;k<-names(o);i<-k%in%c("ssB","ssE");if(any(i))o[paste0(k[i],"Sc")]<-o[i];o[i]<-o[i]*q;j<-grepl("^(lo|hi)_",k);o[j]<-o[j]*sc;if("trSlope"%in%k)o["trSlope"]<-o["trSlope"]*sc};o}`;
+  const wrap = (expr: string) => (lognormal(p) ? expr : `rs(${expr})`);
+  if (p.posthoc === "none") return `${setup}${rsDef}${bf};${main}${tr}${geometric};${wrap(trend(p) ? "c(r,tr)" : "r")}`;
+  const ph = comparisons(groups, p, centered, diffFn);
+  if (!lognormal(p)) return `${setup}${rsDef}${bf};${main}${tr}\n${ph.setup}\n${wrap(`c(r,${ph.values}${trend(p) ? ",tr" : ""})`)}`;
   const ratios = anovaSpec.pairs!(groups, p).map(([i, j]) => `r_${i}_${j}=exp(m[${i + 1}]-m[${j + 1}])`);
   return (
     `${setup}${bf};${main}${tr}${geometric}\n${ph.setup}\nout<-c(r,${ph.values},${ratios.join(",")}${trend(p) ? ",tr" : ""});` +
@@ -309,16 +342,42 @@ export const anovaSpec: ColumnTestSpec<AnovaParams> = {
       // geometric means below add the shift back (m + mean(v)). v0 is the
       // centered response itself, for TukeyHSD below: its QR on the raw
       // values loses the group differences exactly as aov's did.
-      `gm<-mean(v);v0<-v-gm;G<-lapply(G,function(x)x-gm);` +
-      `n<-lengths(G);m<-sapply(G,mean);s2<-sapply(G,var);a<-summary(aov(I(v-mean(v))~gr))[[1]]` +
-      (welch(p) ? ";w<-oneway.test(I(v-mean(v))~gr,var.equal=FALSE)" : "");
+      // At extreme magnitudes (centered values past 1e100, or below
+      // 1e-100) aov's sums of squares overflow to Inf / underflow to 0 and
+      // F comes back blank where the scaled fit is exact — so the centered
+      // response is divided by its own max magnitude there (sc=1, the
+      // ordinary path, everywhere else; the lognormal logs never overflow,
+      // so that path keeps sc=1). F, P and eta² are unchanged by the
+      // scaling; `rs` in anovaFrom rescales the reported SS and intervals.
+      (lognormal(p)
+        ? `gm<-mean(v);sc<-1;v0<-v-gm;G<-lapply(G,function(x)x-gm);`
+        : `gm<-mean(v);sc<-max(abs(v-gm));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;v0<-(v-gm)/sc;G<-lapply(G,function(x)(x-gm)/sc);`) +
+      `n<-lengths(G);m<-sapply(G,mean);s2<-sapply(G,var);a<-summary(aov(v0~gr))[[1]]` +
+      (welch(p) ? ";w<-oneway.test(v0~gr,var.equal=FALSE)" : "");
     return anovaFrom(setup, groups, p, true);
   },
   // From summaries: every ANOVA but the lognormal one, which needs each value's logarithm.
   summaryCode: (groups, params) =>
     lognormal(params)
       ? undefined
-      : anovaFrom(`${R_EFFECT_CI};s2<-s^2;a<-sa()${welch(params) ? ";w<-wsum()" : ""}`, groups, params, false),
+      : // The same extreme-magnitude scaling as the values path: a typed SD
+        // or mean past 1e100 (or below 1e-100) squares to Inf/0 in `sa`, so
+        // at extremes the mean deviations and SDs are divided by sc first
+        // (`rs` in anovaFrom rescales the reported SS and intervals back).
+        anovaFrom(
+          // wm via deviations from m[1]: sum(n*m) overflows at 1e308.
+          // The pairwise contrasts are preserved BEFORE the pooled shift
+          // (each relative to m[1], divided by sc like the shifted means):
+          // shifting first erases a small contrast beside a huge mean even
+          // at sc=1 — [1,2,1e20] read diff 0, t 0, P 1 for the first pair
+          // while the displayed difference stayed -1. `dfm` is that matrix
+          // read by index, for every comparison branch (GH, T3, Welch FDR).
+          `${R_EFFECT_CI};wm<-m[1]+sum((n/sum(n))*(m-m[1]));sc<-max(c(abs(m-wm),s));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;mr<-m;dm<-outer(mr,mr,function(x,y)(x-mr[1])-(y-mr[1]))/sc;dfm<-function(i,j)dm[i,j];m<-(m-wm)/sc;s<-s/sc;s2<-s^2;a<-sa()${welch(params) ? ";w<-wsum()" : ""}`,
+          groups,
+          params,
+          false,
+          "dfm",
+        ),
   summaryCheck: (groups, params) => {
     const p = { ...DEFAULTS, ...params };
     if (p.posthoc === "dunnett" && !groups.some((g) => g.name === p.control)) return noControl(p);
@@ -365,13 +424,16 @@ export const anovaSpec: ColumnTestSpec<AnovaParams> = {
     params?.effectSizes === false || welch(params)
       ? undefined
       : [
+          // Ratios from the scaled SS when the fit was scaled (the raw SS
+          // are NA where sc² overflowed/underflowed; see `rs`).
           effectSizeRow(
             "Between groups",
-            v.ssB,
-            v.ssE,
-            (v.ssB ?? 0) + (v.ssE ?? 0),
+            v.ssBSc ?? v.ssB,
+            v.ssESc ?? v.ssE,
+            (v.ssBSc ?? v.ssB ?? 0) + (v.ssESc ?? v.ssE ?? 0),
             v.pLo,
             v.pHi,
+            { dfEffect: v.dfn, dfError: v.dfd, totalEqualsPartial: true },
           ),
         ],
   ratios: lognormal,

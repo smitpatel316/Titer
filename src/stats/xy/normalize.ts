@@ -34,7 +34,22 @@ import { datasetColumns, type Column as DatasetColumn } from "../../lib/dataset"
 const rowName = (titles: (string | null)[], r: number) => titles[r]?.trim() || `Row ${r + 1}`;
 
 const sum = (values: number[]) => values.reduce((s, v) => s + v, 0);
-const mean = (values: number[]) => sum(values) / values.length;
+/** The mean, with an overflow fallback: same-sign huge controls
+ *  (1e308 + 1e308) sum to Infinity though their mean is finite (R's mean
+ *  agrees), and every percent of an infinite reference silently became 0.
+ *  Summing pre-divided values keeps the fallback finite; the naive path is
+ *  unchanged whenever it is finite. */
+const mean = (values: number[]): number => {
+  const m = sum(values) / values.length;
+  if (Number.isFinite(m)) return m;
+  // Low#123: the pre-divided sum overflows again when |v|/n stays huge
+  // (n copies of ~MAX_VALUE). An incremental mean never forms the sum.
+  let acc = 0;
+  values.forEach((v, i) => {
+    acc += (v - acc) / (i + 1);
+  });
+  return acc;
+};
 
 /** How each method is written in the results (and in the wizard's labels). */
 export const NORMALIZE_LABEL: Record<NormalizeMethod, string> = {
@@ -180,18 +195,34 @@ export async function runNormalize(
       const original = col.byRow[r]!;
       let value: number | null;
       if (hundred !== undefined) {
-        // 0–100%: a zero range (0% = 100%) leaves every value undefined.
-        value = hundred === reference ? null : ((original - reference) / (hundred - reference)) * 100;
+        // 0–100%: a zero range (0% = 100%), or an unrepresentable end of
+        // the scale (a sum past the double range), leaves every value
+        // undefined — never a silent 0 from x/Infinity.
+        if (!Number.isFinite(reference) || !Number.isFinite(hundred) || hundred === reference) {
+          value = null;
+        } else {
+          let num = original - reference;
+          let den = hundred - reference;
+          if (!Number.isFinite(num) || !Number.isFinite(den)) {
+            // Overflow fallback only: differences across signs at 1e308
+            // magnitudes overflow though their ratio is finite. Halving is
+            // exact and cancels in the ratio.
+            num = original / 2 - reference / 2;
+            den = hundred / 2 - reference / 2;
+          }
+          value = den === 0 ? null : (num / den) * 100;
+        }
       } else {
-        // Percent/fraction of the reference: a zero reference leaves
-        // every value undefined (dividing by zero).
-        value = reference === 0 ? null : (original / reference) * scale;
+        // Percent/fraction of the reference: a zero (or unrepresentable)
+        // reference leaves every value undefined (dividing by zero).
+        value = reference === 0 || !Number.isFinite(reference) ? null : (original / reference) * scale;
       }
       return {
         row: rowName(titles, r),
         ...(xCol ? { x: xCol.byRow[r] ?? null } : {}),
         original,
         normalized: value != null && Number.isFinite(value) ? value : null,
+        sourceIndex: r,
       };
     });
     normalized.push({
@@ -201,6 +232,7 @@ export async function runNormalize(
       ...(hundred !== undefined ? { hundred } : {}),
       asPercent,
       rows,
+      sourceRows: col.byRow.length,
       // Kept beside the rows so the results table can name the scale.
       referenceDescription: description,
     });
@@ -229,10 +261,21 @@ export async function runNormalize(
     .map((c) => {
       const excluded = c.rows.filter((r) => r.normalized == null).length;
       if (excluded === 0) return "";
+      // The reason follows the arithmetic that actually blanked the
+      // values: a zero range, a zero reference, or an overflow (a tiny
+      // nonzero reference whose percent exceeds the double range, or an
+      // unrepresentable scale end) — never a zero-reference claim for a
+      // merely tiny reference.
       const reason =
         c.hundred !== undefined
-          ? "the 0% and 100% values are equal, so the scale has no range"
-          : "the 100% reference is 0, so dividing by it is undefined";
+          ? c.hundred === c.reference
+            ? "the 0% and 100% values are equal, so the scale has no range"
+            : !Number.isFinite(c.hundred) || !Number.isFinite(c.reference)
+              ? "the scale overflowed (too large to represent)"
+              : "the result overflowed (too large to represent)"
+          : c.reference === 0
+            ? "the 100% reference is 0, so dividing by it is undefined"
+            : "the result overflowed (too large to represent)";
       if (excluded === c.rows.length)
         return `“${c.column}”: no value could be normalized (${reason}), so the column is blank.`;
       return `“${c.column}”: ${excluded} value${excluded === 1 ? "" : "s"} left blank (${reason}).`;

@@ -223,7 +223,7 @@ async fn feedback_share_still_received_when_server_unreachable() {
     assert_eq!(out["sharing"], "enabled");
     let error = out["error"].as_str().unwrap_or("");
     assert!(!error.is_empty(), "a plain-words error is reported: {out}");
-    assert!(error.contains("saved on this Mac"), "error points at the local copy: {error}");
+    assert!(error.contains("saved on this machine"), "error points at the local copy: {error}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

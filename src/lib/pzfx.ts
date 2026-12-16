@@ -99,6 +99,8 @@ interface XmlNode {
 }
 
 function decodeEntities(s: string): string {
+  // Most text chunks (every <d> value) hold no entity: skip the regex scan.
+  if (!s.includes("&")) return s;
   return s.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_m, body: string) => {
     if (body === "amp") return "&";
     if (body === "lt") return "<";
@@ -120,16 +122,129 @@ function decodeEntities(s: string): string {
  *  (and rawChildText below) with a stack-overflow RangeError. */
 const MAX_XML_DEPTH = 200;
 
+/** The largest .pzfx import attempted at all: characters of XML, `<d>`
+ *  data values in it, and XML elements overall. The reader builds one
+ *  XmlNode per element (values included), so memory grows ~35× the
+ *  file size (L5 measured: a 63 MB / 3M-value file peaked at 2.2 GB
+ *  RSS and blocked 5.7 s; 31 MB / 1.5M values peaked at 1.2 GB) — in
+ *  the webview that is an OOM kill or a frozen window with no
+ *  progress, where the delimited importer refuses its 64 MB ceiling
+ *  loudly before parsing (tabular-import.ts). The element budget
+ *  closes the bypass the value cap left: millions of empty non-`<d>`
+ *  elements (`<a/>`, `<Subcolumn/>`, …) carry no values yet each
+ *  still allocates a node. Past any cap the import refuses with an
+ *  error naming the limit instead of attempting the parse: a loud
+ *  refusal beats a crash, and the data still exports/imports as CSV
+ *  or XLSX. A 500k-row × 3-column table (~31 MB, 1.5M values, ~1.51M
+ *  elements) stays well inside every cap. */
+export const MAX_PZFX_CHARS = 32 * 1024 * 1024;
+export const MAX_PZFX_VALUES = 2_000_000;
+export const MAX_PZFX_ELEMENTS = 2_500_000;
+/** Attributes on one element (sweep 129): the element budget counts
+ *  elements, not attributes, so one element carrying millions of
+ *  distinct attributes allocated a huge attrs object no cap counted.
+ *  A real Prism element carries ≤ ~10. */
+export const MAX_PZFX_ATTRS_PER_ELEMENT = 64;
+
+/** The end of the misc span starting at `at` (a `<`): just past a
+ *  comment, CDATA section or processing instruction — the spans whose
+ *  content is character data / skipped markup, never elements — or
+ *  `at` itself when no misc span starts there. An unterminated span
+ *  runs to the end of the text (parseXml refuses the file itself). */
+function miscSpanEnd(text: string, at: number): number {
+  if (text.startsWith("<!--", at)) {
+    const end = text.indexOf("-->", at + 4);
+    return end < 0 ? text.length : end + 3;
+  }
+  if (text.startsWith("<![CDATA[", at)) {
+    const end = text.indexOf("]]>", at + 9);
+    return end < 0 ? text.length : end + 3;
+  }
+  if (text.startsWith("<?", at)) {
+    const end = text.indexOf("?>", at + 2);
+    return end < 0 ? text.length : end + 2;
+  }
+  return at;
+}
+
+/** How many `<d…` values `text` holds, stopping once past `cap` (a
+ *  crafted giant file must not cost a full scan either). Only `<d>`,
+ *  `<d …>` and `<d/>` count — escaped text (`&lt;d`), longer tag
+ *  names and tag-shaped text inside comments, CDATA and processing
+ *  instructions never match, mirroring what parseXml actually reads. */
+function countPzfxValues(text: string, cap: number): number {
+  let values = 0;
+  let at = text.indexOf("<");
+  while (at >= 0 && values <= cap) {
+    const skip = miscSpanEnd(text, at);
+    if (skip > at) {
+      at = text.indexOf("<", skip);
+      continue;
+    }
+    if (text[at + 1] === "d") {
+      const ch = text[at + 2];
+      if (ch === ">" || ch === "/" || ch === " " || ch === "\t" || ch === "\n" || ch === "\r") values++;
+    }
+    at = text.indexOf("<", at + 1);
+  }
+  return values;
+}
+
+/** How many elements `text` opens, stopping once past `cap` (same
+ *  pre-scan shape as countPzfxValues, refusing before parseXml
+ *  allocates a node per element). An opening tag is `<` followed by
+ *  a name-start character — the same `[A-Za-z_]` parseXml's NAME_RE
+ *  accepts — outside comments, CDATA and processing instructions,
+ *  whose tag-shaped contents are not elements. */
+function countPzfxElements(text: string, cap: number): number {
+  let elements = 0;
+  let at = text.indexOf("<");
+  while (at >= 0 && elements <= cap) {
+    const skip = miscSpanEnd(text, at);
+    if (skip > at) {
+      at = text.indexOf("<", skip);
+      continue;
+    }
+    const code = text.charCodeAt(at + 1);
+    if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95) elements++;
+    at = text.indexOf("<", at + 1);
+  }
+  return elements;
+}
+
+/** Shared empty child/segment lists for leaf elements: a `<d>` value
+ *  node needs no arrays of its own (it has no children), and at
+ *  millions of values two fresh arrays per node were a measurable
+ *  share of the import peak. Nothing mutates a returned node's lists
+ *  after parseElement returns it (the parser pushes only while the
+ *  element is open), so sharing the empty ones is safe. */
+const EMPTY_CHILDREN: XmlNode[] = [];
+const EMPTY_SEGMENTS: (string | XmlNode)[] = [];
+
 function parseXml(text: string): XmlNode {
   let i = 0;
   const n = text.length;
   const fail = (why: string): never => {
     throw new Error(`Not a valid .pzfx file (${why}).`);
   };
-  const skipMisc = () => {
+  // Sticky, so a name matches in place at `i` instead of slicing the rest of
+  // the file per element (a 500k-row .pzfx holds ~1.5M elements).
+  const NAME_RE = /[A-Za-z_][\w:.-]*/y;
+  const isWs = (c: number) => c === 32 || c === 9 || c === 10 || c === 11 || c === 12 || c === 13 || (c > 127 && /\s/.test(text[i]));
+  const skipWs = () => {
+    while (i < n && isWs(text.charCodeAt(i))) i++;
+  };
+  const skipMisc = (allowDoctype = true) => {
     for (;;) {
-      while (i < n && /\s/.test(text[i])) i++;
+      skipWs();
       if (text.startsWith("<?", i)) {
+        // After the root (`allowDoctype` false) an XML declaration is
+        // not misc: `<?xml …?>` there is a second document's prolog
+        // glued to this one. Other PIs remain permitted epilog misc.
+        if (!allowDoctype) {
+          const target = /^<\?([A-Za-z][\w.:-]*)/.exec(text.slice(i, i + 32))?.[1];
+          if (target?.toLowerCase() === "xml") fail("an XML declaration after the root element");
+        }
         const end = text.indexOf("?>", i + 2);
         if (end < 0) fail("unclosed processing instruction");
         i = end + 2;
@@ -137,7 +252,7 @@ function parseXml(text: string): XmlNode {
         const end = text.indexOf("-->", i + 4);
         if (end < 0) fail("unclosed comment");
         i = end + 3;
-      } else if (text.startsWith("<!DOCTYPE", i)) {
+      } else if (allowDoctype && text.startsWith("<!DOCTYPE", i)) {
         const end = text.indexOf(">", i);
         if (end < 0) fail("unclosed doctype");
         i = end + 1;
@@ -149,29 +264,32 @@ function parseXml(text: string): XmlNode {
     // At `<`.
     if (text[i] !== "<") fail("expected an element");
     i++;
-    const tag = /^[A-Za-z_][\w:.-]*/.exec(text.slice(i))?.[0];
+    NAME_RE.lastIndex = i;
+    const tag = NAME_RE.exec(text)?.[0];
     if (tag === undefined) throw new Error("Not a valid .pzfx file (bad element name).");
     i += tag.length;
     const attrs: Record<string, string> = {};
+    let attrCount = 0;
     for (;;) {
-      while (i < n && /\s/.test(text[i])) i++;
+      skipWs();
       if (text.startsWith("/>", i)) {
         i += 2;
-        return { tag, attrs, children: [], text: "", segments: [] };
+        return { tag, attrs, children: EMPTY_CHILDREN, text: "", segments: EMPTY_SEGMENTS };
       }
       if (text[i] === ">") {
         i++;
         break;
       }
       if (i >= n) fail("unclosed tag");
-      const name = /^[A-Za-z_][\w:.-]*/.exec(text.slice(i))?.[0];
+      NAME_RE.lastIndex = i;
+      const name = NAME_RE.exec(text)?.[0];
       if (name === undefined) throw new Error("Not a valid .pzfx file (bad attribute name).");
       i += name.length;
-      while (i < n && /\s/.test(text[i])) i++;
+      skipWs();
       let value = "";
       if (text[i] === "=") {
         i++;
-        while (i < n && /\s/.test(text[i])) i++;
+        skipWs();
         const quote = text[i];
         if (quote !== '"' && quote !== "'") fail("bad attribute value");
         i++;
@@ -180,14 +298,26 @@ function parseXml(text: string): XmlNode {
         value = decodeEntities(text.slice(i, end));
         i = end + 1;
       }
+      if (++attrCount > MAX_PZFX_ATTRS_PER_ELEMENT) {
+        fail(`<${tag}> carries over ${MAX_PZFX_ATTRS_PER_ELEMENT} attributes`);
+      }
       attrs[name] = value;
     }
     const children: XmlNode[] = [];
     const segments: (string | XmlNode)[] = [];
     let textParts = "";
+    const closeTag = `</${tag}`;
     for (;;) {
       if (i >= n) fail(`unclosed <${tag}>`);
-      if (text.startsWith(`</${tag}`, i)) {
+      if (text[i] !== "<") {
+        const next = text.indexOf("<", i);
+        const chunk = decodeEntities(text.slice(i, next < 0 ? n : next));
+        textParts += chunk;
+        segments.push(chunk);
+        i = next < 0 ? n : next;
+        continue;
+      }
+      if (text.startsWith(closeTag, i)) {
         // The close must be exactly `</tag>` (or `</tag ...>`): a longer
         // tag sharing the prefix (`</TableSequence>` inside a `<Table>`)
         // is not this element's close, and silently treating it as one
@@ -197,7 +327,12 @@ function parseXml(text: string): XmlNode {
         const end = text.indexOf(">", i);
         if (end < 0) fail("unclosed closing tag");
         i = end + 1;
-        return { tag, attrs, children, text: textParts, segments };
+        // A leaf (no element children — every `<d>` value) shares the
+        // empty lists: its text is all in `textParts`, and rawChildText
+        // falls back to it below.
+        return children.length === 0
+          ? { tag, attrs, children: EMPTY_CHILDREN, text: textParts, segments: EMPTY_SEGMENTS }
+          : { tag, attrs, children, text: textParts, segments };
       }
       if (text.startsWith("<!--", i)) {
         const end = text.indexOf("-->", i + 4);
@@ -214,22 +349,22 @@ function parseXml(text: string): XmlNode {
         textParts += cdata;
         segments.push(cdata);
         i = end + 3;
-      } else if (text[i] === "<") {
+      } else {
         const child = parseElement(depth + 1);
         children.push(child);
         segments.push(child);
-      } else {
-        const next = text.indexOf("<", i);
-        const chunk = decodeEntities(text.slice(i, next < 0 ? n : next));
-        textParts += chunk;
-        segments.push(chunk);
-        i = next < 0 ? n : next;
       }
     }
   };
   skipMisc();
   const root = parseElement();
-  skipMisc();
+  // After the root only whitespace, comments and PIs are misc — a DOCTYPE
+  // there (or anything else) is not XML.
+  skipMisc(false);
+  // Anything left after the root (a second root element, stray text) is
+  // not XML and was previously ignored without a word — a file glued
+  // together from two documents imported only its first half, silently.
+  if (i < n) fail("content after the root element");
   return root;
 }
 
@@ -239,12 +374,19 @@ function parseXml(text: string): XmlNode {
  *  the reader must not trim or rename them (BUG-4/BUG-7): the .prism import
  *  preserves them, and the exported .pzfx file holds them verbatim, so a
  *  .pzfx round-trip that renames them changes analysis labels and hashes.
- *  Data `<d>` values keep the trimmed read below: the number normalizer's
- *  anchored regexes need clean values, and only the RowTitlesColumn's `<d>`
- *  values are titles. The text reads back in document order through the
+ *  Data `<d>` values go through `pzfxCellValue` below (seq 767): exact
+ *  text is kept — real Prism files write values inline (`<d>1.</d>`, no
+ *  padded `<d>` in tests/testdata/*.pzfx) — but a pretty-printed file's
+ *  edge whitespace (carrying a line break) and a numeric-shaped value's
+ *  edge padding trim, since numbers carry no meaningful padding and the
+ *  number normalizer's anchored regexes need clean values. Only the
+ *  RowTitlesColumn's `<d>` values are titles. The text reads back in document order through the
  *  element's segments, so inline formatting (`H<Sub>2</Sub>O`) keeps its
  *  order (Issue 55) instead of putting all direct text before the children. */
 const rawChildText = (node: XmlNode): string => {
+  // A leaf's segments are the shared empty list (see parseElement):
+  // its direct text is already the whole content, in order.
+  if (node.segments.length === 0) return node.text;
   let out = "";
   for (const seg of node.segments) out += typeof seg === "string" ? seg : rawChildText(seg);
   return out;
@@ -286,11 +428,36 @@ interface Subcolumn {
   excluded: Set<number>;
 }
 
+/** A numeric-shaped cell text (plain, comma-grouped, or exponent form):
+ *  its edge padding carries no meaning, so `pzfxCellValue` trims it. */
+const NUMERIC_CELL_TEXT = /^[+-]?(\d[\d,]*(?:\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+
+/**
+ * One data `<d>` cell as Titer stores it (seq 767 — the fence #134 pinned
+ * as a finding, decided here as named behavior). Exact text is preserved,
+ * so a text cell's padding (`"  pad  "`, even a spaces-only cell)
+ * round-trips. Two trims remain, each for a named reason: (1) edge
+ * whitespace carrying a line break is pretty-printing around the value —
+ * real Prism files write `<d>1.</d>` inline, so a newline at the edge
+ * belongs to the file's formatting, not the cell; (2) a numeric-shaped
+ * value's edge padding trims, because the number normalizer's anchored
+ * regexes (comma-decimal, grouping) need clean numbers. An empty cell —
+ * or one holding only line-break whitespace — reads as `null`, the
+ * missing-value reading every other importer agrees on.
+ */
+export function pzfxCellValue(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return raw === "" || /[\r\n]/.test(raw) ? null : raw;
+  if (NUMERIC_CELL_TEXT.test(trimmed)) return trimmed;
+  if (/^\s*[\r\n]/.test(raw) || /[\r\n]\s*$/.test(raw)) return trimmed;
+  return raw;
+}
+
 function readSubcolumn(node: XmlNode, raw = false): Subcolumn {
   const values: (string | null)[] = [];
   const excluded = new Set<number>();
   for (const d of childrenNamed(node, "d")) {
-    const value = raw ? rawChildText(d) : childText(d);
+    const value = raw ? rawChildText(d) : pzfxCellValue(rawChildText(d));
     values.push(value === "" ? null : value);
     if (d.attrs["Excluded"] === "1") excluded.add(values.length - 1);
   }
@@ -452,8 +619,40 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
     : [];
   let hasRowTitles = rowTitleValues.some((v) => v !== null && v !== "");
 
+  if (childrenNamed(table, "RowTitlesColumn").length > 1) {
+    warnings.push(
+      `${displayName}: the file holds more than one RowTitlesColumn; only the first was imported — the rest were left out.`,
+    );
+  }
+  if (rowTitles && childrenNamed(rowTitles, "Subcolumn").length > 1) {
+    warnings.push(
+      `${displayName}: the RowTitlesColumn holds more than one subcolumn; only the first was imported — the rest were left out.`,
+    );
+  }
   const xColumns = childrenNamed(table, "XColumn").map((c) => readColumn(c));
+  // Only XY and Survival tables keep an X column (below); every other
+  // type imports Y values only, so its X warnings must say the numeric
+  // X was left out, not imported. Date-format X values are the
+  // exception: they survive as row titles or a date column either way,
+  // and the date warnings below describe that separately.
+  const retainsX = tableType === "XY" || tableType === "Survival";
+  if (xColumns.length > 1) {
+    const dropped = xColumns
+      .slice(1)
+      .map((c) => `“${c.title === "" ? "X" : c.title}”`)
+      .join(", ");
+    warnings.push(
+      retainsX
+        ? `${displayName}: the file holds ${xColumns.length} X columns; only the first (“${xColumns[0].title === "" ? "X" : xColumns[0].title}”) was imported — ${dropped} ${xColumns.length === 2 ? "was" : "were"} left out.`
+        : `${displayName}: the file holds ${xColumns.length} X columns; only the first (“${xColumns[0].title === "" ? "X" : xColumns[0].title}”) was read — ${dropped} ${xColumns.length === 2 ? "was" : "were"} left out, and the numeric X values were left out of this table type${xFormat === "date" ? "; the X dates were kept separately" : ""}.`,
+    );
+  }
   const xAdvanced = firstChild(table, "XAdvancedColumn");
+  if (xFormat === "date" && childrenNamed(table, "XAdvancedColumn").length > 1) {
+    warnings.push(
+      `${displayName}: the file holds more than one XAdvancedColumn; only the first was imported — the rest were left out.`,
+    );
+  }
   const yColumns = childrenNamed(table, "YColumn").map((c) => readColumn(c));
   if (yColumns.length === 0) {
     issues.push({ severity: "warning", message: `${displayName} holds no data columns. It was left out.` });
@@ -476,8 +675,17 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
       xErrorValues = x.subcolumns[1].values;
       xErrorExcluded = x.subcolumns[1].excluded ?? new Set();
       warnings.push(
-        `${displayName}: the X error values were imported as a “${xName} error” series — Titer XY tables hold one X column.`,
+        retainsX
+          ? `${displayName}: the X error values were imported as a “${xName} error” series — Titer XY tables hold one X column.`
+          : `${displayName}: the X error values were left out — this table type keeps only its Y values.`,
       );
+      if (x.subcolumns.length > 2) {
+        warnings.push(
+          retainsX
+            ? `${displayName}: the X column holds ${x.subcolumns.length} subcolumns; only X and its error were imported — the other ${x.subcolumns.length - 2} were left out.`
+            : `${displayName}: the X column holds ${x.subcolumns.length} subcolumns; only X and its error were read, and both were left out of this table type — the other ${x.subcolumns.length - 2} were left out too.`,
+        );
+      }
     }
   }
   // A date X whose dates survive import: as row titles when the table has
@@ -485,7 +693,13 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
   let dateColumn: { name: string; values: (string | null)[]; excluded: Set<number> } | null = null;
   if (xFormat === "date") {
     if (xAdvanced) {
-      const dateSub = readColumn(xAdvanced).subcolumns[0];
+      const xAdvancedColumn = readColumn(xAdvanced);
+      const dateSub = xAdvancedColumn.subcolumns[0];
+      if (xAdvancedColumn.subcolumns.length > 1) {
+        warnings.push(
+          `${displayName}: the XAdvancedColumn holds more than one subcolumn; only the first was imported — the rest were left out.`,
+        );
+      }
       const dates = dateSub?.values ?? [];
       const dateExcluded = dateSub?.excluded ?? new Set<number>();
       const hasAnyDate = dates.some((v) => v !== null && v !== "");
@@ -533,6 +747,19 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
   const columns: ImportColumn[] = [];
   const pushColumn = (name: string, sub: Subcolumn) => {
     columns.push({ name, values: sub.values.map((v) => normalizeNumber(v, groupingSeparators)), excluded: sub.excluded });
+  };
+
+  // Group names sanitized “:” → “-” in the grouped branches below, so the
+  // rename is said once per distinct title instead of happening silently.
+  const sanitizedGroups = new Set<string>();
+  const groupNameOf = (title: string): string => {
+    const raw = title === "" ? "Group" : title;
+    const clean = raw.replace(/:/g, "-");
+    if (clean !== raw && !sanitizedGroups.has(raw)) {
+      sanitizedGroups.add(raw);
+      warnings.push(`${displayName}: the group name “${raw}” contains “:”, so it was imported as “${clean}”.`);
+    }
+    return clean;
   };
 
   let titerType: TableType;
@@ -602,7 +829,7 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
     const emptySubcolumn = (): Subcolumn => ({ values: Array<string | null>(rowLen).fill(null), excluded: new Set() });
     const reps = replicates;
     yColumns.forEach((y) => {
-      const group = (y.title === "" ? "Group" : y.title).replace(/:/g, "-");
+      const group = groupNameOf(y.title);
       const subs = [...y.subcolumns];
       while (subs.length < reps) subs.push(emptySubcolumn());
       subs.forEach((sub, i) => pushColumn(`${group}:Y${i + 1}`, sub));
@@ -624,7 +851,7 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
     replicates = labels.length;
     summaryFormat = groupedSummaryFormat;
     yColumns.forEach((y) => {
-      const group = (y.title === "" ? "Group" : y.title).replace(/:/g, "-");
+      const group = groupNameOf(y.title);
       y.subcolumns.forEach((sub, i) => pushColumn(`${group}:${labels[i]}`, sub));
     });
     warnings.push(
@@ -761,6 +988,26 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
 const PRISM_XML_NS = "http://graphpad.com/prism/Prism.htm";
 
 export function parsePzfx(text: string): PzfxImport {
+  // Refuse an oversized file before the XML reader builds a node per
+  // element (see MAX_PZFX_CHARS): the refusal is an error issue in the
+  // usual shape, never a partial import.
+  if (
+    text.length > MAX_PZFX_CHARS ||
+    countPzfxValues(text, MAX_PZFX_VALUES) > MAX_PZFX_VALUES ||
+    countPzfxElements(text, MAX_PZFX_ELEMENTS) > MAX_PZFX_ELEMENTS
+  ) {
+    return {
+      project: { nodes: {}, rootOrder: [], childOrder: {}, activeNodeId: null },
+      tables: [],
+      infoSheets: [],
+      issues: [
+        {
+          severity: "error",
+          message: `This .pzfx file is too large to import safely — over ${MAX_PZFX_VALUES.toLocaleString()} data values or ${MAX_PZFX_ELEMENTS.toLocaleString()} XML elements (or ${Math.round(MAX_PZFX_CHARS / (1024 * 1024))} MB of XML). Split the table in Prism, or export the data as CSV/XLSX and import that instead.`,
+        },
+      ],
+    };
+  }
   let root: XmlNode;
   try {
     root = parseXml(text);
@@ -798,6 +1045,22 @@ export function parsePzfx(text: string): PzfxImport {
     issues.push({
       severity: "warning",
       message: "This file wraps its GraphPad Prism data in an XSL stylesheet; the nested Prism file was imported.",
+    });
+  }
+  // A real Prism .pzfx keeps its analyses, graphs and layouts in the
+  // compressed <Template> blob, which Titer does not read. A non-empty
+  // one therefore means constructs were dropped — name the loss instead
+  // of importing the tables silently. Titer's own writer emits an empty
+  // <Template>, so its files (and files with no <Template> at all, which
+  // carry nothing known to drop) stay warning-free here. The warning
+  // rides first among the warnings: the GUI shows only the first dozen
+  // import notes, and a file-level loss must not be the one cut off
+  // behind a dozen per-table warnings.
+  const templateText = (root.children.find((c) => c.tag === "Template")?.text ?? "").trim();
+  if (templateText !== "") {
+    issues.push({
+      severity: "warning",
+      message: `This file carries Prism analyses, graphs or layouts in its compressed <Template> (${templateText.length} characters), which Titer does not read — they were not transferred; only its tables and info sheets were imported. Re-create them from the tables.`,
     });
   }
   const tables: string[] = [];

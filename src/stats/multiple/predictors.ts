@@ -27,9 +27,8 @@
 // dropped predictor(s) in the fit's notes instead (R2-m5, bug-fix queue item
 // 39). A chosen name that is not a column at all never reaches here:
 // runAnalysis errors on it first with missingColumn.
-import { dataGroups, type Group } from "../column/base";
-import { levelsOf, orderLevels } from "../../lib/dataset";
-import { sd } from "../../lib/summary";
+import { dataGroups, identical, type Group } from "../column/base";
+import { canonicalLevelOf, levelsOf, orderLevels } from "../../lib/dataset";
 import type { Column } from "../types";
 
 /** One column of the design matrix a fit runs on: a numeric predictor as-is,
@@ -153,14 +152,12 @@ export function anyValueRows(used: Column[]): number[] {
  *  (seq 340), the levels come back in that order — so the dummy-coding
  *  reference (the first level) follows the table's order. */
 export function levelsOnRows(column: Column, rows: readonly number[]): string[] {
-  const seen = new Set<string>();
+  // Levels group case-insensitively (seq 359, as dataset levelsOf): the
+  // display name is the first-seen spelling on these rows.
   const levels: string[] = [];
   for (const r of rows) {
     const t = levelCell(column, r);
-    if (t && !seen.has(t)) {
-      seen.add(t);
-      levels.push(t);
-    }
+    if (t && canonicalLevelOf(levels, t) === undefined) levels.push(t);
   }
   return orderLevels(levels, column.levelOrder);
 }
@@ -228,7 +225,7 @@ export function expandDesign(
           term: `${c.name}[${level}]`,
           source: c.name,
           kind: "dummy",
-          values: rows.map((r) => (levelCell(c, r) === level ? 1 : 0)),
+          values: rows.map((r) => (canonicalLevelOf(levels, levelCell(c, r)) === level ? 1 : 0)),
           level,
           reference,
         });
@@ -402,8 +399,10 @@ export function aliasedPredictorsError(
   const idx = design.map((_, i) => i).filter((i) => aliased[i] === 1);
   if (idx.length === 0) return null;
   const names = (list: number[]) => list.map((i) => `“${design[i].term}”`).join(", ");
-  const constant = idx.filter((i) => sd(design[i].values) === 0);
-  const collinear = idx.filter((i) => sd(design[i].values) !== 0);
+  // Exact equality, not SD = 0: at 1e-308 magnitudes the SD underflows to 0
+  // for varying values, which would misname a collinear predictor constant.
+  const constant = idx.filter((i) => identical(design[i].values));
+  const collinear = idx.filter((i) => !identical(design[i].values));
   const parts: string[] = [];
   if (constant.length > 0) {
     parts.push(

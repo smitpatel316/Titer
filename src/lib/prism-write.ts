@@ -3,9 +3,12 @@
 // Builds a Prism 10 `.prism` file (a ZIP of JSON + CSVs) from a Titer
 // project: data tables with their values, and the analyses Titer offers,
 // with their parameters. Graphs and layouts are NEVER written — Prism
-// stores them in an undocumented binary blob, and writing a fake
-// `data.bin` is forbidden. Fitted results are never written either:
-// Titer stores params, never results, and whether Prism recomputes on
+// stores them in an undocumented binary blob (`graphs/<uid>/data.bin`,
+// PCFFGRA4 in the corpus), and writing a fake `data.bin` is forbidden;
+// the write report names every graph/layout not written instead, and a
+// graphless project gets no such warning (seq 289). Fitted results are
+// never written either: Titer stores params, never results, and whether
+// Prism recomputes on
 // open is unknown until a Prism/Viewer read-back (test C-07, still open).
 //
 // Multiple t tests (`MULTIPLE_TWO_SAMPLE_TESTS`, seq 289 / 1.8 M1) are
@@ -74,7 +77,10 @@ import { groupRuns } from "./columns";
 import { isoDateOf, prismUnits, xZeroMs, type XConversion } from "./date-time";
 import { summaryFormatDef } from "./summary-format";
 import {
+  collectGraphsLayoutsNotWritten,
   formatWriteReport,
+  graphsLayoutsWarning,
+  unwrittenGraphNames,
   type PrismWriteIssue,
   type PrismWriteReport,
   type PrismWriteResult,
@@ -428,7 +434,17 @@ const replicateEntry = (
 
 export async function writePrism(project: ProjectFilePayload, appVersion: string): Promise<PrismWriteResult> {
   const issues: PrismWriteIssue[] = [];
-  const report: PrismWriteReport = { tables: [], analyses: [], analysesNotWritten: [], infoSheets: [], issues };
+  const report: PrismWriteReport = {
+    tables: [],
+    analyses: [],
+    analysesNotWritten: [],
+    // Seq 289 remainder: graphs/layouts are never written (undocumented
+    // binary blob), so every one is named in the report — collected up
+    // front so even a graph under a skipped table is accounted for.
+    ...collectGraphsLayoutsNotWritten(project),
+    infoSheets: [],
+    issues,
+  };
   const zip = new JSZip();
   const setJson = (path: string, value: unknown) => zip.file(path, JSON.stringify(value, null, 2));
 
@@ -456,7 +472,9 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     throw new Error("This project has no data tables to write — a .prism file with no tables isn't a Prism file.");
   }
 
+  const visitedTableIds = new Set<string>();
   for (const table of tables) {
+    visitedTableIds.add(table.id);
     const name = table.name;
     const displayName = `“${name}”`;
     const data = table.data;
@@ -476,6 +494,104 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       issues.push({
         severity: "warning",
         message: `${displayName} is a Multiple variables table — .prism has no separate table format for it in Titer's verified file corpus, so it was written as a Column table with all values and column names preserved; re-create it as a Multiple Variables table in Prism.`,
+      });
+      // The MV-only extras have no Column-table home either: calculated
+      // formulas (values are materialized into rows), hand-set variable
+      // types, categorical level orders and the label variable. Name
+      // whichever is present so the generic warning above is not the
+      // last word on them.
+      const mvBits: string[] = [];
+      if (data.calculated?.length) {
+        mvBits.push(
+          `calculated variables (${data.calculated.map((c) => c.name).join(", ")}) — their values are written, their formulas are not`,
+        );
+      }
+      if (data.variableTypes && Object.keys(data.variableTypes).length > 0) mvBits.push("per-column variable types");
+      if (data.levelOrder && Object.keys(data.levelOrder).length > 0) mvBits.push("categorical level orders");
+      if (data.labelVariable) mvBits.push(`its label variable “${data.labelVariable}”`);
+      if (mvBits.length) {
+        issues.push({
+          severity: "warning",
+          message: `${displayName} also loses ${mvBits.join("; ")} — not written to .prism.`,
+        });
+      }
+    }
+    // Presentation/metadata the .prism shape cannot carry is named, never
+    // dropped silently: cell background colors, per-column display decimals
+    // and grouped factor-C row bands stay in Titer; every value is written.
+    const cellBackgroundCount = data.cellBackgrounds ? Object.keys(data.cellBackgrounds).length : 0;
+    if (cellBackgroundCount > 0) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} has ${cellBackgroundCount} cell background color${cellBackgroundCount === 1 ? "" : "s"} — cell colors are not written to .prism; every value, colored cells included, is written.`,
+      });
+    }
+    if (data.decimals && Object.keys(data.decimals).length > 0) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} has per-column decimal places (${Object.keys(data.decimals).join(", ")}) — display decimals are not written to .prism; values are written at full precision.`,
+      });
+    }
+    if (data.rowGroups && data.rowGroups.length > 0) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} has factor-C row bands (${data.rowGroups.map((g) => g.name).join(", ")}) — Titer's writer does not write row bands to .prism, so the table was written without them; re-create the bands in Prism.`,
+      });
+    }
+    // Line breaks in a value or title are written verbatim (CSV-quoted /
+    // JSON string), but Prism labels are single-line: reading the file
+    // back collapses each break (and its surrounding whitespace) to one
+    // space (prism.ts cleanText — Prism's own model). Name it at write
+    // time so the coming-back-different value is never a surprise
+    // (fuzz/770).
+    const breakCount =
+      (/[\r\n]/.test(name) ? 1 : 0) +
+      data.columns.filter((c) => /[\r\n]/.test(c)).length +
+      data.rows.reduce((n, row) => n + row.filter((c) => typeof c === "string" && /[\r\n]/.test(c)).length, 0);
+    if (breakCount > 0) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} has ${breakCount} value${breakCount === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back. The breaks were written as-is.`,
+      });
+    }
+    // A day-first date X reading has no .prism home: the dates are written
+    // verbatim and the units/zero date ARE carried (dateTimeConversion
+    // below), but an ambiguous slash date re-reads month-first on open.
+    if (tableType === "xy" && data.xFormat === "date" && data.xConversion?.dayFirst === true) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} reads its date X day-first — that reading is not written to .prism, so ambiguous slash dates may read month-first when the file is opened; the units and zero date are written.`,
+      });
+    }
+    // Remaining Titer-only table state with no .prism home: a linked
+    // paste's live link (values written static), a simulation spec and
+    // provenance note, custom column widths, a frozen title column, an
+    // SD error format (SEM is the default on open) and a custom
+    // row-title heading; a computed (transform) table is written with
+    // its current values as a static table. Every value is written —
+    // name whichever is present so nothing vanishes unnamed. (Integer-
+    // only columns and hidden row titles joined the list in the
+    // round-trip audit: both editing/display state the .prism shape
+    // cannot carry, and both used to vanish unnamed.)
+    const droppedTableBits: string[] = [];
+    if (data.linkedPaste) droppedTableBits.push("its linked-paste link (values are written as static values)");
+    if (data.simulation) droppedTableBits.push("its simulation spec");
+    if (data.notes) droppedTableBits.push("its provenance note");
+    if (data.widths && Object.keys(data.widths).length > 0) droppedTableBits.push("custom column widths");
+    if (data.freezeTitle) droppedTableBits.push("its frozen title column");
+    if (data.integerColumns && Object.keys(data.integerColumns).length > 0) {
+      droppedTableBits.push(`its integer-only columns (${Object.keys(data.integerColumns).join(", ")})`);
+    }
+    if (data.hideRowTitles) droppedTableBits.push("its hidden row titles");
+    if (data.errorFormat === "sd") droppedTableBits.push("its SD error format (the SEM default applies on open)");
+    if (data.rowTitleHeader && data.rowTitleHeader !== data.columns[0]) {
+      droppedTableBits.push(`its row-title heading “${data.rowTitleHeader}”`);
+    }
+    if (table.transform) droppedTableBits.push("its transform link (written with its current values as a static table)");
+    if (droppedTableBits.length) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} has ${droppedTableBits.join("; ")} — not written to .prism; every value is written.`,
       });
     }
     // A nested table warns only if it actually flattens (seq 303): the
@@ -554,6 +670,15 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           (ci, k) => yColumns[ci].name.slice(yColumns[ci].name.lastIndexOf(":") + 1) === def.subcolumns[k],
         );
       const summaryDataFormat = suffixesMatch ? (def!.dataFormat ?? "y_replicates") : "y_replicates";
+      if (def !== null && !suffixesMatch) {
+        // The declared summary format's subcolumns are not what the columns
+        // hold, so the table writes as replicates — name the fallback
+        // instead of letting the declared format vanish silently.
+        issues.push({
+          severity: "warning",
+          message: `${displayName} declares the ${data.summaryFormat} summary format, but its columns do not hold ${def.subcolumns.join("/")} — it was written as replicates (y_replicates) with all values preserved; the declared format itself is not carried.`,
+        });
+      }
       sets = groups.map(({ title, columns: cols }) => ({
         title,
         columns: cols,
@@ -830,6 +955,13 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
   // names are collected here and disclosed as one warning each below.
   const holmSidakWritten: string[] = [];
   const bkyWritten: string[] = [];
+  // Analyses the table loop reaches (written or registered not-written) and
+  // those actually written — the sweep after the loop names every analysis
+  // the loop never reached (orphaned at the root, or under a table that was
+  // left out) instead of dropping it silently, and reports written-but-frozen
+  // sheets whose freeze state .prism cannot carry.
+  const visitedAnalysisIds = new Set<string>();
+  const writtenAnalysisIds = new Set<string>();
   // Seq 289: every analysis sheet gets a DISTINCT fenID, allocated here.
   // fenID is sheet position, not class (real Prism files never duplicate
   // one) — and Prism 11.2.0 SIGABRTs (uncaught ObjC exception) on Results
@@ -849,13 +981,26 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     usedFenIDs.add(fenID);
     return fenID;
   };
+  const seenAnalysisIds = new Set<string>();
   for (const table of tables) {
     const info = tableInfo.get(table.id);
-    if (!info) continue;
     const children = (project.childOrder[table.id] ?? [])
       .map((id) => project.nodes[id])
       .filter((n) => n?.type === "analysis");
+    if (!info) {
+      // The table was left out (no data columns): its analyses cannot be
+      // written either, and are named — never silently dropped (seq 289).
+      for (const node of children) {
+        seenAnalysisIds.add(node.id);
+        report.analysesNotWritten.push(
+          `${node.name} (${node.pluginAnalysisId ?? node.analysisType} — its table “${table.name}” was not written)`,
+        );
+      }
+      continue;
+    }
     for (const node of children) {
+      seenAnalysisIds.add(node.id);
+      visitedAnalysisIds.add(node.id);
       const params = (node.analysisParams ?? {}) as Record<string, unknown>;
       if (node.analysisType === "nonlinear-regression" && typeof params.model === "string") {
         const model = params.model as NonlinearModel;
@@ -952,10 +1097,69 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
               constraints: {},
               initialValues: {},
             },
+            // Seq 705: the Confidence tab's CI method round-trips.
+            ...(params.ciMethod === "profile" || params.ciMethod === "wald"
+              ? {
+                  confidence: {
+                    calcCI: true,
+                    calcSE: params.ciMethod === "wald",
+                    ciMethod: params.ciMethod === "profile" ? "PROFILE_LIKELIHOOD" : "WALD",
+                    confidenceLevel: 95.0,
+                    ciOutputFormat: "RANGE",
+                    calcCIForAmbiguous: false,
+                    ambiguityTestMethod: "CONDITION_NUMBER",
+                  },
+                }
+              : {}),
           },
         });
         setJson(`analyses/${analysisUid}/constants.json`, { "@class": "AnalysisConstants", version: "0.0.0" });
         report.analyses.push(node.name);
+        writtenAnalysisIds.add(node.id);
+        // The written .prism analysis carries the model, its input data and
+        // (seq 705) the CI method only — every other wizard setting the
+        // user chose is dropped. Name the non-default ones present so a
+        // "written" analysis never silently loses its fitting choices.
+        const nlregBits: string[] = [];
+        if (typeof params.x === "string") nlregBits.push(`its X variable “${params.x}”`);
+        if (Array.isArray(params.ys) && params.ys.length) nlregBits.push("its extra Y data sets");
+        if (typeof params.compareWith === "string") nlregBits.push(`its comparison with “${params.compareWith}”`);
+        if (typeof params.compare === "string") nlregBits.push("its curve comparison");
+        if (params.interpolate === true) nlregBits.push("its interpolate-unknowns setting");
+        if (typeof params.weights === "string" && params.weights !== "none") nlregBits.push(`its weights (${params.weights})`);
+        if (params.weightExponent !== undefined) nlregBits.push(`its weight exponent (${String(params.weightExponent)})`);
+        if (params.maxIterations !== undefined) nlregBits.push(`its maximum iterations (${String(params.maxIterations)})`);
+        if (typeof params.convergence === "string" && params.convergence !== "medium") nlregBits.push(`its convergence criterion (${params.convergence})`);
+        if (params.replicates === "means") nlregBits.push("its fit-replicates-as-means setting");
+        if (params.cleanedData === true) nlregBits.push("its cleaned-data table setting");
+        if (params.dontFit === true) nlregBits.push("its don't-fit setting");
+        if (params.fitXMin !== undefined || params.fitXMax !== undefined) nlregBits.push("its fit X-range restriction");
+        if (params.fixed && typeof params.fixed === "object" && Object.keys(params.fixed).length) nlregBits.push(`its fixed parameters (${Object.keys(params.fixed).join(", ")})`);
+        if (params.bounds && typeof params.bounds === "object" && Object.keys(params.bounds).length) nlregBits.push(`its bounds (${Object.keys(params.bounds).join(", ")})`);
+        if (params.fixedConstants && typeof params.fixedConstants === "object" && Object.keys(params.fixedConstants).length) nlregBits.push("its fixed-parameter info-constant hooks");
+        if (params.boundsConstants && typeof params.boundsConstants === "object" && Object.keys(params.boundsConstants).length) nlregBits.push("its bounds info-constant hooks");
+        if (typeof params.compareModel === "string") nlregBits.push("its model comparison");
+        if (Array.isArray(params.compareModels) && params.compareModels.length) nlregBits.push("its model comparisons");
+        if (params.centered === true) nlregBits.push("its centered-polynomial setting");
+        if (typeof params.fitMethod === "string" && params.fitMethod !== "least-squares") nlregBits.push(`its fit method (${params.fitMethod})`);
+        if (typeof params.difficultFitHandling === "string" && params.difficultFitHandling !== "unstable") nlregBits.push(`its difficult-fit handling (${params.difficultFitHandling})`);
+        if (params.reportDependency === true) nlregBits.push("its parameter-dependency reporting");
+        if (Array.isArray(params.globalY) && params.globalY.length) nlregBits.push("its shared (global) fit series");
+        if (Array.isArray(params.sharedParams)) nlregBits.push("its shared-parameter choice");
+        if (params.ligandConcentration !== undefined) nlregBits.push(`its ligand concentration (${String(params.ligandConcentration)})`);
+        if (params.ligandKd !== undefined) nlregBits.push(`its ligand Kd (${String(params.ligandKd)})`);
+        if (typeof params.ligandConcentrationConstant === "string") nlregBits.push("its ligand-concentration constant hook");
+        if (typeof params.ligandKdConstant === "string") nlregBits.push("its ligand-Kd constant hook");
+        if (params.fitKi === true) nlregBits.push("its Ki reporting");
+        if (params.rout === true) nlregBits.push(params.q !== undefined ? `its ROUT outlier removal (q=${String(params.q)}%)` : "its ROUT outlier removal");
+        if (params.ecx !== undefined) nlregBits.push(`its ECx reporting (${String(params.ecx)}%)`);
+        if (typeof params.customEquation === "string") nlregBits.push("its user-defined equation text");
+        if (nlregBits.length) {
+          issues.push({
+            severity: "warning",
+            message: `“${node.name}” was written without ${nlregBits.join("; ")} — the .prism analysis carries the model and its input data only, so those settings are not written; re-apply them in Prism.`,
+          });
+        }
       } else if (node.analysisType === "survival") {
         const analysisUid = crypto.randomUUID().toUpperCase();
         analysisUids.push(analysisUid);
@@ -1008,6 +1212,24 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         });
         setJson(`analyses/${analysisUid}/constants.json`, { "@class": "AnalysisConstants", version: "0.0.0" });
         report.analyses.push(node.name);
+        writtenAnalysisIds.add(node.id);
+        // The written survival analysis enables every survival test with
+        // Prism's own defaults — the Titer wizard's curve-test and
+        // correction choices (and any Multiple Variables time/status/group
+        // variables) are not carried. Name them so the widening is never
+        // silent.
+        const survBits: string[] = [];
+        if (typeof params.curveTest === "string") survBits.push(`its curve-test choice (${params.curveTest})`);
+        if (typeof params.correction === "string") survBits.push(`its correction choice (${params.correction})`);
+        if (typeof params.time === "string") survBits.push(`its follow-up-time variable “${params.time}”`);
+        if (typeof params.status === "string") survBits.push(`its event-status variable “${params.status}”`);
+        if (typeof params.groupBy === "string") survBits.push(`its grouping variable “${params.groupBy}”`);
+        if (survBits.length) {
+          issues.push({
+            severity: "warning",
+            message: `“${node.name}” was written with every survival test enabled — ${survBits.join("; ")} ${survBits.length === 1 ? "is" : "are"} not written to .prism, so Prism applies its own defaults on open.`,
+          });
+        }
       } else if (node.analysisType === "multiple-t-tests") {
         // Multiple t tests → MULTIPLE_TWO_SAMPLE_TESTS, params-only like
         // NLREG/survival: isCalculated false, resultSheets [], no
@@ -1134,9 +1356,101 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         if (mcType === "STATISTICAL") holmSidakWritten.push(node.name);
         else bkyWritten.push(node.name);
         report.analyses.push(node.name);
+        writtenAnalysisIds.add(node.id);
+        if (params.q !== undefined) {
+          issues.push({
+            severity: "warning",
+            message: `“${node.name}” was written without its desired FDR q (${String(params.q)}%) — the .prism file carries the corpus discovery level instead, and Prism recomputes the q-values on open.`,
+          });
+        }
       } else {
-        report.analysesNotWritten.push(`${node.name} (${node.analysisType} — not yet supported in Prism)`);
+        // Plugin analyses carry no analysisType — name the plugin id, not
+        // "undefined", so the registry entry says what was dropped.
+        report.analysesNotWritten.push(
+          `${node.name} (${node.pluginAnalysisId ?? node.analysisType ?? "analysis"} — not yet supported in Prism)`,
+        );
       }
+    }
+  }
+
+  // Every analysis must be accounted for: nodes the loop never reached —
+  // orphaned analyses at the project root, and analyses under a table that
+  // was left out (no data columns) — are registered here, never dropped
+  // silently. Written-but-frozen sheets are named too: their freeze state
+  // has no .prism representation, so they are live again on open.
+  for (const node of Object.values(project.nodes)) {
+    if (node.type !== "analysis" || visitedAnalysisIds.has(node.id)) continue;
+    const label = node.pluginAnalysisId ?? node.analysisType ?? "analysis";
+    const parent = node.parentId ? project.nodes[node.parentId] : undefined;
+    const reason = node.orphaned
+      ? "orphaned (its source table was deleted) — not written"
+      : parent?.type === "table" && !tableInfo.has(parent.id)
+        ? `its table “${parent.name}” was left out — not written`
+        : "it is not under any written table — not written";
+    report.analysesNotWritten.push(`${node.name} (${label} — ${reason})`);
+  }
+  const frozenWritten: string[] = [];
+  for (const t of tables) if (t.frozen && tableInfo.has(t.id)) frozenWritten.push(t.name);
+  for (const node of Object.values(project.nodes)) {
+    if (node.type === "analysis" && node.frozen && writtenAnalysisIds.has(node.id)) frozenWritten.push(node.name);
+  }
+  for (const infoNode of infoNodes) if (infoNode.frozen) frozenWritten.push(infoNode.name);
+  if (frozenWritten.length) {
+    issues.push({
+      severity: "warning",
+      message: `Frozen sheets were written without their freeze state (${frozenWritten.length}): ${frozenWritten.join("; ")} — a .prism file does not carry Titer's freeze state, so these sheets are live again on open.`,
+    });
+  }
+
+  // Titer-local presentation on a sheet — the user's note on it, its
+  // tags, its Navigator highlight, floating sticky notes — has no
+  // .prism home, on tables, analyses and info sheets alike. Graphs,
+  // figures and flow samples are already named as not written below, so
+  // they are excluded here. Name the categories present (never the
+  // note content); written-on-open values are unaffected. Colored
+  // result cells on a written analysis are likewise presentation-only.
+  for (const node of Object.values(project.nodes)) {
+    if (node.type === "graph" || node.type === "figure" || node.type === "sample") continue;
+    const bits: string[] = [];
+    if (node.notes) bits.push("its note");
+    if (node.tags?.length) bits.push(`its tags (${node.tags.join(", ")})`);
+    if (node.highlight) bits.push("its highlight");
+    if (node.floatingNotes?.length) {
+      bits.push(`${node.floatingNotes.length} floating note${node.floatingNotes.length === 1 ? "" : "s"}`);
+    }
+    if (bits.length) {
+      issues.push({
+        severity: "warning",
+        message: `“${node.name}” has ${bits.join("; ")} — not written to .prism.`,
+      });
+    }
+  }
+  for (const node of Object.values(project.nodes)) {
+    if (node.type !== "analysis" || !writtenAnalysisIds.has(node.id)) continue;
+    const resultColorCount = node.resultCellBackgrounds ? Object.keys(node.resultCellBackgrounds).length : 0;
+    if (resultColorCount > 0) {
+      issues.push({
+        severity: "warning",
+        message: `“${node.name}” has ${resultColorCount} colored result cell${resultColorCount === 1 ? "" : "s"} — result cell colors are not written to .prism.`,
+      });
+    }
+  }
+  // Tables and info sheets the root-order loops never reached (missing
+  // from rootOrder) are left out entirely — name them, like the
+  // unvisited analyses above, instead of dropping them silently.
+  const writtenInfoIds = new Set(infoNodes.map((n) => n.id));
+  for (const node of Object.values(project.nodes)) {
+    if (node.type === "table" && !visitedTableIds.has(node.id)) {
+      issues.push({
+        severity: "warning",
+        message: `“${node.name}” is missing from the project order — the table was left out and not written to .prism.`,
+      });
+    }
+    if (node.type === "info" && !writtenInfoIds.has(node.id)) {
+      issues.push({
+        severity: "warning",
+        message: `“${node.name}” is missing from the project order — the info sheet was left out and not written to .prism.`,
+      });
     }
   }
 
@@ -1165,11 +1479,64 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       message: `Multiple t tests with FDR correction (${bkyWritten.length} written) use Prism's two-stage Benjamini-Krieger-Yekutieli method instead of Titer's Benjamini-Hochberg — the q-values Prism computes on open will differ from Titer's.`,
     });
   }
-  issues.push({
-    severity: "warning",
-    message:
-      "Graphs and layouts are not written — Prism stores them in a binary format it does not document. Re-create them in Prism from the tables.",
-  });
+  const graphsWarning = graphsLayoutsWarning(
+    report,
+    "Prism stores them in a binary format it does not document.",
+    unwrittenGraphNames(project),
+  );
+  if (graphsWarning) issues.push(graphsWarning);
+  // The graphs/layouts warning above already names every graph and
+  // figure once (its labelled detail list) — no per-kind restatement
+  // here, or each is named two to three times in one report. What it
+  // does not cover still gets named item by item: flow samples, saved
+  // layout style presets and project scripts are none of them written,
+  // and none of them may vanish unnamed. Naming follows seq 289 /
+  // PR #42: a Titer figure node is a Prism "layout" (its
+  // `layoutsNotWritten`), while `savedLayouts` are Titer's own
+  // graph-style presets — never just "layouts", so the two are not
+  // conflated when both warnings appear.
+  const allNodes = Object.values(project.nodes);
+  const sampleNames = allNodes.filter((n) => n.type === "sample").map((n) => n.name);
+  if (sampleNames.length) {
+    issues.push({
+      severity: "warning",
+      message: `Flow samples not written (${sampleNames.length}): ${sampleNames.join("; ")} — a .prism file carries no flow samples.`,
+    });
+  }
+  if (project.savedLayouts?.length) {
+    issues.push({
+      severity: "warning",
+      message: `Saved layout style presets not written (${project.savedLayouts.length}): ${project.savedLayouts.map((l) => l.name).join("; ")} — a .prism file carries no Titer style presets.`,
+    });
+  }
+  if (project.scripts?.length) {
+    issues.push({
+      severity: "warning",
+      message: `Project scripts not written (${project.scripts.length}): ${project.scripts.map((s) => s.name).join("; ")} — .prism does not carry Titer scripts.`,
+    });
+  }
+  // Project-level blocks with no .prism home — the template envelope, the
+  // project name and any forward-compat unknown keys — are named too, so
+  // exporting never silently strips them.
+  if (project.template) {
+    issues.push({
+      severity: "warning",
+      message: `Template details not written: “${project.template.name ?? "(unnamed)"}” (${project.template.kind}) — a .prism file carries no template block, so the sheets were written as a plain project.`,
+    });
+  }
+  if (project.projectName) {
+    issues.push({
+      severity: "warning",
+      message: `Project name not written: “${project.projectName}” — a .prism file carries no project name in Titer's verified file corpus.`,
+    });
+  }
+  const unknownKeys = [...Object.keys(project.fileUnknowns ?? {}), ...Object.keys(project.projectUnknowns ?? {})];
+  if (unknownKeys.length) {
+    issues.push({
+      severity: "warning",
+      message: `Unknown file/project keys not written (${unknownKeys.length}): ${unknownKeys.join(", ")} — future-version data a .prism file cannot carry.`,
+    });
+  }
 
   // Info sheets: one `info/<uid>/sheet.json` each, listed in document.json's
   // sheets.info — the shape the importer reads (an InfoSheet with title,
@@ -1186,6 +1553,35 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     const infoUid = crypto.randomUUID().toUpperCase();
     infoUids.push(infoUid);
     titles[infoUid] = { title: infoNode.name };
+    if (infoNode.info?.linkedTableId) {
+      issues.push({
+        severity: "warning",
+        message: `“${infoNode.name}” is linked to one table — the link is not written to .prism (info sheets are project-level there), so it comes back unlinked; its constants and sheet notes are written.`,
+      });
+    }
+    // A constant's own notes (script-only, seq 228) are NOT written: no
+    // verified Prism file carries a `notes` field on an info constant
+    // (real Prism 11 corpus constants are name + value only), and writing
+    // an invented field into a .prism file risks Prism rejecting or
+    // silently discarding it. Name the constants instead of dropping
+    // their notes silently; names, values and the sheet notes are written.
+    // A nameless constant can't be hooked by name and Titer's own importer
+    // drops it on open — leave it out here (mirroring .pzfx) and name the
+    // loss, instead of writing a constant that vanishes on the way back.
+    const blankConstants = (infoNode.info?.constants ?? []).filter((c) => c.name.trim() === "");
+    if (blankConstants.length) {
+      issues.push({
+        severity: "warning",
+        message: `“${infoNode.name}” has ${blankConstants.length} info constant${blankConstants.length === 1 ? "" : "s"} with no name — left out of the .prism file; a nameless constant can't be referenced or re-imported.`,
+      });
+    }
+    const notedConstants = (infoNode.info?.constants ?? []).filter((c) => c.notes);
+    if (notedConstants.length) {
+      issues.push({
+        severity: "warning",
+        message: `“${infoNode.name}” has notes on ${notedConstants.length} info constant${notedConstants.length === 1 ? "" : "s"} (${notedConstants.map((c) => c.name).join(", ")}) — constant notes are not written to .prism, so they stay in Titer; the constant names and values and the sheet notes are written.`,
+      });
+    }
     setJson(`info/${infoUid}/sheet.json`, {
       "@class": "InfoSheet",
       $id: "sheets/info_sheet/info_sheet.schema.json",
@@ -1200,7 +1596,12 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         endCell: { row: 0, column: 0 },
         startCell: { row: 0, column: 0 },
       },
-      constants: (infoNode.info?.constants ?? []).map((c) => ({ name: c.name, value: c.value })),
+      // Name + value only — the verified Prism constant shape. A
+      // constant's own notes are warned about above, never written as an
+      // invented `notes` field Prism has not been verified to accept.
+      constants: (infoNode.info?.constants ?? [])
+        .filter((c) => c.name.trim() !== "")
+        .map((c) => ({ name: c.name, value: c.value })),
     });
     report.infoSheets.push(infoNode.name);
   }

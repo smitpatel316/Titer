@@ -11,7 +11,7 @@
 import type { GraphModule } from ".";
 import type { GraphOptions } from "../../store/types";
 import type { Column } from "../../lib/dataset";
-import { groupedBarLayout, rowCountOf, rowLabels, type Paint } from "./plot-helpers";
+import { addNote, groupedBarLayout, rowCountOf, rowLabels, type Paint } from "./plot-helpers";
 import type { GraphFigure } from ".";
 
 export const powStacked: GraphModule = {
@@ -47,7 +47,7 @@ export const powStacked: GraphModule = {
         hoverinfo: "x+y",
       };
     });
-    return {
+    const fig: GraphFigure = {
       data,
       layout: {
         ...groupedBarLayout(
@@ -59,5 +59,38 @@ export const powStacked: GraphModule = {
         barmode: "stack",
       },
     };
+    // A negative part stacks downward where a pie would drop it (seq 361):
+    // name it, so the downward segment is read as data, not a rendering
+    // error. The claim follows the plotted (shown) values, not the raw
+    // ones: in percent mode a zero total leaves every part undrawn and a
+    // negative total flips each share's sign, so neither may be described
+    // as a downward negative part. ("Stack" mode also stacks a negative
+    // segment downward from the running top, not below the axis.)
+    const shownAt = (r: number, ci: number) => {
+      const v = columns[ci].byRow[r];
+      return v == null || (percent && totals[ci] === 0) ? null : percent ? (100 * v) / totals[ci] : v;
+    };
+    const negatives = labels.flatMap((label, r) =>
+      columns.flatMap((_, ci) => {
+        const shown = shownAt(r, ci);
+        return shown != null && shown < 0 ? [`“${label}” in “${columns[ci].name}”`] : [];
+      }),
+    );
+    const sentences: string[] = [];
+    if (negatives.length)
+      sentences.push(
+        `Negative part${negatives.length === 1 ? "" : "s"} stack downward: ${negatives.join(", ")}.`,
+      );
+    if (percent)
+      columns.forEach((c, ci) => {
+        if (totals[ci] === 0)
+          sentences.push(`“${c.name}” totals 0, so its percentages are undefined and its parts are not drawn.`);
+        else if (totals[ci] < 0)
+          sentences.push(
+            `“${c.name}” totals ${totals[ci]} (below 0), so its percentages have the opposite sign to its values.`,
+          );
+      });
+    if (sentences.length) addNote(fig, sentences.join(" "), options);
+    return fig;
   },
 };

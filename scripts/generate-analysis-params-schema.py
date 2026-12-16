@@ -111,7 +111,9 @@ ENUM_OVERRIDES = {
     ("dose-response-special", "model"): ARRAYS["DOSE_RESPONSE_SPECIAL_MODELS"],
     ("correlation", "method"): ARRAYS["CORRELATION_METHODS"],
     ("correlation-matrix", "method"): ARRAYS["CORRELATION_METHODS"],
-    ("monte-carlo", "method"): ARRAYS["CORRELATION_METHODS"],
+    # Monte Carlo repeats only Pearson/Spearman (its wizard offers just
+    # those, PARAM_CHOICES says the same); Kendall is a correlation-only method.
+    ("monte-carlo", "method"): ["pearson", "spearman"],
     ("spline-lowess", "method"): ["spline", "lowess"],
     ("outliers", "method"): ["rout", "grubbs"],
     ("p-value-stack", "method"): ARRAYS["P_VALUE_STACK_METHODS"],
@@ -126,7 +128,7 @@ ENUM_OVERRIDES = {
     ("three-way-anova", "posthoc"): ARRAYS["THREE_WAY_POSTHOCS"],
     ("nested-anova", "posthoc"): POSTHOCS + ["fdr"],
     ("nested-anova", "comparisonScope"): ["all", "control", "selected"],
-    ("multifactor-anova", "posthoc"): ["none", "tukey", "bonferroni"],
+    ("multifactor-anova", "posthoc"): ARRAYS["MULTIFACTOR_POSTHOCS"],
     # The merged `correction` PARAMS list admits every family's values (seq
     # 193 widened it for multiple-t-tests), so each family's enum is narrowed
     # here: survival only offers holm/fdr/none, multiple-t-tests the full
@@ -274,13 +276,15 @@ INTERFACE_TO_TYPE = {
     "Cox": "cox",
 }
 
-# ── project-file.ts: PARAMS kinds, key lists, defaults, choices ──────
-PF = read("src/lib/project-file.ts")
+# ── project-file-params.ts: PARAMS kinds, key lists, defaults, choices ──────
+# (the tables moved out of project-file.ts in the track-20 modularization;
+# the generator still read the old file and failed on origin/main.)
+PF = read("src/lib/project-file-params.ts")
 
 
 def parse_params_table(src):
-    """The PARAMS const: key -> kind descriptor."""
-    m = re.search(r"const PARAMS = \{(.*?)\n\} satisfies Record<ParamKey, ParamKind>;", src, re.S)
+    """The PARAMS const (project-file-params.ts since the modularization): key -> kind descriptor."""
+    m = re.search(r"(?:export )?const PARAMS = \{(.*?)\n\} satisfies Record<ParamKey, ParamKind>;", src, re.S)
     assert m, "PARAMS table not found"
     body = re.sub(r"//[^\n]*", "", m.group(1))
     out = {}
@@ -319,7 +323,7 @@ PARAMS = parse_params_table(PF)
 def parse_record_of_strings(src, name):
     """`const NAME: Record<string, Record<string, ...>> = { "type": {...}, ... }`
     with flat scalar values only."""
-    m = re.search(r"const " + name + r"[^=]*= \{(.*?)\n\};", src, re.S)
+    m = re.search(r"(?:export )?const " + name + r"[^=]*= \{(.*?)\n\};", src, re.S)
     assert m, f"{name} not found"
     body = m.group(1)
     out = {}
@@ -454,7 +458,7 @@ PARAM_CHOICES = parse_param_choices(read("src/lib/param-choices.ts"))
 
 
 def parse_keys_by_analysis(src):
-    m = re.search(r"const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey\[\]> = \{(.*?)\n\};", src, re.S)
+    m = re.search(r"(?:export )?const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey\[\]> = \{(.*?)\n\};", src, re.S)
     assert m, "PARAM_KEYS_BY_ANALYSIS not found"
     body = m.group(1)
     out = {}
@@ -561,11 +565,19 @@ for f in (ROOT / "src/stats").rglob("*.ts"):
 #  rm-anova.ts: posthocIn() returns "none" when posthoc is omitted
 #  effectSizes (seq 161): every runner reports them unless
 #    `params?.effectSizes === false` (column specs via the raw params;
-#    anova / compare-two-groups / one-sample-t also carry it in DEFAULTS).
+#    anova / compare-two-groups / one-sample-t also carry it in DEFAULTS;
+#    multifactor-anova.ts and nested-anova.ts check `=== false` inline —
+#    sweep 128, their defaults were missing from the schema).
+#  multifactor-anova.ts: `params?.fdrMethod ?? "bh"`, `params?.fdrQ ?? 5`
+#    (the FDR posthoc's method and Q when omitted).
 RUNNER_FALLBACKS = {
     ("rm-anova", "effectSizes"): True,
     ("two-way-anova", "effectSizes"): True,
     ("three-way-anova", "effectSizes"): True,
+    ("multifactor-anova", "effectSizes"): True,
+    ("nested-anova", "effectSizes"): True,
+    ("multifactor-anova", "fdrMethod"): "bh",
+    ("multifactor-anova", "fdrQ"): 5,
     ("chi-square", "effectSizes"): True,
     ("chi-square", "oddsRatio"): "fisher",
     ("correlation-matrix", "effectSizes"): True,

@@ -978,7 +978,7 @@ pub async fn mcp_send_saved_feedback(
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
         .find(|v| v.get("feedback_id").and_then(|v| v.as_str()) == Some(feedback_id.as_str()));
     let Some(entry) = entry else {
-        return Err("That feedback report is no longer saved on this Mac.".into());
+        return Err("That feedback report is no longer saved on this machine.".into());
     };
     Ok(feedback_share_result(&dir, &feedback_server_url(), &entry).await)
 }
@@ -1061,7 +1061,7 @@ pub async fn mcp_autostart_if_opted_in(app: AppHandle) {
 // stdio bridge is untouched — it stays a byte-forwarder (contract
 // §11.2) and naturally advertises only what the server advertises.
 //
-// Groups, not 74 checkboxes: every tool belongs to exactly one group
+// Groups, not one checkbox per tool: every tool belongs to exactly one group
 // (the unit test `allowlist_groups_cover_all_tools_once` pins the
 // inventory), so the enabled groups fully determine the advertised set.
 // The `destructive` group holds the two tools that delete a whole node
@@ -1092,7 +1092,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "read",
         label: "Read project data",
-        description: "List projects, tables and automatic backups; read summaries, results and graphs.",
+        description: "List projects, tables, plugin analyses and automatic backups; read summaries, results and graphs.",
         tools: &[
             "titer_list_projects",
             "titer_list_tables",
@@ -1106,13 +1106,13 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "read_more",
         label: "Read more",
-        description: "Figures, info sheets, the activity and error logs, and job status.",
+        description: "Figures, info sheets, and the activity and error logs.",
         tools: &["titer_read_figure", "titer_read_info_sheet", "titer_read_activity", "titer_read_error_log"],
     },
     AllowlistGroup {
         id: "feedback",
         label: "Send feedback",
-        description: "Report a missing feature or a bug to the Titer team. Not a read: the report is always saved on this Mac, and sent to the feedback server only when feedback sharing is on.",
+        description: "Report a missing feature or a bug to the Titer team. Not a read: the report is always saved on this machine, and sent to the feedback server only when feedback sharing is on.",
         tools: &["titer_send_feedback"],
     },
     AllowlistGroup {
@@ -1154,6 +1154,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_create_table",
             "titer_write_table",
             "titer_edit_table",
+            "titer_check_table_compatibility",
             "titer_convert_to_nested",
             "titer_convert_nested_import",
             "titer_freeze_table",
@@ -1182,6 +1183,9 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_recommend_tests",
             "titer_apply_method",
             "titer_apply_wand",
+            "titer_batch_run_analysis",
+            "titer_run_workflow",
+            "titer_draft_workflow",
             "titer_read_job",
             "titer_list_jobs",
             "titer_cancel_job",
@@ -1193,6 +1197,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
         description: "Build, update and clone graphs; save, apply and manage graph layouts; make figures and info sheets; freeze graphs and figures; draw and add sticky notes.",
         tools: &[
             "titer_build_graph",
+            "titer_create_graph",
             "titer_update_graph",
             "titer_clone_graph",
             "titer_unify_graphs",
@@ -1224,7 +1229,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "export",
         label: "Export",
-        description: "Export graphs, figures and tables to files.",
+        description: "Export graphs, figures and tables to files, and copy graphs and tables to the clipboard.",
         tools: &[
             "titer_export_graph",
             "titer_export_figure",

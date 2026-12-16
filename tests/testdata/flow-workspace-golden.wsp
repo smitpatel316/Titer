@@ -218,7 +218,7 @@
         <transforms:linear transforms:minRange="0" transforms:maxRange="262144" gain="1">
           <data-type:parameter data-type:name="FSC-A"/>
         </transforms:linear>
-        <transforms:log transforms:offset="0" transforms:decades="4.5">
+        <transforms:log transforms:offset="8.289721149471797" transforms:decades="4.5">
           <data-type:parameter data-type:name="SSC-A"/>
         </transforms:log>
       </Transformations>
@@ -236,10 +236,10 @@
           <Population name="Lymph" annotation="" owningGroup="All Samples" expanded="1">
             <Gate gating:id="ID21">
               <gating:RectangleGate eventsInside="1" percentX="0" percentY="0" gating:id="ID21">
-                <gating:dimension gating:min="30000" gating:max="80000">
+                <gating:dimension gating:min="30000" gating:max="80000.00000000001">
                   <data-type:fcs-dimension data-type:name="FSC-A"/>
                 </gating:dimension>
-                <gating:dimension gating:min="9999.999996584376" gating:max="39999.999992972436">
+                <gating:dimension gating:min="9999.999996584376" gating:max="39999.99999297248">
                   <data-type:fcs-dimension data-type:name="SSC-A"/>
                 </gating:dimension>
               </gating:RectangleGate>

@@ -33,7 +33,7 @@ export {
   formatFlowValue,
 } from "./summary";
 // FlowJo track, seq 450 (F3): the gating engine + Gating-ML 2.0.
-export type { FlowGateEvaluation } from "./gating";
+export type { FlowGateEvaluation, GatingMlCompensation, GatingMlImport } from "./gating";
 export {
   createPopulation,
   deletePopulation,
@@ -62,6 +62,8 @@ export type {
   ResolvedFlowTransform,
 } from "./transforms";
 export {
+  FLOW_TRANSFORM_CONVENTION_CURRENT,
+  FLOW_TRANSFORM_CONVENTION_LEGACY,
   FLOW_TRANSFORM_DEFAULTS,
   applyFlowTransform,
   applyTransformToColumn,
@@ -70,6 +72,7 @@ export {
   formatFlowTick,
   invertTransformValue,
   resolveTransform,
+  stampCurrentTransformConvention,
   transformFromRef,
 } from "./transforms";
 // FlowJo track, F3 (wsp): the FlowJo v10 .wsp workspace writer.
@@ -87,3 +90,9 @@ export {
 // FlowJo track, seq 635 (2.0.15): the FCS 3.1 export writer.
 export type { FlowFcsExportArgs, FlowFcsExportSummary } from "./fcs-export";
 export { exportFcs, fcsExportFileName } from "./fcs-export";
+// FlowJo track, seq 707: the .wsp workspace reader.
+export type { ParseFlowWorkspaceResult, ParsedWorkspaceSample } from "./wsp-reader";
+export { parseFlowWorkspace } from "./wsp-reader";
+// FlowJo track, seq 708: compensation from single-stain controls.
+export type { CompensationControl, SpilloverMatrix } from "./compensation";
+export { estimateSpilloverFromControls } from "./compensation";

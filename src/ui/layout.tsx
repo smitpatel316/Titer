@@ -40,6 +40,7 @@ export function SidePanel({
   open,
   width,
   minWidth,
+  maxWidth,
   onResize,
   header,
   footer,
@@ -51,6 +52,7 @@ export function SidePanel({
   open: boolean;
   width: number;
   minWidth: number;
+  maxWidth: number;
   onResize: (width: number, open: boolean) => void;
   header: React.ReactNode;
   footer?: React.ReactNode;
@@ -103,8 +105,31 @@ export function SidePanel({
         <div className={cn("min-h-0 flex-1", scrolls ? "overflow-y-auto" : "flex flex-col")}>{children}</div>
         {footer && <div className="shrink-0 px-2 py-2">{footer}</div>}
       </div>
+      {/* eslint-disable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex -- APG window splitter: a focusable separator resized with the arrow keys */}
       <div
-        className={cn("absolute inset-y-0 w-1.5 cursor-col-resize", side === "left" ? "right-0" : "left-0")}
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={side === "left" ? "Resize sidebar" : "Resize inspector"}
+        aria-valuemin={minWidth}
+        aria-valuemax={maxWidth}
+        aria-valuenow={Math.min(maxWidth, Math.max(minWidth, width))}
+        tabIndex={0}
+        onKeyDown={(e) => {
+          const step = e.key === "ArrowRight" ? 8 : e.key === "ArrowLeft" ? -8 : 0;
+          if (!step) {
+            // Consume the orthogonal arrows: unconsumed, they reach the
+            // graph view's window handler and nudge a selected drawing.
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();
+            return;
+          }
+          e.preventDefault();
+          // → widens a left panel and narrows a right one, toward the sheet.
+          onResize(width + (side === "left" ? step : -step), true);
+        }}
+        className={cn(
+          "absolute inset-y-0 w-1.5 cursor-col-resize focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none",
+          side === "left" ? "right-0" : "left-0",
+        )}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -116,6 +141,7 @@ export function SidePanel({
         onPointerCancel={() => setResizingTo(false)}
         onDoubleClick={fit}
       />
+      {/* eslint-enable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
     </aside>
   );
 }
@@ -125,6 +151,10 @@ type SidebarItemProps = Omit<React.ComponentProps<"div">, "title" | "onToggle"> 
   /** Its tags' colors, as dots after its name (the Finder's). */
   tags?: string[];
   title: string;
+  /** The row's tooltip when it says more than the visible name: a child
+   *  sheet's source ("Graph 1 — from Data 1", seq 318). The name itself
+   *  stays the text and the rename value. */
+  titleText?: string;
   selected: boolean;
   /** A sheet highlight (v2 item 18): its dot and its row's soft tint. The tint
    *  stays off the selected row, whose selection color already marks it. */
@@ -152,6 +182,7 @@ export function SidebarItem({
   icon,
   tags,
   title,
+  titleText,
   selected,
   highlight,
   open = true,
@@ -171,10 +202,13 @@ export function SidebarItem({
         style={!selected && highlight ? { backgroundColor: highlight.tint } : undefined}
         className={cn(
           "flex h-7 items-center gap-1.5 rounded-md pr-2 pl-1 text-regular",
-          selected && "bg-separator group-focus:bg-accent group-focus:text-white",
+          selected && "bg-separator group-focus:bg-accent group-focus:text-on-accent",
           className,
         )}
         {...props}
+        role="treeitem"
+        aria-selected={selected}
+        aria-expanded={hasChildren ? open : undefined}
       >
         {highlight && (
           <span
@@ -187,6 +221,7 @@ export function SidebarItem({
         <button
           type="button"
           tabIndex={-1}
+          aria-expanded={hasChildren ? open : undefined}
           aria-label={open ? "Collapse" : "Expand"}
           onClick={(e) => {
             e.stopPropagation();
@@ -194,22 +229,22 @@ export function SidebarItem({
           }}
           onPointerDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-          className={cn("text-secondary", selected && "group-focus:text-white", !hasChildren && "invisible")}
+          className={cn("text-secondary", selected && "group-focus:text-on-accent", !hasChildren && "invisible")}
         >
           <CaretRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
         </button>
-        <span className={cn("text-secondary", selected && "group-focus:text-white group-focus:[&>svg]:text-white")}>
+        <span className={cn("text-secondary", selected && "group-focus:text-on-accent group-focus:[&>svg]:text-on-accent")}>
           {icon}
         </span>
         {renaming ? (
           <NameField name={title} onDone={onRename!} suggestions={suggestions} />
         ) : (
           <>
-            <span className="truncate" title={title}>
+            <span className="truncate" title={titleText ?? title}>
               {title}
             </span>
             {suffix && (
-              <span className={cn("shrink-0 text-secondary", selected && "group-focus:text-white")}>{suffix}</span>
+              <span className={cn("shrink-0 text-secondary", selected && "group-focus:text-on-accent")}>{suffix}</span>
             )}
           </>
         )}

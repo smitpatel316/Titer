@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/macOS-13.3%2B-555?logo=apple" alt="macOS 13.3 or later">
   <img src="https://img.shields.io/badge/Ubuntu-22.04%2B-555?logo=ubuntu" alt="Ubuntu 22.04 or later">
   <img src="https://img.shields.io/badge/Windows-10%2B-555?logo=windows" alt="Windows 10 or later">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-555" alt="License: GPL-3.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-555" alt="License: GPL-3.0-or-later"></a>
 </p>
 
 [![DOI](https://zenodo.org/badge/doi/10.5281/zenodo.24569160.svg)](https://doi.org/10.5281/zenodo.24569160)
@@ -75,7 +75,10 @@ the third-party notices (`THIRD-PARTY-NOTICES.md`).
 
 Requires macOS 13.3 (Ventura) or later, Ubuntu 22.04 or later for the Linux
 AppImage (which needs `libfuse2` — `libfuse.so.2` — or run it with
-`--appimage-extract-and-run`), or Windows 10 or later (64-bit). On a Mac, open the DMG and drag **Titer** into the
+`--appimage-extract-and-run`; make the downloaded file executable with
+`chmod +x` before first run), or Windows 10 or later (64-bit) — the installer
+is unsigned, so if SmartScreen blocks it, choose **More info → Run anyway**.
+On a Mac, open the DMG and drag **Titer** into the
 **Applications** folder. Titer is signed ad hoc (not notarized by Apple), so macOS may ask you to confirm the first time you open it.
 
 ### Opening Titer the first time (macOS)
@@ -90,7 +93,7 @@ The **Open Anyway** button only appears after a blocked launch attempt, and only
 
 This is a first-open step for macOS 13.3 (Ventura) and later, the minimum Titer supports — you may need to repeat it after an update. Only do it for the official download (the releases page or titer.smitpatel.net); never override macOS security for a copy from anywhere else.
 
-The last published [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.0.32/Titer-2.0.32-x64.dmg) is v2.0.32.
+The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.6.2/Titer-2.6.2-x64.dmg) is v2.6.2.
 
 When a new version is out, Titer tells you (Titer › Check for Updates…). On a Mac
 it downloads, verifies and installs the update for you, then relaunches with your
@@ -130,12 +133,11 @@ And a spreadsheet that feels like one:
 
 ### Analyses
 
-**61 analyses**, together covering all 56 analyses in GraphPad Prism 10's catalogue —
-every test, fit, and model Prism lists has an equivalent here — and Titer adds a few of
-its own, like K-means clustering. The numbers themselves are checked against
-Prism's own saved results and against reference values: the test suite runs 2565 checks
-(1726 checks, 30 Prism-format, 31 Prism-write, 553 reference results — all matching —
-5 parity, 220 package), and is green.
+**62 analyses**, together covering the analyses in GraphPad Prism 10's catalogue,
+and Titer adds a few of its own, like K-means clustering. The numbers themselves are checked against
+Prism's own saved results and against reference values: the main test suite
+alone runs over 2,100 checks — alongside Prism-format, Prism-write,
+reference-result, parity and package suites — and is green.
 
 - **Guided:** an assistant asks which data sets to analyze, whether they are paired and whether they follow a
   normal distribution (or checks it for you), then runs the right test
@@ -196,7 +198,7 @@ Prism's own saved results and against reference values: the test suite runs 2565
 
 ### Graphs
 
-**58 graph types**, all drawn from your tables and analyses:
+**66 graph types** (61 in the standard pickers, plus 5 opt-in FlowJo types), all drawn from your tables and analyses:
 
 - **Column and grouped data:** dot plots, before-and-after plots, box and violin plots,
   mean-with-error plots, grouped bars, grouped scatter, grouped before-and-after,
@@ -245,7 +247,7 @@ Prism's own saved results and against reference values: the test suite runs 2565
   axis), draw reference lines (a control's level, a threshold) with
   their text, gridlines (none, major, or major + minor, per axis) and tick
   direction, length and interval, white or transparent background
-- **Export** as PNG, JPG, SVG, PDF or TIFF at 150, 300, 600, 900 or 1200 DPI, at their true
+- **Export** as PNG, JPG, SVG, PDF, TIFF, EPS or BMP at 100, 150, 300, 600, 900 or 1200 DPI (vector formats have no DPI), at their true
   printed size; or copy and paste into Keynote, PowerPoint or Word; or send a graph
   straight to Word or PowerPoint in one click
 
@@ -285,14 +287,14 @@ without retyping data.
 - **Honest beta notes:** saving back to `.prism` carries data tables, analysis parameters
   and info sheets, but not graphs, layouts or fitted results. Written files open in real
   Prism 11.2.0 — the crash-causing omissions found in testing (notably the required
-  `selectedCellsRange` on info sheets) are fixed. Prism coverage is 94.5% and climbing.
+  `selectedCellsRange` on info sheets) are fixed. Prism 11 parity is 452 of 470 tracked items (96.2%).
 - **Titer's own format** is plain JSON (`.hlx`), so your data are never locked in.
 
 ### Automation and organization
 
 - **Prism scripts:** automate Titer without programming, using Prism-script commands
-  (ExportTIF/BMP/CSV/TXT are supported; Windows-only and legacy Prism commands are
-  documented as unsupported)
+  (ExportTIF and ExportBMP are supported, and ExportTable writes the current table
+  as CSV; Windows-only and legacy Prism commands are documented as unsupported)
 - **Info sheets:** hold project constants that analyses and fits read live — edit a
   constant and the fit re-runs
 - **Templates:** save a project or a method as a reusable template (`.pzt` / `.pzm`),
@@ -314,7 +316,7 @@ without retyping data.
 
 > [!TIP]
 > **Try it:** Help › Sample Project opens a made-up study told as a paper's figures, from cells
-> to mice to patients, with every kind of table ([also here](samples/Titer%20Sample.hlx)).
+> to mice to patients, with seven of the eight kinds of table ([also here](samples/Titer%20Sample.hlx)).
 
 ### Cloud storage — Box
 
@@ -415,7 +417,7 @@ to a small server that runs only on your machine.
 
 **Good to know:** the server only listens on your own machine (`127.0.0.1`) and never sends your
 data anywhere. It uses a private token — keep it private, and if you regenerate it in Settings,
-reconnect your assistant. It offers 107 tools: 28 only read, 79 can change your project (run an
+reconnect your assistant. It offers 112 tools: 30 only read, 82 can change your project (run an
 analysis, build a graph, export, save, delete) — your AI tool's own approval settings decide
 when it asks first. Box cloud tools need a Box account connected in Settings → Connected
 Storage; without one they tell you to connect first.

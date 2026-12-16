@@ -84,7 +84,7 @@ export function SendFeedbackDialog() {
       open={open}
       onClose={() => setOpen(false)}
       title="Send Feedback"
-      description="Tell the Titer team what's missing or broken. Only the text below is ever shared — no project data, no file contents, no personal information."
+      description="Tell the Titer team what's missing or broken. Only the text below, plus the app version and operating system, is ever shared — along with the report type you chose — no project data, no file contents, no personal information."
       footer={
         result ? (
           <Button onClick={() => setOpen(false)}>Close</Button>
@@ -101,10 +101,10 @@ export function SendFeedbackDialog() {
             {result.sent
               ? "Sent — thank you. Your report is with the Titer team."
               : result.sharing === "disabled"
-                ? "Saved on this Mac. Sharing is off, so nothing left the machine — turn sharing on in Settings → AI Connections to send reports to the team."
+                ? "Saved on this computer. Sharing is off, so nothing left the machine — turn sharing on in Settings → AI Connections to send reports to the team."
                 : result.error
                   ? `Couldn't be sent — ${result.error}`
-                  : "Saved on this Mac — the report couldn't be sent, but you can send it later from Settings → AI Connections."}
+                  : "Saved on this computer — the report couldn't be sent, but you can send it later from Settings → AI Connections."}
           </p>
           {result.note && <p className="text-small text-secondary">{result.note}</p>}
         </div>
@@ -136,10 +136,10 @@ export function SendFeedbackDialog() {
             />
           </label>
           <p className="text-small text-secondary">
-            Your report is always saved on this Mac first (Settings → AI Connections lists it). With sharing on, it
+            Your report is always saved on this computer first (Settings → AI Connections lists it). With sharing on, it
             is also sent to the Titer team; with sharing off, it stays here.
           </p>
-          {error && <p className="text-regular text-red-600">{error}</p>}
+          {error && <p className="text-regular text-support-red">{error}</p>}
         </div>
       )}
     </Dialog>

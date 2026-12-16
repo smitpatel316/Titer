@@ -12,7 +12,7 @@ import {
   TextTIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
-import { cn, IconButton, Input } from "../../../ui/controls";
+import { cn, IconButton } from "../../../ui/controls";
 import { DRAWING_FONT_SIZE, GRAPH_LIMITS, type Drawing, type GraphPalette } from "../../../store/types";
 import type { DrawTool } from "./drawings";
 import { chooseDash, chooseDrawingColor, chooseValue, DASH_ARRAYS } from "../style-menus";
@@ -29,21 +29,37 @@ export const TOOLS: { tool: DrawTool; label: string; icon: React.ReactNode }[] =
   { tool: "text", label: "Text", icon: <TextTIcon /> },
 ];
 
-/** The tools, the one in hand shown pressed (gray, as the panels' buttons). */
+/** The tools, the one in hand shown pressed (gray, as the panels' buttons).
+ *  A toolbar: one Tab stop (the tool in hand), ←/→ move between tools and take
+ *  the one landed on, Home/End jump to the ends. */
 export function DrawingBar({ tool, onTool }: { tool: DrawTool; onTool: (tool: DrawTool) => void }) {
+  const onKeyDown = (index: number) => (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    // Modified arrows keep their graph shortcuts (Shift+Arrow nudges a
+    // drawing 10 px); only the plain keys navigate the toolbar.
+    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    const next = e.key === "Home" ? 0 : e.key === "End" ? TOOLS.length - 1 : step ? index + step : -1;
+    if (next < 0 && !step) return;
+    e.preventDefault();
+    const wrapped = ((next % TOOLS.length) + TOOLS.length) % TOOLS.length;
+    [...(e.currentTarget.parentElement?.querySelectorAll("button") ?? [])][wrapped]?.focus();
+    onTool(TOOLS[wrapped]!.tool);
+  };
   return (
     <div
       role="toolbar"
       aria-label="Draw"
       className="flex gap-0.5 rounded-lg border border-separator bg-surface p-1 shadow-sheet"
     >
-      {TOOLS.map((t) => (
+      {TOOLS.map((t, i) => (
         <IconButton
           key={t.tool}
+          tabIndex={tool === t.tool ? 0 : -1}
           aria-label={t.label}
           aria-pressed={tool === t.tool}
           className={cn(tool === t.tool && "bg-control text-primary")}
           onClick={() => onTool(t.tool)}
+          onKeyDown={onKeyDown(i)}
         >
           {t.icon}
         </IconButton>
@@ -107,14 +123,41 @@ export function DrawingStyle({
 }) {
   const fills = d.kind === "rect" || d.kind === "ellipse";
   const isText = d.kind === "text";
-  const field = React.useRef<HTMLInputElement>(null);
+  const field = React.useRef<HTMLTextAreaElement>(null);
   React.useEffect(() => {
     if (typing) field.current?.select();
   }, [typing]);
+  // ←/→ move between the bar's buttons (the text field keeps its caret keys);
+  // Enter/Space still press the button focused.
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!(e.target instanceof HTMLButtonElement)) return;
+    const buttons = [...e.currentTarget.querySelectorAll("button")];
+    const index = buttons.indexOf(e.target);
+    if (index < 0) return;
+    // Modified arrows keep their graph shortcuts (Shift+Arrow nudges).
+    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    const next =
+      e.key === "Home"
+        ? 0
+        : e.key === "End"
+          ? buttons.length - 1
+          : e.key === "ArrowRight"
+            ? index + 1
+            : e.key === "ArrowLeft"
+              ? index - 1
+              : -1;
+    if (next < 0) return;
+    // Consume recognized navigation even at the edge: an unconsumed
+    // ArrowRight here would reach the graph as a drawing nudge.
+    e.preventDefault();
+    if (next >= buttons.length) return;
+    buttons[next]?.focus();
+  };
   return (
     <div
       role="toolbar"
       aria-label="Drawing style"
+      onKeyDown={onKeyDown}
       className="flex items-center gap-0.5 rounded-lg border border-separator bg-surface p-1 shadow-sheet"
     >
       <Setting
@@ -180,18 +223,20 @@ export function DrawingStyle({
           )}
         </>
       )}
-      <Input
+      <textarea
         ref={field}
         aria-label="Text"
         placeholder="Text"
         value={d.text ?? ""}
-        className="mx-1 w-36"
+        rows={Math.min(4, Math.max(1, (d.text ?? "").split("\n").length))}
+        className="mx-1 w-36 resize-none rounded-md border border-separator bg-surface px-2 py-1 text-regular"
         onChange={(e) => onChange({ text: e.currentTarget.value || undefined })}
-        // Return or Escape leaves the words; ⌫ with none left deletes the drawing itself (not a
+        // Enter breaks the line (seq 727); Escape (or ⌘/Ctrl+Enter) leaves
+        // the words; ⌫ with none left deletes the drawing itself (not a
         // held ⌫ still erasing them).
         onKeyDown={(e) => {
           e.stopPropagation();
-          if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+          if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) e.currentTarget.blur();
           else if ((e.key === "Backspace" || e.key === "Delete") && !e.currentTarget.value && !e.repeat) onDelete();
         }}
         // A text left without words is no text: it goes.

@@ -36,6 +36,7 @@ import {
   NORMALIZE_ZERO_DEFS,
   ODDS_RATIO_METHODS,
   PLOT_FUNCTION_DISTRIBUTIONS,
+  POSTHOC_FAMILIES,
   POSTHOC_TARGETS,
   PRUNE_ROWS_CONDITIONS,
   P_VALUE_STACK_METHODS,
@@ -96,6 +97,8 @@ export const PARAMS = {
   // `model` is shared by nonlinear-regression and the binding runners:
   // the reader only sanitizes, each runner validates its own.
   model: [...NONLINEAR_MODELS, ...BINDING_SATURATION_MODELS, ...BINDING_KINETICS_MODELS, ...ENZYME_INHIBITION_MODELS, ...DOSE_RESPONSE_SPECIAL_MODELS],
+  // Parity2 curve-fitting: candidate models for the multi-model AICc comparison (each entry validated by the runner).
+  compareModels: "names",
   // `method` is shared by correlation ("pearson"/"spearman") and Spline/Lowess
   // ("spline"/"lowess") — and now outliers ("rout"/"grubbs") and the stack of
   // P values (the seven corrections): the reader only sanitizes, each runner
@@ -103,7 +106,7 @@ export const PARAMS = {
   // clean error (the spline-lowess precedent), so it needs no PARAM_CHOICES
   // narrowing.
   method: [...CORRELATION_METHODS, "spline", "lowess", "rout", "grubbs", ...P_VALUE_STACK_METHODS],
-  mode: CORRELATION_MODES, design: TWO_WAY_DESIGNS, posthocTarget: POSTHOC_TARGETS, correction: [...CORRECTIONS, ...MULTIPLE_T_TEST_CORRECTIONS], curveTest: CURVE_TESTS, compare: CURVE_COMPARISONS,
+  mode: CORRELATION_MODES, design: TWO_WAY_DESIGNS, posthocTarget: POSTHOC_TARGETS, posthocFamily: POSTHOC_FAMILIES, correction: [...CORRECTIONS, ...MULTIPLE_T_TEST_CORRECTIONS], curveTest: CURVE_TESTS, compare: CURVE_COMPARISONS,
   // Nonlinear regression framework (plan 26): weighting, model comparison,
   // global fitting, fixed parameters and bounds.
   weights: ["none", "1/y", "1/y2", "1/x", "1/x2", "1/sd2", "1/yk"],
@@ -143,7 +146,7 @@ export const PARAMS = {
   // parameters' starting values (numbers by name).
   customEquation: "name",
   customParameters: "numbers-by-name",
-  hypotheticalValue: "number", baseline: "number", q: ROUT_Q, lambda: "number", ecx: EC_ANYTHING,
+  hypotheticalValue: "number", baseline: "number", interpolateX: "number", interpolateY: "number", runsTest: "yes/no", fixedPoint: "numbers-by-name", ciMethod: ["wald", "profile"], q: ROUT_Q, lambda: "number", ecx: EC_ANYTHING,
   // Seq 166 (Prism Range tab): the X-range bounds for nonlinear regression.
   fitXMin: "number", fitXMax: "number",
   // Area under the curve (seq 202): ignore peaks smaller than a % of the Y range.
@@ -234,8 +237,10 @@ export const PARAMS = {
   randomStructure: ["intercept", "slope"], subjectId: ["row", "replicate"], interaction: "yes/no",
   fixedFactors: "names", subjectFactor: "name-and-names",
   // Denominator DF behind the mixed-effects P values (seq 181): which of
-  // Prism's three methods — Legacy, Satterthwaite, Kenward-Roger.
-  dfMethod: ["legacy", "satterthwaite", "kenward-roger"],
+  // Prism's three methods — Legacy, Satterthwaite, Kenward-Roger — or
+  // "auto" (seq 181 remainder: Kenward-Roger when it can be computed,
+  // else Satterthwaite, else Legacy; the result notes say which ran).
+  dfMethod: ["legacy", "satterthwaite", "kenward-roger", "auto"],
   // Monte Carlo simulation (plan 22): the target analysis + statistic are
   // choices; repeats/seed are numbers; the per-column simulated means/SDs
   // are numbers-by-name (the target's own options — equalVariance,
@@ -519,9 +524,9 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "compare-two-groups": ["paired", "gaussian", "equalVariance", "ratio", "lognormal", "tails", "response", "groupBy", "effectSizes", "sets"],
   "one-sample-t": ["hypotheticalValue", "tails", "gaussian", "lognormal", "effectSizes", "sets"],
   anova: ["posthoc", "equalSd", "control", "compared", "lognormal", "effectSizes", "trend", "sets"],
-  "kruskal-wallis": ["posthoc", "sets"],
+  "kruskal-wallis": ["posthoc", "effectSizes", "sets"],
   "rm-anova": ["posthoc", "sphericity", "compared", "mixed", "dfMethod", "effectSizes", "sets"],
-  friedman: ["posthoc", "sets"],
+  friedman: ["posthoc", "effectSizes", "sets"],
   "mixed-effects": ["fixedFactors", "randomStructure", "subjectId", "subjectFactor", "interaction", "dfMethod", "sets"],
   "shapiro-wilk": ["test", "lognormal", "sets"],
   "kolmogorov-smirnov": ["sets"],
@@ -537,7 +542,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "roc-curve": ["truth", "score", "positive", "sets"],
   "plot-function": ["equation", "customEquation", "xMin", "xMax", "segments", "curves", "extra", "ligandConcentration", "sets"],
   correlation: ["method", "mode", "datasets", "effectSizes", "sets"],
-  "linear-regression": ["x", "y", "yColumn", "ys", "forceOrigin", "compareSlopes", "weights", "sets"],
+  "linear-regression": ["x", "y", "yColumn", "ys", "forceOrigin", "compareSlopes", "weights", "fixedPoint", "interpolateX", "interpolateY", "runsTest", "replicates", "sets"],
   "compare-slopes": ["ys", "sets"],
   "deming-regression": ["y", "lambda", "sets"],
   "simple-logistic-regression": ["y", "sets"],
@@ -545,7 +550,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "row-means-totals": ["ys", "x", "rowScope", "sets"],
   "nonlinear-regression": [
     "x", "y", "yColumn", "ys", "model", "centered", "fitMethod", "difficultFitHandling", "reportDependency", "compareWith", "compare", "interpolate", "weights", "weightExponent", "maxIterations", "convergence", "replicates", "cleanedData", "dontFit", "fitXMin", "fitXMax", "fixed", "bounds", "fixedConstants",
-    "boundsConstants", "compareModel", "globalY", "sharedParams", "ligandConcentration", "ligandKd",
+    "boundsConstants", "compareModel", "compareModels", "globalY", "sharedParams", "ligandConcentration", "ligandKd", "ciMethod",
     "ligandConcentrationConstant", "ligandKdConstant", "fitKi", "rout", "q", "ecx", "customEquation", "customParameters",
     "sets",
   ],
@@ -557,14 +562,14 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   ],
   "spline-lowess": ["y", "method", "f", "spar", "df", "sets"],
   "smooth-differentiate-integrate": ["ys", "x", "operation", "window", "order", "smoothResults", "baseline", "startValue", "sets"],
-  "two-way-anova": ["design", "posthoc", "posthocTarget", "sphericity", "effectSizes", "control", "fdrMethod", "fdrQ", "sets"],
+  "two-way-anova": ["design", "posthoc", "posthocTarget", "posthocFamily", "sphericity", "effectSizes", "control", "fdrMethod", "fdrQ", "sets"],
   "three-way-anova": ["posthoc", "posthocTerm", "effectSizes", "posthocScope", "control", "fdrMethod", "fdrQ", "sets"],
   "multiple-t-tests": ["paired", "gaussian", "pooledSd", "correction", "q", "sets"],
   "nested-t-test": ["sets"],
-  "nested-anova": ["posthoc", "sets", "comparisonScope", "control", "compared", "fdrMethod", "fdrQ"],
+  "nested-anova": ["posthoc", "sets", "comparisonScope", "control", "compared", "fdrMethod", "fdrQ", "effectSizes"],
   "correlation-matrix": ["method", "effectSizes", "sets"],
   "multiple-regression": ["dependent", "predictors", "sets"],
-  "multifactor-anova": ["response", "factors", "posthoc", "posthocTerm", "sets"],
+  "multifactor-anova": ["response", "factors", "posthoc", "posthocTerm", "control", "fdrMethod", "fdrQ", "effectSizes", "sets"],
   "multiple-logistic-regression": ["dependent", "predictors", "sets"],
   "poisson-regression": ["dependent", "predictors", "quasi", "sets"],
   "principal-component-analysis": ["scale", "components", "sets"],
@@ -577,6 +582,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   ],
   "select-transform": ["columns", "transforms", "equations", "rowRange", "rowFilter", "columnFilter", "sets"],
   survival: ["curveTest", "correction", "time", "status", "groupBy", "sets"],
+  "competing-risks": ["time", "status", "groupBy", "sets"],
   cox: ["reference", "sets"],
   "chi-square": ["test", "trendOrdered", "effectSizes", "oddsRatio", "sets"],
   "chi-square-gof": ["expectedMode", "expectedValues", "sets"],

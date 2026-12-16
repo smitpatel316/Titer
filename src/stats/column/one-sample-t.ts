@@ -3,14 +3,16 @@
 // lognormal form (the geometric mean: a t test of the logarithms against the value's),
 // or a Wilcoxon signed-rank test (non-parametric), Prism-wizard style.
 import type { OneSampleTParams } from "../types";
-import { ciRows, declareGroups, identical, pRow, R_EFFECT_CI, R_HEDGES, rAlt, type ColumnTestSpec } from "./base";
+import { ciRows, declareGroups, extremeScale, identical, pRow, R_EFFECT_CI, R_HEDGES, rAlt, type ColumnTestSpec } from "./base";
 
 const DEFAULTS: OneSampleTParams = { hypotheticalValue: 0, tails: "two-sided", gaussian: true, effectSizes: true };
 
 export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
   testType: "one-sample-t",
   minGroups: 1,
-  minValues: 2,
+  // 1, not 2: the Wilcoxon path computes at n=1 in R (p=1); checkGroups keeps
+  // the at-least-2 refusal for the Gaussian paths alone (L2).
+  minValues: 1,
   check: (_, params) => {
     const p = { ...DEFAULTS, ...params };
     if (p.gaussian && p.lognormal && !(p.hypotheticalValue > 0))
@@ -19,6 +21,8 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
   checkGroups: (groups, params) => {
     const p = { ...DEFAULTS, ...params };
     for (const g of groups) {
+      if (p.gaussian && g.values.length < 2)
+        return `“${g.name}” holds ${g.values.length} value${g.values.length === 1 ? "" : "s"}; this test needs at least 2 in each group.`;
       const nonPositive = p.gaussian && p.lognormal ? g.values.find((v) => v <= 0) : undefined;
       if (nonPositive !== undefined)
         return `The lognormal t test needs values above 0; “${g.name}” holds ${nonPositive}.`;
@@ -33,11 +37,20 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
     const alt = rAlt(p.tails);
     const decl = declareGroups(groups);
     if (!p.gaussian) {
+      // conf.int gives the Hodges-Lehmann pseudo-median and its CI (shifted
+      // by the hypothetical value below); rb is the matched rank-biserial
+      // correlation of the signed differences (Kerby 1958), as in the paired
+      // two-group test.
       const stmts = groups.map(
-        (_, i) => `wt${i}<-suppressWarnings(wilcox.test(g${i},mu=${p.hypotheticalValue},alternative="${alt}"))`,
+        (_, i) =>
+          `wt${i}<-suppressWarnings(wilcox.test(g${i},mu=${p.hypotheticalValue},alternative="${alt}",conf.int=TRUE));` +
+          `dz${i}<-g${i}-${p.hypotheticalValue};zz${i}<-dz${i}[dz${i}!=0];rk${i}<-rank(abs(zz${i}));` +
+          `rbv${i}<-(sum(rk${i}[zz${i}>0])-sum(rk${i}[zz${i}<0]))/sum(rk${i})`,
       );
       const vals = groups.map(
-        (_, i) => `V${i}=unname(wt${i}$statistic),p${i}=wt${i}$p.value,mh${i}=median(g${i})-${p.hypotheticalValue}`,
+        (_, i) =>
+          `V${i}=unname(wt${i}$statistic),p${i}=wt${i}$p.value,mh${i}=median(g${i})-${p.hypotheticalValue},` +
+          `hl${i}=unname(wt${i}$estimate)-${p.hypotheticalValue},hlLo${i}=wt${i}$conf.int[1]-${p.hypotheticalValue},hlHi${i}=wt${i}$conf.int[2]-${p.hypotheticalValue},rb${i}=rbv${i}`,
       );
       return `${decl};${stmts.join(";")};c(${vals.join(",")})`;
     }
@@ -52,7 +65,23 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
       );
       return `${decl};${stmts.join(";")};c(${vals.join(",")})`;
     }
-    const stmts = groups.map((_, i) => `tt${i}<-t.test(g${i},mu=${p.hypotheticalValue},alternative="${alt}")`);
+    // Extreme magnitudes: scale values (and mu) by a power of two (exact; t
+    // and effect sizes are scale-invariant) and multiply estimates back (L2).
+    // The scale follows the values (the squares R computes): a huge mu with
+    // ordinary values needs none — scaling ordinary values by mu's scale
+    // underflows their variance to 0 ("essentially constant"). Only when
+    // mu/scale itself would overflow does the combined scale stand.
+    const scales = groups.map((g) => {
+      const fromValues = extremeScale(g.values);
+      return fromValues === 1 || Number.isFinite(p.hypotheticalValue / fromValues)
+        ? fromValues
+        : extremeScale([...g.values, p.hypotheticalValue]);
+    });
+    const mus = groups.map((_, i) => p.hypotheticalValue / scales[i]!);
+    const stmts = groups.map(
+      (_, i) =>
+        `${scales[i] === 1 ? "" : `g${i}<-g${i}/${scales[i]};`}tt${i}<-t.test(g${i},mu=${mus[i]},alternative="${alt}")`,
+    );
     // Effect size: the distance to the hypothetical value in SDs. Its 95%
     // CI (and Hedges' g's) by noncentral-t inversion: t = d·√n, so the
     // ncp's CI scales by 1/√n; one-tailed, the one-sided bound instead.
@@ -61,12 +90,13 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
         `tc${i}<-if("${alt}"=="two.sided")tci(tt${i}$statistic,tt${i}$parameter)else tci1(tt${i}$statistic,tt${i}$parameter,"${alt}");` +
         `dLo${i}=tc${i}[1]/sqrt(length(g${i}));dHi${i}=tc${i}[2]/sqrt(length(g${i}))`,
     );
+    const backs = groups.map((_, i) => (scales[i] === 1 ? "" : `*${scales[i]}`));
     const vals = groups.map(
       (_, i) =>
         `t${i}=unname(tt${i}$statistic),df${i}=unname(tt${i}$parameter),p${i}=tt${i}$p.value,` +
-        `md${i}=unname(tt${i}$estimate)-${p.hypotheticalValue},ci_lo${i}=tt${i}$conf.int[1],ci_hi${i}=tt${i}$conf.int[2],` +
-        `d${i}=(mean(g${i})-${p.hypotheticalValue})/sd(g${i}),` +
-        `g${i}=(mean(g${i})-${p.hypotheticalValue})/sd(g${i})*J(length(g${i})-1),` +
+        `md${i}=(unname(tt${i}$estimate)-${mus[i]})${backs[i]},ci_lo${i}=tt${i}$conf.int[1]${backs[i]},ci_hi${i}=tt${i}$conf.int[2]${backs[i]},` +
+        `d${i}=(mean(g${i})-${mus[i]})/sd(g${i}),` +
+        `g${i}=(mean(g${i})-${mus[i]})/sd(g${i})*J(length(g${i})-1),` +
         `dLo${i}=dLo${i},dHi${i}=dHi${i},gLo${i}=dLo${i}*J(length(g${i})-1),gHi${i}=dHi${i}*J(length(g${i})-1)`,
     );
     return `${decl};${R_HEDGES};${R_EFFECT_CI};${stmts.join(";")};${tc.join(";")};c(${vals.join(",")})`;
@@ -78,6 +108,13 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
         { label: `${g.name} — Test statistic (V)`, value: v[`V${i}`] },
         pRow(`${g.name} — P value`, v[`p${i}`]),
         { label: `${g.name} — Median vs. hypothetical`, value: v[`mh${i}`] },
+        ...(p.effectSizes === false
+          ? []
+          : [
+              { label: `${g.name} — Hodges-Lehmann pseudo-median vs. hypothetical`, value: v[`hl${i}`] },
+              ...ciRows(p.tails, v[`hlLo${i}`] ?? null, v[`hlHi${i}`] ?? null, `${g.name} — Hodges-Lehmann pseudo-median vs. hypothetical `),
+              { label: `${g.name} — Matched-pairs rank-biserial correlation`, value: v[`rb${i}`] ?? null },
+            ]),
       ]);
     }
     if (p.lognormal)
@@ -104,11 +141,20 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
           ]),
     ]);
   },
-  notes: (params) => {
+  notes: (params, groups) => {
     const p = { ...DEFAULTS, ...params };
     const tail = p.tails === "two-sided" ? "Two-tailed P value." : "One-tailed P value.";
     if (!p.gaussian) {
-      return `Non-parametric: tests whether each column's median differs from the hypothetical value ${p.hypotheticalValue}, with no normality assumption. ${tail}`;
+      const tied = groups.some((g) => {
+        const d = g.values.map((v) => Math.abs(v - p.hypotheticalValue)).filter((v) => v !== 0);
+        return d.length !== new Set(d).size || g.values.some((v) => v === p.hypotheticalValue);
+      });
+      return (
+        `Non-parametric: tests whether each column's median differs from the hypothetical value ${p.hypotheticalValue}, with no normality assumption. ${tail}` +
+        (tied
+          ? ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
+          : "")
+      );
     }
     if (p.lognormal)
       return `Tests whether each column's geometric mean differs from the hypothetical value ${p.hypotheticalValue}: a t test of the logarithms against log(${p.hypotheticalValue}). Assumes lognormally distributed data. ${tail}`;

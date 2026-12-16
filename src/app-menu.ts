@@ -248,8 +248,22 @@ export function useAppMenu(doc: DocumentActions) {
       ? (activeNode.drawingObjects ?? []).filter((o) => drawingSelection.ids.includes(o.id))
       : [];
   const canArrange = selectedObjects.length > 0;
+  // Edit ▸ Copy/Paste transfer the selected drawing objects when this
+  // sheet owns a drawing selection (Low#326); otherwise the native
+  // items stand (the grid handles their DOM events).
+  const drawingTransfer = Boolean(
+    activeNode &&
+      drawingSelection.nodeId === activeNode.id &&
+      (activeNode.type === "graph" || activeNode.type === "figure"),
+  );
   const canGroup = selectedObjects.length >= 2;
   const canUngroup = selectedObjects.some((o) => o.groupId);
+  // Align/distribute/lock (seq 419): locked objects never move, so the
+  // gates count the movable selection align/distribute would act on.
+  const movableSelected = selectedObjects.filter((o) => !o.locked);
+  const canAlign = movableSelected.length >= 2;
+  const canDistribute = movableSelected.length >= 3;
+  const canUnlock = selectedObjects.some((o) => o.locked);
 
   /** Insert Text / Picture / Drawing (seq 238) on a graph or figure sheet. */
   const insertDrawingMenu = (kind: "graph" | "figure") => ({
@@ -600,7 +614,8 @@ export function useAppMenu(doc: DocumentActions) {
         ],
       },
       {
-        // Cut/Copy/Paste are native: WebKit turns them into DOM events the grid handles.
+        // Cut/Copy/Paste are native (WebKit turns them into DOM events the grid handles),
+        // except when a drawing selection owns the sheet: then Copy/Paste transfer objects.
         text: "Edit",
         items: [
           {
@@ -617,11 +632,26 @@ export function useAppMenu(doc: DocumentActions) {
           },
           sep,
           { item: "Cut" },
-          { item: "Copy" },
-          { item: "Paste" },
+          ...(drawingTransfer
+            ? [
+                {
+                  text: "Copy",
+                  action: () =>
+                    window.dispatchEvent(new CustomEvent("titer:drawing-copy", { detail: { nodeId: activeNode?.id } })),
+                },
+                {
+                  text: "Paste",
+                  action: () =>
+                    window.dispatchEvent(new CustomEvent("titer:drawing-paste", { detail: { nodeId: activeNode?.id } })),
+                },
+              ]
+            : [{ item: "Copy" as const }, { item: "Paste" as const }]),
           {
+            // No accelerator: Cmd+T is Change Parameters (below), and the two
+            // overlapped whenever a table with a change target was active —
+            // the menu bar fires one key equivalent only. The grid's context
+            // menu keeps its own Cmd+T for this command.
             text: "Paste Transposed",
-            accelerator: "CmdOrCtrl+T",
             enabled: hasTable,
             action: () => edit("paste-transposed"),
           },
@@ -1003,6 +1033,77 @@ export function useAppMenu(doc: DocumentActions) {
           },
           sep,
           {
+            text: "Align Left",
+            enabled: canAlign,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "align-left", drawingSelection.ids),
+          },
+          {
+            text: "Align Center",
+            enabled: canAlign,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "align-center", drawingSelection.ids),
+          },
+          {
+            text: "Align Right",
+            enabled: canAlign,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "align-right", drawingSelection.ids),
+          },
+          {
+            text: "Align Top",
+            enabled: canAlign,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "align-top", drawingSelection.ids),
+          },
+          {
+            text: "Align Middle",
+            enabled: canAlign,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "align-middle", drawingSelection.ids),
+          },
+          {
+            text: "Align Bottom",
+            enabled: canAlign,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "align-bottom", drawingSelection.ids),
+          },
+          {
+            text: "Distribute Horizontally",
+            enabled: canDistribute,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "distribute-horizontal", drawingSelection.ids),
+          },
+          {
+            text: "Distribute Vertically",
+            enabled: canDistribute,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "distribute-vertical", drawingSelection.ids),
+          },
+          {
+            text: "Lock",
+            enabled: canArrange,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "lock", drawingSelection.ids),
+          },
+          {
+            text: "Unlock",
+            enabled: canUnlock,
+            action: () =>
+              activeNode &&
+              latest.current.store.arrangeDrawingObjects(activeNode.id, "unlock", drawingSelection.ids),
+          },
+          sep,
+          {
             text: "Bring to Front",
             enabled: canArrange,
             action: () =>
@@ -1248,6 +1349,7 @@ export function useAppMenu(doc: DocumentActions) {
     activeNode?.type,
     activeNode?.frozen,
     drawingSelection,
+    drawingTransfer,
     activeNode?.graphType,
     linkedIds.length,
     previousId,
@@ -1263,6 +1365,9 @@ export function useAppMenu(doc: DocumentActions) {
     canArrange,
     canGroup,
     canUngroup,
+    canAlign,
+    canDistribute,
+    canUnlock,
     terminal,
     selectedTextKind,
     selectedTextNodeId,

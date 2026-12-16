@@ -6,7 +6,14 @@
 import { readTable, type Column } from "./dataset";
 import { formatCellNumber, parseCell } from "./numeric";
 import { maxOf, mean, minOf, sd } from "./summary";
-import { hasXColumn, type TableData, type TableType, type Transform } from "../store/types";
+import { hasXColumn, TRANSFORMS, type TableData, type TableType, type Transform } from "../store/types";
+
+/** Whether this version knows how to compute a transform of this kind. A
+ *  newer Titer's transform kind arrives unknown (the reader preserves it
+ *  verbatim — see project-file.ts); recomputing it here would blank its
+ *  values, so every recompute path leaves its stored values alone. */
+export const isKnownTransformKind = (kind: string): boolean =>
+  (TRANSFORMS as readonly string[]).includes(kind);
 
 interface Stats {
   min: number;
@@ -29,6 +36,10 @@ const byRow = (type: TableType) => type === "grouped" || type === "xy";
 /** The table computed from `source`; `own`: the one computed before, whose column widths
  *  and frozen titles stay. */
 export function transformTable(source: TableData, type: TableType, t: Transform, own?: TableData): TableData {
+  // A transform kind this version doesn't know (preserved verbatim by the
+  // reader): its stored values are the only copy of what it computed, so
+  // they stand — never recomputed into blanks.
+  if (!isKnownTransformKind(t.kind)) return own ?? { ...source, calculated: undefined };
   const table = readTable(source);
   const first = hasXColumn(type) ? 1 : 0; // the first data column transformed
   const setOf = new Map<Column, Column[]>();
@@ -50,6 +61,14 @@ export function transformTable(source: TableData, type: TableType, t: Transform,
         return v > 0 ? Math.log2(v) : null;
       case "ln":
         return v > 0 ? Math.log(v) : null;
+      case "sqrt":
+        return v >= 0 ? Math.sqrt(v) : null;
+      case "reciprocal":
+        return v !== 0 ? 1 / v : null;
+      case "exp":
+        return Math.exp(v);
+      case "square":
+        return v * v;
       case "normalize": {
         const { min, max } = ofSet(col);
         return max > min ? ((v - min) / (max - min)) * 100 : null;
@@ -95,6 +114,10 @@ export const TRANSFORM_NAMES: Record<Transform["kind"], string> = {
   log10: "log10",
   log2: "log2",
   ln: "ln",
+  sqrt: "sqrt",
+  reciprocal: "reciprocal",
+  exp: "exp",
+  square: "square",
   normalize: "normalized",
   "percent-of-control": "% of control",
   "z-score": "z-scores",
@@ -106,9 +129,13 @@ export function transformSentence(t: Transform, type: TableType, from: string): 
     log10: "each value's logarithm, base 10",
     log2: "each value's logarithm, base 2",
     ln: "each value's natural logarithm",
+    sqrt: "each value's square root",
+    reciprocal: "each value's reciprocal (1 divided by the value)",
+    exp: "e raised to each value's power",
+    square: "each value squared",
     normalize: "each data set from 0 % (its smallest value) to 100 % (its largest)",
     "percent-of-control": `each value as a percent of the mean of “${t.control}”${byRow(type) ? " in its row" : ""}`,
     "z-score": `each value's z-score, how many SDs it lies from the mean of its ${t.within === "row" ? "row" : "data set"}`,
-  }[t.kind];
+  }[t.kind] ?? "a transform this version doesn't know";
   return `Computed from “${from}”: ${how}. It follows that table's changes; its values are edited there.`;
 }

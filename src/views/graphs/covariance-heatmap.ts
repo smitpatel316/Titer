@@ -10,9 +10,9 @@
 // |covariance|); a sequential palette would hide the sign.
 import type { GraphOptions } from "../../store/types";
 import type { AnalysisResult, CovarianceMatrix } from "../../stats/types";
-import { num } from "../../lib/format";
 import type { Column } from "../../lib/dataset";
 import { heatmapLayout, type Paint } from "./plot-helpers";
+import { heatmapCellSize, heatmapCellText, heatmapColorbar, heatmapTraceOptions } from "./heatmap";
 import type { GraphFigure, GraphModule } from ".";
 
 /** A diverging blue–white–red scale (ColorBrewer RdBu's endpoints): the
@@ -49,27 +49,42 @@ export function addCovarianceHeatmap(fig: GraphFigure, outcome: AnalysisResult, 
   const covariance = outcome.covariance;
   if (!covariance || !covariance.variables.length) return;
   const { x, y, z, zmin, zmax } = covarianceHeatmapFigure(covariance);
+  // Seq 357: the user's colour limits win per end over the symmetric
+  // auto limits; an inverted pair (min ≥ max) falls back to symmetric,
+  // so the scale never collapses.
+  const userMin =
+    options.heatmapZMin !== undefined && Number.isFinite(options.heatmapZMin) ? options.heatmapZMin : undefined;
+  const userMax =
+    options.heatmapZMax !== undefined && Number.isFinite(options.heatmapZMax) ? options.heatmapZMax : undefined;
+  // The effective pair, not just the user's: a lone user limit past
+  // the symmetric auto limit at the other end inverts the scale just
+  // as an inverted pair does (sweep 129 L12).
+  const inverted = (userMin ?? zmin) >= (userMax ?? zmax);
   fig.data = [
     {
       type: "heatmap",
       x,
       y,
       z,
-      zmin,
-      zmax,
+      // The cell gap (seq 357) rides along when set; the limits below
+      // override the ones heatmapTraceOptions carries.
+      ...heatmapTraceOptions(options),
+      zmin: inverted ? zmin : (userMin ?? zmin),
+      zmax: inverted ? zmax : (userMax ?? zmax),
       colorscale: DIVERGING,
-      showscale: options.heatmapShowScale,
+      showscale: options.showLegend ?? options.heatmapShowScale,
       // Its color legend: right of the cells, or where it was moved; its numbers written
       // out, as the axes' (never "10µ").
-      colorbar: { exponentformat: "none", ...options.legend },
+      colorbar: heatmapColorbar(options),
       hoverongaps: false,
       // The values, formatted with the shared num() (4 sig figs) — the raw
       // %{z} printed every digit, so a long value overflowed its narrow
       // cell and overlapped its neighbours (G-F13, as in heatmap.ts).
       // A gap cell stays blank; hover still shows the raw value.
-      text: z.map((row) => row.map((v) => (v == null ? "" : num(v)))),
+      // Seq 357: the user's decimals/size when set.
+      text: z.map((row) => row.map((v) => (v == null ? "" : heatmapCellText(v, options.heatmapDecimals)))),
       texttemplate: "%{text}",
-      textfont: { size: Math.max(options.fontSize - 3, 8) },
+      textfont: { size: heatmapCellSize(options) },
     },
   ];
   fig.layout = heatmapLayout(options, x, y);

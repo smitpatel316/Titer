@@ -11,20 +11,36 @@
  * metadata ("+build") never affects precedence. The old split on "."
  * turned "2.0.2-rc.1" into [2, 0, 2, 1] and called it newer than
  * "2.0.2" (BR-105). */
+/** Whether `v` is a usable version string: an optional "v", a numeric
+ *  dotted core (each segment 1–20 digits, so float64 cannot collapse
+ *  distinct components), an optional -prerelease and +build of
+ *  dot-separated alphanumeric identifiers, nothing else (no spaces, no
+ *  empty segments), at most 100 characters. The channel and fallback
+ *  parsers gate on this — a garbage string must fail loud, never parse
+ *  to 0.0.0 and read as "up to date". */
+const VERSION_SHAPE = /^v?\d{1,20}(\.\d{1,20})*(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/i;
+
+export function isValidVersion(v: unknown): v is string {
+  return typeof v === "string" && v.length <= 100 && VERSION_SHAPE.test(v);
+}
+
 export function isNewer(a: string, b: string): boolean {
-  const parse = (v: string): { core: number[]; pre: string[] | null } => {
+  const parse = (v: string): { core: bigint[]; pre: string[] | null } => {
+    if (typeof v !== "string") throw new Error(`invalid version: expected a string, got ${typeof v}`);
     const withoutBuild = v.replace(/^v/i, "").split("+")[0] ?? "";
     const dash = withoutBuild.indexOf("-");
     const corePart = dash === -1 ? withoutBuild : withoutBuild.slice(0, dash);
     const prePart = dash === -1 ? null : withoutBuild.slice(dash + 1);
     return {
-      core: corePart.split(".").map((n) => parseInt(n, 10) || 0),
+      // BigInt cores: parseInt collapsed 9007199254740993 and ...92 to
+      // the same float, so a genuinely newer patch read as up to date.
+      core: corePart.split(".").map((n) => (/^\d+$/.test(n) ? BigInt(n) : 0n)),
       pre: prePart === null || prePart === "" ? null : prePart.split("."),
     };
   };
   const [x, y] = [parse(a), parse(b)];
   for (let i = 0; i < Math.max(x.core.length, y.core.length); i++) {
-    if ((x.core[i] ?? 0) !== (y.core[i] ?? 0)) return (x.core[i] ?? 0) > (y.core[i] ?? 0);
+    if ((x.core[i] ?? 0n) !== (y.core[i] ?? 0n)) return (x.core[i] ?? 0n) > (y.core[i] ?? 0n);
   }
   // Same core: a release outranks any pre-release of it.
   if (x.pre === null && y.pre === null) return false;
@@ -35,10 +51,12 @@ export function isNewer(a: string, b: string): boolean {
     if (xi === undefined) return false; // shorter list is older when it is a prefix
     if (yi === undefined) return true;
     if (xi === yi) continue;
-    const [xn, yn] = [Number(xi), Number(yi)];
-    const xNumeric = xi !== "" && Number.isInteger(xn);
-    const yNumeric = yi !== "" && Number.isInteger(yn);
-    if (xNumeric && yNumeric) return xn > yn;
+    // Numeric identifiers are digits only (semver): Number() would also
+    // read "1e3"/"0x10" as numeric, and float64 collapses distinct large
+    // identifiers (…993 vs …992) the way the BigInt core fix removed.
+    const xNumeric = /^\d+$/.test(xi);
+    const yNumeric = /^\d+$/.test(yi);
+    if (xNumeric && yNumeric) return BigInt(xi) > BigInt(yi);
     if (xNumeric) return false; // numeric identifiers sort below alphanumeric ones
     if (yNumeric) return true;
     return xi > yi;
@@ -64,7 +82,10 @@ export const UPDATE_CHECK_TIMEOUT_MS = 10_000;
 
 /** `fetch` that gives up after `timeoutMs` instead of hanging forever:
  *  the abort rejects (an `AbortError`), which the callers treat like any
- *  other failed read. */
+ *  other failed read. The budget covers the wait for response headers;
+ *  a caller that then reads the body must bound that read itself (a
+ *  slow drip after a 200 otherwise hangs past this timeout) —
+ *  `latestVersion` below does. */
 export async function fetchWithTimeout(
   url: string,
   init?: RequestInit,
@@ -83,5 +104,28 @@ export async function fetchWithTimeout(
 export async function latestVersion(): Promise<unknown> {
   const main = await fetchWithTimeout(MAIN_PACKAGE);
   if (!main.ok) throw new Error(`GitHub answered ${main.status}`);
-  return (await main.json()).version;
+  // fetchWithTimeout bounds the wait for response headers; the body read
+  // needs its own bound, or a slow drip after a 200 (a captive portal or
+  // a sick proxy trickling bytes forever) hangs this promise — and with
+  // it every later update check, which joins the hung one. Race the read
+  // against the same budget and cancel the body when it loses, so the
+  // check settles as a failed read instead of never settling.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const parsed: unknown = await Promise.race([
+      main.json(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`timed out after ${UPDATE_CHECK_TIMEOUT_MS}ms waiting for GitHub`)),
+          UPDATE_CHECK_TIMEOUT_MS,
+        );
+      }),
+    ]);
+    return (parsed as { version?: unknown }).version;
+  } catch (err) {
+    void main.body?.cancel().catch(() => {});
+    throw err;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }

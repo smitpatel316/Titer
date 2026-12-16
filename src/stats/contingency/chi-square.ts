@@ -31,7 +31,7 @@ const R_WILSON =
 export async function runChiSquare(columns: Column[], params?: ChiSquareParams): Promise<AnalysisOutcome> {
   const built = buildContingencyMatrix(columns);
   if ("error" in built) return built;
-  const { matrix, rows, cols } = built;
+  const { matrix, rows, cols, incomplete } = built;
   const groups = pairedGroups(columns);
   const flat = matrix.flat();
   const is2x2 = rows === 2 && cols === 2;
@@ -61,6 +61,30 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
   const total = flat.reduce((a, v) => a + v, 0);
   if (is2x2 && total > 1e7)
     return { error: `Fisher's exact test takes up to 10,000,000 subjects in all; this table holds ${num(total)}.` };
+
+  // Counts whose totals overflow the number range (cells near 1e308) make
+  // every expected count Inf or NaN downstream: chisq.test then throws a raw
+  // "missing value where TRUE/FALSE needed" or returns NaN statistics that
+  // render as unexplained nulls. Name the overflow before calling R. (A 2×2
+  // never reaches here — the subject cap above refuses it first.)
+  const rowSums = matrix.map((r) => r.reduce((s, v) => s + v, 0));
+  const colSums = matrix[0].map((_, c) => matrix.reduce((s, r) => s + r[c], 0));
+  // R's expected counts are outer(rowSums, colSums) / total, computed as a
+  // product first: that overflows long before the sums do (cells near 1e160
+  // already), leaving every expected count Inf and the statistic NaN.
+  const productOverflow = rowSums.some((r) => colSums.some((c) => !Number.isFinite(r * c)));
+  if (
+    !Number.isFinite(total) ||
+    rowSums.some((s) => !Number.isFinite(s)) ||
+    colSums.some((s) => !Number.isFinite(s)) ||
+    productOverflow
+  )
+    return {
+      error:
+        "The counts are too large: a row, column or grand total overflows, or a row-by-column product " +
+        "overflows (each past about 1.8×10^308), so the expected counts can't be computed. " +
+        "Check the entered counts and try again.",
+    };
 
   // The trend test has one direction: 2 columns × ≥3 rows trends across rows
   // on the first column's proportion; ≥3 columns × 2 rows trends across
@@ -110,8 +134,6 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
   // result would render as unexplained nulls. Name the empty row/column
   // instead of calling R. (Checked after the trend guard above, so a
   // constant first row/column keeps that test's more specific message.)
-  const rowSums = matrix.map((r) => r.reduce((s, v) => s + v, 0));
-  const colSums = matrix[0].map((_, c) => matrix.reduce((s, r) => s + r[c], 0));
   const emptyRow = rowSums.findIndex((s) => s === 0);
   const emptyCol = colSums.findIndex((s) => s === 0);
   if (emptyRow !== -1 || emptyCol !== -1) {
@@ -158,9 +180,27 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
     `bpLo<-if(is.na(bpAnc))0 else {e<-bpe(bpAnc,-1,m[1,1],sum(m[1,]),sum(m[2,]),sum(m[,1]),0.05);if(is.na(e))0 else exp(e)};` +
     `bpHi<-if(is.na(bpAnc))Inf else {e<-bpe(bpAnc,1,m[1,1],sum(m[1,]),sum(m[2,]),sum(m[,1]),0.05);if(is.na(e))Inf else exp(e)};`;
 
+  // R fisher.test's conditional CI can return a bracket artifact on
+  // near-perfect large tables: [[200,1],[1,200]] gives an upper limit of
+  // exactly 2^52 where P(X <= a) is 9e-12, not the 0.025 the limit solves
+  // (hand inversion: ~1.59e6). Verify each finite positive bound against
+  // its own definition — noncentral-hypergeometric tails on the fixed
+  // margins, log weights as in BP_R — and recompute by uniroot on log
+  // theta only when the tail misses 0.025 by more than 0.0025 (R's own
+  // root tolerance leaves well-behaved bounds within ~3e-4), so ordinary
+  // tables keep fisher.test's values untouched.
+  const FY_R =
+    `fyLo<-ft$conf.int[1];fyHi<-ft$conf.int[2];` +
+    `fy1<-sum(m[1,]);fy2<-sum(m[2,]);fym<-sum(m[,1]);fya<-m[1,1];` +
+    `fyxs<-max(0,fym-fy2):min(fy1,fym);fylw<-lchoose(fy1,fyxs)+lchoose(fy2,fym-fyxs);` +
+    `fytail<-function(th,upper){lw<-fylw+fyxs*log(th);lw<-lw-max(lw);p<-exp(lw);p<-p/sum(p);if(upper)sum(p[fyxs<=fya]) else sum(p[fyxs>=fya])};` +
+    `fyfix<-function(th,upper)tryCatch(exp(uniroot(function(u)fytail(exp(u),upper)-0.025,c(-60,60),tol=1e-10)$root),error=function(e)th);` +
+    `if(is.finite(fyHi)&&fyHi>0&&abs(fytail(fyHi,TRUE)-0.025)>0.0025)fyHi<-fyfix(fyHi,TRUE);` +
+    `if(is.finite(fyLo)&&fyLo>0&&abs(fytail(fyLo,FALSE)-0.025)>0.0025)fyLo<-fyfix(fyLo,FALSE);`;
+
   // as.numeric() drops R's own names ("X-squared", "df"…): the keys are only ours.
   const rCode = is2x2
-    ? `${R_WILSON};${R_EFFECT_CI};m<-matrix(${rVec(flat)},nrow=2,byrow=TRUE);ft<-fisher.test(m);ct<-suppressWarnings(chisq.test(m,correct=${test !== "chi-square" ? "TRUE" : "FALSE"}));cu<-suppressWarnings(chisq.test(m,correct=FALSE));` +
+    ? `${R_WILSON};${R_EFFECT_CI};m<-matrix(${rVec(flat)},nrow=2,byrow=TRUE);ft<-fisher.test(m);${FY_R}ct<-suppressWarnings(chisq.test(m,correct=${test !== "chi-square" ? "TRUE" : "FALSE"}));cu<-suppressWarnings(chisq.test(m,correct=FALSE));` +
       // The first column's risk in row 1 over row 2, its CI on the log (Katz); Phi, signed;
       // the two risks' difference, its CI Newcombe's (Wilson's of each risk combined).
       // Phi's 95% CI (seq 161) by noncentral-chi-square inversion on the UNCORRECTED
@@ -170,10 +210,17 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
       `z<-qnorm(0.975)*sqrt(1/m[1,1]-1/n1+1/m[2,1]-1/n2);w1<-wil(m[1,1],n1);w2<-wil(m[2,1],n2);d<-p1-p2;` +
       `dlo<-d-sqrt((p1-w1[1])^2+(w2[2]-p2)^2);dhi<-d+sqrt((w1[2]-p1)^2+(p2-w2[1])^2);` +
       `ph<-(m[1,1]*m[2,2]-m[1,2]*m[2,1])/sqrt(prod(rowSums(m),colSums(m)));` +
+      // Phi is a correlation bounded by 1: the inverted noncentrality bound can
+      // exceed n on a near-perfect table, so clip to the parameter space.
+      `vc<-xci(as.numeric(cu$statistic),1);phiLo<-if(ph<0)-sqrt(vc[2]/sum(m)) else sqrt(vc[1]/sum(m));phiHi<-if(ph<0)-sqrt(vc[1]/sum(m)) else sqrt(vc[2]/sum(m));phiLo<-max(min(phiLo,1),-1);phiHi<-max(min(phiHi,1),-1);` +
+      // Phi lives in [-1, 1]: the ncp inversion's bound can leave the space
+      // on near-perfect tables (sqrt(143/100) = 1.196 at [[50,0],[0,50]]),
+      // so clip it back — the inversion is right, the space is definitional.
       `vc<-xci(as.numeric(cu$statistic),1);phiLo<-if(ph<0)-sqrt(vc[2]/sum(m)) else sqrt(vc[1]/sum(m));phiHi<-if(ph<0)-sqrt(vc[1]/sum(m)) else sqrt(vc[2]/sum(m));` +
+      `phiLo<-pmin(1,pmax(-1,phiLo));phiHi<-pmin(1,pmax(-1,phiHi));` +
       `se<-wil(m[1,1],sum(m[,1]));sp<-wil(m[2,2],sum(m[,2]));pp<-wil(m[1,1],n1);np<-wil(m[2,2],n2);` +
       (oddsRatio === "baptista-pike" ? BP_R : "") +
-      `c(p=${test === "fisher" ? "ft$p.value" : "ct$p.value"},odds=as.numeric(ft$estimate),oddsLo=ft$conf.int[1],oddsHi=ft$conf.int[2],` +
+      `c(p=${test === "fisher" ? "ft$p.value" : "ct$p.value"},odds=as.numeric(ft$estimate),oddsLo=fyLo,oddsHi=fyHi,` +
       (oddsRatio === "baptista-pike"
         ? `bpOdds=bpEst,bpOddsLo=bpLo,bpOddsHi=bpHi,bpRecip=1/bpEst,bpRecipLo=1/bpHi,bpRecipHi=1/bpLo,`
         : "") +
@@ -188,7 +235,10 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
       // Cramér's V's 95% CI (seq 161) by noncentral-chi-square inversion:
       // V = √(χ²/(n·(min(r,c) − 1))), so the ncp's CI scales by the same divisor.
       `vc<-xci(as.numeric(ct$statistic),as.numeric(ct$parameter));` +
-      `vLo=sqrt(vc[1]/(sum(m)*(min(dim(m))-1)));vHi=sqrt(vc[2]/(sum(m)*(min(dim(m))-1)));` +
+      // Cramér's V is bounded by 1 likewise — clip the inverted bound.
+      `vLo=sqrt(vc[1]/(sum(m)*(min(dim(m))-1)));vHi=sqrt(vc[2]/(sum(m)*(min(dim(m))-1)));vLo<-min(max(vLo,0),1);vHi<-min(max(vHi,0),1);` +
+      // Cramér's V lives in [0, 1]: clip the inversion's bounds to the space.
+      `vLo=pmin(1,pmax(0,sqrt(vc[1]/(sum(m)*(min(dim(m))-1)))));vHi=pmin(1,pmax(0,sqrt(vc[2]/(sum(m)*(min(dim(m))-1)))));` +
       `c(chisq=as.numeric(ct$statistic),df=as.numeric(ct$parameter),p=ct$p.value,n=sum(m)` +
       (trend ? `,trend=as.numeric(tt$statistic),trendP=tt$p.value` : "") +
       `,cramer=sqrt(as.numeric(ct$statistic)/(sum(m)*(min(dim(m))-1))),vLo=vLo,vHi=vHi)`;
@@ -266,7 +316,10 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
       : trendShape
         ? ` The table has ordered-looking dimensions (${rows} × ${cols}); the chi-square test for trend was not run — ` +
           `confirm the categories are in a natural order and equally spaced to include it.`
-        : "");
+        : "") +
+    (incomplete > 0
+      ? ` ${incomplete} row${incomplete === 1 ? "" : "s"} left out for missing data (a count missing in some group column): the table above is the complete rows only.`
+      : "");
 
   return {
     testType: "chi-square",

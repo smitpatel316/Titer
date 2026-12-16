@@ -95,13 +95,23 @@ function ToggleRow({ label, description, checked, disabled, onChange }: {
   disabled?: boolean;
   onChange: (enabled: boolean) => void;
 }) {
+  const descriptionId = React.useId();
   return (
     <div>
       <label className="flex min-h-7 cursor-pointer items-center justify-between gap-3 text-regular">
         <span>{label}</span>
-        <Switch checked={checked} disabled={disabled} onChange={onChange} />
+        <Switch
+          checked={checked}
+          disabled={disabled}
+          onChange={onChange}
+          aria-describedby={description ? descriptionId : undefined}
+        />
       </label>
-      {description && <p className="text-small text-secondary">{description}</p>}
+      {description && (
+        <p id={descriptionId} className="text-small text-secondary">
+          {description}
+        </p>
+      )}
     </div>
   );
 }
@@ -298,7 +308,7 @@ export function AiConnectionsDialog() {
     try {
       const out = await mcpSendSavedFeedback(entry.feedback_id);
       if (out.sent) setSentFeedback((sent) => [...sent, entry.feedback_id]);
-      else setError(out.error ?? out.note ?? "Sharing is off, so the report stays on this Mac.");
+      else setError(out.error ?? out.note ?? "Sharing is off, so the report stays on this computer.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -573,7 +583,7 @@ export function AiConnectionsDialog() {
               <div className="flex min-h-9 items-center justify-between gap-3 border-t border-separator pt-2">
                 <div>
                   <p className="text-regular">ChatGPT</p>
-                  <p className="text-small text-secondary">Connect through a Secure MCP Tunnel.</p>
+                  <p className="text-small text-secondary">Needs a Secure MCP Tunnel or public endpoint to reach ChatGPT's cloud.</p>
                 </div>
                 <div className="flex shrink-0 gap-2">
                   <Button onClick={() => openLink("chatgpt-mcp-guide")}>
@@ -597,8 +607,9 @@ export function AiConnectionsDialog() {
                   <p className="text-small text-secondary">
                     Titer will turn on the local server if needed. Then copy the server details
                     and paste them into ChatGPT’s Add → Connect to a custom MCP form. ChatGPT
-                    can’t reach this Mac’s local address directly — for a private server, use
-                    OpenAI’s Secure MCP Tunnel (see Setup guide).
+                    can’t reach this Mac’s local address directly, so replace the 127.0.0.1
+                    address in the copied details with your server’s public address first —
+                    for a private server, use OpenAI’s Secure MCP Tunnel (see Setup guide).
                   </p>
                   <div className="flex justify-end gap-2">
                     <Button disabled={busy} onClick={() => setChatgptConsent(false)}>Cancel</Button>
@@ -629,7 +640,7 @@ export function AiConnectionsDialog() {
             <div>
               <Disclosure label="Permissions" summary={allowlist ? `${enabledTools} tools enabled` : undefined}>
                 <p className="text-small text-secondary">
-                  The default group has 7 tools that read project data. There are 28 read-only and 79 that can
+                  The default group has 7 tools that read project data. There are 30 read-only and 82 that can
                   change data or run actions. Enable additional groups only for apps you trust.
                 </p>
                 {allowlist === null ? (
@@ -793,7 +804,7 @@ export function AiConnectionsDialog() {
                     label="Share error reports with the Titer team"
                     description={errorLogSharing === undefined
                       ? "Loading sharing preference…"
-                      : "Share the error type, scrubbed message and stack, app version, and what was open."}
+                      : "Share the error type, scrubbed message and stack, app version and operating system, and what was open."}
                     checked={errorLogSharing ?? false}
                     disabled={busy || errorLogSharing === undefined}
                     onChange={(sharing) => void toggleErrorLogSharing(sharing)}
@@ -820,7 +831,7 @@ export function AiConnectionsDialog() {
               </Disclosure>
             </div>
           </div>
-          {error && <p role="alert" className="break-words text-regular text-red-600">{error}</p>}
+          {error && <p role="alert" className="break-words text-regular text-support-red">{error}</p>}
         </>
       )}
     </Dialog>

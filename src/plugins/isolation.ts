@@ -83,7 +83,7 @@
 // (seq 475) — teardown belongs to the launcher / disable / uninstall
 // paths, never to a component cleanup that React may run speculatively.
 
-import { dispatchPluginCommand } from "./ipc-guard";
+import { dispatchPluginCommand, requirePluginCommand } from "./ipc-guard";
 import { checkCapability, CapabilityDeniedError, KNOWN_COMMANDS, type TiterCommand } from "./capabilities";
 import type { PluginPermission } from "./manifest";
 import type { PluginRecord } from "./loader";
@@ -240,6 +240,12 @@ export interface PluginWebviewSession {
    *  not this snapshot — a re-enable with fewer permissions narrows the
    *  frame's calls without waiting for a relaunch. */
   grantedPermissions: readonly PluginPermission[];
+  /** What the plugin's manifest declared at launch. The interceptor
+   *  enforces declared ∩ granted, recomputed per call: a stored grant
+   *  broader than this manifest (a narrower upgrade, a downgrade, a
+   *  tampered record) grants nothing beyond it. Optional only for
+   *  hand-built test sessions; every launched session carries it. */
+  declaredPermissions?: readonly PluginPermission[];
   status: "running" | "torn-down";
   launchedAt: string;
   calls: number;
@@ -283,20 +289,44 @@ const activeWebviews = new Map<string, PluginWebviewSession>();
  */
 const liveGrantedPermissions = new Map<string, readonly PluginPermission[]>();
 
+/** Live declared permissions, recorded at launch from the record's
+ *  manifest — the other half of the intersection the interceptor
+ *  enforces. Keyed and cleared exactly like the live grants. */
+const liveDeclaredPermissions = new Map<string, readonly PluginPermission[]>();
+
 /** Record the permissions a plugin currently holds (loader enable path). */
 export function setLiveGrantedPermissions(pluginId: string, granted: readonly PluginPermission[]): void {
   liveGrantedPermissions.set(pluginId, [...granted]);
 }
 
-/** Forget a plugin's live grants (loader disable path). */
+/** Record the permissions a plugin's manifest currently declares
+ *  (launch path). */
+export function setLiveDeclaredPermissions(pluginId: string, declared: readonly PluginPermission[]): void {
+  liveDeclaredPermissions.set(pluginId, [...declared]);
+}
+
+/** Forget a plugin's live grants and declared set (loader disable path). */
 export function clearLiveGrantedPermissions(pluginId: string): void {
   liveGrantedPermissions.delete(pluginId);
+  liveDeclaredPermissions.delete(pluginId);
+}
+
+/** The declared set the interceptor enforces for a session: the live
+ *  record when launch recorded one, else the session's snapshot. */
+function resolveLiveDeclared(session: PluginWebviewSession): readonly PluginPermission[] | undefined {
+  return liveDeclaredPermissions.get(session.pluginId) ?? session.declaredPermissions;
 }
 
 /** The permissions the interceptor enforces for a session: the live
- *  grants when the loader recorded any, else the session's snapshot. */
+ *  grants when the loader recorded any, else the session's snapshot —
+ *  intersected with the declared set, so a stored grant broader than
+ *  the manifest it sits beside can never widen a call. The guard
+ *  re-applies the same intersection from the context it is handed;
+ *  this keeps the effective set honest at the broker too. */
 function resolveLivePermissions(session: PluginWebviewSession): readonly PluginPermission[] {
-  return liveGrantedPermissions.get(session.pluginId) ?? session.grantedPermissions;
+  const granted = liveGrantedPermissions.get(session.pluginId) ?? session.grantedPermissions;
+  const declared = resolveLiveDeclared(session);
+  return declared ? granted.filter((p) => declared.includes(p)) : granted;
 }
 
 /** Whether two grant sets hold the same permissions (order-insensitive). */
@@ -331,18 +361,23 @@ export function launchPluginWebview(
   const existing = activeWebviews.get(record.manifest.id);
   if (existing && existing.status === "running") {
     const samePermissions = sameGrantedPermissions(existing.grantedPermissions, record.grantedPermissions);
+    const sameDeclared =
+      existing.declaredPermissions !== undefined &&
+      sameGrantedPermissions(existing.declaredPermissions, record.manifest.permissions);
     const sameSource = opts.source === undefined || opts.source === existing.source;
-    if (samePermissions && sameSource) return { session: existing };
+    if (samePermissions && sameDeclared && sameSource) return { session: existing };
     teardownPluginWebview(record.manifest.id);
   }
   const pluginId = record.manifest.id;
   setLiveGrantedPermissions(pluginId, record.grantedPermissions);
+  setLiveDeclaredPermissions(pluginId, record.manifest.permissions);
   const session: PluginWebviewSession = {
     pluginId,
     pluginName: record.manifest.name,
     ...(record.manifest.entry !== undefined ? { entry: record.manifest.entry } : {}),
     source: opts.source ?? "",
     grantedPermissions: [...record.grantedPermissions],
+    declaredPermissions: [...record.manifest.permissions],
     status: "running",
     launchedAt: new Date().toISOString(),
     calls: 0,
@@ -380,8 +415,45 @@ export function teardownPluginWebview(pluginId: string): boolean {
   const session = activeWebviews.get(pluginId);
   if (!session || session.status === "torn-down") return false;
   session.status = "torn-down";
-  activeWebviews.delete(pluginId);
+  if (activeWebviews.get(pluginId) === session) activeWebviews.delete(pluginId);
+  // Revoke in-flight calls at once: their broker promises reject with
+  // a denial instead of delivering a result after the user revoked
+  // the plugin (L6). The host work already started cannot be
+  // cancelled (JS promises are uncancellable and host handlers take
+  // no abort signal), but its result is never delivered. Waiters are
+  // keyed by the session OBJECT, not the plugin id: a replacement
+  // session for the same plugin has its own waiter set, so tearing
+  // one session down (or an old call's cleanup unregistering) can
+  // never fire or drop the replacement's waiters.
+  const waiters = revocationWaiters.get(session);
+  if (waiters) {
+    revocationWaiters.delete(session);
+    for (const notify of waiters) notify();
+  }
   return true;
+}
+
+/** In-flight call waiters per session, fired by that session's
+ *  teardown (L6). Keyed by session identity — see above. */
+const revocationWaiters = new Map<PluginWebviewSession, Set<() => void>>();
+
+/** Register `notify` to run when `session`'s frame is torn down;
+ *  returns the unregister function. */
+function onSessionRevoked(session: PluginWebviewSession, notify: () => void): () => void {
+  let waiters = revocationWaiters.get(session);
+  if (!waiters) {
+    waiters = new Set();
+    revocationWaiters.set(session, waiters);
+  }
+  waiters.add(notify);
+  return () => {
+    waiters.delete(notify);
+    // Identity-guarded: only remove the registry entry if it is
+    // still THIS session's waiter set.
+    if (waiters.size === 0 && revocationWaiters.get(session) === waiters) {
+      revocationWaiters.delete(session);
+    }
+  };
 }
 
 /** Tear every running frame down; returns the plugin ids that were torn down. */
@@ -419,6 +491,205 @@ export function onPluginUninstalled(pluginId: string): boolean {
 export type PluginHostHandler = (command: string, args: unknown) => Promise<unknown>;
 
 /**
+ * How long the broker waits for one host call before abandoning it
+ * (L6): a host handler that never settles must not hang the plugin's
+ * call — and the broker's await — forever. Generous on purpose: the
+ * fetch handler caps itself at 60 s (host-fetch.ts), and plugin
+ * analyses legitimately run for minutes; a call that cannot finish
+ * in ten minutes is wedged for panel purposes. The abandoned host
+ * work itself cannot be cancelled (JS promises are uncancellable);
+ * only its delivery is dropped.
+ *
+ * One exemption: `titer.saveFile` awaits the user's native save
+ * dialog (plugin-host-view.tsx), which the user may leave open
+ * arbitrarily long. Abandoning it at 600 s would not stop the write
+ * — a later dialog confirm still writes the file — it would only
+ * lose the delivered path the plugin needs for its import step. So
+ * saveFile has no default broker timeout (revocation on disable
+ * still applies); an explicit `opts.timeoutMs` still bounds it.
+ */
+export const PLUGIN_CALL_TIMEOUT_MS = 600_000;
+
+/**
+ * The largest serialized args or result the broker passes through
+ * (L6), in JSON characters (binary bodies count by byte length — see
+ * `payloadCharsWithinCap`). Derived from the fetch handler's own
+ * 25 MiB body cap (`HOST_FETCH_MAX_BODY_BYTES`, host-fetch.ts):
+ * binary bodies cross the broker as base64, whose 4/3 expansion of
+ * 25 MiB is ~35M chars before the JSON envelope (`{status, body,
+ * bodyEncoding}` out, `{filename, dataBase64, contentType}` into
+ * saveFile) — a 32 Mi cap rejected exactly the maximal fetch it was
+ * meant to admit. 48 Mi clears the maximal base64 body plus
+ * envelope with headroom, while still bounding the unbounded
+ * pass-through that let one call move an arbitrarily large payload
+ * into the host (and back into the frame).
+ */
+export const PLUGIN_CALL_MAX_PAYLOAD_CHARS = 48 * 1024 * 1024;
+
+/** Per-call overrides for the broker bounds above (tests, or a host
+ *  with tighter needs). Absent or non-positive values use the
+ *  defaults. */
+export interface PluginCallOptions {
+  timeoutMs?: number;
+  maxPayloadChars?: number;
+}
+
+function positiveOr(value: number | undefined, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+/**
+ * The broker timeout for one call, or `undefined` for no timeout.
+ * An explicit positive override always wins; otherwise
+ * `titer.saveFile` is exempt (it awaits the user's save dialog —
+ * see `PLUGIN_CALL_TIMEOUT_MS`) and every other command gets the
+ * default.
+ */
+export function resolvePluginCallTimeoutMs(command: string, timeoutMs?: number): number | undefined {
+  if (typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0) return timeoutMs;
+  if (command === "titer.saveFile") return undefined;
+  return PLUGIN_CALL_TIMEOUT_MS;
+}
+
+/** Internal sentinel: the payload cannot be sized (circular, BigInt)
+ *  — the caller fails closed. */
+class PayloadUnsizableError extends Error {}
+
+/** JSON-escaped length of a string's contents (without the quotes).
+ *  Only called once the raw length is known to fit the remaining
+ *  cap, so the scan is bounded by the cap; the regex fast path keeps
+ *  a maximal base64 body (no escapes at all) a native scan. */
+// eslint-disable-next-line no-control-regex -- the control range is the point: JSON must escape U+0000-U+001F
+const STRING_NEEDS_ESCAPE = /["\\\u0000-\u001f\ud800-\udfff]/;
+function escapedStringChars(text: string): number {
+  if (!STRING_NEEDS_ESCAPE.test(text)) return text.length;
+  let chars = text.length;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 0x22 || code === 0x5c) chars += 1; // \" \\
+    else if (code < 0x20) chars += code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d ? 1 : 5;
+    else if (code >= 0xd800 && code <= 0xdfff) chars += 5; // \udXXX (over-counts valid pairs; safe side)
+  }
+  return chars;
+}
+
+/**
+ * Serialized size estimate for the payload cap, BOUNDED by the cap:
+ * an iterative walk that counts approximate JSON characters (binary
+ * bodies — ArrayBuffer / typed-array views, e.g. a saveFile body —
+ * by byte length instead of their near-empty JSON form) and stops
+ * the moment the count passes `maxChars`, returning `null`. It must
+ * never materialize the serialization: `JSON.stringify` expands
+ * shared references, so a depth-24 DAG (each level referencing the
+ * previous twice — a few dozen objects) stringifies to ~16M leaf
+ * occurrences, and checking the length afterwards bounds nothing.
+ * Here every visited node adds at least one character, so the walk
+ * visits O(cap) nodes however the payload is shared; strings longer
+ * than the remaining cap reject on length alone, without a scan.
+ * Circular structures (ancestor revisit) and BigInt throw
+ * `PayloadUnsizableError` — the caller fails closed, as
+ * `JSON.stringify` failing did before. The explicit stack also
+ * keeps deeply nested payloads off the call stack.
+ */
+function payloadCharsWithinCap(value: unknown, maxChars: number): number | null {
+  let total = 0;
+  // Add to the count; false once over the cap (stop walking).
+  const add = (chars: number): boolean => {
+    total += chars;
+    return total <= maxChars;
+  };
+  const ancestors = new Set<object>();
+  // Work stack: values to size, interleaved with exit markers that
+  // drop a container from the ancestor set once its children are done.
+  const stack: Array<{ value: unknown } | { exit: object }> = [{ value }];
+  while (stack.length > 0) {
+    const frame = stack.pop()!;
+    if ("exit" in frame) {
+      ancestors.delete(frame.exit);
+      continue;
+    }
+    const entry = frame.value;
+    if (entry === null) {
+      if (!add(4)) return null;
+      continue;
+    }
+    switch (typeof entry) {
+      case "string":
+        // Length alone can reject; only scan for escapes when the
+        // raw string fits the remaining cap.
+        if (entry.length + 2 > maxChars - total) return null;
+        if (!add(escapedStringChars(entry) + 2)) return null;
+        continue;
+      case "number":
+        // Exact JSON form length (NaN/Infinity serialize as null);
+        // a fixed over-approx would reject numeric table payloads
+        // far below the cap.
+        if (!add(Number.isFinite(entry) ? String(entry).length : 4)) return null;
+        continue;
+      case "boolean":
+        if (!add(5)) return null;
+        continue;
+      case "bigint":
+        throw new PayloadUnsizableError("BigInt has no JSON form");
+      case "undefined":
+      case "function":
+      case "symbol":
+        if (!add(4)) return null; // dropped in objects, null in arrays
+        continue;
+      case "object":
+        break;
+    }
+    if (entry instanceof ArrayBuffer || ArrayBuffer.isView(entry)) {
+      if (!add(entry.byteLength + 2)) return null;
+      continue;
+    }
+    if (entry instanceof Date) {
+      if (!add(26)) return null; // quoted ISO string
+      continue;
+    }
+    if (ancestors.has(entry)) throw new PayloadUnsizableError("circular structure");
+    ancestors.add(entry);
+    stack.push({ exit: entry });
+    if (Array.isArray(entry)) {
+      // Brackets + one comma per element, charged before pushing so
+      // a huge flat array rejects without filling the stack.
+      if (!add(entry.length + 2)) return null;
+      for (let i = entry.length - 1; i >= 0; i--) stack.push({ value: entry[i] });
+    } else {
+      if (!add(2)) return null;
+      // Own enumerable string keys, as JSON.stringify walks them.
+      // Values are read once and pushed; key costs are charged as
+      // they are seen, so the walk aborts mid-object at the cap.
+      for (const key in entry) {
+        if (!Object.prototype.propertyIsEnumerable.call(entry, key)) continue;
+        if (key.length + 3 > maxChars - total) return null;
+        if (!add(escapedStringChars(key) + 3)) return null; // "key":
+        stack.push({ value: (entry as Record<string, unknown>)[key] });
+      }
+    }
+  }
+  return total;
+}
+
+/** Deny a payload over the cap (or one that cannot be sized, which
+ *  fails closed the same way). */
+function assertPayloadWithinCap(value: unknown, maxChars: number, what: string): void {
+  let chars: number | null;
+  try {
+    chars = payloadCharsWithinCap(value, maxChars);
+  } catch {
+    throw new Error(
+      `The plugin call ${what} is too large to bound within the ${maxChars}-character limit, so it was denied.`,
+    );
+  }
+  if (chars === null) {
+    throw new Error(
+      `The plugin call ${what} is too large (over the ${maxChars}-character limit), so it was denied.`,
+    );
+  }
+}
+
+/**
  * Intercept one call from a plugin frame, in the Tauri Isolation
  * pattern's inspection point: check the frame is still alive and its
  * plugin still enabled, then check the granted permissions through the
@@ -426,12 +697,26 @@ export type PluginHostHandler = (command: string, args: unknown) => Promise<unkn
  * every step — a torn-down frame, a disabled plugin, an undeclared or
  * ungranted command, and an unknown command all deny with
  * `CapabilityDeniedError` and never reach the host.
+ *
+ * Lifecycle bounds (L6): the liveness check is not a one-time gate at
+ * entry. Disabling/uninstalling the plugin mid-flight revokes the
+ * call — teardown rejects the broker promise with a denial and the
+ * result is never delivered (the host work already started cannot be
+ * cancelled, but it cannot answer either). A host handler that never
+ * settles is abandoned after `PLUGIN_CALL_TIMEOUT_MS` (or
+ * `opts.timeoutMs`; `titer.saveFile` is exempt by default — it
+ * awaits the user's save dialog) instead of hanging the call
+ * forever, and args / results over `PLUGIN_CALL_MAX_PAYLOAD_CHARS`
+ * (or `opts.maxPayloadChars`) are denied at the broker — sized by a
+ * walk that itself stops at the cap, and only after the grant check
+ * passes, so ungranted calls cost no inspection work.
  */
 export async function interceptPluginCall(
   session: PluginWebviewSession,
   command: string,
   args: unknown,
   host: PluginHostHandler,
+  opts: PluginCallOptions = {},
 ): Promise<unknown> {
   if (session.status !== "running" || activeWebviews.get(session.pluginId) !== session) {
     session.denied++;
@@ -448,17 +733,82 @@ export async function interceptPluginCall(
       `Plugin “${session.pluginId}” is disabled — its webview was torn down, so no call gets through.`,
     );
   }
+  const timeoutMs = resolvePluginCallTimeoutMs(command, opts.timeoutMs);
+  const maxPayloadChars = positiveOr(opts.maxPayloadChars, PLUGIN_CALL_MAX_PAYLOAD_CHARS);
   try {
-    // Enforce the LIVE grants, not the session's launch-time snapshot:
-    // a re-enable with fewer permissions must narrow what this frame
-    // may call even before any relaunch (Round 2 Issue 5, seq 469).
-    const result = await dispatchPluginCommand(
-      { pluginId: session.pluginId, grantedPermissions: resolveLivePermissions(session) },
-      command,
-      () => host(command, args),
+    // Grant check BEFORE sizing: a frame must not impose payload-
+    // inspection work for a command it was never granted — the
+    // denial needs no look at the args at all. Enforce the LIVE
+    // grants, not the session's launch-time snapshot: a re-enable
+    // with fewer permissions must narrow what this frame may call
+    // even before any relaunch (Round 2 Issue 5, seq 469).
+    // `dispatchPluginCommand` below re-checks (defense in depth).
+    const ctx = {
+      pluginId: session.pluginId,
+      grantedPermissions: resolveLivePermissions(session),
+      declaredPermissions: resolveLiveDeclared(session),
+    };
+    requirePluginCommand(ctx, command);
+    assertPayloadWithinCap(args, maxPayloadChars, "arguments");
+    // Arm revocation (and the timeout, when one applies) before the
+    // host starts, so no host work runs unobserved.
+    let rejectRevoked: (err: Error) => void = () => {};
+    const revoked = new Promise<never>((_resolve, reject) => {
+      rejectRevoked = reject;
+    });
+    revoked.catch(() => {});
+    const offRevoked = onSessionRevoked(session, () =>
+      rejectRevoked(
+        new CapabilityDeniedError(
+          command,
+          `Plugin “${session.pluginId}” is not running — its webview was torn down, so no call gets through.`,
+        ),
+      ),
     );
-    session.calls++;
-    return result;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut =
+      timeoutMs === undefined
+        ? null
+        : new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    `The plugin call “${command}” timed out after ${timeoutMs} ms — the host did not answer in time, so the call was abandoned.`,
+                  ),
+                ),
+              timeoutMs,
+            );
+          });
+    timedOut?.catch(() => {});
+    const hostPromise = dispatchPluginCommand(ctx, command, () => host(command, args));
+    // Side branch so a late host rejection (after timeout/revocation
+    // won the race) is never unhandled.
+    hostPromise.catch(() => {});
+    try {
+      const result = await Promise.race(timedOut ? [hostPromise, revoked, timedOut] : [hostPromise, revoked]);
+      // Re-check liveness on settle: a disable whose teardown hook was
+      // missed must still not deliver this result (L6).
+      if (session.status !== "running" || activeWebviews.get(session.pluginId) !== session) {
+        throw new CapabilityDeniedError(
+          command,
+          `Plugin “${session.pluginId}” is not running — its webview was torn down, so no call gets through.`,
+        );
+      }
+      if (!session.checkEnabled()) {
+        teardownPluginWebview(session.pluginId);
+        throw new CapabilityDeniedError(
+          command,
+          `Plugin “${session.pluginId}” is disabled — its webview was torn down, so no call gets through.`,
+        );
+      }
+      assertPayloadWithinCap(result, maxPayloadChars, "result");
+      session.calls++;
+      return result;
+    } finally {
+      offRevoked();
+      if (timer !== undefined) clearTimeout(timer);
+    }
   } catch (err) {
     session.denied++;
     throw err;
@@ -504,4 +854,14 @@ export function createPluginHostRouter(handlers: PluginHostHandlers): PluginHost
 // There is no string-built srcDoc frame document: the deprecated
 // buildPluginWebviewSrcDoc was removed (code-scanning #28). The only frame
 // path is the bundled asset (PLUGIN_WEBVIEW_FRAME_URL) plus
-// buildPluginWebviewInit, hashed and authorized by the host.
+// buildPluginWebviewInit, hashed and authorized by the host. L2: that
+// asset also carries a meta CSP denying connect-src/frame-src in the
+// plugin realm, and its bootstrap neutralizes any Tauri IPC globals a
+// platform injected into the frame (Windows WebView2 injects into every
+// frame) before the entry source runs — see public/plugin-isolation.html
+// and public/plugin-isolation.js. On Windows the injected descriptors are
+// non-writable/non-configurable, so invoke may stay present with its
+// transports dead (CSP-denied fetch, locked chrome shadow making the
+// ipc.postMessage fallback throw); a packaged WebView2 runtime run
+// verifying that is still owed. The broker guard above remains the only
+// path for legitimate calls on every platform.

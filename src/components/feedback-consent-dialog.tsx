@@ -115,18 +115,24 @@ export function FeedbackConsentDialog() {
     >
       <div className="flex flex-col gap-2">
         <p className="text-regular text-primary">
-          What is shared: only the feedback text your AI sends — a short summary and description of what&apos;s
-          missing or broken.
+          What is shared: the feedback text your AI sends — a short summary and description of what&apos;s missing
+          or broken — plus the app version and operating system, the name of the project file it was sent from
+          (the last-published project — not its path, and not necessarily the project the feedback
+          describes), any tool or step your AI names as failed, and your recent tool-call names and times with
+          whether each worked.
         </p>
         <p className="text-regular text-primary">
-          What is not shared: no project data, no file contents, no personal information.
+          What Titer does not add itself: no file contents. But the feedback text is written by your AI, and it
+          may quote values it has read from your tables — Titer does not strip those out, so review the text
+          before sharing.
         </p>
         <label className="flex items-start gap-2 text-regular text-primary">
           <Checkbox checked={shareErrors} disabled={busy} onChange={setShareErrors} />
           <span>
             Also send anonymous error reports when Titer hits an error or crashes — only the error type, a
-            scrubbed message and stack, the app version, and what was open. No file paths, no file contents, no
-            personal information. You can turn this off anytime in Settings → AI Connections.
+            scrubbed message and stack, the app version and operating system, and what was open. No absolute
+            file paths (a crash stack keeps its relative paths), no file contents, no personal information.
+            You can turn this off anytime in Settings → AI Connections.
           </span>
         </label>
         <p className="text-regular text-secondary">

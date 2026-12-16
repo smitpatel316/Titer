@@ -91,7 +91,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
             ),
             y: undefined,
             boxpoints: false,
-            whiskerwidth: 0.5,
+            whiskerwidth: options.whiskerWidth ?? 0.5,
           },
     );
     const showPoints = options.showPoints || options.whisker === "min-max-all";
