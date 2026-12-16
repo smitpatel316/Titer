@@ -997,11 +997,13 @@ export function Grid({
   // Esc closes Paste Special from anywhere — focus inside the dialog or
   // back on the grid — and returns focus to the grid input. (A keydown
   // listener, not a handler on the dialog div: jsx-a11y forbids key
-  // handlers on non-interactive elements.)
+  // handlers on non-interactive elements.) A native modal dialog opened
+  // over the grid owns Escape while it stands (the sheets' guard): the
+  // keystroke must not discard the paste offer or steal focus behind it.
   React.useEffect(() => {
     if (!pasteOffer) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
       setPasteOffer(null);
       focusGrid();
     };
