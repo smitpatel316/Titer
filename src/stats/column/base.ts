@@ -829,8 +829,27 @@ export function noScatter(groups: Group[], test: string): string | undefined {
  *  sums of squares are missing or the design leaves no error term.
  *  `dfs.totalEqualsPartial` marks one-factor designs (one-way, nested
  *  one-way) where the total omega value equals the partial one, so the
- *  total CI is reported there too; elsewhere the total depends on the
- *  other effects' noncentralities and its CI stays null. */
+ *  total CI is reported there too; elsewhere its CI stays null. Why no
+ *  total CI exists in general (re-derived plane6; pinned-by-design):
+ *  in a balanced, orthogonal, single-error design the population total
+ *  for effect j is λ_j / (Σ_k λ_k + N), but effect j's F bounds only
+ *  λ_j — the other noncentralities are free above 0, so F_j alone
+ *  supports only the trivial identified set [0, U_j/(U_j + N)] for the
+ *  total (any narrower interval is falsified by other effects with
+ *  arbitrarily large λ, whose F_j distribution is unchanged). A
+ *  Bonferroni rectangle over every effect's F interval would bound the
+ *  total only under balance + orthogonality + one error term, at
+ *  simultaneous (α-split, conservative) coverage rather than nominal
+ *  95% — and neither balance nor orthogonality is recorded in a
+ *  result row. Both fail for designs Titer runs: the multifactor
+ *  runner's Type III sums of squares are drop1 RSS differences that
+ *  overlap instead of partitioning SS_total on unbalanced data (the
+ *  λ-sum identity does not hold), and RM/two-/three-way strata each
+ *  carry their own error term, so their λs are scaled by different
+ *  error variances and effective Ns — incommensurate, with the subject
+ *  variance in the total scaled by the between-subject error. The
+ *  sharp per-effect interval is the partial one; the total point is
+ *  still reported, its CI honestly null. */
 export function effectSizeRow(
   effect: string,
   ssEffect: number | null | undefined,
