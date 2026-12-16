@@ -1283,6 +1283,11 @@ export interface TwoWayAnovaParams {
    *  a row (rows within each group), a cell ("Group (Row)"), or a marginal group
    *  / row mean. */
   control?: string;
+  /** The pairs compared (`pairKey`), when not every pair: the pair-correction
+   *  methods only (Bonferroni, Šídák, Holm–Šídák, Fisher's LSD, FDR), ordinary
+   *  design only. A selected subset the runner cannot express is refused,
+   *  never silently widened to every pair. */
+  compared?: string[];
   posthocTarget: (typeof POSTHOC_TARGETS)[number];
   /** Family grouping for groups/rows targets; omitted or "split" is a
    *  family per row/group, "single" is one family for every comparison. */

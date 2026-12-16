@@ -88,6 +88,11 @@ export interface FlowTransformParams {
   base?: number;
   /** Display value non-positive log inputs pile on (log kind only). Default 0. */
   floor?: number;
+  /** Standard Gating-ML output bounds (`transforms:boundMin`/`boundMax`):
+   *  the evaluated value is clamped into [boundMin, boundMax]. Absent on
+   *  Titer display transforms (unbounded, as before). */
+  boundMin?: number;
+  boundMax?: number;
 }
 
 /** A transform with every number filled in and validated. */
@@ -101,9 +106,12 @@ export interface ResolvedFlowTransform {
   floor: number;
   /** Convention version (see FLOW_TRANSFORM_CONVENTION_*). Optional so
    *  hand-built resolved literals keep compiling; undefined reads as
-   *  current. `resolveTransform` always sets it, and `transformFromRef`
+   *  current. resolveTransform always sets it, and transformFromRef
    *  sets legacy for an unmarked persisted ref. */
   convention?: number;
+  /** Standard output bounds, when the definition carried them. */
+  boundMin?: number;
+  boundMax?: number;
 }
 
 const LN10 = Math.LN10;
@@ -149,6 +157,10 @@ export function resolveTransform(
     throw new Error(
       `Transform parameter “convention” must be ${FLOW_TRANSFORM_CONVENTION_LEGACY} (legacy) or ${FLOW_TRANSFORM_CONVENTION_CURRENT} (current) (got ${convention}).`,
     );
+  const boundMin = p.boundMin === undefined ? undefined : finiteNumber(p.boundMin, "boundMin");
+  const boundMax = p.boundMax === undefined ? undefined : finiteNumber(p.boundMax, "boundMax");
+  if (boundMin !== undefined && boundMax !== undefined && boundMin > boundMax) {
+    throw new Error(`Transform parameters “boundMin”/“boundMax” are inverted (boundMin=${boundMin} > boundMax=${boundMax}).`);
   }
   if (T <= 0) throw new Error(`Transform parameter “T” must be positive (got ${T}).`);
   if (M <= 0) throw new Error(`Transform parameter “M” must be positive (got ${M}).`);
@@ -187,7 +199,18 @@ export function resolveTransform(
   // no W/A and linear carries A but no W — the resolved record keeps
   // the defaults so the wire
   // format is one shape for every kind.
-  return { kind, T, W, M, A, base, floor, convention };
+  return {
+    kind,
+    T,
+    W,
+    M,
+    A,
+    base,
+    floor,
+    convention,
+    ...(boundMin !== undefined ? { boundMin } : {}),
+    ...(boundMax !== undefined ? { boundMax } : {}),
+  };
 }
 
 /** A sample node's transform record, resolved (defaults filled). An
@@ -333,8 +356,17 @@ function solveMonotonic(
 
 // ── Forward / inverse ─────────────────────────────────────────────────────
 
+/** Clamp a display value into the definition's standard bounds, when it
+ *  carried any (absent = unbounded, the display-transform path). */
+const clampBounded = (t: ResolvedFlowTransform, y: number): number =>
+  Math.min(t.boundMax ?? y, Math.max(t.boundMin ?? y, y));
+
 /** One data value → display units. */
 export function applyTransformValue(t: ResolvedFlowTransform, x: number): number {
+  return clampBounded(t, applyUnbounded(t, x));
+}
+
+function applyUnbounded(t: ResolvedFlowTransform, x: number): number {
   switch (t.kind) {
     case "linear":
       return (x + t.A) / (t.T + t.A);
@@ -370,7 +402,11 @@ export function applyTransformValue(t: ResolvedFlowTransform, x: number): number
  *  transform is only invertible above the pile-up threshold. That is the
  *  log scale's nature, not a bug: FlowJo piles the same events at the
  *  axis bottom. */
-export function invertTransformValue(t: ResolvedFlowTransform, y: number): number {
+export function invertTransformValue(t: ResolvedFlowTransform, yIn: number): number {
+  // A bounded definition's inverse starts from the clamped coordinate:
+  // values past a bound pile on it, and the bound inverts to the data
+  // value that reaches it.
+  const y = clampBounded(t, yIn);
   switch (t.kind) {
     case "linear":
       return y * (t.T + t.A) - t.A;
@@ -474,6 +510,15 @@ export async function applyFlowTransform(
     sampleId: sampleId,
     parameter,
     kind: resolved.kind,
-    params: { T: resolved.T, W: resolved.W, M: resolved.M, A: resolved.A, base: resolved.base, floor: resolved.floor },
+    params: {
+      T: resolved.T,
+      W: resolved.W,
+      M: resolved.M,
+      A: resolved.A,
+      base: resolved.base,
+      floor: resolved.floor,
+      ...(resolved.boundMin !== undefined ? { boundMin: resolved.boundMin } : {}),
+      ...(resolved.boundMax !== undefined ? { boundMax: resolved.boundMax } : {}),
+    },
   });
 }

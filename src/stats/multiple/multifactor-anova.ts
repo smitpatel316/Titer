@@ -29,6 +29,7 @@ import {
   R_PTUKEY,
   rStr,
   rVec,
+  stableMeanDiff,
   type FdrMethod,
 } from "../column/base";
 import { R_MAXIMUM_T } from "../column/anova";
@@ -169,11 +170,13 @@ async function runPosthoc(
   const pairs = pairIdx.map(([i, j]) => {
     const vi = cells[i].values;
     const vj = cells[j].values;
-    // Centered on vi[0] (as in the three-way ANOVA): the raw mean difference
-    // loses the difference at large offsets and overflows to Inf between
-    // opposite-sign extremes.
-    const m0 = vi[0];
-    const diff = mean(vi.map((v) => v - m0)) - mean(vj.map((v) => v - m0));
+    // Centered on vi[0] where that shift is exact for both groups (the
+    // raw mean difference loses the difference at large offsets and
+    // overflows between opposite-sign extremes); where vi[0] is far
+    // from vj the shift erases vj (A=[-1e90,1e90], B=[1,3] read diff 0,
+    // not -2), so stableMeanDiff falls back to each group's own
+    // centering reassembled with compensation.
+    const diff = stableMeanDiff(vi, vj);
     if (method === "games-howell") {
       const va = variance(vi) / vi.length;
       const vb = variance(vj) / vj.length;
@@ -537,13 +540,20 @@ export async function runMultifactorAnova(
   const cells = posthocTerm ? termCells(posthocTerm, { values, at }) : [];
   // At extremes where the raw mse is unrepresentable, run on scaled cells
   // with the scaled mse (t/P unchanged) and multiply differences back.
+  // The restored mse can round to 0 rather than NA (mseS > 0 but
+  // mseS × sc² underflows) — selecting that 0 gave zero standard errors
+  // and Infinity t's, so the scaled path also takes mse === 0 when the
+  // scaled mse is positive. Cells are centered on one shared origin
+  // before dividing (the fit centers by the grand mean; differences are
+  // shift-invariant and the shift is exact for clustered values).
   const mfVscale = v.vscale ?? 1;
-  const mfScaled = v.mse == null && v.mseS != null && mfVscale !== 1;
+  const mfScaled = (v.mse == null || v.mse === 0) && v.mseS != null && v.mseS > 0 && mfVscale !== 1;
+  const mfOrigin = cells[0]?.values[0] ?? 0;
   const comparisonsRaw =
     posthoc === "none" || !posthocTerm
       ? undefined
       : await runPosthoc(
-          mfScaled ? cells.map((c) => ({ ...c, values: c.values.map((x) => x / mfVscale) })) : cells,
+          mfScaled ? cells.map((c) => ({ ...c, values: c.values.map((x) => (x - mfOrigin) / mfVscale) })) : cells,
           posthoc,
           mfScaled ? v.mseS! : (v.mse ?? NaN),
           v.dfResid ?? NaN,
