@@ -155,40 +155,57 @@ impl DialogGateState {
             let notified = self.notify.notified();
             tokio::pin!(notified);
             let _ = notified.as_mut().enable();
-            {
+            // Decide under the lock, act after dropping it: holding the
+            // guard in a scope containing an await makes the future
+            // !Send, which Tauri async commands reject.
+            enum Decision { Gone, Register(Option<String>), Wait }
+            let decision = {
                 let mut inner = self.lock();
                 if inner.forgotten.contains(window) {
-                    eprintln!(
-                        "[titer/dialog] xwindow render begin \"{label}\" (window={window}) dropped: window gone while waiting"
-                    );
+                    Decision::Gone
+                } else {
+                    match &inner.showing {
+                        None => Decision::Register(None),
+                        Some(s) if s.window == window => Decision::Register(Some(format!(
+                            "nested under its own showing dialog \"{}\"; registering without waiting", s.label))),
+                        Some(s) if total_busy(&inner) > 0 => Decision::Register(Some(format!(
+                            "while \"{}\" shows (window={}) but a span is already in flight; registering without waiting", s.label, s.window))),
+                        Some(_) => Decision::Wait,
+                    }
+                }
+            };
+            match decision {
+                Decision::Gone => {
+                    eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) dropped: window gone while waiting");
                     return;
                 }
-                match &inner.showing {
-                    None => {}
-                    Some(s) if s.window == window => {
-                        eprintln!(
-                            "[titer/dialog] xwindow render begin \"{label}\" (window={window}) nested under its own showing dialog \"{}\"; registering without waiting",
-                            s.label
-                        );
-                    }
-                    Some(s) if total_busy(&inner) > 0 => {
-                        eprintln!(
-                            "[titer/dialog] xwindow render begin \"{label}\" (window={window}) while \"{}\" shows (window={}) but a span is already in flight; registering without waiting",
-                            s.label, s.window
-                        );
-                    }
-                    Some(_) => {
-                        drop(inner);
-                        notified.await;
-                        continue;
-                    }
+                Decision::Wait => {
+                    notified.await;
+                    continue;
                 }
-                *inner.busy.entry(window.to_string()).or_insert(0) += 1;
-                eprintln!(
-                    "[titer/dialog] xwindow render begin \"{label}\" (window={window}, busy={})",
-                    total_busy(&inner)
-                );
-                return;
+                Decision::Register(note) => {
+                    if let Some(note) = note {
+                        eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) {note}");
+                    }
+                    // Re-check + increment atomically so a dialog
+                    // cannot grant in the gap after the decision.
+                    let registered = {
+                        let mut inner = self.lock();
+                        let clear = match &inner.showing {
+                            None => true,
+                            Some(s) => s.window == window || total_busy(&inner) > 0,
+                        };
+                        if clear && !inner.forgotten.contains(window) {
+                            inner.forgotten.remove(window);
+                            *inner.busy.entry(window.to_string()).or_insert(0) += 1;
+                            eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}, busy={})", total_busy(&inner));
+                            true
+                        } else { false }
+                    };
+                    if registered { return; }
+                    notified.await;
+                    continue;
+                }
             }
         }
     }
