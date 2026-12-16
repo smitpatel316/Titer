@@ -826,7 +826,11 @@ export function noScatter(groups: Group[], test: string): string | undefined {
  *  SS_error), Cohen's f = √(partial / (1 − partial)) (Prism's ANOVA guide).
  *  `lo` / `hi` are the partial eta squared's 95% CI, computed in R
  *  (`etaCI`); pass nulls where a measure doesn't apply. Nulls where the
- *  sums of squares are missing or the design leaves no error term. */
+ *  sums of squares are missing or the design leaves no error term.
+ *  `dfs.totalEqualsPartial` marks one-factor designs (one-way, nested
+ *  one-way) where the total omega value equals the partial one, so the
+ *  total CI is reported there too; elsewhere the total depends on the
+ *  other effects' noncentralities and its CI stays null. */
 export function effectSizeRow(
   effect: string,
   ssEffect: number | null | undefined,
@@ -834,7 +838,7 @@ export function effectSizeRow(
   ssTotal: number | null | undefined,
   lo: number | null | undefined,
   hi: number | null | undefined,
-  dfs?: { dfEffect?: number | null; dfError?: number | null },
+  dfs?: { dfEffect?: number | null; dfError?: number | null; totalEqualsPartial?: boolean },
 ): EffectSizeRow {
   const finite = (x: number | null | undefined): x is number => typeof x === "number" && Number.isFinite(x);
   // A sum of squares is never negative; a tiny negative here is rounding
@@ -867,6 +871,16 @@ export function effectSizeRow(
     partialEta2Hi: finite(hi) ? hi : null,
     omega2,
     partialOmega2,
+    // Population partial ω² and partial η² are the same quantity,
+    // λ/(λ + N) (Steiger 2004, Eqs. 13 and 16; MBESS ci.omega2), so the
+    // `etaCI` bounds above are the partial omega bounds verbatim — the
+    // sample points differ (omega removes df·MS_error), the population
+    // interval does not. Total ω² shares the bounds only where a single
+    // factor makes total = partial (see the `dfs` note above).
+    omega2Lo: dfs?.totalEqualsPartial && finite(lo) ? lo : null,
+    omega2Hi: dfs?.totalEqualsPartial && finite(hi) ? hi : null,
+    partialOmega2Lo: finite(lo) ? lo : null,
+    partialOmega2Hi: finite(hi) ? hi : null,
   };
 }
 
@@ -883,7 +897,9 @@ export const R_HEDGES = "J<-function(df)if(df<2)NA else exp(lgamma(df/2)-lgamma(
  *  when even ncp 0 leaves the CDF on the wrong side of its target).
  *  `xci(x, df)`: the same for a chi-square statistic.
  *  `etaCI(F, d1, d2, N)`: partial eta squared's 95% CI from an F statistic,
- *  λ/(λ + N) with N the total observations — verified against
+ *  λ/(λ + N) with N the total observations (the same bounds serve the
+ *  population partial omega squared — Steiger 2004 Eqs. 13/16; see
+ *  `effectSizeRow`) — verified against
  *  effectsize::F_to_eta2(15, df = 1, df_error = 60): 90% CI [0.067, 0.336]
  *  vs the package's published [0.07, 0.34]. NA on failure, never an error:
  *  troot's whole bracket search sits inside tryCatch, so a NaN from pt()

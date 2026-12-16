@@ -765,6 +765,8 @@ export function AnalysisResultsView({
             { label: "Partial omega squared", numeric: true },
             { label: "Cohen's f", numeric: true },
             { label: "Partial eta squared 95% CI", numeric: true },
+            { label: "Partial omega squared 95% CI", numeric: true },
+            { label: "Omega squared 95% CI", numeric: true },
           ]}
           rows={result.effectSizes.map((e) => [
             e.effect,
@@ -776,6 +778,12 @@ export function AnalysisResultsView({
             e.partialEta2Lo == null && e.partialEta2Hi == null
               ? "—"
               : `${num(e.partialEta2Lo)} to ${num(e.partialEta2Hi)}`,
+            e.partialOmega2Lo == null && e.partialOmega2Hi == null
+              ? "—"
+              : `${num(e.partialOmega2Lo)} to ${num(e.partialOmega2Hi)}`,
+            e.omega2Lo == null && e.omega2Hi == null
+              ? "—"
+              : `${num(e.omega2Lo)} to ${num(e.omega2Hi)}`,
           ])}
         />
       )}
