@@ -100,9 +100,12 @@ function placed(width: number, height: number, title: string, rotation: number, 
 }
 
 pin("long horizontal-turned Y title on a narrow graph stays centred inside the sheet", () => {
-  const { a } = placed(200, 120, "x".repeat(60), 0);
-  ok(a && typeof a.x === "number" && a.x >= 0 && a.x <= 1, `centre x inside [0,1], got ${a?.x}`);
-  strictEqual(a?.x, 0.5, "oversized title centres across the sheet (honest remainder)");
+  const { a, margin } = placed(200, 120, "x".repeat(60), 0);
+  // Paper coords span the plot area (sweep 129 M11): convert back to
+  // figure px — the oversized title centres across the sheet.
+  const plotW = 200 - (margin.l ?? 0) - 16;
+  const centrePx = (margin.l ?? 0) + (a?.x ?? 0) * plotW;
+  ok(Math.abs(centrePx - 100) < 1e-9, `centre at sheet middle, got ${centrePx}px`);
 });
 
 pin("margin reserve never exceeds the figure (plot area stays positive)", () => {
@@ -116,7 +119,9 @@ pin("ordinary relocated title keeps its inside-edge placement (unchanged)", () =
   // Default graph 640px, modest title, rotation -90 via location move:
   // centre sits just inside the left edge, thickness halfW small.
   const { a, margin } = placed(640, 480, "Short title", 0.25);
-  ok(a && (a.x ?? -1) >= 0 && (a.x ?? 2) <= 1, `centre x inside [0,1], got ${a?.x}`);
+  const plotW = 640 - (margin.l ?? 0) - 16;
+  const centrePx = (margin.l ?? 0) + (a?.x ?? 0) * plotW;
+  ok(centrePx >= 0 && centrePx < (margin.l ?? 0), `centre inside the reserved strip, got ${centrePx}px`);
   ok((margin.l ?? 0) >= 44, "title strip still reserved");
 });
 
