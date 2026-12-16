@@ -232,7 +232,7 @@ impl TiterMcpServer {
     /// when more rows remain). The summary stats always cover every row.
     #[tool(
         name = "titer_read_table_summary",
-        description = "Read a table's summary: columns with roles, row count, value ranges and a unit hint parsed from header brackets where present (tables record no units field). Returns cell values only when include_values is true (capped at max_rows, default 100, at most 1000; page with offset — values.next_offset continues, values.truncated says when the table has more rows). The column counts and ranges always cover every row.",
+        description = "Read a table's summary: columns with roles, row count, value ranges and a unit hint parsed from header brackets where present (tables record no units field). Returns cell values only when include_values is true (capped at max_rows, default 100, at most 1000; page with offset — values.next_offset continues, values.truncated says when the table has more rows). The column counts and ranges always cover every row. Each data column also reports integer_only (whole-number-only entry, seq 337) and the summary reports row_titles_hidden (seq 338).",
         annotations(
             title = "Read table summary",
             read_only_hint = true,

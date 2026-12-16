@@ -17,7 +17,7 @@ use super::*;
 async fn mcp_smoke_job_plumbing_over_http() {
     let state = job_state();
     // The allowlist gates tools/list and tools/call (contract §12):
-    // this test drives all 108 tools, so it enables every group first.
+    // this test drives all 109 tools, so it enables every group first.
     // The default-allowlist behaviour is covered by
     // `mcp_smoke_allowlist_default_over_http` below.
     let allowlist_dir = allowlist_scratch_dir(
@@ -70,8 +70,8 @@ async fn mcp_smoke_job_plumbing_over_http() {
         list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
     assert_eq!(
         names.len(),
-        108,
-        "seven read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + twelve table tools + fifteen analysis tools (incl. three job tools) + twenty-eight graph/figure/info-sheet/drawing/floating-note/layout tools (incl. the titer_create_graph alias) + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
+        109,
+        "seven read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + thirteen table tools + fifteen analysis tools (incl. three job tools) + twenty-eight graph/figure/info-sheet/drawing/floating-note/layout tools (incl. the titer_create_graph alias) + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
     );
     assert!(names.contains(&"titer_list_backups"), "titer_list_backups missing from tools/list: {names:?}");
     assert!(names.contains(&"titer_repoint_analysis"), "titer_repoint_analysis missing from tools/list: {names:?}");

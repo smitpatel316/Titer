@@ -1154,6 +1154,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_create_table",
             "titer_write_table",
             "titer_edit_table",
+            "titer_check_table_compatibility",
             "titer_convert_to_nested",
             "titer_convert_nested_import",
             "titer_freeze_table",

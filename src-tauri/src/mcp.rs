@@ -2,8 +2,8 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 108 tools: 28 read-only (list/read/job/
-// activity/error-log/cloud reads + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the 2.0.38 recommend-tests tool + the Track 16 floating-notes read + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list)
+// Settings → AI connections. 109 tools: 29 read-only (list/read/job/
+// activity/error-log/cloud reads + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the 2.0.38 recommend-tests tool + the Track 16 floating-notes read + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list + the seq 328 compatibility preflight)
 // and 80 mutating (incl. the seq 763 titer_create_graph alias of titer_build_graph + the feedback tool + the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the seq 305 convert-nested-import tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools + the floating-note tools), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
@@ -1843,17 +1843,16 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 108 tools, gated by the allowlist in Settings → AI Connections \
+                It exposes up to 109 tools, gated by the allowlist in Settings → AI Connections \
                 (contract §12): by default only the 7 read tools below are enabled, and the user \
                 can enable more groups there — a tool that is not listed cannot be called. \
-                28 of the 108 are read-only and 80 change the open project. \
-                28 of the 107 are read-only and 79 are not (they change the project, write files, use the clipboard, or reach the network). \
+                29 of the 109 are read-only and 80 are not (they change the project, write files, use the clipboard, or reach the network). \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
                 titer_get_analysis_params (the valid params for one analysis type — ask before running it), \
                 titer_list_tables, titer_read_table_summary (columns, row count, ranges, units; cell values \
-                only when include_values asks), titer_read_results (statistics, p-values, confidence \
+                only when include_values asks), titer_check_table_compatibility (Prism-compatibility risks for one table, read-only), titer_read_results (statistics, p-values, confidence \
                 intervals), titer_read_graph, titer_read_figure, titer_read_info_sheet, titer_read_floating_notes, titer_read_activity, \
                 titer_read_error_log (captured exceptions, rejections and panics — scrubbed, local only), \
                 titer_list_backups (automatic backups left by a crash — project name, saved time, size), \

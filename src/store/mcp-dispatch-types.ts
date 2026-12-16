@@ -831,6 +831,16 @@ export function buildTableData(
     const decimals = Object.fromEntries(Object.entries(base.decimals).filter(([name]) => columns.includes(name)));
     if (Object.keys(decimals).length) data.decimals = decimals;
   }
+  // Integer-only declarations (seq 337) carry over the same way: keyed by
+  // column name, clipped to surviving columns — a replace must not silently
+  // drop the entry guard (the write path below refuses non-integers).
+  if (base.integerColumns) {
+    const integerColumns = Object.fromEntries(
+      Object.entries(base.integerColumns).filter(([name]) => columns.includes(name)),
+    );
+    if (Object.keys(integerColumns).length) data.integerColumns = integerColumns;
+  }
+  if (base.hideRowTitles) data.hideRowTitles = true;
   if (base.errorFormat) data.errorFormat = base.errorFormat;
   if (base.freezeTitle) data.freezeTitle = true;
   if (base.notes) data.notes = base.notes;

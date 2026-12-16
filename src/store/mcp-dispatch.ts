@@ -103,6 +103,7 @@ import {
   executeSetResultCellBackground,
 } from "./mcp-dispatch-analyses";
 import {
+  executeCheckTableCompatibility,
   executeConvertNestedImport,
   executeConvertToNested,
   executeCreateTable,
@@ -229,6 +230,8 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeWriteTable(job, deps);
     case "edit-table":
       return executeEditTable(job, deps);
+    case "check-table-compatibility":
+      return executeCheckTableCompatibility(job, deps);
     case "refresh-linked-data":
       return executeRefreshLinkedData(job, deps);
     case "duplicate-family":
