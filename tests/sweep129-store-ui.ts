@@ -194,7 +194,6 @@ function m3Harness(opts: {
     },
     deps: null as unknown as JobDeps,
   };
-  type M3Harness = typeof h;
   const outcome = (d: Data) => ({
     testType: "nonlinear-regression",
     stats: [{ label: "fp", value: Number(d.rows[0]![2]) }],
