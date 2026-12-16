@@ -73,7 +73,10 @@ export function materializeTransformed(t: TransformedColumn): MaterializedTable 
  *  rows holding no numeric concentration stay blank, so positions line up
  *  with the source table (and a log transform can follow for a dose fit). */
 export function materializeConverted(c: ConvertedColumn): MaterializedTable {
-  const length = c.values.reduce((m, v) => Math.max(m, v.row), 0);
+  // Size to the source table, not the last converted row (sweep
+  // 129): trailing non-numeric source rows stay as blanks, so row
+  // positions line up with the source as claimed.
+  const length = c.values.reduce((m, v) => Math.max(m, v.row), c.sourceRows ?? 0);
   const rows: (string | null)[][] = Array.from({ length }, () => [null, null]);
   for (const v of c.values) rows[v.row - 1] = [null, cell(v.converted)];
   return {

@@ -121,7 +121,10 @@ const pendingCache = createThumbnailCache(
 const inFlight = pendingCache.get("g", [f1]);
 pendingCache.dispose();
 landLoad!("blob:late");
-strictEqual(await inFlight, "blob:late", "awaited load still resolves");
+await inFlight.then(
+  () => ok(false, "dispose-mid-load must reject, never resolve a revoked url (sweep 129)"),
+  () => undefined,
+);
 deepStrictEqual(revokedPending, ["blob:late"], "late-landing url revoked, not cached");
 strictEqual(pendingCache.size, 0);
 
@@ -140,7 +143,10 @@ const evictCache = createThumbnailCache(
 const evictInFlight = evictCache.get("g", [f1]);
 ok(!evictCache.evict("g"), "evict with nothing cached reports false");
 landEvictLoad!("blob:evicted-late");
-strictEqual(await evictInFlight, "blob:evicted-late", "awaited load still resolves after evict");
+await evictInFlight.then(
+  () => ok(false, "evict-mid-load must reject, never resolve a revoked url (sweep 129)"),
+  () => undefined,
+);
 deepStrictEqual(revokedEvict, ["blob:evicted-late"], "evicted key's late URL revoked, not cached");
 strictEqual(evictCache.size, 0);
 

@@ -50,10 +50,13 @@ export function parseCsv(text: string): string[][] {
         field += c;
         i++;
       }
-    } else if (c === '"' && field === "") {
+    } else if (c === '"' && field === "" && !afterQuote) {
       // A quote opens a quoted field only at its start; mid-field it is
       // literal text (`6",5`, `a"b`) — entering quoted mode there would
-      // swallow the rest of the file into one cell.
+      // swallow the rest of the file into one cell. After a closed
+      // quoted field a quote is junk-after-quote, never a new field
+      // (sweep 129; the tabular twin merged `"" "b"` into `b` under a
+      // whitespace delimiter) — refuse below instead of reopening.
       quoted = true;
       i++;
     } else if (c === ",") {

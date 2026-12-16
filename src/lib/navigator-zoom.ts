@@ -87,7 +87,11 @@ export function graphSourceCandidates(
     if (n.type !== "graph" || !n.parentId) return false;
     const parent = nodes[n.parentId];
     return (
-      parent?.tableType === self.tableType &&
+      // The primary must be a table (sweep 129): an orphan graph
+      // whose parent is missing/a non-table matched a legacy untyped
+      // table on `undefined === undefined` tableType.
+      parent?.type === "table" &&
+      parent.tableType === self.tableType &&
       n.parentId !== tableId &&
       !(n.sourceTableIds ?? []).includes(tableId)
     );
@@ -128,8 +132,13 @@ export function createThumbnailCache(
       const promise = load(key)
         .then((url) => {
           if (disposed || generationOf(key) !== generation) {
+            // Evicted/disposed mid-load (sweep 129): the URL is
+            // revoked as it lands, so never hand it out — resolving
+            // with it displayed a broken image. Reject instead; the
+            // sidebar's catch leaves the card's facts standing.
+            // (Stale-refs pending loads are the store-ui lane's facet.)
             revoke(url);
-            return url;
+            throw new Error(`thumbnail for "${key}" was evicted while loading`);
           }
           const prev = entries.get(key);
           entries.set(key, { refs, url });
