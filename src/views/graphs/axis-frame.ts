@@ -178,8 +178,10 @@ function applyYTitlePlacement(fig: GraphFigure, options: GraphOptions, horizonta
       xref: "paper",
       yref: "paper",
       x: inside(along * W, halfW + GAP, W - halfW - GAP) / W,
-      // Just inside the bottom edge (paper y=0 is the figure's bottom).
-      y: (halfH + GAP) / H,
+      // Just inside the bottom edge (paper y=0 is the figure's bottom) —
+      // clamped across the sheet too, so an oversized title centres
+      // instead of sitting off-sheet (plane6 lane G).
+      y: inside(halfH + GAP, halfH + GAP, H - halfH - GAP) / H,
       text,
       textangle: angle,
       showarrow: false,
@@ -191,8 +193,10 @@ function applyYTitlePlacement(fig: GraphFigure, options: GraphOptions, horizonta
     annotations.push({
       xref: "paper",
       yref: "paper",
-      // Just inside the left edge (paper x=0 is the figure's left).
-      x: (halfW + GAP) / W,
+      // Just inside the left edge (paper x=0 is the figure's left) —
+      // clamped across the sheet too, so an oversized title centres
+      // instead of sitting off-sheet (plane6 lane G).
+      x: inside(halfW + GAP, halfW + GAP, W - halfW - GAP) / W,
       y: inside(along * H, halfH + GAP, H - halfH - GAP) / H,
       text,
       textangle: angle,
@@ -204,10 +208,14 @@ function applyYTitlePlacement(fig: GraphFigure, options: GraphOptions, horizonta
   }
   fig.layout.annotations = annotations;
   const margin = (fig.layout.margin as Record<string, unknown> | undefined) ?? {};
-  // Reserve the title strip plus room for the tick labels beside it.
+  // Reserve the title strip plus room for the tick labels beside it, but
+  // never more than three quarters of the sheet: an oversized title must
+  // not leave Plotly a negative-width plot area (plane6 lane G).
+  const reserveH = Math.min(Math.ceil(2 * halfH + GAP + 48), Math.max(44, Math.floor(H * 0.75)));
+  const reserveW = Math.min(Math.ceil(2 * halfW + GAP + 48), Math.max(44, Math.floor(W * 0.75)));
   fig.layout.margin = horizontal
-    ? { ...margin, b: Math.max(typeof margin.b === "number" ? margin.b : 0, Math.ceil(2 * halfH + GAP + 48)) }
-    : { ...margin, l: Math.max(typeof margin.l === "number" ? margin.l : 0, Math.ceil(2 * halfW + GAP + 48)) };
+    ? { ...margin, b: Math.max(typeof margin.b === "number" ? margin.b : 0, reserveH) }
+    : { ...margin, l: Math.max(typeof margin.l === "number" ? margin.l : 0, reserveW) };
 }
 
 /** Seq 410: the crossing lines where the axes meet, in data units. A
