@@ -640,7 +640,7 @@ mod tests {
         let id = gate.acquire("project-1", "save").await.unwrap();
         let beginner = {
             let gate = gate.clone();
-            tokio::spawn(async move { gate.begin_wait("project-2", "figure-svg").await })
+            tokio::spawn(async move { gate.begin_wait("project-2", "figure-svg", false).await })
         };
         tokio::task::yield_now().await;
         assert_eq!(total_busy(&gate.lock()), 0, "span registered under a showing dialog");
@@ -660,7 +660,7 @@ mod tests {
         let _id = gate.acquire("project-1", "save").await.unwrap();
         tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            gate.begin_wait("project-1", "figure-svg"),
+            gate.begin_wait("project-1", "figure-svg", false),
         )
         .await
         .expect("same-window begin_wait deadlocked");
