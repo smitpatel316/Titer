@@ -101,6 +101,17 @@ export const extremeScale = (values: number[]): number => {
  *  `pairs` (`diff(i, j)`). An empty group comes back as nulls (n = 0), never
  *  NaN: R's `mean(numeric(0))` is NaN, and `?? null` does not catch NaN, so
  *  the mapping coerces it here (v1.5.0 m18). */
+/** Median of the original values (Low#112): at extreme scales the scaled
+ *  copy R medianizes can crush a small middle value to 0 (1e-100 scaled by
+ *  2^1023), and multiplying back cannot recover it. The two-middle mean
+ *  halves first so same-sign extremes cannot overflow. */
+const medianOf = (values: number[]): number | null => {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid]! : sorted[mid - 1]! / 2 + sorted[mid]! / 2;
+};
+
 export async function describe(
   groups: Group[],
   pairs: [number, number][] = [],
@@ -131,9 +142,14 @@ export async function describe(
         `gm<-mean(unlist(G));` +
         `c(${R_DESCRIBE}${pairs.map(([i, j]) => `,d_${i}_${j}=mean(G[[${i + 1}]]-gm)-mean(G[[${j + 1}]]-gm)`).join("")})`,
     );
-    if (scale !== 1)
+    if (scale !== 1) {
       for (const k of Object.keys(v))
         if (!k.startsWith("n_") && v[k] != null) v[k] = v[k]! * scale;
+      // The median comes from the original values (Low#112, see medianOf).
+      groups.forEach((g, i) => {
+        if (v[`md_${i}`] != null) v[`md_${i}`] = medianOf(g.values);
+      });
+    }
     return { groups: describedBy(v, groups), diff: (i, j) => num(v[`d_${i}_${j}`]) };
   }
   const v = await evalNamedVector(
@@ -142,6 +158,8 @@ export async function describe(
   for (const [i, s] of perGroup.entries()) {
     if (s === 1) continue;
     for (const k of [`m_${i}`, `s_${i}`, `e_${i}`, `md_${i}`]) if (v[k] != null) v[k] = v[k]! * s;
+    // The median comes from the original values (Low#112, see medianOf).
+    if (v[`md_${i}`] != null) v[`md_${i}`] = medianOf(groups[i]!.values);
   }
   if (pairs.length) {
     const dv = await evalNamedVector(

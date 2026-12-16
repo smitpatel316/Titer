@@ -643,7 +643,15 @@ export function splitXY(columns: Column[]): { x?: Column; ys: DataSet[] } {
 }
 
 /** Resolve a pinned Y dataset, including Prism's contiguous Name_1, Name_2 replicates. */
-export function xyDataSetAt(columns: Column[], index: number, name?: string): DataSet | undefined {
+export function xyDataSetAt(
+  columns: Column[],
+  index: number,
+  name?: string,
+  /** Recorded replicate extent of this pin (Prism import, Low#45): > 1
+   *  proves the bare-name coexistence was present at import, so the
+   *  family resolves despite it. Absent on every user-created pin. */
+  extent?: number,
+): DataSet | undefined {
   const first = columns[index];
   if (index <= 0 || !first) return undefined;
   // The replicates branch only when no column is named exactly `name`:
@@ -651,11 +659,16 @@ export function xyDataSetAt(columns: Column[], index: number, name?: string): Da
   // table shifted under the fit — fall through to the fallback, which
   // names the set "name_1" and fails the name check, so the fit reports
   // the move instead of silently running on the replicates family.
+  // `extent` is the one explicit exception (Low#45): the Prism importer
+  // records the replicate count it emitted for this pin when a bare
+  // same-titled dataset coexists by construction, and that recorded
+  // identity — not the bare column's later arrival — resolves the family.
+  // A pin without the recorded extent keeps the stale-column guard above.
   if (
     name !== undefined &&
     first.set === undefined &&
     first.name === `${name}_1` &&
-    !columns.some((c) => c.name === name)
+    ((extent !== undefined && extent > 1) || !columns.some((c) => c.name === name))
   ) {
     const replicates = [first];
     while (columns[index + replicates.length]?.name === `${name}_${replicates.length + 1}`) {
@@ -842,7 +855,13 @@ export function datasetColumns(columns: Column[], name: string): Column[] {
 
 /** Why an XY table can't be analyzed or drawn yet, if it can't: X (its first data column)
  *  needs numbers, and so does a Y column — `y`, when one is chosen. */
-export function xyProblem(columns: Column[], y?: string, yColumn?: number): string | undefined {
+export function xyProblem(
+  columns: Column[],
+  y?: string,
+  yColumn?: number,
+  /** Recorded replicate extent of the pin (see xyDataSetAt, Low#45). */
+  extent?: number,
+): string | undefined {
   const [x, ...ys] = columns;
   if (!x?.values.length) {
     const name = x?.name ?? "X";
@@ -859,7 +878,7 @@ export function xyProblem(columns: Column[], y?: string, yColumn?: number): stri
     if (!col)
       return `The source column for this fit is gone — the table no longer has a column ${yColumn + 1}. Re-point the analysis.`;
     if (col === x) return `“${col.name}” is the X column, not a Y column — re-point the analysis.`;
-    const dataset = xyDataSetAt(columns, yColumn, y);
+    const dataset = xyDataSetAt(columns, yColumn, y, extent);
     if (!dataset)
       return `The source column for this fit moved — column ${yColumn + 1} is now “${col.name}”, not “${y}”. Re-point the analysis.`;
     if (!dataset.columns.some((c) => c.values.length)) return `“${dataset.name}” holds no numbers yet.`;

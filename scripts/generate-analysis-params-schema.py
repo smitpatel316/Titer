@@ -154,6 +154,17 @@ ENUM_OVERRIDES = {
                                  "second-derivative", "integral"],
 }
 
+# Per-type descriptions the parsed interfaces cannot supply: the
+# competing-risks params interface lives in survival/competing-risks.ts
+# (re-exported from types.ts), so its field JSDoc never reaches
+# FIELD_INFO — without these, regeneration silently drops the shipped
+# descriptions (Low#212). Keep byte-identical to the committed JSON.
+DESCRIPTION_OVERRIDES = {
+    ("competing-risks", "time"): "The follow-up-time variable (Multiple Variables tables). Status codes: 0 = censored, a positive whole number = the cause that subject failed from.",
+    ("competing-risks", "status"): "The status variable: 0 censored, positive whole numbers are the cause codes whose cumulative incidences are computed (Aalen–Johansen).",
+    ("competing-risks", "groupBy"): "Optional grouping variable: one set of cumulative incidences per level; omitted = all subjects as one group.",
+}
+
 # Per-type kind narrowing the shared PARAMS table cannot express: the
 # static table gives posthocTerm the three-way terms (THREE_WAY_TERMS),
 # but MultifactorAnovaParams takes any term name (the runner checks it
@@ -726,7 +737,7 @@ for typ, keys in sorted(KEYS_BY_TYPE.items()):
         # field the runner defaults (via DEFAULTS or a `??` fallback) is
         # not required at the MCP layer — omit it and the default applies.
         param["required"] = bool(info.get("required", False)) and "default" not in param
-        desc = info.get("description", "")
+        desc = DESCRIPTION_OVERRIDES.get((typ, key), info.get("description", ""))
         if desc:
             param["description"] = desc
         params.append(param)
@@ -749,8 +760,8 @@ for typ, keys in sorted(KEYS_BY_TYPE.items()):
         out["gates"] = GATES[typ]
     schema[typ] = out
 
-# Sanity: 61 types (60 + compare-slopes, #46), every key accounted for, offered_on non-empty.
-assert len(schema) == 61, f"{len(schema)} types, expected 61"
+# Sanity: 62 types (61 + competing-risks), every key accounted for, offered_on non-empty.
+assert len(schema) == 62, f"{len(schema)} types, expected 62"
 for typ, entry in schema.items():
     assert entry["offered_on"], f"{typ} offered on no table type"
     assert entry["min_columns"] is not None, f"{typ} has no min_columns"

@@ -113,8 +113,13 @@ export function fitSummaryStatements(spec: ModelSpec, weighted = false, e?: [num
   // means on a table of summaries still carry real variation when the
   // within-group scatter e[0] > 0, so that case stays defined.
   const r2Base = spec.kind === "lm" && !weighted ? "s$r.squared" : e ? `1-ss/(sst+${e[0]})` : "1-ss/sst";
-  const r2Denom = e ? `sst+${e[0]}` : "sst";
-  const constantY = e ? `(all(y==y[1])&&${e[0]}==0)` : "all(y==y[1])";
+  // A no-intercept lm's R² denominator is the uncentered sum(y²) (R's
+  // summary.lm), so constant nonzero Y is defined there — the centered
+  // zero-SST guard applies only to intercept models (Low#108). Weighted
+  // and summary-table cases keep their existing denominators/guards.
+  const uncentered = spec.kind === "lm" && !weighted && !e && spec.noIntercept === true;
+  const r2Denom = uncentered ? "sum(y^2)" : e ? `sst+${e[0]}` : "sst";
+  const constantY = uncentered ? "all(y==0)" : e ? `(all(y==y[1])&&${e[0]}==0)` : "all(y==y[1])";
   const r2 = `if((${r2Denom})==0||${constantY})NA_real_ else (${r2Base})`;
   const ss = weighted ? `sum(w*residuals(m)^2)${e ? `+${e[0]}` : ""}` : "sum(residuals(m)^2)";
   const dfExpr = e ? `df.residual(m)+${e[1]}` : "df.residual(m)";

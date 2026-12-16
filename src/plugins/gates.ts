@@ -432,7 +432,7 @@ const EXTENDED_R_PATTERNS: RPattern[] = [
     // function's lookup chain out of the plugin environment, so every
     // shadow stops applying to its body. parent.env(e) <- ... is the
     // same move for an environment itself.
-    pattern: /\b(environment|parent\.env)\s*(?:\([^()]*\))?\s*<-\s*/,
+    pattern: /\b(environment|parent\.env)\s*\([^()]*\)\s*<-\s*/,
     message:
       "must not reassign a function's or environment's parent (environment(f) <- ... / parent.env(e) <- ...) — plugin functions stay in the plugin environment",
   },
@@ -681,7 +681,7 @@ export function scanPluginRCodeRuntime(code: string): GateFinding[] {
         "Plugin R code must not delete or assign through enclosing environments (rm()/remove()/assign() with inherits=TRUE) — plugin code works in its own environment.",
     });
   }
-  const envAssignMatch = /\b(environment|parent\.env)\s*(?:\([^()]*\))?\s*<-\s*/.exec(normalized);
+  const envAssignMatch = /\b(environment|parent\.env)\s*\([^()]*\)\s*<-\s*/.exec(normalized);
   if (envAssignMatch) {
     findings.push({
       severity: "error",
