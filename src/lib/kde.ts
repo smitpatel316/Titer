@@ -150,6 +150,24 @@ function kdeTruncated(values: number[], h: number, x: number[]): number[] {
  *  truncated (within ~0.1% of exact, see the header) for large ones. */
 export function kdeOnGrid(values: number[], h: number, x: number[]): number[] {
   const n = values.length;
+  // Extreme magnitudes scale before every path, the small exact return
+  // included (Low#279): `(at - v) / h` overflows at 1e308 scale though the
+  // standardized difference is moderate, silently dropping a kernel
+  // contribution. Non-finite inputs keep the exact sum's NaN poisoning.
+  if (n > 0 && x.length > 0 && h > 0) {
+    let scale = Math.max(Math.abs(x[0]!), Math.abs(x[x.length - 1]!), h);
+    let finite = Number.isFinite(scale) && x.every(Number.isFinite);
+    for (const v of values) {
+      if (!Number.isFinite(v)) finite = false;
+      else if (Math.abs(v) > scale) scale = Math.abs(v);
+    }
+    if (finite && extremeScale(scale) && h / scale > 0)
+      return kdeOnGrid(
+        values.map((v) => v / scale),
+        h / scale,
+        x.map((at) => at / scale),
+      ).map((y) => y / scale);
+  }
   // The binned convolution costs ~128 kernel evaluations a grid point,
   // so it only wins once n is well past that, however long the grid is.
   if (n <= 256 || x.length === 0 || !(h > 0) || n * x.length <= EXACT_PAIRS) return kdeExact(values, h, x);
@@ -214,9 +232,16 @@ export function gaussianKde(
     const lo = minOf(scaled) - cut * hs;
     const hi = maxOf(scaled) + cut * hs;
     const grid = Array.from({ length: points }, (_, i) => lo + (i * (hi - lo)) / (points - 1));
+    // Densities are evaluated at the clamped coordinates actually
+    // returned (Low#280): past the finite range several grid points share
+    // one returned x (±MAX_VALUE), and their densities must describe that
+    // coordinate, not their distinct unclamped ones. Unclipped points
+    // keep their exact grid values.
+    const xOut = grid.map((at) => Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, at * scale)));
+    const evalGrid = grid.map((at, i) => (xOut[i] === at * scale ? at : xOut[i]! / scale));
     return {
-      x: grid.map((at) => Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, at * scale))),
-      y: kdeOnGrid(scaled, hs, grid).map((y) => y / scale),
+      x: xOut,
+      y: kdeOnGrid(scaled, hs, evalGrid).map((y) => y / scale),
     };
   }
   const lo = minOf(values) - cut * h;

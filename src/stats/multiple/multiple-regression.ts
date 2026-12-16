@@ -78,7 +78,18 @@ export async function runMultipleRegression(
     const r = x * f;
     return Number.isFinite(r) ? r : null;
   };
-  const coefFactor = [syScale, ...sxScales.map((s) => syScale / s)];
+  // Range-safe coefficient rescaling (Low#105): the precomputed ratio
+  // syScale/sxScale can underflow to 0 (or overflow) though coef·sy/sx is
+  // representable — apply multiply-then-divide per coefficient instead
+  // (exact for the 1 / power-of-two scales, so ordinary fits are untouched).
+  const applyCoef = (x: number | null | undefined, t: number): number | null => {
+    if (x == null || Number.isNaN(x)) return null;
+    if (t === 0) return resc(x, syScale);
+    const sx = sxScales[t - 1]!;
+    const pre = x * syScale;
+    const r = Number.isFinite(pre) && pre !== 0 ? pre / sx : (x / sx) * syScale;
+    return Number.isFinite(r) ? r : null;
+  };
 
   // Each coefficient row t (0 = intercept) pulled from summary()'s coefficient
   // matrix by explicit index → keyed names, so extraction never depends on order.
@@ -212,8 +223,8 @@ export async function runMultipleRegression(
   const terms = ["Intercept", ...design.map((d) => d.term)];
   const coefficients: RegressionCoefficient[] = terms.map((term, t) => ({
     term,
-    estimate: resc(v[`b${t}`], coefFactor[t]),
-    stdError: resc(v[`se${t}`], coefFactor[t]),
+    estimate: applyCoef(v[`b${t}`], t),
+    stdError: applyCoef(v[`se${t}`], t),
     t: v[`t${t}`] ?? null,
     p: v[`pv${t}`] ?? null,
   }));
@@ -233,7 +244,10 @@ export async function runMultipleRegression(
   ];
   const covariance: CovarianceMatrix = {
     variables: terms,
-    values: terms.map((_, i) => terms.map((_, j) => resc(v[`cv${i}_${j}`], coefFactor[i] * coefFactor[j]))),
+    // Factors applied sequentially (Low#106): coefFactor[i]*coefFactor[j]
+    // can overflow to Infinity before reaching a small scaled covariance
+    // whose rescaled variance is representable.
+    values: terms.map((_, i) => terms.map((_, j) => applyCoef(applyCoef(v[`cv${i}_${j}`], i), j))),
   };
   // Per-row residuals, in complete-case order, keyed to their table rows
   // (sel.rows) so a flagged row can be found in the table.

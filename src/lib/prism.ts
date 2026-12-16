@@ -2100,7 +2100,10 @@ export async function convertPrism(
         // dataset fits pooled (each replicate a point) or averaged at
         // each X (handleReplicatesAs=AVERAGE), as Prism does — the
         // runner resolves the dataset by its title + column pin.
-        const isSummary = cols[0].endsWith("_MEAN");
+        // A generated summary's first subcolumn is `<title>_MEAN` beside
+        // its SD/SEM/N siblings; a raw single column merely titled
+        // `…_MEAN` (Low#46) has no siblings and keeps its title.
+        const isSummary = cols.length > 1 && cols[0].endsWith("_MEAN");
         const isReplicates = cols.length > 1 && !isSummary;
         const y = isReplicates ? yTitle || cols[0].replace(/_1$/, "") : cols[0];
         // Two datasets may share a title, and the runner resolves `y`
@@ -2113,6 +2116,15 @@ export async function convertPrism(
         // keeps the shared title — the identity lives in the params,
         // not the label.
         const yColumn = dsUid ? parentEntry.datasetColumnIndexes?.[dsUid]?.[0] : undefined;
+        // Low#45: a bare same-titled dataset beside this replicates family
+        // makes the (y, yColumn) pin unresolvable under xyDataSetAt's
+        // stale-column guard — record the emitted extent as the pin's
+        // explicit identity so the family still resolves, while pins
+        // without it keep the guard for genuine later shifts.
+        const bareCoexists =
+          isReplicates &&
+          Object.values(parentEntry.datasetColumns).flat().includes(y) &&
+          !cols.includes(y);
         const displayY = yTitle || y;
         if (isSummary) {
           issues.push({
@@ -2129,6 +2141,7 @@ export async function convertPrism(
           analysisParams: {
             y,
             ...(yColumn !== undefined ? { yColumn } : {}),
+            ...(bareCoexists ? { yReplicates: cols.length } : {}),
             forceOrigin,
             ...(fixedPoint ? { fixedPoint } : {}),
             ...extras,
@@ -2182,7 +2195,10 @@ export async function convertPrism(
         const cols = parentEntry.datasetColumns[uid];
         if (!cols?.length) return undefined;
         if (parentEntry.format === "grouped") return cols[0].split(":")[0];
-        return cols[0].replace(/_MEAN$/, "");
+        // Strip only a generated summary suffix (a `_MEAN` first subcolumn
+        // beside its SD/SEM/N siblings); a raw dataset titled `…_MEAN`
+        // keeps its exact title (Low#46) or the analysis names a missing set.
+        return cols.length > 1 ? cols[0].replace(/_MEAN$/, "") : cols[0];
       };
       const sets = inputs.map((ds) => setNameOf(inputDatasetUid(ds)));
       const unresolved = sets.findIndex((n) => n === undefined);

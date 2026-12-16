@@ -712,9 +712,15 @@ export function prepareFit(
   }
   // L1: an lm curve with a slope-like term cannot be estimated from a
   // single distinct X — R's summary extraction failed cryptically
-  // ("subscript out of bounds"). The horizontal line (a mean) is exempt.
-  if (spec.kind === "lm" && model !== "horizontal-line" && new Set(xs).size < 2)
+  // ("subscript out of bounds"). The horizontal line (a mean) is exempt,
+  // and so is line-through-origin (Low#109): with no intercept its slope
+  // is estimable from one repeated nonzero X (and a fixed slope needs no
+  // X variation at all) — but an estimated through-origin slope on an
+  // all-zero X column still has no denominator.
+  if (spec.kind === "lm" && model !== "horizontal-line" && model !== "line-through-origin" && new Set(xs).size < 2)
     return { error: "All fitted X values are equal — a slope cannot be estimated from a single X value." };
+  if (model === "line-through-origin" && fixedCount === 0 && xs.every((x) => x === 0))
+    return { error: "All fitted X values are zero — a through-origin slope cannot be estimated from zero X values." };
   if (ENZYME_MODELS.includes(model)) {
     // Substrate concentrations: negative X is a data error, and Km/Khalf
     // is unidentifiable with no positive X or with all X equal — validate
