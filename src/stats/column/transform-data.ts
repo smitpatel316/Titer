@@ -241,6 +241,25 @@ export function zscoreValues(byRow: (number | null)[]): (number | null)[] {
     // — same estimator, engaged only when the naive path breaks.
     const scale = vals.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
     if (!(scale > 0)) return byRow.map(() => null);
+    // Low#122: dividing by scale before centering rounds near-constant
+    // large values together (1e308 vs 9.99...e307 both → ~1, deviations
+    // doubled). Reference-centered deviations from vals[0] keep them exact
+    // (Sterbenz range); only when those overflow (opposite extremes) does
+    // the divide-first path stand.
+    const devs = vals.map((v) => v - vals[0]);
+    if (devs.every(Number.isFinite)) {
+      const dScale = devs.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
+      if (!(dScale > 0)) return byRow.map(() => null);
+      const u = devs.map((d) => d / dScale);
+      const uMean = u.reduce((a, b) => a + b, 0) / u.length;
+      const uSd = Math.sqrt(u.reduce((a, b) => a + (b - uMean) ** 2, 0) / (u.length - 1));
+      if (!(uSd > 0)) return byRow.map(() => null);
+      return byRow.map((v) => {
+        if (v == null) return null;
+        const z = ((v - vals[0]) / dScale - uMean) / uSd;
+        return Number.isFinite(z) ? z : null;
+      });
+    }
     const u = vals.map((v) => v / scale);
     mean = u.reduce((a, b) => a + b, 0) / u.length;
     sd = Math.sqrt(u.reduce((a, b) => a + (b - mean) ** 2, 0) / (u.length - 1));

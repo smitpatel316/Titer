@@ -295,7 +295,9 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
     const cmDefs =
       `cm<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140)){k<-2^floor(log2(s));mean(v/k)*k}else mean(v)};` +
       `cw<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140)){k<-2^floor(log2(s));weighted.mean(v/k,w)*k}else weighted.mean(v,w)};` +
-      `scl<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140))2^floor(log2(s))else 1};`;
+      `scl<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140))2^floor(log2(s))else 1};` +
+      // Low#107: apply a power-of-two exponent difference in chunks.
+      `ap<-function(z,e){while(e>500){z<-z*2^500;e<-e-500};while(e< -500){z<-z/2^500;e<-e+500};z*2^e};`;
     const head = `x<-${rVec(groups[0].values)};y<-${rVec(groups[1].values)};${wAssign}`;
     // Seq 706 extras, from a/b and their covariance (va/vb/cv) in scope:
     // Y at a chosen X (mean response), X at a chosen Y (Fieller, the
@@ -334,7 +336,12 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
     const fp = fixedPointOf(params);
     if (fp && fp.x === 0 && fp.y === 0) {
       return (
-        `${head}sc<-max(abs(x),abs(y));if(sc==0)sc<-1;m<-lm(I(y/sc)~I(x/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        // Low#206 (all four scaled-through-point branches): at extreme
+        // scales the raw weights (1/y² ~1e-301 at y~1e150) underflow the
+        // weighted RSS on scaled residuals to a zero SE. Multiplying every
+        // weight by the constant sc² (sequentially, extreme scales only)
+        // leaves coefficients and SE unchanged in exact arithmetic.
+        `${head}sc<-max(abs(x),abs(y));if(sc==0)sc<-1;${wArg ? "if(sc>1e140||(sc>0&&sc<1e-140))w<-w*sc*sc;" : ""}m<-lm(I(y/sc)~I(x/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
         // Uniform scaling leaves the slope, its SE, R², P and F unchanged;
         // the scaled residual SD comes back to Y units by ×sc.
         `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
@@ -358,7 +365,7 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       // fit ("missing value where TRUE/FALSE needed") — sweep-int guard;
       // finite cases evaluate exactly as before.
       return (
-        `${head}dx<-x-(${fp.x});dy<-y-(${fp.y});sc<-max(abs(dx),abs(dy));if(sc==0)sc<-1;m<-lm(I(dy/sc)~I(dx/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        `${head}dx<-x-(${fp.x});dy<-y-(${fp.y});sc<-max(abs(dx),abs(dy));if(sc==0)sc<-1;${wArg ? "if(sc>1e140||(sc>0&&sc<1e-140))w<-w*sc*sc;" : ""}m<-lm(I(dy/sc)~I(dx/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
         `a<-co[1,1];b<-(${fp.y})-a*(${fp.x});sb<-abs((${fp.x}))*co[1,2];va<-co[1,2]^2;vb<-sb^2;cv<- -(${fp.x})*va;` +
         `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
         `xi<-if(a==0)NA else -b/a;fA<-a^2-q^2*va;fB<-2*(a*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC;` +
@@ -373,7 +380,10 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
     }
     return (
       `${head}${cmDefs}mx<-${cmOf("x")};my<-${cmOf("y")};xc<-x-mx;yc<-y-my;sx<-scl(xc);sy<-scl(yc);mux<-cm(x);muy<-cm(y);m<-lm(I(yc/sy)~I(xc/sx)${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
-      `sl<-co[2,1]*sy/sx;slse<-co[2,2]*sy/sx;b<-co[1,1]*sy+my-sl*mx;t1<-co[1,2];t2<-(mx/sx)*co[2,2];mm<-max(abs(t1),abs(t2));sb<-if(mm==0)0 else sy*mm*sqrt((t1/mm)^2+(t2/mm)^2);` +
+      // Low#107: `co*sy/sx` overflows before dividing when sy≫sx (and the
+      // exponent form below is exact: scl scales are powers of two, applied
+      // in ≤2^500 chunks so no intermediate passes the final magnitude).
+      `sl<-ap(co[2,1],log2(sy)-log2(sx));slse<-ap(co[2,2],log2(sy)-log2(sx));b<-co[1,1]*sy+my-sl*mx;t1<-co[1,2];t2<-(mx/sx)*co[2,2];mm<-max(abs(t1),abs(t2));sb<-if(mm==0)0 else sy*mm*sqrt((t1/mm)^2+(t2/mm)^2);` +
       // F test (slope ≠ 0) and the X-intercept with its Fieller interval,
       // computed in the scaled centered fit (bs = its intercept shifted to
       // y = 0, uncorrelated with its slope) and mapped back by mx + sx·root:
@@ -597,7 +607,8 @@ export async function runLinearRegressions(
   const cmDefs =
     `cm<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140)){k<-2^floor(log2(s));mean(v/k)*k}else mean(v)};` +
     `cw<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140)){k<-2^floor(log2(s));weighted.mean(v/k,w)*k}else weighted.mean(v,w)};` +
-    `scl<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140))2^floor(log2(s))else 1};`;
+    `scl<-function(v){s<-max(abs(v));if(s>1e140||(s>0&&s<1e-140))2^floor(log2(s))else 1};` +
+    `ap<-function(z,e){while(e>500){z<-z*2^500;e<-e-500};while(e< -500){z<-z/2^500;e<-e+500};z*2^e};`;
   const fitCode = (p: { x: number[]; y: number[] }, i: number) => {
     const head = `x<-${rVec(p.x)};y<-${rVec(p.y)};${wAssign}`;
     if (fp && (fp.x !== 0 || fp.y !== 0)) {
@@ -605,7 +616,7 @@ export async function runLinearRegressions(
       // branch and the origin branch below: slope/SE/R²/P invariant,
       // and the unscaled QR over/underflows at extreme magnitudes.
       return (
-        `${head}dx<-x-(${fp.x});dy<-y-(${fp.y});sc<-max(abs(dx),abs(dy));if(sc==0)sc<-1;m<-lm(I(dy/sc)~I(dx/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        `${head}dx<-x-(${fp.x});dy<-y-(${fp.y});sc<-max(abs(dx),abs(dy));if(sc==0)sc<-1;${wArg ? "if(sc>1e140||(sc>0&&sc<1e-140))w<-w*sc*sc;" : ""}m<-lm(I(dy/sc)~I(dx/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
         `b<-(${fp.y})-co[1,1]*(${fp.x});sb<-abs((${fp.x}))*co[1,2];` +
         `v${i}<-c(slope=unname(co[1,1]),slo=co[1,1]-q*co[1,2],shi=co[1,1]+q*co[1,2],` +
         `b=unname(b),blo=b-q*sb,bhi=b+q*sb,r=NA,r2=s$r.squared,p=co[1,4],n=length(y))`
@@ -613,14 +624,14 @@ export async function runLinearRegressions(
     }
     if (origin) {
       return (
-        `${head}sc<-max(abs(x),abs(y));if(sc==0)sc<-1;m<-lm(I(y/sc)~I(x/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        `${head}sc<-max(abs(x),abs(y));if(sc==0)sc<-1;${wArg ? "if(sc>1e140||(sc>0&&sc<1e-140))w<-w*sc*sc;" : ""}m<-lm(I(y/sc)~I(x/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
         `v${i}<-c(slope=unname(co[1,1]),slo=co[1,1]-q*co[1,2],shi=co[1,1]+q*co[1,2],` +
         `b=0,blo=NA,bhi=NA,r=NA,r2=s$r.squared,p=co[1,4],n=length(y))`
       );
     }
     return (
       `${head}${cmDefs}mx<-${cmOf("x")};my<-${cmOf("y")};xc<-x-mx;yc<-y-my;sx<-scl(xc);sy<-scl(yc);mux<-cm(x);muy<-cm(y);m<-lm(I(yc/sy)~I(xc/sx)${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
-      `sl<-co[2,1]*sy/sx;slse<-co[2,2]*sy/sx;b<-co[1,1]*sy+my-sl*mx;t1<-co[1,2];t2<-(mx/sx)*co[2,2];mm<-max(abs(t1),abs(t2));sb<-if(mm==0)0 else sy*mm*sqrt((t1/mm)^2+(t2/mm)^2);` +
+      `sl<-ap(co[2,1],log2(sy)-log2(sx));slse<-ap(co[2,2],log2(sy)-log2(sx));b<-co[1,1]*sy+my-sl*mx;t1<-co[1,2];t2<-(mx/sx)*co[2,2];mm<-max(abs(t1),abs(t2));sb<-if(mm==0)0 else sy*mm*sqrt((t1/mm)^2+(t2/mm)^2);` +
       `v${i}<-c(slope=unname(sl),slo=sl-q*slse,shi=sl+q*slse,` +
       `b=unname(b),blo=b-q*sb,bhi=b+q*sb,r=cor((x-mux)/sx,(y-muy)/sy),r2=s$r.squared,p=co[2,4],n=length(y))`
     );

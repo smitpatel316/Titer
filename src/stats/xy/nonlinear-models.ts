@@ -349,6 +349,10 @@ export interface ModelSpec {
    *  (the segmental breakpoint X0, Med#50): they still count as fitted
    *  parameters for AICc and nested degrees of freedom. */
   profiled?: number;
+  /** No intercept (line through the origin, Low#108): R's summary() R² then
+   *  uses the uncentered Σy² denominator, and a constant Y still has a
+   *  defined R² — the centered-SST guards must not blank it. */
+  noIntercept?: boolean;
   /** Detect data and constraints that cannot determine the fitted parameters. */
   fitProblem?: (xs: number[], ys: number[], options: FitOptions) => string | undefined;
   /** Derived quantities computed from the fit's named coefficients (`cf[["Name"]]`). */
@@ -633,7 +637,7 @@ export function modelSpec(
       return { kind: "lm", fit: "m<-lm(y~x)", terms: ["Intercept", "Slope"] };
     case "line-through-origin":
       // B6 §Lines #3: Y = Slope·X, no intercept — lm without one.
-      return { kind: "lm", fit: "m<-lm(y~x-1)", terms: ["Slope"] };
+      return { kind: "lm", fit: "m<-lm(y~x-1)", terms: ["Slope"], noIntercept: true };
     case "horizontal-line":
       // B6 §Lines #4: Y = Mean — lm on the intercept alone.
       return { kind: "lm", fit: "m<-lm(y~1)", terms: ["Mean"] };

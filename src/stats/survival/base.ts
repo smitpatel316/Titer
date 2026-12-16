@@ -1,7 +1,8 @@
 // What both survival analyses read of a Survival table: each group holding subjects, with
 // their times and codes, checked (1 = event, 0 = censored; times must be positive).
 import type { Column } from "../types";
-import { canonicalLevelOf, levelsOf, pairUp, splitXY, xyProblem } from "../../lib/dataset";
+import { levelsOf, pairUp, splitXY, xyProblem } from "../../lib/dataset";
+import { levelKey } from "../../lib/variable-types";
 import { missingColumn } from "../column/base";
 import { labelPredictorError } from "../multiple/predictors";
 import { num } from "../../lib/format";
@@ -67,9 +68,19 @@ function survivalGroupsByAssignment(
           : `“${groupBy}” holds only “${levels[0]}” — a grouping variable needs at least two levels to compare.`,
     };
   const at = (r: number) => groupCol.cells[r]?.trim();
+  // Low#250: one pass with a normalized-key map (was a canonicalLevelOf
+  // linear scan per level per row).
+  const byKey = new Map(levels.map((l) => [levelKey(l), l]));
+  const rowsByLevel = new Map<string, number[]>(levels.map((l) => [l, []]));
+  for (const r of timeCol.rows) {
+    if (statusCol.byRow[r] == null) continue;
+    const t = at(r);
+    const level = t ? byKey.get(levelKey(t)) : undefined;
+    if (level) rowsByLevel.get(level)!.push(r);
+  }
   const groups = levels
     .map((level) => {
-      const rows = timeCol.rows.filter((r) => statusCol.byRow[r] != null && canonicalLevelOf(levels, at(r)) === level);
+      const rows = rowsByLevel.get(level)!;
       return { name: level, x: rows.map((r) => timeCol.byRow[r]!), y: rows.map((r) => statusCol.byRow[r]!) };
     })
     .filter((g) => g.y.length > 0);

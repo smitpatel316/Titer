@@ -138,7 +138,30 @@ async function runPosthoc(
 ): Promise<ComparisonRow[] | { error: string } | undefined> {
   let control = -1;
   if (method === "dunnett") {
-    control = cells.findIndex((c) => c.label === controlLabel);
+    // Low#249: a saved control may use a spelling canonicalization folded
+    // away (levels A, a, B → canonical A, B; saved "a" must resolve to "A")
+    // — resolve against the canonical cell labels first, exact match wins.
+    const exact = cells.flatMap((c, i) => (c.label === controlLabel ? [i] : []));
+    const resolved =
+      exact.length === 1
+        ? controlLabel
+        : controlLabel != null
+          ? canonicalLevelOf(
+              cells.map((c) => c.label),
+              controlLabel,
+            )
+          : undefined;
+    const matches = resolved == null ? [] : cells.flatMap((c, i) => (c.label === resolved ? [i] : []));
+    // Low#188: distinct cells can share one label (e.g. ["A","B) (C"] and
+    // ["A (B)","C"] both label "A (B) (C)") — never silently pick the first.
+    if (matches.length > 1) {
+      return {
+        error:
+          `The control “${controlLabel ?? ""}” is ambiguous: ${matches.length} different cells share that label ` +
+          `(${cells[matches[0]].label}) — rename the levels so every cell has a distinct label, then choose the control again.`,
+      };
+    }
+    control = matches[0] ?? -1;
     if (control < 0) {
       return {
         error:

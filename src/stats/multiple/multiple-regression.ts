@@ -78,7 +78,31 @@ export async function runMultipleRegression(
     const r = x * f;
     return Number.isFinite(r) ? r : null;
   };
-  const coefFactor = [syScale, ...sxScales.map((s) => syScale / s)];
+  // Low#105/#106: syScale/sxScale can underflow to 0 (or the product of two
+  // coefficient factors overflow) even when the coefficient it would scale
+  // is representable. Both scales are exact powers of two, so apply their
+  // exponent difference in ≤2^500 chunks — the intermediate magnitude moves
+  // monotonically toward the final one, never past it. Exponent 0 (ordinary
+  // magnitudes) is the identity, bit-for-bit the old `resc(x, 1)`.
+  const pow2Exp = (s: number): number => (s === 1 ? 0 : Math.round(Math.log2(s)));
+  const syExp = pow2Exp(syScale);
+  const sxExps = sxScales.map(pow2Exp);
+  const coefExps = [syExp, ...sxExps.map((e) => syExp - e)];
+  const scaleByExp = (x: number | null | undefined, e: number): number | null => {
+    if (x == null || Number.isNaN(x)) return null;
+    let r = x;
+    let rem = e;
+    while (rem > 500) {
+      r *= 2 ** 500;
+      rem -= 500;
+    }
+    while (rem < -500) {
+      r /= 2 ** 500;
+      rem += 500;
+    }
+    r *= 2 ** rem;
+    return Number.isFinite(r) ? r : null;
+  };
 
   // Each coefficient row t (0 = intercept) pulled from summary()'s coefficient
   // matrix by explicit index → keyed names, so extraction never depends on order.
@@ -212,8 +236,8 @@ export async function runMultipleRegression(
   const terms = ["Intercept", ...design.map((d) => d.term)];
   const coefficients: RegressionCoefficient[] = terms.map((term, t) => ({
     term,
-    estimate: resc(v[`b${t}`], coefFactor[t]),
-    stdError: resc(v[`se${t}`], coefFactor[t]),
+    estimate: scaleByExp(v[`b${t}`], coefExps[t]),
+    stdError: scaleByExp(v[`se${t}`], coefExps[t]),
     t: v[`t${t}`] ?? null,
     p: v[`pv${t}`] ?? null,
   }));
@@ -233,7 +257,9 @@ export async function runMultipleRegression(
   ];
   const covariance: CovarianceMatrix = {
     variables: terms,
-    values: terms.map((_, i) => terms.map((_, j) => resc(v[`cv${i}_${j}`], coefFactor[i] * coefFactor[j]))),
+    // Low#106: the summed exponent applies both factors in chunks, so a
+    // representable variance whose factor product overflows stays finite.
+    values: terms.map((_, i) => terms.map((_, j) => scaleByExp(v[`cv${i}_${j}`], coefExps[i] + coefExps[j]))),
   };
   // Per-row residuals, in complete-case order, keyed to their table rows
   // (sel.rows) so a flagged row can be found in the table.

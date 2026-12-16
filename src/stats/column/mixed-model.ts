@@ -198,8 +198,12 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
     .map(([i, j], q) => {
       const l = `replace(numeric(${k}),c(${i + 1},${j + 1}),c(1,-1))`;
       return (
-        `{l<-${l};z<-m$test(l);d<-sum(l*m$beta)*${yScale};se<-z[["se"]]*${yScale};t<-d/se;` +
-        `c(d_${q}=d,t_${q}=t,df_${q}=z[["df"]],se_${q}=se)}`
+        // Low#118: t and the CI half-width come from the SCALED difference
+        // and SE (tse_) — restoring first rounds subnormal-scale values to
+        // multiples of Number.MIN_VALUE, collapsing SE to 0 (t = −Inf,
+        // P = 0, point CI). The reported d/se below stay restored.
+        `{l<-${l};z<-m$test(l);d<-sum(l*m$beta)*${yScale};se<-z[["se"]]*${yScale};t<-sum(l*m$beta)/z[["se"]];` +
+        `c(d_${q}=d,t_${q}=t,df_${q}=z[["df"]],se_${q}=se,tse_${q}=z[["se"]])}`
       );
     })
     .join(",");
@@ -217,10 +221,12 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
       `setNames(m$beta*${yScale}+(${yBack}),paste0("mean_",0:${k - 1}))${comparisons ? "," + comparisons : ""})\n` +
       (pairs.length
         ? // The P values and CIs of the comparisons, from their t and df.
-          `T<-x[paste0("t_",0:${pairs.length - 1})];DF<-x[paste0("df_",0:${pairs.length - 1})];SE<-x[paste0("se_",0:${pairs.length - 1})];` +
+          // SE stays scaled here: (crit*SE)*yScale scales the half-width
+          // once, instead of rounding SE to the subnormal grid first.
+          `T<-x[paste0("t_",0:${pairs.length - 1})];DF<-x[paste0("df_",0:${pairs.length - 1})];SE<-x[paste0("tse_",0:${pairs.length - 1})];` +
           (method === "tukey"
-            ? `ps<-mapply(function(t,df)ptk(abs(t)*sqrt(2),${k},df),T,DF);h<-mapply(function(df)crit(function(x)ptk(x*sqrt(2),${k},df)),DF)*SE`
-            : `ps<-adj(2*pt(-abs(T),DF),"${how}");h<-${method === "holm-sidak" ? "NA*SE" : `mapply(function(df)crit(function(x)pa(x,df,"${how}",sum(!is.na(ps)))),DF)*SE`}`) +
+            ? `ps<-mapply(function(t,df)ptk(abs(t)*sqrt(2),${k},df),T,DF);h<-mapply(function(df)crit(function(x)ptk(x*sqrt(2),${k},df)),DF)*SE*${yScale}`
+            : `ps<-adj(2*pt(-abs(T),DF),"${how}");h<-${method === "holm-sidak" ? "NA*SE" : `mapply(function(df)crit(function(x)pa(x,df,"${how}",sum(!is.na(ps)))),DF)*SE*${yScale}`}`) +
           `;D<-x[paste0("d_",0:${pairs.length - 1})];c(x,setNames(ps,paste0("p_",0:${pairs.length - 1})),setNames(D-h,paste0("lo_",0:${pairs.length - 1})),setNames(D+h,paste0("hi_",0:${pairs.length - 1})))`
           : "x") +
         "},error=function(e)c(F=NA))",

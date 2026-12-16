@@ -46326,7 +46326,7 @@
   "checks": [
    {
     "ok": true,
-    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5977)."
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.5984)."
    },
    {
     "ok": true,
@@ -51844,7 +51844,7 @@
   "checks": [
    {
     "ok": true,
-    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.8587)."
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.8626)."
    },
    {
     "ok": true,
