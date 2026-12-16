@@ -667,14 +667,21 @@ export function xyDataSetAt(
   // same-titled dataset coexists by construction, and that recorded
   // identity — not the bare column's later arrival — resolves the family.
   // A pin without the recorded extent keeps the stale-column guard above.
+  // Sweep 132: a recorded extent is a cap, not just proof of coexistence
+  // — a later-added contiguous replicate beyond it must not pool in, and
+  // a fractional/huge-from-file extent is no proof at all.
+  const validExtent = extent !== undefined && Number.isInteger(extent) && extent >= 2 ? extent : undefined;
   if (
     name !== undefined &&
     first.set === undefined &&
     first.name === `${name}_1` &&
-    ((extent !== undefined && extent > 1) || !columns.some((c) => c.name === name))
+    (validExtent !== undefined || !columns.some((c) => c.name === name))
   ) {
     const replicates = [first];
-    while (columns[index + replicates.length]?.name === `${name}_${replicates.length + 1}`) {
+    while (
+      (validExtent === undefined || replicates.length < validExtent) &&
+      columns[index + replicates.length]?.name === `${name}_${replicates.length + 1}`
+    ) {
       replicates.push(columns[index + replicates.length]);
     }
     return { name, columns: replicates };
