@@ -1098,8 +1098,8 @@ export function FormatPanel(props: Props) {
             <p className="text-small text-secondary">
               Major ticks replace automatic spacing on an automatic axis; they add to a log axis&rsquo;s powers. Minor
               ticks always add. No added ticks draw on a category, date or broken axis. A scale bar draws inside the
-              plot when its length fits the axis span, in the axis&rsquo;s units; blank its label to write the length
-              itself. Computed minor ticks (seq 405) subdivide each scale&rsquo;s own steps — hand-listed ones draw
+              plot when its length fits the axis span, in the axis&rsquo;s units — on a log axis measured in data
+              units from near its low end; blank its label to write the length itself. Computed minor ticks (seq 405) subdivide each scale&rsquo;s own steps — hand-listed ones draw
               either way. Reversing an axis (seq 406) flips its direction; on a broken axis the segments draw
               reversed. Prefix/suffix (seq 407) wrap numeric tick labels only; the angle rotates tick labels,
               category axes included.

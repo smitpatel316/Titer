@@ -4,7 +4,7 @@
 // picked, the graph's frame and axes as they resolve. Editing stays in
 // the Format sections that already own each field; the inspector only
 // reports, so its values can never disagree with what is drawn.
-import type { Drawing, GraphOptions, PointStyle } from "../../store/types";
+import { clamp, GRAPH_LIMITS, type Drawing, type GraphOptions, type PointStyle } from "../../store/types";
 import { parsePointKey } from "../../lib/columns";
 import { resolvedFrameColors } from "./axis-frame";
 import { INK } from "./plot-helpers";
@@ -85,15 +85,30 @@ export function graphInspectorGroups(input: GraphInspectorInput): InspectorGroup
   row(axes, "Frame", frame.frame);
   row(axes, "Paper colour", frame.paper);
   row(axes, "Plot colour", frame.plot);
-  row(axes, "X spine", `${frame.xSpine}, ${options.xSpineWidth ?? options.axisWidth} px`);
-  row(axes, "Y spine", `${frame.ySpine}, ${options.ySpineWidth ?? options.axisWidth} px`);
-  if (options.rightYDataset)
-    row(axes, "Right Y spine", `${frame.y2Spine}, ${options.y2SpineWidth ?? options.axisWidth} px`);
+  row(axes, "X spine", `${frame.xSpine}, ${frame.xSpineWidth} px`);
+  row(axes, "Y spine", `${frame.ySpine}, ${frame.ySpineWidth} px`);
+  if (options.rightYDataset) row(axes, "Right Y spine", `${frame.y2Spine}, ${frame.y2SpineWidth} px`);
   if (options.xOrigin !== undefined) row(axes, "X origin", `${options.xOrigin}`);
   if (options.yOrigin !== undefined) row(axes, "Y origin", `${options.yOrigin}`);
-  row(axes, "Y title along axis", `${options.yTitleLocation ?? 0.5} (0 bottom, 1 top)`);
-  row(axes, "Y title rotation", `${options.yTitleRotation ?? -90}°`);
-  row(axes, "Category labels", `every ${options.catTickSkip ?? 1}${options.catTickRotate !== undefined ? `, turned ${options.catTickRotate}°` : ""}`);
+  // Resolved as the frame pass draws them — clamped to GRAPH_LIMITS, so
+  // an out-of-range file value cannot make the inspector disagree with
+  // the figure (sweep 129 L10).
+  const finite = (v: number | undefined): v is number => typeof v === "number" && Number.isFinite(v);
+  const titleAt = finite(options.yTitleLocation)
+    ? clamp(options.yTitleLocation, GRAPH_LIMITS.yTitleLocation)
+    : 0.5;
+  row(axes, "Y title along axis", `${titleAt} (0 bottom, 1 top)`);
+  const titleTurn = finite(options.yTitleRotation)
+    ? clamp(options.yTitleRotation, GRAPH_LIMITS.yTitleRotation)
+    : -90;
+  row(axes, "Y title rotation", `${titleTurn}°`);
+  const skip = finite(options.catTickSkip)
+    ? Math.max(1, Math.floor(clamp(options.catTickSkip, GRAPH_LIMITS.catTickSkip)))
+    : 1;
+  const turned = finite(options.catTickRotate)
+    ? `, turned ${clamp(options.catTickRotate, GRAPH_LIMITS.catTickRotate)}°`
+    : "";
+  row(axes, "Category labels", `every ${skip}${turned}`);
   if (options.xRowTitleLabels) row(axes, "X tick labels", "row titles");
   const hidden = [
     options.xHidden ? "X" : null,

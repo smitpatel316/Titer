@@ -160,8 +160,13 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
         domain: [1 - (gi + 1) * share, 1 - gi * share],
         range: [0, 1],
         title: { text: y.name },
+        anchor: "x",
       };
     });
+    // The shared time axis belongs to the bottom row (sweep 129 M5):
+    // unanchored, Plotly defaults it to "y" — the top row — and draws
+    // its line, tick labels and title across the second panel.
+    (layout.xaxis as Record<string, unknown>).anchor = `y${ySeries.length}`;
   } else if (data.length) {
     layout.yaxis = { ...(layout.yaxis as Record<string, unknown>), range: [0, 1] };
   }
