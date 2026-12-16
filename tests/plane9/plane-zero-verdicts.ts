@@ -76,7 +76,7 @@ function srcHas(rel: string, needle: string): boolean {
 }
 check("94: production workflow host shipped", srcHas("src/store/workflow-host.ts", "createProductionWorkflowHost"));
 check("94: saved-workflow library shipped", srcHas("src/lib/workflow-library.ts", "listSavedWorkflows"));
-check("94/759: host readTableData still absent (open #190)", !srcHas("src/store/workflow-host.ts", "readTableData"));
+check("94/759: host readTableData shipped (#190 landed in 2.5.0)", srcHas("src/store/workflow-host.ts", "readTableData"));
 check("181: Auto DF shipped", srcHas("src/stats/types.ts", '"kenward-roger" | "auto"'));
 check("181: Nakagawa R2 shipped", srcHas("src/stats/mixed/mixed-effects.ts", "Marginal R² (Nakagawa)"));
 

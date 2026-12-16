@@ -366,6 +366,16 @@ export function vectorTraces(data: unknown[]): unknown[] {
   // line/error sibling parts — whose pieces the restored trace already
   // carries — drop out instead of drawing twice.
   const restored = new Set<object>();
+  // A legend-hidden decimated series stays hidden: the stored full trace
+  // predates the toggle, and whichever sibling part restores it (the
+  // line part usually comes first) may not be the part Plotly flagged,
+  // so the parts' visibility is collected per full trace first.
+  const visibleOfFull = new Map<object, boolean | string>();
+  for (const trace of data as { meta?: { denseFullPoints?: object }; visible?: boolean | string }[]) {
+    const full = trace?.meta?.denseFullPoints;
+    if (full && trace.visible !== undefined && (visibleOfFull.get(full) !== "legendonly" || trace.visible === "legendonly"))
+      visibleOfFull.set(full, trace.visible);
+  }
   return data.flatMap((trace) => {
     const t = trace as {
       type?: string;
@@ -376,7 +386,12 @@ export function vectorTraces(data: unknown[]): unknown[] {
     if (t.meta?.denseFullPoints) {
       if (restored.has(t.meta.denseFullPoints)) return [];
       restored.add(t.meta.denseFullPoints);
-      return [{ ...t.meta.denseFullPoints, ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}) }];
+      const visible = visibleOfFull.get(t.meta.denseFullPoints);
+      return [{
+        ...t.meta.denseFullPoints,
+        ...(t.cliponaxis !== undefined ? { cliponaxis: t.cliponaxis } : {}),
+        ...(visible !== undefined ? { visible } : {}),
+      }];
     }
     if (t.meta?.denseFullErrors)
       return [{
@@ -459,16 +474,50 @@ export function rasterTraces(data: unknown[]): unknown[] {
       };
       const mode = typeof whole.mode === "string" ? whole.mode : "";
       if (whole.type !== "scatter" || !mode.includes("markers")) return [whole];
-      const markers = { ...whole, type: "scattergl", mode: mode.replace("lines+", "").replace("+lines", "") };
-      if (!mode.includes("lines") || whole.fill) return [markers];
+      const markers: Record<string, unknown> = { ...whole, type: "scattergl", mode: mode.replace("lines+", "").replace("+lines", "") };
+      // The line rides its own SVG sibling below; a dense error carrier
+      // (denseFullErrors) restores the error bars whole beside the
+      // points — keeping either on the markers part would draw twice.
+      delete markers.line;
+      // A screen error carrier sharing this full trace restores the
+      // error bars whole as its own part (below); the markers part
+      // then carries none, or every bar draws twice.
+      const carrier = data.find(
+        (tr) => (tr as Part).meta?.denseFullPoints === full && (tr as Part).meta?.denseFullErrors,
+      ) as Part | undefined;
+      if (carrier) {
+        delete markers.error_x;
+        delete markers.error_y;
+      }
+      if (!mode.includes("lines") || whole.fill) {
+        if (!carrier?.meta?.denseFullErrors) return [markers];
+        const fullErr = carrier.meta.denseFullErrors as Record<string, unknown>;
+        return [
+          {
+            ...fullErr,
+            ...(fullErr.type === "scatter" ? { type: "scattergl" } : {}),
+            ...(state.cliponaxis !== undefined ? { cliponaxis: state.cliponaxis } : {}),
+          },
+          markers,
+        ];
+      }
       // The line whole as one SVG path under the WebGL points, as the
       // dense layer draws it on screen; the markers keep the legend
       // entry, hover text/keys and error bars.
-      const { marker: _marker, error_x: _ex, error_y: _ey, text: _text, customdata: _keys, ...lineRest } = whole;
-      return [
+      const { marker: _marker, error_x: _ex, error_y: _ey, text: _text, customdata: _keys, visible: _vis, ...lineRest } = whole;
+      const parts: Record<string, unknown>[] = [
         { ...lineRest, type: "scatter", mode: "lines", hoverinfo: "skip", showlegend: false },
-        markers,
       ];
+      if (carrier?.meta?.denseFullErrors) {
+        const fullErr = carrier.meta.denseFullErrors as Record<string, unknown>;
+        parts.push({
+          ...fullErr,
+          ...(fullErr.type === "scatter" ? { type: "scattergl" } : {}),
+          ...(state.cliponaxis !== undefined ? { cliponaxis: state.cliponaxis } : {}),
+        });
+      }
+      parts.push(markers);
+      return parts;
     }
     if (t.meta?.denseFullErrors) {
       const full = t.meta.denseFullErrors;

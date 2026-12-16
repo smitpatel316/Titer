@@ -217,10 +217,12 @@ check("ridgeline-plot: stacked closed ridges on a common grid, first column on t
   const yaxis = fig!.layout.yaxis as { ticktext?: string[]; tickvals?: number[]; range?: number[] };
   strictEqual(yaxis.ticktext?.join("|"), "ColA|ColB", "tick labels pair with tickvals [1, 0]");
   strictEqual(yaxis.tickvals?.join(","), "1,0", "first column at the top slot");
-  // Range top clears the top ridge's peak (slot 1 + default overlap 1.4,
-  // +0.5 padding): the old fixed top (1.5) clipped that peak flat — see
-  // the plane4 lane D visual proof. Disclosed pin update.
-  strictEqual(yaxis.range?.join(","), "-0.5,2.9");
+  // Range top clears the top ridge's peak (slot 1 + default overlap 1.4):
+  // sweep 129 tightened the pad to +0.05 over the peak (2.45), where
+  // #180 padded +0.5 (2.9); the old fixed top (1.5) clipped that peak
+  // flat — see the plane4 lane D visual proof. Disclosed pin update.
+  strictEqual(yaxis.range?.[0], -0.5);
+  ok(Math.abs((yaxis.range?.[1] ?? 0) - 2.45) < 1e-9, `range top 2.45, got ${yaxis.range?.[1]}`);
 });
 
 // --- waterfall on XY and Column tables ---

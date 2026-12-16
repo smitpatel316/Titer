@@ -102,6 +102,7 @@ function buildDensity(
       y,
       fill: "tozeroy",
       fillcolor: paint.fill(s.name, i),
+      ...(paint.pattern(s.name, i) ? { fillpattern: paint.pattern(s.name, i) } : {}),
       line: paint.line(s.name, i),
       hoverinfo: "x+y",
     });
@@ -131,8 +132,10 @@ function buildRidgeline(
 ): GraphFigure {
   const series = densitySeries(columns, tableType);
   const xName = series.length === 1 ? series[0].name : "Value";
+  // Ridges are named on the Y axis; no legend (seriesCount 1 keeps
+  // xyLayout from reserving a phantom legend margin, sweep 128).
   const layout = () =>
-    xyLayout({ ...options, xLabel: options.xLabel || xName }, xName, series.length, {
+    xyLayout({ ...options, xLabel: options.xLabel || xName }, xName, 1, {
       seriesNames: series.map((s) => s.name),
     });
   if (summary && summary !== "replicates") {
@@ -170,6 +173,7 @@ function buildRidgeline(
         y: [...density.map((d) => slot + d * scale), ...density.map(() => slot).reverse()],
         fill: "toself",
         fillcolor: paint.fill(s.name, i),
+        ...(paint.pattern(s.name, i) ? { fillpattern: paint.pattern(s.name, i) } : {}),
         line: paint.line(s.name, i),
         hoverinfo: "x+y",
         showlegend: false,
@@ -202,6 +206,9 @@ function buildRidgeline(
     ready.length ? Math.max(ready.length - 0.5, ready.length - 1 + overlap + 0.05) : ready.length - 0.5,
   ];
   yaxis.autorange = false;
+  // Ridges are named on the Y axis and every trace hides its legend
+  // entry — no legend, and no phantom legend margin (sweep 128).
+  fig.layout.showlegend = false;
   if (skipped.length) addNote(fig, skipped.join(" "), options);
   return fig;
 }

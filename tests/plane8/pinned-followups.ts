@@ -142,11 +142,10 @@ function test771(): void {
   check("771: screen decimates over the cap and names it", (screen[0]?.x.length ?? 0) < 6001 && (screen[0]?.x.length ?? 0) > 0, `drawn=${screen[0]?.x.length}`);
   const vec = vectorTraces(fig.data) as { x: number[] }[];
   check("771: vector export restores every point (6001)", vec.length === 1 && vec[0]?.x.length === 6001, `vector=${vec.map((t) => t.x?.length).join(",")}`);
-  // PINNED REMAINDER (#191 defect A, open): the WebGL raster hybrid does
-  // not yet restore denseFullPoints for the points part. When #191 lands
-  // this check must flip to === 6001 alongside its own pin A.
+  // #191 defect A fixed in 2.5.0: the WebGL raster hybrid restores
+  // denseFullPoints whole, like the vector export.
   const ras = rasterTraces(fig.data) as { x: number[] }[];
-  check("771 PINNED: raster hybrid still exports the decimated subset (#191 defect A)", ras.length === 1 && ras[0]?.x.length === screen[0]?.x.length, `raster=${ras.map((t) => t.x?.length).join(",")} screen=${screen[0]?.x.length}`);
+  check("771 FIXED: raster hybrid restores every point (6001)", ras.length === 1 && ras[0]?.x.length === 6001, `raster=${ras.map((t) => t.x?.length).join(",")} screen=${screen[0]?.x.length}`);
 }
 
 // ── 780/783 source pins (this lane's builds) ───────────────────────────
@@ -172,11 +171,10 @@ function testAuditTrail(): void {
   const guardFiles = ["src/plugins/ipc-guard.ts", "src/store/mcp-dispatch.ts"];
   check("756: boundProjectId ABSENT on main (guard scope lives on #132)", guardFiles.every((f) => !src(f).includes("boundProjectId")));
 
-  // 759: engine verification present on main; production host surface
-  // still missing readTableData on main — the fix is complete on open
-  // #190 (plane7/pinned-divergences) and must not be duplicated here.
+  // 759: engine verification + production host readTableData both
+  // shipped in 2.5.0 (#190 + sweep 129 M2).
   check("759: engine verifies via host.readTableData when offered", src("src/workflows/run.ts").includes("host.readTableData"));
-  check("759: production host offers NO readTableData on main (fix on #190)", !src("src/store/workflow-host.ts").includes("readTableData:"));
+  check("759: production host offers readTableData (#190 landed)", src("src/store/workflow-host.ts").includes("readTableData:"));
 
   // 779 remainder shipped on main: Ctrl+Shift+F2 nested top-group rename.
   check("779: Ctrl+Shift+F2 opens the nested top-group rename", src("src/views/tables/grid.tsx").includes('e.key === "F2" && e.shiftKey && e.ctrlKey && nested'));
