@@ -703,9 +703,13 @@ const mfP = (out: AnalysisResult, g1: string, g2: string) => {
     "multifactor fdr + effectSizes params validate",
   );
   strictEqual(
-    validateAnalysisParams("multifactor-anova", { posthoc: "games-howell" }).errors.length > 0,
-    true,
-    "multifactor games-howell params refused by the validator",
+    validateAnalysisParams("multifactor-anova", {
+      response: "Y",
+      factors: ["Dose"],
+      posthoc: "games-howell",
+    }).errors.length,
+    0,
+    "multifactor games-howell params validate (seq 181)",
   );
   strictEqual(
     validateAnalysisParams("nested-anova", { posthoc: "none", effectSizes: false }).errors.length,
@@ -717,7 +721,7 @@ const mfP = (out: AnalysisResult, g1: string, g2: string) => {
     { params: { name: string; enum?: string[] }[] }
   >;
   const mfPosthoc = schema["multifactor-anova"].params.find((p) => p.name === "posthoc")?.enum ?? [];
-  for (const m of ["sidak", "holm-sidak", "lsd", "dunnett", "fdr"])
+  for (const m of ["sidak", "holm-sidak", "lsd", "dunnett", "fdr", "games-howell"])
     ok(mfPosthoc.includes(m), `MCP schema multifactor posthoc enum carries ${m}: ${mfPosthoc.join(",")}`);
   const mfNames = schema["multifactor-anova"].params.map((p) => p.name);
   for (const n of ["control", "fdrMethod", "fdrQ", "effectSizes"])
