@@ -407,9 +407,10 @@ export function markCleanExit(windowLabel?: string | null): void {
 /** Begin a session: a still-pending marker from an earlier day/session
  *  means that session never exited cleanly → one crash, attributed to
  *  the day it started. Then count this start and set the marker.
- *  Registers the clean-exit listeners once (no ID is stored). Only the
- *  first project window counts or clears the marker (sweep 131), so a
- *  sibling window can neither inflate sessions nor mask a crash. */
+ *  Registers the clean-exit listeners once per label. The first window
+ *  to begin owns the marker (sweep 131/132); siblings register presence
+ *  only, so they can neither inflate sessions nor mask a crash, and the
+ *  owner hands off to a survivor on close. */
 export function beginTelemetrySession(when: Date = new Date(), windowLabel?: string | null): void {
   try {
     if (!loadTelemetryReliabilityConsent()) return;
