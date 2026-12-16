@@ -77,10 +77,10 @@ const forgetFn = rustGate.slice(
   rustGate.indexOf("fn pump("),
 );
 check(
-  "750 R3 SRC rust forget_window puts a Js head back (push_front)",
-  forgetFn.includes("push_front(front)") &&
-    forgetFn.indexOf("pop_front()") > -1 &&
-    forgetFn.indexOf("push_front(front)") > forgetFn.indexOf("pop_front()"),
+  "750 R3 SRC rust forget_window puts a Js head back (via pump push_front, sweep 131)",
+  forgetFn.includes("self.pump()") &&
+    !forgetFn.includes("pop_front()") &&
+    rustGate.slice(rustGate.indexOf("fn pump(")).includes("push_front(front)"),
   "destroying a busy window drops a survivor's queued JS dialog at the head",
 );
 check(

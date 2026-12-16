@@ -139,6 +139,14 @@ impl DialogGateState {
     /// A window destroyed while parked registers nothing (see
     /// `forgotten`).
     pub(crate) async fn begin_wait(&self, window: &str, label: &str, exempt: bool) {
+        if exempt {
+            // Nested in the showing dialog's own callback (TS marks
+            // it): register at once, still counted busy so the next
+            // dialog waits for this span.
+            eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) exempt: nested in dialog; registering without waiting");
+            self.begin(window, label);
+            return;
+        }
         {
             let mut inner = self.lock();
             inner.forgotten.remove(window);
@@ -156,12 +164,6 @@ impl DialogGateState {
                     return;
                 }
                 match &inner.showing {
-                    Some(s) if exempt => {
-                        eprintln!(
-                            "[titer/dialog] xwindow render begin \"{label}\" (window={window}) exempt: nested in showing dialog \"{}\" (window={}); registering without waiting",
-                            s.label, s.window
-                        );
-                    }
                     None => {}
                     Some(s) if s.window == window => {
                         eprintln!(
@@ -459,8 +461,9 @@ impl DialogGateState {
 /// the span (see `begin_wait` for the exemptions), so `withRender`'s
 /// awaited registration cannot start work under a presented sheet.
 #[tauri::command]
-pub(crate) async fn dialog_gate_begin(window: WebviewWindow, gate: State<'_, DialogGateState>, label: String, exempt: Option<bool>) {
+pub(crate) async fn dialog_gate_begin(window: WebviewWindow, gate: State<'_, DialogGateState>, label: String, exempt: Option<bool>) -> Result<(), String> {
     gate.begin_wait(window.label(), &label, exempt.unwrap_or(false)).await;
+    Ok(())
 }
 
 /// A render/export span ended in the calling window.

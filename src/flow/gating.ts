@@ -608,7 +608,8 @@ function gateXml(
       // exact for the identity conversion, first-order where the
       // reflection bends the axis.
       const scaleAt = (param: string, y: number): number => {
-        const h = 1e-7;
+        const h = 1e-7 * Math.max(1, Math.abs(y));
+        if (setup.convertCoord(param, y + h) === y + h && setup.convertCoord(param, y - h) === y - h) return 1;
         const scale = (setup.convertCoord(param, y + h) - setup.convertCoord(param, y - h)) / (2 * h);
         return Number.isFinite(scale) && scale > 0 ? scale : 1;
       };

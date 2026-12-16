@@ -2361,7 +2361,14 @@ export function pointsOverAxes(fig: { data: unknown[]; layout: Record<string, un
     return fullPointsWrapper.get(full)!;
   };
   fig.data = traces.map((t, idx) => {
-    if ((t.type !== "scatter" && t.type !== "scattergl") || !t.mode?.includes("markers")) return t;
+    if ((t.type !== "scatter" && t.type !== "scattergl") || !t.mode?.includes("markers")) {
+      // A non-marker part still carries the shared restore: it must
+      // carry the same filtered wrapper as its marker siblings, or
+      // the export restorer dedupes by identity and draws it twice.
+      const fp = t.meta?.denseFullPoints;
+      const fy = fp ? nulledFullPointsY(t, fp) : undefined;
+      return fp && fy ? { ...t, meta: { ...t.meta, denseFullPoints: wrappedFullPoints(fp, fy) } } : t;
+    }
     const prev = traces[idx - 1];
     const hideWhere = (mask: boolean[] | undefined, values: (number | null)[] | undefined) =>
       mask?.some((k) => !k) && values ? values.map((v, i) => (mask[i] ? v : null)) : values;

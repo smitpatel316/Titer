@@ -670,7 +670,8 @@ export class DialogGate {
           backend.releaseDialog(this.windowLabel, next.label),
         );
         this.log(`xwindow released "${next.label}" (window=${this.windowLabel})`);
-      } catch {
+      } catch (err) {
+        this.backendFailed("release", err);
         this.watchdogReconcile(`release "${next.label}"`, () => backend.releaseDialog(this.windowLabel, next.label));
       }
     }

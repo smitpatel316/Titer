@@ -104,7 +104,7 @@ export async function runNestedAnova(
   // (NA) only when the restored SS itself is not finite.
   const mainNames =
     `F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[2],p=a$"Pr(>F)"[1],` +
-    `ssb=if(is.finite(a$"Sum Sq"[1]*sc*sc))a$"Sum Sq"[1]*sc*sc else NA,ssw=if(is.finite(a$"Sum Sq"[2]*sc*sc))a$"Sum Sq"[2]*sc*sc else NA,ssbSc=a$"Sum Sq"[1],sswSc=a$"Sum Sq"[2],grand=mean(v),pLo=ec[1],pHi=ec[2]`;
+    `ssb=if(a$"Sum Sq"[1]==0)0 else if(is.finite(a$"Sum Sq"[1]*sc*sc)&&a$"Sum Sq"[1]*sc*sc!=0)a$"Sum Sq"[1]*sc*sc else NA,ssw=if(a$"Sum Sq"[2]==0)0 else if(is.finite(a$"Sum Sq"[2]*sc*sc)&&a$"Sum Sq"[2]*sc*sc!=0)a$"Sum Sq"[2]*sc*sc else NA,ssbSc=a$"Sum Sq"[1],sswSc=a$"Sum Sq"[2],grand=mean(v),pLo=ec[1],pHi=ec[2]`;
   let code: string;
   if (method === "none") {
     code = `${setup};c(${mainNames})`;

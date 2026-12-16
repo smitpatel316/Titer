@@ -74,7 +74,7 @@ fn copy_missing(from: &Path, to: &Path) -> std::io::Result<usize> {
 fn copy_missing_inner(from: &Path, to: &Path, root: &Path) -> std::io::Result<usize> {
     let mut copied = 0usize;
     let mut first_error: Option<std::io::Error> = None;
-    let mut note_error = |e: std::io::Error, first: &mut Option<std::io::Error>| {
+    let note_error = |e: std::io::Error, first: &mut Option<std::io::Error>| {
         if first.is_none() {
             *first = Some(e);
         }
