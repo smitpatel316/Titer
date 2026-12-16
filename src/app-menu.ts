@@ -364,7 +364,11 @@ export function useAppMenu(doc: DocumentActions) {
   };
 
   React.useEffect(() => {
-    if (!isNative || !focused) return;
+    // Only a native window waits for focus (one shared app menu, set by
+    // the window in front). A web build has no focus events —
+    // onFocusChange is a no-op there, so `focused` would stay false
+    // forever and the seq-780 fallback bar would never install (Low#226).
+    if (isNative && !focused) return;
     const {
       activeNode,
       changeTargets,
