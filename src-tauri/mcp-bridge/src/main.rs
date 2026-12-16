@@ -162,71 +162,118 @@ fn default_app_data_dir() -> Option<PathBuf> {
     }
 }
 
-/// Resolve the discovery file location: `--discovery <path>`, else
-/// `TITER_MCP_DISCOVERY`, else `<app_data_dir>/mcp/discovery.json`.
-fn discovery_path(explicit: Option<&Path>) -> Option<PathBuf> {
+/// Discovery file candidates in preference order: an explicit
+/// `--discovery` / `TITER_MCP_DISCOVERY` path is the only candidate
+/// (the user named it); otherwise the current identifier's file
+/// first, then the legacy identifier's. Sweep 131 Low #13: BOTH
+/// default locations are candidates — preferring the new path merely
+/// because it exists meant a stale migrated copy (unreadable, invalid
+/// JSON, or missing its token) shadowed a live legacy file forever.
+fn discovery_candidates(explicit: Option<&Path>) -> Vec<PathBuf> {
     if let Some(p) = explicit {
-        return Some(p.to_path_buf());
+        return vec![p.to_path_buf()];
     }
     if let Some(p) = env::var_os("TITER_MCP_DISCOVERY") {
         if !p.is_empty() {
-            return Some(PathBuf::from(p));
+            return vec![PathBuf::from(p)];
         }
     }
-    let dir = default_app_data_dir()?;
-    let path = dir.join(DISCOVERY_DIR).join(DISCOVERY_FILE);
-    if path.exists() {
-        return Some(path);
-    }
-    // Identity migration fallback: the pre-2.5.0 app wrote discovery
-    // under the legacy identifier; use it until the new app writes.
+    let Some(dir) = default_app_data_dir() else {
+        return Vec::new();
+    };
+    let mut candidates = vec![dir.join(DISCOVERY_DIR).join(DISCOVERY_FILE)];
     if let Some(parent) = dir.parent() {
-        let legacy = parent.join(LEGACY_IDENTIFIER).join(DISCOVERY_DIR).join(DISCOVERY_FILE);
-        if legacy.exists() {
-            return Some(legacy);
-        }
+        candidates.push(parent.join(LEGACY_IDENTIFIER).join(DISCOVERY_DIR).join(DISCOVERY_FILE));
     }
-    Some(path)
+    candidates
 }
 
-/// Load the config. Env vars override individual fields of the discovery
-/// file, so a dev can point the bridge at a test server without touching
-/// the file Titer owns. Returns a user-facing error string on failure — the
-/// caller prints it to stderr and exits 2.
-fn load_config(explicit_discovery: Option<&Path>) -> Result<BridgeConfig, String> {
-    let mut url = env::var("TITER_MCP_URL").ok().filter(|v| !v.is_empty());
-    let mut token = env::var("TITER_MCP_TOKEN").ok().filter(|v| !v.is_empty());
+/// One candidate's discovery fields, or the user-facing error for
+/// that candidate. A candidate that cannot supply a non-empty URL
+/// and token (for whichever fields the env did not already supply)
+/// is a failure the caller may fall through from.
+fn read_discovery(
+    path: &Path,
+    need_url: bool,
+    need_token: bool,
+) -> Result<(Option<String>, Option<String>, Option<String>), String> {
+    let text = fs::read_to_string(path).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => {
+            format!("Titer's AI connection file was not found ({}). {SERVER_OFF_MESSAGE}", path.display())
+        }
+        _ => format!("Could not read Titer's AI connection file ({}): {e}. {SERVER_OFF_MESSAGE}", path.display()),
+    })?;
+    let disc: Discovery = serde_json::from_str(&text).map_err(|e| {
+        format!(
+            "Titer's AI connection file ({}) is not valid JSON: {e}. \
+             Turn AI connections off and on again in Titer Settings to regenerate it.",
+            path.display()
+        )
+    })?;
+    // Contract field first, pre-contract draft name as fallback.
+    let url = disc.endpoint.or(disc.url).filter(|v| !v.is_empty());
+    let token = Some(disc.token).filter(|v| !v.is_empty());
+    if (need_url && url.is_none()) || (need_token && token.is_none()) {
+        return Err(format!(
+            "Titer's AI connection file ({}) has no server URL or token. {SERVER_OFF_MESSAGE}",
+            path.display()
+        ));
+    }
+    let protocol_version = disc.protocol_versions.and_then(|vs| vs.into_iter().next()).or(disc.protocol_version);
+    Ok((url, token, protocol_version))
+}
+
+/// Load the config from explicit candidate paths and env overrides
+/// (split from `load_config` so the fall-through is unit-testable
+/// without touching process env).
+fn load_config_from(
+    candidates: &[PathBuf],
+    env_url: Option<String>,
+    env_token: Option<String>,
+    explicit_discovery: Option<&Path>,
+) -> Result<BridgeConfig, String> {
+    let mut url = env_url;
+    let mut token = env_token;
     let mut protocol_version = None;
 
     if url.is_none() || token.is_none() {
-        let path = discovery_path(explicit_discovery).ok_or_else(|| {
-            format!(
+        if candidates.is_empty() {
+            return Err(format!(
                 "Could not locate Titer's app-data directory. {SERVER_OFF_MESSAGE} \
                  (TITER_MCP_DISCOVERY / TITER_MCP_URL + TITER_MCP_TOKEN can override this.)"
-            )
-        });
-        let path = path?;
-        let text = fs::read_to_string(&path).map_err(|e| match e.kind() {
-            io::ErrorKind::NotFound => {
-                format!("Titer's AI connection file was not found ({}). {SERVER_OFF_MESSAGE}", path.display())
+            ));
+        }
+        // Try each candidate in order; a stale/unreadable first
+        // location falls through to the next (sweep 131 Low #13).
+        // When every candidate fails, the FIRST candidate's error is
+        // reported — it names the preferred location the user should
+        // fix.
+        let mut first_error: Option<String> = None;
+        let mut loaded = false;
+        for path in candidates {
+            match read_discovery(path, url.is_none(), token.is_none()) {
+                Ok((disc_url, disc_token, disc_protocol)) => {
+                    if url.is_none() {
+                        url = disc_url;
+                    }
+                    if token.is_none() {
+                        token = disc_token;
+                    }
+                    protocol_version = disc_protocol;
+                    loaded = true;
+                    break;
+                }
+                Err(e) => {
+                    if first_error.is_none() {
+                        first_error = Some(e);
+                    }
+                }
             }
-            _ => format!("Could not read Titer's AI connection file ({}): {e}. {SERVER_OFF_MESSAGE}", path.display()),
-        })?;
-        let disc: Discovery = serde_json::from_str(&text).map_err(|e| {
-            format!(
-                "Titer's AI connection file ({}) is not valid JSON: {e}. \
-                 Turn AI connections off and on again in Titer Settings to regenerate it.",
-                path.display()
-            )
-        })?;
-        if url.is_none() {
-            // Contract field first, pre-contract draft name as fallback.
-            url = disc.endpoint.or(disc.url);
         }
-        if token.is_none() {
-            token = Some(disc.token);
+        if !loaded {
+            return Err(first_error
+                .unwrap_or_else(|| format!("Titer's AI connection has no server URL or token. {SERVER_OFF_MESSAGE}")));
         }
-        protocol_version = disc.protocol_versions.and_then(|vs| vs.into_iter().next()).or(disc.protocol_version);
     }
 
     match (url, token) {
@@ -238,6 +285,19 @@ fn load_config(explicit_discovery: Option<&Path>) -> Result<BridgeConfig, String
         }),
         _ => Err(format!("Titer's AI connection has no server URL or token. {SERVER_OFF_MESSAGE}")),
     }
+}
+
+/// Load the config. Env vars override individual fields of the discovery
+/// file, so a dev can point the bridge at a test server without touching
+/// the file Titer owns. Returns a user-facing error string on failure — the
+/// caller prints it to stderr and exits 2.
+fn load_config(explicit_discovery: Option<&Path>) -> Result<BridgeConfig, String> {
+    load_config_from(
+        &discovery_candidates(explicit_discovery),
+        env::var("TITER_MCP_URL").ok().filter(|v| !v.is_empty()),
+        env::var("TITER_MCP_TOKEN").ok().filter(|v| !v.is_empty()),
+        explicit_discovery,
+    )
 }
 
 /// Shape one JSON-RPC error reply. `id` is cloned from the request so the
@@ -441,13 +501,8 @@ fn recover_session(
     // Consume the body so the connection is released, then complete the
     // handshake the spec requires after initialize.
     let _ = resp.text();
-    let initialized_ok = match post_once(
-        client,
-        cfg,
-        &Some(new_sid.clone()),
-        protocol_version,
-        &initialized_message(),
-    ) {
+    let initialized_ok = match post_once(client, cfg, &Some(new_sid.clone()), protocol_version, &initialized_message())
+    {
         Ok(r) => r.status().is_success(),
         Err(_) => false,
     };
@@ -1030,9 +1085,7 @@ mod tests {
     /// Read one HTTP request off a fake-server connection: headers +
     /// Content-Length body. Returns the headers and the body text.
     /// None on EOF or a malformed read.
-    fn read_fake_request(
-        stream: &mut std::net::TcpStream,
-    ) -> Option<(Vec<(String, String)>, String)> {
+    fn read_fake_request(stream: &mut std::net::TcpStream) -> Option<(Vec<(String, String)>, String)> {
         use std::io::Read;
         let mut header_buf = Vec::new();
         let mut byte = [0u8; 1];
@@ -1145,8 +1198,7 @@ mod tests {
         std::env::remove_var("TITER_MCP_URL");
         std::env::remove_var("TITER_MCP_TOKEN");
         std::env::remove_var("TITER_MCP_DISCOVERY");
-        let path = std::env::temp_dir()
-            .join(format!("titer-bridge-fake-discovery-{tag}-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("titer-bridge-fake-discovery-{tag}-{}", std::process::id()));
         let text = serde_json::json!({ "endpoint": url, "token": "test-token" }).to_string();
         std::fs::write(&path, text).expect("fake discovery");
         path
@@ -1241,13 +1293,9 @@ mod tests {
         match outcome {
             ForwardOutcome::Messages(messages) => {
                 assert_eq!(messages.len(), 1, "the 404 error is passed through once");
-                let v: Value =
-                    serde_json::from_str(&messages[0]).expect("passed-through error is JSON");
+                let v: Value = serde_json::from_str(&messages[0]).expect("passed-through error is JSON");
                 assert_eq!(v["error"]["code"], -32000, "server error code preserved");
-                assert!(v["error"]["message"]
-                    .as_str()
-                    .unwrap_or("")
-                    .contains("Not found"));
+                assert!(v["error"]["message"].as_str().unwrap_or("").contains("Not found"));
             }
             other => panic!("expected the 404 error passed through, got {other:?}"),
         }
@@ -1263,11 +1311,8 @@ mod tests {
         // old socket refuses connections. The bridge must re-read
         // discovery.json and retry at the new endpoint instead of failing
         // the request with the server-off message.
-        let (url, seen) = run_fake_server(vec![(
-            200,
-            vec![],
-            r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[]}}"#.to_string(),
-        )]);
+        let (url, seen) =
+            run_fake_server(vec![(200, vec![], r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[]}}"#.to_string())]);
         let client = Client::builder().timeout(Duration::from_secs(10)).build().expect("client");
         // A port nothing listens on: bind one, then drop it.
         let dead_port = {
@@ -1460,5 +1505,28 @@ mod tests {
         assert_eq!(cfg.token, "rotated");
         assert_eq!(cfg.url, "http://127.0.0.1:18741/mcp");
         let _ = std::fs::remove_file(&discovery);
+    }
+
+    #[test]
+    fn stale_first_discovery_falls_through_to_second() {
+        // Sweep 131 Low #13: a stale first candidate (invalid JSON,
+        // then a missing-token file) must not shadow a live second.
+        let dir = std::env::temp_dir().join(format!("titer-bridge-disc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let stale = dir.join("stale.json");
+        let live = dir.join("live.json");
+        std::fs::write(&live, r#"{"endpoint":"http://127.0.0.1:18741/mcp","token":"live-token"}"#).unwrap();
+        for stale_body in ["not json", r#"{"endpoint":"http://127.0.0.1:1/mcp"}"#, r#"{"endpoint":"","token":""}"#] {
+            std::fs::write(&stale, stale_body).unwrap();
+            let cfg = load_config_from(&[stale.clone(), live.clone()], None, None, None)
+                .expect("falls through to the live candidate");
+            assert_eq!(cfg.url, "http://127.0.0.1:18741/mcp");
+            assert_eq!(cfg.token, "live-token");
+        }
+        // Every candidate failing reports the first candidate's error.
+        let err = load_config_from(&[stale.clone()], None, None, None).expect_err("no live candidate");
+        assert!(err.contains("stale.json"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
