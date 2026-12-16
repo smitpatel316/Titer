@@ -295,6 +295,25 @@ const mfParams = (extra: Record<string, unknown>) => ({ response: "Y", factors: 
   check("181 FIX multifactor Games-Howell k=2 P equals the hand Welch-t oracle", !!ab && close(ab.diff, -2) && close(ab.p, 0.3004189689727086, 1e-6), JSON.stringify(ab));
   check("181 FIX multifactor GH label names Games-Howell", (two.comparisonsLabel ?? "").includes("Games-Howell"), two.comparisonsLabel ?? "");
 
+  // Sweep 129: the Welch df must survive extreme magnitudes — va²/vb²
+  // overflow at Y×1e120 and underflow at Y×1e-120, blanking P as NaN
+  // (the scaled-cells rescue does not engage: the raw MSE is finite).
+  // P is scale-invariant, so both read the unscaled oracle above.
+  for (const factor of [1e120, 1e-120]) {
+    const scaled = await runMF("multifactor-anova", mfTable([
+      [null, String(1 * factor), "A"], [null, String(2 * factor), "A"],
+      [null, String(3 * factor), "A"], [null, String(4 * factor), "A"],
+      [null, String(2 * factor), "B"], [null, String(3 * factor), "B"],
+      [null, String(4 * factor), "B"], [null, String(9 * factor), "B"],
+    ]), mfParams({ posthoc: "games-howell" }));
+    const pair = scaled.comparisons?.find((c) => c.group1 === "A" && c.group2 === "B");
+    check(
+      `sweep129 multifactor GH P at Y×${factor} equals the unscaled oracle`,
+      !!pair && close(pair.p, 0.3004189689727086, 1e-6),
+      JSON.stringify(scaled.error ?? pair),
+    );
+  }
+
   const three = await runMF("multifactor-anova", mfTable([
     [null, "1", "A"], [null, "2", "A"], [null, "3", "A"], [null, "4", "A"],
     [null, "2", "B"], [null, "3", "B"], [null, "4", "B"], [null, "9", "B"],

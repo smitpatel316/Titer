@@ -176,6 +176,30 @@ async function main() {
     }
   }
 
+  // ── Mann-Whitney effectSizes:false note (sweep 129) ──────────────────
+  // No AUC/rank-biserial rows are emitted, so the note must not advertise
+  // the Hanley–McNeil CI of a probability of superiority it removed.
+  const mwNoEs = await runColumnTest([col("G0", [1, 2, 2, 5]), col("G1", [2, 3, 4, 6])], compareTwoGroupsSpec, {
+    paired: false,
+    gaussian: false,
+    equalVariance: true,
+    ratio: false,
+    tails: "two-sided",
+    effectSizes: false,
+  });
+  check("MW effectSizes:false runs", !("error" in mwNoEs), "error" in mwNoEs ? mwNoEs.error : "");
+  if (!("error" in mwNoEs)) {
+    check(
+      "MW effectSizes:false omits AUC rows",
+      !mwNoEs.stats.some((r) => r.label.includes("Probability of superiority")),
+    );
+    check(
+      "MW effectSizes:false note has no Hanley–McNeil sentence",
+      !(mwNoEs.notes ?? "").includes("Hanley"),
+      mwNoEs.notes,
+    );
+  }
+
   // ── Wilcoxon paired: matched rank-biserial + HL ──────────────────────
   // diffs [1,1,1,−1]: all |d| tied at rank 2.5 → V+=7.5, V−=2.5 → rb=0.5.
   const wp = await runColumnTest([col("A", [5, 6, 7, 8]), col("B", [4, 5, 6, 9])], compareTwoGroupsSpec, {

@@ -169,12 +169,14 @@ const rFactor = (labels: string[]) => `factor(c(${labels.map(rStr).join(",")}))`
 // the #112 common origin (a[1] for both) is exact for the difference of
 // means but not for the second cell's variance: when a sits near 1e13 and b
 // near 0, b - a[1] rounds every b value to -1e13, collapsing var(b) to 0.
+// The Welch df is the scale-invariant ratio form (sweep 129): va²/vb²
+// overflow/underflow at extreme magnitudes and blanked the P as NaN.
 // a0 and b0 live at each cell's own scatter scale, so var() sees the real
 // scatter instead of rounding at the other cell's scale, and the difference
 // is rebuilt as the origins' gap plus the centered means' difference.
 export const gamesHowellPairR = (a: number[], b: number[], means: number) =>
   `{a<-${rVec(a)};b<-${rVec(b)};a0<-a-a[1];b0<-b-b[1];d<-(a[1]-b[1])+(mean(a0)-mean(b0));va<-var(a0)/length(a);vb<-var(b0)/length(b);s<-sqrt(va+vb);` +
-  `w<-(va+vb)^2/(va^2/(length(a)-1)+vb^2/(length(b)-1));t<-d/s;h<-crit(function(x)ptk(x*sqrt(2),${means},w))*s;` +
+  `r<-va/(va+vb);w<-1/(r^2/(length(a)-1)+(1-r)^2/(length(b)-1));t<-d/s;h<-crit(function(x)ptk(x*sqrt(2),${means},w))*s;` +
   `c(d,ptk(abs(t)*sqrt(2),${means},w),d-h,d+h)}`;
 
 /** Each group's values, in the order the groups come. */
@@ -402,7 +404,7 @@ async function runPosthoc(
         ? c.a.values && c.b.values
           ? gamesHowellPairR(c.a.values, c.b.values, c.means)
           : `{a<-${c.a.r};b<-${c.b.r};d<-a[1]-b[1];va<-a[2]/a[3];vb<-b[2]/b[3];s<-sqrt(va+vb);` +
-            `w<-(va+vb)^2/(va^2/(a[3]-1)+vb^2/(b[3]-1));t<-d/s;h<-crit(function(x)ptk(x*sqrt(2),${c.means},w))*s;` +
+            `r<-va/(va+vb);w<-1/(r^2/(a[3]-1)+(1-r)^2/(b[3]-1));t<-d/s;h<-crit(function(x)ptk(x*sqrt(2),${c.means},w))*s;` +
             `c(d,ptk(abs(t)*sqrt(2),${c.means},w),d-h,d+h)}`
         : `${pooled(c)}h<-crit(function(x)${ciP(rMethodOf(method) as Method, c.means, df, familySizes.get(c.family))})*s;c(d,${pOf(rMethodOf(method) as Method, "t", c.means, df)},d-h,d+h)}`,
   );

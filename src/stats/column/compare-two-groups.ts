@@ -489,7 +489,9 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
       return (
         (separated
           ? ` The samples are completely separated, so the probability of superiority is ${groups[0].values[0] > groups[1].values[0] ? "1" : "0"} and no 95% CI is reported for it (or for the rank-biserial correlation): Hanley–McNeil's standard error collapses to 0 at complete separation, and a point interval would overstate the certainty the data support.`
-          : ` The probability of superiority's 95% CI is Hanley–McNeil's closed-form interval (no bootstrap is run).`) +
+          : p.effectSizes !== false
+            ? ` The probability of superiority's 95% CI is Hanley–McNeil's closed-form interval (no bootstrap is run).`
+            : "") +
         (pooledTies(groups)
           ? ` Tied values present — the P value uses the normal approximation with tie correction, not the exact distribution.`
           : "")

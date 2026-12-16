@@ -81902,6 +81902,34 @@ check("sweep127 linear fixed point at extreme magnitudes (single and multi-Y)", 
   ok(Math.abs((slopes[1] ?? NaN) - 1.0007142857142857) < 1e-9, `multi fixed slope B: ${slopes[1]}`);
 });
 
+// Sweep 129: the interpolate-Y Fieller extra carries the X-intercept's
+// is.finite guard — at a 1e200 fixed point its discriminant overflows to
+// NaN, and the unguarded if errored the whole fit instead of reporting
+// NA bounds (the slope and the interpolated X still read).
+check("sweep129 linear interpolate-Y Fieller bounds NA at 1e200, fit succeeds", async () => {
+  const data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [
+      [null, "1e200", "2e200"],
+      [null, "2e200", "4.1e200"],
+      [null, "3e200", "5.9e200"],
+      [null, "4e200", "8.05e200"],
+    ],
+  };
+  const out = await runAnalysis("linear-regression", data, {
+    y: "Y", forceOrigin: false, fixedPoint: { x: 1e200, y: 2e200 }, interpolateY: 5e200,
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(out.error);
+  const stat = (label: string) => out.stats.find((s) => s.label === label)?.value;
+  ok(Math.abs((stat("Slope") ?? NaN) - 2.0035714285714286) < 1e-9, `slope: ${stat("Slope")}`);
+  const xAtY = out.stats.find((s) => s.label.startsWith("X value when Y =") && !s.label.includes("CI"));
+  ok(xAtY?.value != null && Number.isFinite(xAtY.value), `xAtY finite: ${JSON.stringify(xAtY)}`);
+  const lo = out.stats.find((s) => s.label.includes("95% CI lower") && s.label.startsWith("X value"));
+  const hi = out.stats.find((s) => s.label.includes("95% CI upper") && s.label.startsWith("X value"));
+  strictEqual(lo?.value, null, `xAtY CI lower NA: ${JSON.stringify(lo)}`);
+  strictEqual(hi?.value, null, `xAtY CI upper NA: ${JSON.stringify(hi)}`);
+});
+
 // Sweep 127: RM two-way with a flat between-subjects stratum (each
 // group's subjects alike on average) omits groups post-hoc at ordinary
 // magnitude; the scaled-mse fallback must not resurrect it at 1e200.
