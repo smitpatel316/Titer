@@ -34,7 +34,67 @@ Pre-existing trigger evidence: PRs #199–#214 already carry a bot `Rate Limit E
 
 ## Trigger and wait results
 
-PENDING — appended by follow-up commit on this branch after the paced trigger run and polling cycles finish.
+Trigger run (2026-12-16, UTC): 30 of 96 planned triggers fired, 07:15:30–07:27:55, pace ~13 s, batches of 10 with 90 s pauses. All 30 `gh pr comment` calls exited 0. The run stopped at the first true hard rate limit (chat quota, see below) per the stated budget; the remaining 66 PRs were not triggered. Polling ran 10 cycles, 07:30–07:47 UTC (~75 s sleeps), checking every triggered PR for a new bot review, inline comment, or refusal reply versus the pre-trigger baseline.
+
+Correction note on run 1: the first batch check misread pre-existing `Review limit reached` notices (06:xx/00:xx UTC) as new refusals and stopped after 10 triggers. Verified against baseline counts — no new bot reply existed yet — fixed the check to classify only replies newer than baseline, and resumed. Timestamps below are the actual comment times.
+
+### Per-trigger outcomes
+
+| PR | triggered at (UTC) | trigger comment | outcome at poll end (07:47 UTC) |
+|---|---|---|---|
+| [173](https://github.com/smitpatel316/Titer/pull/173) | 2026-12-16T07:15:30Z | [comment](https://github.com/smitpatel316/Titer/pull/173#issuecomment-7762498212) | pending — no new bot reply, review, or inline comment |
+| [174](https://github.com/smitpatel316/Titer/pull/174) | 2026-12-16T07:15:43Z | [comment](https://github.com/smitpatel316/Titer/pull/174#issuecomment-7762503235) | pending — no new bot reply, review, or inline comment |
+| [175](https://github.com/smitpatel316/Titer/pull/175) | 2026-12-16T07:15:56Z | [comment](https://github.com/smitpatel316/Titer/pull/175#issuecomment-7762508190) | pending — no new bot reply, review, or inline comment |
+| [176](https://github.com/smitpatel316/Titer/pull/176) | 2026-12-16T07:16:10Z | [comment](https://github.com/smitpatel316/Titer/pull/176#issuecomment-7762512987) | pending — no new bot reply, review, or inline comment |
+| [177](https://github.com/smitpatel316/Titer/pull/177) | 2026-12-16T07:16:23Z | [comment](https://github.com/smitpatel316/Titer/pull/177#issuecomment-7762517713) | pending — no new bot reply, review, or inline comment |
+| [178](https://github.com/smitpatel316/Titer/pull/178) | 2026-12-16T07:16:36Z | [comment](https://github.com/smitpatel316/Titer/pull/178#issuecomment-7762522401) | pending — no new bot reply, review, or inline comment |
+| [179](https://github.com/smitpatel316/Titer/pull/179) | 2026-12-16T07:16:49Z | [comment](https://github.com/smitpatel316/Titer/pull/179#issuecomment-7762527132) | pending — no new bot reply, review, or inline comment |
+| [180](https://github.com/smitpatel316/Titer/pull/180) | 2026-12-16T07:17:02Z | [comment](https://github.com/smitpatel316/Titer/pull/180#issuecomment-7762531792) | pending — no new bot reply, review, or inline comment |
+| [181](https://github.com/smitpatel316/Titer/pull/181) | 2026-12-16T07:17:16Z | [comment](https://github.com/smitpatel316/Titer/pull/181#issuecomment-7762536275) | pending — no new bot reply, review, or inline comment |
+| [182](https://github.com/smitpatel316/Titer/pull/182) | 2026-12-16T07:17:29Z | [comment](https://github.com/smitpatel316/Titer/pull/182#issuecomment-7762540875) | pending — no new bot reply, review, or inline comment |
+| [183](https://github.com/smitpatel316/Titer/pull/183) | 2026-12-16T07:22:10Z | [comment](https://github.com/smitpatel316/Titer/pull/183#issuecomment-7762640470) | pending — no new bot reply, review, or inline comment |
+| [184](https://github.com/smitpatel316/Titer/pull/184) | 2026-12-16T07:22:23Z | [comment](https://github.com/smitpatel316/Titer/pull/184#issuecomment-7762645244) | pending — no new bot reply, review, or inline comment |
+| [185](https://github.com/smitpatel316/Titer/pull/185) | 2026-12-16T07:22:36Z | [comment](https://github.com/smitpatel316/Titer/pull/185#issuecomment-7762650002) | pending — no new bot reply, review, or inline comment |
+| [186](https://github.com/smitpatel316/Titer/pull/186) | 2026-12-16T07:22:50Z | [comment](https://github.com/smitpatel316/Titer/pull/186#issuecomment-7762654524) | pending — no new bot reply, review, or inline comment |
+| [187](https://github.com/smitpatel316/Titer/pull/187) | 2026-12-16T07:23:03Z | [comment](https://github.com/smitpatel316/Titer/pull/187#issuecomment-7762659117) | pending — no new bot reply, review, or inline comment |
+| [189](https://github.com/smitpatel316/Titer/pull/189) | 2026-12-16T07:23:16Z | [comment](https://github.com/smitpatel316/Titer/pull/189#issuecomment-7762663850) | pending — no new bot reply, review, or inline comment |
+| [190](https://github.com/smitpatel316/Titer/pull/190) | 2026-12-16T07:23:29Z | [comment](https://github.com/smitpatel316/Titer/pull/190#issuecomment-7762668454) | pending — no new bot reply, review, or inline comment |
+| [191](https://github.com/smitpatel316/Titer/pull/191) | 2026-12-16T07:23:42Z | [comment](https://github.com/smitpatel316/Titer/pull/191#issuecomment-7762673202) | pending — no new bot reply, review, or inline comment |
+| [192](https://github.com/smitpatel316/Titer/pull/192) | 2026-12-16T07:23:55Z | [comment](https://github.com/smitpatel316/Titer/pull/192#issuecomment-7762678031) | pending — no new bot reply, review, or inline comment |
+| [193](https://github.com/smitpatel316/Titer/pull/193) | 2026-12-16T07:24:08Z | [comment](https://github.com/smitpatel316/Titer/pull/193#issuecomment-7762682764) | pending — no new bot reply, review, or inline comment |
+| [194](https://github.com/smitpatel316/Titer/pull/194) | 2026-12-16T07:25:56Z | [comment](https://github.com/smitpatel316/Titer/pull/194#issuecomment-7762721145) | pending — no new bot reply, review, or inline comment |
+| [195](https://github.com/smitpatel316/Titer/pull/195) | 2026-12-16T07:26:09Z | [comment](https://github.com/smitpatel316/Titer/pull/195#issuecomment-7762725936) | pending — no new bot reply, review, or inline comment |
+| [196](https://github.com/smitpatel316/Titer/pull/196) | 2026-12-16T07:26:22Z | [comment](https://github.com/smitpatel316/Titer/pull/196#issuecomment-7762730619) | pending — no new bot reply, review, or inline comment |
+| [197](https://github.com/smitpatel316/Titer/pull/197) | 2026-12-16T07:26:35Z | [comment](https://github.com/smitpatel316/Titer/pull/197#issuecomment-7762735318) | pending — no new bot reply, review, or inline comment |
+| [198](https://github.com/smitpatel316/Titer/pull/198) | 2026-12-16T07:26:48Z | [comment](https://github.com/smitpatel316/Titer/pull/198#issuecomment-7762740179) | pending — no new bot reply, review, or inline comment |
+| [199](https://github.com/smitpatel316/Titer/pull/199) | 2026-12-16T07:27:01Z | [comment](https://github.com/smitpatel316/Titer/pull/199#issuecomment-7762744890) | refused — chat rate limit ([reply](https://github.com/smitpatel316/Titer/pull/199#issuecomment-7762746705)) |
+| [200](https://github.com/smitpatel316/Titer/pull/200) | 2026-12-16T07:27:15Z | [comment](https://github.com/smitpatel316/Titer/pull/200#issuecomment-7762749702) | refused — chat rate limit ([reply](https://github.com/smitpatel316/Titer/pull/200#issuecomment-7762751189)) |
+| [201](https://github.com/smitpatel316/Titer/pull/201) | 2026-12-16T07:27:29Z | [comment](https://github.com/smitpatel316/Titer/pull/201#issuecomment-7762754438) | refused — chat rate limit ([reply](https://github.com/smitpatel316/Titer/pull/201#issuecomment-7762756137)) |
+| [202](https://github.com/smitpatel316/Titer/pull/202) | 2026-12-16T07:27:42Z | [comment](https://github.com/smitpatel316/Titer/pull/202#issuecomment-7762759103) | refused — chat rate limit ([reply](https://github.com/smitpatel316/Titer/pull/202#issuecomment-7762760495)) |
+| [203](https://github.com/smitpatel316/Titer/pull/203) | 2026-12-16T07:27:55Z | [comment](https://github.com/smitpatel316/Titer/pull/203#issuecomment-7762763704) | refused — chat rate limit ([reply](https://github.com/smitpatel316/Titer/pull/203#issuecomment-7762765004)) |
+
+### Refusals (verbatim)
+
+PRs #199–#203 each received (example [#199](https://github.com/smitpatel316/Titer/pull/199#issuecomment-7762746705)):
+
+> ### Rate Limit Exceeded
+> `@smitpatel316` have exceeded the limit for the number of chat messages per hour. Please wait **46 minutes and 32 seconds** before sending another message. … Send it again after **2026-12-16 08:14:01 UTC**. You can send 25 chat messages an hour in repositories owned by `smitpatel316`.
+
+### Totals
+
+| measure | count |
+|---|---|
+| PRs scanned | 213 |
+| with review before (real review present at scan) | 117 |
+| triggered by this lane | 30 (PRs 173–198 excluding none, plus 199–203; open PRs ascending) |
+| landed after wait | 0 |
+| refused (chat rate limit) | 5 (#199–#203) |
+| pending at poll end (triggered, no bot reply yet) | 25 (#173–#198 except 188 which was not in this range; list: 173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,189,190,191,192,193,194,195,196,197,198) |
+| not triggered (remaining, in resume order) | 66: 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, then merged/closed descending 188, 171, 170, 169, 168, 167, 166, 165, 164, 163, 162, 161, 160, 159, 158, 157, 156, 155, 114, 105, 100, 99, 97, 92, 91, 82, 74, 64, 63, 54, 40, 39, 37, 36, 35, 30, 29, 28, 27, 26, 19, 18, 17, 15, 13, 12, 11, 10, 9, 7, 5, 4, 3, 2, 1 |
+
+Resume instruction: after 2026-12-16 08:14:01 UTC, re-run the trigger script (`/tmp/cr_trigger.py`, resume-skip reads `/tmp/cr_triggers.jsonl`) — it skips the 30 already triggered and continues in the order above at the same pace, stopping again on the first true rate-limit reply. Expect multiple hourly windows: chat quota is 25/hour and earlier notices on #173–#198 show the free OSS review quota also binds ("You've used all free OSS reviews for now… Next included review available in 59 minutes" at those comment times). Merged/closed PRs in the remaining list may refuse review triggers outright; record the refusal text per PR when attempted. Fallback if merged PRs refuse: review `main` via the nearest open PRs (the 11 untriggered open PRs #204–#214 first) and note it here.
+
+Scope note: PR #215 (this report PR) was created after the 213-PR scan and is excluded from the trigger set.
 
 ## Plane backlog note
 
