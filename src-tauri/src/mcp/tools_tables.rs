@@ -539,10 +539,8 @@ impl TiterMcpServer {
                         return Err("op set-integer-column needs integer (true or false).".into());
                     }
                 }
-                "set-row-titles-hidden" => {
-                    if args.hidden.is_none() {
-                        return Err("op set-row-titles-hidden needs hidden (true or false).".into());
-                    }
+                "set-row-titles-hidden" if args.hidden.is_none() => {
+                    return Err("op set-row-titles-hidden needs hidden (true or false).".into());
                 }
                 // generate-series needs nothing: column, at, count, first,
                 // mode and step all have dispatcher defaults.
