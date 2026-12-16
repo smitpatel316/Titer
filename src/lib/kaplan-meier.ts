@@ -24,9 +24,15 @@ export interface KaplanMeier {
   risk: number[];
 }
 
-/** The Kaplan-Meier curve of subjects followed for `times`, `codes` 1 (event) or 0 (censored). */
+/** The Kaplan-Meier curve of subjects followed for `times`, `codes` 1 (event) or 0 (censored).
+ *  A non-finite time is no subject that can stand on a time axis — it is left
+ *  out of the curve and the risk counts entirely (and, unlike a NaN group
+ *  (NaN !== NaN), the sweep always advances past it). */
 export function kaplanMeier(times: number[], codes: number[]): KaplanMeier {
-  const order = times.map((_, i) => i).sort((a, b) => times[a] - times[b]);
+  const order = times
+    .map((_, i) => i)
+    .filter((i) => Number.isFinite(times[i]))
+    .sort((a, b) => times[a] - times[b]);
   const km: KaplanMeier = {
     t: [0],
     s: [1],
@@ -35,9 +41,9 @@ export function kaplanMeier(times: number[], codes: number[]): KaplanMeier {
     censorT: [],
     censorS: [],
     riskT: [0],
-    risk: [times.length],
+    risk: [order.length],
   };
-  let atRisk = times.length;
+  let atRisk = order.length;
   let survival = 1;
   let greenwood = 0;
   let i = 0;

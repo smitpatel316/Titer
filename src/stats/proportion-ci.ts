@@ -8,6 +8,7 @@
 // above the total, or a non-positive total) has no interval — null, never
 // NaN. Both intervals are 95%; Prism offers no level choice.
 import type { FractionOfTotalCI } from "./types";
+import { qnorm } from "../lib/normal";
 
 /** The two-sided 95% z value, qnorm(0.975) — the same constant R's Wilson
  *  helper in chi-square.ts uses. */
@@ -30,7 +31,19 @@ export function wilsonCI(x: number, n: number): [number, number] | null {
   const denom = 1 + z2 / n;
   const centre = (p + z2 / (2 * n)) / denom;
   const half = (Z_95 * Math.sqrt(p * (1 - p) / n + z2 / (4 * n * n))) / denom;
-  return [Math.max(0, centre - half), Math.min(1, centre + half)];
+  if (Number.isFinite(centre) && Number.isFinite(half)) {
+    return [Math.max(0, centre - half), Math.min(1, centre + half)];
+  }
+  // Overflow fallback only: at subnormal totals z2/n and z2/(4n²) overflow
+  // (n·n underflows to 0), leaving centre/half as NaN though the Wilson
+  // limits are finite (centre → ½, half → ½ as n → 0). The same formulae
+  // rearranged — centre = ½ + (p−½)·n/(n+z²), half = z·√(np(1−p)+z²/4)/(n+z²)
+  // — keep every intermediate finite; engaged only when the direct form
+  // breaks, so ordinary results are bit-identical.
+  const stableCentre = 0.5 + (p - 0.5) * (n / (n + z2));
+  const stableHalf = (Z_95 * Math.sqrt(n * p * (1 - p) + z2 / 4)) / (n + z2);
+  if (!Number.isFinite(stableCentre) || !Number.isFinite(stableHalf)) return null;
+  return [Math.max(0, stableCentre - stableHalf), Math.min(1, stableCentre + stableHalf)];
 }
 
 // ── Clopper–Pearson: the exact interval needs Beta quantiles ──────────
@@ -95,12 +108,53 @@ export function incompleteBeta(a: number, b: number, x: number): number {
   return 1 - (bt * betaCf(b, a, 1 - x)) / b;
 }
 
+/** The Beta quantile at huge shapes, by the Cornish–Fisher expansion in
+ *  the Beta's own mean, SD, skewness and excess kurtosis (all in ratio
+ *  form, so nothing overflows at a, b ~ 1e308): q ≈ μ + σ·w(z) with
+ *  w(z) = z + γ₁(z²−1)/6 + γ₂(z³−3z)/24 − γ₁²(2z³−5z)/36 at z = Φ⁻¹(p).
+ *  The bisection below cannot run there — logΓ(a+b) − logΓ(a) − logΓ(b)
+ *  cancels catastrophically (and overflows outright past a+b ≈ 1e306),
+ *  so its comparisons go wrong and the bracket settles on garbage
+ *  (inverted Clopper–Pearson bounds from n ≈ 3e8 up). At the shapes this
+ *  engages (a+b past 1e12, or past 1e8 with both shapes large) the
+ *  expansion's error is orders below the interval's own width, while the
+ *  bisection below is still exact there. */
+function betaQuantileLarge(p: number, a: number, b: number): number {
+  const r = b / a;
+  const mu = 1 / (1 + r);
+  const oneMinusMu = 1 - mu;
+  const s = a + b;
+  const variance = (mu * oneMinusMu) / (s + 1);
+  const sigma = Math.sqrt(variance);
+  if (!(sigma > 0)) return mu;
+  const d = 1 - 2 * mu;
+  const muProd = mu * oneMinusMu;
+  const gamma1 = (2 * d * Math.sqrt(s + 1)) / ((s + 2) * Math.sqrt(muProd));
+  const gamma2 =
+    (6 * (d * d * (s + 1) - muProd * (s + 2))) / (muProd * (s + 2) * (s + 3));
+  const z = qnorm(p);
+  const z2 = z * z;
+  const z3 = z2 * z;
+  const w =
+    z +
+    (gamma1 * (z2 - 1)) / 6 +
+    (gamma2 * (z3 - 3 * z)) / 24 -
+    ((gamma1 * gamma1) * (2 * z3 - 5 * z)) / 36;
+  const q = mu + sigma * w;
+  return Number.isFinite(q) ? Math.min(1, Math.max(0, q)) : mu;
+}
+
 /** The Beta quantile: the q with I_q(a, b) = p. Bisection on [0, 1] — 80
  *  rounds shrink the bracket past double precision, and the inverse can
- *  never diverge the way a Newton step can on a flat Beta tail. */
+ *  never diverge the way a Newton step can on a flat Beta tail. At huge
+ *  shapes the bisection's incomplete Beta itself breaks down (see
+ *  betaQuantileLarge), so those go to the expansion; ordinary shapes keep
+ *  the bisection bit-identical. */
 export function betaQuantile(p: number, a: number, b: number): number {
   if (p <= 0) return 0;
   if (p >= 1) return 1;
+  const s = a + b;
+  if (s > 1e12 || (s > 1e8 && Math.min(a, b) > 1e3)) return betaQuantileLarge(p, a, b);
   let lo = 0;
   let hi = 1;
   for (let i = 0; i < 80; i++) {
@@ -119,6 +173,9 @@ export function clopperPearsonCI(x: number, n: number): [number, number] | null 
   if (!isProportion(x, n)) return null;
   const low = x === 0 ? 0 : betaQuantile(0.025, x, n - x + 1);
   const high = x === n ? 1 : betaQuantile(0.975, x + 1, n - x);
+  // Backstop: an interval that came out non-finite or inverted is no
+  // interval at all — null (blank, counted upstream), never garbage bounds.
+  if (!Number.isFinite(low) || !Number.isFinite(high) || low > high) return null;
   return [low, high];
 }
 
