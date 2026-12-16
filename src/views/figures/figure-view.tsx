@@ -517,6 +517,14 @@ export function FigureView({ node }: { node: ProjectNode }) {
   // (Low#52): the per-panel retry count is part of the reload key below.
   const [locateRetries, setLocateRetries] = React.useState<Record<string, number>>({});
   const locateImage = async (panel: FigurePanel) => {
+    // The panel's identity before the picker (sweep 131): an image
+    // panel's key is its cell, so a move while the picker is open
+    // changes the key and the match below found nothing — Locate
+    // silently did nothing (or relinked whichever panel moved into
+    // the vacated cell).
+    const wasKey = panelKey(panel);
+    const wasPath = panel.image?.path;
+    const wasName = panel.imageName;
     const path = await pickImageFile("Locate the linked image");
     if (!path) return;
     const { ref: picked, absolute } = linkedRefFor(filePath, path);
@@ -528,12 +536,27 @@ export function FigureView({ node }: { node: ProjectNode }) {
     );
     // Match by panel key in the LATEST panels (Med #28): the object the
     // picker was opened from may have been recreated by a concurrent
-    // edit, and the render-time array would overwrite that edit.
-    const key = panelKey(panel);
+    // edit, and the render-time array would overwrite that edit. When
+    // the key no longer stands (the panel moved, sweep 131), fall
+    // back to the unique image panel still pointing at the old file;
+    // when even that fails, say so instead of silently doing nothing.
+    const latest = panelsRef.current;
+    let target = latest.find((p) => panelKey(p) === wasKey && p.kind === "image" && p.image?.path === wasPath);
+    if (!target) {
+      const candidates = latest.filter(
+        (p) => p.kind === "image" && p.image?.path === wasPath && p.imageName === wasName,
+      );
+      if (candidates.length === 1) target = candidates[0];
+    }
+    if (!target) {
+      setError("That panel moved or changed while you were locating its image, so nothing was relinked — try Locate again.");
+      return;
+    }
+    const key = panelKey(target);
     setLocateRetries((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
     setPanels(
-      panelsRef.current.map((p) =>
-        panelKey(p) === key ? { ...p, image: ref, imageName: pathBasename(path), imageData: undefined } : p,
+      latest.map((p) =>
+        p === target ? { ...p, image: ref, imageName: pathBasename(path), imageData: undefined } : p,
       ),
     );
   };
