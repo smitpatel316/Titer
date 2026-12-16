@@ -642,7 +642,10 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         // "None" first (the file's optional-pick pattern): with no grouping
         // variable the question still has an answer, so Next is never
         // locked out, and an ungrouped analysis reopens on None.
-        [["none", "None — all subjects"], ...names(groupingNames(table, [a.time as string | undefined, a.status as string | undefined]))],
+        // The sentinel carries a NUL (sweep 131): a variable actually
+        // named "none" collided with the plain string and could never
+        // be chosen as the grouping variable.
+        [["\u0000none", "None — all subjects"], ...names(groupingNames(table, [a.time as string | undefined, a.status as string | undefined]))],
         false,
         "No variable has two or more levels yet — omit the grouping to compute one set of incidences for all subjects.",
       ),
@@ -652,7 +655,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       params: {
         ...(a.time !== undefined ? { time: a.time as string } : {}),
         ...(a.status !== undefined ? { status: a.status as string } : {}),
-        ...(a.groupBy !== undefined && a.groupBy !== "none" ? { groupBy: a.groupBy as string } : {}),
+        ...(a.groupBy !== undefined && a.groupBy !== "\u0000none" ? { groupBy: a.groupBy as string } : {}),
       },
     }),
   },
