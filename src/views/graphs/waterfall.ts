@@ -2,8 +2,9 @@
 // starts at the running total before its step and spans its own value, so
 // the eye follows the cumulative in the bar tops, joined by dashed
 // connectors. Steps are one data set's values in order: an XY table's
-// first shown Y data set holding numbers (its replicates at each X as
-// their center, as on XY column/bar; the X values label the steps), or a
+// first shown Y data set holding a step — a value on a row where X
+// stands (its replicates at each X as their center, as on XY
+// column/bar; the X values label the steps), or a
 // Column table's first shown column holding numbers (its row titles
 // label the steps). Other shown data sets are not drawn, and steps with
 // no value are skipped — the figure says both, so the cumulative never
@@ -21,7 +22,8 @@ interface Step {
 }
 
 /** The one data set a waterfall draws, as every reader of it must agree
- *  (sweep 128 #2): the first shown set holding numbers — shown as
+ *  (sweep 128 #2): the first shown set holding a step (XY: a value
+ *  where X stands; Column: a number) — shown as
  *  `options.sets` chooses (absent: all; empty: none, as every other
  *  graph reads it), in table order. `plotColumns` hands the builder
  *  `columns` (the drawn set plus the other shown sets, so the builder
@@ -51,11 +53,20 @@ export function waterfallDrawn(
   if (tableType === "xy") {
     const { x, ys } = splitXY(columns);
     const shown = options.sets ? ys.filter((s) => options.sets!.includes(s.name)) : ys;
-    const set = shown[0];
+    // The first shown set that can actually step (sweep 129 M7):
+    // `splitXY` already drops a set holding no numbers, but a set whose
+    // numbers all sit on rows where X is blank draws no step either —
+    // it must not blank the graph while a later set steps. Sets that
+    // cannot step are not "extra" sets for the note (as a text column
+    // is not on the Column side); drawable sets past the drawn one are.
+    const drawable = (s: DataSet) =>
+      !!x && x.byRow.some((xv, r) => xv != null && s.columns.some((c) => c.byRow[r] != null));
+    const drawnAt = shown.findIndex(drawable);
+    const set = drawnAt >= 0 ? shown[drawnAt] : undefined;
     return {
       ...(x && set ? { name: set.name } : {}),
       columns: x ? [x, ...shown.flatMap((s) => s.columns)] : [],
-      extraSets: Math.max(shown.length - 1, 0),
+      extraSets: set ? shown.slice(drawnAt + 1).filter(drawable).length : 0,
       ...(x ? { x } : {}),
       ...(set ? { set } : {}),
     };

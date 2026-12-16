@@ -55,6 +55,18 @@ export function resultsPanelFigure(
   size: { width: number; height: number },
 ): GraphFigure {
   const { header, rows } = resultsPanelTable(result);
+  // Fit every row inside the panel's height (sweep 129 L8): at the
+  // default row height a long results table was silently clipped in
+  // export, rows past the panel height simply absent. When the rows
+  // fit at the usual size the figure is exactly as before; past that
+  // the row height (and, with it, the font) shrinks so every row
+  // stands in the export, however small it reads.
+  const DEFAULT_ROW_HEIGHT = 28;
+  const available = Math.max(size.height - 8, 0);
+  const fitHeight = rows.length + 1 > 0 ? available / (rows.length + 1) : DEFAULT_ROW_HEIGHT;
+  const shrunk = fitHeight < DEFAULT_ROW_HEIGHT;
+  const rowHeight = shrunk ? Math.max(Math.floor(fitHeight), 1) : undefined;
+  const fontSize = shrunk ? Math.max(5, Math.min(13, Math.floor(fitHeight * 0.6))) : 13;
   return {
     data: [
       {
@@ -64,7 +76,8 @@ export function resultsPanelFigure(
           fillcolor: "#E8EAED",
           align: ["left", "right"],
           line: { width: 1, color: "#C9CDD2" },
-          font: { size: 13, color: "#111827" },
+          font: { size: fontSize, color: "#111827" },
+          ...(rowHeight !== undefined ? { height: rowHeight } : {}),
         },
         cells: {
           values: [
@@ -74,7 +87,8 @@ export function resultsPanelFigure(
           align: ["left", "right"],
           fillcolor: rows.map((_, i) => (i % 2 ? "#F4F5F7" : "white")),
           line: { width: 1, color: "#C9CDD2" },
-          font: { size: 13, color: "#111827" },
+          font: { size: fontSize, color: "#111827" },
+          ...(rowHeight !== undefined ? { height: rowHeight } : {}),
         },
         columnwidth: [2, 1],
       },

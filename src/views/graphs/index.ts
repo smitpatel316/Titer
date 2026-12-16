@@ -18,7 +18,7 @@ import type { SummaryFormat } from "../../lib/summary-format";
 import { paletteNamed, savedPalette } from "../../lib/palettes";
 import { loadNewGraphDefaults } from "../../lib/preferences";
 import { titleCase } from "../../lib/format";
-import { centerColumn, rowLabels, summaryMeanColumn, type Paint } from "./plot-helpers";
+import { centerColumn, rightYDataset, rowLabels, summaryMeanColumn, type Paint } from "./plot-helpers";
 import { individual } from "./individual";
 import { beforeAfter, groupedBeforeAfter } from "./before-after";
 import { boxViolin } from "./box-violin";
@@ -119,6 +119,98 @@ export function graphHasValueAxis(type: GraphType, options: GraphOptions, rowVal
   if (hasValueAxis(family)) return true;
   const yKind = axisKind(type, options, "y", rowValues);
   return yKind === "scale" || yKind === "range";
+}
+
+/** The graph types whose value axis IS the data values, so a grand
+ *  mean/median line (seq 369) at the pooled values' mean/median stands
+ *  on the quantity it names (sweep 129 M6). Every other type's axis is
+ *  something else — density, counts, a slot, a proportion, status
+ *  codes, a cumulative/stack total, a difference/residual/predicted
+ *  value, an analysis result — and pooling the raw columns there drew
+ *  a confident line at a meaningless place, so those types neither
+ *  offer the toggles (Format panel) nor draw the lines (view/figure),
+ *  whatever a file's options say. Reference lines stay offered on
+ *  `graphHasValueAxis`: their value is the user's own, in axis units. */
+const GRAND_STAT_GRAPHS: ReadonlySet<GraphType> = new Set([
+  "individual",
+  "before-after",
+  "box-violin",
+  "mean-error",
+  "column-hbars",
+  "xy-scatter",
+  "xy-box",
+  "bubble-plot",
+  "xy-bar",
+  "xy-area",
+  "xy-spikes",
+  "xy-bar-scatter",
+  "smooth-curve",
+  "grouped-bars",
+  "grouped-bars-scatter",
+  "grouped-scatter",
+  "grouped-before-after",
+  "grouped-box",
+  "grouped-lines",
+  "grouped-hbars",
+  "floating-bars",
+  "raincloud-plot",
+  "slopegraph",
+  "mv-strip-plot",
+  "mv-summary-symbol",
+  "mv-bar-strip",
+  "mv-before-after-bar-strip",
+  "mv-before-after-strip",
+  "mv-box-whisker",
+  "mv-violin",
+  "mv-bar-chart",
+]);
+
+/** Whether a graph offers/draws the grand mean/median lines (M6). */
+export const graphHasGrandStat = (type: GraphType): boolean => GRAND_STAT_GRAPHS.has(type);
+
+/** The values a graph's grand mean/median lines pool (seq 369, sweep
+ *  129 M6): the drawn data values on the left value axis, and nothing
+ *  else. Empty for a type whose axis is not the data values. Within
+ *  the drawn columns (`plotColumns` — shown sets only): an XY family's
+ *  first column is X; the X-error column (while `xError` is on) is
+ *  metadata, not a series; a set drawn on the right Y axis pools onto
+ *  that axis, not this line's; a bubble plot's size/color columns are
+ *  not its Y; a slopegraph draws its first two sets only; and a
+ *  summary table pools its Means alone — never its SD/SEM/N/error
+ *  sub-columns (a collapsed summary column is its set's Mean, its
+ *  spread beside it in `spread`). */
+export function grandStatValues(
+  type: GraphType,
+  columns: Column[],
+  options: GraphOptions,
+  summary?: SummaryFormat,
+): number[] {
+  if (!graphHasGrandStat(type)) return [];
+  // Builders that note-and-refuse a summary table (raincloud,
+  // slopegraph, xy-box — sweep 129 L3) draw no values for a line to
+  // stand over.
+  if (summary && summary !== "replicates" && (type === "raincloud-plot" || type === "slopegraph" || type === "xy-box"))
+    return [];
+  let valueCols: Column[];
+  if (type === "bubble-plot") {
+    valueCols = columns[1] ? [columns[1]] : [];
+  } else if (type === "slopegraph") {
+    valueCols = columns.slice(0, 2);
+  } else if (GRAPHS[type].family === "xy") {
+    valueCols = columns.slice(1);
+    if (options.xError && columns[0]) {
+      const xErrorName = `${columns[0].name} error`;
+      valueCols = valueCols.filter((c) => c.name !== xErrorName);
+    }
+    const setNames = [...new Set(valueCols.map((c) => c.set ?? c.name))];
+    const right = rightYDataset(options, setNames);
+    if (right) valueCols = valueCols.filter((c) => (c.set ?? c.name) !== right);
+  } else {
+    valueCols = columns;
+  }
+  if (summary && summary !== "replicates")
+    valueCols = valueCols.filter((c) => c.spread || c.name.slice(c.name.lastIndexOf(":") + 1) === "Mean");
+  return valueCols.flatMap((c) => c.values);
 }
 
 /** What an axis is, and so what the Format panel's Axes section offers for it: values with

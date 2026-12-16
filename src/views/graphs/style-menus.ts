@@ -442,9 +442,15 @@ export const XY_STYLE_SHORT: Record<string, string> = {
   points: "Points",
   line: "Line",
   "points+line": "Points+line",
+  // A graph-wide mode only (one line per replicate across every set):
+  // named here so a spaghetti graph's Default label reads, but never
+  // offered as a per-series override below — `xy-scatter` strands
+  // only when the graph's own style is spaghetti, so a series picking
+  // it alone would silently draw markers (sweep 129 L2).
+  spaghetti: "Spaghetti",
 };
 
-/** A series' XY draw-mode override: Default (the graph's), then the three modes. */
+/** A series' XY draw-mode override: Default (the graph's), then the three per-series modes. */
 export const chooseXyStyle = (
   current: GraphOptions["xyStyle"] | undefined,
   graphDefault: GraphOptions["xyStyle"],
@@ -457,7 +463,7 @@ export const chooseXyStyle = (
       action: () => pick(undefined),
     },
     separator,
-    ...GRAPH_CHOICES.xyStyle.map((xyStyle) => ({
+    ...GRAPH_CHOICES.xyStyle.filter((xyStyle) => xyStyle !== "spaghetti").map((xyStyle) => ({
       text: XY_STYLE_SHORT[xyStyle],
       checked: current === xyStyle,
       action: () => pick(xyStyle),

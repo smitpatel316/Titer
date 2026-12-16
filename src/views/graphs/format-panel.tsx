@@ -34,7 +34,7 @@ import {
   type RefLine,
   type SeriesStyle,
 } from "../../store/types";
-import { axisKind, GRAPHS, graphHasValueAxis, newGraphOptions } from ".";
+import { axisKind, GRAPHS, graphHasGrandStat, graphHasValueAxis, newGraphOptions } from ".";
 import {
   EXPORT_FORMATS,
   EXPORT_PRESETS,
@@ -836,7 +836,7 @@ export function FormatPanel(props: Props) {
               onChange={(lines) => set({ refLines: lines.length ? lines : undefined })}
             />
           )}
-          {graphHasValueAxis(graphType, options, props.atValues) && (
+          {graphHasGrandStat(graphType) && (
             <>
               <Toggle
                 label="Grand mean line"

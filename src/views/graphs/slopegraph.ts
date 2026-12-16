@@ -16,12 +16,14 @@
 import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
+import type { SummaryFormat } from "../../lib/summary-format";
 import { withOpacity } from "../../lib/palettes";
 import { pointKeyOf } from "../../lib/columns";
 import {
   addNote,
   baseLayout,
   CATEGORY_AXES,
+  graphFamilyOf,
   INK,
   legendRightMargin,
   legendShown,
@@ -71,7 +73,18 @@ function build(
   options: GraphOptions,
   paint: Paint,
   titles?: (string | null)[],
+  summary?: SummaryFormat,
 ): GraphFigure {
+  // A summary table's sub-columns are Mean/SD/N, not two conditions:
+  // creation is restricted to raw tables, but a table switched to a
+  // summary format after the graph was made (or a file) would draw
+  // Mean-vs-SD slopes — note and refuse, as density/raincloud do
+  // (sweep 129 L3).
+  if (summary && summary !== "replicates") {
+    const fig: GraphFigure = { data: [], layout: baseLayout(options, columns.map((c) => c.name)) };
+    addNote(fig, "A slopegraph needs the raw values — this table holds summaries (means and errors).", options);
+    return fig;
+  }
   const [left, right, ...extra] = columns;
   if (!left || !right) {
     const fig: GraphFigure = { data: [], layout: baseLayout(options, columns.map((c) => c.name)) };
@@ -237,7 +250,7 @@ function build(
           yanchor: "middle",
           xshift: p.ci === 0 ? -8 : 8,
           showarrow: false,
-          font: { color: INK, size: options.fontSize },
+          font: { family: graphFamilyOf(options), color: INK, size: options.fontSize },
         })),
       )
     : [];

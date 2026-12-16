@@ -14,10 +14,20 @@ import type { GraphModule, GraphFigure } from ".";
 import { splitXY, xyPoints, type Column } from "../../lib/dataset";
 import { pointKeyOf } from "../../lib/columns";
 import type { SummaryFormat } from "../../lib/summary-format";
-import { boxTrace, jitter, rightYDataset, seriesPoints, whiskerBounds, xErrorColumn, XY_AXES, xyLayout, type Paint } from "./plot-helpers";
+import { addNote, boxTrace, jitter, rightYDataset, seriesPoints, whiskerBounds, xErrorColumn, XY_AXES, xyLayout, type Paint } from "./plot-helpers";
 import { densify } from "./dense-points";
 
-function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?: (string | null)[], _summary?: SummaryFormat): GraphFigure {
+function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?: (string | null)[], summary?: SummaryFormat): GraphFigure {
+  // A summary table's Y sets are Mean/SD/N sub-columns, not replicates
+  // to box: creation is restricted to raw tables, but a table switched
+  // to a summary format after the graph was made (or a file) would
+  // pool Mean+SD+N into each box — note and refuse, as density/
+  // raincloud do (sweep 129 L3).
+  if (summary && summary !== "replicates") {
+    const fig: GraphFigure = { data: [], layout: xyLayout(options, columns[0]?.name ?? "X", 0) };
+    addNote(fig, "A box at X needs the raw values — this table holds summaries (means and errors).", options);
+    return fig;
+  }
   const { x: xCol, ys: allYs } = splitXY(columns);
   // The X-error column, while X error bars are on, is metadata — not a series
   // to box (as on the XY bar graph).

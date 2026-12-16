@@ -2302,7 +2302,7 @@ export function barLabelParts(
   return {
     text: values.map((v) => (v == null || Number.isNaN(v) ? "" : num(v))),
     textposition: where,
-    textfont: { family: graphFontFamily(), size: options.fontSize, color: where === "inside" ? "#ffffff" : INK },
+    textfont: { family: graphFamilyOf(options), size: options.fontSize, color: where === "inside" ? "#ffffff" : INK },
   };
 }
 

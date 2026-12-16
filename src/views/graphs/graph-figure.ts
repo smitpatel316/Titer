@@ -76,6 +76,7 @@ import {
   axisKind,
   choosableSets,
   GRAPHS,
+  grandStatValues,
   graphHasValueAxis,
   graphSeriesDataset,
   plotColumns,
@@ -369,7 +370,7 @@ export function buildBaseFigure(
   applyAxisFrame(fig, buildOptions, {
     horizontal: GRAPHS[type].horizontal,
     rowTitles: drawDataset.titles,
-    rowXs: splitXY(drawColumns).x?.values,
+    rowXs: splitXY(drawColumns).x?.byRow,
   });
   // Seq 403-407 axis passes, as the graph view draws them, so an export
   // shows what the screen shows.
@@ -990,13 +991,13 @@ export async function buildGraphFigure(
     fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
     fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
   }
-  // Grand mean/median lines (seq 369) over every drawn value (the shown
-  // sets' columns; an XY family's first column is X, not a drawn value).
-  if (graphHasValueAxis(type, buildOptions) && (options.grandMean || options.grandMedian)) {
-    const valueCols = family === "xy" ? columns.slice(1) : columns;
+  // Grand mean/median lines (seq 369) over the drawn data values on
+  // the left value axis (`grandStatValues` — sweep 129 M6), as the
+  // graph view draws them.
+  if (options.grandMean || options.grandMedian) {
     const { shapes, annotations } = grandStatParts(
       buildOptions,
-      valueCols.flatMap((c) => c.values),
+      grandStatValues(type, columns, buildOptions, dataset.summary),
       !!horizontal,
       type,
     );
