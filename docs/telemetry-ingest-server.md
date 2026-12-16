@@ -1,9 +1,13 @@
 # Telemetry ingest server — spec (Round 10, Lane E)
 
-Status: **spec + reference implementation only. Nothing here is deployed.**
-The reference validator/aggregator lives in `src/lib/telemetry-ingest.ts`
-(pure TypeScript, conformance-tested by `tests/plane10/ingest.ts`); the
-production worker port must match it behavior-for-behavior.
+Status: **deployed.** `POST /channel/telemetry` is live on the channel
+worker (allowlist validation, no IP/UA storage, k>=10 aggregate
+suppression, 30-day purge; verified live 2026-12-16 — an invalid
+payload answers 400, not 404). The reference validator/aggregator in
+`src/lib/telemetry-ingest.ts` (pure TypeScript, conformance-tested by
+`tests/plane10/ingest.ts`) remains the behavior contract the worker
+port must match. The sections below are the original spec, kept as
+that contract.
 
 ## Where production server code must live, and who deploys it
 

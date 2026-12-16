@@ -750,8 +750,10 @@ export function loadTelemetryQueueState(): TelemetryQueueState {
 }
 
 /** Persists the queue, re-validating every entry (invalid ones drop,
- *  days dedupe, the cap keeps the newest). Never throws. */
-export function saveTelemetryQueueState(state: TelemetryQueueState): void {
+ *  days dedupe, the cap keeps the newest). Never throws. Returns false
+ *  when the write itself failed (e.g. storage quota) so callers that
+ *  transfer ownership to the queued payload can keep their copy. */
+export function saveTelemetryQueueState(state: TelemetryQueueState): boolean {
   try {
     const payloads: TelemetryPayload[] = [];
     for (const entry of state.payloads) {
@@ -764,8 +766,10 @@ export function saveTelemetryQueueState(state: TelemetryQueueState): void {
       payloads: payloads.slice(-MAX_QUEUED_PAYLOADS),
     };
     localStorage.setItem(TELEMETRY_QUEUE_KEY, JSON.stringify(clean));
+    return true;
   } catch {
     // Not kept: the day simply rebuilds tomorrow.
+    return false;
   }
 }
 
@@ -786,8 +790,10 @@ export function enqueueTelemetryPayload(payload: TelemetryPayload): boolean {
     if (payload.day === state.lastSentDay) return false;
     if (state.payloads.some((p) => p.day === payload.day)) return false;
     state.payloads.push(payload);
-    saveTelemetryQueueState(state);
-    return true;
+    // Only report success once the payload is actually persisted: the
+    // flush drains the usage accumulator on a true here, and a failed
+    // write would erase the only copy of those counts.
+    return saveTelemetryQueueState(state);
   } catch {
     return false;
   }
@@ -833,13 +839,18 @@ export function discardQueuedTelemetryCategory(category: TelemetryCategory): voi
   }
 }
 
-/** Deletes one queued payload by index (the queue viewer's per-item
- *  delete). Out-of-range is a no-op. Never throws. */
-export function deleteTelemetryQueueItem(index: number): void {
+/** Deletes one queued payload by day (the queue viewer's per-item
+ *  delete). By day, never by position: the displayed list can be stale
+ *  (a send may have removed an earlier row since render), and a
+ *  position-based delete would then remove the wrong day — possibly
+ *  the only copy of its usage counts. Unknown day is a no-op.
+ *  Never throws. */
+export function deleteTelemetryQueueItem(day: string): void {
   try {
     const state = loadTelemetryQueueState();
-    if (!Number.isInteger(index) || index < 0 || index >= state.payloads.length) return;
-    state.payloads.splice(index, 1);
+    const before = state.payloads.length;
+    state.payloads = state.payloads.filter((p) => p.day !== day);
+    if (state.payloads.length === before) return;
     saveTelemetryQueueState(state);
   } catch {
     // Best effort: the queue stays loadable next launch either way.

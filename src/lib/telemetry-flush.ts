@@ -1,11 +1,12 @@
 // Daily telemetry flush (Round 10 composition): build yesterday's
 // payload from the consented rollups, queue it, and try to send the
 // queue oldest-first. Fail-silent everywhere — telemetry must never
-// crash or block startup. Until the channel worker ships the ingest
-// route (docs/telemetry-ingest-server.md) and the shell transport
-// lands, sends fail quietly and payloads wait in the inspectable
-// on-device queue (Preferences shows and can delete them); nothing is
-// lost and nothing leaves the machine without consent.
+// crash or block startup. The ingest route is live on the channel
+// worker (POST /channel/telemetry, docs/telemetry-ingest-server.md);
+// sends still fail quietly when offline and payloads wait in the
+// inspectable on-device queue (Preferences shows and can delete
+// them); nothing is lost and nothing leaves the machine without
+// consent.
 import {
   buildTelemetryPayload,
   enqueueTelemetryPayload,
@@ -76,6 +77,12 @@ export async function flushTelemetryQueue(deps: TelemetryFlushDeps = {}): Promis
     const post = deps.post ?? postTelemetryJson;
     let sentAny = false;
     for (const payload of loadTelemetryQueue()) {
+      // Consent can be withdrawn while an earlier POST is in flight;
+      // the startup snapshot must not start a new send of a category
+      // the user just turned off. Stop draining (the opt-out path has
+      // already purged that category from persisted storage).
+      const now = loadTelemetryConsent();
+      if ((!now.usage && payload.usage !== undefined) || (!now.reliability && payload.reliability !== undefined)) break;
       const outcome = await sendTelemetryPayload(payload, { post });
       if (outcome === "sent" || outcome === "already-sent-today") {
         markTelemetryDaySent(payload.day);

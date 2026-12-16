@@ -61,8 +61,8 @@ export function TelemetryConsentPanel() {
     refresh();
   };
 
-  const removeItem = (index: number) => {
-    deleteTelemetryQueueItem(index);
+  const removeItem = (day: string) => {
+    deleteTelemetryQueueItem(day);
     setExpanded(null);
     refresh();
   };
@@ -165,7 +165,7 @@ export function TelemetryConsentPanel() {
                       >
                         {expanded === index ? "Hide" : "Show"}
                       </Button>
-                      <Button aria-label={`Delete queued payload for ${payload.day}`} onClick={() => removeItem(index)}>
+                      <Button aria-label={`Delete queued payload for ${payload.day}`} onClick={() => removeItem(payload.day)}>
                         Delete
                       </Button>
                     </span>

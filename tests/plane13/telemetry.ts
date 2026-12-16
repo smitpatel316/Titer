@@ -24,6 +24,7 @@
 import {
   buildSampleTelemetryPayload,
   buildTelemetryPayload,
+  deleteTelemetryQueueItem,
   enqueueTelemetryPayload,
   loadTelemetryQueue,
   assertAllowlisted,
@@ -276,6 +277,36 @@ await check("aggregate output fields ⊆ allowlist", () => {
     "tableSizeBuckets", "aiChatDaysByProviderClass", "mcpDistinctToolsBucket",
     "pluginsEnabledBucket", "flowJoUsedDays",
   ].includes(k)), `aggregate usage keys outside allowlist: ${usageKeys.join(",")}`);
+});
+
+// 9. CodeRabbit #231 N1/N2: enqueue reports persistence failure (so the
+//    accumulator keeps its counts), and per-item delete is by day.
+await check("enqueue returns false when the queue write fails", () => {
+  const payload = { ...validWire(), day: "2026-10-05" } as unknown as ClientPayload;
+  const real = globalThis.localStorage;
+  Object.assign(globalThis, {
+    localStorage: {
+      getItem: real.getItem.bind(real),
+      setItem: () => { throw new Error("quota"); },
+      removeItem: real.removeItem.bind(real),
+    },
+  });
+  try {
+    eq(enqueueTelemetryPayload(payload), false, "failed write is not success");
+  } finally {
+    Object.assign(globalThis, { localStorage: real });
+  }
+  eq(loadTelemetryQueue().length, 0, "nothing queued");
+});
+
+await check("delete by day removes that day even after the queue shifts", () => {
+  enqueueTelemetryPayload({ ...validWire(), day: "2026-10-01" } as unknown as ClientPayload);
+  enqueueTelemetryPayload({ ...validWire(), day: "2026-10-02" } as unknown as ClientPayload);
+  deleteTelemetryQueueItem("2026-10-01");
+  deleteTelemetryQueueItem("2026-10-01");
+  const q = loadTelemetryQueue();
+  eq(q.length, 1, "one left");
+  eq(q[0]!.day, "2026-10-02", "usage day survives a stale delete");
 });
 
 process.stdout.write(`\n${pass} passed, ${failures.length} failed\n`);

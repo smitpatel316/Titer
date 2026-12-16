@@ -202,10 +202,11 @@ await check("queue refuses non-allowlisted payloads and supports per-item and al
   eq(schema.enqueueTelemetryPayload(good), true, "good payload queued");
   eq(schema.enqueueTelemetryPayload(good), false, "same day twice refused (one payload per day)");
   eq(schema.enqueueTelemetryPayload({ ...good, day: "2026-12-12" }), true, "second day queued");
-  schema.deleteTelemetryQueueItem(0);
-  eq(schema.loadTelemetryQueue().length, 1, "one item deleted");
-  schema.deleteTelemetryQueueItem(99);
-  eq(schema.loadTelemetryQueue().length, 1, "out-of-range delete is a no-op");
+  schema.deleteTelemetryQueueItem(good.day);
+  eq(schema.loadTelemetryQueue().length, 1, "one item deleted by day");
+  eq(schema.loadTelemetryQueue()[0]!.day, "2026-12-12", "the other day survives");
+  schema.deleteTelemetryQueueItem("2026-01-01");
+  eq(schema.loadTelemetryQueue().length, 1, "unknown-day delete is a no-op");
   schema.clearTelemetryQueue();
   eq(schema.loadTelemetryQueue(), [], "queue cleared");
 });

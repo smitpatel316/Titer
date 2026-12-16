@@ -27970,6 +27970,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane10: "test:plane10",
     plane11: "test:plane11",
     plane12: "test:plane12",
+    plane13: "test:plane13",
   };
   for (const [dir, script] of Object.entries(dirScripts)) {
     ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
