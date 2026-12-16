@@ -161,7 +161,11 @@ function columnTops(
   const err = errors(columns, error, middle, styles, summary);
   return columns.map((c, i) => {
     if (c.values.length === 0 || Number.isNaN(middle[i])) return 0;
-    const errTop = middle[i] + (err?.error[i] ?? 0);
+    // A kind the stored summary cannot produce (range/IQR/geometric)
+    // reads NaN here: treat the missing error as zero for the bracket
+    // top — the bars stay blank, but the bracket still clears the mean.
+    const e = err?.error[i];
+    const errTop = middle[i] + (e != null && Number.isFinite(e) ? e : 0);
     return graphType === "mean-error" ? errTop : c.values.reduce((a, b) => Math.max(a, b), errTop);
   });
 }

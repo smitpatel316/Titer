@@ -21,6 +21,7 @@ import { useProjectStore } from "../../store/use-project-store";
 import { allConstantNames } from "../../lib/info-sheets";
 import { paletteColor, paletteOf, reversedPalette, savedPalette, withoutColors } from "../../lib/palettes";
 import {
+  clamp,
   GRAPH_LIMITS,
   MAX_REF_LINES,
   REF_LABEL_PLACES,
@@ -188,6 +189,19 @@ const STYLE_OPTIONS: (keyof GraphOptions)[] = [
 // This Mac's preferences, never the project's: the format and resolution of the last export.
 const EXPORT_KEY = "titer.graph.export";
 
+/** Graph types whose builders draw each series' line through
+ *  `paint.line`, so a series' own line width reaches the trace. The
+ *  other line-offering builders draw fixed widths (before-after subject
+ *  lines, ROC/Bland-Altman/logistic curves, slopegraph, mean-error). */
+const SERIES_LINE_WIDTH_TYPES = new Set([
+  "competing-risks-cif",
+  "grouped-lines",
+  "survival",
+  "xy-bar-scatter",
+  "xy-scatter",
+  "xy-spikes",
+]);
+
 /** The sections, in their one order (each shown only when it has something for the graph). */
 export const SECTIONS = [
   "Statistics",
@@ -200,6 +214,9 @@ export const SECTIONS = [
   "Axes",
   "Match",
   "Export",
+  // In the folding list (Alt-click and Expand All Sections) though it
+  // leads the panel visually, outside this order.
+  "Graph Inspector",
 ];
 type ExportChoice = {
   format: ExportFormat;
@@ -353,9 +370,15 @@ export function FormatPanel(props: Props) {
     pattern: module.patterns?.(options),
     center: module.summarizes?.(options),
     error: module.summarizes?.(options),
-    // A series' own line width wherever it offers dashes (seq 367), and
-    // its XY draw mode on the XY scatter (seq 368).
-    lineWidth: module.lines?.(options) && family !== "column",
+    // A series' own line width wherever the builder reads it through
+    // `paint.line` (seq 367) — offering it to a fixed-width builder
+    // (before-after subject lines, ROC/Bland-Altman/logistic curves)
+    // would store a setting nothing draws. Its XY draw mode on the XY
+    // scatter (seq 368).
+    lineWidth:
+      module.lines?.(options) &&
+      family !== "column" &&
+      SERIES_LINE_WIDTH_TYPES.has(graphType),
     xyStyle: graphType === "xy-scatter",
   };
   const statistics = statisticsControls(props);
@@ -895,13 +918,13 @@ export function FormatPanel(props: Props) {
           <Group title="Ticks, hidden axes & scale bars">
             <Toggle
               label="Hide X axis"
-              checked={options.xHidden ?? false}
-              onChange={(xHidden) => set({ xHidden })}
+              checked={options[`${keyOf("X")}Hidden`] ?? false}
+              onChange={(v) => set({ [`${keyOf("X")}Hidden`]: v })}
             />
             <Toggle
               label="Hide Y axis"
-              checked={options.yHidden ?? false}
-              onChange={(yHidden) => set({ yHidden })}
+              checked={options[`${keyOf("Y")}Hidden`] ?? false}
+              onChange={(v) => set({ [`${keyOf("Y")}Hidden`]: v })}
             />
             {right && (
               <Toggle
@@ -912,10 +935,18 @@ export function FormatPanel(props: Props) {
             )}
             {/* Seq 406/407: reversed axes and tick-label rotation. */}
             {xKind && (
-              <Toggle label="Reverse X axis" checked={options.xReversed ?? false} onChange={(xReversed) => set({ xReversed })} />
+              <Toggle
+                label="Reverse X axis"
+                checked={options[`${keyOf("X")}Reversed`] ?? false}
+                onChange={(v) => set({ [`${keyOf("X")}Reversed`]: v })}
+              />
             )}
             {yKind && (
-              <Toggle label="Reverse Y axis" checked={options.yReversed ?? false} onChange={(yReversed) => set({ yReversed })} />
+              <Toggle
+                label="Reverse Y axis"
+                checked={options[`${keyOf("Y")}Reversed`] ?? false}
+                onChange={(v) => set({ [`${keyOf("Y")}Reversed`]: v })}
+              />
             )}
             {right && (
               <Toggle
@@ -1150,31 +1181,42 @@ export function FormatPanel(props: Props) {
               <NumRow
                 label="X spine thickness (px)"
                 value={options.xSpineWidth}
-                onChange={(xSpineWidth) => set({ xSpineWidth })}
+                onChange={(xSpineWidth) =>
+                  set({ xSpineWidth: xSpineWidth === undefined ? undefined : clamp(xSpineWidth, GRAPH_LIMITS.xSpineWidth) })
+                }
               />
             )}
             {yKind && (
               <NumRow
                 label="Y spine thickness (px)"
                 value={options.ySpineWidth}
-                onChange={(ySpineWidth) => set({ ySpineWidth })}
+                onChange={(ySpineWidth) =>
+                  set({ ySpineWidth: ySpineWidth === undefined ? undefined : clamp(ySpineWidth, GRAPH_LIMITS.ySpineWidth) })
+                }
               />
             )}
             {right && (
               <NumRow
                 label="Right Y spine thickness (px)"
                 value={options.y2SpineWidth}
-                onChange={(y2SpineWidth) => set({ y2SpineWidth })}
+                onChange={(y2SpineWidth) =>
+                  set({
+                    y2SpineWidth:
+                      y2SpineWidth === undefined ? undefined : clamp(y2SpineWidth, GRAPH_LIMITS.y2SpineWidth),
+                  })
+                }
               />
             )}
             {xKind === "scale" && !isDateX && (
               <>
                 <NumRow label="Axes cross at X = " value={options.xOrigin} onChange={(xOrigin) => set({ xOrigin })} />
-                <Toggle
-                  label="Use row titles as X tick labels"
-                  checked={options.xRowTitleLabels ?? false}
-                  onChange={(xRowTitleLabels) => set({ xRowTitleLabels })}
-                />
+                {hasTableXAxis(graphType, options) && (
+                  <Toggle
+                    label="Use row titles as X tick labels"
+                    checked={options.xRowTitleLabels ?? false}
+                    onChange={(xRowTitleLabels) => set({ xRowTitleLabels })}
+                  />
+                )}
               </>
             )}
             {yKind === "scale" && (
@@ -1203,7 +1245,14 @@ export function FormatPanel(props: Props) {
                 <NumRow
                   label="Show every Nth category label"
                   value={options.catTickSkip}
-                  onChange={(catTickSkip) => set({ catTickSkip })}
+                  onChange={(catTickSkip) =>
+                    set({
+                      catTickSkip:
+                        catTickSkip === undefined
+                          ? undefined
+                          : Math.max(1, Math.floor(clamp(catTickSkip, GRAPH_LIMITS.catTickSkip))),
+                    })
+                  }
                 />
                 <Stepper
                   label="Category label angle (°)"
@@ -1319,7 +1368,11 @@ export function FormatPanel(props: Props) {
             items={COLOR_DEPTHS}
           />
         )}
-        {(exported.format === "eps" || exported.format === "pdf" || exported.format === "tiff") && (
+        {(exported.format === "eps" ||
+          exported.format === "pdf" ||
+          exported.format === "tiff" ||
+          props.onCopySvg ||
+          props.onCopyPng) && (
           <>
             <Toggle
               label="Transparent background"

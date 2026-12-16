@@ -43,6 +43,10 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
       ...(over && { fillpattern: over }),
       ...(drawn.errors && !band ? { error_y: paint.errorBars(set.name, i, drawn.errors, drawn.errorMinus) } : {}),
       ...(drawn.xErrors ? { error_x: paint.errorBars(set.name, i, drawn.xErrors) } : {}),
+      // In band mode the band traces carry this legend group; the area
+      // must share it or a legend click hides the area and leaves its
+      // band drawn.
+      ...(band ? { legendgroup: set.name } : {}),
       hoverinfo: "x+y",
     };
     return band

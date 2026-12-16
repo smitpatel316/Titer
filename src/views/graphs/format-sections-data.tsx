@@ -580,13 +580,20 @@ function VariablePair({
   set: SetOptions;
 }) {
   const x = options.xVariable ?? numericNames[0];
+  // The Y the graph plots: a stored Y naming X itself is substituted by
+  // the builder, so the control shows (and offers) that effective Y,
+  // never the unplottable same-variable choice.
+  const y =
+    options.yVariable && options.yVariable !== x
+      ? options.yVariable
+      : numericNames.find((n) => n !== x);
   return (
     <>
       <ColumnSelectRow label="X variable" value={x} names={numericNames} onChange={(xVariable) => set({ xVariable })} />
       <ColumnSelectRow
         label="Y variable"
-        value={options.yVariable ?? numericNames.find((n) => n !== x)}
-        names={numericNames}
+        value={y}
+        names={numericNames.filter((n) => n !== x)}
         onChange={(yVariable) => set({ yVariable })}
       />
     </>
@@ -607,14 +614,17 @@ function BubbleData({
   set: SetOptions;
 }) {
   const x = options.xVariable ?? numericNames[0];
-  const y = options.yVariable ?? numericNames.find((n) => n !== x);
+  const y =
+    options.yVariable && options.yVariable !== x
+      ? options.yVariable
+      : numericNames.find((n) => n !== x);
   return (
     <>
       <ColumnSelectRow label="X variable" value={x} names={numericNames} onChange={(xVariable) => set({ xVariable })} />
       <ColumnSelectRow
         label="Y variable"
         value={y}
-        names={numericNames}
+        names={numericNames.filter((n) => n !== x)}
         onChange={(yVariable) => set({ yVariable })}
       />
       <ColumnSelectRow

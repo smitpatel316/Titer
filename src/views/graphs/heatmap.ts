@@ -50,10 +50,24 @@ export function heatmapTraceOptions(
   const hasMax = zmax !== undefined && Number.isFinite(zmax);
   const loneMinPastData = !hasMax && hasMin && dataRange !== undefined && zmin! >= dataRange.max;
   const loneMaxPastData = !hasMin && hasMax && dataRange !== undefined && zmax! <= dataRange.min;
+  let emitMin = !inverted && !loneMinPastData && hasMin ? zmin : undefined;
+  let emitMax = !inverted && !loneMaxPastData && hasMax ? zmax : undefined;
+  // Plotly needs the limit pair together: a lone limit is discarded by
+  // the renderer, configured minimum and all. Resolve the blank end
+  // from the plotted data; with no data range to resolve from, the lone
+  // end drops (automatic limits stand, as when both are blank).
+  if (emitMin !== undefined && emitMax === undefined) {
+    if (dataRange !== undefined) emitMax = dataRange.max;
+    else emitMin = undefined;
+  }
+  if (emitMax !== undefined && emitMin === undefined) {
+    if (dataRange !== undefined) emitMin = dataRange.min;
+    else emitMax = undefined;
+  }
   return {
     ...(gap !== undefined && Number.isFinite(gap) ? { xgap: Math.max(0, Math.min(40, gap)), ygap: Math.max(0, Math.min(40, gap)) } : {}),
-    ...(!inverted && !loneMinPastData && zmin !== undefined && Number.isFinite(zmin) ? { zmin } : {}),
-    ...(!inverted && !loneMaxPastData && zmax !== undefined && Number.isFinite(zmax) ? { zmax } : {}),
+    ...(emitMin !== undefined ? { zmin: emitMin } : {}),
+    ...(emitMax !== undefined ? { zmax: emitMax } : {}),
   };
 }
 

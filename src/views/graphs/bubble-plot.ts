@@ -95,7 +95,13 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
   if (points.length === 0) return fig;
 
   // The cap is on the total plotted, as the scatter's: stride-thin, and say so.
-  const stride = points.length > XY_SCATTER_MAX_POINTS ? Math.ceil(points.length / XY_SCATTER_MAX_POINTS) : 1;
+  // The user's screen point cap, when set, tightens the fixed ceiling —
+  // the Screen rendering control must not promise a cap the draw ignores.
+  const cap =
+    options.screenPointCap && options.screenPointCap > 0
+      ? Math.min(options.screenPointCap, XY_SCATTER_MAX_POINTS)
+      : XY_SCATTER_MAX_POINTS;
+  const stride = points.length > cap ? Math.ceil(points.length / cap) : 1;
   const drawn = stride === 1 ? points : points.filter((_, i) => i % stride === 0);
 
   // Color: a numeric color variable colors along the graph's palette gradient

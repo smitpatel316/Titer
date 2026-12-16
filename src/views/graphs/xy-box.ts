@@ -51,7 +51,11 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
     const distinct = [...byX.keys()].sort((a, b) => a - b);
     if (!distinct.length) return;
     const gaps = distinct.slice(1).map((xv, k) => xv - distinct[k]).filter((g) => g > 0);
-    const width = gaps.length ? Math.min(...gaps) * 0.6 : 1;
+    // Loop, not Math.min(...gaps): spreading ~125k+ gaps throws RangeError
+    // on the argument limit, and a table may hold far more distinct X.
+    let minGap = Infinity;
+    for (const g of gaps) if (g < minGap) minGap = g;
+    const width = gaps.length ? minGap * 0.6 : 1;
 
     data.push({
       type: "box",

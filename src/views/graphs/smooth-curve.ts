@@ -7,7 +7,7 @@
 // Format panel prompts for one.
 import type { GraphOptions } from "../../store/types";
 import type { AnalysisResult } from "../../stats/types";
-import { xyScatter } from "./xy-scatter";
+import { withoutSeriesXyStyle, xyScatter } from "./xy-scatter";
 import type { GraphModule, GraphFigure } from ".";
 import { XY_AXES, type Paint } from "./plot-helpers";
 import type { Column } from "../../lib/dataset";
@@ -17,7 +17,8 @@ export const smoothCurve: GraphModule = {
   family: "xy",
   axes: XY_AXES,
   points: () => true,
-  build: (columns, options, paint) => xyScatter.build(columns, { ...options, xyStyle: "points" }, paint),
+  build: (columns, options, paint) =>
+    xyScatter.build(columns, { ...withoutSeriesXyStyle(options), xyStyle: "points" }, paint),
 };
 
 /** Draws the sibling analysis's smooth line under the points. The line is

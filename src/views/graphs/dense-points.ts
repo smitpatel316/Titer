@@ -418,6 +418,7 @@ function decimateTrace(
   legendgroup: string,
   stride: number,
   shown: { n: number },
+  phase: { n: number },
 ): unknown[] {
   const n = t.x!.length;
   const parts: unknown[] = [];
@@ -449,8 +450,12 @@ function decimateTrace(
     };
     parts.push(errors);
   }
+  // The stride phase carries across traces: the cap is a total budget,
+  // so sampling restarts at each trace's phase, not at its first point —
+  // four 2-point series under a cap of 3 show 3 markers, not 4.
   const idx: number[] = [];
-  for (let i = 0; i < n; i += stride) idx.push(i);
+  for (let i = 0; i < n; i++) if ((phase.n + i) % stride === 0) idx.push(i);
+  phase.n += n;
   shown.n += idx.length;
   const pick = <T>(v: T[] | undefined) => (v ? idx.map((i) => v[i]) : undefined);
   const m = t.marker!;
@@ -497,12 +502,13 @@ export function densify(fig: GraphFigure, options: GraphOptions): GraphFigure {
   if (total <= DENSE_POINTS && !decimating) return fig;
   const stride = decimating ? Math.ceil(pointTotal / cap) : 1;
   const shown = { n: 0 };
+  const phase = { n: 0 };
   const budget: ErrorBudget = { left: DENSE_ERROR_BARS, shown: 0, total: 0 };
   fig.data = traces.flatMap((t, i) => {
     // One legend group per original trace: its own if it had one, else
     // unique by place, so duplicate series names never merge (L4).
     const legendgroup = t.legendgroup ?? `dense:${i}:${t.name ?? ""}`;
-    if (decimating && eligible(t)) return decimateTrace(t, options, budget, legendgroup, stride, shown);
+    if (decimating && eligible(t)) return decimateTrace(t, options, budget, legendgroup, stride, shown, phase);
     if (eligible(t)) return densifyTrace(t, options, budget, legendgroup);
     if (lineErrorEligible(t)) return densifyLineErrors(t, options, budget, legendgroup);
     return [t];

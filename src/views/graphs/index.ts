@@ -185,7 +185,10 @@ export function grandStatValues(
   options: GraphOptions,
   summary?: SummaryFormat,
 ): number[] {
-  if (!graphHasGrandStat(type)) return [];
+  // The waterfall/Bland-Altman shapes pool below even though the panel
+  // never offers the lines for them: a file that stores grandMean on
+  // one must still draw it over the plotted values, not over nothing.
+  if (!graphHasGrandStat(type) && type !== "waterfall" && type !== "bland-altman") return [];
   // Builders that note-and-refuse a summary table (raincloud,
   // slopegraph, xy-box — sweep 129 L3) draw no values for a line to
   // stand over.
@@ -194,12 +197,29 @@ export function grandStatValues(
   let valueCols: Column[];
   if (type === "bubble-plot") {
     valueCols = columns[1] ? [columns[1]] : [];
+  } else if (type === "bland-altman") {
+    // Method columns, no X column among them: pooling by family would
+    // slice the first method away as if it were X.
+    valueCols = columns;
+  } else if (type === "waterfall") {
+    // The drawn set only (the waterfall plots its first shown set): an
+    // XY waterfall's first drawable Y set, else the Column table's
+    // first value column — never a blind slice(1) over a lone column.
+    const { x, ys } = splitXY(columns);
+    const drawable = (s: { columns: Column[] }) =>
+      !!x && x.byRow.some((xv, r) => xv != null && s.columns.some((c) => c.byRow[r] != null));
+    const firstY = ys.find(drawable);
+    valueCols = firstY ? firstY.columns : columns.slice(0, 1);
   } else if (type === "slopegraph") {
     valueCols = columns.slice(0, 2);
   } else if (GRAPHS[type].family === "xy") {
-    valueCols = columns.slice(1);
-    if (options.xError && columns[0]) {
-      const xErrorName = `${columns[0].name} error`;
+    // Only a real X column is skipped: a Column-table waterfall (or a
+    // Bland-Altman) hands over value columns with no X among them, and
+    // slicing the first away would pool nothing (or the wrong column).
+    const { x } = splitXY(columns);
+    valueCols = x ? columns.filter((c) => c !== x) : columns;
+    if (options.xError && x) {
+      const xErrorName = `${x.name} error`;
       valueCols = valueCols.filter((c) => c.name !== xErrorName);
     }
     const setNames = [...new Set(valueCols.map((c) => c.set ?? c.name))];
@@ -508,8 +528,14 @@ export function choosableSets(type: GraphType, table: Dataset, tableType: TableT
         !(hasXColumn(tableType) && i === 0) &&
         s.columns.some((c) => c.values.length > 0) &&
         // An MV graph kind never plots its label variable (seq 357
-        // remainder), so its set is not offered either.
-        !(tableType === "multiple" && type.startsWith("mv-") && s.columns.every((c) => c.variableType === "label")),
+        // remainder), so its set is not offered either — the heatmap
+        // kinds filter label sets out of their columns the same way,
+        // so a label-only set must not be choosable there either.
+        !(
+          tableType === "multiple" &&
+          (type.startsWith("mv-") || family === "heatmap") &&
+          s.columns.every((c) => c.variableType === "label")
+        ),
     )
     .map((s) => s.name);
 }
@@ -593,7 +619,15 @@ export function graphSeriesDataset(
     const series = seriesOfDataset(dataset, tableType);
     return first ? series.filter((s) => s !== `${first} error`) : series;
   }
-  return seriesOfDataset(dataset, tableType);
+  const series = seriesOfDataset(dataset, tableType);
+  // An MV graph kind never plots its label variable, so a label-only
+  // set is not a series either — offering it would style nothing drawn.
+  if (tableType === "multiple" && type.startsWith("mv-"))
+    return series.filter((name) => {
+      const set = dataset.sets.find((s) => s.name === name);
+      return !set || !set.columns.every((c) => c.variableType === "label");
+    });
+  return series;
 }
 
 /** A new graph's options: the defaults, with its type's palette and own defaults.
