@@ -44,26 +44,37 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
         }
       };
       pts.x.forEach((_, k) => nudgeAt(k));
-      // the k-th point at each X starts replicate k's strand
+      // The k-th point at each X starts replicate k's strand. For a wide
+      // set (several replicate columns) the replicate IS the column, so
+      // strands key by column identity and a blank cell is that strand's
+      // missing entry at its X (Low#319 multi-strand, provable case):
+      // occurrence over present points alone would join the next column's
+      // value into this strand across the blank. With connectGaps the
+      // missing entries are omitted instead (the strand joins across the
+      // X gap while the null separators still break strands apart — a
+      // trace-level `connectgaps` would join the separators too).
+      // A single-column (long) set keeps occurrence strands: which
+      // strand a blank row belongs to there is not in the data.
+      const colIndex = new Map(set.columns.map((c, ci) => [c.name, ci]));
+      const wide = set.columns.length > 1 && colIndex.size === set.columns.length;
       const seen = new Map<number, number>();
       const strands = new Map<number, number[]>();
       pts.x.forEach((xv, k) => {
-        const occ = seen.get(xv) ?? 0;
-        seen.set(xv, occ + 1);
+        const occ = wide ? colIndex.get(pts.columns[k]!)! : (seen.get(xv) ?? 0);
+        if (!wide) seen.set(xv, occ + 1);
         const strand = strands.get(occ) ?? [];
         strand.push(k);
         strands.set(occ, strand);
       });
       const lineX: (number | null)[] = [];
       const lineY: (number | null)[] = [];
-      // Low#319 spaghetti sub-scope, provable case only: when every present
-      // point sits on one strand, a blank row's strand is not a choice —
-      // it is that strand. The row (numeric X, no value in this set) joins
-      // the line as a missing entry at its X, so the line breaks there
-      // with connectGaps off and joins across it with the flag on (safe
-      // here: a single strand has no separators for connectgaps to jump).
-      // With several strands, which strand a blank belongs to stays
-      // undecided (#242) and blanks keep the paired-points assignment.
+      // Low#319 spaghetti, union of #247 (single strand) and #259 (wide
+      // multi-strand): when every present point sits on one strand, a
+      // blank row's strand is not a choice -- it is that strand, and the
+      // row joins the line as a missing entry at its X (#247). With
+      // several strands in wide shape, each blank cell is its own
+      // strand's missing entry (#259); long-format multi-strand stays
+      // occurrence-assigned (blank slot indistinguishable from spacer).
       const singleStrand = strands.size === 1 ? [...strands.values()][0] : undefined;
       if (singleStrand) {
         // A blank row at an X that already has a drawn point is not a
@@ -83,15 +94,35 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
           lineY.push(e.y);
         }
       } else {
-        for (const idxs of strands.values()) {
-          const sorted = [...idxs].sort((a, b) => pts.x[a] - pts.x[b]);
+        for (const [occ, idxs] of [...strands.entries()].sort((a, b) => a[0] - b[0])) {
+          let entries: { x: number; y: number | null }[];
+          if (wide && !options.connectGaps) {
+            const merged = [
+              ...idxs.map((k) => ({ sx: pts.x[k]!, x: xs[k]!, y: ysv[k]! as number | null })),
+              ...xCol.rows
+                .filter((r) => set.columns[occ]!.byRow[r] == null)
+                .map((r) => ({ sx: xCol.byRow[r]!, x: xCol.byRow[r]!, y: null as number | null })),
+            ].sort((a, b) => a.sx - b.sx);
+            // A gap before the strand's first or after its last point draws
+            // nothing (the separator breaks there anyway): keep the span
+            // from the first point to the last, internal gaps included.
+            const first = merged.findIndex((e) => e.y !== null);
+            let last = -1;
+            for (let k = merged.length - 1; k >= 0; k--)
+              if (merged[k].y !== null) { last = k; break; }
+            entries = merged.slice(first, last + 1);
+          } else {
+            entries = [...idxs]
+              .sort((a, b) => pts.x[a] - pts.x[b])
+              .map((k) => ({ x: xs[k]!, y: ysv[k]! as number | null }));
+          }
           if (lineX.length) {
             lineX.push(null);
             lineY.push(null);
           }
-          for (const k of sorted) {
-            lineX.push(xs[k]);
-            lineY.push(ysv[k]);
+          for (const e of entries) {
+            lineX.push(e.x);
+            lineY.push(e.y);
           }
         }
       }
