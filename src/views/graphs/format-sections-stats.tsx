@@ -704,6 +704,16 @@ function MultiSignificanceControls({
                 same="Default"
                 onChange={(color) => set({ sigColor: color === SAME_AS_FILL ? undefined : color })}
               />
+              {(options.sigEnds ?? true) && (
+                <Stepper
+                  label="Bracket end length"
+                  help="How far a bracket's ends drop toward its groups, in bracket spacings; 0 draws the bar alone."
+                  value={options.sigEndLength ?? 0.35}
+                  {...GRAPH_LIMITS.sigEndLength}
+                  step={0.05}
+                  onChange={(sigEndLength) => set({ sigEndLength })}
+                />
+              )}
             </>
           )}
           <Stepper
@@ -723,12 +733,32 @@ function MultiSignificanceControls({
           />
           <Stepper
             label="Label gap (px)"
-            help="How far the stars, P values or letters stand above their bracket (or their group); below 0, closer."
+            help="How far the stars, P values or letters stand from their bracket (or their group); below 0, closer."
             value={options.sigGap ?? 0}
             {...GRAPH_LIMITS.sigGap}
             step={1}
             onChange={(sigGap) => set({ sigGap })}
           />
+          {options.sigDisplay !== "letters" && (
+            <>
+              <Choice
+                label="Label position"
+                value={options.sigLabelPosition ?? "above"}
+                onChange={(sigLabelPosition) => set({ sigLabelPosition })}
+                items={[
+                  { value: "above", label: "Above bracket" },
+                  { value: "below", label: "Below bracket" },
+                ]}
+              />
+              <ColorRow
+                label="Label color"
+                palette={paletteOf(options)}
+                color={options.sigLabelColor}
+                same="Default"
+                onChange={(color) => set({ sigLabelColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            </>
+          )}
           {comparisons === null ? (
             <p className="text-small text-secondary">Running the analyses…</p>
           ) : options.sigDisplay === "letters" ? (
@@ -840,6 +870,16 @@ function SignificanceControls({
                 same="Default"
                 onChange={(color) => set({ sigColor: color === SAME_AS_FILL ? undefined : color })}
               />
+              {(options.sigEnds ?? true) && (
+                <Stepper
+                  label="Bracket end length"
+                  help="How far a bracket's ends drop toward its groups, in bracket spacings; 0 draws the bar alone."
+                  value={options.sigEndLength ?? 0.35}
+                  {...GRAPH_LIMITS.sigEndLength}
+                  step={0.05}
+                  onChange={(sigEndLength) => set({ sigEndLength })}
+                />
+              )}
             </>
           )}
           <Stepper
@@ -859,12 +899,32 @@ function SignificanceControls({
           />
           <Stepper
             label="Label gap (px)"
-            help="How far the stars, P values or letters stand above their bracket (or their group); below 0, closer."
+            help="How far the stars, P values or letters stand from their bracket (or their group); below 0, closer."
             value={options.sigGap ?? 0}
             {...GRAPH_LIMITS.sigGap}
             step={1}
             onChange={(sigGap) => set({ sigGap })}
           />
+          {options.sigDisplay !== "letters" && (
+            <>
+              <Choice
+                label="Label position"
+                value={options.sigLabelPosition ?? "above"}
+                onChange={(sigLabelPosition) => set({ sigLabelPosition })}
+                items={[
+                  { value: "above", label: "Above bracket" },
+                  { value: "below", label: "Below bracket" },
+                ]}
+              />
+              <ColorRow
+                label="Label color"
+                palette={paletteOf(options)}
+                color={options.sigLabelColor}
+                same="Default"
+                onChange={(color) => set({ sigLabelColor: color === SAME_AS_FILL ? undefined : color })}
+              />
+            </>
+          )}
           {comparisons === null ? (
             <p className="text-small text-secondary">Running the analysis…</p>
           ) : options.sigDisplay === "letters" ? (

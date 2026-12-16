@@ -136,6 +136,13 @@ export const GRAPH_CHOICES = {
   // when every row holding data is titled by a number (times, doses).
   rowsAt: ["order", "values"],
   sigDisplay: ["stars", "pvalue", "pvalue-eq", "letters"],
+  // A significance bracket label's place (seq 422): above its bar (the
+  // default, as always) or below it, between the bar and what the bracket
+  // clears. Letters keep their own placement (lettersLocation).
+  sigLabelPosition: ["above", "below"],
+  // A survival curve's censor mark (seq 398): the vertical tick
+  // (line-ns-open, the default as always), a plus, or an x.
+  censorSymbol: ["tick", "plus", "x"],
   // Compact Letter Display format (Prism's Format CLD dialog): where the
   // letters sit — above the data, or outside the graphing area in one row
   // per letter (outside only allows stacked); their direction — auto
@@ -239,6 +246,12 @@ export const GRAPH_LIMITS = {
   lettersSize: { min: 6, max: 36 },
   sigSize: { min: 8, max: 48 },
   sigGap: { min: -40, max: 30 },
+  /** A bracket end's drop, as a multiple of the bracket spacing unit
+   *  (seq 422; omitted: 0.35, as always; 0 draws the bar alone). */
+  sigEndLength: { min: 0, max: 2 },
+  /** The Number at Risk table's own text size, px (seq 398/423; omitted:
+   *  the graph's text size, as always). */
+  survivalAtRiskSize: { min: 6, max: 28 },
   volcanoLabelCount: { min: 0, max: 50 },
   volcanoFcThreshold: { min: 0, max: Infinity },
   volcanoPThreshold: { min: 0, max: Infinity },
@@ -525,6 +538,14 @@ export interface GraphOptions {
   sigEnds?: boolean;
   sigSize?: number;
   sigGap?: number;
+  // Bracket formatting completion (seq 422): the ends' drop as a multiple
+  // of the bracket spacing unit (omitted: 0.35, as always; 0 the bar
+  // alone), where the label stands (above its bar, as always, or below
+  // it), and the label's own color (none: the ink). Letters keep their
+  // own placement and color above.
+  sigEndLength?: number;
+  sigLabelPosition?: Choice<"sigLabelPosition">;
+  sigLabelColor?: string;
   // Compact Letter Display format (see GRAPH_CHOICES above for the option
   // sets): where the letters sit, their direction, their identifiers, their
   // font family, their size in px, their color, and whether the size is
@@ -658,6 +679,12 @@ export interface GraphOptions {
   survivalShowCensors: boolean;
   survivalShowBand: boolean; // each Kaplan-Meier curve's 95% confidence band (event codes)
   survivalShowAtRisk: boolean; // the Number at Risk table under the curve, at each X-axis major tick
+  // Survival formatting completion (seq 398/423): the censor marks' shape
+  // (omitted: the tick, as always) and the at-risk table's own text size
+  // (omitted: the graph's text size). The table now also draws on a log
+  // time axis, at 1/2/5 (×10ᵏ, or 2ᵏ on a log2 axis) ticks.
+  censorSymbol?: Choice<"censorSymbol">;
+  survivalAtRiskSize?: number;
   // ROC curve: which truth value counts as positive ("1", "Diseased", …) —
   // the graph's own choice, set in the Data section or by MCP. Omitted: the
   // largest distinct truth value (the ROC analysis's default). A value that
@@ -1086,6 +1113,13 @@ export interface GraphLayoutStyle {
   censorSize?: number;
   censorWidth?: number;
   whiskerWidth?: number;
+  // Bracket / survival formatting completion (seq 398/422/423), when the
+  // source graph set them — the look, like the fixed-look lines above.
+  sigEndLength?: number;
+  sigLabelPosition?: Choice<"sigLabelPosition">;
+  sigLabelColor?: string;
+  censorSymbol?: Choice<"censorSymbol">;
+  survivalAtRiskSize?: number;
   axisWidth: number;
   fontSize: number;
   lettersFont: Choice<"lettersFont">;

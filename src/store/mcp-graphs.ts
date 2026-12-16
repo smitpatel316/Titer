@@ -251,6 +251,8 @@ const CHOICE_FIELDS: Record<string, keyof typeof GRAPH_CHOICES> = {
   groupLayout: "groupLayout",
   stackAs: "stackAs",
   sigDisplay: "sigDisplay",
+  sigLabelPosition: "sigLabelPosition",
+  censorSymbol: "censorSymbol",
   lettersLocation: "lettersLocation",
   lettersDirection: "lettersDirection",
   lettersIdentifier: "lettersIdentifier",
@@ -369,6 +371,9 @@ const STRING_FIELDS = [
   "errorFill",
   "lineColor",
   "sigColor",
+  "sigLabelColor",
+  "fitColor",
+  "bandColor",
   "guideColor",
   "lettersColor",
   // FlowJo (seq 450): the sample + parameters + single-population pick of

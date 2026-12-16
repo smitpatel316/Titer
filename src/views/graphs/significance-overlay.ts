@@ -188,8 +188,10 @@ const spotKey = (group: string, row: number) => `${group}\u0000${row}`;
  *  reckoned in log10, so it looks the same at any height: shapes take values, texts the
  *  log10 of them (`onAxis`). */
 /** How a comparison's label is drawn: its size as chosen, else from the graph's text; how far
- *  above where it stands, in px (`yshift`: the same on any scale). */
-type Label = { size?: number; gap: number; fontSize: number };
+ *  from its bracket it stands, in px (`yshift`: the same on any scale — away from the bar, so
+ *  below the bar a positive gap shifts down); its color as chosen, else the ink; and whether
+ *  it stands below its bar instead of above (seq 422). */
+type Label = { size?: number; gap: number; fontSize: number; color?: string; below: boolean };
 
 /** The size of a comparison's label until one is chosen, following the graph's text (Text ▸
  *  Size): its letters or P value a point above it, its stars, small glyphs, 1.8 times it. */
@@ -204,7 +206,7 @@ function significanceOverlay(
   ends: boolean,
   label: Label,
   shifts: GraphOptions["sigShifts"] = {},
-  bracket: { color: string; width: number } = { color: INK, width: 1.2 },
+  bracket: { color: string; width: number; endLength: number } = { color: INK, width: 1.2, endLength: 0.35 },
 ): { shapes: unknown[]; annotations: unknown[]; top: number; topMargin?: number } {
   const log = scale !== "linear";
   const lift = (t: number) => (log ? (t > 0 ? Math.log10(t) : -Infinity) : t);
@@ -270,7 +272,7 @@ function significanceOverlay(
               x0: c.lo,
               x1: c.lo,
               y0: value(yL),
-              y1: value(yL - unit * 0.35),
+              y1: value(yL - unit * bracket.endLength),
               line,
               layer: "above",
             },
@@ -282,7 +284,7 @@ function significanceOverlay(
               x0: c.hi,
               x1: c.hi,
               y0: value(yL),
-              y1: value(yL - unit * 0.35),
+              y1: value(yL - unit * bracket.endLength),
               line,
               layer: "above",
             },
@@ -296,13 +298,14 @@ function significanceOverlay(
       yref: "y",
       x: (c.lo + c.hi) / 2,
       // Stars, small glyphs, are drawn larger than the graph's text and sit snug on the
-      // bracket; the P-value label keeps a hair of breathing room.
-      y: yL + unit * (stars ? 0.02 : 0.08),
+      // bracket; the P-value label keeps a hair of breathing room. Below the bar
+      // (seq 422) the label hangs under the line instead, gap away from it.
+      y: label.below ? yL - unit * 0.08 : yL + unit * (stars ? 0.02 : 0.08),
       text: stars ? pStars(c.p) : display === "pvalue-eq" ? pEquals(c.p) : pText(c.p),
       showarrow: false,
-      yanchor: "bottom",
-      yshift: label.gap,
-      font: { color: INK, size: label.size ?? labelSize(label.fontSize, stars) },
+      yanchor: label.below ? "top" : "bottom",
+      yshift: label.below ? (label.gap === 0 ? 0 : -label.gap) : label.gap,
+      font: { color: label.color ?? INK, size: label.size ?? labelSize(label.fontSize, stars) },
     });
     top = Math.max(top, yL + unit * 1.6); // headroom for the bracket + its label
   }
@@ -577,7 +580,13 @@ export function addSignificance(
   summary?: SummaryFormat,
 ) {
   const letters = options.sigDisplay === "letters";
-  const label = { size: options.sigSize, gap: options.sigGap ?? 0, fontSize: options.fontSize };
+  const label: Label = {
+    size: options.sigSize,
+    gap: options.sigGap ?? 0,
+    fontSize: options.fontSize,
+    color: options.sigLabelColor,
+    below: options.sigLabelPosition === "below",
+  };
   // Letters need every pair of ONE analysis (see lettersFit): with several
   // sources, only the first one's comparisons letter the graph — the rest
   // still draw their brackets, below.
@@ -604,7 +613,13 @@ export function addSignificance(
         options.sigEnds ?? true,
         label,
         options.sigShifts ?? {},
-        { color: options.sigColor ?? INK, width: options.sigWidth ?? 1.2 },
+        {
+          color: options.sigColor ?? INK,
+          width: options.sigWidth ?? 1.2,
+          // Within its panel limits (GRAPH_LIMITS.sigEndLength): a file's
+          // out-of-range value draws at the nearest end, never inverted.
+          endLength: Math.max(0, Math.min(2, options.sigEndLength ?? 0.35)),
+        },
       );
   fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...overlay.shapes];
   fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...overlay.annotations];
