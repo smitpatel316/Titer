@@ -36083,7 +36083,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -36494,7 +36494,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -37175,7 +37175,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -37586,7 +37586,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -38267,7 +38267,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -38678,7 +38678,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -39089,7 +39089,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -39500,7 +39500,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -40181,7 +40181,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -42212,7 +42212,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -42605,7 +42605,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -42770,7 +42770,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -42991,7 +42991,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 1): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -51543,6 +51543,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.000178). Transforming the data (logarithms) may help. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -51992,6 +51996,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.000178). Transforming the data (logarithms) may help. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -52573,6 +52581,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P = 0.000178). Transforming the data (logarithms) may help. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -53362,6 +53374,10 @@
    {
     "ok": false,
     "text": "Normality of the residuals (Shapiro-Wilk): the residuals may not be normal (P < 0.0001). Transforming the data (logarithms) may help. With few values the test rarely flags a departure; with many, even a slight one."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -61120,6 +61136,10 @@
    {
     "ok": true,
     "text": "Normality of the residuals: not tested (it needs 3 values or more that vary)."
+   },
+   {
+    "ok": true,
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
@@ -62886,7 +62906,7 @@
    },
    {
     "ok": true,
-    "text": "Equal SDs across cells (Brown-Forsythe, P = 0.9999): consistent with equal SDs."
+    "text": "Equal SDs across cells: not tested (Brown-Forsythe needs at least 3 values in every cell — below that the deviations from the median carry no within-cell scatter to test (at 2, both are the same number), so the test is degenerate.)"
    }
   ]
  },
