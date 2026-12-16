@@ -33214,7 +33214,7 @@ check("multiple-t-tests corrections match their hand-computed values", () => {
   // BH: 0.04, 0.0533, 0.0533, 0.20 (the 0.06 at rank 2 is capped by the 0.0533 above it).
   deepStrictEqual(at4(adjustMultipleTTestPValues(ps, "fdr")), [0.04, 0.0533, 0.0533, 0.2]);
   // BY: BH times H_4 = 2.0833.
-  deepStrictEqual(at4(adjustMultipleTTestPValues(ps, "fdr-by")), [0.0833, 0.1112, 0.1112, 0.4167]);
+  deepStrictEqual(at4(adjustMultipleTTestPValues(ps, "fdr-by")), [0.0833, 0.1111, 0.1111, 0.4167]);
   // BKY at Q = 5% (cycle 77): the q-values are the inversion of the
   // two-stage procedure — 0.0417 for the three small P values, 0.0563 for
   // 0.20 — so 3 discoveries at Q = 5%, as before, but the old values
@@ -39285,7 +39285,7 @@ check("a stack of P values adjusts by every method and combines Fisher/Stouffer"
     "holm-sidak": [0.00499001, 0.03940399, 0.058808, 0.0784, 0.5],
     bh: [0.005, 0.025, 0.0333333333, 0.05, 0.5],
     bky: [0.0050251256, 0.0204081633, 0.0256410256, 0.0309278351, 0.1111111111],
-    by: [0.0114166667, 0.0570833333, 0.0761111112, 0.1141666667, 1],
+    by: [0.0114166667, 0.0570833333, 0.0761111111, 0.1141666667, 1],
   };
   for (const method of methods) {
     const want = expected[method];
