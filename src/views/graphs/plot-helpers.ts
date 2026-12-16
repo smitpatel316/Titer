@@ -497,6 +497,10 @@ export function rasterTraces(data: unknown[]): unknown[] {
             ...fullErr,
             ...(fullErr.type === "scatter" ? { type: "scattergl" } : {}),
             ...(state.cliponaxis !== undefined ? { cliponaxis: state.cliponaxis } : {}),
+            // Sweep 131: the carrier predates the legend toggle — a
+            // hidden series' error bars must not resurrect beside
+            // its hidden markers.
+            ...(state.visible !== undefined ? { visible: state.visible } : {}),
           },
           markers,
         ];
@@ -506,7 +510,17 @@ export function rasterTraces(data: unknown[]): unknown[] {
       // entry, hover text/keys and error bars.
       const { marker: _marker, error_x: _ex, error_y: _ey, text: _text, customdata: _keys, visible: _vis, ...lineRest } = whole;
       const parts: Record<string, unknown>[] = [
-        { ...lineRest, type: "scatter", mode: "lines", hoverinfo: "skip", showlegend: false },
+        {
+          ...lineRest,
+          type: "scatter",
+          mode: "lines",
+          hoverinfo: "skip",
+          showlegend: false,
+          // Sweep 131: `whole`'s visibility was stripped above with
+          // the markers' furniture — put the parts' collected state
+          // back, or a legend-hidden series' line resurrects.
+          ...(state.visible !== undefined ? { visible: state.visible } : {}),
+        },
       ];
       if (carrier?.meta?.denseFullErrors) {
         const fullErr = carrier.meta.denseFullErrors as Record<string, unknown>;
@@ -514,6 +528,7 @@ export function rasterTraces(data: unknown[]): unknown[] {
           ...fullErr,
           ...(fullErr.type === "scatter" ? { type: "scattergl" } : {}),
           ...(state.cliponaxis !== undefined ? { cliponaxis: state.cliponaxis } : {}),
+          ...(state.visible !== undefined ? { visible: state.visible } : {}),
         });
       }
       parts.push(markers);
@@ -568,6 +583,17 @@ export function exportShapeCount(data: unknown[]): number {
   // A decimated trace's parts share one full trace (seq 371): the export
   // draws that one restored trace, so count it once — from the full
   // arrays — and skip its screen sibling parts.
+  // A capped trace's visibility lives on its screen parts, not on the
+  // stored full trace (which predates the legend toggle): collect it
+  // per full trace first, as `vectorTraces` does (sweep 131 — counting
+  // the full trace's stale visibility capped hidden series).
+  const visibleOfFull = new Map<object, boolean | string>();
+  for (const raw of data as Record<string, unknown>[]) {
+    const full = (raw?.meta as { denseFullPoints?: object } | undefined)?.denseFullPoints;
+    const visible = raw?.visible as boolean | string | undefined;
+    if (full && visible !== undefined && (visibleOfFull.get(full) !== "legendonly" || visible === "legendonly"))
+      visibleOfFull.set(full, visible);
+  }
   const restored = new Set<object>();
   for (const raw of data as Record<string, unknown>[]) {
     if (!raw || typeof raw !== "object") continue;
@@ -580,7 +606,8 @@ export function exportShapeCount(data: unknown[]): number {
     // A legend-hidden series draws no shapes in a vector export (its
     // legend entry alone rides along in `vectorTraces`), so it must not
     // count toward the cap — or name a refusal count — either.
-    if (trace.visible === false || trace.visible === "legendonly") continue;
+    const visible = full ? (visibleOfFull.get(full) ?? trace.visible) : trace.visible;
+    if (visible === false || visible === "legendonly") continue;
     const z = trace.z;
     if (Array.isArray(z)) {
       // A heatmap grid: every cell is a shape in an SVG export. A contour
@@ -1833,7 +1860,10 @@ export function applyScaleBars(fig: GraphFigure, options: GraphOptions, horizont
  *  nothing honest to compute and the axis keeps Plotly's own minors.
  *  Capped: a step tiny over a wide span computes nothing rather than
  *  flooding the axis. */
-export function computedMinorTickvals(axis: Record<string, unknown>): number[] {
+export function computedMinorTickvals(
+  axis: Record<string, unknown>,
+  extent?: readonly [number, number],
+): number[] {
   const nums = (v: unknown): number[] =>
     Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isFinite(n)) : [];
   const out: number[] = [];
@@ -1876,11 +1906,28 @@ export function computedMinorTickvals(axis: Record<string, unknown>): number[] {
           }
     } else if (dtick) {
       // Step set, limits automatic: the majors still stand at
-      // tick0 + k·dtick (axisRange anchors tick0), so subdivide a
-      // bounded window around the anchor instead of nothing.
+      // tick0 + k·dtick. Anchor the subdivided window to the data
+      // extent when the caller knows it (sweep 131): a window around
+      // tick0 alone holds no minors at all when the data stands far
+      // from the anchor (tick0 defaults to 0, the data at 10^6), so
+      // the minors vanished. Without an extent, keep the bounded
+      // window around the anchor.
       const tick0 = typeof axis.tick0 === "number" && Number.isFinite(axis.tick0) ? axis.tick0 : 0;
-      for (let k = -100; k <= 100; k++)
-        for (const f of [0.2, 0.4, 0.6, 0.8]) out.push(tick0 + (k + f) * dtick);
+      if (extent && extent.every((v) => Number.isFinite(v))) {
+        const lo = Math.min(extent[0], extent[1]) - dtick;
+        const hi = Math.max(extent[0], extent[1]) + dtick;
+        const first = Math.ceil((lo - tick0) / dtick - 1e-9);
+        const last = Math.floor((hi - tick0) / dtick + 1e-9);
+        if (last - first + 1 <= 1000)
+          for (let k = first; k <= last; k++)
+            for (const f of [0.2, 0.4, 0.6, 0.8]) {
+              const v = tick0 + (k + f) * dtick;
+              if (v > lo && v < hi) out.push(v);
+            }
+      } else {
+        for (let k = -100; k <= 100; k++)
+          for (const f of [0.2, 0.4, 0.6, 0.8]) out.push(tick0 + (k + f) * dtick);
+      }
     } else {
       const ticks = nums(axis.tickvals).sort((a, b) => a - b);
       for (let i = 0; i + 1 < ticks.length; i++)
@@ -1913,7 +1960,24 @@ export function applyMinorTicks(
     const keepUser = (vals: number[]) =>
       vals.filter((v) => userMinors.some((u) => Math.abs(u - v) <= 1e-9 * Math.abs(v)));
     if (row.showMinorTicks) {
-      const computed = computedMinorTickvals(axis);
+      // The drawn data's extent on this physical axis, so a dtick
+      // axis with automatic limits anchors its minors to the data
+      // (sweep 131), not to a possibly distant tick0.
+      const letter = row.key.startsWith("x") ? "x" : "y";
+      const ref = row.key === "xaxis" ? "x" : row.key === "yaxis" ? "y" : row.key.replace("axis", "");
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const t of fig.data as Record<string, unknown>[]) {
+        if (((t[`${letter}axis`] as string | undefined) ?? letter) !== ref) continue;
+        const vals = t[letter];
+        if (!Array.isArray(vals)) continue;
+        for (const v of vals)
+          if (typeof v === "number" && Number.isFinite(v)) {
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+          }
+      }
+      const computed = computedMinorTickvals(axis, lo <= hi ? [lo, hi] : undefined);
       if (!computed.length) continue;
       const minor =
         axis.minor && typeof axis.minor === "object" ? (axis.minor as Record<string, unknown>) : {};
@@ -2287,6 +2351,15 @@ export function pointsOverAxes(fig: { data: unknown[]; layout: Record<string, un
       fullPointsY.set(full, nulledY({ ...full, xaxis: full.xaxis ?? t.xaxis, yaxis: full.yaxis ?? t.yaxis }));
     return fullPointsY.get(full);
   };
+  // One filtered wrapper per original full trace (sweep 131): the
+  // export restorers dedupe parts by the wrapper's identity, so a
+  // fresh `{ ...fullPoints, y }` per part restored the same trace
+  // once per part (and split its collected visibility).
+  const fullPointsWrapper = new Map<MarkersTrace, MarkersTrace>();
+  const wrappedFullPoints = (full: MarkersTrace, y: (number | null)[]) => {
+    if (!fullPointsWrapper.has(full)) fullPointsWrapper.set(full, { ...full, y });
+    return fullPointsWrapper.get(full)!;
+  };
   fig.data = traces.map((t, idx) => {
     if ((t.type !== "scatter" && t.type !== "scattergl") || !t.mode?.includes("markers")) return t;
     const prev = traces[idx - 1];
@@ -2306,7 +2379,7 @@ export function pointsOverAxes(fig: { data: unknown[]; layout: Record<string, un
     const meta = { ...t.meta };
     if (full && fullY) meta.denseFullErrors = { ...full, y: fullY };
     if (fullPoints && fullPointsFilteredY)
-      meta.denseFullPoints = { ...fullPoints, y: fullPointsFilteredY };
+      meta.denseFullPoints = wrappedFullPoints(fullPoints, fullPointsFilteredY);
     return {
       ...t,
       cliponaxis: false,
@@ -2488,6 +2561,36 @@ export function barValuesOf<V extends number | null>(options: GraphOptions, valu
   const base = options.barBaseline ?? 0;
   if (!base) return [...values];
   return values.map((v) => (v == null ? v : ((v - base) as V)));
+}
+
+/** Bar hover with a moved baseline (sweep 131): the size Plotly holds
+ *  is `v - base`, so its default hover names that, not the bar's
+ *  value. Every bar trace standing on a non-zero `base` without its
+ *  own hovertemplate gets the original values as `customdata` (any
+ *  customdata it already carries rides along as the second element)
+ *  and a template naming them. Ordinary bars (no base, or a hover
+ *  already specified/skipped) are untouched, so the pass is
+ *  idempotent and both pipelines can run it. Mutates in place, like
+ *  the other apply passes. */
+export function applyBarHover(fig: { data: unknown[] }): void {
+  fig.data = fig.data.map((raw) => {
+    const t = raw as Record<string, unknown>;
+    if (!t || t.type !== "bar") return raw;
+    const base = typeof t.base === "number" && Number.isFinite(t.base) ? t.base : 0;
+    if (!base || t.hovertemplate || t.hoverinfo === "skip" || t.hoverinfo === "none") return raw;
+    const horizontal = t.orientation === "h";
+    const sizes = t[horizontal ? "x" : "y"];
+    if (!Array.isArray(sizes)) return raw;
+    const values = sizes.map((v) => (typeof v === "number" && Number.isFinite(v) ? v + base : null));
+    const prior = Array.isArray(t.customdata) ? t.customdata : undefined;
+    return {
+      ...t,
+      customdata: prior ? values.map((v, i) => [v, prior[i]]) : values,
+      hovertemplate: horizontal
+        ? `(%{customdata${prior ? "[0]" : ""}}, %{y})<extra>%{fullData.name}</extra>`
+        : `(%{x}, %{customdata${prior ? "[0]" : ""}})<extra>%{fullData.name}</extra>`,
+    };
+  });
 }
 
 /** A point's hand nudge (seq 365), in data units, or undefined when it stands at its
