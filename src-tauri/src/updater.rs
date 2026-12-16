@@ -125,6 +125,18 @@ const CHANNEL_MANIFEST_URL: &str = "https://titer.smitpatel.net/channel/version.
 /// The download path fetches this URL; the frontend builds the same
 /// string in `updateCheckUrl` (src/lib/channel.ts) for the startup
 /// check.
+/// This build's CPU architecture label for the channel: `arm64`,
+/// `x64`, or `unknown` (Lane B). From the compile-time arch, so it is
+/// authoritative where the webview user agent is not. The frontend
+/// reads the same label through the `update_host_arch` command.
+fn host_arch_label() -> &'static str {
+    match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        _ => "unknown",
+    }
+}
+
 fn update_check_url() -> String {
     let platform = if cfg!(target_os = "macos") {
         "macos"
@@ -133,12 +145,20 @@ fn update_check_url() -> String {
     } else {
         "linux"
     };
-    format!(
+    let base = format!(
         "{}?v={}&p={}",
         CHANNEL_MANIFEST_URL,
         env!("CARGO_PKG_VERSION"),
         platform
-    )
+    );
+    // Lane B: carry the arch when known (`a=arm64|x64`), so the channel
+    // can publish per-arch assets and count them; unknown-arch builds
+    // omit it and keep the legacy aggregate bucket, like shipped
+    // clients that never send it.
+    match host_arch_label() {
+        arch @ ("arm64" | "x64") => format!("{base}&a={arch}"),
+        _ => base,
+    }
 }
 
 /// True only for a semver-shaped version: a digits-and-dots core with an
@@ -176,14 +196,16 @@ fn is_semver_shape(version: &str) -> bool {
 }
 
 /// True only for the channel manifest URL, bare or with the telemetry
-/// query the updater itself builds: exactly `v=<semver>` and
-/// `p=<macos|windows|linux>`, in either order, nothing else. The bare
-/// URL stays accepted (old callers, and the graceful path if the page
-/// ever passes it) — the worker counts a param-less fetch into the
-/// aggregate bucket. The version and platform are coarse public facts
-/// about the app binary, not the user — but a compromised page could
-/// still lie about them, so they are validated for shape only and never
-/// trusted for anything but counting.
+/// query the updater itself builds: `v=<semver>` and
+/// `p=<macos|windows|linux>` — plus, from Lane B, an optional
+/// `a=<arm64|x64>` — in any order, nothing else. The bare URL and the
+/// arch-less parameterized URL stay accepted (shipped clients send
+/// exactly those, and the worker counts a param-less fetch into the
+/// aggregate bucket). The version, platform, and arch are coarse
+/// public facts about the app binary, not the user — but a compromised
+/// page could still lie about them, so they are validated for shape
+/// only and never trusted for anything but counting; the download
+/// path builds its own URL from compile-time constants regardless.
 fn is_manifest_fetch_url(url: &str) -> bool {
     let Some(query) = url.strip_prefix(CHANNEL_MANIFEST_URL) else {
         return false;
@@ -196,6 +218,7 @@ fn is_manifest_fetch_url(url: &str) -> bool {
     };
     let mut version = None;
     let mut platform = None;
+    let mut arch = None;
     for pair in query.split('&') {
         let Some((key, value)) = pair.split_once('=') else {
             return false;
@@ -203,6 +226,7 @@ fn is_manifest_fetch_url(url: &str) -> bool {
         match key {
             "v" if version.is_none() => version = Some(value),
             "p" if platform.is_none() => platform = Some(value),
+            "a" if arch.is_none() => arch = Some(value),
             _ => return false,
         }
     }
@@ -212,7 +236,9 @@ fn is_manifest_fetch_url(url: &str) -> bool {
     let Some(platform) = platform else {
         return false;
     };
-    is_semver_shape(version) && matches!(platform, "macos" | "windows" | "linux")
+    is_semver_shape(version)
+        && matches!(platform, "macos" | "windows" | "linux")
+        && arch.is_none_or(|arch| matches!(arch, "arm64" | "x64"))
 }
 
 /// Fetches the channel manifest through the shell's curl, not the
@@ -267,13 +293,16 @@ fn is_sha256_hex(sha: &str) -> bool {
 }
 
 /// The channel manifest's installable asset, as the shell understands
-/// it. Parsed with serde_json (already a direct dependency) — no new
-/// crates.
+/// it. Parsed with serde_json (already a direct dependency). Lane B
+/// adds the optional per-asset `signature` (base64 Ed25519) — serde
+/// ignores unknown fields by default, so shipped clients parse signed
+/// manifests exactly as unsigned ones (pinned in tests).
 #[derive(serde::Deserialize)]
 struct ChannelUpdateAsset {
     url: String,
     sha256: String,
     size: u64,
+    signature: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -292,36 +321,71 @@ struct ChannelManifestDoc {
     update_arm64: Option<ChannelUpdateAsset>,
     #[serde(rename = "updateX64")]
     update_x64: Option<ChannelUpdateAsset>,
+    /// Per-architecture assets (Lane B, additive-only), keyed by the
+    /// arch labels clients send (`arm64`, `x64`). Present → this
+    /// client resolves only its own arch's entry; absent → the flat
+    /// per-arch fields above, else the legacy single `update` asset,
+    /// as shipped clients always did.
+    #[serde(rename = "updateByArch")]
+    update_by_arch: Option<std::collections::BTreeMap<String, ChannelUpdateAsset>>,
 }
 
-/// The manifest's promised version + installable asset, validated: the
-/// asset must be present, its URL must be the channel host over https,
-/// its sha256 must be 64 hex digits, and its size must be positive.
-/// Pure, so the tests can drive it without network.
-fn parse_channel_manifest(text: &str) -> Result<(String, String, String, u64), String> {
-    parse_channel_manifest_for_host(text, host_cpu_type())
+/// The manifest's promised version + the installable asset selected
+/// for one arch (Lane B), validated: the asset must be present, its
+/// URL must be the channel host over https, its sha256 must be 64 hex
+/// digits, and its size must be positive. `arch_label` is the label
+/// bound into the signature payload: the client's arch for a per-arch
+/// entry, `legacy` for the single-asset fallback. Pure, so the tests
+/// can drive it without network.
+struct ParsedChannelAsset {
+    version: String,
+    url: String,
+    sha256: String,
+    size: u64,
+    signature: Option<String>,
+    arch_label: String,
 }
 
-/// `parse_channel_manifest` with the host CPU explicit, so the tests
-/// can drive both Mac archs: an Apple Silicon host (including an
-/// x86_64 build running translated — `host_cpu_type` already maps
-/// that to arm64) takes `updateArm64`, an Intel host takes
-/// `updateX64`, and either falls back to the single `update` asset
-/// when the channel names no per-arch asset for it.
-fn parse_channel_manifest_for_host(
-    text: &str,
-    host: u32,
-) -> Result<(String, String, String, u64), String> {
+fn parse_channel_manifest_for_arch(text: &str, arch: &str) -> Result<ParsedChannelAsset, String> {
     let doc: ChannelManifestDoc =
         serde_json::from_str(text).map_err(|e| format!("channel manifest isn't JSON: {e}"))?;
-    let per_arch = match host {
-        0x0100_000c => doc.update_arm64,
-        0x0100_0007 => doc.update_x64,
-        _ => None,
+    // Selection mirrors `assetForArch` in src/lib/channel.ts exactly:
+    // a manifest WITH per-arch entries resolves only this arch's entry
+    // (never the legacy zip, which may be the other processor); only a
+    // manifest with no per-arch block at all falls back to `update`.
+    let (asset, arch_label) = match &doc.update_by_arch {
+        Some(by_arch) => {
+            let label = match arch {
+                "arm64" => Some("arm64"),
+                "x64" => Some("x64"),
+                _ => None,
+            }
+            .ok_or("channel manifest is per-architecture but this app's architecture is unknown")?;
+            let asset = by_arch
+                .get(label)
+                .ok_or("channel manifest names no installable update for this architecture")?;
+            (asset, label.to_string())
+        }
+        None => {
+            // Flat per-arch fields (Dec 16 2026, main): this arch's
+            // entry when named, else the legacy `update` fallback —
+            // mirrors `assetForArch` in src/lib/channel.ts.
+            let flat = match arch {
+                "arm64" => doc.update_arm64.as_ref(),
+                "x64" => doc.update_x64.as_ref(),
+                _ => None,
+            };
+            match flat {
+                Some(asset) => (asset, arch.to_string()),
+                None => (
+                    doc.update
+                        .as_ref()
+                        .ok_or("channel manifest names no installable update")?,
+                    "legacy".to_string(),
+                ),
+            }
+        }
     };
-    let asset = per_arch
-        .or(doc.update)
-        .ok_or("channel manifest names no installable update")?;
     if !is_channel_host_url(&asset.url) {
         return Err("channel manifest points the updater off the channel host".to_string());
     }
@@ -343,7 +407,126 @@ fn parse_channel_manifest_for_host(
     if !is_semver_shape(&version) {
         return Err("channel manifest's version is malformed".to_string());
     }
-    Ok((version, asset.url, asset.sha256, asset.size))
+    Ok(ParsedChannelAsset {
+        version,
+        url: asset.url.clone(),
+        sha256: asset.sha256.clone(),
+        size: asset.size,
+        signature: asset.signature.clone(),
+        arch_label,
+    })
+}
+
+/// The manifest's promised version + installable asset for this build's
+/// arch, validated (the pre-Lane B entry point, kept for its pins).
+fn parse_channel_manifest(text: &str) -> Result<(String, String, String, u64), String> {
+    let parsed = parse_channel_manifest_for_arch(text, host_arch_label())?;
+    Ok((parsed.version, parsed.url, parsed.sha256, parsed.size))
+}
+
+/// `parse_channel_manifest` with the host CPU explicit, so the tests
+/// can drive both Mac archs: an Apple Silicon host (including an
+/// x86_64 build running translated — `host_cpu_type` already maps
+/// that to arm64) takes the arm64 asset, an Intel host takes the x64
+/// asset, and either falls back to the single `update` asset when the
+/// channel names no per-arch asset for it. Delegates to
+/// `parse_channel_manifest_for_arch` (Lane B) so both manifest shapes
+/// select through one code path.
+fn parse_channel_manifest_for_host(
+    text: &str,
+    host: u32,
+) -> Result<(String, String, String, u64), String> {
+    let arch = match host {
+        0x0100_000c => "arm64",
+        0x0100_0007 => "x64",
+        _ => "unknown",
+    };
+    let parsed = parse_channel_manifest_for_arch(text, arch)?;
+    Ok((parsed.version, parsed.url, parsed.sha256, parsed.size))
+}
+
+/// The pinned publisher public key (base64 Ed25519, raw 32 bytes).
+/// EMPTY until the key ceremony (Lane B scope): Smit generates the
+/// publisher keypair offline — the private key never enters this repo
+/// or any build — and sets this constant in the release that first
+/// ships signed manifests. Until then a signed manifest fails loud in
+/// `verify_asset_signature`: those bytes cannot be checked, and
+/// silently skipping the check would pretend they were. The failed
+/// #132 ceremony's destroyed key is NOT reused or regenerated here.
+/// The frontend carries the same constant in src/lib/channel.ts.
+const PUBLISHER_PUBLIC_KEY_B64: &str = "";
+
+/// Whether an unsigned manifest is refused outright. FALSE during the
+/// compat window (see the frontend twin): the ceremony flips this only
+/// after the public key above has shipped and the live channel is
+/// verified to sign every asset.
+const REQUIRE_MANIFEST_SIGNATURE: bool = false;
+
+/// The canonical bytes a publisher signature covers: the asset's
+/// identity, newline-joined. Must stay byte-identical to
+/// `canonicalAssetPayload` in src/lib/channel.ts — the shared TEST
+/// vectors in the tests below pin both implementations. The sha256 is
+/// lower-cased (manifests carry both cases; the hash check is
+/// case-insensitive).
+fn canonical_asset_payload(parsed: &ParsedChannelAsset) -> String {
+    [
+        "TiterUpdate1",
+        parsed.version.as_str(),
+        parsed.arch_label.as_str(),
+        parsed.url.as_str(),
+        parsed.sha256.to_lowercase().as_str(),
+        &parsed.size.to_string(),
+    ]
+    .join("\n")
+}
+
+/// The publisher-signature gate for one parsed asset (Lane B), pure
+/// over its inputs except ring's verify. Policy, mirroring
+/// `verifyAssetSignature` in channel.ts:
+/// - signature present, no key configured → refuse LOUD (never skip);
+/// - signature present, key configured, malformed bytes → refuse;
+/// - signature present, key configured, bad signature → refuse;
+/// - signature present and valid → proceed;
+/// - signature absent → proceed only inside the compat window
+///   (`REQUIRE_MANIFEST_SIGNATURE == false`); required → refuse.
+fn verify_asset_signature(
+    public_key_b64: &str,
+    require_signature: bool,
+    signature: Option<&str>,
+    payload: &str,
+) -> Result<(), String> {
+    use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+    let Some(signature) = signature else {
+        return if require_signature {
+            Err(
+                "channel manifest carries no publisher signature and this build requires one"
+                    .to_string(),
+            )
+        } else {
+            Ok(())
+        };
+    };
+    if public_key_b64.is_empty() {
+        return Err(
+            "channel manifest is signed, but this build has no publisher key configured to verify it"
+                .to_string(),
+        );
+    }
+    let key_bytes = BASE64
+        .decode(public_key_b64)
+        .map_err(|_| "configured publisher public key is malformed".to_string())?;
+    if key_bytes.len() != 32 {
+        return Err("configured publisher public key is malformed".to_string());
+    }
+    let sig_bytes = BASE64
+        .decode(signature)
+        .map_err(|_| "channel manifest's publisher signature is malformed".to_string())?;
+    if sig_bytes.len() != 64 {
+        return Err("channel manifest's publisher signature is malformed".to_string());
+    }
+    let key = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &key_bytes);
+    key.verify(payload.as_bytes(), &sig_bytes)
+        .map_err(|_| "channel manifest's publisher signature doesn't verify".to_string())
 }
 
 /// Fetches the channel manifest and returns its promised version +
@@ -353,7 +536,17 @@ fn parse_channel_manifest_for_host(
 /// a hash of its own choosing.
 fn channel_update_asset() -> Result<(String, String, String, u64), String> {
     let text = fetch_channel_manifest_sync(update_check_url())?;
-    parse_channel_manifest(&text)
+    let parsed = parse_channel_manifest_for_arch(&text, host_arch_label())?;
+    // Lane B: the signature gate runs here, inside the one resolver the
+    // download and apply paths both funnel through — a refused
+    // signature never reaches curl, let alone the swap.
+    verify_asset_signature(
+        PUBLISHER_PUBLIC_KEY_B64,
+        REQUIRE_MANIFEST_SIGNATURE,
+        parsed.signature.as_deref(),
+        &canonical_asset_payload(&parsed),
+    )?;
+    Ok((parsed.version, parsed.url, parsed.sha256, parsed.size))
 }
 
 /// The sha256 of a file, via the system tool (macOS `shasum`, Linux
@@ -1025,10 +1218,32 @@ pub async fn apply_update(path: String, version: String) -> Result<String, Strin
 /// then nothing further is deleted, leaving the backup (and the
 /// staged new bundle) in place for manual recovery.
 ///
+/// Lane B (clean-launch probation): a successful swap no longer
+/// deletes the backup before opening the new app. The backup stays
+/// beside the bundle — with a pending marker naming the version just
+/// swapped in — until the new app confirms its first clean
+/// interactive launch; only then does the app delete backup and
+/// markers (`update_mark_clean_launch`). A crash loop in between
+/// offers a rollback to that backup instead of stranding the user on
+/// a build that cannot start, with no way back. The pre-swap
+/// `rm -rf "$BACKUP"` above stays: by the time a later swap runs, the
+/// previous probation has always concluded (confirming requires a
+/// mounted app, which is also what accepts updates), so it only ever
+/// clears leftovers of a finished cycle -- never a pending rollback
+/// copy. If the markers somehow outlive their backup, the app says
+/// so loudly and discards only the markers.
+///
 /// Compiled on every platform (dead off macOS) so the script's tests
 /// run on every gate, not just the Mac's.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn swap_helper_script(pid: u32, stage: &Path, download_dir: &Path, bundle: &Path, new_bundle: &Path) -> String {
+fn swap_helper_script(
+    pid: u32,
+    stage: &Path,
+    download_dir: &Path,
+    bundle: &Path,
+    new_bundle: &Path,
+    version: &str,
+) -> String {
     format!(
         "#!/bin/sh\n\
          # Titer update helper: swap the bundle once the old app has exited,\n\
@@ -1041,7 +1256,7 @@ fn swap_helper_script(pid: u32, stage: &Path, download_dir: &Path, bundle: &Path
          rm -rf \"$BACKUP\"\n\
          if ! mv \"$OLD\" \"$BACKUP\"; then rm -rf {stage}; rm -rf {download_dir}; exit 1; fi\n\
          if ! mv {new_bundle} \"$OLD\"; then rm -rf \"$OLD\"; if mv \"$BACKUP\" \"$OLD\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1; fi\n\
-         rm -rf \"$BACKUP\"\n\
+         printf '%s\\n' {version} > {pending}\n\
          xattr -dr com.apple.quarantine \"$OLD\" 2>/dev/null || true\n\
          open \"$OLD\"\n\
          rm -rf {download_dir}\n\
@@ -1052,6 +1267,8 @@ fn swap_helper_script(pid: u32, stage: &Path, download_dir: &Path, bundle: &Path
         marker = sh_quote(&armed_marker_path(stage)),
         bundle = sh_quote(bundle),
         new_bundle = sh_quote(new_bundle),
+        version = sh_quote(Path::new(version)),
+        pending = sh_quote(&pending_marker_path(bundle)),
     )
 }
 
@@ -1200,7 +1417,7 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         // update the user called off.
         arm_update_helper_if_still_claimed(&marker, || {
             let helper = stage.join("swap.sh");
-            let script = swap_helper_script(std::process::id(), &stage, download_dir, &bundle, &new_bundle);
+            let script = swap_helper_script(std::process::id(), &stage, download_dir, &bundle, &new_bundle, &version);
             std::fs::write(&helper, script)
                 .map_err(|e| format!("couldn't write the update helper: {e}"))?;
             std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755))
@@ -1234,6 +1451,282 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     outcome
 }
 
+/// The previous bundle the swap helper moved aside (Lane B: kept
+/// after a successful swap until the new app confirms a clean launch,
+/// instead of being deleted before the new app even opened).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn backup_bundle_path(bundle: &Path) -> PathBuf {
+    PathBuf::from(format!("{}.titer-update-backup", bundle.display()))
+}
+
+/// The pending-confirmation marker beside the bundle: written by the
+/// swap helper after a successful swap (its content is the version
+/// swapped in), removed when the new app confirms a clean interactive
+/// launch or when a rollback completes. Outside the bundle, so it
+/// survives the swap it describes.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn pending_marker_path(bundle: &Path) -> PathBuf {
+    PathBuf::from(format!("{}.titer-update-pending", bundle.display()))
+}
+
+/// The crash counter beside the bundle: how many consecutive launches
+/// found the pending marker (each such launch increments it in the
+/// setup hook; a confirmed-clean launch deletes it with the marker).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn crash_counter_path(bundle: &Path) -> PathBuf {
+    PathBuf::from(format!("{}.titer-update-crashes", bundle.display()))
+}
+
+/// What the frontend needs to decide the launch watch (Lane B):
+/// whether a swap awaits confirmation, how many launches died before
+/// confirming, whether the backup to roll back to still exists, and
+/// the version that was swapped in.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+struct UpdatePendingState {
+    pending: bool,
+    crashes: u32,
+    backup_present: bool,
+    version: Option<String>,
+}
+
+/// Reads the pending state beside `bundle` (pure over the filesystem
+/// shape, so tests drive it with temp bundles). A counter file that
+/// does not parse reads as 0 — the marker's presence, not the
+/// counter's precision, is what probation tracks; corruption here
+/// must never break startup.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn read_pending_state(bundle: &Path) -> UpdatePendingState {
+    let pending_path = pending_marker_path(bundle);
+    let pending = pending_path.is_file();
+    let crashes = std::fs::read_to_string(crash_counter_path(bundle))
+        .ok()
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    let version = if pending {
+        std::fs::read_to_string(&pending_path)
+            .ok()
+            .map(|text| text.trim().to_string())
+            .filter(|text| !text.is_empty())
+    } else {
+        None
+    };
+    UpdatePendingState {
+        pending,
+        crashes,
+        backup_present: backup_bundle_path(bundle).is_dir(),
+        version,
+    }
+}
+
+/// One launch finding the pending marker: increments and returns the
+/// crash counter. No pending marker → 0, nothing written. A write
+/// failure is logged loud (the count may under-read next launch) but
+/// never fails the launch.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn note_pending_launch(bundle: &Path) -> u32 {
+    if !pending_marker_path(bundle).is_file() {
+        return 0;
+    }
+    let next = read_pending_state(bundle).crashes.saturating_add(1);
+    if let Err(e) = std::fs::write(crash_counter_path(bundle), next.to_string()) {
+        eprintln!("titer: couldn't record the post-update launch count ({:?}): {e}", bundle);
+    }
+    next
+}
+
+/// The pending launch count for app setup (called once per process
+/// from main.rs, GUI launches only): bumps the counter while a swap
+/// awaits confirmation, so launches that die before the frontend
+/// confirms are counted even when the frontend never loads. Silent
+/// no-op off macOS (no in-place swaps there, so nothing is pending).
+pub fn note_launch_for_update_rollback() {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(bundle) = current_bundle() {
+            let state = read_pending_state(&bundle);
+            if state.pending {
+                let count = note_pending_launch(&bundle);
+                eprintln!(
+                    "titer: post-update launch #{count} awaiting clean confirmation (version {})",
+                    state.version.as_deref().unwrap_or("unknown")
+                );
+            }
+        }
+    }
+}
+
+/// Clean-launch confirmation (Lane B): the new app reached interactive
+/// use, so probation ends — the backup bundle (kept exactly for a
+/// crash loop) and both markers are deleted. Idempotent: a second
+/// window confirming after the first finds no marker and succeeds as
+/// a no-op. A backup deletion that fails refuses loud and leaves the
+/// markers in place for the next launch to retry — never delete the
+/// markers while the only rollback copy still sits beside the app.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn mark_clean_launch_at(bundle: &Path) -> Result<(), String> {
+    if !pending_marker_path(bundle).is_file() {
+        return Ok(());
+    }
+    let backup = backup_bundle_path(bundle);
+    if backup.is_dir() {
+        std::fs::remove_dir_all(&backup)
+            .map_err(|e| format!("couldn't remove the previous version's backup: {e}"))?;
+    }
+    let _ = std::fs::remove_file(pending_marker_path(bundle));
+    let _ = std::fs::remove_file(crash_counter_path(bundle));
+    Ok(())
+}
+
+/// Discards only the pending markers — never the backup bundle. Used
+/// when the backup is already gone (nothing left to roll back to): the
+/// user was told plainly, and the markers must not linger into a false
+/// crash-loop dialog on a later launch.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn discard_pending_markers(bundle: &Path) -> Result<(), String> {
+    let _ = std::fs::remove_file(pending_marker_path(bundle));
+    let _ = std::fs::remove_file(crash_counter_path(bundle));
+    Ok(())
+}
+
+/// Builds the detached rollback helper's script: wait for the app PID
+/// to exit, set the crashing bundle aside, move the backup back in,
+/// clear the probation markers, and reopen. Pure string building like
+/// the swap helper. Failure exits restore or leave files in place —
+/// nothing is deleted on a failed rollback except a fully-restored
+/// rejected bundle's staging:
+/// - can't set the current bundle aside → exit 1, nothing moved;
+/// - backup won't move in → the rejected bundle goes back first
+///   (best effort), exit 1, backup and rejected copy left in place;
+/// - success → markers removed, app reopened, rejected copy removed.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn rollback_helper_script(pid: u32, stage: &Path, bundle: &Path) -> String {
+    format!(
+        "#!/bin/sh\n\
+         # Titer rollback helper: restore the previous bundle once the\n\
+         # crashing app has exited.\n\
+         while kill -0 {pid} 2>/dev/null; do sleep 1; done\n\
+         OLD={bundle}\n\
+         BACKUP=\"$OLD.titer-update-backup\"\n\
+         REJECTED=\"$OLD.titer-update-rejected\"\n\
+         if ! mv \"$OLD\" \"$REJECTED\"; then exit 1; fi\n\
+         if ! mv \"$BACKUP\" \"$OLD\"; then mv \"$REJECTED\" \"$OLD\" 2>/dev/null || true; exit 1; fi\n\
+         rm -f {pending} {counter}\n\
+         xattr -dr com.apple.quarantine \"$OLD\" 2>/dev/null || true\n\
+         open \"$OLD\"\n\
+         rm -rf \"$REJECTED\"\n\
+         rm -rf {stage}\n",
+        pid = pid,
+        stage = sh_quote(stage),
+        bundle = sh_quote(bundle),
+        pending = sh_quote(&pending_marker_path(bundle)),
+        counter = sh_quote(&crash_counter_path(bundle)),
+    )
+}
+
+/// This build's arch label for the frontend's per-arch selection
+/// (Lane B). All platforms: the compile-time arch is the authority.
+#[tauri::command]
+pub fn update_host_arch() -> String {
+    host_arch_label().to_string()
+}
+
+/// The post-update probation state for the frontend's launch watch.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn update_pending_state() -> Result<UpdatePendingState, String> {
+    Ok(read_pending_state(&current_bundle()?))
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub fn update_pending_state() -> Result<UpdatePendingState, String> {
+    Ok(UpdatePendingState {
+        pending: false,
+        crashes: 0,
+        backup_present: false,
+        version: None,
+    })
+}
+
+/// Confirms a clean interactive launch (see `mark_clean_launch_at`).
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn update_mark_clean_launch() -> Result<(), String> {
+    mark_clean_launch_at(&current_bundle()?)
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub fn update_mark_clean_launch() -> Result<(), String> {
+    Ok(())
+}
+
+/// Discards the pending markers only (see `discard_pending_markers`).
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn update_discard_pending() -> Result<(), String> {
+    discard_pending_markers(&current_bundle()?)
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub fn update_discard_pending() -> Result<(), String> {
+    Ok(())
+}
+
+/// Arms the rollback to the backup bundle (Lane B). Refuses loudly —
+/// deleting nothing — when no backup exists or a rollback is already
+/// under way. The caller quits through the normal flow afterwards;
+/// the helper swaps once this process has exited and reopens the
+/// previous version.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn rollback_update() -> Result<String, String> {
+    tokio::task::spawn_blocking(rollback_update_sync)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[cfg(target_os = "macos")]
+fn rollback_update_sync() -> Result<String, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let bundle = current_bundle()?;
+    if !backup_bundle_path(&bundle).is_dir() {
+        return Err(
+            "the previous version's backup is missing, so Titer can't roll back automatically — nothing was changed"
+                .to_string(),
+        );
+    }
+    let rejected = PathBuf::from(format!("{}.titer-update-rejected", bundle.display()));
+    if rejected.exists() {
+        return Err("a rollback is already under way".to_string());
+    }
+    let stage = create_staging_dir("rollback")?;
+    let outcome = (|| -> Result<String, String> {
+        let helper = stage.join("rollback.sh");
+        let script = rollback_helper_script(std::process::id(), &stage, &bundle);
+        std::fs::write(&helper, script)
+            .map_err(|e| format!("couldn't write the rollback helper: {e}"))?;
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("couldn't make the rollback helper executable: {e}"))?;
+        Command::new("/bin/sh")
+            .arg(&helper)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("couldn't start the rollback helper: {e}"))?;
+        Ok("restarting".to_string())
+    })();
+    if outcome.is_err() {
+        cleanup_staging_dir(&stage);
+    }
+    outcome
+}
+
+
 /// In-place apply is macOS-only (Linux ships an AppImage, Windows an
 /// exe — both manual downloads), so there is nothing to swap in here:
 /// the frontend offers the manual download instead of calling this. Async
@@ -1243,6 +1736,14 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
 #[tauri::command]
 pub async fn apply_update(_path: String, _version: String) -> Result<String, String> {
     Err("in-place updates are macOS-only; download the release instead".to_string())
+}
+
+/// Off macOS there is no in-place swap, hence no backup to roll back
+/// to — the frontend's invoke shape stays identical everywhere.
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub async fn rollback_update() -> Result<String, String> {
+    Err("rollback is macOS-only; in-place updates are macOS-only too".to_string())
 }
 
 #[cfg(test)]
@@ -1284,21 +1785,25 @@ mod tests {
     #[test]
     fn update_check_url_carries_version_and_platform() {
         let url = update_check_url();
-        assert_eq!(
-            url,
-            format!(
-                "{}?v={}&p={}",
-                CHANNEL_MANIFEST_URL,
-                env!("CARGO_PKG_VERSION"),
-                if cfg!(target_os = "macos") {
-                    "macos"
-                } else if cfg!(target_os = "windows") {
-                    "windows"
-                } else {
-                    "linux"
-                }
-            )
+        let platform = if cfg!(target_os = "macos") {
+            "macos"
+        } else if cfg!(target_os = "windows") {
+            "windows"
+        } else {
+            "linux"
+        };
+        let mut expected = format!(
+            "{}?v={}&p={}",
+            CHANNEL_MANIFEST_URL,
+            env!("CARGO_PKG_VERSION"),
+            platform
         );
+        // Lane B: a known build arch rides along as `a=`; unknown-arch
+        // builds omit it (the legacy aggregate bucket).
+        if let arch @ ("arm64" | "x64") = host_arch_label() {
+            expected = format!("{expected}&a={arch}");
+        }
+        assert_eq!(url, expected);
         assert!(is_manifest_fetch_url(&url), "{url}");
     }
 
@@ -1624,7 +2129,7 @@ mod tests {
         let download_dir = Path::new("/tmp/titer-update-download-abcdefghijklmnop");
         let bundle = Path::new("/Applications/Titer.app");
         let new_bundle = stage.join("Titer.app");
-        let script = swap_helper_script(12345, stage, download_dir, bundle, &new_bundle);
+        let script = swap_helper_script(12345, stage, download_dir, bundle, &new_bundle, "2.0.32");
         // Unbounded wait for the app PID: no counter, no cap.
         assert!(
             script.contains("while kill -0 12345 2>/dev/null; do sleep 1; done"),
@@ -1702,7 +2207,7 @@ mod tests {
         let download_dir = Path::new("/tmp/titer-update-download-abcdefghijklmnop");
         let bundle = Path::new("/Applications/Titer.app");
         let new_bundle = stage.join("Titer.app");
-        let script = swap_helper_script(12345, stage, download_dir, bundle, &new_bundle);
+        let script = swap_helper_script(12345, stage, download_dir, bundle, &new_bundle, "2.0.32");
         // Still unbounded: a slow quit is not a cancelled quit.
         assert!(
             script.contains("while kill -0 12345 2>/dev/null; do sleep 1; done"),
@@ -2096,7 +2601,7 @@ mod tests {
         let stage = Path::new("/tmp/titer-update-2.0.41-abcdefghijklmnop");
         let bundle = Path::new("/Applications/Titer.app");
         let new_bundle = stage.join("Titer.app");
-        let script = swap_helper_script(12345, stage, stage, bundle, &new_bundle);
+        let script = swap_helper_script(12345, stage, stage, bundle, &new_bundle, "2.0.41");
         let strip = "xattr -dr com.apple.quarantine \"$OLD\" 2>/dev/null || true";
         assert!(script.contains(strip), "{script}");
         let strip_at = script.find(strip).unwrap();
@@ -2165,7 +2670,7 @@ mod tests {
     #[cfg(unix)]
     fn run_swap_script(fx: &SwapFixture, pid: u32) -> std::process::Child {
         let new_bundle = fx.stage.join("Titer.app");
-        let script = swap_helper_script(pid, &fx.stage, &fx.download_dir, &fx.bundle, &new_bundle);
+        let script = swap_helper_script(pid, &fx.stage, &fx.download_dir, &fx.bundle, &new_bundle, "9.9.9");
         let script_path = fx.root.join("swap.sh");
         std::fs::write(&script_path, script).unwrap();
         std::process::Command::new("/bin/sh")
@@ -2217,7 +2722,15 @@ mod tests {
         assert!(status.success(), "{status}");
         assert!(fx.bundle.join("NEW").exists(), "new bundle swapped in after the slow quit");
         assert!(!fx.bundle.join("OLD").exists(), "old bundle replaced");
-        assert!(!backup_path(&fx.bundle).exists(), "backup removed after a good swap");
+        // Lane B: the backup is KEPT after a good swap, until the new
+        // app confirms a clean launch — deleting it here (pre-fix)
+        // stranded crash-looping builds with no way back. The pending
+        // marker naming the swapped-in version is written with it.
+        assert!(backup_path(&fx.bundle).exists(), "backup kept for clean-launch probation (Lane B)");
+        assert!(fx.bundle.join("OLD").exists() || backup_path(&fx.bundle).join("OLD").exists(), "old bundle preserved in the backup");
+        let pending = std::fs::read_to_string(pending_marker_path(&fx.bundle))
+            .expect("pending marker written by the swap (Lane B)");
+        assert_eq!(pending.trim(), "9.9.9", "pending marker names the swapped-in version");
         assert!(!fx.stage.exists(), "stage cleaned after the swap");
         assert!(!fx.download_dir.exists(), "download staging dir leaked (137 MB per update)");
         let opened = std::fs::read_to_string(&fx.open_log).expect("helper relaunches the new app");
@@ -2301,5 +2814,315 @@ mod tests {
         assert!(!fx.download_dir.exists(), "missing-old restore leaked its download staging dir");
         assert!(!fx.open_log.exists(), "a restored old bundle is not relaunched by the helper");
         let _ = std::fs::remove_dir_all(&fx.root);
+    }
+
+    // ── Lane B: arch parameter ──────────────────────────────────────────
+
+    #[test]
+    fn is_manifest_fetch_url_accepts_the_arch_param() {
+        for url in [
+            format!("{}?v=2.0.41&p=macos&a=arm64", CHANNEL_MANIFEST_URL),
+            format!("{}?a=x64&p=windows&v=2.0.41", CHANNEL_MANIFEST_URL),
+            format!("{}?v=2.0.41&a=arm64&p=linux", CHANNEL_MANIFEST_URL),
+        ] {
+            assert!(is_manifest_fetch_url(&url), "{url}");
+        }
+        for url in [
+            format!("{}?v=2.0.41&p=macos&a=arm32", CHANNEL_MANIFEST_URL),
+            format!("{}?v=2.0.41&p=macos&a=arm64&a=x64", CHANNEL_MANIFEST_URL),
+            format!("{}?v=2.0.41&p=macos&a=", CHANNEL_MANIFEST_URL),
+            // The arch param never substitutes for the required pair.
+            format!("{}?v=2.0.41&a=arm64", CHANNEL_MANIFEST_URL),
+            format!("{}?v=2.0.41&p=macos&a=arm64&x=1", CHANNEL_MANIFEST_URL),
+        ] {
+            assert!(!is_manifest_fetch_url(&url), "{url}");
+        }
+    }
+
+    // Lane B: a per-arch manifest resolves only the client's own arch —
+    // never the legacy zip (which may be built for the other processor,
+    // the #108 bricking shape) and never the other arch's entry. A
+    // manifest with NO per-arch block falls back to the legacy asset
+    // for every arch, which is what shipped clients do today.
+    #[test]
+    fn parse_for_arch_selects_only_the_clients_arch() {
+        let sha_a = "a".repeat(64);
+        let sha_x = "b".repeat(64);
+        let sha_l = "c".repeat(64);
+        let text = format!(
+            r#"{{"version":"2.0.41","update":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.0.41.zip","sha256":"{sha_l}","size":3}},"updateByArch":{{"arm64":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.0.41-arm64.zip","sha256":"{sha_a}","size":1}},"x64":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.0.41-x64.zip","sha256":"{sha_x}","size":2}}}}}}"#
+        );
+        let arm = parse_channel_manifest_for_arch(&text, "arm64").unwrap();
+        assert_eq!(arm.url, "https://titer.smitpatel.net/downloads/Titer-2.0.41-arm64.zip");
+        assert_eq!(arm.size, 1);
+        assert_eq!(arm.arch_label, "arm64");
+        let intel = parse_channel_manifest_for_arch(&text, "x64").unwrap();
+        assert_eq!(intel.url, "https://titer.smitpatel.net/downloads/Titer-2.0.41-x64.zip");
+        assert_eq!(intel.arch_label, "x64");
+        // Unknown client arch against a per-arch manifest: refuse, never guess.
+        assert!(parse_channel_manifest_for_arch(&text, "unknown").is_err());
+        // Per-arch manifest missing this client's entry: refuse — the
+        // legacy zip in the same manifest must NOT be substituted.
+        let arm_only = format!(
+            r#"{{"version":"2.0.41","update":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.0.41.zip","sha256":"{sha_l}","size":3}},"updateByArch":{{"arm64":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.0.41-arm64.zip","sha256":"{sha_a}","size":1}}}}}}"#
+        );
+        let err = parse_channel_manifest_for_arch(&arm_only, "x64").unwrap_err();
+        assert!(err.contains("architecture"), "{err}");
+        // Legacy-only manifest: every arch gets the legacy asset.
+        let legacy = format!(
+            r#"{{"version":"2.0.41","update":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.0.41.zip","sha256":"{sha_l}","size":3}}}}"#
+        );
+        for arch in ["arm64", "x64", "unknown"] {
+            let parsed = parse_channel_manifest_for_arch(&legacy, arch).unwrap();
+            assert_eq!(parsed.arch_label, "legacy", "{arch}");
+            assert_eq!(parsed.size, 3, "{arch}");
+        }
+        // Neither block: refused, as before.
+        assert!(parse_channel_manifest_for_arch(r#"{"version":"2.0.41"}"#, "arm64").is_err());
+    }
+
+    // Lane B backward compatibility, old-client direction: the shipped
+    // (pre-Lane B) parser shape — version + update{url,sha256,size} —
+    // reads a new-schema manifest (per-arch block + signatures) and
+    // yields the same legacy asset it always did. Serde's unknown-field
+    // tolerance is the mechanism; this pins it so a future
+    // `deny_unknown_fields` or required-field change trips here first.
+    #[test]
+    fn shipped_parser_shape_reads_a_lane_b_manifest() {
+        #[derive(serde::Deserialize)]
+        struct OldAsset {
+            url: String,
+            sha256: String,
+            size: u64,
+        }
+        #[derive(serde::Deserialize)]
+        struct OldDoc {
+            version: String,
+            update: Option<OldAsset>,
+        }
+        let sha = "a".repeat(64);
+        let text = format!(
+            r#"{{"version":"2.0.41","update":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.0.41.zip","sha256":"{sha}","size":7,"signature":"AAAA"}},"updateByArch":{{"arm64":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.0.41-arm64.zip","sha256":"{sha}","size":8}}}}}}"#
+        );
+        let doc: OldDoc = serde_json::from_str(&text).unwrap();
+        assert_eq!(doc.version, "2.0.41");
+        let asset = doc.update.expect("legacy asset still resolves for shipped clients");
+        assert_eq!(asset.url, "https://titer.smitpatel.net/downloads/Titer-2.0.41.zip");
+        assert_eq!(asset.size, 7);
+    }
+
+    // ── Lane B: publisher signature ─────────────────────────────────────
+    //
+    // TEST-ONLY keypair (generated for these pins; the private key was
+    // discarded and signs nothing real). The public key + signature
+    // below are the shared vectors with tests/plane6/updater-hardening.ts:
+    // both implementations must verify the same bytes.
+
+    const TEST_PUBKEY_B64: &str = "ENwNg4u4my2FEW1QbOpqBEyn30/8bVFEfi3ljSGWehU=";
+    const TEST_ARM64_SIGNATURE_B64: &str =
+        "8XojJDlXwlZZT3SE713a36CX+JzY61XYyTMZif2/Cleyqvmh//0E34c3FMlS93Ol8nXBwrKs7fM3NHWLssQJCQ==";
+    const TEST_ARM64_PAYLOAD: &str = "TiterUpdate1\n2.0.41\narm64\nhttps://titer.smitpatel.net/downloads/Titer-2.0.41-arm64.zip\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n137190059";
+
+    #[test]
+    fn canonical_payload_matches_the_shared_test_vector() {
+        let parsed = ParsedChannelAsset {
+            version: "2.0.41".to_string(),
+            url: "https://titer.smitpatel.net/downloads/Titer-2.0.41-arm64.zip".to_string(),
+            sha256: "A".repeat(64), // uppercase in the wild; payload lower-cases
+            size: 137190059,
+            signature: None,
+            arch_label: "arm64".to_string(),
+        };
+        assert_eq!(canonical_asset_payload(&parsed), TEST_ARM64_PAYLOAD);
+    }
+
+    #[test]
+    fn verify_asset_signature_matrix() {
+        // Signed-ok.
+        assert!(verify_asset_signature(
+            TEST_PUBKEY_B64,
+            false,
+            Some(TEST_ARM64_SIGNATURE_B64),
+            TEST_ARM64_PAYLOAD
+        )
+        .is_ok());
+        // Signed-bad: one flipped payload byte refuses.
+        let tampered = TEST_ARM64_PAYLOAD.replace("137190059", "137190058");
+        let err = verify_asset_signature(TEST_PUBKEY_B64, false, Some(TEST_ARM64_SIGNATURE_B64), &tampered)
+            .unwrap_err();
+        assert!(err.contains("doesn't verify"), "{err}");
+        // Signed but NO production key configured: fail loud, never skip.
+        let err = verify_asset_signature("", false, Some(TEST_ARM64_SIGNATURE_B64), TEST_ARM64_PAYLOAD)
+            .unwrap_err();
+        assert!(err.contains("no publisher key"), "{err}");
+        // Absent signature: compat window accepts, required refuses.
+        assert!(verify_asset_signature(TEST_PUBKEY_B64, false, None, TEST_ARM64_PAYLOAD).is_ok());
+        assert!(verify_asset_signature("", false, None, TEST_ARM64_PAYLOAD).is_ok());
+        let err = verify_asset_signature(TEST_PUBKEY_B64, true, None, TEST_ARM64_PAYLOAD).unwrap_err();
+        assert!(err.contains("no publisher signature"), "{err}");
+        // Malformed signature bytes / malformed configured key: refuse.
+        let err = verify_asset_signature(TEST_PUBKEY_B64, false, Some("AA=="), TEST_ARM64_PAYLOAD).unwrap_err();
+        assert!(err.contains("malformed"), "{err}");
+        let err = verify_asset_signature("AA==", false, Some(TEST_ARM64_SIGNATURE_B64), TEST_ARM64_PAYLOAD)
+            .unwrap_err();
+        assert!(err.contains("configured publisher public key is malformed"), "{err}");
+        // The production constants as shipped today: unsigned legacy
+        // manifests proceed (compat), signed ones fail loud.
+        assert!(verify_asset_signature(
+            PUBLISHER_PUBLIC_KEY_B64,
+            REQUIRE_MANIFEST_SIGNATURE,
+            None,
+            TEST_ARM64_PAYLOAD
+        )
+        .is_ok());
+        assert!(verify_asset_signature(
+            PUBLISHER_PUBLIC_KEY_B64,
+            REQUIRE_MANIFEST_SIGNATURE,
+            Some(TEST_ARM64_SIGNATURE_B64),
+            TEST_ARM64_PAYLOAD
+        )
+        .is_err());
+    }
+
+    // ── Lane B: clean-launch probation + rollback ───────────────────────
+
+    #[test]
+    fn pending_state_lifecycle_over_a_temp_bundle() {
+        let root = std::env::temp_dir().join(format!("titer-laneb-pending-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let bundle = root.join("Titer.app");
+        std::fs::create_dir_all(&bundle).unwrap();
+        // No pending marker: nothing counts, nothing is written.
+        assert_eq!(note_pending_launch(&bundle), 0);
+        assert!(!crash_counter_path(&bundle).exists());
+        let clean = read_pending_state(&bundle);
+        assert!(!clean.pending && !clean.backup_present && clean.version.is_none());
+        // A swap landed: backup + pending marker naming the version.
+        let backup = backup_bundle_path(&bundle);
+        std::fs::create_dir_all(&backup).unwrap();
+        std::fs::write(backup.join("OLD"), b"old").unwrap();
+        std::fs::write(pending_marker_path(&bundle), "2.0.41\n").unwrap();
+        let state = read_pending_state(&bundle);
+        assert!(state.pending && state.backup_present);
+        assert_eq!(state.version.as_deref(), Some("2.0.41"));
+        assert_eq!(state.crashes, 0);
+        // Two launches die before confirming: the counter climbs.
+        assert_eq!(note_pending_launch(&bundle), 1);
+        assert_eq!(note_pending_launch(&bundle), 2);
+        assert_eq!(read_pending_state(&bundle).crashes, 2);
+        // Clean-launch confirmation ends probation: backup and markers go.
+        mark_clean_launch_at(&bundle).unwrap();
+        assert!(!backup.exists(), "confirmed clean launch deletes the backup");
+        assert!(!pending_marker_path(&bundle).exists());
+        assert!(!crash_counter_path(&bundle).exists());
+        // Idempotent: a second window confirming is a no-op success.
+        mark_clean_launch_at(&bundle).unwrap();
+        // Discard removes ONLY the markers, never a backup that exists.
+        std::fs::create_dir_all(&backup).unwrap();
+        std::fs::write(backup.join("OLD"), b"old").unwrap();
+        std::fs::write(pending_marker_path(&bundle), "2.0.42").unwrap();
+        std::fs::write(crash_counter_path(&bundle), "7").unwrap();
+        discard_pending_markers(&bundle).unwrap();
+        assert!(backup.exists(), "discard must never delete the backup bundle");
+        assert!(!pending_marker_path(&bundle).exists());
+        assert!(!crash_counter_path(&bundle).exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rollback_helper_script_shape_restores_then_opens() {
+        let stage = Path::new("/tmp/titer-rollback-abcdefghijklmnop");
+        let bundle = Path::new("/Applications/Titer.app");
+        let script = rollback_helper_script(777, stage, bundle);
+        assert!(
+            script.contains("while kill -0 777 2>/dev/null; do sleep 1; done"),
+            "{script}"
+        );
+        let aside_at = script.find("mv \"$OLD\" \"$REJECTED\"").unwrap();
+        let restore_at = script.find("mv \"$BACKUP\" \"$OLD\"").unwrap();
+        let markers_at = script.find("rm -f \"/Applications/Titer.app.titer-update-pending\"").unwrap();
+        let open_at = script.find("open \"$OLD\"").unwrap();
+        assert!(aside_at < restore_at && restore_at < markers_at && markers_at < open_at, "{script}");
+        // A failed move-in puts the rejected bundle back before exiting.
+        assert!(
+            script.contains("mv \"$REJECTED\" \"$OLD\" 2>/dev/null || true; exit 1"),
+            "{script}"
+        );
+    }
+
+    // Behavioral rollback: the real helper script against fake bundles —
+    // a crash-looping new bundle is set aside, the backup goes back in,
+    // the markers clear, and the restored app is opened. A missing
+    // backup at script level restores the current bundle untouched.
+    #[cfg(unix)]
+    fn rollback_fixture(name: &str, backup_present: bool) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("titer-laneb-rollback-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let bundle = root.join("Titer.app");
+        std::fs::create_dir_all(&bundle).unwrap();
+        std::fs::write(bundle.join("NEW"), b"new").unwrap();
+        if backup_present {
+            let backup = backup_bundle_path(&bundle);
+            std::fs::create_dir_all(&backup).unwrap();
+            std::fs::write(backup.join("OLD"), b"old").unwrap();
+        }
+        std::fs::write(pending_marker_path(&bundle), "9.9.9").unwrap();
+        std::fs::write(crash_counter_path(&bundle), "3").unwrap();
+        let stage = root.join("stage");
+        std::fs::create_dir_all(&stage).unwrap();
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let open_log = root.join("open.log");
+        let open_stub = bin.join("open");
+        std::fs::write(&open_stub, format!("#!/bin/sh\necho \"$@\" >> {}\n", sh_quote(&open_log))).unwrap();
+        std::fs::set_permissions(&open_stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (root, bundle, stage, bin)
+    }
+
+    #[cfg(unix)]
+    fn run_rollback_script(root: &Path, stage: &Path, bundle: &Path, bin: &Path, pid: u32) -> std::process::Child {
+        let script_path = root.join("rollback.sh");
+        std::fs::write(&script_path, rollback_helper_script(pid, stage, bundle)).unwrap();
+        std::process::Command::new("/bin/sh")
+            .arg(&script_path)
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rollback_helper_restores_the_backup_bundle() {
+        let (root, bundle, stage, bin) = rollback_fixture("restore", true);
+        let mut helper = run_rollback_script(&root, &stage, &bundle, &bin, dead_pid());
+        let status = wait_child(&mut helper, 10).expect("rollback helper exits");
+        assert!(status.success(), "{status}");
+        assert!(bundle.join("OLD").is_file(), "previous bundle restored in place");
+        assert!(!bundle.join("NEW").exists(), "crashing bundle set aside, not left running");
+        let rejected = PathBuf::from(format!("{}.titer-update-rejected", bundle.display()));
+        assert!(!rejected.exists(), "rejected bundle cleaned after a good rollback");
+        assert!(!pending_marker_path(&bundle).exists(), "markers cleared by the rollback");
+        assert!(!crash_counter_path(&bundle).exists());
+        assert!(!backup_bundle_path(&bundle).exists(), "backup consumed by the restore");
+        let opened = std::fs::read_to_string(root.join("open.log")).expect("restored app reopened");
+        assert!(opened.contains("Titer.app"), "{opened}");
+        assert!(!stage.exists(), "rollback stage cleaned");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rollback_helper_without_a_backup_leaves_the_current_bundle() {
+        let (root, bundle, stage, bin) = rollback_fixture("no-backup", false);
+        let mut helper = run_rollback_script(&root, &stage, &bundle, &bin, dead_pid());
+        let status = wait_child(&mut helper, 10).expect("rollback helper exits");
+        assert!(!status.success(), "a backup-less rollback must fail loud: {status}");
+        assert!(bundle.join("NEW").is_file(), "current bundle restored after the failed move-in");
+        assert!(!root.join("open.log").exists(), "a failed rollback must not relaunch");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

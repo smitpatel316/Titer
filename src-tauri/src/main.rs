@@ -817,6 +817,13 @@ fn main() {
                     prev_hook(info);
                 }));
             }
+            // Lane B crash-loop accounting: a GUI launch that finds a
+            // post-update pending marker bumps its counter here, before
+            // any window — launches dying before the frontend loads
+            // still count toward the rollback offer. (After the CLI
+            // dispatch and GUI gate above, so headless invocations
+            // never count.)
+            updater::note_launch_for_update_rollback();
             ask_before_quitting(app.handle());
             show_menu_pictures();
             open_cli_files(app.handle(), cli_files);
@@ -856,6 +863,11 @@ fn main() {
             updater::fetch_channel_manifest,
             updater::download_update,
             updater::apply_update,
+            updater::update_host_arch,
+            updater::update_pending_state,
+            updater::update_mark_clean_launch,
+            updater::update_discard_pending,
+            updater::rollback_update,
             read_text,
             read_prism_text,
             read_prism_bytes,

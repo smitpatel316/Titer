@@ -8,6 +8,7 @@ import { connectR } from "./stats/webr";
 import { accentColor, cancelR, evalR, isNative, onEngineReset, onFocusChange, setSpinner, windowLabel } from "./native";
 import { detectTerminalPlatform } from "./lib/terminal";
 import { checkForUpdatesDaily } from "./updates";
+import { watchUpdateRollbackOnLaunch } from "./lib/update-rollback";
 import { installErrorCapture, startStartupErrorFlush } from "./lib/error-log";
 import { beginTelemetrySession, noteColdStartInteractive } from "./lib/telemetry-reliability";
 import { flushTelemetryQueue } from "./lib/telemetry-flush";
@@ -89,4 +90,9 @@ async function mount(): Promise<void> {
   noteColdStartInteractive();
 }
 
-void mount();
+void mount().then(() => {
+  // Clean-launch confirmation (Lane B): reaching interactive use is
+  // what ends a post-update backup's probation — and what surfaces a
+  // crash loop's rollback offer when launches keep dying before here.
+  if (isNative) void watchUpdateRollbackOnLaunch();
+});

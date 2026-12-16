@@ -1369,6 +1369,59 @@ export const downloadUpdate = () => invoke<string>("download_update");
 export const applyUpdate = (path: string, version: string) =>
   invoke<string>("apply_update", { path, version });
 
+/** This Mac's CPU architecture label (`arm64` / `x64` / `unknown`) from
+ *  the shell's compile-time arch — authoritative where the webview user
+ *  agent is not (WKWebView reports Intel on Apple Silicon). Lane B
+ *  sends it in the manifest fetch and selects per-arch assets with it. */
+export const hostArch = () => invoke<string>("update_host_arch");
+
+/** The post-update clean-launch state from the shell (Lane B): whether
+ *  a swap is awaiting its first confirmed-clean launch, how many
+ *  launches have died before confirming, whether the previous bundle's
+ *  backup still exists, and the version that was swapped in. */
+export interface UpdatePendingState {
+  pending: boolean;
+  crashes: number;
+  backupPresent: boolean;
+  version: string | null;
+}
+
+export const updatePendingState = () => invoke<UpdatePendingState>("update_pending_state");
+
+/** Confirms this launch reached interactive use: the shell deletes the
+ *  pending marker, the crash counter, and — only now — the previous
+ *  bundle's backup (kept since the swap exactly for this). Idempotent:
+ *  a second window confirming after the first is a no-op. */
+export const markCleanLaunch = () => invoke<void>("update_mark_clean_launch");
+
+/** Discards only the pending markers (never the backup bundle): used
+ *  when the backup is already gone, so the markers cannot linger into
+ *  a false crash-loop dialog on a later launch. */
+export const discardPendingUpdate = () => invoke<void>("update_discard_pending");
+
+/** Rolls back to the backup bundle: the shell arms a helper that waits
+ *  for this process to exit, swaps the backup back in, and reopens it.
+ *  Resolves once armed; the caller then quits through the normal flow.
+ *  Refuses loudly (deleting nothing) when no backup exists. */
+export const rollbackUpdate = () => invoke<string>("rollback_update");
+
+/** A crash-loop rollback prompt (Lane B): Titer died `crashes` launches
+ *  in a row right after an update, before any launch was confirmed
+ *  clean. Rolling back restores the previous version from the backup
+ *  the swap kept; continuing keeps this version and removes that
+ *  backup for good — the dialog says so, because that is the truth. */
+export async function askToRollbackUpdate(version: string, crashes: number): Promise<boolean> {
+  const answer = await message(
+    `Titer ${version} has closed ${crashes} times right after updating, before it finished starting up. The previous version is still here and can be put back. Rolling back quits this version and reopens the previous one. If you keep this version instead, the previous version's backup will be removed.`,
+    {
+      title: "This Update Keeps Crashing",
+      kind: "warning",
+      buttons: { ok: "Roll Back", cancel: "Keep This Version" },
+    },
+  );
+  return answer === "Roll Back" || answer === "Ok";
+}
+
 /** Quits through the normal flow, as Titer ▸ Quit does: each project
  *  window asks about its unsaved changes first. */
 export const quitApp = () => invoke("quit_app");
