@@ -755,7 +755,7 @@ function pluginEvalExpression(code: string): string {
     ` if (is.character(x) && length(x) == 1 && x %in% ${deniedLiteral}) stop(paste0(x, " is not available to plugin code"));` +
     ` base::get0(x, envir = envir, mode = mode, inherits = inherits, ifnotfound = ifnotfound)` +
     ` };` +
-    ` .__titer_safe_mget__ <- function(x, envir, mode = "any", inherits = FALSE, ifnotfound) {` +
+    ` .__titer_safe_mget__ <- function(x, envir, mode = "any", ifnotfound, inherits = FALSE) {` +
     ` if (missing(envir)) envir <- parent.frame();` +
     ` .__titer_check_env__(envir, "mget(..., envir=...)");` +
     ` if (any(x %in% ${deniedLiteral})) stop(paste0(x[which(x %in% ${deniedLiteral})[1]], " is not available to plugin code"));` +
@@ -765,7 +765,10 @@ function pluginEvalExpression(code: string): string {
     // calling frames (plugin-owned frames only — first-party frames
     // above the plugin eval are skipped) for a FUNCTION of that name,
     // so a function-local helper is found and a non-function variable
-    // shadowing a base function is skipped (mode="function"). The
+    // shadowing a base function is skipped (mode="function").
+    // descend=FALSE instead resolves in the caller's caller (mode="any",
+    // plugin-owned frames only) and errors on a non-function there, as
+    // base R does. The
     // envir= form is not base R; it is guarded like the other
     // resolvers so the spelling the gates flag cannot resolve past
     // the shadows either.
@@ -774,6 +777,7 @@ function pluginEvalExpression(code: string): string {
     ` if (!is.character(FUN) || length(FUN) != 1) stop("'FUN' must be a function or a string");` +
     ` if (FUN %in% ${deniedLiteral}) stop(paste0(FUN, " is not available to plugin code"));` +
     ` if (!missing(envir)) { .__titer_check_env__(envir, "match.fun(..., envir=...)"); return(base::get(FUN, envir = envir, mode = "function", inherits = TRUE)) };` +
+    ` if (!isTRUE(descend)) { cc <- tryCatch(parent.frame(2), error=function(e) NULL); if (!is.null(cc) && .__titer_env_ok__(cc) && exists(FUN, envir = cc, mode = "any", inherits = FALSE)) { v <- base::get(FUN, envir = cc, mode = "any", inherits = FALSE); if (!is.function(v)) stop(paste0("'", FUN, "' is not a function")); return(v) } };` +
     ` if (isTRUE(descend)) { for (frame in rev(sys.frames())) { if (.__titer_env_ok__(frame) && exists(FUN, envir = frame, mode = "function", inherits = FALSE)) return(base::get(FUN, envir = frame, mode = "function", inherits = FALSE)) } };` +
     ` base::get(FUN, envir = parent.frame(), mode = "function", inherits = TRUE)` +
     ` };` +
@@ -814,8 +818,9 @@ function pluginEvalExpression(code: string): string {
     ` if (missing(assign.env)) assign.env <- parent.frame();` +
     ` .__titer_check_env__(eval.env, "delayedAssign(..., eval.env=...)");` +
     ` .__titer_check_env__(assign.env, "delayedAssign(..., assign.env=...)");` +
+    ` x <- force(x);` +
     ` .__titer_check_protected__(x, assign.env);` +
-    ` mc <- match.call(); mc[[1]] <- quote(base::delayedAssign); mc$eval.env <- eval.env; mc$assign.env <- assign.env; eval(mc, envir = parent.frame())` +
+    ` mc <- match.call(); mc[[1]] <- quote(base::delayedAssign); mc$x <- x; mc$eval.env <- eval.env; mc$assign.env <- assign.env; eval(mc, envir = parent.frame())` +
     ` };` +
     ` .__titer_safe_make_active_binding__ <- function(sym, fun, env) {` +
     ` if (missing(env)) env <- parent.frame();` +

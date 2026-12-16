@@ -122,9 +122,10 @@ export async function runFractionOfTotal(
         value,
         ...(ci !== "none" ? { ciLow, ciHigh } : {}),
         ...(totalBy === "all" ? { rowTotal, rowValue, grandTotal, grandValue } : {}),
+        sourceIndex: r,
       };
     });
-    return { column: col.name, total: columnTotal, totalBy, format, ci, rows };
+    return { column: col.name, total: columnTotal, totalBy, format, ci, rows, sourceRows: col.byRow.length };
   });
 
   // Descriptives of the fractions (or percentages), not the originals. A

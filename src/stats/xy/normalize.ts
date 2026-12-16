@@ -222,6 +222,7 @@ export async function runNormalize(
         ...(xCol ? { x: xCol.byRow[r] ?? null } : {}),
         original,
         normalized: value != null && Number.isFinite(value) ? value : null,
+        sourceIndex: r,
       };
     });
     normalized.push({
@@ -231,6 +232,7 @@ export async function runNormalize(
       ...(hundred !== undefined ? { hundred } : {}),
       asPercent,
       rows,
+      sourceRows: col.byRow.length,
       // Kept beside the rows so the results table can name the scale.
       referenceDescription: description,
     });

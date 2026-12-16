@@ -1823,7 +1823,9 @@ export function recomputeCalculated(data: TableData, prev?: TableData): TableDat
           dirty = null; // a calculated input with no change record: be safe, run whole
           break;
         }
-        const ci = columns.indexOf(dep) + 1;
+        // The evaluator reads a plain dependency through byName (last
+        // duplicate wins), so the dirty check watches that same column.
+        const ci = columns.lastIndexOf(dep) + 1;
         for (let r = 0; r < data.rows.length; r++) {
           if ((incPrev.rows[r][ci] ?? null) !== (data.rows[r][ci] ?? null)) dirty.add(r);
         }
@@ -1861,13 +1863,13 @@ export function recomputeCalculated(data: TableData, prev?: TableData): TableDat
           continue;
         }
         const t = incPrev!.rows[r][ownCol] ?? null;
-        if (t === null) continue;
-        const n = parseCell(t);
-        // Carry-over is exact only for canonical cell text (the formatter's
-        // round-trip: cell(n) === t, since formatCellNumber is String(v) and
-        // parses back to the same double). Anything else — hand-edited text
-        // in a calc column — evaluates fresh for this row.
-        values[r] = n !== null && cell(n) === t ? n : evalExpr(ast, makeRowCtx(r));
+        const n = t === null ? null : parseCell(t);
+        // Carry-over is exact only for canonical cell text of a nonzero
+        // finite value (the formatter's round-trip: cell(n) === t, since
+        // formatCellNumber is String(v) and parses back to the same
+        // double). A stored blank may hide Infinity or NaN, and "0" loses
+        // the sign of -0 — both evaluate fresh, as does hand-edited text.
+        values[r] = n !== null && n !== 0 && cell(n) === t ? n : evalExpr(ast, makeRowCtx(r));
       }
       computed.set(name, values);
     } else if (isTextVar) {
@@ -1887,8 +1889,17 @@ export function recomputeCalculated(data: TableData, prev?: TableData): TableDat
     if (incPrev && ownCol >= 1) {
       const changed = new Set<number>();
       for (let r = 0; r < data.rows.length; r++) {
-        const now = isTextVar ? computedText.get(name)![r] : cell(computed.get(name)?.[r] ?? null);
-        if ((now ?? null) !== (incPrev.rows[r][ownCol] ?? null)) changed.add(r);
+        if (isTextVar) {
+          if ((computedText.get(name)![r] ?? null) !== (incPrev.rows[r][ownCol] ?? null)) changed.add(r);
+          continue;
+        }
+        const value = computed.get(name)?.[r] ?? null;
+        // Equal cell text proves equal values only for a nonzero finite
+        // double (its text round-trips). Blank (null/Infinity/NaN) and
+        // ±0 texts are ambiguous — the previous exact value is
+        // unrecoverable from text, so downstream rows re-evaluate.
+        const ambiguous = value === null || !Number.isFinite(value) || value === 0;
+        if (ambiguous || cell(value) !== (incPrev.rows[r][ownCol] ?? null)) changed.add(r);
       }
       changedByVar.set(name, changed);
     }
