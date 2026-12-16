@@ -108,7 +108,14 @@ export function resolveAxisBreak(
   dataMin: number | undefined,
   dataMax: number | undefined,
 ): ResolvedAxisBreak | null {
+  // Structural guard for script-built breaks that bypassed the file/MCP
+  // sanitizers: a missing ranges list settles from the axis limits and
+  // the data (as blank ranges do), and a segment count other than 2 or
+  // 3 draws no break — never a throw on the draw path.
+  if (!brk || typeof brk !== "object") return null;
+  const ranges = Array.isArray(brk.ranges) ? brk.ranges : [];
   const n = brk.segments;
+  if (n !== 2 && n !== 3) return null;
   // A reversed axis (explicit limits high-to-low): settle the segments
   // in ascending data order and flag it, so the draw can flip the
   // display axis. The reversal is a property of the axis's limits, so
@@ -126,14 +133,14 @@ export function resolveAxisBreak(
   // extent to fall back on, or the settled segments overlap / run
   // backwards.
   type Boundary = { v?: number; lo?: number; hi?: number };
-  const b: Boundary[] = [{ v: brk.ranges[0]?.min ?? outerLo ?? dataMin }];
+  const b: Boundary[] = [{ v: ranges[0]?.min ?? outerLo ?? dataMin }];
   for (let i = 1; i < n; i++) {
-    const lo = brk.ranges[i - 1]?.max;
-    const hi = brk.ranges[i]?.min;
+    const lo = ranges[i - 1]?.max;
+    const hi = ranges[i]?.min;
     if (lo !== undefined && hi !== undefined) b.push(lo === hi ? { v: lo } : { lo, hi });
     else b.push({ v: lo ?? hi });
   }
-  b.push({ v: brk.ranges[n - 1]?.max ?? outerHi ?? dataMax });
+  b.push({ v: ranges[n - 1]?.max ?? outerHi ?? dataMax });
   if (b[0].v === undefined || b[n].v === undefined) return null;
   // The top edge of the boundary below index i, and the bottom edge of
   // the boundary above it (a split boundary contributes its near edge).
@@ -173,7 +180,7 @@ export function resolveAxisBreak(
     // negative, zero or non-finite step reaches here unsanitized) would
     // loop the tick grid forever or flood it: drop it and let the ticks
     // fall back to a nice step for the segment.
-    const rawStep = brk.ranges[i]?.step ?? step;
+    const rawStep = ranges[i]?.step ?? step;
     const segStep = rawStep !== undefined && Number.isFinite(rawStep) && rawStep > 0 ? rawStep : undefined;
     segments.push({ min, max, ...(segStep !== undefined ? { step: segStep } : {}) });
   }

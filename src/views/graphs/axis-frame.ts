@@ -158,6 +158,13 @@ function applyYTitlePlacement(fig: GraphFigure, options: GraphOptions, horizonta
   const location = finite(options.yTitleLocation) ? clamp(options.yTitleLocation, GRAPH_LIMITS.yTitleLocation) : undefined;
   const rotation = finite(options.yTitleRotation) ? clamp(options.yTitleRotation, GRAPH_LIMITS.yTitleRotation) : undefined;
   if ((location === undefined || location === 0.5) && (rotation === undefined || rotation === -90)) return;
+  // A hidden axis takes no relocated title: the visibility pass clears
+  // the axis title, so placing it here would resurrect the text as an
+  // annotation on an axis the user hid (this pass runs before the
+  // visibility reapply in the full builder and the graph view). The
+  // relocated title is the logical Y title on either orientation (a
+  // horizontal graph draws it on the physical X axis).
+  if (options.yHidden) return;
   // Horizontal graphs draw their logical Y on the physical X axis: the
   // "Y title" there is the X axis's title, placed along it the same way.
   const axis = axisOf(fig, horizontal ? "xaxis" : "yaxis");
