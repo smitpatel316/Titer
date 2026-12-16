@@ -16,8 +16,17 @@ import {
   pickerValueForAnalysis,
   tableTypesSupportingAnalysis,
 } from "../views/analyses";
-import { parseProjectText } from "../lib/project-file";
-import { extractMethod, foreignTemplateMessage, methodForTable, remapGraphOptions } from "../lib/template";
+import { parseProjectText, type ProjectFilePayload } from "../lib/project-file";
+import {
+  PRISM_METHOD_ZIP_PREFIX,
+  extractMethod,
+  foreignTemplateMessage,
+  methodForTable,
+  prismMethodConversionNotes,
+  remapGraphOptions,
+} from "../lib/template";
+import { convertPrism } from "../lib/prism";
+import { base64ToBytes } from "../lib/cloud";
 import { TEMPLATES, planTemplateApply, templateById } from "../lib/templates";
 import { runScript } from "../lib/prism-script";
 import { type McpJob } from "../native";
@@ -149,19 +158,34 @@ export async function executeApplyMethod(job: McpJob, deps: JobDeps): Promise<Jo
   if (tableType === undefined) {
     throw jobErr(job, `cannot apply a method to table “${table.name}” — it has no table type recorded.`);
   }
-  // Seq 702: a Prism-native .pzm is explained by content (the Rust
-  // reader already refuses a Prism container by name; this covers
-  // any other non-Titer content that reaches the dispatcher).
-  const foreign = foreignTemplateMessage("method.pzm", text);
-  if (foreign) throw jobErr(job, foreign);
-  let parsed: ReturnType<typeof parseProjectText>;
-  try {
-    parsed = parseProjectText(text);
-  } catch {
-    throw jobErr(job, "could not be read as a method file — it is not a Titer project file.");
+  // Seq 329: a Prism ZIP-format .pzm arrives base64-marked from the Rust
+  // reader (read_method_file) — convert it through the .prism reader,
+  // and carry the conversion's unsupported sheets back as notes.
+  // Seq 702: any other non-Titer content is explained by content.
+  let methodProject: ProjectFilePayload;
+  let conversionNotes: string[] = [];
+  if (text.startsWith(PRISM_METHOD_ZIP_PREFIX)) {
+    let converted;
+    try {
+      converted = await convertPrism(base64ToBytes(text.slice(PRISM_METHOD_ZIP_PREFIX.length)), "method.pzm");
+    } catch {
+      throw jobErr(job, foreignTemplateMessage("method.pzm", new Uint8Array([0x50, 0x4b, 0x03, 0x04])) ?? "could not be read as a Prism method file.");
+    }
+    methodProject = converted.project;
+    conversionNotes = prismMethodConversionNotes(converted.report);
+  } else {
+    const foreign = foreignTemplateMessage("method.pzm", text);
+    if (foreign) throw jobErr(job, foreign);
+    let parsed: ReturnType<typeof parseProjectText>;
+    try {
+      parsed = parseProjectText(text);
+    } catch {
+      throw jobErr(job, "could not be read as a method file — it is not a Titer project file.");
+    }
+    if ("error" in parsed) throw jobErr(job, `could not be read as a method file — ${parsed.error}`);
+    methodProject = parsed.project;
   }
-  if ("error" in parsed) throw jobErr(job, `could not be read as a method file — ${parsed.error}`);
-  const method = extractMethod(parsed.project);
+  const method = extractMethod(methodProject);
   if (!method || (method.analyses.length === 0 && method.graphs.length === 0)) {
     throw jobErr(job, "has no analyses or graphs to apply.");
   }
@@ -174,6 +198,7 @@ export async function executeApplyMethod(job: McpJob, deps: JobDeps): Promise<Jo
         table_id: tableId,
         created: { analyses: [], graphs: [] },
         skipped: kept.skipped,
+        ...(conversionNotes.length ? { conversion_notes: conversionNotes } : {}),
       },
     };
   }
@@ -204,6 +229,7 @@ export async function executeApplyMethod(job: McpJob, deps: JobDeps): Promise<Jo
       created: { analyses: appliedAnalyses, graphs: appliedGraphs },
       skipped: kept.skipped,
       dropped_links: droppedLinks,
+      ...(conversionNotes.length ? { conversion_notes: conversionNotes } : {}),
     },
     created: { table_id: tableId },
   };

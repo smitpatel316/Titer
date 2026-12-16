@@ -55578,7 +55578,14 @@ check("a Prism-native .pzt/.pzm is detected by content and explained (seq 702)",
   ok(pzt.includes("can't open Prism templates yet"), pzt);
   ok(pzt.includes("save the project as a .prism file") && pzt.includes("Import Prism File"), pzt);
   const pzm = foreignTemplateMessage("ELISA.pzm", syntheticZip)!;
-  ok(pzm.includes("GraphPad Prism method file") && pzm.includes("can't apply Prism method files yet"), pzm);
+  // Seq 329 (plane4 cancel-candidates): a ZIP-format Prism method file now
+  // converts through the .prism reader, so this fallback message says it
+  // couldn't be read — it no longer claims Prism methods can't be applied.
+  // The legacy OLE2 container still refuses outright.
+  ok(pzm.includes("GraphPad Prism method file") && pzm.includes("couldn't be read as a method file"), pzm);
+  ok(!pzm.includes("can't apply Prism method files yet"), pzm);
+  const pzmOle = foreignTemplateMessage("ELISA.pzm", syntheticOle)!;
+  ok(pzmOle.includes("can't apply Prism method files yet"), pzmOle);
   // The non-envelope message hedges: Prism-made or damaged, same remedy.
   const other = foreignTemplateMessage("ELISA.pzt", "hello")!;
   ok(other.includes("isn't a Titer template file") && other.includes("GraphPad Prism"), other);

@@ -258,10 +258,14 @@ pub(crate) async fn read_prism_text(path: String) -> Result<String, String> {
 /// webview would have to parse one number at a time.
 /// Async, like `read_text` (seq 248): a TCC-blocked read must never park
 /// the main thread.
+/// Seq 329: `.pzm` is admitted too — a Prism ZIP-format method file is a
+/// Prism project in a ZIP, read here as bytes so Apply Method can convert
+/// it through the `.prism` reader (a Titer `.pzm` is text and never comes
+/// this way; a Prism `.pzt` still refuses at the text read).
 #[tauri::command]
 pub(crate) async fn read_prism_bytes(path: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        let canonical = canonical_checked_path(&path, &["prism", "pzf"])?;
+        let canonical = canonical_checked_path(&path, &["prism", "pzf", "pzm"])?;
         read_capped_bytes(&canonical, &path).map(|bytes| BASE64.encode(bytes))
     })
     .await

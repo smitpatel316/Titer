@@ -722,6 +722,7 @@ export function AppShell() {
             onCloneGraph={(source, options) => void documentActions.cloneGraphFrom(source, options)}
             onListRecentGraphs={(path) => documentActions.listRecentGraphs(path)}
             onOpenSharedTemplate={(path) => openProjectsOrSay([path])}
+            onOpenGuide={() => documentActions.openGuide()}
           />
         )}
       </React.Suspense>

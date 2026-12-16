@@ -254,6 +254,29 @@ async fn read_prism_bytes_async_reads_a_pzf_fixture() {
     assert!(err.contains("can't access"), "{err}");
 }
 
+// Seq 329 (plane4 cancel-candidates): a Prism ZIP-format `.pzm` method file
+// reads as bytes through the same command (Apply Method converts it),
+// while a `.pzt` template path still refuses — template opening is not
+// converted. Synthetic bytes with the ZIP magic in a scratch dir.
+#[tokio::test]
+async fn read_prism_bytes_reads_a_synthetic_pzm_and_refuses_pzt() {
+    let dir = move_scratch_dir("read-pzm-bytes");
+    let pzm = dir.join("method.pzm");
+    fs::write(&pzm, b"PK\x03\x04synthetic").expect("scratch .pzm written");
+    let base64 = read_prism_bytes(pzm.to_string_lossy().into_owned())
+        .await
+        .expect("a .pzm path reads as bytes (seq 329)");
+    let bytes = BASE64.decode(base64).expect("command returns base64");
+    assert!(bytes.starts_with(b"PK"), "a Prism method file is a ZIP: {bytes:?}");
+    let pzt = dir.join("template.pzt");
+    fs::write(&pzt, b"PK\x03\x04synthetic").expect("scratch .pzt written");
+    let err = read_prism_bytes(pzt.to_string_lossy().into_owned())
+        .await
+        .expect_err(".pzt is not admitted to the bytes reader");
+    assert!(err.contains("can't access"), "{err}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 // ── B-61/F2: the read-stage cap refuses oversized files at stat ────
 // A sparse file reports its logical size in metadata without the
 // bytes existing on disk, so the oversize refusal is exercised
