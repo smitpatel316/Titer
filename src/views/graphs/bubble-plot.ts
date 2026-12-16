@@ -4,7 +4,7 @@
 // numbers, one palette color per distinct value for text (GraphPad FAQ 572).
 // A row drops when its size is not a positive number, and the figure says how many.
 import { maxOf } from "../../lib/summary";
-import type { GraphOptions } from "../../store/types";
+import { DEFAULT_GRAPH_OPTIONS, type GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import { canonicalLevelOf, type Column } from "../../lib/dataset";
 import { pointKeyOf } from "../../lib/columns";
@@ -31,7 +31,14 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
     columns.find((c) => c.name === options.bubbleSizeVariable) ??
     columns.find((c) => c !== xCol && c !== yCol && c !== colorCol);
   const yName = yCol.name;
-  const maxSize = options.bubbleMaxSize;
+  // The file reader and the MCP validator already keep this within its
+  // limits (4–200), but a script-built options object can carry anything:
+  // a non-finite or non-positive max would leak NaN/negative marker sizes
+  // into the figure, so fall back to the default, as the point cap does.
+  const maxSize =
+    Number.isFinite(options.bubbleMaxSize) && options.bubbleMaxSize > 0
+      ? options.bubbleMaxSize
+      : DEFAULT_GRAPH_OPTIONS.bubbleMaxSize;
 
   // One point per row holding X and Y; a row whose size is not a positive number
   // drops (a size of 0 or a blank has no area to draw), and is counted, not silent.

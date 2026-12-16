@@ -392,13 +392,18 @@ function remapError(
 /** The mask band + glyphs for one gap, on the physical axis `axis`
  *  ("x": the gap runs vertically across the plot; "y": horizontally).
  *  The glyphs sit on the spines, in the break's style: "|" runs across
- *  the axis line at the gap's edges, "/" and "\" slash across it. */
+ *  the axis line at the gap's edges, "/" and "\" slash across it. A
+ *  secondary-axis ("y2") break anchors its band and glyphs to y2 — the
+ *  primary axis's data coordinates would place the band at the plot's
+ *  foot — and its glyphs sit on the right spine only, the left spine
+ *  being the primary axis's. */
 function breakShapes(
   axis: "x" | "y",
   gap: { start: number; end: number },
   style: AxisBreakStyle,
   background: string,
   width: number,
+  ref: "y" | "y2" = "y",
 ): Record<string, unknown>[] {
   const line = { color: BREAK_INK, width: Math.max(width, 1) };
   const shapes: Record<string, unknown>[] = [];
@@ -406,7 +411,7 @@ function breakShapes(
     shapes.push({
       type: "rect",
       xref: "paper",
-      yref: "y",
+      yref: ref,
       x0: 0,
       x1: 1,
       y0: gap.start,
@@ -416,14 +421,14 @@ function breakShapes(
       layer: "above",
     });
     const tick = 0.008; // ~5 px across the spine, in paper units
-    for (const spine of [0, 1]) {
+    for (const spine of ref === "y2" ? [1] : [0, 1]) {
       if (style === "|") {
         for (const y of [gap.start, gap.end])
-          shapes.push({ type: "line", xref: "paper", yref: "y", x0: spine - tick, y0: y, x1: spine + tick, y1: y, line });
+          shapes.push({ type: "line", xref: "paper", yref: ref, x0: spine - tick, y0: y, x1: spine + tick, y1: y, line });
       } else if (style === "/") {
-        shapes.push({ type: "line", xref: "paper", yref: "y", x0: spine - tick, y0: gap.start, x1: spine + tick, y1: gap.end, line });
+        shapes.push({ type: "line", xref: "paper", yref: ref, x0: spine - tick, y0: gap.start, x1: spine + tick, y1: gap.end, line });
       } else {
-        shapes.push({ type: "line", xref: "paper", yref: "y", x0: spine - tick, y0: gap.end, x1: spine + tick, y1: gap.start, line });
+        shapes.push({ type: "line", xref: "paper", yref: ref, x0: spine - tick, y0: gap.end, x1: spine + tick, y1: gap.start, line });
       }
     }
   } else {
@@ -671,7 +676,7 @@ export function applyAxisBreaks(
     axisObj.ticktext = ticks.text;
     layout.shapes = [
       ...((layout.shapes as unknown[]) ?? []),
-      ...display.gaps.flatMap((g) => breakShapes(axis, g, brk.style, background, options.axisWidth)),
+      ...display.gaps.flatMap((g) => breakShapes(axis, g, brk.style, background, options.axisWidth, key === "y2" ? "y2" : "y")),
     ];
     applied[logical] = true;
   }
