@@ -217,6 +217,10 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return true;
     case "plugin:menu|text":
       return "";
+    case "plugin:menu|items":
+      return [];
+    case "plugin:menu|get":
+      return null;
     case "plugin:path|resolve_directory":
       return "/mock/home";
     case "plugin:path|join":

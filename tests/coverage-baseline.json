@@ -1,0 +1,12 @@
+{
+  "ts": {
+    "servedLinePct": 28.38,
+    "overallLinePct": 19.14
+  },
+  "rust": {
+    "linePct": null,
+    "note": "baseline pending cargo-llvm-cov on XPS/Mac (Plane seq 934)"
+  },
+  "updated": "2026-12-16",
+  "source": "CI ui-smoke full Playwright suite, Chromium JS coverage, innermost-range, sourcemap-mapped (460/504 src files served)"
+}
