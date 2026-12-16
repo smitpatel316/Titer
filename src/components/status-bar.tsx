@@ -81,14 +81,21 @@ export function StatusBar() {
   const openLinked = async (e: React.MouseEvent) => {
     if (!activeNode || linked.length === 0) return;
     setLinkedOpen(true);
-    await popupMenu(
-      linked.map((id) => ({
-        text: nodes[id]?.name ?? id,
-        action: () => setActiveNode(id),
-      })),
-      { clientX: e.clientX, clientY: e.clientY },
-      () => setLinkedOpen(false),
-    );
+    try {
+      await popupMenu(
+        linked.map((id) => ({
+          text: nodes[id]?.name ?? id,
+          action: () => setActiveNode(id),
+        })),
+        { clientX: e.clientX, clientY: e.clientY },
+        () => setLinkedOpen(false),
+      );
+    } finally {
+      // Belt-and-braces (sweep 132): onDismiss is the dismissal
+      // signal, but a popupMenu rejection must not leave
+      // aria-expanded stuck true either.
+      setLinkedOpen(false);
+    }
   };
   // Live regions stay mounted (sr-only while empty): a region created
   // together with its content is not announced by several screen
