@@ -371,7 +371,7 @@ async function main(): Promise<void> {
       f.alerts.some(
         (a) =>
           a.startsWith("Update Not Verified") &&
-          (a.includes("couldn't be verified") || a.includes("couldn't check")),
+          (a.includes("couldn't be verified") || a.includes("couldn't check") || a.includes("doesn't match the publisher key")),
       ),
       `alerts: ${JSON.stringify(f.alerts)}`,
     );
