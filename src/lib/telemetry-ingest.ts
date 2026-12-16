@@ -290,7 +290,9 @@ export function validateTelemetryPayload(body: unknown, byteLength?: number): Va
   // a map holding one, anywhere inside usage/reliability.
   const nonEmpty = (v: unknown): boolean =>
     typeof v === "number" ? v > 0
-    : typeof v === "string" ? v.length > 0
+    // Sweep 132: the "0" bucket enums (mcpDistinctToolsBucket,
+    // pluginsEnabledBucket) explicitly report zero — no signal.
+    : typeof v === "string" ? v.length > 0 && v !== "0"
     : isRecord(v) ? Object.values(v).some(nonEmpty)
     : false;
   if (!nonEmpty(body.usage) && !nonEmpty(body.reliability)) {
