@@ -78,3 +78,26 @@ never Mansi's files.
   exact-phrase assertions that `#159`'s wording change would break;
   they pin file name, "GraphPad Prism", template/method noun, and the
   `.prism` remedy, which hold under both wordings.
+
+## Plane 6 addendum (lane F, stacked on this PR)
+
+- Re-assessed with the qa corpus in hand: `qa/prism-11/seq701/` holds
+  Prism 11 captures only, and its `.pzm`/`.pzt` are ZIP containers, not
+  OLE2 — still no lawful OLE2 fixture exists in-tree, so the verdict
+  above stands: **no reader**. The payload layer remains
+  non-derivable clean-room.
+- Refusal pins extended (`tests/plane6/format-remainders.ts` Part A)
+  with malformed-container mutations: magic-only (8 bytes), header-only
+  (512 bytes), cut mid-directory (700 bytes), a FAT self-loop with a
+  wild DIFAT entry, and a 2^40-byte declared stream size. All refuse
+  identically as `prism-container` with the same message — the detector
+  is deliberately magic-level and never parses the compound file, so
+  attacker-shaped containers cannot hang it or force allocation. A
+  future reader must replace these pins with real CFB validation
+  (truncated/bad-chain/oversized cases refusing without unbounded
+  allocation) before parsing anything.
+- Message sharpened: the remedy now reads "open it in Prism 10 or
+  later, save the project as a .prism file" — `.prism` is the Prism 10+
+  format, so the version is part of the instruction, not a detail.
+  (#159 separately owns the ZIP-method wording; the remedy line is the
+  only shared text and the pins here stay substring-level.)
