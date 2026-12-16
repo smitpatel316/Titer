@@ -160,6 +160,7 @@ export function withInset(fig: GraphFigure, options: GraphOptions): GraphFigure 
   const yAxis = freeAxis(fig.layout, "yaxis", options.y2Break ? 3 : 2);
   const copies: Record<string, unknown>[] = [];
   const seenFull = new Set<unknown>();
+  const seenFullErrors = new Set<unknown>();
   for (const trace of sources) {
     // Seq 371 screen decimation: the dense layer split or thinned this
     // trace for the screen and kept the full trace in its meta. The
@@ -176,7 +177,28 @@ export function withInset(fig: GraphFigure, options: GraphOptions): GraphFigure 
       if (seenFull.has(full)) continue;
       seenFull.add(full);
     }
-    const src = full ?? trace;
+    // The dense layer's thinned error carrier likewise keeps its full
+    // bars in `denseFullErrors`: the inset copies those (once), filtered
+    // to the window by `insetCopy`, instead of the screen's thinned
+    // subset — the carrier's own restore bookkeeping is stripped from
+    // the copy either way, so without this the inset's error bars were
+    // the one part of an export still silently thinned (the main panel
+    // restores all of them). A decimated trace's carrier also carries
+    // `denseFullPoints`, handled above: its full trace already carries
+    // the full errors into the one copy, so it never reaches here.
+    const fullErrRaw = trace.meta?.denseFullErrors;
+    const fullErr =
+      full === undefined &&
+      fullErrRaw !== null &&
+      typeof fullErrRaw === "object" &&
+      Array.isArray((fullErrRaw as InsetTrace).x)
+        ? (fullErrRaw as InsetTrace)
+        : undefined;
+    if (fullErr !== undefined) {
+      if (seenFullErrors.has(fullErr)) continue;
+      seenFullErrors.add(fullErr);
+    }
+    const src = full ?? fullErr ?? trace;
     const xs = src.x as unknown[];
     const ys = src.y as unknown[];
     const keep: number[] = [];
