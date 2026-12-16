@@ -68,6 +68,9 @@ const ReanalysisDialog = React.lazy(() =>
   import("../views/analyses/re-analysis-dialog").then((m) => ({ default: m.ReanalysisDialog })),
 );
 const WandDialog = React.lazy(() => import("./wand-dialog").then((m) => ({ default: m.WandDialog })));
+const BatchAnalyzeDialog = React.lazy(() =>
+  import("./batch-analyze-dialog").then((m) => ({ default: m.BatchAnalyzeDialog })),
+);
 const SimulateDataDialog = React.lazy(() =>
   import("./simulate-data-dialog").then((m) => ({ default: m.SimulateDataDialog })),
 );
@@ -118,6 +121,7 @@ const LAZY_DIALOG_KINDS = new Set([
   "edit-analysis-params",
   "re-analysis",
   "wand",
+  "batch-analyze",
   "simulate-data",
   "sample-size-power",
   "test-advisor",
@@ -480,6 +484,7 @@ export function AppShell() {
         ) && <AnalysisWizard />}
         {keepMounted(selector?.kind === "re-analysis", "re-analysis") && <ReanalysisDialog />}
         {keepMounted(selector?.kind === "wand", "wand") && <WandDialog />}
+        {keepMounted(selector?.kind === "batch-analyze", "batch-analyze") && <BatchAnalyzeDialog />}
         {keepMounted(selector?.kind === "simulate-data", "simulate-data") && <SimulateDataDialog />}
         {keepMounted(selector?.kind === "sample-size-power", "sample-size-power") && <SampleSizePowerDialog />}
         {keepMounted(selector?.kind === "test-advisor", "test-advisor") && <TestAdvisorDialog />}
