@@ -163,7 +163,7 @@ check("7: competing-risks sentinel is unrepresentable", () => {
 });
 check("8: waterfall with X but no drawable Y pools nothing", () => {
   const s = src("views/graphs/index.ts");
-  ok(s.includes("valueCols = firstY ? firstY.columns : x && columns.length > 1 ? [] : columns.slice(0, 1);"));
+  ok(s.includes("tableType && hasXColumn(tableType)"), "a table with an X column never pools the lone X (sweep 132 L6)");
 });
 check("10: Locate falls back / reports after a panel move", () => {
   const s = src("views/figures/figure-view.tsx");
