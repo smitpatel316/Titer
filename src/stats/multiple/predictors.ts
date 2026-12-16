@@ -28,7 +28,8 @@
 // 39). A chosen name that is not a column at all never reaches here:
 // runAnalysis errors on it first with missingColumn.
 import { dataGroups, identical, type Group } from "../column/base";
-import { canonicalLevelOf, levelsOf, orderLevels } from "../../lib/dataset";
+import { levelsOf, orderLevels } from "../../lib/dataset";
+import { levelKey } from "../../lib/variable-types";
 import type { Column } from "../types";
 
 /** One column of the design matrix a fit runs on: a numeric predictor as-is,
@@ -153,11 +154,20 @@ export function anyValueRows(used: Column[]): number[] {
  *  reference (the first level) follows the table's order. */
 export function levelsOnRows(column: Column, rows: readonly number[]): string[] {
   // Levels group case-insensitively (seq 359, as dataset levelsOf): the
-  // display name is the first-seen spelling on these rows.
+  // display name is the first-seen spelling on these rows. Low#250: track
+  // normalized keys in a set built once — a linear canonicalLevelOf scan
+  // per row made discovery O(rows × levels).
   const levels: string[] = [];
+  const seen = new Set<string>();
   for (const r of rows) {
     const t = levelCell(column, r);
-    if (t && canonicalLevelOf(levels, t) === undefined) levels.push(t);
+    if (t) {
+      const k = levelKey(t);
+      if (!seen.has(k)) {
+        seen.add(k);
+        levels.push(t);
+      }
+    }
   }
   return orderLevels(levels, column.levelOrder);
 }
@@ -220,12 +230,19 @@ export function expandDesign(
     } else {
       const [reference, ...rest] = levels;
       categorical.push({ name: c.name, reference, levels });
+      // Low#250: canonicalize each row's cell ONCE via a normalized-key
+      // map (was a linear scan per row per dummy: O(rows × levels²)).
+      const byKey = new Map(levels.map((l) => [levelKey(l), l]));
+      const canon = rows.map((r) => {
+        const t = levelCell(c, r);
+        return t ? byKey.get(levelKey(t)) : undefined;
+      });
       for (const level of rest) {
         design.push({
           term: `${c.name}[${level}]`,
           source: c.name,
           kind: "dummy",
-          values: rows.map((r) => (canonicalLevelOf(levels, levelCell(c, r)) === level ? 1 : 0)),
+          values: canon.map((v) => (v === level ? 1 : 0)),
           level,
           reference,
         });

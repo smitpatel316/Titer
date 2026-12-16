@@ -139,14 +139,31 @@ async function runPosthoc(
 ): Promise<ComparisonRow[] | { error: string } | undefined> {
   let control = -1;
   if (method === "dunnett") {
-    control = cells.findIndex((c) => c.label === controlLabel);
+    // Low#188: distinct cells can share one label (e.g. ["A","B) (C"] and
+    // ["A (B)","C"] both label "A (B) (C)") — never silently pick the first.
+    const exact = cells.flatMap((c, i) => (c.label === controlLabel ? [i] : []));
+    if (exact.length > 1) {
+      return {
+        error:
+          `The control \u201c${controlLabel ?? ""}\u201d is ambiguous: ${exact.length} different cells share that label ` +
+          `(${cells[exact[0]].label}) \u2014 rename the levels so every cell has a distinct label, then choose the control again.`,
+      };
+    }
+    control = exact[0] ?? -1;
     if (control < 0 && controlLabel !== undefined) {
       // A saved control may spell a pooled-away case variant ("a" for the
-      // canonical "A", incl. combination labels): resolve it against the
-      // canonical cell labels, but only when the match is unique.
+      // canonical "A", incl. combination labels; Low#249/Low#256): resolve
+      // it against the canonical cell labels, but only when the match is unique.
       const wanted = controlLabel.trim().toLowerCase();
       const matches = cells.flatMap((c, i) => (c.label.trim().toLowerCase() === wanted ? [i] : []));
       if (matches.length === 1) control = matches[0];
+      else if (matches.length > 1) {
+        return {
+          error:
+            `The control \u201c${controlLabel}\u201d is ambiguous: ${matches.length} different cells share that label ` +
+            `(${cells[matches[0]].label}) \u2014 rename the levels so every cell has a distinct label, then choose the control again.`,
+        };
+      }
     }
     if (control < 0) {
       return {

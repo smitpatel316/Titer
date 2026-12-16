@@ -1078,7 +1078,11 @@ export async function runTwoWayAnova(
       "tot<-e+sum(n*(mu-sum(n*mu)/N)^2)"
     : // Same extreme-magnitude scaling on the centered values (sc=1 at
       // ordinary magnitudes, where nothing changes).
-      `${R_EFFECT_CI};v<-${rVec(values)};v<-v-mean(v);sc<-max(abs(v));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;v<-v/sc;g<-${rFactor(group)};r<-${rFactor(row)};G<-nlevels(g);R<-nlevels(r);N<-length(v);tot<-sum((v-mean(v))^2)`;
+      // Low#116: keep the raw responses in vr for the nonparametric ranks —
+      // v/sc underflows small values to 0 beside a huge sc, manufacturing
+      // ties (ranks are shift/scale-invariant in exact arithmetic, so vr
+      // gives the same ranks at ordinary magnitudes, bit-for-bit).
+      `${R_EFFECT_CI};v<-${rVec(values)};vr<-v;v<-v-mean(v);sc<-max(abs(v));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;v<-v/sc;g<-${rFactor(group)};r<-${rFactor(row)};G<-nlevels(g);R<-nlevels(r);N<-length(v);tot<-sum((v-mean(v))^2)`;
   const nonparametric = params.design === "nonparametric";
   // Centered first (cf. commit 2db68ed1 for the one-way ANOVA): the Type III
   // sums of squares are differences of cell means, and on values alike in
@@ -1092,7 +1096,7 @@ export async function runTwoWayAnova(
       // reference: Group first, then Row, then Interaction — NOT Type III, which gives a
       // different H on unbalanced designs, seq 314), over the ranks' total mean square
       // (var(k) already embodies the tie correction).
-      `${setup};${R_TWO_WAY};k<-rank(v);s<-tw1(k,g,r);h<-s[1:3]/var(k);d<-c(nlevels(g)-1,nlevels(r)-1);d[3]<-d[1]*d[2];` +
+      `${setup};${R_TWO_WAY};k<-rank(vr);s<-tw1(k,g,r);h<-s[1:3]/var(k);d<-c(nlevels(g)-1,nlevels(r)-1);d[3]<-d[1]*d[2];` +
       `c(gS=h[[1]],gDf=d[1],gP=pchisq(h[[1]],d[1],lower.tail=FALSE),` +
       `rS=h[[2]],rDf=d[2],rP=pchisq(h[[2]],d[2],lower.tail=FALSE),` +
       `iS=h[[3]],iDf=d[3],iP=pchisq(h[[3]],d[3],lower.tail=FALSE))`

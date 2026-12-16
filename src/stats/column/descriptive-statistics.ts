@@ -4,7 +4,7 @@
 // coefficient of variation and the geometric mean (values above 0 only), the sum, the moment
 // skewness and the excess kurtosis. Not an inferential test, so there are no `stats` rows.
 import type { AnalysisOutcome, Column } from "../types";
-import { dataGroups, describedBy, extremeScale, R_DESCRIBE, rVec } from "./base";
+import { dataGroups, describedBy, extremeScale, medianOf, quantileType6Of, R_DESCRIBE, rVec } from "./base";
 import { evalNamedVector } from "../webr";
 import { declared, R_DESCRIBE_SUMMARIES, summarizedGroups } from "./summaries";
 
@@ -46,6 +46,31 @@ export async function runDescriptiveStatistics(columns: Column[]): Promise<Analy
       if (v[key] != null) {
         const back = v[key]! * k;
         v[key] = Number.isFinite(back) ? back : null;
+      }
+    }
+    // Low#204: order statistics and the geometric mean cannot come from the
+    // scaled values — a value >10^323 times smaller than the group's max
+    // divided to 0 (min reads 0, geometric mean blanks). Restore them from
+    // the original values; moments/location above stay on the scaled path.
+    // A range that overflows (opposite extremes) stays null, as before.
+    const vals = groups[i].values;
+    if (vals.length) {
+      let mn = vals[0];
+      let mx = vals[0];
+      for (const x of vals) {
+        if (x < mn) mn = x;
+        if (x > mx) mx = x;
+      }
+      v[`min_${i}`] = mn;
+      v[`max_${i}`] = mx;
+      const range = mx - mn;
+      v[`r_${i}`] = Number.isFinite(range) ? range : null;
+      v[`md_${i}`] = medianOf(vals);
+      v[`q1_${i}`] = quantileType6Of(vals, 0.25);
+      v[`q3_${i}`] = quantileType6Of(vals, 0.75);
+      if (vals.every((x) => x > 0)) {
+        const gm = Math.exp(vals.reduce((s, x) => s + Math.log(x), 0) / vals.length);
+        v[`gm_${i}`] = Number.isFinite(gm) ? gm : null;
       }
     }
   }

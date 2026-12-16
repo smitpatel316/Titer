@@ -1049,7 +1049,9 @@ if (corpusDir) {
     check(
       "L3P4 huge numberOfRows clamps to 50,000 with warnings, no hang",
       huge?.data?.rows.length === 50000 &&
-        r.report.issues.some((i) => i.message.includes("50,000 import ceiling")),
+        // Low#89: prism.ts formats the ceiling with toLocaleString(), so the
+        // expectation must use the same locale formatting (50.000 under de_DE).
+        r.report.issues.some((i) => i.message.includes(`${(50000).toLocaleString()} import ceiling`)),
       `rows=${huge?.data?.rows.length}; issues: ${r.report.issues.map((i) => i.message).join(" | ")}`,
     );
   }

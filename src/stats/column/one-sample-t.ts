@@ -94,7 +94,10 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
     const vals = groups.map(
       (_, i) =>
         `t${i}=unname(tt${i}$statistic),df${i}=unname(tt${i}$parameter),p${i}=tt${i}$p.value,` +
-        `md${i}=(unname(tt${i}$estimate)-${mus[i]})${backs[i]},ci_lo${i}=tt${i}$conf.int[1]${backs[i]},ci_hi${i}=tt${i}$conf.int[2]${backs[i]},` +
+        // Low#114: restore the estimate to the original scale BEFORE
+        // subtracting the original hypothetical value — mu/scale underflows
+        // to 0 at extreme scales and would silently erase a tiny mu.
+        `md${i}=unname(tt${i}$estimate)${backs[i]}-${p.hypotheticalValue},ci_lo${i}=tt${i}$conf.int[1]${backs[i]},ci_hi${i}=tt${i}$conf.int[2]${backs[i]},` +
         `d${i}=(mean(g${i})-${mus[i]})/sd(g${i}),` +
         `g${i}=(mean(g${i})-${mus[i]})/sd(g${i})*J(length(g${i})-1),` +
         `dLo${i}=dLo${i},dHi${i}=dHi${i},gLo${i}=dLo${i}*J(length(g${i})-1),gHi${i}=dHi${i}*J(length(g${i})-1)`,
