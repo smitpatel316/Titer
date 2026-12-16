@@ -1,21 +1,22 @@
 // Native IPC and session ownership for the project-window AI sidebar.
 use crate::ai_chat_tools::{
-    chat_offered_tool_names, chat_tool_tiers, chat_tools_for_request, load_chat_tool_groups, resolve_tool_confirm,
-    summarize_tool_call, summarize_tool_result, tool_call_dedupe_key, tool_response_for, truncate_tool_result,
-    wait_for_tool_confirm, ChatToolRunner, ChatToolTier, ToolConfirmOutcome, CHAT_TOOL_CONFIRM_TIMEOUT_SECS,
-    CHAT_TOOL_LOOP_CAP,
+    chat_offered_tool_names, chat_tool_tiers, chat_tools_for_request, load_chat_tool_groups,
+    resolve_tool_confirm, summarize_tool_call, summarize_tool_result, tool_call_dedupe_key,
+    tool_response_for, truncate_tool_result, wait_for_tool_confirm, ChatToolRunner, ChatToolTier, ToolConfirmOutcome,
+    CHAT_TOOL_CONFIRM_TIMEOUT_SECS, CHAT_TOOL_LOOP_CAP,
 };
 use crate::ai_provider::{
-    ai_client, chat_request, http_client, is_tool_rejection_error, list_hosted_models, list_hosted_tool_models,
-    parse_reasoning_effort, provider_error_message_with_detail, service_target, supported_ollama_version,
-    validate_chat, validate_custom_endpoint, validate_openrouter_key, AiProvider, ChatMessage, OLLAMA_BASE,
+    ai_client, chat_request, http_client, is_tool_rejection_error, list_hosted_models,
+    list_hosted_tool_models, parse_reasoning_effort, provider_error_message_with_detail,
+    service_target, supported_ollama_version, validate_chat, validate_custom_endpoint,
+    validate_openrouter_key, AiProvider, ChatMessage, OLLAMA_BASE,
 };
 use crate::mcp::{record_backend_error, McpState, TiterMcpServer};
 use futures_util::StreamExt;
 use genai::{
     chat::{
-        ChatMessage as GenaiChatMessage, ChatOptions, ChatStreamEvent, MessageContent, ReasoningEffort, StreamChunk,
-        ToolChunk, ToolResponse,
+        ChatMessage as GenaiChatMessage, ChatOptions, ChatStreamEvent, MessageContent,
+        ReasoningEffort, StreamChunk, ToolChunk, ToolResponse,
     },
     resolver::{AuthData, Endpoint},
     Client,
@@ -134,9 +135,7 @@ pub async fn ai_connect_hosted(
     let auth = AuthData::from_single(key);
     let models = list_hosted_models(&ai_client(false)?, provider, resolved.clone(), auth.clone()).await?;
     if model.as_ref().is_some_and(|model| !models.contains(model)) {
-        return Err(
-            "The endpoint did not list that model. Check the model ID or leave it blank to list every model.".into()
-        );
+        return Err("The endpoint did not list that model. Check the model ID or leave it blank to list every model.".into());
     }
     let model = model.or_else(|| {
         const DEFAULT_OPENROUTER_MODEL: &str = "nvidia/nemotron-3-ultra-550b-a55b:free";
@@ -157,27 +156,18 @@ pub async fn ai_connect_hosted(
     }
     windows.hosted.insert(
         window.label().to_string(),
-        HostedConnection {
-            provider,
-            endpoint: resolved,
-            auth,
-            models: models.clone(),
-            tools_models: tools_models.clone(),
-        },
+        HostedConnection { provider, endpoint: resolved, auth, models: models.clone(), tools_models: tools_models.clone() },
     );
-    save_stored_connection(
-        window.app_handle(),
-        &StoredHostedConnection {
-            version: 1,
-            provider,
-            api_key: key.to_string(),
-            key_fingerprint: None,
-            endpoint: endpoint.clone(),
-            models: models.clone(),
-            model: model.clone(),
-            allow_hosted: false,
-        },
-    );
+    save_stored_connection(window.app_handle(), &StoredHostedConnection {
+        version: 1,
+        provider,
+        api_key: key.to_string(),
+        key_fingerprint: None,
+        endpoint: endpoint.clone(),
+        models: models.clone(),
+        model: model.clone(),
+        allow_hosted: false,
+    });
     Ok(HostedConnect { models, endpoint, model, tools_models })
 }
 
@@ -196,7 +186,9 @@ pub fn ai_disconnect_hosted(window: WebviewWindow, provider: AiProvider) {
         if windows.hosted.get(window.label()).is_some_and(|connection| connection.provider == provider) {
             if let Some(connection) = windows.hosted.remove(window.label()) {
                 forgets_stored = match read_stored_connection_state(window.app_handle()) {
-                    StoredConnectionRead::Present(record) => record_matches_connection(&record, &connection),
+                    StoredConnectionRead::Present(record) => {
+                        record_matches_connection(&record, &connection)
+                    }
                     // Keyless record (sweep 114): the key cannot be
                     // compared, but provider+endpoint ownership is
                     // still checkable — without this, disconnecting
@@ -214,7 +206,10 @@ pub fn ai_disconnect_hosted(window: WebviewWindow, provider: AiProvider) {
                         // record and keychain entry, the exact outcome
                         // the key comparison above exists to prevent.
                         keyless_record_matches_connection(&record, &connection)
-                            && !windows.hosted.values().any(|other| keyless_record_matches_connection(&record, other))
+                            && !windows
+                                .hosted
+                                .values()
+                                .any(|other| keyless_record_matches_connection(&record, other))
                     }
                     // Absent: nothing stored. Malformed: the file cannot
                     // be ownership-checked, so disconnect must not delete
@@ -365,7 +360,10 @@ fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
     // in the OS keychain, B-44); `read_stored_connection` fills it in
     // and treats a record that stays keyless as absent.
     if record.version != 1
-        || record.key_fingerprint.as_deref().is_some_and(|fingerprint| !is_valid_key_fingerprint(fingerprint))
+        || record
+            .key_fingerprint
+            .as_deref()
+            .is_some_and(|fingerprint| !is_valid_key_fingerprint(fingerprint))
         || record.provider == AiProvider::Ollama
         || record.api_key.len() > 4096
         || record.api_key.chars().any(char::is_whitespace)
@@ -408,12 +406,19 @@ fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
 fn key_fingerprint(api_key: &str) -> String {
     use sha2::{Digest, Sha256};
     // codeql[rust/weak-sensitive-data-hashing]
-    Sha256::digest(api_key.as_bytes()).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+    Sha256::digest(api_key.as_bytes())
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Whether a stored fingerprint is well-formed (16 lowercase hex).
 fn is_valid_key_fingerprint(fingerprint: &str) -> bool {
-    fingerprint.len() == 16 && fingerprint.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+    fingerprint.len() == 16
+        && fingerprint
+            .chars()
+            .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
 }
 
 fn encode_stored_connection(record: &StoredHostedConnection) -> String {
@@ -512,7 +517,11 @@ fn resolve_stored_key(
     // as needs-reconnect rather than restoring a mismatched pair that
     // fails as a provider auth error. Records written before the
     // fingerprint existed carry none and resolve as before.
-    if record.key_fingerprint.as_deref().is_some_and(|fingerprint| fingerprint != key_fingerprint(&record.api_key)) {
+    if record
+        .key_fingerprint
+        .as_deref()
+        .is_some_and(|fingerprint| fingerprint != key_fingerprint(&record.api_key))
+    {
         return None;
     }
     Some(record)
@@ -591,14 +600,16 @@ fn read_stored_connection_state(app: &AppHandle) -> StoredConnectionRead {
 /// and the file is rewritten without it, as before).
 fn stored_connection_read_from(path: &Path, keychain_key: Option<String>) -> StoredConnectionRead {
     let Some(record) = read_stored_connection_from(path) else {
-        return if path.exists() { StoredConnectionRead::Malformed } else { StoredConnectionRead::Absent };
+        return if path.exists() {
+            StoredConnectionRead::Malformed
+        } else {
+            StoredConnectionRead::Absent
+        };
     };
     let had_legacy_key = !record.api_key.is_empty();
     match classify_stored_connection(Some(record), keychain_key) {
         StoredConnectionRead::KeyMissing(record) => {
-            eprintln!(
-                "ai hosted connection: stored record exists but its API key could not be read from the OS keychain"
-            );
+            eprintln!("ai hosted connection: stored record exists but its API key could not be read from the OS keychain");
             StoredConnectionRead::KeyMissing(record)
         }
         StoredConnectionRead::Present(resolved) => {
@@ -641,9 +652,7 @@ fn read_stored_connection_from(path: &Path) -> Option<StoredHostedConnection> {
 /// absent, and the key never falls back to plaintext.
 fn save_stored_connection(app: &AppHandle, record: &StoredHostedConnection) -> bool {
     if let Err(err) = save_api_key_to_keychain(&record.api_key) {
-        eprintln!(
-            "ai hosted connection: could not save the API key to the OS keychain ({err}); connection not persisted"
-        );
+        eprintln!("ai hosted connection: could not save the API key to the OS keychain ({err}); connection not persisted");
         return false;
     }
     let Some(path) = stored_connection_path(app) else {
@@ -721,7 +730,10 @@ fn record_matches_connection(record: &StoredHostedConnection, connection: &Hoste
 /// keychain entry is gone or refused. Used only to let disconnect
 /// forget such a record; consent/model updates still require the
 /// full key match via `read_stored_connection`.
-fn keyless_record_matches_connection(record: &StoredHostedConnection, connection: &HostedConnection) -> bool {
+fn keyless_record_matches_connection(
+    record: &StoredHostedConnection,
+    connection: &HostedConnection,
+) -> bool {
     record.provider == connection.provider
         && record.endpoint == endpoint_for_frontend(connection.provider, &connection.endpoint)
 }
@@ -873,7 +885,15 @@ impl AiChatChunk {
     }
 
     fn finish(error: Option<String>, cancelled: bool) -> Self {
-        Self { content: None, done: true, error, cancelled, tool_call: None, tool_result: None, tool_confirm: None }
+        Self {
+            content: None,
+            done: true,
+            error,
+            cancelled,
+            tool_call: None,
+            tool_result: None,
+            tool_confirm: None,
+        }
     }
 }
 
@@ -1064,7 +1084,9 @@ pub async fn ai_chat_start(
         .await
         {
             Ok(outcome) => outcome,
-            Err(_panic) => Some(Err("The reply failed inside Titer. Try again.".to_string())),
+            Err(_panic) => Some(Err(
+                "The reply failed inside Titer. Try again.".to_string(),
+            )),
         };
         if let Ok(mut windows) = window_chats().lock() {
             if windows.active.get(&label).is_some_and(|active| active.request_id == request_id) {
@@ -1273,7 +1295,8 @@ async fn record_chat_stream_error(mcp_state: &McpState, message: &str) {
 /// rejects tools at request time and the turn degrades to text-only
 /// (seq 735). It rides the reply text so the user sees why this reply
 /// has no tool activity, instead of an error on every turn.
-const TOOL_REJECTION_NOTICE: &str = "Note: this model rejected tool calling, so this reply is text-only.\n\n";
+const TOOL_REJECTION_NOTICE: &str =
+    "Note: this model rejected tool calling, so this reply is text-only.\n\n";
 
 /// Whether a failed stream round degrades to a text-only retry
 /// (seq 735): tools were offered, the provider rejected tool calling
@@ -1287,7 +1310,11 @@ fn tool_rejection_degrades(
     produced_output: bool,
     error: &genai::Error,
 ) -> bool {
-    offer_tools && !already_degraded && tool_rounds == 0 && !produced_output && is_tool_rejection_error(error)
+    offer_tools
+        && !already_degraded
+        && tool_rounds == 0
+        && !produced_output
+        && is_tool_rejection_error(error)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1346,7 +1373,13 @@ async fn stream_chat_loop(
         {
             Ok(stream) => stream.stream,
             Err(err) => {
-                if tool_rejection_degrades(offer_tools, degraded_to_text, *tool_rounds, produced_output, &err) {
+                if tool_rejection_degrades(
+                    offer_tools,
+                    degraded_to_text,
+                    *tool_rounds,
+                    produced_output,
+                    &err,
+                ) {
                     degraded_to_text = true;
                     offer_tools = false;
                     request.tools = None;
@@ -1402,7 +1435,9 @@ async fn stream_chat_loop(
             };
             match event {
                 Ok(ChatStreamEvent::Chunk(StreamChunk { content })) if !content.is_empty() => {
-                    channel.send(AiChatChunk::text(content)).map_err(|_| "The chat window closed.".to_string())?;
+                    channel
+                        .send(AiChatChunk::text(content))
+                        .map_err(|_| "The chat window closed.".to_string())?;
                     produced_output = true;
                     round_produced_text = true;
                 }
@@ -1424,7 +1459,13 @@ async fn stream_chat_loop(
                     // Same degradation: drop the tools, show the
                     // notice, retry text-only — once, and only before
                     // anything was shown.
-                    if tool_rejection_degrades(offer_tools, degraded_to_text, *tool_rounds, produced_output, &err) {
+                    if tool_rejection_degrades(
+                        offer_tools,
+                        degraded_to_text,
+                        *tool_rounds,
+                        produced_output,
+                        &err,
+                    ) {
                         degraded_to_text = true;
                         offer_tools = false;
                         request.tools = None;
@@ -1492,9 +1533,18 @@ async fn stream_chat_loop(
             return Err(msg.into());
         }
         *tool_rounds += 1;
-        let responses =
-            execute_tool_calls(&calls, channel, window_label, request_id, cancel, tiers, offered, runner, mcp_state)
-                .await?;
+        let responses = execute_tool_calls(
+            &calls,
+            channel,
+            window_label,
+            request_id,
+            cancel,
+            tiers,
+            offered,
+            runner,
+            mcp_state,
+        )
+        .await?;
         // Tool activity rows were emitted for these calls.
         produced_output = true;
         // Append the assistant's tool-call turn + the tool results, and
@@ -1827,16 +1877,30 @@ mod tests {
                 tools_models: None,
             },
         );
-        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true, &openai_endpoint).is_ok());
-        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", false, &openai_endpoint).is_err());
-        assert!(windows.hosted_auth("project-2", AiProvider::OpenAi, "gpt-test", true, &openai_endpoint).is_err());
-        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-other", true, &openai_endpoint).is_err());
-        assert!(windows.hosted_auth("project-1", AiProvider::Anthropic, "gpt-test", true, &openai_endpoint).is_err());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true, &openai_endpoint)
+            .is_ok());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", false, &openai_endpoint)
+            .is_err());
+        assert!(windows
+            .hosted_auth("project-2", AiProvider::OpenAi, "gpt-test", true, &openai_endpoint)
+            .is_err());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-other", true, &openai_endpoint)
+            .is_err());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::Anthropic, "gpt-test", true, &openai_endpoint)
+            .is_err());
         // Same provider and model, different endpoint: not the same
         // connection — a chat must present the endpoint it connected with.
-        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true, &other_endpoint).is_err());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true, &other_endpoint)
+            .is_err());
         windows.hosted.remove("project-1");
-        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true, &openai_endpoint).is_err());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true, &openai_endpoint)
+            .is_err());
     }
 
     fn stored_openrouter() -> StoredHostedConnection {
@@ -1881,7 +1945,10 @@ mod tests {
             models: vec!["openrouter/free".into()],
             tools_models: None,
         };
-        assert!(!record_matches_connection(&record, &other_key), "a different key must not match the stored record");
+        assert!(
+            !record_matches_connection(&record, &other_key),
+            "a different key must not match the stored record"
+        );
         // Different provider, same key: likewise another window's
         // connection — disconnecting it must NOT forget this record.
         let other_provider = HostedConnection {
@@ -2048,7 +2115,10 @@ mod tests {
         let cargo = include_str!("../Cargo.toml");
         let line = cargo.lines().find(|line| line.starts_with("keyring")).expect("keyring dependency declared");
         for feature in ["apple-native", "windows-native", "linux-native-sync-persistent"] {
-            assert!(line.contains(&format!("\"{feature}\"")), "keyring must enable the {feature} store, got: {line}");
+            assert!(
+                line.contains(&format!("\"{feature}\"")),
+                "keyring must enable the {feature} store, got: {line}"
+            );
         }
     }
 
@@ -2120,11 +2190,7 @@ mod tests {
             matches!(stored_connection_read_from(&path, None), StoredConnectionRead::Malformed),
             "a garbled stored file is Malformed, not Absent"
         );
-        assert_eq!(
-            std::fs::read_to_string(&path).expect("file reads"),
-            "{not json",
-            "the malformed file is not modified"
-        );
+        assert_eq!(std::fs::read_to_string(&path).expect("file reads"), "{not json", "the malformed file is not modified");
 
         // A future record version: Malformed (loud), not silently dropped.
         let future = serde_json::json!({
@@ -2137,11 +2203,7 @@ mod tests {
             matches!(stored_connection_read_from(&path, Some("test-only-key".into())), StoredConnectionRead::Malformed),
             "a future-version record is Malformed, not Absent"
         );
-        assert_eq!(
-            std::fs::read_to_string(&path).expect("file reads"),
-            future,
-            "the future-version file is not modified"
-        );
+        assert_eq!(std::fs::read_to_string(&path).expect("file reads"), future, "the future-version file is not modified");
 
         // A valid metadata-only record with no keychain key stays
         // KeyMissing (the pre-existing loud path), unchanged.
@@ -2179,8 +2241,7 @@ mod tests {
         // across updates): the key, provider and consent survive.
         let mut stale = stored_openrouter();
         stale.model = Some("other/model:free".into());
-        let decoded =
-            decode_stored_connection(&encode_stored_connection(&stale)).expect("stale selection keeps the record");
+        let decoded = decode_stored_connection(&encode_stored_connection(&stale)).expect("stale selection keeps the record");
         assert_eq!(decoded.model, None);
         // The key itself is in the keychain (B-44); resolving the
         // decoded metadata against it restores the full record.
@@ -2254,8 +2315,11 @@ mod tests {
         // connection. The stale entries drop; the key, provider,
         // consent and the still-valid selected model survive.
         let mut snapshot = stored_openrouter();
-        snapshot.models =
-            vec!["openrouter/free".into(), "vendor/realtime-model:free".into(), "vendor/model:free".into()];
+        snapshot.models = vec![
+            "openrouter/free".into(),
+            "vendor/realtime-model:free".into(),
+            "vendor/model:free".into(),
+        ];
         snapshot.model = Some("openrouter/free".into());
         let decoded = decode_stored_connection(&encode_stored_connection(&snapshot))
             .expect("one stale entry must not discard the record");
@@ -2363,7 +2427,10 @@ mod tests {
 
         assert!(outcome.is_ok(), "the turn must complete, got {outcome:?}");
         let seen = seen.lock().unwrap().join(" ");
-        assert!(seen.contains("titer_list_tables"), "the streamed tool call must reach the channel, saw: {seen}");
+        assert!(
+            seen.contains("titer_list_tables"),
+            "the streamed tool call must reach the channel, saw: {seen}"
+        );
     }
 
     /// Seq 735: a catalog model that rejects tools at request time
@@ -2419,9 +2486,11 @@ mod tests {
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
 
         let client = ai_client(false).unwrap();
-        let mut request =
-            chat_request(vec![ChatMessage { role: "user".into(), content: "List the tables in this project.".into() }])
-                .with_tools(vec![genai::chat::Tool::new("titer_list_tables")]);
+        let mut request = chat_request(vec![ChatMessage {
+            role: "user".into(),
+            content: "List the tables in this project.".into(),
+        }])
+        .with_tools(vec![genai::chat::Tool::new("titer_list_tables")]);
         let mut runner: Option<ChatToolRunner> = None;
         let mut tool_rounds = 0usize;
         let options = ChatOptions::default().with_max_tokens(4096);
@@ -2457,7 +2526,10 @@ mod tests {
         assert!(payloads[0].get("tools").is_some(), "the first attempt offers tools");
         assert!(payloads[1].get("tools").is_none(), "the retry must not offer tools");
         let seen = seen.lock().unwrap().join(" ");
-        assert!(seen.contains("this reply is text-only"), "the degradation notice must be visible, saw: {seen}");
+        assert!(
+            seen.contains("this reply is text-only"),
+            "the degradation notice must be visible, saw: {seen}"
+        );
         assert!(seen.contains("Plain answer."), "the text-only reply must arrive, saw: {seen}");
     }
 
@@ -2466,7 +2538,10 @@ mod tests {
     }
 
     fn merge_test_end(calls: Vec<genai::chat::ToolCall>) -> genai::chat::StreamEnd {
-        genai::chat::StreamEnd { captured_content: Some(MessageContent::from_tool_calls(calls)), ..Default::default() }
+        genai::chat::StreamEnd {
+            captured_content: Some(MessageContent::from_tool_calls(calls)),
+            ..Default::default()
+        }
     }
 
     /// The merge behind the seq 688 fix: a streamed call `End`
@@ -2496,8 +2571,11 @@ mod tests {
     #[test]
     fn merge_streamed_tool_calls_drops_streamed_alias_of_end_call() {
         let streamed = vec![merge_test_call("call_0", "get_weather", serde_json::json!({"city": "Par"}))];
-        let end =
-            merge_test_end(vec![merge_test_call("call_abc", "get_weather", serde_json::json!({"city": "Paris"}))]);
+        let end = merge_test_end(vec![merge_test_call(
+            "call_abc",
+            "get_weather",
+            serde_json::json!({"city": "Paris"}),
+        )]);
         let merged = merge_streamed_tool_calls(streamed, &end);
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].call_id, "call_abc");
