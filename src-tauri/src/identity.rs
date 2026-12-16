@@ -79,13 +79,8 @@ fn copy_missing_inner(from: &Path, to: &Path, root: &Path) -> std::io::Result<us
             *first = Some(e);
         }
     };
-    if let Err(e) = std::fs::create_dir_all(to) {
-        return Err(e);
-    }
-    let entries = match std::fs::read_dir(from) {
-        Ok(entries) => entries,
-        Err(e) => return Err(e),
-    };
+    std::fs::create_dir_all(to)?;
+    let entries = std::fs::read_dir(from)?;
     for entry in entries {
         let entry = match entry {
             Ok(entry) => entry,
@@ -129,10 +124,19 @@ fn copy_missing_inner(from: &Path, to: &Path, root: &Path) -> std::io::Result<us
                     );
                 }
             }
-        } else if file_type.is_file() && !destination_exists(&dst) {
-            match copy_file_atomic(&src, &dst) {
-                Ok(()) => copied += 1,
-                Err(e) => note_error(e, &mut first_error),
+        } else if file_type.is_file() {
+            if destination_exists(&dst) && !dst.is_file() {
+                // A directory (or other non-file) where the file must
+                // land: report it, write no marker, retry next launch.
+                note_error(
+                    std::io::Error::new(std::io::ErrorKind::AlreadyExists, format!("{} exists and is not a file", dst.display())),
+                    &mut first_error,
+                );
+            } else if !destination_exists(&dst) {
+                match copy_file_atomic(&src, &dst) {
+                    Ok(()) => copied += 1,
+                    Err(e) => note_error(e, &mut first_error),
+                }
             }
         }
     }

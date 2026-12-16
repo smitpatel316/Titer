@@ -136,8 +136,8 @@ impl DialogGateState {
     ///   any, already exists, and the showing dialog may be waiting
     ///   on that work; parking a nested span behind it can deadlock
     ///   where registering cannot make the crash class worse.
-    /// A window destroyed while parked registers nothing (see
-    /// `forgotten`).
+    ///   A window destroyed while parked registers nothing (see
+    ///   `forgotten`).
     pub(crate) async fn begin_wait(&self, window: &str, label: &str, exempt: bool) {
         if exempt {
             // Nested in the showing dialog's own callback (TS marks
@@ -160,7 +160,7 @@ impl DialogGateState {
             // !Send, which Tauri async commands reject.
             enum Decision { Gone, Register(Option<String>), Wait }
             let decision = {
-                let mut inner = self.lock();
+                let inner = self.lock();
                 if inner.forgotten.contains(window) {
                     Decision::Gone
                 } else {

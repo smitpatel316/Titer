@@ -1491,7 +1491,7 @@ mod tests {
         );
         assert_eq!(
             script.matches("rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"").count(),
-            4,
+            5,
             "{script}"
         );
         assert!(script.contains("open \"$OLD\""), "{script}");
@@ -1522,7 +1522,7 @@ mod tests {
         );
         // After the PID exits, before the bundle is touched: no marker,
         // no swap — the stage is cleaned up and the helper exits.
-        let marker_check = "if [ ! -f \"/tmp/titer-update-2.0.36-abcdefghijklmnop/still-wanted\" ]; then rm -rf \"/tmp/titer-update-2.0.36-abcdefghijklmnop\"; exit 0; fi";
+        let marker_check = "if [ ! -f \"/tmp/titer-update-2.0.36-abcdefghijklmnop/still-wanted\" ]; then rm -rf \"/tmp/titer-update-2.0.36-abcdefghijklmnop\"; rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"; exit 0; fi";
         assert!(script.contains(marker_check), "{script}");
         let wait_at = script.find("while kill -0").unwrap();
         let marker_at = script.find(marker_check).unwrap();

@@ -137,8 +137,9 @@ check("368: per-series xyStyle mixes points, line and both in one graph", () => 
   strictEqual(b.mode, "markers");
   strictEqual(b.line, undefined);
   // The line-only series is drawn in X order (its line follows the trend);
-  // its gap at X=2 breaks the line entries, as always.
-  deepStrictEqual(a.x, [1, 3, 4]);
+  // its gap at X=2 reaches the trace as a missing entry (Low#319, as 367).
+  deepStrictEqual(a.x, [1, 2, 3, 4]);
+  deepStrictEqual(a.y, [10, null, 30, 40]);
 });
 
 check("368: before-after plots a subject with a single value as a point", () => {
