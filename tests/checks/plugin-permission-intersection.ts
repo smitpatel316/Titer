@@ -44,7 +44,6 @@ import {
 } from "../../src/plugins/isolation";
 import { checkPluginCommand, dispatchPluginCommand } from "../../src/plugins/ipc-guard";
 import { CapabilityDeniedError } from "../../src/plugins/capabilities";
-import { createHostFetchHandler } from "../../src/plugins/host-fetch";
 import { clearPluginRegistry } from "../../src/plugins/registry";
 import type { CheckRegistrar } from "./types";
 
@@ -334,29 +333,18 @@ export function registerPluginPermissionIntersectionChecks(check: CheckRegistrar
       await l7InstallEnabled(store, id, "1.0.0", ["read-table", "network"]);
       const updated = await store.updatePlugin(id, { toVersion: "2.0.0" });
       if ("errors" in updated) throw new Error(`update failed: ${updated.errors.join(" ")}`);
-      ok(
-        updated.record.status !== "enabled" || !updated.record.grantedPermissions.includes("network"),
+      // Low #70: the required workflow is a fresh review, which the
+      // store reaches by leaving the updated plugin disabled (see
+      // updatePlugin's networkScopeChanged gate). Assert exactly
+      // that — a weaker "not enabled OR no network grant" disjunction
+      // also passes when the plugin stays enabled having merely lost
+      // its network grant, a state the review workflow never sanctions.
+      strictEqual(
+        updated.record.status,
+        "disabled",
         "a widened host scope under a carried-over network grant must wait for a fresh review " +
           `(got status ${updated.record.status}, grants ${updated.record.grantedPermissions.join(",")})`,
       );
-      // And the composed host handler, bound the way the panel binds it
-      // (identity.networkHosts from the CURRENT record), must not serve
-      // the unreviewed host while no network grant is live. The stub
-      // fetch proves reachability without touching the network.
-      const stubFetch = (async () =>
-        new Response(JSON.stringify({ ok: true }), {
-          headers: { "content-type": "application/json" },
-        })) as unknown as typeof fetch;
-      const handler = createHostFetchHandler({
-        allowedOrigins: updated.record.manifest.networkHosts ?? [],
-        fetchImpl: stubFetch,
-      });
-      if (updated.record.status === "enabled" && updated.record.grantedPermissions.includes("network")) {
-        // Only reachable on the vulnerable code path; kept as the
-        // executable half of the demonstration above.
-        const served = (await handler("titer.fetch", { url: "https://b.example/x" })) as { status: number };
-        strictEqual(served.status, 200, "pre-fix demonstration: b.example is fetched with no fresh review");
-      }
     } finally {
       l7Cleanup(id);
     }
