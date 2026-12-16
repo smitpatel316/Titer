@@ -35,7 +35,7 @@ test("roundtrip_hlx: save through the bridge, reopen cell-identical, duplicate n
     const back = await app.native.readText("/mock/home/roundtrip.hlx");
     const parsed = app.projectFile.parseProjectText(back);
     if ("error" in parsed) return { error: parsed.error };
-    const tables = Object.values(parsed.project.nodes)
+    const tables = (Object.values(parsed.project.nodes) as Array<{ type: string; name: string; data: { columns: string[]; rows: string[][] } }>)
       .filter((n: { type: string }) => n.type === "table")
       .map((n: { name: string; data: { columns: string[]; rows: string[][] } }) => ({
         name: n.name, columns: n.data.columns, rows: n.data.rows,
