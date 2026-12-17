@@ -671,6 +671,9 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   let skippedCells = 0;
   let formulaCells = 0;
   let unresolvedStrings = 0;
+  let duplicateRows = 0;
+  let duplicateCells = 0;
+  const seenRowIndexes = new Set<number>();
   let matchedRows = 0;
   let matchedCells = 0;
   for (const rowMatch of sheetXml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
@@ -697,6 +700,14 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
     }
     while (rows.length <= rowIndex) rows.push([]);
     const row = rows[rowIndex];
+    // A repeated row number writes into the row already read, merging
+    // its cells over the earlier ones (cells it doesn't mention keep
+    // the earlier values). The values stay as they fell out, but the
+    // merge is named below instead of passing silently — every other
+    // anomaly in this reader earns a note.
+    if (seenRowIndexes.has(rowIndex)) duplicateRows++;
+    else seenRowIndexes.add(rowIndex);
+    const seenCols = new Set<number>();
     let nextCol = 0;
     for (const cellMatch of rowInner.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       matchedCells++;
@@ -713,6 +724,11 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
         skippedCells++;
         continue;
       }
+      // A repeated cell reference in one row element overwrites the
+      // earlier cell (last value kept, named below). Padding blanks
+      // from `while` below are not writes, so only this set counts.
+      if (seenCols.has(col)) duplicateCells++;
+      else seenCols.add(col);
       while (row.length <= col) row.push("");
       const type = attrOf(cellAttrs, "t");
       const cached = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1];
@@ -814,6 +830,14 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   if (unresolvedStrings > 0)
     notes.push(
       `${unresolvedStrings} cell${unresolvedStrings === 1 ? "" : "s"} referenced a shared string that isn't in the file and ${unresolvedStrings === 1 ? "was" : "were"} left blank.`,
+    );
+  if (duplicateRows > 0)
+    notes.push(
+      `${duplicateRows} row${duplicateRows === 1 ? "" : "s"} repeated a row number that was already read — its cells were merged into the earlier row, with later values kept where both rows named the same cell.`,
+    );
+  if (duplicateCells > 0)
+    notes.push(
+      `${duplicateCells} cell${duplicateCells === 1 ? "" : "s"} repeated a cell reference already read in its row — the last value was kept.`,
     );
   return { sheet: { name: sheets[0].name, rows }, otherSheets: sheets.slice(1).map((s) => s.name), notes };
 }

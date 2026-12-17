@@ -639,6 +639,41 @@ fn lookup<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
+/// One warning per TEXT keyword repeated with the same spelling
+/// (modulo surrounding space): earlier values were silently shadowed
+/// by whichever occurrence `lookup`'s sweep-117/118 precedence keeps.
+/// Case-variant spellings are not named. The warning names only the
+/// key and its count — never a raw value: warnings are forwarded
+/// unchanged into the tool-facing import summary (CR #300 Minor), so
+/// embedding a retained value would also have to reproduce lookup's
+/// exact-spelling tier here. The headerless fallback pairs come from
+/// the crate's deduplicated map and must not be passed in (the call
+/// site gates on the chain walk): their counts/order are not the
+/// original TEXT order. First-seen key order is kept via `seen`;
+/// `index` maps each trimmed key to its `seen` slot so distinct-key
+/// scans stay linear, not quadratic (CR #300).
+fn duplicate_keyword_warnings(pairs: &[(String, String)]) -> Vec<String> {
+    let mut seen: Vec<(String, usize)> = Vec::new();
+    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (key, _) in pairs {
+        let key = key.trim();
+        if let Some(&i) = index.get(key) {
+            seen[i].1 += 1;
+        } else {
+            index.insert(key.to_string(), seen.len());
+            seen.push((key.to_string(), 1));
+        }
+    }
+    seen.iter()
+        .filter(|(_, count)| *count > 1)
+        .map(|(key, count)| {
+            format!(
+                "TEXT keyword \"{key}\" appears {count} times in this dataset — earlier values were shadowed."
+            )
+        })
+        .collect()
+}
+
 fn lookup_usize(pairs: &[(String, String)], key: &str) -> Result<Option<usize>, String> {
     match lookup(pairs, key) {
         None => Ok(None),
@@ -2117,6 +2152,14 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
         let mut parameters = Vec::with_capacity(par);
         let mut columns: Vec<Vec<f32>> = Vec::with_capacity(par);
         let mut warnings: Vec<String> = Vec::new();
+        // CR #300: only the chain walk's original TEXT pairs carry true
+        // duplicate counts/order. The headerless fallback above comes
+        // from the crate's already-deduplicated keyword map (exact
+        // duplicates already collapsed, iteration sorted), so counting
+        // it would misreport both occurrences and order.
+        if chain_has_dataset {
+            warnings.extend(duplicate_keyword_warnings(&selected_pairs));
+        }
         let mut legacy_notes: Vec<String> = Vec::new();
         for (i, name) in names.iter().enumerate() {
             let n = i + 1;
@@ -2465,6 +2508,80 @@ mod tests {
             }
         }
         None
+    }
+
+    #[test]
+    fn duplicate_keywords_named_last_kept() {
+        // Same spelling repeated (modulo surrounding space): one
+        // warning per key, in first-seen order, naming no raw value
+        // (CR #300 Minor: warnings reach the tool-facing summary).
+        let pairs: Vec<(String, String)> = [
+            ("$P1N", "CD4"),
+            ("$PAR", "2"),
+            (" $P1N ", "EVIL"),
+            ("$P1N", "FINAL"),
+            ("$p1n", "variant"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let warnings = duplicate_keyword_warnings(&pairs);
+        assert_eq!(
+            warnings,
+            vec![
+                "TEXT keyword \"$P1N\" appears 3 times in this dataset — earlier values were shadowed."
+            ],
+            "exact-spelling repeats named once; case variant not counted: {warnings:?}"
+        );
+        // No repeats: silent. Empty input: silent.
+        assert!(duplicate_keyword_warnings(&[("$PAR".into(), "2".into())]).is_empty());
+        assert!(duplicate_keyword_warnings(&[]).is_empty());
+    }
+
+    #[test]
+    fn duplicate_keyword_warnings_cr300_no_raw_value() {
+        // CR #300 pins: (1) no raw keyword value in the warning (the
+        // Minor: warnings are forwarded into the MCP-facing summary);
+        // (2) the padded-variant case names no wrong retained value —
+        // lookup's exact tier keeps $P1R=100, not the padded 200, and
+        // the count-only message cannot misreport either; (3) many
+        // distinct keys stay first-seen ordered (hash-index path).
+        let pairs: Vec<(String, String)> = [
+            ("CUSTOM", "SECRET1"),
+            ("$P1R", "100"),
+            (" $P1R ", "200"),
+            ("CUSTOM", "SECRET2"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let warnings = duplicate_keyword_warnings(&pairs);
+        assert_eq!(
+            warnings,
+            vec![
+                "TEXT keyword \"CUSTOM\" appears 2 times in this dataset — earlier values were shadowed.",
+                "TEXT keyword \"$P1R\" appears 2 times in this dataset — earlier values were shadowed.",
+            ],
+            "count-only warnings in first-seen order: {warnings:?}"
+        );
+        for w in &warnings {
+            for raw in ["SECRET1", "SECRET2", "100", "200"] {
+                assert!(!w.contains(raw), "warning must not embed raw value {raw:?}: {w}");
+            }
+        }
+        let mut many: Vec<(String, String)> =
+            (0..200).map(|i| (format!("K{i}"), "v".to_string())).collect();
+        many.push(("K0".to_string(), "again".to_string()));
+        many.push(("K199".to_string(), "again".to_string()));
+        let many_warnings = duplicate_keyword_warnings(&many);
+        assert_eq!(
+            many_warnings,
+            vec![
+                "TEXT keyword \"K0\" appears 2 times in this dataset — earlier values were shadowed.",
+                "TEXT keyword \"K199\" appears 2 times in this dataset — earlier values were shadowed.",
+            ],
+            "distinct-key order preserved: {many_warnings:?}"
+        );
     }
 
     #[test]
