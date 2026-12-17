@@ -77,15 +77,22 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
   // dialog could be closed, re-picked, or double-saved underneath.
   const [busy, setBusy] = React.useState(false);
   const busyRef = React.useRef(false);
-  const runBusy = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
-    if (busyRef.current) return undefined;
+  const beginBusy = (): boolean => {
+    if (busyRef.current) return false;
     busyRef.current = true;
     setBusy(true);
+    return true;
+  };
+  const endBusy = () => {
+    busyRef.current = false;
+    setBusy(false);
+  };
+  const runBusy = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    if (!beginBusy()) return undefined;
     try {
       return await fn();
     } finally {
-      busyRef.current = false;
-      setBusy(false);
+      endBusy();
     }
   };
   const open = selector?.kind === "converter";
@@ -142,26 +149,35 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     }
   };
 
-  const pickPrismFile = () =>
-    runBusy(async () => {
+  const pickPrismFile = async () => {
+    // Busy spans the panel itself, not just opening it: the picked
+    // callback lands later, and a second click meanwhile stacked a
+    // second listener/panel (sweep 133).
+    if (!beginBusy()) return;
     if (native.isNative) {
       // Listen first, then open the panel — the same non-blocking pattern
       // as Import Prism File (Nov 9 deadlock fix).
-      const off = await native.onPrismFilePicked(async (path) => {
-        off();
-        if (!path) return;
-        try {
-          await convertPrismFile(
-            await withGuiReadTimeout(() => native.readPrismBytes(path), path),
-            fileTitle(path),
-          );
-        } catch (err) {
-          const recourse = tccImportRecourse(path, err, native.isMac);
-          setPrivacyRecourse(recourse !== null);
-          setError(recourse?.message ?? `“${path}” couldn't be read.`);
-        }
-      });
-      await native.choosePrismFile(defaultSaveFolder("projects", ""));
+      try {
+        const off = await native.onPrismFilePicked(async (path) => {
+          off();
+          try {
+            if (!path) return;
+            await convertPrismFile(
+              await withGuiReadTimeout(() => native.readPrismBytes(path), path),
+              fileTitle(path),
+            );
+          } catch (err) {
+            const recourse = tccImportRecourse(path, err, native.isMac);
+            setPrivacyRecourse(recourse !== null);
+            setError(recourse?.message ?? `“${path}” couldn't be read.`);
+          } finally {
+            endBusy();
+          }
+        });
+        await native.choosePrismFile(defaultSaveFolder("projects", ""));
+      } catch {
+        endBusy();
+      }
       return;
     }
     const input = document.createElement("input");
@@ -169,14 +185,23 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     input.accept = ".prism";
     input.onchange = () => {
       const file = input.files?.[0];
-      if (!file) return;
+      if (!file) {
+        endBusy();
+        return;
+      }
       const reader = new FileReader();
-      reader.onload = () => void convertPrismFile(new Uint8Array(reader.result as ArrayBuffer), file.name);
-      reader.onerror = () => setError(`“${file.name}” couldn't be read.`);
+      reader.onload = () => {
+        void convertPrismFile(new Uint8Array(reader.result as ArrayBuffer), file.name).finally(endBusy);
+      };
+      reader.onerror = () => {
+        setError(`“${file.name}” couldn't be read.`);
+        endBusy();
+      };
       reader.readAsArrayBuffer(file);
     };
+    input.oncancel = () => endBusy();
     input.click();
-    });
+  };
 
   const convertCurrentProject = (format: "prism" | "pzfx") =>
     runBusy(async () => {
