@@ -84,7 +84,7 @@
 // paths, never to a component cleanup that React may run speculatively.
 
 import { dispatchPluginCommand, requirePluginCommand } from "./ipc-guard";
-import { verifyRecordAttestation, type PinnedPublisherKey } from "./publisher-attestation";
+import { sha256HexSync, verifyRecordAttestation, type PinnedPublisherKey } from "./publisher-attestation";
 import { checkCapability, CapabilityDeniedError, KNOWN_COMMANDS, type TiterCommand } from "./capabilities";
 import type { PluginPermission } from "./manifest";
 import type { PluginRecord } from "./loader";
@@ -398,15 +398,35 @@ export function launchPluginWebview(
   // a source we do not have. Refuse loud; panel recovery re-downloads
   // the source. An attested analysis-only plugin (no entry) still
   // launches with no source, as before.
-  if (attestation.attested && record.manifest.entry !== undefined && record.entrySource === undefined) {
+  // Sweep 135: recovery hands that re-downloaded source in as
+  // `opts.source` — accept it when it hashes to the record's signed
+  // `entrySha256` (the signature above already verified that hash),
+  // so an over-cap signed entry has a launch path that does not
+  // require persisting it. A non-matching substitute still refuses.
+  const recoveredAttestedSource =
+    attestation.attested &&
+    record.entrySource === undefined &&
+    opts.source !== undefined &&
+    record.entrySha256 !== undefined &&
+    sha256HexSync(opts.source) === record.entrySha256
+      ? opts.source
+      : undefined;
+  if (
+    attestation.attested &&
+    record.manifest.entry !== undefined &&
+    record.entrySource === undefined &&
+    recoveredAttestedSource === undefined
+  ) {
     return {
       error:
         `Refusing to launch “${record.manifest.id}”: its signed entry file is not in the ` +
-        `installed record (it may have been too large to persist). Reinstall or recover the ` +
-        `panel to restore it.`,
+        `installed record (it may have been too large to persist). Recover the panel to ` +
+        `re-download it.`,
     };
   }
-  const attestedSource = attestation.attested ? (record.entrySource ?? "") : undefined;
+  const attestedSource = attestation.attested
+    ? (record.entrySource ?? recoveredAttestedSource ?? "")
+    : undefined;
   if (attestedSource !== undefined && opts.source !== undefined && opts.source !== attestedSource) {
     return {
       error:
