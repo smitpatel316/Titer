@@ -96,7 +96,8 @@ export function searchProject(
       for (const column of node.data.columns) note("column", column);
       for (const row of node.data.rows) {
         note("row title", cellText(row[0] ?? null));
-        for (const cell of row) note("cell", cellText(cell));
+        // Column 0 is the row title, counted above — not also a cell.
+        for (const cell of row.slice(1)) note("cell", cellText(cell));
       }
       note("note", node.data.notes ?? null);
     }

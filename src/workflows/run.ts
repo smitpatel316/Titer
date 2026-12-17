@@ -117,8 +117,62 @@ export function applyCleanOps(data: TableData, ops: CleanOp[]): TableData {
   let next = data;
   for (const op of ops) {
     if (op.op === "drop-empty-rows") {
-      const kept = next.rows.filter((row) => row.slice(1).some((cell) => cell != null && String(cell).trim() !== ""));
-      if (kept.length !== next.rows.length) next = { ...next, rows: kept };
+      const keptIdx: number[] = [];
+      next.rows.forEach((row, r) => {
+        if (row.slice(1).some((cell) => cell != null && String(cell).trim() !== "")) keptIdx.push(r);
+      });
+      if (keptIdx.length !== next.rows.length) {
+        // Dropping rows moves every positional annotation with its row —
+        // excluded cells, cell backgrounds, row-group bands and the
+        // linked-paste anchor — exactly as the grid's structural edits
+        // remap them (table-data.ts). Carrying the old "row,col" keys
+        // over unchanged would silently exclude/paint a different cell.
+        const newRowOf = new Map(keptIdx.map((r, i) => [r, i] as const));
+        const remapKey = (key: string): string | null => {
+          const comma = key.indexOf(",");
+          const nr = comma < 0 ? undefined : newRowOf.get(Number(key.slice(0, comma)));
+          return nr === undefined ? null : `${nr},${key.slice(comma + 1)}`;
+        };
+        const excluded = next.excluded?.flatMap((k) => {
+          const nk = remapKey(k);
+          return nk ? [nk] : [];
+        });
+        const cellBackgrounds = next.cellBackgrounds
+          ? Object.fromEntries(
+              Object.entries(next.cellBackgrounds).flatMap(([k, v]) => {
+                const nk = remapKey(k);
+                return nk ? [[nk, v] as const] : [];
+              }),
+            )
+          : undefined;
+        let rowGroups = next.rowGroups;
+        if (rowGroups) {
+          const keptSet = new Set(keptIdx);
+          let start = 0;
+          const bands = rowGroups.flatMap((b) => {
+            let count = 0;
+            for (let r = start; r < start + b.count; r++) if (keptSet.has(r)) count++;
+            start += b.count;
+            return count > 0 ? [{ ...b, count }] : [];
+          });
+          rowGroups = bands.length ? bands : undefined;
+        }
+        let linkedPaste = next.linkedPaste;
+        if (linkedPaste) {
+          const nr = newRowOf.get(linkedPaste.row);
+          // The anchor row itself dropped: the region no longer lines
+          // up with its source, so the link goes (the grid's rule).
+          linkedPaste = nr === undefined ? undefined : { ...linkedPaste, row: nr };
+        }
+        next = {
+          ...next,
+          rows: keptIdx.map((r) => next.rows[r]),
+          excluded: excluded?.length ? excluded : undefined,
+          cellBackgrounds: cellBackgrounds && Object.keys(cellBackgrounds).length ? cellBackgrounds : undefined,
+          rowGroups,
+          linkedPaste,
+        };
+      }
     } else if (op.op === "exclude-non-numeric") {
       const excluded = new Set(next.excluded ?? []);
       let added = false;
