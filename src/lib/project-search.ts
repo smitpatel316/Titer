@@ -4,6 +4,7 @@
 // The search is pure and over the whole project: a sheet's name, a table's
 // column names, row titles, cell values and notes, and its floating notes.
 
+import { ANALYSES } from "../stats";
 import type { NodeType, ProjectNode, SheetHighlight } from "../store/types";
 import { SHEET_HIGHLIGHT_STYLE } from "../store/types";
 
@@ -77,11 +78,19 @@ export function searchProject(
       if (!snippet) snippet = snippetOf(text);
     };
     note("name", node.name);
-    // An analysis also matches by its test's name (seq 347), both spellings in
-    // one text so "one way anova" and "one-way-anova" each hit once.
+    // An analysis also matches by its test's name (seq 347): the displayed
+    // test label, the spaced words, and the raw type id in one text, so
+    // "One-way ANOVA", "one way anova", and "anova" each hit once.
     if (node.type === "analysis") {
       const raw = node.analysisType ?? node.pluginAnalysisId ?? "";
-      if (raw) note("type", `${raw.replace(/-/g, " ")} (${raw})`);
+      if (raw) {
+        const spaced = raw.replace(/-/g, " ");
+        const label = raw in ANALYSES ? ANALYSES[raw as keyof typeof ANALYSES].label : undefined;
+        const labelSpaced = label?.replace(/-/g, " ");
+        note("type", label && labelSpaced && label.toLowerCase() !== labelSpaced.toLowerCase()
+          ? `${label} / ${labelSpaced} (${raw})`
+          : `${label ?? spaced} (${raw})`);
+      }
     }
     if (node.type === "table" && node.data) {
       for (const column of node.data.columns) note("column", column);

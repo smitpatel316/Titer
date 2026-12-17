@@ -943,7 +943,7 @@ export function createEvalDedupe() {
  *  once when it reaches the front — the shell discards its late result —
  *  so a cancelled caller never wedges the queue. */
 export async function serveR(
-  evaluate: (code: string, vectors?: BinVectorPayload[]) => Promise<RVector>,
+  evaluate: (code: string, vectors?: BinVectorPayload[], signal?: AbortSignal) => Promise<RVector>,
 ) {
   // The engine (re)started: until it says it is ready, no request may be
   // sent straight to it (R3-03). The shell clears its `ready` flag here,
@@ -965,7 +965,7 @@ export async function serveR(
       // old page's evaluations are dead with it — still runs.
       if (!dedupeEval(id)) return;
       queue
-        .enqueue(() => evaluate(code, vectors ?? undefined), id)
+        .enqueue((signal) => evaluate(code, vectors ?? undefined, signal), id)
         .then(
           (values) => invoke("r_result", { id, values }),
           (err: unknown) =>

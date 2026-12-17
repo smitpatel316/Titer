@@ -1168,10 +1168,11 @@ export async function evalPluginNamedVector(code: string, opts?: EvalOptions): P
 export async function evalNamedVectorWithVectors(
   code: string,
   vectors?: BinVectorPayload[],
+  signal?: AbortSignal,
 ): Promise<RVector> {
   if (vectors?.length) await materializeBinaryVectors(vectors);
   else if (code.includes(".__titer_bin__")) await materializeBinaryEntries([], false);
-  return evalNamedVectorIn(code, undefined, false, true);
+  return evalNamedVectorIn(code, undefined, false, true, signal);
 }
 
 async function evalNamedVectorIn(
@@ -1179,6 +1180,7 @@ async function evalNamedVectorIn(
   opts: EvalOptions | undefined,
   plugin: boolean,
   materialized = false,
+  queueSignal?: AbortSignal,
 ): Promise<RVector> {
   if (plugin) {
     // Runtime interception for the routes the plugin-environment shadows
@@ -1213,6 +1215,12 @@ async function evalNamedVectorIn(
     return remoteWithBinary(code, { timeoutMs, graceMs, signal: opts?.signal }, freshEnvEvalExpression);
   }
   const webR = await startR();
+  // Cancelled while the boot was in flight (the engine queue recorded it on
+  // this request's signal): no watchdog entry existed yet for the interrupt
+  // path to abort, so skip the evaluation entirely instead of running a
+  // calculation whose caller already gave up — and blocking the queue
+  // behind it until it finishes or times out.
+  if (queueSignal?.aborted) throw new EvalCancelledError();
   const shelter = await new webR.Shelter();
   try {
     const evaluate = (c: string) =>
@@ -1225,7 +1233,7 @@ async function evalNamedVectorIn(
           });
           return (await result.toJs()) as { names: string[] | null; values: number[] };
         })(),
-        { timeoutMs, graceMs, signal: opts?.signal, onTrigger: interruptR },
+        { timeoutMs, graceMs, signal: queueSignal ?? opts?.signal, onTrigger: interruptR },
       );
     // `materialized` code came from a project window with its payloads
     // already written resident; its placeholders are inside the wrapped

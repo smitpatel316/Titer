@@ -786,6 +786,26 @@ export async function interceptPluginCall(
       `Plugin “${session.pluginId}” is disabled — its webview was torn down, so no call gets through.`,
     );
   }
+  // The payload walks below read enumerable properties, which can invoke
+  // caller getters — a getter can tear this session down (or disable the
+  // plugin) mid-walk. Re-assert liveness after each walk: after the
+  // argument walk, before any host work starts; after the result walk,
+  // before the success is recorded and returned.
+  const assertSessionLive = (): void => {
+    if (session.status !== "running" || activeWebviews.get(session.pluginId) !== session) {
+      throw new CapabilityDeniedError(
+        command,
+        `Plugin “${session.pluginId}” is not running — its webview was torn down, so no call gets through.`,
+      );
+    }
+    if (!session.checkEnabled()) {
+      teardownPluginWebview(session.pluginId);
+      throw new CapabilityDeniedError(
+        command,
+        `Plugin “${session.pluginId}” is disabled — its webview was torn down, so no call gets through.`,
+      );
+    }
+  };
   const timeoutMs = resolvePluginCallTimeoutMs(command, opts.timeoutMs);
   const maxPayloadChars = positiveOr(opts.maxPayloadChars, PLUGIN_CALL_MAX_PAYLOAD_CHARS);
   try {
@@ -803,6 +823,14 @@ export async function interceptPluginCall(
     };
     requirePluginCommand(ctx, command);
     assertPayloadWithinCap(args, maxPayloadChars, "arguments");
+    // The argument walk may have run caller getters: the session may be
+    // torn down now, and the live grants may have changed under it.
+    // Re-assert both before dispatching — no host work starts for a dead
+    // session or under grants a getter revoked mid-walk.
+    assertSessionLive();
+    ctx.grantedPermissions = resolveLiveGrantedPermissions(session);
+    ctx.declaredPermissions = resolveLiveDeclared(session);
+    requirePluginCommand(ctx, command);
     // Arm revocation (and the timeout, when one applies) before the
     // host starts, so no host work runs unobserved.
     let rejectRevoked: (err: Error) => void = () => {};
@@ -856,6 +884,10 @@ export async function interceptPluginCall(
         );
       }
       assertPayloadWithinCap(result, maxPayloadChars, "result");
+      // The result walk may have run host-result getters that tore the
+      // session down after the settle check above: re-assert before
+      // recording a success and returning the result.
+      assertSessionLive();
       session.calls++;
       return result;
     } finally {
