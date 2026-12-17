@@ -54,6 +54,9 @@ check("minor ticks: pad shrinks instead of pushing past the 1000-major cap", () 
   ok(vals.every((v) => v > -20 && v < 9020), "window shrunk toward the extent, not the full pad");
   // Control: an extent itself over the cap still computes nothing.
   deepStrictEqual(computedMinorTickvals({ type: "linear", dtick: 10, tick0: 0 }, [0, 20000]), []);
+  // A subnormal dtick overflows the tick indices to Infinity (count
+  // NaN): computes nothing, never loops (CodeRabbit, PR #295).
+  deepStrictEqual(computedMinorTickvals({ type: "linear", dtick: 1e-310, tick0: 0 }, [10, 20]), []);
   // Control: the ordinary padded window is unchanged in kind.
   const small = computedMinorTickvals({ type: "linear", dtick: 10, tick0: 0 }, [0, 1000]);
   ok(small.some((v) => v < -10) && small.some((v) => v > 1010), "small span keeps its 10% pad");
@@ -123,8 +126,8 @@ check("bubble: bubbleMaxSize 1e9 clamps to 200, 0.001 to 4", () => {
   strictEqual(Math.max(...sizesFor(40)), 40, "control: in-range max untouched");
 });
 
-// ── 6/7: inset connectgaps:false separators only at missing points ────
-check("inset: connectgaps:false joins across out-of-window points, breaks at missing", () => {
+// ── 6/7: inset separators at any skipped index ────────────────────────
+check("inset: connectgaps:false breaks at missing and out-of-window skips alike", () => {
   const options = {
     ...DEFAULT_GRAPH_OPTIONS,
     inset: { xMin: 0, xMax: 3, yMin: 0, yMax: 10, xDomain: [0.7, 0.95] as [number, number], yDomain: [0.7, 0.95] as [number, number] },
@@ -137,8 +140,8 @@ check("inset: connectgaps:false joins across out-of-window points, breaks at mis
     withInset(fig, options);
     return (fig.data as Trace[]).find((t) => t.xaxis === "x2")!;
   };
-  deepStrictEqual(copyOf([0, 100, 2, 3]).y, [0, 2, 3], "skipped point was valid, just outside the window: no separator");
-  deepStrictEqual(copyOf([0, null, 2, 3]).y, [0, null, 2, 3], "control: skipped point was missing: separator kept");
+  deepStrictEqual(copyOf([0, 100, 2, 3]).y, [0, null, 2, 3], "skipped point outside the window: separator, no false segment joining its neighbours");
+  deepStrictEqual(copyOf([0, null, 2, 3]).y, [0, null, 2, 3], "skipped point missing: separator kept");
 });
 
 // ── 7: figure keyboard zoom-out at the floor is a no-op ───────────────
