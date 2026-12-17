@@ -133,6 +133,8 @@ export function FigureView({ node }: { node: ProjectNode }) {
   panelsRef.current = panels;
   const gridRef = React.useRef(grid);
   gridRef.current = grid;
+  const nodesRef = React.useRef(nodes);
+  nodesRef.current = nodes;
   const figureSize = node.figureSize ?? { ...DEFAULT_FIGURE_SIZE };
   const labelStyle = node.labelStyle ?? { ...DEFAULT_LABEL_STYLE };
   const figureTitle = node.figureTitle ?? "";
@@ -180,18 +182,23 @@ export function FigureView({ node }: { node: ProjectNode }) {
   React.useEffect(() => {
     registerFigureDropHandler(async (source, target: FigureDropTargetRef) => {
       if (target.figureId !== node.id) return false;
-      const graphIds = new Set(
-        Object.values(nodes)
-          .filter((n) => n.type === "graph")
-          .map((n) => n.id),
-      );
-      const plan = planFigureDrop(panels, grid, source, target, graphIds);
+      const graphIdsOf = (ns: typeof nodes) =>
+        new Set(
+          Object.values(ns)
+            .filter((n) => n.type === "graph")
+            .map((n) => n.id),
+        );
+      let plan = planFigureDrop(panels, grid, source, target, graphIdsOf(nodes));
       if (!plan) return false;
-      if (
-        plan.needsConfirm &&
-        !(await confirmReplace(plan.needsConfirm.title, plan.needsConfirm.detail))
-      )
-        return false;
+      if (plan.needsConfirm) {
+        if (!(await confirmReplace(plan.needsConfirm.title, plan.needsConfirm.detail))) return false;
+        // An edit landing during the confirm (e.g. an MCP figure update)
+        // must not be overwritten by the plan computed before it (Med #28,
+        // seq794): re-plan against the latest panels/grid/nodes and commit
+        // that — or refuse the drop when the target no longer stands.
+        plan = planFigureDrop(panelsRef.current, gridRef.current, source, target, graphIdsOf(nodesRef.current));
+        if (!plan || plan.needsConfirm) return false;
+      }
       setPanels(plan.panels);
       return true;
     });
