@@ -1205,12 +1205,14 @@ mod tests {
         gate.begin("project-1", "figure-svg");
         let order = Arc::new(Mutex::new(Vec::new()));
         let (tx, rx) = std::sync::mpsc::channel::<u64>();
+        let rx = Arc::new(Mutex::new(rx));
         let handle_slot: Arc<Mutex<Option<std::thread::JoinHandle<()>>>> =
             Arc::new(Mutex::new(None));
         let first = {
             let factory_gate = gate.clone();
             let factory_order = order.clone();
             let handle_slot = handle_slot.clone();
+            let factory_rx = rx.clone();
             gate.enqueue_picker("project-2", "first", move |_| {
                 let competitor = {
                     let gate = factory_gate.clone();
@@ -1223,13 +1225,19 @@ mod tests {
                 };
                 *handle_slot.lock().unwrap() = Some(competitor);
                 assert!(
-                    rx.recv_timeout(std::time::Duration::from_millis(200)).is_err(),
+                    factory_rx
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(std::time::Duration::from_millis(200))
+                        .is_err(),
                     "competing picker minted/enqueued while the first factory ran (FIFO inversion)"
                 );
                 recorder(&factory_order, "first")
             })
         };
         let second = rx
+            .lock()
+            .unwrap()
             .recv_timeout(std::time::Duration::from_secs(5))
             .expect("competing picker never enqueued after the first");
         if let Some(handle) = handle_slot.lock().unwrap().take() {
