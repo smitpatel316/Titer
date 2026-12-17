@@ -7,6 +7,13 @@
 // with the bootstrap inlined — the form the `hash` mode authorizes by
 // SHA-256. Keep them in sync when public/ changes; a stale fixture
 // would prove only the pre-598 external-script architecture.
+// fixture/index.html is the host page every mode loads first (it loads
+// host.js after the sandboxed #plugin frame; host.js's tail driver
+// queries #plugin and posts the embedded entry source as
+// titer-plugin-init — the source must be sent from the host page, never
+// fetched whole into the frame); fixture/plugin-modified.html is the
+// hash file with one tampered bootstrap byte, so modified mode must
+// fail the sha256 CSP. (Low#2, r4852196953.)
 //
 // Usage:
 //   swift probe.swift <fixture-dir> [header|control|hash|modified] [sha256-hash]
