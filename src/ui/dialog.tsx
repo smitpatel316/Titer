@@ -189,23 +189,12 @@ export function Dialog({
     if (!open && dialog.open) {
       dialog.close(); // restores focus to the invoker natively
       isOpenRef.current = false;
-      // Sweep 134: the controlled close had no fallback — when the
-      // invoker was disabled/hidden/unmounted while open, native
-      // restore dropped focus to <body> (the unmount path already
-      // fell back). Land on the first live candidate instead.
-      const active = document.activeElement;
-      if (!active || active === document.body || !isLiveFocusCandidate(active)) {
-        const target = firstConnected([invokerRef.current, lastOutsideFocus], (el) => isLiveFocusCandidate(el));
-        // Defer past the layer-tree commit: focusing synchronously in
-        // the close span is the seq-750 crash shape (WebKit
-        // didCommitLayerTree SIGSEGV, reproduced 3/3 GUI gate runs
-        // on staging/2.7.1 vs 102/102 on v2.7.0).
-        if (target instanceof HTMLElement) {
-          requestAnimationFrame(() => {
-            if (isLiveFocusCandidate(target)) target.focus();
-          });
-        }
-      }
+      // Sweep 134 controlled-close focus fallback REMOVED at gate:
+      // focusing after dialog.close() reproduced the seq-750 WebKit
+      // didCommitLayerTree SIGSEGV 3/3 GUI runs on staging/2.7.1
+      // (13/32/62 of 102) vs 102/102 on v2.7.0 and 102/102 with
+      // dialog.tsx at main; rAF deferral did not cure it. Native
+      // restore stands until seq 750 is root-caused.
     }
   }, [open]);
 
