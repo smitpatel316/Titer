@@ -328,6 +328,10 @@ if [ "$FREE_GB" -ge 5 ]; then
       echo "DMG_PROOF_ABORTED backup failed or unresolved backup unpreserved, live profile untouched"
       leg_fail 1
     else
+      # Low#7: recorded so the absent-before restore below can tell a
+      # proof-written discovery.json (mtime >= proof open) from one the
+      # installed app created while the proof waited.
+      PROOF_OPEN_EPOCH=$(date +%s)
       open "$PROOF_DIR/Titer.app"
       sleep 25
       PROOF_PID=$(ps -ax -o pid=,command= | grep -F "titer-2025-gate-dmg-proof/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
@@ -362,8 +366,24 @@ if [ "$FREE_GB" -ge 5 ]; then
         leg_fail 1
       elif [ "$PROOF_BACKUP_PRESENT" = "1" ]; then
         mkdir -p "$(dirname "$LIVE_DISCOVERY")" && cp "$PROOF_BACKUP" "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_RESTORED $LIVE_DISCOVERY" || { echo "LIVE_PROFILE_RESTORE_FAIL backup=$PROOF_BACKUP"; leg_fail 1; }
+      elif [ ! -e "$LIVE_DISCOVERY" ]; then
+        echo "LIVE_PROFILE_ABSENT_RESTORED (still absent)"
       else
-        rm -f "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_ABSENT_RESTORED (removed proof discovery.json)"
+        # Low#7: absent-before must not blind-delete — the file now
+        # present may be the installed app's discovery, created while
+        # the proof waited (the installed server does not republish
+        # after a delete, so connections fail until a toggle/restart).
+        # Remove only proof-owned writes: installed app not running at
+        # restore AND mtime at/after proof open. Otherwise preserve
+        # the file as-is and abort the leg, like the F5 branch above.
+        discovery_mtime=$(stat -f %m "$LIVE_DISCOVERY" 2>/dev/null || stat -c %Y "$LIVE_DISCOVERY" 2>/dev/null || echo 0)
+        smit_now=$(ps -ax -o pid=,command= | grep -F "/Applications/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
+        if [ -z "$smit_now" ] && [ "$discovery_mtime" -ge "${PROOF_OPEN_EPOCH:-0}" ]; then
+          rm -f "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_ABSENT_RESTORED (removed proof discovery.json)"
+        else
+          echo "DMG_PROOF_ABORTED discovery ownership unverified (installed-app pid at restore: ${smit_now:-none}, mtime=$discovery_mtime, proof_open=${PROOF_OPEN_EPOCH:-0}); live profile left as-is"
+          leg_fail 1
+        fi
       fi
     fi
   fi
