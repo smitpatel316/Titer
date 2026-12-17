@@ -295,11 +295,11 @@ if [ "$FREE_GB" -ge 5 ]; then
     done
     # Newest first (bash 3.2 on macOS: no mapfile/sort -z).
     sorted_prev=()
-    for prev_backup in "${prev_backups[@]}"; do
+    for prev_backup in ${prev_backups[@]+"${prev_backups[@]}"}; do
       prev_mtime=$(stat -f %m "$prev_backup" 2>/dev/null || stat -c %Y "$prev_backup" 2>/dev/null || echo 0)
       inserted=0
       next_sorted=()
-      for kept in "${sorted_prev[@]}"; do
+      for kept in ${sorted_prev[@]+"${sorted_prev[@]}"}; do
         kept_mtime=$(stat -f %m "$kept" 2>/dev/null || stat -c %Y "$kept" 2>/dev/null || echo 0)
         if [ "$inserted" = "0" ] && [ "$prev_mtime" -ge "$kept_mtime" ]; then
           next_sorted+=("$prev_backup")
@@ -311,7 +311,7 @@ if [ "$FREE_GB" -ge 5 ]; then
       sorted_prev=("${next_sorted[@]}")
     done
     prev_index=0
-    for prev_backup in "${sorted_prev[@]}"; do
+    for prev_backup in ${sorted_prev[@]+"${sorted_prev[@]}"}; do
       prev_index=$((prev_index + 1))
       [ "$prev_index" -le "$PROOF_BACKUP_PREV_KEEP" ] && continue
       if rm -f "$prev_backup"; then
