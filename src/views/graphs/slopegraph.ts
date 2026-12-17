@@ -222,7 +222,12 @@ function build(
     const effRange = range > 0 ? range : span;
     const plotH = Math.max(60, options.height - 110);
     const minGap = (effRange * options.fontSize * 1.3) / plotH;
-    for (const ci of [0, 1]) {
+    // Opposite-extreme values (-1e308 beside 1e308) overflow the span
+    // and range to Infinity (sweep 133): minGap Infinity never trips
+    // the fit check below (Inf > Inf is false) and spaced a label to
+    // y=Infinity. Omit the labels whole, with the note, instead.
+    if (!Number.isFinite(effRange) || !Number.isFinite(minGap)) labelled = false;
+    for (const ci of labelled ? [0, 1] : []) {
       const side = items
         .flatMap((it) => it.pts.filter((p) => p.ci === ci).map((p) => ({ v: p.v, row: it.row })))
         .sort((a, b) => a.v - b.v);
