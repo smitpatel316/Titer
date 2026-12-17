@@ -26477,8 +26477,12 @@ check("Match preview draws the target graph with the matched options", () => {
   const targetMatched = asMatched(target, nodes);
   const exampleMatched = asMatched(example, nodes);
   type Trace = { mode?: string; name?: string; marker?: { size?: number | number[] } };
-  const everySize = (t: Trace | undefined, want: number) =>
-    t !== undefined && t.marker?.size !== undefined && (Array.isArray(t.marker.size) ? t.marker.size.length > 0 && t.marker.size : [t.marker.size]).every((s) => s === want);
+  const everySize = (t: Trace | undefined, want: number) => {
+    const size = t?.marker?.size;
+    if (size === undefined) return false;
+    const sizes = Array.isArray(size) ? size : [size];
+    return sizes.length > 0 && sizes.every((s) => s === want);
+  };
   const pointsTrace = (fig: { data: unknown[] }) =>
     (fig.data as Trace[]).find((tr) => tr.mode === "markers" && tr.name === "WT");
   const titleOf = (fig: { layout: Record<string, unknown> }) =>
