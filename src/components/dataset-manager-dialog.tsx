@@ -24,6 +24,23 @@ export function removalIndexForName(sets: readonly { name: string }[], name: str
   return sets.findIndex((s) => s.name === name);
 }
 
+/** Where the captured set sits in the latest list, by identity not
+ *  just name (sweep 133): duplicate names are legal, and first-match
+ *  by name removed the wrong twin when the list moved during the
+ *  confirm. The column signature pins the twin; a name-only match
+ *  stands only when it is unique. -1 = gone or ambiguous. */
+export function removalIndexForSet(
+  sets: readonly { name: string; columns: readonly number[] }[],
+  captured: { name: string; columns: readonly number[] },
+): number {
+  const sameColumns = (a: readonly number[], b: readonly number[]) =>
+    a.length === b.length && a.every((c, i) => c === b[i]);
+  const exact = sets.findIndex((s) => s.name === captured.name && sameColumns(s.columns, captured.columns));
+  if (exact >= 0) return exact;
+  const named = sets.flatMap((s, i) => (s.name === captured.name ? [i] : []));
+  return named.length === 1 ? named[0] : -1;
+}
+
 export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: ProjectNode; onClose: () => void }) {
   const data = node.data!;
   const type = node.tableType ?? "column";
@@ -38,8 +55,12 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
   // named set instead of trusting the index captured at click time.
   const [removing, setRemoving] = React.useState(false);
   const removingRef = React.useRef(false);
-  const latestRef = React.useRef({ data, sets });
-  latestRef.current = { data, sets };
+  // Sweep 133: the snapshot carries the table's identity too — the
+  // dialog outlives a table switch, and pairing the captured
+  // node.id with another table's latest data removed a set from
+  // the wrong table (or wrote one table's data into another).
+  const latestRef = React.useRef({ data, sets, nodeId: node.id, type, nodes });
+  latestRef.current = { data, sets, nodeId: node.id, type, nodes };
   // The graph type a one-graph-per-data-set creation starts from (seq 354):
   // the first type this table offers, changed in the footer picker. Types
   // that cannot show one set alone (they pick their own columns, or a
@@ -61,7 +82,7 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
   const at = Math.min(selected, sets.length - 1);
   const frozen = node.frozen;
   const move = (from: number, to: number) => {
-    if (frozen) return;
+    if (frozen || removingRef.current) return;
     // TITER-588 follow-up 2: the permutation travels with the edit, so the
     // analyses pinned by column index follow the moved columns (followTable
     // remaps their yColumn) instead of keeping the old slot.
@@ -71,7 +92,7 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
     setSelected(to);
   };
   const add = () => {
-    if (frozen) return;
+    if (frozen || removingRef.current) return;
     const next = addDataSet(data, type);
     updateTable(node.id, next, "Add Data Set");
     setSelected(sets.length);
@@ -81,38 +102,80 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
     const set = sets[at];
     if (!set) return;
     if (sets.length <= 1) return; // the button is disabled; the lib refuses too
+    // Sweep 133: capture the table identity with the set. The
+    // confirm queues behind the dialog gate, so by apply time the
+    // dialog may show another table, the set may have gained
+    // dependents/values the confirm never named, or a duplicate
+    // name may make first-match remove the wrong twin.
+    const capturedNodeId = node.id;
+    const capturedType = type;
+    const capturedSet = { name: set.name, columns: [...set.columns] };
     removingRef.current = true;
     setRemoving(true);
     try {
-      const dependents = dependentAnalyses(nodes, node.id, set.name);
-      if (dependents.length > 0) {
-        const names = dependents.map((n) => `“${n.name}”`).join(", ");
-        if (
-          !(await confirmDelete(
-            `Remove data set “${set.name}”?`,
-            `${names} ${dependents.length > 1 ? "run" : "runs"} on this data set. The orphaned ${dependents.length > 1 ? "results are" : "result is"} kept as ${dependents.length > 1 ? "they are" : "it is"}, frozen, and can be re-pointed to another table. You can undo this.`,
-          ))
-        )
-          return;
-      } else {
-        const values = setValueCount(data, set);
-        if (
-          values > 0 &&
-          !(await confirmDelete(
-            `Remove data set “${set.name}”?`,
-            `Its ${values} value${values > 1 ? "s" : ""} will be deleted too. You can undo this.`,
-          ))
-        )
-          return;
+      // Confirm against the latest snapshot, and re-confirm if the
+      // stakes grew while a confirm was queued (bounded: a list
+      // that keeps growing under us aborts instead of chasing it).
+      let confirmedDependents = new Set<string>();
+      let confirmedValues = 0;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const before = latestRef.current;
+        if (before.nodeId !== capturedNodeId || before.type !== capturedType) return;
+        const idxBefore = removalIndexForSet(before.sets, capturedSet);
+        if (idxBefore < 0) return;
+        const dependents = dependentAnalyses(before.nodes, capturedNodeId, capturedSet.name);
+        const values = setValueCount(before.data, before.sets[idxBefore]);
+        const grew =
+          dependents.some((n) => !confirmedDependents.has(n.id)) || values > confirmedValues;
+        if (attempt > 0 && !grew) break;
+        if (dependents.length > 0) {
+          const names = dependents.map((n) => `“${n.name}”`).join(", ");
+          if (
+            !(await confirmDelete(
+              `Remove data set “${capturedSet.name}”?`,
+              `${names} ${dependents.length > 1 ? "run" : "runs"} on this data set. The orphaned ${dependents.length > 1 ? "results are" : "result is"} kept as ${dependents.length > 1 ? "they are" : "it is"}, frozen, and can be re-pointed to another table. You can undo this.`,
+            ))
+          )
+            return;
+        } else if (values > 0) {
+          if (
+            !(await confirmDelete(
+              `Remove data set “${capturedSet.name}”?`,
+              `Its ${values} value${values > 1 ? "s" : ""} will be deleted too. You can undo this.`,
+            ))
+          )
+            return;
+        } else if (attempt > 0) {
+          break;
+        }
+        confirmedDependents = new Set(dependents.map((n) => n.id));
+        confirmedValues = values;
+        if (dependents.length === 0 && values === 0) break;
+        if (attempt === 2) {
+          // Still growing after two re-confirms: abort rather than
+          // remove on a confirm that never named the final stakes.
+          const after = latestRef.current;
+          if (after.nodeId !== capturedNodeId || after.type !== capturedType) return;
+          const idxAfter = removalIndexForSet(after.sets, capturedSet);
+          if (idxAfter < 0) return;
+          const nowDeps = dependentAnalyses(after.nodes, capturedNodeId, capturedSet.name);
+          if (
+            nowDeps.some((n) => !confirmedDependents.has(n.id)) ||
+            setValueCount(after.data, after.sets[idxAfter]) > confirmedValues
+          )
+            return;
+        }
       }
-      // Apply against the latest snapshot, re-located by name: the
-      // captured `data`/`at` predate the confirm's await.
+      // Apply against the latest snapshot, re-located by identity:
+      // the captured `data`/`at` predate the confirm's await, and a
+      // table switch in between aborts instead of cross-writing.
       const latest = latestRef.current;
-      const idx = removalIndexForName(latest.sets, set.name);
+      if (latest.nodeId !== capturedNodeId || latest.type !== capturedType) return;
+      const idx = removalIndexForSet(latest.sets, capturedSet);
       if (idx < 0) return;
-      const removed = removeDataSet(latest.data, type, idx);
+      const removed = removeDataSet(latest.data, capturedType, idx);
       if ("error" in removed) return; // the last set: refused, with its reason
-      removeDataSetAction(node.id, removed.data, set.name, "Remove Data Set");
+      removeDataSetAction(capturedNodeId, removed.data, capturedSet.name, "Remove Data Set");
       setSelected(Math.max(0, idx - 1));
     } finally {
       removingRef.current = false;
@@ -125,7 +188,7 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
   // the guided way to get a graph of one's own.
   const graphThisSet = () => {
     const set = sets[at];
-    if (frozen || !set || !graphType) return;
+    if (frozen || removingRef.current || !set || !graphType) return;
     const options = dataSetGraphOptions(graphType, type, data, set.name, newGraphOptions(graphType, data.errorFormat));
     if (!options) return; // the type cannot show this set alone (filtered out above)
     createGraph(node.id, graphType, options);
@@ -152,6 +215,7 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
             >
               <button
                 type="button"
+                disabled={removing}
                 onClick={() => setSelected(i)}
                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
               >
@@ -169,7 +233,7 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
                 <Button
                   size="icon"
                   aria-label={`Move ${set.name} up`}
-                  disabled={frozen || i === 0}
+                  disabled={frozen || removing || i === 0}
                   onClick={() => move(i, i - 1)}
                 >
                   <ArrowUpIcon className="size-3.5" />
@@ -177,7 +241,7 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
                 <Button
                   size="icon"
                   aria-label={`Move ${set.name} down`}
-                  disabled={frozen || i === sets.length - 1}
+                  disabled={frozen || removing || i === sets.length - 1}
                   onClick={() => move(i, i + 1)}
                 >
                   <ArrowDownIcon className="size-3.5" />
@@ -194,7 +258,7 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={add} disabled={frozen}>
+        <Button onClick={add} disabled={frozen || removing}>
           <PlusIcon className="size-3.5" /> Add Data Set
         </Button>
         <Button onClick={() => void remove()} disabled={frozen || sets.length <= 1 || !sets[at] || removing}>
@@ -209,7 +273,7 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
               options={offered}
               onChange={(v) => setGraphType(v)}
             />
-            <Button onClick={graphThisSet} disabled={frozen || !sets[at] || !graphType}>
+            <Button onClick={graphThisSet} disabled={frozen || removing || !sets[at] || !graphType}>
               Graph this Data Set
             </Button>
           </>
