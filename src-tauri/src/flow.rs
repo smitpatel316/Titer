@@ -1044,6 +1044,28 @@ fn canonical_param_key(key: &str) -> Option<String> {
     Some(format!("$P{n}{}", suffix.to_ascii_uppercase()))
 }
 
+/// The canonical exact spelling of a spillover keyword (`$spillover`,
+/// ` $SPILL `, `$Comp` → `$SPILLOVER` / `$SPILL` / `$COMP`), or `None`
+/// when `key` is not one. FCS keywords are case-insensitive (Bug #124)
+/// and the crate's spillover lookup is exact-key, so a LONE variant
+/// spelling must be canonicalised in the staged copy — the same
+/// treatment `$Pn*` keys already get — or the file's compensation
+/// matrix is silently reported as absent. A bare `SPILL` is NOT this:
+/// it carries no `$` and is handled by the dedicated rule below.
+/// (Round 25 Lane C carries #345's helper on this branch.)
+fn canonical_spill_key(key: &str) -> Option<&'static str> {
+    let trimmed = key.trim();
+    if trimmed.eq_ignore_ascii_case("$SPILLOVER") {
+        Some("$SPILLOVER")
+    } else if trimmed.eq_ignore_ascii_case("$SPILL") {
+        Some("$SPILL")
+    } else if trimmed.eq_ignore_ascii_case("$COMP") {
+        Some("$COMP")
+    } else {
+        None
+    }
+}
+
 /// The normalisations one dataset's TEXT needs (conditions 5 + bare
 /// `SPILL`), applied to a copy of its pairs. Returns the new pairs plus
 /// a note per change.
@@ -1102,6 +1124,56 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
             "Canonicalised {renamed} parameter keyword spelling(s) to the exact $Pn* form the reader requires"
         ));
     }
+    // Round 25 Lane C: a LONE case/space variant of a spillover keyword
+    // (no exact twin survived above) is canonicalised to the exact
+    // spelling the crate's exact-key spillover lookup requires —
+    // otherwise variant $spillover/$spill/$comp files import with the
+    // spillover silently absent, while Titer's own folded lookups read
+    // every other keyword case-insensitively (Bug #124, plane-7B $Pn*).
+    let mut spill_renamed = 0;
+    for (k, _) in out.iter_mut() {
+        if let Some(canonical) = canonical_spill_key(k) {
+            if *k != canonical {
+                *k = canonical.to_string();
+                spill_renamed += 1;
+            }
+        }
+    }
+    if spill_renamed > 0 {
+        notes.push(
+            "Canonicalised spillover keyword spelling(s) to the exact $SPILLOVER/$SPILL/$COMP form the reader requires"
+                .to_string(),
+        );
+        // Two lone variants of one spillover keyword canonicalise to
+        // duplicate exact keys. Collapse to the LAST occurrence: that
+        // is the sweep-117 last-wins value `lookup` reads from the
+        // variants and the crate's hash map keeps, so staging must
+        // not resurrect an earlier duplicate beside it. (Only when a
+        // rename happened — pre-existing exact duplicates are
+        // untouched, as before.)
+        let mut spill_deduped = 0;
+        for canonical in ["$SPILLOVER", "$SPILL", "$COMP"] {
+            let mut kept = false;
+            let mut i = out.len();
+            while i > 0 {
+                i -= 1;
+                if out[i].0 == canonical {
+                    if kept {
+                        out.remove(i);
+                        spill_deduped += 1;
+                    } else {
+                        kept = true;
+                    }
+                }
+            }
+        }
+        if spill_deduped > 0 {
+            notes.push(
+                "Dropped duplicate spillover keyword variant(s) canonicalised to the same exact spelling (last value kept)"
+                    .to_string(),
+            );
+        }
+    }
     for (k, v) in out.iter_mut() {
         // $BYTEORD keyword and value are case-insensitive / space-padded (Bug #124).
         if k.trim().eq_ignore_ascii_case("$BYTEORD") && v.trim() == "1,2" {
@@ -1115,13 +1187,43 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
     let has_spill = out.iter().any(|(k, _)| {
         k.trim().eq_ignore_ascii_case("$SPILL") || k.trim().eq_ignore_ascii_case("$SPILLOVER")
     });
-    if let Some(pos) = out.iter().position(|(k, _)| k.trim().eq_ignore_ascii_case("SPILL")) {
+    // Round 25 Lane C: handle EVERY bare variant, not just the first.
+    // Padded/mixed-case bares (" spill ", "SpIlL") survive sweep 118
+    // together (no exact "SPILL" twin existed for it to drop beside),
+    // and renaming only the first both strands the rest as bare
+    // keywords in the staged copy and promotes the FIRST value over
+    // the last-wins value `lookup` reads. Drop all bares when a
+    // $ spill key is present; otherwise rename the LAST bare to
+    // $SPILL and drop the earlier ones. A single bare behaves exactly
+    // as before (same notes).
+    let bare_count = out
+        .iter()
+        .filter(|(k, _)| k.trim().eq_ignore_ascii_case("SPILL"))
+        .count();
+    if bare_count > 0 {
         if has_spill {
-            out.remove(pos);
+            out.retain(|(k, _)| !k.trim().eq_ignore_ascii_case("SPILL"));
             notes.push("Dropped bare SPILL keyword (a $SPILL/$SPILLOVER is already present)".to_string());
         } else {
-            out[pos].0 = "$SPILL".to_string();
+            let mut renamed_bare = false;
+            let mut i = out.len();
+            while i > 0 {
+                i -= 1;
+                if out[i].0.trim().eq_ignore_ascii_case("SPILL") {
+                    if renamed_bare {
+                        out.remove(i);
+                    } else {
+                        out[i].0 = "$SPILL".to_string();
+                        renamed_bare = true;
+                    }
+                }
+            }
             notes.push("Normalised bare SPILL keyword to $SPILL".to_string());
+            if bare_count > 1 {
+                notes.push(
+                    "Dropped duplicate bare SPILL variant(s) beside the last occurrence".to_string(),
+                );
+            }
         }
     }
     (out, notes)
