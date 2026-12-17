@@ -342,6 +342,41 @@ await check("plane21/f: doc pins the contract (payload, custody, flip lines, rol
   ok(doc.includes("--pubkey-b64") && doc.includes("fixtures only"), "doc keeps the override test-only");
 });
 
+
+// ── CodeRabbit #317 follow-ups (drain) ──────────────────────────────────
+await check("plane21/f: verifier version shape matches web client (empty identifiers refused)", () => {
+  const bad = signedManifest();
+  bad.version = "9.9.9-rc..1";
+  eq(runScript(writeManifest(bad), eph).status, 1, "empty prerelease identifier refused");
+  const good = signedManifest();
+  good.version = "9.9.9-rc.1";
+  // signature payload binds version, so a version edit breaks signatures;
+  // shape acceptance is proven by the failure being signature, not shape.
+  const r = runScript(writeManifest(good), eph);
+  ok(!r.out.includes("version is malformed"), "9.9.9-rc.1 shape accepted");
+});
+await check("plane21/f: startup parent block shape-checked (absent ok)", () => {
+  const absent = signedManifest();
+  delete (absent as Record<string, unknown>).startup;
+  eq(runScript(writeManifest(absent), eph).status, 0, "absent startup valid");
+  for (const mutate of [
+    (m: ReturnType<typeof signedManifest>) => { (m.startup as Record<string, unknown>).enabled = "false"; },
+    (m: ReturnType<typeof signedManifest>) => { (m as Record<string, unknown>).startup = null; },
+    (m: ReturnType<typeof signedManifest>) => { (m as Record<string, unknown>).startup = []; },
+    (m: ReturnType<typeof signedManifest>) => { (m.startup as Record<string, unknown>).disabledMessage = 42; },
+  ]) {
+    const m = signedManifest();
+    mutate(m);
+    eq(runScript(writeManifest(m), eph).status, 1, "malformed startup parent refused");
+  }
+});
+await check("plane21/f: doc rotation/mode/flip-checklist contract (CR #317)", () => {
+  const doc = readFileSync(DOC, "utf8");
+  ok(doc.includes("directory mode 700") && doc.includes("key-file mode 600"), "key dir 700 / file 600");
+  ok(doc.includes("not a signature from a different key"), "old-pin clients refuse new-key signatures even unflipped");
+  ok(doc.includes("tests/plane21/f.ts` (all currently"), "flip checklist names plane21/f pin");
+});
+
 rmSync(tmp, { recursive: true, force: true });
 out(`\nplane21/f: ${pass} passed, ${failures.length} failed`);
 if (failures.length) {

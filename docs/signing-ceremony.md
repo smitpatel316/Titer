@@ -114,7 +114,7 @@ warning to override.
 The private half was generated on Smit's Mac at the Dec 16, 2026 ceremony.
 As recorded in both pin comments (`channel.ts` lines 437–446,
 `updater.rs` lines 463–469): the private half is held only there
-(`~/.titer/`, mode 600) and backed up by Smit offline; it never enters this
+(`~/.titer/`, directory mode 700, key file mode 600) and backed up by Smit offline; it never enters this
 repo or any build. The exact private-key filename and on-disk format are
 Smit's offline record — they are not in this repo, and this ceremony does
 not invent or guess them.
@@ -141,9 +141,15 @@ Rules for every ceremony from now on:
    Mac, update **both** pins (same two lines), update the fingerprint in
    both pin comments and this document, ship a release carrying the new
    pin with `REQUIRE_MANIFEST_SIGNATURE` still `false`, then sign with the
-   new key. Clients already shipped with `REQUIRE_MANIFEST_SIGNATURE=true`
-   trust only the old key (see §5 — rotation after the flip requires a
-   manual-download recovery release; plan it before it is needed).
+   new key. `REQUIRE_MANIFEST_SIGNATURE=false` permits a *missing*
+   signature, not a signature from a different key: any client still
+   pinning the old key — flipped or not — refuses a new-key-signed
+   manifest and offers a manual download instead. The bridge release
+   carrying the new pin must therefore stay installable (unsigned or
+   old-key-signed) until it has had a full adoption window, and
+   clients that miss it recover only by manually downloading the
+   bridge (or a later release) — plan that recovery path before
+   signing with the new key (see §5).
 6. Suspected compromise or loss: say so in the release record immediately.
    Loss after the flip means no in-place update path exists for flipped
    clients until a re-key release reaches them by manual download (§5).
@@ -208,8 +214,9 @@ ceremony (fix forward in the same phase — never skip to publish).
       `updater.rs` line 470 print the same `PUBLISHER_PUBLIC_KEY_B64`.
 - [ ] `REQUIRE_MANIFEST_SIGNATURE` state recorded in both layers (§5 says
       when it may be `true`; expect `false` until flip day).
-- [ ] Private key present on this Mac under `~/.titer/` with mode 600
-      (directory and file); derived public fingerprint equals
+- [ ] Private key present on this Mac under `~/.titer/` with directory
+      mode 700 and key-file mode 600 (a 600 directory has no search
+      permission, so the signing process could not open the key); derived public fingerprint equals
       `b6c81ee5b31fbb11b2ce8d98a0a4c0530566bbc922606205ca42758c415d5ef9`.
       Do not print, copy, or `cat` the private key itself (§2 rule 2).
 
@@ -326,7 +333,8 @@ Flip steps:
    `const REQUIRE_MANIFEST_SIGNATURE: bool = false;` → `= true;`
 3. Update the pin comments' compat-window wording in both files and the
    `REQUIRE_MANIFEST_SIGNATURE` pins in `tests/plane6/updater-hardening.ts`
-   and `tests/plane17/gate185.ts` (both currently pin `false`). The Rust
+   `tests/plane17/gate185.ts`, and `tests/plane21/f.ts` (all currently
+   pin `false`). The Rust
    `verify_asset_signature` tests likewise pin the compat behaviour —
    update them in the same PR, not after.
 4. Ship that change as its own release. From that release on, an unsigned

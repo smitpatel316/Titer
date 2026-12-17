@@ -103,23 +103,14 @@ function parsePinned(text, label) {
   return { pubkeyB64: [...keys][0], require: requires.size === 1 ? [...requires][0] : null };
 }
 
-// Mirrors `is_semver_shape` in updater.rs: digits-and-dots core, optional
-// `-prerelease`, optional `+build`, nothing else.
+// Mirrors the web client's VERSION_SHAPE (src/lib/version.ts): dotted
+// core segments of 1-20 digits, optional -prerelease/+build of nonempty
+// dot-separated alphanumeric-hyphen identifiers, at most 100 chars.
+// (Empty identifiers like "9.9.9-rc..1" must fail here too, or Phase 2
+// would PASS a manifest every client rejects.)
+const VERSION_SHAPE = /^v?\d{1,20}(\.\d{1,20})*(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/i;
 function isSemverShape(version) {
-  const plus = version.split("+");
-  if (plus.length > 2) return false;
-  const build = plus.length === 2 ? plus[1] : null;
-  const dash = plus[0].split("-");
-  const core = dash[0];
-  const pre = dash.length > 1 ? dash.slice(1).join("-") : null;
-  const segOk = (s) => s.length > 0 && [...s].every((c) => c >= "0" && c <= "9");
-  const preOk = (s) => s.length > 0 && [...s].every((c) => /[A-Za-z0-9.-]/.test(c));
-  return (
-    core.length > 0 &&
-    core.split(".").every(segOk) &&
-    (pre === null || preOk(pre)) &&
-    (build === null || preOk(build))
-  );
+  return typeof version === "string" && version.length <= 100 && VERSION_SHAPE.test(version);
 }
 
 function normalizeVersion(v) {
@@ -262,7 +253,17 @@ function main() {
   }
   console.log(`version: ${manifest.version} (canonical: ${version})`);
 
-  // --- startup platform blocks: shape only (never signature-covered) ---
+  // --- startup block: parent shape first (mirrors isManifest in
+  // channel.ts), then platform blocks. Absent startup stays valid. ---
+  if (manifest.startup !== undefined) {
+    const st = manifest.startup;
+    if (typeof st !== "object" || st === null || Array.isArray(st)) {
+      fail("startup: not an object");
+    } else {
+      if (st.enabled !== undefined && typeof st.enabled !== "boolean") fail("startup.enabled: not a boolean");
+      if (st.disabledMessage !== undefined && typeof st.disabledMessage !== "string") fail("startup.disabledMessage: not a string");
+    }
+  }
   const platforms = manifest.startup?.platforms;
   if (platforms !== undefined) {
     if (typeof platforms !== "object" || platforms === null || Array.isArray(platforms)) {
