@@ -56,8 +56,8 @@ read for triggers, or counted in any queue this run.
   below (fixed via stacked follow-up
   [#287](https://github.com/smitpatel316/Titer/pull/287)). 13 of 25
   window seats used by fires on the checked set, +1 follow-up-PR trigger
-  (#287, 00:28:51Z) +3 thread replies (#286 dispositions) = 17 attributed
-  on the checked set. Per-head check-first skipped **nothing**: no bodied
+  (#287, 00:28:51Z) +3 thread replies (#286 dispositions) +1 own-PR
+  trigger (#288, 00:59:47Z) = 18 attributed on the checked set. Per-head check-first skipped **nothing**: no bodied
   review on any queued PR's current head, no this-window trigger.
   **Formal reviews landed in this run's poll: 0 on the fired set**
   (17 cycles, 00:21:57–00:57:11Z, spanning the ~00:42Z next included
@@ -307,13 +307,15 @@ Follow-up PR triggered by this lane (step 4, outside the 13): #287
 ([7790485025](https://github.com/smitpatel316/Titer/pull/287#issuecomment-7790485025)),
 silent at settle; its PR-open auto-review was skip-noticed (stacked base
 ≠ default branch). Plus 3 thread replies on #286 (4955362078 /
-4955364733 / 4955367262, 00:29:39–00:30:26Z). Window seats attributed on
-the checked set: 13 + 1 + 3 = 17 of 25.
-
-This lane's own addendum PR (this branch, stacked on #279) is triggered
-once by this lane after opening, in the same live window if seats remain
-— see the PR body for the fired comment id and outcome. Any late landing
-on it belongs to the next addendum by `submitted_at`.
+4955364733 / 4955367262, 00:29:39–00:30:26Z). This lane's own addendum
+PR (#288, this branch, stacked on #279) fired once after opening at
+00:59:47Z
+([7791121103](https://github.com/smitpatel316/Titer/pull/288#issuecomment-7791121103)),
+silent at settle (check-first: no bodied review on head, no this-window
+trigger; PR-open auto-review skip-noticed on stacked base). Window seats
+attributed on the checked set: 13 + 1 (#287) + 3 (replies) + 1 (#288) =
+18 of 25. Any late landing on #287/#288 belongs to the next addendum by
+`submitted_at`.
 
 ## Refusals, this run (verbatim)
 
