@@ -67,7 +67,20 @@ function logGamma(z: number): number {
 }
 
 function betaCf(a: number, b: number, x: number): number {
-  const MAX_ITER = 200;
+  // The fraction needs O(√min(a,b)) iterations near the mean (513 at
+  // a=b=1e6, ~2282 at 1e8 — the distributions.ts twin's measured counts,
+  // Round 19 #303); a fixed 200 truncated it into garbage for comparable
+  // large shapes (I(0.5,1e7,1e7) read 0.415, I(0.5,5e7,5e7) 0.031), even
+  // though the Clopper–Pearson tail quantiles at p=0.025/0.975 happened
+  // to converge in time. betaQuantile's bisection uses this fraction for
+  // every shape with a+b ≤ 1e8, so comparable shapes (within ×10) scale
+  // the cap with √min, mirroring #303; the EPS break is unchanged, so
+  // calls that converged within 200 are bit-identical. Skewed shapes
+  // keep 200: they converge fast at the quantiles actually evaluated.
+  const comparable = Math.min(a, b) * 10 >= Math.max(a, b);
+  const MAX_ITER = comparable
+    ? Math.max(200, Math.min(2_000_000, Math.ceil(3 * Math.sqrt(Math.min(a, b))) + 200))
+    : 200;
   const EPS = 3e-14;
   const qab = a + b;
   const qap = a + 1;
