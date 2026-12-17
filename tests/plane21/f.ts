@@ -375,8 +375,8 @@ await check("plane21/f: doc pins the contract (payload, custody, flip lines, rol
     "canonical_asset_payload",
     "PUBLISHER_PUBLIC_KEY_B64",
     "REQUIRE_MANIFEST_SIGNATURE",
-    "src/lib/channel.ts` line 455",
-    "src-tauri/src/updater.rs` line 476",
+    "src/lib/channel.ts`: `PUBLISHER_PUBLIC_KEY_B64`",
+    "src-tauri/src/updater.rs`: `PUBLISHER_PUBLIC_KEY_B64`",
     "~/.titer/",
     "b6c81ee5b31fbb11b2ce8d98a0a4c0530566bbc922606205ca42758c415d5ef9",
     "manifest-current-",
@@ -389,6 +389,9 @@ await check("plane21/f: doc pins the contract (payload, custody, flip lines, rol
     ok(doc.includes(needle), `doc must mention: ${needle}`);
   }
   ok(doc.includes("no trailing newline"), "doc pins the no-trailing-newline rule");
+  // Sweep 136 L7: symbol references, not line numbers — line refs rot
+  // on every updater.rs/channel.ts edit and this pin enshrined them.
+  ok(!/\blines? \d+/.test(doc), "doc must reference symbols, not stale line numbers");
   ok(doc.includes("--pubkey-b64") && doc.includes("fixtures only"), "doc keeps the override test-only");
 });
 
