@@ -1485,7 +1485,10 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
       const trace = nxx + nyy;
       const disc = Math.sqrt(Math.max(0, ((nxx - nyy) / 2) ** 2 + nxy * nxy));
       const l1 = trace / 2 + disc;
-      const l2 = trace / 2 - disc;
+      // l2 via det/l1, not trace/2 - disc: the subtraction cancels
+      // catastrophically when ry << rx (axis-aligned 6000x300 read
+      // ry=299.9999999999968, breaking exact Gating-ML round-trip).
+      const l2 = l1 > 0 ? (nxx * nyy - nxy * nxy) / l1 : Number.NaN;
       if (!(l2 > 0)) throw new Error(`EllipsoidGate "${id}" covariance is not positive-definite — the ellipse is degenerate.`);
       // The eigenvector angle names the major axis; normalise it to
       // (-45, 45] by swapping the radii past 45°, so an axis-aligned

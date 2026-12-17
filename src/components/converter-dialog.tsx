@@ -164,7 +164,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
       let off: (() => void) | undefined;
       try {
         off = await native.onPrismFilePicked(async (path) => {
-          off();
+          off?.();
           try {
             if (!path) return;
             const pickedPath = path;

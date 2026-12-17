@@ -696,7 +696,9 @@ function readGatePredicate(
       const trace = n11 + n22;
       const disc = Math.sqrt(Math.max(0, ((n11 - n22) / 2) ** 2 + n12 * n12));
       const l1 = trace / 2 + disc;
-      const l2 = trace / 2 - disc;
+      // l2 via det/l1 (gating.ts mirror): trace/2 - disc cancels
+      // when ry << rx and breaks exact ellipse round-trip.
+      const l2 = l1 > 0 ? (n11 * n22 - n12 * n12) / l1 : Number.NaN;
       if (!(l1 > 0) || !(l2 > 0)) break;
       const rotation = (Math.atan2(2 * n12, n11 - n22) / 2) * (180 / Math.PI);
       const cx = displayValue(state, xParam, cxData);

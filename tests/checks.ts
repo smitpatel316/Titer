@@ -62674,7 +62674,10 @@ check("ui-sweep: dialog Enter respects the focused control", async () => {
   strictEqual(trigger("select"), false);
   strictEqual(trigger("button"), false);
   strictEqual(trigger("summary"), false);
-  strictEqual(trigger("[contenteditable]"), false);
+  strictEqual(trigger('[contenteditable]:not([contenteditable="false"])'), false);
+  strictEqual(trigger('[role="button"]'), false);
+  strictEqual(trigger('[role="link"]'), false);
+  strictEqual(trigger('input[type="checkbox"]'), false);
   strictEqual(trigger("input", { defaultPrevented: true }), false);
   strictEqual(trigger("input", { isComposing: true }), false);
   strictEqual(trigger("input"), true);
