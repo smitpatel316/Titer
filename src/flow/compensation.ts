@@ -204,13 +204,47 @@ export function compensateFluorochromeColumns(
 
 /** Compensate a whole sample: every parameter's column, in `paramNames`
  *  order — compensated fluorochromes + bit-identical passthrough copies
- *  for everything else. The input columns are never mutated. */
+ *  for everything else. The input columns are never mutated.
+ *
+ *  Sweep 133: the whole-sample form promises one output column per
+ *  parameter, so EVERY parameter's column must be present and hold
+ *  the same number of events — a ragged non-fluorochrome column
+ *  previously passed through at its own length (silently dropping
+ *  events from the sample shape), a missing one threw a raw
+ *  TypeError, and duplicate parameter names aliased onto one
+ *  compensated column. Refuse all three by name here; the
+ *  fluorochrome-only form above keeps its narrower contract. */
 export function compensateColumns(
   columns: readonly (Float32Array | readonly number[])[],
   paramNames: readonly string[],
   fluorochromes: readonly string[],
   matrix: readonly (readonly number[])[],
 ): Float32Array[] {
+  const seenNames = new Set<string>();
+  for (const name of paramNames) {
+    if (seenNames.has(name)) {
+      throw new Error(
+        `Compensation parameter names must not repeat: “${name}” appears more than once, so its columns would alias.`,
+      );
+    }
+    seenNames.add(name);
+  }
+  let eventCount: number | undefined;
+  for (let i = 0; i < paramNames.length; i++) {
+    const column = columns[i] as Float32Array | readonly number[] | undefined | null;
+    if (column === undefined || column === null) {
+      throw new Error(
+        `Compensation needs a column for parameter “${paramNames[i]}” — ${columns.length} column(s) supplied for ${paramNames.length} parameter(s).`,
+      );
+    }
+    if (eventCount === undefined) {
+      eventCount = column.length;
+    } else if (column.length !== eventCount) {
+      throw new Error(
+        `Compensation columns must all hold the same number of events: “${paramNames[0]}” holds ${eventCount} but “${paramNames[i]}” holds ${column.length}.`,
+      );
+    }
+  }
   const compensated = compensateFluorochromeColumns(columns, paramNames, fluorochromes, matrix);
   const fluorSet = new Set(fluorochromes);
   return paramNames.map((name, i) => {
