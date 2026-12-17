@@ -67,7 +67,6 @@ export function fcsExportFileName(sampleName: string, populationName?: string | 
   const clean = (s: string) =>
     s
       .replace(/[/\\<>:"|?*]/g, "-")
-      // eslint-disable-next-line no-control-regex -- intentional ASCII control-character sanitizer
       .replace(/[^@-^_\u007f]/g, "")
       .trim()
       .replace(/[. ]+$/, "");
