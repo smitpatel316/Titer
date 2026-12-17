@@ -522,7 +522,7 @@ await attAsync("J3 unsigned package with 1e999 numeric max parses (no attestatio
   ]);
   const r = parsePluginPackage(files as Map<string, string>, TEST_ROOT);
   ok("package" in r, "expected package");
-  if ("errors" in r) ok(false, `errors: ${r.errors.join(" | ")}`);
+  if ("errors" in r) ok(false, `errors: ${String(r.errors)}`);
 });
 await attAsync("J4 unsigned record re-verify passes un-canonicalisable analyses (no hash)", async () => {
   const a = needAtt();
