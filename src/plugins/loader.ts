@@ -208,16 +208,17 @@ export function parsePluginPackage(
   // install path (zip via loadPluginFromZip, folder via
   // loadPluginFromFiles, marketplace store via the loader port) goes
   // through this function, so no caller can skip it. Reserved ids
-  // without an attestation already failed structurally in
-  // validatePluginManifest; a present attestation must verify over the
+  // without an attestation fail in the verification below
+  // (validatePluginManifest checks shape only); a present
+  // attestation must verify over the
   // entry source and analyses actually parsed above. Enable /
   // rehydrate / launch re-verify from the installed record (below +
   // isolation.ts), closing the verify→load TOCTOU.
   const entrySource = manifest.entry !== undefined ? files.get(manifest.entry) : undefined;
   // CR #132 classification: attestation hashing/verification only runs
   // when the package needs it (carries an attestation, or claims a
-  // reserved id — unsigned reserved already failed structurally in
-  // validatePluginManifest, repeated here so no path skips it).
+  // reserved id — unsigned reserved fails in the verification
+  // below, so no install path skips it).
   // Unsigned third-party analyses keep pre-attestation behaviour: a
   // numeric max of 1e999 (Infinity, which parameter validation keeps)
   // or other un-canonicalisable content must not refuse a package
