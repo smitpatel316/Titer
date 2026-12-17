@@ -180,7 +180,7 @@ async function fallbackRun(latest: unknown, channelError: string | null) {
   );
   check(
     "D3 control: staged branch still quits when forced (helper armed)",
-    /already staged[\s\S]{0,400}if \(forced\) await deps\.quitApp\(\)/.test(updatesTs),
+    /already staged[\s\S]{0,400}if \(forced\) \{?\s*await deps\.quitApp\(\)/.test(updatesTs),
   );
 }
 

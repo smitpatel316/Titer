@@ -124,7 +124,13 @@ export function floorToWidth(value: number, width: number): number {
  * stripped while genuine differences survive — toPrecision(12) collapsed
  * real 0.0001-scale steps at 1e9 (14 digits needed) back onto 1e9, making
  * prettyBreaks() return identical breaks and the bins zero-width. */
-const clean = (v: number): number => Number(v.toPrecision(15));
+const clean = (v: number): number => {
+  const c = Number(v.toPrecision(15));
+  // Near ±MAX_VALUE the 15-digit rounding rounds UP past the largest
+  // double (1.79769313486232e308) and Number() reads it as Infinity —
+  // prettyBreaks' clamp then handed back infinite edges (2.6.5 drain).
+  return Number.isFinite(c) ? c : v;
+};
 
 const fmt = (v: number): string => String(clean(v));
 

@@ -258,7 +258,7 @@ const bands = (...counts: number[]) => counts.map((count, i) => ({ name: `B${i}`
   const emptyXml = exportGatingMl({ gating: { populations: [] } } as never);
   ok(eq(importGatingMl(emptyXml).populations, []), "coverage Gating-ML empty tree round-trips to no populations");
   throws(() => importGatingMl("<gating:Gating-ML><gating:RangeGate></gating:Gating-ML>"), /Mismatched closing tag/, "coverage importGatingMl mismatched closing tag throws");
-  throws(() => importGatingMl("not xml at all"), /Unexpected text in Gating-ML/, "coverage importGatingMl bare text throws");
+  throws(() => importGatingMl("not xml at all"), /Unexpected text outside the Gating-ML root/, "coverage importGatingMl bare text throws");
   const treeOnly =
     `<gating:Gating-ML xmlns:gating="http://www.isac-net.org/std/Gating-ML/v2.0/gating">` +
     `<titer:tree xmlns:titer="https://titer.example/flow">` +
@@ -296,9 +296,10 @@ const bands = (...counts: number[]) => counts.map((count, i) => ({ name: `B${i}`
     const again = parseProjectText(text);
     ok(!("error" in again) && Object.keys(again.project.nodes).length === Object.keys(blank.project.nodes).length, "coverage serialize -> parseProjectText round-trips the blank project");
   }
-  // Invalid JSON throws by contract (every caller catches it) — pinned so
-  // a future silent-swallow change is a conscious decision.
-  throws(() => parseProjectText("{not json"), /JSON|Unexpected/, "coverage parseProjectText invalid JSON throws (callers catch)");
+  // Invalid JSON returns a loud {error} (never a silent empty project) —
+  // pinned so a future silent-swallow change is a conscious decision.
+  const damaged = parseProjectText("{not json");
+  ok("error" in damaged && /damaged|valid Titer project/.test(damaged.error), "coverage parseProjectText invalid JSON returns a loud error");
   if (!("error" in blank)) {
     const withProto = parseProjectFile({
       app: "titer",
