@@ -1411,7 +1411,11 @@ export const rollbackUpdate = () => invoke<string>("rollback_update");
  *  the swap kept; continuing keeps this version and removes that
  *  backup for good — the dialog says so, because that is the truth. */
 export async function askToRollbackUpdate(version: string, crashes: number): Promise<boolean> {
-  const answer = await message(
+  // Through the dialog gate like every sibling prompt (main's
+  // seq-750 pin forbids a direct dialog call here; wording
+  // and buttons unchanged.
+  const answer = await showMessage(
+    "askToRollbackUpdate",
     `Titer ${version} has closed ${crashes} times right after updating, before it finished starting up. The previous version is still here and can be put back. Rolling back quits this version and reopens the previous one. If you keep this version instead, the previous version's backup will be removed.`,
     {
       title: "This Update Keeps Crashing",
