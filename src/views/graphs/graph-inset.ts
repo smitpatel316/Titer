@@ -97,7 +97,7 @@ function insetCopy(trace: InsetTrace, keep: number[], xId: string, yId: string):
   for (const i of keep) {
     if (trace.connectgaps !== true && prevKept >= 0 && i > prevKept + 1) {
       const skippedMissing = missing.slice(prevKept + 1, i).some(Boolean);
-      if (trace.connectgaps === false || skippedMissing) slots.push(-1);
+      if (skippedMissing) slots.push(-1);
     }
     slots.push(i);
     prevKept = i;
