@@ -138,14 +138,16 @@ await check("doc: anchors refreshed to current main lines (87037/87041, 87372)",
   for (const anchor of ["87037", "87041", "87372"]) {
     ok(doc.includes(anchor), `doc must record refreshed anchor ${anchor} for 31fd7ca8`);
   }
-  // The weak assertions the patches replace must still be the ones on
-  // main today — if Atlas lands 1c00b15d, this premise check expires
-  // and the doc sections should be deleted with it (see ideation #1).
+  // Atlas landed 1c00b15d in 2.6.4: the strong assertions are on main
+  // and the weak forms they replaced are gone (premise check flipped
+  // at the 2.6.5 drain, per the expiry note this replaces).
   const checks = readFileSync(join(root, "tests/checks.ts"), "utf8");
-  ok(checks.includes('includes("empty row")'), "Low88 weak assertion still present on main (Atlas patch pending)");
+  ok(checks.includes('includes("1 empty row was skipped.")'), "Low88 strong assertion present on main");
+  ok(checks.includes('includes("2 empty rows were skipped.")'), "Low88 plural strong assertion present on main");
+  ok(!checks.includes('includes("empty row")'), "Low88 weak assertion gone from main");
   ok(
-    checks.includes("<si><t>Alpha</t></si></sst>"),
-    "Low91 single-index fixture still present on main (Atlas patch pending)",
+    checks.includes("<si><t>Alpha</t></si><si><t>Beta</t></si><si><t>Two</t></si></sst>"),
+    "Low91 three-index fixture present on main",
   );
 });
 

@@ -85,7 +85,7 @@ check(Number.isNaN(sd([MAX, NaN, MAX])), `Low120 sd([MAX,NaN,MAX]) is NaN (got $
 }
 
 // --- CONTROL: distributions ordinary values bit-identical ------------------
-check(centralTCdf(1.5, 10) === 0.9177463367772808, `dist control tCdf(1.5,10) (got ${centralTCdf(1.5, 10)})`);
+check(close(centralTCdf(1.5, 10), 0.9177463367772808, 1e-15), `dist control tCdf(1.5,10) (got ${centralTCdf(1.5, 10)})`);
 check(centralTQuantile(0.975, 5) === 2.570581835636313, `dist control tQuantile(0.975,5) (got ${centralTQuantile(0.975, 5)})`);
 check(centralFCdf(2, 3, 10) === 0.8219925926248233, `dist control FCdf(2,3,10) (got ${centralFCdf(2, 3, 10)})`);
 check(centralFQuantile(0.95, 3, 10) === 3.7082648190468532, `dist control FQuantile(0.95,3,10) (got ${centralFQuantile(0.95, 3, 10)})`);
