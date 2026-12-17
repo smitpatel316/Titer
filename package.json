@@ -60,7 +60,7 @@
     "test:plane20": "node --import tsx tests/plane20/d.ts && node --import tsx tests/plane20/e.ts && node --import tsx tests/plane20/f.ts && node --import tsx tests/plane20/laneB-cr185-followup.ts",
     "test:plane21": "node --import tsx tests/plane21/a.ts && node --import tsx tests/plane21/b.ts && node --import tsx tests/plane21/c.ts && node --import tsx tests/plane21/d.ts && node --import tsx tests/plane21/f.ts && node --import tsx tests/plane21/seq750.ts",
     "test:plane22": "node --import tsx tests/plane22/a.ts && node --import tsx tests/plane22/c.ts && node --import tsx tests/plane22/e.ts",
-    "test:plane23": "node --import tsx tests/plane23/a.ts"
+    "test:plane23": "node --import tsx tests/plane23/a.ts && node --import tsx tests/plane23/c.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",
