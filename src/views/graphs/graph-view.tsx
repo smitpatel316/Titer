@@ -1411,10 +1411,6 @@ export function GraphView({ node }: { node: ProjectNode }) {
         if (hclustResult) addGapPlot(fig, hclustResult, paint);
         else unlinked("gap-plot");
       }
-      // Bar hover before the capture below, so the inset copies built
-      // from preMaskData carry it too (sweep 132 L8); the pass after
-      // pointsOverAxes is idempotent and covers anything added since.
-      applyBarHover(fig);
       // Kept for the inset copies below: pointsOverAxes nulls the main
       // panel's out-of-range points, but an inset window may contain them.
       const preMaskData = fig.data;
