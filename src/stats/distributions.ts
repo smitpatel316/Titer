@@ -302,6 +302,17 @@ export function regularizedIncompleteGammaQ(a: number, x: number): number {
   if (x === Infinity) return 0;
   if (x <= 0) return 1;
   if (x < a + 1) return 1 - regularizedIncompleteGammaP(a, x);
+  // Sweep 134: just past x = a + 1 at huge shapes the fraction below
+  // needs O(sqrt(a)) iterations and its fixed 1000 cap truncated it
+  // into garbage (Q(1e12, 1e12+1) read 23.6, so P read -22.6) — the
+  // mirror of the series truncation the Wilson-Hilferty branch in P
+  // already avoids. Within one SD of the mean that approximation is
+  // accurate to ~1e-9 and Q is O(1), so its complement loses nothing;
+  // farther out the fraction converges in a few hundred steps.
+  if (a > 1e8 && x < a + Math.sqrt(a)) {
+    const z = (Math.cbrt(x / a) - (1 - 2 / (9 * a))) / Math.sqrt(2 / (9 * a));
+    return 1 - normalCdf(z);
+  }
   const FPMIN = 1e-300;
   let b = x + 1 - a;
   let c = 1 / FPMIN;
@@ -400,6 +411,19 @@ export function centralTCdf(t: number, df: number): number {
 export function centralFCdf(x: number, df1: number, df2: number): number {
   if (!Number.isFinite(x) || !Number.isFinite(df1) || !Number.isFinite(df2) || df1 <= 0 || df2 <= 0) return NaN;
   if (x <= 0) return 0;
+  if (df1 > 1e8 && df2 > 1e8) {
+    // Both dfs huge (sweep 134): neither chi-square limit applies and
+    // the beta prefactor's exponent cancels ~df*log2 terms, so its
+    // rounding swamps the CDF (bt 21% off at df1 = df2 = 1e16, the
+    // CDF at the median reading ~0.6 for a true 0.5), besides the
+    // fraction needing O(sqrt(df)) iterations per bisection step.
+    // log F is near-normal there: mean/variance from the digamma /
+    // trigamma expansions at df/2, error O(1/df) past this gate.
+    const mean = -1 / df1 - 1 / (3 * df1 * df1) + 1 / df2 + 1 / (3 * df2 * df2);
+    const variance =
+      2 / df1 + 2 / (df1 * df1) + 4 / (3 * df1 ** 3) + 2 / df2 + 2 / (df2 * df2) + 4 / (3 * df2 ** 3);
+    return normalCdf((Math.log(x) - mean) / Math.sqrt(variance));
+  }
   if (df2 > 1e8 && df1 <= 1e8) {
     // Large denominator df (entered n in sample-size power): the beta
     // factor NaNs past df2 ≈ 1e10. χ² limit instead — the denominator
