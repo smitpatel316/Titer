@@ -144,14 +144,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  *  it (`parse_channel_manifest` in updater.rs): an https URL is the
  *  shell's call, but a missing/mistyped url, sha256, or size here must
  *  not become an installable offer that fails minutes later. */
-/** An Ed25519 signature is 64 bytes: base64 that decodes to exactly 64.
+/** An Ed25519 signature is 64 bytes: CANONICAL padded standard base64
+ *  decoding to exactly 64 bytes — the same encoding the shell's
+ *  `STANDARD` decoder requires (`verify_asset_signature` in
+ *  updater.rs). Decoding alone is not enough: `atob` accepts padding
+ *  stripped input the shell then refuses, which would read "ok" here
+ *  and fail at download. Re-encoding must reproduce the value exactly.
  *  A present-but-malformed signature is a tamper signal, not a cosmetic
  *  flaw — the manifest is rejected loud (like a malformed asset) rather
  *  than quietly dropping to the unsigned path. */
 function isValidSignature(value: unknown): boolean {
   if (typeof value !== "string" || value.length === 0) return false;
   try {
-    return atob(value).length === 64;
+    const bytes = decodeBase64(value);
+    if (bytes.length !== 64) return false;
+    let bin = "";
+    for (const byte of bytes) bin += String.fromCharCode(byte);
+    return btoa(bin) === value;
   } catch {
     return false;
   }
