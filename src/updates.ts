@@ -189,7 +189,10 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
     // update to offer: the channel itself is unreachable, so there is
     // nothing to install in place, and the dialog says so.
     const latest = await deps.latestVersion();
-    if (typeof latest === "string" && isNewer(latest, current)) {
+    // Low#161: validate BEFORE comparing — isNewer reads a malformed core
+    // segment as 0, so "3.0.x" compared newer than any 2.x and was offered
+    // (and recorded) without ever reaching the malformed branch below.
+    if (typeof latest === "string" && isValidVersion(latest) && isNewer(latest, current)) {
       const reason = channelError
         ? `The update channel couldn't be reached (${channelError}), so Titer can't check for an in-place update.`
         : "The update channel couldn't be reached, so Titer can't check for an in-place update.";
@@ -556,8 +559,9 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     // downloading case must not quit either (forced included):
     // quitting now kills the other window's download with the
     // process. The staged case quits when forced, because the quit
-    // is what installs it.
-    // The two "already …" refusals below record NO stage outcome:
+    // is what installs it — but only once its helper has started; the
+    // staging case (claimed, helper not yet spawned) must not quit.
+    // The "already …" refusals below record NO stage outcome:
     // they are not failures of this window's attempt — the first
     // window owns the download/install and counts the real outcome.
     if (detail.includes("already downloading")) {
@@ -565,6 +569,18 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
         "Update Already Downloading",
         `Titer ${version} is already downloading in another window. It will restart to install when the download finishes.`,
         "info",
+      );
+      return;
+    }
+    if (detail.includes("already staging")) {
+      // Low#158: the other window claimed the armed slot but its swap
+      // helper has NOT started yet (extraction/stamp checks still run).
+      // Quitting now — forced included — exits the process mid-staging:
+      // the helper never spawns and the update is lost entirely. Never
+      // quit here; that window quits itself once its helper is armed.
+      await deps.alert(
+        "Update Already Staging",
+        `Titer ${version} is still being staged in another window. It will restart to install when staging finishes — keep Titer open until then.`,
       );
       return;
     }

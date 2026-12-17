@@ -109,21 +109,38 @@ export async function latestVersion(): Promise<unknown> {
   // a sick proxy trickling bytes forever) hangs this promise — and with
   // it every later update check, which joins the hung one. Race the read
   // against the same budget and cancel the body when it loses, so the
-  // check settles as a failed read instead of never settling.
+  // check settles as a failed read instead of never settling. The read
+  // goes through a reader this function owns (Low#157): cancelling the
+  // body after `main.json()` would reject — json() holds the stream's
+  // lock — and the underlying read would continue after the caller
+  // returned. `reader.cancel()` is the owned handle: it tears the
+  // underlying source down even while a read is pending.
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const reader = main.body?.getReader();
   try {
     const parsed: unknown = await Promise.race([
-      main.json(),
+      (async () => {
+        if (!reader) return main.json();
+        const decoder = new TextDecoder();
+        let text = "";
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          text += decoder.decode(value, { stream: true });
+        }
+        text += decoder.decode();
+        return JSON.parse(text) as unknown;
+      })(),
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`timed out after ${UPDATE_CHECK_TIMEOUT_MS}ms waiting for GitHub`)),
-          UPDATE_CHECK_TIMEOUT_MS,
-        );
+        timer = setTimeout(() => {
+          void reader?.cancel().catch(() => undefined);
+          reject(new Error(`timed out after ${UPDATE_CHECK_TIMEOUT_MS}ms waiting for GitHub`));
+        }, UPDATE_CHECK_TIMEOUT_MS);
       }),
     ]);
     return (parsed as { version?: unknown }).version;
   } catch (err) {
-    void main.body?.cancel().catch(() => {});
+    void reader?.cancel().catch(() => undefined);
     throw err;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
