@@ -101,7 +101,10 @@ export function ConvertToNestedDialog() {
         key: e.key,
         isComposing: e.isComposing,
         defaultPrevented: e.defaultPrevented,
-        targetIsButton: target instanceof HTMLButtonElement,
+        targetIsButton:
+          target instanceof HTMLButtonElement ||
+          (target instanceof Element &&
+            target.closest('a[href], summary, [role="button"], [role="link"], [contenteditable]:not([contenteditable="false"])') !== null),
         targetIsField:
           target instanceof HTMLInputElement ||
           target instanceof HTMLTextAreaElement ||
@@ -170,7 +173,12 @@ export function ConvertToNestedDialog() {
     setSubgroups(n);
     setError(null);
     if (n !== null && n >= 1) {
-      setLabels((prev) => Array.from({ length: n }, (_, s) => prev[s] ?? `S${s + 1}`));
+      // Sweep 134: cap the allocation — a typed 999999999 allocated a
+      // billion-entry labels array and froze the sheet. More subgroups
+      // than rows can never tile, so labels past `rows` are dead weight;
+      // the tiling problem message still names the real count.
+      const alloc = Math.min(Math.floor(n), Math.max(rows, 1));
+      setLabels((prev) => Array.from({ length: alloc }, (_, s) => prev[s] ?? `S${s + 1}`));
     }
   };
 

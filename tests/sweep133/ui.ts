@@ -197,11 +197,11 @@ await test("17: case-variant duplicate and control-char headers reject", () => {
     /set twice/,
   );
   assert.throws(
-    () => validateHostFetchArgs({ url: "https://example.com", headers: { "X-A": "a\u0000b" } }),
+    () => validateHostFetchArgs({ url: "https://example.com", headers: { "X-A": "a^@b" } }),
     /control characters/,
   );
   assert.throws(
-    () => validateHostFetchArgs({ url: "https://example.com", headers: { "X-A": "a\u001bb" } }),
+    () => validateHostFetchArgs({ url: "https://example.com", headers: { "X-A": "a^[b" } }),
     /control characters/,
   );
   const ok = validateHostFetchArgs({ url: "https://example.com", headers: { "X-A": "a\tb" } });
@@ -276,7 +276,7 @@ await test("5/6/13: mock fidelity", () => {
 
 await test("8: batch coverage no ratchet, CI empty-raw guard", () => {
   const runner = read("scripts/run-headless-e2e.mjs");
-  assert.ok(runner.includes('all ? ["scripts/coverage-report.mjs", "--check"]'), "ratchet only whole-suite");
+  assert.ok(runner.includes('wholeSuite ? ["scripts/coverage-report.mjs", "--check"]'), "ratchet only whole-suite");
   const ci = read(".github/workflows/ui-smoke.yml");
   assert.ok(ci.includes("hashFiles('coverage/raw/*.json')"), "CI ratchet guarded on raw data");
   assert.ok(read("docs/headless-e2e.md").includes("no ratchet: baseline is whole-suite"));

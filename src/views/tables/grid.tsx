@@ -1003,7 +1003,7 @@ export function Grid({
   React.useEffect(() => {
     if (!pasteOffer) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || document.querySelector("dialog[open]")) return;
       setPasteOffer(null);
       focusGrid();
     };

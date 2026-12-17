@@ -89,10 +89,16 @@ async function mount(): Promise<void> {
   // render and the watcher would confirm over a tree that never
   // committed.
   let initialRenderError: unknown = null;
+  // Sweep 134: capture only the INITIAL render. The handler lives for
+  // the root's lifetime, and a bare capture replaced React's default
+  // reportError for every later uncaught error too — post-mount
+  // crashes reached neither the console nor the error-log capture.
+  let capturingInitial = true;
   flushSync(() => {
     createRoot(document.getElementById("root")!, {
       onUncaughtError: (error) => {
-        initialRenderError ??= error;
+        if (capturingInitial) initialRenderError ??= error;
+        else reportError(error);
       },
     }).render(
       <StrictMode>
@@ -106,6 +112,7 @@ async function mount(): Promise<void> {
       </StrictMode>,
     );
   });
+  capturingInitial = false;
   if (initialRenderError !== null) {
     throw initialRenderError instanceof Error
       ? initialRenderError

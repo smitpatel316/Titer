@@ -59,8 +59,8 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
   // dialog outlives a table switch, and pairing the captured
   // node.id with another table's latest data removed a set from
   // the wrong table (or wrote one table's data into another).
-  const latestRef = React.useRef({ data, sets, nodeId: node.id, type, nodes });
-  latestRef.current = { data, sets, nodeId: node.id, type, nodes };
+  const latestRef = React.useRef({ data, sets, nodeId: node.id, type, nodes, frozen: node.frozen });
+  latestRef.current = { data, sets, nodeId: node.id, type, nodes, frozen: node.frozen };
   // The graph type a one-graph-per-data-set creation starts from (seq 354):
   // the first type this table offers, changed in the footer picker. Types
   // that cannot show one set alone (they pick their own columns, or a
@@ -170,7 +170,9 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
       // the captured `data`/`at` predate the confirm's await, and a
       // table switch in between aborts instead of cross-writing.
       const latest = latestRef.current;
-      if (latest.nodeId !== capturedNodeId || latest.type !== capturedType) return;
+      // Sweep 134: a table frozen while the confirm queued must not
+      // lose a set — frozen was only checked at click time.
+      if (latest.nodeId !== capturedNodeId || latest.type !== capturedType || latest.frozen) return;
       const idx = removalIndexForSet(latest.sets, capturedSet);
       if (idx < 0) return;
       const removed = removeDataSet(latest.data, capturedType, idx);
@@ -197,7 +199,7 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={removing ? undefined : onClose}
       title={`Data Sets — ${node.name}`}
       description="Reorder the table's data sets, add a new empty one, or remove one. Graphs built from this table follow the order."
     >

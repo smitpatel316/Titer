@@ -20,6 +20,14 @@ const rawDir = join(root, "coverage", "raw");
 const baselinePath = join(root, "tests", "coverage-baseline.json");
 const check = process.argv.includes("--check");
 const update = process.argv.includes("--update-baseline");
+// Sweep 134: an unknown flag (a typo'd --check in CI) used to report
+// and exit 0 — the ratchet silently never ran. Fail closed.
+for (const arg of process.argv.slice(2)) {
+  if (arg !== "--check" && arg !== "--update-baseline") {
+    console.error(`coverage: unknown argument ${arg} (expected --check or --update-baseline)`);
+    process.exit(2);
+  }
+}
 
 function srcFiles(dir, out = []) {
   for (const name of readdirSync(dir)) {
@@ -137,9 +145,12 @@ for (const [path, variants] of perVariant) {
   const pool = mapped.length > 0 ? mapped : variants;
   const coveredSet = new Set();
   for (const v of pool) for (const line of v.coveredSet) coveredSet.add(line);
+  const total = Math.max(...pool.map((v) => v.total));
   perFile.set(path, {
-    covered: coveredSet.size,
-    total: Math.max(...pool.map((v) => v.total)),
+    // Sweep 134: variant line sets union across shifted sources, so
+    // the union can exceed the largest variant's denominator (>100%).
+    covered: Math.min(coveredSet.size, total),
+    total,
     mapped: mapped.length > 0,
   });
 }

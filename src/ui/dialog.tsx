@@ -34,7 +34,9 @@ export function shouldRunDialogDefault(event: {
   return event.key === "Enter" &&
     !event.defaultPrevented &&
     !event.isComposing &&
-    !event.target.closest("button, select, textarea, summary, a[href], [contenteditable]");
+    !event.target.closest(
+      'button, select, textarea, summary, a[href], [role="button"], [role="link"], [contenteditable]:not([contenteditable="false"]), input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"], input[type="file"]',
+    );
 }
 
 // The last control focused or clicked: the invoker a dialog must
@@ -98,6 +100,9 @@ function installFocusTracker() {
 export function isLiveFocusCandidate(el: Element | null): boolean {
   if (!el || !el.isConnected) return false;
   if (el.matches(":disabled")) return false;
+  // Sweep 134: hidden/inert/aria-hidden subtrees take no focus either —
+  // focusing one silently lands on <body>, same as a closed dialog.
+  if (el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
   const dialog = el.closest("dialog");
   return !dialog || (dialog as HTMLDialogElement).open;
 }
@@ -184,6 +189,15 @@ export function Dialog({
     if (!open && dialog.open) {
       dialog.close(); // restores focus to the invoker natively
       isOpenRef.current = false;
+      // Sweep 134: the controlled close had no fallback — when the
+      // invoker was disabled/hidden/unmounted while open, native
+      // restore dropped focus to <body> (the unmount path already
+      // fell back). Land on the first live candidate instead.
+      const active = document.activeElement;
+      if (!active || active === document.body || !isLiveFocusCandidate(active)) {
+        const target = firstConnected([invokerRef.current, lastOutsideFocus], (el) => isLiveFocusCandidate(el));
+        if (target instanceof HTMLElement) target.focus();
+      }
     }
   }, [open]);
 
