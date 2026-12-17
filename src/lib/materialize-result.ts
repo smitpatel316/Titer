@@ -78,11 +78,25 @@ function sourcePositions(rows: readonly { sourceIndex?: unknown }[]): number[] {
   }
   const claimed = new Set<number>();
   let scan = 0;
+  let wrapScan = 0;
   const relocate = (start: number): number => {
     let p = Math.max(start, scan);
-    while (taken.has(p)) p++;
+    while (p < MAX_MATERIALIZED_ROWS && taken.has(p)) p++;
+    if (p >= MAX_MATERIALIZED_ROWS) {
+      // Sweep 134: relocation past the row cap landed outside the
+      // created table, silently dropping the row (two duplicates at
+      // index MAX-1 lost the second). Wrap to the first free slot
+      // below the cap instead; its own monotonic pointer keeps a
+      // crafted block from being rescanned per wrapped row. (More
+      // rows than the cap cannot all fit; the wrap then reuses the
+      // first slot past the taken set, as the table truncates anyway.)
+      p = wrapScan;
+      while (taken.has(p)) p++;
+      wrapScan = p + 1;
+    } else {
+      scan = p + 1;
+    }
     taken.add(p);
-    scan = p + 1;
     return p;
   };
   return rows.map((r, i) => {
