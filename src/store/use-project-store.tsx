@@ -48,6 +48,7 @@ import {
   type AlignEdge,
 } from "../lib/layout-objects";
 import { recomputeCalculated } from "../lib/calcvars";
+import { resolveCellFormulas } from "../lib/formula-engine";
 import { evictVariableTypeCaches, refreshLevelOrder, refreshVariableTypes } from "../lib/variable-types";
 import { evictTableDataset } from "../lib/dataset";
 import { evictCommaDecimalCache } from "../lib/decimal-format";
@@ -1987,6 +1988,11 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         // an auto type follows the values the user just typed, a manual
         // type (orange) sticks; a Transform keeps its computed types as-is.
         if (!before.transform) data = recomputeCalculated(data, before.data);
+        // An A1 cell formula (seq 944) follows every edit the same way, after
+        // any calculated variable it reads: its value is re-derived here, the
+        // one funnel every edit passes through. No-op (same object) when the
+        // table holds no cell formula.
+        if (!before.transform) data = resolveCellFormulas(data);
         if (!before.transform && before.tableType === "multiple") data = refreshVariableTypes(data);
         // The stored level orders are maintained by the same funnel (seq 340):
         // a new level appends at the end, a level whose rows are gone drops out.
