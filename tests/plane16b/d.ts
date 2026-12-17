@@ -77,7 +77,7 @@ const removalIndexForName = await loadHelper<RemovalIndex>(
 {
   const converter = src("src/components/converter-dialog.tsx");
   check("G1 converter refuses dismiss while progress is showing",
-    converter.includes("onClose={progress ? undefined : closeSelector}"));
+    converter.includes("onClose={progress || busy ? undefined : closeSelector}"));
   check("G1 converter no longer dismisses unconditionally",
     !converter.includes("onClose={closeSelector}"));
   check("G1 progress covers both conversion paths (premise)",
@@ -93,8 +93,8 @@ const removalIndexForName = await loadHelper<RemovalIndex>(
   check("G2 second remove() while confirming is refused",
     manager.includes("removingRef.current") && manager.includes("if (frozen || removingRef.current) return;"));
   check("G2 apply step re-locates the named set in the latest snapshot",
-    manager.includes("removalIndexForName(latest.sets, set.name)") &&
-    manager.includes("removeDataSet(latest.data, type, idx)"));
+    manager.includes("removalIndexForSet(latest.sets, capturedSet)") &&
+    manager.includes("removeDataSet(latest.data, capturedType, idx)"));
   check("G2 Remove button disabled while a removal is in flight",
     manager.includes("!sets[at] || removing"));
 }
