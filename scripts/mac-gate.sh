@@ -374,14 +374,21 @@ if [ "$FREE_GB" -ge 5 ]; then
         # the proof waited (the installed server does not republish
         # after a delete, so connections fail until a toggle/restart).
         # Remove only proof-owned writes: installed app not running at
-        # restore AND mtime at/after proof open. Otherwise preserve
-        # the file as-is and abort the leg, like the F5 branch above.
+        # restore AND mtime at/after proof open. Otherwise move the file
+        # aside (never leave unverified ownership in the live path: a
+        # retry would back it up as the pre-existing original and could
+        # PASS with a stale proof endpoint) and abort the leg.
         discovery_mtime=$(stat -f %m "$LIVE_DISCOVERY" 2>/dev/null || stat -c %Y "$LIVE_DISCOVERY" 2>/dev/null || echo 0)
         smit_now=$(ps -ax -o pid=,command= | grep -F "/Applications/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
         if [ -z "$smit_now" ] && [ "$discovery_mtime" -ge "${PROOF_OPEN_EPOCH:-0}" ]; then
           rm -f "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_ABSENT_RESTORED (removed proof discovery.json)"
         else
-          echo "DMG_PROOF_ABORTED discovery ownership unverified (installed-app pid at restore: ${smit_now:-none}, mtime=$discovery_mtime, proof_open=${PROOF_OPEN_EPOCH:-0}); live profile left as-is"
+          PRESERVED_DISCOVERY="$WT/mac-dmg-proof-discovery-superseded-$(date +%Y%m%d%H%M%S)-$$.json"
+          if mv "$LIVE_DISCOVERY" "$PRESERVED_DISCOVERY"; then
+            echo "DMG_PROOF_ABORTED discovery ownership unverified (installed-app pid at restore: ${smit_now:-none}, mtime=$discovery_mtime, proof_open=${PROOF_OPEN_EPOCH:-0}); unverified discovery preserved at $PRESERVED_DISCOVERY, live profile absent-restored; copy it back or toggle MCP to republish"
+          else
+            echo "DMG_PROOF_ABORTED discovery ownership unverified and could not preserve $LIVE_DISCOVERY (installed-app pid at restore: ${smit_now:-none}, mtime=$discovery_mtime, proof_open=${PROOF_OPEN_EPOCH:-0}); live profile left as-is"
+          fi
           leg_fail 1
         fi
       fi

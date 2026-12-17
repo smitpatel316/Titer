@@ -87,19 +87,19 @@ function hasInlineScript(html: string): boolean {
   return false;
 }
 
-check("Low#2 index.html commits the probe host page (sandboxed #plugin frame + probe-host.js driver, no inline script)", () => {
+check("Low#2 index.html commits the probe host page (sandboxed #plugin frame + host.js driver, no inline script)", () => {
   const rel = "qa/labforge-598/fixture/index.html";
   ok(existsSync(pathOf(rel)), `${rel} absent`);
   const html = read(rel);
-  includes(html, 'id="plugin"', "host page must provide the #plugin frame the driver posts to");
+  includes(html, 'id="plugin"', "host page must provide the #plugin frame host.js queries");
   ok(/sandbox="[^"]*allow-scripts/.test(html), "frame must be sandboxed with allow-scripts");
   includes(html, "plugin-isolation.html", "frame must load the isolation document");
-  includes(html, 'src="./probe-host.js"', "host page must load probe-host.js (external: CSP script-src 'self')");
+  includes(html, 'src="./host.js"', "host page must load host.js in the host page (its tail driver posts the embedded source; fetching host.js whole into the frame throws there)");
   ok(!hasInlineScript(html), "no inline <script> allowed (shipped CSP has no script unsafe-inline)");
-  const driver = read("qa/labforge-598/fixture/probe-host.js");
-  includes(driver, 'fetch("./host.js")', "driver must fetch the host.js entry source verbatim");
-  includes(driver, "titer-plugin-init", "driver must answer frame-ready with titer-plugin-init (recorded host contract)");
-  includes(driver, "event.source !== frame.contentWindow", "driver must ignore messages from other sources");
+  const host = read("qa/labforge-598/fixture/host.js");
+  includes(host, 'querySelector("#plugin")', "host.js tail driver must query #plugin in the host page");
+  includes(host, "titer-plugin-init", "host.js tail driver must post titer-plugin-init with the embedded source");
+  ok(!existsSync(pathOf("qa/labforge-598/fixture/probe-host.js")), "probe-host.js must not be fetched into the frame (whole-file init throws in the empty frame document)");
   includes(read("qa/labforge-598/probe.swift"), "tauri://localhost/index.html", "probe entry load must stay index.html");
 });
 
@@ -124,6 +124,7 @@ check("Low#3 sbs_stage enforces an expected sha256 before publishing staging sta
   includes(sh, "SBS_EXPECTED_SHA256", "expected-sha256 input (arg 3 or env) must exist");
   includes(sh, "sha256 mismatch", "mismatch must be reported");
   before(sh, "sha256 mismatch", '> "$SBS_RUN_DIR/manifest.txt"', "mismatch reject must precede manifest/staging publish");
+  before(sh, "sha256 mismatch", 'SBS_BINARY="$candidate_binary"', "candidate must be hashed in a local and staging globals published only after validation (a refused stage leaves the prior staged run intact)");
   includes(sh, "expected_sha256:", "manifest must record the expected provenance value");
 });
 
@@ -134,6 +135,10 @@ check("Low#4 Xvfb requires an auth cookie (no -ac unauthenticated TCP display)",
   ok(xvfbLine.length > 0, "Xvfb invocation line must exist");
   excludes(xvfbLine, " -ac", "Xvfb must not disable access control");
   includes(sh, "command -v xauth", "xauth presence must be checked");
+  includes(sh, "command -v mcookie", "cookie must be generated locally with mcookie (xauth generate contacts the unstarted server and fails on a fresh display)");
+  includes(sh, 'xauth -f "$SBS_XAUTH" add', "cookie must be installed with xauth add, not generate");
+  excludes(sh, '"$SBS_XAUTH" generate', "xauth generate must not be used (it contacts the not-yet-started display)");
+  includes(sh, "sbs-xauth-$SBS_DISPLAY_NUM-$$-$RANDOM", "cookie path must be unique per start so one run never removes another run's credential");
   includes(sh, "-auth", "Xvfb must take a per-run -auth cookie file");
   includes(sh, "XAUTHORITY", "harness clients must receive the cookie via XAUTHORITY");
   includes(sh, "refusing", "missing xauth must fail closed, never fall back to -ac");
@@ -152,6 +157,7 @@ check("Low#7 mac-gate deletes absent-before discovery only under an ownership gu
   const sh = read("scripts/mac-gate.sh");
   includes(sh, "PROOF_OPEN_EPOCH", "proof-open epoch must be recorded for the mtime guard");
   includes(sh, "ownership unverified", "unverifiable ownership must preserve + abort, not delete");
+  includes(sh, "mac-dmg-proof-discovery-superseded-", "unverified discovery must be moved aside out of the live path (leaving it in place lets a retry back it up as the original and PASS with a stale proof endpoint)");
   before(sh, "PROOF_OPEN_EPOCH=", 'rm -f "$LIVE_DISCOVERY"', "ownership guard must be armed before any LIVE_DISCOVERY delete");
   includes(sh, "DMG_PROOF_ABORTED proof app still alive", "existing F5 still-alive abort must remain");
 });

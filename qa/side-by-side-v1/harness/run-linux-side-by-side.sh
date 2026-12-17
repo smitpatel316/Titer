@@ -56,10 +56,12 @@ sbs_stage() {
     echo "sbs_stage: pass a run name, e.g. sbs_stage <binary> 2026-11-12-launch" >&2
     return 1
   fi
-  SBS_RUN_NAME="$run_name"
-  SBS_BINARY="$(cd "$(dirname "$binary")" && pwd)/$(basename "$binary")"
-  local actual_sha256
-  actual_sha256="$(sbs_sha256 "$SBS_BINARY")"
+  # Resolve + hash the candidate in locals; publish the staging globals
+  # only after validation, so a refused stage leaves any previously
+  # staged run (SBS_BINARY/SBS_RUN_NAME/SBS_RUN_DIR together) intact.
+  local candidate_binary actual_sha256
+  candidate_binary="$(cd "$(dirname "$binary")" && pwd)/$(basename "$binary")"
+  actual_sha256="$(sbs_sha256 "$candidate_binary")"
   if [ -n "$expected_sha256" ] && [ "$expected_sha256" != "$actual_sha256" ]; then
     echo "sbs_stage: sha256 mismatch (expected $expected_sha256, binary $actual_sha256); refusing to stage a stale or wrong binary" >&2
     return 1
@@ -67,6 +69,8 @@ sbs_stage() {
   if [ -z "$expected_sha256" ]; then
     echo "sbs_stage: no expected sha256 supplied (arg 3 or SBS_EXPECTED_SHA256); recording provenance only — a stale binary is NOT rejected" >&2
   fi
+  SBS_RUN_NAME="$run_name"
+  SBS_BINARY="$candidate_binary"
   SBS_RUN_DIR="$SBS_REPO_ROOT/qa/side-by-side-v1/runs/$run_name"
   mkdir -p "$SBS_RUN_DIR" "$HOME/workspace/sbs-$run_name-tmp"
   export TMPDIR="$HOME/workspace/sbs-$run_name-tmp"
@@ -93,15 +97,20 @@ sbs_start_display() {
     echo "sbs_start_display: Xvfb not found — run scripts/setup-linux.sh first" >&2
     return 1
   fi
-  if ! command -v xauth >/dev/null 2>&1; then
-    echo "sbs_start_display: xauth not found — refusing unauthenticated display; install xauth (x11-xauth) first" >&2
+  if ! command -v xauth >/dev/null 2>&1 || ! command -v mcookie >/dev/null 2>&1; then
+    echo "sbs_start_display: xauth/mcookie not found — refusing unauthenticated display; install xauth (x11-xauth) + mcookie (x11-utils) first" >&2
     return 1
   fi
-  SBS_XAUTH="$HOME/workspace/sbs-xauth-$SBS_DISPLAY_NUM"
+  # Per-start unique cookie path (shell PID + RANDOM): a second start
+  # under the same account/display must never rm another run's cookie.
+  # The cookie is generated locally (mcookie + xauth add) — `xauth
+  # generate` contacts the target server, which does not exist yet on a
+  # fresh display, so it would fail before Xvfb could ever start.
+  SBS_XAUTH="$HOME/workspace/sbs-xauth-$SBS_DISPLAY_NUM-$$-$RANDOM"
   mkdir -p "$(dirname "$SBS_XAUTH")"
   rm -f "$SBS_XAUTH"
-  if ! xauth -f "$SBS_XAUTH" generate ":$SBS_DISPLAY_NUM" . trusted >/dev/null 2>&1; then
-    echo "sbs_start_display: xauth cookie generation failed; refusing to start display" >&2
+  if ! xauth -f "$SBS_XAUTH" add ":$SBS_DISPLAY_NUM" . "$(mcookie)" >/dev/null 2>&1; then
+    echo "sbs_start_display: xauth cookie creation failed; refusing to start display" >&2
     return 1
   fi
   chmod 600 "$SBS_XAUTH"
