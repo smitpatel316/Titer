@@ -357,12 +357,12 @@ await check("plane21/f: verifier version shape matches web client (empty identif
 });
 await check("plane21/f: startup parent block shape-checked (absent ok)", () => {
   const absent = signedManifest();
-  delete (absent as Record<string, unknown>).startup;
+  delete (absent as unknown as Record<string, unknown>).startup;
   eq(runScript(writeManifest(absent), eph).status, 0, "absent startup valid");
   for (const mutate of [
     (m: ReturnType<typeof signedManifest>) => { (m.startup as Record<string, unknown>).enabled = "false"; },
-    (m: ReturnType<typeof signedManifest>) => { (m as Record<string, unknown>).startup = null; },
-    (m: ReturnType<typeof signedManifest>) => { (m as Record<string, unknown>).startup = []; },
+    (m: ReturnType<typeof signedManifest>) => { (m as unknown as Record<string, unknown>).startup = null; },
+    (m: ReturnType<typeof signedManifest>) => { (m as unknown as Record<string, unknown>).startup = []; },
     (m: ReturnType<typeof signedManifest>) => { (m.startup as Record<string, unknown>).disabledMessage = 42; },
   ]) {
     const m = signedManifest();
