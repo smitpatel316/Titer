@@ -164,10 +164,21 @@ Notes, stated plainly:
 - **Seat accounting (attributed chat sends this run):** 20 trigger
   fires + 2 dedupe comments (#293/#304) + 1 #185 CI comment + 4 #300
   disposition replies + 6 #132 inline replies + 1 #132 architecture
-  comment = 34, plus this addendum PR's trigger (1) = 35. This is
-  over the ~25/hr nominal chat allowance; no explicit chat refusal
-  was observed at any point (the twice-consecutive-refusal stop
-  never engaged, and no verbatim chat reset was generated).
+  comment = 34, plus this addendum PR's trigger (1) = 35. The 20
+  Part-3 fires drew no explicit refusal (the twice-consecutive-
+  refusal stop never engaged during Part 3). The addendum PR's own
+  single trigger (#305, 06:41:23Z, comment 7797612434), fired after
+  Part 3 as briefed, drew both verbatim outcomes: stacked-skip
+  ("Review skipped — Auto reviews are disabled on base/target
+  branches other than the default branch", comment 7797614027) and
+  chat refusal ("Rate Limit Exceeded … Please wait 32 minutes and
+  30 seconds before sending another message. … Send it again after
+  2026-12-17 07:14:01 UTC. You can send 25 chat messages an hour…",
+  comment 7797614351). The trigger was not processed; no retry in
+  this run. Some late Part-3 fires may likewise have dropped at the
+  chat layer without notice once the hourly allowance was spent —
+  indistinguishable from silent acceptance here, so the 19 remain
+  classified silent-pending with this caveat.
 - #300's bodied review (05:14:03Z, from a 05:03:44Z fire earlier this
   round) predates this lane's fires; it was check-first-discovered
   and dispositioned here (below) rather than re-fired.
