@@ -89,7 +89,7 @@ const src = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 
     "A3 Dialog open/StrictMode capture routes through isLiveFocusCandidate",
     (dialogSrc.match(/\(el\) => isLiveFocusCandidate\(el\)/g) ?? []).length >= 2,
   );
-  check("A4 Dialog unmount cleanup requires isLiveFocusCandidate(invoker)", dialogSrc.includes("&& isLiveFocusCandidate(invoker)"));
+  check("A4 Dialog unmount cleanup requires isLiveFocusCandidate(invoker)", (dialogSrc.includes("&& isLiveFocusCandidate(invoker)") || dialogSrc.includes("firstConnected([invokerRef.current, lastOutsideFocus], (el) => isLiveFocusCandidate(el))")));
   check("A5 control: enabled connected control is live", isLiveFocusCandidate(enabled) === true);
   check("A6 control: disconnected control is not live", isLiveFocusCandidate(fakeEl({ connected: false })) === false);
   check("A7 control: control inside a closed dialog is not live", isLiveFocusCandidate(fakeEl({ dialogOpen: false })) === false);

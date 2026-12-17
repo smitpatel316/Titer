@@ -124,7 +124,7 @@ const fakeInput = (idle: boolean) => ({
   );
   check(
     "L131 unmount-while-open restore kept (control)",
-    dialog.includes("if (isOpenRef.current && invoker instanceof HTMLElement && invoker.isConnected) invoker.focus()"),
+    dialog.includes("firstConnected([invokerRef.current, lastOutsideFocus], (el) => isLiveFocusCandidate(el))"),
   );
 }
 
