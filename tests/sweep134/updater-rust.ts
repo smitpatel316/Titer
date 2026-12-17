@@ -30,7 +30,8 @@ pin("translated x86_64 selects arm64 (arch_label_for)", () => {
 pin("flat-only wrong-arch manifest is not an installable offer", () => {
   ok(!updates.includes("const flatInstallable"), "existence-check offer removed");
   ok(!updates.includes("manifest.updateArm64 ?? manifest.updateX64"), "no other-arch existence guard");
-  ok(updates.includes("const asset = selection?.asset ?? null;"));
+  ok(updates.includes("selection?.asset ??"), "selection-first asset guard");
+  ok(updates.includes("manifest.updateX64 !== undefined"), "both-flat fallback only");
 });
 
 pin("release-verify checks updateByArch entries and signature shape", () => {
