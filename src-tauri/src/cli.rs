@@ -167,8 +167,15 @@ pub fn ensure_windows_console(needs_console: bool) {
         // consumer) would otherwise be replaced by the parent console
         // and the file/pipe would receive nothing.
         let mut saved: [Option<Handle>; 3] = [None, None, None];
-        for (slot, id) in saved.iter_mut().zip(ids) {
+        // Sweep 134: track inherited validity separately from the
+        // duplicate — a valid handle whose DuplicateHandle failed is
+        // NOT a missing stream, and must not read as one below (it
+        // allocated a console window for output that already had a
+        // redirected destination).
+        let mut inherited_valid = [false; 3];
+        for (index, (slot, id)) in saved.iter_mut().zip(ids).enumerate() {
             let handle = GetStdHandle(id);
+            inherited_valid[index] = valid(handle);
             if valid(handle) {
                 let mut copy: Handle = std::ptr::null_mut();
                 if DuplicateHandle(
@@ -195,7 +202,7 @@ pub fn ensure_windows_console(needs_console: bool) {
         // console-subsystem build): the inherited handles are the
         // console's, and the restore below puts the same handles back.
         let console_attached = attached || GetLastError() == ERROR_ACCESS_DENIED;
-        let output_missing = saved[1].is_none() || saved[2].is_none();
+        let output_missing = !inherited_valid[1] || !inherited_valid[2];
         let mut allocated = false;
         if should_alloc_console(needs_console, console_attached, output_missing) {
             allocated = AllocConsole() != 0;

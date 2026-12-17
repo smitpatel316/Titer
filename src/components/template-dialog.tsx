@@ -40,13 +40,18 @@ export function TemplateDialog({
   const [instructions, setInstructions] = React.useState("");
 
   // A fresh dialog starts from the project title, with the other fields blank.
+  // Sweep 134: keyed on `kind` alone (title read through a ref) — a
+  // project rename landing while the dialog stood open used to reset
+  // every field, discarding the typed description/instructions.
+  const defaultNameRef = React.useRef(defaultName);
+  defaultNameRef.current = defaultName;
   React.useEffect(() => {
     if (kind) {
-      setName(defaultName);
+      setName(defaultNameRef.current);
       setDescription("");
       setInstructions("");
     }
-  }, [kind, defaultName]);
+  }, [kind]);
 
   if (!kind) return null;
   const label = KIND_LABEL[kind];

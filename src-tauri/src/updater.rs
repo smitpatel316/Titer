@@ -130,8 +130,21 @@ const CHANNEL_MANIFEST_URL: &str = "https://titer.smitpatel.net/channel/version.
 /// authoritative where the webview user agent is not. The frontend
 /// reads the same label through the `update_host_arch` command.
 fn host_arch_label() -> &'static str {
-    match std::env::consts::ARCH {
+    arch_label_for(std::env::consts::ARCH, running_translated())
+}
+
+/// The channel arch label for a build arch + translation state
+/// (sweep 134): an x86_64 build translated on Apple Silicon is an
+/// arm64 Mac — the pre-Lane B resolver selected through
+/// `host_cpu_type`, which maps that case to arm64, but the Lane B
+/// label read the compile-time arch alone, so a translated install
+/// downloaded the x64 zip and the staged-bundle arch guard then
+/// refused it ("built for Intel but this Mac is Apple Silicon").
+/// Pure, so the matrix is pinned without a translated process.
+fn arch_label_for(arch: &str, translated: bool) -> &'static str {
+    match arch {
         "aarch64" => "arm64",
+        "x86_64" if translated => "arm64",
         "x86_64" => "x64",
         _ => "unknown",
     }
@@ -795,18 +808,26 @@ fn armed_update_lock() -> std::sync::MutexGuard<'static, Option<ArmedUpdate>> {
     ARMED_UPDATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// True while a swap helper is armed and waiting on this process.
+/// The held claim's (helper_started, rollback) pair, or None when free
+/// (sweep 134): the early apply refusal must tell a rollback claim
+/// apart from a staged update — quitting installs the rollback, not
+/// an update, and the wording must say so.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn update_already_armed() -> bool {
-    armed_update_lock().is_some()
+fn armed_claim_state() -> Option<(bool, bool)> {
+    armed_update_lock()
+        .as_ref()
+        .map(|a| (a.helper_started, a.rollback))
 }
 
-/// Whether the held claim's helper has actually started: `Some(true)`
-/// staged (quit installs it), `Some(false)` still staging (quit would
-/// kill extraction before any helper spawns — Low#158), `None` free.
+/// The early-apply refusal for a held claim (sweep 134).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn armed_helper_started() -> Option<bool> {
-    armed_update_lock().as_ref().map(|a| a.helper_started)
+fn armed_claim_refusal(helper_started: bool, rollback: bool) -> String {
+    if rollback {
+        "a rollback is already under way; restart into the rolled-back version before updating again"
+            .to_string()
+    } else {
+        armed_refusal(helper_started)
+    }
 }
 
 /// The refusal a second apply hears for the state it found, worded so
@@ -1337,12 +1358,24 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     // half for two applies racing past this check together. (After a
     // cancelled quit the slot is free again — `cancel_quit` disarms —
     // so a manual check can stage the update afresh.)
-    if update_already_armed() {
+    if let Some((helper_started, rollback)) = armed_claim_state() {
         // Low#158: worded by helper state — still-staging applies must
         // not talk the frontend into quitting before the helper spawns.
-        return Err(armed_refusal(armed_helper_started().unwrap_or(false)));
+        // Sweep 134: a rollback claim is worded as a rollback, not as
+        // a staged update the quit would install.
+        return Err(armed_claim_refusal(helper_started, rollback));
     }
     let asset = Path::new(&path);
+    // Sweep 134 (cycle-133 owed pre-registration window): register
+    // the in-flight download as soon as its dir is known, BEFORE the
+    // shape checks below — a racing apply failing pre-claim could
+    // otherwise clean the shared download dir while this apply was
+    // still in those checks, before it registered, and this apply
+    // then failed on the missing zip. Registration is only a map
+    // entry, so registering a bogus path's parent is harmless; the
+    // guard drops on every early return below.
+    let download_dir_early = asset.parent().ok_or("update asset has no parent dir")?;
+    let _in_flight = register_in_flight_download(download_dir_early);
     if !asset.is_file() {
         return Err("downloaded update is missing".to_string());
     }
@@ -1376,7 +1409,7 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     // apply IS the armed winner, so the clean is a no-op and the
     // helper script removes the download dir on its swap /
     // called-off exits.
-    let _in_flight = register_in_flight_download(download_dir);
+    // (Registered above, sweep 134 — before the shape checks.)
     let clean_download = || clean_download_unless_armed(download_dir);
     // The channel's word on this version: the manifest must promise this
     // version, and the file must hash to the manifest's sha256.
@@ -1640,9 +1673,24 @@ fn mark_clean_launch_at(bundle: &Path) -> Result<(), String> {
         std::fs::remove_dir_all(&backup)
             .map_err(|e| format!("couldn't remove the previous version's backup: {e}"))?;
     }
-    let _ = std::fs::remove_file(pending_marker_path(bundle));
-    let _ = std::fs::remove_file(crash_counter_path(bundle));
+    // Sweep 134: a marker that cannot be removed is loud, not
+    // swallowed — silently leaving the pending marker after the
+    // backup is gone makes the next launch report a missing backup
+    // for a probation that actually confirmed clean. NotFound is
+    // already-gone (a racing confirm), not a failure.
+    remove_marker(&pending_marker_path(bundle))?;
+    remove_marker(&crash_counter_path(bundle))?;
     Ok(())
+}
+
+/// Removes one probation marker; already-gone is success (sweep 134).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn remove_marker(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("couldn't remove the update marker {path:?}: {e}")),
+    }
 }
 
 /// Discards only the pending markers — never the backup bundle. Used
@@ -1651,8 +1699,11 @@ fn mark_clean_launch_at(bundle: &Path) -> Result<(), String> {
 /// crash-loop dialog on a later launch.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn discard_pending_markers(bundle: &Path) -> Result<(), String> {
-    let _ = std::fs::remove_file(pending_marker_path(bundle));
-    let _ = std::fs::remove_file(crash_counter_path(bundle));
+    // Sweep 134: propagate removal failures (see mark_clean_launch_at)
+    // — a silently lingering marker re-alerts "backup missing" on
+    // every launch with no trace of why.
+    remove_marker(&pending_marker_path(bundle))?;
+    remove_marker(&crash_counter_path(bundle))?;
     Ok(())
 }
 
@@ -1767,7 +1818,7 @@ fn rollback_update_sync() -> Result<String, String> {
     // One armed claim for BOTH helpers (Lane B review): a staged swap
     // helper and a rollback helper waiting on this PID would race the
     // bundle renames on quit. The old code only CHECKED the slot
-    // (`update_already_armed`) without claiming it, so a rollback
+    // (a bare armed check) without claiming it, so a rollback
     // followed by an apply — whose rejected-bundle check passes
     // because the rejected copy does not exist until after exit —
     // armed a second helper on the same quit. Claim first,
@@ -3365,6 +3416,43 @@ mod tests {
             .expect("rollback claims the freed slot");
         disarm_armed_update();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Sweep 134: a translated x86_64 build on Apple Silicon selects
+    // the arm64 asset (the pre-Lane B host_cpu_type behaviour the
+    // compile-time label dropped).
+    #[test]
+    fn arch_label_for_maps_translated_x86_64_to_arm64() {
+        assert_eq!(arch_label_for("aarch64", false), "arm64");
+        assert_eq!(arch_label_for("x86_64", true), "arm64");
+        assert_eq!(arch_label_for("x86_64", false), "x64");
+        assert_eq!(arch_label_for("riscv64", true), "unknown");
+    }
+
+    // Sweep 134: the early-apply refusal words a rollback claim as a
+    // rollback, never as a staged update a quit would install.
+    #[test]
+    fn armed_claim_refusal_words_rollback_as_rollback() {
+        let err = armed_claim_refusal(true, true);
+        assert!(err.contains("rollback is already under way"), "{err}");
+        assert!(!err.contains("already staged"), "{err}");
+        assert!(armed_claim_refusal(true, false).contains("already staged"));
+        assert!(armed_claim_refusal(false, false).contains("already staging"));
+    }
+
+    // Sweep 134: marker removal failures propagate; already-gone is Ok.
+    #[test]
+    fn remove_marker_propagates_failures_and_tolerates_missing() {
+        let root = std::env::temp_dir().join(format!("titer-s134-marker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(remove_marker(&root.join("missing")).is_ok());
+        // A directory where the marker file belongs cannot be removed
+        // as a file — that failure must surface, not read as success.
+        let dir_marker = root.join("pending");
+        std::fs::create_dir_all(&dir_marker).unwrap();
+        assert!(remove_marker(&dir_marker).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // Lane B: a rollback must not arm while a swap helper is already

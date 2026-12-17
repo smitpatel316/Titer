@@ -391,6 +391,21 @@ export function launchPluginWebview(
   // attested launch must run exactly that source — a caller-supplied
   // substitute that disagrees with the verified record is refused,
   // and a launch that supplies no source runs the record's.
+  // Sweep 134: an attested plugin that names an entry file but whose
+  // record carries no entry source (dropped over the persistence cap
+  // at install, or stripped from storage) must not launch an empty
+  // frame as if it were the signed code — the stored hash verifies
+  // a source we do not have. Refuse loud; panel recovery re-downloads
+  // the source. An attested analysis-only plugin (no entry) still
+  // launches with no source, as before.
+  if (attestation.attested && record.manifest.entry !== undefined && record.entrySource === undefined) {
+    return {
+      error:
+        `Refusing to launch “${record.manifest.id}”: its signed entry file is not in the ` +
+        `installed record (it may have been too large to persist). Reinstall or recover the ` +
+        `panel to restore it.`,
+    };
+  }
   const attestedSource = attestation.attested ? (record.entrySource ?? "") : undefined;
   if (attestedSource !== undefined && opts.source !== undefined && opts.source !== attestedSource) {
     return {

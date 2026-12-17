@@ -166,7 +166,8 @@ async function fallbackRun(latest: unknown, channelError: string | null) {
   const updatesTs = src("src/updates.ts");
   const stagingAt = updatesTs.indexOf("already staging");
   const stagedAt = updatesTs.indexOf("already staged");
-  const stagingBranch = stagingAt >= 0 ? updatesTs.slice(stagingAt, stagedAt > stagingAt ? stagedAt : undefined) : "";
+  const stagingEnd = updatesTs.indexOf("if (detail.includes(", stagingAt + 1);
+  const stagingBranch = stagingAt >= 0 ? updatesTs.slice(stagingAt, stagingEnd > stagingAt ? stagingEnd : stagedAt) : "";
   check(
     "D1 updates.ts: 'already staging' branch precedes staged and never quits",
     stagingAt >= 0 && stagedAt > stagingAt && !stagingBranch.includes("quitApp") && stagingBranch.includes("return"),

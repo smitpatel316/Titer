@@ -167,7 +167,7 @@ const ev = (over: Partial<Parameters<ImportSheetKeyAction>[0]>): Parameters<Impo
   const grid = src("src/views/tables/grid.tsx");
   check(
     "H3 pasteOffer Escape listener guards defaultPrevented and dialog[open]",
-    grid.includes('e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")'),
+    grid.includes('e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || document.querySelector("dialog[open]")'),
   );
 }
 

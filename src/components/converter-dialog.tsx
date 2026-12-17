@@ -157,9 +157,14 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     if (native.isNative) {
       // Listen first, then open the panel — the same non-blocking pattern
       // as Import Prism File (Nov 9 deadlock fix).
+      // Sweep 134: hoist `off` — when choosePrismFile threw, the catch
+      // could not unlisten, so a later Import pick fired this stale
+      // callback (converting in a closed dialog, clearing a later
+      // leg's busy flag).
+      let off: (() => void) | undefined;
       try {
-        const off = await native.onPrismFilePicked(async (path) => {
-          off();
+        off = await native.onPrismFilePicked(async (path) => {
+          off?.();
           try {
             if (!path) return;
             const pickedPath = path;
@@ -177,6 +182,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
         });
         await native.choosePrismFile(defaultSaveFolder("projects", ""));
       } catch {
+        off?.();
         endBusy();
       }
       return;
@@ -291,13 +297,20 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
    *  false when the user kept the current project instead. */
   const openConvertedProject = async () => {
     if (!done?.project) return false;
-    const current = get();
-    if (current.isDirty) {
+    // Sweep 134: re-check after the confirm — an edit landing while
+    // it queued (MCP, another path) made the project dirty (or
+    // dirtier) after the confirm named the stakes; confirm again
+    // against the new snapshot instead of discarding unnamed work.
+    let snapshot = get();
+    while (snapshot.isDirty) {
       const discard = await native.confirmDelete(
         "Open Converted Project?",
         "The current project has unsaved changes. Opening the converted project discards them.",
       );
       if (!discard) return false;
+      const now = get();
+      if (now === snapshot) break;
+      snapshot = now;
     }
     loadProject({ ...done.project, filePath: null, edited: true });
     clearLoadWarnings(activeTabId); // seq 728: a different project, no carried-over load warnings
@@ -342,7 +355,12 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     >
       <RadioList
         value={direction}
+        disabled={busy}
         onChange={(v) => {
+          // Sweep 134: direction was the one ungated control — changing
+          // it mid-save/convert cleared `done`, then the leg resurrected
+          // the old direction's done panel under the new radio.
+          if (busyRef.current) return;
           setDirection(v);
           setError(null);
           setPrivacyRecourse(false);

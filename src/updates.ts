@@ -336,17 +336,31 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
         return;
       }
     }
-    const archMissing = deps.isMacOs() && !selection && manifest.updateByArch !== undefined;
+    // Sweep 134: a flat-only manifest naming only the OTHER arch's
+    // asset (no legacy `update`) selects nothing for this Mac, and
+    // must not be offered as installable — the old flatInstallable
+    // existence check offered it, skipped the signature gate
+    // (selection null), and the shell then refused the download.
+    // Selection is the installable test, flat and nested alike; an
+    // unknown arch against a flat-only manifest likewise gets the
+    // manual path, truthfully, instead of a guess.
+    // Both flat fields present (the real channel): the shell picks
+    // its own arch even when the page's arch probe failed, so the
+    // offer stays installable. A single flat field with no selection
+    // may be the other processor's — manual, truthfully.
+    const flatBoth =
+      manifest.updateByArch === undefined &&
+      manifest.updateArm64 !== undefined &&
+      manifest.updateX64 !== undefined;
+    const archMissing =
+      deps.isMacOs() &&
+      !selection &&
+      !flatBoth &&
+      (manifest.updateByArch !== undefined || manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined);
     const manualReason = archMissing
       ? `Titer ${state.version} has no installable app for this Mac's processor yet.`
       : undefined;
-    // Flat per-arch fields (Dec 16 2026, main): the page only needs to
-    // know an installable asset exists — the shell picks by host arch.
-    // With an unknown client arch `assetForArch` selects nothing, but
-    // a flat-only manifest is still installable in place.
-    const flatInstallable =
-      manifest.updateByArch === undefined && (manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined);
-    if (!(await deps.askToUpdate(state.version, false, deps.isMacOs() && (selection !== null || flatInstallable), manualReason))) {
+    if (!(await deps.askToUpdate(state.version, false, deps.isMacOs() && (selection !== null || flatBoth), manualReason))) {
       // An optional offer's Later keeps running, as before.
       return;
     }
@@ -449,15 +463,22 @@ async function presentForcedUpdate(version: string, manifest: ChannelManifest, d
       return;
     }
   }
-  const archMissing = deps.isMacOs() && !selection && manifest.updateByArch !== undefined;
+  // Sweep 134: selection is the installable test (see the optional
+  // path) — a flat-only manifest for the other arch is not an
+  // in-place offer, forced included.
+  const flatBoth =
+    manifest.updateByArch === undefined &&
+    manifest.updateArm64 !== undefined &&
+    manifest.updateX64 !== undefined;
+  const archMissing =
+    deps.isMacOs() &&
+    !selection &&
+    !flatBoth &&
+    (manifest.updateByArch !== undefined || manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined);
   const manualReason = archMissing
     ? `Titer ${version} has no installable app for this Mac's processor yet.`
     : undefined;
-  // Flat per-arch fields (main): no selected asset yet this manifest
-  // is still installable in place — the shell picks by host arch.
-  const flatInstallable =
-    manifest.updateByArch === undefined && (manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined);
-  const installable = deps.isMacOs() && (selection !== null || flatInstallable);
+  const installable = deps.isMacOs() && (selection !== null || flatBoth);
   let accepted: boolean;
   try {
     accepted = await deps.askToUpdate(version, true, installable, manualReason);
@@ -567,19 +588,24 @@ async function installUpdate(version: string, manifest: ChannelManifest, selecti
   // The selected asset (Lane B): this arch's per-arch entry, or the
   // legacy single asset on a legacy manifest. The shell re-resolves
   // the same selection from the manifest at download/apply time.
-  // Flat per-arch fields (main) are the existence guard when the
-  // client arch is unknown (`selection` null) — the shell still
-  // resolves its own arch's asset from the manifest. A nested
-  // `updateByArch` manifest stays strict: no entry, no install.
+  // Sweep 134: no flat-field existence fallback — picking
+  // `updateArm64 ?? updateX64` when selection is null guarded on an
+  // asset that may be the other processor's, which the shell then
+  // refused after an installable offer. No selection, no install.
   const asset =
     selection?.asset ??
-    (manifest.updateByArch === undefined ? (manifest.updateArm64 ?? manifest.updateX64 ?? null) : null);
+    (manifest.updateByArch === undefined &&
+    manifest.updateArm64 !== undefined &&
+    manifest.updateX64 !== undefined
+      ? manifest.updateArm64
+      : null);
   if (!asset) {
     // No installable asset for this Mac. On a per-arch manifest that
     // names the processor plainly (the channel has no build for this
     // arch yet); on a legacy manifest, the older wording. Either way
     // the user chooses the manual download — it is never opened alone.
-    const perArch = manifest.updateByArch !== undefined;
+    const perArch =
+      manifest.updateByArch !== undefined || manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined;
     await deps.alert(
       "No In-Place Update Available",
       perArch
@@ -692,6 +718,23 @@ async function installUpdate(version: string, manifest: ChannelManifest, selecti
         "Update Already Staging",
         `Titer ${version} is still being staged in another window. It will restart to install when staging finishes — keep Titer open until then.`,
       );
+      return;
+    }
+    if (detail.includes("rollback is already under way")) {
+      // Sweep 134: a rollback helper owns the armed slot — quitting
+      // installs the rollback, not this update. Say so (not a generic
+      // install failure with a manual-download offer), and on a
+      // forced floor quit + re-present like the staged case: the
+      // rolled-back app re-checks the floor on its next launch.
+      await deps.alert(
+        "Rollback Already Under Way",
+        `Titer is rolling back to the previous version. Restart into it before updating to ${version} again.`,
+        "info",
+      );
+      if (forced) {
+        await deps.quitApp().catch(() => {});
+        scheduleForcedReprompt(version, manifest, deps);
+      }
       return;
     }
     if (detail.includes("already staged")) {

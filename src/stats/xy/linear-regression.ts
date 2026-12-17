@@ -181,7 +181,11 @@ const WEIGHT_R: Record<Exclude<NonlinearWeightScheme, "none" | "1/sd2" | "1/yk">
  *  wden huger (the quotient is ordinary); only then fall back to
  *  the log form, so ordinary values are bit-identical. */
 const rsdR = (scale: string): string =>
-  `rsd<-s$sigma*${scale}/wden;if(!is.finite(rsd)&&is.finite(s$sigma)&&s$sigma!=0)rsd<-exp(log(s$sigma)+log(${scale})-log(wden));`;
+  // Sweep 134: the product can also UNDERflow (sigma 1e-20 at a 1e-300
+  // scale, wden 1e-300: the true rsd is 1e-20, the direct product is
+  // subnormal/0), so a zero or subnormal-scale product from a nonzero
+  // sigma takes the log form too; ordinary products stay bit-identical.
+  `rsd<-s$sigma*${scale}/wden;if(is.finite(s$sigma)&&s$sigma!=0&&(!is.finite(rsd)||abs(s$sigma*${scale})<1e-290))rsd<-exp(log(s$sigma)+log(${scale})-log(wden));`;
 const WEIGHT_LABEL: Record<Exclude<NonlinearWeightScheme, "none" | "1/sd2" | "1/yk">, string> = {
   "1/y": "1/Y",
   "1/y2": "1/Y²",

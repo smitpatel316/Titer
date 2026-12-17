@@ -153,8 +153,10 @@ export interface PluginManifest {
   /** Publisher attestation (seq 755): the pinned publisher's RSA
    *  signature over this manifest + entry + analyses (see
    *  publisher-attestation.ts). REQUIRED for reserved ids (`titer.*`)
-   *  — an unsigned package claiming `titer.labforge` is rejected here,
-   *  structurally, before crypto verification in the loader. Optional
+   *  — an unsigned package claiming `titer.labforge` is rejected by
+   *  the loader's parse-time verification (this module only checks
+   *  the attestation's shape; see the NOTE in validatePluginManifest).
+   *  Optional
    *  for third-party ids, but when present it must verify (a broken
    *  signature is never silently ignored). */
   publisherAttestation?: { publisher: string; keyId: string; signature: string };
@@ -267,10 +269,10 @@ export function validatePluginManifest(value: unknown): { manifest: PluginManife
     }
   }
 
-  // Publisher attestation (seq 755): structurally validated here so a
+  // Publisher attestation (seq 755): shape-validated here; a
   // reserved-id package with the signature stripped (the downgrade
-  // attack) is rejected at manifest validation on EVERY path, before
-  // the loader's crypto verification. Reserved = the `titer.` prefix
+  // attack) is rejected by the loader's parse-time verification on
+  // every install path (see the NOTE below). Reserved = the `titer.` prefix
   // admitted only via OFFICIAL_PLUGIN_IDS above. Signature length is
   // bounded (an RSA-2048 signature is 256 bytes ≈ 342 base64url chars;
   // 1024 chars admits RSA-4096 with headroom and refuses junk).

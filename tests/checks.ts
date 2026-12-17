@@ -27946,7 +27946,8 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     ["tests/ui/mock-ai-transport.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
     ["tests/ui/tauri-internals-mock.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
     ["tests/ui/headless-helpers.ts", "Playwright helper imported by tests/ui/headless-*.spec.ts"],
-    ["tests/linux-smoke.ts", "manual Linux QA smoke (qa/QA-LOG-LINUX.md); falls back to the CDN when webr-repo/ is unbuilt, so it is not a gate pin"],
+    // tests/linux-smoke.ts is NOT excluded (sweep 134): test:plane runs
+    // it first, so it is a gate pin despite the old manual-QA note.
     ["tests/prism-layout-spec.ts", "independent expectation builder imported by tests/prism.ts; no assertions of its own"],
     ["tests/release-channel.ts", "live-network release verification run at publish via test:release-channel with version arguments, never in npm test"],
     ["tests/sample-project.ts", "sample-project generator (npm run sample writes the .hlx); its analyses are verified by checks/reference"],
@@ -27978,6 +27979,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     sweep131: "test:sweep131",
     sweep132: "test:sweep132",
     sweep133: "test:sweep133",
+    sweep134: "test:sweep134",
     plane16: "test:plane16",
     plane16b: "test:plane16b",
     plane17: "test:plane17",
@@ -28005,6 +28007,21 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     ["playwright.config.ts"],
     "only the stock playwright.config.ts may exist — lane configs run the specs via the stock config instead",
   );
+  // Sweep 134 blind spot: the scan below is one level deep, so a pin
+  // nested at tests/<dir>/<sub>/*.ts executed nowhere while the gate
+  // stayed green. Any nested .ts must be named in the exclusion map.
+  const walkNested = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) walkNested(rel);
+      else if (entry.name.endsWith(".ts") && rel.split("/").length > 3)
+        ok(
+          excluded.has(rel),
+          `${rel} is nested below tests/<dir>/ where the seq-551 scan cannot wire it — flatten it or exclude it in the seq-551 map with its reason`,
+        );
+    }
+  };
+  walkNested("tests");
   for (const entry of readdirSync("tests", { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const dir = entry.name;
@@ -62657,7 +62674,10 @@ check("ui-sweep: dialog Enter respects the focused control", async () => {
   strictEqual(trigger("select"), false);
   strictEqual(trigger("button"), false);
   strictEqual(trigger("summary"), false);
-  strictEqual(trigger("[contenteditable]"), false);
+  strictEqual(trigger('[contenteditable]:not([contenteditable="false"])'), false);
+  strictEqual(trigger('[role="button"]'), false);
+  strictEqual(trigger('[role="link"]'), false);
+  strictEqual(trigger('input[type="checkbox"]'), false);
   strictEqual(trigger("input", { defaultPrevented: true }), false);
   strictEqual(trigger("input", { isComposing: true }), false);
   strictEqual(trigger("input"), true);
@@ -73414,50 +73434,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.7.0", "2.6.5", "2.6.4"],
+    ["2.7.1", "2.7.0", "2.6.5"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.7.0", "2.6.5", "2.6.4"],
+    ["2.7.1", "2.7.0", "2.6.5"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.7.0", "2.6.5", "2.6.4"],
+    ["2.7.1", "2.7.0", "2.6.5"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.7.0", "2.6.5", "2.6.4"],
+    ["2.7.1", "2.7.0", "2.6.5"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.7.0", "2.6.5", "2.6.4"],
+    ["2.7.1", "2.7.0", "2.6.5"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.5")), ["2.7.0"], "prev 2.6.5 sees only the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.7.0")), ["2.7.1"], "prev 2.7.0 sees only the new entry");
   deepStrictEqual(
-    shownVersions(visibleWhatsNewEntries("2.6.4")),
-    ["2.7.0", "2.6.5"],
-    "prev 2.6.4 sees the two newer entries",
+    shownVersions(visibleWhatsNewEntries("2.6.5")),
+    ["2.7.1", "2.7.0"],
+    "prev 2.6.5 sees the two newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.7.0")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.7.0"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.7.1")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.7.1"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.7.0"],
+    ["2.7.1"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -87295,7 +87315,7 @@ check("xlsx-fuzz: the writer strips XML-invalid characters instead of emitting i
   // Decision pinned: strip, never `_xHHHH_`-encode or substitute U+FFFD —
   // the re-imported text below is exactly the valid characters, with no
   // literal escape text where the invalid ones were (see mcp-export.ts).
-  const dirty = "a\u0001b\u000Bc\u000Cd\u001Fe\uFFFEf\uFFFFg\uD800h";
+  const dirty = "a\u0001b\u000Bc\u000Cd\u001fe\uFFFEf\uFFFFg\uD800h";
   const bytes = await tableToXlsx({ columns: ["Title", "V"], rows: [["r", dirty]] }, "T");
   const zip = await JSZip.loadAsync(bytes);
   const sheetXml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");

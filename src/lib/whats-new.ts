@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.7.1",
+    title: "Titer 2.7.1 \u2014 sweep 134 hardening",
+    items: [
+      "Plugins and updates: a stale project-bound plugin session no longer serves a new project, attestation loss on update stays disabled for review, translated Intel installs on Apple Silicon select the right update asset, and a wrong-architecture update is no longer offered as installable.",
+      "FlowJo and statistics: markup-bearing XLSX processing instructions no longer import as phantom rows, gating depth caps measure the tree in either order, covariance scale handling is relative, and huge-shape gamma/F distributions stay accurate near the mean.",
+      "Dialogs and wiring: converter controls respect the busy state, stale parse workers cannot fail their replacements, and sweep-134 pin suites join the gate. Seq 750 remains open \u2014 not a proven fix.",
+    ],
+  },
+  {
     version: "2.7.0",
     title: "Titer 2.7.0 \u2014 plugin publisher attestation, updater hardening",
     items: [

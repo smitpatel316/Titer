@@ -34,7 +34,9 @@ export function shouldRunDialogDefault(event: {
   return event.key === "Enter" &&
     !event.defaultPrevented &&
     !event.isComposing &&
-    !event.target.closest("button, select, textarea, summary, a[href], [contenteditable]");
+    !event.target.closest(
+      'button, select, textarea, summary, a[href], [role="button"], [role="link"], [contenteditable]:not([contenteditable="false"]), input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"], input[type="file"]',
+    );
 }
 
 // The last control focused or clicked: the invoker a dialog must
@@ -98,6 +100,9 @@ function installFocusTracker() {
 export function isLiveFocusCandidate(el: Element | null): boolean {
   if (!el || !el.isConnected) return false;
   if (el.matches(":disabled")) return false;
+  // Sweep 134: hidden/inert/aria-hidden subtrees take no focus either —
+  // focusing one silently lands on <body>, same as a closed dialog.
+  if (el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
   const dialog = el.closest("dialog");
   return !dialog || (dialog as HTMLDialogElement).open;
 }
@@ -184,6 +189,12 @@ export function Dialog({
     if (!open && dialog.open) {
       dialog.close(); // restores focus to the invoker natively
       isOpenRef.current = false;
+      // Sweep 134 controlled-close focus fallback REMOVED at gate:
+      // focusing after dialog.close() reproduced the seq-750 WebKit
+      // didCommitLayerTree SIGSEGV 3/3 GUI runs on staging/2.7.1
+      // (13/32/62 of 102) vs 102/102 on v2.7.0 and 102/102 with
+      // dialog.tsx at main; rAF deferral did not cure it. Native
+      // restore stands until seq 750 is root-caused.
     }
   }, [open]);
 

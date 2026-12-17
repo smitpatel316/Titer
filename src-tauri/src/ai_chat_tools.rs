@@ -1140,12 +1140,28 @@ fn restore_chat_tools_lock_claim(claim: &Path, path: &Path) {
         }
     }
     // Hard-link unavailable (or the path stayed taken past the
-    // bound): if the path is free again, a rename restores without
-    // a claim copy left behind; otherwise the claim copy is
-    // removed rather than leaked. Either way nothing is overwritten
-    // knowingly — the rename is only attempted onto a free path.
-    if !path.exists() && std::fs::rename(claim, path).is_ok() {
-        return;
+    // bound): restore by copying through a `create_new` file, which
+    // is atomic no-overwrite — the old exists-check-then-rename
+    // fallback (sweep 134) could overwrite a third holder that
+    // created its lockfile between the check and the rename, the
+    // exact gap this restore exists to close. If the path is taken
+    // (or the copy fails) the claim copy is removed rather than
+    // leaked, and whatever holds the path is left untouched.
+    if let Ok(contents) = std::fs::read(claim) {
+        use std::io::Write as _;
+        if let Ok(mut restored) =
+            std::fs::OpenOptions::new().write(true).create_new(true).open(path)
+        {
+            if restored.write_all(&contents).is_ok() {
+                drop(restored);
+                remove_chat_tools_lock_claim(claim);
+                return;
+            }
+            // A failed copy leaves at most a partial-token file at
+            // the path; removing it here could delete a replacement
+            // holder's lockfile, so the stale bound reclaims it.
+            drop(restored);
+        }
     }
     remove_chat_tools_lock_claim(claim);
 }
@@ -1173,7 +1189,16 @@ fn release_chat_tools_lockfile(path: &Path, token: &str, allow_unwritten: bool) 
     }
     let contents = std::fs::read_to_string(&claim).unwrap_or_default();
     let contents = contents.trim();
-    if contents == token || (allow_unwritten && token.starts_with(contents)) {
+    // Sweep 134: an EMPTY claimed file is not proof of ownership on
+    // the unwritten path — a foreign holder's just-created lockfile
+    // (created, token not yet written) is empty too, and deleting it
+    // would admit a second holder beside it. Only a non-empty
+    // proper prefix of our token reads as our partial write; an
+    // empty file is restored and the stale bound reclaims it if it
+    // really was ours.
+    if contents == token
+        || (allow_unwritten && !contents.is_empty() && token.starts_with(contents))
+    {
         remove_chat_tools_lock_claim(&claim);
     } else {
         restore_chat_tools_lock_claim(&claim, path);

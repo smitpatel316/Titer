@@ -81,7 +81,7 @@ function namesVersion(url: string, version: string): boolean {
 function checkAsset(
   issues: string[],
   label: string,
-  asset: { url: string; sha256: string; size: number } | undefined,
+  asset: { url: string; sha256: string; size: number; signature?: string } | undefined,
   versionInName: string,
 ): void {
   if (!asset) {
@@ -99,6 +99,14 @@ function checkAsset(
   }
   if (!(asset.size > 0)) {
     issues.push(`channel ${label} asset size is not positive: ${asset.size}`);
+  }
+  // Sweep 134: a present publisher signature must at least be the
+  // canonical base64 shape of a 64-byte Ed25519 signature (88 chars,
+  // `==` padding) — the client rejects a malformed one loud, so a
+  // cut publishing one is a dead update path this verifier exists
+  // to catch. Absent stays fine during the compat window.
+  if (asset.signature !== undefined && !/^[A-Za-z0-9+/]{86}==$/.test(asset.signature)) {
+    issues.push(`channel ${label} asset signature is malformed: ${asset.signature}`);
   }
 }
 
@@ -175,6 +183,17 @@ export function verifyChannelManifest(manifest: ChannelManifest, expected: Relea
   }
   if (manifest.updateX64 !== undefined) {
     checkAsset(issues, "updateX64", manifest.updateX64, expected.version);
+  }
+  // The nested per-arch block (sweep 134): Lane B clients select
+  // ONLY their arch's `updateByArch` entry when the block is
+  // present, so an off-host/misnamed/malformed entry there is the
+  // asset those Macs actually download — it was silently passed
+  // while only the flat fields above were checked.
+  if (manifest.updateByArch?.arm64 !== undefined) {
+    checkAsset(issues, "updateByArch.arm64", manifest.updateByArch.arm64, expected.version);
+  }
+  if (manifest.updateByArch?.x64 !== undefined) {
+    checkAsset(issues, "updateByArch.x64", manifest.updateByArch.x64, expected.version);
   }
   return issues;
 }
