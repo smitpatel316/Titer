@@ -1311,7 +1311,11 @@ export async function convertPrism(
     // inferred from content.json's numberOfColumns when it is the ONLY
     // unknown. Two or more unknowns, or an inference that doesn't fit
     // the declared width, refuses the table — never silently shift.
-    const declaredCols = numberOfColumns ?? (csv[0]?.length ?? 0);
+    // Absent declaration: the widest CSV row is the width on offer —
+    // the first row alone would refuse a ragged file whose later rows
+    // carry the second column (CodeRabbit #347).
+    const declaredCols =
+      numberOfColumns ?? csv.reduce((w, row) => Math.max(w, row.length), 0);
     // The CSV's first column holds row titles only when the table has a
     // row-titles dataset. Never assume it from the format: column tables
     // usually have none, and XY tables sometimes have one (empty titles).

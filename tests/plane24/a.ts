@@ -89,7 +89,7 @@ check("B1b reversed range still flagged", problemsFor("2~0").some((p) => p.inclu
 
 // A minimal synthetic .prism (the shape tests/prism.ts builds): one
 // column table, one dataset, declared column/row counts in content.json.
-async function buildPrism(opts: { declaredCols: number; range: string }): Promise<Uint8Array> {
+async function buildPrism(opts: { declaredCols?: number; range: string; csv?: string }): Promise<Uint8Array> {
   const z = new JSZip();
   const sheetUid = "11111111-1111-1111-1111-111111111111";
   const tableUid = "22222222-2222-2222-2222-222222222222";
@@ -112,8 +112,8 @@ async function buildPrism(opts: { declaredCols: number; range: string }): Promis
       table: { uid: tableUid, format: "column", dataFormat: "y_replicates", replicatesCount: 99, dataSets: [aUid] },
     }),
   );
-  z.file(`data/tables/${tableUid}/content.json`, JSON.stringify({ numberOfColumns: opts.declaredCols, numberOfRows: 2, version: 1 }));
-  z.file(`data/tables/${tableUid}/data.csv`, "10,11\n20,21\n");
+  z.file(`data/tables/${tableUid}/content.json`, JSON.stringify({ ...(opts.declaredCols === undefined ? {} : { numberOfColumns: opts.declaredCols }), numberOfRows: 2, version: 1 }));
+  z.file(`data/tables/${tableUid}/data.csv`, opts.csv ?? "10,11\n20,21\n");
   z.file(
     `data/sets/${aUid}.json`,
     JSON.stringify({
@@ -213,6 +213,21 @@ async function buildOverPrism(): Promise<Uint8Array> {
     "B1c consistent file imports as before",
     JSON.stringify(data?.columns) === JSON.stringify(["Title", "A_1", "A_2"]) &&
       JSON.stringify(data?.rows) === JSON.stringify([[null, "10", "11"], [null, "20", "21"]]),
+  );
+}
+
+// CR #347: no declared width + ragged CSV — the widest row, not the
+// first, is the width on offer; the second column must import.
+{
+  const { project } = await convertPrism(
+    await buildPrism({ range: "0~1", csv: "10\n20,21\n" }),
+    "sweep138-ragged.prism",
+  );
+  const data = importedTable(project);
+  check(
+    "A1g absent declaration uses widest CSV row",
+    JSON.stringify(data?.rows) === JSON.stringify([[null, "10", null], [null, "20", "21"]]),
+    JSON.stringify(data?.rows),
   );
 }
 
