@@ -94,10 +94,12 @@ function headOf(node: ProjectNode, holders: RowsHolder[]): ProjectNode {
 /** Whether rows can ride the joined-text fast path: every cell null
  *  (encoded as NULL_CELL) or a non-empty string free of the separator
  *  characters. `""` is excluded too — joined, it reads back as an empty
- *  row. Anything else takes the cloned-rows path, which needs no
- *  encoding assumptions. (Validated rows hold only string|null cells
- *  with no "" — readData blanks those to null — so the fast path is
- *  the norm.) */
+ *  row. A cell ending in "^" is excluded as well (sweep 139): joined,
+ *  its trailing caret fuses with the next separator's leading "^"
+ *  into ROW_SEP, so decode would split the row in two. Anything else
+ *  takes the cloned-rows path, which needs no encoding assumptions.
+ *  (Validated rows hold only string|null cells with no "" — readData
+ *  blanks those to null — so the fast path is the norm.) */
 function joinable(rows: (string | null)[][]): boolean {
   for (const row of rows)
     for (const cell of row)
@@ -105,6 +107,7 @@ function joinable(rows: (string | null)[][]): boolean {
         cell !== null &&
         (typeof cell !== "string" ||
           cell === "" ||
+          cell.endsWith("^") ||
           cell.includes(CELL_SEP) ||
           cell.includes(ROW_SEP) ||
           cell.includes(NULL_CELL))
