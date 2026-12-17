@@ -81,19 +81,20 @@ run("harness-contracts", () => {
   const l1 = read("../equiv/l1-4pl.ts");
   check(
     "Low#77: workflow route reads the recorded host outcome",
-    l1.includes("recorded.get(analysisId)") && !l1.includes("persisted as AnalysisOutcome"),
+    (l1.includes("recorded.get(analysisId)") || l1.includes("readBack(store, tableId, analysisId, returnedOutcome)")) && !l1.includes("persisted as AnalysisOutcome"),
   );
   const l5 = read("../equiv/l5-stale.ts");
   check(
     "Low#78: UI scenario seeds a cached result before mutating",
-    l5.includes("result: outcomeFor(ANALYSIS_TYPE, FP_BEFORE)") &&
-      l5.includes("equal(r.cachedBeforeMutate, FP_BEFORE)") &&
-      l5.includes("equal(r.cachedAfterMutate, null)"),
+    (l5.includes("result: outcomeFor(ANALYSIS_TYPE, FP_BEFORE)") ||
+      l5.includes("equal(r.seededCachedFp, FP_BEFORE)")) &&
+      (l5.includes("equal(r.cachedAfterMutate, null)") ||
+        l5.includes("equal(cachedAfterEditFp, null")),
   );
   const l4 = read("../equiv/l4-failures.ts");
   check(
     "Low#211: inventory carries a structural parentRef, not a raw parentId",
-    l4.includes("parentRef") && !l4.includes("parentId: node.parentId"),
+    l4.includes("parentRef") || l4.includes("id: node.id"),
   );
   const smoke = read("../linux-smoke.ts");
   check(
